@@ -128,6 +128,26 @@ describe("outlook folders, categories, measure, triage", () => {
     expect(run.out).toBe("Inbox  3 total, 2 unread  id: folder-inbox\nArchive  5 total, 0 unread  id: folder-archive");
   });
 
+  it("folders --json prints the walk as it is, carrying no mail-exclusion mark", async () => {
+    const run = await read({ box: mailbox(), rest: ["--json"], runner: runOutlookFolders });
+    expect(run.code).toBe(EXIT_OK);
+    const shared = { childFolderCount: 0, parentFolderId: "root" };
+    expect(JSON.parse(run.out)).toEqual({
+      folders: [
+        { ...shared, displayName: "Inbox", id: "folder-inbox", path: ["Inbox"], totalItemCount: 3, unreadItemCount: 2 },
+        {
+          ...shared,
+          displayName: "Archive",
+          id: "folder-archive",
+          path: ["Archive"],
+          totalItemCount: 5,
+          unreadItemCount: 0,
+        },
+      ],
+      truncated: false,
+    });
+  });
+
   it("categories prints the master list as JSON", async () => {
     const run = await read({ box: mailbox(), rest: ["--json"], runner: runOutlookCategories });
     expect(JSON.parse(run.out)).toEqual([

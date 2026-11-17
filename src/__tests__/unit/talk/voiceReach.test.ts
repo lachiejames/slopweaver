@@ -132,8 +132,8 @@ describe("voiceReach over a fixture", () => {
     expect(reachPromptBlock({ reach: FIXTURE }).split("\n")).toEqual([
       "- chat: read, pr standing, thread in part (thread_after)",
       "- store: query",
-      "The corpus (store query, hours behind) holds the history of chat. The other 3 of the 8 verbs only a seat " +
-        "runs. Run talk capabilities <noun> for a noun's verbs and why before saying you cannot; never guess a verb name.",
+      "The corpus (store query, hours behind) holds the history of chat. The other 3 of 8 verbs only a seat " +
+        "runs. Run talk capabilities <noun> for its verbs and why before saying you cannot; never guess a verb name.",
     ]);
   });
 
@@ -142,8 +142,8 @@ describe("voiceReach over a fixture", () => {
     expect(reachPromptBlock({ reach: [...FIXTURE, sourceOnly] }).split("\n")).toEqual([
       "- chat: read, pr standing, thread in part (thread_after)",
       "- store: query",
-      "The corpus (store query, hours behind) holds the history of chat, diary. The other 3 of the 8 verbs only a " +
-        "seat runs. Run talk capabilities <noun> for a noun's verbs and why before saying you cannot; never guess a " +
+      "The corpus (store query, hours behind) holds the history of chat, diary. The other 3 of 8 verbs only a " +
+        "seat runs. Run talk capabilities <noun> for its verbs and why before saying you cannot; never guess a " +
         "verb name.",
     ]);
   });
@@ -151,7 +151,7 @@ describe("voiceReach over a fixture", () => {
   it("leaves the corpus sentence out when no noun is a source", () => {
     const noSources = FIXTURE.map((noun) => ({ ...noun, corpus: [] }));
     expect(reachPromptBlock({ reach: noSources }).split("\n").at(-1)).toBe(
-      "The other 3 of the 8 verbs only a seat runs. Run talk capabilities <noun> for a noun's verbs and why before " +
+      "The other 3 of 8 verbs only a seat runs. Run talk capabilities <noun> for its verbs and why before " +
         "saying you cannot; never guess a verb name.",
     );
   });
