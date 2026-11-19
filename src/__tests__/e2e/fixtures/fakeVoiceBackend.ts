@@ -220,11 +220,12 @@ async function fulfilQuietly({ route, body }: { route: Route; body: string }): P
 }
 
 /**
- * Hand every page in the context the smallest desktop bridge the voice page accepts, as the overlay.
+ * Hand every page in the context the smallest desktop bridge the voice page accepts, as the overlay. The capture
+ * walk of the Messenger's sent bubble uses it too, since outside the shell's overlay window `/voice` draws nothing.
  *
  * @param context the test's browser context
  */
-async function installBridge({ context }: { context: BrowserContext }): Promise<void> {
+export async function installBridge({ context }: { context: BrowserContext }): Promise<void> {
   await context.addInitScript(() => {
     const ignore = (): void => undefined;
     const unsubscribe = (): (() => void) => ignore;

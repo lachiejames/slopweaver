@@ -19,7 +19,9 @@
  *   by with `file_read` (`site/lib/messengerAttachment.ts`), so files can be uploaded to the voice. A file
  *   too large, or not one the voice reads, is refused with the reason, never cut down. A picture pasted into the box,
  *   or a file dropped on it, goes the same way, so a screenshot can be pasted into the voice; a
- *   paste that carries text stays text.
+ *   paste that carries text stays text. Once sent, the owner's bubble draws each file as the tile it had in the box —
+ *   a picture's thumbnail that opens full size, a text file's icon — never its line, which reaches the voice and the
+ *   call file unchanged (`StageTurnWords.tsx`).
  *
  * The draft, the attachment and the reading place live in the widget, so a tray opened over it or a closed card keeps
  * a paste and a picked file, and the conversation reopens — here or on the stage — where the owner was reading

@@ -208,9 +208,10 @@ export function useStageHistoryScroll({ pin, place }: { pin: string; place: Plac
     setTimed((was) => flipped({ id, set: was }));
   };
   // A click anywhere on a bubble is a tap, but for its fold or a code block's copy, each a button of its own, a link in
-  // the voice's rendered reply, and a drag that selected words.
+  // the voice's rendered reply, a file the owner sent (`data-sent-file`, a picture that failed to draw included), and a
+  // drag that selected words.
   const tapBubble = ({ id, event }: { id: string; event: MouseEvent<HTMLLIElement> }): void => {
-    if (event.target instanceof Element && event.target.closest("a, button") !== null) {
+    if (event.target instanceof Element && event.target.closest("a, button, [data-sent-file]") !== null) {
       return;
     }
     const selection = window.getSelection();

@@ -128,8 +128,12 @@ typedInClient.ts`), which finds the one live voice call of the sender's own inst
   line per file after the owner's words (`site/lib/messengerAttachment.ts`), name and path JSON-quoted; the files leave the box only
   once the send goes:
   `[Attached: "notes.md", a text file of 4.0 KB, saved at "<path>". Read it with file_read.]`. The thinking model's prompt tells it to `file_read` that path before it
-  answers, the voice's to hand it off, and the call's kick line says the same. What leaves the machine and when is
-  [the voice boundary](../security/voice-boundary.md)'s.
+  answers, the voice's to hand it off, and the call's kick line says the same. Once sent, the owner's bubble never
+  draws those lines: it draws the words typed, then each file as the tile it had above the box, less the X
+  (`StageTurnWords.tsx`, `site/lib/sentMessengerAttachment.ts`), a picture's thumbnail served back by
+  `/api/talk/attachment/<uuid>/<name>` and opening full size in the console's preview modal; an older call's lines
+  read the same way. Only a run of exact lines at the message's end counts, each naming a path in the store's own
+  shape, so a look-alike typed mid-message, or one naming any other path, stays words. What leaves the machine and when is [the voice boundary](../security/voice-boundary.md)'s.
 
 **Residue.** A turn the owner types into the chair's chat DIRECTLY after a call gets no call-context clause — the chair
 reads `talk unread` as it always has. Whether the realtime voice answers a `user` text item on its own, without the

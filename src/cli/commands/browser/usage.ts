@@ -155,8 +155,8 @@ export const BROWSER_USAGE =
   "                 does not move, which is the end of the document or a scroller that ate the wheel\n" +
   "  --up           scroll only: walk up the page instead of down\n" +
   "  --walk <name>  console-shot only: the registered click-through to photograph (automations-context, or\n" +
-  "                 a card alone: fleet-supervisor-card, fleet-working-now-card); console-shot takes\n" +
-  "                 --out <file.png> too\n" +
+  "                 a card alone: fleet-supervisor-card, fleet-working-now-card,\n" +
+  "                 messenger-sent-attachments); console-shot takes --out <file.png> too\n" +
   "  --json         machine-readable output\n" +
   "  --home <dir>   the state home whose store holds the recorded choice\n" +
   "  `pin` WRITES the launcher a browser leg uses, so that leg cannot land in a profile you did not\n" +
