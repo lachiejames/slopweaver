@@ -447,7 +447,7 @@ describe("switchedOnAutomationsOf", () => {
   it("counts the rows switched on, and not one paused or disabled", () => {
     expect(
       switchedOnAutomationsOf({ automations: [{ switchedOn: true }, { switchedOn: false }, { switchedOn: true }] }),
-    ).toEqual({ count: 2, title: "2 automations switched on; 1 paused or disabled not counted" });
+    ).toEqual({ count: 2, title: "2 automations in this context switched on; 1 paused or disabled not counted" });
   });
 
   it("reads zero when everything is off, and one in the singular", () => {
@@ -455,27 +455,58 @@ describe("switchedOnAutomationsOf", () => {
       switchedOnAutomationsOf({ automations: [{ switchedOn: false }] }),
       switchedOnAutomationsOf({ automations: [{ switchedOn: true }] }),
     ]).toEqual([
-      { count: 0, title: "no automation switched on; 1 paused or disabled not counted" },
-      { count: 1, title: "1 automation switched on; 0 paused or disabled not counted" },
+      { count: 0, title: "no automation in this context switched on; 1 paused or disabled not counted" },
+      { count: 1, title: "1 automation in this context switched on; 0 paused or disabled not counted" },
     ]);
   });
 });
 
 describe("automationsReadingOf", () => {
-  const whole = { automations: [{ switchedOn: true }], issues: [], rejected: [], rosterGap: undefined };
+  const whole = {
+    automations: [{ switchedOn: true, workspace: "self" as const }],
+    issues: [],
+    rejected: [],
+    rosterGap: undefined,
+  };
 
   it("counts the switched-on rows when the page marks nothing short", () => {
-    expect(automationsReadingOf({ view: whole })).toEqual({
-      count: { count: 1, title: "1 automation switched on; 0 paused or disabled not counted" },
+    expect(automationsReadingOf({ context: "slopweaver", view: whole })).toEqual({
+      count: { count: 1, title: "1 automation in this context switched on; 0 paused or disabled not counted" },
       phase: "measured",
     });
   });
 
+  it("counts only the rows the context shows, an unplaced one in the Slopweaver context", () => {
+    const automations = [
+      { switchedOn: true, workspace: "team" as const },
+      { switchedOn: true, workspace: "self" as const },
+      { switchedOn: true, workspace: undefined },
+      { switchedOn: false, workspace: "team" as const },
+    ];
+    const view = { ...whole, automations };
+    expect([
+      automationsReadingOf({ context: "work", view }),
+      automationsReadingOf({ context: "slopweaver", view }),
+    ]).toEqual([
+      {
+        count: { count: 1, title: "1 automation in this context switched on; 1 paused or disabled not counted" },
+        phase: "measured",
+      },
+      {
+        count: { count: 2, title: "2 automations in this context switched on; 0 paused or disabled not counted" },
+        phase: "measured",
+      },
+    ]);
+  });
+
   it("prints no number when the rows did not list, a definition file is not a row, or a store did not read", () => {
     expect([
-      automationsReadingOf({ view: { ...whole, rosterGap: "exit 2" } }),
-      automationsReadingOf({ view: { ...whole, rejected: [{ file: "a.json", why: "no schedule" }] } }),
-      automationsReadingOf({ view: { ...whole, issues: ["the run ledger did not parse"] } }),
+      automationsReadingOf({ context: "slopweaver", view: { ...whole, rosterGap: "exit 2" } }),
+      automationsReadingOf({
+        context: "slopweaver",
+        view: { ...whole, rejected: [{ file: "a.json", why: "no schedule" }] },
+      }),
+      automationsReadingOf({ context: "slopweaver", view: { ...whole, issues: ["the run ledger did not parse"] } }),
     ]).toEqual([
       { phase: "not-measured", why: "the scheduled rows did not read: exit 2" },
       { phase: "not-measured", why: "a.json is not a row: no schedule" },

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { RecipeDefinition } from "../../../../live/automation/definition.js";
+import { unwrap } from "../../../../lib/result.js";
+import { parseRecipeDefinition, type RecipeDefinition } from "../../../../live/automation/definition.js";
 import { buildResyncPolicies, type ResyncPolicy } from "../../../../live/resync/policy.js";
 import {
   aliasedRecipeIds,
@@ -51,7 +52,55 @@ describe("resyncDefinitionFor", () => {
       params: { argv: ["recipe", "resync", "--atlas", "airtable"] },
       recipeId: "resync-atlas-airtable",
       schemaVersion: 1,
+      workspace: "self",
     });
+  });
+});
+
+describe("a resync row states that it is Slopweaver's own work", () => {
+  /** A row exactly as a build that stated no workspace wrote it: the derived row with the key absent. */
+  const unplaced = ({ policy }: { policy: ResyncPolicy }): RecipeDefinition => {
+    const { workspace: _workspace, ...earlier } = resyncDefinitionFor({ policy });
+    return earlier;
+  };
+
+  it("brings an owned row stating no workspace forward to self", () => {
+    const policy = policiesFor({ platforms: ["airtable"] })[0]!;
+    const stored = unplaced({ policy });
+    const plan = planNoneRetired({ existing: [stored], owned: [stored.recipeId], policies: [policy] });
+    expect([plan.changes[0]!.action, plan.changes[0]!.definition!.workspace]).toEqual(["update", "self"]);
+    expect(Object.keys(plan.changes[0]!)).not.toContain("adopts");
+  });
+
+  it("adopts an unowned row that is exactly an earlier build's write, the workspace its one difference", () => {
+    const policy = policiesFor({ platforms: ["airtable"] })[0]!;
+    const stored = unplaced({ policy });
+    const plan = planNoneRetired({ existing: [stored], owned: [], policies: [policy] });
+    expect([plan.changes[0]!.action, plan.changes[0]!.definition!.workspace]).toEqual(["update", "self"]);
+    // The writer re-reads the file under the lock against exactly this before it adopts it.
+    expect(plan.changes[0]!.adopts).toEqual(stored);
+  });
+
+  it("adopts that earlier write when a parse carries its unstated workspace as an undefined key", () => {
+    const policy = policiesFor({ platforms: ["airtable"] })[0]!;
+    const stored: RecipeDefinition = { ...unplaced({ policy }), workspace: undefined };
+    const plan = planNoneRetired({ existing: [stored], owned: [], policies: [policy] });
+    expect(plan.changes[0]!.action).toBe("update");
+  });
+
+  it("still refuses an unowned row stating no workspace that differs in anything else", () => {
+    const policy = policiesFor({ platforms: ["airtable"] })[0]!;
+    const stored = { ...unplaced({ policy }), enabled: false };
+    const plan = planNoneRetired({ existing: [stored], owned: [], policies: [policy] });
+    expect(plan.changes[0]!.action).toBe("conflict");
+    expect(plan.changes[0]!.reason).toContain("somebody else's row");
+  });
+
+  it("still refuses an unowned row placed in team, which an earlier build never wrote", () => {
+    const policy = policiesFor({ platforms: ["airtable"] })[0]!;
+    const stored: RecipeDefinition = { ...resyncDefinitionFor({ policy }), workspace: "team" };
+    const plan = planNoneRetired({ existing: [stored], owned: [], policies: [policy] });
+    expect(plan.changes[0]!.action).toBe("conflict");
   });
 });
 
@@ -277,6 +326,26 @@ describe("planResyncRegistration", () => {
     const existing = policies.map((policy) => resyncDefinitionFor({ policy }));
     const plan = planNoneRetired({ existing, owned: [], policies });
     expect(plan.changes.map((change) => change.action)).toEqual(["unchanged", "unchanged"]);
+  });
+
+  it("ADOPTS an exactly matching row as the store's parser returns it, with its unset optional keys", () => {
+    // Counterexample: the parser sets every optional field a file omits to an undefined key, and the comparison
+    // counted each one, so no real stored row ever matched the derived row it was written from.
+    const policies = policiesFor({ platforms: ["airtable"] });
+    const parsed = unwrap(
+      parseRecipeDefinition({ value: JSON.parse(JSON.stringify(resyncDefinitionFor({ policy: policies[0]! }))) }),
+    );
+    const plan = planNoneRetired({ existing: [parsed], owned: [], policies });
+    expect(plan.changes[0]!.action).toBe("unchanged");
+  });
+
+  it("plans an earlier build's write, as the store's parser returns it, as an adopting update", () => {
+    const policies = policiesFor({ platforms: ["airtable"] });
+    const { workspace: _workspace, ...earlier } = resyncDefinitionFor({ policy: policies[0]! });
+    const parsed = unwrap(parseRecipeDefinition({ value: JSON.parse(JSON.stringify(earlier)) }));
+    const plan = planNoneRetired({ existing: [parsed], owned: [], policies });
+    expect([plan.changes[0]!.action, plan.changes[0]!.definition!.workspace]).toEqual(["update", "self"]);
+    expect(plan.changes[0]!.adopts).toEqual(parsed);
   });
 
   it("refuses to adopt an unowned row differing ONLY in enabled, which the executable comparison misses", () => {

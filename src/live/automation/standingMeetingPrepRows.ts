@@ -32,6 +32,8 @@ export const MEETING_PREP_HOURLY: StandingRow = {
     params: { argv: ["calendar", "prep-due"] },
     recipeId: "meeting-prep-hourly",
     schemaVersion: RECIPE_DEFINITION_SCHEMA_VERSION,
+    // A meeting on the owner's calendar is the owner's work or life, never Slopweaver's engineering.
+    workspace: "team",
   },
   why:
     "nothing else reads the owner's calendar for meetings they will talk in, so without this row they walk into " +

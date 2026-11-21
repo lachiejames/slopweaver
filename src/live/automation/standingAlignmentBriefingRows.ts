@@ -36,6 +36,8 @@ export const ALIGNMENT_BRIEFING_WEEKDAY: StandingRow = {
     params: { argv: ["handover", "currency", "--json"] },
     recipeId: "alignment-briefing-weekday",
     schemaVersion: RECIPE_DEFINITION_SCHEMA_VERSION,
+    // What the owner's manager looks for is the owner's work, never Slopweaver's engineering.
+    workspace: "team",
   },
   why:
     "nothing else joins what the owner's manager will look for, the work held on the owner's permission, the " +

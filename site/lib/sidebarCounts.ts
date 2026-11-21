@@ -6,7 +6,8 @@
  * workstream is complete, never a hundred. Each page's number:
  *
  * - Workstreams: the unfinished ones in the context shown, reaching zero when every one is done.
- * - Automations: the active automations — switched on whenever it next runs; pausing one stops it counting.
+ * - Automations: the active automations in the context shown — switched on whenever it next runs; pausing one stops it
+ *   counting.
  * - Fleet: the active session count — the seats working now.
  * - Alignment: the general-ruling questions not yet answered — the cards that need the owner's call, never the acts
  *   the fleet already did, so the number is one the owner would actually answer.
@@ -32,8 +33,10 @@
  * (`docs/console/alignment.md`).
  */
 import type { AutomationsView } from "../components/live/readAutomations";
+import { automationsInContext } from "./automationWorkspace";
 import { counted, type SidebarCount, type SidebarReading } from "./sidebarCountsBasis";
 import type { WorkContext } from "./workContext";
+import type { Workspace } from "./workspacePlacementBasis";
 import { inContext } from "./workstreamFilter";
 import { isWorkstreamsAbsent, type WorkstreamsReading } from "./workstreamsReading";
 import type { WorkstreamsView } from "./workstreamTiles";
@@ -128,7 +131,8 @@ export const SIDEBAR_ENTRIES = [
     badge: {
       attention: false,
       kind: "count",
-      means: "the automations switched on, whenever they next run. One paused, held or disabled is not counted",
+      means:
+        "the automations in this context switched on, whenever they next run. One paused, held or disabled is not counted",
     },
     glyph: "↻",
     href: "/automations",
@@ -250,9 +254,10 @@ export function unfinishedWorkstreamsReadingOf({
 }
 
 /**
- * The Automations badge: the rows switched on, whenever they next run. Paused by the owner, or disabled, is off.
+ * The Automations badge: the rows in the context shown switched on, whenever they next run. Paused by the owner, or
+ * disabled, is off.
  *
- * @param automations every card the automations document carries, each saying whether it is switched on
+ * @param automations the cards the context shows, each saying whether it is switched on
  * @returns the count and its title
  */
 export function switchedOnAutomationsOf({
@@ -263,23 +268,27 @@ export function switchedOnAutomationsOf({
   const count = automations.filter((one) => one.switchedOn).length;
   const off = automations.length - count;
   const noun = counted({ count, many: "automations", one: "automation" });
-  return { count, title: `${noun} switched on; ${String(off)} paused or disabled not counted` };
+  return { count, title: `${noun} in this context switched on; ${String(off)} paused or disabled not counted` };
 }
 
 /**
  * The Automations badge over the whole document: no number when the page itself marks its counts short (the
  * definitions would not list, a definition file is not a row, or a store it reads did not), since a definition with
- * no card, or a pause in a store that did not read, could be switched on either way.
+ * no card, or a pause in a store that did not read, could be switched on either way. Otherwise only the rows the
+ * context shows are counted, through the page's own placement (`./automationWorkspace.ts`).
  *
  * @param view the automations document, with what it could not read
+ * @param context the context the console shows, whose half alone is counted
  * @returns the count, or why there is no number
  */
 export function automationsReadingOf({
   view,
+  context,
 }: {
   view: Pick<AutomationsView, "issues" | "rejected" | "rosterGap"> & {
-    readonly automations: readonly { readonly switchedOn: boolean }[];
+    readonly automations: readonly { readonly switchedOn: boolean; readonly workspace: Workspace | undefined }[];
   };
+  context: WorkContext;
 }): SidebarReading {
   if (view.rosterGap !== undefined) {
     return { phase: "not-measured", why: `the scheduled rows did not read: ${view.rosterGap}` };
@@ -292,7 +301,8 @@ export function automationsReadingOf({
   if (issue !== undefined) {
     return { phase: "not-measured", why: `a store this page reads did not read: ${issue}` };
   }
-  return { count: switchedOnAutomationsOf({ automations: view.automations }), phase: "measured" };
+  const { shown } = automationsInContext({ automations: view.automations, context });
+  return { count: switchedOnAutomationsOf({ automations: shown.map(({ row }) => row) }), phase: "measured" };
 }
 
 /**

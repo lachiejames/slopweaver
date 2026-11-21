@@ -25,7 +25,7 @@ import { RUN_STORE_URL_ENV } from "../fixtures/consoleSeed.js";
 import { seedFleetCardWalk } from "../fixtures/consoleWalkFleetSeed.js";
 import { seedPullRequestsWalk } from "../fixtures/consoleWalkLandingSeed.js";
 import { seedPrivateTermsListWalk } from "../fixtures/consoleWalkPrivateTermsSeed.js";
-import { seedAutomationsWalk, type WalkSeedTarget } from "../fixtures/consoleWalkSeeds.js";
+import { seedAutomationsContextWalk, seedAutomationsWalk, type WalkSeedTarget } from "../fixtures/consoleWalkSeeds.js";
 import { expect, LIVE_READ_TIMEOUT_MS, test } from "../fixtures/test.js";
 
 /**
@@ -89,6 +89,9 @@ const STEPS: Readonly<Record<string, ({ page }: { page: Page }) => Promise<void>
  * draws cards in every state rather than its empty one. A walk with no entry opens on the shared seed alone.
  */
 const SEEDS: Readonly<Record<string, ({ target }: { target: WalkSeedTarget }) => void>> = {
+  // The fleet's own automations, so the Slopweaver context the walk switches to draws their cards rather than the
+  // empty schedule the shared seed alone holds.
+  "automations-context": seedAutomationsContextWalk,
   "automations-page": seedAutomationsWalk,
   "automations-page-end": seedAutomationsWalk,
   "fleet-supervisor-card": seedFleetCardWalk,

@@ -120,3 +120,28 @@ export function seedAutomationsWalk({ target }: { target: WalkSeedTarget }): voi
     );
   }
 }
+
+/**
+ * Seed the Automations context click-through: every standing row an install declares, which states its context, and
+ * one run finished ok so a card reads healthy. No run fails here: a failed run's fix row prints a repair command naming
+ * the walk's throwaway home, a machine path no capture may carry, and a context switch needs no broken card to show.
+ *
+ * @param target the worker's home and the run's store
+ */
+export function seedAutomationsContextWalk({ target }: { target: WalkSeedTarget }): void {
+  // Exits 1 on a home that declares no main checkout, exactly as above; the read-back decides.
+  runVerb({ args: ["automation", "register-standing"], target });
+  const ok = claimRow({ recipeId: "worktree-prune", target });
+  runVerb({
+    args: ["automation", "claim", "worktree-prune", "--release", "--exit-code", "0", "--claim-id", ok],
+    target,
+  });
+  const status = runVerb({ args: ["automation", "status", "--json"], target });
+  const read = AutomationStatusHealths.parse(safeJsonParse({ label: "automation status --json", text: status.stdout }));
+  const prune = read.cards.find((card) => card.recipeId === "worktree-prune");
+  if (prune?.health !== "healthy") {
+    throw new Error(
+      `the Automations context seed set out to draw worktree-prune=healthy and read ${String(prune?.health)}`,
+    );
+  }
+}

@@ -13,7 +13,7 @@ describe("relayRegisterArgv", () => {
       home: "/h",
       priority: "p1",
       repo: undefined,
-      workspace: { because: "the owner said it on the self console, over no card", workspace: "self" },
+      workspace: { because: "the owner's words answer ask:a-fleet-card, which is placed in self", workspace: "self" },
     });
     expect(argv).toEqual([
       "node",
@@ -32,7 +32,7 @@ describe("relayRegisterArgv", () => {
       "--workspace",
       "self",
       "--workspace-because",
-      "the owner said it on the self console, over no card",
+      "the owner's words answer ask:a-fleet-card, which is placed in self",
       "--dir",
       "/board",
       "--home",

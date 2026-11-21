@@ -76,6 +76,7 @@ import {
 } from "./rowKind.js";
 import { withRowProblems } from "./rowProblems.js";
 import { type Workspace, workspaceField } from "./workspace.js";
+import { workspaceBecauseField } from "./workspaceJudgement.js";
 
 /** The one `priorityFrom:` value there is: the `priority:` beside it is the kind default a backfill wrote down. */
 export const PRIORITY_FROM_DEFAULT = "default";
@@ -336,6 +337,12 @@ export interface HandoverDoc extends DocExamples, DocSettlement, DocShot, DocTru
    * Never read off {@link HandoverDoc.repo}, which is only where the session runs. Absent when the doc states none.
    */
   readonly workspace?: Workspace;
+  /**
+   * `workspaceBecause:` — the one line its writer gave for {@link HandoverDoc.workspace}, as written. Absent when the
+   * doc carries none; read by `handover start` to tell a seat whose row was placed by the view rather than by what the
+   * work is for to state it (`./workspaceJudgement.ts`).
+   */
+  readonly workspaceBecause?: string;
   /** A `workspace:` line naming no workspace, as written — a doc problem the board still publishes the row beside. */
   readonly workspaceUnread?: string;
   /** The alias spelling a `workspace:` line carries, beside the workspace it reads as — `set-workspace` rewrites it. */
@@ -629,6 +636,7 @@ export function parseHandoverDoc({ text, path }: { text: string; path: string })
       declared: named({ key: "workspace" }),
       twice: flat.problems.includes(duplicateKeyProblem({ key: "workspace" })),
     }),
+    ...workspaceBecauseField({ declared: named({ key: "workspaceBecause" }) }),
   };
   return withRowProblems({ doc, named });
 }

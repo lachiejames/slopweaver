@@ -9,8 +9,11 @@ export const SET_WORKSPACE_USAGE =
   "States whose work a board row is, which the console's workspace selector reads. `repo:` cannot say it:\n" +
   "that is only the checkout a seat runs in, and every fleet session runs in Slopweaver's.\n" +
   "\n" +
-  "  --workspace  team (the work reaches a colleague or a company repository) or self (this instance's own\n" +
-  "               engineering). The work's destination decides, never that the fleet produced the card\n" +
+  "  --workspace  team (the organisation's work: it reaches a person or a company repository; for an\n" +
+  "               organisation that is one person, their own life and work outside Slopweaver — mail,\n" +
+  "               calendar, money, the people who write to them) or self (Slopweaver's own engineering: its\n" +
+  "               code, fleet and store). What the work is for decides, never that the fleet produced the\n" +
+  "               card or the console it was said on\n" +
   "  --because    why, in one line — written beside it as workspaceBecause:, so the row carries its reason\n" +
   "  --respell    instead of slugs: rewrite every row whose workspace: line still spells an old word into the\n" +
   "               role it reads as, keeping its workspaceBecause:. A board with none writes nothing\n" +

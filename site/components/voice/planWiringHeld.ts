@@ -49,8 +49,8 @@ export async function claimOnHeld({
  *
  * @param transcript the call's written record
  * @param call the call's id in that record
- * @param openNow the key of the card open as a stretch is heard, whether the voice opened it, which its line carries,
- *   and the console the owner is on, which a relay over no card is placed by
+ * @param openNow the key of the card open as a stretch is heard, and whether the voice opened it, which its line
+ *   carries
  * @param setSegments the shown segments' setter
  * @param kept how many shown segments are kept
  * @returns the shower
@@ -69,11 +69,11 @@ export function speechShower({
   kept: number;
 }): (input: { speech: Segment; final: boolean }) => void {
   return ({ speech, final }) => {
-    const { open, openBy, context } = openNow();
+    const { open, openBy } = openNow();
     if (final) {
-      transcript.spoke({ call, context, open, openBy, speech });
+      transcript.spoke({ call, open, openBy, speech });
     } else {
-      transcript.speaking({ call, context, open, openBy, speech });
+      transcript.speaking({ call, open, openBy, speech });
     }
     // The shown segment keeps whether its turn is done, so the history can draw a turn still being said.
     setSegments((held) => withHeardSegment({ heard: shownSegmentOf({ call, final, speech }), held, kept }));

@@ -19,6 +19,15 @@ of the counts and cards: a card appears when an automation is added to the sched
 Settings on Models, while no plan is connected. A schedule that did not read stays a staleness mark, never that empty state, and an empty schedule
 kept over a failed or refreshing read says so in a plain line rather than printing zeros.
 
+**The context you are looking at decides which automations are drawn.** Each automation is drawn in the one context
+its definition's `workspace` names: `team` in your work context, `self` in the Slopweaver one. The fleet's own rows,
+resyncs included, state `self`. A registered team repository's rows state `team`, and so does every automation that
+serves your work or life: the alignment and Linear briefings, meeting prep, owed replies and the thread chase. A line under the counts says how
+many the other context holds, and every count above the cards counts only what this context draws. An automation whose
+definition states no workspace is drawn in the Slopweaver context, marked as a finding, the same way an unplaced
+Queue card is ([workspace views](/docs/console/queue)). Its kind, its command and the verb it runs are never read to
+guess one: they say what an automation does, not what it is for.
+
 Each collapsed card carries a **health chip**, the automation's plain name (never its id), what it is for — or, when
 broken, why — and on the right how long it usually takes, how many of its recent runs worked, and when it last broke
 (`usually 4m · 9/10 worked · last broke 3.0d ago`). The order is **failed, stuck, stopped, waiting, running, paused,
@@ -124,6 +133,7 @@ beside a steer without claiming the steer caused it.
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The cards                      | every file under `live/recipe/definitions/`, read in the lifted view; a file that will not parse is listed by name, never a card; a row `automation retire` took off this install has no file, so no card                                                                                                                                                                         |
 | Health                         | first that applies: your own hold (paused); a standing failure hold (failed); a blocker or deferral (waiting); the scheduler's verdict on the newest firing — cooling, exhausted, retry or dead (failed); its abandoned verdict, or a running sync quiet past the stall mark (stuck); `silentRows` (stopped); a held firing or a running sync (running). A lifted hold is no hold |
+| Context                        | the definition's own `workspace`, through the shared placement rule (`site/lib/automationWorkspace.ts`); none stated is a finding drawn in the Slopweaver context                                                                                                                                                                                                                 |
 | Name · what it is for          | the row's kind and argv — a resync's `--source` or `--atlas` (the atlas descriptor's own question), an investigation's question — never its id (`src/automations/purpose.ts`)                                                                                                                                                                                                     |
 | The five answers               | the hold and its fix row's stage, the resync blocker or sign-in wall, the firings by when they SETTLED, the newest failed sync run's first error, the supervisor's tick ledger for a stopped row, and the row's purpose (`src/automations/brokenAccount.ts`, `brokenWhy.ts`)                                                                                                      |
 | How long · how often           | the slot ledger's firings: run start (or take, for a row run here) to settle over the ten most recently settled timed successes; the ten most recently settled firings for the rate (`src/automations/runStats.ts`)                                                                                                                                                               |

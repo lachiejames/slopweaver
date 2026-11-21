@@ -103,6 +103,7 @@ describe("GENERIC_STANDING_ROWS", () => {
       params: { argv: ["slack", "awaiting", "--write"] },
       recipeId: "thread-chase-daily",
       schemaVersion: RECIPE_DEFINITION_SCHEMA_VERSION,
+      workspace: "team",
     });
   });
 
@@ -167,6 +168,7 @@ describe("GENERIC_STANDING_ROWS", () => {
       params: { argv: ["calendar", "prep-due"] },
       recipeId: "meeting-prep-hourly",
       schemaVersion: RECIPE_DEFINITION_SCHEMA_VERSION,
+      workspace: "team",
     });
     expect(unwrap(planVerbRun({ definition: MEETING_PREP_HOURLY.definition })).verbEffect).toBe("local-state");
     const drifted = planVerbRun({
@@ -188,6 +190,7 @@ describe("GENERIC_STANDING_ROWS", () => {
       params: { argv: ["cycle", "reconcile", "--verify", "--write"] },
       recipeId: "linear-briefing-daily",
       schemaVersion: RECIPE_DEFINITION_SCHEMA_VERSION,
+      workspace: "team",
     });
   });
 
@@ -215,6 +218,7 @@ describe("GENERIC_STANDING_ROWS", () => {
       params: { argv: ["handover", "currency", "--json"] },
       recipeId: "alignment-briefing-weekday",
       schemaVersion: RECIPE_DEFINITION_SCHEMA_VERSION,
+      workspace: "team",
     });
   });
 
@@ -438,7 +442,7 @@ describe("absentStandingRowLine", () => {
       recipeId: "slack-owed-daily",
       schemaVersion: RECIPE_DEFINITION_SCHEMA_VERSION,
     };
-    expect(SLACK_OWED_DAILY.definition).toEqual(declared);
+    expect(SLACK_OWED_DAILY.definition).toEqual({ ...declared, workspace: "team" });
     // The verb-run row an install already holds is brought forward, never left running unseated beside this one.
     expect(SLACK_OWED_DAILY.supersedes).toEqual([{ ...declared, kind: VERB_RUN_KIND }]);
   });

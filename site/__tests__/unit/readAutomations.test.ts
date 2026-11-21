@@ -123,6 +123,7 @@ const card = {
     readings: [{ atIso: "2026-10-02T00:00:00.000Z", bytes: 12, file: "r.json", producer: "atlas" }],
   },
   recipeId: "resync-corpus-linear",
+  workspace: "self",
   steering: {
     key: "recipe:resync-corpus-linear",
     keyRefusal: null,
@@ -244,6 +245,22 @@ describe("readAutomations", () => {
       readAutomations({ ...document, cards: [{ ...card, switchedOn: 1 }] }),
       readAutomations({ ...document, cards: [{ ...card, switchedOn: null }] }),
     ]).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
+  it("reads the workspace the definition states, a null one as stating none", () => {
+    expect([
+      readAutomations(document)!.automations[0].workspace,
+      readAutomations({ ...document, cards: [{ ...card, workspace: "team" }] })!.automations[0].workspace,
+      readAutomations({ ...document, cards: [{ ...card, workspace: null }] })!.automations[0].workspace,
+    ]).toEqual(["self", "team", undefined]);
+  });
+
+  it("refuses a card that omits its workspace or names neither, rather than drawing it as a finding", () => {
+    const { workspace: _workspace, ...unsaid } = card;
+    expect([
+      readAutomations({ ...document, cards: [unsaid] }),
+      readAutomations({ ...document, cards: [{ ...card, workspace: "work" }] }),
+    ]).toEqual([undefined, undefined]);
   });
 
   it("refuses a nullable field carrying the wrong type", () => {

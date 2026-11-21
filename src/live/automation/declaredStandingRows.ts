@@ -2,6 +2,7 @@
  * The ONE place a home's declared standing rows are resolved: every generic row (`./standingRows.ts`), this install's
  * own-repository rows when its checkout resolves one (`./ownRepository.ts`), then each registered team repository's
  * rows (`./teamStandingRows.ts`) in repository order, minus every row this install RETIRED (`./retirementStore.ts`).
+ * Each row states the workspace its work is for as it is composed here (`./standingRow.ts` § `placedStandingRows`).
  *
  * `automation due` and `automation register-standing` both resolve through {@link standingRowsFor}, so the
  * report and its answer can never disagree about what is declared. The pure consumers — absence and
@@ -17,7 +18,7 @@ import {
   BUMP_FIX_OWN_RECIPE_ID,
   ownRepositoryStandingRows,
 } from "./standingOwnRepositoryRows.js";
-import type { StandingRow } from "./standingRow.js";
+import { placedStandingRows, type StandingRow } from "./standingRow.js";
 import { GENERIC_STANDING_ROWS } from "./standingRows.js";
 import {
   readTeamRepositories,
@@ -69,15 +70,19 @@ export function standingRowsFor({
   readonly retiredIds?: ReadonlySet<string>;
 }): Result<DeclaredStandingRows, TeamRepositoryStoreError> {
   const sorted = teamRepositories.toSorted((left, right) => left.repository.localeCompare(right.repository));
-  const ownRows = ownRepository.kind === "resolved" ? ownRepositoryStandingRows(ownRepository) : [];
-  const buildRows = [...GENERIC_STANDING_ROWS, ...ownRows];
+  // The generic and own-repository rows are the fleet's own work, so `self`; a team repository's rows are `team`.
+  const ownRows =
+    ownRepository.kind === "resolved"
+      ? placedStandingRows({ rows: ownRepositoryStandingRows(ownRepository), workspace: "self" })
+      : [];
+  const buildRows = [...placedStandingRows({ rows: GENERIC_STANDING_ROWS, workspace: "self" }), ...ownRows];
   // The own-repository ids are reserved whether or not they resolved, so a team repository named `slopweaver` on an
   // unresolved home cannot declare one of them through the team template.
   const buildIds = [...GENERIC_STANDING_ROWS.map((row) => row.definition.recipeId), ...OWN_REPOSITORY_RECIPE_IDS];
   const owner = new Map<string, string>(buildIds.map((recipeId) => [recipeId, "the generic standing rows"]));
   const universe: StandingRow[] = [...buildRows];
   for (const registration of sorted) {
-    for (const row of teamStandingRows(registration)) {
+    for (const row of placedStandingRows({ rows: teamStandingRows(registration), workspace: "team" })) {
       const recipeId = row.definition.recipeId;
       const earlier = owner.get(recipeId);
       if (earlier !== undefined) {

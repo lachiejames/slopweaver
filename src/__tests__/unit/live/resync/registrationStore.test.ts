@@ -9,7 +9,11 @@ import { parseRecipeDefinition } from "../../../../live/automation/definition.js
 import { writeAutomationRetirements } from "../../../../live/automation/retirementStore.js";
 import { readOwnedResyncIds, writeOwnedResyncIds } from "../../../../live/resync/ownershipRecord.js";
 import { buildResyncPolicies } from "../../../../live/resync/policy.js";
-import { type RegistrationPlan, resyncDefinitionFor } from "../../../../live/resync/registrationPlan.js";
+import {
+  planResyncRegistration,
+  type RegistrationPlan,
+  resyncDefinitionFor,
+} from "../../../../live/resync/registrationPlan.js";
 import { applyResyncRegistration } from "../../../../live/resync/registrationStore.js";
 import { stateHomePaths } from "../../../../stateHome.js";
 
@@ -478,6 +482,58 @@ describe("applyResyncRegistration, against the ownership record read under the l
     ]);
     expect(readOwnedResyncIds({ ownedPath: box.ownedPath })).toEqual([]);
     expect(readFileSync(box.file, "utf8")).toBe(edited);
+  });
+
+  /** The row an earlier build wrote before rows stated a workspace: the derived row with the key absent. */
+  const earlierBuildText = (): string => {
+    const { workspace: _workspace, ...earlier } = resyncDefinitionFor({ policy: airtable });
+    return JSON.stringify(earlier);
+  };
+
+  /** Plan over what the store holds now, exactly as the registrar does, with nothing owned or retired. */
+  const planOverStore = ({ text }: { text: string }): RegistrationPlan =>
+    planResyncRegistration({
+      existing: [unwrap(parseRecipeDefinition({ value: JSON.parse(text) as unknown }))],
+      owned: [],
+      policies: [airtable],
+      retiredIds: new Set<string>(),
+    });
+
+  it("brings an unowned earlier-build row forward to its workspace, and records it as owned", () => {
+    // The plan makes this row an update; a writer refusing every update the ownership record does not name would
+    // never bring the earlier row forward.
+    const box = sandbox();
+    unwrap(applyResyncRegistration({ ...box, plan: emptyPlan }));
+    seed({ contents: earlierBuildText(), definitionsDir: box.definitionsDir, file: box.file });
+
+    const applied = unwrap(applyResyncRegistration({ ...box, plan: planOverStore({ text: earlierBuildText() }) }));
+
+    expect(applied.updated).toEqual(["resync-atlas-airtable"]);
+    expect(applied.refused).toEqual([]);
+    expect(
+      unwrap(parseRecipeDefinition({ value: JSON.parse(readFileSync(box.file, "utf8")) as unknown })).workspace,
+    ).toBe("self");
+    expect(readOwnedResyncIds({ ownedPath: box.ownedPath })).toEqual(["resync-atlas-airtable"]);
+  });
+
+  it("leaves an earlier-build row edited between the plan and the lock as it stands, unowned", () => {
+    const box = sandbox();
+    unwrap(applyResyncRegistration({ ...box, plan: emptyPlan }));
+    const plan = planOverStore({ text: earlierBuildText() });
+    const edited = JSON.stringify({ ...(JSON.parse(earlierBuildText()) as object), enabled: false });
+    seed({ contents: edited, definitionsDir: box.definitionsDir, file: box.file });
+
+    const applied = unwrap(applyResyncRegistration({ ...box, plan }));
+
+    expect(applied.updated).toEqual([]);
+    expect(applied.refused).toEqual([
+      {
+        reason: "changed since the plan read it as an earlier build's own write, so it was left as it is",
+        recipeId: "resync-atlas-airtable",
+      },
+    ]);
+    expect(readFileSync(box.file, "utf8")).toBe(edited);
+    expect(readOwnedResyncIds({ ownedPath: box.ownedPath })).toEqual([]);
   });
 
   it("records no ownership for an unchanged row the plan read as owned whose ownership was released since", () => {

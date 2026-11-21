@@ -182,6 +182,7 @@ describe("the daily recipe row", () => {
       parseRecipeDefinition({ value: backupRecipeDefinition({ cadence: DEFAULT_BACKUP_CADENCE }) }),
     );
     expect(definition.recipeId).toBe(BACKUP_RECIPE_ID);
+    expect(definition.workspace).toBe("self");
     const plan = unwrap(planVerbRun({ definition }));
     expect(plan.noun).toBe("store");
     expect(plan.verb).toBe("backup");
@@ -221,6 +222,7 @@ describe("the hourly sweep row", () => {
   it("is a verb-run row the executor routes to store backup --sweep-only, at half past, skipping missed hours", () => {
     const definition = unwrap(parseRecipeDefinition({ value: backupSweepRecipeDefinition() }));
     expect(definition.recipeId).toBe(BACKUP_SWEEP_RECIPE_ID);
+    expect(definition.workspace).toBe("self");
     expect(definition.cadence).toBe("30 * * * *");
     expect(definition.onMissed).toBe("skip");
     const plan = unwrap(planVerbRun({ definition }));

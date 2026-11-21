@@ -1,5 +1,3 @@
-// The supersedes cases went out with the predecessor shapes they held.
-// deleted-with-code: EARLIER_HOLD_REASON
 import { describe, expect, it } from "vitest";
 
 import { unwrap } from "../../../../lib/result.js";
@@ -9,6 +7,7 @@ import { runShapeForKind } from "../../../../live/automation/definitionShape.js"
 import { ERROR_TRACKING_BATCH_KIND } from "../../../../live/automation/kinds.js";
 import type { OwnRepositoryDeclaration } from "../../../../live/automation/ownRepository.js";
 import { standingErrorTrackingRow } from "../../../../live/automation/standingErrorTrackingRows.js";
+import { placedStandingRows } from "../../../../live/automation/standingRow.js";
 import { GENERIC_STANDING_ROWS } from "../../../../live/automation/standingRows.js";
 import { teamRepositoryName, teamStandingRows } from "../../../../live/automation/teamStandingRows.js";
 import { CheckoutNameErrors } from "../../../../live/checkout/checkoutForRepo.js";
@@ -99,7 +98,7 @@ const RESOLVED: OwnRepositoryDeclaration = {
 describe("standingRowsFor", () => {
   it("declares exactly the generic rows, and neither own-repository row, when none resolved", () => {
     const declared = unwrap(standingRowsFor({ ownRepository: UNRESOLVED, teamRepositories: [] }));
-    expect(declared.rows).toEqual(GENERIC_STANDING_ROWS);
+    expect(declared.rows).toEqual(placedStandingRows({ rows: GENERIC_STANDING_ROWS, workspace: "self" }));
     expect(declared.ownRepositoryRows).toEqual([]);
     expect(declared.teamRepositoryCount).toBe(0);
   });
@@ -110,10 +109,53 @@ describe("standingRowsFor", () => {
       ["github", "bump-drive", "--repo", "acme/slopweaver"],
       ["github", "bump-drive", "--repo", "acme/slopweaver", "--dry-run"],
     ]);
-    expect(declared.ownRepositoryRows.flatMap((row) => row.supersedes!.map((shape) => shape.params["argv"]))).toEqual([
-      ["github", "bump-drive", "--repo", "old/slopweaver"],
-      ["github", "bump-drive", "--repo", "old/slopweaver", "--dry-run"],
+    // Each row's first earlier shape is its own unplaced one, then the earlier address unplaced and placed.
+    expect(
+      declared.ownRepositoryRows.map((row) => row.supersedes!.map((shape) => [shape.params["argv"], shape.workspace])),
+    ).toEqual([
+      [
+        [["github", "bump-drive", "--repo", "acme/slopweaver"], undefined],
+        [["github", "bump-drive", "--repo", "old/slopweaver"], undefined],
+        [["github", "bump-drive", "--repo", "old/slopweaver"], "self"],
+      ],
+      [
+        [["github", "bump-drive", "--repo", "acme/slopweaver", "--dry-run"], undefined],
+        [["github", "bump-drive", "--repo", "old/slopweaver", "--dry-run"], undefined],
+        [["github", "bump-drive", "--repo", "old/slopweaver", "--dry-run"], "self"],
+      ],
     ]);
+  });
+
+  it("places the fleet's own rows in self, and the owner's work and every registered repository's rows in team", () => {
+    const declared = unwrap(standingRowsFor({ ownRepository: RESOLVED, teamRepositories: [ACME] }));
+    const team = new Set([
+      ...teamStandingRows(ACME).map((row) => row.definition.recipeId),
+      "alignment-briefing-weekday",
+      "linear-briefing-daily",
+      "meeting-prep-hourly",
+      "slack-owed-daily",
+      "thread-chase-daily",
+    ]);
+    expect(declared.rows.length).toBeGreaterThan(0);
+    expect(
+      declared.rows
+        .filter((row) => row.definition.workspace !== (team.has(row.definition.recipeId) ? "team" : "self"))
+        .map((row) => row.definition.recipeId),
+    ).toEqual([]);
+  });
+
+  it("supersedes each row's own unplaced shape, so register-standing brings an untouched row forward", () => {
+    const declared = unwrap(standingRowsFor({ ownRepository: RESOLVED, teamRepositories: [ACME] }));
+    const { workspace: _workspace, ...unplaced } = declared.rows[0]!.definition;
+    expect(declared.rows[0]!.supersedes![0]).toEqual(unplaced);
+  });
+
+  it("keeps the workspace a row's definition states over the roster's, and still supersedes its unplaced shape", () => {
+    const row = teamStandingRows(ACME)[1]!;
+    const stated = { ...row, definition: { ...row.definition, workspace: "team" as const } };
+    const [placed] = placedStandingRows({ rows: [stated], workspace: "self" });
+    expect(placed!.definition).toEqual(stated.definition);
+    expect(placed!.supersedes![0]).toEqual(row.definition);
   });
 
   it("subtracts a retired own-repository row from what it declares and judges, never from the universe", () => {

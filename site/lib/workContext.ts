@@ -38,9 +38,13 @@ export const WORK_CONTEXTS: readonly WorkContext[] = ["work", "slopweaver"];
  */
 export function entryOf({ context, teamLabel }: { context: WorkContext; teamLabel: string }): ContextEntry {
   if (context === "work") {
-    return { id: "work", label: teamLabel, sub: "the organisation's work: its repositories, Slack, Linear and Vanta" };
+    return {
+      id: "work",
+      label: teamLabel,
+      sub: "the organisation's work, and for one person their own life outside Slopweaver: mail, calendar, people",
+    };
   }
-  return { id: "slopweaver", label: "Slopweaver", sub: "this instance's own template repository" };
+  return { id: "slopweaver", label: "Slopweaver", sub: "Slopweaver's own engineering: its code, fleet and store" };
 }
 
 /**

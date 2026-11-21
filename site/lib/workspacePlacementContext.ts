@@ -7,10 +7,11 @@
  * BOTH views, or given the team's mark by a second, separate rule, is that bug.
  *
  * So there is ONE rule for a row no stated fact places, and every surface reads it through
- * {@link workspaceOfPlacement}: it belongs to `self`, this installation's own workspace — a role, never a name — and
- * keeps a mark saying the default placed it. Never both views. The team's work carries an address (a pull request in
- * the organisation's repositories, its Slack, Linear or Vanta) or a statement; a row that carries neither is placed
- * where the owner can see it, marked, and fixed at its source with `handover set-workspace`.
+ * {@link workspaceOfPlacement}: it belongs to `self`, Slopweaver's own engineering — a role, never a name — and keeps
+ * a mark saying the default placed it. Never both views. The team's work (for one person, their own life outside
+ * Slopweaver) carries an address (a pull request in the organisation's repositories, its Slack, Linear or Vanta) or a
+ * statement of what it is for; a row that carries neither is placed where the owner can see it, marked, and fixed at
+ * its source with `handover set-workspace`, which `handover start` asks its seat for.
  */
 
 import type { WorkContext } from "./workContext";

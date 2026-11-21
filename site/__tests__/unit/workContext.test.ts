@@ -150,8 +150,12 @@ describe("uncountedNoteParts", () => {
 describe("the switcher's entries", () => {
   it("lists work first, named by the organisation, then Slopweaver", () => {
     expect(contextEntries({ teamLabel: "Acme" })).toEqual([
-      { id: "work", label: "Acme", sub: "the organisation's work: its repositories, Slack, Linear and Vanta" },
-      { id: "slopweaver", label: "Slopweaver", sub: "this instance's own template repository" },
+      {
+        id: "work",
+        label: "Acme",
+        sub: "the organisation's work, and for one person their own life outside Slopweaver: mail, calendar, people",
+      },
+      { id: "slopweaver", label: "Slopweaver", sub: "Slopweaver's own engineering: its code, fleet and store" },
     ]);
   });
 

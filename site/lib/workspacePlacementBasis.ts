@@ -7,7 +7,8 @@ import type { QuotedRead } from "./quotedReason";
 
 /**
  * The two workspaces a row can belong to, as a record states one (`workspace: team|self`) — ROLES, never names:
- * `team` is the organisation's work, `self` this installation's own. `src/handover/workspace.ts` holds the same two.
+ * `team` is the organisation's work (for one person, their own life outside Slopweaver), `self` Slopweaver's own
+ * engineering. What the work is for decides. `src/handover/workspace.ts` holds the same two.
  */
 export type Workspace = "team" | "self";
 

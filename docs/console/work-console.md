@@ -43,7 +43,8 @@ has a number badge next to it). One registry, `SIDEBAR_ENTRIES` in `site/lib/sid
 entry's decision, and the shell draws only what it decides, so an entry cannot join without one. The Queue's and the
 Pull requests' counts are drawn hot while nonzero; three counts are NEUTRAL, never hot: Workstreams counts the unfinished ones in the context
 shown (zero when every one is done, abandoned or kept here only — it should show zero, not a hundred), Automations
-the ones switched on whenever they next run (the verb's `switchedOn`; the owner's pause or a disabled row stops it counting,
+the ones in the context shown switched on whenever they next run (each placed by its definition's `workspace`,
+`site/lib/automationWorkspace.ts`; the verb's `switchedOn`; the owner's pause or a disabled row stops it counting,
 the fleet's fix hold does not), Fleet the sessions working now (the number the Fleet glance prints, through the same
 function; every badge reads the live channel, so a `?fixture=` page freezes only itself). Alignment carries the general-ruling questions the owner has not answered, never acts (the number that page's head
 prints, 0 when nothing waits), neutral too. Settings and Docs carry no number by design, and each row's hover says why: Settings holds

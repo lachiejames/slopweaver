@@ -1,11 +1,13 @@
 /**
- * The lines `handover start` prints once a run has opened: the doc's summary preview and the self-executing NEXT
- * line. Pure, and apart from `./lifecycle.ts`'s gates and writes, so the recap a session reads is testable
+ * The lines `handover start` prints once a run has opened: the doc's summary preview, the self-executing NEXT
+ * line, and — for a row that does not say what its work is for — the line telling the seat to state it
+ * (`../../../handover/workspaceJudgement.ts`). Pure, and apart from `./lifecycle.ts`'s gates and writes, so the recap a session reads is testable
  * without a journal.
  */
 import type { HandoverDoc } from "../../../handover/doc.js";
 import { type ProbeResult, probeMark } from "../../../handover/probe.js";
 import { isRelayRowAnchor, RELAY_SEAT_FENCE } from "../../../handover/relaySeatFence.js";
+import { workspaceJudgementLine } from "../../../handover/workspaceJudgement.js";
 
 /** How much of a doc's `summary:` `start`'s recap line shows before truncating, in Unicode code points. */
 const START_SUMMARY_PREVIEW_CODE_POINTS = 160;
@@ -66,6 +68,8 @@ export function startOpenedLines({
   // A relay row's doc names paths under the talk turns folder that are the supervisor's, so a seat reads the sentence
   // saying so beside the doc's own path, whether or not the run opens waiting on the owner.
   const fenceLines = isRelayRowAnchor({ anchor: doc.anchor }) ? [`  ${RELAY_SEAT_FENCE}`] : [];
+  const judgement = workspaceJudgementLine({ doc });
+  const judgementLines = judgement === undefined ? [] : [judgement];
   if (inheritedQuestion !== undefined) {
     return [
       `handover start: opened a run for ${doc.slug} on ${branch}, WAITING ON THE OWNER`,
@@ -78,6 +82,7 @@ export function startOpenedLines({
         "re-start is an answer. Do not proceed — the question is:",
       `    ${inheritedQuestion}`,
       `  Record the owner's answer with \`slopweaver handover answer ${doc.slug} --answer "<their words>"\`, or withdraw it if resolved.`,
+      ...judgementLines,
     ];
   }
   return [
@@ -92,5 +97,6 @@ export function startOpenedLines({
     `  NEXT: read the doc at ${doc.path} in full and execute it. 0 probes means probes are unregistered — ` +
       "register real doneWhen probes as soon as the work's shape is known. Never ask the owner what this run " +
       "covers.",
+    ...judgementLines,
   ];
 }

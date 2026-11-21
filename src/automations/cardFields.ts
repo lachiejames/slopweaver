@@ -2,6 +2,7 @@
  * The card fields `./card.ts` reads straight off one store row each — the definition, its newest run stamp, its
  * standing hold and its purpose — split from the fold that composes them, so the fold stays one screen.
  */
+import { unsetFieldAsNull } from "#lib/absent.js";
 import type { RecipeDefinition } from "../live/automation/definition.js";
 import type { RecipeDueVerdict } from "../live/automation/definitionDue.js";
 import type { RecipeDefinitionRun } from "../live/automation/definitionRunStore.js";
@@ -82,7 +83,7 @@ export function definitionFieldsOf({
   verdict: RecipeDueVerdict;
 }): Pick<
   AutomationCard,
-  "cadence" | "destination" | "effect" | "kind" | "recipeId" | "switchedOn" | "syncSource" | "what"
+  "cadence" | "destination" | "effect" | "kind" | "recipeId" | "switchedOn" | "syncSource" | "what" | "workspace"
 > {
   return {
     cadence: definition.cadence,
@@ -93,5 +94,6 @@ export function definitionFieldsOf({
     switchedOn: definition.enabled && verdict.offReason !== "disabled" && hold?.kind !== "owner",
     syncSource: corpusSourceOf({ definition }),
     what: whatOf({ definition }),
+    workspace: unsetFieldAsNull({ key: "workspace", record: definition }),
   };
 }

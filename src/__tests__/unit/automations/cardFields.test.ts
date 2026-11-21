@@ -99,4 +99,22 @@ describe("definitionFieldsOf", () => {
 
     expect([fields.recipeId, fields.cadence, fields.switchedOn]).toEqual([RECIPE, "0 2 * * *", false]);
   });
+
+  it("carries the workspace the definition states, and null for one stating none", () => {
+    const verdict: RecipeDueVerdict = {
+      deferredSlotIso: null,
+      due: false,
+      firingsSinceWatermark: 0,
+      lastRunAtIso: null,
+      line: "",
+      recipeId: RECIPE,
+      slotIso: null,
+      slotsOwedAfterThis: 0,
+      watermarkIso: null,
+    };
+    const placed = definitionFieldsOf({ definition: { ...row(), workspace: "team" }, hold: null, verdict });
+    const unplaced = definitionFieldsOf({ definition: row(), hold: null, verdict });
+
+    expect([placed.workspace, unplaced.workspace]).toEqual(["team", null]);
+  });
 });

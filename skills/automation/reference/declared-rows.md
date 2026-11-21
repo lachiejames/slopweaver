@@ -32,6 +32,13 @@ can carry a real workspace id, an identifier the hygiene gate refuses in a track
 - **A row an earlier build wrote reads `SUPERSEDED`.** `StandingRow.supersedes` lists every definition an
   earlier build declared for that id; a stored row still exactly one of them prints beside the absences, with
   both cadences, and the tally gains `· N DECLARED row(s) SUPERSEDED`.
+- **Every declared row states what its work is for.** `placedStandingRows` (`src/live/automation/standingRow.ts`) gives
+  the generic and own-repository rows `workspace: "self"` and a team repository's `"team"`, keeping each earlier shape so
+  `register-standing` brings an untouched row forward and leaves an edited one alone; resync and backup rows state `self`.
+  A generic row serving the owner's work or life states `team` in its own declaration, which wins: the alignment and
+  Linear briefings, meeting prep, owed replies and the thread chase.
+  The Automations page draws a row in the context its `workspace` names, one stating none in `self` as a marked finding
+  ([workspace views](../../handover/reference/workspace-views.md)).
 - **`slopweaver automation register-standing`** writes back what is absent, and brings a superseded row forward. `--dry-run` reports without writing,
   `--json` for a machine, `--home` for a sandbox, `--repo <owner/name>` to register a team repository first. It
   exits non-zero when a declared row is neither present nor written, the team registry cannot be read or extended,

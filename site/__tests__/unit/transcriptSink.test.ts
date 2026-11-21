@@ -650,7 +650,6 @@ describe("createTranscriptSink", () => {
     await settle();
     expect(posts.flatMap((post) => opens({ wire: post.wire }))).toEqual(["s-1@ask:second"]);
     expect(sink.heardOver()).toEqual({
-      contexts: [undefined],
       lastOpen: "ask:second",
       opens: ["ask:second"],
       segmentId: "s-1",
@@ -711,7 +710,6 @@ describe("createTranscriptSink", () => {
     sink.speaking({ call: CALL, open: "post:sd-30e3b8b1", speech: { id: "s-1", text: "What is", who: "owner" } });
     sink.spoke({ call: CALL, open: "ask:moved-on", speech: { id: "s-1", text: "What is the reply?", who: "owner" } });
     expect(sink.heardStamp({ segmentId: "s-1" })).toEqual({
-      context: undefined,
       open: "post:sd-30e3b8b1",
       openBy: undefined,
     });
@@ -730,14 +728,12 @@ describe("createTranscriptSink", () => {
     sink.spoke({ call: CALL, open: "pr:16406", speech: { id: "s-2", text: "on it", who: "voice" } });
     sink.spoke({ call: OLD_CALL, open: "ask:first", speech: { id: "s-9", text: "late close", who: "owner" } });
     expect(sink.heardOver()).toEqual({
-      contexts: [undefined],
       lastOpen: "hand:voice-mark-step",
       opens: ["hand:voice-mark-step"],
       segmentId: "s-1",
     });
     sink.spoke({ call: CALL, open: "pr:16406", speech: { id: "s-3", text: "and B", who: "owner" } });
     expect(sink.heardOver()).toEqual({
-      contexts: [undefined],
       lastOpen: "pr:16406",
       opens: ["hand:voice-mark-step", "pr:16406"],
       segmentId: "s-3",
@@ -746,28 +742,12 @@ describe("createTranscriptSink", () => {
     expect(sink.heardOver()).toBe(undefined);
     sink.spoke({ call: CALL, open: "pr:16406", speech: { id: "s-4", text: "then B", who: "owner" } });
     expect(sink.heardOver()).toEqual({
-      contexts: [undefined],
       lastOpen: "pr:16406",
       opens: ["pr:16406"],
       segmentId: "s-4",
     });
     sink.begin({ call: OLD_CALL });
     expect(sink.heardOver()).toBe(undefined);
-  });
-
-  // A segment keeps the console it began on, so a switch before the relay does not move the owner's words.
-  it("stamps each segment with the console the owner was on when it began", () => {
-    const { sink } = harness();
-    sink.begin({ call: CALL });
-    sink.open({ call: CALL, line: OPEN });
-    sink.speaking({ call: CALL, context: "work", open: undefined, speech: { id: "s-1", text: "ship", who: "owner" } });
-    sink.spoke({
-      call: CALL,
-      context: "slopweaver",
-      open: undefined,
-      speech: { id: "s-1", text: "ship it", who: "owner" },
-    });
-    expect(sink.heardOver()).toEqual({ contexts: ["work"], lastOpen: undefined, opens: [undefined], segmentId: "s-1" });
   });
 
   // The voice opened this ask, and the owner's aside over it must not land as a ruling.
@@ -788,7 +768,6 @@ describe("createTranscriptSink", () => {
     });
     sink.spoke({ call: CALL, open: "ask:opened-by-the-owner", speech: { id: "s-2", text: "this one", who: "owner" } });
     expect(sink.heardOver()).toEqual({
-      contexts: [undefined],
       lastOpen: "ask:opened-by-the-owner",
       opens: [ask, "ask:opened-by-the-owner"],
       segmentId: "s-2",

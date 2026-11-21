@@ -137,6 +137,21 @@ describe("parseRecipeDefinition", () => {
     expect(parsed.enabled).toBe(false);
   });
 
+  it("carries the workspace a row states, and leaves it undefined on a row stating none", () => {
+    expect([
+      unwrap(parseRecipeDefinition({ value: row({ workspace: "team" }) })).workspace,
+      unwrap(parseRecipeDefinition({ value: row({ workspace: "self" }) })).workspace,
+      unwrap(parseRecipeDefinition({ value: row() })).workspace,
+    ]).toEqual(["team", "self", undefined]);
+  });
+
+  it("still parses a stored row whose workspace names neither, reading it as stating none", () => {
+    const result = parseRecipeDefinition({ value: row({ workspace: "work" }) });
+
+    expect(result.isOk()).toBe(true);
+    expect(unwrap(result)).toEqual(unwrap(parseRecipeDefinition({ value: row() })));
+  });
+
   it("leaves hold undefined on a row that declares none", () => {
     const parsed = unwrap(parseRecipeDefinition({ value: row() }));
 

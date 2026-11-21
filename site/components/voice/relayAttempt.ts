@@ -39,7 +39,6 @@ import type { GateEntry } from "../../lib/relayGate";
 import type { RelayWorkspace } from "../../lib/relayWorkspace";
 import type { CandidateRulingWire, TalkRelayWire } from "../../lib/talkRelayRequestWire";
 import type { TriageRulingWire } from "../../lib/triageWords";
-import type { WorkContext } from "../../lib/workContext";
 import { acceptRelay } from "./relayAttemptAccept";
 import { attemptRelay, RETRYING_DETAIL, type RelayPosted, relayOutcomeLine, replayPut } from "./relayAttemptPost";
 import type { CheckInVerdict } from "./talkToolRunArgs";
@@ -105,22 +104,21 @@ export interface RelayHandOffSeams {
   readonly turnWindow: { current: TurnWindow };
   /**
    * The relay's lines (`site/lib/heardOver.ts`'s `relayLines`): the card it is about, the card the voice's judgement
-   * may land on, the console the owner's words over no card were said on, and one line recorded.
+   * may land on, and one line recorded.
    */
   readonly lines: {
     readonly about: () => string;
     readonly judgeable: () => string;
-    readonly spokenIn: () => WorkContext | undefined;
     readonly record: (input: { line: RelayLine }) => void;
   };
   /** The transcript's own boundary: what a later relay is about starts again from the owner's next words. */
   readonly relayed: () => void;
   readonly mintTurnId: () => string;
   /**
-   * Whose work words over this card, or said on this console, are — read once at hand-off, the card's placement as
-   * the page's Queue holds it then (`../../lib/relayWorkspace.ts`), or `undefined` for none.
+   * Whose work words over this card are — read once at hand-off, the card's placement as the page's Queue holds it
+   * then (`../../lib/relayWorkspace.ts`), or `undefined` for none, words over no card included.
    */
-  readonly workspace: (input: { about: string; spokenIn: WorkContext | undefined }) => RelayWorkspace | undefined;
+  readonly workspace: (input: { about: string }) => RelayWorkspace | undefined;
   /** Runs a post behind every post queued before it, never awaited by the tool answer. */
   readonly enqueue: (task: () => Promise<void>) => void;
   readonly post: (wire: TalkRelayWire) => Promise<RelayPosted>;
@@ -218,7 +216,6 @@ export function handOffRelay({
   // A check-in or triage key the relay is now about is never also landed a second way.
   const also = alsoAnswers.filter((key) => key !== about);
   const alsoLine = also.length === 0 ? {} : { alsoAnswers: also };
-  const spokenIn = seams.lines.spokenIn();
   if (!seams.live()) {
     return shut({ about, why: "the owner hung up before the relay was sent" });
   }
@@ -241,7 +238,7 @@ export function handOffRelay({
     standing: seams.standing(),
     triageRuling: triage?.ruling,
     turnId: seams.mintTurnId(),
-    workspace: seams.workspace({ about: placedBy, spokenIn }),
+    workspace: seams.workspace({ about: placedBy }),
   });
   if (accepted.kind === "shut") {
     return shut({ about, why: accepted.why });

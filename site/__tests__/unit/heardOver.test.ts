@@ -7,9 +7,7 @@ import {
   relayAboutJudged,
   relayJudgeable,
   relayLines,
-  relaySpokenIn,
 } from "../../lib/heardOver";
-import type { WorkContext } from "../../lib/workContext";
 
 /** Fold a run of transcript events, in order, from nothing heard. */
 function fold({
@@ -19,13 +17,11 @@ function fold({
     segmentId: string;
     who: "owner" | "voice";
     open: string | undefined;
-    context?: WorkContext | undefined;
   }[];
 }): HeardOver | undefined {
   return events.reduce<HeardOver | undefined>(
     (held, event) =>
       heardOverAfter({
-        context: event.context,
         held,
         open: event.open,
         segmentId: event.segmentId,
@@ -87,7 +83,7 @@ describe("which card a relay is about", () => {
       ],
     });
     expect([held, relayAbout({ held, openNow: undefined })]).toEqual([
-      { contexts: [undefined], lastOpen: "pr:16406", opens: ["pr:16406"], segmentId: "s-2" },
+      { lastOpen: "pr:16406", opens: ["pr:16406"], segmentId: "s-2" },
       "pr:16406",
     ]);
   });
@@ -174,7 +170,6 @@ describe("which card the voice's judgement may land on", () => {
       ],
     });
     expect(held).toEqual({
-      contexts: [undefined],
       lastOpen: "ask:second",
       opens: ["ask:first", "ask:second"],
       segmentId: "s-2",
@@ -195,36 +190,11 @@ describe("which card a relay is about once the voice judged the owner's words", 
   });
 });
 
-describe("which console a relay over no card was said on", () => {
-  it("is the console the owner's words began on, not the one the owner switched to before the relay", () => {
-    const held = fold({ events: [{ context: "work", open: undefined, segmentId: "s-1", who: "owner" }] });
-    expect(relaySpokenIn({ held })).toBe("work");
-  });
-
-  it("is none when the owner's words since the last relay began on two consoles", () => {
-    const held = fold({
-      events: [
-        { context: "work", open: undefined, segmentId: "s-1", who: "owner" },
-        { context: "slopweaver", open: undefined, segmentId: "s-2", who: "owner" },
-      ],
-    });
-    expect(relaySpokenIn({ held })).toBe(undefined);
-  });
-
-  it("is none when any of the owner's words began over a card, or on a console the page could not name", () => {
-    const overACard = fold({
-      events: [
-        { context: "work", open: undefined, segmentId: "s-1", who: "owner" },
-        { context: "work", open: "pr:16406", segmentId: "s-2", who: "owner" },
-      ],
-    });
-    const unnamed = fold({ events: [{ context: undefined, open: undefined, segmentId: "s-1", who: "owner" }] });
-    expect([relaySpokenIn({ held: overACard }), relaySpokenIn({ held: unnamed })]).toEqual([undefined, undefined]);
-  });
-
-  // No words means no stamp, and the console at hand-off is not where anything was said.
-  it("is none when the owner has said nothing since the last relay, whatever console the page is on", () => {
-    expect(relaySpokenIn({ held: undefined })).toBe(undefined);
+// A relay is placed by what its words are for, never by the view they were said on (`site/lib/relayWorkspace.ts`).
+describe("what the owner's words over no card keep", () => {
+  it("is the segment and the card alone, with no console the owner was looking at", () => {
+    const held = fold({ events: [{ open: undefined, segmentId: "s-1", who: "owner" }] });
+    expect(held).toEqual({ lastOpen: undefined, opens: [undefined], segmentId: "s-1" });
   });
 });
 

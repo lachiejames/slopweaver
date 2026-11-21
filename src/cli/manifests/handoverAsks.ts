@@ -154,7 +154,8 @@ export const handoverAskManifest: Readonly<Record<string, VerbManifestEntry>> = 
         "set until `handover set-repo` gives it one.\n" +
         "  --tag records typed tags on the new row as it lands, exactly as `handover tag` would; refused beside " +
         "--dir. --new-value acknowledges a value no row carries yet.\n" +
-        "  --workspace states whose work the row is, team (the organisation's) or self (this instance's own), " +
+        "  --workspace states whose work the row is, by what it is for: team (the organisation's; for one person, " +
+        "their own life outside Slopweaver) or self (Slopweaver's own engineering), " +
         "with --workspace-because saying why; " +
         "the console places a row by it, never by --repo, and a row stating none, naming no pull request and " +
         "sending to no Slack destination shows on the self Queue view only, marked placed by default. A verb that registers rows " +
