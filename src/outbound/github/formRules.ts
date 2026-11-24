@@ -289,7 +289,7 @@ function badgeIssues({ body, layout }: { body: PrBody; layout: BodyLayout }): re
 
 /**
  * The slot whose reason the proof hover quotes, so an over-long hover names the field to shorten: the problem's reason
- * when only the solution is a screenshot, else the solution's.
+ * when only the solution is a screenshot, else the solution's. With two reasons, the problem's never reaches the hover.
  */
 function proofHoverSourceOf({ body }: { body: PrBody }): "problemProof" | "solutionProof" {
   const problemQuoted = body.problemProof.kind === "reason" && body.solutionProof.kind === "screenshot";

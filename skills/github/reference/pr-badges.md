@@ -16,8 +16,9 @@ never authored (`src/outbound/github/derive.ts`, `tooltips.ts`); each carries a 
   still `seen` on the day it was observed. A day after the write is refused (`SEEN_DAY`).
 - **`proof`** is computed from the two proof slots, never picked and never red: `problem and solution` and
   `solution only` green, `problem only` and `not run yet` amber, `tests only` grey (nothing on screen changes,
-  `visualProof: nothing-on-screen`). The hover names who ran each screenshot, or quotes the slot's reason; a
-  `tests only` hover is `No screenshots. <reason>`, claiming nothing about the screen the reason does not say.
+  `visualProof: nothing-on-screen`). The hover names who ran each screenshot and quotes at most one reason:
+  none with both screenshots, the solution's whenever the solution has none, the problem's only for `solution only`. A `tests only` hover
+  is `No screenshots. <solution reason>`, claiming nothing about the screen the reason does not say.
 
 ## What each derived phrase claims
 

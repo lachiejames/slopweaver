@@ -70,11 +70,14 @@ characters, plain text.
 - **The problem's seen line** (`what`) is the problem hover after `Seen <day>:`. Lead with what was seen, in words a
   teammate reads without the fleet's vocabulary: "the nightly export was one row short", never a file path or a verb
   name first. A problem nobody can re-observe on demand is still seen, on the day it was observed.
-- **A proof slot's reason is quoted by the proof hover** when that slot has no screenshot, so a proof slot's reason
-  is at most two sentences: why there is no screenshot, then where the proof is instead. The second is optional ("The
-  checks below are the proof."), points at the checks or a linked record, and never names a test or test cases as
-  the proof (`PROOF_IS_TEST_SENTENCE`, below). Each sentence is one fact, and a reader accepts both without opening
-  anything.
+- **The proof hover quotes at most ONE reason**: the solution's whenever the solution has no screenshot, the
+  problem's only when the solution has a screenshot and the problem does not, and none with both screenshots. With
+  no screenshot in either slot, the problem's reason shows under its own slot heading and never in the hover. Write
+  each reason to stand in either place, so a proof slot's reason is at most two sentences: why there is no
+  screenshot, then where the proof is instead. The
+  second is optional ("The checks below are the proof."), points at the checks or a linked record, and never names a
+  test or test cases as the proof (`PROOF_IS_TEST_SENTENCE`, below). Each sentence is one fact, and a reader accepts
+  both without opening anything.
   A result goes in a check and an unrun check under Not checked; a third sentence is refused as
   `PROOF_REASON_SENTENCES` before any review. The reason is judged on whether it is true of the change, never on
   whether a capture should have been gathered: that is the landing grade's question ([pull requests](pull-requests.md)).

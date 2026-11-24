@@ -319,6 +319,19 @@ describe("proofBadgeOf and proofStateOf", () => {
     );
   });
 
+  it("quotes only the solution's reason when neither slot has a screenshot, the problem's staying in its slot", () => {
+    const notRun = { ...TESTS_ONLY_BODY, visualProof: "screen-change" } as const;
+    expect([
+      TESTS_ONLY_BODY.problemProof,
+      proofBadgeOf({ body: TESTS_ONLY_BODY, layout: 2 })._unsafeUnwrap().tooltip,
+      proofBadgeOf({ body: notRun, layout: 2 })._unsafeUnwrap().tooltip,
+    ]).toEqual([
+      { kind: "reason", reason: t({ text: "A refactor with no behaviour change." }) },
+      "No screenshots. The store reads the same before and after, so there is nothing to show.",
+      "Not run for real yet: The store reads the same before and after, so there is nothing to show.",
+    ]);
+  });
+
   it("refuses a reason whose hover runs past the cap, naming the proof badge", () => {
     const body = {
       ...TESTS_ONLY_BODY,

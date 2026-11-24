@@ -121,7 +121,11 @@ export function readNotSeenHover({ text }: { text: string }): ProblemSeen | unde
 /** How a hover names an actor. */
 const ACTOR_WORDS: Readonly<Record<ProofActor, string>> = { agent: "an agent", owner: "the owner" };
 
-/** What the proof hover is built from: who ran each screenshot, and the plain reason for each reason slot. */
+/**
+ * What the proof hover is built from: who ran each screenshot, and the at most ONE reason it quotes. That is none for
+ * `both`, the problem's for `solution-only` and the solution's for every other kind; with no screenshot at all, the
+ * problem's reason stays under its own slot heading and never reaches the hover.
+ */
 export type ProofHoverInput =
   | { readonly kind: "both"; readonly problemBy: ProofActor; readonly solutionBy: ProofActor }
   | { readonly kind: "solution-only"; readonly solutionBy: ProofActor; readonly problemReason: string }
