@@ -6,7 +6,7 @@
  * and otherwise discarded. So a normalisation on ingest was absorbed in silence and became the new
  * baseline. An operator shown exact bytes by `--dry-run` had no way to learn the bytes had changed.
  *
- * MEASURED live against real Linear (issue SECU-66, 3 of 18 lines rewritten on create):
+ * MEASURED live against real Linear (issue ABC-1, 3 of 18 lines rewritten on create):
  *
  *  - every `-` bullet marker is rewritten to `*`;
  *  - a bare autolink `<url>` is expanded to `[url](<url>)` — note the brackets are KEPT, inside the link

@@ -319,9 +319,9 @@ const LEVEL_TOLERANCE = 1e-9;
  * chair route's: a plan the router counts as level with that route. The chair's cadence keeps a chair seated on one
  * of them (`../supervisor/chairCadenceBudget.ts`), so a spawn and its own first close agree on the plan.
  *
- * MEASURED, on one chair: routed to plan-one at 87% of its week, 5.9 points behind its level line against
- * plan-three's 5.6, and told to hand off at its first close, one tick later, when one point of its
- * own draw moved the route to plan-three — a boot of about 167k of context for under a point of balance. Ranking the
+ * Without the band, a chair routed to one plan a fraction of a point behind another is told to hand off at its
+ * first close, one tick later, when its own draw moves the route to the other plan — a whole context boot for
+ * under a point of balance. Ranking the
  * chair's SPAWN off a plan past the alert bar instead was tried and refused on evidence: inside a one-point band it
  * nearly doubled the week simulation's final Fable spread and saved no handoff, and at two points it broke the
  * drifting band. Reproduce the incident:

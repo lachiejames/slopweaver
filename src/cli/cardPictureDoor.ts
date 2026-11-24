@@ -10,7 +10,7 @@
  * ## Composed cards only, MEASURED
  *
  * A card derived by a scheduled job is never asked. Run against the real Knock digest form (four
- * items, tickets `SUP-9145`/`CCCC-1909`/`KK-1770`/`JJJJ-1316`) built through `digestToUpdate`: the derived card
+ * items, tickets `ABC-1`/`ABC-2`/`ABC-3`/`ABC-4`) built through `digestToUpdate`: the derived card
  * names FOUR distinct references and carries `media: []`, because `../live/automation/digestShots.ts` attaches a
  * picture only for a FIRING item. Asking it would stop an unattended daily post on a quiet day, with no
  * session there to answer. So only the `update` form kind — the one where the caller wrote the layout — is

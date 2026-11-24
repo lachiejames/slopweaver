@@ -349,7 +349,7 @@ export interface LiveStateHomePaths {
        *
        * The draft is the one half of a turn's work product that nothing durable ever held. A worker writes
        * its answer to an absolute path of its own choosing and `turn resume --answer` records only that
-       * path — measured on ask `C0SYN000008/1789046247.801199`, the path was a session scratchpad that no
+       * path — measured on ask `C0SYN000008/1700000000.000100`, the path was a session scratchpad that no
        * longer exists, so a turn that died with two reviewer rounds behind it left a draft nobody
        * could ever read again. The verdicts are the other half and they need no directory of their own:
        * `reviews/<key>/` already holds every round's verdict as it is produced, and what was missing there

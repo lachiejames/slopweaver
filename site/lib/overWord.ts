@@ -4,11 +4,10 @@
  * session that accepts every resume while the voice answers none leaves the owner waiting (`RESUME_MS`). Pure, so the
  * judgement is a test over the owner's real words.
  *
- * Measured: the owner asked for a code word, and the voice answered "Let's use 'over' for when you've finished. I'll
- * recognise that". Nothing did: realtime v3 decides when the owner's turn ends, and `thread/realtime/start` has no
- * turn-detection setting, so the voice could not act on a word until the session had already closed the owner's turn.
- * Twelve minutes later the owner ended on "Over", waited, and broke back in because the voice would not answer the
- * code word. Repro:
+ * The voice itself cannot honour a code word it agrees to: realtime v3 decides when the owner's turn ends, and
+ * `thread/realtime/start` has no turn-detection setting, so the voice cannot act on a word until the session has
+ * already closed the owner's turn. An owner who ends on "Over" and waits is left waiting unless the page hears the
+ * word. Repro:
  * `jq -r 'select(.kind=="segment" and .who!="voice") | .atIso[11:19] + " " + .text' $SLOPWEAVER_HOME/talk/calls/<call-id>-*.jsonl`.
  *
  * Only the LAST word counts, and a few phrases where "over" is ordinary speech are not the code word. A miss costs

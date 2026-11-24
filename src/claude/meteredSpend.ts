@@ -6,8 +6,8 @@
  *
  * Every `claude_code.api_request` log event Claude Code exports carries `cost_usd`, `prompt.id` and, for a
  * claude.ai subscription credential, `organization.id`, `user.email` and `user.account_uuid`. A Console
- * credential resolves NONE of the three. Measured over fourteen days, 315,242 events: exactly four
- * lacked `organization.id`, $7.38 in under two minutes — a chair on Fable, after a `/login` onto a Console
+ * credential resolves NONE of the three. Over a fortnight of events, the only ones lacking `organization.id`
+ * were a short metered burst from a chair on Fable, after a `/login` onto a Console
  * organisation. Reproduce:
  * `slopweaver datadog logs 'service:claude-code @event.name:api_request -@organization.id:*' --from 14d`.
  *

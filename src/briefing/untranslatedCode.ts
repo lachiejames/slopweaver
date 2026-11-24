@@ -15,7 +15,7 @@
  *
  * **The families are a closed set, each a shape a person cannot read:**
  *
- * - a team key — a Vanta control or test (`NET-93`), a Linear issue (`RRRR-589`), an incident (`INC-33`). Two parts
+ * - a team key — a Vanta control or test (`NET-93`), a Linear issue (`ABC-1`), an incident (`INC-33`). Two parts
  *   only: a three-part public id (`CVE-2026-47429`) is not one, and an ask that names its finding that way after
  *   saying what it is passes;
  * - an ISO Annex clause, `A.8.22`;

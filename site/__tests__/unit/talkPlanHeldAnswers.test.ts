@@ -232,16 +232,16 @@ describe("releaseTextOf", () => {
     );
   });
 
-  // Measured: a turn's commentary `…8bdc7` re-read the last card's question, the owner's "No, no, don't send it"
-  // closed, and the voice still said `…8bdc7` before the same turn's `…ce4ff` "Do not send it" — the owner hung up 3s
-  // later. Those three arrived in that order, numbered 1, 2 and 3.
+  // A running turn's commentary `…8bdc7` re-reading the last card's question is overtaken by the owner's finished
+  // words refusing it, so only the same turn's answer `…ce4ff` is said. Those three arrive in that order, numbered 1,
+  // 2 and 3.
   it("drops 8bdc7 after the owner's done and speaks only ce4ff when the running turn answers", () => {
     const turnId = "01a16335";
     const restated = {
       commentary: true,
       completedSeq: 1,
       itemId: "8bdc7",
-      text: "Do I send that note to Felix, revise it, or park it?",
+      text: "Do I send that note to Bo Example, revise it, or park it?",
       turnId,
     };
     const doNotSend = {
@@ -261,12 +261,18 @@ describe("releaseTextOf", () => {
     expect(releaseTextOf({ ...base, held: [after], runningTurns: running })).toBe(restated.text);
   });
 
-  // Measured: a turn's `…e28be` and `…3271` arrived 1 and 2, its turn complete, and a newer turn's start arrived 3.
-  // The voice said them anyway, over the card the owner had just ruled on.
+  // A turn's `…e28be` and `…3271` arrive 1 and 2, its turn complete, and a newer turn's start arrives 3: neither is
+  // said over the card the owner has just ruled on.
   it("drops an older turn's answer and commentary once a newer turn started, its own turn complete", () => {
     const old = [
-      { commentary: true, completedSeq: 1, itemId: "e28be", text: "Next is Jasper's question.", turnId: "01a16675" },
-      { commentary: false, completedSeq: 2, itemId: "3271", text: "Which reply to Jasper?", turnId: "01a16675" },
+      {
+        commentary: true,
+        completedSeq: 1,
+        itemId: "e28be",
+        text: "Next is Ada Example's question.",
+        turnId: "01a16675",
+      },
+      { commentary: false, completedSeq: 2, itemId: "3271", text: "Which reply to Ada Example?", turnId: "01a16675" },
     ];
     const newer = { commentary: false, completedSeq: 4, itemId: "f620", text: "Address both?", turnId: "01a1667b" };
     const started = { ...NOT_RUNNING, listed: NONE_LISTED, turnStarts: new Map([["01a1667b", 3]]) };
@@ -276,7 +282,7 @@ describe("releaseTextOf", () => {
     expect(releaseTextOf({ ...started, held: [newer] })).toBe("Address both?");
     // Its own turn's start, delivered after it, overtakes nothing.
     const lateOwnStart = { ...NOT_RUNNING, listed: NONE_LISTED, turnStarts: new Map([["01a16675", 3]]) };
-    expect(releaseTextOf({ ...lateOwnStart, held: old })).toBe("Which reply to Jasper?");
+    expect(releaseTextOf({ ...lateOwnStart, held: old })).toBe("Which reply to Ada Example?");
   });
 
   it("says an owed line once, after the last answer kept, unless the release says a listed turn's own", () => {
@@ -719,12 +725,10 @@ describe("HeldAnswers", () => {
     expect(handed).toEqual([{ answered: ["t-1"], commented: [] }]);
   });
 
-  // Replayed from the owner's bug report's done (the clock's zero): a turn's commentary `…8bdc7` completes at 3.3s as
-  // the voice says "Send it, then.", the owner's "No, no, don't send it" is last transcribed at 6.07s and closes at
-  // 11.76s, and the same turn's answer `…ce4ff` completes at 19.23s. Measured: the voice was handed `…8bdc7` at 11.07s
-  // — five seconds after that delta, "the owner's words went quiet", with them still open — and said it before
-  // `…ce4ff`.
-  it("does not release 8bdc7 at 10:43:19.040 while EbkYIU3za87J399keZGgc is open, then drops it for ce4ff", async () => {
+  // From the clock's zero: a turn's commentary `…8bdc7` completes as the voice talks, the owner's refusal opens and
+  // goes quiet without closing, then closes, and the same turn's answer `…ce4ff` completes after. An utterance still
+  // open holds `…8bdc7` however quiet its last delta, and its worded close drops it for `…ce4ff`.
+  it("does not release 8bdc7 while the owner's utterance is open, then drops it for ce4ff", async () => {
     const { clock, events, finishes, held, opens, spoken, state } = harness();
     const turnId = "01a16335";
     state.running.add(turnId);
@@ -796,10 +800,9 @@ describe("HeldAnswers", () => {
     expect(events.some((event) => event.kind === "held-answer" && event.phase === "dropped")).toBe(false);
   });
 
-  // Replayed from the clock's zero, when the owner's utterance about Jasper's card opened. A turn writes `…e28be` at
-  // 9.695s and `…3271` at 17.761s, both held while the owner talks, and completes. The owner's words start a newer turn
-  // at 311.749s, close at 314.297s, and the voice says "Yep, on it." until 316.701s. Measured: at 319.545s the voice
-  // was handed both, and re-read the card: "That is the one we just did."
+  // From the clock's zero, when the owner's utterance about a card opens: a turn writes `…e28be` and `…3271`, both
+  // held while the owner talks, and completes; the owner's words then start a newer turn and close, and the voice
+  // talks briefly. Neither older message is handed over, so the voice never re-reads the card just ruled on.
   it("drops 01a16675's held e28be and 3271 once 01a1667b started, and speaks only 01a1667b's f620", async () => {
     const { clock, events, finishes, held, opens, spoken, state } = harness();
     const old = "01a16675";
@@ -807,9 +810,9 @@ describe("HeldAnswers", () => {
     state.running.add(old);
     opens({ words: "Hey, I've already got the Slack thread in front of me" });
     clock.advance({ ms: 9_695 });
-    held.hold({ answer: { commentary: true, itemId: "e28be", text: "Next is Jasper's question.", turnId: old } });
+    held.hold({ answer: { commentary: true, itemId: "e28be", text: "Next is Ada Example's question.", turnId: old } });
     clock.advance({ ms: 8_066 });
-    held.hold({ answer: { commentary: false, itemId: "3271", text: "Which reply to Jasper?", turnId: old } });
+    held.hold({ answer: { commentary: false, itemId: "3271", text: "Which reply to Ada Example?", turnId: old } });
     state.running.delete(old);
     clock.advance({ ms: 290_000 });
     opens({ words: " in line with my concerns." });
@@ -832,18 +835,18 @@ describe("HeldAnswers", () => {
       phase: "dropped",
       turnId: old,
     });
-    held.hold({ answer: { commentary: false, itemId: "f620", text: "Address both, or AWS?", turnId: newer } });
+    held.hold({ answer: { commentary: false, itemId: "f620", text: "Address both, or CI?", turnId: newer } });
     state.running.delete(newer);
     await settle();
-    expect(spoken).toEqual(["Address both, or AWS?"]);
+    expect(spoken).toEqual(["Address both, or CI?"]);
   });
 
-  // Measured: a turn's `…f620` (the recut question), held while the voice talked and then while the owner moved on to
-  // the next card, was handed after the owner's words had started the newer turn — the last card's question, again.
+  // A turn's `…f620` (the recut question), held while the voice talks and then while the owner moves on to the next
+  // card, is never handed once the owner's words have started a newer turn: it is the last card's question, again.
   it("drops f620 once 01a1667c started for the next card, and speaks 01a1667c's own answer", async () => {
     const { clock, events, finishes, held, opens, spoken, state } = harness();
     state.voiceAt = clock.nowMs();
-    held.hold({ answer: { commentary: false, itemId: "f620", text: "Address both, or AWS?", turnId: "01a1667b" } });
+    held.hold({ answer: { commentary: false, itemId: "f620", text: "Address both, or CI?", turnId: "01a1667b" } });
     // The voice is still re-reading the last card, transcribed about once a second, until the owner cuts in.
     for (let second = 0; second < 8; second += 1) {
       clock.advance({ ms: 1_000 });

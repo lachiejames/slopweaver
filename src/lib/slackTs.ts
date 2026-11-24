@@ -3,14 +3,14 @@
  *
  * ## Why this is a module rather than three one-liners
  *
- * A Slack `ts` is two things at once — the message's IDENTITY (`1788220579.306599` is what
+ * A Slack `ts` is two things at once — the message's IDENTITY (`1700000000.000100` is what
  * `conversations.replies` and every permalink are keyed on) and the instant it was posted. Reading the
  * second off the first is arithmetic nobody can do in their head, and that is exactly what kept happening:
- * MEASURED, a run hand-converted `1788220579.306599` to an instant 80 minutes later than the true one
+ * MEASURED, a run hand-converted `1700000000.000100` to an instant 80 minutes later than the true one
  * (**80 minutes out**) and the wrong instant then propagated into a board row, two
  * cron schedules, a doc's status summary and two supervisors' deadman deadlines before anything noticed. The
  * announcement those deadlines governed went out 53 minutes late. Reproduce the true value with
- * `slopweaver slack when 1788220579.306599`.
+ * `slopweaver slack when 1700000000.000100`.
  *
  * Three separate copies of this conversion already existed in the tree (`corpus/slack/shape.ts`,
  * `corpus/slack/curated.ts`, `live/listen/recover.ts`), two returning `""` on a bad input and one returning
@@ -93,7 +93,7 @@ export function slackTsFromEpochMs({ ms }: { ms: number }): string {
 }
 
 /**
- * The `ts` a Slack permalink's path segment encodes — `p1788220579306599` → `1788220579.306599`.
+ * The `ts` a Slack permalink's path segment encodes — `p1700000000000100` → `1700000000.000100`.
  *
  * The dot goes back before the LAST SIX digits, because Slack strips it rather than the fraction. Accepts a
  * whole permalink or the bare segment, so a pasted link needs no pre-parsing to be turned into an instant.

@@ -42,9 +42,8 @@ import { mentionRunsIn } from "../../review/prLink.js";
 
 /**
  * How soon after ours the next post must land to be read as the answer, rather than held for the owner's judgement. Two
- * hours, PROVISIONAL: the only two answers measured landed 27 seconds and four minutes after the ask (#C0SYN000001;
- * `slopweaver store around --id C0SYN000001:1791341338.708319` and `--id C0SYN000001:1791348182.111109`),
- * and a wider window only moves a post from "discard" to "hold for the owner", never past them.
+ * hours, PROVISIONAL: the answers measured landed within minutes of the ask (read one with
+ * `slopweaver store around --id <channel>:<ts>`), and a wider window only moves a post from "discard" to "hold for the owner", never past them.
  */
 const ANSWER_WINDOW_MS = 2 * 60 * 60 * 1000;
 

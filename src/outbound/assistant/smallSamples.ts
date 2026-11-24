@@ -19,7 +19,7 @@
  *
  * ```
  * jq -r '.claims[] | select(.text | test("slowest-operations")) | .evidence' \
- *   "$SLOPWEAVER_HOME/live/slack/reviews/C0SYN000015-1788757965.613679/"verdict-superseded-F4E08889-*.json
+ *   "$SLOPWEAVER_HOME/live/slack/reviews/<channel>-<ts>/"verdict-superseded-*.json
  * ```
  *
  * One thread is one data point. The threshold is a constant so the next measurement moves one number.

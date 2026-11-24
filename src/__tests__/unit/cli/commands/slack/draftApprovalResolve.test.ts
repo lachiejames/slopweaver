@@ -221,14 +221,14 @@ describe("recordedApproval", () => {
     const remark: RawWords = {
       ...WHOLE,
       context: { about: `post:${OLD}`, kind: "relay", triageRuling: null },
-      text: "Hm, who's Tobias again?",
+      text: "Hm, who's Cy again?",
     };
 
     const refused = unwrapErr(resolve({ extra: ["--approved", RELAY, "--supersedes", OLD], reads, words: ok(remark) }));
 
     expect(refused).toHaveLength(4);
     expect(refused[0]).toBe(
-      `slopweaver slack draft record blocked because --approved ${RELAY}: the owner said "Hm, who's Tobias again?" with the ` +
+      `slopweaver slack draft record blocked because --approved ${RELAY}: the owner said "Hm, who's Cy again?" with the ` +
         "card open, and the words carry no yes, so an open card is all that ties it to a yes — nothing was recorded. " +
         "Hold it not-owner-yes, or record the yes they give on its card.",
     );

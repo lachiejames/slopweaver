@@ -6,7 +6,7 @@ import { findPrLinkSpans, firstLinkStart, mentionRunsIn } from "../../../review/
 
 /**
  * Build a candidate the way the effectful shell does — spans measured against the authored text itself, so a
- * test can paste a real message verbatim instead of hand-counting offsets and getting them wrong.
+ * test can write a message exactly as Slack carries it instead of hand-counting offsets and getting them wrong.
  */
 function candidateOf({
   text,
@@ -116,7 +116,7 @@ describe("classifyReviewCandidate — the owner's three worked examples", () => 
   });
 });
 
-describe("classifyReviewCandidate — the vetoes, each measured on a real message", () => {
+describe("classifyReviewCandidate — the vetoes, each pinned by a message of the shape it refuses", () => {
   it("refuses the conversation between the owner and their own bot, whoever posted", () => {
     const decision = classifyReviewCandidate({
       candidate: candidateOf({
@@ -142,7 +142,7 @@ describe("classifyReviewCandidate — the vetoes, each measured on a real messag
     const decision = classifyReviewCandidate({
       candidate: candidateOf({
         authorRole: "other-human",
-        text: "i see a few comments from Arlo for this <https://github.com/acme/acme-admin/pull/16378|one> <@U0SYN000001>, thoughts on addressing those before i take a look?",
+        text: "i see a few comments from Cy for this <https://github.com/acme/acme-admin/pull/16378|one> <@U0SYN000001>, thoughts on addressing those before i take a look?",
       }),
     });
     expect(decision.kind).toBe("non-ask");
@@ -263,7 +263,7 @@ describe("classifyReviewCandidate — what it abstains on rather than guessing",
     const decision = classifyReviewCandidate({
       candidate: candidateOf({
         number: 16331,
-        text: "<@U0SYN000004> Speaking of which, pls review my E2E speed boost\n<https://acme.slack.com/archives/C0SYN000002/p1788735639410069>",
+        text: "<@U0SYN000004> Speaking of which, pls review my test cache tidy-up\n<https://acme.slack.com/archives/C0SYN000002/p1700000000000100>",
       }),
     });
     expect(decision.kind).toBe("undecided");
@@ -274,7 +274,7 @@ describe("classifyReviewCandidate — what it abstains on rather than guessing",
     const decision = classifyReviewCandidate({
       candidate: candidateOf({
         number: 16339,
-        text: "<@U0SYN000006> one more if you have the patience: <https://github.com/acme/acme-admin/pull/16339|#16339>. Top of the E2E stack, CI green at 17/17.",
+        text: "<@U0SYN000006> one more if you have a moment: <https://github.com/acme/acme-admin/pull/16339|#16339>. Top of the export stack, CI green at 12/12.",
       }),
     });
     expect(decision.kind).toBe("undecided");
@@ -285,7 +285,7 @@ describe("classifyReviewCandidate — what it abstains on rather than guessing",
     const decision = classifyReviewCandidate({
       candidate: candidateOf({
         number: 16360,
-        text: "<@U0SYN000007> just closing the loop on this, I have a PR up for the 7-day-backtest stuff\n<https://acme.slack.com/archives/C0SYN000002/p1788272454588679>",
+        text: "<@U0SYN000007> just closing the loop on this, I have a PR up for the cache tidy-up stuff\n<https://acme.slack.com/archives/C0SYN000002/p1700000000000100>",
       }),
     });
     expect(decision.kind).toBe("non-ask");
@@ -403,7 +403,7 @@ describe("classifyReviewCandidate — copies that disagree", () => {
 
 describe("classifyReviewCandidate — a request that names its pull request only through a quote", () => {
   const QUOTING =
-    "<@U0SYN000004> Speaking of which, pls review my E2E speed boost\n<https://x.slack.com/archives/C1/p1>";
+    "<@U0SYN000004> Speaking of which, pls review my test cache tidy-up\n<https://x.slack.com/archives/C1/p1>";
 
   it("is the ask, of everybody tagged, when the quoted message links exactly this pull request", () => {
     const decision = classifyReviewCandidate({
@@ -497,12 +497,12 @@ describe("classifyReviewCandidate — a reply that names its pull request only t
 });
 
 describe("classifyReviewCandidate — a thread reply that names a need rather than an act", () => {
-  it("stays undecided on the owner's real explanation of a block", () => {
+  it("stays undecided on an explanation of a block", () => {
     const decision = classifyReviewCandidate({
       candidate: {
         ...candidateOf({
           number: 16331,
-          text: "I've been trying man since August, but stays blocked on <!subteam^S0SYN000012> codeowner tick",
+          text: "I've been trying man since the last release, but stays blocked on <!subteam^S0SYN000012> codeowner tick",
         }),
         threadPrKeys: ["acme/acme-admin#16331"],
       },
@@ -511,7 +511,7 @@ describe("classifyReviewCandidate — a thread reply that names a need rather th
     expect(decision.ruleId).toBe("thread-reply-reports-rather-than-asks");
   });
 
-  it("still certifies the owner's real bump in the same position", () => {
+  it("still certifies a bump in the same position", () => {
     const decision = classifyReviewCandidate({
       candidate: {
         ...candidateOf({ number: 16415, text: "Bumpity bump <@U0SYN000012> :pray:" }),
@@ -528,7 +528,7 @@ describe("classifyReviewCandidate — a need-word anywhere in a thread reply", (
     const decision = classifyReviewCandidate({
       candidate: {
         ...candidateOf({
-          text: "I've been bumping this since August, but stays blocked on <!subteam^S0SYN000012> codeowner tick",
+          text: "I've been bumping this since the last release, but stays blocked on <!subteam^S0SYN000012> codeowner tick",
         }),
         threadPrKeys: ["acme/acme-admin#16378"],
       },
@@ -542,7 +542,7 @@ describe("classifyReviewCandidate — a need named through the group a thread re
     const decision = classifyReviewCandidate({
       candidate: {
         ...candidateOf({
-          text: "I've been bumping this since August, but stays blocked on <!subteam^S0SYN000012|@platform-codeowners>",
+          text: "I've been bumping this since the last release, but stays blocked on <!subteam^S0SYN000012|@platform-codeowners>",
         }),
         threadPrKeys: ["acme/acme-admin#16378"],
       },
@@ -667,7 +667,7 @@ describe("classifyReviewCandidate — an inheriting reply asking in words the le
   it("still certifies ordinary thread banter as a non-ask", () => {
     const decision = classifyReviewCandidate({
       candidate: {
-        ...candidateOf({ text: "<@U9> ha, good thing the other Abel is not in this channel" }),
+        ...candidateOf({ text: "<@U9> ha, good thing the other Bo is not in this channel" }),
         threadPrKeys: ["acme/acme-admin#16378"],
       },
     });
@@ -694,7 +694,7 @@ describe("classifyReviewCandidate — the quote route runs the same gates as the
   it("still certifies two real asks that name their pull request only through a quote", () => {
     const kinds = [
       "<@U0SYN000004> could you pls review this one?",
-      "<@U0SYN000004> Speaking of which, pls review my E2E speed boost",
+      "<@U0SYN000004> Speaking of which, pls review my test cache tidy-up",
     ].map((text) => classifyReviewCandidate({ candidate: { ...candidateOf({ text }), quotedPrKeys: QUOTED } }).kind);
     expect(kinds).toEqual(["ask", "ask"]);
   });

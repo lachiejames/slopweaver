@@ -6,8 +6,8 @@
  *
  * ## The defect it closes
  *
- * The voice opened run `backup-master-password-wraps-the-backup-key`'s card in a call and the owner said "I have
- * saved it". The relay was registered as said over no card and settled against an unrelated row, so the run's
+ * The voice opened a run's card in a call and the owner answered it in a few words ("done, that's
+ * sorted"). The relay was registered as said over no card and settled against an unrelated row, so the run's
  * question stayed open; a reseat parked on it the next day and a hand note asked the owner again. Nothing between the
  * call file and the re-ask read the words. Find the shape in a call record: an owner segment carrying
  * `"open":"ask:<slug>"` stamped after that run's `question` line, with the run still `waiting-on-owner`.
@@ -16,16 +16,16 @@
  *
  * Every utterance `../talk/cardUtterance.ts`'s `closedCardUtterances` finds over `ask:<slug>` begun at or after the
  * question's `askedIso` — VOICE-opened included, judged an answer or not, a greeting included, since only the seat can
- * tell "good morning" from "I saved it" and a seat cannot be watched reading. Each call is read as ENDED, so a stretch
+ * tell "good morning" from "that's sorted" and a seat cannot be watched reading. Each call is read as ENDED, so a stretch
  * still being said or a relay still in flight is listed rather than held back: the gate lists sooner, never later. A
  * call the desktop test instance touched is not the owner's and lists nothing.
  *
  * MEASURED over the real record: for that run's card it lists one utterance of that call, begun under the
  * voice-opened card, so both the next day's park and the hand note would have been refused with it in front of the
- * seat. Repro: `handover park backup-master-password-wraps-the-backup-key` on a home holding that call and journal.
+ * seat. Repro: `handover park <slug>` on a home holding that call and journal.
  *
  * It does NOT see words said over no card or over another card (that is judgement, the voice's), nor the
- * "I have saved it" segment itself, which the page of that day wrote with no `open` stamp. A call file that would not read, or a call
+ * answering segment itself, which the page of that day wrote with no `open` stamp. A call file that would not read, or a call
  * naming the card with a line that would not parse ({@link heldQuestionReadGaps}), refuses as a gap until the seat
  * names it as read by hand, since it may hold exactly the words this gate exists to show.
  *

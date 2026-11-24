@@ -750,9 +750,9 @@ const MARKDOWN_CODE = /```[\s\S]*?```|`[^`\n]*`/g;
  * Text that is ALREADY a link, in every spelling this repository emits or a person types.
  *
  * MEASURED on a live Notion page, and it is the root cause of the broken record table that this
- * whole exclusion exists for. Without it, `[DDDD-839](https://linear.app/acme/issue/DDDD-839)` — an
+ * whole exclusion exists for. Without it, `[ABC-1](https://linear.app/acme/issue/ABC-1)` — an
  * ordinary, correct Linear link — comes out of this pass as
- * `[[DDDD-839](https://…/DDDD-839)](https://…/DDDD-839)`, because the scanner found the ticket key TWICE: once
+ * `[[ABC-1](https://…/ABC-1)](https://…/ABC-1)`, because the scanner found the ticket key TWICE: once
  * as the link's own label, once inside its URL. Notion then renders the nested construct as literal text and
  * the row is broken, while the authored markdown that produced it reads perfectly.
  *
@@ -769,7 +769,7 @@ const MARKDOWN_CODE = /```[\s\S]*?```|`[^`\n]*`/g;
  *    `<https://github.com/acme/acme-admin/pull/<n>|add the Agent CLI package #N>`, the exact PR
  *    mention `slack voice-rules` prescribes, left this pass as a link spliced INSIDE that label. Slack could
  *    not parse the nest and posted literal `<`/`>` around a URL with the label swallowed into it
- *    (`C0SYN000002`/`1790243252.027999`). The arm only guarded a whitespace-free `<https://…>`, so any
+ *    (`C0SYN000002`/`1700000000.000100`). The arm only guarded a whitespace-free `<https://…>`, so any
  *    label with a space in it was unguarded.
  *  - a naked `https://…` run — a URL typed in prose carries path segments that look exactly like ticket keys
  *    and issue numbers, and rewriting one silently changes where the link points. It stops at `<`, `>` and

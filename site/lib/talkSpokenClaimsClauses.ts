@@ -165,10 +165,10 @@ function ownerAct({ tokens, at }: { tokens: readonly Token[]; at: number }): boo
 
 /**
  * Whether a past form at `at` recounts something rather than claiming the console just did it: read off a record,
- * placed in history, or somebody else's act. MEASURED, replaying every call carrying a completed message
- * (the module header): these shapes were 5 of 13 done claims owed, each restating a true thing
- * ("GitHub just now says Theo's fix merged yesterday", "the card says Ada approved them last year"), and none of
- * the inventions — which matters once a claim owed is corrected aloud. Read in the act's own clause only:
+ * placed in history, or somebody else's act. Replaying calls that carry a completed message (the module
+ * header), these shapes are a large share of the done claims owed, each restating a true thing
+ * ("GitHub just now says <person>'s fix merged yesterday", "the card says <person> approved them last year"), and
+ * none of the inventions — which matters once a claim owed is corrected aloud. Read in the act's own clause only:
  * "Yesterday it was still pending, but the message was sent just now" claims a send now. A bare "and" a subject
  * follows bounds it too: "The card says the queue is empty and the message was sent" claims the send.
  *

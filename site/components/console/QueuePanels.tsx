@@ -124,7 +124,7 @@ export function OpenedPanel({
   }
   if (held !== undefined) {
     // A register HOLDS it; the work-context filter is what is hiding it. Saying it was settled or swept
-    // would be a confident lie — measured on `?open=act:1063-open-finding-pr` in the Acme
+    // would be a confident lie — measured on `?open=act:<slug>` in the Acme
     // context, which reported a live slopweaver-repo act as gone.
     return <SwitchingPanel row={held} onClose={opened.close} />;
   }

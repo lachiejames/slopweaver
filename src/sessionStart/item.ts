@@ -6,7 +6,7 @@
  * The V1 console's largest measured failure was rows that read as work and were not actionable. So an item
  * carries **who** asked, **where** it lives, **when** it last moved, **what would count as done**, and
  * **what the thing IS** — and a detector that cannot supply all five drops the candidate rather than
- * rendering a blank cell. "Look into JJJJ-441" is the failure this shape exists to make unrepresentable.
+ * rendering a blank cell. "Look into ABC-1" is the failure this shape exists to make unrepresentable.
  *
  * ## `background` is mandatory because four fields were not enough, measured three times
  *

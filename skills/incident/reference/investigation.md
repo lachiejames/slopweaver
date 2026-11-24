@@ -37,7 +37,7 @@ lists them; it tags nobody — tagging is the post's job, after the owner's yes.
 
 ## Updates
 
-_"You reveal updates as they come"_ (turn EV6MwxU). The first note goes once the channel has been read and there
+Updates are revealed as they come. The first note goes once the channel has been read and there
 is a first reading; each meaningful change — root cause found, impact counted, telemetry clear, a customer
 confirming — re-runs `incident note` with the amended form, which supersedes the open revision. Rereading the
 same evidence is not an update.

@@ -6,7 +6,7 @@ import { scriptedCutIns } from "../../../talk/scriptedCutIns.js";
 
 /** A segment the owner reported, verbatim from a call file. */
 const REPORTED =
-  " Yes, that's it — merge the fix, then send Rosa a short note on what moved and why, so she can push back. Next card is Sorry, this one's slow. I'm writing some of it up. Park this one until its full wording's available?";
+  " Yes, that's it — merge the fix, then send Ada a short note on what moved and why, so she can push back. Next card is Sorry, this one's slow. I'm writing some of it up. Park this one until its full wording's available?";
 
 const segment = (over: Partial<CallSegment>): CallSegment => ({
   atIso: "2026-10-06T11:41:44.809Z",
@@ -74,7 +74,7 @@ describe("cutInOf", () => {
   it("finds the progress line the owner heard cut into an answer, and the words it landed after", () => {
     expect(cutInOf({ text: REPORTED })).toEqual({
       before:
-        "Yes, that's it — merge the fix, then send Rosa a short note on what moved and why, so she can push back. Next card is",
+        "Yes, that's it — merge the fix, then send Ada a short note on what moved and why, so she can push back. Next card is",
       line: "Sorry, this one's slow. I'm writing some of it up.",
     });
   });

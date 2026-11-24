@@ -12,8 +12,8 @@
  *    `[acme](https://www.notion.so/acme)` and `[N](https://…/pull/<n>)` both render as links.
  *
  * The real cause was this repository's own bare-reference linkifier rewriting a reference that was ALREADY
- * inside a link, turning `[DDDD-839](https://linear.app/acme/issue/DDDD-839)` into
- * `[[DDDD-839](https://…)](https://…)` — and corrupting the URL of any link whose PATH happened to carry a
+ * inside a link, turning `[ABC-1](https://linear.app/acme/issue/ABC-1)` into
+ * `[[ABC-1](https://…)](https://…)` — and corrupting the URL of any link whose PATH happened to carry a
  * ticket key. That is fixed at source in `../linkify/bareRefs.ts`; this module is the backstop, because a
  * nested link is unpublishable however it got written and a body carrying one should never reach a page.
  *

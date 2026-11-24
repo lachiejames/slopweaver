@@ -52,7 +52,7 @@ pays for it; the doctrine it implements is `AGENTS.md` § "If an orchestration r
   and `boardTypes.ts` to the published row, and `readAction.ts` answers `invalid` off it. **What turns that
   fallback off is `offeredADraft`, the OFFER rather than the defect**: a readable action whose journal line
   carries no `lean` has no journalled shape either, and suppressing only the broken case published the
-  #delivery action beside the doc's "DM Tobias". **What the row then publishes is derived from the ACTION**
+  #delivery action beside the doc's "DM Ada Example". **What the row then publishes is derived from the ACTION**
   (`optionsFor`, same `actionOptions` the verb and decoder call) rather than read off the shape, which on
   that same line would be an EMPTY list beside a good draft — a message with no way to send it. All six
   found by this change's own r1 review, each with a

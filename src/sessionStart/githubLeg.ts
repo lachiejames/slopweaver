@@ -167,8 +167,8 @@ export function askedReviewer({
  * instant and letting it measure silence from there.
  *
  * MEASURED on the owner's real data, and it reached the card before it was caught: three security
- * pull requests carried `bump.kind` of `replied` — *"rlindqvist-acme reviewed after the ask, and one
- * landed review closes it"* — and every one of them produced **"Bump Jasper Nolan, they were asked to
+ * pull requests carried `bump.kind` of `replied` — *"<person> reviewed after the ask, and one
+ * landed review closes it"* — and every one of them produced **"Bump Ada Example, they were asked to
  * review and have not answered"**, because the ask was 71 hours old. The same row scored
  * `stoppedOnOwner` at its cap for the OPPOSITE reason, a human having reviewed. One row asserting both that
  * somebody reviewed and that nobody answered is not a near miss; it is a row that would have had the owner nag a

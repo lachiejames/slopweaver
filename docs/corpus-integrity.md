@@ -54,9 +54,9 @@ explicitly refusing to pick between them. The budget is scaled by length: no bud
 characters or fewer, one edit to eight, two beyond that. External and unverified rows are admitted, so each
 one carries its own `org-status:` and the header counts PEOPLE rather than colleagues.
 
-MEASURED, this is why. `identity resolve 'Tobyn Barten'` answered "no colleague in the member index
-answers to Tobyn Barten" and added "member bronze is every provider's own member list, so this is a real
-absence, not a stale roster" — while the member index held **Tobin Barton** across Slack, Linear and Notion,
+MEASURED, this is why. `identity resolve 'Ida Exomple'` answered "no colleague in the member index
+answers to Ida Exomple" and added "member bronze is every provider's own member list, so this is a real
+absence, not a stale roster" — while the member index held **Ada Example** across Slack, Linear and Notion,
 with over ten thousand bronze records under that name. Two letters. The miss was correct and the sentence was not: an
 exact ladder cannot bridge a spelling, and a session that reads "a real absence" correctly concludes the
 person is not in the corpus and stops looking.
@@ -66,8 +66,8 @@ it is what the heap-ceiling failures below needed. It never says the roster is c
 `refresh`, so it is exactly as current as the last one, and a colleague who joined since reads identically to
 an absence.
 
-A near match is a SUGGESTION and may never be promoted to a resolution. The gap that makes `Tobyn Barten` a
-near miss for `Tobin Barton` makes it an equally near miss for a differently-spelled third person, and the
+A near match is a SUGGESTION and may never be promoted to a resolution. The gap that makes `Ida Exomple` a
+near miss for `Ada Example` makes it an equally near miss for a differently-spelled third person, and the
 exact ladder's whole design is that a confident wrong person is worse than no answer.
 
 ### `identity narrow` — the judged pass, and why spelling distance is only the floor
@@ -96,7 +96,7 @@ name still come back `ambiguous`. The roster is not the permission.
 
 MEASURED: the brief contains roughly a thousand people and is well under a MiB, built from the member
 index without a corpus walk. Reproduce with
-`slopweaver identity narrow "Tobyn Barten" | head -30`.
+`slopweaver identity narrow "Ida Exomple" | head -30`.
 
 **The corpus leg is STREAMED, and must stay that way.** Both verbs fold three inputs — the roster, the
 hydrated members, and the per-source identities the corpus contributes — and only the third is corpus-scale.

@@ -16,7 +16,7 @@ import { delegated, play, quietAt } from "./harness";
 import { dueAt, mutedDueAt, QUIET_ROOM, SPOKEN_RMS, sounded, steered } from "./resumeHarness";
 
 describe("resumeDueOf", () => {
-  // Measured: 11s after the owner's words, with nothing resumed, the owner had to say they had stopped talking.
+  // The resume comes soon enough that the owner never has to say they have stopped talking.
   it("is due five seconds after the owner's unanswered words, not a millisecond sooner, and before still waiting", () => {
     expect([
       RESUME_MS,
@@ -30,7 +30,7 @@ describe("resumeDueOf", () => {
   const over = play({
     script: [
       [1_000, { kind: "spoke" }],
-      [2_000, { kind: "heard", text: " Okay, um, well, I'm very irritated so I'm probably gonna drop now. Over" }],
+      [2_000, { kind: "heard", text: " Okay, um, well, I'm pretty much done so I'm probably gonna drop now. Over" }],
     ],
   });
 
@@ -128,9 +128,9 @@ describe("resumeDueOf", () => {
     ]).toEqual([false, true, true]);
   });
 
-  // A resume posts through a quiet room while the owner is silent. Measured: the orb drew ZZZ and no resume was
-  // posted until the owner spoke again. Their quiet room read loud on the spectral level all through it, which
-  // held the resume twice: the sample now, and a stretch of the owner's speech it never let end.
+  // A resume posts through a quiet room while the owner is silent. A quiet room can read loud on the spectral level
+  // all through the silence, which must hold the resume neither way: not on the sample now, nor by keeping a stretch
+  // of the owner's speech from ever ending.
   it("is due through the owner's quiet room, sampled the whole silence, and held by their speech", () => {
     let room = steered;
     for (let atMs = 2_080; atMs <= 2_000 + RESUME_MS; atMs += 80) {
@@ -166,11 +166,11 @@ describe("resumeDueOf", () => {
     expect(mutedDueAt({ activity: waiting, micLevel: 0, micRms: 0, nowMs: 30_000 })).toBe(false);
   });
 
-  // Saying they are still reading keeps the silence the owner's, live and muted. Measured: a hold to keep reading
-  // was resumed five seconds on, and the console's turn re-pitched the card the owner was reading.
+  // Saying they are still reading keeps the silence the owner's, live and muted, so the console's turn never
+  // re-pitches the card the owner is reading.
   it("never resumes on the owner's hold to keep reading, live or muted, and resumes once they add an act", () => {
-    const reading = play({ script: [[2_000, { kind: "heard", text: "but um let me just keep reading" }]] });
-    const thenAct = play({ script: [[2_000, { kind: "heard", text: "let me keep reading this, then send it" }]] });
+    const reading = play({ script: [[2_000, { kind: "heard", text: "so um let me just keep reading" }]] });
+    const thenAct = play({ script: [[2_000, { kind: "heard", text: "let me keep reading this, then file it" }]] });
     expect([
       dueAt({ activity: reading, nowMs: 2_000 + 60_000 }),
       mutedDueAt({ activity: reading, micLevel: 0, micRms: 0, nowMs: 2_000 + 60_000 }),
@@ -239,8 +239,8 @@ describe("resumeDueOf", () => {
     expect(dueAt({ activity: cough, nowMs: coughMs + RESUME_SOUND_QUIET_MS })).toBe(true);
   });
 
-  // A stray sound partway through the quiet does not push the resume back. Measured: "still waiting" showed 12s
-  // after "Sounds exactly right" and no resume was posted.
+  // A stray sound partway through the quiet does not push the resume back, so a short reply is never left to reach
+  // "still waiting" unresumed.
   it("is due at RESUME_MS though a stray sound came halfway through the quiet", () => {
     const blip = sounded({
       activity: steered,
@@ -275,7 +275,7 @@ describe("resumeDueOf", () => {
       script: [[2_000, { kind: "heard", text: "I might just handle this one by hand actually. One sec" }]],
     });
     expect(dueAt({ activity: waiting, nowMs: 2_000 + RESUME_MS })).toBe(false);
-    const steer = " Okay, never mind. Send it in drip feed style and tag Ari when you post it.";
+    const steer = " Okay, never mind. Send it in drip feed style and tag Ada Example when you post it.";
     const past = foldActivity({ activity: waiting, input: { kind: "heard", text: steer }, nowMs: 30_000 });
     expect(dueAt({ activity: past, nowMs: 30_000 + RESUME_MS })).toBe(true);
   });

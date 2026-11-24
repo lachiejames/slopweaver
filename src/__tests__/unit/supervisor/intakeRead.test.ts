@@ -284,7 +284,7 @@ describe("findOwnerTurn", () => {
     );
 
     expect([codeowners.source, codeowners.timestamp]).toEqual(["queued", "2026-09-15T20:52:31.300Z"]);
-    expect(codeowners.text).toContain("we're not gonna do anything to code owners here");
+    expect(codeowners.text).toContain("we're not gonna touch the owners file here");
     expect([successor.source, successor.timestamp]).toEqual(["queued", "2026-09-15T21:04:22.516Z"]);
     expect(successor.text).toContain("pick up from this session transcript");
   });

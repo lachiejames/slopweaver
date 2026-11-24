@@ -115,11 +115,11 @@ MEASURED on a live store of a couple of million rows, and it is why this is a la
 
 | keyword   | `exact`         | narrowest rung     | `wild-both`     | whole ladder     |
 | --------- | --------------- | ------------------ | --------------- | ---------------- |
-| `barten`  | dozens          | `wild-left` dozens | thousands       | about a second   |
+| `<name>`  | dozens          | `wild-left` dozens | thousands       | about a second   |
 | `17000`   | 13              | **`slash` 4**      | 20              | under a second   |
 | `datadog` | about a million | `slash` thousands  | about a million | over ten seconds |
 
-`barten` makes `exact` insufficient alone: **nearly all the records mentioning the name are invisible to the
+`<name>` makes `exact` insufficient alone: **nearly all the records mentioning the name are invisible to the
 tsvector**, which tokenises on punctuation, so a name inside an email, a `<@U…|handle>` or a URL reaches only
 a substring. `17000`: the four `slash` hits are pull request URLs ending in that number, and `store peek
 --match 17000` tells that pull request from a ticket numbered `170006` without opening either record.
@@ -163,7 +163,7 @@ that already ran — re-check a sample of what it would have excluded first, and
 held. A memory can turn out to be wrong, and acting on it means operating off bad data.
 
 **The bot's own earlier answer is the same class, and it is the one a detective actually falls for.**
-MEASURED on this path's first live dogfood, on the owner's own question "what are Tobyn Barten's top
+MEASURED on this path's first live dogfood, on the owner's own question "what are Ada Example's top
 five pain points": **five of the six detectives that reported cited one record** — an earlier bot message
 answering that identical question in the owner's DM — rather than any record another person wrote. The Slack detective did it with 18 `exact` and
 2,865 substring rows of primary material in front of it. The only one that reached primary evidence was the
@@ -173,7 +173,7 @@ The cause is structural, not carelessness: a posted answer is a stored record, i
 own words verbatim, so it ranks for the very question the wave was sent to investigate. `src/detective/brief.ts`
 refuses it in the same breath as a recalled lesson — finding one is worth reporting, because it tells the
 wave this ground has been walked; citing one as the answer is the failure that looks most like success.
-Reproduce the shape with `slopweaver store groups --term barten --shape exact --facet container`: 18 of
+Reproduce the shape with `slopweaver store groups --term <surname> --shape exact --facet container`: 18 of
 those 48 rows are Slopweaver's own working state rather than evidence about any person.
 
 **The reading is a WAVE of its own.** `slopweaver knowledge detect "<the question>"

@@ -230,7 +230,7 @@ describe("held answers", () => {
   // and be handed over, not refused and then dropped unsaid when the owner speaks again.
   it("hands a held answer over at the page's resume when the owner's utterance never closed, never the take-your-turn line", async () => {
     const h = await listening({ script: NUDGES });
-    h.call.receive({ chunk: heardLine({ delta: "Um, this hurts my trust though" }) });
+    h.call.receive({ chunk: heardLine({ delta: "Um, this breaks my build though" }) });
     h.call.receive({ chunk: turnLine({ method: "turn/started", status: "inProgress", turnId: "t-1" }) });
     h.call.receive({ chunk: ANSWER_LINE });
     h.call.receive({ chunk: turnLine({ method: "turn/completed", status: "completed", turnId: "t-1" }) });
@@ -257,7 +257,7 @@ describe("held answers", () => {
     h.call.receive({ chunk: turnLine({ method: "turn/started", status: "inProgress", turnId: "t-old" }) });
     await settle();
     h.clock.advance({ ms: PLAN_CALL_LIMITS.lookGapMs });
-    h.call.receive({ chunk: heardLine({ delta: "Um, this hurts my trust though" }) });
+    h.call.receive({ chunk: heardLine({ delta: "Um, this breaks my build though" }) });
     h.clock.advance({ ms: 1 });
     h.call.receive({ chunk: turnLine({ method: "turn/started", status: "inProgress", turnId: "t-1" }) });
     h.call.receive({ chunk: ANSWER_LINE });

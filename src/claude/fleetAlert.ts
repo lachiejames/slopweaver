@@ -6,9 +6,9 @@
  *
  * The gauge column ({@link renderGaugeLines}) answers "how much is left" and a fleet can lock itself out of a plan
  * with it showing. A number in a table is not a signal — somebody has to look at it, decide the threshold,
- * and work out what to do about it, every tick, forever. MEASURED on one fleet: plan A reached a 100%
- * plan-wide week with 47% of its Fable week unspent and unspendable, plan B reached a 100% Fable week with a
- * third of its plan-wide week free, and the sweep that ran throughout said nothing about either.
+ * and work out what to do about it, every tick, forever. One plan can exhaust its
+ * plan-wide week with much of its Fable week unspent and unspendable, another can exhaust its Fable week with
+ * plan-wide week still free, and a sweep that only prints the column says nothing about either.
  *
  * So this module does the deciding. It emits a fold line every tick, and a REACT-NOW line only when a window
  * has crossed the install's alert threshold — and that line names the spawns to move, not just the number.

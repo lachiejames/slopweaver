@@ -7,10 +7,10 @@ import { endsOnOver } from "../../lib/overWord";
 
 describe("endsOnOver", () => {
   it.each([
-    " Uh, the former. Over",
-    " Okay, um, well, I'm very irritated so I'm probably gonna drop now. Over",
-    " but because I wanted to make that investment for all future weeks over",
-    " And now you won't even answer me when I use the fucking code word. Fuck you. Over",
+    " Uh, the second one. Over",
+    " Okay, um, well, I think that's enough so I'm going to stop now. Over",
+    " but because I wanted that to be ready for every week after over",
+    " And now you still won't answer me when I use the code word. Come on. Over",
     "over",
     "OVER.",
     "that's all from me, over…  ",

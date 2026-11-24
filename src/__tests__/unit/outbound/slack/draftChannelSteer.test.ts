@@ -28,9 +28,9 @@ const GENERAL = { id: "C0SYNGENERAL01", name: "general" };
 const ENGINEERING = { id: "C0SYN000002", name: "dev-team" };
 const DESIGN = { id: "C0SYN000017", name: "team-design" };
 
-/** The owner's words on a call as the relay recorded them: the permalink welds to "think". */
+/** Spoken words carrying a pasted Slack permalink, the paste welded to the word ahead of it ("walk"). */
 const PERMALINK_HEARD =
-  "Um, I want you to make sure you've read this full thing and help me, uh, thinkhttps://acme.slack.com/archives/C0SYN000002/p1792377707078429?thread_ts=1792372775.307839&cid=C0SYN000002 through it.";
+  "Um, I want you to make sure you've gone over this whole thread and help me, uh, walkhttps://acme.slack.com/archives/C0SYN000002/p1700000000000100?thread_ts=1700000000.000100&cid=C0SYN000002 through it.";
 
 /** One held row in a channel, optionally re-cutting earlier rows. */
 function parked({
@@ -87,7 +87,7 @@ function foldedOf({ events }: { events: readonly SlackDraftEvent[] }): ReturnTyp
 describe("channelsNamedIn", () => {
   const roster = [LAUNCH, ALERTS, GENERAL];
 
-  it("reads a spoken 'Dev alerts' as #dev-alerts, the incident's own words", () => {
+  it("reads a spoken 'Dev alerts' as #dev-alerts, a two-word name said as two words", () => {
     expect(channelsNamedIn({ roster, words: "Let's send this to Dev alerts instead" })).toEqual([ALERTS]);
   });
 
@@ -367,7 +367,7 @@ describe("the channel-steer release gate", () => {
 describe("a void steer, whole words naming its channel only inside a URL", () => {
   const held = parked({ channel: DESIGN, id: "sd-a46ae90d" });
   const recut = parked({ channel: DESIGN, id: "sd-cc84fa96", recuts: [held.id] });
-  /** The permalink event exactly as the relay appended it. */
+  /** A steer whose words carry its channel only as an id inside a pasted permalink. */
   const PERMALINK: DraftChannelSteer = {
     anchor: "talk:a0000040-0000-4000-8000-000000000043",
     channels: [ENGINEERING],

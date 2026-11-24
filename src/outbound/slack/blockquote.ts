@@ -3,7 +3,7 @@
  *
  * `rich_text` does not parse its text runs, so the mrkdwn quote marker a person types reaches a reader as a
  * literal greater-than sign. MEASURED: the bot's no-fold correction in the engineering thread,
- * `slopweaver slack read-thread 'https://acme.slack.com/archives/C0SYN000002/p1790224958879279?thread_ts=1790221327.473429&cid=C0SYN000002' --around 0`,
+ * `slopweaver slack read-thread 'https://acme.slack.com/archives/C0SYN000002/p1700000000000200?thread_ts=1700000000.000100&cid=C0SYN000002' --around 0`,
  * stored `{"type":"text","text":"> Confirming the FE commit isn't the cause."}` as the first element of a
  * `rich_text_section`, and the owner read the `>` on screen. The form vocabulary has no quote run, and a
  * writer reaching for `> ` is writing exactly what Slack's own composer turns into a quote, so the renderer

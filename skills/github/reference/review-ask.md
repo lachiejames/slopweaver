@@ -31,7 +31,7 @@ still does.
 6. **The link is not in the owner's own words** — reached through a quoted permalink, or through the ROOT of the
    thread it replies in. Slack's own unfurl is read ONE hop, and a quote decides before the thread: when the
    route names exactly this pull request, a standing addressed request is the ask; otherwise `undecided`.
-   Two real asks of the owner's name the pull request only through a quote; `@Jasper please review this` under
+   Two real asks of the owner's name the pull request only through a quote; `@<person> please review this` under
    `<PR> is ready` names it only through its thread.
 7. **An addressed request** — the ask.
 
@@ -100,7 +100,7 @@ codeowner pass"_ is what the owner wants.
 MEASURED over the owner's whole Slack bronze, by a fallback review sweeping every linkless thread
 reply of the owner's that sits under a single-pull-request root: **every reply this route certifies is really the
 owner asking**, and the certified set is single figures. Before the report rule, five of those certifications were
-the owner saying _"reviewed, left some Qs"_ or _"Reviewing now @Quinn!"_, each a card chasing a colleague for a review the owner had
+the owner saying _"reviewed, left some Qs"_ or _"Reviewing now @<person>!"_, each a card chasing a colleague for a review the owner had
 just done. **The population depends on which pull requests you sweep, so a bare count is not a fact about this
 rule** — three rounds reported three denominators for the same claim. Reproduce it by scanning
 `$SLOPWEAVER_HOME/corpus/bronze/slack/*.jsonl` for the owner's replies spelled `channel:root:reply:ts` whose own text

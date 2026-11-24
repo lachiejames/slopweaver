@@ -91,7 +91,7 @@ read in the act's own clause, a comma's "and" or "so" and a bare "and" before a 
 it was pending, but the message was sent just now"_ and _"The card says the queue is empty and the message was sent"_
 still claim a send. A bare "and" before a plain noun (_"says it is empty and draft two was sent"_) is not a bound, so
 that claim goes uncorrected: the residue errs toward silence, never toward correcting a true thing. Somebody else's
-act is a pronoun pointing back (_"she approved"_); a named person's (_"Theo merged the PR"_) is a fresh claim, and
+act is a pronoun pointing back (_"she approved"_); a named person's (_"Ada Example merged the PR"_) is a fresh claim, and
 nothing on the call grounding it is corrected like any other. A capital is no test: _"Draft sent."_ and _"The PR
 landed"_ open on one. The replay held no named-person claim.
 

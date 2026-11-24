@@ -10,8 +10,8 @@ bronze, the board, `auth.test` — never typed.
 `slack draft list --json`'s `people` roster ([queue and triage](./queue-and-triage.md)) also names a thread root's
 author and every `<@U…>` the root's text or the draft's why names (`draftMemberIds`,
 `src/outbound/slack/draftRegister.ts`). Each entry carries the profile `title` (a blank one is absent),
-`firstNameUnique`: whether no other current person's names hold that first name as any word (Chris Lucas makes
-"Lucas" shared; Slackbot is not a person), and `nameUnique`:
+`firstNameUnique`: whether no other current person's names hold that first name as any word (a surname that is another
+person's first name makes it shared; Slackbot is not a person), and `nameUnique`:
 whether no other current person's name is theirs or starts with it (`src/corpus/members/slackPeople.ts`). A person
 goes by every name their member row holds — the display name and Slack's real, first and display names — since a
 display name is often a handle. Only rows keyed by a member id are counted: member bronze also holds rows keyed by
@@ -58,7 +58,7 @@ among the people one card names, as the owner's ruling words it: a superset, so 
 name are always told apart, at the cost of a whole name on some cards that would not need one. Counting per card
 needs every name a card's sentences match before any is drawn, which no one place holds.
 
-A parked post's own lines — who it is to (`to Quinn, Theo and Abel Sutter in a thread in #team-product-a`),
+A parked post's own lines — who it is to (`to <person>, <person> and Ada Example in a thread in #team-product-a`),
 whose thread it lands on and whose message it replies under — name people the same way (`spokenName`,
 `site/lib/slackPeople.ts`). A user group reads as the key the draft recorded, else the `@handle` the wire wrote, else
 "@a group", never its `S…` id, which is only ever the hover (`groupLabel`): in a quoted message, in

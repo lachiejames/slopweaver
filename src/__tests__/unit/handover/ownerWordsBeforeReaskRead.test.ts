@@ -15,7 +15,7 @@ import { rowOwnerWordsBeforeReaskRefusal } from "../../../handover/ownerWordsBef
 import { callsDir } from "../../../talk/callStore.js";
 import { CLOSED, said } from "../talk/cardUtteranceFixture.js";
 
-const ROW = "backup-master-password-wraps-the-backup-key";
+const ROW = "release-checklist-covers-the-rollback-step";
 const CALL = "9b2f1c3e-4d5a-4b6c-8d7e-0f1a2b3c4d5e";
 const ANCHOR = `call:${CALL}#s-1`;
 const COMMAND = "slopweaver handover park";
@@ -24,7 +24,7 @@ const STARTED: RunEvent = { atIso: "2026-09-25T15:00:00.000Z", branch: "feat/x",
 const ASKED: RunEvent = {
   atIso: "2026-09-25T15:30:00.000Z",
   kind: "question",
-  question: "Have you saved the new password?",
+  question: "Have you checked the new checklist?",
 };
 
 let home = "";
@@ -48,7 +48,7 @@ function callOverCard(): void {
   const dir = callsDir({ home });
   mkdirSync(dir, { mode: 0o700, recursive: true });
   const lines = [
-    { ...said({ at: "55:41", id: "s-1", open: `ask:${ROW}`, text: "Uh, I have saved it" }), openBy: "voice" },
+    { ...said({ at: "55:41", id: "s-1", open: `ask:${ROW}`, text: "Uh, I have checked it" }), openBy: "voice" },
     CLOSED,
   ];
   writeFileSync(join(dir, `${CALL}.jsonl`), lines.map((line) => `${JSON.stringify(line)}\n`).join(""), {

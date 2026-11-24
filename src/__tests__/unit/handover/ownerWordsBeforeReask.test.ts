@@ -2,9 +2,9 @@
  * `heldQuestionOwnerWords` and `ownerWordsBeforeReaskVerdict` — what the owner said over a held question's own card
  * since it was asked, and the refusal a seat re-asking that question meets until it names each utterance as read.
  *
- * The incident: the voice opened `ask:backup-master-password-wraps-the-backup-key` and the owner said "I have
- * saved it". The relay landed nowhere, and a seat parked on the same question the next day, then a hand note asked the
- * owner again. The first case is that shape, with the owner's segment stamped as the page now stamps it.
+ * The shape it guards: the voice opens a held question's card and the owner answers it aloud. If that relay lands
+ * nowhere, a seat re-asking the same question later asks the owner something already answered. The first case is
+ * that shape, with the owner's segment stamped as the page stamps it.
  */
 import { describe, expect, it } from "vitest";
 
@@ -20,7 +20,7 @@ import { CLOSED, said } from "../talk/cardUtteranceFixture.js";
 
 const CALL = "9b2f1c3e-4d5a-4b6c-8d7e-0f1a2b3c4d5e";
 const OTHER_CALL = "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
-const CARD = "ask:backup-master-password-wraps-the-backup-key";
+const CARD = "ask:release-checklist-covers-the-rollback-step";
 const ASKED = "2026-09-25T15:30:00.000Z";
 const COMMAND = "slopweaver hand post";
 
@@ -38,8 +38,8 @@ const voiceOpened = ({ entry }: { entry: CallEntry }): CallEntry => ({ ...entry,
 const INCIDENT: OwnerWordCall = {
   callId: CALL,
   entries: [
-    voiceOpened({ entry: said({ at: "50:29", id: "v-1", open: CARD, text: "Have you saved it?", who: "voice" }) }),
-    voiceOpened({ entry: said({ at: "55:41", id: "s-1", open: CARD, text: "Uh, I have saved it" }) }),
+    voiceOpened({ entry: said({ at: "50:29", id: "v-1", open: CARD, text: "Have you checked it?", who: "voice" }) }),
+    voiceOpened({ entry: said({ at: "55:41", id: "s-1", open: CARD, text: "Uh, I have checked it" }) }),
     voiceOpened({ entry: said({ at: "55:45", id: "v-2", open: CARD, text: "Great.", who: "voice" }) }),
     CLOSED,
   ],
@@ -53,7 +53,7 @@ describe("heldQuestionOwnerWords", () => {
         anchor: `call:${CALL}#s-1`,
         decidedIso: "2026-09-25T15:55:41.000Z",
         openBy: "voice",
-        words: "Uh, I have saved it",
+        words: "Uh, I have checked it",
         wordsCut: false,
       },
     ]);
@@ -72,7 +72,7 @@ describe("heldQuestionOwnerWords", () => {
     const elsewhere: OwnerWordCall = {
       callId: CALL,
       entries: [
-        said({ at: "40:00", id: "s-1", open: "ask:some-other-run", text: "I have saved it" }),
+        said({ at: "40:00", id: "s-1", open: "ask:some-other-run", text: "I have checked it" }),
         said({ at: "41:00", id: "s-2", open: undefined, text: "and the other one too" }),
         CLOSED,
       ],
@@ -95,7 +95,7 @@ describe("heldQuestionOwnerWords", () => {
   it("lists the last stretch of a call that never closed, marked as possibly cut", () => {
     const live: OwnerWordCall = {
       callId: CALL,
-      entries: [said({ at: "40:00", final: false, id: "s-1", open: CARD, text: "I have sa" })],
+      entries: [said({ at: "40:00", final: false, id: "s-1", open: CARD, text: "I have ch" })],
       skipped: 0,
     };
     expect(
@@ -103,13 +103,13 @@ describe("heldQuestionOwnerWords", () => {
         word.words,
         word.wordsCut,
       ]),
-    ).toEqual([["I have sa", true]]);
+    ).toEqual([["I have ch", true]]);
   });
 
   it("orders across calls by when the owner began, and lists each anchor once", () => {
     const later: OwnerWordCall = {
       callId: OTHER_CALL,
-      entries: [said({ at: "58:00", id: "s-9", open: CARD, text: "it is in the vault" }), CLOSED],
+      entries: [said({ at: "58:00", id: "s-9", open: CARD, text: "it is in the checklist" }), CLOSED],
       skipped: 0,
     };
     expect(
@@ -173,7 +173,7 @@ describe("ownerWordsBeforeReaskVerdict", () => {
     const text = refusalText({ verdict });
     expect(text).toContain(`${COMMAND} blocked because`);
     expect(text).toContain(
-      `  - call:${CALL}#s-1 (2026-09-25T15:55:41.000Z; card opened by the voice): "Uh, I have saved it"`,
+      `  - call:${CALL}#s-1 (2026-09-25T15:55:41.000Z; card opened by the voice): "Uh, I have checked it"`,
     );
     expect(text).toContain(`--read-owner-words call:${CALL}#s-1`);
   });

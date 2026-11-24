@@ -11,7 +11,7 @@ its own top-level bot post, parked as a queue card; the owner's yes on the card 
 the form refuses is not a finding card: `worth sharing` rides the hunt's one Queue ask, a `stalled ticket` its
 own parked reply in a person's thread (else a top-level post tagging the team), a live incident a parked post to its channel ([the hunt](organisation-hunt.md#how-a-run-ends)).
 
-A finding goes to the OWNING TEAM's channel, never a DM. Jasper's top-n triage is its own weekly batch, so a lead that is already a top Error
+A finding goes to the OWNING TEAM's channel, never a DM. A colleague's top-n triage is its own weekly batch, so a lead that is already a top Error
 Tracking issue belongs there.
 
 The card is the END of an investigation, never a proposal to continue one. It arrives with the thread pulled, the
@@ -109,18 +109,18 @@ Priority is derived by `src/outbound/artifact/findingPriority.ts` and never type
 ranks the leads and heads the card, and a costly fault on few users still derives P2 and tags nobody. Every card
 opens with Blast radius, Impact and Priority, derived (`FINDING_SIZING_LABELS`, the owner's question order).
 
-## A P0 or P1 with a dollar figure tags Jonah and Smith
+## A P0 or P1 with a dollar figure tags the escalation contacts
 
 That is the post the owner described, in the owner's words: found this bug, costing the organisation a million dollars a day, P1. The form carries it:
 
 - `cost: { dollarsPerDay, basis }` shows on the Impact line (`high, costing about $12,500 a day. …`), basis folded.
-- `escalate` names the people it tags, rendered as mentions on the Priority line, `P1, …, for @Jonah and @smith`.
-  Resolve each key first with `slopweaver identity resolve jonah` and `slopweaver identity resolve smith`.
+- `escalate` names the people it tags, rendered as mentions on the Priority line, `P1, …, for @ada-example and @<person>`.
+  Resolve each key first with `slopweaver identity resolve ada-example` and `slopweaver identity resolve <person>`.
 - The form REFUSES a tag without a `cost`, a tag on a P2, and a P0 or P1 carrying a `cost` that tags nobody.
 
 It still parks like every other finding and **nothing reaches them before the owner's yes** on the queue card, in the
 owning team's channel, or #urgent-defects for a live P0 or P1 costing money now. **A payments-alert lead clears a
-far higher bar first**: verified, nobody on it, it changes what smith knows ([the bar](organisation-hunt.md#the-rulings)).
+far higher bar first**: verified, nobody on it, it changes what the people it tags know ([the bar](organisation-hunt.md#the-rulings)).
 
 ## Which team: name it from evidence, and say how
 
@@ -182,7 +182,7 @@ thoroughly defensible. A reply inside an existing thread is not gated.
   "impact": { "grade": "high", "what": "Customers cannot pay for their assessment." },
   "blastRadius": { "users": 42, "window": "7 days", "basis": "unique usr.id on the checkout parent spans" },
   "cost": { "dollarsPerDay": 12500, "basis": "failed charges times their own amounts over 7 days" },
-  "escalate": ["jonah", "smith"],
+  "escalate": ["ada-example", "<person>"],
   "introduced": "failing at this rate since at least 1 Jan 2001, the start of the window read",
   "tracking": { "none": "searched Linear for checkout and the provider's error code, nothing open" },
   "priorThread": { "none": "no #defects or #urgent-defects thread on checkout since 1 Jan 2001" },

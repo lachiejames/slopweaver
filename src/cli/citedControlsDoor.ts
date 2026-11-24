@@ -9,8 +9,8 @@
  * audience through a different door and ran none of it.
  *
  * MEASURED by a real `slack post --as bot --form - --dry-run`: a card naming FIFTEEN controls
- * (BCD-69, CRY-56, DCH-108, DCH-111, GOV-109, HRS-52, HRS-53, HRS-56, HRS-57, HRS-58, TDA-42, PRI-27,
- * DCH-47, PRI-26, BCD-23) with zero citations and zero screenshots was ACCEPTED — "steps the real send would
+ * (every one an id this install's Vanta atlas holds)
+ * with zero citations and zero screenshots was ACCEPTED — "steps the real send would
  * perform" — with one advisory warning. That is the exact shape the rule rejects. Reproduce with an
  * `{"kind":"update"}` form whose detail names several ids from
  * `jq -r 'select(.kind=="control") | .channels["manage-api"].detail.externalId' "$SLOPWEAVER_HOME"/atlas/vanta/controls.jsonl`.
@@ -23,7 +23,7 @@
  *
  * `citedAndShown.ts` carries two rules. Only the first is judged in this file. Rule TWO — three or more
  * distinct references with no picture — counts Linear keys and GitHub numbers alongside controls, and
- * MEASURED, a briefing-shaped card naming SECU-101, SUP-102, SOPS-103 and OPS-104 with no image
+ * MEASURED, a briefing-shaped card naming ABC-1, ABC-2, ABC-3 and ABC-4 with no image
  * would be refused by it as a gate. It is a QUESTION instead, asked once on a card a
  * session composed and never on a derived or scheduled one: `./cardPictureDoor.ts`, called from the POST
  * path alone, because the edit lane cannot see the pictures a card was posted with. Rule one needs neither

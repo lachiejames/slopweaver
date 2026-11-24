@@ -24,7 +24,7 @@ const GITHUB_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
 
 /**
  * MEASURED: `time slopweaver github pr summary https://github.com/acme/acme-admin/pull/<number> --json`,
- * `time slopweaver linear read SUP-9811 --json` and `time slopweaver linear states --team SUP --no-record --json`
+ * `time slopweaver linear read ABC-1 --json` and `time slopweaver linear states --team ABC --no-record --json`
  * each answer in a few seconds; a ticket's two reads run side by side.
  */
 export const CITED_TIMEOUT_MS = 30_000;

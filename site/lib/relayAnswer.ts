@@ -101,9 +101,8 @@ const HANDED_OFF =
  * (`components/voice/talkToolRunArgs.ts`'s `relayOutwardOf`). A `slack-send` carries the link of the thread it goes
  * to, so the page can read what became of it and tell the owner.
  *
- * It is typed because a send approved aloud is not a send. Measured: the owner said "Love it. Send it" of a reply to
- * Seth, the hand-off told the voice a steer gets "a word or two ('got it')", and it said "Got it." and then "Yep, got
- * it. You approved the reply to Seth" while the as-me gates had held the reply — nothing was sent.
+ * It is typed because a send approved aloud is not a send: a hand-off that tells the voice a steer gets "a word or
+ * two" lets it acknowledge an approved reply as if it went, while the as-me gates still hold it and nothing is sent.
  */
 export type RelayOutward =
   | { readonly kind: "none" }

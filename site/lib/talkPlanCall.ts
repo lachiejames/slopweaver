@@ -243,9 +243,8 @@ export class PlanCall extends PlanCallTools {
 
   /**
    * The fifth unasked write: a Slack send the owner asked for on this call did not go — held or failed — and the
-   * page's watch (`./slackSendWatch.ts`) hands it here, so the voice tells them without their asking. Measured: the
-   * voice said "Yep, got it. You approved the reply to Seth" of a reply the as-me gates had held, and nothing told the
-   * owner.
+   * page's watch (`./slackSendWatch.ts`) hands it here, so the voice tells them without their asking. Without it, the
+   * voice can acknowledge an approved reply the as-me gates hold as though it went, and nothing tells the owner.
    * A send that went is never handed here: it is not useful for the voice to say it is sent. The page posts only which send; the developer message is
    * {@link sendOutcomeAnnouncement}'s. Delivered once per `noticeId`, so a retry after a lost response is answered `already`.
    * Refused, with nothing written, whenever other speech or work holds the floor, exactly as a resume is — the page

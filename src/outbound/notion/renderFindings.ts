@@ -306,7 +306,7 @@ function budgetFindings({
  *
  * The same two failures the cells are checked for, and deliberately NOT the height one: a paragraph is meant
  * to be long. Added after a page this verb had already called clean was found carrying a raw
- * `[GGGG-690](url)` in an ordinary paragraph — the check had been looking where the previous defect was.
+ * `[ABC-1](url)` in an ordinary paragraph — the check had been looking where the previous defect was.
  */
 function proseFindingsFor({ block }: { block: ObservedProse }): readonly RenderFinding[] {
   const found: RenderFinding[] = [];

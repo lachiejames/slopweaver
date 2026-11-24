@@ -95,7 +95,7 @@ row says goes to three and reads exactly as complete.
 
 **A draft that is PRESENT and will not read is the third arm, and it carries NO options.** It is not an ask
 with no draft: the stored list was written to describe destinations, so handing it back prints a takeable
-"DM Tobias" over a draft the surface is simultaneously reporting as malformed. Both sides drop it —
+"DM Ada Example" over a draft the surface is simultaneously reporting as malformed. Both sides drop it —
 `questionLineDecode.ts`'s `optionsOf` and `site/lib/queueRows.ts`'s `askedOptions` — so no option DESCRIBING A
 DESTINATION survives a draft that will not read: the card says the draft is broken (`SlackActionPreview`),
 carries no option at all, and the owner reacts in its free reaction field, in the owner's own words.
@@ -103,7 +103,7 @@ carries no option at all, and the owner reacts in its free reaction field, in th
 **Dropping it is not enough — the state has to be PUBLISHED, or the next reader restores what was dropped.**
 A decoder that only erases the bad action leaves a row indistinguishable from one that never offered a draft,
 and `handover list --json` would fill the gap from the doc's own front-matter `options:` for the console to
-draw: the exact "DM Tobias" card. So the bit travels as a field of its own.
+draw: the exact "DM Ada Example" card. So the bit travels as a field of its own.
 `ledger.ts`'s `question` event carries `actionUnreadable: true`, `openQuestion.ts` and `boardTypes.ts`'s
 `waiting-on-owner` carry it forward, `listJson.ts` publishes it, and `readAction.ts` reads it to answer
 `invalid` for a row whose `action` is absent because the publisher could not read it either.
@@ -111,7 +111,7 @@ draw: the exact "DM Tobias" card. So the bit travels as a field of its own.
 **What `shapeOf` suppresses the doc on is the OFFER, not the defect** — `offeredADraft`, which is true for a
 readable action and for an unreadable one alike. Narrowed to the broken case, the same wrong card is one hand
 edit away: a PERFECTLY readable draft whose journal line carries no `lean` has no journalled shape either, so
-the row would fall through to the doc's front matter and publish the #delivery action beside "DM Tobias". A run that offered a draft has its own options, derived from what it actually recorded; the front
+the row would fall through to the doc's front matter and publish the #delivery action beside "DM Ada Example". A run that offered a draft has its own options, derived from what it actually recorded; the front
 matter was written before any draft existed and has nothing true to say about them.
 
 **Suppressing the doc is only half of THAT, and the other half is where the options then come from.** They

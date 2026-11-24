@@ -12,8 +12,8 @@ const DRAFT_ID_SHAPE = /^sd-[0-9a-f]{8}$/;
 
 /**
  * One `auth.test` and either a thread's replies or one history page, plus a member-bronze read. MEASURED
- * on `sd-8386bfdd`'s channel tail: 4.26s wall (`/usr/bin/time -p slopweaver slack draft context
- * sd-8386bfdd --json`). The cap matches `THREAD_TIMEOUT_MS` because this read shares the machine with the page's
+ * on `sd-00000001`'s channel tail: 4.26s wall (`/usr/bin/time -p slopweaver slack draft context
+ * sd-00000001 --json`). The cap matches `THREAD_TIMEOUT_MS` because this read shares the machine with the page's
  * own polls exactly as that one does, and a long thread pages.
  */
 export const DRAFT_CONTEXT_TIMEOUT_MS = 45_000;

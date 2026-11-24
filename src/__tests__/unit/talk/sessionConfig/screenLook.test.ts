@@ -62,16 +62,16 @@ describe("TALK_TOOLS", () => {
     expect(TALK_BACKEND_INSTRUCTIONS).toContain(SCREEN_LOOK_BACKEND_LINES.join("\n"));
   });
 
-  // Agreeing is not knowing; a new screenshot is. The owner corrected a price the voice had read right and heard wrong
-  // ("not eight hundred and seventy"), and the voice said "You're right, 770 dollars" 1 ms later with no frame taken.
+  // Agreeing is not knowing; a new screenshot is. A figure the voice read right and the owner heard wrong is corrected
+  // to the wrong figure, and a voice with no rule agrees within milliseconds, with no frame taken.
   it("re-reads the screen when the owner corrects a figure, never agrees first, and says money in words", () => {
     expect(TALK_VOICE_INSTRUCTIONS).toContain(
-      "not eight seventy') — that is a look ask too: hand a look over at once and say nothing else first. Never agree\n" +
+      "not five twenty') — that is a look ask too: hand a look over at once and say nothing else first. Never agree\n" +
         "from memory: no 'you're right', no 'confirmed', no repeating the corrected figure before the new frame is read.\n" +
         "Then say what the new frame shows, and if it disagrees with the correction, say so plainly.",
     );
     expect(TALK_VOICE_INSTRUCTIONS).toContain(
-      "dollars'), never a symbol or short form such as A$: 'A$770' was heard as eight hundred and seventy.",
+      "dollars'), never a symbol or short form such as A$, whose letter a listener can hear as a digit.",
     );
     expect(TALK_BACKEND_INSTRUCTIONS).toContain(
       "  from a frame taken on the correction — the console's, or read_screen when none came — never from the earlier\n" +
@@ -79,7 +79,7 @@ describe("TALK_TOOLS", () => {
         "  'confirmed' before it, and when it disagrees with the correction, say so plainly.",
     );
     expect(TALK_BACKEND_INSTRUCTIONS).toContain(
-      "  seventy Australian dollars'), never a symbol or short form such as A$.",
+      "  twenty Australian dollars'), never a symbol or short form such as A$.",
     );
   });
 

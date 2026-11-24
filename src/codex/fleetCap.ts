@@ -30,8 +30,8 @@
  *
  * A `near-cap` row (`./routingCapacity.ts`'s `pauseAtPercent` bar) is NOT one of the owner's settings and NOT a provider refusal: the
  * routing guard the owner set at about one percent left. A fleet nothing can route to, none refusing and at least one
- * row near-cap, carries {@link CodexFleetCap.routingPause} and still no `capEvidence`. MEASURED with every
- * account at 99% weekly: `codex review` had nowhere to go and both fallback verbs refused for want of a
+ * row near-cap, carries {@link CodexFleetCap.routingPause} and still no `capEvidence`. With every
+ * account near-cap on its week, `codex review` had nowhere to go and both fallback verbs refused for want of a
  * cap, so a seat had no review route at all. Rule 9 says work never stops at the limit, so the fallback verbs take the pause as their ground (`./fallbackCap.ts`)
  * while `codex status` and the landing gates' cap witness keep reading provider refusal alone.
  *

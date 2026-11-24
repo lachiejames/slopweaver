@@ -373,7 +373,7 @@ describe("voiceRecordWatcher — spoken record", () => {
 });
 
 /** The proposal, then an empty answer. */
-const PROPOSAL = "We paused rapid triage on the draft asking Rosa. Send that bump, park it, or drop it?";
+const PROPOSAL = "We paused rapid triage on the draft asking Ada. Send that bump, park it, or drop it?";
 const DRAFT_SENT = { id: "v9", text: " Draft sent.", who: "voice" } as const;
 const SENT_GROUNDING = { callId: "call-1", grounding: { act: "sent", key: "v9:7", kind: "outcome" } };
 const UNGROUNDED_SENT =

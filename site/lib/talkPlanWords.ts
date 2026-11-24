@@ -141,7 +141,7 @@ export function nudgeTextOf({
  *
  * Why it is still written at all — MEASURED on a live v3 session (headless Playwright peer with a
  * fake-microphone steer over `openPlanCall`): after "Cool, that's perfect.
- * I'm going to pre-approve you sending that, tagging Ari in the compliance channel" the voice left the owner's turn open and
+ * I'm going to pre-approve you sending that, tagging Ada Example in the compliance channel" the voice left the owner's turn open and
  * said nothing for 120s. A developer message appended 12s into that silence closed the turn within 0.8s. A variant that
  * told it to stay silent drew only "Got it." — the shape this sentence asks for.
  *

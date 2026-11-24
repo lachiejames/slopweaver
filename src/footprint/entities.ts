@@ -14,7 +14,7 @@
  * A permalink to a REPLY carries the reply's timestamp in the path and the thread's in `thread_ts`. Keying
  * on the path number therefore points at a message rather than a thread, and a genuine same-thread edge is
  * silently missed. MEASURED on two of the owner's threads: the path key
- * `1788480284.406219` and the thread key `1788428234.892229` are different values for the same
+ * `1700000000.000200` and the thread key `1700000000.000100` are different values for the same
  * conversation, so the one hard edge joining those workstreams did not fire. {@link parseSlackThreadPermalink}
  * already resolves this correctly and is reused here rather than reimplemented — `../lib/slackTs.ts`
  * deliberately returns the PATH timestamp, which is right for identity and wrong for grouping.
@@ -23,7 +23,7 @@
  *
  * An entity a node merely MENTIONS is not an entity the node is about. MEASURED over the owner's
  * fourteen days: joining on every mention welded three unrelated board rows together because each cited
- * `JJJJ-1552` in passing, and scoping to the subject removed that group while keeping every true one. This
+ * `ABC-1` in passing, and scoping to the subject removed that group while keeping every true one. This
  * is the same failure the board's own file-mention cross-reference already warns about, pointed at a
  * different field.
  *
@@ -70,7 +70,7 @@ export function slackThreadKey({ channel, threadTs }: { channel: string; threadT
 /**
  * The canonical key for one Linear issue.
  *
- * @param identifier the issue identifier, e.g. `JJJJ-1552`
+ * @param identifier the issue identifier, e.g. `ABC-1`
  * @returns the qualified key
  */
 export function linearIssueKey({ identifier }: { identifier: string }): EntityKey {

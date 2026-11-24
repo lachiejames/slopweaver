@@ -3,10 +3,10 @@
  *
  * ## Why it exists
  *
- * MEASURED: `slopweaver identity resolve 'Tobyn Barten'` answered _"no colleague in the member
- * index answers to Tobyn Barten"_ and added _"member bronze is every provider's own member list, so this is a
- * real absence, not a stale roster."_ The member index held that colleague the whole time, as **Tobin Barton** —
- * `slack:U0SYN000030`, `tobin@acme.com`, three sources — with 13,017 bronze records authored by that person.
+ * MEASURED: `slopweaver identity resolve 'Ida Exomple'` answered _"no colleague in the member
+ * index answers to Ida Exomple"_ and added _"member bronze is every provider's own member list, so this is a
+ * real absence, not a stale roster."_ The member index held that colleague the whole time, as **Ada Example** —
+ * `slack:U0SYN000030`, `ada@acme.com`, three sources — with 13,017 bronze records authored by that person.
  * Two letters.
  *
  * The miss was never the defect. {@link ./mentionResolver} matches exactly on purpose, and it should: the
@@ -18,8 +18,8 @@
  *
  * SUGGESTIONS. Never an answer. Nothing here feeds {@link ./mentionResolver.lookupMention}, nothing here can
  * change what a token resolves to, and no caller may promote a near match to a resolution — the two-letter
- * gap that makes "Tobyn Barten" a near miss for "Tobin Barton" makes it an equally near miss for a different
- * colleague spelled "Tobyn Barten**s**", and picking between them is a human's call. The whole safety
+ * gap that makes "Ida Exomple" a near miss for "Ada Example" makes it an equally near miss for a different
+ * colleague spelled "Ida Exomple**s**", and picking between them is a human's call. The whole safety
  * argument for a fuzzy pass in a repository whose identity layer is deliberately exact is that this one is
  * read by a person or an agent who then re-runs the exact verb with the spelling they meant.
  *
@@ -35,7 +35,7 @@
  *     different names at that length — `ada`/`ida`, `tom`/`tim`, `jon`/`jan` — so a suggestion there is
  *     noise that reads like a lead.
  *   - **5 to 8: one edit.** A single transposed or dropped letter.
- *   - **9 or more: two edits.** What `tobyn barten` → `tobin barton` costs: one substitution in each word.
+ *   - **9 or more: two edits.** What `ida exomple` → `ada example` costs: one substitution in each word.
  *
  * Bots are excluded outright rather than tier-gated. {@link ./mentionResolver.tierAllowsBot} already refuses
  * to match a bot by NAME, and a FUZZY identifier match is worth less than an exact one is: a handle or an
@@ -184,7 +184,7 @@ export function nearMentions({
   limit?: number;
 }): readonly NearMatch[] {
   // Both normalisers, in that order: `normaliseHandle` strips the `@` a caller may have typed, and
-  // `normaliseName` collapses the internal whitespace it leaves alone — so "Tobyn  Barten" costs the budget
+  // `normaliseName` collapses the internal whitespace it leaves alone — so "Ida  Exomple" costs the budget
   // its two substitutions rather than two substitutions plus a stray space.
   const needle = normaliseName({ name: normaliseHandle({ handle: token }) });
   if (needle.length === 0) {

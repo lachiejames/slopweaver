@@ -209,7 +209,7 @@ export type FollowThroughOwes = (typeof FOLLOW_THROUGH_OWES)[number];
  *
  * The answer-first rule (`skills/loop-bot/reference/raising-a-pr.md`) has a worker post a reviewed plan in
  * the thread BEFORE it opens a pull request. Recorded as `answered`, that post ended the dispatch and closed
- * the worker's own workspace the instant it obeyed — MEASURED on `C0SYN000010/1790924298.202269`:
+ * the worker's own workspace the instant it obeyed — MEASURED on `C0SYN000010/1700000000.000100`:
  * right after the plan posted, both workspaces were gone within a minute, no pull request opened, and nothing
  * on the sweep or the stranded lane could see it, because the log said the turn was over.
  *
@@ -311,7 +311,7 @@ export interface DispatchFailedEvent extends AskIdentity {
  * verifier's bound — the third answer `dispatched`/`dispatch-failed` could not express.
  *
  * **This event does NOT end the dispatch**, and that is the whole reason it exists rather than being a
- * flavour of {@link DispatchFailedEvent}. Measured live on the ask at message ts `1787878821.099679`
+ * flavour of {@link DispatchFailedEvent}. Measured live on the ask at message ts `1700000000.000100`
  * → workspace:399: the send landed, the worker booted, read its brief and composed a real answer, while the
  * dispatch had already been recorded `dispatch-failed`. Three things followed from that one wrong word, and
  * each is a defect the reader of this event is being kept out of:
@@ -395,10 +395,9 @@ export function isBlockedNeed(value: unknown): value is BlockedNeed {
  * cannot proceed because nobody is signed into Google Cloud locally — a sign-in the owner does about once a day.
  *
  * **Deliberately NOT terminal** ({@link terminalAskLifecycleEvent} is unchanged), and that is the whole
- * point of the event rather than an incidental property: _"I definitely would want to avoid [the bot]
- * treating something as done if it was not really done, and it was actually only being marked as done as a
- * cheap way for the bot to tick something off a list … the owner is going to come back and look at it and
- * say what the fuck, you just embarrassed me in public."_ An ask sitting here reads as unfinished at every
+ * point of the event rather than an incidental property: the bot must never treat something as done that is
+ * not really done, marking it done only as a cheap way to tick it off a list, because a reader who comes back
+ * to it finds the gap in public and the owner wears it. An ask sitting here reads as unfinished at every
  * reader of this log, and `../../cli/commands/turn/run.ts` refuses to post a final answer over one.
  *
  * **Not stranded either**, and this is the difference a reader must not blur. `../listen/stranded.ts`'s
@@ -406,8 +405,8 @@ export function isBlockedNeed(value: unknown): value is BlockedNeed {
  * that ended with a plan and a named person. Re-admitting it would re-run investigation that already
  * succeeded and would post a second capture checklist over the card the hourglass is standing on.
  *
- * **No time bound anywhere.** _"Might be one minute, might be one week, it should not necessarily be
- * constrained on time."_ So nothing here carries a deadline, an expiry or an age, and nothing downstream may
+ * **No time bound anywhere.** The step might take one minute or one week, and nothing constrains it on
+ * time. So nothing here carries a deadline, an expiry or an age, and nothing downstream may
  * derive one: `since` is answered by `tsIso` for a reader, never by a sweep deciding this has waited long
  * enough to give up on.
  *
@@ -494,8 +493,8 @@ export interface RedispatchedEvent extends AskIdentity {
  * one terminal that settles an ask to completion and says nothing.
  *
  * MEASURED on `C0SYN000012`. Three asks landed in one thread; the third
- * (`1787540579.950269`, the owner's burst follow-up *"also answer the question they just asked"*) had its
- * content satisfied by the answer turn for ask `1787540532.743159`, while its own working card
+ * (`1700000000.000200`, a burst follow-up asking for a question just asked in the thread to be answered too)
+ * had its content satisfied by the answer turn for ask `1700000000.000100`, while its own working card
  * had stood for hours. The ledger still owed that ask a terminal, and every terminal the vocabulary
  * offered POSTED something: `answered` a card, `failed`/`withheld` a notice, `triaged-no-response` the
  * `acknowledged` react that reads as "noted" over an ask that was in fact answered. So it was

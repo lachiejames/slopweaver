@@ -6,10 +6,10 @@
  * drafts to the owner's own self-DM through the as-me door and photographing Slack's render with `slopweaver
  * slack shot`:
  *
- * - ONE image and nothing else: a `F0C48KM8VAB.png ▾` caption line, then the image at its own aspect.
+ * - ONE image and nothing else: a `F0SYN000001.png ▾` caption line, then the image at its own aspect.
  * - THREE images: `3 attachments ▾ | Download all`, then one row of equal cropped tiles.
  * - ONE image and two Linear links: `3 attachments ▾` with no Download all — an unfurl counts as an attachment —
- *   then the image, then one compact card per issue: the Linear mark, the issue title, `Issue JJJJ-1669 in Linear`.
+ *   then the image, then one compact card per issue: the Linear mark, the issue title, `Issue ABC-1 in Linear`.
  * - A Datadog console link (on this install's site) draws nothing under the message.
  * - A section ending in `\n\n` draws Slack's short paragraph break, not a whole blank line.
  *
@@ -27,7 +27,7 @@ export type PredictedUnfurl =
   | { readonly kind: "linear-issue"; readonly url: string; readonly key: string }
   | { readonly kind: "unmeasured"; readonly url: string; readonly host: string };
 
-/** A Linear issue address, and the key it names: `linear.app/<workspace>/issue/JJJJ-1683/<slug>`. */
+/** A Linear issue address, and the key it names: `linear.app/<workspace>/issue/ABC-1/<slug>`. */
 const LINEAR_ISSUE = /^\/[^/]+\/issue\/([A-Z][A-Z0-9]*-\d+)(?:\/|$)/u;
 
 /** The hosts measured to draw nothing under a link — Datadog's consoles sit behind a sign-in. */

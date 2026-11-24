@@ -1,6 +1,6 @@
 /**
  * ONE QUEUE CARD PER HELD SLACK DRAFT. Without this, the Queue drew a `post:` card asking "Claude's draft or
- * Codex's?" beside an ask asking "Send the held reply under Seth's message …?", both drawing the same draft for the
+ * Codex's?" beside an ask asking "Send the held reply under <person>'s message …?", both drawing the same draft for the
  * same thread, so approving one left the other a duplicate. Each register built its own card, and nothing asked
  * whether another card already drew the draft.
  *

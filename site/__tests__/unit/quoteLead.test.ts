@@ -1,8 +1,8 @@
 /*
  * The line a folded quote of the owner's leads with: the stretch naming what the card is about, speech noise
- * dropped, never the opening filler. The three spoken turns are board-row quotes — the knip heads-up card, and the
- * two waiting asks whose block opened on filler like "Yeah, okay. Well, I guess..." and "Yeah, I like that... sounds
- * good. Uh...".
+ * dropped, never the opening filler. The three long spoken turns are synthetic board-row quotes shaped like real
+ * speech — a heads-up card about a cleanup tool, and two waiting asks whose block opens on filler and a pleasantry
+ * before the thought it carries.
  */
 
 import { describe, expect, it } from "vitest";
@@ -10,74 +10,75 @@ import { describe, expect, it } from "vitest";
 import { quoteLead } from "../../lib/quoteLead";
 import { withoutDisfluencies } from "../../lib/quoteLeadSpeech";
 
-const KNIP =
-  "anyway... Uh... oh-wait. Hang on I'm talking, hang on... Um... so yeah. Yeah, I've had times where... I run nip... " +
-  "and it's like... uh... you know, removed a bunch of dependencies, but it's actually broken some shit... Uh... and, " +
-  "so... cause it's not perfect, it, you know, detecting where and how dependency is used. Um... and so... then... um, " +
+const TRIM =
+  "anyway... Uh... oh-wait. Hang on I'm talking, hang on... Um... so yeah. Yeah, I've had times where... I run rim... " +
+  "and it's like... uh... you know, removed a bunch of spreadsheets, but it's actually broken some builds... Uh... and, " +
+  "so... cause it's not perfect, it, you know, detecting where and how spreadsheet is used. Um... and so... then... um, " +
   "after that... I would uh... uh... then... look at like what the error was where it broke and then I would look at " +
-  "which dependency being removed... probably resulted in that and then I would go and add that to an exclusion list " +
-  "in the nip dot json. I would say, nip removes this dependency, but it... it actually breaks... if- if we let it do " +
+  "which spreadsheet being removed... probably resulted in that and then I would go and add that to an exclusion list " +
+  "in the rim dot yaml. I would say, rim removes this spreadsheet, but it... it actually breaks... if- if we let it do " +
   "that. So... just put this on the exclusion list for now and deal with... You know, if- if we... If we want to do " +
-  "more... than we can... but for now... we can like keep other unused dependencies out. I think this would be really " +
-  "good because if I'm spending all this time... bumping dependen- if I bump like five hundred dependencies, raise " +
+  "more... than we can... but for now... we can like keep other unused spreadsheets out. I think this would be really " +
+  "good because if I'm spending all this time... fixing spreadsh- if I fix like five hundred spreadsheets, raise " +
   "five hundred PRs, but it turns out that a hundred of those are unused, that's pretty dumb, right? Like I wouldn't " +
   "want to do that. Maybe we could actually like... um... cut out a lot of work... by... um... uh... if we... um... " +
-  "[tongue click] Like, I think that if we have like five hundred vulnerabilities and a hundred of them are coming " +
-  "from like unused dependencies, and then we raise PRs to remove those unused dependencies, I think that's... can " +
+  "[tongue click] Like, I think that if we have like five hundred warnings and a hundred of them are coming " +
+  "from like unused spreadsheets, and then we raise PRs to remove those unused spreadsheets, I think that's... can " +
   "even be better than ";
-/** The knip row's summary to its first paragraph's end — the board publishes only its first 320 characters. */
-const KNIP_SUMMARY =
-  "The owner's words, spoken as 'nip' though the tool is knip, in one recorded call now: 'new work stream candidate. " +
-  "I would like to properly use knip in our repo to remove all unused dependencies ... I turn knip on and I'll start " +
-  "with just only dependencies, not looking at the rest of the code ... aggressively apply and it'll remove a bunch " +
-  "and then I'll watch CI run and see a bunch break ... then I look at what the error was, which dependency being " +
-  "removed resulted in that, and add that to an exclusion list in the knip.json ... I am declaring that I want a new " +
-  "work stream around aggressively applying knip till CI is green, but an exclusion list has some stuff on it, until " +
-  "we get to a point where it's not even possible for us to be working with unused dependencies because PRs are not " +
-  "mergeable when they have unused dependencies.'";
-const KNIP_SLUG =
-  "apply knip aggressively to acme admin in a do not merge draft pr and whitelist what ci proves is used until green";
+/** The trim row's summary to its first paragraph's end — the board publishes only its first 320 characters. */
+const TRIM_SUMMARY =
+  "The owner's words, spoken as 'rim' though the tool is trim, in one recorded call now: 'new work stream candidate. " +
+  "I would like to properly use trim in our repo to remove all unused spreadsheets ... I turn trim on and I'll start " +
+  "with just only spreadsheets, not looking at the rest of the code ... aggressively apply and it'll remove a bunch " +
+  "and then I'll watch CI run and see a bunch break ... then I look at what the error was, which spreadsheet being " +
+  "removed resulted in that, and add that to an exclusion list in the trim.yaml ... I am declaring that I want a new " +
+  "work stream around aggressively applying trim till CI is green, but an exclusion list has some stuff on it, until " +
+  "we get to a point where it's not even possible for us to be working with unused spreadsheets because PRs are not " +
+  "mergeable when they have unused spreadsheets.'";
+const TRIM_SLUG =
+  "apply trim aggressively to acme admin in a do not merge draft pr and whitelist what ci proves is used until green";
 
 const BACKWARDS =
-  "Yeah, okay. Well, I guess... maybe... something I'm interested in... eh... the supervisor... maybe... spawning a " +
-  "session for... is just taking a look at all the things that I've said... you know, in this chat... Mm... And just " +
-  "think about... like... you know, instead of focusing... on... evals... specifically... more so... I want to think " +
-  "about... what are... other ways... to give... mechanical enforcement... that... context is carried forward... and " +
-  "that... mistakes are not... repeated... and... work backwards from there... to decide what... options... we " +
+  "Yeah, okay. Well, I guess... maybe... something I'm interested in... eh... the dashboard... maybe... opening a " +
+  "ticket for... is just taking a look at all the things that I've said... you know, in this meeting... Mm... And just " +
+  "think about... like... you know, instead of focusing... on... audits... specifically... more so... I want to think " +
+  "about... what are... other ways... to give... automatic reminders... that... history is carried forward... and " +
+  "that... errors are not... repeated... and... work backwards from there... to decide what... options... we " +
   "might... want to pursue";
 const BACKWARDS_SUBJECT =
-  "Work backwards from the owner's call: mechanical enforcement that context carries forward and mistakes are not repeated, " +
-  "evals only one option";
+  "Work backwards from the owner's call: automatic reminders that history carries forward and errors are not repeated, " +
+  "audits only one option";
 
-const DEMO =
+const SLIDES =
   "Yeah, I like that... sounds good. Uh... yeah... and I'd like... um... [tongue click]... for eventually... on the " +
   "queue... um... I'd like to see some... basically slides and a script to react to... uh basically, you know... " +
-  "slides and script... for demo day... uh... maybe even showing like, um... you know... what'll happen when... um... " +
-  "[tongue click] ... different parts of the live demo are happening, cause uh... you know. Yeah, I'm imagining... " +
-  "that we'll have a desktop app... by Friday... and... um... you'll be able to... pre-script... something... but " +
-  "also I'm not sure how... we'll... do it";
-const DEMO_SUBJECT = "Demo-day slides and script for the owner to react to on the Queue: an opening timeline slide";
+  "slides and script... for review week... uh... maybe even showing like, um... you know... what'll happen " +
+  "when... um... [tongue click] ... different parts of the live review are happening, cause uh... you know. " +
+  "Yeah, I'm imagining... that we'll have a status page... by launch... and... um... you'll be able to... " +
+  "pre-script... something... but also I'm not sure how... we'll... do it";
+const SLIDES_SUBJECT =
+  "Review-week slides and script for the owner to react to on the Queue: an opening timeline slide";
 
 describe("the lead a folded quote shows", () => {
-  it("leads the knip card, as the board publishes its row, on knip breaking things — never 'Hang on I'm talking'", () => {
-    const subject = `${KNIP_SUMMARY.slice(0, 320)} ${KNIP_SLUG}`;
-    expect(quoteLead({ cut: "end", subject, where: "call", words: KNIP })).toEqual({
+  it("leads the trim card, as the board publishes its row, on trim breaking things — never 'Hang on I'm talking'", () => {
+    const subject = `${TRIM_SUMMARY.slice(0, 320)} ${TRIM_SLUG}`;
+    expect(quoteLead({ cut: "end", subject, where: "call", words: TRIM })).toEqual({
       moreAfter: true,
       moreBefore: true,
       text:
-        "I've had times where I run nip and it's like removed a bunch of dependencies, but it's actually broken some " +
-        "shit and, so cause it's not perfect, it, detecting where and how dependency is used.",
+        "I've had times where I run rim and it's like removed a bunch of spreadsheets, but it's actually broken some " +
+        "builds and, so cause it's not perfect, it, detecting where and how spreadsheet is used.",
     });
   });
 
   it("leads on what the owner would do when a removal breaks CI once the subject names the exclusion list", () => {
-    expect(quoteLead({ cut: "end", subject: `${KNIP_SUMMARY} ${KNIP_SLUG}`, where: "call", words: KNIP })).toEqual({
+    expect(quoteLead({ cut: "end", subject: `${TRIM_SUMMARY} ${TRIM_SLUG}`, where: "call", words: TRIM })).toEqual({
       moreAfter: true,
       moreBefore: true,
       text:
         "after that I would then look at like what the error was where it broke and then I would look at which " +
-        "dependency being removed probably resulted in that and then I would go and add that to an exclusion list in " +
-        "the nip dot json.",
+        "spreadsheet being removed probably resulted in that and then I would go and add that to an exclusion list in " +
+        "the rim dot yaml.",
     });
   });
 
@@ -86,41 +87,41 @@ describe("the lead a folded quote shows", () => {
       moreAfter: false,
       moreBefore: true,
       text:
-        "just think about instead of focusing on evals specifically more so I want to think about what are other " +
-        "ways to give mechanical enforcement that context is carried forward and that mistakes are not repeated and " +
+        "just think about instead of focusing on audits specifically more so I want to think about what are other " +
+        "ways to give automatic reminders that history is carried forward and that errors are not repeated and " +
         "work backwards from there to decide what options we might want to pursue",
     });
   });
 
-  it("leads the demo-day ask with what the owner would like to see, not 'sounds good'", () => {
-    expect(quoteLead({ cut: "none", subject: DEMO_SUBJECT, where: "call", words: DEMO })).toEqual({
+  it("leads the review-week ask with what the owner would like to see, not 'sounds good'", () => {
+    expect(quoteLead({ cut: "none", subject: SLIDES_SUBJECT, where: "call", words: SLIDES })).toEqual({
       moreAfter: true,
       moreBefore: true,
       text:
         "I'd like for eventually on the queue I'd like to see some basically slides and a script to react to " +
-        "basically slides and script for demo day maybe even showing like what'll happen when different parts of " +
-        "the live demo are happening",
+        "basically slides and script for review week maybe even showing like what'll happen when different parts of " +
+        "the live review are happening",
     });
   });
 
   it("changes no character of a typed turn but its annotations — 'pre- and post-merge' is the writer's own", () => {
     const words =
-      "[Image #2] ok so for acme-admin i want the pre- and post-merge checks to run on every renovate bump, um, " +
+      "[Image #2] ok so for acme-admin i want the pre- and post-merge checks to run on every nightly build, um, " +
       "not just the weekly ones. the rest can wait.";
-    expect(quoteLead({ cut: "none", subject: "renovate bump checks", where: "console-typed", words })).toEqual({
+    expect(quoteLead({ cut: "none", subject: "nightly build checks", where: "console-typed", words })).toEqual({
       moreAfter: true,
       moreBefore: false,
-      text: "for acme-admin i want the pre- and post-merge checks to run on every renovate bump, um, not just the weekly ones.",
+      text: "for acme-admin i want the pre- and post-merge checks to run on every nightly build, um, not just the weekly ones.",
     });
   });
 
   it("never leads on an 'if' whose consequent it drops, nor stops just before the clause that turns it", () => {
     const words =
-      "So... if I bump like five hundred dependencies... raise five hundred PRs... that's pretty dumb. Right.";
-    expect(quoteLead({ cut: "none", subject: "bump dependencies", where: "call", words })).toEqual({
+      "So... if I fix like five hundred spreadsheets... raise five hundred PRs... that's pretty dumb. Right.";
+    expect(quoteLead({ cut: "none", subject: "fix spreadsheets", where: "call", words })).toEqual({
       moreAfter: true,
       moreBefore: false,
-      text: "if I bump like five hundred dependencies raise five hundred PRs that's pretty dumb.",
+      text: "if I fix like five hundred spreadsheets raise five hundred PRs that's pretty dumb.",
     });
   });
 
@@ -186,11 +187,11 @@ describe("the lead a folded quote shows", () => {
   it("runs no stretch through a thought the speaker dropped and restarted", () => {
     const words =
       "Maybe we could actually like... um... cut out a lot of work... by... um... if we... [tongue click] Like, I " +
-      "think that if we have like five hundred vulnerabilities from unused dependencies, we raise PRs to remove them.";
-    expect(quoteLead({ cut: "none", subject: "unused dependencies vulnerabilities", where: "call", words })).toEqual({
+      "think that if we have like five hundred warnings from unused spreadsheets, we raise PRs to remove them.";
+    expect(quoteLead({ cut: "none", subject: "unused spreadsheets warnings", where: "call", words })).toEqual({
       moreAfter: false,
       moreBefore: true,
-      text: "I think that if we have like five hundred vulnerabilities from unused dependencies, we raise PRs to remove them.",
+      text: "I think that if we have like five hundred warnings from unused spreadsheets, we raise PRs to remove them.",
     });
   });
 
@@ -306,45 +307,45 @@ describe("the lead a folded quote shows", () => {
   it("in a turn that reads aloud, leads only on the speaker's own stance opening a sentence", () => {
     const leads = [
       {
-        // Reading a PR card back, no "says" beside the read text.
+        // Reading a card back, no "says" beside the read text.
         where: "call-landing" as const,
         words:
-          "[breath] Yeah, I'm just, uh... um... just reading through the rest of this. So... uh, code the five " +
-          "registration throws, so the register page act on them. What was this PR about again? Um... uh... [sigh] " +
-          "It's just more of this GraphQL error code stuff, right...",
+          "[breath] Yeah, I'm just, uh... um... just reading through the rest of this. So... uh, fix the five " +
+          "signup errors, so the signup page acts on them. What was this card about again? Um... uh... [sigh] " +
+          "It's just more of this report error code stuff, right...",
       },
       {
         // "Continuing reading", then the briefing's own sentence, then the speaker's reaction.
         where: "console-voice" as const,
         words:
-          "Alright, continuing reading. Uh... the one real user we caught waited about fifteen seconds and then " +
-          "loaded fine. Three things are still open. Uh... yeah, I have heard of that... Um... Like I've heard of " +
-          "slow container startup times, and I know that we have another work stream around it. I don't know if " +
+          "Alright, continuing reading. Uh... the one nightly build we watched waited about fifteen minutes and " +
+          "then passed fine. Three things are still open. Uh... yeah, I have heard of that... Um... Like I've heard of " +
+          "slow build cache times, and I know that we have another work stream around it. I don't know if " +
           "it's worth... linking to that here.",
       },
       {
-        // three-new-staff-landed-in-vanta-s-default-entry-group-with-the-isms-governance-set: a typed quote line.
+        // A typed quote line, then the writer's reaction to it.
         where: "session" as const,
         words:
-          ">1. Which Vanta group shape do you take to Theo, your three packs or the three packs plus a named ISMS " +
-          "Council? Alright, so I'm currently reading through this Vanta group shape and I feel like you probably had " +
-          "a good think about it but I'm just struggling to pass some of this in my head.",
+          ">1. Which review group shape do you take to Bo Example, your three teams or the three teams plus a named " +
+          "review board? Alright, so I'm currently reading through this review group shape and I feel like you " +
+          "probably had a good think about it but I'm just struggling to pass some of this in my head.",
       },
       {
-        // A bare "says," before the card's text, then the speaker's own view of their Linear teams.
+        // A bare "says," before the card's text, then the speaker's own view of their teams.
         where: "console-voice" as const,
         words:
           "Yeah, now, having a look at the release checklist one, so... says, this is real work, but the " +
           "project cannot show it: it holds four status columns, nobody moves... Oh, every one of your per... " +
-          "release tickets sits outside it... Yeah... I am not really in the platform team, so I feel like " +
-          "I need a change which teams I'm in, in Linear...",
+          "release tickets sits outside it... Yeah... I am not really in the docs team, so I feel like " +
+          "I need a change which teams I'm in, in the tracker...",
       },
     ].map(({ where, words }) =>
       quoteLead({
         cut: "none",
         subject:
-          "registration throws register page user waited loaded vanta group shape security council release " +
-          "checklist linear teams",
+          "signup errors signup page nightly build waited passed review group shape review board release " +
+          "checklist teams",
         where,
         words,
       }),
@@ -390,17 +391,17 @@ describe("the lead a folded quote shows", () => {
   it("never leads on a colleague's message or a card title read aloud, whatever cue opens it", () => {
     const leads = [
       // A colleague's Slack message read aloud — itself saying "I think" — then the speaker's reply.
-      "Are you taking me back to the billing export one? Uh... yeah, we were talking about this earlier Uh, you're " +
-        "saying, hey, is the retro for this one still planned? Couldn't find a PIR for it on the post-incident " +
-        "reviews page yet... And I think the incidents page wants one for a major... I could facilitate it if it " +
-        "helps. The template asks for someone who wasn't on the response and I wasn't. Okay, well that sounds... " +
+      "Are you taking me back to the release notes one? Uh... yeah, we were talking about this earlier Uh, you're " +
+        "saying, hey, is the demo for this one still planned? Couldn't find a recording for it on the team " +
+        "demos page yet... And I think the demos page wants one for a release... I could host it if it " +
+        "helps. The template asks for someone who wasn't on the project and I wasn't. Okay, well that sounds... " +
         "alright.",
       // every-queue-card-lines-up-with-reality-states: a card title read after "Let me see.", with no cue at all.
       "Let me see. Name PR number 1085 name the secret store in the full canon surfaces. Okay, so it is about that.",
     ].map((words) =>
       quoteLead({
         cut: "none",
-        subject: "retro post-incident review PIR billing export incident facilitate PR secret store canon surfaces",
+        subject: "demo recording team demos release notes host PR secret store canon surfaces",
         where: "call",
         words,
       }),
@@ -435,14 +436,14 @@ describe("the lead a folded quote shows", () => {
       // A stance running on past a pause into the draft being read.
       "So you're saying, hey, the deploy looks off. I think it's a good opener... And then two settings look wrong " +
         "to me, the cloudflare pages deploy drops the previous builds files. See, that's a claim that we're making.",
-      // The PIR row punctuated with stops instead of pauses.
-      "Uh, you're saying, hey, is the retro for this one still planned? Couldn't find a PIR for it on the " +
-        "post-incident reviews page yet. And I think the incidents page wants one for a major. I could facilitate " +
+      // The demo row punctuated with stops instead of pauses.
+      "Uh, you're saying, hey, is the demo for this one still planned? Couldn't find a recording for it on the " +
+        "team demos page yet. And I think the demos page wants one for a release. I could host " +
         "it if it helps. Okay, well that sounds alright.",
     ].map((words) =>
       quoteLead({
         cut: "none",
-        subject: "linear key acme admin claude settings revoke cloudflare pages deploy builds retro PIR incidents",
+        subject: "linear key acme admin claude settings revoke cloudflare pages deploy builds demo recording demos",
         where: "call",
         words,
       }),
@@ -460,7 +461,7 @@ describe("the lead a folded quote shows", () => {
 
   it("never leads on an option turned down with 'nah', or tells the bot not to do yet — only on what is said instead", () => {
     const leads = [
-      "Which of these do you wanna take to the team? Keep the OTel traces plus DD traces profile splits, buy DD trace SDK. Nah, I don't wanna-",
+      "Which of these do you wanna take to the team? Keep the lint report plus test report summary splits, buy test report tool. Nah, I don't wanna-",
       "Let's merge the knip dependency bump on acme admin tonight. Nah. Leave it till the auditor replies.",
       "Let's merge the knip dependency bump on acme admin tonight. Yeah, nah, leave it till the auditor replies.",
       "Let's merge the knip dependency bump on acme admin tonight. Hang on, don't do that yet.",
@@ -480,7 +481,7 @@ describe("the lead a folded quote shows", () => {
   it("never leads on an approval withdrawn mid-call, however it is worded — only on the withdrawal", () => {
     const merge = "Merge the knip dependency bump on acme admin tonight.";
     const leads = [
-      "Cool-cool let's also just pre-approve that to go out once the tag has been fixed up cause I think the Slack message looks good. Oh wait, actually, sorry. Hang on, I haven't looked at the PR yet. I should probably do that first, right?",
+      "Cool-cool let's also just pre-approve that to go out once the tag has been fixed up cause I think the status note looks good. Oh wait, actually, sorry. Hang on, I haven't looked at the PR yet. I should probably do that first, right?",
       `${merge} Oh, wait, hang on... No, sorry, the auditor froze it.`,
       `${merge} Nope, the auditor froze it.`,
       `${merge} Hmm. Let's leave it, the auditor froze it.`,

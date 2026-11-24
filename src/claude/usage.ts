@@ -48,7 +48,7 @@
  *
  * A second measurement bounds what the split is worth, and it is the one that stops routing being wrong: a
  * Fable request against a plan whose PLAN-WIDE seven-day window reads `rejected` is itself refused `429`
- * ("This request would exceed your account's rate limit"), even with `7d_oi-status = allowed` and 48% of the
+ * ("This request would exceed your account's rate limit"), even with `7d_oi-status = allowed` and much of the
  * Fable week left. Fable headroom on a plan-wide-exhausted plan is therefore NOT spendable, so routing must
  * satisfy the plan-wide windows FIRST and only then rank on the Fable one.
  *

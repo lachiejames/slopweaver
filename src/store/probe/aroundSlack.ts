@@ -185,7 +185,7 @@ export async function slackAnchorOf({ reader, id }: { reader: StoreReader; id: s
  * `message` and `comment` are the two kinds a conversation is made of, and the filter is the same
  * reasoning {@link channelWindow} carries: a `file` row's id is `<channel>:<ts>:file:<id>`, sharing part
  * two with the message that carried the attachment, so admitting it prints that message twice — once as
- * itself and once as `File: F060ULJ6YU8`. MEASURED on `C0SYN000035:1696638100.198249`, which is one of
+ * itself and once as `File: F0SYN000001`. MEASURED on `C0SYN000035:1700000000.000100`, which is one of
  * many. A `pin` and a `canvas` are excluded by the key itself rather than by this filter, since neither
  * id's second field is a timestamp at all.
  *

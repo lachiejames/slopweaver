@@ -5,17 +5,16 @@
  *
  * That module reports tokens and not dollars, on the stated ground that this repository has no rate card. It
  * was right when the fleet was effectively one model. It stopped being right when the fleet became four:
- * MEASURED over 822 transcripts recently touched (133,445 assistant turns, deduplicated by
- * `message.id`), Fable took **30.8% of notional spend on 15.9% of the tokens**, so a token-only panel
- * understates it by about 2x and points a supervisor at the wrong sessions. Reproduce the split:
+ * across a fleet's recent transcripts (assistant turns deduplicated by `message.id`), Fable's share of
+ * notional spend runs well above its share of the tokens, so a token-only panel understates it and points a
+ * supervisor at the wrong sessions. Reproduce the split:
  *
  * ```
  * slopweaver session depth --json
  * ```
  *
- * The owner's ruling of the same day asked for exactly this and named it: _"of course it's going to be model
- * weighted... generally we probably use a mix of like sonnet, opus, fable... it's mainly around using the
- * right tool for the job."_
+ * The owner's ruling asked for exactly this: a cost that is model-weighted, because a fleet mixes models on
+ * purpose to use the right one for each job.
  *
  * ## It is an INDEX, and that word is load-bearing
  *

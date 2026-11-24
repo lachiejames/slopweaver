@@ -5,7 +5,7 @@
  * ## The defect this exists for
  *
  * MEASURED on a real home. `slopweaver store detail --source slack --id
- * D0SYN000001:1789861718.766449` answered "the store has never held one" while the record sat in
+ * D0SYN000001:1700000000.000100` answered "the store has never held one" while the record sat in
  * `corpus/bronze/slack/2026-09-15_2026-09-20.jsonl` the whole time. Re-reading that ONE file put it in
  * the store. Re-reading every source's window files put **over ten thousand** rows in that bronze held and the
  * store did not — most of them slack, about a thousand linear, hundreds each of notion and github, dozens

@@ -33,7 +33,7 @@ cost the owner two hand-typed authorisations.
 The owner runs one pinned supervisor chat as their single intake and only talks to it. So most instructions
 reaching a spawned session are **the owner's, relayed**. A session that answers those with "I can't prove you are
 the owner" does not protect the owner — it makes the owner context-switch into a third window to retype a ruling
-already given. Measured: the owner told the supervisor to merge a pull request that night, and the session held the merge
+already given. Measured: the owner told the supervisor to merge a pull request, and the session held the merge
 until the owner typed `merge #<number>` into its own tab. Guardrails are wanted; refusing a merge because a session
 doubts the relay came from the owner is not.
 

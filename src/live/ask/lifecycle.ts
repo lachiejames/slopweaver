@@ -76,7 +76,7 @@ export interface AskLifecycle extends AskIdentity {
    *
    * Kept apart from `state`/`lastEvent` because those two answer "what happened MOST RECENTLY", and that is
    * a different question from "is a worker still holding this ask". Measured live: a scheduled
-   * recovery pass re-captured a live ask (message `1787720846.032529`) while its worker was alive, appending a
+   * recovery pass re-captured a live ask (message `1700000000.000100`) while its worker was alive, appending a
    * `checklist-posted` event over the `dispatched` one. The fold's `state` moved to `checklist-posted`, so
    * `state === "dispatched" && lastEvent.kind === "dispatched"` — the predicate BOTH the sweep and
    * `../turn/dispatchStore.ts#currentDispatchedEvent` were written as — went false, and that worker's

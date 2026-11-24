@@ -62,8 +62,8 @@ slopweaver session fallbacks        # any seat a safeguard moved off its seated 
 
 **Measured** (`~/.slopweaver/evidence/token-usage-audit-03sep.md`): `~/.claude/settings.json` had
 carried `model: fable[1m]` for a day. `cmux spawn`'s `--model` was optional and its absence only
-warned, so every spawn booted onto that default — 22 of 26 live sessions on Fable, 48% of the day's list-price
-spend at twice Opus's rate, three accounts' session limits gone in eighteen hours. The opus-versus-sonnet
+warned, so every spawn booted onto that default — nearly every live session on Fable, a large share of the
+day's list-price spend at a premium rate, and several accounts' session limits gone within a day. The opus-versus-sonnet
 split was never the defect; the silent inheritance was.
 
 **The mechanism** (`src/cmux/modelPin.ts`, printed by `cli/commands/cmux/run.ts` before

@@ -1,6 +1,6 @@
 /**
  * What a queue card's row knows beyond the addresses it carries — the repository its numbers belong to, how large
- * that repository's numbers run, and the install's Linear workspace — so `Decide 16406` and `QQQQ-134` link on a
+ * that repository's numbers run, and the install's Linear workspace — so `Decide <n>` and `ABC-1` link on a
  * card that carries no address for either.
  *
  * PR numbers and Linear ticket IDs link in all cases, never plain text. An ask can name its pull requests by number
@@ -67,8 +67,8 @@ function homeOf({ row, attested }: { row: QueueRow; attested: ReadonlyMap<string
 
 /**
  * The largest pull-request number any address names, per repository — how many digits each repository's numbers
- * run to. Read across EVERY queue row and every board row, parked or not, so a landing row's acme-admin 17648 says
- * how an acme-admin ask's bare `16406` should read, and a queue holding no slopweaver address still knows that
+ * run to. Read across EVERY queue row and every board row, parked or not, so a landing row's acme-admin `<n>` says
+ * how an acme-admin ask's bare `<m>` should read, and a queue holding no slopweaver address still knows that
  * repository's numbers run to four digits — MEASURED: the queue alone attested acme-admin only, the
  * board's `prUrls` 484 slopweaver addresses (`slopweaver handover list --json | jq '[.rows[].prUrls[]?] | length'`).
  *

@@ -21,7 +21,7 @@
  * **One defect class IS decidable before the wire in the `--body` lane: a broken angle-bracket link.**
  * Whether `*x*` becomes bold is Slack's call; whether `<url|label <url|#1>>` parses is not — Slack cannot
  * parse a link nested in another's label, whatever else it decides. MEASURED: exactly that
- * posted as the owner in #dev-team (`C0SYN000002`/`1790243252.027999`), a thread reply the top-level-only
+ * posted as the owner in a team channel (`C0SYN000002`/`1700000000.000100`), a thread reply the top-level-only
  * render proof never saw, and this receipt called it clean because it knew no link shape at all. So
  * {@link plainMarkupIssues} refuses the malformed string before the wire, {@link payloadRenderIssues} is the
  * one pre-wire entry point for both forms. The receipt deliberately learned no link shape: three review passes
@@ -50,7 +50,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * The TRAILING lookahead is a scoped npm package, and it is measured rather than defensive: a Slack handle
  * cannot contain a `/` and a scoped package always carries one straight after its scope, so `@xmldom` in
  * `bump @xmldom/xmldom` is a package name every time and a handle never. The owner's own review
- * asks end on one. `@xmldom/xmldom` closes a ten-PR message that was SENT (`C0SYN000006`/`1787942086.747699`),
+ * asks end on one. `@xmldom/xmldom` closes a ten-PR message that was SENT (`C0SYN000006`/`1700000000.000100`),
  * `@clerk/clerk-react` closes a text that was APPROVED, and without this the door refuses the owner's own
  * approved words before the wire and pushes the composer at a `voice-rules` grant.
  *
@@ -124,7 +124,7 @@ function literalTextElements({ node, into }: { node: unknown; into: string[] }):
  * `rich_text_section` children only, so a list item or a table cell — which cannot hold a quote, and which the
  * renderer deliberately leaves as text — is never reported. Read structurally because a
  * stored message arrives as `unknown`. MEASURED on the bot's no-fold correction
- * `C0SYN000002`/`1790224958.879279`, whose first section opened `"> Confirming the FE commit isn't the cause."`.
+ * `C0SYN000002`/`1700000000.000200`, whose first section opened `"> Confirming the FE commit isn't the cause."`.
  */
 function literalQuoteLines({ node }: { node: unknown }): readonly string[] {
   if (Array.isArray(node)) {

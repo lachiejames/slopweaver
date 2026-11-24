@@ -212,7 +212,7 @@ export function cycleReadings({ proposal }: { proposal: CycleProposal }): Signal
  *
  * A ticket key on its own is unreadable — the owner opened every link on a real card to find out what each
  * row was about, which is why {@link ./item.Item.title} exists. This puts the same title into a sentence
- * that names the KIND of thing as well, because "INFR-1513" and "Vulnerability management" are a ticket and
+ * that names the KIND of thing as well, because "ABC-1" and "Vulnerability management" are a ticket and
  * a project and the action on each is different.
  *
  * @param proposal the proposal to describe

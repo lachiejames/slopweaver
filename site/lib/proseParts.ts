@@ -5,7 +5,7 @@
  * text they are the wall the queue card exists to remove — measured, the pull-request
  * panel's `slack` line ran four Slack permalinks together on one unbroken line, 300 characters with no
  * space a reader's eye could land on. Repro: `slopweaver browser shot --raw --url
- * 'http://localhost:3100/pull-requests?open=16367'`. Splitting them out lets a panel draw each as the one
+ * 'http://localhost:3100/pull-requests?open=<n>'`. Splitting them out lets a panel draw each as the one
  * short label `subjectLabel` (`./queueCard.ts`) already derives, with the address on the link rather than on the page.
  */
 import { subjectLabel } from "./queueCard";

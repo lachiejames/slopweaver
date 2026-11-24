@@ -5,7 +5,7 @@
  *
  * Because the arithmetic is not the hard part; REMEMBERING NOT TO DO IT IN YOUR HEAD is. A Slack `ts` is a
  * ten-digit epoch with a six-digit tail, it appears in every permalink and every thread read, and it looks
- * enough like a date to invite a guess. MEASURED: a run read `1788220579.306599` as
+ * enough like a date to invite a guess. MEASURED: a run read `1700000000.000100` as
  * an instant 80 minutes later than the real one, and that instant then went
  * into a board row, two cron schedules, a doc's status summary and two supervisors' deadman deadlines. The
  * announcement they governed shipped 53 minutes late. Nothing in the loop could have caught it, because

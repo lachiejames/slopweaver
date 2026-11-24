@@ -3,9 +3,9 @@
  *
  * ## Why this exists
  *
- * A hand card named a draft that had been dropped with the note "re-cut as sd-1cdf3a4c …", and that one was
- * dropped as "superseded by sd-19bcb871, sent to #defects …". The card drew the first cut, and the owner approved
- * "draft looks excellent, post" on words that were no longer the draft. A card, or a
+ * A hand card can name a draft that was dropped with the note "re-cut as sd-00000002 …", where that one was in
+ * turn dropped as "superseded by sd-00000003 …". A card drawing the first cut asks the owner to approve words
+ * that are no longer the draft. A card, or a
  * gate, that meets a dropped id has to follow the register to the cut that stands.
  *
  * ## The criterion

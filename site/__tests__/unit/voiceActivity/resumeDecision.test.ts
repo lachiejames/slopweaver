@@ -87,9 +87,8 @@ describe("resumeDecisionOf", () => {
     ]);
   });
 
-  // A turn started on the owner's steer, the voice said "Checking, one sec.", their next words went quiet unclosed,
-  // and `work-in-flight` held the resume until "Uh, hello" 40s later; it must not hold it for a turn that began
-  // before those words.
+  // A turn started on the owner's steer never heard their next words, so once those go quiet unclosed,
+  // `work-in-flight` must not hold the resume for a turn that began before them; one begun after them still holds it.
   it("is due over a Codex turn that began before the owner's latest words, and held by one that began after them", () => {
     const turnFirst = play({
       script: [

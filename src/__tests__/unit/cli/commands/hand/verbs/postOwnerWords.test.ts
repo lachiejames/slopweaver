@@ -1,7 +1,7 @@
 /**
  * `hand post --row` on a run waiting on the owner over a held question: refused while the owner's words over that
- * question's card since it was asked go unnamed in `--read-owner-words`, through once each anchor is named. A hand
- * note once asked the owner to paste a password again after they had spoken over the card the day before.
+ * question's card since it was asked go unnamed in `--read-owner-words`, through once each anchor is named, so a hand
+ * note never asks the owner something already answered aloud over the card.
  */
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -32,7 +32,7 @@ afterEach(() => {
   rmSync(home, { force: true, recursive: true });
 });
 
-const ROW = "backup-master-password-wraps-the-backup-key";
+const ROW = "release-checklist-covers-the-rollback-step";
 const CALL = "9b2f1c3e-4d5a-4b6c-8d7e-0f1a2b3c4d5e";
 const ANCHOR = `call:${CALL}#s-1`;
 
@@ -43,7 +43,7 @@ function waitingRow(): void {
   writeFileSync(join(home, "handovers", `${ROW}.md`), `---\nslug: ${ROW}\nstatus: ready\n---\n# doc\n`);
   const events: readonly RunEvent[] = [
     { atIso: "2026-09-25T15:00:00.000Z", branch: "feat/x", docHash: "abc123", kind: "started" },
-    { atIso: "2026-09-25T15:30:00.000Z", kind: "question", question: "Have you saved the new password?" },
+    { atIso: "2026-09-25T15:30:00.000Z", kind: "question", question: "Have you checked the new checklist?" },
   ];
   writeFileSync(join(home, "runs", `${ROW}.jsonl`), events.map((event) => ledgerLine({ event })).join(""));
 }
@@ -53,7 +53,7 @@ function callOverCard(): void {
   const dir = callsDir({ home });
   mkdirSync(dir, { mode: 0o700, recursive: true });
   const lines = [
-    { ...said({ at: "55:41", id: "s-1", open: `ask:${ROW}`, text: "Uh, I have saved it" }), openBy: "voice" },
+    { ...said({ at: "55:41", id: "s-1", open: `ask:${ROW}`, text: "Uh, I have checked it" }), openBy: "voice" },
     CLOSED,
   ];
   writeFileSync(join(dir, `${CALL}.jsonl`), lines.map((line) => `${JSON.stringify(line)}\n`).join(""), {

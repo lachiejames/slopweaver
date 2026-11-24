@@ -2,7 +2,7 @@
  * The parked Slack drafts a card names by id — so a card asking "post this now, or hold it" shows the post.
  *
  * A card like this shows the draft Slack message attached, since that lets the owner react at a glance. A shaped ask
- * names its draft in an option ("post draft sd-e8ecf199 to #dev-team now") rather than in a field, because `handover ask` has no draft field; the id is the exact token `slack draft`
+ * names its draft in an option ("post draft sd-00000001 to #team-channel now") rather than in a field, because `handover ask` has no draft field; the id is the exact token `slack draft`
  * mints, so matching it whole is a lookup, never a guess at prose.
  *
  * An ask naming a draft id that draws no draft must never happen, for any queue card. So every id a card names resolves to SOMETHING the card draws — the draft, or what became of it. A dropped id

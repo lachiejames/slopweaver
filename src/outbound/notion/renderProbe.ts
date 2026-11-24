@@ -94,7 +94,7 @@ export const CELL_TEXT_SELECTOR = ".notion-table-cell-text";
  * Every text block a reader reads OUTSIDE a table.
  *
  * A late addition, and the reason is the whole point of this verb: the owner found the same raw
- * `[GGGG-690](url)` in an ordinary paragraph after the table check had reported the page clean. A broken link
+ * `[ABC-1](url)` in an ordinary paragraph after the table check had reported the page clean. A broken link
  * is broken wherever it sits, and a check that only looked at tables was checking where the last defect
  * happened rather than where defects are.
  *

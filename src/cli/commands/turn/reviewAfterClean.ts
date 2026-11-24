@@ -4,10 +4,10 @@
  *
  * ## The measured cost
  *
- * Ask `C0SYN000005-1789443736.519609`: round 1 came back `clean` carrying two LOW-impact nits, the
+ * Ask `C0SYN000005-1700000000.000100`: round 1 came back `clean` carrying two LOW-impact nits, the
  * worker edited the answer, the edit voided the verdict (it binds the answer's digest), and round 2 booted
  * to return `clean` again — 5.7 to 23.2 minutes a round, median 12, over a day's public turns.
- * Reproduce: `for v in "$SLOPWEAVER_HOME"/live/slack/reviews/C0SYN000005-1789443736.519609/verdict*.json; do
+ * Reproduce: `for v in "$SLOPWEAVER_HOME"/live/slack/reviews/C0SYN000005-1700000000.000100/verdict*.json; do
  * jq -c '{outcome,unsupported:[.claims[]|select(.support!="supported")|.impact]}' "$v"; done`. `skills/loop-bot/reference/posting.md` already said a clean verdict means POST and the
  * low-impact residue is advisory; nothing enforced it, and this is the enforcement.
  *

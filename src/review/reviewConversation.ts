@@ -8,7 +8,7 @@
  * reading only messages that link the pull request:
  *
  * - **A reply never reached the answer.** MEASURED: an ask
- *   `C0SYN000002:1788832836.453699` carries four replies in bronze, two by the tagged person, and none links
+ *   `C0SYN000002:1700000000.000100` carries four replies in bronze, two by the tagged person, and none links
  *   the pull request — so the scan, which kept only linking lines, never read one of them.
  * - **A message elsewhere ended the silence.** Any later linking message by the person asked counted as their
  *   reply, in any channel, about anything — "<PR> triggered this unrelated deployment issue" included.

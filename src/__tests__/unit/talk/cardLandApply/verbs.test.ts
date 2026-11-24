@@ -103,13 +103,13 @@ describe("talk transcript, talk cards, talk land and talk restore", () => {
     expect([active(), readdirSync(board)]).toEqual([[], []]);
   });
 
-  // The voice called open_card on this ask unasked, so an aside over it must not land as its ruling nor remove the
-  // card from the owner's Queue.
+  // A card the voice opened unasked is not one the owner chose, so an aside over it must not land as its ruling nor
+  // remove the card from the owner's Queue.
   it("leaves an ask the voice opened on the owner's Queue whatever they say over it, and rules one they opened", async () => {
     const slug =
       "the-proposal-that-a-bad-db-migration-can-never-break-ci-again-found-with-what-happened-to-it-and-todays-failed-migration-tied-to-it";
     await stageAsk({ slug });
-    const aside = "Y- Um... Mm... uh- just coming back to the computer in a minute to have a better look at that";
+    const aside = "Y- Um... Mm... uh- just finishing the other thing first and then I'll have a better look at that";
     const transcriptOf = async ({ callId, openBy }: { callId: string; openBy?: "voice" }): Promise<number> => {
       const path = join(home, `${callId}.jsonl`);
       const lines = [

@@ -56,8 +56,8 @@ slopweaver codex burn --days 7 --json
 Reads each destination's rollout logs — the model and effort from each session's first `turn_context`, the
 weekly and five-hour `used_percent` from its `token_count` events — and prints, per model, effort and plan
 type, how many sessions one whole window buys. It is the evidence behind the default model (move the default on a
-number, not a guess). Measured on the ambient home, on the same plan:
-`gpt-5.6-sol` at `xhigh` bought 443 sessions per week, `gpt-6-astra` at `medium` 219.
+number, not a guess). Two models on the same plan can buy very different session counts per week, and
+the cheaper-looking effort is not always the one that buys more, so read it on your own home.
 
 **How a draw is counted**: each window (one `resets_at`) is its own timeline, its first reading a baseline, and
 every rise above the window's high-water mark is credited to the session whose reading closed it. Concurrent

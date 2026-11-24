@@ -1,7 +1,7 @@
 /**
  * The repeat matcher: what "the same message" means, read the same way off an outgoing payload and a stored
- * one. The incident fixture is a #defects pair — two cuts of one finding whose bytes differed and whose
- * first line did not.
+ * one. The fixture is a pair of cuts of one finding whose bytes differ and whose first line does not, which
+ * is the case the first-line rule exists for.
  */
 import { describe, expect, it } from "vitest";
 
@@ -22,12 +22,12 @@ const SELF_USER = "U0SYN000001";
 
 /** The earlier cut that stayed. */
 const FIRST_CUT =
-  "*P2 in production, not tracked yet:* every third-party provider `time_slots` call for the Acme Booking Service has 404'd since 24 Sep\n\n" +
+  "*P2 in production, not tracked yet:* every upstream export `batch_rows` call for the Acme Report Service has 404'd since the last deploy\n\n" +
   "<https://app.datadoghq.com/logs?q=x|3 graphs> show it is every call, not a spike.";
 /** The later hand-composed cut: same opening line, different body. */
 const SECOND_CUT =
-  "P2 in production, not tracked yet: every third-party provider time_slots call for the acme booking service has 404'd since 24 sep\n" +
-  "Blast radius: every acme booking.";
+  "P2 in production, not tracked yet: every upstream export batch_rows call for the acme report service has 404'd since the last deploy\n" +
+  "Blast radius: every acme report.";
 
 /** A prior at a given instant, built through the same path a real read takes. */
 function priorAt({ text, ts }: { text: string; ts: string }): RepeatPrior {
@@ -55,12 +55,12 @@ describe("normaliseRepeatText", () => {
 });
 
 describe("repeatIdentity", () => {
-  it("gives the two incident cuts one first line and two digests", () => {
+  it("gives the two cuts one first line and two digests", () => {
     const first = repeatIdentity({ text: FIRST_CUT });
     const second = repeatIdentity({ text: SECOND_CUT });
     expect(first.firstLine).toBe(
       // `_` is an emphasis marker to the normaliser, so it goes wherever it stands — the same on both sides.
-      "p2 in production, not tracked yet: every third-party provider timeslots call for the acme booking service has 404'd since 24 sep",
+      "p2 in production, not tracked yet: every upstream export batchrows call for the acme report service has 404'd since the last deploy",
     );
     expect(second.firstLine).toBe(first.firstLine);
     expect(second.digest).not.toBe(first.digest);
@@ -73,7 +73,7 @@ describe("repeatIdentity", () => {
 });
 
 describe("findRepeat", () => {
-  it("catches the incident's second cut on its first line, naming the first cut's permalink", () => {
+  it("catches the second cut on its first line, naming the first cut's permalink", () => {
     const prior = priorAt({ text: FIRST_CUT, ts: "1790604264.247109" });
     const match = findRepeat({
       ...WINDOWS,

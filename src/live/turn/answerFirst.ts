@@ -3,12 +3,12 @@
  *
  * ## The measurement
  *
- * Ask `C0SYN000006`/`1789952379.135579`, a direct instruction to the bot in a public `#dev-alerts`
+ * Ask `C0SYN000006`/`1700000000.000100`, a direct instruction to the bot in a public team-channel
  * thread, captured and dispatched a minute later. The worker read it correctly and
  * went straight at the engineering: more than two hours in it had opened, pushed, self-reviewed
  * and landed a composer pull request. The first thing the channel heard from it was the answer — two hours and
  * thirty-eight minutes after the ask, and TWELVE MINUTES AFTER the owner asked, in front of the team,
- * *"whats happening here? feeling embarrassed in public rn"*.
+ * what was happening and said the silence was embarrassing in public.
  *
  * Nothing the worker did was wrong on its own. The composer change was the right change, it landed, and
  * three review rounds caught real defects in the answer that followed. What was wrong was the ORDER: a

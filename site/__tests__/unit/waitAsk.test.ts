@@ -25,7 +25,7 @@ describe("asksToWait", () => {
   });
 
   it.each([
-    "Cool, that's perfect. I'm going to pre-approve you sending that, tagging Ari in the launch channel.",
+    "Cool, that's perfect. I'm going to pre-approve you sending that, tagging Ada Example in the launch channel.",
     "I'm gonna pre-approve you sending something like that as me",
     "Send it in drip feed style",
     "have a look at this thread now",
@@ -39,14 +39,14 @@ describe("asksToWait", () => {
   });
 
   it("reads only the end, so a wait the owner talked past is not one", () => {
-    const text = "one sec, okay, I've got it now. Send it in drip feed style and tag Ari when you post it";
+    const text = "one sec, okay, I've got it now. Send it in drip feed style and tag Ada Example when you post it";
     expect(asksToWait({ text })).toBe(false);
   });
 });
 
 // A tail before a resume that re-pitched the card the owner was reading.
 const OWNER_READING_TAIL =
-  "Um, I mostly use the other voice mode so I never really tried this one before but " +
+  "Um, I usually read these on the other screen so I haven't really seen this one before but " +
   "Anyway, that can wait for a later call, so let me just keep reading";
 
 describe("asksToWait — the owner is still reading the card in front of them", () => {
@@ -210,7 +210,7 @@ describe("asksInWordsToWait", () => {
   });
 
   it("reads only the end, as asksToWait does", () => {
-    expect(asksInWordsToWait({ text: "one sec, okay, I've got it now. Send it in drip feed style and tag Ari" })).toBe(
+    expect(asksInWordsToWait({ text: "one sec, okay, I've got it now. Send it in drip feed style and tag Ada" })).toBe(
       false,
     );
   });

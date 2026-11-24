@@ -76,7 +76,7 @@ export function bareRefContext({
  *
  * A bot turn runs inside a Slopweaver worktree and answers a thread that is about whatever the thread is
  * about, so the checkout's `origin` is never evidence of which repository a `#<number>` in that answer means.
- * MEASURED on the bisect turn on the release thread (dispatch `C0SYN000002/1789444018.901359`):
+ * MEASURED on the bisect turn on the release thread (dispatch `C0SYN000002/1700000000.000100`):
  * five acme-admin pull requests cited as bare `#<number>`-style numbers were linked into
  * `github.com/lachiejames/slopweaver/pull/…` by `turn review` and `turn answer` — five dead links to the
  * wrong repository — because both built their context with {@link bareRefContext}, which handed the

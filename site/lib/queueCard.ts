@@ -142,7 +142,7 @@ export interface CardHeadPerson {
  * The head of a card, above its question's detail: the act badge, the people row and a plain context line.
  *
  * Every field is a record field or a constant (rule 2). `people` comes from member IDS — the DM peer, or the draft's
- * own person mentions — never from names matched in prose, which is how a name the roster holds twice (Seth Tanner)
+ * own person mentions — never from names matched in prose, which is how a name the roster holds twice
  * failed to chip and a name matched mid-sentence drew a chip inside the title.
  */
 export interface CardHead {

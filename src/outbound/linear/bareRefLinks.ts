@@ -111,7 +111,7 @@ interface LinkifiedProjectUpdateArtifact {
  * Rewrite every bare reference in a project update, in the summary and in the detail blocks.
  *
  * This one carries more weight than the comment's does: a status update's claims ARE ticket references
- * ("JJJJ-690 and JJJJ-564 shipped"), so this gate is what turns those claims into things a reader can open.
+ * ("ABC-1 and ABC-2 shipped"), so this gate is what turns those claims into things a reader can open.
  * `./projectUpdateTypes.ts` says why that lets the form leave `evidence` optional.
  *
  * @param artifact the validated project-update body

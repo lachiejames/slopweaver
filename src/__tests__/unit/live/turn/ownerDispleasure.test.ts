@@ -7,13 +7,13 @@ import {
   ownerDispleasureLines,
 } from "../../../../live/turn/ownerDispleasure.js";
 
-/** The incident reply, exactly as the brief carried it — the bot's own sentence, quoted, plus four words. */
+/** A displeasure reply: one sentence of the bot's own quoted back as a blockquote, then a complaint phrase. */
 const INCIDENT =
   "> the monitors are not deployed ... these charts are a replay of the pr's queries and thresholds over " +
   "real cost data @(UFIXTUREAC) thanks for nothing";
 
 describe("classifyOwnerDispleasure", () => {
-  it("fires on the incident's own message, and reports what it matched", () => {
+  it("fires on a quoted line plus a complaint phrase, and reports what it matched", () => {
     const fired = classifyOwnerDispleasure({ text: INCIDENT })!;
 
     expect(fired.phrase).toBe("thanks for nothing");

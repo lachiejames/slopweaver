@@ -69,8 +69,8 @@ export const LEAD_MIN_WORDS = 5;
 
 /**
  * The most words a lead carries. A spoken sentence can run a paragraph with no full stop in it, so the lead is a run
- * of clauses within it bounded here; the cut edges are marked, and the whole turn is one click away. Fifty holds the
- * knip turn's whole "add that to an exclusion list in the nip dot json" thought, and stays under the sixty words the
+ * of clauses within it bounded here; the cut edges are marked, and the whole turn is one click away. Fifty holds one
+ * whole spoken instruction with its reasons, and stays under the sixty words the
  * fold's opening was allowed (`./queueCard.ts` `WHAT_MAX_WORDS`).
  */
 export const LEAD_MAX_WORDS = 50;

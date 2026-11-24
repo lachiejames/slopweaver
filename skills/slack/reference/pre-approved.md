@@ -33,7 +33,7 @@ draft. So `draft approve` and `record --approved` read the anchor's own record
   (a remark the owner made with the draft's card open once bound as the owner's yes, because an open card was
   all the gate asked). A yes is a whole-word run from a closed list (`yes`, `send it`, `looks good`, `knock yourself
 out`, … in `src/cli/commands/slack/draftApprovalWords.ts`) in a sentence that says rather than asks, sets no
-  condition and reports nobody — "Should we send it to Tobias?", "If Tobias approves, send it" and "Tobias said yes" carry none; a `send-it` ruling is the
+  condition and reports nobody — "Should we send it to Ada Example?", "If Ada Example approves, send it" and "Ada Example said yes" carry none; a `send-it` ruling is the
   affirmative act itself, so its words are not read;
 - a relay's `about`, or a `call:` landing's card, is empty or names a card other than `post:<id>` of this draft or a
   cut it re-cuts or inherited from (an ask or hand card passes when its `draftIds` named one as the owner spoke).
@@ -180,7 +180,7 @@ row's blocks must stand in the one message it names (`src/outbound/slack/draftSe
 ## Residue
 
 Whether the owner's words at the anchor MEAN yes to this draft is your judgement: the gate refuses an unruled relay or a
-landing with no yes in it, but a closed list cannot read whose yes it is — "Tobias's happy with it" carries one — and a call stretch or a typed turn is never read for
+landing with no yes in it, but a closed list cannot read whose yes it is — "Ada Example's happy with it" carries one — and a call stretch or a typed turn is never read for
 one — there a whole "no, don't send that" resolves like "send it". So read `heard` before recording and before releasing, never alone: a bare "yes" is
 unreadable without the question it answered. The tick gate's landing line, `talk unread` and the relay's typed line each
 print the voice's turn before the owner's words and the relay's stored verdict (`src/talk/answerContext.ts`), and the gate lists

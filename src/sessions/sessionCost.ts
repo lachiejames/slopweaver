@@ -239,9 +239,9 @@ export interface CostCursor {
    * them apart afterwards would need a second pass over the transcript and a second copy of the
    * `message.id` rule, which is exactly how two counters drift.
    *
-   * It exists because a token is not a token across models: MEASURED across the fleet, Fable
-   * took 30.8% of notional spend on 15.9% of the tokens, so a token-only figure understates it by about
-   * 2x. `sessions/modelWeight.ts` is what turns this split into a comparable number.
+   * It exists because a token is not a token across models: Fable's share of notional
+   * spend runs well above its share of the tokens, so a token-only figure understates it.
+   * `sessions/modelWeight.ts` is what turns this split into a comparable number.
    */
   readonly usageByModel: ReadonlyMap<string, UsageTotals>;
   /** How many lines were skipped as already-counted. Printed, because it is ~50% and looks wrong unexplained. */

@@ -27,7 +27,7 @@ export const SUPERVISOR_SEAT_HATCHES = [
   },
   {
     caught:
-      "a Claude session in the pinned supervisor workspace is spending a metered, per-token Console organisation: its newest claude_code.api_request telemetry resolves no claude.ai organisation (measured: a chair spent $7.38 that way while ON FABLE, so the Fable check could not see it)",
+      "a Claude session in the pinned supervisor workspace is spending a metered, per-token Console organisation: its newest claude_code.api_request telemetry resolves no claude.ai organisation (a chair can spend that way while ON FABLE, so the Fable check cannot see it)",
     command: "slopweaver supervisor tick-record|sweep-prompt",
     exceptions: [
       "every plan is exhausted and the owner has asked for an interim chair on a Console organisation until one resets",

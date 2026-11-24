@@ -307,7 +307,7 @@ export function firstCardFrame({ question }: { question: string }): {
  * writes, with no stage declared yet.
  *
  * `progressChecklistSteps` rather than {@link firstCardFrame}'s `PENDING_ROUTE_STEPS`, and that difference is
- * the whole point. MEASURED on `C0SYN000006`/`1789952379.135579`: routing had already chosen
+ * the whole point. MEASURED on `C0SYN000006`/`1700000000.000100`: routing had already chosen
  * `fresh-visible-session`, and `../turn/turnBegin.ts` — the one thing that corrects the
  * pre-routing placeholder — runs only inside `turn run`, the INLINE path. So the public thread's card sat on
  * `◦ Work out how to answer` for the whole dispatch, waiting for a `turn status` the worker never ran, while

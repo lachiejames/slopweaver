@@ -50,7 +50,7 @@ function HeadPerson({ person }: { person: CardHeadPerson }): ReactElement {
 }
 
 /**
- * The card head under its title: who it is to, by id — `Nudging Seth Tanner, Ansel Jory`
+ * The card head under its title: who it is to, by id — `Nudging <person>, <person>`
  * — and one plain line of where it lands and what it answers. Both sit above the owner's words in every branch, because
  * they are what the owner reads to know what they are being asked to send before reading any of it.
  *

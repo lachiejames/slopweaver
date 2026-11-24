@@ -3,8 +3,8 @@
  *
  * A finding the owner shared earns one follow-up card while its message stands (`./sharedFindings.ts`), and the register
  * is the only place a finding is read from — so a deletion the register never hears of leaves a finding owed a chase
- * on a message nobody can see. MEASURED: `slack finding-followups` listed `sd-dd932464` 228h quiet while
- * `slack read-thread C0SYN000001 1791764888.080129` answered that the message was deleted. `slack delete` therefore
+ * on a message nobody can see: `slack finding-followups` can list a row as days quiet while
+ * `slack read-thread <channel> <ts>` answers that its message was deleted. `slack delete` therefore
  * journals a `deleted` event on every row whose release landed at the deleted coordinate.
  *
  * Pure: no clock, no filesystem.

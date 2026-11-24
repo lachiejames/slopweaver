@@ -8,13 +8,13 @@
  * keeps it and this is where it is folded back into the number it belongs to.
  *
  * Every PR number and ticket number on a card is a citation chip; measured, one card had a chip near the bottom and
- * many other numbers none. A heading can read `Open acme-admin 17564:` — a
+ * many other numbers none. A heading can read `Open acme-admin <n>:` — a
  * repository and a number, no `#` — so every spelling a card actually uses is a reference here: `owner/repo#N`,
  * `acme-admin N`, `PR N`, a Linear issue address and its `ABC-123` key. A spelling that is ALSO ordinary
  * prose (`CI 93`, `UTC-5`) links only when an address the row carries names exactly that pull request or ticket;
  * otherwise it stays words.
  *
- * A card's ask can carry no address at all — `Decide 16406`, `its base 16400`, `QQQQ-134` — so there is nothing
+ * A card's ask can carry no address at all — `Decide <n>`, `its base <m>`, `ABC-1` — so there is nothing
  * to resolve against. A {@link CardReferences} supplies what the ROW knows without an address: the repository its
  * numbers belong to, how large that repository's numbers run, and the install's Linear workspace. A number or key
  * no carried address names resolves through those, cited or not.

@@ -6,10 +6,12 @@ import { play, type Script } from "./harness";
 import { dueAt, sounded } from "./resumeHarness";
 
 /*
- * The shape of the incident replayed here: the owner's sentence, the voice's "Mm-hmm. Let me check." over its end, the
- * session ending the owner's turn there and opening a new one for the rest, the owner's microphone reading RMS 0.000
- * under the voice's audio, a Codex turn running to completion — and no resume until the owner asked for one.
- * Repro, from the home: `grep -nE '<turn-id>|"name":"resume"|stalled \(badge\)' talk/calls/<call-id>-*.jsonl`
+ * A resume after the owner's words overlap the voice's: a backchannel from the voice over the end of the owner's
+ * sentence, the session ending the owner's turn there and opening a new one for the rest, the owner's microphone
+ * reading silent under the voice's audio, and a Codex turn running to completion. The resume is owed once the turn
+ * order proves the owner's words came after the voice's, whatever the microphone read under it.
+ * The meter samples are a call file's; repro, from the home:
+ * `grep -nE '<turn-id>|"name":"resume"|stalled \(badge\)' talk/calls/<call-id>-*.jsonl`
  */
 
 /** A segment of the owner's turn `id` on the ordered turn stream. */
@@ -29,13 +31,13 @@ const fragment = ({ id }: { id: string }): ActivityInput =>
   id === "typed" ? { event: { kind: "typed" }, kind: "owner" } : ownerSaid({ final: false, id });
 
 /**
- * The incident's order of events, the owner's two fragments after the voice's in the turns `tail` names.
+ * The overlap's order of events, the owner's two fragments after the voice's in the turns `tail` names.
  * @returns the script, the second of `tail` the turn the owner's last words arrive in
  */
 const incident = ({ tail: [first, last], finalBeforeVoice }: { tail: Tail; finalBeforeVoice: boolean }): Script => {
   const head: Script = [
     [3_007, ownerSaid({ final: false, id: "A" })],
-    [3_007, { kind: "heard", text: " Right, good. So, um, back to the briefing" }],
+    [3_007, { kind: "heard", text: " Right, good. So, um, back to the report" }],
     [7_459, { kind: "codex-turn", phase: "started", turnId: "t1" }],
   ];
   const voice: Script = [
@@ -55,7 +57,7 @@ const incident = ({ tail: [first, last], finalBeforeVoice }: { tail: Tail; final
 };
 
 /**
- * The incident's activity with the meters folded where the call file sampled them: the owner loud before the voice,
+ * The overlap's activity with the meters folded where the call file sampled them: the owner loud before the voice,
  * the voice loud over the owner's words, the owner's microphone silent under it.
  * @returns the activity once every event and sample is folded
  */

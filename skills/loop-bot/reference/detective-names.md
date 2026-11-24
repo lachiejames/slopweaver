@@ -28,7 +28,7 @@ looking like a name step that ran.
 the dumb rule this step avoids, and each would have missed one of the two cases below. Read the thread, the
 roster and the store, and propose the forms yourself:
 
-- the other spelling of a near-miss (`quillen` / `quillin`);
+- the other spelling of a near-miss (`exomple` / `example`);
 - the surname on its own, and the full name as one quoted keyword;
 - a nickname the channel uses — find one with `store groups --facet author` on a form that DOES carry, or by
   reading `around` a record that already mentions the person;
@@ -41,10 +41,10 @@ ones, so each command reproduces the probe's shape on any store, not these count
 
 | asked     | the corpus holds           | `exact` asked     | `exact` held | reproduce                                    |
 | --------- | -------------------------- | ----------------- | ------------ | -------------------------------------------- |
-| `quillen` | `quillin` (Thomas)         | dozens            | thousands    | `slopweaver store probe quillen quillin`     |
+| `exomple` | `example` (Ada)            | dozens            | thousands    | `slopweaver store probe exomple example`     |
 | `ada`     | `aida loveless` (Lovelace) | tens of thousands | a handful    | `slopweaver store probe ada 'aida loveless'` |
 
-The first is the case a "did it find anything" check cannot see: `quillen` is not empty, it is a DIFFERENT
+The first is the case a "did it find anything" check cannot see: `exomple` is not empty, it is a DIFFERENT
 and larger population, and the first live wave sized every per-source slot off those few dozen rows of **other
 people**. The second is a meeting transcript rendering Dr Ada Lovelace as "Doctor Aida Loveless" — neither the
 given name nor the surname survived it, and only a form nobody would guess from the spelling reaches the
@@ -84,6 +84,6 @@ slopweaver identity narrow "<the token>" --answer "PICK <key>"   # refuses a key
 ```
 
 A valid pick is re-run through the EXACT ladder, so what you get back is a real resolution with its
-org-status refusals intact. MEASURED on the live store: `Tom Quillen` reaches Thomas Quillin
+org-status refusals intact. MEASURED on the live store: `Ada Exomple` reaches Ada Example
 (`slack:U0SYN000030`) and `Dr Ada` reaches Ada — the second is a title plus a given name, which no
 edit distance reaches at all.

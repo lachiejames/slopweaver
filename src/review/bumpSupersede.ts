@@ -79,7 +79,7 @@ export type MergeEffect =
   | { readonly kind: "changes" }
   | { readonly kind: "unanswerable"; readonly why: string };
 
-/** A ticket prefix the fleet puts ahead of a title (`[RRRR-640] `), peeled before the bump wording is tested. */
+/** A ticket prefix the fleet puts ahead of a title (`[ABC-1] `), peeled before the bump wording is tested. */
 const TICKET_PREFIX = /^\[[A-Z][A-Z0-9]*-\d+\]\s*/u;
 
 /**
@@ -93,7 +93,7 @@ const SECURITY_BUMP_HEAD =
   /^fix\(security\):\s*(?:bump|update|upgrade|re-resolve|resolve|move|pin|raise|lift|override|remove|drop)\b.*?(?:\bto\s+[v^~=]?\d|\bpast\s|\bdependenc)/iu;
 
 /**
- * The same family's head when an acme-admin title's scope is its Linear ticket: `fix(RRRR-640):
+ * The same family's head when an acme-admin title's scope is its Linear ticket: `fix(ABC-1):
  * clear the joi date-parsing advisory from local dev startup (CVSS 7.5)`. The outcome leads, so the verb is what
  * it clears or moves, and the advisory score `vulnerabilityForm.ts`'s schema requires is what keeps a ticketed
  * `fix` that bumps nothing out.

@@ -16,9 +16,9 @@ import type { StepCardForm } from "./handCard";
 /**
  * "drafted as you", "written as you", "worded as you", "composed as you". "as you" must end the
  * text or meet punctuation, a preposition, or an "and" naming the message's send state — "written as you speak" and
- * "written as you and Seth discussed" name no author, while "drafted as you and UNSENT" is an ask recorded
+ * "written as you and <name> discussed" name no author, while "drafted as you and UNSENT" is an ask recorded
  * with no draft on its card. The state is a closed list: any other word after "and" may be a person,
- * and a comma opening a list of people ("as you, Seth, and I discussed") ends nothing either.
+ * and a comma opening a list of people ("as you, <name>, and I discussed") ends nothing either.
  */
 const DRAFTED_AS_YOU =
   /\b(?:drafted|written|worded|composed)\s+(?:as\s+you(?=\s*$|\s*,(?!\s*[^\s,]+,?\s+and\s)|\s*[.;:!?)\u2013\u2014-]|\s+(?:on|in|to|for|at|about|from)\b|\s+and\s+(?:un(?:sent|posted)|not\s+(?:yet\s+)?(?:sent|posted)|waiting|ready|parked|held)\b))/iu;

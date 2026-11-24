@@ -82,14 +82,14 @@ describe("isLookAsk", () => {
     "look at this image",
     "look at my screenshot",
     "If you want to look at my screen you can see the problem",
-    "Right... I've posted one reply in the thread. Can you just have a quick look Yeah... Umm...",
-    "[laugh ]Have another look Uh- it says paused now.",
-    "Okay, so I'm... back at the... uh desk, if you could... uh have a look now",
-    "Uhh. Okay, could you just bring up my screen",
-    // A second screenshot, and a figure the owner corrected, each in the shape a call's final words took.
-    " Uh, sorry, t-uh, take another screenshot. The page moved before you took that",
-    " N- n- no, don't just agree with me. Just, uh, hang on, I want you to check it, not agree. Just take another screenshot. I've zoomed in a bit",
-    " Oh. Actually, [laugh] . Okay, it actually says four hundred and twenty dollars a month",
+    "Right... that's the first part done. Can you just have a quick look Yeah... Umm...",
+    "[laugh ]Have another look Uh- it changed now.",
+    "Okay, so I'm... at the... uh laptop, if you could... uh have a look now",
+    "Uhh. Okay, could you bring up my screen please",
+    // A second screenshot, and a figure the owner corrected, each in the shape a call's final words take.
+    " Uh, sorry, t-uh, take another screenshot. It scrolled before you took that",
+    " N- n- no, hold on. Just, uh, hang on, check it again, don't agree. Just take another screenshot. I've made it bigger",
+    " Oh. Right, so, [laugh] . Okay, it actually says four hundred and twenty dollars a month",
     "take a new screenshot",
     "grab one more screenshot",
     "no, it says 1,240",
@@ -99,7 +99,7 @@ describe("isLookAsk", () => {
 
   // "X, not Y" corrects a figure only when the voice has just said one; anywhere else it is an ordinary sentence.
   it.each([
-    " No, four hundred and twenty dollars, not five hundred and twenty dollars. Four hundred and twenty dollars. Come on",
+    " No, four hundred and twenty dollars, not five hundred and twenty dollars. Four hundred and twenty dollars. Check again",
     "it's 420, not 520",
   ])("hears %j as a look ask right after the voice said a figure, and not otherwise", (text) => {
     expect(isLookAsk({ afterFigure: true, text })).toBe(true);
@@ -110,8 +110,8 @@ describe("isLookAsk", () => {
     "take a look at the logs",
     "look into why staging is down",
     "what did we decide about the screen reader",
-    "We- haven't linked anything yet. Like, the card shows a dashboard screenshot but no dashboard link.",
-    "a seven-day comparison screenshot of the dashboard is a really common request",
+    "We- haven't added anything yet. Like, the page shows a chart screenshot but no chart link.",
+    "a week-on-week comparison screenshot of the chart is a common request",
     "reuse it for later screenshots",
     "Okay, you took a screenshot now. Good",
     "have a quick look into the staging pool",
@@ -119,15 +119,15 @@ describe("isLookAsk", () => {
     "I'll have a look later",
     "I have a look of disbelief on my face",
     "",
-    // A figure, a negation or a reported reading alone is not a correction: each in a shape an earlier call measured.
-    "Monday or so. that it opens, not ten new PRs, but five new PRs to cover it",
-    "a-a single bump... in one place, not ten different places",
+    // A figure, a negation or a reported reading alone is not a correction: each in a shape a call's words take.
+    "by Monday it opens, not ten new PRs, but five new PRs to cover it",
+    "a-a single change... in one place, not ten different places",
     "I'm not a hundred percent sure",
     "not one of those",
     "not now",
     "not sure",
-    "Um, so... yeah, next it says three of the sources still have the old value",
-    "that says two things to me, like, Like first",
+    "Um, so... yeah, next it says three of the files still have the old value",
+    "that says two things to me, like, Like one",
     "it says we need two reviewers",
     "the document says three options",
     // "X, not Y" with no figure of the voice's before it.
@@ -139,8 +139,8 @@ describe("isLookAsk", () => {
 
 describe("carriesFigure", () => {
   it("sees a figure in digits, money or words, and nothing in words without one", () => {
-    expect(carriesFigure({ text: ' Right, A$770 a month, and "Fastest' })).toBe(true);
-    expect(carriesFigure({ text: "seven hundred and seventy Australian dollars" })).toBe(true);
+    expect(carriesFigure({ text: ' Right, A$420 a month, and "Standard' })).toBe(true);
+    expect(carriesFigure({ text: "four hundred and twenty Australian dollars" })).toBe(true);
     expect(carriesFigure({ text: "It's on the pricing page." })).toBe(false);
     expect(carriesFigure({ text: "" })).toBe(false);
   });
@@ -306,7 +306,7 @@ describe("isFindAsk", () => {
   it.each([
     " Um... It- it's the one... you can look this up, right?",
     "Surely you can find that",
-    "can you find the Jasper card",
+    "can you find the Ada Example card",
     "could you just go find that thread",
     "pull it up for me",
     "pull up the review bump",
@@ -319,12 +319,12 @@ describe("isFindAsk", () => {
   });
 
   it.each([
-    "I'll bring it up with Jasper tomorrow",
+    "I'll bring it up with Ada Example tomorrow",
     "I find that pretty annoying",
     "we found the bug",
     "look into why staging is down",
     "Send it in drip feed style",
-    "Cool, that's perfect. I'm going to pre-approve you sending that, tagging Ari in the launch channel.",
+    "Cool, that's perfect. I'm going to pre-approve you sending that, tagging Ada Example in the launch channel.",
     "",
   ])("does not hear %j as one", (text) => {
     expect(isFindAsk({ text })).toBe(false);
@@ -438,8 +438,8 @@ describe("foldLookFrame", () => {
     expect(framesOf({ effects: [finished({ id: "t1", text: "can you find that card" })] })).toEqual([false]);
   });
 
-  // The owner's and the voice's segments in the order the call recorded them. The console took no frame for any of
-  // the owner's three turns; the voice said "You're right" 1 ms after the correction.
+  // The owner's and the voice's segments in the order a call records them, with a voice that agrees with the
+  // correction at once: each of the owner's three turns owes a frame.
   it("owes one frame for each turn correcting a figure off the owner's screen, as the recorded call arrived", () => {
     const voice = ({ id, text }: { id: string; text: string }): PlanEffect => ({
       final: true,
@@ -451,33 +451,33 @@ describe("foldLookFrame", () => {
     const frames = framesOf({
       effects: [
         ownerSaid({
-          id: "EWXyYPUH1SYgiSoa68AJM",
-          text: " Wow. Actually, oh, [laugh] . Alright, it actually says seven hundred and",
+          id: "owner-turn-1",
+          text: " Oh. Right, so, [laugh] . Okay, it actually says four hundred and",
         }),
         finished({
-          id: "EWXyYPUH1SYgiSoa68AJM",
-          text: " Wow. Actually, oh, [laugh] . Alright, it actually says seven hundred and seventy dollars a month",
+          id: "owner-turn-1",
+          text: " Oh. Right, so, [laugh] . Okay, it actually says four hundred and twenty dollars a month",
         }),
-        voice({ id: "EWXydgFn4u3iE4b8Ue8u2", text: ' Right, A$770 a month, and "Fastest' }),
-        ownerSaid({ id: "EWXyhe5McQ0aikBQpg5Bz", text: " No" }),
+        voice({ id: "voice-turn-1", text: ' Right, A$420 a month, and "Standard' }),
+        ownerSaid({ id: "owner-turn-2", text: " No" }),
         ownerSaid({
-          id: "EWXyhe5McQ0aikBQpg5Bz",
-          text: " No, seven hundred and seventy dollars, not eight hundred and seventy dollars",
+          id: "owner-turn-2",
+          text: " No, four hundred and twenty dollars, not five hundred and twenty dollars",
         }),
         finished({
-          id: "EWXyhe5McQ0aikBQpg5Bz",
-          text: " No, seven hundred and seventy dollars, not eight hundred and seventy dollars. Seven hundred and seventy dollars. Come on",
+          id: "owner-turn-2",
+          text: " No, four hundred and twenty dollars, not five hundred and twenty dollars. Four hundred and twenty dollars. Check again",
         }),
-        voice({ id: "EWXyl86gy2VIqSyhTVvN3", text: " You're right, 770 dollars a month, \"Fastest" }),
+        voice({ id: "voice-turn-2", text: " You're right, 420 dollars a month, \"Standard" }),
         { kind: "spoke" },
         ownerSaid({
-          id: "EWXyomaIuh1dzAYT9YLkS",
-          text: " D- j- d- don't just tell me I'm right. Just, just fucking, just, uh, hang on",
+          id: "owner-turn-3",
+          text: " D- d- don't just tell me I'm right. Just, just, uh, hang on",
         }),
         delegated,
         finished({
-          id: "EWXyomaIuh1dzAYT9YLkS",
-          text: " D- j- d- don't just tell me I'm right. Just, just fucking, just, uh, hang on I wa- I don't want you to just say I'm right. I want you to know. Just take another screenshot. I've zoomed in a bit",
+          id: "owner-turn-3",
+          text: " D- d- don't just tell me I'm right. Just, just, uh, hang on I want you to check it. Just take another screenshot. I've made it bigger",
         }),
       ],
     });

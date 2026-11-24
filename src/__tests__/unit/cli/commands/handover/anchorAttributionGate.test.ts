@@ -1,6 +1,6 @@
 /**
  * `handover register`'s anchor-attribution refusal over a real throwaway corpus: one Slack bronze window holding the
- * acme-admin review ask Kieran Mendez posted, and a derived roster naming Kieran Mendez and Theo Marsh.
+ * acme-admin review ask Kieran Mendez posted, and a derived roster naming Kieran Mendez and Bo Example.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,8 +35,8 @@ const ROSTER = {
     },
     {
       confidence: "single-source",
-      id: "person:theo",
-      identities: [{ handle: "theo.marsh", name: "Theo Marsh", nativeId: "U0SYNTHEOMARSH", source: "slack" }],
+      id: "person:bo",
+      identities: [{ handle: "bo.example", name: "Bo Example", nativeId: "U0SYNBOEXAMPLE", source: "slack" }],
     },
     {
       confidence: "single-source",
@@ -118,10 +118,10 @@ describe("anchorAttributionRefused", () => {
     });
   });
 
-  it("refuses the incident: Theo named as asking over the message Kieran posted", () => {
-    const { refused, lines } = gate({ texts: ["Theo asked @platform-eng to review and ship it this morning."] });
+  it("refuses the incident: Bo named as asking over the message Kieran posted", () => {
+    const { refused, lines } = gate({ texts: ["Bo asked @platform-eng to review and ship it this morning."] });
     expect(refused).toBe(true);
-    expect(lines[0]).toContain(`the row says "Theo asked", but ${ANCHOR} was posted by Kieran Mendez (U0SYN000014)`);
+    expect(lines[0]).toContain(`the row says "Bo asked", but ${ANCHOR} was posted by Kieran Mendez (U0SYN000014)`);
     expect(lines[2]).toBe(
       "To override use the designated escape hatch SLOPWEAVER_ALLOW_ANCHOR_ATTRIBUTION=1 slopweaver handover register.",
     );
@@ -144,11 +144,11 @@ describe("anchorAttributionRefused", () => {
   it("lets the hatch through, and says the override is in force", () => {
     const { refused, lines } = gate({
       env: { SLOPWEAVER_ALLOW_ANCHOR_ATTRIBUTION: "1" },
-      texts: ["Theo tagged @platform-eng"],
+      texts: ["Bo tagged @platform-eng"],
     });
     expect(refused).toBe(false);
     expect(lines).toEqual([
-      `anchor-attribution: override in force — the row says "Theo tagged", and Kieran Mendez posted ${ANCHOR}`,
+      `anchor-attribution: override in force — the row says "Bo tagged", and Kieran Mendez posted ${ANCHOR}`,
     ]);
   });
 });
@@ -172,7 +172,7 @@ describe("anchorAuthor", () => {
       kind: "unchecked",
       why: "no Slack bronze window covering 2026-10-05 holds the message (0 window file(s) read; the compacted file is never scanned here)",
     });
-    const { refused, lines } = gate({ texts: ["Theo asked"] });
+    const { refused, lines } = gate({ texts: ["Bo asked"] });
     expect(refused).toBe(false);
     expect(lines).toEqual([
       `anchor-attribution: who the row says posted ${ANCHOR} was not checked — no Slack bronze window covering 2026-10-05 holds the message (0 window file(s) read; the compacted file is never scanned here)`,
@@ -200,7 +200,7 @@ describe("anchorAuthor", () => {
       kind: "unchecked",
       why: `the Slack bronze window ${window} does not read`,
     });
-    expect(gate({ texts: ["Theo asked"] }).refused).toBe(false);
+    expect(gate({ texts: ["Bo asked"] }).refused).toBe(false);
   });
 
   it("is not-slack for a transcript anchor and for none", () => {

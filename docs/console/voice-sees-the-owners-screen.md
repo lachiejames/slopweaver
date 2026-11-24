@@ -83,26 +83,24 @@ turn where it lands first.
 a look", narrowed so that a screenshot merely named is not an ask: "take a screenshot", "screenshot this" and
 "my screenshot" are; "a Datadog screenshot" is not. The owner says when to look: no frame is sampled on a timer (the
 [drift watch](voice-notices-drift.md) reads window names, never a picture), and a turn that never asked for a look
-sends no frame. "Take another screenshot" is an ask too; one call missed it twice.
+sends no frame. "Take another screenshot" is an ask too, and the matcher holds it as one.
 
 **A figure the owner corrects is an ask.** Agreeing with a correction is not knowing: the voice should take another
-screenshot. The voice had read "A$770 a month" off a frame correctly; the owner heard eight hundred and seventy,
-corrected it to seven hundred and seventy, and the voice answered _"You're right, 770 dollars"_ 1 ms later with no
-frame. So the matcher also hears a correction:
-a reading cue with a correction in it and a figure (`READING_CORRECTION`: _"it actually says seven hundred"_,
-_"no, it says 1,240"_), or a figure and the figure it replaces in one sentence (`FIGURE_REPLACED`: _"770, not
-870"_) — that second shape only when the owner's turn opened right after the voice's words carried a figure, since
-_"invite two reviewers, not three"_ corrects nothing on the owner's screen. Neither cue alone counts: over the 3,898 final
-turns of the owner's in every call file, bare `not <figure>` caught three "not ten new PRs, but five" turns and `it says`
-caught 238, and the shipped pair adds exactly the four turns of that call — two corrections, two "another
-screenshot" — and drops none. A corrected name or date has no shape a pattern holds safely, so it is the prompts'
-alone.
+screenshot. When the voice reads a figure off a frame correctly and the owner mishears it and corrects it to the wrong
+one, a voice with no rule agrees within milliseconds and takes no frame. So the matcher also hears a correction:
+a reading cue with a correction in it and a figure (`READING_CORRECTION`: _"it actually says four hundred"_,
+_"no, it says 1,240"_), or a figure and the figure it replaces in one sentence (`FIGURE_REPLACED`: _"420, not
+520"_) — that second shape only when the owner's turn opened right after the voice's words carried a figure, since
+_"invite two reviewers, not three"_ corrects nothing on the owner's screen. Neither cue alone counts: bare
+`not <figure>` also catches turns such as "not ten new PRs, but five" and `it says` catches far more, while the
+shipped pair catches the corrections and the "another screenshot" asks and drops none of them. A corrected name or
+date has no shape a pattern holds safely, so it is the prompts' alone.
 
-**The frame cannot stop the first sentence.** The realtime voice spoke 1 ms after the owner's correction; the page's
-capture, upload and steer take seconds. What can stop "you're right" is the voice's own line: a correction is a
+**The frame cannot stop the first sentence.** The realtime voice can speak within milliseconds of the owner's
+correction; the page's capture, upload and steer take seconds. What can stop "you're right" is the voice's own line: a correction is a
 look ask, hand it over and say nothing first, never agree before the new frame is read, then say what it shows
 and say so when it disagrees with the owner (`SCREEN_LOOK_VOICE_LINES`). A figure is spoken in full words with its
-currency named — the voice's transcript said "A$770" twice and the owner heard eight hundred and seventy both times.
+currency named — a symbol such as "A$" before a figure can be heard as a digit of it.
 `LOOK_FRAME_TEXT` says "their words needed it" rather than "they asked you to look", since a correction never says
 "look".
 

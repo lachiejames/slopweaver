@@ -563,7 +563,7 @@ describe("revise and restore — the console voice editing a parked draft live",
     expect(unwrapErr(refused)).toEqual(
       SlackArgumentErrors.argumentsRefused({
         reasons: [
-          `--reading is a JSON array of 1-5 short lines, each at most 120 characters: --reading '["cut the second paragraph","tag Ari"]'`,
+          `--reading is a JSON array of 1-5 short lines, each at most 120 characters: --reading '["cut the second paragraph","tag Ada"]'`,
           "slack draft revise needs --text <the whole rewritten message|->",
         ],
       }),

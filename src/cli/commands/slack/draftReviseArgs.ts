@@ -116,7 +116,7 @@ function readingOf({ given, problems }: { given: string | undefined; problems: s
   }
   const refusal =
     `--reading is a JSON array of 1-${String(REVISION_READING_MAX_ITEMS)} short lines, each at most ` +
-    `${String(REVISION_READING_MAX_CHARS)} characters: --reading '["cut the second paragraph","tag Ari"]'`;
+    `${String(REVISION_READING_MAX_CHARS)} characters: --reading '["cut the second paragraph","tag Ada"]'`;
   let parsed: unknown;
   try {
     parsed = JSON.parse(given);

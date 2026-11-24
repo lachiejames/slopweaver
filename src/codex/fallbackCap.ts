@@ -13,12 +13,12 @@
  * wherever a gauge says less than the ranking knows — a signed-out store has no gauge, a cached exhaustion
  * record has none, a 99% row is past the routing pause — and each disagreement was a deadlock: `codex
  * review` refused "no registered destination can take this pass" and `prepare` refused "Codex is OPEN" over
- * the same fleet (including one fleet of three 99% rows beside two capped ones). So the
+ * the same fleet (including a fleet of near-cap rows beside capped ones). So the
  * decision here is a function of {@link CodexFleetCap} and nothing else.
  *
  * **Two grounds, one arm.** A fallback is prepared when `codex review` has nowhere to go AND either a real
  * provider cap was read (`capEvidence`) or the fleet is held at the routing pause (`routingPause`). The
- * second closes the last deadlock: with every account at 99% weekly, `codex review` refused and
+ * second closes the last deadlock: with every account near its weekly cap, `codex review` refused and
  * `prepare` refused too, so a seat had no review route (rule 9 says a Codex cap stops nothing). The receipt
  * stays honest about which ground it stood on, because `blockedBy` is that ground's own sentence and a pause
  * names itself "not a provider cap".

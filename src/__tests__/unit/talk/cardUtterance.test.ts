@@ -398,12 +398,12 @@ describe("a call that dropped", () => {
   });
 });
 
-// The voice called open_card on this ask unasked, and every aside the owner made
-// over it — "just coming back to the computer", a thank-you, "Yeah" — landed as a ruling and took it off their Queue.
+// A card the voice opened unasked is not one the owner chose, so an aside said over it — a filler, a thank-you,
+// a "Yeah" — must never land as a ruling and take the card off their Queue.
 describe("transcriptCardUtterances", () => {
   const MIGRATION_ASK =
     "ask:the-proposal-that-a-bad-db-migration-can-never-break-ci-again-found-with-what-happened-to-it-and-todays-failed-migration-tied-to-it";
-  const aside = "Y- Um... Mm... uh- just coming back to the computer in a minute to have a better look at that";
+  const aside = "Y- Um... Mm... uh- just finishing the other thing first and then I'll have a better look at that";
 
   const answered = ({
     about,
@@ -448,8 +448,8 @@ describe("transcriptCardUtterances", () => {
     ]);
   });
 
-  // "Uh, good morning" and seventeen stretches about other work, said with a
-  // Twilio hand step open, landed on it and took it off their Queue.
+  // Words said while a card is open are not an answer to it unless the voice judged them one: a greeting or a
+  // stretch about other work must never land on the card and take it off the owner's Queue.
   it("lands nothing the voice did not judge an answer to the card, nor any line written before it judged", () => {
     const entries = [
       said({ at: "51:10", id: "s-1", open: PR, text: "what changed in the vulnerability bumps" }),
@@ -508,8 +508,8 @@ describe("transcriptCardUtterances", () => {
     const entries = [
       said({ at: "51:10", id: "s-1", open: HAND, text: "yes, go ahead" }),
       answered({ about: HAND, at: "51:12", heard: "yes, go ahead" }),
-      said({ at: "51:20", id: "s-2", open: PR, text: "Uh, good morning" }),
-      answered({ about: PR, at: "51:22", heard: "Uh, good morning", turnId: "a0000077-0000-4000-8000-000000000084" }),
+      said({ at: "51:20", id: "s-2", open: PR, text: "Uh, good afternoon" }),
+      answered({ about: PR, at: "51:22", heard: "Uh, good afternoon", turnId: "a0000077-0000-4000-8000-000000000084" }),
       CLOSED,
     ];
     expect(closedCardUtterances({ callId: CALL, entries }).map((u) => [u.cardKey, u.answered])).toEqual([

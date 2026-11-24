@@ -146,7 +146,7 @@ function within({ inner, outer }: { inner: TextSpan; outer: readonly TextSpan[] 
 /**
  * Whether a mention run merely COPIES somebody in rather than addressing them.
  *
- * MEASURED: *"once I get a platform tick (CC @Rosa :eyebrows:)"* carries the request word `tick`
+ * A message like *"once I get a platform tick (CC @<person>)"* carries the request word `tick`
  * and a mention, and is not an ask — the author is noting what they still need, beside somebody they are
  * keeping in the loop. Without this the message certifies as an ask addressed to a person never asked.
  *
@@ -184,7 +184,7 @@ function lineSpanAt({ at, text }: { at: number; text: string }): TextSpan {
  * when the first tagged id in the whole message is taken.
  *
  * A multi-link message whose own line names nobody falls back to the mentions written BEFORE the first link
- * — the heading form, *"@Sadie @Jonah ... one ask, all of it here"* followed by a plain list of pull requests.
+ * — the heading form, *"@<person> @<person> ... one ask, all of it here"* followed by a plain list of pull requests.
  *
  * @param candidate the message and the pull request
  * @param addressable the mentions that actually address somebody
@@ -477,9 +477,9 @@ function namedNeed({ text }: { text: string }): string | undefined {
  *
  * A reply leaves its pull request to its thread, so its words are all there is — and the request lexicon reads
  * a report exactly as well as a request: `review(ed|ing)` and `a look` fire on *"reviewed, left some Qs"*,
- * *"Reviewing now @Quinn!"*, *"taking a look now"* and *"Haven't had a look yet"*. MEASURED on the live
+ * *"Reviewing now @<person>!"*, *"taking a look now"* and *"Haven't had a look yet"*. MEASURED on the live
  * landing read, five of the replies this route certified were that class, each one a card chasing a
- * colleague for a review the author had just done. The owner's own inheriting asks are a bump or a plain please: *"Bumpity bump @Arlo :pray:"*, *"<@U…> <@U…> bump :pray:"*.
+ * colleague for a review the author had just done. The owner's own inheriting asks are a bump or a plain please: *"Bumpity bump @<person> :pray:"*, *"<@U…> <@U…> bump :pray:"*.
  */
 const THREAD_ASK_MARKERS: readonly RegExp[] = [
   /\b(pls|plz|please)\b/i,
@@ -531,10 +531,10 @@ function unquoted({ text }: { text: string }): string {
  * **A quote** is read ONE hop, from Slack's own unfurl in the raw payload. Hygiene redacts permalink digits,
  * so two quotes in one channel can collide, and a collision only ever GROWS the quoted set, which withholds
  * certification rather than granting it. MEASURED on the fleet gate: two real asks of the owner's, "could you pls
- * review this one?" and "pls review my E2E speed boost", name their pull request only this way.
+ * review this one?" and "pls review my <change>", name their pull request only this way.
  *
  * **A thread** is read from its ROOT only, never from an earlier reply: in Slack a reply's parent is the root,
- * and "@Jasper please review this" under `<PR> is ready` names that pull request the way a reader would. A
+ * and "@<person> please review this" under `<PR> is ready` names that pull request the way a reader would. A
  * root linking two pull requests leaves "this" ambiguous, so it abstains. A quote, when there is one, decides
  * first — it is the message's own words pointing somewhere, where the thread is only where it was written.
  *

@@ -1,6 +1,7 @@
 /*
  * `handover ask`'s later-owner-words gate: which rows hold the owner's words registered after the asking row's own,
- * and the refusal until the seat names each as read. The fixture has the incident's shape, slugs synthetic.
+ * and the refusal until the seat names each as read. The fixture is an asking row plus one later row holding words
+ * that answer it, slugs and instants synthetic.
  */
 import { describe, expect, it } from "vitest";
 
@@ -13,13 +14,13 @@ import {
 import { doc } from "./doc/harness.js";
 
 /** The instant the asking row's own words were recorded. */
-const OWN_WORDS_ISO = "2026-11-09T03:08:49.222Z";
+const OWN_WORDS_ISO = "2026-11-09T03:00:00.000Z";
 
 /** A ready, open `talk-*` ask registered at `askedIso`, carrying the owner's `words`. */
 function talkRow({
   slug,
   askedIso,
-  words = "take the set",
+  words = "use that set",
   over = {},
 }: {
   slug: string;
@@ -47,21 +48,21 @@ function talkRow({
 
 /** The asking row: a talk row whose own words were recorded at {@link OWN_WORDS_ISO}. */
 const ASKING: HandoverDoc = {
-  ...talkRow({ askedIso: "2026-11-09T03:08:49.315Z", slug: "talk-aaaaaaaaaaaa", words: "bring me one set of limits" }),
+  ...talkRow({ askedIso: "2026-11-09T03:00:00.100Z", slug: "talk-aaaaaaaaaaaa", words: "bring me one set of options" }),
   hisWords: {
     hisWords: {
       anchor: "talk:aaaa",
       atIso: OWN_WORDS_ISO,
       cut: "none",
       where: "console-voice",
-      words: "bring me one set of limits",
+      words: "bring me one set of options",
     },
     kind: "held",
   },
 };
 
-/** The later row the incident's seat never read: the owner's "take the set", eight hours on. */
-const LATER = talkRow({ askedIso: "2026-11-09T11:45:39.869Z", slug: "talk-bbbbbbbbbbbb" });
+/** A later row the asking seat has not been shown: the owner's answer, registered hours after the asking row's words. */
+const LATER = talkRow({ askedIso: "2026-11-09T11:00:00.000Z", slug: "talk-bbbbbbbbbbbb" });
 
 /** A refusal's lines, throwing on any other verdict so a test never reads an empty list as a pass. */
 function refusedLines({ result }: { result: LaterOwnerWordsVerdict }): readonly string[] {
@@ -75,7 +76,7 @@ const slugs = ({ rows }: { rows: readonly HandoverDoc[] }): readonly string[] =>
   laterOwnerWordRows({ rows, selfSlug: ASKING.slug, sinceIso: OWN_WORDS_ISO }).map((row) => row.slug);
 
 describe("laterOwnerWordRows", () => {
-  it("lists the incident's later row, and never the asking row itself", () => {
+  it("lists the later row, and never the asking row itself", () => {
     expect(slugs({ rows: [ASKING, LATER] })).toEqual(["talk-bbbbbbbbbbbb"]);
   });
 
@@ -135,16 +136,16 @@ describe("laterOwnerWordsVerdict", () => {
     unreadable?: readonly string[];
   }) => laterOwnerWordsVerdict({ command: "slopweaver handover ask", doc: asking, read, rows, unreadable });
 
-  it("refuses the incident's ask, quoting the later row and naming the exact flag to pass", () => {
+  it("refuses the asking row's ask, quoting the later row and naming the exact flag to pass", () => {
     const lines = refusedLines({ result: verdict({ read: [], rows: [ASKING, LATER] }) });
     expect(lines.slice(1)).toEqual([
-      '  - talk-bbbbbbbbbbbb (registered 2026-11-09T11:45:39.869Z): "take the set"',
+      '  - talk-bbbbbbbbbbbb (registered 2026-11-09T11:00:00.000Z): "use that set"',
       "NOTHING was recorded and the run is not paused. Read each row in full (`slopweaver handover row --slug " +
         "<slug> --json`); if one answers the question, act on it instead of asking. Otherwise ask again with " +
         "--read-owner-words talk-bbbbbbbbbbbb",
     ]);
     expect(lines[0]).toContain(
-      "1 ready row(s) hold words the owner said after 2026-11-09T03:08:49.222Z, this row's own",
+      "1 ready row(s) hold words the owner said after 2026-11-09T03:00:00.000Z, this row's own",
     );
   });
 

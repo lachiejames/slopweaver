@@ -2,8 +2,8 @@
  * The chair gate's second question — is any session in the pinned workspace spending a metered (per-token)
  * Console organisation — judged from what `./chairMeteredRead.ts` read out of the telemetry.
  *
- * Built off the live telemetry signal. A chair was ON FABLE while
- * it spent $7.38 on a Console organisation, so the Fable question could never see it; this one runs after it.
+ * Built off the live telemetry signal. A chair can be ON FABLE while it spends on a Console organisation, so the
+ * Fable question never sees that spend; this one runs after it.
  *
  * ## Unmeasured prints, it does not refuse
  *

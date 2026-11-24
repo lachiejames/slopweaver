@@ -1,5 +1,5 @@
 /**
- * The acme-admin card, as a test: its anchor linked Kieran Mendez's review ask, and its prose said Theo asked.
+ * The acme-admin card, as a test: its anchor linked Kieran Mendez's review ask, and its prose said Bo asked.
  */
 import { describe, expect, it } from "vitest";
 
@@ -18,10 +18,10 @@ const KIERAN_IDENTITIES: readonly PersonIdentity[] = [
 ];
 const KIERAN = givenNamesOf({ identities: KIERAN_IDENTITIES });
 const POSTER = posterWordsOf({ identities: KIERAN_IDENTITIES });
-const THEO = givenNamesOf({
-  identities: [{ handle: "theo.marsh", name: "Theo Marsh", nativeId: "U0THEO", source: "slack" }],
+const BO = givenNamesOf({
+  identities: [{ handle: "bo.example", name: "Bo Example", nativeId: "U0BO", source: "slack" }],
 });
-const PEOPLE = new Set([...KIERAN, ...THEO]);
+const PEOPLE = new Set([...KIERAN, ...BO]);
 
 describe("givenNamesOf", () => {
   it("takes the first word of each name and the first part of each handle, lowercased", () => {
@@ -96,8 +96,8 @@ describe("slackHumans", () => {
 
 describe("attributedNames", () => {
   it("reads one or two capitalised words before an attributing verb", () => {
-    expect(attributedNames({ text: "This morning Theo Marsh tagged @platform-eng; Kieran asked twice." })).toEqual([
-      { verb: "tagged", words: ["Theo", "Marsh"] },
+    expect(attributedNames({ text: "This morning Bo Example tagged @platform-eng; Kieran asked twice." })).toEqual([
+      { verb: "tagged", words: ["Bo", "Example"] },
       { verb: "asked", words: ["Kieran"] },
     ]);
   });
@@ -108,16 +108,16 @@ describe("attributedNames", () => {
 });
 
 describe("attributionMismatches", () => {
-  it("catches the incident's summary: Theo named as asking over Kieran's message", () => {
+  it("catches the incident's summary: Bo named as asking over Kieran's message", () => {
     expect(
       attributionMismatches({
         author: POSTER,
         people: PEOPLE,
         texts: [
-          "Should a seat review acme-admin#18326 for platform? Theo asked @platform-eng to review and ship it this morning.",
+          "Should a seat review acme-admin#18326 for platform? Bo asked @platform-eng to review and ship it this morning.",
         ],
       }),
-    ).toEqual([{ name: "Theo", verb: "asked" }]);
+    ).toEqual([{ name: "Bo", verb: "asked" }]);
   });
 
   it("catches the incident's example scene, a full name and a leading word included", () => {
@@ -125,11 +125,11 @@ describe("attributionMismatches", () => {
       attributionMismatches({
         author: POSTER,
         people: PEOPLE,
-        texts: ["Theo tagged @platform-eng this morning", "Yesterday Theo Marsh posted it"],
+        texts: ["Bo tagged @platform-eng this morning", "Yesterday Bo Example posted it"],
       }),
     ).toEqual([
-      { name: "Theo", verb: "tagged" },
-      { name: "Theo", verb: "posted" },
+      { name: "Bo", verb: "tagged" },
+      { name: "Bo", verb: "posted" },
     ]);
   });
 
@@ -158,7 +158,7 @@ describe("attributionMismatches", () => {
       attributionMismatches({
         author: POSTER,
         people: PEOPLE,
-        texts: ["Kieran asked @platform-eng to review #18326; it supersedes the fix Theo raised in #13953."],
+        texts: ["Kieran asked @platform-eng to review #18326; it supersedes the fix Bo raised in #13953."],
       }),
     ).toEqual([]);
   });
@@ -169,10 +169,10 @@ describe("attributionMismatches", () => {
         author: POSTER,
         people: PEOPLE,
         texts: [
-          "Review Kieran's #18326 for @platform-eng; it supersedes the fix Theo raised in #13953.",
-          "@kieran.mendez wants a review; Theo wrote the older fix.",
-          "Mendez wants a review; Theo wrote the older fix.",
-          "<@U0SYN000014> wants a review; Theo wrote the older fix.",
+          "Review Kieran's #18326 for @platform-eng; it supersedes the fix Bo raised in #13953.",
+          "@kieran.mendez wants a review; Bo wrote the older fix.",
+          "Mendez wants a review; Bo wrote the older fix.",
+          "<@U0SYN000014> wants a review; Bo wrote the older fix.",
         ],
       }),
     ).toEqual([]);
@@ -183,7 +183,7 @@ describe("attributionMismatches", () => {
       attributionMismatches({
         author: POSTER,
         people: PEOPLE,
-        texts: ["PR #18326 by Theo\nPlatform asked for a review"],
+        texts: ["PR #18326 by Bo\nPlatform asked for a review"],
       }),
     ).toEqual([]);
   });
@@ -193,7 +193,7 @@ describe("attributionMismatches", () => {
       attributionMismatches({
         author: POSTER,
         people: PEOPLE,
-        texts: ['The old card said "Theo tagged platform"; the ask is on the thread.'],
+        texts: ['The old card said "Bo tagged platform"; the ask is on the thread.'],
       }),
     ).toEqual([]);
   });
@@ -203,9 +203,9 @@ describe("attributionMismatches", () => {
       attributionMismatches({
         author: POSTER,
         people: PEOPLE,
-        texts: ["Kieran asked @platform-eng to ship it.", "Theo tagged @platform-eng this morning."],
+        texts: ["Kieran asked @platform-eng to ship it.", "Bo tagged @platform-eng this morning."],
       }),
-    ).toEqual([{ name: "Theo", verb: "tagged" }]);
+    ).toEqual([{ name: "Bo", verb: "tagged" }]);
   });
 
   it("passes no texts at all", () => {

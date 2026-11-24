@@ -272,7 +272,7 @@ export function staleCardLine({
  * ago) · 46 tool calls so far`. Reproduce both halves:
  *
  * ```bash
- * cut -c1-80 "$SLOPWEAVER_HOME/live/slack/progress/C0SYN000009-1789344513.735589.jsonl"
+ * cut -c1-80 "$SLOPWEAVER_HOME/live/slack/progress/C0SYN000009-1700000000.000100.jsonl"
  * ```
  *
  * **It does not retire the ticker.** The sweep runs at the loop's own pace, which on that turn was a push

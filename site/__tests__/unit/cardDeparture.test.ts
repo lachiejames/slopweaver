@@ -1,7 +1,7 @@
 /**
  * Who took an open card off the owner's list (`../../lib/cardDeparture.ts`). The landings are the ledger rows a
  * call writes (`talk/card-landings.jsonl`), words clipped: three on the Renovate card, the first
- * an aside about the bot, and three on the Rosa nudge, the first "[mouth noise".
+ * an aside about the bot, and three on the Ada nudge, the first "[mouth noise".
  */
 import { describe, expect, it } from "vitest";
 
@@ -20,7 +20,7 @@ import type { QueueRow } from "../../lib/queueRows";
 import type { SteerOverlay, SteerRow } from "../../lib/steeredCards";
 
 const RENOVATE = "post:sd-c640cb82";
-const ROSA = "post:sd-ff16ba51";
+const ADA = "post:sd-ff16ba51";
 
 /** The landings, written out of file order so the departure has to order them itself. */
 const LANDINGS: readonly CardLanding[] = [
@@ -57,7 +57,7 @@ const LANDINGS: readonly CardLanding[] = [
   {
     anchor: "call:fixture-call#turn_third",
     atIso: "2026-10-06T10:53:30.928Z",
-    cardKey: ROSA,
+    cardKey: ADA,
     decidedIso: "2026-10-06T10:53:25.222Z",
     laterAnchors: [],
     source: "transcript",
@@ -84,9 +84,9 @@ const HELD_POST = { kind: "post", record: { kind: "post" } } as const;
 const HELD_HAND = { kind: "hand", record: { kind: "hand" } } as const;
 const HELD_ACT = { kind: "act", record: { kind: "act" } } as const;
 
-/** The relay this browser collapsed the Rosa card under, before its landing was read. */
+/** The relay this browser collapsed the Ada card under, before its landing was read. */
 const STEER: SteerRow = {
-  cardKey: ROSA,
+  cardKey: ADA,
   heard: "Oh, yeah, no, that's fine",
   relaySlug: "talk-a00000820000",
   sentAtIso: "2026-10-06T10:55:27.000Z",
@@ -106,8 +106,8 @@ function heldBy({ departure }: { departure: CardDeparture }): readonly string[] 
   return departure.holds.map((hold) => hold.workSlug);
 }
 
-/** The overlay the page reads while {@link STEER} is the newest steer on the Rosa card and still waiting. */
-const STEER_HIDES: Steers = { ...NO_COLLAPSED, collapsed: [STEER], hidden: new Set([ROSA]) };
+/** The overlay the page reads while {@link STEER} is the newest steer on the Ada card and still waiting. */
+const STEER_HIDES: Steers = { ...NO_COLLAPSED, collapsed: [STEER], hidden: new Set([ADA]) };
 
 describe("cardDeparture", () => {
   it("names the landing that took the card off first, then every other hold, oldest first", () => {
@@ -149,7 +149,7 @@ describe("cardDeparture", () => {
       board: LOADING,
       held: HELD_POST,
       kept: [],
-      key: ROSA,
+      key: ADA,
       spoken: ready({ landings: LANDINGS }),
       steers: STEER_HIDES,
     });
@@ -163,7 +163,7 @@ describe("cardDeparture", () => {
       board: LOADING,
       held: HELD_POST,
       kept: [],
-      key: ROSA,
+      key: ADA,
       spoken: LOADING,
       steers: STEER_HIDES,
     });
@@ -181,9 +181,9 @@ describe("cardDeparture", () => {
       board: LOADING,
       held: HELD_POST,
       kept: [],
-      key: ROSA,
+      key: ADA,
       spoken: LOADING,
-      steers: { ...NO_COLLAPSED, collapsed: [STEER, newer], hidden: new Set([ROSA]) },
+      steers: { ...NO_COLLAPSED, collapsed: [STEER, newer], hidden: new Set([ADA]) },
     });
     expect(departure).toEqual({
       heard: "park it",
@@ -198,7 +198,7 @@ describe("cardDeparture", () => {
       board: LOADING,
       held: HELD_POST,
       kept: [],
-      key: ROSA,
+      key: ADA,
       spoken: LOADING,
       steers: { ...NO_COLLAPSED, collapsed: [STEER] },
     });
@@ -248,7 +248,7 @@ describe("cardDeparture", () => {
       steers: {
         ...NO_COLLAPSED,
         cameBack: [
-          { cardKey: ROSA, sentAtIso: "2026-10-06T10:55:28.000Z", turnId: "a0000012-0000-4000-8000-000000000013" },
+          { cardKey: ADA, sentAtIso: "2026-10-06T10:55:28.000Z", turnId: "a0000012-0000-4000-8000-000000000013" },
         ],
       },
     });
@@ -258,7 +258,7 @@ describe("cardDeparture", () => {
   // The first relay comes back and draws the card again, the owner reopens it, then the second relay comes back too. It takes it off, and
   // neither relay was picked up, so neither line may say a session acts on it.
   it("names only the newest of two relays that came back, and says no session picked it up", () => {
-    const own = LANDINGS.filter((landing) => landing.cardKey === ROSA).map((landing) => ({
+    const own = LANDINGS.filter((landing) => landing.cardKey === ADA).map((landing) => ({
       ...landing,
       anchor: "talk:r1",
     }));
@@ -267,13 +267,13 @@ describe("cardDeparture", () => {
       board: LOADING,
       held: HELD_POST,
       kept: [],
-      key: ROSA,
+      key: ADA,
       spoken: ready({ landings: [other, ...own] }),
       steers: {
         ...NO_COLLAPSED,
         cameBack: [
-          { cardKey: ROSA, sentAtIso: "2026-10-06T10:55:28.000Z", turnId: "r1" },
-          { cardKey: ROSA, sentAtIso: "2026-10-06T10:56:00.000Z", turnId: "r2" },
+          { cardKey: ADA, sentAtIso: "2026-10-06T10:55:28.000Z", turnId: "r1" },
+          { cardKey: ADA, sentAtIso: "2026-10-06T10:56:00.000Z", turnId: "r2" },
         ],
       },
     });
@@ -288,9 +288,9 @@ describe("cardDeparture", () => {
       board: LOADING,
       held: HELD_POST,
       kept: [],
-      key: ROSA,
+      key: ADA,
       spoken: ready({ landings: [failed] }),
-      steers: { ...STEER_HIDES, cameBack: [{ cardKey: ROSA, sentAtIso: "2026-10-06T10:55:28.000Z", turnId: "r1" }] },
+      steers: { ...STEER_HIDES, cameBack: [{ cardKey: ADA, sentAtIso: "2026-10-06T10:55:28.000Z", turnId: "r1" }] },
     });
     expect(departure).toEqual({
       heard: "Oh, yeah, no, that's fine",
@@ -305,9 +305,9 @@ describe("cardDeparture", () => {
       board: ready({ landings: [] }),
       held: HELD_POST,
       kept: [],
-      key: ROSA,
+      key: ADA,
       spoken: ready({ landings: LANDINGS }),
-      steers: { ...NO_COLLAPSED, revealed: new Set([ROSA]) },
+      steers: { ...NO_COLLAPSED, revealed: new Set([ADA]) },
     });
     expect(departure).toEqual({ kind: "held" });
   });
@@ -331,7 +331,7 @@ describe("cardDeparture", () => {
       board: LOADING,
       held: HELD_POST,
       kept: ["post"],
-      key: ROSA,
+      key: ADA,
       spoken: ready({ landings: [] }),
       steers: NO_COLLAPSED,
     });
@@ -369,7 +369,7 @@ describe("cardDeparture", () => {
       board: LOADING,
       held: undefined,
       kept: [],
-      key: ROSA,
+      key: ADA,
       spoken: ready({ landings: LANDINGS }),
       steers: STEER_HIDES,
     });
@@ -391,7 +391,7 @@ describe("cardDeparture", () => {
       board: LOADING,
       held: undefined,
       kept: [],
-      key: ROSA,
+      key: ADA,
       spoken: ready({ landings: [] }),
       steers: NO_COLLAPSED,
     });
@@ -411,15 +411,15 @@ function row({ key, context }: { key: string; context: "here" | "there" }): Queu
 const showsHere = (candidate: QueueRow): boolean => (candidate as unknown as { context: string }).context === "here";
 
 describe("panelRow — the card the voice hears is the card on the owner's screen", () => {
-  const OPEN = row({ context: "here", key: ROSA });
+  const OPEN = row({ context: "here", key: ADA });
 
   it("is the register's row on a reload, when no snapshot was taken", () => {
-    expect(panelRow({ every: [OPEN], live: undefined, open: ROSA, shows: showsHere, snapshot: undefined })).toBe(OPEN);
+    expect(panelRow({ every: [OPEN], live: undefined, open: ADA, shows: showsHere, snapshot: undefined })).toBe(OPEN);
   });
 
   it("is nothing when the register's row is in the other work context", () => {
-    const there = row({ context: "there", key: ROSA });
-    expect(panelRow({ every: [there], live: undefined, open: ROSA, shows: showsHere, snapshot: undefined })).toBe(
+    const there = row({ context: "there", key: ADA });
+    expect(panelRow({ every: [there], live: undefined, open: ADA, shows: showsHere, snapshot: undefined })).toBe(
       undefined,
     );
   });
@@ -431,7 +431,7 @@ describe("panelRow — the card the voice hears is the card on the owner's scree
         every: [OPEN],
         kept: [],
         live: undefined,
-        open: ROSA,
+        open: ADA,
         shows: showsHere,
         snapshot: undefined,
         spoken: ready({ landings: LANDINGS }),

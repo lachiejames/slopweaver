@@ -61,8 +61,8 @@ const PEOPLE = [
   {
     bot: false,
     firstNameUnique: true,
-    handle: "rosa.lindqvist",
-    name: "Rosa Lindqvist",
+    handle: "ada.example",
+    name: "Ada Example",
     nameUnique: true,
     nativeId: DM_PEER,
   },
@@ -220,7 +220,7 @@ describe("the platform review ask, sd-32e9b613", () => {
     expect(card.head).toEqual({
       act: "review-ask",
       context: "in a direct message",
-      people: [{ id: DM_PEER, label: "Rosa Lindqvist" }],
+      people: [{ id: DM_PEER, label: "Ada Example" }],
       peopleVerb: "Asking",
     });
     expect(card.question).toBe("Send this review ask as you?");
@@ -239,10 +239,10 @@ describe("a row recorded before --act", () => {
   });
 });
 
-/** The owner's words at the policy-mirror row's anchor, verbatim as the board published them — cut at the end. */
-const POLICY_WORDS = `[Image #83] <pasted_content id="3236"> For this one... I'm a little confused, cause like I thought our process was kind of just putting stuff in GitHub for them to review. But now it looks like we're putting the PDFs in Slack for them, because there was one recently with Rosa. I think we were talking about like software development lifecycle or something of that nature. And they put in some like analytics proposal Notion doc thing that people were iterating on... and then I propose this like larger set of evidence... um... and had like a lot of screenshots and markdown and all that. And I don't think Rosa ever actually got back to us and said "yeah, your evidence looks good, upload that into Vanta" and I'll approve it or whatever. Probably should chase that if the conversation has stalled. But yeah, cuz I did kinda push back in that thread and say that I think that the other evidence that was previously there and sitting in draft was like something in order to my pushback on or ask about, and I'm just trying to minimize to minimize the risk of an auditor needing to ask about something. And that's sort of how I think about putting in the evidence. So yeah... Anyway, coming back to this Slack draft, the other issue here is that like I can't really see what's in these drafts because you said we said that there's two PDFs attached, but in our cue card I can't see these PDFs. I can't see the contents of these docs. I don't know what changes we've made to these docs or this evidenc`;
+/** The owner's words at the policy-mirror row's anchor, in the shape the board publishes them — cut at the end. */
+const POLICY_WORDS = `[Image #1] <pasted_content id="1"> Okay on this card... I'm not sure what I'm approving yet. My understanding was that drafts get reviewed where the change lives, and this one seems to send files straight into a channel instead. Last week a teammate asked for a short summary of the rollout notes, and we sent a long doc full of screenshots and tables. Nobody replied to say it was fine, so I'd rather check before we send another one the same way. If a thread goes quiet for a day, a single gentle nudge is fine, but I don't want three. I also asked in that thread whether the older draft notes were still wanted, because I'd like fewer open questions for whoever picks this up next. That's roughly how I think about notes in general: short, linked, and easy to say yes to. Anyway, back to this Slack draft. The bigger problem is that I can't see what it's actually sending. You said there are two files attached, but the card only shows their names. I can't open them, I can't see what changed since the last version, and I can't tell whether anything private slipped in. Before anything goes to the team I want to read each file myself, or at least a faithful preview of it, right here on the card. So could the card show the first page of each attachment, plus a one-line note on what changed and why, and keep the full file one click away for when I want the detail? And if a file is too big to preview, say that plainly instead of hiding it, so maybe show me a short preview of every fi`;
 
-const POLICY_ANCHOR = "transcript:a0000049-0000-4000-8000-000000000052#6ebc1b20-e271-4b5b-8b75-d45a5ad9ba4b";
+const POLICY_ANCHOR = "transcript:a0000049-0000-4000-8000-000000000052#a0000049-0000-4000-8000-000000000053";
 
 /** The policy-mirror ask as it stood on the owner's queue, with the one line `register --bears-on` now records. */
 const POLICY_ASK = {

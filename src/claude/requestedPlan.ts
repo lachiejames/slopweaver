@@ -5,7 +5,7 @@
  * ## Why a named plan exists beside routing
  *
  * MEASURED: six `cmux spawn <slug> --model opus --plan plan-one` calls each printed `claude routing: plan-four
- * for a all-models spawn` and booted on plan-four at 80% of its week, because the flag was read only on the
+ * for a all-models spawn` and booted on plan-four, a plan well into its week, because the flag was read only on the
  * Codex driver and dropped in silence on the Claude one. The chair is a smart model: given the right information
  * it makes the decision. The gauge gives the chair the information; a named plan is the one way to act on it
  * that routing cannot overrule.

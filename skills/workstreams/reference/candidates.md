@@ -85,7 +85,7 @@ slopweaver workstreams define --candidate c-012 --option owned-and-read --via co
 slopweaver workstreams define --candidate c-012 --text "<their words>" --stretch "<the rung beyond>" --via word
 slopweaver workstreams define --candidate c-012 --all --first owned-and-read --via word
 slopweaver workstreams retitle --candidate c-012 --title "<their title>" --via word
-slopweaver workstreams who-first --candidate c-044 --people "Jasper and Quinn" --team "platform team" --via word
+slopweaver workstreams who-first --candidate c-044 --people "Ada Example and <person>" --team "platform team" --via word
 slopweaver workstreams propose --from c-012 --relation sibling --title "<their words>" --via word --anchor <where>
 slopweaver workstreams loop-in --candidate c-012 --person <slack member id>
 ```
