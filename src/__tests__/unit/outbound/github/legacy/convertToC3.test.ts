@@ -92,7 +92,7 @@ describe("convertToC3", () => {
     ]);
   });
 
-  it("makes a Before-and-after image a screenshot whose claim is left to write, and a side with none a blank reason", () => {
+  it("makes a Before-and-after image a screenshot whose claim is left to write, run by unrecorded, and a side with none a blank reason", () => {
     const { form } = convertToC3({ body: FULL_BODY, shell: SHELL });
     expect(form.solutionProof).toStrictEqual({
       image: {
@@ -102,7 +102,7 @@ describe("convertToC3", () => {
       },
       kind: "screenshot",
       proves: [],
-      runBy: "agent",
+      runBy: "unrecorded",
     });
     expect(form.problemProof).toStrictEqual({ kind: "reason", reason: [] });
     expect(form.visualProof).toBe("screen-change");
@@ -123,7 +123,7 @@ describe("convertToC3", () => {
       "write: ## Explainer — the old Problem and Change, joined; trim it to 70 words and say what broke, for whom, and what changes",
       "write: problem-seen.what — what was seen on that day; problem-seen.by stays unrecorded unless the record says who ran it",
       "write: ## Proof of the problem — reason: why there is no screenshot",
-      "write: ## Proof of the solution — the line the screenshot proves, and who ran it",
+      "write: ## Proof of the solution — the line the screenshot proves; run by stays unrecorded unless the record says who ran it",
       "check: risk kind — each item's kind was read from its old priority's level; set the kind its worst case is",
       "dropped: the gold anchor — a C3 description does not publish it",
       "dropped: the review grade — a C3 description does not publish it",

@@ -214,3 +214,118 @@ describe("proofHover and readProofActors", () => {
     );
   });
 });
+
+describe("proofHover and its readers, when nothing records who ran a side", () => {
+  it("labels each side of two screenshots and reads both actors back", () => {
+    const same = proofHover({ input: { kind: "both", problemBy: "unrecorded", solutionBy: "unrecorded" }, layout: 2 });
+    const mixed = proofHover({ input: { kind: "both", problemBy: "owner", solutionBy: "unrecorded" }, layout: 2 });
+    expect([same, readProofActors({ text: same }), readsNothingOnScreen({ text: same })]).toEqual([
+      "Problem proof: a screenshot from a real run; who ran it isn't recorded. Solution proof: a screenshot from a " +
+        "real run; who ran it isn't recorded.",
+      { problemBy: "unrecorded", solutionBy: "unrecorded" },
+      false,
+    ]);
+    expect([mixed, readProofActors({ text: mixed })]).toEqual([
+      "Problem proof: a screenshot from a real run; the owner ran it. Solution proof: a screenshot from a real run; " +
+        "who ran it isn't recorded.",
+      { problemBy: "owner", solutionBy: "unrecorded" },
+    ]);
+  });
+
+  it("labels a quote beside a screenshot, and carries the marker of two quotes", () => {
+    const mixed = proofHover({
+      input: {
+        kind: "both",
+        problemBy: "unrecorded",
+        quoted: { nothingOnScreen: false, problem: false, solution: true },
+        solutionBy: "agent",
+      },
+      layout: 2,
+    });
+    const quotes = proofHover({
+      input: {
+        kind: "both",
+        problemBy: "unrecorded",
+        quoted: { nothingOnScreen: true, problem: true, solution: true },
+        solutionBy: "unrecorded",
+      },
+      layout: 2,
+    });
+    expect([mixed, readProofActors({ text: mixed }), readsNothingOnScreen({ text: mixed })]).toEqual([
+      "Problem proof: a screenshot from a real run; who ran it isn't recorded. Solution proof: quoted output from a " +
+        "real run; an agent ran it.",
+      { problemBy: "unrecorded", solutionBy: "agent" },
+      false,
+    ]);
+    expect([quotes, readProofActors({ text: quotes }), readsNothingOnScreen({ text: quotes })]).toEqual([
+      "Problem proof: quoted output from a real run; who ran it isn't recorded. Solution proof: quoted output from a " +
+        "real run; who ran it isn't recorded. Nothing on screen changes.",
+      { problemBy: "unrecorded", solutionBy: "unrecorded" },
+      true,
+    ]);
+    expect(quotes.length).toBeLessThanOrEqual(HOVER_MAX);
+  });
+
+  it("says a one-side screenshot's runner is not recorded, and reads only that side back", () => {
+    const solution = proofHover({
+      input: { kind: "solution-only", problemReason: "not reproduced", solutionBy: "unrecorded" },
+      layout: 2,
+    });
+    const problem = proofHover({
+      input: { kind: "problem-only", problemBy: "unrecorded", solutionReason: "not built" },
+      layout: 2,
+    });
+    expect([solution, readProofActors({ text: solution })]).toEqual([
+      "A screenshot of the solution from a real run. Who ran it isn't recorded. The problem wasn't captured: not " +
+        "reproduced.",
+      { problemBy: undefined, solutionBy: "unrecorded" },
+    ]);
+    expect([problem, readProofActors({ text: problem })]).toEqual([
+      "A screenshot of the problem from a real run. Who ran it isn't recorded. The solution isn't shown yet: not built.",
+      { problemBy: "unrecorded", solutionBy: undefined },
+    ]);
+  });
+
+  it("puts a one-side quote's marker before its reason, so a reason ending the same way is never read as it", () => {
+    const solution = proofHover({
+      input: {
+        kind: "solution-only",
+        problemReason: "Nothing on screen changes.",
+        quoted: { nothingOnScreen: false },
+        solutionBy: "unrecorded",
+      },
+      layout: 2,
+    });
+    const problem = proofHover({
+      input: {
+        kind: "problem-only",
+        problemBy: "unrecorded",
+        quoted: { nothingOnScreen: true },
+        solutionReason: "not built",
+      },
+      layout: 2,
+    });
+    expect([solution, readsNothingOnScreen({ text: solution }), readProofActors({ text: solution })]).toEqual([
+      "Quoted output of the solution from a real run. Who ran it isn't recorded. The problem wasn't captured: " +
+        "Nothing on screen changes.",
+      false,
+      { problemBy: undefined, solutionBy: "unrecorded" },
+    ]);
+    expect([problem, readsNothingOnScreen({ text: problem }), readProofActors({ text: problem })]).toEqual([
+      "Quoted output of the problem from a real run. Who ran it isn't recorded. Nothing on screen changes. The " +
+        "solution isn't shown yet: not built.",
+      true,
+      { problemBy: "unrecorded", solutionBy: undefined },
+    ]);
+  });
+
+  it("reads no actor off a near-match of the labelled hover", () => {
+    expect(
+      readProofActors({
+        text:
+          "Problem proof: a screenshot from a real run; someone ran it. Solution proof: a screenshot from a real run; " +
+          "an agent ran it.",
+      }),
+    ).toEqual({ problemBy: undefined, solutionBy: undefined });
+  });
+});

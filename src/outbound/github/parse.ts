@@ -49,7 +49,7 @@ import {
   renderKeyedBlocksIn,
 } from "./render.js";
 import { prBodySchema } from "./schema.js";
-import type { BodyLayout, PrBody, ProofActor, ProofSlot, UncheckedItem } from "./types.js";
+import type { BodyLayout, PrBody, ProofSlot, ProofSlotActor, UncheckedItem } from "./types.js";
 
 /** A successful read: the body, the media pasted into it, and the opaque tail. */
 export interface PrBodyParse {
@@ -66,7 +66,7 @@ export interface PrBodyParse {
 }
 
 /** A proof slot at the cursor, its screenshot's or quote's actor taken from the proof hover. */
-function slotAt({ cursor, runBy }: { cursor: Cursor; runBy: ProofActor | undefined }): ProofSlot | undefined {
+function slotAt({ cursor, runBy }: { cursor: Cursor; runBy: ProofSlotActor | undefined }): ProofSlot | undefined {
   const lines = take({ cursor })?.split("\n");
   if (lines?.length === 1) {
     const reason = between({ block: lines[0], close: "</p>", open: "<p>" });

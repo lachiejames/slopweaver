@@ -263,6 +263,39 @@ describe("renderAuthoringFile / parseAuthoringFile — round trip", () => {
     expect(roundTrip({ form })).toStrictEqual(form);
   });
 
+  it("round-trips a screenshot and a quote whose runner nothing records, and the real PR gate accepts the body", () => {
+    const form: PrFormDraft = {
+      ...EXAMPLE_PR_FORM,
+      problemProof: {
+        kind: "quote",
+        lang: "text",
+        proves: [{ kind: "text", text: "On main, the export is one row short." }],
+        runBy: "unrecorded",
+        source: { kind: "code", text: "widgets export --check" },
+        text: "rows: 39 of 40",
+      },
+      solutionProof: {
+        image: {
+          alt: "the exported report with its last row present",
+          kind: "image",
+          url: "https://github.com/user-attachments/assets/0b6a1c2e-3d4f-4a5b-8c6d-7e8f9a0b1c2d",
+        },
+        kind: "screenshot",
+        proves: [{ kind: "text", text: "On this branch, the export keeps the last row." }],
+        runBy: "unrecorded",
+      },
+    };
+    const file = renderAuthoringFile({ form });
+    const stamped = unwrap(stampForWrite({ draft: roundTrip({ form }), today: "2026-10-01" }));
+    expect([
+      file.split("\n").filter((line) => line.startsWith("run by: ")),
+      roundTrip({ form }),
+      renderAuthoringFile({ form: roundTrip({ form }) }),
+      prFormWriteSchema.safeParse(form).success,
+      gatePrBody({ body: unwrap(renderPrBody({ form: stamped })), owned: true }),
+    ]).toStrictEqual([["run by: unrecorded", "run by: unrecorded"], form, file, true, { errors: [], shape: "c3" }]);
+  });
+
   it("round-trips a re-run command carrying a backtick", () => {
     const form: PrFormDraft = { ...EXAMPLE_PR_FORM, rerun: [{ kind: "command", lang: "sh", text: "echo `date`" }] };
     expect(roundTrip({ form })).toStrictEqual(form);

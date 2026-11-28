@@ -10,8 +10,11 @@ import type { ProofSlot } from "./types.js";
 /** A reason slot's one line opens with this. */
 const REASON_PREFIX = "reason: ";
 
-/** A screenshot's or quote's last line names who ran it. */
-const RUN_BY = /^run by: (owner|agent)$/;
+/** A screenshot's or quote's last line names who ran it, or that nothing records who did. */
+const RUN_BY = /^run by: (owner|agent|unrecorded)$/;
+
+/** The three last lines a screenshot or quote may end on, as a refusal names them. */
+const RUN_BY_LINES = '"run by: owner", "run by: agent" or "run by: unrecorded"';
 
 /** A quote slot's source line opens with this. */
 const SOURCE_PREFIX = "source: ";
@@ -48,7 +51,7 @@ export function renderProofSlotLines({ slot }: { slot: ProofSlot }): string {
 /** The four parts of a quote slot, in the order they are written. */
 const QUOTE_SHAPE =
   "a quote is four parts: the line it proves, the output in a fenced block, " +
-  '"source: [label](url)" or "source: `command`", and "run by: owner" or "run by: agent"';
+  `"source: [label](url)" or "source: \`command\`", and ${RUN_BY_LINES}`;
 
 /**
  * A quote slot's section, read structurally rather than by its non-blank lines, so the output comes back byte for
@@ -119,8 +122,8 @@ export function parseProofSlot({
   const shape = {
     error:
       `## ${section}: the section is one line "reason: <why there is no screenshot>"; three: the line the ` +
-      'screenshot proves, "![alt](url)" (optionally "{width=N}") alone on its line, and "run by: owner" or "run by: ' +
-      `agent"; or a quote: ${QUOTE_SHAPE}`,
+      `screenshot proves, "![alt](url)" (optionally "{width=N}") alone on its line, and ${RUN_BY_LINES}; or a ` +
+      `quote: ${QUOTE_SHAPE}`,
   };
   if (lines.length === 1 && lines[0]!.startsWith(REASON_PREFIX)) {
     const reason = cell({ source: lines[0]!.slice(REASON_PREFIX.length), where: `## ${section}` });

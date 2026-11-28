@@ -5,7 +5,7 @@
  */
 import { between, type Cursor, take, takeLiteral } from "./parseCursor.js";
 import { fenceFor, QUOTE_FOLD, QUOTE_SOURCE_PREFIX } from "./render.js";
-import type { Content, ProofActor, ProofSlot, QuoteSource } from "./types.js";
+import type { Content, ProofSlot, ProofSlotActor, QuoteSource } from "./types.js";
 
 /** A canonical fence opening: three or more backticks and a bare language word. */
 const FENCE_OPEN = /^(`{3,})([A-Za-z0-9_+-]*)\n/;
@@ -68,7 +68,7 @@ export function quoteSlotAt({
   cursor: Cursor;
   proves: Content | undefined;
   sourceLine: string;
-  runBy: ProofActor;
+  runBy: ProofSlotActor;
 }): ProofSlot | undefined {
   const source = quoteSourceOf({ line: sourceLine });
   const fold = source === undefined ? undefined : quoteFoldAt({ cursor });

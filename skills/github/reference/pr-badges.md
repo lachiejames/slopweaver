@@ -18,6 +18,10 @@ never authored (`src/outbound/github/derive.ts`, `tooltips.ts`); each carries a 
   `solution only` green, `problem only` and `not run yet` amber, `tests only` grey (nothing on screen changes,
   `visualProof: nothing-on-screen`). The hover names who ran each screenshot, or quotes the slot's reason; a
   `tests only` hover is `No screenshots. <reason>`, claiming nothing about the screen the reason does not say.
+  A slot whose `runBy` is `unrecorded` says so instead of naming anyone: one shown side reads `A screenshot of the
+solution from a real run. Who ran it isn't recorded.`, and two shown sides with either unrecorded are labelled
+  per side, `Problem proof: a screenshot from a real run; who ran it isn't recorded. Solution proof: …; an agent
+ran it.`. An owner-or-agent hover keeps the words it was published with.
   A quote counts as shown, like a screenshot: its hover says `Quoted output of …` for that side, and adds the
   sentence `Nothing on screen changes.` when `visualProof` is `nothing-on-screen` and neither side is a
   screenshot, which is how that claim reads back.
@@ -36,8 +40,9 @@ renderer's and the claim is the typed field behind them. Judge the field; deriva
   or without that record, it supplies no evidence. The owner rule below is unchanged.
 - **`An agent ran it.`** claims `problemSeen.by: agent`, supported by that record or by `change/`. **`The owner ran
 it.`** needs a record in `evidence/`, as every act credited to the owner does.
-- **`Who ran it isn't recorded.`** is `by: unrecorded`, the honest answer when nothing records who ran it. It credits
-  nobody, so it never breaks the attribution rule in [composing a body](composing-a-body.md#attribution).
+- **`Who ran it isn't recorded.`** is `by: unrecorded` on the problem, or `runBy: unrecorded` on a proof slot, the
+  honest answer when nothing records who ran it. It credits nobody, so it never breaks the attribution rule in
+  [composing a body](composing-a-body.md#attribution).
 - **`No screenshots, since nothing on screen changes.`** claims `visualProof: nothing-on-screen`: no page, window,
   card, image or line of terminal output a reader sees is changed by the diff. A changed terminal line is a screen
   change, so this phrase over one is false.
