@@ -13,6 +13,7 @@
  * `file_read` of its own path arrives or the session takes one {@link TYPED_IN_ATTACHMENT_KICK_TEXT} for it. A
  * wordless "." from the voice is not an answer, or the kick never goes and nothing reads the file.
  */
+import { MESSENGER_ATTACHMENT_LINE } from "./messengerAttachment";
 import { PLAN_CALL_LIMITS, type PlanTypedInOutcome } from "./planCallContract";
 import { fateOf, type RpcOutcome } from "./talkPlanProtocol";
 import type { CallClock } from "./talkPlanStart";
@@ -31,13 +32,6 @@ export const TYPED_IN_KICK_TEXT =
 export const TYPED_IN_ATTACHMENT_KICK_TEXT =
   "The owner attached a file in the user message above and it has not been read yet. Hand it to the thinking model to " +
   "read that exact path with file_read now, then answer from what it holds; never ask them to send it again.";
-
-/**
- * One attachment line as `messengerAttachmentLine` (`./messengerAttachment.ts`) writes it: the name and the path are
- * each a JSON string literal, and the path is captured whole, quotes included.
- */
-const ATTACHMENT_LINE =
-  /\[Attached: "(?:[^"\\]|\\.)*", [^"\]]*, saved at ("(?:[^"\\]|\\.)*")\. Read it with file_read\.\]/gu;
 
 /**
  * Parse a JSON value, `undefined` when it is not JSON.
@@ -60,7 +54,7 @@ function parsedJson({ text }: { text: string }): unknown {
  * @returns every attachment line's saved path, none in words that only mention attaching
  */
 export function attachmentPathsOf({ text }: { text: string }): readonly string[] {
-  return [...text.matchAll(ATTACHMENT_LINE)].flatMap((match) => {
+  return [...text.matchAll(MESSENGER_ATTACHMENT_LINE)].flatMap((match) => {
     const quoted = match.at(1);
     if (quoted === undefined) {
       return [];

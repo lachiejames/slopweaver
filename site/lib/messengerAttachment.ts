@@ -156,6 +156,13 @@ export function messengerAttachmentLine({ receipt }: { receipt: MessengerAttachR
   return `[Attached: ${JSON.stringify(receipt.name)}, ${what} of ${size}, saved at ${JSON.stringify(receipt.path)}. Read it with file_read.]`;
 }
 
+/**
+ * One attachment line as {@link messengerAttachmentLine} writes it: the name and the path are each a JSON string literal,
+ * and the path is captured whole, quotes included. Global, so read it with `matchAll` or `replace`, never `test`.
+ */
+export const MESSENGER_ATTACHMENT_LINE =
+  /\[Attached: "(?:[^"\\]|\\.)*", [^"\]]*, saved at ("(?:[^"\\]|\\.)*")\. Read it with file_read\.\]/gu;
+
 /** One file a paste or a drop carried, as much of it as the decision reads. */
 export interface MessengerTransferFile {
   readonly name: string;
