@@ -132,7 +132,7 @@ describe("runningListRemovalLine and runningListRemovalOf", () => {
   });
 
   it("refuses a field it does not know, and a time that is not canonical", () => {
-    const extra = runningListRemovalLine({ removal: voiceRemoval() }).replace("{", '{"why":"x",');
+    const extra = `{"why":"x",${runningListRemovalLine({ removal: voiceRemoval() }).slice("{".length)}`;
     const offset = runningListRemovalLine({ removal: voiceRemoval() }).replace(REMOVED_AT, "2026-10-12T10:00:00Z");
     expect(unwrapErr(runningListRemovalOf({ line: extra, lineNumber: 1, path: PATH })).code).toBe(
       "REMOVALS_UNREADABLE",
