@@ -18,6 +18,8 @@ reach for it is in [composing a body](composing-a-body.md#the-proof-slots-and-ch
 ```
 
 - `text` is the output **verbatim**: paste the real lines, never a retyping. `lang` is a bare fence word, or `""`.
+- `runBy` is required: `owner`, `agent`, or `unrecorded` when nothing records who ran it (`run by: unrecorded` in
+  the authoring file).
 - `source` is ONE `link` run (the job log) or ONE `code` run (the command that prints it), nothing else; a code
   source carries no backtick, which the authoring file could not read back.
 - It renders as the proves line and `Source: …` above the fold, then a `Quoted output` `<details>` holding the

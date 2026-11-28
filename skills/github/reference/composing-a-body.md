@@ -31,7 +31,8 @@ one-message-per-channel, lowercase, and the `yo`/`hey` openers.
   aside. The subject is the change, the code or a named role: "the pin is the only reason it is vulnerable", never
   "we pinned it".
 - **The owner is "the owner"**, every time. A one-off act (a sign-in, a live run, a screenshot) names "the owner" or
-  "an agent", which is what `runBy` and `problemSeen.by` record, or `unrecorded` when nothing records who ran it;
+  "an agent", which is what `runBy` (on a screenshot or a quote) and `problemSeen.by` record, or `unrecorded`
+  when nothing records who ran it;
   anything anyone can re-run names no actor. Never a
   model, session, thread or transcript id: installation state is never published.
 - **An opinion carries "probably", "likely" or "unverified".** Nothing about the owner's circumstances.

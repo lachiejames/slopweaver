@@ -79,10 +79,43 @@ describe("proof slot lines", () => {
     expect(result).toEqual({
       error:
         '## Proof of the problem: the section is one line "reason: <why there is no screenshot>"; three: the line the ' +
-        'screenshot proves, "![alt](url)" (optionally "{width=N}") alone on its line, and "run by: owner" or "run by: ' +
-        'agent"; or a quote: a quote is four parts: the line it proves, the output in a fenced block, "source: ' +
-        '[label](url)" or "source: `command`", and "run by: owner" or "run by: agent"',
+        'screenshot proves, "![alt](url)" (optionally "{width=N}") alone on its line, and "run by: owner", "run by: ' +
+        'agent" or "run by: unrecorded"; or a quote: a quote is four parts: the line it proves, the output in a ' +
+        'fenced block, "source: [label](url)" or "source: `command`", and "run by: owner", "run by: agent" or "run ' +
+        'by: unrecorded"',
     });
+  });
+
+  it("writes and reads back a screenshot and a quote whose runner nothing records", () => {
+    const screenshot = {
+      image: { alt: "the page", kind: "image", url: "https://github.com/user-attachments/assets/abc" },
+      kind: "screenshot",
+      proves: t({ text: "the page loads" }),
+      runBy: "unrecorded",
+    } as const;
+    const quote = {
+      kind: "quote",
+      lang: "",
+      proves: t({ text: "it passes" }),
+      runBy: "unrecorded",
+      source: { kind: "code", text: "widgets checks" },
+      text: "ok",
+    } as const;
+    const screenshotLines = renderProofSlotLines({ slot: screenshot });
+    const quoteLines = renderProofSlotLines({ slot: quote });
+    expect([screenshotLines, quoteLines]).toEqual([
+      "the page loads\n![the page](https://github.com/user-attachments/assets/abc)\nrun by: unrecorded",
+      "it passes\n```\nok\n```\nsource: `widgets checks`\nrun by: unrecorded",
+    ]);
+    expect([
+      parseProofSlot({ section: "Proof of the solution", source: screenshotLines }),
+      parseProofSlot({ section: "Proof of the solution", source: quoteLines }),
+    ]).toEqual([screenshot, quote]);
+  });
+
+  it("declines a run-by line naming anyone but the owner, an agent or unrecorded", () => {
+    const source = "the page loads\n![the page](https://github.com/user-attachments/assets/abc)\nrun by: someone";
+    expect(declined(parseProofSlot({ section: "Proof of the solution", source }))).toBe(true);
   });
 
   it("writes a quote slot as proves line, fenced output, source and run-by, and reads the output back byte for byte", () => {
@@ -138,7 +171,7 @@ describe("proof slot lines", () => {
     expect(parseProofSlot({ section: "Proof of the solution", source })).toEqual({
       error:
         '## Proof of the solution: a quote is four parts: the line it proves, the output in a fenced block, "source: ' +
-        '[label](url)" or "source: `command`", and "run by: owner" or "run by: agent"',
+        '[label](url)" or "source: `command`", and "run by: owner", "run by: agent" or "run by: unrecorded"',
     });
   });
 });

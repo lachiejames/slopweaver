@@ -84,9 +84,9 @@ Cell content is a list of typed RUNS, not a markdown string:
 ```
 
 `text`, `strong`, `em`, `code`, `link` — the whole vocabulary. A screenshot lives only in a proof slot:
-`{ "kind": "screenshot", "image", "proves", "runBy": "owner"|"agent" }`, rendered as the picture under the one line
-it proves, never as a link to it; a slot with none is `{ "kind": "reason", "reason" }`; text output is a `quote`
-slot ([quoted proof](quoted-proof.md)). `visualProof` says whether anything on screen changes (`screen-change` or
+`{ "kind": "screenshot", "image", "proves", "runBy": "owner"|"agent"|"unrecorded" }`, rendered as the picture under
+the one line it proves, never as a link to it; a slot with none is `{ "kind": "reason", "reason" }`; text output is a
+`quote` slot ([quoted proof](quoted-proof.md)), `runBy` the same, `unrecorded` when nothing records who ran it. `visualProof` says whether anything on screen changes (`screen-change` or
 `nothing-on-screen`), which the proof badge reads. An image takes an optional `"width"`, 64 to 2048 pixels,
 rendered as `<img … width="N">`; in the authoring file `![alt](url){width=600}`. No raw HTML: every cell is one line.
 

@@ -119,8 +119,9 @@ rule absent at that head (deleted or renamed) refuses as `RULE_ABSENT_AT_HEAD`, 
 copy, and the packet README names which tree `rules/` came from
 (`src/outbound/github/descriptionReviewRules.ts`). `pr-badges.md` is there because the badges are derived: the README tells the reviewer to read each
 derived phrase by the meaning that file gives it and judge the typed field behind it. `unrecorded` is honest,
-never an attribution failure, and whether more proof should have been gathered is the landing grade's question,
-never a description violation.
+never an attribution failure, on `problemSeen.by` and on a proof slot's `runBy` alike, so a credit the record
+cannot support is fixed by switching it to `unrecorded`; whether more proof should have been gathered is the
+landing grade's question, never a description violation.
 
 **When `github attach upload` is closed on the preparing install** ([attachments](attachments.md#attach-upload-is-closed-until-the-owners-ruling-permits-it)),
 the README adds a section saying no picture can be attached, that proof saying its picture stays local is an honest

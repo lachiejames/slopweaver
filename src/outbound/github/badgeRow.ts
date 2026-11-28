@@ -12,7 +12,7 @@ import { escapeAttr, imageTag } from "./htmlText.js";
 import { decodeAttr } from "./parseContent.js";
 import { type Cursor, stop, take } from "./parseCursor.js";
 import { readNotSeenHover, readProofActors, readRiskHover, readSeenHover, readsNothingOnScreen } from "./tooltips.js";
-import type { BodyLayout, Level, PrBody, ProblemSeen, ProofActor, RiskItem } from "./types.js";
+import type { BodyLayout, Level, PrBody, ProblemSeen, ProofSlotActor, RiskItem } from "./types.js";
 
 /**
  * The anchor names the badges jump to. A pull-request body's headings get NO id from GitHub (measured on a pull
@@ -78,8 +78,8 @@ export interface BadgeFacts {
   /** The top risk item, its kind canonicalised to the level its badge shows. */
   readonly topRisk: RiskItem;
   readonly problemSeen: ProblemSeen;
-  readonly problemBy: ProofActor | undefined;
-  readonly solutionBy: ProofActor | undefined;
+  readonly problemBy: ProofSlotActor | undefined;
+  readonly solutionBy: ProofSlotActor | undefined;
   /**
    * Whether the proof badge says nothing on screen changes: it reads `tests only`, or a quote's hover carries the
    * sentence saying so. Either is what `nothing-on-screen` renders as.

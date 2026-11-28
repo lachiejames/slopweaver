@@ -168,16 +168,14 @@ export function landedProofOf({ form }: { form: LedgerForm }): LandedProof {
  */
 function landedSideOf({ slot }: { slot: ProofSlot }): LandedSide {
   if (slot.kind === "screenshot") {
-    return {
-      evidence: `${contentText({ content: slot.proves })} ${contentText({ content: [slot.image] })}`,
-      where: `a screenshot the ${slot.runBy} ran`,
-    };
+    const where =
+      slot.runBy === "unrecorded" ? "a screenshot with no record of who ran it" : `a screenshot the ${slot.runBy} ran`;
+    return { evidence: `${contentText({ content: slot.proves })} ${contentText({ content: [slot.image] })}`, where };
   }
   if (slot.kind === "quote") {
-    return {
-      evidence: `${contentText({ content: slot.proves })} ${contentText({ content: [slot.source] })}`,
-      where: `output the ${slot.runBy} quoted`,
-    };
+    const where =
+      slot.runBy === "unrecorded" ? "quoted output with no record of who ran it" : `output the ${slot.runBy} quoted`;
+    return { evidence: `${contentText({ content: slot.proves })} ${contentText({ content: [slot.source] })}`, where };
   }
   return { evidence: contentText({ content: slot.reason }), where: "no screenshot" };
 }

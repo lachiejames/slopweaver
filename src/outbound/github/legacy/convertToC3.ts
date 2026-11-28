@@ -65,7 +65,10 @@ function worstKindOf({ priority }: { priority: RiskItem["priority"] }): C3WorstK
   return canonicalKindOf({ level: "low" });
 }
 
-/** A Before-and-after side as a proof slot: its first image becomes a screenshot whose claim is left to write. */
+/**
+ * A Before-and-after side as a proof slot: its first image becomes a screenshot whose claim is left to write, run by
+ * `unrecorded`, since a legacy body never recorded who ran its screenshots.
+ */
 function slotOf({ side }: { side: BeforeAfter["problem"] | undefined }): { slot: ProofSlot; image: boolean } {
   const image = side?.evidence.find((run) => run.kind === "image");
   if (image === undefined) {
@@ -73,7 +76,7 @@ function slotOf({ side }: { side: BeforeAfter["problem"] | undefined }): { slot:
   }
   return {
     image: true,
-    slot: { image: { ...image }, kind: "screenshot", proves: [], runBy: "agent" },
+    slot: { image: { ...image }, kind: "screenshot", proves: [], runBy: "unrecorded" },
   };
 }
 
@@ -167,10 +170,10 @@ export function convertToC3({ body, shell }: { body: PrBody; shell: PreC3Shell }
       ? "write: problem-seen.what — what was seen on that day; problem-seen.by stays unrecorded unless the record says who ran it"
       : "write: problem-seen.not-seen — why the problem was not seen on a real run yet",
     problem.image
-      ? "write: ## Proof of the problem — the line the screenshot proves, and who ran it"
+      ? "write: ## Proof of the problem — the line the screenshot proves; run by stays unrecorded unless the record says who ran it"
       : "write: ## Proof of the problem — reason: why there is no screenshot",
     solution.image
-      ? "write: ## Proof of the solution — the line the screenshot proves, and who ran it"
+      ? "write: ## Proof of the solution — the line the screenshot proves; run by stays unrecorded unless the record says who ran it"
       : "write: ## Proof of the solution — reason: why there is no screenshot",
     ...(body.risk.items.length === 0
       ? ["write: risk — at least one ranked item"]

@@ -115,6 +115,12 @@ export interface RiskSection {
 export type ProofActor = "owner" | "agent";
 
 /**
+ * Who ran a proof slot's screenshot or quote. `unrecorded` is the honest answer when the proof is real but nothing
+ * records whether the owner or an agent ran it: it credits nobody, and it is a value, never an omitted field.
+ */
+export type ProofSlotActor = ProofActor | "unrecorded";
+
+/**
  * When the problem was seen on a real run, by whom, and what was seen — or why it was not seen yet.
  *
  * `by: "unrecorded"` is the honest answer when nothing records who ran it; the badge hover says so rather than
@@ -163,7 +169,7 @@ export type ProofSlot =
       /** The one line saying what the image proves, rendered above it. At most 25 words. */
       readonly proves: Content;
       readonly image: ImageRun;
-      readonly runBy: ProofActor;
+      readonly runBy: ProofSlotActor;
     }
   | {
       readonly kind: "quote";
@@ -177,7 +183,7 @@ export type ProofSlot =
        */
       readonly text: string;
       readonly source: QuoteSource;
-      readonly runBy: ProofActor;
+      readonly runBy: ProofSlotActor;
     }
   | {
       readonly kind: "reason";

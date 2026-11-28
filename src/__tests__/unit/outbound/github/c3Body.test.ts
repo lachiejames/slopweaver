@@ -7,7 +7,7 @@ import { PRE_C3_CONVERSION } from "../../../../outbound/github/errors.js";
 import { parsePrBody } from "../../../../outbound/github/parse.js";
 import { renderBody, renderBodyIn } from "../../../../outbound/github/render.js";
 import { prBodySchema } from "../../../../outbound/github/schema.js";
-import type { PrBody } from "../../../../outbound/github/types.js";
+import type { PrBody, ProofSlot } from "../../../../outbound/github/types.js";
 import {
   EVERY_CELL_BODY,
   FEATURE_BODY,
@@ -476,5 +476,101 @@ describe("parsePrBody — a layout-1 body ending on its checks", () => {
       2,
       "\n---\n<p>Bot status: passed.</p>\n",
     ]);
+  });
+});
+
+/** A shown slot whose runner nothing records; a reason slot has no runner and passes through. */
+function unrecorded({ slot }: { slot: ProofSlot }): ProofSlot {
+  return slot.kind === "reason" ? slot : { ...slot, runBy: "unrecorded" };
+}
+
+describe("a proof slot whose runner nothing records", () => {
+  const REASON = FEATURE_BODY.problemProof;
+  // The fix body with its top risk alone, since a read-back keeps only the top risk item.
+  const FIX: PrBody = { ...FIX_BODY, risk: { items: [P2_CHECKED] } };
+  it.each([
+    [
+      "two screenshots, both unrecorded",
+      {
+        ...FIX,
+        problemProof: unrecorded({ slot: FIX.problemProof }),
+        solutionProof: unrecorded({ slot: FIX.solutionProof }),
+      },
+    ],
+    ["two screenshots, the problem's unrecorded", { ...FIX, problemProof: unrecorded({ slot: FIX.problemProof }) }],
+    [
+      "a solution-only screenshot",
+      { ...FEATURE_BODY, solutionProof: unrecorded({ slot: FEATURE_BODY.solutionProof }) },
+    ],
+    [
+      "a problem-only screenshot",
+      { ...FIX, problemProof: unrecorded({ slot: FIX.problemProof }), solutionProof: REASON },
+    ],
+    [
+      "two quotes, both unrecorded, nothing on screen",
+      {
+        ...QUOTE_BODY,
+        problemProof: unrecorded({ slot: QUOTE_BODY.problemProof }),
+        solutionProof: unrecorded({ slot: QUOTE_BODY.solutionProof }),
+      },
+    ],
+    [
+      "two quotes, the solution's unrecorded",
+      { ...QUOTE_BODY, solutionProof: unrecorded({ slot: QUOTE_BODY.solutionProof }) },
+    ],
+    [
+      "a solution-only quote, nothing on screen",
+      { ...QUOTE_BODY, problemProof: REASON, solutionProof: unrecorded({ slot: QUOTE_BODY.solutionProof }) },
+    ],
+    [
+      "a solution-only quote, a screen change",
+      {
+        ...QUOTE_BODY,
+        problemProof: REASON,
+        solutionProof: unrecorded({ slot: QUOTE_BODY.solutionProof }),
+        visualProof: "screen-change",
+      },
+    ],
+    [
+      "a problem-only quote, nothing on screen",
+      { ...QUOTE_BODY, problemProof: unrecorded({ slot: QUOTE_BODY.problemProof }), solutionProof: REASON },
+    ],
+    [
+      "an unrecorded quote beside an agent's screenshot",
+      {
+        ...QUOTE_BODY,
+        problemProof: unrecorded({ slot: QUOTE_BODY.problemProof }),
+        solutionProof: FIX_BODY.solutionProof,
+        visualProof: "screen-change",
+      },
+    ],
+  ] satisfies readonly [string, PrBody][])("validates and inverts %s byte for byte", (_name, body) => {
+    const bytes = unwrap(renderBody({ body }));
+    const parsed = unwrap(parsePrBody({ body: bytes }));
+    expect([prBodySchema.safeParse(body).success, parsed.body, parsed.layout, parsed.remainder]).toEqual([
+      true,
+      body,
+      2,
+      "",
+    ]);
+    expect(unwrap(renderBody({ body: parsed.body }))).toBe(bytes);
+  });
+
+  it("writes the side-labelled proof hover for two unrecorded screenshots", () => {
+    const body = {
+      ...FIX_BODY,
+      problemProof: unrecorded({ slot: FIX_BODY.problemProof }),
+      solutionProof: unrecorded({ slot: FIX_BODY.solutionProof }),
+    };
+    expect(unwrap(renderBody({ body }))).toContain(
+      "title=\"Problem proof: a screenshot from a real run; who ran it isn't recorded. Solution proof: a " +
+        "screenshot from a real run; who ran it isn't recorded.\"",
+    );
+  });
+
+  it("still writes an owner-or-agent body's proof hover in its published words", () => {
+    expect(unwrap(renderBody({ body: FIX_BODY }))).toContain(
+      'title="Screenshots of the problem before this change and the solution after it, from real runs by an agent."',
+    );
   });
 });

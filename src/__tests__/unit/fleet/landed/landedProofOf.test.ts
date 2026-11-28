@@ -5,7 +5,13 @@
 import { describe, expect, it } from "vitest";
 
 import { landedProofOf } from "../../../../fleet/landed.js";
+import type { PrBody, ProofSlot } from "../../../../outbound/github/types.js";
 import { FEATURE_BODY, FIX_BODY, formOf, QUOTE_BODY } from "../../outbound/github/fixtures.js";
+
+/** A shown slot whose runner nothing records; a reason slot has no runner and passes through. */
+function unrecorded({ slot }: { slot: ProofSlot }): ProofSlot {
+  return slot.kind === "reason" ? slot : { ...slot, runBy: "unrecorded" };
+}
 
 describe("landedProofOf", () => {
   it("carries the explainer, both screenshots and every check, with no grade", () => {
@@ -67,6 +73,19 @@ describe("landedProofOf", () => {
       ],
       kind: "recorded",
       problem: "The local store was left open to the network. This makes start refuse in that case.",
+    });
+  });
+
+  it("says no record names who ran an unrecorded screenshot or quote, never crediting anyone", () => {
+    const body: PrBody = {
+      ...FIX_BODY,
+      problemProof: unrecorded({ slot: QUOTE_BODY.problemProof }),
+      solutionProof: unrecorded({ slot: FIX_BODY.solutionProof }),
+    };
+    const proof = landedProofOf({ form: { form: formOf({ body }), kind: "decoded" } });
+    expect(proof).toMatchObject({
+      after: { where: "a screenshot with no record of who ran it" },
+      before: { where: "quoted output with no record of who ran it" },
     });
   });
 

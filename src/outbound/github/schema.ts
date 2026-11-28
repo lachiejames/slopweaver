@@ -183,18 +183,21 @@ const quoteSourceSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+/** Who ran a shown proof slot: the owner, an agent, or `unrecorded` when nothing records which. */
+const proofSlotActorSchema = z.enum(["owner", "agent", "unrecorded"]);
+
 const proofSlotSchema = z.discriminatedUnion("kind", [
   strictForm({
     image: imageSchema,
     kind: z.literal("screenshot"),
     proves: contentSchema,
-    runBy: z.enum(["owner", "agent"]),
+    runBy: proofSlotActorSchema,
   }),
   strictForm({
     kind: z.literal("quote"),
     lang: fenceLang,
     proves: contentSchema,
-    runBy: z.enum(["owner", "agent"]),
+    runBy: proofSlotActorSchema,
     source: quoteSourceSchema.superRefine((run, context) => {
       for (const issue of runIssues({ run })) {
         context.addIssue({ code: "custom", message: `the quote's source: ${issue}` });
