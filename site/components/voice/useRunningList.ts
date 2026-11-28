@@ -2,7 +2,7 @@
 
 /**
  * The running list as the voice's window holds it (`../../lib/runningList.ts`): read through the console's route
- * when the window opens and every twenty seconds after, call or no call, and again the moment anything is added here,
+ * when the window opens and every twenty seconds after, call or no call, and again the moment anything is added or removed here,
  * so a fleet session's item reaches the owner within one poll and their own or the voice's at once. Nothing lives here between
  * reads — the list is the file `talk list` reads, so a hang-up, a reload or a restart shows the same ten.
  *
@@ -41,6 +41,7 @@ import {
   offerStillLands,
 } from "../../lib/runningListCopy";
 import { runningListUnread, seenCursorAfterRead, seenCursorOnOpen, seenOf } from "../../lib/runningListDraw";
+import { type RunningListRemoveResult, runningListRemoveResultOf } from "../../lib/runningListRemove";
 import type { MentionLabels } from "../../lib/slackMrkdwn";
 import type { VoiceLink } from "../../lib/voiceActivity";
 import { seenCursorNow, underSeenLock, useSeenCursor, writeSeenCursor } from "./seenCursorStore";
@@ -99,6 +100,11 @@ export interface RunningListState {
    * until then.
    */
   readonly add: (input: { text: string }) => Promise<string | undefined>;
+  /**
+   * Remove one voice or fleet item by its number. Answers `undefined` once the list no longer holds it, else why not;
+   * the list is read again either way, so a removal the route could not confirm shows as it stands.
+   */
+  readonly remove: (input: { seq: number }) => Promise<string | undefined>;
   /** The owner is looking at the list: everything on it now is seen. */
   readonly markSeen: () => void;
 }
@@ -113,6 +119,25 @@ async function postAdd({ add }: { add: RunningListAdd }): Promise<RunningListAdd
       signal: AbortSignal.timeout(ADD_WAIT_MS),
     });
     const answer = runningListAddResultOf({ value: await response.json() });
+    if (answer === undefined) {
+      return { outcome: "unknown", why: `the console answered ${String(response.status)} in a shape it never sends` };
+    }
+    return answer;
+  } catch (cause: unknown) {
+    return { outcome: "unknown", why: cause instanceof Error ? cause.message : String(cause) };
+  }
+}
+
+/** Ask the route to remove one item, never throwing: a network failure is the unknown arm. */
+async function deleteItem({ seq }: { seq: number }): Promise<RunningListRemoveResult> {
+  try {
+    const response = await fetch(ROUTE, {
+      body: JSON.stringify({ seq }),
+      headers: { "content-type": "application/json" },
+      method: "DELETE",
+      signal: AbortSignal.timeout(ADD_WAIT_MS),
+    });
+    const answer = runningListRemoveResultOf({ value: await response.json() });
     if (answer === undefined) {
       return { outcome: "unknown", why: `the console answered ${String(response.status)} in a shape it never sends` };
     }
@@ -271,6 +296,17 @@ export function useRunningList({
     },
     [callId, read],
   );
+  const remove = useCallback(
+    async ({ seq }: { seq: number }): Promise<string | undefined> => {
+      const result = await deleteItem({ seq });
+      void read();
+      if (result.outcome === "removed") {
+        return undefined;
+      }
+      return result.why;
+    },
+    [read],
+  );
   const live = link === "connecting" || link === "live" || link === "reconnecting";
   const callUp = useRef(live);
   // A layout effect, in the commit's own task, so no check resolving after a call ended reads it as up.
@@ -352,8 +388,8 @@ export function useRunningList({
   }, [freshConversation, freshCalls]);
   const unread = runningListUnread({ items: snapshot === undefined ? [] : snapshot.items, seen });
   const list = useMemo<RunningListState>(
-    () => ({ add, failure, labels: copyLabels, markSeen, snapshot, unread }),
-    [add, copyLabels, failure, markSeen, snapshot, unread],
+    () => ({ add, failure, labels: copyLabels, markSeen, remove, snapshot, unread }),
+    [add, copyLabels, failure, markSeen, remove, snapshot, unread],
   );
   return { freshCall, list, offerCopy };
 }

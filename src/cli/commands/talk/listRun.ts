@@ -1,10 +1,12 @@
 /**
- * `slopweaver talk list` and `talk list-add` — the running list the owner, the console voice and the fleet leave things in
- * for each other (`src/talk/runningList.ts`).
+ * `slopweaver talk list`, `talk list-add` and `talk list-remove` — the running list the owner, the console voice and the
+ * fleet leave things in for each other (`src/talk/runningList.ts`).
  *
  * `list` reads it: the console's overlay polls it, the supervisor reads it at boot, and with `--voice-safe` it is the
  * voice's `running_list` tool, every item's credentials masked. `list-add` puts one item on top from stdin: the console route runs
  * it for the owner and for the voice's `offer_copy`, and a fleet session runs it directly with `--origin fleet`.
+ * `list-remove` takes one voice or fleet item off by its number, journalled: the console route runs it when the owner
+ * removes one from the tray, and a fleet session may run it for an item it put there unasked.
  */
 import { randomUUID } from "node:crypto";
 
@@ -18,12 +20,13 @@ import {
   runningListSnapshotOf,
   voiceSafeRunningList,
 } from "../../../talk/runningList.js";
-import { appendRunningList, readRunningList } from "../../../talk/runningListStore.js";
+import { runningListRemoverOf } from "../../../talk/runningListRemovals.js";
+import { appendRunningList, readRunningList, removeFromRunningList } from "../../../talk/runningListStore.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { talkHomeOf } from "./args.js";
-import { parseListAddArgs, parseListArgs } from "./listArgs.js";
-import { TALK_LIST_ADD_USAGE, TALK_LIST_USAGE } from "./listUsage.js";
+import { parseListAddArgs, parseListArgs, parseListRemoveArgs } from "./listArgs.js";
+import { TALK_LIST_ADD_USAGE, TALK_LIST_REMOVE_USAGE, TALK_LIST_USAGE } from "./listUsage.js";
 
 /** How many argv entries precede the verb's own flags: `[node, bin, "talk", "list", ...]`. */
 const VERB_ARG_OFFSET = 4;
@@ -185,6 +188,51 @@ export async function runTalkListAdd(argv: readonly string[]): Promise<number> {
   return EXIT_OK;
 }
 
+/**
+ * Run the `talk list-remove` verb: parse, then remove the item under the lock, its row journalled. Who ran it is what
+ * the process observed in its own environment — the console's child marker, else the visible session, else a terminal
+ * — attributable, never authenticated, and it decides nothing: the owner's item is refused for every remover.
+ *
+ * @param argv the full process argv
+ * @returns the process exit code
+ */
+export function runTalkListRemove(argv: readonly string[]): number {
+  const rest = argv.slice(VERB_ARG_OFFSET);
+  if (rest.includes("--help") || rest.includes("-h")) {
+    logger.out({ line: TALK_LIST_REMOVE_USAGE });
+    return EXIT_OK;
+  }
+  const parsed = parseListRemoveArgs({ rest });
+  if (parsed.isErr()) {
+    parsed.error.forEach((message) => {
+      logger.error({ msg: message });
+    });
+    logger.error({ msg: TALK_LIST_REMOVE_USAGE });
+    return EXIT_USAGE;
+  }
+  const args = parsed.value;
+  const removed = removeFromRunningList({
+    home: talkHomeOf({ home: args.home }),
+    nowIso: () => new Date().toISOString(),
+    removedBy: runningListRemoverOf({ env: process.env }),
+    seq: args.seq,
+  });
+  if (removed.isErr()) {
+    logger.error({ msg: `talk list-remove: ${removed.error.message}` });
+    return EXIT_ERROR;
+  }
+  if (args.json) {
+    logger.out({ line: JSON.stringify(removed.value) });
+    return EXIT_OK;
+  }
+  logger.out({
+    line: `removed #${String(removed.value.removal.item.seq)} from the running list; recorded in ${removed.value.journalPath}`,
+  });
+  return EXIT_OK;
+}
+
 export const talkListCommand = defineCommand({ run: runTalkList });
+
+export const talkListRemoveCommand = defineCommand({ run: runTalkListRemove });
 
 export const talkListAddCommand = defineCommand({ run: runTalkListAdd });

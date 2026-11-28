@@ -128,9 +128,15 @@ export interface WorkstreamsStateHomePaths {
   /**
    * `$home/talk/running-list.json` (`0600`) — the running list: the newest ten things the owner, the console voice and the
    * fleet left for each other, rewritten whole under `<file>.lock` by `slopweaver talk list-add` and read by
-   * `talk list` (`src/talk/runningListStore.ts`).
+   * `talk list` (`src/talk/runningListStore.ts`), less every item {@link talkRunningListRemovalsJsonl} names.
    */
   readonly talkRunningListJson: string;
+  /**
+   * `$home/talk/running-list-removals.jsonl` (`0600`) — one durable line per `slopweaver talk list-remove`: the whole
+   * voice or fleet item it took, when, and who ran it, appended under the running list's lock. The row is the removal:
+   * every read of the list drops the item it names (`src/talk/runningListRemovals.ts`). Appended only, never rewritten.
+   */
+  readonly talkRunningListRemovalsJsonl: string;
   /**
    * `$home/talk/e2e-reopen-probe.json` — present only while `slopweaver desktop e2e --call`'s `call-reopen` scenario
    * runs, until the instant it names: the one window in which a test instance's call (`talk offer --test-instance e2e`)
@@ -173,6 +179,7 @@ export function workstreamsStateHomePaths({ home }: { home: string }): Workstrea
     talkPackJson: join(home, "talk", "pack.json"),
     talkAttachments: join(home, "talk", "attachments"),
     talkRunningListJson: join(home, "talk", "running-list.json"),
+    talkRunningListRemovalsJsonl: join(home, "talk", "running-list-removals.jsonl"),
     talkE2eReopenProbeJson: join(home, "talk", "e2e-reopen-probe.json"),
     talkUnreadAdoptReceiptsJsonl: join(home, "talk", "unread-adopt-receipts.jsonl"),
   };

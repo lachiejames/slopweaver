@@ -15,7 +15,7 @@
  * The verbs the voice reads to know something — glossary, origin, knowledge, history, recent, slack-after — are
  * declared in `talkKnow.ts` and spread in here; the reads of this checkout and of any local file, `code` and
  * `file`, and `attach`, which keeps a file the owner attached for `file` to read, in `talkFiles.ts`; the two that type into
- * the pinned chair, `courier` and `wake-chair`, in `talkChair.ts`; the running list, `list` and `list-add`, in
+ * the pinned chair, `courier` and `wake-chair`, in `talkChair.ts`; the running list, `list`, `list-add` and `list-remove`, in
  * `talkList.ts`; the call-record diagnostics, `cut-ins` and `fidelity`, in `talkCallReads.ts`; the reads of the
  * calls as written down, `calls` and `call-tools`, in `talkCalls.ts`; the unread cursor's verbs, `unread`,
  * `unread-adopt`, `quarantine` and `cursor-retire`, in `talkUnread.ts`.
@@ -273,7 +273,7 @@ export const talkManifest: Readonly<Record<string, VerbManifestEntry>> = {
   ...talkFilesManifest,
   land: lazy({ load: loadLand, meta: talkLandMeta }),
   laps: lazy({ load: loadLaps, meta: talkLapsMeta }),
-  // `list` and `list-add` are declared in `./talkList.ts` and spread in here.
+  // `list`, `list-add` and `list-remove` are declared in `./talkList.ts` and spread in here.
   ...talkListManifest,
   log: lazy({ load: loadLog, meta: talkLogMeta }),
   offer: lazy({ load: loadOffer, meta: talkOfferMeta }),

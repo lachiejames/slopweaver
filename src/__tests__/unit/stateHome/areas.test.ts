@@ -389,6 +389,7 @@ describe("workstreamsStateHomePaths", () => {
       "talkPackJson",
       "talkRelaysJsonl",
       "talkRunningListJson",
+      "talkRunningListRemovalsJsonl",
       "talkTurns",
       "talkUnreadAdoptReceiptsJsonl",
       "workstreamsCandidatesJson",

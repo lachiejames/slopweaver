@@ -335,10 +335,11 @@ export function runningListItemsOldestFirst({
  * What the list does as it draws: `follow` when a newer item has arrived and the owner is at the foot, so it scrolls to it;
  * `hold` when one arrived while the owner reads older ones, so it stays put and says a new one is below, as
  * Messenger does; `none`
- * when nothing newer arrived.
+ * when nothing newer arrived. Only a newest number ABOVE the one last drawn is an arrival: removing the newest item
+ * lowers it, and that is no new message.
  *
  * @param newestSeq the newest item's number now, `undefined` for an empty list
- * @param drawnSeq the newest number the list last drew
+ * @param drawnSeq the newest number the list last drew, `undefined` before it drew one
  * @param following whether the list is at its foot
  * @returns what the list does
  */
@@ -351,7 +352,7 @@ export function runningListArrival({
   drawnSeq: number | undefined;
   following: boolean;
 }): "none" | "follow" | "hold" {
-  if (newestSeq === undefined || newestSeq === drawnSeq) {
+  if (newestSeq === undefined || (drawnSeq !== undefined && newestSeq <= drawnSeq)) {
     return "none";
   }
   if (following) {

@@ -1,10 +1,11 @@
 /**
- * What `slopweaver talk list` and `talk list-add` accept — their flag specs, the names the help-truth ratchet reads,
+ * What `slopweaver talk list`, `talk list-add` and `talk list-remove` accept — their flag specs, the names the help-truth ratchet reads,
  * and the pure parsers. The usage lines are in `./listUsage.ts`, a leaf the manifest quotes without loading this.
  */
 import { err, ok, type Result } from "#lib/result.js";
 
 import { RUNNING_LIST_ORIGINS, type RunningListOrigin } from "../../../talk/runningList.js";
+import { runningListSeqOf } from "../../../talk/runningListRemovals.js";
 import { type FlagSpec, parseFlags } from "../../parseFlags.js";
 import { flagNames, numberOf, stringOf } from "./flagValues.js";
 
@@ -17,8 +18,14 @@ const LIST_ADD_FLAGS = {
   string: ["origin", "from", "label", "id", "fold-line", "home"],
 } satisfies FlagSpec;
 
+/** The flags `talk list-remove` accepts. */
+const LIST_REMOVE_FLAGS = { boolean: ["json"], string: ["seq", "home"] } satisfies FlagSpec;
+
 /** `--`-prefixed, for the help-truth ratchet. */
 export const TALK_LIST_FLAG_NAMES: readonly string[] = flagNames({ spec: LIST_FLAGS });
+
+/** `--`-prefixed, for the help-truth ratchet. */
+export const TALK_LIST_REMOVE_FLAG_NAMES: readonly string[] = flagNames({ spec: LIST_REMOVE_FLAGS });
 
 /** `--`-prefixed, for the help-truth ratchet. */
 export const TALK_LIST_ADD_FLAG_NAMES: readonly string[] = flagNames({ spec: LIST_ADD_FLAGS });
@@ -43,6 +50,38 @@ export interface ListAddArgs {
   readonly foldLine: number | undefined;
   readonly home: string | undefined;
   readonly json: boolean;
+}
+
+/** A parsed `talk list-remove` invocation. */
+export interface ListRemoveArgs {
+  /** The number of the item to remove. */
+  readonly seq: number;
+  readonly home: string | undefined;
+  readonly json: boolean;
+}
+
+/**
+ * Parse a `talk list-remove` invocation: `--seq` is required, read by the list's own rule for a number
+ * (`runningListSeqOf`).
+ *
+ * @param rest the argv after the verb
+ * @returns the parsed arguments, or every usage problem found
+ */
+export function parseListRemoveArgs({ rest }: { rest: readonly string[] }): Result<ListRemoveArgs> {
+  const parsed = parseFlags({ args: rest, spec: LIST_REMOVE_FLAGS });
+  if (parsed.isErr()) {
+    return err(parsed.error);
+  }
+  const { values } = parsed.value;
+  const seq = runningListSeqOf({ text: stringOf({ value: values["seq"] }) });
+  if (seq.isErr()) {
+    return err([seq.error.message]);
+  }
+  return ok({
+    home: stringOf({ value: values["home"] }),
+    json: values["json"] === true,
+    seq: seq.value,
+  });
 }
 
 /**

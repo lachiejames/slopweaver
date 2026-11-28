@@ -380,4 +380,11 @@ describe("runningListArrival", () => {
       runningListArrival({ drawnSeq: undefined, following: false, newestSeq: 1 }),
     ]).toEqual(["follow", "hold", "hold"]);
   });
+
+  it("is nothing when removing the newest item lowers the newest number, scrolled up or at the foot", () => {
+    expect([
+      runningListArrival({ drawnSeq: 9, following: false, newestSeq: 7 }),
+      runningListArrival({ drawnSeq: 9, following: true, newestSeq: 8 }),
+    ]).toEqual(["none", "none"]);
+  });
 });

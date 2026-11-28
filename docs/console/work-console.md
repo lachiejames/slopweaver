@@ -223,7 +223,8 @@ left or top edge (`site/lib/messengerSize.ts`): a header carrying the voice's st
 every control, the band saying what the owner is looking at and what the voice has read of it, both fixed-height, the conversation
 (`Messenger.tsx`) and the box to type in. One tray at most takes the conversation's place, none by default and the same
 one carried onto the stage's left half — the running list, the newest ten things the owner, the voice and the fleet left each other,
-each with a copy icon, kept in `$SLOPWEAVER_HOME` by `slopweaver talk list` / `talk list-add` (`RunningListTray.tsx`,
+each with a copy icon and, on a voice or fleet item, a remove control, kept in `$SLOPWEAVER_HOME` by `slopweaver talk list` /
+`talk list-add` / `talk list-remove` (`RunningListTray.tsx`,
 `app/api/talk/list`), where every draft of the owner's words the voice composes (a message, review comment or script the owner will
 paste, say or react to) goes, asked for or proposed, instead of being read out; the session details, every lookup
 this call folded like a session card's tool calls (`VoiceSession.tsx`); and the microphone and speaker
