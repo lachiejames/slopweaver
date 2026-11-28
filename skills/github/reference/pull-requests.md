@@ -143,8 +143,8 @@ where it went is Proof of the solution. A `desktop/src` change is clicked throug
 code that solves it, proof the owner can trust, and little effort to read. A cell that does not help show those, quickly, comes out.
 
 **Description format — ONE shape, C3, every PR, BOTH repositories.** `stack push --file-example` prints a filled
-one; a hand-filled body fails `pr-format`, which accepts only one that parses and re-renders byte for byte
-(`src/prformat/prBodyGate.ts`). The layout is `src/outbound/github/render.ts`:
+one; a hand-filled body fails `pr-format`, which accepts only one that parses and re-renders byte for byte, line
+endings read as LF since GitHub's web editor saves CRLF (`src/prformat/prBodyGate.ts`). The layout is `src/outbound/github/render.ts`:
 
 1. **Three badges, DERIVED, never authored**: `risk` (the top-ranked item's level), `problem` (`seen <day>` or
    `not seen yet`) and `proof` (five values from the two proof slots, never red). Each hover is plain text of at most

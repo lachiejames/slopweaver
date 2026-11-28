@@ -153,7 +153,7 @@ serialises without owning a session: [reference/merge-hold.md](reference/merge-h
 Before raising or updating a pull request, read [reference/pull-requests.md](reference/pull-requests.md). It
 carries the house format, ONE C3 shape in both repositories — three DERIVED badges, a 70-word explainer, two proof
 slots, the checks, a Re-run fold, no grade or anchor — the conventional-commit title and the kind labels it derives,
-and where proof media lives. CI accepts an owned pull request's body only as the exact render of a form. Every title, body, self-review comment and commit message crosses the publication scan (no I/we, no installation state, "this machine"), and `stack push`/`pr update` send a description only over a CLEAN `github pr review-prepare`/`review-record` receipt for its exact bytes: [description-review.md](reference/description-review.md).
+and where proof media lives. CI accepts an owned pull request's body only as the exact render of a form, line endings read as LF. Every title, body, self-review comment and commit message crosses the publication scan (no I/we, no installation state, "this machine"), and `stack push`/`pr update` send a description only over a CLEAN `github pr review-prepare`/`review-record` receipt for its exact bytes: [description-review.md](reference/description-review.md).
 
 ## Reviews: your own pull request gets a walkthrough, somebody else's a parked review
 

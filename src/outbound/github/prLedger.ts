@@ -25,8 +25,8 @@
  *    create whose response is lost cannot be addressed by an id GitHub already agreed to. The `wx`
  *    reservation is that guard, and the branch-pair listing below is how it is later settled.
  *  - **The stored form, as a CACHE.** A fast path for a surgical edit, never a licence. A cache hit requires
- *    the digest AND that the stored form still re-renders the live body byte for byte; on a miss the live
- *    description is parsed instead. See `./recovery.ts`.
+ *    the digest AND that the stored form still re-renders the live body byte for byte, line endings read as LF;
+ *    on a miss the live description is parsed instead. See `./recovery.ts`.
  *
  * ## Why the key is the branch locus and not a content hash
  *

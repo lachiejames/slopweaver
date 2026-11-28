@@ -15,7 +15,7 @@
  *
  * The body has an EXECUTABLE contract: `src/prformat/prBodyGate.ts` accepts this repository's own pull request only
  * as the exact canonical render of a form, so the form is the typed pre-image of one specific document, and
- * `./parse.ts` inverts `./render.ts` byte for byte.
+ * `./parse.ts` inverts `./render.ts` byte for byte, with line endings read as LF (`./lineEndings.ts`).
  *
  * ## What travels in a badge hover
  *
