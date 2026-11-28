@@ -49,19 +49,20 @@ an account the token's owner controls lands within seconds; one waiting on anoth
 and the verb reports **accepted but unconfirmed** (`WRITE_UNCONFIRMED`, exit 1). That is not a failure to retry:
 read the destination later, and never send the transfer again.
 
-## Create, push a fresh cut, publish, apply settings, turn Actions on — the same preview and digest
+## Create, push a fresh cut, publish, apply settings, turn Actions on, define the kind labels — the same preview and digest
 
-Five more writes share the contract above (preview by default, `--approve` the `ghrepo-` digest of a fresh
+Six more writes share the contract above (preview by default, `--approve` the `ghrepo-` digest of a fresh
 read, a door `hold` on any drift, a read-back as the outcome). A session previews them; the approved run is the
 owner's yes, never a seat's own.
 
-| Write              | Digest binds                                                                | Confirmed when the read-back shows                            |
-| ------------------ | --------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `--create`         | owner id and kind, the address answering 404, `{ name, private }`           | the id the create answered, at that address, privacy as asked |
-| `--push-fresh-cut` | the cut's record, root, tree and directory, the repository's state, no refs | `refs/heads/main` at the root, and no other ref               |
-| `--set-public`     | the repository's id, visibility, privacy and archive state                  | the same id, `visibility: public`                             |
-| `--apply-manifest` | the artifact, every live field a step changes, visibility, the steps        | each step's own read-back, in order                           |
-| `--enable-actions` | the switch, mode, allowed actions, token, fork approval, runners, the steps | every policy property, Actions on, zero runners               |
+| Write                  | Digest binds                                                                                                   | Confirmed when the read-back shows                                                  |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `--create`             | owner id and kind, the address answering 404, `{ name, private }`                                              | the id the create answered, at that address, privacy as asked                       |
+| `--push-fresh-cut`     | the cut's record, root, tree and directory, the repository's state, no refs                                    | `refs/heads/main` at the root, and no other ref                                     |
+| `--set-public`         | the repository's id, visibility, privacy and archive state                                                     | the same id, `visibility: public`                                                   |
+| `--apply-manifest`     | the artifact, every live field a step changes, visibility, the steps                                           | each step's own read-back, in order                                                 |
+| `--enable-actions`     | the switch, mode, allowed actions, token, fork approval, runners, the steps                                    | every policy property, Actions on, zero runners                                     |
+| `--define-kind-labels` | the repository's id and visibility, the kind labels asked for, each live label holding one's name, the creates | each label's own read-back, name, colour and description, the id read on both sides |
 
 - **`--create`** is PRIVATE unless `--public` is also given. The owner is the token's own account (its
   endpoint) or an organisation (the organisation's); any other personal account is refused. An address that
@@ -85,6 +86,15 @@ owner's yes, never a seat's own.
   is not taken as private. Each
   step is sent once and confirmed by its own read before the next; a stop names what landed and rolls nothing
   back. Visibility, Actions, webhooks, keys, secrets and Pages are not in the artifact at all.
+- **`--define-kind-labels`** creates the kind labels `pr update` and `stack push` apply from a pull request's
+  title (bug fix, feature, refactor, tests, docs, dependencies, maintenance, security) that the repository
+  lacks, each with the colour and description `src/outbound/github/kindLabels.ts` defines it with, and nothing
+  else. `--kind-label <name,...>` narrows it to those names; a name that is not a kind label is refused before
+  any read. It is CREATE-ONLY and narrower than `--apply-manifest`: a label already holding a kind label's name,
+  compared without case, is kept exactly as it is whatever its colour, and named in the preview. The repository
+  is read on both sides of the label list, and a different id the second time refuses. Each create is sent once
+  and confirmed by reading that label back, with the repository's id read before the send and after the
+  read-back, before the next; a stop names what landed and what was not attempted, and rolls nothing back.
 - **The switch order** for a new public repository: `--create` (private), `--push-fresh-cut`, `--apply-manifest`,
   `--set-public`, `--apply-manifest` again, `--enable-actions`, then read each back.
 - **`--enable-actions`** establishes the stated policy: GitHub-hosted runners only, GitHub-owned actions only
@@ -103,5 +113,8 @@ owner's yes, never a seat's own.
 
 It binds the destination login exactly as typed, not that account's id, so a typo previewed and approved is a
 typo sent — read the preview's target before approving. Nothing between the apply run's read and GitHub's write
-is atomic: GitHub's update and transfer endpoints take no version precondition. And an approval is a second
+is atomic: GitHub's update and transfer endpoints take no version precondition. A label list, create and read are
+addressed by owner and name, never by repository id. The identity reads around them stop the run on a swap still
+in place, but a repository swapped in and back between two of them is not seen, and every label sent inside that
+window lands on the other repository. And an approval is a second
 deliberate step over exact content, not proof a human typed it (`src/admit/approval.ts`).

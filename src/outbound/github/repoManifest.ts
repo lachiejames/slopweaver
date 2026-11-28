@@ -1,5 +1,6 @@
 /**
- * The reads and writes `github repo --apply-manifest` needs, over the sanctioned no-SDK-retry write context.
+ * The reads and writes `github repo --apply-manifest` needs, and the label reads and create
+ * `github repo --define-kind-labels` reuses, over the sanctioned no-SDK-retry write context.
  * Branch protection, labels and security settings change who may push and what a public repository exposes, so
  * the verb previews first and sends only on the preview's digest (`../../cli/commands/github/repoManifestRun.ts`).
  */

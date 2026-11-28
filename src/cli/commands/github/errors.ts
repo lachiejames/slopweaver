@@ -21,6 +21,7 @@ import { githubArgsErrorFactories } from "./argsErrors.js";
 import { githubPrErrorFactories } from "./prErrors.js";
 import { githubPushErrorFactories } from "./pushErrors.js";
 import { githubRepoErrorFactories } from "./repoErrors.js";
+import { githubRepoKindLabelErrorFactories } from "./repoKindLabelErrors.js";
 import { githubRepoLifecycleErrorFactories } from "./repoLifecycleErrors.js";
 import { githubRepoManifestErrorFactories } from "./repoManifestErrors.js";
 import { githubStackErrorFactories } from "./stackErrors.js";
@@ -240,6 +241,7 @@ export const GithubVerbErrors = {
   ...githubPrErrorFactories,
   ...githubPushErrorFactories,
   ...githubRepoErrorFactories,
+  ...githubRepoKindLabelErrorFactories,
   ...githubRepoLifecycleErrorFactories,
   ...githubRepoManifestErrorFactories,
   ...githubStackErrorFactories,

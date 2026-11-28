@@ -47,8 +47,8 @@ import type { DoorDecision, DoorFinding, DoorGate, DoorRequest, DoorStatus } fro
  *   - `gmail send`, `write vanta deactivate`,
  *     `github review-draft post`, `github repo`'s
  *     rename, transfer, archive, create,
- *     set-public, apply-manifest and
- *     enable-actions                        → an APPROVAL gate that holds without the owner's digest.
+ *     set-public, apply-manifest,
+ *     enable-actions and define-kind-labels → an APPROVAL gate that holds without the owner's digest.
  *
  * So for every path but the last one, "routed through the door" means recorded in the ledger, not refused
  * by a rule. Adding more real rules is a product decision; until then no gate should describe a routed path

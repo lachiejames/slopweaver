@@ -1,7 +1,8 @@
 /**
- * Repository labels with their colour and description, as `github repo --apply-manifest` reads and CREATES them.
- * It never updates, renames or deletes one: an existing label is somebody's, and the apply refuses a same-name
- * label that differs rather than overwriting it. On the write lane's context (`./writeCtx.ts`), so a create is
+ * Repository labels with their colour and description, as `github repo --apply-manifest` and
+ * `github repo --define-kind-labels` read and CREATE them. Neither updates, renames or deletes one: an existing
+ * label is somebody's, so the apply refuses a same-name label that differs rather than overwriting it, and the
+ * kind-label definition keeps it as it is. On the write lane's context (`./writeCtx.ts`), so a create is
  * sent once.
  *
  * The list read refuses a truncated answer rather than returning what it saw: a collision check over a partial

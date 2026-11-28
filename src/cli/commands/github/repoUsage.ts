@@ -11,7 +11,7 @@ export const GITHUB_REPO_USAGE =
   "usage: slopweaver github repo --repo <owner/name> --description <text> [--dry-run] [--json] [--home <dir>]\n" +
   "       slopweaver github repo --repo <owner/name> --rename-to <name>|--transfer-to <owner>|--archive\n" +
   "                              |--create [--public]|--set-public|--apply-manifest <path>|--enable-actions\n" +
-  "                              |--push-fresh-cut <record-id>\n" +
+  "                              |--push-fresh-cut <record-id>|--define-kind-labels [--kind-label <name,...>]\n" +
   "                              [--approve <digest>] [--json] [--home <dir>]\n" +
   "  One write per invocation, each through the door and confirmed by a read-back\n" +
   '  --description <text>  replace the description; pass "" to clear it\n' +
@@ -36,6 +36,12 @@ export const GITHUB_REPO_USAGE =
   "                     self-hosted runner is registered, and for an organisation's repository), GitHub-owned\n" +
   "                     actions only, every fork pull request from an outside contributor waits for approval,\n" +
   "                     the workflow token read-only and unable to approve a pull request\n" +
+  "  --define-kind-labels  create the kind labels a pull request's title derives (bug fix, feature, refactor,\n" +
+  "                     tests, docs, dependencies, maintenance, security) that the repository lacks, each with\n" +
+  "                     its fixed colour and description, and read each back. A label already holding one of\n" +
+  "                     those names, ignoring case, is kept exactly as it is; nothing is updated or deleted\n" +
+  "  --kind-label <name,...>  with --define-kind-labels only: define just these; a name that is not a kind label\n" +
+  "                     is refused\n" +
   "  --approve <digest> send one of the writes above bar --description; without it each only previews the live\n" +
   "                     state, the change and its ghrepo- digest. The digest is recomputed from a fresh read, so\n" +
   "                     any drift since the preview holds the write";

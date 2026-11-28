@@ -12,6 +12,7 @@ import {
   GITHUB_REPO_APPROVED_WRITE_STRING_FLAGS,
   GITHUB_REPO_WRITE_FLAG_LIST,
   type GithubRepoApprovedArgs,
+  kindLabelSelectionOf,
 } from "./repoWriteArgs.js";
 
 const GITHUB_REPO_FLAGS: FlagSpec = {
@@ -169,6 +170,7 @@ export function parseGithubRepoArgs({ rest }: { rest: readonly string[] }): Resu
   const description = values["description"];
   const actions = administrationActionsOf({ errors, values });
   const writes = approvedWritesOf({ errors, values });
+  const kindLabels = kindLabelSelectionOf({ errors, values });
   requireOneWrite({ errors, named: actions.length + writes.length + (typeof description === "string" ? 1 : 0) });
   const homeValue = values["home"];
   const common = { home: typeof homeValue === "string" ? homeValue : undefined, json: values["json"] === true };
@@ -197,6 +199,7 @@ export function parseGithubRepoArgs({ rest }: { rest: readonly string[] }): Resu
       ...common,
       approve,
       freshCutRecordId,
+      kindLabels,
       manifestPath,
       owner: repo.owner,
       public: isPublic,
