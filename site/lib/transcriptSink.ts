@@ -7,7 +7,9 @@
  * only in the page. What a line says and how a batch is cut is `./talkTranscript.ts`.
  *
  * - **Only the current call, and only once its open line went in.** A line for an earlier call — a grouper closing
- *   late after a new call began — or for a call whose mint never finished is not written. The one exception is a
+ *   late after a new call began — or for a call whose mint never finished is not written. Speech heard between a
+ *   call's begin and its open line is not lost: the hearing counts a line carried only once it is queued, so each
+ *   stretch that closed meanwhile and the one still open follow the open line, each keeping when it began. The one exception is a
  *   reconnect step (`reconnect`), which is written onto a call this sink closed, once its `closed` line was written:
  *   the attempts to re-open a dropped call are that call's story, and an attempt that never went live has no file of
  *   its own (measured: a reconnect after the 90-minute limit failed and nothing on disk said why). The other is a
@@ -42,7 +44,8 @@ import {
   type TalkTranscriptWire,
   TRANSCRIPT_BATCH_BYTES,
 } from "./talkTranscript";
-import { TranscriptHearing } from "./transcriptHearing";
+import { TranscriptCloses } from "./transcriptCloses";
+import { type CallSegment, TranscriptHearing } from "./transcriptHearing";
 import { callsOf, turnsOf } from "./transcriptLoss";
 import type { TranscriptPostAnswer, TranscriptSink } from "./transcriptSinkContract";
 import { TranscriptStamps } from "./transcriptStamps";
@@ -83,29 +86,17 @@ export function createTranscriptSink({
 }): TranscriptSink {
   let current: string | undefined;
   let isOpen = false;
+  // Begun and its open line not yet in: speech heard now is kept by the hearing until the open line lets it through.
+  let awaitingOpen = false;
   let queue: readonly QueuedLine[] = [];
   // The regular batch awaiting its answer, held whole so `unwritten` can say whose lines are in it.
   let posting: readonly QueuedLine[] | undefined;
   const stamps = new TranscriptStamps({ mintWriteId });
   const hearing = new TranscriptHearing({ nowIso });
-  // A reconnect step reaches the queue only once its call's `closed` line was WRITTEN — the route answered 200 for it —
-  // so no post, a keepalive racing the close included, lands a step ahead of the close or
-  // without it. Until then a call's steps wait here; a close the queue dropped or the route refused takes them with it.
-  const closesWritten = new Set<string>();
-  const waiting = new Map<string, QueuedLine[]>();
-  const closesIn = ({ lines }: { lines: readonly QueuedLine[] }): string[] =>
-    lines.filter((queued) => queued.line.kind === "closed").map((queued) => queued.callId);
-  const isStep = (queued: QueuedLine): boolean => queued.line.kind === "reconnect";
+  const closes = new TranscriptCloses();
   // A lost close takes what waited behind it. A step goes quietly; a tool's answer is evidence, so its loss is said.
   const lost = ({ lines }: { lines: readonly QueuedLine[] }): void => {
-    const answers: QueuedLine[] = [];
-    for (const call of closesIn({ lines })) {
-      const held = waiting.get(call);
-      waiting.delete(call);
-      if (held !== undefined) {
-        answers.push(...held.filter((queued) => !isStep(queued)));
-      }
-    }
+    const answers = closes.lost({ lines });
     if (answers.length > 0) {
       onRefused({
         calls: callsOf({ lines: answers }),
@@ -121,18 +112,12 @@ export function createTranscriptSink({
     queue = [...queue, ...steps.slice(0, Math.max(queueMax - queue.length, 0))];
   };
   const tookCloses = ({ lines }: { lines: readonly QueuedLine[] }): void => {
-    for (const call of closesIn({ lines })) {
-      closesWritten.add(call);
-      const held = waiting.get(call);
-      waiting.delete(call);
-      if (held !== undefined) {
-        // A tool's answer goes through the bound that SAYS what it drops; a step through the one that drops itself.
-        const answers = held.filter((queued) => !isStep(queued));
-        if (answers.length > 0) {
-          hold({ next: [...queue, ...answers] });
-        }
-        admit({ steps: held.filter(isStep) });
+    for (const { answers, steps } of closes.took({ lines })) {
+      // A tool's answer goes through the bound that SAYS what it drops; a step through the one that drops itself.
+      if (answers.length > 0) {
+        hold({ next: [...queue, ...answers] });
       }
+      admit({ steps });
     }
   };
 
@@ -257,15 +242,37 @@ export function createTranscriptSink({
     return queued;
   };
 
+  // A line the hearing built counts as carried only once it is queued. A final of the current call refused because its
+  // open line has not gone in yet is kept, so the open line lets it through; the open stretch stays held regardless.
+  const enqueueHeard = ({ segment }: { segment: CallSegment }): void => {
+    if (enqueue(segment)) {
+      hearing.wrote({ segment });
+      return;
+    }
+    const final = segment.line.kind === "segment" && segment.line.final;
+    if (final && awaitingOpen && segment.call === current) {
+      hearing.keep({ segment });
+    }
+  };
+
+  const recordHeard = ({ segment }: { segment: CallSegment }): void => {
+    enqueueHeard({ segment });
+    flush({ keepalive: false });
+  };
+
   return {
     begin: ({ call }) => {
       current = call;
       isOpen = false;
+      awaitingOpen = true;
       hearing.beginCall();
       stamps.beginCall();
     },
     end: ({ why, leaving }) => {
+      awaitingOpen = false;
       if (!isOpen) {
+        // A call whose open line never went in has no file: what it heard goes with it.
+        hearing.clearSpeech();
         if (leaving) {
           flush({ keepalive: true });
         }
@@ -273,7 +280,7 @@ export function createTranscriptSink({
       }
       const partial = hearing.openPartial();
       if (partial !== undefined) {
-        enqueue(partial);
+        enqueueHeard({ segment: partial });
         hearing.clearSpeech();
       }
       let closedWhy: string | null = null;
@@ -282,7 +289,7 @@ export function createTranscriptSink({
       }
       enqueue({ call: current, line: { atIso: nowIso(), kind: "closed", why: closedWhy } });
       if (current !== undefined) {
-        waiting.set(current, []);
+        closes.closing({ call: current });
       }
       isOpen = false;
       flush({ keepalive: leaving });
@@ -292,17 +299,26 @@ export function createTranscriptSink({
         return;
       }
       isOpen = true;
+      awaitingOpen = false;
       record({ call, line });
+      // What was heard before the open line went in follows it: each stretch that closed, then the one still open.
+      for (const segment of hearing.keptFinals()) {
+        recordHeard({ segment });
+      }
+      const partial = hearing.changedPartial();
+      if (partial !== undefined) {
+        recordHeard({ segment: partial });
+      }
     },
     heardOver: () => hearing.heardOver(),
     heardStamp: ({ segmentId }) => hearing.heardStamp({ segmentId }),
     reconnect: ({ call, line }) => {
-      const held = waiting.get(call);
+      const held = closes.waitingBehind({ call });
       if (held !== undefined) {
         held.push({ callId: call, line: stamps.stampedStep({ call, line }) });
         return;
       }
-      if (!closesWritten.has(call)) {
+      if (!closes.wroteClose({ call })) {
         return;
       }
       admit({ steps: [{ callId: call, line: stamps.stampedStep({ call, line }) }] });
@@ -318,12 +334,12 @@ export function createTranscriptSink({
         return;
       }
       // Its call ended while the answer was being delivered: after that call's own close, on that call's own sequence.
-      const held = waiting.get(call);
+      const held = closes.waitingBehind({ call });
       if (held !== undefined) {
         held.push({ callId: call, line: stamps.stampedStep({ call, line }) });
         return;
       }
-      if (closesWritten.has(call)) {
+      if (closes.wroteClose({ call })) {
         hold({ next: [...queue, { callId: call, line: stamps.stampedStep({ call, line }) }] });
         flush({ keepalive: false });
         return;
@@ -342,7 +358,7 @@ export function createTranscriptSink({
         flush({ keepalive: false });
         return;
       }
-      record(partial);
+      recordHeard({ segment: partial });
     },
     speaking: ({ call, speech, open, openBy, context }) => {
       if (call !== current) {
@@ -350,20 +366,22 @@ export function createTranscriptSink({
       }
       const first = hearing.speaking({ call, current, speech, stamp: { context, open, openBy } });
       if (first !== undefined) {
-        record(first);
+        recordHeard({ segment: first });
       }
     },
     spoke: ({ call, speech, open, openBy, context }) => {
-      record({ call, line: hearing.spoke({ call, current, speech, stamp: { context, open, openBy } }) });
+      recordHeard({ segment: hearing.spoke({ call, current, speech, stamp: { context, open, openBy } }) });
     },
     unwritten: () => {
       if (current === undefined) {
         return false;
       }
       // A reconnect step is diagnostics on a call already closed, never its words, so it holds no rollover.
-      const ofCurrent = (queued: QueuedLine): boolean => queued.callId === current && !isStep(queued);
+      const ofCurrent = (queued: QueuedLine): boolean => queued.callId === current && queued.line.kind !== "reconnect";
       const inFlight = posting?.some(ofCurrent) === true;
-      return hearing.changedFor({ call: current }) || queue.some(ofCurrent) || inFlight;
+      // Speech held after the call ended can never be written, so only a call still to open or open counts it.
+      const held = (isOpen || awaitingOpen) && hearing.changedFor({ call: current });
+      return held || queue.some(ofCurrent) || inFlight;
     },
   };
 }

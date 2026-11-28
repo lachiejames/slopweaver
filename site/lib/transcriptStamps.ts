@@ -74,7 +74,9 @@ export class TranscriptStamps {
 
   /**
    * A segment line carrying when its stretch was first stamped, on every later line of it: the batch holding its
-   * first line can be refused, and the file must still know it began before a stretch that overtook it.
+   * first line can be refused, and the file must still know it began before a stretch that overtook it. A first line
+   * that already says when its stretch began — speech heard before the call's open line, queued only after it — keeps
+   * that instant, since its own stamp is now after the open line.
    *
    * @returns the line, a segment with its `beganIso`
    */
@@ -83,11 +85,15 @@ export class TranscriptStamps {
       return line;
     }
     const began = this.beganOn.get(line.id);
-    if (began === undefined) {
-      this.beganOn.set(line.id, line.atIso);
-      return { ...line, beganIso: line.atIso };
+    if (began !== undefined) {
+      return { ...line, beganIso: began };
     }
-    return { ...line, beganIso: began };
+    let first = line.atIso;
+    if (line.beganIso !== undefined) {
+      first = line.beganIso;
+    }
+    this.beganOn.set(line.id, first);
+    return { ...line, beganIso: first };
   }
 
   /** A live line of this call was queued: what reaches it after its close is stamped after that line. */
