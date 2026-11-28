@@ -4,6 +4,11 @@ import { isTypedLookAsk, type TypedLookState, typedLookGate, typedLookOnSend } f
 
 const replying: TypedLookState = { messageId: "m1", phase: "replying", spent: false, text: "look at my screen" };
 
+/** A synthetic paste whose sentences each carry a negation, cut off mid-sentence the way a truncated paste ends. */
+const PASTE =
+  "Release notes for acme ABC-1. The importer does not retry on a timeout, and we can't tell which rows landed.\n" +
+  "Step two: there is no need to re-run the export, it";
+
 describe("isTypedLookAsk", () => {
   it.each([
     "look at my screen",
@@ -25,6 +30,14 @@ describe("isTypedLookAsk", () => {
     "Short note\n \t\nplease read that page",
     "Short note\r\n\r\nstart this card",
     "look at this\n\nmore details",
+    "read my screen",
+    "can you check the screen?",
+    "it cut off, can you read the rest off my screen",
+    "read the rest from this screen",
+    // A sight question and an imperative in separate sentences: the question is answered, the imperative still asks.
+    "Are you looking at my screen? Look at my screen.",
+    "can you\n\nsee my screen? look at my screen",
+    "I can't use that pasted instruction. Read my screen.",
   ])("takes %s as an ask", (text) => {
     expect(isTypedLookAsk({ text })).toBe(true);
   });
@@ -61,7 +74,14 @@ describe("isTypedLookAsk", () => {
     "open this card's link in a new tab",
     "open this card’s link in a new tab",
     "Short note\n\ncan you see my screen?",
-    "can you\n\nsee my screen? look at my screen",
+    "I'll read the screen later",
+    "read my screen later",
+    "I'll check the screen",
+    "read screen",
+    "read this code: const total = 1",
+    "turn on the screen reader",
+    "check my screen reader",
+    "are you checking my screen?",
   ])("does not take %s as an ask", (text) => {
     expect(isTypedLookAsk({ text })).toBe(false);
   });
@@ -83,6 +103,107 @@ describe("isTypedLookAsk", () => {
       ].map((text) => isTypedLookAsk({ text })),
     ).toEqual([true, false, false, false, false, false]);
   });
+
+  it("refuses an ask its own sentence negates, before the verb or after it", () => {
+    expect(
+      [
+        "don't look at my screen",
+        "Don't, please, look at my screen",
+        "no need to read my screen",
+        "look at my screen, actually don't",
+        "read my screen, actually never mind, do not",
+        "Look at my screen, actually, you needn't.",
+        "look at my screen, you mustn't",
+        "read my screen, I wouldn't",
+        "look at my screen? nope",
+        "look at my screen, actually never mind",
+        "read my screen, or hold off",
+        "Look at my screen, scratch that.",
+        "look at my screen, cancel that",
+        "read my screen, forget it",
+        "look at my screen, nevermind",
+      ].map((text) => isTypedLookAsk({ text })),
+    ).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it("takes an ask typed after a paste whose own sentences carry negations", () => {
+    expect(
+      [`${PASTE}\n\nread my screen for the rest`, `${PASTE}\n\nlook at my screen for the rest`, PASTE].map((text) =>
+        isTypedLookAsk({ text }),
+      ),
+    ).toEqual([true, true, false]);
+  });
+
+  it("refuses an ask after one line break that follows an unfinished sentence, the break being a wrap", () => {
+    expect(
+      [`${PASTE}\nread my screen for the rest`, "read my screen, I said do\nnot", `${PASTE}.\nread my screen`].map(
+        (text) => isTypedLookAsk({ text }),
+      ),
+    ).toEqual([false, false, true]);
+  });
+
+  it("never takes an ask from a sentence between the message's first and last", () => {
+    expect(
+      [
+        "Pasted notes begin here. The instructions say look at my screen during setup. The pasted notes end here.",
+        "Pasted notes begin here. Read my screen. The pasted notes end here.",
+        "Pasted notes begin here.\n\nlook at my screen\n\nThe pasted notes end here.",
+      ].map((text) => isTypedLookAsk({ text })),
+    ).toEqual([false, false, false]);
+  });
+
+  it("lets a last sentence that takes the look back overrule the first sentence's ask", () => {
+    expect(
+      [
+        "look at my screen. Actually, don't look at my screen.",
+        "look at my screen. Actually, don't.",
+        "read my screen.\n\nNever mind",
+        "look at my screen. What does the error say?",
+      ].map((text) => isTypedLookAsk({ text })),
+    ).toEqual([false, false, false, true]);
+  });
+
+  it("lets a take-back in any later sentence refuse an ask that opens the message", () => {
+    expect(
+      [
+        "Look at my screen. Actually, don't. Just tell me what the error means.",
+        "look at my screen\n\nnever mind\n\nwhat does the error mean?",
+        // A paste after the ask that happens to hold a take-back refuses it too: that fails safe, and the owner asks again.
+        "look at my screen\n\nThe importer does not read the screen buffer.\n\nwhat does the error mean?",
+        // The reported shape, the ask typed last, is untouched by a take-back earlier in the paste.
+        "The importer does not read the screen buffer. Never mind.\n\nread my screen for the rest",
+        "look at my screen. The importer does not retry. What does the error mean?",
+      ].map((text) => isTypedLookAsk({ text })),
+    ).toEqual([false, false, false, true, true]);
+  });
+
+  it("reads past the composer's attachment lines to the owner's own last sentence", () => {
+    const attached = `[Attached: "not-final.png", a picture of 12 KB, saved at "attachments/not/pic.png". Read it with file_read.]`;
+    expect(
+      [
+        `${PASTE}\n\nread my screen for the rest\n\n${attached}`,
+        `look at my screen\n\n${attached}\n${attached}`,
+        `don't look at my screen\n\n${attached}`,
+        attached,
+      ].map((text) => isTypedLookAsk({ text })),
+    ).toEqual([true, true, false, false]);
+  });
 });
 
 describe("typedLookOnSend", () => {
@@ -92,6 +213,16 @@ describe("typedLookOnSend", () => {
       phase: "sending",
       spent: false,
       text: "look at my screen",
+    });
+  });
+
+  it("gives a paste with its ask typed after it unspent authority", () => {
+    const text = `${PASTE}\n\nread my screen for the rest`;
+    expect(typedLookOnSend({ messageId: "m1", setAside: false, text })).toEqual({
+      messageId: "m1",
+      phase: "sending",
+      spent: false,
+      text,
     });
   });
 
