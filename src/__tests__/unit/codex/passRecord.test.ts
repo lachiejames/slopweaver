@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import type { ReviewDiff } from "../../../codex/gitDiff.js";
 import { planScope, reviewScope, toArtifactRecord } from "../../../codex/passRecord.js";
+import { patchIdentitySha256 } from "../../../codex/patchIdentity.js";
 import type { PlanPassProfile, ReviewPassProfile } from "../../../codex/profiles.js";
 import type { BoundedPassResult, DeadlineRuntime, ScheduledTask } from "../../../codex/runPass.js";
 import type { CodexPassScope, CodexPassTree, PassBound } from "../../../codex/types.js";
@@ -81,7 +82,7 @@ describe("planScope", () => {
 });
 
 describe("reviewScope", () => {
-  it("names the diff it judged by its base, head, size and hash", () => {
+  it("names the diff it judged by its base, head, size, hash and the edit's base-independent identity", () => {
     const property = { id: "r1-01", statement: "the move is byte-identical" };
     expect(reviewScope({ baseRef: "origin/main", diff: DIFF, profile: REVIEW_PROFILE, property })).toEqual({
       baseRef: "origin/main",
@@ -91,6 +92,7 @@ describe("reviewScope", () => {
       headSha: "head-sha-fixture",
       mode: "review",
       pass: "r1",
+      patchIdentitySha256: patchIdentitySha256({ diffText: DIFF.text }),
       property: { id: "r1-01", statement: "the move is byte-identical" },
     });
   });

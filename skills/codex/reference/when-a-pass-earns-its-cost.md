@@ -5,8 +5,8 @@ non-trivial change Codex plans, you implement, Codex reviews, and `codex status 
 verbs refuse without evidence of both halves.
 
 **The bounds are the owner's: ONE plan, at most TWO review passes** (a pass is one reviewed diff); a third is
-refused before it spends (`codex-review-pass-cap`), and what stands after the second lands only on `--acknowledge
-codex-loop-incomplete --reason` ([the full loop](../SKILL.md#the-full-loop)). A description's review is its own lane,
+refused before it spends (`codex-review-pass-cap`) bar a material rebase (the edit changed, never an identical patch),
+and what stands lands only on `--acknowledge codex-loop-incomplete --reason` ([the full loop](../SKILL.md#the-full-loop)). A description's review is its own lane,
 one pass per packet, which neither cap counts ([description-review.md](../../github/reference/description-review.md)).
 
 **Judgement — most of this file — is what fills those passes**: which properties, how many, and whether a

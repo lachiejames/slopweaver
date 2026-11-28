@@ -118,6 +118,25 @@ function recordWitness({ dir, home, minute }: { dir: string; home: string; minut
   expect(written.isOk()).toBe(true);
 }
 
+/**
+ * The diff at `minute`, named by digest only: the fallback receipts here predate the patch identity, so no case in
+ * this file reaches the material-rebase rule's git question (`reviewCapMaterialRebase.test.ts` does, over real git).
+ */
+function syntheticDiff({
+  minute,
+  repoRoot,
+}: {
+  minute: number;
+  repoRoot: string;
+}): Parameters<typeof reviewCapVerdict>[0]["diff"] {
+  return { baseSha: "0".repeat(40), headSha: "0".repeat(40), repoRoot, sha256: diffAtMinute({ minute }), text: "" };
+}
+
+/** The material-rebase line every hold over these pre-identity receipts carries. */
+const NO_EVIDENCE =
+  "Not a material-rebase pass either: pass two's newest row, or this diff, records no usable base, head and patch " +
+  "identity, so no material change can be shown (a row written before the identity existed proves nothing).";
+
 /** The gate asked over one diff of `feature`, with no hatch unless `env` opens it. */
 function verdictAt({
   env = {},
@@ -136,7 +155,7 @@ function verdictAt({
 }): ReturnType<typeof reviewCapVerdict> {
   return reviewCapVerdict({
     branch: "feature",
-    diff: { repoRoot, sha256: diffAtMinute({ minute }) },
+    diff: syntheticDiff({ minute, repoRoot }),
     env,
     fallbackPort,
     home,
@@ -177,6 +196,7 @@ describe("reviewCapVerdict", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
       lines: [
         "codex review: PAST THE CAP — feature has had 2 review passes (diffs dddddddddddd…, dddddddddddd…) " +
           `against a cap of 2, and no extension by the pinned supervisor approves this diff, ${diffAtMinute({ minute: 30 })}.`,
+        NO_EVIDENCE,
         GENERAL_WAY_ON,
         NO_HATCH,
       ],
@@ -236,7 +256,7 @@ describe("reviewCapVerdict", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
     const { home, port, repoRoot } = await reviewedBranch({ minutes: [10, 20] });
     const verdict = await reviewCapVerdict({
       branch: null,
-      diff: { repoRoot, sha256: diffAtMinute({ minute: 30 }) },
+      diff: syntheticDiff({ minute: 30, repoRoot }),
       env: {},
       fallbackPort: port,
       home,
@@ -261,6 +281,7 @@ describe("pastCapVerdict in the witness lane", () => {
       diffSha256: "c".repeat(64),
       extensionNote: undefined,
       lane: "baseline-bump-witness",
+      refusal: "identical-patch",
       reviewed: ["a".repeat(64), "b".repeat(64)],
       verb: VERB,
     });
@@ -268,6 +289,8 @@ describe("pastCapVerdict in the witness lane", () => {
       lines: [
         "codex review: PAST THE CAP — feature has had 2 baseline-bump witness passes (diffs aaaaaaaaaaaa…, " +
           `bbbbbbbbbbbb…) against a cap of 2, and no extension by the pinned supervisor approves this diff, ${"c".repeat(64)}.`,
+        "Not a material-rebase pass either: the base moved, but with its movement removed the edit is one already " +
+          "reviewed — an identical patch after a rebase earns no extra review.",
         "The way on: send the pinned supervisor one line naming the run, this diff and why; only it records " +
           '`slopweaver codex extend --run <slug> --diff <sha256> --lane baseline-bump-witness --reason "<why>"`, ' +
           "since baseline-bump-unwitnessed has no landing acknowledgement.",

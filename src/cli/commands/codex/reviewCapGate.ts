@@ -21,9 +21,17 @@
  * `SLOPWEAVER_ALLOW_CODEX_REVIEW_PASS_CAP=1` runs it anyway, and says so — that unreadable fold is the ONLY thing the
  * hatch opens.
  *
- * ## Past the cap: the pinned supervisor's extension, never the owner's card
+ * ## One pass past the cap on a material rebase
  *
- * A pass past the cap is a supervisor-approved extension, and reaches the owner only when the approach itself
+ * With exactly the lane's cap spent, a new diff whose base moved, whose edit changed with that movement removed,
+ * and whose head does not descend from pass two's is admitted as the next pass, and the admitted line says so
+ * (`../../../codex/reviewPassCap.ts` holds the rule and its residue). The diff's patch identity is computed from
+ * the bytes about to be reviewed (`./reviewCapRebase.ts`); git is asked the one ancestry question only when every recorded fact
+ * already holds. A refusal names which fact failed, so an identical patch after a rebase reads as exactly that.
+ *
+ * ## Past that: the pinned supervisor's extension, never the owner's card
+ *
+ * Any other pass past the cap is a supervisor-approved extension, and reaches the owner only when the approach itself
  * carries a big trade-off. A diff past the cap runs only when the pinned supervisor recorded `codex extend` for
  * THAT diff, in this lane, on this branch of this repository (`../../../codex/passExtension.ts`), and the row's
  * grantor is the session holding the pin in this same home; the refusal prints the diff's full sha256 so a seat
@@ -41,11 +49,11 @@
  */
 
 import type { FallbackRegisterPort } from "../../../codex/fallbackPort.js";
-import { resolveGitCommonDir } from "../../../codex/gitDiff.js";
+import { type ReviewDiff, resolveGitCommonDir } from "../../../codex/gitDiff.js";
 import { approvalFor, type CodexPassExtension } from "../../../codex/passExtension.js";
 import { readPassExtensions } from "../../../codex/passExtensionStore.js";
 import type { ReviewLane } from "../../../codex/reviewLane.js";
-import { LANE_PASS_CAP, reviewCapDecision } from "../../../codex/reviewPassCap.js";
+import { type CapRefusal, LANE_PASS_CAP, reviewCapDecision } from "../../../codex/reviewPassCap.js";
 import type { SupersessionPort } from "../../../codex/supersessionPort.js";
 import { hatchFor } from "../../../hatch/lookup.js";
 import { hatchRefusalLines } from "../../../hatch/render.js";
@@ -53,6 +61,7 @@ import { logger } from "../../../lib/logger.js";
 import { isRegisteredSupervisor, supervisorPinLabel } from "../../../sessions/supervisorPin.js";
 import { readSupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import { readBranchLedger } from "./branchLedgerRead.js";
+import { ancestryIn, candidatePatchOf, MATERIAL_REBASE_ADMISSION, REBASE_REFUSAL } from "./reviewCapRebase.js";
 
 /** The break-glass variable that runs a review past its cap anyway — named in the refusal, asserted by its test. */
 export const ALLOW_CODEX_REVIEW_PASS_CAP_ENV = "SLOPWEAVER_ALLOW_CODEX_REVIEW_PASS_CAP";
@@ -78,7 +87,8 @@ const PASS_NOUN: Readonly<Record<ReviewLane, string>> = {
  * @param lane the lane admission put the review in (`./reviewLaneRead.ts`); a fallback review is always general
  * @param branch the branch the diff's tree was captured on — `null` on a detached HEAD and `undefined` when the
  *   checkout moved mid-capture; either way the review lands on no branch's count, so nothing is refused
- * @param diff the frozen diff about to be reviewed, and the checkout it came from
+ * @param diff the frozen diff about to be reviewed — its bytes, merge base and head, which the material-rebase rule
+ *   reads — and the checkout it came from
  * @param env the environment {@link ALLOW_CODEX_REVIEW_PASS_CAP_ENV} is read from — `process.env` in the verbs
  * @param fallbackPort where the Claude fallback receipts are read — they spend the same two passes
  * @param home the state home holding the pass records and the supervisor-approved extensions
@@ -97,7 +107,7 @@ export async function reviewCapVerdict({
   verb,
 }: {
   branch: string | null | undefined;
-  diff: { readonly repoRoot: string; readonly sha256: string };
+  diff: Pick<ReviewDiff, "baseSha" | "headSha" | "repoRoot" | "sha256" | "text">;
   env: Readonly<Record<string, string | undefined>>;
   fallbackPort: FallbackRegisterPort;
   home: string;
@@ -116,7 +126,10 @@ export async function reviewCapVerdict({
   const approval = readApproval({ branch, diffSha256: diff.sha256, home, lane, repoRoot: diff.repoRoot });
   const decision = reviewCapDecision({
     approvedPastCap: approval.row !== undefined,
+    // Asked only once every recorded fact for a material rebase already holds: at most three git calls, never per row.
+    ancestry: ancestryIn({ repoRoot: diff.repoRoot }),
     candidateDiffSha256: diff.sha256,
+    candidatePatch: candidatePatchOf({ diff }),
     entries: ledger.value,
     lane,
   });
@@ -126,24 +139,36 @@ export async function reviewCapVerdict({
       diffSha256: diff.sha256,
       extensionNote: approval.note,
       lane,
+      refusal: decision.refusal,
       reviewed: decision.reviewed,
       verb,
     });
   }
-  return admittedVerdict({ branch, lane, pass: decision.pass, pastCap: decision.pastCap, row: approval.row, verb });
+  return admittedVerdict({
+    branch,
+    lane,
+    materialRebase: decision.materialRebase,
+    pass: decision.pass,
+    pastCap: decision.pastCap,
+    row: approval.row,
+    verb,
+  });
 }
 
 /**
  * The one line an admitted review prints: which pass it is, and past the cap, the extension that approved it.
  *
+ * @param materialRebase whether the material-rebase rule is what admitted it
  * @param pass the pass number this review takes on its branch's lane
  * @param pastCap whether that pass is beyond the lane's cap
- * @param row the extension approving this exact diff — absent past the cap only for a diff already reviewed
+ * @param row the extension approving this exact diff — absent past the cap for a diff already reviewed or a
+ *   material rebase
  * @returns the allowed verdict carrying that line
  */
 function admittedVerdict({
   branch,
   lane,
+  materialRebase,
   pass,
   pastCap,
   row,
@@ -151,6 +176,7 @@ function admittedVerdict({
 }: {
   branch: string;
   lane: ReviewLane;
+  materialRebase: boolean;
   pass: number;
   pastCap: boolean;
   row: CodexPassExtension | undefined;
@@ -160,14 +186,28 @@ function admittedVerdict({
   if (!pastCap) {
     return { lines: [`${verb}: ${PASS_NOUN[lane]} ${String(pass)} of ${String(base)} on ${branch}`], refused: false };
   }
-  const extendedBy =
-    row === undefined
-      ? ", a diff already reviewed past the cap"
-      : `, extension ${row.id} by the pinned supervisor for run ${row.run}: ${row.reason}`;
+  const extendedBy = pastCapAdmission({ materialRebase, row });
   return {
     lines: [`${verb}: ${PASS_NOUN[lane]} ${String(pass)} on ${branch}, past its cap of ${String(base)}${extendedBy}`],
     refused: false,
   };
+}
+
+/** What admitted a pass past the cap, as the clause ending its admitted line. */
+function pastCapAdmission({
+  materialRebase,
+  row,
+}: {
+  materialRebase: boolean;
+  row: CodexPassExtension | undefined;
+}): string {
+  if (row !== undefined) {
+    return `, extension ${row.id} by the pinned supervisor for run ${row.run}: ${row.reason}`;
+  }
+  if (materialRebase) {
+    return MATERIAL_REBASE_ADMISSION;
+  }
+  return ", a diff already reviewed past the cap";
 }
 
 /** The extension approving one diff, if any, and a sentence when some of the register went unread. */
@@ -307,6 +347,7 @@ function unreadableFoldVerdict({
  * @internal exported so its test can pin the witness lane's refusal, which no fallback receipt can reach.
  * @param reviewed the diffs the lane's passes already reviewed, oldest first
  * @param extensionNote set when some of the register went unread, so an approval may have been missed
+ * @param refusal which fact kept the material-rebase rule from admitting it
  * @returns the verdict and its lines
  */
 export function pastCapVerdict({
@@ -314,6 +355,7 @@ export function pastCapVerdict({
   diffSha256,
   extensionNote,
   lane,
+  refusal,
   reviewed,
   verb,
 }: {
@@ -321,6 +363,7 @@ export function pastCapVerdict({
   diffSha256: string;
   extensionNote: string | undefined;
   lane: ReviewLane;
+  refusal: CapRefusal;
   reviewed: readonly string[];
   verb: string;
 }): ReviewCapVerdict {
@@ -331,6 +374,7 @@ export function pastCapVerdict({
     lines: [
       `${verb}: PAST THE CAP — ${branch} has had ${String(reviewed.length)} ${PASS_NOUN[lane]}es (diffs ${diffs}) ` +
         `against a cap of ${base}, and no extension by the pinned supervisor approves this diff, ${diffSha256}${unread}.`,
+      `Not a material-rebase pass either: ${REBASE_REFUSAL[refusal]}.`,
       `The way on: ${PAST_CAP_WAY_ON[lane]}.`,
       "This hold has no escape hatch: a pass past the cap is the pinned supervisor's to approve, and a variable any " +
         `session could set would be a seat granting itself one. ${ALLOW_CODEX_REVIEW_PASS_CAP_ENV} opens only a ` +

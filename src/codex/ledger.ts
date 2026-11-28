@@ -21,6 +21,7 @@ import { cappedPlanNextStep } from "./ledgerCapClauses.js";
 import { concluded, newestFaultClause } from "./ledgerNewestClauses.js";
 import { reviewHalf } from "./ledgerReviewHalf.js";
 import { formatPassOutcomeContext } from "./outcomeContext.js";
+import { type ReviewedPatch, reviewedPatchOfScope } from "./patchIdentity.js";
 import type { CodexQuotaEvidence } from "./quotaTypes.js";
 import type { ReviewLeftover } from "./reviewLeftovers.js";
 import type { Supersession } from "./supersession.js";
@@ -108,6 +109,12 @@ export interface LedgerEntry {
    * that changes the diff is the next. `undefined` on a plan row, which reads no diff.
    */
   readonly diffSha256: string | undefined;
+  /**
+   * The base, head and edit identity of the diff a REVIEW row judged (`./patchIdentity.ts`), which the cap reads to
+   * admit a third pass on a material rebase (`./reviewPassCap.ts`). `undefined` on a plan row and on a review row
+   * written before the identity existed or carrying a field that is not its shape: such a row proves no rebase.
+   */
+  readonly reviewedPatch?: ReviewedPatch | undefined;
   /** A review answer's own one-line summary, printed beside a named leftover; `undefined` when none was answered. */
   readonly reviewSummary: string | undefined;
 }
@@ -527,6 +534,7 @@ function toEntry({
     capped: cappedOutcome({ record }),
     createdAtIso: record.createdAtIso,
     diffSha256: record.scope.mode === "review" ? record.scope.diffSha256 : undefined,
+    reviewedPatch: reviewedPatchOfScope({ scope: record.scope }),
     reviewSummary: reviewSummaryOf({ record }),
     freshness: freshnessOf({ diffsNow, landingBaseDiff, now, record }),
     mode: record.scope.mode,

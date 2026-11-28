@@ -168,6 +168,14 @@ describe("renderCodexArtifact", () => {
     expect(text).toContain("diff bytes: 4096");
   });
 
+  it("records the edit's base-independent patch identity when the scope carries one, and no line when not", () => {
+    const withIdentity = renderCodexArtifact({
+      record: recordWith({ outcome: CLEAN, scope: { ...REVIEW_SCOPE, patchIdentitySha256: "e".repeat(64) } }),
+    });
+    expect(withIdentity).toContain(`- patch identity (edit without the base's movement): \`${"e".repeat(64)}\``);
+    expect(renderCodexArtifact({ record: recordWith({ outcome: CLEAN }) })).not.toContain("patch identity");
+  });
+
   it("reports the requested bound and the OBSERVED elapsed separately", () => {
     const text = renderCodexArtifact({ record: recordWith({ outcome: CLEAN }) });
     expect(text).toContain("requested bound: 240000ms");
