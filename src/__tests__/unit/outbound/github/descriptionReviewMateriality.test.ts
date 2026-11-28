@@ -11,11 +11,8 @@ import {
   treeDeltaLines,
 } from "../../../../outbound/github/descriptionChangeDigest.js";
 import { buildDescriptionManifest, manifestSha256Of } from "../../../../outbound/github/descriptionReview.js";
-import {
-  carriedCleanReview,
-  packetDeltaCommit,
-  parseStoredTreeDelta,
-} from "../../../../outbound/github/descriptionReviewCarry.js";
+import { carriedCleanReview } from "../../../../outbound/github/descriptionReviewCarry.js";
+import { packetDeltaCommit, parseStoredTreeDelta } from "../../../../outbound/github/descriptionReviewDelta.js";
 import {
   CARRIED_REVIEW_BLIND_SPOT,
   carriedReviewNotice,

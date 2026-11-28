@@ -41,6 +41,10 @@ export const DEV_TOOLING_SEAMS = {
   // Writes a committed replay fixture's redacted state home into a throwaway temp directory the test named,
   // so the real verbs can be pointed at it. Test support, exactly like `tempGitRepo.ts` beside it.
   "src/__tests__/replayFixture.ts": "dev-tooling",
+  // Mints a synthetic home, a committed packet repository and a snapshot pool for the description-review reap's
+  // tests, each in a `mkdtempSync` directory under the per-file temp root, and removes them all. Test support, the
+  // class of `tempGitRepo.ts` below — never reaches a provider.
+  "src/__tests__/descriptionReviewReapFixture.ts": "dev-tooling",
   // Seeds a test file's lazily built template inside its own `mkdtempSync` directory under the per-file temp
   // root, and its one `rmSync` removes only that directory, when the seed throws. Test support, exactly the
   // class of `tempGitRepo.ts` below.

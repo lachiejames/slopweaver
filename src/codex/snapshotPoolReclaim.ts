@@ -17,21 +17,33 @@
  * There is no pool-wide lock: the lease is one marker per slot (`./snapshotLease.ts`). So removal takes EVERY
  * slot's lease first, minting a placeholder for each absent index so no acquirer can fill a gap mid-removal. It is
  * FAIL-CLOSED: one slot whose holder is not proven dead, one unknown marker, one lost rename, or any entry in the
- * pool directory the pool does not write (a `.mint-` in flight) stops it. Then nothing is removed bar this run's
+ * pool directory the pool does not write (a `.mint-` in flight) stops it, and so does an identity file that no longer
+reads the common git dir a reap judged the pool by. Then nothing is removed bar this run's
  * own placeholders, every real slot it claimed goes back to `state.free`, and the failure is reported.
  *
  * Holding all eight, it deregisters each slot's tree from the packet repository, renames the whole pool directory
  * aside, and removes that. The rename is the boundary: a pass that mints a NEW pool at the same path afterwards
- * owns a different directory, which this never touches. The witness then checks that the renamed directory is
+ * owns a different directory, which this never touches. A removal stopped after that rename names the aside path it
+ * left, and a placeholder of its own it could not remove is named in the failure too. The witness then checks that the renamed directory is
  * gone and that git lists none of the slot trees, and the act is journalled in the reclaim ledger.
+ *
+ * ## A pool whose repository is already gone
+ *
+ * `github pr review-reap` removes pools stranded after their packet repository was removed. Then there is no
+ * repository to deregister from: the registrations lived in its common git dir, and they went with it. The caller
+ * says which case it holds (`repository`), and a GONE repository is checked again while every lease is held: if
+ * anything is at its common git dir by then, a repository came back that the slots could belong to, and the pool is
+ * left in place. A slot's own entries besides its lease marker (a `tree`, a stray directory) go with the pool, since
+ * every lease is held and the pool directory holds nothing it does not write.
  *
  * Nothing here throws, and nothing here moves a verdict: the caller reports the outcome beside it.
  */
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import { errorMessage } from "#lib/errorMessage.js";
+import { isNotFoundError } from "#lib/presentFile.js";
 import { err, ok, type Result } from "#lib/result.js";
 
 import { findWorktreeAtPath, parseWorktreeListPorcelain } from "../cmux/worktreeList.js";
@@ -41,96 +53,26 @@ import { SNAPSHOT_POOL_IDENTITY_FILE, SNAPSHOT_POOL_SLOTS } from "../worktree/sn
 import { GIT_TREE_WRITE_TIMEOUT_MS, runGitChecked } from "./gitRun.js";
 import { snapshotGitPrefix } from "./snapshot.js";
 import type { SnapshotGit } from "./snapshotCheckout.js";
-import { claimSlotForRemoval, type RemovalBlock, type RemovalSlotClaim, releaseHeldSlot } from "./snapshotLease.js";
+import { claimSlotForRemoval, type RemovalSlotClaim, releaseHeldSlot } from "./snapshotLease.js";
+import {
+  type SnapshotPoolReclaimError,
+  SnapshotPoolReclaimErrors,
+  withLeftPlaceholders,
+} from "./snapshotPoolReclaimErrors.js";
 
 /** The ledger's root and class for this act, distinct from every `home reclaim` root. */
 const LEDGER_ROOT = "snapshot-pool";
 const LEDGER_TAKES = "description-review-pool";
 
-/** A slot left in place, and why. */
-export interface HeldSlotBlock {
-  readonly index: number;
-  readonly reason: RemovalBlock;
-}
+/**
+ * The repository a pool's slots were registered against: still there, so each slot's tree is deregistered through
+ * it, or gone, with the common git dir the pool's identity names, which must still be absent when the pool goes.
+ */
+export type PoolRepository =
+  { readonly kind: "present"; readonly repoRoot: string } | { readonly kind: "gone"; readonly commonGitDir: string };
 
-/** The pool holds a slot this run may not take. */
-export interface PoolSlotHeldError {
-  readonly code: "POOL_SLOT_HELD";
-  readonly message: string;
-  readonly blocked: readonly HeldSlotBlock[];
-}
-
-/** The pool directory holds an entry the pool does not write. */
-export interface PoolUnexpectedEntryError {
-  readonly code: "POOL_UNEXPECTED_ENTRY";
-  readonly message: string;
-  readonly entries: readonly string[];
-}
-
-/** Git would not deregister a slot's tree. */
-export interface PoolDeregisterFailedError {
-  readonly code: "POOL_DEREGISTER_FAILED";
-  readonly message: string;
-  readonly index: number;
-}
-
-/** Sizing, renaming or removing the pool directory failed. */
-export interface PoolRemoveFailedError {
-  readonly code: "POOL_REMOVE_FAILED";
-  readonly message: string;
-}
-
-/** After removal, the directory or a slot's registration is still there. */
-export interface PoolWitnessFailedError {
-  readonly code: "POOL_WITNESS_FAILED";
-  readonly message: string;
-}
-
-/** The pool is gone but the ledger row could not be written. */
-export interface PoolLedgerFailedError {
-  readonly code: "POOL_LEDGER_FAILED";
-  readonly message: string;
-}
-
-/** Every way removing a pool can stop. */
-export type SnapshotPoolReclaimError =
-  | PoolSlotHeldError
-  | PoolUnexpectedEntryError
-  | PoolDeregisterFailedError
-  | PoolRemoveFailedError
-  | PoolWitnessFailedError
-  | PoolLedgerFailedError;
-
-/** Factories for {@link SnapshotPoolReclaimError}, so every message is worded once. */
-export const SnapshotPoolReclaimErrors = {
-  deregisterFailed: ({ index, detail }: { index: number; detail: string }): PoolDeregisterFailedError => ({
-    code: "POOL_DEREGISTER_FAILED",
-    index,
-    message: `git would not deregister slot-${String(index)}'s tree (${detail}); the pool was left in place`,
-  }),
-  ledgerFailed: ({ detail }: { detail: string }): PoolLedgerFailedError => ({
-    code: "POOL_LEDGER_FAILED",
-    message: `the pool was removed but its reclaim-ledger row could not be written (${detail})`,
-  }),
-  removeFailed: ({ detail }: { detail: string }): PoolRemoveFailedError => ({
-    code: "POOL_REMOVE_FAILED",
-    message: `the pool directory could not be removed (${detail})`,
-  }),
-  slotHeld: ({ blocked }: { blocked: readonly HeldSlotBlock[] }): PoolSlotHeldError => ({
-    blocked,
-    code: "POOL_SLOT_HELD",
-    message: `left the pool in place: ${blocked.map((b) => `slot-${String(b.index)} ${b.reason}`).join(", ")}`,
-  }),
-  unexpectedEntry: ({ entries }: { entries: readonly string[] }): PoolUnexpectedEntryError => ({
-    code: "POOL_UNEXPECTED_ENTRY",
-    entries,
-    message: `left the pool in place: it holds ${String(entries.length)} entr(ies) the pool does not write`,
-  }),
-  witnessFailed: ({ detail }: { detail: string }): PoolWitnessFailedError => ({
-    code: "POOL_WITNESS_FAILED",
-    message: `the pool removal's witness failed: ${detail}`,
-  }),
-} as const;
+/** Run right after every slot is claimed; a test's seam into that instant, and production passes none. */
+export type AfterClaims = (args: { poolRoot: string }) => void;
 
 /** What a completed removal freed. */
 export interface PoolReclaimed {
@@ -158,33 +100,41 @@ export function unexpectedPoolEntries({ entries }: { entries: readonly string[] 
 /**
  * Remove the one pool at `poolRoot`, under every slot's lease, then witness and journal it.
  *
- * @param poolRoot the pool directory this run's own acquire returned, never one rebuilt or listed
- * @param repoRoot the packet repository the slots are registered against
+ * @param poolRoot the pool directory the caller's own acquire returned, or one a reap proved this home's packet minted
+ * @param repository the packet repository the slots are registered against, or the common git dir of one now gone
  * @param ledgerPath the reclaim ledger the act is journalled into
  * @param nowIso the clock the ledger row is stamped with
  * @param session who ran it, for the ledger row
+ * @param identity when given, the exact common git dir the pool's identity file must still read while every lease is
+ *   held; a reap passes the one it judged the pool by, so an identity rewritten since then keeps the pool
  * @param git the git seam; production runs `runGitChecked`
- * @returns what was freed, or why the pool, or part of it, was left in place
+ * @param afterClaims run once every slot is claimed, so a test can move the world at that instant; production
+ *   passes none
+ * @returns what was freed, or why the pool, or part of it, was left in place, naming any path it was left at
  */
 export function reclaimSnapshotPool({
   poolRoot,
-  repoRoot,
+  repository,
   ledgerPath,
   nowIso,
   session,
+  identity,
   git = runGitChecked,
+  afterClaims,
 }: {
   poolRoot: string;
-  repoRoot: string;
+  repository: PoolRepository;
   ledgerPath: string;
   nowIso: () => string;
   session: string;
+  identity?: string;
   git?: SnapshotGit;
+  afterClaims?: AfterClaims;
 }): Result<PoolReclaimed, SnapshotPoolReclaimError> {
   if (!existsSync(poolRoot)) {
     return ok({ freedBytes: 0, removedSlots: 0 });
   }
-  const whole = holdWholePool({ git, poolRoot, repoRoot });
+  const whole = holdWholePool({ afterClaims, git, identity, poolRoot, repository });
   if (whole.isErr()) {
     return err(whole.error);
   }
@@ -193,7 +143,7 @@ export function reclaimSnapshotPool({
   if (removed.isErr()) {
     return err(removed.error);
   }
-  const witnessed = witness({ git, held, removed: removed.value, repoRoot });
+  const witnessed = witness({ git, held, removed: removed.value, repository });
   if (witnessed.isErr()) {
     return err(witnessed.error);
   }
@@ -224,20 +174,25 @@ type ClaimedSlot = Extract<RemovalSlotClaim, { kind: "claimed" }>;
  * slot's tree — or, on the first thing that stops it, put every claim back and say why. Nothing is removed here.
  */
 function holdWholePool({
+  afterClaims,
   git,
+  identity,
   poolRoot,
-  repoRoot,
+  repository,
 }: {
+  afterClaims: AfterClaims | undefined;
   git: SnapshotGit;
+  identity: string | undefined;
   poolRoot: string;
-  repoRoot: string;
+  repository: PoolRepository;
 }): Result<{ bytes: number; held: readonly ClaimedSlot[] }, SnapshotPoolReclaimError> {
   const claims = Array.from({ length: SNAPSHOT_POOL_SLOTS }, (_, index) => claimSlotForRemoval({ index, poolRoot }));
   const held = claims.filter((claim): claim is ClaimedSlot => claim.kind === "claimed");
-  const ready = readyToRemove({ claims, git, held, poolRoot, repoRoot });
+  afterClaims?.({ poolRoot });
+  const ready = readyToRemove({ claims, git, held, identity, poolRoot, repository });
   if (ready.isErr()) {
-    undoClaims({ claims, poolRoot });
-    return err(ready.error);
+    const left = undoClaims({ claims, poolRoot });
+    return err(withLeftPlaceholders({ error: ready.error, left }));
   }
   return ok({ bytes: ready.value, held });
 }
@@ -247,18 +202,23 @@ function readyToRemove({
   claims,
   git,
   held,
+  identity,
   poolRoot,
-  repoRoot,
+  repository,
 }: {
   claims: readonly RemovalSlotClaim[];
   git: SnapshotGit;
   held: readonly ClaimedSlot[];
+  identity: string | undefined;
   poolRoot: string;
-  repoRoot: string;
+  repository: PoolRepository;
 }): Result<number, SnapshotPoolReclaimError> {
   const blocked = claims.flatMap((claim, index) => (claim.kind === "blocked" ? [{ index, reason: claim.reason }] : []));
   if (blocked.length > 0) {
     return err(SnapshotPoolReclaimErrors.slotHeld({ blocked }));
+  }
+  if (identity !== undefined && !identityReads({ identity, poolRoot })) {
+    return err(SnapshotPoolReclaimErrors.identityChanged({ identity }));
   }
   let unexpected: readonly string[];
   try {
@@ -273,14 +233,49 @@ function readyToRemove({
   if (sized.isErr()) {
     return err(SnapshotPoolReclaimErrors.removeFailed({ detail: sized.error.message }));
   }
-  return deregisterAll({ git, held, repoRoot }).map(() => sized.value.bytes);
+  if (repository.kind === "gone") {
+    return anythingAt({ path: repository.commonGitDir })
+      ? err(SnapshotPoolReclaimErrors.repositoryReappeared({ commonGitDir: repository.commonGitDir }))
+      : ok(sized.value.bytes);
+  }
+  return deregisterAll({ git, held, repoRoot: repository.repoRoot }).map(() => sized.value.bytes);
+}
+
+/** Whether the pool's identity file is a plain file reading exactly `identity`; anything unreadable is a no. */
+function identityReads({ identity, poolRoot }: { identity: string; poolRoot: string }): boolean {
+  const path = join(poolRoot, SNAPSHOT_POOL_IDENTITY_FILE);
+  try {
+    return lstatSync(path).isFile() && readFileSync(path, "utf8") === identity;
+  } catch {
+    // An identity that cannot be read names no repository, so it is not the one the caller judged the pool by.
+    return false;
+  }
+}
+
+/** Whether ANY entry is at a path, a dangling symlink included, which `existsSync` would read as absent. */
+function anythingAt({ path }: { path: string }): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error: unknown) {
+    return !isNotFoundError({ error });
+  }
 }
 
 /**
  * Put every claim back: a real slot's lease returns to `state.free`, and a placeholder this run minted is
- * removed, since it holds nothing but this run's own marker.
+ * removed, since it holds nothing but this run's own marker. A placeholder that will not go is answered by where it
+ * is left: under its slot name it carries this process's busy marker, so it reads as a dead holder's once this
+ * process exits and the next acquirer rebuilds it; under its aside name it blocks the pool as an unexpected entry.
  */
-function undoClaims({ claims, poolRoot }: { claims: readonly RemovalSlotClaim[]; poolRoot: string }): void {
+function undoClaims({
+  claims,
+  poolRoot,
+}: {
+  claims: readonly RemovalSlotClaim[];
+  poolRoot: string;
+}): readonly string[] {
+  const left: string[] = [];
   for (const claim of claims) {
     if (claim.kind !== "claimed") {
       continue;
@@ -289,15 +284,18 @@ function undoClaims({ claims, poolRoot }: { claims: readonly RemovalSlotClaim[];
       releaseHeldSlot({ held: claim.held });
       continue;
     }
+    const trash = join(poolRoot, `.trash-${randomUUID()}`);
+    let at = claim.held.slot;
     try {
-      const trash = join(poolRoot, `.trash-${randomUUID()}`);
       renameSync(claim.held.slot, trash);
+      at = trash;
       rmSync(trash, { force: true, recursive: true });
     } catch {
-      // Left in place, the placeholder carries this process's busy marker, so it reads as a dead holder's once
-      // this process exits and the next acquirer rebuilds it.
+      // Named in the failure the caller reports, never dropped: `at` is wherever the placeholder now is.
+      left.push(at);
     }
   }
+  return left;
 }
 
 /** Deregister every held slot whose tree is there, stopping at the first that git refuses. */
@@ -350,45 +348,62 @@ function removeAside({
   try {
     renameSync(poolRoot, trash);
   } catch (error: unknown) {
-    undoClaims({ claims: held, poolRoot });
-    return err(SnapshotPoolReclaimErrors.removeFailed({ detail: errorMessage({ error }) }));
+    const left = undoClaims({ claims: held, poolRoot });
+    const failed = SnapshotPoolReclaimErrors.removeFailed({ detail: errorMessage({ error }) });
+    return err(withLeftPlaceholders({ error: failed, left }));
   }
   try {
     rmSync(trash, { force: true, recursive: true });
   } catch (error: unknown) {
-    return err(SnapshotPoolReclaimErrors.removeFailed({ detail: errorMessage({ error }) }));
+    return err(SnapshotPoolReclaimErrors.leftAside({ detail: errorMessage({ error }), trash }));
   }
   return ok(trash);
 }
 
-/** Prove the renamed directory is gone and that git lists none of the slot trees it held. */
+/**
+ * Prove the renamed directory is gone and, while the repository is there, that git lists none of the slot trees it
+ * held. A gone repository lists nothing, so the directory is the whole witness.
+ */
 function witness({
   git,
   held,
   removed,
-  repoRoot,
+  repository,
 }: {
   git: SnapshotGit;
   held: readonly ClaimedSlot[];
   removed: string;
-  repoRoot: string;
+  repository: PoolRepository;
 }): Result<true, SnapshotPoolReclaimError> {
-  if (existsSync(removed)) {
-    return err(SnapshotPoolReclaimErrors.witnessFailed({ detail: "the renamed pool directory is still there" }));
+  if (anythingAt({ path: removed })) {
+    return err(SnapshotPoolReclaimErrors.witnessFailed({ detail: "it is still there", trash: removed }));
+  }
+  if (repository.kind === "gone") {
+    return ok(true);
   }
   let listed: string;
   try {
-    listed = git({ args: ["worktree", "list", "--porcelain"], cwd: repoRoot, label: "git worktree list" });
+    listed = git({
+      args: ["worktree", "list", "--porcelain"],
+      cwd: repository.repoRoot,
+      label: "git worktree list",
+    });
   } catch (error: unknown) {
     return err(
-      SnapshotPoolReclaimErrors.witnessFailed({ detail: `git worktree list failed: ${errorMessage({ error })}` }),
+      SnapshotPoolReclaimErrors.witnessFailed({
+        detail: `git worktree list failed: ${errorMessage({ error })}`,
+        trash: removed,
+      }),
     );
   }
   const worktrees = parseWorktreeListPorcelain({ text: listed });
   const still = held.filter((claim) => findWorktreeAtPath({ path: claim.held.tree, worktrees }) !== undefined);
   if (still.length > 0) {
     return err(
-      SnapshotPoolReclaimErrors.witnessFailed({ detail: `git still lists ${String(still.length)} slot tree(s)` }),
+      SnapshotPoolReclaimErrors.witnessFailed({
+        detail: `git still lists ${String(still.length)} slot tree(s)`,
+        trash: removed,
+      }),
     );
   }
   return ok(true);

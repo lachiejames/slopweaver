@@ -12,7 +12,8 @@
  * `worktree prune` — omits them through {@link isSnapshotPoolSlot}. Prune is the one that matters: a slot's
  * HEAD is an unreachable snapshot commit, which prune holds for a week and then SALVAGES, pushing a commit
  * nobody wrote and deleting a tree a pass may be reading. The one pool that IS removed, a description review's
- * one-shot packet pool, goes through `codex review` itself, under every slot's lease (`../codex/snapshotPoolReclaim.ts`).
+ * one-shot packet pool, goes under every slot's lease (`../codex/snapshotPoolReclaim.ts`): at the end of `codex
+ * review`, when `github pr review-record` releases a recorded packet, or through `github pr review-reap`.
  *
  * Kept in `worktree/` rather than `codex/` so a low-level reader does not import orchestration to ask.
  */
@@ -54,11 +55,17 @@ const SLOT_MARKER =
  * @returns the pool directory for that repository
  */
 export function snapshotPoolRoot({ poolParent, commonGitDir }: { poolParent: string; commonGitDir: string }): string {
-  return join(poolParent, SNAPSHOT_POOL_DIR, poolKey({ commonGitDir }));
+  return join(poolParent, SNAPSHOT_POOL_DIR, snapshotPoolKey({ commonGitDir }));
 }
 
-/** The 16-hex key naming one repository's pool directory. */
-function poolKey({ commonGitDir }: { commonGitDir: string }): string {
+/**
+ * The 16-hex key naming one repository's pool directory, so a reader proving a pool's identity file names the
+ * repository that pool was keyed for uses the same hash the pool was minted under.
+ *
+ * @param commonGitDir the canonical (real) path of the repository's common git directory
+ * @returns the pool directory's name
+ */
+export function snapshotPoolKey({ commonGitDir }: { commonGitDir: string }): string {
   return createHash("sha256").update(commonGitDir).digest("hex").slice(0, 16);
 }
 
@@ -95,7 +102,7 @@ export function isSnapshotPoolSlot({ path }: { path: string }): boolean {
       return false;
     }
     const identity = join(dirname(slot), SNAPSHOT_POOL_IDENTITY_FILE);
-    return existsSync(identity) && poolKey({ commonGitDir: readFileSync(identity, "utf8") }) === match[1];
+    return existsSync(identity) && snapshotPoolKey({ commonGitDir: readFileSync(identity, "utf8") }) === match[1];
   } catch {
     // An unreadable slot directory is no slot of ours to hide, so the worktree stays visible.
     return false;

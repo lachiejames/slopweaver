@@ -9,6 +9,7 @@
 
 import {
   GITHUB_PR_REVIEW_PREPARE_USAGE,
+  GITHUB_PR_REVIEW_REAP_USAGE,
   GITHUB_PR_REVIEW_RECORD_USAGE,
 } from "../commands/github/prDescriptionReviewUsage.js";
 import {
@@ -22,7 +23,7 @@ import {
 
 export const USAGE =
   "usage: slopweaver github pr <update|request-review|retarget|release-reservation|summary|standing|reviewers|" +
-  "review-prepare|review-record> " +
+  "review-prepare|review-record|review-reap> " +
   "[--form <json|->] " +
   "[--file <path|->] " +
   "[--edit <json|->] [--pull] [--convert-c3] [--out <path>] " +
@@ -49,6 +50,7 @@ export const USAGE =
   "                     written. See its own usage below\n" +
   "  review-prepare     build the packet a fresh reviewer reads before a description reaches GitHub — see below\n" +
   "  review-record      record that reviewer's verdict as the receipt the write verbs read — see below\n" +
+  "  review-reap        remove what finished description reviews left behind — see below\n" +
   "  --form <json|->    the whole form as inline JSON, or `-` to read it from stdin. It REPLACES the\n" +
   "                     description and prints the diff first\n" +
   "  --file <path|->    the whole form as a markdown+frontmatter authoring file (a real path, or `-` for\n" +
@@ -96,7 +98,9 @@ export const USAGE =
   "\n\n" +
   GITHUB_PR_REVIEW_PREPARE_USAGE +
   "\n\n" +
-  GITHUB_PR_REVIEW_RECORD_USAGE;
+  GITHUB_PR_REVIEW_RECORD_USAGE +
+  "\n\n" +
+  GITHUB_PR_REVIEW_REAP_USAGE;
 
 export const MERGE_USAGE =
   'usage: slopweaver github merge --repo <owner/name> --base <ref> --head <ref> --description <text|"-"> ' +

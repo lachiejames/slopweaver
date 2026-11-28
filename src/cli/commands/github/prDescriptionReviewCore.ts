@@ -59,6 +59,46 @@ export const GITHUB_PR_REVIEW_RECORD_FLAG_NAMES: readonly string[] = [...RECORD_
   (name) => `--${name}`,
 );
 
+/** `review-reap`'s switches; its one value flag is `--home`. */
+const REAP_BOOLEAN_FLAGS: readonly string[] = ["apply", "json"];
+const REAP_SPEC: FlagSpec = { boolean: REAP_BOOLEAN_FLAGS, string: ["home"] };
+
+/** Every flag `review-reap` accepts, for the help-truth ratchet. */
+export const GITHUB_PR_REVIEW_REAP_FLAG_NAMES: readonly string[] = [...REAP_BOOLEAN_FLAGS, "home"].map(
+  (name) => `--${name}`,
+);
+
+/** `review-reap`'s resolved request. */
+export interface GithubPrReviewReapArgs {
+  /** Remove what the plan names; without it the verb only counts. */
+  readonly apply: boolean;
+  readonly json: boolean;
+  readonly home: string | undefined;
+}
+
+/**
+ * Parse `github pr review-reap`'s flags.
+ *
+ * @param rest argv after `github pr review-reap`
+ * @returns the request, or every usage problem
+ */
+export function parseGithubPrReviewReapArgs({
+  rest,
+}: {
+  rest: readonly string[];
+}): Result<GithubPrReviewReapArgs, DescriptionReviewError> {
+  const parsed = parseFlags({ args: rest, spec: REAP_SPEC });
+  if (parsed.isErr()) {
+    return err(DescriptionReviewErrors.usage({ problems: parsed.error }));
+  }
+  const { values } = parsed.value;
+  return ok({
+    apply: values["apply"] === true,
+    home: stringValue({ name: "home", values }),
+    json: values["json"] === true,
+  });
+}
+
 /** `review-prepare`'s resolved request. */
 export interface GithubPrReviewPrepareArgs {
   readonly repository: string;

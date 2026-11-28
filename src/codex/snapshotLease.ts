@@ -219,6 +219,27 @@ export function claimSlotForRemoval({ poolRoot, index }: { poolRoot: string; ind
 }
 
 /**
+ * Read what removing `slot-<index>` would meet, renaming nothing: the same classification and holder test a claim
+ * uses, so a count-only report and the claim that follows it never disagree about what a marker means. The report
+ * is never the authority — a removal still claims every slot itself.
+ *
+ * @param poolRoot the pool directory being reported on
+ * @param index which slot, `0` up to the pool's slot count
+ * @returns absent, claimable, or blocked with why; an unreadable slot is blocked
+ */
+export function observeSlotForRemoval({ poolRoot, index }: { poolRoot: string; index: number }): RemovalSlotState {
+  try {
+    return classifySlotForRemoval({
+      entries: readSlot({ slot: join(poolRoot, `slot-${String(index)}`) }),
+      isDead: isDeadLease,
+    });
+  } catch {
+    // An unreadable slot is one this report cannot vouch for, so it is reported blocked, exactly as a claim would.
+    return { kind: "blocked", reason: "unreadable" };
+  }
+}
+
+/**
  * Whether a thrown value is a Node system error carrying one of these errno codes.
  *
  * @param codes the errno codes that count

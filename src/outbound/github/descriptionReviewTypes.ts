@@ -20,6 +20,7 @@
  * changed bytes is a new packet.
  */
 import type { SupervisorSession } from "../../supervisor/session.js";
+import type { TreeDeltaEntry } from "./descriptionChangeDigest.js";
 
 /** One image a description shows, as the write verb will publish it. */
 export interface DescriptionImage {
@@ -174,10 +175,24 @@ interface DescriptionReviewReceiptFields {
   readonly recordedAtIso: string;
 }
 
-/** A receipt written now: it names the threads its reviewer was told are history. */
+/**
+ * A receipt written now: it names the threads its reviewer was told are history, and carries the tree delta its
+ * reviewer read, so carrying it over an immaterial change reads nothing but the receipt itself.
+ */
+export interface SelfContainedReceipt extends DescriptionReviewReceiptFields {
+  readonly schemaVersion: 4;
+  /** The preparation's {@link DescriptionReviewPreparation.historicalReviewThreadIds}, copied at record time. */
+  readonly historicalReviewThreadIds: readonly string[];
+  /** The packet's `change/delta.txt` entries, which hash to `manifest.changeDigest`; copied at record time. */
+  readonly reviewedTreeDelta: readonly TreeDeltaEntry[];
+}
+
+/**
+ * A schema-3 receipt: it names its history threads but not the delta, which only its packet repository holds. Read
+ * only.
+ */
 export interface HistoryBoundReceipt extends DescriptionReviewReceiptFields {
   readonly schemaVersion: 3;
-  /** The preparation's {@link DescriptionReviewPreparation.historicalReviewThreadIds}, copied at record time. */
   readonly historicalReviewThreadIds: readonly string[];
 }
 
@@ -187,7 +202,7 @@ interface HistoryFreeReceipt extends DescriptionReviewReceiptFields {
 }
 
 /** The record of one description review. Only a CLEAN one opens a write. */
-export type DescriptionReviewReceipt = HistoryBoundReceipt | HistoryFreeReceipt;
+export type DescriptionReviewReceipt = SelfContainedReceipt | HistoryBoundReceipt | HistoryFreeReceipt;
 
 /**
  * The written rules a description is judged against, as paths inside a tree: the reviewed head's for this source

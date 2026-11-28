@@ -48,7 +48,7 @@ import { safeFs } from "../lib/safeBoundary.js";
 import { SNAPSHOT_POOL_IDENTITY_FILE, snapshotPoolRoot } from "../worktree/snapshotPoolPath.js";
 import { runGitChecked } from "./gitRun.js";
 import { createTreeSnapshot, snapshotCommit, snapshotGitPrefix, type TreeSnapshot } from "./snapshot.js";
-import { checkoutFingerprint } from "./snapshotCheckout.js";
+import { checkoutFingerprint, type SnapshotGit } from "./snapshotCheckout.js";
 import { claimSlot, isErrno, releaseHeldSlot } from "./snapshotLease.js";
 import { refuseUnpoolableTree, syncHeldSlot } from "./snapshotSync.js";
 
@@ -58,15 +58,19 @@ import { refuseUnpoolableTree, syncHeldSlot } from "./snapshotSync.js";
  *
  * @param repoRoot the repository to snapshot
  * @param poolParent directory the pool lives under — defaults to the OS temp dir; a test passes its own root
+ * @param git how the slot's git commands are run; production passes none, and a test wraps the real runner to move
+ *   the world between two of them
  * @returns the snapshot, whose `release` returns the lease and keeps the tree; or a typed io error when every
  *   slot is leased or git refused, so the caller can fall back to a fresh snapshot
  */
 export function acquirePooledSnapshot({
   repoRoot,
   poolParent = tmpdir(),
+  git = runGitChecked,
 }: {
   repoRoot: string;
   poolParent?: string;
+  git?: SnapshotGit;
 }): Result<TreeSnapshot, IngestError> {
   return safeFs({
     execute: (): TreeSnapshot => {
@@ -76,14 +80,14 @@ export function acquirePooledSnapshot({
       let checkout: string;
       try {
         frozen = freezeCommit({ poolParent, repoRoot });
-        refuseUnpoolableTree({ commit: frozen.commit, commonGitDir, repoRoot, staging: held.slot });
-        checkout = checkoutFingerprint({ commonGitDir, off: snapshotGitPrefix({ staging: held.slot }), repoRoot });
+        refuseUnpoolableTree({ commit: frozen.commit, commonGitDir, git, repoRoot, staging: held.slot });
+        checkout = checkoutFingerprint({ commonGitDir, git, off: snapshotGitPrefix({ staging: held.slot }), repoRoot });
       } catch (error) {
         // Nothing touched the slot yet, so it goes back to the pool as it was.
         releaseHeldSlot({ held });
         throw error;
       }
-      syncHeldSlot({ checkout, commit: frozen.commit, commonGitDir, held, poolRoot, repoRoot });
+      syncHeldSlot({ checkout, commit: frozen.commit, commonGitDir, git, held, poolRoot, repoRoot });
       let released = false;
       return {
         commit: frozen.commit,

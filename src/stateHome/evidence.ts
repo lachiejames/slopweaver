@@ -165,7 +165,8 @@ export interface EvidenceStateHomePaths {
   /**
    * `$home/pr-description-reviews` — the packet repositories `github pr review-prepare` built for a fresh
    * reviewer, and one receipt per reviewed packet, keyed by the digest of the exact description, images, written
-   * rules and change set (`../outbound/github/descriptionReviewStore.ts`).
+   * rules and change set (`../outbound/github/descriptionReviewStore.ts`). A packet goes once its receipt no longer
+   * needs it (`github pr review-record`, `github pr review-reap`); every receipt stays.
    *
    * In the home and never on the pull request's branch: a receipt committed there would change the change set
    * its own digest binds. The write verbs read it immediately before sending a description.

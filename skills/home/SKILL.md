@@ -103,7 +103,9 @@ not proving a path a reader opens still resolves.
 
 Every applied run appends a row to `ledgers/home-reclaim.jsonl`: the root, the class, the entries, the bytes,
 whether the witness held, and the session that ran it. A wrong act is found afterwards by somebody who was
-not there, which is the only recourse left once the bytes are gone.
+not there, which is the only recourse left once the bytes are gone. It also holds two roots this verb never
+walks: a removed snapshot pool (`snapshot-pool`), and a finished description review's preparation
+(`pr-description-reviews` / `spent-preparation`, [what a finished review leaves behind](../github/reference/description-review-reap.md)).
 
 Every row prints, the damaging one included. `survivingDigests` is an optional field on the row type, and
 its column renders only for a content-identity row: the `build-tree` run carries a `0` it never
