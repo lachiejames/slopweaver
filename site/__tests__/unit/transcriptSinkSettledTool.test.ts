@@ -87,6 +87,7 @@ describe("settledTool", () => {
     const posts: { wire: TalkTranscriptWire; answer: (input: TranscriptPostAnswer) => void }[] = [];
     const sink = createTranscriptSink({
       nowIso: () => AT,
+      onCut: () => undefined,
       onRefused: (input) => {
         refused.push(input);
       },

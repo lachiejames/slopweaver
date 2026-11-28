@@ -14,6 +14,18 @@ export interface TranscriptPostAnswer {
   readonly why: string | undefined;
 }
 
+/**
+ * Lines the sink lost, as it says them: which calls they were of, the call open now, how many, the turns whose speech
+ * was among them, and why.
+ */
+export interface TranscriptLoss {
+  readonly calls: readonly string[];
+  readonly live: string | undefined;
+  readonly lines: number;
+  readonly turns: readonly string[];
+  readonly why: string;
+}
+
 /** A stretch of speech the grouper has not closed yet. */
 export interface OpenSpeech {
   readonly id: string;
@@ -38,7 +50,10 @@ export type HeardStamp = OpenCardContext & { readonly context?: WorkContext | un
 
 /** The sink the page feeds. */
 export interface TranscriptSink {
-  /** A new call: its id, not yet open, nothing of it said. */
+  /**
+   * A new call: its id, never begun before (the page mints one per call), not yet open, nothing of it said. Every
+   * per-call record starts over here, the cuts already said among them.
+   */
   readonly begin: (input: { call: string }) => void;
   /** The call connected: its open line, after which its lines are written. */
   readonly open: (input: { call: string; line: CallLine }) => void;
@@ -84,8 +99,9 @@ export interface TranscriptSink {
   /** A relay went out carrying the owner's words so far: what a later one is about starts again from their next words. */
   readonly relayed: () => void;
   /**
-   * Whether the CURRENT call has words not on disk yet: open speech changed since its last partial, a line queued, or a
-   * line in the regular post awaiting its answer. What a rollover waits on before it releases the call, since the
+   * Whether the CURRENT call has words not on disk yet: open speech changed since its last partial, as far as a line
+   * can carry it, a line queued, or a line in the regular post awaiting its answer. Words past the verb's bound are
+   * never on disk, so they hold nothing: the sink says them cut instead. What a rollover waits on before it releases the call, since the
    * successor's mint reads the call it replaces from its file (`site/lib/callRolloverFloor.ts`). An earlier call's
    * residue, a reconnect step and a keepalive post never count; a refused batch is said and gone, so it counts no longer.
    */

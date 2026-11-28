@@ -317,8 +317,19 @@ export function nextTranscriptBatch({
 const SIX_BYTE_CONTROL = /[\u0000-\u0007\u000b\u000e-\u001f]/gu;
 
 /**
- * A stretch of speech as a line, its text cut at the verb's bound and every character one that costs at most three
- * bytes on the wire (`SIX_BYTE_CONTROL`).
+ * A stretch's text as its line carries it: cut at the verb's bound, then every character one that costs at most three
+ * bytes on the wire (`SIX_BYTE_CONTROL`). In that order, so a pair the cut splits becomes U+FFFD. The one projection:
+ * the line is built of it, and the hearing compares it to say whether a stretch's line already carries what it can.
+ *
+ * @param text the whole text so far
+ * @returns the text the line carries
+ */
+export function segmentText({ text }: { text: string }): string {
+  return text.slice(0, TRANSCRIPT_TEXT_MAX).toWellFormed().replace(SIX_BYTE_CONTROL, "�");
+}
+
+/**
+ * A stretch of speech as a line, its text as {@link segmentText} carries it.
  *
  * @param id the grouper's segment id
  * @param who whose speech
@@ -351,7 +362,7 @@ export function segmentLine({
     final,
     id,
     kind: "segment",
-    text: text.slice(0, TRANSCRIPT_TEXT_MAX).toWellFormed().replace(SIX_BYTE_CONTROL, "\uFFFD"),
+    text: segmentText({ text }),
     who,
   } as const;
   if (open === undefined) {

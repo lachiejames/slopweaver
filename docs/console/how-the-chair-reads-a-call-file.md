@@ -64,7 +64,7 @@ says which unread relay line came next after it, with that turn's newest outcome
 the relay carried it, and a relay the cursor already passed is not searched.
 
 **The cap on one stretch is 16,000 characters** (`CALL_TEXT_CHARS`, `site/lib/talkTranscript.ts`'s
-`TRANSCRIPT_TEXT_MAX`). At 4,000 it cut a stretch that held two of the owner's steers; a word at the cap is printed with the cut named, because what followed was never written down. The page stores a control character JSON would escape in six bytes, and a lone surrogate,
+`TRANSCRIPT_TEXT_MAX`). At 4,000 it cut a stretch that held two of the owner's steers; a word at the cap is printed with the cut named, because what followed was never written down. The page says it too, once per stretch: the first queued line of a stretch past the cap puts a tool line on the page, and the page's history keeps the stretch as it heard it (`site/lib/transcriptSink.ts`'s `onCut`). Words past the cap queue no copy of the same line and do not hold a rollover, since no line can carry them; a stretch queued whole at the cap that then grows past it queues that line once more, so the cut is said. The page stores a control character JSON would escape in six bytes, and a lone surrogate,
 as U+FFFD, so no character costs more than three bytes and a stretch at the cap still fits one 64 KiB body
 (`site/lib/talkTranscript.ts`'s `segmentLine`). The verb appends a batch whole under a per-call lock, `<callId>.jsonl.lock`, since the route spawns one
 writer per batch and two can run at once. The lock names its holder's pid and start time and is taken over only once that process is gone, never by age, since a writer merely paused is still mid-batch. A stored

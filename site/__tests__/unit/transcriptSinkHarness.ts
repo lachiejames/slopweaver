@@ -20,15 +20,17 @@ export type Refused = Parameters<Parameters<typeof createTranscriptSink>[0]["onR
  * A sink over a fake post whose answers the test releases one at a time.
  *
  * @param nowIso the clock every line is stamped with, `AT` throughout unless a test moves it
- * @returns the sink, every post it made with the function that answers it, and every loss it said
+ * @returns the sink, every post it made with the function that answers it, every loss it said, and every turn it said cut
  */
 export function harness({ nowIso = () => AT }: { nowIso?: () => string } = {}): {
   sink: TranscriptSink;
   posts: { wire: TalkTranscriptWire; keepalive: boolean; answer: (input: TranscriptPostAnswer) => void }[];
   refused: Refused[];
+  cuts: string[];
 } {
   const posts: { wire: TalkTranscriptWire; keepalive: boolean; answer: (input: TranscriptPostAnswer) => void }[] = [];
   const refused: Refused[] = [];
+  const cuts: string[] = [];
   let minted = 0;
   const sink = createTranscriptSink({
     mintWriteId: () => {
@@ -36,6 +38,9 @@ export function harness({ nowIso = () => AT }: { nowIso?: () => string } = {}): 
       return `w-${String(minted)}`;
     },
     nowIso,
+    onCut: ({ turn }) => {
+      cuts.push(turn);
+    },
     onRefused: (input) => {
       refused.push(input);
     },
@@ -44,7 +49,7 @@ export function harness({ nowIso = () => AT }: { nowIso?: () => string } = {}): 
         posts.push({ answer: resolve, keepalive, wire });
       }),
   });
-  return { posts, refused, sink };
+  return { cuts, posts, refused, sink };
 }
 
 /**
