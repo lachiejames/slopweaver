@@ -109,4 +109,58 @@ describe("TranscriptSink.unwritten", () => {
     expect(shape({ wire: posts[2].wire })).toEqual(["is the pool healthy:false"]);
     expect([firstPartialWritten, heldInMemory, sink.unwritten()]).toEqual([false, true, false]);
   });
+
+  // A final kept before the open line drains at it, so nothing is left behind for a call that then ends.
+  it("is false once a call whose final was kept for its open line ends and its last post is taken", async () => {
+    const { posts, sink } = harness();
+    sink.begin({ call: CALL });
+    sink.spoke({ call: CALL, open: undefined, speech: { id: "s-1", text: "hello from acme", who: "owner" } });
+    sink.open({ call: CALL, line: OPEN });
+    posts[0].answer({ status: 200, why: undefined });
+    await settle();
+    sink.end({ leaving: false, why: undefined });
+    posts[1].answer({ status: 200, why: undefined });
+    await settle();
+    posts[2].answer({ status: 200, why: undefined });
+    await settle();
+    expect(posts.map((posted) => shape({ wire: posted.wire }))).toEqual([
+      ["open"],
+      ["hello from acme:true"],
+      ["closed"],
+    ]);
+    expect(sink.unwritten()).toBe(false);
+  });
+
+  // Speech the grouper reports after the call ended can never be written, so it holds no rollover.
+  it("is false for speech heard after the call ended, which nothing can write", async () => {
+    const { posts, sink } = harness();
+    sink.begin({ call: CALL });
+    sink.open({ call: CALL, line: OPEN });
+    sink.end({ leaving: false, why: undefined });
+    sink.speaking({ call: CALL, open: undefined, speech: { id: "s-1", text: "hello from acme", who: "owner" } });
+    sink.speaking({ call: CALL, open: undefined, speech: { id: "s-1", text: "hello from acme again", who: "owner" } });
+    posts[0].answer({ status: 200, why: undefined });
+    await settle();
+    posts[1].answer({ status: 200, why: undefined });
+    await settle();
+    expect(posts.map((posted) => shape({ wire: posted.wire }))).toEqual([["open"], ["closed"]]);
+    expect(sink.unwritten()).toBe(false);
+  });
+
+  // A rollover waits on this: words heard before the open line went in are in memory only, never on disk yet.
+  it("is true for speech heard before the open line, through the open line's post and its own, until that is taken", async () => {
+    const { posts, sink } = harness();
+    sink.begin({ call: CALL });
+    sink.speaking({ call: CALL, open: undefined, speech: { id: "s-1", text: "hello from acme", who: "owner" } });
+    const beforeOpen = sink.unwritten();
+    sink.open({ call: CALL, line: OPEN });
+    const openInFlight = sink.unwritten();
+    posts[0].answer({ status: 200, why: undefined });
+    await settle();
+    const speechInFlight = sink.unwritten();
+    posts[1].answer({ status: 200, why: undefined });
+    await settle();
+    expect(shape({ wire: posts[1].wire })).toEqual(["hello from acme:false"]);
+    expect([beforeOpen, openInFlight, speechInFlight, sink.unwritten()]).toEqual([true, true, true, false]);
+  });
 });

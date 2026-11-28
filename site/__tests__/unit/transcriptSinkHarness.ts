@@ -19,9 +19,10 @@ export type Refused = Parameters<Parameters<typeof createTranscriptSink>[0]["onR
 /**
  * A sink over a fake post whose answers the test releases one at a time.
  *
+ * @param nowIso the clock every line is stamped with, `AT` throughout unless a test moves it
  * @returns the sink, every post it made with the function that answers it, and every loss it said
  */
-export function harness(): {
+export function harness({ nowIso = () => AT }: { nowIso?: () => string } = {}): {
   sink: TranscriptSink;
   posts: { wire: TalkTranscriptWire; keepalive: boolean; answer: (input: TranscriptPostAnswer) => void }[];
   refused: Refused[];
@@ -34,7 +35,7 @@ export function harness(): {
       minted += 1;
       return `w-${String(minted)}`;
     },
-    nowIso: () => AT,
+    nowIso,
     onRefused: (input) => {
       refused.push(input);
     },

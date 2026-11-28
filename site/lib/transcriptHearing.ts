@@ -1,7 +1,9 @@
 /**
  * What the transcript sink has heard of the current call, for `./transcriptSink.ts`: the stretch of speech still open,
  * the card each stretch BEGAN over, and the cards the owner's utterances since the last relay began over. It builds the
- * segment lines; the sink alone decides when one is queued and posted.
+ * segment lines; the sink alone decides when one is queued and posted, and a line counts as carried only once the sink
+ * says it queued it (`wrote`). Speech heard before the call's open line went in is refused by the sink, so it stays
+ * here until the open line lets it through.
  *
  * Every word the owner says while a card is open lands on that card. The card is taken the
  * first time a segment id is heard and kept for every later line of it, so opening the next card while finishing a
@@ -19,19 +21,28 @@ const NO_CARD: OpenCardContext = { open: undefined, openBy: undefined };
 /** A stretch of speech still open, and the call it is of. */
 type HeldSpeech = OpenSpeech & { readonly call: string };
 
-/** One line of a named call, for the sink to queue. */
-interface CallSegment {
+/** One line of a named call, for the sink to queue, and the speech it was built of as heard. */
+export interface CallSegment {
   readonly call: string;
   readonly line: CallLine;
+  /** The stretch's id and its whole text as heard, before the line cut it: what `wrote` records as carried. */
+  readonly heard: { readonly id: string; readonly text: string };
 }
 
 /** One sink's hearing of the current call. A new call starts it all again. */
 export class TranscriptHearing {
   private readonly nowIso: () => string;
   private speech: HeldSpeech | undefined;
-  private written = "";
+  // The open stretch as the last partial the sink QUEUED carried it.
+  private written: { readonly id: string; readonly text: string } | undefined;
   // The card open when each segment id was first heard, and whether the voice opened it, for this call only.
   private openedOn = new Map<string, HeardStamp>();
+  // When each segment id of this call was first offered to the sink, until a line of it is queued.
+  private offeredAt = new Map<string, string>();
+  // The segment ids of this call with a line queued.
+  private queued = new Set<string>();
+  // The finals of this call the sink refused before its open line went in.
+  private kept: CallSegment[] = [];
   private heard: HeardOver | undefined;
 
   /**
@@ -46,8 +57,11 @@ export class TranscriptHearing {
   /** A new call: no speech open, no stretch stamped, nothing the owner said since a relay. */
   beginCall(): void {
     this.speech = undefined;
-    this.written = "";
+    this.written = undefined;
     this.openedOn = new Map();
+    this.offeredAt = new Map();
+    this.queued = new Set();
+    this.kept = [];
     this.heard = undefined;
   }
 
@@ -75,7 +89,7 @@ export class TranscriptHearing {
   }
 
   /**
-   * A stretch of the current call the grouper updated, now held open. A stretch is written the moment it is first
+   * A stretch of the current call the grouper updated, now held open. A stretch is offered the moment it is first
    * heard, so its first line is when the owner began: a relay posted before the next snapshot already carries these words,
    * and must not read as having come before them.
    *
@@ -116,24 +130,16 @@ export class TranscriptHearing {
     current: string | undefined;
     speech: OpenSpeech;
     stamp: HeardStamp;
-  }): CallLine {
+  }): CallSegment {
     if (this.speech?.id === speech.id && this.speech.call === call) {
       this.speech = undefined;
     }
     const began = this.hear({ call, current, speech, stamp });
-    return segmentLine({
-      atIso: this.nowIso(),
-      final: true,
-      id: speech.id,
-      open: began.open,
-      openBy: began.openBy,
-      text: speech.text,
-      who: speech.who,
-    });
+    return this.segmentOf({ began, call, final: true, ofThisCall: call === current, speech });
   }
 
   /**
-   * The speech still open, as a partial, recorded as the last one written.
+   * The speech still open, as a partial. It is not counted as carried until the sink says it queued it (`wrote`).
    *
    * @returns its call and partial line, or `undefined` while no speech is open
    */
@@ -142,48 +148,126 @@ export class TranscriptHearing {
     if (open === undefined) {
       return undefined;
     }
-    this.written = `${open.id}:${open.text}`;
     const began = this.openedOn.get(open.id);
-    return {
+    return this.segmentOf({
+      began: { open: began?.open, openBy: began?.openBy },
       call: open.call,
-      line: segmentLine({
-        atIso: this.nowIso(),
-        final: false,
-        id: open.id,
-        open: began?.open,
-        openBy: began?.openBy,
-        text: open.text,
-        who: open.who,
-      }),
-    };
+      final: false,
+      ofThisCall: true,
+      speech: open,
+    });
   }
 
   /**
-   * The speech still open, as a partial, when it changed since the last one written.
+   * The speech still open, as a partial, when it changed since the last one queued.
    *
    * @returns its call and partial line, or `undefined` when none is open or it is unchanged
    */
   changedPartial(): CallSegment | undefined {
-    if (this.speech === undefined || `${this.speech.id}:${this.speech.text}` === this.written) {
+    if (this.speech === undefined || this.carried({ speech: this.speech })) {
       return undefined;
     }
     return this.openPartial();
   }
 
   /**
-   * Whether `call`'s speech still open holds words no partial has carried yet — what the next snapshot would write.
+   * The sink queued this line: its stretch's words are carried, and a final kept for the open line is done with.
    *
-   * @param call the call asked about; speech held open for another call answers false
-   * @returns true while that call's open stretch changed since the last partial written of it
+   * @param segment a line this hearing built, as the sink queued it
+   */
+  wrote({ segment }: { segment: CallSegment }): void {
+    this.queued.add(segment.heard.id);
+    this.offeredAt.delete(segment.heard.id);
+    this.kept = this.kept.filter((kept) => kept !== segment);
+    if (segment.line.kind === "segment" && !segment.line.final) {
+      this.written = segment.heard;
+    }
+  }
+
+  /**
+   * The sink refused this call's final because the call's open line has not gone in yet: it is kept until it does,
+   * carrying when its stretch was first offered, since it will be stamped after the open line.
+   *
+   * @param segment a final this hearing built for the current call
+   */
+  keep({ segment }: { segment: CallSegment }): void {
+    const first = this.offeredAt.get(segment.heard.id);
+    if (segment.line.kind !== "segment" || segment.line.beganIso !== undefined || first === undefined) {
+      this.kept.push(segment);
+      return;
+    }
+    this.kept.push({ ...segment, line: { ...segment.line, beganIso: first } });
+  }
+
+  /**
+   * The finals of this call kept until its open line went in, in the order they closed.
+   *
+   * @returns them, each to be offered to the sink again
+   */
+  keptFinals(): readonly CallSegment[] {
+    return [...this.kept];
+  }
+
+  /**
+   * Whether `call` holds words no queued line has carried yet — the open stretch since the last partial queued, or a
+   * final kept for the open line.
+   *
+   * @param call the call asked about; speech held for another call answers false
+   * @returns true while that call has words only in memory
    */
   changedFor({ call }: { call: string }): boolean {
     const open = this.speech;
-    return open?.call === call && `${open.id}:${open.text}` !== this.written;
+    const openChanged = open?.call === call && !this.carried({ speech: open });
+    return openChanged || this.kept.some((kept) => kept.call === call);
   }
 
-  /** The speech held open is done with: the call ended. */
+  /** The speech held for the call, and every final kept for its open line, is done with: the call ended. */
   clearSpeech(): void {
     this.speech = undefined;
+    this.kept = [];
+  }
+
+  // Whether the last partial queued already carries this speech.
+  private carried({ speech }: { speech: OpenSpeech }): boolean {
+    return this.written?.id === speech.id && this.written.text === speech.text;
+  }
+
+  // One line of a stretch. A stretch of this call offered before but never queued — refused before the open line
+  // went in — carries when it was first offered, so the stamp the sink gives it after the open line does not move
+  // when the stretch began.
+  private segmentOf({
+    began,
+    call,
+    final,
+    ofThisCall,
+    speech,
+  }: {
+    began: OpenCardContext;
+    call: string;
+    final: boolean;
+    ofThisCall: boolean;
+    speech: OpenSpeech;
+  }): CallSegment {
+    const atIso = this.nowIso();
+    const heard = { id: speech.id, text: speech.text };
+    const line = segmentLine({
+      atIso,
+      final,
+      id: speech.id,
+      open: began.open,
+      openBy: began.openBy,
+      text: speech.text,
+      who: speech.who,
+    });
+    if (!ofThisCall || line.kind !== "segment" || this.queued.has(speech.id)) {
+      return { call, heard, line };
+    }
+    const first = this.offeredAt.get(speech.id);
+    if (first === undefined) {
+      this.offeredAt.set(speech.id, atIso);
+      return { call, heard, line };
+    }
+    return { call, heard, line: { ...line, beganIso: first } };
   }
 
   // Stamp a segment of the current call with the card it began over, and keep the owner's latest one for a relay.
