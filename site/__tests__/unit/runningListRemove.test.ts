@@ -28,7 +28,7 @@ const SNAPSHOT = {
   ],
 };
 
-/** What `talk list-remove --console --json` prints, any part overridden. */
+/** What `talk list-remove --json` prints from the console's child, any part overridden. */
 function receipt(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     journalPath: "/h/talk/running-list-removals.jsonl",
@@ -71,8 +71,8 @@ describe("runningListRemovable", () => {
 });
 
 describe("runningListRemoveArgv", () => {
-  it("runs the verb by number, as the console, for JSON", () => {
-    expect(runningListRemoveArgv({ seq: 12 })).toEqual(["talk", "list-remove", "--seq", "12", "--console", "--json"]);
+  it("runs the verb by number for JSON, naming no remover", () => {
+    expect(runningListRemoveArgv({ seq: 12 })).toEqual(["talk", "list-remove", "--seq", "12", "--json"]);
   });
 });
 

@@ -189,8 +189,9 @@ export async function runTalkListAdd(argv: readonly string[]): Promise<number> {
 }
 
 /**
- * Run the `talk list-remove` verb: parse, then remove the item under the lock, its row journalled. Who ran it is read
- * off the process — the route's `--console`, else the visible session, else a terminal — and never decides anything.
+ * Run the `talk list-remove` verb: parse, then remove the item under the lock, its row journalled. Who ran it is what
+ * the process observed in its own environment — the console's child marker, else the visible session, else a terminal
+ * — attributable, never authenticated, and it decides nothing: the owner's item is refused for every remover.
  *
  * @param argv the full process argv
  * @returns the process exit code
@@ -213,7 +214,7 @@ export function runTalkListRemove(argv: readonly string[]): number {
   const removed = removeFromRunningList({
     home: talkHomeOf({ home: args.home }),
     nowIso: () => new Date().toISOString(),
-    removedBy: runningListRemoverOf({ env: process.env, viaConsole: args.viaConsole }),
+    removedBy: runningListRemoverOf({ env: process.env }),
     seq: args.seq,
   });
   if (removed.isErr()) {

@@ -2,7 +2,7 @@
  * The running list's files: an append lands, survives a fresh read, is the owner's alone, and a broken file is an
  * error; a removal is one journal row a read then honours, refused for the owner's item, and a broken journal refused.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -107,9 +107,41 @@ describe("running list store", () => {
     expect(unwrapErr(removeFromRunningList({ home, nowIso: () => REMOVED_AT, removedBy: by, seq: 1 })).code).toBe(
       "ITEM_NOT_HELD",
     );
-    const again = unwrap(appendRunningList({ draft: { id: "v", origin: "voice", text: "t" }, home, nowIso: () => AT }));
-    expect([again.appended, again.item.seq]).toEqual([true, 2]);
+    const next = unwrap(appendRunningList({ draft: { id: "w", origin: "voice", text: "t" }, home, nowIso: () => AT }));
+    expect([next.appended, next.item.seq]).toEqual([true, 2]);
     expect(unwrap(readRunningList({ home })).items.map((item) => item.seq)).toEqual([2]);
+  });
+
+  it("refuses an add retried with a removed item's request id, writing nothing and giving no number", () => {
+    appendRunningList({ draft: { id: "v", origin: "voice", text: "t" }, home, nowIso: () => AT });
+    unwrap(removeFromRunningList({ home, nowIso: () => REMOVED_AT, removedBy: { kind: "terminal" }, seq: 1 }));
+    const path = stateHomePaths({ home }).talkRunningListJson;
+    const before = readFileSync(path, "utf8");
+    expect(
+      unwrapErr(appendRunningList({ draft: { id: "v", origin: "voice", text: "t" }, home, nowIso: () => AT })),
+    ).toEqual(RunningListErrors.itemRemoved({ id: "v", seq: 1 }));
+    expect(readFileSync(path, "utf8")).toBe(before);
+    expect(unwrap(readRunningList({ home }))).toEqual({ items: [], nextSeq: 2, version: 1 });
+  });
+
+  it("keeps refusing the removed request id after a later add rewrites the list without it", () => {
+    appendRunningList({ draft: { id: "v", origin: "voice", text: "t" }, home, nowIso: () => AT });
+    unwrap(removeFromRunningList({ home, nowIso: () => REMOVED_AT, removedBy: { kind: "terminal" }, seq: 1 }));
+    unwrap(appendRunningList({ draft: { id: "o", origin: "owner", text: "kept" }, home, nowIso: () => AT }));
+    expect(
+      unwrapErr(appendRunningList({ draft: { id: "v", origin: "voice", text: "t" }, home, nowIso: () => AT })).code,
+    ).toBe("ITEM_REMOVED");
+  });
+
+  it("brings a journal already there back to 0600 on the next removal", () => {
+    for (const id of ["v", "w"]) {
+      appendRunningList({ draft: { id, origin: "voice", text: id }, home, nowIso: () => AT });
+    }
+    unwrap(removeFromRunningList({ home, nowIso: () => REMOVED_AT, removedBy: { kind: "terminal" }, seq: 1 }));
+    const journal = stateHomePaths({ home }).talkRunningListRemovalsJsonl;
+    chmodSync(journal, 0o644);
+    unwrap(removeFromRunningList({ home, nowIso: () => REMOVED_AT, removedBy: { kind: "terminal" }, seq: 2 }));
+    expect(statSync(journal).mode & 0o777).toBe(0o600);
   });
 
   it("rewrites the list file without a removed item on the next add", () => {
@@ -141,12 +173,29 @@ describe("running list store", () => {
     ).toBe("REMOVALS_UNREADABLE");
   });
 
-  it("refuses a journal whose last row has no newline", () => {
+  it("refuses a journal whose last row has no newline, naming the file and the repair", () => {
     appendRunningList({ draft: { id: "v", origin: "voice", text: "t" }, home, nowIso: () => AT });
     unwrap(removeFromRunningList({ home, nowIso: () => REMOVED_AT, removedBy: { kind: "terminal" }, seq: 1 }));
     const journal = stateHomePaths({ home }).talkRunningListRemovalsJsonl;
     writeFileSync(journal, readFileSync(journal, "utf8").trimEnd());
-    expect(unwrapErr(readRunningList({ home })).message).toContain("its last line has no newline");
+    expect(unwrapErr(readRunningList({ home }))).toEqual(
+      RunningListErrors.removalsUnreadable({
+        path: journal,
+        why:
+          "its last line has no newline, so a removal was cut off mid-write and did not take; delete that unfinished " +
+          "last line to repair it, and remove the item again if the list still shows it",
+      }),
+    );
+  });
+
+  it("reads the list again once the unfinished last line is deleted, the repair the refusal names", () => {
+    appendRunningList({ draft: { id: "v", origin: "voice", text: "t" }, home, nowIso: () => AT });
+    const journal = stateHomePaths({ home }).talkRunningListRemovalsJsonl;
+    mkdirSync(dirname(journal), { recursive: true });
+    writeFileSync(journal, '{"item":{"atIso"');
+    expect(unwrapErr(readRunningList({ home })).code).toBe("REMOVALS_UNREADABLE");
+    writeFileSync(journal, "");
+    expect(unwrap(readRunningList({ home })).items.map((item) => item.id)).toEqual(["v"]);
   });
 
   it("reads an item stored under the owner's origin, and keeps it on the next append", () => {

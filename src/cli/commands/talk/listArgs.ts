@@ -19,7 +19,7 @@ const LIST_ADD_FLAGS = {
 } satisfies FlagSpec;
 
 /** The flags `talk list-remove` accepts. */
-const LIST_REMOVE_FLAGS = { boolean: ["json", "console"], string: ["seq", "home"] } satisfies FlagSpec;
+const LIST_REMOVE_FLAGS = { boolean: ["json"], string: ["seq", "home"] } satisfies FlagSpec;
 
 /** `--`-prefixed, for the help-truth ratchet. */
 export const TALK_LIST_FLAG_NAMES: readonly string[] = flagNames({ spec: LIST_FLAGS });
@@ -56,8 +56,6 @@ export interface ListAddArgs {
 export interface ListRemoveArgs {
   /** The number of the item to remove. */
   readonly seq: number;
-  /** The console's route ran it, which the journal row records as the remover. */
-  readonly viaConsole: boolean;
   readonly home: string | undefined;
   readonly json: boolean;
 }
@@ -83,7 +81,6 @@ export function parseListRemoveArgs({ rest }: { rest: readonly string[] }): Resu
     home: stringOf({ value: values["home"] }),
     json: values["json"] === true,
     seq: seq.value,
-    viaConsole: values["console"] === true,
   });
 }
 

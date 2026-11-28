@@ -22,7 +22,19 @@
  * A line that is not byte for byte the one the verb writes for its row, an owner item in a row, a blank interior line
  * or a tail with no newline is damage, and every read of the list refuses it: skipping a line would put back on the
  * list an item the owner took off. Two rows naming the same item are not damage: applying a removal twice removes
- * nothing more.
+ * nothing more. A last line with no newline is a removal cut off mid-write, which never took; the refusal names the
+ * file and that repair, deleting the unfinished line.
+ *
+ * ## A removed request is never added again
+ *
+ * An add retried with the request id of an item a row names is refused as removed and writes nothing, so a writer
+ * retrying after the item was taken off never puts it back under a new number.
+ *
+ * ## Residue: the journal only grows
+ *
+ * Every read parses the whole journal, and nothing shrinks it: a row is the record of a removal and the reason a retried
+ * add stays refused, so dropping one would forget both. It grows by one line per removal a person or a session asks for,
+ * about three hundred bytes each.
  *
  * Pure: no I/O.
  */
@@ -31,6 +43,7 @@ import { z } from "zod";
 import { err, ok, type Result } from "#lib/result.js";
 import { safeJsonParse, safeJsonStringify } from "#lib/safeJson.js";
 
+import { CONSOLE_CHILD_ENV } from "../builtCli/consoleRebuildWait.js";
 import { grantSessionId } from "../hatch/grantSession.js";
 import {
   OWNER_ORIGIN,
@@ -43,8 +56,9 @@ import {
 import { type RunningListError, RunningListErrors } from "./runningListErrors.js";
 
 /**
- * Who removed an item: the console's route, a visible Claude Code or Codex session, or a terminal with neither. Never
- * the owner by name, since no caller can prove it is; recorded for the journal, and nothing branches on it.
+ * Who removed an item, as the process observed it: the console, a visible Claude Code or Codex session, or a terminal
+ * with neither. Attributable, never authenticated, and never the owner by name, since no process can prove it is;
+ * recorded for the journal, and nothing branches on it.
  */
 export type RunningListRemover =
   { readonly kind: "console" } | { readonly kind: "session"; readonly session: string } | { readonly kind: "terminal" };
@@ -77,21 +91,20 @@ const removalSchema = z.strictObject({
 });
 
 /**
- * Who is removing, read from what the process can observe: the route's own `--console` flag, else the visible session
- * the environment names, else a terminal. Each is a record, never a permission: an owner item is refused for all three.
+ * Who is removing, as the process observed it in its own environment: the marker the console sets on every child it
+ * launches (`site/lib/launcherQuiet.ts`), else the visible session the environment names, else a terminal. No flag or
+ * argument chooses it. It is attributable, never authenticated — whoever starts a process sets its environment — so it
+ * is a record and never a permission: an owner item is refused for all three.
  *
- * @param viaConsole whether the console's route ran the verb
- * @param env the environment the session id is read from
+ * @param env the environment the console marker and the session id are read from
  * @returns the remover the row records
  */
 export function runningListRemoverOf({
-  viaConsole,
   env,
 }: {
-  viaConsole: boolean;
   env: Readonly<Record<string, string | undefined>>;
 }): RunningListRemover {
-  if (viaConsole) {
+  if (env[CONSOLE_CHILD_ENV] === "1") {
     return { kind: "console" };
   }
   const session = grantSessionId({ env });
@@ -234,6 +247,24 @@ export function runningListRemovalOf({
     );
   }
   return ok(removal);
+}
+
+/**
+ * The removal a retried add's request id names: a row whose item carried that id. Any row counts, history included,
+ * since a request id names one request and the item it put on the list was taken off.
+ *
+ * @param id the draft's request id
+ * @param removals every row the journal holds
+ * @returns the newest such row, or `undefined` when no removal names the id
+ */
+export function removalOfRequest({
+  id,
+  removals,
+}: {
+  id: string;
+  removals: readonly RunningListRemoval[];
+}): RunningListRemoval | undefined {
+  return removals.findLast((removal) => removal.item.id === id);
 }
 
 /** One item as its canonical line, so two items compare equal exactly when every field does. */

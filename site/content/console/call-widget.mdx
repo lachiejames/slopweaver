@@ -463,8 +463,9 @@ a plain-text field gets the mrkdwn — and yours and the fleet's copy exactly as
 once the clipboard took it. Type into the list's own box to add your own, which the voice and the supervisor both read
 (`running_list`, `slopweaver talk list`); a fleet session adds with `slopweaver talk list-add --origin fleet`. A voice
 or fleet item has a small ✕ beside its time that removes it (`slopweaver talk list-remove --seq <n>`, recorded in
-`talk/running-list-removals.jsonl`), leaving a gap until the next add; your own items have none and are never removed,
-and a number is never given twice. A dot on
+`talk/running-list-removals.jsonl`), so the list shows one fewer until a later add; your own items have none and are
+never removed, a number is never given twice, and an add retried for a removed item is refused rather than put back.
+A dot on
 the list's button — and on the orb while the card is not up — says the voice or the fleet left something you have not
 opened the list on since; your own adds never light it (`site/lib/runningList.ts`).
 

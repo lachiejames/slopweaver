@@ -5,14 +5,15 @@
  *
  * The owner wants a place where each side can put things for the other to look at, separate from the conversation but
  * visible to both; items survive hanging up. So the list shows the newest {@link RUNNING_LIST_KEPT} and nothing else:
- * ten is the most it shows and what it holds once ten have been added, and an append past ten pushes the oldest off.
- * An item the voice or the fleet put there can be removed (`talk list-remove`), which leaves a gap until the next
- * add; the owner's own items are never removed, and there is no edit or clear. A number is never given twice, a
- * removed item's included.
+ * ten is the most it shows, and an append onto ten pushes the oldest off. An item the voice or the fleet put there can
+ * be removed (`talk list-remove`), and the list then shows one fewer; a removal is never refilled from older items, so
+ * only later adds bring it back up to ten. The owner's own items are never removed, and there is no edit or clear. A
+ * number is never given twice, a removed item's included.
  *
  * An item's `id` is the writer's request id. A retry carrying an id the list still holds is the same append, answered
- * with the stored item and no write; an id whose item has already rolled off is a new append. A retry comes seconds
- * after its first try, so ten other appends landing in between is not a case worth an id archive.
+ * with the stored item and no write; an id a removal names is refused as removed (`./runningListRemovals.ts`); an id
+ * whose item has already rolled off is a new append. A retry comes seconds after its first try, so ten other appends
+ * landing in between is not a case worth an id archive.
  *
  * Pure: no I/O.
  */

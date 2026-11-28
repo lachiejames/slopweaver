@@ -55,18 +55,18 @@ export function runningListRemovable({
 }
 
 /**
- * The argv one removal from the console runs `talk list-remove` with; `--console` is what the journal row records
- * as who removed it.
+ * The argv one removal from the console runs `talk list-remove` with. No argument says who removed it: the verb reads
+ * the console's child marker `spawnVerb` sets (`./launcherQuiet.ts`), which the journal row records as the console.
  *
  * @returns the argv after `slopweaver`
  */
 export function runningListRemoveArgv({ seq }: { seq: number }): readonly string[] {
-  return ["talk", "list-remove", "--seq", String(seq), "--console", "--json"];
+  return ["talk", "list-remove", "--seq", String(seq), "--json"];
 }
 
 /**
- * The item `talk list-remove --console --json` printed it removed, or `undefined` for anything else: the whole
- * receipt read, a voice or fleet item, removed by the console.
+ * The item `talk list-remove --json` printed it removed, or `undefined` for anything else: the whole receipt read, a
+ * voice or fleet item, the remover the console's child observed itself to be.
  *
  * @param value the parsed stdout, `{ removal: { item, removedAtIso, removedBy }, journalPath }`
  * @returns the removed item

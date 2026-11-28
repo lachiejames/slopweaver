@@ -10,6 +10,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { CONSOLE_CHILD_ENV } from "../../../../../builtCli/consoleRebuildWait.js";
 import { parseListArgs, parseListRemoveArgs } from "../../../../../cli/commands/talk/listArgs.js";
 import {
   runningListLines,
@@ -126,14 +127,9 @@ describe("parseListArgs", () => {
 });
 
 describe("parseListRemoveArgs", () => {
-  it("takes the number and the console flag, the flag off when absent", () => {
-    expect(unwrap(parseListRemoveArgs({ rest: ["--seq", "12", "--console"] }))).toEqual({
-      home: undefined,
-      json: false,
-      seq: 12,
-      viaConsole: true,
-    });
-    expect(unwrap(parseListRemoveArgs({ rest: ["--seq", "1"] })).viaConsole).toBe(false);
+  it("takes the number, and no flag that names who removes", () => {
+    expect(unwrap(parseListRemoveArgs({ rest: ["--seq", "12"] }))).toEqual({ home: undefined, json: false, seq: 12 });
+    expect(unwrapErr(parseListRemoveArgs({ rest: ["--seq", "12", "--console"] }))).toEqual(["unknown flag: --console"]);
   });
 
   it("refuses a missing number, and one that is zero, padded, fractional, words or past a safe number", () => {
@@ -177,11 +173,27 @@ describe("runTalkListRemove", () => {
     ]);
   });
 
-  it("removes the voice's item, and a fresh read no longer holds it", () => {
+  it("removes the voice's item, recording the console a console child observes itself to be", () => {
     const dir = seeded();
-    expect(runTalkListRemove([...REMOVE, "--seq", "2", "--console", "--json", "--home", dir])).toBe(EXIT_OK);
+    const before = process.env[CONSOLE_CHILD_ENV];
+    process.env[CONSOLE_CHILD_ENV] = "1";
+    try {
+      expect(runTalkListRemove([...REMOVE, "--seq", "2", "--json", "--home", dir])).toBe(EXIT_OK);
+    } finally {
+      if (before === undefined) {
+        delete process.env[CONSOLE_CHILD_ENV];
+      } else {
+        process.env[CONSOLE_CHILD_ENV] = before;
+      }
+    }
     expect(unwrap(readRunningList({ home: dir })).items.map((item) => item.seq)).toEqual([1]);
     expect(unwrap(readRunningListRemovals({ home: dir })).map((row) => row.removedBy)).toEqual([{ kind: "console" }]);
+  });
+
+  it("refuses a --console flag as a usage error, removing nothing", () => {
+    const dir = seeded();
+    expect(runTalkListRemove([...REMOVE, "--seq", "2", "--console", "--home", dir])).toBe(EXIT_USAGE);
+    expect(unwrap(readRunningList({ home: dir })).items.map((item) => item.seq)).toEqual([2, 1]);
   });
 
   it("fails on the owner's item and on a number the list does not hold, removing nothing", () => {
@@ -201,7 +213,7 @@ describe("the usage lines", () => {
       ["--origin", "--from", "--label", "--id", "--home", "--json"].filter(
         (flag) => !TALK_LIST_ADD_USAGE.includes(flag),
       ),
-      ["--seq", "--console", "--home", "--json"].filter((flag) => !TALK_LIST_REMOVE_USAGE.includes(flag)),
+      ["--seq", "--home", "--json"].filter((flag) => !TALK_LIST_REMOVE_USAGE.includes(flag)),
     ]).toEqual([[], [], []]);
   });
 });
@@ -217,6 +229,7 @@ describe("RunningListErrors", () => {
       RunningListErrors.ownerItemProtected({ seq: 1 }),
       RunningListErrors.seqInvalid({ given: undefined }),
       RunningListErrors.seqInvalid({ given: "0" }),
+      RunningListErrors.itemRemoved({ id: "req-9", seq: 4 }),
     ]).toEqual([
       { code: "INPUT_INVALID", field: "text", message: "the running list will not hold this text: it is empty" },
       {
@@ -249,6 +262,12 @@ describe("RunningListErrors", () => {
         code: "SEQ_INVALID",
         given: "0",
         message: "a removal names its item by its number, a whole number from 1, and 0 is not one",
+      },
+      {
+        code: "ITEM_REMOVED",
+        id: "req-9",
+        message: "request req-9 was #4 on the running list and has been removed, so it is not added again",
+        seq: 4,
       },
     ]);
   });

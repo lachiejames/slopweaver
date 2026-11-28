@@ -9,7 +9,7 @@
  * its append, so two writers — the console route and a fleet session's verb, say — never number two items the same,
  * drop one another's item, or remove an item another writer is putting back.
  */
-import { mkdirSync, readFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { appendLines } from "#lib/appendSeparator.js";
@@ -36,6 +36,7 @@ import {
   type RunningListRemoval,
   type RunningListRemover,
   removableRunningListItem,
+  removalOfRequest,
   runningListRemovalLine,
   runningListRemovalOf,
   runningListRemovalProblem,
@@ -132,7 +133,14 @@ export function readRunningListRemovals({
     return err(damage);
   }
   if (last !== "") {
-    return err(RunningListErrors.removalsUnreadable({ path, why: "its last line has no newline" }));
+    return err(
+      RunningListErrors.removalsUnreadable({
+        path,
+        why:
+          "its last line has no newline, so a removal was cut off mid-write and did not take; delete that unfinished " +
+          "last line to repair it, and remove the item again if the list still shows it",
+      }),
+    );
   }
   return ok(rows);
 }
@@ -146,6 +154,18 @@ export function readRunningListRemovals({
  * @returns the list, or why it could not be read
  */
 export function readRunningList({ home }: { home: string }): Result<RunningListDocument, RunningListError> {
+  return readListAndRemovals({ home }).map(({ document }) => document);
+}
+
+/** The list as every reader sees it, and the journal rows it was read through. */
+function readListAndRemovals({
+  home,
+}: {
+  home: string;
+}): Result<
+  { readonly document: RunningListDocument; readonly removals: readonly RunningListRemoval[] },
+  RunningListError
+> {
   const stored = readStoredRunningList({ home });
   if (stored.isErr()) {
     return err(stored.error);
@@ -154,7 +174,10 @@ export function readRunningList({ home }: { home: string }): Result<RunningListD
   if (removals.isErr()) {
     return err(removals.error);
   }
-  return ok(withoutRemovedItems({ document: stored.value, removals: removals.value }));
+  return ok({
+    document: withoutRemovedItems({ document: stored.value, removals: removals.value }),
+    removals: removals.value,
+  });
 }
 
 /**
@@ -200,8 +223,8 @@ function underListLock<T>({
 
 /**
  * Add one draft to the list under its lock: a retry of an id the list still holds answers with that item and writes
- * nothing; otherwise the item goes on top, the oldest past ten falls off, and the file is replaced atomically, without
- * any item a removal row names.
+ * nothing, and an id a removal row names is refused as removed and writes nothing; otherwise the item goes on top, the
+ * oldest past ten falls off, and the file is replaced atomically, without any item a removal row names.
  *
  * @param draft a draft `runningListDraftOf` accepted
  * @param nowIso the instant the list takes it, read inside the lock
@@ -228,11 +251,15 @@ export function appendRunningList({
     startOf,
     waitMs,
     write: () => {
-      const read = readRunningList({ home });
+      const read = readListAndRemovals({ home });
       if (read.isErr()) {
         return err(read.error);
       }
-      const next = withRunningListItem({ atIso: nowIso(), document: read.value, draft });
+      const removed = removalOfRequest({ id: draft.id, removals: read.value.removals });
+      if (removed !== undefined) {
+        return err(RunningListErrors.itemRemoved({ id: draft.id, seq: removed.item.seq }));
+      }
+      const next = withRunningListItem({ atIso: nowIso(), document: read.value.document, draft });
       if (next.appended) {
         writeFileAtomic({
           contents: `${safeJsonStringify({ label: "the running list", space: 2, value: next.document })}\n`,
@@ -291,6 +318,15 @@ export function removeFromRunningList({
       const problem = runningListRemovalProblem({ removal });
       if (problem !== undefined) {
         return err(RunningListErrors.removalsUnreadable({ path: journalPath, why: problem }));
+      }
+      // The append's mode applies only when it creates the file, so a journal already there is brought back to it first;
+      // the read above refused a journal that is a link, so this never reaches another file.
+      try {
+        chmodSync(journalPath, FILE_MODE);
+      } catch (cause: unknown) {
+        if (!isAbsentError({ error: cause, path: journalPath })) {
+          return err(RunningListErrors.storeIo({ cause, path: journalPath }));
+        }
       }
       try {
         appendLines({

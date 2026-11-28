@@ -219,7 +219,6 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
   },
   // `--seq` is required, so every fragment carries it.
   "talk list-remove": {
-    "--console": ["--seq", "4", "--console"],
     "--home": ["--seq", "4", "--home", "/tmp/a-home"],
     "--json": ["--seq", "4", "--json"],
     "--seq": ["--seq", "4"],

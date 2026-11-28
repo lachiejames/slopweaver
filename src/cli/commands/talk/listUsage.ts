@@ -15,7 +15,8 @@ export const TALK_LIST_ADD_USAGE = [
 
 /** The usage `talk list-remove` prints. */
 export const TALK_LIST_REMOVE_USAGE = [
-  "usage: slopweaver talk list-remove --seq <n> [--console] [--home <dir>] [--json]",
+  "usage: slopweaver talk list-remove --seq <n> [--home <dir>] [--json]",
   "       removes #<n>, an item the voice or the fleet put there, journalled; the owner's own items are never removed;",
-  "       --console is the console route's, so the journal row says the console ran it",
+  "       the row records the remover the process observed (the console, a visible session, else a terminal),",
+  "       attributable and never authenticated, and never a permission",
 ].join("\n");

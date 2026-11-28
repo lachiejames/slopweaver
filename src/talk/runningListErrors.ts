@@ -72,6 +72,16 @@ export interface OwnerItemProtectedError {
   readonly seq: number;
 }
 
+/** An add carried the request id of an item a removal took off, so it is not put back under a new number. */
+export interface ItemRemovedError {
+  readonly code: "ITEM_REMOVED";
+  readonly message: string;
+  /** The request id the add carried. */
+  readonly id: string;
+  /** The number the removed item had. */
+  readonly seq: number;
+}
+
 /**
  * The removals journal exists and did not decode. Every read refuses it rather than skipping a line, since a removal
  * read as absent would put an item the owner took off back on the list.
@@ -92,6 +102,7 @@ export type RunningListError =
   | SeqInvalidError
   | ItemNotHeldError
   | OwnerItemProtectedError
+  | ItemRemovedError
   | RemovalsUnreadableError;
 
 /** The last trunk commit that still carries `slopweaver home respell`, the verb that rewrote the retired spelling. */
@@ -103,6 +114,12 @@ export const RunningListErrors = {
     code: "INPUT_INVALID",
     field,
     message: `the running list will not hold this ${field}: ${why}`,
+  }),
+  itemRemoved: ({ id, seq }: { id: string; seq: number }): ItemRemovedError => ({
+    code: "ITEM_REMOVED",
+    id,
+    message: `request ${id} was #${String(seq)} on the running list and has been removed, so it is not added again`,
+    seq,
   }),
   itemNotHeld: ({ seq }: { seq: number }): ItemNotHeldError => ({
     code: "ITEM_NOT_HELD",

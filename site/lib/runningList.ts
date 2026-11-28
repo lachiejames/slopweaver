@@ -2,8 +2,8 @@
  * The running list as the console reads and writes it: what the owner, the voice and the fleet leave for each other, newest
  * ten, kept across calls and restarts. It is always available and separate from the transcript: all three can add to
  * it, ten is the most it shows, each item carries a copy icon, and a dot marks what the voice or the fleet added until
- * the owner opens it. An item the voice or the fleet put there carries a remove control too, and removing one leaves a
- * gap until the next add; the owner's own items are never removed.
+ * the owner opens it. An item the voice or the fleet put there carries a remove control too, and removing one shows one
+ * fewer until a later add, never refilled from older items; the owner's own items are never removed.
  *
  * The list lives in `$SLOPWEAVER_HOME/talk/running-list.json`, and only the CLI touches it (`src/talk/runningList.ts`):
  * the console runs `slopweaver talk list --json`, `talk list-add` and `talk list-remove` (`app/api/talk/list/route.ts`),

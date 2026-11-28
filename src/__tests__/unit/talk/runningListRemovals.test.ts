@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { CONSOLE_CHILD_ENV } from "../../../builtCli/consoleRebuildWait.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
 import { CLAUDE_CODE_SESSION_ID_ENV, CODEX_THREAD_ID_ENV } from "../../../supervisor/session.js";
 import {
@@ -17,6 +18,7 @@ import { RunningListErrors } from "../../../talk/runningListErrors.js";
 import {
   type RunningListRemoval,
   removableRunningListItem,
+  removalOfRequest,
   runningListRemovalLine,
   runningListRemovalOf,
   runningListRemovalProblem,
@@ -181,7 +183,7 @@ describe("withoutRemovedItems", () => {
     expect(withoutRemovedItems({ document, removals: [] })).toBe(document);
   });
 
-  it("lets an add after a removal reuse the removed id under a new number", () => {
+  it("would let an add after a removal reuse the removed id under a new number, which is why the store asks first", () => {
     const after = withoutRemovedItems({ document: mixedList(), removals: [voiceRemoval()] });
     const again = withRunningListItem({
       atIso: AT,
@@ -192,24 +194,43 @@ describe("withoutRemovedItems", () => {
   });
 });
 
+describe("removalOfRequest", () => {
+  it("finds the newest row whose item carried the request id", () => {
+    const first = voiceRemoval();
+    const second = { ...voiceRemoval(), removedAtIso: "2026-10-12T11:00:00.000Z" };
+    expect(removalOfRequest({ id: "v", removals: [first, second] })).toEqual(second);
+  });
+
+  it("finds none for an id no row names, and none in an empty journal", () => {
+    expect([
+      removalOfRequest({ id: "f", removals: [voiceRemoval()] }),
+      removalOfRequest({ id: "v", removals: [] }),
+    ]).toEqual([undefined, undefined]);
+  });
+});
+
 describe("runningListRemoverOf", () => {
-  it("names the console for the route's flag, whatever session the environment names", () => {
-    expect(runningListRemoverOf({ env: { [CLAUDE_CODE_SESSION_ID_ENV]: "s-1" }, viaConsole: true })).toEqual({
+  it("names the console for the console's child marker, whatever session the environment names", () => {
+    expect(runningListRemoverOf({ env: { [CLAUDE_CODE_SESSION_ID_ENV]: "s-1", [CONSOLE_CHILD_ENV]: "1" } })).toEqual({
       kind: "console",
     });
   });
 
+  it("reads a marker other than 1 as no console, so the session or a terminal is named", () => {
+    expect([
+      runningListRemoverOf({ env: { [CLAUDE_CODE_SESSION_ID_ENV]: "s-1", [CONSOLE_CHILD_ENV]: "" } }),
+      runningListRemoverOf({ env: { [CONSOLE_CHILD_ENV]: "true" } }),
+    ]).toEqual([{ kind: "session", session: "s-1" }, { kind: "terminal" }]);
+  });
+
   it("names the visible session, else a terminal, including when two hosts' ids are both set", () => {
-    expect(runningListRemoverOf({ env: { [CLAUDE_CODE_SESSION_ID_ENV]: "s-1" }, viaConsole: false })).toEqual({
+    expect(runningListRemoverOf({ env: { [CLAUDE_CODE_SESSION_ID_ENV]: "s-1" } })).toEqual({
       kind: "session",
       session: "s-1",
     });
-    expect(runningListRemoverOf({ env: {}, viaConsole: false })).toEqual({ kind: "terminal" });
+    expect(runningListRemoverOf({ env: {} })).toEqual({ kind: "terminal" });
     expect(
-      runningListRemoverOf({
-        env: { [CLAUDE_CODE_SESSION_ID_ENV]: "s-1", [CODEX_THREAD_ID_ENV]: "t-1" },
-        viaConsole: false,
-      }),
+      runningListRemoverOf({ env: { [CLAUDE_CODE_SESSION_ID_ENV]: "s-1", [CODEX_THREAD_ID_ENV]: "t-1" } }),
     ).toEqual({ kind: "terminal" });
   });
 });
