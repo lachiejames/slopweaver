@@ -13,9 +13,10 @@
  *
  * ## A row matches the WHOLE item, never its number alone
  *
- * A list file recreated under the same home numbers again from 1, so a row naming `#3` alone would hide the new list's
- * unrelated `#3`. A row applies only to an item equal to the one it recorded, field for field; one that matches nothing
- * stored is history, read and passed over.
+ * A list file lost and recreated holds items the journal has never seen, so a row naming `#3` alone could hide an
+ * unrelated item stored under that number. A row applies only to an item equal to the one it recorded, field for field;
+ * one that matches nothing stored is history, read and passed over. A read also numbers on past every row, so a
+ * recreated list never gives a removed number again.
  *
  * ## Strict, and refused whole
  *
@@ -274,7 +275,8 @@ function itemKey({ item }: { item: RunningListItem }): string {
 
 /**
  * The list a read answers: the stored list with every item a removal row names, whole, taken out. A row matching no
- * stored item is history and changes nothing; `nextSeq` never moves, so a removed number is never given again.
+ * stored item is history and changes nothing. `nextSeq` is the stored one, raised past every number a row names, so a
+ * removed number is never given again, even by a list file lost and recreated beside a journal that outlived it.
  *
  * @param document the list as stored
  * @param removals every row the journal holds
@@ -293,7 +295,7 @@ export function withoutRemovedItems({
   const removed = new Set(removals.map((removal) => itemKey({ item: removal.item })));
   return {
     items: document.items.filter((item) => !removed.has(itemKey({ item }))),
-    nextSeq: document.nextSeq,
+    nextSeq: Math.max(document.nextSeq, ...removals.map((removal) => removal.item.seq + 1)),
     version: 1,
   };
 }

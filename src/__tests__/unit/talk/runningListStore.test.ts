@@ -133,6 +133,17 @@ describe("running list store", () => {
     ).toBe("ITEM_REMOVED");
   });
 
+  it("never gives a removed number again when the list file is lost and the journal outlives it", () => {
+    appendRunningList({ draft: { id: "old", origin: "voice", text: "t" }, home, nowIso: () => AT });
+    unwrap(removeFromRunningList({ home, nowIso: () => REMOVED_AT, removedBy: { kind: "terminal" }, seq: 1 }));
+    rmSync(stateHomePaths({ home }).talkRunningListJson);
+    expect(unwrap(readRunningList({ home }))).toEqual({ items: [], nextSeq: 2, version: 1 });
+    const next = unwrap(
+      appendRunningList({ draft: { id: "new", origin: "voice", text: "t" }, home, nowIso: () => AT }),
+    );
+    expect([next.appended, next.item.seq]).toEqual([true, 2]);
+  });
+
   it("brings a journal already there back to 0600 on the next removal", () => {
     for (const id of ["v", "w"]) {
       appendRunningList({ draft: { id, origin: "voice", text: id }, home, nowIso: () => AT });

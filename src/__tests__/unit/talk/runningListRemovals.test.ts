@@ -177,6 +177,15 @@ describe("withoutRemovedItems", () => {
     expect(withoutRemovedItems({ document, removals: [stale] }).items.map((item) => item.seq)).toEqual([3, 2, 1]);
   });
 
+  it("numbers a list recreated empty past every number a row names, never giving a removed one again", () => {
+    const fleet: RunningListRemoval = { ...voiceRemoval(), item: itemAt({ document: mixedList(), seq: 3 }) };
+    const after = withoutRemovedItems({ document: EMPTY_RUNNING_LIST, removals: [fleet, voiceRemoval()] });
+    expect(after).toEqual({ items: [], nextSeq: 4, version: 1 });
+    expect(
+      withRunningListItem({ atIso: AT, document: after, draft: { id: "n", origin: "voice", text: "t" } }).item.seq,
+    ).toBe(4);
+  });
+
   it("removes nothing more for a row given twice, and answers an empty journal with the list unchanged", () => {
     const document = mixedList();
     expect(withoutRemovedItems({ document, removals: [voiceRemoval(), voiceRemoval()] }).items).toHaveLength(2);
