@@ -1,6 +1,6 @@
 /**
- * `talk list`'s verb shell and its human reading: who an item is from, the lines printed, and the exits a list
- * that is missing, broken or asked for wrongly gives. The list's own rules are `src/talk/runningList.ts`'s and the
+ * `talk list`'s and `talk list-remove`'s verb shells and the list's human reading: who an item is from, the lines
+ * printed, and the exits a list that is missing, broken or asked for wrongly gives. The list's own rules are `src/talk/runningList.ts`'s and the
  * store's are `runningListStore.ts`'s, each tested beside it; `list-add` reads stdin, so its shell is driven from
  * the subprocess lane rather than here.
  */
@@ -10,12 +10,22 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { parseListArgs } from "../../../../../cli/commands/talk/listArgs.js";
-import { runningListLines, runningListWho, runTalkList } from "../../../../../cli/commands/talk/listRun.js";
-import { TALK_LIST_ADD_USAGE, TALK_LIST_USAGE } from "../../../../../cli/commands/talk/listUsage.js";
+import { parseListArgs, parseListRemoveArgs } from "../../../../../cli/commands/talk/listArgs.js";
+import {
+  runningListLines,
+  runningListWho,
+  runTalkList,
+  runTalkListRemove,
+} from "../../../../../cli/commands/talk/listRun.js";
+import {
+  TALK_LIST_ADD_USAGE,
+  TALK_LIST_REMOVE_USAGE,
+  TALK_LIST_USAGE,
+} from "../../../../../cli/commands/talk/listUsage.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
 import { RunningListErrors } from "../../../../../talk/runningListErrors.js";
+import { appendRunningList, readRunningList, readRunningListRemovals } from "../../../../../talk/runningListStore.js";
 
 /** The argv a verb sees before its own flags. */
 const PREFIX = ["node", "slopweaver", "talk", "list"] as const;
@@ -115,6 +125,75 @@ describe("parseListArgs", () => {
   });
 });
 
+describe("parseListRemoveArgs", () => {
+  it("takes the number and the console flag, the flag off when absent", () => {
+    expect(unwrap(parseListRemoveArgs({ rest: ["--seq", "12", "--console"] }))).toEqual({
+      home: undefined,
+      json: false,
+      seq: 12,
+      viaConsole: true,
+    });
+    expect(unwrap(parseListRemoveArgs({ rest: ["--seq", "1"] })).viaConsole).toBe(false);
+  });
+
+  it("refuses a missing number, and one that is zero, padded, fractional, words or past a safe number", () => {
+    expect([
+      unwrapErr(parseListRemoveArgs({ rest: [] })),
+      unwrapErr(parseListRemoveArgs({ rest: ["--seq", "0"] })),
+      unwrapErr(parseListRemoveArgs({ rest: ["--seq", "04"] })),
+      unwrapErr(parseListRemoveArgs({ rest: ["--seq", "1.5"] })),
+      unwrapErr(parseListRemoveArgs({ rest: ["--seq", "four"] })),
+      unwrapErr(parseListRemoveArgs({ rest: ["--seq", "9007199254740992"] })),
+    ]).toEqual([
+      [RunningListErrors.seqInvalid({ given: undefined }).message],
+      [RunningListErrors.seqInvalid({ given: "0" }).message],
+      [RunningListErrors.seqInvalid({ given: "04" }).message],
+      [RunningListErrors.seqInvalid({ given: "1.5" }).message],
+      [RunningListErrors.seqInvalid({ given: "four" }).message],
+      [RunningListErrors.seqInvalid({ given: "9007199254740992" }).message],
+    ]);
+  });
+});
+
+describe("runTalkListRemove", () => {
+  const REMOVE = ["node", "slopweaver", "talk", "list-remove"] as const;
+
+  /** A home holding the owner's item as #1 and the voice's as #2. */
+  function seeded(): string {
+    const dir = home();
+    for (const draft of [
+      { id: "o", origin: "owner", text: "mine" },
+      { id: "v", origin: "voice", text: "*on it*" },
+    ] as const) {
+      unwrap(appendRunningList({ draft, home: dir, nowIso: () => "2026-10-12T09:00:00.000Z" }));
+    }
+    return dir;
+  }
+
+  it("prints its usage for --help, and refuses a missing number as a usage error", () => {
+    expect([runTalkListRemove([...REMOVE, "--help"]), runTalkListRemove([...REMOVE, "--home", home()])]).toEqual([
+      EXIT_OK,
+      EXIT_USAGE,
+    ]);
+  });
+
+  it("removes the voice's item, and a fresh read no longer holds it", () => {
+    const dir = seeded();
+    expect(runTalkListRemove([...REMOVE, "--seq", "2", "--console", "--json", "--home", dir])).toBe(EXIT_OK);
+    expect(unwrap(readRunningList({ home: dir })).items.map((item) => item.seq)).toEqual([1]);
+    expect(unwrap(readRunningListRemovals({ home: dir })).map((row) => row.removedBy)).toEqual([{ kind: "console" }]);
+  });
+
+  it("fails on the owner's item and on a number the list does not hold, removing nothing", () => {
+    const dir = seeded();
+    expect([
+      runTalkListRemove([...REMOVE, "--seq", "1", "--home", dir]),
+      runTalkListRemove([...REMOVE, "--seq", "7", "--home", dir]),
+    ]).toEqual([EXIT_ERROR, EXIT_ERROR]);
+    expect(unwrap(readRunningList({ home: dir })).items.map((item) => item.seq)).toEqual([2, 1]);
+  });
+});
+
 describe("the usage lines", () => {
   it("name every flag each verb takes", () => {
     expect([
@@ -122,7 +201,8 @@ describe("the usage lines", () => {
       ["--origin", "--from", "--label", "--id", "--home", "--json"].filter(
         (flag) => !TALK_LIST_ADD_USAGE.includes(flag),
       ),
-    ]).toEqual([[], []]);
+      ["--seq", "--console", "--home", "--json"].filter((flag) => !TALK_LIST_REMOVE_USAGE.includes(flag)),
+    ]).toEqual([[], [], []]);
   });
 });
 
@@ -133,6 +213,10 @@ describe("RunningListErrors", () => {
       RunningListErrors.storeUnreadable({ path: "/h/talk/running-list.json", why: "not an object" }),
       RunningListErrors.storeIo({ cause: new Error("EACCES"), path: "/h/talk" }),
       RunningListErrors.lockHeld({ cause: "timed out", path: "/h/talk/running-list.json.lock" }),
+      RunningListErrors.itemNotHeld({ seq: 7 }),
+      RunningListErrors.ownerItemProtected({ seq: 1 }),
+      RunningListErrors.seqInvalid({ given: undefined }),
+      RunningListErrors.seqInvalid({ given: "0" }),
     ]).toEqual([
       { code: "INPUT_INVALID", field: "text", message: "the running list will not hold this text: it is empty" },
       {
@@ -145,6 +229,26 @@ describe("RunningListErrors", () => {
         code: "LOCK_HELD",
         message: "another writer held the running list's lock — timed out",
         path: "/h/talk/running-list.json.lock",
+      },
+      {
+        code: "ITEM_NOT_HELD",
+        message: "the running list holds no #7 now, so nothing was removed",
+        seq: 7,
+      },
+      {
+        code: "OWNER_ITEM_PROTECTED",
+        message: "#1 is an item the owner put on the list, and only a voice or fleet item is removed, so it stays",
+        seq: 1,
+      },
+      {
+        code: "SEQ_INVALID",
+        given: undefined,
+        message: "a removal names its item by the number talk list prints as #<n>, and none was given",
+      },
+      {
+        code: "SEQ_INVALID",
+        given: "0",
+        message: "a removal names its item by its number, a whole number from 1, and 0 is not one",
       },
     ]);
   });

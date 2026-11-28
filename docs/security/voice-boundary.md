@@ -213,7 +213,9 @@ not prove about the remote side.
 - **The running list is stored here, and the voice can read it.** What you, the voice (`offer_copy`: a draft of your
   words composed for you, a message, review comment or script) and a fleet session put on it is written to
   `$SLOPWEAVER_HOME/talk/running-list.json` (`0600`), newest ten, kept across calls and restarts and sent nowhere by
-  being added (`src/talk/runningListStore.ts`, `slopweaver talk list-add`). It reaches your clipboard only on your
+  being added (`src/talk/runningListStore.ts`, `slopweaver talk list-add`). A voice or fleet item is removed with
+  `talk list-remove`, journalled whole in `talk/running-list-removals.jsonl` (`0600`) and never sent anywhere; the
+  voice has no tool that removes, and your own items are never removed. It reaches your clipboard only on your
   press, and a link in a voice item is drawn as text naming its address on hover, never one a click follows. Its one
   egress is the voice's `running_list` read, which sends the ten to OpenAI as any tool result is sent — through
   `talk list --voice-safe`, which masks credentials in every item, whoever filed it, and withholds one whose text

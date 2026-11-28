@@ -54,7 +54,7 @@ afterEach(() => {
 });
 
 describe("the talk manifest", () => {
-  it("registers exactly the forty-eight verbs this noun ships", () => {
+  it("registers exactly the forty-nine verbs this noun ships", () => {
     expect(Object.keys(talkManifest).toSorted()).toEqual([
       "assessment-due",
       "assessment-record",
@@ -80,6 +80,7 @@ describe("the talk manifest", () => {
       "laps",
       "list",
       "list-add",
+      "list-remove",
       "log",
       "meeting-due",
       "offer",
@@ -136,12 +137,14 @@ describe("the talk manifest", () => {
     ]);
   });
 
-  it("spreads `list` and `list-add` in from their own manifest module, the same entries, only the add writing", () => {
-    expect(Object.keys(talkListManifest)).toEqual(["list", "list-add"]);
+  it("spreads the running list's three verbs in from their own manifest module, the same entries, the read alone not writing", () => {
+    expect(Object.keys(talkListManifest)).toEqual(["list", "list-add", "list-remove"]);
     expect(talkManifest["list"]).toBe(talkListManifest["list"]);
     expect(talkManifest["list-add"]).toBe(talkListManifest["list-add"]);
-    expect([talkListManifest["list"]!.meta.effect, talkListManifest["list-add"]!.meta.effect]).toEqual([
+    expect(talkManifest["list-remove"]).toBe(talkListManifest["list-remove"]);
+    expect(Object.values(talkListManifest).map((entry) => entry.meta.effect)).toEqual([
       "none",
+      "local-state",
       "local-state",
     ]);
   });
@@ -229,6 +232,7 @@ describe("the talk manifest", () => {
       "runTalkLaps",
       "runTalkList",
       "runTalkListAdd",
+      "runTalkListRemove",
       "runTalkLog",
       "runTalkOffer",
       "runTalkPack",

@@ -67,6 +67,8 @@ const SURFACES = [
   { path: "voice/RunningListTray.tsx", plain: "<PlainWhy why={list.failure} />", raw: "list.failure" },
   // The add box's refusal, a caught exception's message or a malformed answer.
   { path: "voice/RunningListTray.tsx", plain: "<PlainWhy why={refusal} />", raw: "refusal" },
+  // An item's refused or unconfirmed removal, the route's sentence or a caught exception's message.
+  { path: "voice/RunningListEntry.tsx", plain: "<PlainWhy why={notRemoved} />", raw: "notRemoved" },
   { path: "voice/MessengerComposerNote.tsx", plain: "<PlainWhy why={note.why} />", raw: "typed.why" },
   { path: "live/Automations.tsx", plain: "<PlainWhy why={rejected.why} />", raw: "rejected.why" },
   { path: "console/UpdateButton.tsx", plain: "<PlainWhy why={last.why} />", raw: "last.why" },
@@ -174,6 +176,7 @@ describe("a failure on any other surface", () => {
       ["console/OrganisationRefusal.tsx", 0, 0, 1],
       ["voice/RunningListTray.tsx", 0, 0, 1],
       ["voice/RunningListTray.tsx", 0, 0, 1],
+      ["voice/RunningListEntry.tsx", 0, 0, 1],
       ["voice/MessengerComposerNote.tsx", 0, 0, 1],
       ["live/Automations.tsx", 0, 0, 1],
       ["console/UpdateButton.tsx", 0, 0, 1],

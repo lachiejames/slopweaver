@@ -491,8 +491,8 @@ export const OPERATIONAL_SEAMS = {
   // exclusively: the thinking model reads it with `file_read`, and nothing here reaches a provider.
   "src/talk/attachmentStore.ts": "local-state",
   // The running list, `$SLOPWEAVER_HOME/talk/running-list.json` (`0600`) under its `0700` directory, rewritten whole
-  // under the call lock. Local state exclusively: the console and the voice read it through `talk list`, and nothing
-  // here reaches a provider.
+  // under the call lock, and its removals journal beside it (`0600`), appended under that same lock. Local state
+  // exclusively: the console and the voice read it through `talk list`, and nothing here reaches a provider.
   "src/talk/runningListStore.ts": "local-state",
   // Restore's exclusive create under `$SLOPWEAVER_HOME` and `store authored-show --out`'s write to a file the
   // operator names. Local files only: the bytes came out of the store, and nothing here reaches a provider.

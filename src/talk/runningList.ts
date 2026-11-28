@@ -1,11 +1,14 @@
 /**
  * The running list — the place beside the conversation where the owner and the fleet leave things for each other, and the
  * pure half of it: what an item is, what the list holds, and what one append does to it. `./runningListStore.ts` is
- * the file it lives in.
+ * the file it lives in, and `./runningListRemovals.ts` which item a removal may take and the journal a removal is.
  *
  * The owner wants a place where each side can put things for the other to look at, separate from the conversation but
- * visible to both; items survive hanging up, and once it holds ten it never again drops below ten items. So the list keeps the newest {@link RUNNING_LIST_KEPT} and
- * nothing else: an append past ten pushes the oldest off, and there is no edit, delete or clear.
+ * visible to both; items survive hanging up. So the list shows the newest {@link RUNNING_LIST_KEPT} and nothing else:
+ * ten is the most it shows and what it holds once ten have been added, and an append past ten pushes the oldest off.
+ * An item the voice or the fleet put there can be removed (`talk list-remove`), which leaves a gap until the next
+ * add; the owner's own items are never removed, and there is no edit or clear. A number is never given twice, a
+ * removed item's included.
  *
  * An item's `id` is the writer's request id. A retry carrying an id the list still holds is the same append, answered
  * with the stored item and no write; an id whose item has already rolled off is a new append. A retry comes seconds
@@ -233,8 +236,8 @@ export function runningListDraftOf({
   });
 }
 
-/** One stored item's shape. */
-const itemSchema = z
+/** One stored item's shape, which a removal row's item is held to as well (`./runningListRemovals.ts`). */
+export const runningListItemSchema = z
   .object({
     atIso: z.iso.datetime(),
     foldLine: z.number().int().optional(),
@@ -250,7 +253,7 @@ const itemSchema = z
 /** The stored document's shape. */
 const documentSchema = z
   .object({
-    items: z.array(itemSchema).max(RUNNING_LIST_KEPT),
+    items: z.array(runningListItemSchema).max(RUNNING_LIST_KEPT),
     nextSeq: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
     version: z.literal(1),
   })
@@ -295,11 +298,13 @@ export function runningListDocumentOf({
 }
 
 /**
- * One schema-checked stored item as a {@link RunningListItem}, an absent optional field left absent.
+ * One schema-checked stored item as a {@link RunningListItem}, its fields in one fixed order and an absent optional
+ * field left absent — the order a removal row's item is written in, so equal items stringify equal.
  *
+ * @param raw an item {@link runningListItemSchema} accepted
  * @returns the item
  */
-function storedItemOf({ raw }: { raw: z.infer<typeof itemSchema> }): RunningListItem {
+export function storedItemOf({ raw }: { raw: z.infer<typeof runningListItemSchema> }): RunningListItem {
   return {
     atIso: raw.atIso,
     id: raw.id,

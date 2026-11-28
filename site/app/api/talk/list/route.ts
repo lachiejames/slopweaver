@@ -11,6 +11,13 @@ import {
   runningListSnapshotOf,
 } from "../../../../lib/runningList";
 import { notifyRunningListChanged } from "../../../../lib/runningListNotify";
+import {
+  type RunningListRemoveResult,
+  runningListRemovable,
+  runningListRemovalReceiptOf,
+  runningListRemoveArgv,
+  runningListRemoveOf,
+} from "../../../../lib/runningListRemove";
 import { spawnVerb } from "../../../../lib/spawnVerb";
 
 /** Never prerendered: the list is read, and written, now. */
@@ -143,4 +150,88 @@ export async function POST(request: Request): Promise<NextResponse<RunningListAd
     untold = await notifyRunningListChanged({ callId: add.callId });
   }
   return NextResponse.json({ outcome: "added", receipt, untold }, { headers });
+}
+
+/** The largest body a removal may carry: `{ "seq": <n> }` with room to spare. */
+const REMOVE_BODY_MAX_BYTES = 256;
+
+/**
+ * Remove one voice or fleet item from the running list, from the tray's remove control. The owner's own items are
+ * never removed: the list is read FRESH here, never from the shared answer, and an owner item is refused before any
+ * child runs; the verb then decides again under the list's lock and journals the removal as the console's.
+ *
+ * @param request the removal, whose JSON body is `{ seq }`
+ * @returns the removed item, or why it was not removed
+ */
+export async function DELETE(request: Request): Promise<NextResponse<RunningListRemoveResult>> {
+  const headers = { "cache-control": "no-store" };
+  const refused = refuseUnlessConsolePress({ request });
+  if (refused !== undefined) {
+    return NextResponse.json({ outcome: "refused", why: refused }, { headers, status: 403 });
+  }
+  const raw = await request.text();
+  if (raw.length > REMOVE_BODY_MAX_BYTES) {
+    return NextResponse.json(
+      { outcome: "refused", why: `the removal is ${String(raw.length)} bytes, more than one number` },
+      { headers, status: 413 },
+    );
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return NextResponse.json({ outcome: "refused", why: "the body is not JSON" }, { headers, status: 400 });
+  }
+  const asked = runningListRemoveOf({ body });
+  if (asked.kind === "refused") {
+    return NextResponse.json({ outcome: "refused", why: asked.why }, { headers, status: 400 });
+  }
+  const { seq } = asked;
+  const fresh = await readList();
+  if (fresh.outcome === "unread") {
+    return NextResponse.json({ outcome: "refused", why: fresh.why }, { headers, status: 502 });
+  }
+  const removable = runningListRemovable({ seq, snapshot: fresh.snapshot });
+  if (removable === "absent") {
+    return NextResponse.json(
+      { outcome: "refused", why: `the running list holds no #${String(seq)} now` },
+      { headers, status: 404 },
+    );
+  }
+  if (removable === "protected") {
+    return NextResponse.json(
+      { outcome: "refused", why: `#${String(seq)} is your own item, and only a voice or fleet item is removed` },
+      { headers, status: 403 },
+    );
+  }
+  shared = undefined;
+  const ran = await spawnVerb({
+    argv: runningListRemoveArgv({ seq }),
+    timeoutMs: VERB_TIMEOUT_MS,
+    title: "slopweaver talk list-remove",
+  });
+  shared = undefined;
+  if (!ran.ok) {
+    if (ran.exitCode === undefined) {
+      return NextResponse.json({ outcome: "unknown", why: ran.notMeasured }, { headers, status: 504 });
+    }
+    return NextResponse.json({ outcome: "refused", why: ran.notMeasured }, { headers, status: 422 });
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(ran.out);
+  } catch {
+    return NextResponse.json(
+      { outcome: "unknown", why: "talk list-remove printed something other than JSON" },
+      { headers, status: 502 },
+    );
+  }
+  const item = runningListRemovalReceiptOf({ value });
+  if (item === undefined || item.seq !== seq) {
+    return NextResponse.json(
+      { outcome: "unknown", why: "talk list-remove printed a receipt this console does not read" },
+      { headers, status: 502 },
+    );
+  }
+  return NextResponse.json({ item, outcome: "removed" }, { headers });
 }

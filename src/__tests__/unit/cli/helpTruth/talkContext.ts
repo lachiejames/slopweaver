@@ -32,8 +32,10 @@ import {
 import {
   parseListAddArgs,
   parseListArgs,
+  parseListRemoveArgs,
   TALK_LIST_ADD_FLAG_NAMES,
   TALK_LIST_FLAG_NAMES,
+  TALK_LIST_REMOVE_FLAG_NAMES,
 } from "../../../../cli/commands/talk/listArgs.js";
 import { talkPositionalArgsErrorLines } from "../../../../cli/commands/talk/positionalArgsErrors.js";
 import { parseQuarantineArgs, TALK_QUARANTINE_FLAG_NAMES } from "../../../../cli/commands/talk/quarantineArgs.js";
@@ -77,6 +79,7 @@ const guarded: NonNullable<HelpTruthSlice["guarded"]> = {
   "talk slack-send-outcome": TALK_SLACK_SEND_OUTCOME_FLAG_NAMES,
   "talk list": TALK_LIST_FLAG_NAMES,
   "talk list-add": TALK_LIST_ADD_FLAG_NAMES,
+  "talk list-remove": TALK_LIST_REMOVE_FLAG_NAMES,
   "talk restore": TALK_RESTORE_FLAG_NAMES,
 };
 
@@ -214,6 +217,13 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--label": ["--origin", "voice", "--label", "reply to Ari"],
     "--origin": ["--origin", "owner"],
   },
+  // `--seq` is required, so every fragment carries it.
+  "talk list-remove": {
+    "--console": ["--seq", "4", "--console"],
+    "--home": ["--seq", "4", "--home", "/tmp/a-home"],
+    "--json": ["--seq", "4", "--json"],
+    "--seq": ["--seq", "4"],
+  },
   // `--file` and `--name` are required, so every fragment carries both.
   "talk attach": {
     "--file": ["--file", "/tmp/staged/notes.md", "--name", "notes.md"],
@@ -240,6 +250,7 @@ const parsers: NonNullable<HelpTruthSlice["parsers"]> = {
   "talk slack-send-outcome": ({ fragment }) => parseSlackSendOutcomeArgs({ rest: fragment }),
   "talk list": ({ fragment }) => parseListArgs({ rest: fragment }),
   "talk list-add": ({ fragment }) => parseListAddArgs({ rest: fragment }),
+  "talk list-remove": ({ fragment }) => parseListRemoveArgs({ rest: fragment }),
   "talk quarantine": ({ fragment }) => parseQuarantineArgs({ rest: fragment }).mapErr((error) => [error.message]),
   "talk cursor-retire": ({ fragment }) => parseCursorRetireArgs({ rest: fragment }).mapErr((error) => [error.message]),
   "talk cards": ({ fragment }) => parseCardsArgs({ rest: fragment }),

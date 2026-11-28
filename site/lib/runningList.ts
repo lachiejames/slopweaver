@@ -1,13 +1,15 @@
 /**
  * The running list as the console reads and writes it: what the owner, the voice and the fleet leave for each other, newest
  * ten, kept across calls and restarts. It is always available and separate from the transcript: all three can add to
- * it, it holds ten items, each carries a copy icon, and a dot marks what the voice or the fleet added until the owner
- * opens it.
+ * it, ten is the most it shows, each item carries a copy icon, and a dot marks what the voice or the fleet added until
+ * the owner opens it. An item the voice or the fleet put there carries a remove control too, and removing one leaves a
+ * gap until the next add; the owner's own items are never removed.
  *
  * The list lives in `$SLOPWEAVER_HOME/talk/running-list.json`, and only the CLI touches it (`src/talk/runningList.ts`):
- * the console runs `slopweaver talk list --json` and `talk list-add` (`app/api/talk/list/route.ts`), since `site/`
- * never imports `src/` and the state home has one path derivation. So this module is the wire: the snapshot, the
- * append receipt and the route's two answers decoded strictly, the POST body read, and the argv each verb runs with.
+ * the console runs `slopweaver talk list --json`, `talk list-add` and `talk list-remove` (`app/api/talk/list/route.ts`),
+ * since `site/` never imports `src/` and the state home has one path derivation. So this module is the wire: the
+ * snapshot, the append receipt and the route's read and add answers decoded strictly, the POST body read, and the
+ * argv each verb runs with; a removal's half of the wire is `./runningListRemove.ts`.
  * Who an item is from in words, the unread count, and the order and follow rule it is drawn by are
  * `./runningListDraw.ts`'s. Pure.
  */
@@ -61,21 +63,34 @@ export const RUNNING_LIST_LABEL_MAX = 80;
 /** The longest request id one add carries, in Unicode code points — the store's own cap. */
 const ID_MAX = 256;
 
-/** An object off the wire, its fields still unread. */
-function isRecord(value: unknown): value is Record<string, unknown> {
+/**
+ * An object off the wire, its fields still unread.
+ *
+ * @returns whether the value is a plain object, never an array or `null`
+ */
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** The fields one item may carry, as `talk list --json` prints it. */
 const ITEM_KEYS: readonly string[] = ["seq", "id", "atIso", "origin", "from", "label", "text", "foldLine"];
 
-/** Whether a record carries no field outside the ones its arm sends. */
-function onlyKeys({ record, keys }: { record: Record<string, unknown>; keys: readonly string[] }): boolean {
+/**
+ * Whether a record carries no field outside the ones its arm sends.
+ *
+ * @param keys every field the arm may carry
+ * @returns whether the record holds no other
+ */
+export function onlyKeys({ record, keys }: { record: Record<string, unknown>; keys: readonly string[] }): boolean {
   return Object.keys(record).every((key) => keys.includes(key));
 }
 
-/** A positive whole number a sequence can be. */
-function isSeq(value: unknown): value is number {
+/**
+ * A positive whole number a sequence can be.
+ *
+ * @returns whether the value is a safe whole number from 1
+ */
+export function isSeq(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 }
 
