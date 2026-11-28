@@ -14,9 +14,9 @@
  *
  * Every write renders {@link CURRENT_LAYOUT}. Layout 1 is what every body published before it carries: `###`
  * headings, no `: not shown`, and each check its own paragraph under the solution. It stays renderable here so
- * `./parse.ts` can prove a read of an older body byte for byte, which is what keeps every open pull request's
- * description readable and its CI check green without rewriting it. Layout 1 has no check groups and no quotes, so a
- * body carrying either is refused there rather than rendered without them.
+ * `./parse.ts` can prove a read of an older body byte for byte, line endings read as LF, which keeps every open pull
+ * request's description readable and its CI check green without rewriting it. Layout 1 has no check groups and no
+ * quotes, so a body carrying either is refused there rather than rendered without them.
  *
  * Nothing here depends on the day of the write, a reviewer, a grade or an anchor: the bytes are a function of the
  * form and the layout alone, which is what lets `./parse.ts` invert them exactly. The one input beside the form is the
