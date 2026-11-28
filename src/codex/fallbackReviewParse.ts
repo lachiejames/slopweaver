@@ -22,6 +22,7 @@ import type {
 } from "./fallbackReview.js";
 import { originRepositoryField } from "./originBinding.js";
 import { parseReviewAnswer } from "./output.js";
+import { isPatchIdentitySha256 } from "./patchIdentity.js";
 import { POLICY_REFUSAL_REVIEW_MODE, type PolicyRefusalEvidence } from "./policyFallback.js";
 import { CODEX_UNREGISTERED_REVIEW_MODE, parseProviderUnregisteredEvidence } from "./providerUnregistered.js";
 import type { CodexPassTree, ReviewAnswer, ReviewPassId, ReviewProperty } from "./types.js";
@@ -100,11 +101,13 @@ export function parseFallbackRequest({ value }: { value: unknown }): Result<Clau
   const property = parseProperty({ value: value["property"] });
   const tree = parseFallbackTree({ value: value["tree"] });
   const ground = parseRequestGround({ value });
+  const patchIdentity = patchIdentityField({ value: value["patchIdentitySha256"] });
   const errors = [
     ...(scalars.isErr() ? codexErrorLines({ error: scalars.error }) : []),
     ...(property.isErr() ? codexErrorLines({ error: property.error }) : []),
     ...(tree.isErr() ? codexErrorLines({ error: tree.error }) : []),
     ...(ground.isErr() ? codexErrorLines({ error: ground.error }) : []),
+    ...patchIdentity.problems,
   ];
   if (errors.length > 0 || scalars.isErr() || property.isErr() || tree.isErr() || ground.isErr()) {
     return err(CodexErrors.documentInvalid({ reasons: errors }));
@@ -112,6 +115,7 @@ export function parseFallbackRequest({ value }: { value: unknown }): Result<Clau
   return ok({
     ...scalars.value,
     ...ground.value,
+    ...patchIdentity.field,
     property: property.value,
     schemaVersion: 1,
     tree: tree.value,
@@ -145,6 +149,23 @@ function parseRequestGround({ value }: { value: Record<string, unknown> }): Resu
   return parseFallbackCapEvidence({ value: value["capEvidence"] }).map((capEvidence): FallbackReviewGround => ({
     capEvidence,
   }));
+}
+
+/**
+ * The request's patch identity, which is optional: absent on a request written before it existed, which then proves
+ * no material rebase (`./reviewPassCap.ts`), and refused when present but not a lowercase sha256.
+ */
+function patchIdentityField({ value }: { value: unknown }): {
+  readonly field: { readonly patchIdentitySha256?: string };
+  readonly problems: readonly string[];
+} {
+  if (isPatchIdentitySha256(value)) {
+    return { field: { patchIdentitySha256: value }, problems: [] };
+  }
+  if (value === undefined) {
+    return { field: {}, problems: [] };
+  }
+  return { field: {}, problems: ["patchIdentitySha256, when present, must be a lowercase sha256 hex digest"] };
 }
 
 /** The request's flat fields — every string, the pass, and the byte count — or every reason one is missing. */

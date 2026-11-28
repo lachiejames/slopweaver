@@ -31,6 +31,7 @@ import { type ClaudeFallbackReviewRequest, fallbackGroundLine } from "../../../c
 import { parseFallbackRequest } from "../../../codex/fallbackReviewParse.js";
 import { captureReviewDiffWithProvenance, type ReviewDiff } from "../../../codex/gitDiff.js";
 import { liveOriginRepositoryField } from "../../../codex/originBindingLive.js";
+import { recordedDiffFields } from "../../../codex/patchIdentity.js";
 import { supersessionPort } from "../../../codex/supersessionStore.js";
 import type { CodexPassTree } from "../../../codex/types.js";
 import { logger } from "../../../lib/logger.js";
@@ -226,7 +227,7 @@ async function refusedAsThirdPass({
   port,
   tree,
 }: {
-  diff: { readonly repoRoot: string; readonly sha256: string };
+  diff: ReviewDiff;
   home: string;
   port: FallbackRegisterPort;
   tree: { readonly branch: string | null };
@@ -295,15 +296,11 @@ async function prepare({
   }
   const request: ClaudeFallbackReviewRequest = {
     ...ground,
+    ...recordedDiffFields({ diff }),
     baseRef: args.value.base,
-    baseSha: diff.baseSha,
     createdAtIso: new Date().toISOString(),
-    diffBytes: diff.bytes,
-    diffSha256: diff.sha256,
-    headSha: diff.headSha,
     pass: args.value.pass,
     property: args.value.property,
-    repoRoot: diff.repoRoot,
     requestId: randomUUID(),
     schemaVersion: 1,
     tree,

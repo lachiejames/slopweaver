@@ -11,7 +11,8 @@ import { join } from "node:path";
 import type { FallbackRegisterPort } from "../../../../../codex/fallbackPort.js";
 import { fallbackReceiptText, fallbackRequestText } from "../../../../../codex/fallbackRequestRead.js";
 import { validateFallbackReview } from "../../../../../codex/fallbackReview.js";
-import { captureTreeFingerprint, resolveRepoRoot } from "../../../../../codex/gitDiff.js";
+import { captureTreeFingerprint, type ReviewDiff, resolveRepoRoot } from "../../../../../codex/gitDiff.js";
+import { patchIdentitySha256 } from "../../../../../codex/patchIdentity.js";
 import { unwrap } from "../../../../../lib/result.js";
 import { gitInTemp } from "../../../../tempGitRepo.js";
 
@@ -67,13 +68,40 @@ export function diffAtMinute({ minute }: { minute: number }): string {
 }
 
 /**
+ * The diff a receipt reviewed: a real captured one as `review-fallback prepare` records it, or with none, the
+ * minute's synthetic digest on the checkout's own head, with no patch identity — a receipt from before it existed.
+ */
+function reviewedFields({
+  captured,
+  headSha,
+  minute,
+}: {
+  captured: ReviewDiff | undefined;
+  headSha: string;
+  minute: number;
+}): { baseSha: string; diffSha256: string; headSha: string; patchIdentitySha256?: string } {
+  if (captured === undefined) {
+    return { baseSha: headSha, diffSha256: diffAtMinute({ minute }), headSha };
+  }
+  return {
+    baseSha: captured.baseSha,
+    diffSha256: captured.sha256,
+    headSha: captured.headSha,
+    patchIdentitySha256: patchIdentitySha256({ diffText: captured.text }),
+  };
+}
+
+/**
  * One recorded Claude fallback review of `propertyId` on this checkout, answered `verdict`.
  *
  * @param dir the checkout the review read
- * @param minute when it was recorded, which also picks its diff ({@link diffAtMinute})
+ * @param minute when it was recorded, which also picks its diff ({@link diffAtMinute}) unless `captured` names one
  * @param port the in-memory register it is written through
+ * @param captured a real captured diff the receipt reviewed — its digest, merge base, head and patch identity are
+ *   recorded as `review-fallback prepare` records them; omitted, the receipt predates the identity
  */
 export async function recordFallback({
+  captured,
   dir,
   home,
   minute,
@@ -81,6 +109,7 @@ export async function recordFallback({
   propertyId,
   verdict,
 }: {
+  captured?: ReviewDiff;
   dir: string;
   home: string;
   minute: number;
@@ -91,13 +120,11 @@ export async function recordFallback({
   const now = unwrap(captureTreeFingerprint({ cwd: dir }));
   const at = `2026-09-24T12:${String(minute).padStart(2, "0")}`;
   const request = {
+    ...reviewedFields({ captured, headSha: now.headSha, minute }),
     baseRef: "origin/main",
-    baseSha: now.headSha,
     capEvidence: { blockedBy: "capped", limitId: "premium", observedAtIso: `${at}:00.000Z`, reachedType: null },
     createdAtIso: `${at}:00.000Z`,
     diffBytes: 1,
-    diffSha256: diffAtMinute({ minute }),
-    headSha: now.headSha,
     pass: "r3",
     property: { id: propertyId, statement: "s" },
     repoRoot: unwrap(resolveRepoRoot({ cwd: dir })),

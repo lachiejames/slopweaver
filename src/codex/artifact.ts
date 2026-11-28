@@ -270,6 +270,9 @@ function scopeSection({ record }: { record: CodexArtifactRecord }): readonly str
     `- base sha (merge-base): \`${scope.baseSha}\``,
     `- HEAD sha at capture: \`${scope.headSha}\``,
     `- diff sha256: \`${scope.diffSha256}\``,
+    ...(scope.patchIdentitySha256 === undefined
+      ? []
+      : [`- patch identity (edit without the base's movement): \`${scope.patchIdentitySha256}\``]),
     `- diff bytes: ${String(scope.diffBytes)}`,
   ];
 }

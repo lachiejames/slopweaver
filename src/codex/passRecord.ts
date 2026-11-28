@@ -1,6 +1,7 @@
 import { LOCKED_POLICY } from "./client.js";
 import { diffSha256 } from "./diff.js";
 import type { ReviewDiff } from "./gitDiff.js";
+import { patchIdentitySha256 } from "./patchIdentity.js";
 import { CODEX_REASONING_EFFORT, type PlanPassProfile, type ReviewPassProfile } from "./profiles.js";
 import type { BoundedPassResult, DeadlineRuntime } from "./runPass.js";
 import type { CodexArtifactRecord, CodexPassScope, CodexPassTree, PassBound, ReviewProperty } from "./types.js";
@@ -49,6 +50,7 @@ export function reviewScope({
     headSha: diff.headSha,
     mode: "review",
     pass: profile.id,
+    patchIdentitySha256: patchIdentitySha256({ diffText: diff.text }),
     property,
   };
 }

@@ -60,6 +60,7 @@ import { parseFallbackRequest } from "./fallbackReviewParse.js";
 import type { TreeFingerprint } from "./fingerprint.js";
 import { type FallbackGroundKind, type LedgerEntry, treeFreshness } from "./ledger.js";
 import { parseReviewAnswer } from "./output.js";
+import { reviewedPatchOf } from "./patchIdentity.js";
 import { POLICY_REFUSAL_REVIEW_MODE, type PolicyRefusalEvidence } from "./policyFallback.js";
 import {
   CODEX_UNREGISTERED_GROUND,
@@ -113,6 +114,11 @@ export interface FallbackReviewRequestCore {
   readonly headSha: string;
   /** The exact diff under review, by digest; the bytes are the packet beside the request on disk. */
   readonly diffSha256: string;
+  /**
+   * The diff's edit with the base's movement removed (`./patchIdentity.ts`), which the review cap compares to tell
+   * a material rebase from a pure one; absent on a request written before it existed, which proves no rebase.
+   */
+  readonly patchIdentitySha256?: string;
   readonly diffBytes: number;
 }
 
@@ -382,6 +388,11 @@ export function fallbackReviewEntries({
       pass: receipt.request.pass,
       propertyId: receipt.request.property.id,
       provider: "claude-code",
+      reviewedPatch: reviewedPatchOf({
+        baseSha: receipt.request.baseSha,
+        headSha: receipt.request.headSha,
+        patchIdentity: receipt.request.patchIdentitySha256,
+      }),
       reviewSummary: receipt.answer.summary,
       superseded: undefined,
       verdict: receipt.answer.verdict,

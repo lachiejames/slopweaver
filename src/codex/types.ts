@@ -208,6 +208,11 @@ export type CodexPassScope =
       /** `HEAD` at capture time, so a later commit is detectable. */
       readonly headSha: string;
       readonly diffSha256: string;
+      /**
+       * The diff's edit with the base's movement removed (`./patchIdentity.ts`): what the review cap compares to
+       * tell a material rebase from a pure one. Absent on a record written before it existed.
+       */
+      readonly patchIdentitySha256?: string;
       readonly diffBytes: number;
     };
 

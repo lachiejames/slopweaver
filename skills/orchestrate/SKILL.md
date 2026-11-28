@@ -112,7 +112,7 @@ conclusive review** (`AGENTS.md` rule 9). **The local lane, not the whole lap** 
 is the five gates CI cannot see the subject of, and mandating the full lap here would put every other
 one back on the machine the ruling took them off ([toolchain/rebaseline-and-lanes.md](../../docs/toolchain/rebaseline-and-lanes.md#two-lanes-the-local-one-is-a-secrets-scan-and-a-working-tree-check-and-everything-else-is-cis) § Two lanes). Watch the
 rest with `slopweaver github checks --number <n> --wait`. One plan and one review is the floor, two reviews
-the ceiling; **a doc may raise the floor, never lower it**, which is why both live in the gate.
+the ceiling, a third only after a material rebase; **a doc may raise the floor, never lower it**, which is why both live in the gate.
 
 `SLOPWEAVER_ALLOW_UNREVIEWED=1` silences this LOCAL check and prints loudly; say so in the PR if you use it.
 **It is not landing authority** — `github enqueue` and `github merge --admin` re-ask the same question at the

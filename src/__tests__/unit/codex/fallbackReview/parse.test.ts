@@ -29,6 +29,25 @@ describe("parseFallbackRequest / parseFallbackReceipt", () => {
     );
   });
 
+  it("round-trips a request carrying the reviewed edit's patch identity", () => {
+    const req = { ...request(), patchIdentitySha256: "a".repeat(64) };
+    expect(unwrap(parseFallbackRequest({ value: JSON.parse(JSON.stringify(req)) })).patchIdentitySha256).toBe(
+      "a".repeat(64),
+    );
+  });
+
+  it("reads a request written before the patch identity existed as carrying none", () => {
+    expect("patchIdentitySha256" in unwrap(parseFallbackRequest({ value: request() }))).toBe(false);
+  });
+
+  it("refuses a request whose patch identity is not a lowercase sha256 and names the field", () => {
+    const result = parseFallbackRequest({ value: { ...request(), patchIdentitySha256: "A".repeat(64) } });
+    expect(result.isErr()).toBe(true);
+    expect(codexErrorLines({ error: result._unsafeUnwrapErr() })).toContain(
+      "patchIdentitySha256, when present, must be a lowercase sha256 hex digest",
+    );
+  });
+
   it("round-trips a receipt through JSON", () => {
     const receipt = receiptFor();
     expect(unwrap(parseFallbackReceipt({ value: JSON.parse(JSON.stringify(receipt)) }))).toEqual(receipt);

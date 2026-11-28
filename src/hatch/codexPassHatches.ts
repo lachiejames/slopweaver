@@ -69,8 +69,8 @@ export const CODEX_PASS_HATCHES = [
     caught:
       "the branch's review fold could not be read, so this diff cannot be shown not to be a review pass past its " +
       "cap of two — a pass is one distinct diff reviewed to a CLEAN or BROKEN verdict, Codex and Claude fallback " +
-      "alike; a diff KNOWN to be past the cap is a hold no hatch opens, and runs only when the pinned supervisor " +
-      "named it with `codex extend --diff`",
+      "alike; a diff KNOWN to be past the cap is a hold no hatch opens, and runs only as the one third pass a " +
+      "material rebase earns or when the pinned supervisor named it with `codex extend --diff`",
     command: "slopweaver codex review / slopweaver codex review-fallback prepare",
     exceptions: [
       "a ledger source is unreadable and you have checked by hand that this branch has had fewer than two passes",

@@ -6,8 +6,8 @@
 import { describe, expect, it } from "vitest";
 
 import { assessCodexLoop, type LedgerEntry } from "../../../codex/ledger.js";
-import { LANE_PASS_CAP, REVIEW_PASS_CAP, reviewCapDecision, reviewedDiffs } from "../../../codex/reviewPassCap.js";
-import { ledgerRow as row } from "./ledgerEntryFixture.js";
+import { LANE_PASS_CAP, REVIEW_PASS_CAP, reviewedDiffs } from "../../../codex/reviewPassCap.js";
+import { unaskedDecision as decide, ledgerRow as row } from "./ledgerEntryFixture.js";
 
 /** A STALE READY plan, so the plan half is met and a case judges only the review half. */
 const PLAN = row({
@@ -122,34 +122,36 @@ describe("reviewCapDecision", () => {
   });
 
   it("allows the first pass on a branch with no review", () => {
-    const decision = reviewCapDecision({
+    const decision = decide({
       approvedPastCap: false,
       candidateDiffSha256: "a",
       entries: [PLAN],
       lane: "general",
     });
-    expect(decision).toEqual({ kind: "allowed", pass: 1, pastCap: false });
+    expect(decision).toEqual({ kind: "allowed", materialRebase: false, pass: 1, pastCap: false });
   });
 
   it("allows the second pass over a new diff", () => {
-    const decision = reviewCapDecision({
+    const decision = decide({
       approvedPastCap: false,
       candidateDiffSha256: "b",
       entries: [row()],
       lane: "general",
     });
-    expect(decision).toEqual({ kind: "allowed", pass: 2, pastCap: false });
+    expect(decision).toEqual({ kind: "allowed", materialRebase: false, pass: 2, pastCap: false });
   });
 
   it("allows another property over a diff already reviewed, which is part of that pass", () => {
     const entries = [row({ artifactId: "b", diffSha256: "b" }), row()];
-    expect(reviewCapDecision({ approvedPastCap: false, candidateDiffSha256: "a", entries, lane: "general" })).toEqual({
+    expect(decide({ approvedPastCap: false, candidateDiffSha256: "a", entries, lane: "general" })).toEqual({
       kind: "allowed",
+      materialRebase: false,
       pass: 1,
       pastCap: false,
     });
-    expect(reviewCapDecision({ approvedPastCap: false, candidateDiffSha256: "b", entries, lane: "general" })).toEqual({
+    expect(decide({ approvedPastCap: false, candidateDiffSha256: "b", entries, lane: "general" })).toEqual({
       kind: "allowed",
+      materialRebase: false,
       pass: 2,
       pastCap: false,
     });
@@ -157,8 +159,9 @@ describe("reviewCapDecision", () => {
 
   it("refuses a third diff once two have been reviewed, naming both", () => {
     const entries = [row({ artifactId: "b", diffSha256: "b" }), row()];
-    expect(reviewCapDecision({ approvedPastCap: false, candidateDiffSha256: "c", entries, lane: "general" })).toEqual({
+    expect(decide({ approvedPastCap: false, candidateDiffSha256: "c", entries, lane: "general" })).toEqual({
       kind: "capped",
+      refusal: "no-patch-evidence",
       reviewed: ["a", "b"],
     });
   });
@@ -168,10 +171,9 @@ describe("reviewCapDecision past the cap", () => {
   const two = [row({ artifactId: "b", diffSha256: "b" }), row()];
 
   it("admits a third diff the supervisor approved, as a pass past the cap", () => {
-    expect(
-      reviewCapDecision({ approvedPastCap: true, candidateDiffSha256: "c", entries: two, lane: "general" }),
-    ).toEqual({
+    expect(decide({ approvedPastCap: true, candidateDiffSha256: "c", entries: two, lane: "general" })).toEqual({
       kind: "allowed",
+      materialRebase: false,
       pass: 3,
       pastCap: true,
     });
@@ -179,26 +181,23 @@ describe("reviewCapDecision past the cap", () => {
 
   it("refuses the next new diff once the approved one was reviewed, and keeps admitting the approved one", () => {
     const three = [row({ artifactId: "c", diffSha256: "c" }), ...two];
-    expect(
-      reviewCapDecision({ approvedPastCap: false, candidateDiffSha256: "d", entries: three, lane: "general" }),
-    ).toEqual({
+    expect(decide({ approvedPastCap: false, candidateDiffSha256: "d", entries: three, lane: "general" })).toEqual({
       kind: "capped",
+      refusal: "beyond-the-rebase-pass",
       reviewed: ["a", "b", "c"],
     });
-    expect(
-      reviewCapDecision({ approvedPastCap: false, candidateDiffSha256: "c", entries: three, lane: "general" }),
-    ).toEqual({
+    expect(decide({ approvedPastCap: false, candidateDiffSha256: "c", entries: three, lane: "general" })).toEqual({
       kind: "allowed",
+      materialRebase: false,
       pass: 3,
       pastCap: true,
     });
   });
 
   it("never marks a diff within the cap as past it, approved or not", () => {
-    expect(
-      reviewCapDecision({ approvedPastCap: true, candidateDiffSha256: "b", entries: [row()], lane: "general" }),
-    ).toEqual({
+    expect(decide({ approvedPastCap: true, candidateDiffSha256: "b", entries: [row()], lane: "general" })).toEqual({
       kind: "allowed",
+      materialRebase: false,
       pass: 2,
       pastCap: false,
     });
@@ -213,14 +212,15 @@ describe("reviewCapDecision in the witness lane", () => {
   it("allows a first witness on a branch whose two general passes are spent", () => {
     const entries = [row({ artifactId: "b", diffSha256: "b" }), row()];
     expect(
-      reviewCapDecision({ approvedPastCap: false, candidateDiffSha256: "c", entries, lane: "baseline-bump-witness" }),
-    ).toEqual({ kind: "allowed", pass: 1, pastCap: false });
+      decide({ approvedPastCap: false, candidateDiffSha256: "c", entries, lane: "baseline-bump-witness" }),
+    ).toEqual({ kind: "allowed", materialRebase: false, pass: 1, pastCap: false });
   });
 
   it("gives a general pass back nothing however many witness diffs stand", () => {
     const entries = [witness({ artifactId: "w2", diffSha256: "w2" }), witness(), row({ diffSha256: "b" }), row()];
-    expect(reviewCapDecision({ approvedPastCap: false, candidateDiffSha256: "c", entries, lane: "general" })).toEqual({
+    expect(decide({ approvedPastCap: false, candidateDiffSha256: "c", entries, lane: "general" })).toEqual({
       kind: "capped",
+      refusal: "no-patch-evidence",
       reviewed: ["a", "b"],
     });
   });
@@ -228,18 +228,18 @@ describe("reviewCapDecision in the witness lane", () => {
   it("keeps a witness diff already taken at its own ordinal, and refuses a third witness diff", () => {
     const entries = [witness({ artifactId: "w2", diffSha256: "w2" }), witness()];
     expect(
-      reviewCapDecision({ approvedPastCap: false, candidateDiffSha256: "w", entries, lane: "baseline-bump-witness" }),
-    ).toEqual({ kind: "allowed", pass: 1, pastCap: false });
+      decide({ approvedPastCap: false, candidateDiffSha256: "w", entries, lane: "baseline-bump-witness" }),
+    ).toEqual({ kind: "allowed", materialRebase: false, pass: 1, pastCap: false });
     expect(
-      reviewCapDecision({ approvedPastCap: false, candidateDiffSha256: "w3", entries, lane: "baseline-bump-witness" }),
-    ).toEqual({ kind: "capped", reviewed: ["w", "w2"] });
+      decide({ approvedPastCap: false, candidateDiffSha256: "w3", entries, lane: "baseline-bump-witness" }),
+    ).toEqual({ kind: "capped", refusal: "no-patch-evidence", reviewed: ["w", "w2"] });
   });
 
   it("admits a third witness diff the supervisor approved", () => {
     const entries = [witness({ artifactId: "w2", diffSha256: "w2" }), witness()];
     expect(
-      reviewCapDecision({ approvedPastCap: true, candidateDiffSha256: "w3", entries, lane: "baseline-bump-witness" }),
-    ).toEqual({ kind: "allowed", pass: 3, pastCap: true });
+      decide({ approvedPastCap: true, candidateDiffSha256: "w3", entries, lane: "baseline-bump-witness" }),
+    ).toEqual({ kind: "allowed", materialRebase: false, pass: 3, pastCap: true });
   });
 });
 

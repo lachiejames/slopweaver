@@ -165,10 +165,10 @@ instead of being claimed away.
 
 Trivial work acknowledges `codex-loop-incomplete` with `--reason "…"`, which is written to the door ledger.
 The owner capped review at two (not OK with a landing rate of about four a day against about eighty, and naming
-seven review passes on one change), so a third pass is refused before it spends (`codex-review-pass-cap`), and
-what still stands after the second is that same finding, landed with the same reason-bearing acknowledgement. The
-PR description publishes no leftover, so the door ledger's reason is the one record, written by whoever chose to
-land it.
+seven review passes on one change), so a third pass is refused before it spends (`codex-review-pass-cap`) bar the
+one a [material rebase](material-rebase-pass.md) earns, and what still stands after the last is that same finding,
+landed with the same reason-bearing acknowledgement. The PR description publishes no leftover, so the door ledger's
+reason is the one record, written by whoever chose to land it.
 
 **A pass past the cap is the pinned supervisor's call, not the owner's.** A seat refused at the cap sends it one line
 naming the run, the full sha256 the refusal printed, and why; it runs `codex extend --run <slug> --lane <lane> --diff
