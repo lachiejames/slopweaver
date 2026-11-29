@@ -212,6 +212,24 @@ describe("fleetUsageOf, each host's line", () => {
       { kind: "unread", shortWords: "sessions not read", subject: "the fleet burn reading", why: "exit 1" },
     ]);
   });
+
+  it("says in words that a burn and plans never recorded are not recorded yet, never a staleness mark", () => {
+    const [claude, codex] = fleetUsageOf({
+      burn: { phase: "not-recorded" },
+      nowIso: NOW,
+      plans: { phase: "not-recorded" },
+      raiseHeld: undefined,
+      seats: [],
+    }).hosts;
+    const plansWords = "not recorded yet, and the supervisor tick records the plans' ceilings";
+    expect([claude.burn, codex.sessions, claude.average, claude.plans, claude.remainingPercent]).toEqual([
+      { kind: "words", words: "burn not recorded yet" },
+      { kind: "words", words: "sessions not recorded yet" },
+      { kind: "words", words: plansWords },
+      { kind: "not-recorded", words: plansWords },
+      undefined,
+    ]);
+  });
 });
 
 describe("fleetUsageOf, with no plans to draw", () => {

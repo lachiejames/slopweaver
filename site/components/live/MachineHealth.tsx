@@ -9,9 +9,13 @@
 import type { ReactElement, ReactNode } from "react";
 
 import { ReadMark, ReadStandIn } from "./LiveMarks";
-import type { Reading } from "./reading";
-import { type Capacity, type Listener, readCapacityReading, readListenerReading } from "./readNow";
+import { isReadingNotRecorded, type RecordedReading } from "./reading";
+import type { Capacity, Listener } from "./readNow";
+import { readRecordedCapacity, readRecordedListener } from "./recordedReaders";
 import { useLive } from "./useLive";
+
+/** What either fact reads when the supervisor tick has never recorded it: an answer, never a failed read. */
+const NOT_RECORDED = "not recorded yet, and the supervisor tick records it";
 
 /** The fast lane's poll interval: a cadence for noticing a NEW tick's reading, not a verb run. */
 const FAST_POLL_MS = 20_000;
@@ -33,37 +37,49 @@ function capacityTag({ capacity }: { capacity: Capacity }): string {
 
 /**
  * The listener's grade and the machine's verdict in one line. A reading still loading draws its spinner, and one not
- * read its staleness mark, rather than reading as healthy.
+ * read its staleness mark, rather than reading as healthy; one the tick never recorded says so in words.
  *
  * @param fixture the capture name a `?fixture=` page froze its readings to
  * @returns the line
  */
 export function MachineHealthLine({ fixture }: { fixture: string | undefined }): ReactElement {
-  const listener = useLive<Reading<Listener>>({
+  const listener = useLive<RecordedReading<Listener>>({
     everyMs: FAST_POLL_MS,
     fixture,
-    read: readListenerReading,
+    read: readRecordedListener,
     slug: "listener-reading",
   });
-  const capacity = useLive<Reading<Capacity>>({
+  const capacity = useLive<RecordedReading<Capacity>>({
     everyMs: FAST_POLL_MS,
     fixture,
-    read: readCapacityReading,
+    read: readRecordedCapacity,
     slug: "capacity-reading",
   });
   let listenerFact: ReactNode;
-  if (listener.phase === "ready") {
+  if (listener.phase !== "ready") {
+    listenerFact = <ReadStandIn state={listener} subject="the listener" />;
+  } else if (isReadingNotRecorded(listener.value)) {
+    listenerFact = (
+      <>
+        {NOT_RECORDED} <ReadMark state={listener} subject="The listener" />
+      </>
+    );
+  } else {
     listenerFact = (
       <>
         {listener.value.value.grade} <ReadMark state={listener} subject="The listener" />
       </>
     );
-  } else {
-    listenerFact = <ReadStandIn state={listener} subject="the listener" />;
   }
   let capacityFact: ReactNode;
   if (capacity.phase !== "ready") {
     capacityFact = <ReadStandIn state={capacity} subject="the machine" />;
+  } else if (isReadingNotRecorded(capacity.value)) {
+    capacityFact = (
+      <>
+        {NOT_RECORDED} <ReadMark state={capacity} subject="The machine" />
+      </>
+    );
   } else {
     const machine = capacity.value.value;
     capacityFact = (

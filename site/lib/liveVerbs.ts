@@ -444,6 +444,9 @@ export const LIVE_VERBS: readonly LiveVerb[] = [
   },
   {
     argv: ["reading", "last", "--producer", "handover reconcile", "--json"],
+    // Never recorded is exit 3, `NO_READING`, as for the session check above; so for every Fleet reading below, each
+    // read through `../components/live/recordedReaders.ts`.
+    expectedEmpty: { code: "NO_READING", exitCode: 3 },
     format: "json",
     lane: "fast",
     slug: "reconcile-reading",
@@ -457,6 +460,7 @@ export const LIVE_VERBS: readonly LiveVerb[] = [
   },
   {
     argv: ["reading", "last", "--producer", "handover wake", "--json"],
+    expectedEmpty: { code: "NO_READING", exitCode: 3 },
     format: "json",
     lane: "fast",
     slug: "wake-reading",
@@ -483,6 +487,7 @@ export const LIVE_VERBS: readonly LiveVerb[] = [
   },
   {
     argv: ["reading", "last", "--producer", "listen status", "--json"],
+    expectedEmpty: { code: "NO_READING", exitCode: 3 },
     format: "json",
     lane: "fast",
     slug: "listener-reading",
@@ -492,6 +497,7 @@ export const LIVE_VERBS: readonly LiveVerb[] = [
   },
   {
     argv: ["reading", "last", "--producer", "machine capacity", "--json"],
+    expectedEmpty: { code: "NO_READING", exitCode: 3 },
     format: "json",
     lane: "fast",
     slug: "capacity-reading",
@@ -519,6 +525,7 @@ export const LIVE_VERBS: readonly LiveVerb[] = [
   },
   {
     argv: ["reading", "last", "--producer", "fleet ceiling", "--json"],
+    expectedEmpty: { code: "NO_READING", exitCode: 3 },
     format: "json",
     lane: "fast",
     slug: "ceiling-reading",
@@ -530,6 +537,7 @@ export const LIVE_VERBS: readonly LiveVerb[] = [
   },
   {
     argv: ["reading", "last", "--producer", "fleet why", "--json"],
+    expectedEmpty: { code: "NO_READING", exitCode: 3 },
     format: "json",
     lane: "fast",
     slug: "why-reading",
@@ -541,6 +549,7 @@ export const LIVE_VERBS: readonly LiveVerb[] = [
   },
   {
     argv: ["reading", "last", "--producer", "fleet burn", "--json"],
+    expectedEmpty: { code: "NO_READING", exitCode: 3 },
     format: "json",
     lane: "fast",
     slug: "burn-reading",
@@ -570,6 +579,9 @@ export const LIVE_VERBS: readonly LiveVerb[] = [
     // 1.4 MB, so the row narrows to the one source the pull-request page draws. A member index changes
     // when someone joins, which is why this is read once.
     argv: ["identity", "avatars", "--source", "github", "--json"],
+    // An install whose roster carries no picture exits 3, `NO_AVATARS`: an answer the pull-request page draws as no
+    // pictures (`../components/live/readPeople.ts` `readAvatars`), never a failed read of them.
+    expectedEmpty: { code: "NO_AVATARS", exitCode: 3 },
     format: "json",
     lane: "slow",
     slug: "avatars",

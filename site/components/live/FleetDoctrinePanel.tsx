@@ -24,7 +24,7 @@ import { cn } from "../../lib/utils";
 import { useNow } from "../console/QueueSections";
 import { PlainWhy } from "../console/RawFold";
 import type { Board } from "./read";
-import type { Reading } from "./reading";
+import { isReadingNotRecorded, type RecordedReading } from "./reading";
 import { type LandingReading, readLandingReading } from "./readLanding";
 import type { Reconcile } from "./readWorkstreamsTypes";
 import { type LiveState, useLive } from "./useLive";
@@ -188,6 +188,23 @@ function useNowPast({ everyMs, deadlineMs }: { everyMs: number; deadlineMs: numb
 }
 
 /**
+ * The reconcile channel as the doctrine reads it. One the supervisor tick never recorded proves no count, and says so
+ * in words rather than as a failed read.
+ *
+ * @returns the input
+ */
+function reconcileInputOf({ state }: { state: LiveState<RecordedReading<Reconcile>> }): DoctrineInput<Reconcile> {
+  const input = doctrineInputOf({ pick: (value) => value, state, subject: "the board reconcile" });
+  if (input.kind === "unread") {
+    return input;
+  }
+  if (isReadingNotRecorded(input.value)) {
+    return { kind: "unread", why: "the board reconcile is not recorded yet, and the supervisor tick records it" };
+  }
+  return { kind: "read", value: input.value.value };
+}
+
+/**
  * The panel, off the Now view's own readings plus the landing reading it polls itself.
  *
  * @param glance the Now view's glance, already passed through `doctrineGlanceOf` so a stale ceiling or burst is withdrawn
@@ -206,7 +223,7 @@ export function FleetDoctrinePanel({
 }: {
   glance: DoctrineGlance;
   seats: DoctrineInput<DoctrineSeats>;
-  reconcile: LiveState<Reading<Reconcile>>;
+  reconcile: LiveState<RecordedReading<Reconcile>>;
   board: LiveState<Board>;
   frozen: boolean;
 }): ReactElement {
@@ -237,11 +254,7 @@ export function FleetDoctrinePanel({
     // A recorded reading past the landing cadence is not counted, however cleanly it re-reads.
     landingInput = landingInCadenceOf({ nowMs, reading: landingReading });
   }
-  const reconcileInput = doctrineInputOf({
-    pick: (value) => value.value,
-    state: reconcile,
-    subject: "the board reconcile",
-  });
+  const reconcileInput = reconcileInputOf({ state: reconcile });
   const doctrine = fleetDoctrineOf({
     board: boardInput,
     glance,

@@ -19,13 +19,17 @@ import { StaleMark } from "../console/StaleMark";
 import { ForecastTile } from "./FleetForecast";
 import { FleetMore } from "./FleetMore";
 import { quoteOf, SourceOf } from "./FleetSource";
-import { ReadMark } from "./LiveMarks";
+import { NotRecordedNote, ReadMark } from "./LiveMarks";
 import { COUNT, Field, ROW_NEXT, Row } from "./Row";
 import { type Board, readBoard } from "./read";
-import type { Reading } from "./reading";
-import { type Reconcile, readReconcileReading } from "./readWorkstreams";
+import { isReadingNotRecorded, type RecordedReading } from "./reading";
+import type { Reconcile } from "./readWorkstreams";
+import { readRecordedReconcile } from "./recordedReaders";
 import { TILES, Tile } from "./Tile";
 import { type LiveState, useLive } from "./useLive";
+
+/** What both reconcile tiles name when the tick has never recorded one. */
+const RECONCILE_SUBJECT = "The board reconcile";
 
 /**
  * One minute, the Workstreams page's cadence for the same reading: the reconcile document runs past two
@@ -274,9 +278,9 @@ function SteerList({ reconcile, board }: { reconcile: Reconcile; board: FleetBoa
  * @returns the view
  */
 export function NextView(): ReactElement {
-  const reconcile = useLive<Reading<Reconcile>>({
+  const reconcile = useLive<RecordedReading<Reconcile>>({
     everyMs: RECONCILE_POLL_MS,
-    read: readReconcileReading,
+    read: readRecordedReconcile,
     slug: "reconcile-reading",
   });
   const boardState = useLive<Board>({ read: readBoard, slug: "board" });
@@ -292,10 +296,20 @@ export function NextView(): ReactElement {
       <div className={TILES}>
         <ForecastTile boardState={boardState} reconcileState={reconcile} nowMs={nowMs} />
         <Tile title="Next up" state={reconcile} alsoFrom={boardSource}>
-          {(reading) => <NextList board={board} reconcile={reading.value} />}
+          {(reading) => {
+            if (isReadingNotRecorded(reading)) {
+              return <NotRecordedNote subject={RECONCILE_SUBJECT} />;
+            }
+            return <NextList board={board} reconcile={reading.value} />;
+          }}
         </Tile>
         <Tile title="Your steers" state={reconcile} alsoFrom={boardSource}>
-          {(reading) => <SteerList board={board} reconcile={reading.value} />}
+          {(reading) => {
+            if (isReadingNotRecorded(reading)) {
+              return <NotRecordedNote subject={RECONCILE_SUBJECT} />;
+            }
+            return <SteerList board={board} reconcile={reading.value} />;
+          }}
         </Tile>
       </div>
     </>

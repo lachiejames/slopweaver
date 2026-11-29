@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { readWorkstreamCandidates } from "../../lib/workstreamCandidates";
 import {
   answeredLine,
+  candidateEvidenceLine,
   candidateHeading,
   candidatePeriod,
   candidatesSummary,
@@ -488,10 +489,21 @@ describe("candidatesSummary", () => {
   });
 });
 
-describe("candidatePeriod", () => {
+describe("candidatePeriod and the evidence line it opens", () => {
   it("spans first to last, and is one date when they are the same day", () => {
     expect(candidatePeriod({ candidate: readOne({}) })).toBe("2026-08-01 to 2026-09-10");
     expect(candidatePeriod({ candidate: readOne({ first: "2026-06-01", last: "2026-06-01" }) })).toBe("2026-06-01");
+  });
+
+  it("says how old the newest evidence is, in words that keep counting from the instant given", () => {
+    const candidate = readOne({});
+    expect([
+      candidateEvidenceLine({ candidate, nowMs: Date.parse("2026-09-22T12:00:00.000Z") }),
+      candidateEvidenceLine({ candidate, nowMs: Date.parse("2026-09-10T06:00:00.000Z") }),
+    ]).toEqual([
+      "2026-08-01 to 2026-09-10 · 3 messages · latest evidence 12.5d ago",
+      "2026-08-01 to 2026-09-10 · 3 messages · latest evidence 6.0h ago",
+    ]);
   });
 });
 

@@ -32,9 +32,10 @@ import { ReadingIndicator } from "../console/ReadingIndicator";
 import { StaleMark } from "../console/StaleMark";
 import { FleetMore } from "./FleetMore";
 import { quoteOf, SourceOf } from "./FleetSource";
+import { NotRecordedNote } from "./LiveMarks";
 import { Field, Row } from "./Row";
 import type { Board } from "./read";
-import type { Reading } from "./reading";
+import { isReadingNotRecorded, type RecordedReading } from "./reading";
 import type { Reconcile } from "./readWorkstreams";
 import { STAT, STAT_ROW, Tile } from "./Tile";
 import type { LiveState } from "./useLive";
@@ -47,12 +48,16 @@ const WINDOW_DAYS = PACE_WINDOW_HOURS / 24;
  *
  * @returns the reading, or why it is not here yet
  */
-function forecastReconcileOf({ state }: { state: LiveState<Reading<Reconcile>> }): ForecastReconcile {
+function forecastReconcileOf({ state }: { state: LiveState<RecordedReading<Reconcile>> }): ForecastReconcile {
   if (state.phase === "loading") {
     return { kind: "loading" };
   }
   if (state.phase === "not-measured") {
     return { kind: "not-measured", why: state.why };
+  }
+  // Never recorded is not a failed read: the forecast says it has no reconcile to stand on, and who records one.
+  if (isReadingNotRecorded(state.value)) {
+    return { kind: "not-recorded" };
   }
   return { kind: "ready", value: state.value.value };
 }
@@ -193,6 +198,9 @@ function Expected({ order, pace }: { order: ForecastOrder; pace: ForecastPace })
   if (order.kind === "unavailable") {
     return <StaleMark facts={[{ subject: "which rows land overnight", why: order.why }]} block />;
   }
+  if (order.kind === "not-recorded") {
+    return <NotRecordedNote subject="The board reconcile the overnight rows are read from" />;
+  }
   if (order.expected.length === 0) {
     return <p className="sw-tile-note">the pace reaches no row in that time</p>;
   }
@@ -252,7 +260,7 @@ export function ForecastTile({
   nowMs,
 }: {
   boardState: LiveState<Board>;
-  reconcileState: LiveState<Reading<Reconcile>>;
+  reconcileState: LiveState<RecordedReading<Reconcile>>;
   nowMs: number;
 }): ReactElement {
   const reconcile = useMemo(() => forecastReconcileOf({ state: reconcileState }), [reconcileState]);

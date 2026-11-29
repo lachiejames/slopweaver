@@ -5,7 +5,7 @@ import type { ReactElement } from "react";
 import { type WorkingSessionCard, workingSessionsOf } from "../../lib/workingSessions";
 import { LiveMachine } from "./LiveMachine";
 import type { Board } from "./read";
-import { isReadingNotRecorded, type Reading, type RecordedReading } from "./reading";
+import { isReadingNotRecorded, type RecordedReading, recordedValueOf } from "./reading";
 import { readMachineSeries } from "./readMachineSeries";
 import type { Seats } from "./readNow";
 import type { Reconcile } from "./readWorkstreams";
@@ -37,7 +37,7 @@ export function NowLiveMachine({
   boardRows: Board["rows"] | undefined;
   fixture: string | undefined;
   onOpen: (card: WorkingSessionCard) => void;
-  reconcile: LiveState<Reading<Reconcile>>;
+  reconcile: LiveState<RecordedReading<Reconcile>>;
   seats: LiveState<RecordedReading<Seats>>;
 }): ReactElement | null {
   useLive({ everyMs: SERIES_POLL_MS, fixture, read: readMachineSeries, slug: "machine-series" });
@@ -49,7 +49,7 @@ export function NowLiveMachine({
   if (recorded !== undefined && !isReadingNotRecorded(recorded)) {
     cards = workingSessionsOf({
       boardRows,
-      reconcileReading: readyValueOf({ state: reconcile }),
+      reconcileReading: recordedValueOf({ state: reconcile }),
       seatReading: recorded,
     }).cards;
   }

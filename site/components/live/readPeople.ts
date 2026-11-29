@@ -86,14 +86,29 @@ function avatarOf({ bag }: { bag: Bag }): AvatarRow | undefined {
   return { avatarUrl, bot, name: str({ bag, key: "name" }), nativeId, source };
 }
 
+/** The refusal code `identity avatars` exits 3 with when no member on the install carries a picture. */
+export const NO_AVATARS = "NO_AVATARS";
+
+/** The keys of the runner's `LiveExpectedEmpty` envelope (`../../lib/liveVerbs.ts`), and no others. */
+const ENVELOPE_KEYS: ReadonlySet<string> = new Set(["code", "kind", "why"]);
+
 /**
- * Read `identity avatars --json`.
+ * Read `identity avatars --json`. The runner's expected-empty envelope for {@link NO_AVATARS} is an empty roster, an
+ * answer the page draws as no pictures; any other code, or an envelope carrying more than the runner's three keys,
+ * will not read.
  *
  * @returns the roster, or `undefined` when the payload is not the document
  */
 export function readAvatars(payload: unknown): Avatars | undefined {
   if (!isBag(payload)) {
     return undefined;
+  }
+  if (payload["kind"] === "expected-empty") {
+    const onlyEnvelopeKeys = Object.keys(payload).every((key) => ENVELOPE_KEYS.has(key));
+    if (payload["code"] !== NO_AVATARS || typeof payload["why"] !== "string" || !onlyEnvelopeKeys) {
+      return undefined;
+    }
+    return { byId: new Map(), count: 0 };
   }
   const people = bags({ bag: payload, key: "people" });
   if (people === undefined) {

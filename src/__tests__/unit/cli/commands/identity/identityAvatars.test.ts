@@ -4,7 +4,7 @@ import {
   runIdentityAvatarsWithDeps,
 } from "../../../../../cli/commands/identity/identityAvatars.js";
 import type { IdentityDeps } from "../../../../../cli/commands/identity/identityShared.js";
-import { EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
+import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import { buildMemberIdentity } from "../../../../../corpus/members/email.js";
 import type { MemberBronzeRow } from "../../../../../corpus/members/types.js";
 import { parseOwnJson } from "../../../../parseOwnJson.js";
@@ -22,7 +22,13 @@ const ADA: MemberBronzeRow = {
 };
 
 /** Capturing fakes — plain functions, never mocks. Every seam but `loadMembers` is unreachable and says so. */
-function fakeDeps({ members = [ADA] }: { members?: readonly MemberBronzeRow[] } = {}): {
+function fakeDeps({
+  members = [ADA],
+  warnings = ["members/linear.jsonl: unreadable"],
+}: {
+  members?: readonly MemberBronzeRow[];
+  warnings?: readonly string[];
+} = {}): {
   deps: IdentityDeps;
   out: string[];
   err: string[];
@@ -44,7 +50,7 @@ function fakeDeps({ members = [ADA] }: { members?: readonly MemberBronzeRow[] } 
     },
     loadMembers: ({ home }) => {
       homes.push(home);
-      return { rows: members, warnings: ["members/linear.jsonl: unreadable"] };
+      return { rows: members, warnings };
     },
     loadRoster: () => {
       throw new Error("loadRoster is not reachable from avatars");
@@ -89,14 +95,29 @@ describe("identity avatars", () => {
     expect(err).toEqual(["members/linear.jsonl: unreadable"]);
   });
 
-  it("reads the named home and narrows to the named source", () => {
-    const { deps, out, homes } = fakeDeps();
+  it("reads the named home and narrows to the named source, answering NO_AVATARS when every file read", () => {
+    const { deps, out, err, homes } = fakeDeps({ warnings: [] });
     const code = runIdentityAvatarsWithDeps({
       argv: argv({ tail: ["avatars", "--home", "/named", "--source", "slack", "--json"] }),
       deps,
     });
     expect(code).toBe(EXIT_EXPECTED_EMPTY);
     expect(homes).toEqual(["/named"]);
+    // The empty answer names the code the console's allowlist row declares for this exit.
+    expect(err).toEqual(["identity avatars: NO_AVATARS — no member on this install carries a picture"]);
+    expect(parseOwnJson({ text: out.join("\n") })).toEqual({ people: [], warnings: [] });
+  });
+
+  it("fails an empty roster beside an unreadable members file, never answering NO_AVATARS", () => {
+    const { deps, out, err } = fakeDeps();
+    const code = runIdentityAvatarsWithDeps({
+      argv: argv({ tail: ["avatars", "--source", "slack", "--json"] }),
+      deps,
+    });
+    expect(code).toBe(EXIT_ERROR);
+    expect(err).toEqual([
+      "identity avatars: no member read carries a picture, but 1 members file(s) could not be read, so the roster is not known to be empty: members/linear.jsonl: unreadable",
+    ]);
     expect(parseOwnJson({ text: out.join("\n") })).toEqual({
       people: [],
       warnings: ["members/linear.jsonl: unreadable"],

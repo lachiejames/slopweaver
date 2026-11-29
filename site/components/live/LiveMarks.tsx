@@ -70,6 +70,17 @@ export function StaleReadings({
 }
 
 /**
+ * The words a tile draws in a reading's place when its producer has recorded nothing yet (`./reading.ts`
+ * `ReadingNotRecorded`): an answer, said plainly with who records it, never a staleness mark.
+ *
+ * @param subject what is missing, in the page's own words and sentence case ("The board reconcile")
+ * @returns the note
+ */
+export function NotRecordedNote({ subject }: { subject: string }): ReactElement {
+  return <p className="sw-tile-note">{subject} is not recorded yet. The supervisor tick records it.</p>;
+}
+
+/**
  * What a page draws where a live value goes before it has one: a spinner while the first read is in flight, a
  * staleness mark saying why when it failed. Never a sentence in the value's place.
  *

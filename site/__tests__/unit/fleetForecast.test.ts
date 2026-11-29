@@ -261,10 +261,17 @@ describe("forecastOf — the rows it reaches", () => {
     });
     const loading = forecast({ recon: { kind: "loading" }, rows });
     const unmeasured = forecast({ recon: { kind: "not-measured", why: "the reading is stale" }, rows });
+    const notRecorded = forecast({ recon: { kind: "not-recorded" }, rows });
     const unobserved = forecast({ recon: reconcile({ fleet: "unavailable" }), rows });
     const duplicated = forecast({ recon: reconcile({ ready: [ranked({ id: "d" }), ranked({ id: "d" })] }), rows });
     expect(loading.order).toEqual({ kind: "loading" });
     expect(unmeasured.order).toEqual({ kind: "unavailable", why: "the reading is stale" });
+    // Never recorded is its own answer, not an unavailable order the tile draws as a failed read.
+    expect([notRecorded.order, notRecorded.pace.kind, notRecorded.held.length]).toEqual([
+      { kind: "not-recorded" },
+      "measured",
+      1,
+    ]);
     expect(unobserved.order).toEqual({
       kind: "unavailable",
       why: "the reconcile reading could not observe the fleet, so which rows already have a seat cannot be told",

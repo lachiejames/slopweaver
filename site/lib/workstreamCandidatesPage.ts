@@ -4,6 +4,7 @@
  * reads the document.
  */
 
+import { ageAt } from "./ageOf";
 import {
   CANDIDATE_REACTIONS,
   type CandidateRowView,
@@ -314,6 +315,18 @@ export function candidatePeriod({ candidate }: { candidate: CandidateRowView }):
     return candidate.first;
   }
   return `${candidate.first} to ${candidate.last}`;
+}
+
+/**
+ * A candidate's summary line: the period it spans, how many messages back it, and how old its newest one is, so a
+ * mine left unrun shows its proposals ageing rather than reading as current. The age is neutral words, never a
+ * staleness mark: old evidence is still evidence, not a failed read.
+ *
+ * @param nowMs the instant the age is told at, which the card re-reads while the page stays open
+ * @returns e.g. `<first> to <last> · 4 messages · latest evidence 12.0d ago`
+ */
+export function candidateEvidenceLine({ candidate, nowMs }: { candidate: CandidateRowView; nowMs: number }): string {
+  return `${candidatePeriod({ candidate })} · ${String(candidate.evidenceCount)} messages · latest evidence ${ageAt({ iso: candidate.last, nowMs })}`;
 }
 
 /**

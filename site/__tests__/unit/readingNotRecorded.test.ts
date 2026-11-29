@@ -6,7 +6,19 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { isReadingNotRecorded, type RecordedReading, readingOrNotRecordedOf } from "../../components/live/reading";
+import {
+  agedSourcesOf,
+  holdsNotRecorded,
+  isNotRecordedValue,
+  isReadingNotRecorded,
+  type Reading,
+  type RecordedReading,
+  readingOf,
+  readingOrNotRecordedOf,
+  recordedReaderOf,
+  recordedValueOf,
+} from "../../components/live/reading";
+import type { LiveState } from "../../lib/liveState";
 import { liveResultOf } from "../../lib/liveVerbRun";
 import { type LiveVerb, liveVerbFor } from "../../lib/liveVerbs";
 
@@ -79,6 +91,72 @@ describe("readingOrNotRecordedOf", () => {
       recordedAtIso: AT,
       value: "acme",
     });
+  });
+});
+
+describe("recordedReaderOf", () => {
+  // A whole-envelope reader standing in for `readWakeReading`: it reads only a recorded envelope whose document is a string.
+  const lifted = recordedReaderOf({ read: (payload) => readingOf({ payload, read: (document) => document }) });
+
+  it("reads the NO_READING envelope as not recorded and every recorded one through the reader it lifts", () => {
+    expect([lifted(PAYLOAD), lifted(RECORDED)]).toEqual([
+      { kind: "not-recorded", why: SENTENCE },
+      { by: "tick-12", observedAtIso: AT, readingId: "r-1", recordedAtIso: AT, value: "acme" },
+    ]);
+  });
+
+  it("refuses an envelope naming another code rather than handing it to the reader", () => {
+    expect(lifted({ ...PAYLOAD, code: "NO_AVATARS" })).toBe(undefined);
+  });
+});
+
+describe("recordedValueOf and holdsNotRecorded", () => {
+  const recorded: Reading<string> = {
+    by: "tick-12",
+    observedAtIso: AT,
+    readingId: "r-1",
+    recordedAtIso: AT,
+    value: "acme",
+  };
+  const ready = ({ value }: { value: RecordedReading<string> }): LiveState<RecordedReading<string>> => ({
+    fixture: undefined,
+    observedAtIso: AT,
+    phase: "ready",
+    stampedByRoute: false,
+    value,
+  });
+  const states: readonly LiveState<RecordedReading<string>>[] = [
+    { phase: "loading" },
+    { phase: "not-measured", why: "reading last exited 1" },
+    ready({ value: { kind: "not-recorded", why: SENTENCE } }),
+    ready({ value: recorded }),
+  ];
+
+  it("hands over only a recorded reading", () => {
+    expect(states.map((state) => recordedValueOf({ state }))).toEqual([undefined, undefined, undefined, recorded]);
+  });
+
+  it("calls only the not-recorded answer not recorded — never a failure or a load", () => {
+    expect(states.map((state) => holdsNotRecorded({ state }))).toEqual([false, false, true, false]);
+  });
+
+  it("lets a frame take an age only from a source that holds one, so a route stamp on no reading never reads fresh", () => {
+    const sources = states.map((state, index) => ({ state, subject: `source-${String(index)}` }));
+    expect(agedSourcesOf({ sources }).map((source) => source.subject)).toEqual(["source-0", "source-1", "source-3"]);
+  });
+});
+
+describe("isNotRecordedValue", () => {
+  it("knows exactly the not-recorded answer, and no document that merely says so or carries more", () => {
+    expect([
+      isNotRecordedValue({ kind: "not-recorded", why: SENTENCE }),
+      isNotRecordedValue({ kind: "not-recorded", rows: [], why: SENTENCE }),
+      isNotRecordedValue({ kind: "not-recorded", why: 3 }),
+      isNotRecordedValue({ kind: "recorded", why: SENTENCE }),
+      isNotRecordedValue(RECORDED),
+      isNotRecordedValue(null),
+      isNotRecordedValue("not-recorded"),
+    ]).toEqual([true, false, false, false, false, false, false]);
   });
 });
 
