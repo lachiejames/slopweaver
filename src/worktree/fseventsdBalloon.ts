@@ -19,7 +19,10 @@
  * some 226 worktrees plus governed deletes whose every unlink also lands in the stuck client's queue. It cannot win:
  * a run freed about 1 GB while swap grew about 2 GB an hour, and free space rose 70.4 to 86.4 GB within eleven
  * minutes of the killall. So while fseventsd is ballooned the apply does nothing and says why; the relief is the
- * restart the `fseventsd-bloated` monitor's card already asks for (`../monitor/fseventsdBloated.ts`).
+ * restart the `fseventsd-bloated` monitor's card asks for (`../monitor/fseventsdBloated.ts`). The stand-down fires
+ * that monitor's pass itself before it returns (`src/cli/commands/worktree/fseventsdCard.ts`), because the prune is
+ * hook-driven and the supervisor tick is not: an eleven-hour balloon once ran with no tick and no card. Between
+ * this 1 GiB line and the monitor's 2 GiB one the apply stands down but the pass posts nothing yet.
  *
  * ## Two sizes, either one at 1 GiB
  *
