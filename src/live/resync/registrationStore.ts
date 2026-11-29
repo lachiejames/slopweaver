@@ -37,6 +37,7 @@ import { RECIPE_DEFINITION_HOLDS_LOCK_KEY } from "../automation/failureHoldStore
 import { readAutomationRetirements, retiredRecipeIds } from "../automation/retirementStore.js";
 import { acquireWaitingLock } from "../automation/waitingLock.js";
 import { withOperatorFields } from "./managedRowFields.js";
+import { readOwnedResyncIds, writeOwnedResyncIds } from "./ownershipRecord.js";
 import type { RegistrationChange, RegistrationPlan } from "./registrationPlan.js";
 
 /** One row this pass declined to touch at the moment of writing, and why. */
@@ -54,60 +55,6 @@ export interface AppliedRegistration {
   readonly refused: readonly RefusedWrite[];
 }
 
-/**
- * The recipe ids a previous pass on this install recorded writing.
- *
- * An unreadable or absent file is an empty list rather than a failure: a fresh install has owned nothing,
- * and refusing here would stop the first registration ever running.
- *
- * @param ownedPath the ownership file, from `stateHome.ts`'s `live.recipe.resyncOwnedJson`
- * @returns the owned ids, sorted
- */
-export function readOwnedResyncIds({ ownedPath }: { readonly ownedPath: string }): readonly string[] {
-  let text: string;
-  try {
-    text = readFileSync(ownedPath, "utf8");
-  } catch {
-    return [];
-  }
-  let decoded: unknown;
-  try {
-    decoded = safeJsonParse({ label: "resync ownership", text });
-  } catch {
-    return [];
-  }
-  if (!isRecord(decoded)) {
-    return [];
-  }
-  const ids = decoded["recipeIds"];
-  if (!Array.isArray(ids)) {
-    return [];
-  }
-  return ids.filter((id): id is string => typeof id === "string").toSorted();
-}
-
-/**
- * Record which recipe ids this install's registrar owns, replacing the whole set. Throws on a filesystem failure.
- *
- * @param ownedPath the ownership file, from `stateHome.ts`'s `live.recipe.resyncOwnedJson`
- * @param recipeIds every id now owned
- */
-export function writeOwnedResyncIds({
-  ownedPath,
-  recipeIds,
-}: {
-  readonly ownedPath: string;
-  readonly recipeIds: Iterable<string>;
-}): void {
-  writeFileAtomic({
-    contents: safeJsonStringify({
-      label: "resync ownership",
-      value: { recipeIds: [...recipeIds].toSorted(), schemaVersion: 1 },
-    }),
-    path: ownedPath,
-  });
-}
-
 /** The one failure a registration pass answers, whichever step stopped it. */
 function unreconciled({ why }: { why: string }): Result<AppliedRegistration> {
   return err([`could not reconcile the resync definitions: ${why}`]);
@@ -116,10 +63,13 @@ function unreconciled({ why }: { why: string }): Result<AppliedRegistration> {
 /**
  * Apply one plan: write every create and update, remove every delisting, and record what is now owned.
  *
+ * The ownership record is read again under the lock rather than taken from the plan's earlier read: `automation
+ * retire` releases an id under the same lock, so an update or a delisting the plan took on ownership since released
+ * is refused, and the record this pass writes starts from what stood under the lock, never re-adding a released id.
+ *
  * @param plan the plan `planResyncRegistration` decided
  * @param definitionsDir the definition store, from `stateHome.ts`'s `live.recipe.definitionsDir`
- * @param ownedPath the ownership file
- * @param owned the ids already recorded as this registrar's
+ * @param ownedPath the ownership file, read under the lock and rewritten from that read
  * @param home the state home whose hold lock the pass takes, so a hold placed since the plan was read survives
  * @param nowIso the instant the pass runs at, for the lock's own staleness check
  * @returns what was written, or the one reason the pass could not complete
@@ -128,14 +78,12 @@ export function applyResyncRegistration({
   plan,
   definitionsDir,
   ownedPath,
-  owned,
   home,
   nowIso,
 }: {
   readonly plan: RegistrationPlan;
   readonly definitionsDir: string;
   readonly ownedPath: string;
-  readonly owned: readonly string[];
   readonly home: string;
   readonly nowIso: string;
 }): Result<AppliedRegistration> {
@@ -143,7 +91,6 @@ export function applyResyncRegistration({
   const updated: string[] = [];
   const delisted: string[] = [];
   const refused: RefusedWrite[] = [];
-  const nowOwned = new Set(owned);
 
   const lock = acquireWaitingLock({ home, key: RECIPE_DEFINITION_HOLDS_LOCK_KEY, nowIso });
   if (lock.isErr()) {
@@ -155,10 +102,13 @@ export function applyResyncRegistration({
       return unreconciled({ why: `${retirements.error.message} — nothing written` });
     }
     const retiredNow = retiredRecipeIds({ retirements: retirements.value.retirements });
+    const ownedNow: ReadonlySet<string> = new Set(readOwnedResyncIds({ ownedPath }));
+    const nowOwned = new Set(ownedNow);
     mkdirSync(definitionsDir, { recursive: true });
     const plannedRetired = new Set(plan.retiredOnInstall);
+    const locked = { ownedNow, plannedRetired, retiredNow };
     for (const change of plan.changes) {
-      applyOne({ change, created, definitionsDir, delisted, nowOwned, plannedRetired, refused, retiredNow, updated });
+      applyOne({ change, created, definitionsDir, delisted, locked, nowOwned, refused, updated });
     }
     writeOwnedResyncIds({ ownedPath, recipeIds: nowOwned });
   } catch (cause) {
@@ -214,23 +164,53 @@ function occupantAt({ path }: { readonly path: string }): Occupant {
     : { kind: "unreadable" };
 }
 
-/** Why a planned write contradicts what is on disk or in the registry read under the lock, or `null` when it may proceed. */
+/** What the pass read under the lock, every part newer than whatever the plan was decided against. */
+type LockedReads = {
+  /** The ids the ownership record names under the lock, so ownership `automation retire` released since is known. */
+  readonly ownedNow: ReadonlySet<string>;
+  /** The targets the plan withheld as retired, so a delisting it took on a retirement since undone is known. */
+  readonly plannedRetired: ReadonlySet<string>;
+  /** The ids the registry retires under the lock. */
+  readonly retiredNow: ReadonlySet<string>;
+};
+
+/** Why a planned write contradicts the retirement or ownership record read under the lock, or `null` when neither does. */
+function lockedRefusal({
+  change,
+  locked,
+}: {
+  readonly change: RegistrationChange;
+  readonly locked: LockedReads;
+}): string | null {
+  const { ownedNow, plannedRetired, retiredNow } = locked;
+  const writes = change.action === "create" || change.action === "update";
+  if (writes && retiredNow.has(change.recipeId)) {
+    return "retired on this install since this pass was planned, so it was not written";
+  }
+  const unretiredSincePlan = plannedRetired.has(change.recipeId) && !retiredNow.has(change.recipeId);
+  if (change.action === "delist" && unretiredSincePlan) {
+    return "no longer retired on this install since this pass was planned, so it was left standing";
+  }
+  const touchesOwnedFile = change.action === "update" || change.action === "delist";
+  if (touchesOwnedFile && !ownedNow.has(change.recipeId)) {
+    return "no longer recorded as this registrar's since this pass was planned, so it was left as it is";
+  }
+  return null;
+}
+
+/** Why a planned write contradicts what is on disk or in the records read under the lock, or `null` when it may proceed. */
 function writeRefusal({
   change,
   occupant,
-  plannedRetired,
-  retiredNow,
+  locked,
 }: {
   readonly change: RegistrationChange;
   readonly occupant: Occupant;
-  readonly plannedRetired: ReadonlySet<string>;
-  readonly retiredNow: ReadonlySet<string>;
+  readonly locked: LockedReads;
 }): string | null {
-  if ((change.action === "create" || change.action === "update") && retiredNow.has(change.recipeId)) {
-    return "retired on this install since this pass was planned, so it was not written";
-  }
-  if (change.action === "delist" && plannedRetired.has(change.recipeId) && !retiredNow.has(change.recipeId)) {
-    return "no longer retired on this install since this pass was planned, so it was left standing";
+  const fromRecords = lockedRefusal({ change, locked });
+  if (fromRecords !== null) {
+    return fromRecords;
   }
   if (change.action === "create") {
     return occupant.kind === "absent"
@@ -291,8 +271,7 @@ function applyOne({
   delisted,
   refused,
   nowOwned,
-  plannedRetired,
-  retiredNow,
+  locked,
 }: {
   readonly change: RegistrationChange;
   readonly definitionsDir: string;
@@ -301,10 +280,7 @@ function applyOne({
   readonly delisted: string[];
   readonly refused: RefusedWrite[];
   readonly nowOwned: Set<string>;
-  /** The targets the plan withheld as retired, so a delisting it took on a retirement since undone is known. */
-  readonly plannedRetired: ReadonlySet<string>;
-  /** The ids the registry retires as read under the lock — newer than whatever the plan was decided against. */
-  readonly retiredNow: ReadonlySet<string>;
+  readonly locked: LockedReads;
 }): void {
   if (change.action === "unchanged") {
     keepUnchanged({ definitionsDir, nowOwned, recipeId: change.recipeId, refused });
@@ -315,7 +291,7 @@ function applyOne({
   }
   const path = definitionPath({ definitionsDir, recipeId: change.recipeId });
   const occupant = occupantAt({ path });
-  const reason = writeRefusal({ change, occupant, plannedRetired, retiredNow });
+  const reason = writeRefusal({ change, locked, occupant });
   if (reason !== null) {
     refused.push({ reason, recipeId: change.recipeId });
     return;

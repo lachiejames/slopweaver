@@ -22,7 +22,10 @@ and `declaredStandingRows` SUBTRACTS it: a retired row is neither MISSING nor wr
   on demand is never created and fired once before it could be held.
 - **`retire` removes a resync row's file only when `register-resyncs` recorded writing it**, and releases that id
   from `resync-owned.json` (`src/live/resync/retiredRowFile.ts`). A hand-written, unparseable or misnamed file at a
-  managed id is reported and left; the retirement is still recorded, so it never fires.
+  managed id is reported and left, and so is any file while `resync-owned.json` will not read, its line naming the
+  unreadable record. The retirement is still recorded, so it never fires.
+- **`register-resyncs` re-reads `resync-owned.json` under the hold lock**, so an update or a delisting of an id a
+  `retire` released since the plan was read is refused, and the ownership it writes starts from that locked read.
 - **`--words` must stand in the owner's record at `--anchor` byte for byte** (`src/live/automation/retirement.ts`):
   origin, as a journalled grant carries it. A general ruling may retire a row the owner did not name; `--why` says why that row.
 - **The registry is written FIRST, the canonical `<id>.json` removed SECOND**, both under the definition hold lock,

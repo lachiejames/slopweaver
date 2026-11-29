@@ -9,9 +9,9 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { unwrap } from "../../../../lib/result.js";
+import { readOwnedResyncIds, writeOwnedResyncIds } from "../../../../live/resync/ownershipRecord.js";
 import { buildResyncPolicies } from "../../../../live/resync/policy.js";
 import { resyncDefinitionFor } from "../../../../live/resync/registrationPlan.js";
-import { readOwnedResyncIds, writeOwnedResyncIds } from "../../../../live/resync/registrationStore.js";
 import { settleRetiredResyncFile } from "../../../../live/resync/retiredRowFile.js";
 import { stateHomePaths } from "../../../../stateHome.js";
 
@@ -80,6 +80,25 @@ describe("settleRetiredResyncFile", () => {
     expect(settled.kind).toBe("left");
     expect(readFileSync(box.file, "utf8")).toBe("{ not json");
     expect(readOwnedResyncIds({ ownedPath: box.ownedPath })).toEqual(["resync-atlas-airtable"]);
+  });
+
+  // A malformed ownership record read as owning nothing, so the line called a file the registrar may well have written
+  // somebody's row. It is still left, and the record is not rewritten, but the line now says which record failed.
+  it("leaves the file and says the ownership record could not be read, rather than calling the file somebody's", () => {
+    const box = sandbox();
+    const row = JSON.stringify(resyncDefinitionFor({ policy: airtable }));
+    writeFileSync(box.file, row);
+    writeFileSync(box.ownedPath, "{ not json");
+
+    const settled = unwrap(settleRetiredResyncFile({ home: box.home, recipeId: "resync-atlas-airtable" }));
+
+    expect(settled.kind).toBe("left");
+    const { why } = settled as { readonly why: string };
+    expect(why).toContain(`the ownership record at ${box.ownedPath} could not be read (`);
+    expect(why).toContain("whether `register-resyncs` wrote resync-atlas-airtable.json is unknown — left in place");
+    expect(why).not.toContain("somebody's row");
+    expect(readFileSync(box.file, "utf8")).toBe(row);
+    expect(readFileSync(box.ownedPath, "utf8")).toBe("{ not json");
   });
 
   it("releases an owned id whose file is already gone, so a repeat retirement converges", () => {

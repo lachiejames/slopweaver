@@ -146,7 +146,8 @@ Four properties are the contract rather than notes:
   a scheduled slot); a dead holder or one past that threshold is taken over, while a record it cannot
   parse, or a live holder's it cannot age, still exits 1 (`admit/operationLock.ts#acquireOperationLockDetailed`).
 - **A row this registrar does not own is never touched.** A hand-written row, a paused row, and a
-  managed-looking row no pass recorded writing are each reported and left where they are.
+  managed-looking row no pass recorded writing are each reported and left where they are. Ownership is read
+  again under the definition hold lock, so a row `automation retire` released mid-pass is left too.
 
 ## The page that says whether the schedule is keeping up
 

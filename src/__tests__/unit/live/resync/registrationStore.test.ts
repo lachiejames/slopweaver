@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { unwrap, unwrapErr } from "../../../../lib/result.js";
 import { writeAutomationRetirements } from "../../../../live/automation/retirementStore.js";
+import { readOwnedResyncIds, writeOwnedResyncIds } from "../../../../live/resync/ownershipRecord.js";
 import { buildResyncPolicies } from "../../../../live/resync/policy.js";
 import { type RegistrationPlan, resyncDefinitionFor } from "../../../../live/resync/registrationPlan.js";
 import { applyResyncRegistration } from "../../../../live/resync/registrationStore.js";
@@ -54,6 +55,25 @@ const createPlan: RegistrationPlan = {
   retiredOnInstall: [],
 };
 
+const emptyPlan: RegistrationPlan = { changes: [], retiredOnInstall: [] };
+
+const updatePlan: RegistrationPlan = {
+  changes: [
+    {
+      action: "update",
+      definition: resyncDefinitionFor({ policy: airtable }),
+      reason: null,
+      recipeId: airtable.recipeId,
+    },
+  ],
+  retiredOnInstall: [],
+};
+
+const delistPlan: RegistrationPlan = {
+  changes: [{ action: "delist", definition: null, reason: null, recipeId: airtable.recipeId }],
+  retiredOnInstall: [],
+};
+
 /** Retire the airtable row in this home's registry, as `automation retire` writes it. */
 const retireAirtable = ({ home }: { home: string }): void => {
   unwrap(
@@ -72,6 +92,11 @@ const retireAirtable = ({ home }: { home: string }): void => {
   );
 };
 
+/** Record the airtable row as this registrar's, as an earlier pass would have, in the file the lock reads. */
+const ownAirtable = ({ ownedPath }: { ownedPath: string }): void => {
+  writeOwnedResyncIds({ ownedPath, recipeIds: [airtable.recipeId] });
+};
+
 /** Lay a file down before the pass, exactly as an operator (or another tool) would have. */
 const seed = ({ definitionsDir, file, contents }: { definitionsDir: string; file: string; contents: string }): void => {
   writeFileSync(join(definitionsDir, ".keep"), "", { flag: "w" });
@@ -81,7 +106,7 @@ const seed = ({ definitionsDir, file, contents }: { definitionsDir: string; file
 describe("applyResyncRegistration, at the moment of writing", () => {
   it("creates a row into an empty store and records it as owned", () => {
     const box = sandbox();
-    const applied = unwrap(applyResyncRegistration({ ...box, owned: [], plan: createPlan }));
+    const applied = unwrap(applyResyncRegistration({ ...box, plan: createPlan }));
     expect(applied.created).toEqual(["resync-atlas-airtable"]);
     expect(applied.refused).toEqual([]);
     expect(existsSync(box.file)).toBe(true);
@@ -93,10 +118,10 @@ describe("applyResyncRegistration, at the moment of writing", () => {
     // airtable row and planned a create — which then overwrote this file and claimed it.
     const box = sandbox();
     const theirs = JSON.stringify({ ...resyncDefinitionFor({ policy: airtable }), recipeId: "operator-job" });
-    unwrap(applyResyncRegistration({ ...box, owned: [], plan: { changes: [], retiredOnInstall: [] } }));
+    unwrap(applyResyncRegistration({ ...box, plan: emptyPlan }));
     seed({ contents: theirs, definitionsDir: box.definitionsDir, file: box.file });
 
-    const applied = unwrap(applyResyncRegistration({ ...box, owned: [], plan: createPlan }));
+    const applied = unwrap(applyResyncRegistration({ ...box, plan: createPlan }));
     expect(applied.created).toEqual([]);
     expect(applied.refused.map((row) => row.recipeId)).toEqual(["resync-atlas-airtable"]);
     expect(readFileSync(box.file, "utf8")).toBe(theirs);
@@ -108,20 +133,20 @@ describe("applyResyncRegistration, at the moment of writing", () => {
     // nothing, so the plan was built from an empty store. The writer reads the one path by name instead.
     const box = sandbox();
     const present = JSON.stringify(resyncDefinitionFor({ policy: airtable }));
-    unwrap(applyResyncRegistration({ ...box, owned: [], plan: { changes: [], retiredOnInstall: [] } }));
+    unwrap(applyResyncRegistration({ ...box, plan: emptyPlan }));
     seed({ contents: present, definitionsDir: box.definitionsDir, file: box.file });
 
-    const applied = unwrap(applyResyncRegistration({ ...box, owned: [], plan: createPlan }));
+    const applied = unwrap(applyResyncRegistration({ ...box, plan: createPlan }));
     expect(applied.refused[0]!.reason).toContain("one stands at this path");
     expect(readFileSync(box.file, "utf8")).toBe(present);
   });
 
   it("refuses a create over a file that is not a definition at all", () => {
     const box = sandbox();
-    unwrap(applyResyncRegistration({ ...box, owned: [], plan: { changes: [], retiredOnInstall: [] } }));
+    unwrap(applyResyncRegistration({ ...box, plan: emptyPlan }));
     seed({ contents: "{ not json", definitionsDir: box.definitionsDir, file: box.file });
 
-    const applied = unwrap(applyResyncRegistration({ ...box, owned: [], plan: createPlan }));
+    const applied = unwrap(applyResyncRegistration({ ...box, plan: createPlan }));
     expect(applied.refused.map((row) => row.recipeId)).toEqual(["resync-atlas-airtable"]);
     expect(readFileSync(box.file, "utf8")).toBe("{ not json");
   });
@@ -129,26 +154,11 @@ describe("applyResyncRegistration, at the moment of writing", () => {
   it("refuses an update when the file now holds a different recipe", () => {
     const box = sandbox();
     const theirs = JSON.stringify({ ...resyncDefinitionFor({ policy: airtable }), recipeId: "operator-job" });
-    unwrap(applyResyncRegistration({ ...box, owned: [], plan: { changes: [], retiredOnInstall: [] } }));
+    unwrap(applyResyncRegistration({ ...box, plan: emptyPlan }));
     seed({ contents: theirs, definitionsDir: box.definitionsDir, file: box.file });
+    ownAirtable(box);
 
-    const applied = unwrap(
-      applyResyncRegistration({
-        ...box,
-        owned: ["resync-atlas-airtable"],
-        plan: {
-          changes: [
-            {
-              action: "update",
-              definition: resyncDefinitionFor({ policy: airtable }),
-              reason: null,
-              recipeId: airtable.recipeId,
-            },
-          ],
-          retiredOnInstall: [],
-        },
-      }),
-    );
+    const applied = unwrap(applyResyncRegistration({ ...box, plan: updatePlan }));
     expect(applied.updated).toEqual([]);
     expect(applied.refused[0]!.reason).toContain("holds recipe `operator-job`");
     expect(readFileSync(box.file, "utf8")).toBe(theirs);
@@ -157,19 +167,11 @@ describe("applyResyncRegistration, at the moment of writing", () => {
   it("refuses a delisting when the file at an owned id has been replaced with another recipe", () => {
     const box = sandbox();
     const theirs = JSON.stringify({ ...resyncDefinitionFor({ policy: airtable }), recipeId: "operator-job" });
-    unwrap(applyResyncRegistration({ ...box, owned: [], plan: { changes: [], retiredOnInstall: [] } }));
+    unwrap(applyResyncRegistration({ ...box, plan: emptyPlan }));
     seed({ contents: theirs, definitionsDir: box.definitionsDir, file: box.file });
+    ownAirtable(box);
 
-    const applied = unwrap(
-      applyResyncRegistration({
-        ...box,
-        owned: ["resync-atlas-airtable"],
-        plan: {
-          changes: [{ action: "delist", definition: null, reason: null, recipeId: airtable.recipeId }],
-          retiredOnInstall: [],
-        },
-      }),
-    );
+    const applied = unwrap(applyResyncRegistration({ ...box, plan: delistPlan }));
     expect(applied.delisted).toEqual([]);
     expect(existsSync(box.file)).toBe(true);
   });
@@ -179,13 +181,12 @@ describe("applyResyncRegistration, at the moment of writing", () => {
     // path recorded ownership of the canonical file without ever reading what stood there.
     const box = sandbox();
     const theirs = JSON.stringify({ ...resyncDefinitionFor({ policy: airtable }), recipeId: "operator-job" });
-    unwrap(applyResyncRegistration({ ...box, owned: [], plan: { changes: [], retiredOnInstall: [] } }));
+    unwrap(applyResyncRegistration({ ...box, plan: emptyPlan }));
     seed({ contents: theirs, definitionsDir: box.definitionsDir, file: box.file });
 
     const applied = unwrap(
       applyResyncRegistration({
         ...box,
-        owned: [],
         plan: {
           changes: [{ action: "unchanged", definition: null, reason: null, recipeId: airtable.recipeId }],
           retiredOnInstall: [],
@@ -207,30 +208,15 @@ describe("applyResyncRegistration, at the moment of writing", () => {
       finding: "recipe-failing-resync-atlas-airtable-x-a1",
       reason: "held by the store: a firing failed",
     };
-    unwrap(applyResyncRegistration({ ...box, owned: [], plan: { changes: [], retiredOnInstall: [] } }));
+    unwrap(applyResyncRegistration({ ...box, plan: emptyPlan }));
     seed({
       contents: JSON.stringify({ ...resyncDefinitionFor({ policy: airtable }), cadence: "0 * * * *", hold }),
       definitionsDir: box.definitionsDir,
       file: box.file,
     });
+    ownAirtable(box);
 
-    const applied = unwrap(
-      applyResyncRegistration({
-        ...box,
-        owned: ["resync-atlas-airtable"],
-        plan: {
-          changes: [
-            {
-              action: "update",
-              definition: resyncDefinitionFor({ policy: airtable }),
-              reason: null,
-              recipeId: airtable.recipeId,
-            },
-          ],
-          retiredOnInstall: [],
-        },
-      }),
-    );
+    const applied = unwrap(applyResyncRegistration({ ...box, plan: updatePlan }));
     expect(applied.updated).toEqual(["resync-atlas-airtable"]);
     const written = JSON.parse(readFileSync(box.file, "utf8")) as { cadence: string; hold: unknown };
     expect(written.cadence).toBe(resyncDefinitionFor({ policy: airtable }).cadence);
@@ -240,17 +226,17 @@ describe("applyResyncRegistration, at the moment of writing", () => {
   it("keeps an `automation disable` landed on disk after the plan was read, rather than the plan's `enabled`", () => {
     // The plan derives `enabled: true`; the switch wrote `false` between the planning read and the locked write.
     const box = sandbox();
-    unwrap(applyResyncRegistration({ ...box, owned: [], plan: { changes: [], retiredOnInstall: [] } }));
+    unwrap(applyResyncRegistration({ ...box, plan: emptyPlan }));
     seed({
       contents: JSON.stringify({ ...resyncDefinitionFor({ policy: airtable }), cadence: "0 * * * *", enabled: false }),
       definitionsDir: box.definitionsDir,
       file: box.file,
     });
+    ownAirtable(box);
 
     const applied = unwrap(
       applyResyncRegistration({
         ...box,
-        owned: ["resync-atlas-airtable"],
         plan: {
           changes: [
             {
@@ -272,18 +258,11 @@ describe("applyResyncRegistration, at the moment of writing", () => {
 
   it("delists an owned id whose file is already gone, since there is nothing left to destroy", () => {
     const box = sandbox();
-    const applied = unwrap(
-      applyResyncRegistration({
-        ...box,
-        owned: ["resync-atlas-airtable"],
-        plan: {
-          changes: [{ action: "delist", definition: null, reason: null, recipeId: airtable.recipeId }],
-          retiredOnInstall: [],
-        },
-      }),
-    );
+    ownAirtable(box);
+    const applied = unwrap(applyResyncRegistration({ ...box, plan: delistPlan }));
     expect(applied.delisted).toEqual(["resync-atlas-airtable"]);
     expect(applied.refused).toEqual([]);
+    expect(readOwnedResyncIds({ ownedPath: box.ownedPath })).toEqual([]);
   });
 
   it("refuses a create for an id retired after the plan was read, writing neither the row nor its ownership", () => {
@@ -292,7 +271,7 @@ describe("applyResyncRegistration, at the moment of writing", () => {
     const box = sandbox();
     retireAirtable({ home: box.home });
 
-    const applied = unwrap(applyResyncRegistration({ ...box, owned: [], plan: createPlan }));
+    const applied = unwrap(applyResyncRegistration({ ...box, plan: createPlan }));
 
     expect(applied.created).toEqual([]);
     expect(applied.refused).toEqual([
@@ -307,28 +286,13 @@ describe("applyResyncRegistration, at the moment of writing", () => {
 
   it("refuses an update for an id retired after the plan was read, leaving the file as it stood", () => {
     const box = sandbox();
-    unwrap(applyResyncRegistration({ ...box, owned: [], plan: { changes: [], retiredOnInstall: [] } }));
+    unwrap(applyResyncRegistration({ ...box, plan: emptyPlan }));
     const stale = JSON.stringify({ ...resyncDefinitionFor({ policy: airtable }), cadence: "0 0 * * *" });
     seed({ contents: stale, definitionsDir: box.definitionsDir, file: box.file });
+    ownAirtable(box);
     retireAirtable({ home: box.home });
 
-    const applied = unwrap(
-      applyResyncRegistration({
-        ...box,
-        owned: ["resync-atlas-airtable"],
-        plan: {
-          changes: [
-            {
-              action: "update",
-              definition: resyncDefinitionFor({ policy: airtable }),
-              reason: null,
-              recipeId: airtable.recipeId,
-            },
-          ],
-          retiredOnInstall: [],
-        },
-      }),
-    );
+    const applied = unwrap(applyResyncRegistration({ ...box, plan: updatePlan }));
 
     expect(applied.updated).toEqual([]);
     expect(applied.refused).toEqual([
@@ -344,14 +308,14 @@ describe("applyResyncRegistration, at the moment of writing", () => {
     // The plan saw the retirement and delisted the owned file; `retire --undo` then landed before the lock,
     // so the registry read under it no longer retires the id and the file is wanted again.
     const box = sandbox();
-    unwrap(applyResyncRegistration({ ...box, owned: [], plan: { changes: [], retiredOnInstall: [] } }));
+    unwrap(applyResyncRegistration({ ...box, plan: emptyPlan }));
     const row = JSON.stringify(resyncDefinitionFor({ policy: airtable }));
     seed({ contents: row, definitionsDir: box.definitionsDir, file: box.file });
+    ownAirtable(box);
 
     const applied = unwrap(
       applyResyncRegistration({
         ...box,
-        owned: ["resync-atlas-airtable"],
         plan: {
           changes: [
             { action: "delist", definition: null, reason: "retired on this install", recipeId: airtable.recipeId },
@@ -374,18 +338,18 @@ describe("applyResyncRegistration, at the moment of writing", () => {
 
   it("still delists a retired id's owned file when the registry read under the lock retires it too", () => {
     const box = sandbox();
-    unwrap(applyResyncRegistration({ ...box, owned: [], plan: { changes: [], retiredOnInstall: [] } }));
+    unwrap(applyResyncRegistration({ ...box, plan: emptyPlan }));
     seed({
       contents: JSON.stringify(resyncDefinitionFor({ policy: airtable })),
       definitionsDir: box.definitionsDir,
       file: box.file,
     });
+    ownAirtable(box);
     retireAirtable({ home: box.home });
 
     const applied = unwrap(
       applyResyncRegistration({
         ...box,
-        owned: ["resync-atlas-airtable"],
         plan: {
           changes: [
             { action: "delist", definition: null, reason: "retired on this install", recipeId: airtable.recipeId },
@@ -404,10 +368,54 @@ describe("applyResyncRegistration, at the moment of writing", () => {
     mkdirSync(dirname(stateHomePaths({ home: box.home }).live.recipe.retirementsJson), { recursive: true });
     writeFileSync(stateHomePaths({ home: box.home }).live.recipe.retirementsJson, "{ not json");
 
-    const applied = applyResyncRegistration({ ...box, owned: [], plan: createPlan });
+    const applied = applyResyncRegistration({ ...box, plan: createPlan });
 
     expect(unwrapErr(applied)[0]).toContain("the automation retirement registry at");
     expect(existsSync(box.file)).toBe(false);
     expect(existsSync(box.ownedPath)).toBe(false);
+  });
+});
+
+// The defect, as review found it: the plan's ownership was read before the lock and trusted under it, so a release
+// `automation retire` made in between let a delisting remove a file written at that id since, and let the pass write
+// its stale ownership set back over the released one.
+describe("applyResyncRegistration, against the ownership record read under the lock", () => {
+  const released = "no longer recorded as this registrar's since this pass was planned, so it was left as it is";
+
+  it("refuses a delisting the plan took on ownership released since, leaving the file written there", () => {
+    const box = sandbox();
+    unwrap(applyResyncRegistration({ ...box, plan: emptyPlan }));
+    const handWritten = JSON.stringify({ ...resyncDefinitionFor({ policy: airtable }), cadence: "0 6 * * *" });
+    seed({ contents: handWritten, definitionsDir: box.definitionsDir, file: box.file });
+
+    const applied = unwrap(applyResyncRegistration({ ...box, plan: delistPlan }));
+
+    expect(applied.delisted).toEqual([]);
+    expect(applied.refused).toEqual([{ reason: released, recipeId: "resync-atlas-airtable" }]);
+    expect(readFileSync(box.file, "utf8")).toBe(handWritten);
+    expect(readOwnedResyncIds({ ownedPath: box.ownedPath })).toEqual([]);
+  });
+
+  it("refuses an update the plan took on ownership released since, leaving the file as it stood", () => {
+    const box = sandbox();
+    unwrap(applyResyncRegistration({ ...box, plan: emptyPlan }));
+    const handWritten = JSON.stringify({ ...resyncDefinitionFor({ policy: airtable }), cadence: "0 6 * * *" });
+    seed({ contents: handWritten, definitionsDir: box.definitionsDir, file: box.file });
+
+    const applied = unwrap(applyResyncRegistration({ ...box, plan: updatePlan }));
+
+    expect(applied.updated).toEqual([]);
+    expect(applied.refused).toEqual([{ reason: released, recipeId: "resync-atlas-airtable" }]);
+    expect(readFileSync(box.file, "utf8")).toBe(handWritten);
+    expect(readOwnedResyncIds({ ownedPath: box.ownedPath })).toEqual([]);
+  });
+
+  it("writes the ownership record from the locked read, keeping an id recorded since the plan was read", () => {
+    const box = sandbox();
+    writeOwnedResyncIds({ ownedPath: box.ownedPath, recipeIds: ["resync-atlas-clerk"] });
+
+    unwrap(applyResyncRegistration({ ...box, plan: createPlan }));
+
+    expect(readOwnedResyncIds({ ownedPath: box.ownedPath })).toEqual(["resync-atlas-airtable", "resync-atlas-clerk"]);
   });
 });

@@ -34,6 +34,7 @@ import { err, ok, type Result } from "../../../lib/result.js";
 import { safeJsonStringify } from "../../../lib/safeJson.js";
 import { loadRecipeDefinitions } from "../../../live/automation/definitionStore.js";
 import { readAutomationRetirements, retiredRecipeIds } from "../../../live/automation/retirementStore.js";
+import { readOwnedResyncIds } from "../../../live/resync/ownershipRecord.js";
 import type { ResyncPolicy } from "../../../live/resync/policy.js";
 import {
   aliasedRecipeIds,
@@ -41,11 +42,7 @@ import {
   type RegistrationPlan,
   registrationCounts,
 } from "../../../live/resync/registrationPlan.js";
-import {
-  applyResyncRegistration,
-  type RefusedWrite,
-  readOwnedResyncIds,
-} from "../../../live/resync/registrationStore.js";
+import { applyResyncRegistration, type RefusedWrite } from "../../../live/resync/registrationStore.js";
 import { readResyncRoster } from "../../../live/resync/roster.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
@@ -204,7 +201,6 @@ export async function runRegisterResyncs({
       definitionsDir: paths.definitionsDir,
       home,
       nowIso: new Date().toISOString(),
-      owned,
       ownedPath: paths.resyncOwnedJson,
       plan,
     });
