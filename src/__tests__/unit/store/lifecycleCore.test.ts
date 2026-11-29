@@ -238,9 +238,13 @@ const CURRENT = classifyMigrationState({
   tablesPresent: true,
 });
 
+const GUARD_FINGERPRINT = `sha256:${"a".repeat(64)}`;
+
 const DECLARED: DeclaredSchemaFacts = {
   enums: [{ labels: ["a", "b"], name: "kind" }],
   extensions: ["vector"],
+  guardFingerprint: GUARD_FINGERPRINT,
+  guardTriggers: [{ mode: "always", name: "trg_widget_kept", table: "widget" }],
   policies: [
     { cmd: "ALL", name: "widget_owner_all", roles: ["slopweaver_owner"], table: "widget" },
     { cmd: "SELECT", name: "widget_bot_read", roles: ["slopweaver_bot"], table: "widget" },
@@ -265,6 +269,10 @@ const LIVE_MATCHING: LiveSchemaFacts = {
   declaredPredicates: DEPARSED,
   enums: [{ labels: ["a", "b"], name: "kind" }],
   extensions: ["vector", "plpgsql"],
+  guardPhase: {
+    fingerprint: GUARD_FINGERPRINT,
+    triggers: [{ enabled: "A", name: "trg_widget_kept", table: "widget" }],
+  },
   livePredicates: DEPARSED,
   migration: CURRENT,
   policies: DECLARED.policies,
@@ -374,6 +382,16 @@ describe("verifying a database against the schema", () => {
     ]);
   });
 
+  it("names a missing guard receipt and an absent guard trigger on a store whose journal reads current", () => {
+    const live: LiveSchemaFacts = { ...LIVE_MATCHING, guardPhase: { fingerprint: undefined, triggers: [] } };
+    expect(
+      verifyFindings({ declared: DECLARED, live }).map((finding) => `${finding.kind}: ${finding.message}`),
+    ).toEqual([
+      "guard: the guard phase has no receipt, so this store's guard triggers, functions and grants may predate this code; `slopweaver store push` applies them",
+      'trigger: trigger "trg_widget_kept" on "widget" is declared and absent; `slopweaver store push` installs it',
+    ]);
+  });
+
   it("names a migration state that is not current", () => {
     const live = {
       ...LIVE_MATCHING,
@@ -401,7 +419,7 @@ describe("verifying a database against the schema", () => {
 
   it("renders a clean report that says what it checked, and a dirty one that lists each finding", () => {
     expect(verifyLines({ declaredTables: 1, findings: [], state: CURRENT })).toEqual([
-      "store verify: clean — 1 declared table(s) present with row level security on, every declared policy and its predicate, grant, enum label, extension and role in place",
+      "store verify: clean — 1 declared table(s) present with row level security on, every declared policy and its predicate, guard trigger in its declared mode, grant, enum label, extension and role in place, and the guard phase's receipt matching this code",
       "migrations: current — 3 recorded, nothing pending",
     ]);
     expect(verifyLines({ declaredTables: 1, findings: [{ kind: "table", message: "x" }], state: CURRENT })).toEqual([

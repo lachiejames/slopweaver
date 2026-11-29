@@ -12,6 +12,7 @@
  * every verb that opens the store branches on it rather than on a count. Whether a URL reaches this machine at
  * all is `./localStoreUrl.ts`.
  */
+import type { DeclaredGuardTrigger, LiveGuardPhase } from "./guardPhase.js";
 
 /** One migration as the journal on disk describes it. */
 export interface JournalMigration {
@@ -248,7 +249,8 @@ export function baselineDisagreements({
 }
 
 /** What kind of thing a verify finding is about. */
-type VerifyFindingKind = "enum" | "extension" | "grant" | "migration" | "policy" | "rls" | "role" | "table";
+type VerifyFindingKind =
+  "enum" | "extension" | "grant" | "guard" | "migration" | "policy" | "rls" | "role" | "table" | "trigger";
 
 /** One way the live database disagrees with the declared schema. */
 export interface VerifyFinding {
@@ -316,6 +318,8 @@ export interface LiveSchemaFacts {
   readonly migration: MigrationState;
   /** What the base ref carries — read only for a `foreign` database, so its finding can say "this checkout is behind". */
   readonly landed?: LandedMigrations;
+  /** The guard phase's receipt and the store's triggers (`./guardPhase.ts`). */
+  readonly guardPhase: LiveGuardPhase;
 }
 
 /** What the schema declares, reduced to what the verifier compares against. */
@@ -330,6 +334,10 @@ export interface DeclaredSchemaFacts {
   readonly enums: readonly { readonly name: string; readonly labels: readonly string[] }[];
   readonly extensions: readonly string[];
   readonly roles: readonly string[];
+  /** The fingerprint of the statements this code's guard phase runs. */
+  readonly guardFingerprint: string;
+  /** Every trigger this code's guard phase installs. */
+  readonly guardTriggers: readonly DeclaredGuardTrigger[];
 }
 
 /**

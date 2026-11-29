@@ -136,6 +136,7 @@ const UNCLASSIFIED_TABLE_GROUPS: readonly UnclassifiedTableGroup[] = [
       "plan_register",
       "singleton_register",
       "spend_merchant",
+      "store_guard_phase",
       "workstream_register_meta",
     ],
   },

@@ -56,6 +56,7 @@ import { installedTreeRoot } from "#lib/pluginRoot.js";
 import { errorMessage } from "../lib/errorMessage.js";
 import { err, ok, type Result } from "../lib/result.js";
 import { type StoreError, StoreErrors } from "./errors.js";
+import { clearGuardReceiptStatement, guardPhaseFingerprint, recordGuardReceiptStatement } from "./guardPhase.js";
 
 import {
   enumValueStatements,
@@ -255,6 +256,82 @@ async function countRecorded({ sql }: { sql: postgres.Sql }): Promise<Result<num
 const APPLY_LOCK_STATEMENT = "select pg_advisory_lock(hashtext('slopweaver:store-apply'))";
 
 /**
+ * Run the guard phase, then write its receipt; a guard statement that fails removes the receipt instead, so the
+ * store reads behind rather than current. Called with the apply's advisory lock held.
+ *
+ * The receipt is NOT removed before the phase runs. Removing it first opened a window in which a verb that had just
+ * applied and released the lock read "no receipt" while a second applier, holding the lock after it, re-ran the
+ * same guard phase — measured: `src/__tests__/subprocess/store/catchUp.test.ts`'s two-verb race refused one of them.
+ * Left in place, a re-apply of the same statements keeps reading current throughout, and a re-apply of new ones
+ * reads behind until it records, because the old receipt names the old statements. What that leaves: an apply
+ * KILLED part way through re-running statements its receipt already names keeps that receipt; the trigger findings
+ * still name a trigger it left dropped.
+ *
+ * @param sql the apply's own connection, holding the advisory lock
+ * @returns how many guard statements ran (the receipt's own statement is not counted), or the first failure
+ */
+async function runGuardPhase({ sql }: { sql: postgres.Sql }): Promise<Result<number, StoreError>> {
+  const statements = postMigrationStatements();
+  const guards = await runStatements({ phase: "guard", sql, statements });
+  if (guards.isErr()) {
+    // The guard failure is what the caller reports; a removal that fails too (the connection gone, say) leaves the
+    // old receipt, which still names other statements whenever this code's differ.
+    await runStatements({ phase: "guard-receipt", sql, statements: [clearGuardReceiptStatement()] });
+    return err(guards.error);
+  }
+  const fingerprint = guardPhaseFingerprint({ statements });
+  const recorded = await runStatements({
+    phase: "guard-receipt",
+    sql,
+    statements: [recordGuardReceiptStatement({ fingerprint })],
+  });
+  return recorded.isErr() ? err(recorded.error) : ok(guards.value);
+}
+
+/** What a guard-only apply did: ran the phase, or found the journal moved since the caller read it and ran nothing. */
+export type GuardApplyOutcome =
+  { readonly kind: "applied"; readonly guards: number } | { readonly kind: "journal-moved"; readonly recorded: number };
+
+/**
+ * Re-run ONLY the guard phase on a store whose migration journal is current, for the door (`./client.ts`) when the
+ * receipt or a declared trigger says the guard phase is behind the code.
+ *
+ * It takes the same advisory lock as {@link applyStore} and re-counts the journal under it: a migration recorded
+ * between the caller's read and the lock means another applier moved the store, so nothing runs and the caller says
+ * so. It never runs the migrator, so no migration is applied unjudged by this path.
+ *
+ * @param url the connection string
+ * @param applied how many migrations the caller read as recorded
+ * @returns what ran, or the first failure
+ */
+export async function applyGuardPhase({
+  url,
+  applied,
+}: {
+  url: string;
+  applied: number;
+}): Promise<Result<GuardApplyOutcome, StoreError>> {
+  const sql = postgres(url, { max: 1, onnotice: () => {}, prepare: false });
+  try {
+    const locked = await runStatements({ phase: "lock", sql, statements: [APPLY_LOCK_STATEMENT] });
+    if (locked.isErr()) {
+      return err(locked.error);
+    }
+    const recorded = await countRecorded({ sql });
+    if (recorded.isErr()) {
+      return err(recorded.error);
+    }
+    if (recorded.value !== applied) {
+      return ok({ kind: "journal-moved", recorded: recorded.value });
+    }
+    const guards = await runGuardPhase({ sql });
+    return guards.isErr() ? err(guards.error) : ok({ guards: guards.value, kind: "applied" });
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+}
+
+/**
  * Apply the roles, the generated migration and the guards to one database.
  *
  * @param url the connection string to apply against
@@ -293,7 +370,7 @@ export async function applyStore({
       return err(StoreErrors.migrationApplyFailed({ detail: firstLineOf({ error }), folder: migrationsFolder }));
     }
 
-    const guards = await runStatements({ phase: "guard", sql, statements: postMigrationStatements() });
+    const guards = await runGuardPhase({ sql });
     if (guards.isErr()) {
       return err(guards.error);
     }

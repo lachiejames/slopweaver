@@ -37,6 +37,8 @@ import { err, ok, type Result } from "../lib/result.js";
 import { catchUpOrSay, staleHatchOpen, staleStoreRefusal } from "./catchUp.js";
 import { STORE_URL_ENV, storeUrl } from "./config.js";
 import { driverReasonWithin, isUnreachableReason, type StoreError, StoreErrors, storeErrorLines } from "./errors.js";
+import { guardPhaseOrSay } from "./guardCatchUp.js";
+import { readGuardPhase } from "./guardPhaseStore.js";
 import { readMigrationState } from "./lifecycle.js";
 import { resolvePeople } from "./person.js";
 import { facetColumn, predicateFor, type StoreScope } from "./predicates.js";
@@ -170,6 +172,44 @@ function migrationReadFailure({ problems }: { problems: readonly string[] }): St
 }
 
 /**
+ * The door's one probe connection: the migration state, and — for a `current` journal — the guard phase, both read
+ * before the connection closes; then the guard step on what was read ({@link guardPhaseOrSay}), which prints at most
+ * one line and never refuses.
+ *
+ * @param url the connection string the door selected
+ * @param cwd the tree the migration journal is read from
+ * @param held whether the `stale-store` hatch is open, which re-applies nothing and still prints the owed line
+ * @param catchUp `false` for a dry run, which re-applies nothing
+ * @returns the migration state
+ */
+async function probeStore({
+  url,
+  cwd,
+  held,
+  catchUp,
+}: {
+  url: string;
+  cwd: string;
+  held: boolean;
+  catchUp: boolean;
+}): Promise<Awaited<ReturnType<typeof readMigrationState>>> {
+  const probe = postgres(url, { max: 1, onnotice: () => {} });
+  let state: Awaited<ReturnType<typeof readMigrationState>>;
+  let guard: Awaited<ReturnType<typeof readGuardPhase>> | undefined;
+  try {
+    state = await readMigrationState({ cwd, sql: probe });
+    const current = state.isOk() && state.value.kind === "current";
+    guard = current ? await readGuardPhase({ sql: probe }) : undefined;
+  } finally {
+    await probe.end({ timeout: 5 });
+  }
+  if (guard !== undefined && state.isOk()) {
+    await guardPhaseOrSay({ applied: state.value.applied, catchUp, cwd, guard, held, url });
+  }
+  return state;
+}
+
+/**
  * Select the store, open it, and REFUSE unless the database matches the journal.
  *
  * This is the runtime half of "a table existing in code but not in the database is structurally
@@ -191,15 +231,22 @@ function migrationReadFailure({ problems }: { problems: readonly string[] }): St
  * reached the main checkout with nothing pushing the store. Any other `behind` still refuses, saying which
  * condition failed.
  *
+ * **A `current` database whose guard phase is behind this code is caught up, or named, and always opened**
+ * ({@link ./guardCatchUp.guardPhaseOrSay}): the guard phase is the triggers, functions and grants no migration file
+ * carries, so a landing that changes only those leaves the journal current — the Queue's 21 notify triggers once
+ * reached no store that way. The door re-applies it when the landed ref's fingerprint equals this code's, and otherwise prints one
+ * line naming `slopweaver store push`. It never refuses on it, for the bricking reason above.
+ *
  * The `stale-store` hatch is the one way past it, and an open one skips the catch-up too, so a database held at an
- * older schema on purpose opens unchanged. It is ambient, never journalled, because nothing outbound is involved;
+ * older schema on purpose opens unchanged; a behind guard phase still gets its line, so unchanged is never silent. It is ambient, never journalled, because nothing outbound is involved;
  * and it is a hatch rather than a flag so the refusal prints the row's own exceptions.
  *
  * @param home the Slopweaver home the remembered selection is read under
  * @param max how many pooled connections to open
  * @param cwd the tree the migration journal is read from; defaults to the tree this build lives in, never the operator's cwd
  * @param env the environment the selection and the hatch are read from; defaults to the process's own
- * @param catchUp whether a `behind` database may be caught up; `false` for a dry run, which promises to change nothing
+ * @param catchUp whether a `behind` database, or a behind guard phase, may be caught up; `false` for a dry run, which
+ *   promises to change nothing
  * @returns the open client, or the typed refusal — no selection, a remote host, or a stale database
  */
 export async function connectStore({
@@ -219,18 +266,12 @@ export async function connectStore({
   if (url.isErr()) {
     return err(url.error);
   }
-  const probe = postgres(url.value, { max: 1, onnotice: () => {} });
-  let state;
-  try {
-    state = await readMigrationState({ cwd, sql: probe });
-  } finally {
-    await probe.end({ timeout: 5 });
-  }
+  const held = staleHatchOpen({ env, ...(home === undefined ? {} : { home }) });
+  const state = await probeStore({ catchUp, cwd, held, url: url.value });
   if (state.isErr()) {
     return err(migrationReadFailure({ problems: storeErrorLines({ error: state.error }) }));
   }
   let notCaughtUp: string | undefined;
-  const held = staleHatchOpen({ env, ...(home === undefined ? {} : { home }) });
   if (state.value.kind === "behind" && !held) {
     const outcome = await catchUpOrSay({ catchUp, cwd, state: state.value, url: url.value });
     if (outcome.isErr()) {

@@ -344,11 +344,15 @@ export const SOURCE_ROW_PRESENCE_STATEMENTS: readonly string[] = [
         end if;
         return new;
       end $$`,
-  `drop trigger if exists trg_content_source_row_present on content`,
-  `create constraint trigger trg_content_source_row_present
+  // One `do` block, so the drop and the create commit together: as two statements, a re-apply left a gap in which a
+  // content insert skipped the presence check and a concurrent `store verify` read the trigger absent.
+  `do $$ begin
+     drop trigger if exists trg_content_source_row_present on content;
+     create constraint trigger trg_content_source_row_present
        after insert or update on content
        deferrable initially deferred
-       for each row execute function content_source_row_present()`,
+       for each row execute function content_source_row_present();
+   end $$`,
 ];
 
 /** The trigger the presence constraint installs, named so a migration can drop it deterministically. */

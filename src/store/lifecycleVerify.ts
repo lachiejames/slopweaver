@@ -4,6 +4,7 @@
  * in (a finding, the live and declared facts) and the migration state it reports on are `lifecycleCore.ts`'s.
  * Nothing here connects to anything; `lifecycle.ts` gathers the facts from Postgres and hands them in.
  */
+import { guardPhaseFindings } from "./guardPhase.js";
 import {
   type DeclaredPolicyPredicates,
   type DeclaredSchemaFacts,
@@ -24,7 +25,8 @@ import {
  *
  * @param declared what the schema says
  * @param live what the database says
- * @returns every finding, tables first, then rls, policies, grants, enums, extensions, roles, migration
+ * @returns every finding, tables first, then rls, policies, the guard receipt and triggers, grants, enums, extensions,
+ *   roles, migration
  */
 export function verifyFindings({
   declared,
@@ -37,6 +39,11 @@ export function verifyFindings({
     ...tableFindings({ declared, live }),
     ...policyFindings({ declared, live }),
     ...predicateFindings({ live }),
+    ...guardPhaseFindings({
+      declared: declared.guardTriggers,
+      expectedFingerprint: declared.guardFingerprint,
+      live: live.guardPhase,
+    }),
     ...grantFindings({ declared, live }),
     ...enumFindings({ declared, live }),
     ...extensionAndRoleFindings({ declared, live }),
@@ -318,7 +325,7 @@ export function verifyLines({
 }): readonly string[] {
   if (findings.length === 0) {
     return [
-      `store verify: clean — ${String(declaredTables)} declared table(s) present with row level security on, every declared policy and its predicate, grant, enum label, extension and role in place`,
+      `store verify: clean — ${String(declaredTables)} declared table(s) present with row level security on, every declared policy and its predicate, guard trigger in its declared mode, grant, enum label, extension and role in place, and the guard phase's receipt matching this code`,
       migrationStateLine({ state }),
     ];
   }

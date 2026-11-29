@@ -11,7 +11,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 import { unwrap } from "../../../lib/result.js";
 import { migratorSelectionDeclined, reachableCode } from "../../../store/catchUpCatalog.js";
-import { readJournal } from "../../../store/lifecycle.js";
+import { readJournal } from "../../../store/journalRead.js";
 import { REAL_GIT_TIMEOUT_MS } from "../../tempGitRepo.js";
 import { openProofTemplate, type ProofDatabase, type ProofTemplate, proofAdminUrl } from "../proofDatabase.js";
 

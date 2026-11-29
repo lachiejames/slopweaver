@@ -199,6 +199,11 @@ export const HOME_ATLAS_SEAMS = {
   // this checkout last fetched it, to hash what has LANDED before `store push` applies anything. Read-only
   // against the local object store; it never fetches, so it reaches no remote and no provider.
   "src/store/lifecycle.ts": "read-only-tool",
+  // `readLandedGuardFingerprint`: one `git rev-parse --verify` of `origin/main` as this checkout last fetched it, and
+  // one `git show` of `src/store/guardPhaseFingerprint.ts` at that commit, so the door re-applies a guard phase only
+  // when its fingerprint has LANDED. Read-only against the local object store; it never fetches, so it reaches no
+  // remote and no provider. The receipt and trigger reads beside it go to the selected store over its own URL.
+  "src/store/guardPhaseStore.ts": "read-only-tool",
   // The door's catch-up snapshot: a walk of the checkout's own `supabase/migrations/` that writes each file's
   // bytes, every symlink followed, into one `mkdtemp` directory under the OS temp root, each file created exclusively
   // so a name the temp volume folds into another (`A.sql` beside `a.sql`) throws rather than overwriting. The pending files are classified and applied from that

@@ -5,9 +5,23 @@
  */
 import { createHash } from "node:crypto";
 
+import { gitEnv } from "#lib/gitRepo.js";
+
 import { isRecord } from "../lib/parsers.js";
 
 import { firstLineOf } from "./migrate.js";
+
+/**
+ * The environment every git read of the landed ref runs under: the caller's, with git's repository redirects stripped
+ * ({@link gitEnv}), `refs/replace/` ignored, and lazy fetching off. A partial clone missing a blob would otherwise ask
+ * its promisor remote for it, so a read the door runs on every verb could reach the network; with lazy fetching off,
+ * the missing blob makes the ref unreadable, which every caller already treats as "not landed".
+ *
+ * @returns the environment to hand `execFileSync`
+ */
+export function landedGitEnv(): NodeJS.ProcessEnv {
+  return { ...gitEnv(), GIT_NO_LAZY_FETCH: "1", GIT_NO_REPLACE_OBJECTS: "1" };
+}
 
 /**
  * How long one git read here may take before it is killed. It is local work that answers in well under a

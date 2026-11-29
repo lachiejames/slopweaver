@@ -176,7 +176,7 @@ describe("the generated migration is not stale", () => {
   });
 
   it("has tables to check, so the assertion above cannot pass by finding none", () => {
-    expect(declaredTables().length).toBe(77);
+    expect(declaredTables().length).toBe(78);
   });
 
   it("knows the store's tables by their Postgres names", () => {
@@ -246,6 +246,7 @@ describe("the generated migration is not stale", () => {
       "standing_ask_coverage",
       "standing_ask_event",
       "steer_measurement",
+      "store_guard_phase",
       "store_import_application",
       "store_import_batch",
       "store_import_item",
