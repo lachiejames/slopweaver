@@ -220,6 +220,9 @@ A description review's packet repository is new for every preparation, so its po
 every pass has finished, `codex review` removes that one pool, the root its own acquires returned, under every
 slot's lease, leaving it whole if any holder is not proven dead. The outcome is the stdout's top-level
 `snapshotPoolReclaim`, beside the verdicts and never in the exit code (`src/codex/snapshotPoolReclaim.ts`).
+`github pr review-record` then releases the packet's preparation and any pool still keyed to it, and
+`github pr review-reap` takes a pool or a preparation either one left, its repository gone included
+([the reap](../skills/github/reference/description-review-reap.md)).
 
 So there is no "do not edit while a pass runs" convention: it would be unenforceable, and it is expensive —
 on one measured run an agent idled seventeen minutes waiting on a pass, while on another it found a real

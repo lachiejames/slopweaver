@@ -62,6 +62,13 @@ export const OPERATIONAL_SEAMS = {
   // directory removed if building it fails. Local state only, exactly like `src/pages/reviewRepo.ts`; the review is
   // the `codex` SDK's own egress, and the description reaches GitHub only through the write verbs' door.
   "src/outbound/github/descriptionReviewPacket.ts": "local-state",
+  // Removes a spent preparation directory under $SLOPWEAVER_HOME/pr-description-reviews/preparations/: renamed
+  // aside inside that directory, sized, removed, witnessed gone and journalled in the home's reclaim ledger. Local
+  // state only, the inverse of `descriptionReviewPacket.ts` above; nothing is sent anywhere.
+  "src/outbound/github/descriptionReviewReapStore.ts": "local-state",
+  // The store's rename-aside step: renames that preparation directory aside inside the same preparations directory,
+  // back again when its pool appears, and removes it. Local state only; nothing is sent anywhere.
+  "src/outbound/github/descriptionReviewReapAside.ts": "local-state",
   // The write verbs' review check: when a description has no receipt, the exact body and its image list are written
   // under $SLOPWEAVER_HOME/pr-description-reviews/pending/ for `review-prepare` to read. Local state only; nothing
   // is sent, because the refusal that prints these paths is what stops the send.

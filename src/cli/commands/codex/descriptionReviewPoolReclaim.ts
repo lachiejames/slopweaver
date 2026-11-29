@@ -6,21 +6,22 @@
  * HEAD must be the commit that record wrote. An ordinary repository's pool is what its next pass reuses, so it is
  * never touched. The pool removed is the exact root the
  * passes' own acquires returned (`CompletedPass.snapshotPoolRoot`), never one rebuilt or found by listing, and
- * two different roots across the passes remove nothing. The removal itself is `codex/snapshotPoolReclaim.ts`.
+ * two different roots across the passes remove nothing. The removal itself is `codex/snapshotPoolReclaim.ts`,
+ * handed the packet's own common git dir, so a pool whose identity file reads anything else by then is kept.
  *
  * Nothing here feeds the verdict or the exit code (`./passReport.ts`): a pool left behind is disk, not a wrong
  * answer. The stdout field is bounded to a code and a message.
  */
+import { realpathSync } from "node:fs";
+import { join } from "node:path";
+
 import { errorMessage } from "#lib/errorMessage.js";
 import type { Result } from "#lib/result.js";
 
 import { runGitChecked } from "../../../codex/gitRun.js";
 import type { CompletedPass } from "../../../codex/orchestrate.js";
-import {
-  type PoolReclaimed,
-  reclaimSnapshotPool,
-  type SnapshotPoolReclaimError,
-} from "../../../codex/snapshotPoolReclaim.js";
+import { type PoolReclaimed, type PoolRepository, reclaimSnapshotPool } from "../../../codex/snapshotPoolReclaim.js";
+import type { SnapshotPoolReclaimError } from "../../../codex/snapshotPoolReclaimErrors.js";
 import type { DescriptionReviewError } from "../../../outbound/github/descriptionReviewErrors.js";
 import { readPreparationAtRoot } from "../../../outbound/github/descriptionReviewStore.js";
 import type { StoredDescriptionReviewPreparation } from "../../../outbound/github/descriptionReviewTypes.js";
@@ -79,10 +80,13 @@ export interface PoolReclaimInputs {
   }) => Result<StoredDescriptionReviewPreparation | undefined, DescriptionReviewError>;
   /** The repository's current HEAD commit; production asks git. */
   readonly headOf?: (args: { repoRoot: string }) => string;
+  /** The packet's canonical common git dir, the identity its pool must still read; production resolves `.git`. */
+  readonly commonGitDirOf?: (args: { repoRoot: string }) => string;
   /** The removal; production passes `reclaimSnapshotPool`. */
   readonly reclaim?: (args: {
+    identity: string;
     poolRoot: string;
-    repoRoot: string;
+    repository: PoolRepository;
     ledgerPath: string;
     nowIso: () => string;
     session: string;
@@ -110,6 +114,16 @@ function gitHead({ repoRoot }: { repoRoot: string }): string {
 }
 
 /**
+ * A packet's common git dir, canonical: a packet is its own repository, never a worktree, so it is `.git`.
+ *
+ * @param repoRoot the packet repository's root
+ * @returns the real path its snapshot pool's identity file was written with
+ */
+export function packetCommonGitDir({ repoRoot }: { repoRoot: string }): string {
+  return realpathSync(join(repoRoot, ".git"));
+}
+
+/**
  * The policy itself. A preparation record at this path is not enough: the repository's HEAD must be the commit
  * that preparation wrote, or the path holds some other repository whose pool its next pass reuses.
  */
@@ -121,6 +135,7 @@ function decidePoolReclaim({
   nowIso,
   readPreparation = readPreparationAtRoot,
   headOf = gitHead,
+  commonGitDirOf = packetCommonGitDir,
   reclaim = reclaimSnapshotPool,
 }: PoolReclaimInputs): PoolReclaimOutcome {
   const preparation = readPreparation({ home, repoRoot });
@@ -147,10 +162,11 @@ function decidePoolReclaim({
     };
   }
   const reclaimed = reclaim({
+    identity: commonGitDirOf({ repoRoot }),
     ledgerPath,
     nowIso,
     poolRoot: choice.poolRoot,
-    repoRoot,
+    repository: { kind: "present", repoRoot },
     session: `description-review:${preparation.value.preparationId}`,
   });
   if (reclaimed.isErr()) {

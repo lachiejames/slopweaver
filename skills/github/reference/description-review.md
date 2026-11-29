@@ -148,14 +148,17 @@ the branch also touches moves it. Real-git witnesses:
 ## An unchanged description is not reviewed again over an immaterial change
 
 A write with no receipt for its exact manifest may ride the NEWEST receipt over the same description: every input
-but `changeDigest` byte-identical. It does only when that receipt is CLEAN and the change set it reviewed, read back
-from its packet's `change/delta.txt` (at the head commit of a schema-3 or schema-4 packet, the base of a schema-2 one, never
-probing the other) and re-hashed to its `changeDigest`, differs from the
+but `changeDigest` byte-identical. It does only when that receipt is CLEAN and the change set it reviewed, re-hashed
+to its `changeDigest`, differs from the
 current one in nothing but content, and only in files that:
 
 - end in `.md`;
 - sit outside `skills/` and `.claude/rules/`, the trees a description is judged against;
 - are named, by path or file name in any case, nowhere in the title, body, outgoing comments or proves lines.
+
+A schema-4 receipt stores that change set itself as `reviewedTreeDelta`, so it carries with its packet gone. An
+older receipt reads it back from its packet's `change/delta.txt` (at the head commit of a schema-3 or schema-4 packet,
+the base of a schema-2 one, never probing the other).
 
 The same paths, statuses, modes and base-side blobs are required. A receipt over the exact bytes still decides
 first, a BROKEN newest receipt refuses without reaching behind it, and a stored receipt that does not read, or a
@@ -171,6 +174,11 @@ separate open question.
 GitHub has no PATCH conditional on the head, so a push landing between that check and the PATCH cannot be
 refused. It is SEEN: the PATCH response carries the head it landed on, and a different one prints a warning
 naming both commits (`src/cli/commands/github/updateSend.ts`, `patchAndConfirm`). Review the description again.
+
+## What a finished review leaves behind
+
+`review-record` removes the preparation it just recorded, and its snapshot pool, unless a live review holds the pool;
+`github pr review-reap` counts what earlier reviews left, and `--apply` removes it: [the reap](description-review-reap.md).
 
 ## A fresh reviewer, and what that proves
 

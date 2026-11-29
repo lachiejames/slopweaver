@@ -11,6 +11,8 @@
  * description, so none of the description-write machinery applies.
  */
 import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
+import { basename, dirname } from "node:path";
 
 import { logger } from "#lib/logger.js";
 import { err, ok, type Result } from "#lib/result.js";
@@ -30,12 +32,20 @@ import {
   type DescriptionReviewCommentsReader,
   readDescriptionComments,
 } from "../../../outbound/github/descriptionReviewComments.js";
+import { readPacketTreeDelta } from "../../../outbound/github/descriptionReviewDelta.js";
 import {
   type DescriptionReviewError,
   DescriptionReviewErrors,
 } from "../../../outbound/github/descriptionReviewErrors.js";
+import type { DescriptionReviewReapError } from "../../../outbound/github/descriptionReviewReapErrors.js";
+import {
+  type DescriptionReviewReapOutcome,
+  releaseRecordedPreparation,
+} from "../../../outbound/github/descriptionReviewReapStore.js";
 import { installedRulesRoot } from "../../../outbound/github/descriptionReviewRules.js";
 import {
+  listReadableReceipts,
+  PACKET_REPO_DIRNAME,
   packetCommitFacts,
   readPreparationAtRoot,
   writeReceiptOnce,
@@ -78,6 +88,15 @@ export interface GithubPrDescriptionReviewDeps {
    * production default reads the owner's recorded word (`readAttachUploadStanding`).
    */
   readonly attachUploadStanding: (args: { home: string }) => AttachUploadStanding;
+  /**
+   * Release the preparation a just-stored receipt names, with its packet's snapshot pool. The production default is
+   * `releaseRecordedPreparation` over the home's reclaim ledger and pools under `tmpdir()`.
+   */
+  readonly releasePreparation: (args: {
+    home: string;
+    preparationId: string;
+    session: string;
+  }) => Result<DescriptionReviewReapOutcome, DescriptionReviewReapError>;
 }
 
 /**
@@ -91,7 +110,7 @@ export function failDescriptionReviewVerb({
   error,
   usage,
 }: {
-  deps: GithubPrDescriptionReviewDeps;
+  deps: Pick<GithubPrDescriptionReviewDeps, "writeDiagnostic">;
   error: DescriptionReviewError;
   usage: string;
 }): number {
@@ -142,6 +161,18 @@ async function candidateFor({
   return ok(candidateFromFallbackReceipt({ id: reviewId, receipt }));
 }
 
+/**
+ * The stored receipt for a packet whose preparation its own recording already released, so recording that review
+ * again reads as already reviewed rather than as a stranger's repository.
+ */
+function releasedReceipt({ home, repoRoot }: { home: string; repoRoot: string }): DescriptionReviewReceipt | undefined {
+  if (basename(repoRoot) !== PACKET_REPO_DIRNAME) {
+    return undefined;
+  }
+  const preparationId = basename(dirname(repoRoot));
+  return listReadableReceipts({ home }).find((receipt) => receipt.preparationId === preparationId);
+}
+
 /** Resolve, bind, judge freshness and store one review as its packet's receipt. */
 async function recordReview({
   deps,
@@ -162,6 +193,11 @@ async function recordReview({
     return err(preparation.error);
   }
   if (preparation.value === undefined) {
+    const released = releasedReceipt({ home, repoRoot });
+    if (released !== undefined) {
+      const { manifestSha256, receiptId, verdict } = released;
+      return err(DescriptionReviewErrors.alreadyReviewed({ manifestSha256, receiptId, verdict }));
+    }
     const why = `it read ${repoRoot}, which is not a \`github pr review-prepare\` packet under this home`;
     return err(DescriptionReviewErrors.wrongPacket({ reviewId, why }));
   }
@@ -170,21 +206,60 @@ async function recordReview({
   const receipt = packetCommitFacts({ baseSha, headSha, repoRoot })
     .andThen((facts) => bindDescriptionReview({ candidate: candidate.value, facts, preparation: packet }))
     .andThen((bound) =>
-      decideReviewerFreshness({ preparedBy: packet.preparedBy, recordedBy, reviewer: bound.candidate.reviewer }).map(
-        () =>
+      decideReviewerFreshness({ preparedBy: packet.preparedBy, recordedBy, reviewer: bound.candidate.reviewer })
+        .andThen(() => readPacketTreeDelta({ preparation: packet, repoRoot }))
+        .map((reviewedTreeDelta) =>
           descriptionReceiptOf({
             candidate: bound.candidate,
             preparation: bound.preparation,
             receiptId: deps.newId(),
             recordedAtIso: deps.nowIso(),
             recordedBy,
+            reviewedTreeDelta,
           }),
-      ),
+        ),
     );
   if (receipt.isErr()) {
     return err(receipt.error);
   }
-  return writeReceiptOnce({ home, receipt: receipt.value }).map(() => receipt.value);
+  return writeReceiptOnce({ home, receipt: receipt.value }).map(() => {
+    releasePacket({ deps, home, preparationId: packet.preparationId });
+    return receipt.value;
+  });
+}
+
+/**
+ * Release the preparation a just-stored receipt names, with its packet's snapshot pool: the receipt now carries the
+ * delta its reviewer read, so nothing later needs the packet. A release that removes nothing says why on the
+ * diagnostic channel and leaves the exit code to the verdict; `github pr review-reap` takes what it kept.
+ */
+function releasePacket({
+  deps,
+  home,
+  preparationId,
+}: {
+  deps: GithubPrDescriptionReviewDeps;
+  home: string;
+  preparationId: string;
+}): void {
+  const released = deps.releasePreparation({ home, preparationId, session: `description-review:${preparationId}` });
+  const kept = `review-record: the receipt is stored, but preparation ${preparationId} was kept`;
+  if (released.isErr()) {
+    deps.writeDiagnostic({ line: `${kept}: ${released.error.message}` });
+    return;
+  }
+  const { failures, movedReasons, preparationsRemoved } = released.value;
+  // Every step's failure is printed, a pool's included when the preparation itself went, as `review-reap --apply`
+  // prints them; the exit code stays the verdict's.
+  for (const note of [...movedReasons, ...failures]) {
+    deps.writeDiagnostic({ line: `review-record: the receipt is stored; ${note.code}: ${note.message}` });
+  }
+  if (preparationsRemoved === 1) {
+    return;
+  }
+  const held = "a live review holds its snapshot pool, a tree is registered against its packet, or its record moved";
+  const why = movedReasons.length + failures.length === 0 ? held : "as the line(s) above say";
+  deps.writeDiagnostic({ line: `${kept}: ${why}; \`github pr review-reap\` removes it once that clears` });
 }
 
 /**
@@ -247,6 +322,15 @@ export function productionGithubPrDescriptionReviewDeps(): GithubPrDescriptionRe
     out: logger.out,
     readComments: readDescriptionComments,
     readPass: readCitedPass,
+    releasePreparation: ({ home, preparationId, session }) =>
+      releaseRecordedPreparation({
+        home,
+        ledgerPath: stateHomePaths({ home }).homeReclaimLedgerJsonl,
+        nowIso: () => new Date().toISOString(),
+        poolParent: tmpdir(),
+        preparationId,
+        session,
+      }),
     scanFallback: (args) => fallbackRegisterPort().scan(args),
     writeDiagnostic: ({ line }) => {
       logger.error({ msg: line });

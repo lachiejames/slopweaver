@@ -13,8 +13,10 @@ import { GITHUB_LAP_FLAG_NAMES, parseGithubLapArgs } from "../../../../cli/comma
 import { GITHUB_LAP_SEAT_FLAG_NAMES, parseGithubLapSeatArgs } from "../../../../cli/commands/github/lapSeatRun.js";
 import {
   GITHUB_PR_REVIEW_PREPARE_FLAG_NAMES,
+  GITHUB_PR_REVIEW_REAP_FLAG_NAMES,
   GITHUB_PR_REVIEW_RECORD_FLAG_NAMES,
   parseGithubPrReviewPrepareArgs,
+  parseGithubPrReviewReapArgs,
   parseGithubPrReviewRecordArgs,
 } from "../../../../cli/commands/github/prDescriptionReviewCore.js";
 import {
@@ -105,6 +107,7 @@ const guarded: NonNullable<HelpTruthSlice["guarded"]> = {
       ...GITHUB_PR_REVIEWERS_FLAG_NAMES,
       ...GITHUB_PR_REVIEW_PREPARE_FLAG_NAMES,
       ...GITHUB_PR_REVIEW_RECORD_FLAG_NAMES,
+      ...GITHUB_PR_REVIEW_REAP_FLAG_NAMES,
     ]),
   ],
   "github label": GITHUB_LABEL_FLAG_NAMES,
@@ -292,6 +295,9 @@ const parsers: NonNullable<HelpTruthSlice["parsers"]> = {
     }
     if (fragment[0] === "review-record") {
       return parseGithubPrReviewRecordArgs({ rest: fragment.slice(1) }).mapErr((error) => [error.message]);
+    }
+    if (fragment[0] === "review-reap") {
+      return parseGithubPrReviewReapArgs({ rest: fragment.slice(1) }).mapErr((error) => [error.message]);
     }
     // `create` is gone from this parser entirely — `github stack push` opens pull requests now — so every
     // probe fragment here names `update`, and an unnamed fragment gets a minimal valid update prefix.

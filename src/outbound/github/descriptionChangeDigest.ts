@@ -24,6 +24,7 @@
 import { createHash } from "node:crypto";
 
 import { errorMessage } from "#lib/errorMessage.js";
+import { isRecord } from "#lib/parsers.js";
 import { err, ok, type Result } from "#lib/result.js";
 import { stableStringify } from "#lib/stableStringify.js";
 
@@ -40,6 +41,40 @@ export interface TreeDeltaEntry {
   readonly oldBlob: string;
   readonly newBlob: string;
   readonly path: string;
+}
+
+/**
+ * The fields of one entry, each the exact shape a delta line carries. The path is `.+`, the same pattern the line
+ * parser ends on, so a stored path holding a line terminator `.` refuses (a carriage return, U+2028, U+2029)
+ * fails here exactly as it would have failed to parse from the packet.
+ */
+const ENTRY_FIELDS: readonly { readonly key: keyof TreeDeltaEntry; readonly shape: RegExp }[] = [
+  { key: "status", shape: /^[ADMT]$/ },
+  { key: "oldMode", shape: /^\d{6}$/ },
+  { key: "newMode", shape: /^\d{6}$/ },
+  { key: "oldBlob", shape: /^[0-9a-f]{40,64}$/ },
+  { key: "newBlob", shape: /^[0-9a-f]{40,64}$/ },
+  { key: "path", shape: /^.+$/ },
+];
+
+/**
+ * Whether a parsed value is one tree-delta entry with every field in the shape a delta line carries, and no other
+ * field — so an entry a receipt stores could have been written as a line of `change/delta.txt`.
+ *
+ * @param value a parsed JSON value
+ * @returns true for an entry of exactly that shape
+ */
+export function isTreeDeltaEntry(value: unknown): value is TreeDeltaEntry {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    Object.keys(value).length === ENTRY_FIELDS.length &&
+    ENTRY_FIELDS.every(({ key, shape }) => {
+      const field = value[key];
+      return typeof field === "string" && shape.test(field);
+    })
+  );
 }
 
 /** The change set a review is bound to, with the commits it was read between. */

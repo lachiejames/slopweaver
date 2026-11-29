@@ -51,6 +51,7 @@ import {
   withholdingGithubPrDescriptionWriters,
 } from "./prDeps.js";
 import { runGithubPrReviewPrepare } from "./prDescriptionReviewPrepareRun.js";
+import { productionGithubPrReviewReapDeps, runGithubPrReviewReap } from "./prDescriptionReviewReapRun.js";
 import { productionGithubPrDescriptionReviewDeps, runGithubPrReviewRecord } from "./prDescriptionReviewRun.js";
 import { productionGithubPrReviewersDeps, runGithubPrReviewers } from "./prReviewersRun.js";
 import { productionGithubPrStandingDeps, runGithubPrStanding } from "./prStandingRun.js";
@@ -136,6 +137,10 @@ function runSubverb({ deps, tail }: { deps: GithubPrDeps; tail: readonly string[
   }
   if (tail[0] === "review-record") {
     return runGithubPrReviewRecord({ deps: productionGithubPrDescriptionReviewDeps(), rest: tail.slice(1) });
+  }
+  // `review-reap` removes what finished reviews left in the home and the temp directory; it reaches GitHub not at all.
+  if (tail[0] === "review-reap") {
+    return Promise.resolve(runGithubPrReviewReap({ deps: productionGithubPrReviewReapDeps(), rest: tail.slice(1) }));
   }
   if (tail[0] === "release-reservation") {
     return runGithubPrReleaseReservation({

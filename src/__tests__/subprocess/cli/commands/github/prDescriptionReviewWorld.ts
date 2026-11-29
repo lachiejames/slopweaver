@@ -19,6 +19,7 @@ import type { CodexArtifactRecord } from "../../../../../codex/types.js";
 import type { AttachUploadStanding } from "../../../../../handover/attachUploadRuling.js";
 import { ok, unwrap } from "../../../../../lib/result.js";
 import type { DescriptionUnderReview } from "../../../../../outbound/github/descriptionReviewGate.js";
+import { releaseRecordedPreparation } from "../../../../../outbound/github/descriptionReviewReapStore.js";
 import {
   packetCommitFacts,
   preparationsDirectory,
@@ -32,6 +33,7 @@ import {
   type ExistingPullRequestComment,
   type StoredDescriptionReviewPreparation,
 } from "../../../../../outbound/github/descriptionReviewTypes.js";
+import { stateHomePaths } from "../../../../../stateHome.js";
 import { PERMITTED_ATTACH_UPLOAD } from "../../../../attachRunFixture.js";
 import { FIXTURE_REVIEW_SCOPE, fixtureCodexRecord, fixtureFallbackReceipt } from "../../../../pageReviewFixture.js";
 import { gitInTemp } from "../../../../tempGitRepo.js";
@@ -92,6 +94,13 @@ interface PreparedPacket {
 export interface DescriptionReviewWorld {
   readonly repo: string;
   readonly home: string;
+  /** Where a packet's snapshot pool would live: absent until a test leases one. */
+  readonly poolParent: string;
+  /**
+   * Whether `review-record` releases the packet it recorded, as production does. A test rewriting a receipt into a
+   * shape from before receipts carried their delta turns it off, since every such receipt's packet was kept.
+   */
+  releaseOnRecord: boolean;
   readonly bodyFile: string;
   readonly commentsFile: string;
   readonly passes: Map<string, CodexArtifactRecord>;
@@ -129,6 +138,7 @@ interface WorldPaths {
   readonly home: string;
   readonly bodyFile: string;
   readonly commentsFile: string;
+  readonly poolParent: string;
 }
 
 /** Mint the root and lay out a `main` branch with two files, a `feature` branch changing one, and the rules tree. */
@@ -138,6 +148,7 @@ function seedWorld(): WorldPaths {
     bodyFile: join(root, "body.md"),
     commentsFile: join(root, "comments.json"),
     home: join(root, "home"),
+    poolParent: join(root, "pools"),
     repo: join(root, "repo"),
     root,
     rules: join(root, "rules"),
@@ -245,6 +256,63 @@ function describedIn({
   };
 }
 
+/** The release `review-record` runs in a world: the real one over the world's pools, unless a test turned it off. */
+function worldRelease({
+  poolParent,
+  world,
+}: {
+  poolParent: string;
+  world: () => Pick<DescriptionReviewWorld, "releaseOnRecord">;
+}): GithubPrDescriptionReviewDeps["releasePreparation"] {
+  return ({ home, preparationId, session }) => {
+    if (!world().releaseOnRecord) {
+      const kept = { failures: [], freedBytes: 0, movedReasons: [], movedSinceReport: 1 };
+      return ok({ ...kept, poolsRemoved: 0, preparationsRemoved: 0 });
+    }
+    const ledgerPath = stateHomePaths({ home }).homeReclaimLedgerJsonl;
+    const nowIso = (): string => "2026-11-17T01:00:00.000Z";
+    return releaseRecordedPreparation({ home, ledgerPath, nowIso, poolParent, preparationId, session });
+  };
+}
+
+/** The verbs' deps inside a world, for one session: every read answered from the world's own state. */
+function worldDeps({
+  counter,
+  fallbacks,
+  paths,
+  session,
+  world,
+}: {
+  counter: { ids: number };
+  fallbacks: readonly ClaudeFallbackReviewReceipt[];
+  paths: WorldPaths;
+  session: string;
+  world: () => DescriptionReviewWorld;
+}): GithubPrDescriptionReviewDeps {
+  return {
+    attachUploadStanding: () => world().attachUpload,
+    cwd: paths.repo,
+    env: { CLAUDE_CODE_SESSION_ID: session },
+    installedRulesRoot: paths.rules,
+    newId: () => {
+      counter.ids += 1;
+      return `id-${String(counter.ids)}`;
+    },
+    nowIso: () => "2026-11-17T01:00:00.000Z",
+    out: () => undefined,
+    readComments: ({ number }) => {
+      world().commentsAskedFor.push(number);
+      return Promise.resolve(ok({ comments: world().onThePr, pullRequestId: "PR_7" }));
+    },
+    readPass: ({ artifactId }) => ok(world().passes.get(artifactId)),
+    releasePreparation: worldRelease({ poolParent: paths.poolParent, world }),
+    scanFallback: () => Promise.resolve(ok(scanOf({ receipts: [...fallbacks] }))),
+    writeDiagnostic: ({ line }) => {
+      world().diagnostics.push(line);
+    },
+  };
+}
+
 /**
  * Build a fresh world: the seeded checkout and rules tree, an empty home, the body file and an empty
  * outgoing-comments file.
@@ -267,27 +335,7 @@ export function descriptionReviewWorld(): DescriptionReviewWorld {
     },
     commentsAskedFor: [],
     commentsFile: paths.commentsFile,
-    depsFor: ({ session }) => ({
-      attachUploadStanding: () => world.attachUpload,
-      cwd: repo,
-      env: { CLAUDE_CODE_SESSION_ID: session },
-      installedRulesRoot: paths.rules,
-      newId: () => {
-        counter.ids += 1;
-        return `id-${String(counter.ids)}`;
-      },
-      nowIso: () => "2026-11-17T01:00:00.000Z",
-      out: () => undefined,
-      readComments: ({ number }) => {
-        world.commentsAskedFor.push(number);
-        return Promise.resolve(ok({ comments: world.onThePr, pullRequestId: "PR_7" }));
-      },
-      readPass: ({ artifactId }) => ok(world.passes.get(artifactId)),
-      scanFallback: () => Promise.resolve(ok(scanOf({ receipts: fallbacks }))),
-      writeDiagnostic: ({ line }) => {
-        world.diagnostics.push(line);
-      },
-    }),
+    depsFor: ({ session }) => worldDeps({ counter, fallbacks, paths, session, world: () => world }),
     described: (over = {}) => describedIn({ over, paths }),
     diagnostics: [],
     fallbackReview: (packet) => {
@@ -295,7 +343,9 @@ export function descriptionReviewWorld(): DescriptionReviewWorld {
     },
     home,
     onThePr: [],
+    poolParent: paths.poolParent,
     passes: new Map(),
+    releaseOnRecord: true,
     prepare: async ({ number }: { number?: number } = {}) => {
       const rest = prepareArgv({ number, paths });
       const exit = await runGithubPrReviewPrepare({ deps: world.depsFor({ session: "writer" }), rest });

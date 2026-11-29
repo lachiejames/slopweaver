@@ -159,8 +159,21 @@ describe("github pr review-prepare and review-record", () => {
     expect(failure.message).toContain("a stored description review does not read, so none is carried (");
   });
 
-  it("fails closed when the reviewed change set can no longer be read back", async () => {
+  it("carries a receipt that stores its own delta after every preparation is gone", async () => {
     await reviewThenTrimGuide({ body: BODY });
+    rmSync(preparationsDirectory({ home }), { force: true, recursive: true });
+    const carried = unwrap(requireCleanDescriptionReview({ description: described(), home }));
+    expect([carried.kind, carried.receipt.schemaVersion, carried.receipt.reviewId]).toStrictEqual([
+      "carried",
+      4,
+      "pass-1",
+    ]);
+  });
+
+  it("fails closed when a legacy receipt's reviewed change set can no longer be read back", async () => {
+    world.releaseOnRecord = false;
+    await reviewThenTrimGuide({ body: BODY });
+    storeAsLegacy();
     rmSync(preparationsDirectory({ home }), { force: true, recursive: true });
     const failure = unwrapErr(requireCleanDescriptionReview({ description: described(), home }));
     expect(failure.code).toBe("REVIEW_MISSING");
@@ -208,6 +221,7 @@ describe("github pr review-prepare and review-record", () => {
   }
 
   it("opens the write on the exact path over a CLEAN receipt written before the packet carried history", async () => {
+    world.releaseOnRecord = false;
     const prepared = await prepare();
     codexPass({ ...prepared, artifactId: "pass-1", verdict: "CLEAN" });
     expect(await record({ reviewId: "pass-1", session: "writer" })).toBe(0);
@@ -221,6 +235,7 @@ describe("github pr review-prepare and review-record", () => {
   });
 
   it("carries a CLEAN receipt written before the packet carried history over an immaterial trim", async () => {
+    world.releaseOnRecord = false;
     await reviewThenTrimGuide({ body: BODY });
     storeAsLegacy();
     const carried = unwrap(requireCleanDescriptionReview({ description: described(), home }));

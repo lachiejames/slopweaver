@@ -5,7 +5,13 @@
 import { describe, expect, it } from "vitest";
 
 import { unwrap, unwrapErr } from "../../../../lib/result.js";
-import { changeDigestOf, parseTreeDelta, treeDeltaLines } from "../../../../outbound/github/descriptionChangeDigest.js";
+import {
+  changeDigestOf,
+  isTreeDeltaEntry,
+  parseTreeDelta,
+  type TreeDeltaEntry,
+  treeDeltaLines,
+} from "../../../../outbound/github/descriptionChangeDigest.js";
 import {
   bindDescriptionReview,
   buildDescriptionManifest,
@@ -18,7 +24,7 @@ import {
   rulesSha256Of,
   textSha256,
 } from "../../../../outbound/github/descriptionReview.js";
-import { isDescriptionReviewReceipt } from "../../../../outbound/github/descriptionReviewStore.js";
+import { isDescriptionReviewReceipt } from "../../../../outbound/github/descriptionReviewShapes.js";
 import {
   DESCRIPTION_REVIEW_EVERY_VIOLATION,
   DESCRIPTION_REVIEW_PACKET_README,
@@ -30,7 +36,7 @@ import {
   type DescriptionReviewManifest,
   type DescriptionReviewPreparation,
   type ExistingPullRequestComment,
-  type HistoryBoundReceipt,
+  type SelfContainedReceipt,
 } from "../../../../outbound/github/descriptionReviewTypes.js";
 import type { PageReviewCandidate } from "../../../../pages/review.js";
 
@@ -47,6 +53,18 @@ const IMAGE_B: DescriptionImage = {
   url: "https://github.com/user-attachments/assets/b",
 };
 
+/** The tree delta the fixture packet committed, which its manifest's change digest is the digest of. */
+const DELTA: readonly TreeDeltaEntry[] = [
+  {
+    newBlob: "e".repeat(40),
+    newMode: "100644",
+    oldBlob: "f".repeat(40),
+    oldMode: "100644",
+    path: "src/outlook/connect.ts",
+    status: "M",
+  },
+];
+
 /** A manifest over fixed values, with any input overridden. */
 function manifest(
   over: Partial<{
@@ -62,7 +80,7 @@ function manifest(
   return buildDescriptionManifest({
     baseBranch: "main",
     body: "Outlook connect failed after consent for a personal account.",
-    changeDigest: "c".repeat(64),
+    changeDigest: changeDigestOf({ entries: DELTA }),
     comments: [],
     existingComments: [],
     images: [IMAGE_A, IMAGE_B],
@@ -129,13 +147,14 @@ function receipt({
   verdict?: "CLEAN" | "BROKEN";
   recordedAtIso?: string;
   receiptId?: string;
-}): HistoryBoundReceipt {
+}): SelfContainedReceipt {
   return descriptionReceiptOf({
     candidate: candidate({ summary: verdict === "CLEAN" ? "all five hold" : "the body says we fixed it", verdict }),
     preparation: preparation({ manifest: of, manifestSha256: manifestSha256Of({ manifest: of }) }),
     receiptId,
     recordedAtIso,
     recordedBy: OTHER_SESSION,
+    reviewedTreeDelta: DELTA,
   });
 }
 
@@ -227,20 +246,40 @@ describe("isDescriptionReviewReceipt", () => {
       receiptId: "receipt-h",
       recordedAtIso: "2026-11-17T01:06:00.000Z",
       recordedBy: OTHER_SESSION,
+      reviewedTreeDelta: DELTA,
     });
-    expect(recorded.schemaVersion).toBe(3);
+    expect(recorded.schemaVersion).toBe(4);
     expect(recorded.historicalReviewThreadIds).toStrictEqual(["PRRT_1", "PRRT_2"]);
+    expect(recorded.reviewedTreeDelta).toStrictEqual(DELTA);
     expect(recorded.manifestSha256).toBe(manifestSha256Of({ manifest: built }));
     expect(isDescriptionReviewReceipt(recorded)).toBe(true);
   });
 
+  it("refuses a schema-4 receipt whose delta is missing, malformed, or not the change set its manifest binds", () => {
+    const current = receipt({ of: manifest() });
+    const { reviewedTreeDelta: _delta, ...deltaFree } = current;
+    const otherBlob = [{ ...DELTA[0]!, newBlob: "a".repeat(40) }];
+    const extraField = [{ ...DELTA[0]!, similarity: "100" }];
+    expect(isDescriptionReviewReceipt(deltaFree)).toBe(false);
+    expect(isDescriptionReviewReceipt({ ...current, reviewedTreeDelta: otherBlob })).toBe(false);
+    expect(isDescriptionReviewReceipt({ ...current, reviewedTreeDelta: extraField })).toBe(false);
+    expect(isDescriptionReviewReceipt({ ...current, reviewedTreeDelta: [{ ...DELTA[0]!, status: "R" }] })).toBe(false);
+    expect(isDescriptionReviewReceipt({ ...current, reviewedTreeDelta: "M src/outlook/connect.ts" })).toBe(false);
+  });
+
+  it("still takes a schema-3 receipt, which stores no delta, and ignores a stray delta field as it always did", () => {
+    const { reviewedTreeDelta: _delta, ...fields } = receipt({ of: manifest() });
+    expect(isDescriptionReviewReceipt({ ...fields, schemaVersion: 3 })).toBe(true);
+    expect(isDescriptionReviewReceipt({ ...fields, reviewedTreeDelta: "not a delta", schemaVersion: 3 })).toBe(true);
+  });
+
   it("still takes a schema-2 receipt, recorded before history was shown, which carries no history field", () => {
-    const { historicalReviewThreadIds: _history, ...fields } = receipt({ of: manifest() });
+    const { historicalReviewThreadIds: _history, reviewedTreeDelta: _delta, ...fields } = receipt({ of: manifest() });
     expect(isDescriptionReviewReceipt({ ...fields, schemaVersion: 2 })).toBe(true);
     expect(isDescriptionReviewReceipt({ ...fields, historicalReviewThreadIds: [], schemaVersion: 2 })).toBe(false);
   });
 
-  it("refuses a schema-3 receipt whose history names a thread twice, or names none at all", () => {
+  it("refuses a receipt whose history names a thread twice, or names none at all", () => {
     const current = receipt({ of: manifest() });
     const { historicalReviewThreadIds: _history, ...fields } = current;
     expect(isDescriptionReviewReceipt({ ...current, historicalReviewThreadIds: ["PRRT_1", "PRRT_1"] })).toBe(false);
@@ -510,5 +549,11 @@ describe("parseTreeDelta and changeDigestOf", () => {
     const failure = unwrapErr(parseTreeDelta({ raw: ":100644 100644 short short R100\0a\0b\0" }));
     expect(failure.code).toBe("CHANGE_DIGEST_FAILED");
     expect(failure.message).toContain("unreadable tree-delta record");
+  });
+
+  it("takes as a stored entry only a path a delta line could carry, so no line terminator passes", () => {
+    const entry = unwrap(parseTreeDelta({ raw }))[0]!;
+    const paths = ["src/a.ts", "docs/\rguide.md", "docs/ guide.md", "docs/\nguide.md", ""];
+    expect(paths.map((path) => isTreeDeltaEntry({ ...entry, path }))).toStrictEqual([true, false, false, false, false]);
   });
 });

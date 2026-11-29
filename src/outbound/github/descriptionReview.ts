@@ -19,6 +19,7 @@ import { stableStringify } from "#lib/stableStringify.js";
 
 import type { PageReviewCandidate } from "../../pages/review.js";
 import { type SupervisorSession, sameSupervisorSession, supervisorSessionLabel } from "../../supervisor/session.js";
+import type { TreeDeltaEntry } from "./descriptionChangeDigest.js";
 import { descriptionCommentsText, existingCommentsDigestText } from "./descriptionReviewCommentText.js";
 import { type DescriptionReviewError, DescriptionReviewErrors } from "./descriptionReviewErrors.js";
 import {
@@ -31,7 +32,7 @@ import {
   type DescriptionReviewPreparation,
   type DescriptionReviewReceipt,
   type ExistingPullRequestComment,
-  type HistoryBoundReceipt,
+  type SelfContainedReceipt,
   type StoredDescriptionReviewPreparation,
 } from "./descriptionReviewTypes.js";
 
@@ -284,8 +285,9 @@ export function decideReviewerFreshness({
 }
 
 /**
- * The receipt a bound, fresh review becomes.
+ * The receipt a bound, fresh review becomes: self-contained, so no later read needs its packet repository.
  *
+ * @param reviewedTreeDelta the packet's committed delta, already re-hashed to the manifest's change digest
  * @returns the receipt to store under its manifest digest
  */
 export function descriptionReceiptOf({
@@ -294,13 +296,15 @@ export function descriptionReceiptOf({
   recordedBy,
   receiptId,
   recordedAtIso,
+  reviewedTreeDelta,
 }: {
   candidate: PageReviewCandidate;
   preparation: DescriptionReviewPreparation;
   recordedBy: SupervisorSession | null;
   receiptId: string;
   recordedAtIso: string;
-}): HistoryBoundReceipt {
+  reviewedTreeDelta: readonly TreeDeltaEntry[];
+}): SelfContainedReceipt {
   return {
     historicalReviewThreadIds: preparation.historicalReviewThreadIds,
     manifest: preparation.manifest,
@@ -310,9 +314,10 @@ export function descriptionReceiptOf({
     receiptId,
     recordedAtIso,
     recordedBy,
+    reviewedTreeDelta,
     reviewId: candidate.id,
     reviewer: candidate.reviewer,
-    schemaVersion: 3,
+    schemaVersion: 4,
     summary: candidate.summary,
     verdict: candidate.verdict,
   };

@@ -16,7 +16,8 @@ import {
 import { reportInvocations } from "../../../../../cli/commands/codex/passReport.js";
 import { EXIT_OK } from "../../../../../cli/exitCodes.js";
 import type { CompletedPass } from "../../../../../codex/orchestrate.js";
-import { SnapshotPoolReclaimErrors } from "../../../../../codex/snapshotPoolReclaim.js";
+import type { PoolRepository } from "../../../../../codex/snapshotPoolReclaim.js";
+import { SnapshotPoolReclaimErrors } from "../../../../../codex/snapshotPoolReclaimErrors.js";
 import type { CodexArtifactRecord, CodexPassOutcome } from "../../../../../codex/types.js";
 import { err, ok } from "../../../../../lib/result.js";
 import { DescriptionReviewErrors } from "../../../../../outbound/github/descriptionReviewErrors.js";
@@ -31,6 +32,7 @@ const CLEAN: CodexPassOutcome = {
 const POOL = "/tmp/slopweaver-snap-pool/0123456789abcdef";
 const OTHER_POOL = "/tmp/slopweaver-snap-pool/fedcba9876543210";
 const PACKET = "/home/pr-description-reviews/preparations/prep-1/repo";
+const PACKET_GIT = `${PACKET}/.git`;
 
 /** A completed CLEAN review pass that leased from `snapshotPoolRoot`, or from no pool at all. */
 function pass({ snapshotPoolRoot }: { snapshotPoolRoot: string | undefined }): CompletedPass {
@@ -54,14 +56,14 @@ const PREPARATION = { headSha: PACKET_HEAD, preparationId: "prep-1" } as unknown
 
 /** Every reclaim call the policy made, so a case can assert it made none, or exactly which. */
 function recordingReclaim(): {
-  calls: { poolRoot: string; repoRoot: string; session: string }[];
+  calls: { identity: string; poolRoot: string; repository: PoolRepository; session: string }[];
   reclaim: NonNullable<Parameters<typeof reclaimDescriptionReviewPool>[0]["reclaim"]>;
 } {
-  const calls: { poolRoot: string; repoRoot: string; session: string }[] = [];
+  const calls: { identity: string; poolRoot: string; repository: PoolRepository; session: string }[] = [];
   return {
     calls,
-    reclaim: ({ poolRoot, repoRoot, session }) => {
-      calls.push({ poolRoot, repoRoot, session });
+    reclaim: ({ identity, poolRoot, repository, session }) => {
+      calls.push({ identity, poolRoot, repository, session });
       return ok({ freedBytes: 8192, removedSlots: 2 });
     },
   };
@@ -80,6 +82,7 @@ function decide({
   reclaim: NonNullable<Parameters<typeof reclaimDescriptionReviewPool>[0]["reclaim"]>;
 }): PoolReclaimOutcome {
   return reclaimDescriptionReviewPool({
+    commonGitDirOf: () => PACKET_GIT,
     headOf: () => head,
     home: "/home",
     ledgerPath: "/home/home-reclaim.jsonl",
@@ -131,11 +134,18 @@ describe("reclaimDescriptionReviewPool", () => {
     expect(calls).toEqual([]);
   });
 
-  it("removes exactly the root the passes' own acquires returned, against the packet repository", () => {
+  it("removes exactly the root the passes' own acquires returned, judged by the packet's own git dir", () => {
     const { calls, reclaim } = recordingReclaim();
     const outcome = decide({ passes: [pass({ snapshotPoolRoot: POOL })], preparation: PREPARATION, reclaim });
     expect(outcome).toEqual({ freedBytes: 8192, kind: "reclaimed", removedSlots: 2 });
-    expect(calls).toEqual([{ poolRoot: POOL, repoRoot: PACKET, session: "description-review:prep-1" }]);
+    expect(calls).toEqual([
+      {
+        identity: PACKET_GIT,
+        poolRoot: POOL,
+        repository: { kind: "present", repoRoot: PACKET },
+        session: "description-review:prep-1",
+      },
+    ]);
   });
 
   it("fails closed and removes nothing when the passes name two different pools", () => {

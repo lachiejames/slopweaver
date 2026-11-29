@@ -4,18 +4,20 @@
  * Under `$SLOPWEAVER_HOME/pr-description-reviews/`:
  *
  * - `preparations/<id>/` — one immutable directory per `github pr review-prepare`: `preparation.json` and
- *   `repo/`, the packet repository a fresh reviewer is pointed at (`./descriptionReviewPacket.ts` builds it);
+ *   `repo/`, the packet repository a fresh reviewer is pointed at (`./descriptionReviewPacket.ts` builds it),
+ *   removed once nothing can read it again (`./descriptionReviewReapStore.ts`);
  * - `receipts/<manifest sha256>.json` — one receipt per distinct packet, created exclusively, so a second pass on
  *   unchanged bytes loses the create and is refused by name rather than overwriting the first verdict.
  *
  * Nothing here is committed to the pull request's branch: a receipt file on the branch would change the very
  * change set its digest binds. The check lives in the write verb, which reads this store.
  */
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, type Stats } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import { errorMessage } from "#lib/errorMessage.js";
 import { isRecord } from "#lib/parsers.js";
+import { isNotFoundError } from "#lib/presentFile.js";
 import { err, ok, type Result } from "#lib/result.js";
 import { safeJsonParse, safeJsonStringify } from "#lib/safeJson.js";
 import { createFileExclusive, ensureDirectory } from "#lib/writeAtomic.js";
@@ -23,11 +25,10 @@ import { createFileExclusive, ensureDirectory } from "#lib/writeAtomic.js";
 import { diffSha256, gitCommitDiffCommand } from "../../codex/diff.js";
 import { runGitChecked } from "../../codex/gitRun.js";
 import { stateHomePaths } from "../../stateHome.js";
-import type { SupervisorSession } from "../../supervisor/session.js";
 import { manifestSha256Of, type PacketCommitFacts, textSha256 } from "./descriptionReview.js";
 import { type DescriptionReviewError, DescriptionReviewErrors } from "./descriptionReviewErrors.js";
+import { isDescriptionReviewReceipt, isPreparation } from "./descriptionReviewShapes.js";
 import {
-  type DescriptionReviewManifest,
   type DescriptionReviewPreparation,
   type DescriptionReviewReceipt,
   type StoredDescriptionReviewPreparation,
@@ -83,103 +84,6 @@ export function receiptsDirectory({ home }: { home: string }): string {
  */
 function receiptPath({ home, manifestSha256 }: { home: string; manifestSha256: string }): string {
   return join(receiptsDirectory({ home }), `${manifestSha256}.json`);
-}
-
-/** Whether a value is a recorded session or the explicit null this domain writes for none. */
-function isSessionOrNull(value: unknown): value is SupervisorSession | null {
-  if (value === null) {
-    return true;
-  }
-  return (
-    isRecord(value) &&
-    (value["host"] === "claude-code" || value["host"] === "codex" || value["host"] === "explicit") &&
-    typeof value["id"] === "string"
-  );
-}
-
-/** Whether a parsed value is the manifest shape this domain writes. */
-function isManifest(value: unknown): value is DescriptionReviewManifest {
-  return (
-    isRecord(value) &&
-    value["schemaVersion"] === 2 &&
-    [
-      "repository",
-      "baseBranch",
-      "titleSha256",
-      "bodySha256",
-      "commentsSha256",
-      "existingCommentsSha256",
-      "changeDigest",
-      "rulesSha256",
-    ].every((key) => typeof value[key] === "string") &&
-    Array.isArray(value["images"]) &&
-    value["images"].every(
-      (image: unknown) =>
-        isRecord(image) && ["url", "sha256", "proves", "receiptId"].every((key) => typeof image[key] === "string"),
-    )
-  );
-}
-
-/** Whether a value is a list of distinct, non-empty strings: the thread ids a packet showed as history. */
-function isDistinctIdList(value: unknown): value is readonly string[] {
-  return (
-    Array.isArray(value) &&
-    value.every((item: unknown) => typeof item === "string" && item.length > 0) &&
-    new Set(value).size === value.length
-  );
-}
-
-/**
- * Whether a record's history field matches its schema: a list of distinct ids at the schema that carries it, and
- * absent at an earlier one, which never showed history.
- */
-function historyFieldFits({ record, carriedFrom }: { record: Record<string, unknown>; carriedFrom: number }): boolean {
-  const version = record["schemaVersion"];
-  if (typeof version === "number" && version >= carriedFrom) {
-    return isDistinctIdList(record["historicalReviewThreadIds"]);
-  }
-  return !("historicalReviewThreadIds" in record);
-}
-
-/**
- * Whether a parsed value is a preparation this domain wrote: schema 4 now, schema 3 before the packet carried thread
- * history, or schema 2 before the layout moved.
- */
-function isPreparation(value: unknown): value is StoredDescriptionReviewPreparation {
-  return (
-    isRecord(value) &&
-    (value["schemaVersion"] === 4 || value["schemaVersion"] === 3 || value["schemaVersion"] === 2) &&
-    historyFieldFits({ carriedFrom: 4, record: value }) &&
-    ["preparationId", "createdAtIso", "manifestSha256", "baseSha", "headSha"].every(
-      (key) => typeof value[key] === "string",
-    ) &&
-    isManifest(value["manifest"]) &&
-    isSessionOrNull(value["preparedBy"])
-  );
-}
-
-/**
- * Whether a parsed value is a receipt shape this domain writes or wrote: schema 3 now, naming the threads its
- * reviewer was told are history, or schema 2 from before, whose reviewer saw every comment as live. A receipt from
- * before comments were bound (schema 1) is not: it never certified the comments, so it is skipped when listed and
- * refused when read.
- *
- * @returns true for a schema-3 or schema-2 receipt
- */
-export function isDescriptionReviewReceipt(value: unknown): value is DescriptionReviewReceipt {
-  return (
-    isRecord(value) &&
-    (value["schemaVersion"] === 3 || value["schemaVersion"] === 2) &&
-    historyFieldFits({ carriedFrom: 3, record: value }) &&
-    ["receiptId", "preparationId", "manifestSha256", "reviewId", "summary", "recordedAtIso"].every(
-      (key) => typeof value[key] === "string",
-    ) &&
-    (value["reviewer"] === "codex" || value["reviewer"] === "claude-fallback") &&
-    (value["verdict"] === "CLEAN" || value["verdict"] === "BROKEN") &&
-    isManifest(value["manifest"]) &&
-    isSessionOrNull(value["preparedBy"]) &&
-    isSessionOrNull(value["recordedBy"])
-  );
 }
 
 /**
@@ -241,6 +145,63 @@ export function readPreparationAtRoot({
     return err(DescriptionReviewErrors.preparationFailed({ detail: `${path} is not the record this verb writes` }));
   }
   return ok(parsed);
+}
+
+/**
+ * Read one preparation directory's record by its id, following no link: the reap's read, which needs the record
+ * whether or not the packet repository beside it is still there.
+ *
+ * @param home the state home
+ * @param preparationId the directory's name under the preparations directory
+ * @returns the record; `undefined` when the directory holds none yet (a prepare still writing it); an error when the
+ *   directory is a link or not a directory, or its record is a link, unreadable, or not the record this verb writes
+ */
+export function readPreparationRecord({
+  home,
+  preparationId,
+}: {
+  home: string;
+  preparationId: string;
+}): Result<StoredDescriptionReviewPreparation | undefined, DescriptionReviewError> {
+  const directory = join(preparationsDirectory({ home }), preparationId);
+  const path = join(directory, PREPARATION_FILENAME);
+  try {
+    if (!lstatSync(directory).isDirectory()) {
+      return err(DescriptionReviewErrors.preparationFailed({ detail: `${directory} is not a directory` }));
+    }
+    const record = lstatIfThere({ path });
+    if (record === undefined) {
+      return ok(undefined);
+    }
+    if (!record.isFile()) {
+      return err(DescriptionReviewErrors.preparationFailed({ detail: `${path} is not a regular file` }));
+    }
+    const parsed = safeJsonParse({ label: "description review preparation", text: readFileSync(path, "utf8") });
+    if (
+      !isPreparation(parsed) ||
+      parsed.preparationId !== preparationId ||
+      parsed.manifestSha256 !== manifestSha256Of({ manifest: parsed.manifest })
+    ) {
+      return err(DescriptionReviewErrors.preparationFailed({ detail: `${path} is not the record this verb writes` }));
+    }
+    return ok(parsed);
+  } catch (error: unknown) {
+    return err(
+      DescriptionReviewErrors.preparationFailed({ detail: `${path} cannot be read: ${errorMessage({ error })}` }),
+    );
+  }
+}
+
+/** A path's own entry, a link not followed; `undefined` only when nothing is there. */
+function lstatIfThere({ path }: { path: string }): Stats | undefined {
+  try {
+    return lstatSync(path);
+  } catch (error: unknown) {
+    if (isNotFoundError({ error })) {
+      return undefined;
+    }
+    throw error;
+  }
 }
 
 /**
@@ -338,6 +299,34 @@ export function listReadableReceipts({ home }: { home: string }): readonly Descr
     }
   }
   return receipts;
+}
+
+/**
+ * Every receipt in the store, read strictly. Unlike {@link listReadableReceipts}, one file that does not read refuses
+ * the whole listing, so a corrupt newer review is never skipped in favour of an older one.
+ *
+ * @returns every stored receipt, or the first file that does not read
+ */
+export function readEveryReceipt({
+  home,
+}: {
+  home: string;
+}): Result<readonly DescriptionReviewReceipt[], DescriptionReviewError> {
+  const directory = receiptsDirectory({ home });
+  if (!existsSync(directory)) {
+    return ok([]);
+  }
+  const receipts: DescriptionReviewReceipt[] = [];
+  for (const name of readdirSync(directory).filter((one) => one.endsWith(".json"))) {
+    const read = readReceipt({ home, manifestSha256: name.slice(0, -".json".length) });
+    if (read.isErr()) {
+      return err(read.error);
+    }
+    if (read.value !== undefined) {
+      receipts.push(read.value);
+    }
+  }
+  return ok(receipts);
 }
 
 /**

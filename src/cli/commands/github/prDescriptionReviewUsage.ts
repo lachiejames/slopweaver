@@ -1,5 +1,6 @@
 /**
- * The usage lines of the description-review pair, `slopweaver github pr review-prepare` and `review-record`.
+ * The usage lines of the description review's verbs: `slopweaver github pr review-prepare` and `review-record`, the
+ * pair a review runs through, and `review-reap`, which removes what finished reviews left behind.
  *
  * A LEAF, for the same reason as `./prUsage.ts`: the `github` manifests read these strings on every invocation, so a
  * command module holding them would put itself on every load path. Import only other leaves:
@@ -43,3 +44,15 @@ export const GITHUB_PR_REVIEW_RECORD_USAGE =
   "                     prepared the packet. Exits 0 on CLEAN, 1 on BROKEN; only a CLEAN receipt opens a write\n" +
   "  --review <id>      the Codex artifact id, or the Claude fallback receipt or request id\n" +
   "  --json             the receipt as one JSON object";
+
+/** `slopweaver github pr review-reap`'s usage line. */
+export const GITHUB_PR_REVIEW_REAP_USAGE =
+  "usage: slopweaver github pr review-reap [--apply] [--json] [--home <dir>]\n" +
+  "  review-reap        count, then with --apply remove, what finished description reviews left behind: each\n" +
+  "                     packet snapshot pool no live review holds, and each preparation whose receipt no longer\n" +
+  "                     needs it. Kept: a preparation with no receipt, one still being written, one whose\n" +
+  "                     record no current schema reads, one whose legacy CLEAN receipt a later write\n" +
+  "                     may still read, and one a tree registered against its packet may still read.\n" +
+  "                     Writes nothing to GitHub\n" +
+  "  --apply            remove what the count names, each unit re-proved first; without it nothing is removed\n" +
+  "  --json             one JSON object: the counts, and with --apply what was removed";
