@@ -20,6 +20,7 @@ import type { GithubLapArgs } from "./lapCore.js";
 import type { GithubLapDeps, LapLockHandle, LapRefs, LapSession } from "./lapDeps.js";
 import { type LapError, LapErrors } from "./lapErrors.js";
 import { type LapTarget, lapLanes, underLapLock } from "./lapLanes.js";
+import { refusedLandingLine, stackMembershipNow } from "./lapRefusedLanding.js";
 import type { LapStepOutcome } from "./lapStatuses.js";
 import { post } from "./lapStatusPost.js";
 import { type LapPreflightFacts, lapPreflightVerdict } from "./lapVerdict.js";
@@ -265,10 +266,21 @@ export async function lapInside({
  * and the check guards against a hold another SESSION placed through the verbs, never against the store being
  * edited underneath them.
  *
+ * A refused merge over unmoved refs prints one more line when `reportEarnedLap` is set: the lap's green stands and
+ * `--land-only` re-tries the landing with no lane (`./lapRefusedLanding.ts`).
+ *
+ * @param reportEarnedLap true only for a single `--land` that has just run and posted every lane green; a batch
+ *   member and a `--land-only` landing pass false, since neither is a `--land` to swap for `--land-only`
  * @returns the hold's or the merge's own exit code, or an error exit when a ref moved or no tree could be made
  */
-export async function land({ session }: { session: LapSession }): Promise<number> {
-  const { args, baseRef, deps, home, refs } = session;
+export async function land({
+  session,
+  reportEarnedLap,
+}: {
+  session: LapSession;
+  reportEarnedLap: boolean;
+}): Promise<number> {
+  const { args, deps, home } = session;
   const standing = deps.standingHold({ args, home });
   if (standing.kind === "held") {
     deps.writeDiagnostic(
@@ -288,27 +300,49 @@ export async function land({ session }: { session: LapSession }): Promise<number
     return held;
   }
   try {
-    const after = await deps.fetchRefs({ baseRef, number: args.number });
-    const unmoved = after.isOk() && after.value.baseTip === refs.baseTip && after.value.headSha === refs.headSha;
-    if (!unmoved) {
-      deps.writeDiagnostic(
-        "github lap: not landing — the base or the head moved while the lap ran, so the tree it tested is not the tree that would land; rebase, push and lap again",
-      );
-      return EXIT_ERROR;
-    }
-    const tree = await deps.checkout({ sha: refs.headSha });
-    if (tree.isErr()) {
-      deps.writeDiagnostic(
-        `github lap: not landing — no tree could be made to measure the merge in: ${tree.error.message}`,
-      );
-      return EXIT_ERROR;
-    }
-    try {
-      return await deps.merge({ args, baseRef, home, tree: tree.value.value });
-    } finally {
-      await tree.value.dispose();
-    }
+    return await landUnderHold({ reportEarnedLap, session });
   } finally {
     await deps.release({ args, home });
+  }
+}
+
+/**
+ * {@link land}'s part under the hold it took: refetch and require both refs unmoved, merge in a fresh tree, and on
+ * a refused merge with `reportEarnedLap` set, print the line saying the lap's green stands.
+ *
+ * @returns the merge's own exit code, or an error exit when a ref moved or no tree could be made
+ */
+async function landUnderHold({
+  session,
+  reportEarnedLap,
+}: {
+  session: LapSession;
+  reportEarnedLap: boolean;
+}): Promise<number> {
+  const { args, baseRef, deps, home, refs } = session;
+  const after = await deps.fetchRefs({ baseRef, number: args.number });
+  const unmoved = after.isOk() && after.value.baseTip === refs.baseTip && after.value.headSha === refs.headSha;
+  if (!unmoved) {
+    deps.writeDiagnostic(
+      "github lap: not landing — the base or the head moved while the lap ran, so the tree it tested is not the tree that would land; rebase, push and lap again",
+    );
+    return EXIT_ERROR;
+  }
+  const tree = await deps.checkout({ sha: refs.headSha });
+  if (tree.isErr()) {
+    deps.writeDiagnostic(
+      `github lap: not landing — no tree could be made to measure the merge in: ${tree.error.message}`,
+    );
+    return EXIT_ERROR;
+  }
+  try {
+    const exit = await deps.merge({ args, baseRef, home, tree: tree.value.value });
+    if (exit !== EXIT_OK && reportEarnedLap) {
+      const membership = await stackMembershipNow({ session });
+      deps.writeDiagnostic(refusedLandingLine({ args, baseTip: refs.baseTip, headSha: refs.headSha, membership }));
+    }
+    return exit;
+  } finally {
+    await tree.value.dispose();
   }
 }

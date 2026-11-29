@@ -24,9 +24,9 @@ import type { IngestError } from "../lib/ingestError.js";
 import { err, ok } from "../lib/result.js";
 import type { GithubLapApi } from "../outbound/github/lapApi.js";
 import { memoryDoorLedger } from "./doorLedgerFixture.js";
+import { BASE, HEAD, type ScriptedLandingRead, scriptedPrReads } from "./lapRunPrReads.js";
 
-export const BASE = "4cf8df588ae4aaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-export const HEAD = "777de6d8be0fbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+export { BASE, HEAD, OPENED_MID_LAP, type ScriptedLandingRead } from "./lapRunPrReads.js";
 export const ARGS = ["--repo", "o/r", "--number", "7"];
 
 /** A held lap lock whose advance to `running` always succeeds: the fake every lap test holds. */
@@ -94,12 +94,14 @@ function lapApi({
   preposted = [],
   reads = [],
   posts = [],
+  landingRead = { stack: undefined, stackQueue: undefined },
 }: {
   observed: Observed;
   admin: boolean;
   preposted?: readonly CommitStatus[];
   reads?: readonly ScriptedRead[];
   posts?: readonly ScriptedPost[];
+  landingRead?: ScriptedLandingRead;
 }): GithubLapApi {
   const stored: CommitStatus[] = [...preposted];
   const postScript = [...posts];
@@ -120,23 +122,7 @@ function lapApi({
     },
     protection: () =>
       ResultAsync.fromSafePromise(Promise.resolve({ enforceAdmins: false, kind: "protected" as const })),
-    read: () =>
-      ResultAsync.fromSafePromise(
-        Promise.resolve({
-          baseRef: "main",
-          baseSha: BASE,
-          body: "",
-          draft: false,
-          headRef: "a-branch",
-          headSha: HEAD,
-          number: 7,
-          stack: undefined,
-          stackQueue: undefined,
-          state: "open",
-          title: "t",
-          url: "https://github.com/o/r/pull/7",
-        }),
-      ),
+    read: scriptedPrReads({ landingRead }),
     requiredSources: () => ResultAsync.fromSafePromise(Promise.resolve(ACTIONS_PINNED_SOURCES)),
     statuses: scriptedStatuses({ preposted, reads, stored }),
   };
@@ -289,6 +275,7 @@ export function depsFor({
   receipts = [],
   reads = [],
   posts = [],
+  landingRead = { stack: undefined, stackQueue: undefined },
 }: {
   observed: Observed;
   reads?: readonly ScriptedRead[];
@@ -305,6 +292,8 @@ export function depsFor({
   landingExit?: number;
   holdExit?: number;
   holder?: StandingHold;
+  /** What every pull-request read after the preflight's answers; no stack when unset. */
+  landingRead?: ScriptedLandingRead;
 }): GithubLapDeps {
   const home = mkdtempSync(join(tmpdir(), "sw-lap-run-"));
   homes.push(home);
@@ -319,7 +308,7 @@ export function depsFor({
     laneHome: () => ({ dispose: disposerFor({ name: "lane-home", observed }), value: "/lane-home" }),
     lapSeatFacts: () => ok({ callerRun: undefined, seat: undefined, seatRunClosed: false }),
     logDir: () => home,
-    makeApi: () => lapApi({ admin: true, observed, posts, preposted, reads }),
+    makeApi: () => lapApi({ admin: true, landingRead, observed, posts, preposted, reads }),
     landingPreconditions: ({ tree }) =>
       Promise.resolve(void observed.landing.push(`landing preconditions in ${tree}`)).then(() => landingExit),
     merge: ({ tree }) => Promise.resolve(void observed.landing.push(`merge in ${tree}`)).then(() => mergeExit),

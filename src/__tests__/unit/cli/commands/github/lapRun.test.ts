@@ -17,9 +17,17 @@ import {
   depsFor,
   earnedReceipt,
   HEAD,
+  OPENED_MID_LAP,
   observe,
   takeLapHomes,
 } from "../../../../lapRunFixture.js";
+
+/** The opening every refused-landing line shares: the lap's green stands at this head over this base. */
+const STANDS =
+  "github lap: not landed — every lane is green and posted on o/r#7 at head 777de6d8be over base 4cf8df588a, so the lap stands";
+/** The closing a line that sends the reader to `--land-only` shares. */
+const RETRY =
+  "then run the same command with --land-only in place of --land, which re-tries the landing and runs no lane";
 
 afterEach(() => {
   for (const home of takeLapHomes()) {
@@ -307,6 +315,70 @@ describe("runGithubLap", () => {
     expect(observed.landing).toEqual(["landing preconditions in /tree", "hold", "fetch", "merge in /tree", "release"]);
   });
 
+  it("prints nothing of its own when the merge lands", async () => {
+    const observed = observe();
+    expect(await runGithubLap({ deps: depsFor({ observed }), rest: [...ARGS, "--land"] })).toBe(0);
+    expect(observed.diagnostic).toEqual([]);
+  });
+
+  it("names `stack remove` and --land-only when a stack opened mid-lap leaves its green standing", async () => {
+    const observed = observe();
+    const landingRead = { stack: OPENED_MID_LAP, stackQueue: undefined };
+    const deps = depsFor({ landingRead, mergeExit: 1, observed });
+    expect(await runGithubLap({ deps, rest: [...ARGS, "--land"] })).toBe(1);
+    expect(observed.landing).toEqual(["landing preconditions in /tree", "hold", "fetch", "merge in /tree", "release"]);
+    expect(observed.ran).toEqual(lapPlan().map((step) => step.id));
+    expect(observed.diagnostic).toEqual([
+      `${STANDS}. This pull request is in a native stack, possibly one opened during the lap, and \`github merge --admin\` lands no stack member: take it out with \`slopweaver github stack remove\`, clear anything else the merge refused above without moving the head or the base, ${RETRY}`,
+    ]);
+  });
+
+  it("names `enqueue`, never --land-only, when the stack opened mid-lap lands on a queued branch", async () => {
+    const observed = observe();
+    const landingRead = {
+      stack: OPENED_MID_LAP,
+      stackQueue: { branch: "main", url: "https://github.com/o/r/queue/main" },
+    };
+    expect(
+      await runGithubLap({ deps: depsFor({ landingRead, mergeExit: 1, observed }), rest: [...ARGS, "--land"] }),
+    ).toBe(1);
+    expect(observed.diagnostic).toEqual([
+      `${STANDS}. This pull request is in a native stack, possibly one opened during the lap, whose landing branch has a merge queue, so neither \`github merge --admin\` nor --land-only lands it: land it with \`slopweaver github enqueue\``,
+    ]);
+  });
+
+  it("names no stack verb when the pull request is in no stack, keeping the merge's own exit", async () => {
+    const observed = observe();
+    expect(await runGithubLap({ deps: depsFor({ mergeExit: 2, observed }), rest: [...ARGS, "--land"] })).toBe(2);
+    expect(observed.diagnostic).toEqual([
+      `${STANDS}. Clear what the merge refused above without moving the head or the base, ${RETRY}`,
+    ]);
+  });
+
+  it("says membership could not be read, naming no stack verb, when the read after the refusal fails", async () => {
+    const observed = observe();
+    const landingRead = { error: { kind: "http" as const, message: "timed out", operation: "github.pulls.get" } };
+    expect(
+      await runGithubLap({ deps: depsFor({ landingRead, mergeExit: 1, observed }), rest: [...ARGS, "--land"] }),
+    ).toBe(1);
+    expect(observed.diagnostic).toEqual([
+      `${STANDS}. Whether it is in a native stack could not be read after the refusal. Clear what the merge refused above without moving the head or the base, ${RETRY}`,
+    ]);
+  });
+
+  it("adds nothing to a refused --land-only landing, which already is the retry", async () => {
+    const observed = observe();
+    const preposted = [
+      { context: "build", description: "local lap: 20 steps green in 35m over base 4cf8df588a", state: "success" },
+      { context: "integration", description: "local lap: 1 steps green in 1m over base 4cf8df588a", state: "success" },
+    ];
+    const landingRead = { stack: OPENED_MID_LAP, stackQueue: undefined };
+    const deps = depsFor({ landingRead, mergeExit: 1, observed, preposted, receipts: [earnedReceipt()] });
+    expect(await runGithubLap({ deps, rest: [...ARGS, "--land-only"] })).toBe(1);
+    expect(observed.landing).toEqual(["hold", "fetch", "merge in /tree", "release"]);
+    expect(observed.diagnostic).toEqual([]);
+  });
+
   it("names the live lap holding the machine and runs or posts nothing", async () => {
     const observed = observe();
     const held = LapErrors.lockHeld({
@@ -345,7 +417,7 @@ describe("runGithubLap", () => {
       home: deps.home(),
       refs: { baseTip: BASE, headSha: HEAD },
     };
-    expect(await land({ session })).toBe(3);
+    expect(await land({ reportEarnedLap: true, session })).toBe(3);
     expect(observed.landing).toEqual(["hold"]);
     expect(observed.diagnostic).toEqual(["github lap: not landing — the hold could not be taken"]);
   });
@@ -371,7 +443,7 @@ describe("runGithubLap", () => {
       home: deps.home(),
       refs: { baseTip: BASE, headSha: HEAD },
     };
-    expect(await land({ session })).toBe(1);
+    expect(await land({ reportEarnedLap: true, session })).toBe(1);
     expect(observed.landing).toEqual([]);
     expect(observed.diagnostic).toEqual([
       "github lap: not landing — o/r's merge queue is already held by claude-code:other-session, and a hold the lap did not place is never the lap's to release; land once it is released",
@@ -402,7 +474,7 @@ describe("runGithubLap", () => {
       home: deps.home(),
       refs: { baseTip: BASE, headSha: HEAD },
     };
-    expect(await land({ session })).toBe(1);
+    expect(await land({ reportEarnedLap: true, session })).toBe(1);
     expect(observed.landing).toEqual([]);
     expect(observed.diagnostic).toEqual([
       "github lap: not landing — the merge hold at /h/live/github/merge-hold.json could not be read (EACCES), so a hold already standing there cannot be ruled out; repair or remove that file, then land",

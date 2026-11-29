@@ -105,7 +105,7 @@ async function landMember({
     ...(loop === undefined ? {} : { loop }),
   });
   const single = memberSession({ member, session, tip });
-  const exit = await land({ session: { ...single, args: { ...single.args, acknowledge } } });
+  const exit = await land({ reportEarnedLap: false, session: { ...single, args: { ...single.args, acknowledge } } });
   return readBack({ batch, exit, label, member, session, tip });
 }
 
