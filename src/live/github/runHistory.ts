@@ -109,9 +109,10 @@ export interface JobDurationSummary {
 export interface RunOutcome extends WorkflowRunRef {
   /**
    * The jobs this run concluded unsuccessfully (`isUnsuccessfulJob`, `./jobLogShape.ts`), in GitHub's
-   * order, across every attempt. Empty means a COMPLETE read found none; `undefined` means the run's jobs
-   * could not be read completely — an unreadable page, or a row dropped for carrying no name, which could
-   * itself have been the failure — so nothing is claimed, never an empty list standing in for that.
+   * order, across every attempt. Empty means a COMPLETE read found none; `undefined` claims nothing, for
+   * one of two reasons the run's `status` tells apart: an unfinished run (status not `completed`), whose
+   * jobs were deliberately not read, or a completed run whose jobs could not be read completely — an
+   * unreadable page, or a row dropped for carrying no name, which could itself have been the failure.
    */
   readonly failedJobs: readonly string[] | undefined;
 }
@@ -341,8 +342,8 @@ export interface ReadRunHistoryArgs {
  *
  * @param runs the window, already trimmed to what the caller asked for
  * @param fetchJobs the jobs-page seam
- * @returns every readable job timing, each run with its failed jobs, and one residue line per run or row
- * that could not be read
+ * @returns every readable job timing of a finished run, each run with its failed jobs, and one residue line
+ * per finished run or row that could not be read (an unfinished run is listed, never residue)
  */
 async function collectJobTimings({
   runs,
@@ -359,6 +360,15 @@ async function collectJobTimings({
   const outcomes: RunOutcome[] = [];
   const residue: string[] = [];
   for (const run of runs) {
+    // An unfinished run is LISTED and never read: its jobs are half-done, so timing them would put partial
+    // samples into the percentiles, and naming its failed jobs would claim a verdict GitHub has not reached.
+    // Judged on the run's own `status`, never its conclusion — a completed run with no conclusion is read.
+    // A conclusion the payload carries on an unfinished run is DROPPED here, at the source, so neither the text
+    // nor the JSON report can render one as a verdict GitHub has not reached.
+    if (!isFinishedRun({ run })) {
+      outcomes.push({ ...run, conclusion: undefined, failedJobs: undefined });
+      continue;
+    }
     const where = `run ${String(run.runNumber)} (${run.headSha.slice(0, 8)})`;
     const jobsPage = await fetchJobs({ owner, repo, runId: run.id });
     if (jobsPage.isErr()) {
@@ -386,6 +396,19 @@ async function collectJobTimings({
 }
 
 /**
+ * Whether GitHub has finished a run — its `status` is exactly `completed`.
+ *
+ * Every other status (`queued`, `in_progress`, `waiting`, `requested`, `pending`, or one GitHub adds later)
+ * reads as unfinished, the safe direction: an unfinished run is listed but never read as a verdict.
+ *
+ * @param run the run to judge
+ * @returns true only for a run whose status is `completed`
+ */
+export function isFinishedRun({ run }: { run: Pick<WorkflowRunRef, "status"> }): boolean {
+  return run.status === "completed";
+}
+
+/**
  * The names of one run's jobs that concluded red, in GitHub's order.
  *
  * @param timings one run's job timings
@@ -398,9 +421,11 @@ export function failedJobNames({ timings }: { timings: readonly JobTiming[] }): 
 /**
  * Read one window of workflow runs and time every job in it.
  *
- * The runs page is fetched once; each run's jobs are then fetched in declared order, and a run whose jobs
- * page cannot be read is recorded in the residue rather than failing the whole measurement — nineteen
- * readable runs is a real answer, and a caller can see exactly how many it is missing.
+ * The runs page is fetched once, unfiltered by status: the window is the newest runs of ANY status, because
+ * GitHub's `status=completed` listing was measured leaving out a run that had finished (`ci-run-outcomes.md`).
+ * Each FINISHED run's jobs are then fetched in declared order; an unfinished one is listed and not read.
+ * A finished run whose jobs page cannot be read is recorded in the residue rather than failing the whole
+ * measurement — nineteen readable runs is a real answer, and a caller can see exactly how many it is missing.
  *
  * @param args the address, the selection, the injected seams and the clock
  * @returns the timing document, or the first failure that left nothing to measure

@@ -2,8 +2,8 @@
 
 `github checks` answers "is this pull request green". This answers "how long did every check take", which
 needs a WINDOW of runs rather than one, and per JOB rather than per pull request. It exists because every CI check
-aims to finish under five minutes. It also lists each completed run's commit, conclusion, run id and failed jobs,
-so "did this commit on `main` pass" needs no pull request.
+aims to finish under five minutes. It also lists each run's commit, conclusion, run id and failed jobs, so "did
+this commit on `main` pass" needs no pull request.
 
 ## The read
 
@@ -13,8 +13,8 @@ slopweaver github ci-runs --branch any --event pull_request --runs 20 --steps
 slopweaver github ci-runs --branch main --event push --runs 20 --json > before.json
 ```
 
-It reads `GET /actions/workflows/{file}/runs` once (`status: completed`) and `GET /actions/runs/{id}/jobs`
-per run, across every attempt and page (`readAllAttemptJobRows`, `src/live/github/runJobAttempts.ts`), both
+It reads `GET /actions/workflows/{file}/runs` once, with NO status filter (the newest runs of any status), and
+`GET /actions/runs/{id}/jobs` per FINISHED run only, across every attempt and page (`readAllAttemptJobRows`, `src/live/github/runJobAttempts.ts`), both
 through the shared `githubReadRest` seam — the same door every other GitHub read uses. No second client, no raw
 `gh`. Under the job table, one line per run names its commit, conclusion, run id and failed jobs: what each
 cell claims, and why a re-run leg that passed is not listed, is [did this commit pass CI](ci-run-outcomes.md).

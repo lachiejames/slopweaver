@@ -84,10 +84,11 @@ export function githubCiRunsUsage(): string {
     "  which is what a five-minute bar is about), QUEUE (created→started) and the total a watcher sees.\n" +
     "  A job with `needs` reports its whole wait for those dependencies as queue time, so those jobs print\n" +
     "  `(needs)` rather than a number a reader would mistake for runner contention.\n" +
-    "  Then one line per COMPLETED run, newest first: its commit, its conclusion, the run id\n" +
+    "  Then one line per run of ANY status, newest first: its commit, its conclusion, the run id\n" +
     "  `github run-log` takes, and the jobs that failed across every attempt — so whether a commit on a\n" +
     "  branch passed CI is read here, no PR needed. `none` is a complete read that found no failed job;\n" +
-    "  `jobs unreadable` claims nothing. A run still going is absent: `github checks` reads a live one.\n" +
+    "  `jobs unreadable` claims nothing. A run still going prints its status (`queued`, `in_progress`)\n" +
+    "  and `not finished`, and only finished runs are timed in the table above.\n" +
     "  --repo <owner/name>  the repository; default the current checkout's `origin` remote\n" +
     "  --branch <name>    the HEAD branch whose runs are read (default main), or `any` for no branch\n" +
     "                     filter at all. `any` is required to see a `pull_request` run: GitHub filters on\n" +

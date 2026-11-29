@@ -7,7 +7,13 @@
  */
 
 import { safeJsonStringify } from "../../lib/safeJson.js";
-import { breachesBar, type JobDurationSummary, type RunHistoryDocument, type RunOutcome } from "./runHistory.js";
+import {
+  breachesBar,
+  isFinishedRun,
+  type JobDurationSummary,
+  type RunHistoryDocument,
+  type RunOutcome,
+} from "./runHistory.js";
 
 /** The bar the owner set: every check under five minutes. */
 export const CI_BAR_MINUTES = 5;
@@ -111,25 +117,35 @@ function stepSection({ document }: { document: RunHistoryDocument }): readonly s
 }
 
 /**
- * The conclusion cell for one run: GitHub's own word, or a dash when the payload carried none.
+ * The conclusion cell for one run: the run's status while it is unfinished, else GitHub's own word, else the status.
+ *
+ * Status is tested FIRST: an unfinished run prints its status (`queued`, `in_progress`) whatever conclusion its
+ * payload carries, because a conclusion on a run still going is no verdict and must never read as a pass. A
+ * completed run with no conclusion prints `completed`, which is no verdict either.
  *
  * @param run the run whose conclusion is printed
  * @returns the cell text
  */
 function conclusionCell({ run }: { run: RunOutcome }): string {
-  if (run.conclusion === undefined) {
-    return "—";
+  if (!isFinishedRun({ run }) || run.conclusion === undefined) {
+    return run.status;
   }
   return run.conclusion;
 }
 
 /**
- * The failed-jobs cell for one run: the names, `none`, or that the jobs page was never read.
+ * The failed-jobs cell for one run: the names, `none`, `not finished`, or that the jobs read was incomplete.
+ *
+ * Status is tested FIRST: an unfinished run and a completed run whose jobs were unreadable both carry no
+ * `failedJobs`, and only the status says which of the two claims-nothing cells is true.
  *
  * @param run the run whose jobs are judged
  * @returns the cell text
  */
 function failedJobsCell({ run }: { run: RunOutcome }): string {
+  if (!isFinishedRun({ run })) {
+    return "not finished";
+  }
   if (run.failedJobs === undefined) {
     return "jobs unreadable";
   }
@@ -181,9 +197,12 @@ export function renderRunHistoryText({ document }: { document: RunHistoryDocumen
     `      ${"job".padEnd(14)}  ${"n".padStart(3)}  ${"p50".padStart(6)}  ${"p95".padStart(6)}  ${"max".padStart(6)}  ${"queue".padStart(7)}`,
   ];
   const rows = document.jobs.map((summary) => jobRow({ summary }));
+  // The denominator is the runs whose jobs were READ: an unfinished run is listed but never timed, so
+  // counting it would print "SKIPPED in 4 of 5" for a job that was skipped in every run it could appear in.
+  const timedRuns = document.runs.filter((run) => isFinishedRun({ run })).length;
   const notMeasured = document.jobs
     .filter((summary) => summary.skipped > 0 || summary.unreadable > 0)
-    .map((summary) => notMeasuredLine({ summary, window: document.runs.length }));
+    .map((summary) => notMeasuredLine({ summary, window: timedRuns }));
   const residue = document.residue.length === 0 ? [] : ["", "residue:", ...document.residue.map((line) => `  ${line}`)];
   return [
     ...header,
