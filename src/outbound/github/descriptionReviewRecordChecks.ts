@@ -1,6 +1,6 @@
 /**
- * What `github pr review-record` reads back from a packet before it writes a receipt: the units a schema-5 review's
- * ledger must account for, and the existing comments the reviewer was shown, both from the packet's HEAD commit.
+ * What `github pr review-record` reads back from a packet before it writes a receipt: the units a schema-5 or
+ * schema-6 review's ledger must account for, in the line shape its own property asked for, and the existing comments the reviewer was shown, both from the packet's HEAD commit.
  *
  * The ledger was already enforced when the review ran (`../../codex/reviewEvidenceLedger.ts`), but against whatever
  * units file the review was handed. Re-checking it here against the packet's own `description/units.txt` is what
@@ -16,7 +16,7 @@ import { parseJson } from "#lib/jsonParse.js";
 import { err, ok, type Result } from "#lib/result.js";
 
 import { runGitChecked } from "../../codex/gitRun.js";
-import { parseReviewEvidenceLedger } from "../../codex/reviewEvidenceLedger.js";
+import { parseReviewEvidenceLedger, type ReviewEvidenceLedgerShape } from "../../codex/reviewEvidenceLedger.js";
 import type { PageReviewCandidate } from "../../pages/review.js";
 import { existingCommentsMatching } from "./descriptionReviewCommentShapes.js";
 import { type DescriptionReviewError, DescriptionReviewErrors } from "./descriptionReviewErrors.js";
@@ -68,9 +68,12 @@ export function requirePacketLedger({
   preparation: ReviewableDescriptionPreparation;
   repoRoot: string;
 }): Result<true, DescriptionReviewError> {
-  if (preparation.schemaVersion !== 5) {
+  if (preparation.schemaVersion === 4) {
     return ok(true);
   }
+  // The shape is the one the packet's own property asked for, never the one the answer happens to use: a schema-5
+  // packet records one verdict per unit, a schema-6 one every check of every unit.
+  const lineShape: ReviewEvidenceLedgerShape = preparation.schemaVersion === 5 ? "unit-verdict-v1" : "per-check-v2";
   return headFile({ path: PACKET_UNITS_PATH, preparation, repoRoot })
     .andThen((text) =>
       parseDescriptionReviewUnits({ text }).mapErr((problems) =>
@@ -78,7 +81,7 @@ export function requirePacketLedger({
       ),
     )
     .andThen((units) =>
-      parseReviewEvidenceLedger({ evidence: candidate.evidence, units, verdict: candidate.verdict }).mapErr(
+      parseReviewEvidenceLedger({ evidence: candidate.evidence, lineShape, units, verdict: candidate.verdict }).mapErr(
         (problems) =>
           DescriptionReviewErrors.wrongPacket({
             reviewId: candidate.id,

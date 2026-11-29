@@ -16,8 +16,11 @@ import { err, ok, type Result } from "#lib/result.js";
 import type { FallbackContractFields } from "../../../codex/fallbackEvidenceContract.js";
 import { claimReviewAttempt, type HeldReviewAttempt } from "../../../codex/reviewAttemptStore.js";
 import { attemptOutcomeOf } from "../../../codex/reviewAttempts.js";
-import type { ReviewEvidenceContract } from "../../../codex/reviewEvidenceLedger.js";
-import { DESCRIPTION_REVIEW_PROPERTY } from "../../../outbound/github/descriptionReviewTypes.js";
+import type { ReviewEvidenceContract, ReviewEvidenceLedgerShape } from "../../../codex/reviewEvidenceLedger.js";
+import {
+  DESCRIPTION_REVIEW_PROPERTY,
+  UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,
+} from "../../../outbound/github/descriptionReviewTypes.js";
 import { parseDescriptionReviewUnits } from "../../../outbound/github/descriptionReviewUnits.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { EXIT_ERROR } from "../../exitCodes.js";
@@ -27,9 +30,21 @@ import type { PassInvocation } from "./passRoute.js";
 import type { ReviewContractOptions } from "./reviewContractFlags.js";
 
 /**
- * The contract a review runs under: the units its ledger names when a units file was given, and none otherwise.
- * The ledger-owing property runs alone and with its units file, so no fan-out and no bare property can answer it
- * outside the two-attempt register.
+ * The line shape a ledger review's property asks for. The schema-5 description property was asked with one verdict
+ * per unit, so a review a session runs over a packet prepared then is held to exactly that; every other ledger
+ * review, the schema-6 description property included, answers each check of each unit.
+ *
+ * @param statement the one property statement the review answers
+ * @returns the shape its ledger is held to
+ */
+function ledgerShapeFor({ statement }: { statement: string }): ReviewEvidenceLedgerShape {
+  return statement === UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY ? "unit-verdict-v1" : "per-check-v2";
+}
+
+/**
+ * The contract a review runs under: the units its ledger names and the line shape it is held to when a units file
+ * was given, and none otherwise. Either ledger-owing description property runs alone and with its units file, so no
+ * fan-out and no bare property can answer it outside the two-attempt register.
  *
  * @param statements every property statement the review answers
  * @param evidenceUnitsFile the `--evidence-units-file` path, when given
@@ -42,16 +57,19 @@ export function readEvidenceContract({
   statements: readonly string[];
   evidenceUnitsFile: string | undefined;
 }): Result<ReviewEvidenceContract | undefined, CodexCommandError> {
-  const owesLedger = statements.includes(DESCRIPTION_REVIEW_PROPERTY);
+  const owesLedger =
+    statements.includes(DESCRIPTION_REVIEW_PROPERTY) || statements.includes(UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY);
   if (owesLedger && (evidenceUnitsFile === undefined || statements.length !== 1)) {
     return err(CodexCommandErrors.ledgerUncontracted());
   }
   if (evidenceUnitsFile === undefined) {
     return ok(undefined);
   }
-  if (statements.length !== 1) {
+  const statement = statements[0];
+  if (statements.length !== 1 || statement === undefined) {
     return err(CodexCommandErrors.ledgerUnitsBesideOthers());
   }
+  const lineShape = ledgerShapeFor({ statement });
   let text: string;
   try {
     text = readFileSync(evidenceUnitsFile, "utf8");
@@ -62,6 +80,7 @@ export function readEvidenceContract({
     .mapErr((reasons) => CodexCommandErrors.evidenceUnitsInvalid({ reasons }))
     .map((units): ReviewEvidenceContract => ({
       kind: "unit-ledger",
+      lineShape,
       units: units.map((unit) => ({ id: unit.id })),
     }));
 }
@@ -168,7 +187,11 @@ export function fallbackLedgerFields({ ledger }: { ledger: LedgerAttempt }): Fal
   if (ledger.contract === undefined || ledger.held === undefined) {
     return {};
   }
-  return { attemptSlot: ledger.held.slot, evidenceUnitIds: ledger.contract.units.map((unit) => unit.id) };
+  return {
+    attemptSlot: ledger.held.slot,
+    evidenceLedgerShape: ledger.contract.lineShape,
+    evidenceUnitIds: ledger.contract.units.map((unit) => unit.id),
+  };
 }
 
 /**

@@ -92,6 +92,7 @@ describe("writePassDiff", () => {
 describe("the limit the packet cannot fix", () => {
   it("the prompt tells the reviewer that re-reading does not change the question", () => {
     const prompt = buildReviewPrompt({
+      contract: undefined,
       diffBytes: 10,
       diffPath: "/scratch/review-packet.md",
       diffSha256: "abc",

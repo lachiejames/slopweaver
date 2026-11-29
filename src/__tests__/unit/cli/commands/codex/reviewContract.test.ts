@@ -17,7 +17,10 @@ import {
 import { reviewContractOptionsOf } from "../../../../../cli/commands/codex/reviewContractFlags.js";
 import { fallbackContractFields, fallbackRequestContract } from "../../../../../codex/fallbackEvidenceContract.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
-import { DESCRIPTION_REVIEW_PROPERTY } from "../../../../../outbound/github/descriptionReviewTypes.js";
+import {
+  DESCRIPTION_REVIEW_PROPERTY,
+  UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,
+} from "../../../../../outbound/github/descriptionReviewTypes.js";
 
 const UNITS_TEXT = 'title:1\t"fix: a title"\nbody:1\t"Counts once."\n';
 
@@ -74,6 +77,7 @@ describe("readEvidenceContract and claimFallbackAttempt", () => {
     writeFileSync(units, UNITS_TEXT);
     expect(unwrap(readEvidenceContract({ evidenceUnitsFile: units, statements: ["a property"] }))).toStrictEqual({
       kind: "unit-ledger",
+      lineShape: "per-check-v2",
       units: [{ id: "title:1" }, { id: "body:1" }],
     });
     const missing = join(dir, "absent.txt");
@@ -97,9 +101,24 @@ describe("readEvidenceContract and claimFallbackAttempt", () => {
     const ledger = claim() as LedgerAttempt;
     expect(fallbackLedgerFields({ ledger })).toStrictEqual({
       attemptSlot: "initial",
+      evidenceLedgerShape: "per-check-v2",
       evidenceUnitIds: ["title:1", "body:1"],
     });
     expect(claim()).toBe(1);
+  });
+
+  it("holds the schema-5 description property to one verdict per unit, and the schema-6 one to every check", () => {
+    const units = join(dir, "units.txt");
+    writeFileSync(units, UNITS_TEXT);
+    const shapeOf = ({ statement }: { statement: string }) =>
+      unwrap(readEvidenceContract({ evidenceUnitsFile: units, statements: [statement] }))!.lineShape;
+    expect(shapeOf({ statement: UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY })).toBe("unit-verdict-v1");
+    expect(shapeOf({ statement: DESCRIPTION_REVIEW_PROPERTY })).toBe("per-check-v2");
+    expect(
+      unwrapErr(
+        readEvidenceContract({ evidenceUnitsFile: undefined, statements: [UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY] }),
+      ),
+    ).toStrictEqual(CodexCommandErrors.ledgerUncontracted());
   });
 
   it("freezes nothing for an ordinary review", () => {
@@ -113,17 +132,36 @@ describe("fallbackContractFields and fallbackRequestContract", () => {
     expect(both).toStrictEqual({ field: { attemptSlot: "initial", evidenceUnitIds: ["title:1"] }, problems: [] });
     expect(fallbackRequestContract({ request: both.field })).toStrictEqual({
       kind: "unit-ledger",
+      lineShape: "unit-verdict-v1",
       units: [{ id: "title:1" }],
     });
     const neither = fallbackContractFields({ value: {} });
     expect(neither).toStrictEqual({ field: {}, problems: [] });
     expect(fallbackRequestContract({ request: neither.field })).toBe(undefined);
     const expected = [
-      "evidenceUnitIds (a non-empty list of distinct unit ids) and attemptSlot (initial or incomplete-retry) are present together or not at all",
+      "evidenceUnitIds (a non-empty list of distinct unit ids) and attemptSlot (initial or incomplete-retry) are present together or not at all, and evidenceLedgerShape (unit-verdict-v1 or per-check-v2) appears only beside them",
     ];
     expect(fallbackContractFields({ value: { evidenceUnitIds: ["title:1"] } }).problems).toStrictEqual(expected);
     expect(
       fallbackContractFields({ value: { attemptSlot: "initial", evidenceUnitIds: ["title:1", "title:1"] } }).problems,
     ).toStrictEqual(expected);
+    expect(fallbackContractFields({ value: { evidenceLedgerShape: "per-check-v2" } }).problems).toStrictEqual(expected);
+    expect(
+      fallbackContractFields({
+        value: { attemptSlot: "initial", evidenceLedgerShape: "per-check-v3", evidenceUnitIds: ["title:1"] },
+      }).problems,
+    ).toStrictEqual(expected);
+  });
+
+  it("reads a request's frozen line shape back as its contract's", () => {
+    const fields = fallbackContractFields({
+      value: { attemptSlot: "initial", evidenceLedgerShape: "per-check-v2", evidenceUnitIds: ["title:1"] },
+    });
+    expect(fields.problems).toStrictEqual([]);
+    expect(fallbackRequestContract({ request: fields.field })).toStrictEqual({
+      kind: "unit-ledger",
+      lineShape: "per-check-v2",
+      units: [{ id: "title:1" }],
+    });
   });
 });

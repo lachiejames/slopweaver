@@ -37,7 +37,7 @@ const COMMENT: ExistingPullRequestComment = {
 };
 const DIGEST = textSha256({ text: existingCommentsDigestText({ comments: [COMMENT] }) });
 
-/** A schema-5 packet whose head commits two units and one existing comment. */
+/** A schema-6 packet whose head commits two units and one existing comment. */
 function packet(): { preparation: DescriptionReviewPreparation; repoRoot: string } {
   const { home } = reapWorld();
   const { preparation, repoRoot } = writeReapPreparation({ home, preparationId: "prep-checks" });
@@ -75,20 +75,40 @@ afterEach(() => {
   releaseReapFixtures();
 });
 
+const EVERY_CHECK_OK = "1:ok 2:ok 3:ok 4:ok 5:ok";
+
 describe("requirePacketLedger", () => {
-  it("accepts a ledger naming exactly the packet's units", () => {
+  it("accepts a schema-6 ledger answering every check of exactly the packet's units", () => {
     const { preparation, repoRoot } = packet();
+    const evidence = `title:1 ${EVERY_CHECK_OK}\nbody:1 ${EVERY_CHECK_OK}`;
+    expect(unwrap(requirePacketLedger({ candidate: candidate({ evidence }), preparation, repoRoot }))).toBe(true);
+  });
+
+  // The shape is the packet's, never the answer's: a schema-5 receipt-to-be is read exactly as it was before the
+  // per-check shape existed, and a schema-6 packet admits no one-verdict ledger.
+  it("holds a schema-5 packet to one verdict per unit, and a schema-6 packet refuses one", () => {
+    const { preparation, repoRoot } = packet();
+    const oneVerdict = candidate({ evidence: "title:1 ok\nbody:1 ok" });
+    const legacy = { ...preparation, schemaVersion: 5 as const };
+    expect(unwrap(requirePacketLedger({ candidate: oneVerdict, preparation: legacy, repoRoot }))).toBe(true);
     expect(
-      unwrap(
-        requirePacketLedger({ candidate: candidate({ evidence: "title:1 ok\nbody:1 ok" }), preparation, repoRoot }),
-      ),
-    ).toBe(true);
+      unwrapErr(
+        requirePacketLedger({
+          candidate: candidate({ evidence: `title:1 ${EVERY_CHECK_OK}\nbody:1 ${EVERY_CHECK_OK}` }),
+          preparation: legacy,
+          repoRoot,
+        }),
+      ).code,
+    ).toBe("REVIEW_WRONG_PACKET");
+    expect(unwrapErr(requirePacketLedger({ candidate: oneVerdict, preparation, repoRoot })).code).toBe(
+      "REVIEW_WRONG_PACKET",
+    );
   });
 
   it("refuses a ledger over other units as a review of another packet", () => {
     const { preparation, repoRoot } = packet();
     const failure = unwrapErr(
-      requirePacketLedger({ candidate: candidate({ evidence: "title:1 ok" }), preparation, repoRoot }),
+      requirePacketLedger({ candidate: candidate({ evidence: `title:1 ${EVERY_CHECK_OK}` }), preparation, repoRoot }),
     );
     expect(failure.code).toBe("REVIEW_WRONG_PACKET");
     expect(failure.message).toBe(

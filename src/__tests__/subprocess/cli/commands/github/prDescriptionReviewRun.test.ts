@@ -486,7 +486,10 @@ describe("github pr review-prepare and review-record", () => {
     const outcome = pass.outcome as Extract<CodexArtifactRecord["outcome"], { kind: "answered" }> & {
       readonly answer: ReviewAnswer;
     };
-    passes.set("pass-1", { ...pass, outcome: { ...outcome, answer: { ...outcome.answer, evidence: "title:1 ok" } } });
+    passes.set("pass-1", {
+      ...pass,
+      outcome: { ...outcome, answer: { ...outcome.answer, evidence: "title:1 1:ok 2:ok 3:ok 4:ok 5:ok" } },
+    });
     expect(await record({ reviewId: "pass-1", session: "writer" })).toBe(1);
     expect(diagnostics[0]).toContain("its evidence ledger does not account for this packet's description/units.txt");
     expect(listReadableReceipts({ home })).toStrictEqual([]);

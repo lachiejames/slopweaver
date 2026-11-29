@@ -137,7 +137,7 @@ describe("prepareDescriptionPacket", () => {
       "rules/01-pull-requests.md",
     ]);
     expect(readFileSync(join(repoRoot, "images", `${PNG_SHA}.png`)).equals(PNG)).toBe(true);
-    expect(preparation.schemaVersion).toBe(5);
+    expect(preparation.schemaVersion).toBe(6);
     expect(preparation.historicalReviewThreadIds).toStrictEqual([]);
     expect(preparation.preparedBy).toStrictEqual({ host: "claude-code", id: "writer" });
     const diff = reviewDiff({ baseSha: preparation.baseSha, headSha: preparation.headSha, repoRoot });

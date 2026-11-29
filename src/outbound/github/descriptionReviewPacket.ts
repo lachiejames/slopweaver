@@ -324,7 +324,7 @@ export function prepareDescriptionPacket({
       manifestSha256: manifestSha256Of({ manifest: contents.manifest }),
       preparationId,
       preparedBy,
-      schemaVersion: 5,
+      schemaVersion: 6,
     };
     writePreparationRecord({ directory, preparation });
     return ok({ diffBytes, preparation, repoRoot: realpathSync(repo) });

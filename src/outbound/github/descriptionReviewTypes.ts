@@ -140,9 +140,19 @@ interface HistoryShowingFields extends DescriptionReviewPreparationFields {
  * What `github pr review-prepare` writes now: a packet whose BASE holds only the frame and the images, and whose HEAD
  * adds every text file the review judges, so the diff a reviewer reads carries them (`./descriptionReviewPacket.ts`).
  * Schema 4 added the review threads the packet showed as history; schema 5 added `description/units.txt`, the units
- * a reviewer's evidence ledger names one by one, and binds {@link DESCRIPTION_REVIEW_PROPERTY}.
+ * a reviewer's evidence ledger names one by one; schema 6 binds {@link DESCRIPTION_REVIEW_PROPERTY}, whose ledger
+ * answers each of the five checks of each unit by name (`per-check-v2`).
  */
 export interface DescriptionReviewPreparation extends HistoryShowingFields {
+  readonly schemaVersion: 6;
+}
+
+/**
+ * A schema-5 preparation: schema 6's layout, its units file included, but bound to
+ * {@link UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY}, whose ledger gives one verdict per unit (`unit-verdict-v1`). Read
+ * and still reviewable, never written: a packet prepared before schema 6 records under the shape it was asked for.
+ */
+interface UnitVerdictPreparation extends HistoryShowingFields {
   readonly schemaVersion: 5;
 }
 
@@ -170,10 +180,18 @@ interface BaseEvidencePreparation extends DescriptionReviewPreparationFields {
 
 /** Any preparation a store can hold: the layout its schema names decides where each packet file sits. */
 export type StoredDescriptionReviewPreparation =
-  DescriptionReviewPreparation | UnitFreePreparation | HistoryFreePreparation | BaseEvidencePreparation;
+  | DescriptionReviewPreparation
+  | UnitVerdictPreparation
+  | UnitFreePreparation
+  | HistoryFreePreparation
+  | BaseEvidencePreparation;
 
-/** A preparation a new review may still bind to: schema 5, or a schema-4 packet answering the legacy property. */
-export type ReviewableDescriptionPreparation = DescriptionReviewPreparation | UnitFreePreparation;
+/**
+ * A preparation a new review may still bind to: schema 6, or a schema-5 or schema-4 packet answering the property it
+ * was prepared under.
+ */
+export type ReviewableDescriptionPreparation =
+  DescriptionReviewPreparation | UnitVerdictPreparation | UnitFreePreparation;
 
 /** What every receipt carries, whichever schema it was written under. */
 interface DescriptionReviewReceiptFields {
@@ -271,22 +289,48 @@ export const DESCRIPTION_REVIEW_EVERY_VIOLATION =
   "ruling it breaks";
 
 /**
- * What the evidence field of a schema-5 review must be: a ledger with one line per unit in `description/units.txt`,
- * which `../../codex/reviewEvidenceLedger.ts` checks before any verdict is believed. Shared word for word by the
- * property and the packet README.
+ * What the evidence field of a schema-5 review must be: a ledger with one verdict line per unit in
+ * `description/units.txt` (`unit-verdict-v1`), which `../../codex/reviewEvidenceLedger.ts` checks before any verdict
+ * is believed. Kept byte for byte, because a schema-5 packet already prepared is recorded against the exact property
+ * it was asked.
  *
  * Why it exists: {@link DESCRIPTION_REVIEW_EVERY_VIOLATION} asked for every violation and still drew one new finding
  * per pass over unchanged body bytes, because an answer that stopped early read exactly like one that had not. With
  * the ledger, an answer that skipped a unit is INCOMPLETE rather than a verdict.
  *
- * @internal exported so a unit test can pin the wording both texts carry
+ * @internal exported so a unit test can pin the wording the schema-5 property carries
  */
-export const DESCRIPTION_REVIEW_LEDGER_RULE =
+export const UNIT_VERDICT_LEDGER_RULE =
   "The evidence field is a ledger and nothing else: exactly one line for EVERY unit id in description/units.txt, " +
   "in any order, each either `<unit id> ok` or `<unit id> broken <check 1-5> <why>`, as in " +
   "`body:7 broken 5 two facts in one sentence`, no other line. A unit is " +
   "broken when it breaks a check alone or with another unit; verdict BROKEN exactly when some line is broken. An " +
   "answer whose ledger misses, repeats or invents a unit is INCOMPLETE, and is no verdict at all";
+
+/**
+ * What the evidence field of a schema-6 review must be: a ledger answering each of the five checks of every unit by
+ * name, in order (`per-check-v2`), which `../../codex/reviewEvidenceLedger.ts` checks before any verdict is believed.
+ * Shared word for word by the property and the packet README.
+ *
+ * Why it exists: under {@link UNIT_VERDICT_LEDGER_RULE} five fresh passes over one description each named every unit,
+ * and still three units flipped `ok` to `broken` with byte-identical text between consecutive passes. One `ok` stood
+ * for five checks against six rule files, so once a pass had its first hits the rest cost nothing to wave through.
+ * Naming each check makes a check left out, unknown or out of order fail to parse. One written `ok` but never asked
+ * still reads `ok`, and only the audit frame guards that. It raises what one pass finds; it does not make a
+ * reviewer's recall 1.
+ *
+ * @internal exported so a unit test can pin the wording both texts carry
+ */
+export const PER_CHECK_LEDGER_RULE =
+  "The evidence field is a ledger and nothing else: exactly one line for EVERY unit id in description/units.txt, " +
+  "in any order, each answering all five checks in order, as `<unit id> 1:ok 2:ok 3:ok 4:ok 5:ok`. Write each check " +
+  "the unit breaks as `<n>:broken` and end that line with ` -- <why>`, as in " +
+  "`body:7 1:ok 2:ok 3:ok 4:ok 5:broken -- two facts in one sentence`; a line whose checks are all ok carries no " +
+  "reason, and no other line is allowed. Ask each check of each unit on its own: `ok` claims that check was tried " +
+  "on that unit and held, so finding one violation is never a reason to wave the rest through. A unit breaks a " +
+  "check when it breaks it alone or with another unit; verdict BROKEN exactly when some check on some line is " +
+  "broken. An answer whose ledger misses, repeats or invents a unit, or misses, repeats or reorders a check, is " +
+  "INCOMPLETE, and is no verdict at all";
 
 /**
  * The property a schema-4 packet, which carries no units file, is still reviewed against. Kept by name so a packet
@@ -307,8 +351,14 @@ export const UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY =
   "in the repository the review names. For this property: " +
   DESCRIPTION_REVIEW_EVERY_VIOLATION;
 
-/** The one falsifiable claim a schema-5 description review attacks: the unit-free property, then the ledger it owes. */
-export const DESCRIPTION_REVIEW_PROPERTY = `${UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY}. ${DESCRIPTION_REVIEW_LEDGER_RULE}`;
+/**
+ * The claim a schema-5 description review answers: the unit-free property, then one verdict line per unit. Kept by
+ * name and byte for byte so a schema-5 packet already prepared records against the property it was asked.
+ */
+export const UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY = `${UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY}. ${UNIT_VERDICT_LEDGER_RULE}`;
+
+/** The one falsifiable claim a schema-6 description review attacks: the unit-free property, then the per-check ledger. */
+export const DESCRIPTION_REVIEW_PROPERTY = `${UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY}. ${PER_CHECK_LEDGER_RULE}`;
 
 /**
  * The orientation file a packet's HEAD commit adds: what the packet is, the five questions, and what BROKEN owes. It
@@ -360,7 +410,7 @@ export const DESCRIPTION_REVIEW_PACKET_README = [
   "",
   "`description/units.txt` lists every unit the answer accounts for: the title, each non-blank body line by its",
   "line number, each `comments.json` entry and each `images.json` entry, one `<unit id>`, a tab and its text as a",
-  `JSON string per line. ${DESCRIPTION_REVIEW_LEDGER_RULE}.`,
+  `JSON string per line. ${PER_CHECK_LEDGER_RULE}.`,
   "",
   "This review is its own lane, separate from the pull request's two code-review passes, and it does not count",
   "toward them. Stay inside this folder.",

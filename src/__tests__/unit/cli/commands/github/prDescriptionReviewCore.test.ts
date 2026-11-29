@@ -240,7 +240,7 @@ describe("descriptionReviewCommands", () => {
     manifestSha256: "m".repeat(64),
     preparationId: "prep-1",
     preparedBy: null,
-    schemaVersion: 5,
+    schemaVersion: 6,
   };
   const repoRoot = "/tmp/home/pr-description-reviews/preparations/prep-1/repo";
   const commands = descriptionReviewCommands({ home: "/tmp/home", maxDiffBytes: 5000, preparation, repoRoot });
