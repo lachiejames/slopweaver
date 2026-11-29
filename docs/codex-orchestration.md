@@ -114,6 +114,14 @@ thread, so a model newer than that binary is refused by the API, not by us: meas
 and every pass came back `FATAL` ten seconds in with no verdict. 0.153.3 accepts it. Check what is vendored
 with `node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex --version`.
 
+**Moving `@openai/codex-sdk` means re-cutting its patch.** Unpatched, the SDK reads the CLI's JSON lines with
+Node's `readline`, which also ends a line at U+2028 and U+2029, and the CLI writes both raw inside JSON strings:
+a pass whose command output carried one (a review packet over a hunk holding a separator, an `rg` over a tree
+with one) came back `FATAL` with `Failed to parse item` and no verdict. `.yarn/patches/@openai-codex-sdk-npm-*.patch`
+frames on `"\n"` alone, applied by a `package.json` resolution keyed on the EXACT version, so a bump never holds
+the SDK back: it installs unpatched, and `src/__tests__/subprocess/codex/sdkLineFraming.test.ts` goes red with
+the re-cut steps in its message.
+
 What to do about a run that does not converge depends on the ARM. For a **review**, narrow the property and do not raise the bound — a claim that cannot be settled in the bound
 is usually more than one claim. For a **plan**, match the bound to the breadth of the prompt before narrowing
 anything: measured, the recorded `no-conclusion-in-bound` planning passes each burned 100% of a

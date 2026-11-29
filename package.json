@@ -90,6 +90,7 @@
   "packageManager": "yarn@4.18.1",
   "private": true,
   "resolutions": {
+    "@openai/codex-sdk@npm:0.163.0": "patch:@openai/codex-sdk@npm%3A0.163.0#~/.yarn/patches/@openai-codex-sdk-npm-0.163.0-b247d9eff5.patch",
     "@openai/codex-sdk": "0.163.0",
     "sharp": "portal:./stubs/sharp"
   },
