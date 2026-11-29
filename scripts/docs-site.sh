@@ -429,8 +429,11 @@ refresh_log="${record%.json}.refresh.log"
 # `checkout sync` line both read back. NO CLOCK ends a hold: a 30-minute cap once fired during the owner's
 # live plan call, the round signalled the server and the call ended with it. What ends a hold a call never ends
 # is the lease itself — a tab that crashed or lost the server stops beating, and its last lease lapses within a
-# minute. The page's own half — a reload a stale page would force, held until the owner hangs up — is
-# `site/lib/consoleHold.ts`.
+# minute. A hang-up leaves a `calls/<id>.ended` marker, never a `.json`, so while one server serves the hold
+# directory a live beat still in flight at hang-up finds it and takes its lease back down (`site/lib/callLeaseFile.ts`);
+# `clear_ended_call_leases` removes a marker once the server pid it names, that server's only process that could
+# still be finishing such a beat, has exited. A second server on the same hold directory is outside that. The page's own half — a
+# reload a stale page would force, held until the owner hangs up — is `site/lib/consoleHold.ts`.
 hold_dir="${record%.json}.hold"
 
 # ── The console's saved readings: one directory per state home, named here and nowhere else ──────────────────
@@ -719,6 +722,28 @@ live_calls() {
     done
   done
   echo "$count"
+}
+
+# Remove the hang-up markers (`calls/*.ended`) whose server has exited, from both directories `live_calls` reads, and
+# nothing else. A marker's one line is the pid of the server that wrote it (`site/lib/callLeaseFile.ts`'s
+# `endCallLease`), and a beat it stops is a request still inside that process, with no deadline — so no age makes
+# removing one safe, and only that pid being gone does. A pid still running, reused or not, or a line that is no pid,
+# keeps its marker: a marker left behind holds nothing, since neither lease reader counts a file that is not `.json`.
+clear_ended_call_leases() {
+  local dir ended pid dirs=()
+  if [[ -d "$legacy_state_dir" && ! -L "$legacy_state_dir" ]]; then
+    dirs+=("$legacy_state_dir/${hold_dir##*/}")
+  fi
+  dirs+=("$hold_dir")
+  for dir in "${dirs[@]}"; do
+    for ended in "$dir"/calls/*.ended; do
+      [[ -f "$ended" ]] || continue
+      pid="$(head -n 1 "$ended" 2>/dev/null || true)"
+      if [[ "$pid" =~ ^[0-9]+$ ]] && ! ps -p "$pid" >/dev/null 2>&1; then
+        rm -f "$ended"
+      fi
+    done
+  done
 }
 
 # Hold a built slot's swap for as long as a voice call is live — no clock, however long the call. Returns once no
@@ -1254,6 +1279,8 @@ refresh_round() {
     echo "docs-site: port $port is still held by pid(s) $(lsof -t -nP -iTCP:"$port" -sTCP:LISTEN | tr '\n' ' ')— not starting over it"
     return 1
   fi
+  # The old server is gone, so the markers it wrote have no beat left to stop.
+  clear_ended_call_leases
   if start_production "$port" "$slot" "$head"; then
     if [[ -n "$old_slot" && "$old_slot" != "$slot" ]]; then
       rm -rf "${site:?}/$old_slot"
@@ -1413,6 +1440,14 @@ fi
 if [[ "${1:-}" == "--hold-for-calls" ]]; then
   hold_for_calls "$2"
   exit $?
+fi
+
+# The hang-up markers' clearing alone, exactly as a round runs it once the old server is ended — the seam
+# `src/__tests__/subprocess/scripts/docsSiteCallHold.test.ts` drives. Safe at any moment: it keeps every marker whose
+# server still runs.
+if [[ "${1:-}" == "--clear-ended-call-leases" ]]; then
+  clear_ended_call_leases
+  exit 0
 fi
 
 # The swap's stop alone, exactly as a round ends the server it replaces — the seam
