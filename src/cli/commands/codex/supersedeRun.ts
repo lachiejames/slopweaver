@@ -19,14 +19,11 @@
  * as Codex stayed capped. A row the floor counts has to be a row this verb can reach.
  */
 
-import { err, ok, type Result } from "#lib/result.js";
 import { worktreeDiffsForBranch } from "../../../codex/diffsNow.js";
-import type { FallbackReceiptScan } from "../../../codex/fallbackDocuments.js";
 import { fallbackLedgerEntries } from "../../../codex/fallbackPlan.js";
 import { type FallbackRegisterPort, fallbackRegisterPort } from "../../../codex/fallbackPort.js";
 import { captureTreeFingerprint } from "../../../codex/gitDiff.js";
 import { type BranchLedger, type LedgerEntry, ledgerForBranch } from "../../../codex/ledger.js";
-import { type LedgerScan, scanPassRecords } from "../../../codex/ledgerStore.js";
 import { foreignReceiptScanReason, unreadableScanReason } from "../../../codex/scanReasons.js";
 import {
   replacementFor,
@@ -38,13 +35,13 @@ import {
 import type { SupersessionPort } from "../../../codex/supersessionPort.js";
 import { supersessionPort } from "../../../codex/supersessionStore.js";
 import { logger } from "../../../lib/logger.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
 import type { FlagSpec, ParsedFlags } from "../../parseFlags.js";
 import { parseFlags, stringFlagsOf } from "../../parseFlags.js";
 import { codexRepoRoot, reportedBranch } from "./repoScope.js";
+import { readSupersedeEvidence } from "./supersedeEvidence.js";
 
 const VERB_ARG_OFFSET = 4;
 
@@ -153,42 +150,6 @@ export async function runCodexSupersedeOver({
 }
 
 /**
- * Read every piece of evidence the guard judges: the pass records, the fallback receipts and the register.
- *
- * The register fails closed: what is already retired decides whether this retirement is a second one, so a
- * register that cannot be read refuses rather than reading as empty.
- *
- * @param home the state home every source lives under
- * @param supersessions the register's port
- * @returns the three readings, or the sentence naming the one that failed
- */
-async function readEvidence({
-  fallbackPort,
-  home,
-  supersessions,
-}: {
-  fallbackPort: FallbackRegisterPort;
-  home: string;
-  supersessions: SupersessionPort;
-}): Promise<
-  Result<{ scan: LedgerScan; receipts: FallbackReceiptScan; retired: ReadonlyMap<string, Supersession> }, string>
-> {
-  const scan = scanPassRecords({ orchestrationRoot: stateHomePaths({ home }).orchestration });
-  if (scan.isErr()) {
-    return err(scan.error.message);
-  }
-  const receipts = await fallbackPort.scan({ home });
-  if (receipts.isErr()) {
-    return err(receipts.error.message);
-  }
-  const retired = await supersessions.read({ home });
-  if (retired.isErr()) {
-    return err(retired.error.message);
-  }
-  return ok({ receipts: receipts.value, retired: retired.value, scan: scan.value });
-}
-
-/**
  * Read the ledger, ask the pure guard, and append the row when it says yes.
  *
  * The ledger applies the same carried-diff rule `codex status` and the landing floor do: a review they count
@@ -218,7 +179,7 @@ async function retire({
     logger.error({ msg: "codex supersede: HEAD is detached and no --branch was given" });
     return EXIT_USAGE;
   }
-  const evidence = await readEvidence({ fallbackPort, home, supersessions });
+  const evidence = await readSupersedeEvidence({ branch, fallbackPort, home, repoRoot, supersessions });
   if (evidence.isErr()) {
     logger.error({ msg: `codex supersede: ${evidence.error}` });
     return EXIT_ERROR;
@@ -287,7 +248,8 @@ async function appended({
  *
  * @param ledger the branch ledger, carrying both the placed rows and the no-tree records
  * @param alreadyRetired the artifact ids already carrying a row
- * @param branch the branch the replacement stands on, written into the row as the only one it retires for
+ * @param branch the branch the replacement stands on, written into the row; it also retires the record on a
+ *   branch whose entries carry that replacement
  * @returns the process exit code
  */
 async function retireUnplaceable({
@@ -344,7 +306,7 @@ async function retireUnplaceable({
   });
   logger.out({ line: `  reason: ${reason}` });
   logger.out({
-    line: `It still appears in \`codex status\`, marked SUPERSEDED. Only the landing gate stops counting it, and only for ${branch}.`,
+    line: `It still appears in \`codex status\`, marked SUPERSEDED. Only the landing gate stops counting it, and only for ${branch} and a branch that carries ${replacement.artifactId}.`,
   });
   return EXIT_OK;
 }

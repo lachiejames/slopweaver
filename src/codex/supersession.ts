@@ -86,9 +86,10 @@ export interface UnplaceableSupersession {
   /** The later pass with provenance that {@link unplaceableSupersedeRefusal} proved exists. */
   readonly replacedBy: string;
   /**
-   * The branch that replacement stood on, and the ONLY branch the retirement discounts the record for. The
-   * record itself names no branch, so the proof holds for the branch it was taken on and no other: a checkout
-   * that has since moved to another branch still counts the record there, fail-closed.
+   * The branch that replacement stood on. The record itself names no branch, so the proof holds for the branch
+   * it was taken on and for a branch whose own entries hold {@link replacedBy} — one branch continuity carried it
+   * onto, a cut or a rename — and no other: a checkout that has since moved to an unrelated branch still counts
+   * the record there, fail-closed (`./unplaceable.ts`).
    */
   readonly branch: string;
   readonly atIso: string;

@@ -42,24 +42,38 @@ export function wordingRetirement({ row }: { row: Supersession | undefined }): W
 }
 
 /**
- * The row retiring a no-tree record when the ledger is judged for `branch`: a `no-tree` row taken on that
- * branch, and nothing else.
+ * The row retiring a no-tree record when the ledger is judged for `branch`: a `no-tree` row whose proof stands
+ * on that branch, and nothing else.
+ *
+ * The proof stands where the row was taken, and wherever the replacement it names is folded into the judged
+ * branch's own entries — a branch cut from or renamed off the row's, which branch continuity
+ * (`./branchContinuityView.ts`) carries that replacement onto. Without the second arm a child branch held the very
+ * replacement the row names, kept counting the record, and could never retire it, since one row per record is the
+ * limit. Membership is historical proof, so a replacement that has since gone stale or had its wording retired
+ * still carries the row, exactly as it keeps holding on its own branch.
  *
  * @param row the register's row for the artifact id, if any
- * @param branch the branch being judged, which the row's replacement must have stood on
+ * @param branch the branch being judged
+ * @param branchEntryIds the artifact ids folded into the judged branch's entries in this checkout, carried rows
+ *   among them
  * @returns the retirement, or `undefined` so the record keeps counting
  */
 function noTreeRetirement({
   row,
   branch,
+  branchEntryIds,
 }: {
   row: Supersession | undefined;
   branch: string;
+  branchEntryIds: ReadonlySet<string>;
 }): UnplaceableSupersession | undefined {
-  if (row?.kind !== "no-tree" || row.branch !== branch) {
+  if (row?.kind !== "no-tree") {
     return undefined;
   }
-  return row;
+  if (row.branch === branch || branchEntryIds.has(row.replacedBy)) {
+    return row;
+  }
+  return undefined;
 }
 
 /**
@@ -68,18 +82,22 @@ function noTreeRetirement({
  * @param record the pass record that carries no usable tree
  * @param verdict its verdict, read by the ledger's own reader so both halves print one wording
  * @param branch the branch the ledger is judged for
+ * @param branchEntryIds the artifact ids folded into that branch's entries in this checkout
  * @param row the register's row for the artifact id, if any
- * @returns the listed record, marked retired only by a `no-tree` row taken on `branch`
+ * @returns the listed record, marked retired only by a `no-tree` row taken on `branch` or naming a replacement
+ *   folded into it
  */
 export function toUnplaceable({
   record,
   verdict,
   branch,
+  branchEntryIds,
   row,
 }: {
   record: CodexArtifactRecord;
   verdict: string;
   branch: string;
+  branchEntryIds: ReadonlySet<string>;
   row: Supersession | undefined;
 }): UnplaceableRecord {
   return {
@@ -89,7 +107,7 @@ export function toUnplaceable({
     pass: record.scope.pass,
     propertyId: record.scope.mode === "review" ? record.scope.property.id : undefined,
     repoRoot: record.repoRoot,
-    superseded: noTreeRetirement({ branch, row }),
+    superseded: noTreeRetirement({ branch, branchEntryIds, row }),
     verdict,
   };
 }

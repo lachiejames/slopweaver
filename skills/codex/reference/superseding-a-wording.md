@@ -70,8 +70,10 @@ The refusal names each record's artifact id and checkout. Retire one with the sa
 checkout (`--repo`). It is **refused unless a STRICTLY LATER, conclusive pass of the same kind, with tree
 provenance, stands on this branch** — a plan may be stale, a review must be current and under the same
 property id. A record newer than every placed pass could still be the latest word, so it stays counted until
-you re-run. The row names the branch its replacement stood on and retires the record for THAT branch only,
-and only a `no-tree` row retires one — a wording row keyed by the same id proves nothing about it. `codex
+you re-run. The row names the branch its replacement stood on and retires the record for THAT branch, and
+for a branch whose own ledger carries that same replacement — one cut from or renamed off it, which branch
+continuity folds the replacement onto — and for no other. One row per record is the limit, so a child branch
+needs none of its own. Only a `no-tree` row retires one — a wording row keyed by the same id proves nothing about it. `codex
 status` lists every no-tree record under `NO TREE:`, retired ones with their reason.
 
 ## Two refusals worth knowing before you reach for it

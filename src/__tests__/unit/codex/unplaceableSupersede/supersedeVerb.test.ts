@@ -341,6 +341,88 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
     expect(read.kind).toBe("read");
   });
 
+  /** The later placed p2 on `feature` that the no-tree record is retired beside. */
+  function writeReplacement({ home, repoRoot, tree }: { home: string; repoRoot: string; tree: CodexPassTree }): void {
+    writeRecord({
+      home,
+      record: passRecord({
+        artifactId: "224c5d1c",
+        createdAtIso: "2026-09-27T15:48:34.269Z",
+        mode: "plan",
+        repoRoot,
+        tree,
+        verdict: "READY",
+      }),
+    });
+  }
+
+  /**
+   * Cut `feature-follow-up` from `feature` in `dir`, the reflog proving the cut. The remote's default branch is
+   * named first: with none known, continuity carries nothing at all (`codex/branchContinuity.ts` `carryWindows`).
+   */
+  function cutFollowUp({ dir }: { dir: string }): void {
+    gitInTemp({ args: ["update-ref", "refs/remotes/origin/main", "HEAD"], cwd: dir });
+    gitInTemp({ args: ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"], cwd: dir });
+    gitInTemp({ args: ["checkout", "-b", "feature-follow-up"], cwd: dir });
+  }
+
+  /** The landing read for `branch` at `headSha` in `dir`, over the test's register. */
+  function landingRead({
+    branch,
+    dir,
+    headSha,
+    home,
+    supersessions,
+  }: {
+    branch: string;
+    dir: string;
+    headSha: string;
+    home: string;
+    supersessions: SupersessionPort;
+  }): ReturnType<typeof readLocalCodexLoop> {
+    return readLocalCodexLoop({
+      cwd: dir,
+      fallbackPort: memoryFallbackRegisterPort(),
+      head: { baseSha: undefined, branch, headSha, repository: "acme/widget" },
+      home,
+      signInPort: memoryCodexSignInPort(),
+      supersessions,
+    });
+  }
+
+  it("stops failing a child branch's landing read closed once the row was taken on the branch it was cut from", async () => {
+    const { dir, headSha, home, repoRoot, store, supersessions, tree } = setup();
+    writeReplacement({ home, repoRoot, tree });
+    expect(await supersede({ artifactId: "b44980e5", dir, home, supersessions })).toBe(EXIT_OK);
+    cutFollowUp({ dir });
+
+    const read = await landingRead({ branch: "feature-follow-up", dir, headSha, home, supersessions });
+    expect(read.kind).toBe("read");
+    expect(await supersede({ artifactId: "b44980e5", dir, home, supersessions })).toBe(EXIT_ERROR);
+    expect([...store.rows.keys()]).toEqual(["b44980e5"]);
+  });
+
+  it("retires it from a child branch beside the replacement its parent carries onto it", async () => {
+    const { dir, headSha, home, repoRoot, supersessions, tree } = setup();
+    writeReplacement({ home, repoRoot, tree });
+    cutFollowUp({ dir });
+
+    expect(await supersede({ artifactId: "b44980e5", dir, home, supersessions })).toBe(EXIT_OK);
+    const row = unwrap(await supersessions.read({ home })).get("b44980e5")!;
+    expect(row).toEqual({
+      artifactId: "b44980e5",
+      atIso: row.atIso,
+      branch: "feature-follow-up",
+      kind: "no-tree",
+      mode: "plan",
+      pass: "p2",
+      reason: "re-run on a captured tree",
+      replacedBy: "224c5d1c",
+    });
+    const read = await landingRead({ branch: "feature-follow-up", dir, headSha, home, supersessions });
+    expect(read.kind).toBe("read");
+  });
+
   it("fails the landing read closed when the register cannot be read, rather than counting nothing retired", async () => {
     const { dir, headSha, home } = setup();
     const supersessions = unavailableSupersessionPort();
