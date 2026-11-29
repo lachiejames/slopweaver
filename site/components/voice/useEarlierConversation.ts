@@ -54,9 +54,9 @@ export interface EarlierConversation {
    */
   readonly fresh: (input: { medium: EarlierTurn["medium"] }) => void;
   /**
-   * Turns whose speech the sink lost a batch of before it reached the call file (`site/lib/transcriptSink.ts`): the
-   * disk may hold none of it, or only an older snapshot, so a carried copy is kept for the page's life rather than
-   * pruned or replaced. Stable.
+   * Turns whose speech the sink lost a batch of before it reached the call file, or whose line the verb's bound cut
+   * (`site/lib/transcriptSink.ts`): the disk may hold none of it, only an older snapshot, or its first 16,000
+   * characters, so a carried copy is kept for the page's life rather than pruned or replaced. Stable.
    */
   readonly noteUnwritten: (input: { turns: readonly string[] }) => void;
 }

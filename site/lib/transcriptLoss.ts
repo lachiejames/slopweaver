@@ -1,9 +1,9 @@
 /**
  * How a transcript loss is said: which calls and turns some lines the route refused, or the queue dropped, belonged
- * to, and the tool-log line the page writes for them. Pure; `./transcriptSink.ts` decides when a loss happens.
+ * to, and the tool-log line the page writes for them — or for a stretch whose line the verb's bound cut. Pure; `./transcriptSink.ts` decides when a loss happens.
  */
 
-import type { QueuedLine } from "./talkTranscript";
+import { type QueuedLine, TRANSCRIPT_TEXT_MAX } from "./talkTranscript";
 
 /**
  * The tool-log line for lines the route refused or the queue dropped. A batch can answer after a dropped call has
@@ -30,6 +30,17 @@ export function refusedDetail({
   const earlier = live === undefined || !calls.includes(live);
   const whose = earlier ? " of an earlier call" : "";
   return `${String(lines)} line(s)${whose} not written: ${why}`;
+}
+
+/**
+ * The tool-log line for a stretch whose line the verb's bound cut: the line was queued, so this never says it was
+ * not written, only that the words past the bound were not.
+ *
+ * @returns the line's detail
+ */
+export function cutDetail(): string {
+  const bound = TRANSCRIPT_TEXT_MAX.toLocaleString("en-US");
+  return `one stretch of speech ran past ${bound} characters: the words after them were not written to the call file, and this page keeps the stretch as it heard it`;
 }
 
 /**

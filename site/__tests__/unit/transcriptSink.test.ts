@@ -224,6 +224,7 @@ describe("createTranscriptSink", () => {
     const posts: { wire: TalkTranscriptWire; answer: (input: TranscriptPostAnswer) => void }[] = [];
     const sink = createTranscriptSink({
       nowIso: () => AT,
+      onCut: () => undefined,
       onRefused: (input) => {
         refused.push(input);
       },
@@ -260,6 +261,7 @@ describe("createTranscriptSink", () => {
     const posts: { wire: TalkTranscriptWire; answer: (input: TranscriptPostAnswer) => void }[] = [];
     const sink = createTranscriptSink({
       nowIso: () => AT,
+      onCut: () => undefined,
       onRefused: (input) => {
         refused.push(input);
       },
@@ -413,6 +415,7 @@ describe("createTranscriptSink", () => {
     const evicting = { answers: [] as ((input: TranscriptPostAnswer) => void)[], wires: [] as TalkTranscriptWire[] };
     const sink = createTranscriptSink({
       nowIso: () => AT,
+      onCut: () => undefined,
       onRefused: () => undefined,
       post: ({ wire }) =>
         new Promise<TranscriptPostAnswer>((resolve) => {
@@ -570,6 +573,7 @@ describe("createTranscriptSink", () => {
     const answers: ((input: TranscriptPostAnswer) => void)[] = [];
     const sink = createTranscriptSink({
       nowIso: () => AT,
+      onCut: () => undefined,
       onRefused: (input) => {
         refused.push(input);
       },

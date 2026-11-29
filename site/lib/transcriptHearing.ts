@@ -3,7 +3,8 @@
  * the card each stretch BEGAN over, and the cards the owner's utterances since the last relay began over. It builds the
  * segment lines; the sink alone decides when one is queued and posted, and a line counts as carried only once the sink
  * says it queued it (`wrote`). Speech heard before the call's open line went in is refused by the sink, so it stays
- * here until the open line lets it through.
+ * here until the open line lets it through. A line carries at most the verb's bound of a stretch (`segmentText`), so
+ * a stretch is carried once its line carries all of it a line can, and `wrote` says the first queued line that cut it.
  *
  * Every word the owner says while a card is open lands on that card. The card is taken the
  * first time a segment id is heard and kept for every later line of it, so opening the next card while finishing a
@@ -12,7 +13,7 @@
 
 import { type HeardOver, heardOverAfter } from "./heardOver";
 import type { OpenCardContext } from "./pageVoice";
-import { type CallLine, segmentLine } from "./talkTranscript";
+import { type CallLine, segmentLine, segmentText, TRANSCRIPT_TEXT_MAX } from "./talkTranscript";
 import type { HeardStamp, OpenSpeech } from "./transcriptSinkContract";
 
 /** A stretch heard with no card open. */
@@ -25,8 +26,11 @@ type HeldSpeech = OpenSpeech & { readonly call: string };
 export interface CallSegment {
   readonly call: string;
   readonly line: CallLine;
-  /** The stretch's id and its whole text as heard, before the line cut it: what `wrote` records as carried. */
-  readonly heard: { readonly id: string; readonly text: string };
+  /**
+   * The stretch's id, its text as the line carries it (`segmentText`) — what `wrote` records as carried, since words
+   * past the verb's bound can never reach the file — and whether that bound cut words of it.
+   */
+  readonly heard: { readonly id: string; readonly text: string; readonly cut: boolean };
 }
 
 /** One sink's hearing of the current call. A new call starts it all again. */
@@ -34,7 +38,7 @@ export class TranscriptHearing {
   private readonly nowIso: () => string;
   private speech: HeldSpeech | undefined;
   // The open stretch as the last partial the sink QUEUED carried it.
-  private written: { readonly id: string; readonly text: string } | undefined;
+  private written: { readonly cut: boolean; readonly id: string; readonly text: string } | undefined;
   // The card open when each segment id was first heard, and whether the voice opened it, for this call only.
   private openedOn = new Map<string, HeardStamp>();
   // When each segment id of this call was first offered to the sink, until a line of it is queued.
@@ -43,6 +47,8 @@ export class TranscriptHearing {
   private queued = new Set<string>();
   // The finals of this call the sink refused before its open line went in.
   private kept: CallSegment[] = [];
+  // The segment ids of this call whose queued line the verb's bound cut, each said once.
+  private cut = new Set<string>();
   private heard: HeardOver | undefined;
 
   /**
@@ -62,6 +68,7 @@ export class TranscriptHearing {
     this.offeredAt = new Map();
     this.queued = new Set();
     this.kept = [];
+    this.cut = new Set();
     this.heard = undefined;
   }
 
@@ -171,17 +178,24 @@ export class TranscriptHearing {
   }
 
   /**
-   * The sink queued this line: its stretch's words are carried, and a final kept for the open line is done with.
+   * The sink queued this line: its stretch's words are carried as far as the line can carry them, and a final kept
+   * for the open line is done with.
    *
    * @param segment a line this hearing built, as the sink queued it
+   * @returns true the first time on this call that a queued line of its stretch lost words to the verb's bound
    */
-  wrote({ segment }: { segment: CallSegment }): void {
+  wrote({ segment }: { segment: CallSegment }): boolean {
     this.queued.add(segment.heard.id);
     this.offeredAt.delete(segment.heard.id);
     this.kept = this.kept.filter((kept) => kept !== segment);
     if (segment.line.kind === "segment" && !segment.line.final) {
-      this.written = segment.heard;
+      this.written = { cut: segment.heard.cut, id: segment.heard.id, text: segment.heard.text };
     }
+    if (!segment.heard.cut || this.cut.has(segment.heard.id)) {
+      return false;
+    }
+    this.cut.add(segment.heard.id);
+    return true;
   }
 
   /**
@@ -209,8 +223,9 @@ export class TranscriptHearing {
   }
 
   /**
-   * Whether `call` holds words no queued line has carried yet — the open stretch since the last partial queued, or a
-   * final kept for the open line.
+   * Whether `call` holds words a line could still carry and none queued has — the open stretch since the last partial
+   * queued, or a final kept for the open line. Words past the verb's bound are never among them: no line can carry
+   * them, so the sink says them cut once instead (`wrote`).
    *
    * @param call the call asked about; speech held for another call answers false
    * @returns true while that call has words only in memory
@@ -227,9 +242,16 @@ export class TranscriptHearing {
     this.kept = [];
   }
 
-  // Whether the last partial queued already carries this speech.
+  // Whether the last partial queued already carries this speech as far as a line can: words past the verb's bound
+  // change nothing a line would carry, so they queue no copy of the same line — once a queued line has been said
+  // cut. A stretch queued whole at the bound that then grows past it queues that same line once more, so the cut
+  // is said.
   private carried({ speech }: { speech: OpenSpeech }): boolean {
-    return this.written?.id === speech.id && this.written.text === speech.text;
+    const written = this.written;
+    if (written?.id !== speech.id || written.text !== segmentText({ text: speech.text })) {
+      return false;
+    }
+    return written.cut || speech.text.length <= TRANSCRIPT_TEXT_MAX;
   }
 
   // One line of a stretch. A stretch of this call offered before but never queued — refused before the open line
@@ -249,7 +271,11 @@ export class TranscriptHearing {
     speech: OpenSpeech;
   }): CallSegment {
     const atIso = this.nowIso();
-    const heard = { id: speech.id, text: speech.text };
+    const heard = {
+      cut: speech.text.length > TRANSCRIPT_TEXT_MAX,
+      id: speech.id,
+      text: segmentText({ text: speech.text }),
+    };
     const line = segmentLine({
       atIso,
       final,

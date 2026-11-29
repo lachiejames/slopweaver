@@ -156,7 +156,8 @@ export function unreadFacts({ unreadable }: { unreadable: readonly string[] }): 
  * @param cut whether that read left out anything older than its first turn
  * @param carried the turns of conversations that ended on this page
  * @param live the ids of the speech drawn live now, only those the stage's window holds (`liveWindowOf`)
- * @param unwritten the turns whose speech the sink lost a batch of before it reached the file
+ * @param unwritten the turns whose speech the sink lost a batch of before it reached the file, or whose line the
+ *   verb's bound cut
  * @returns the turns, oldest first
  */
 export function earlierTurnsOf({
@@ -180,8 +181,9 @@ export function earlierTurnsOf({
   }
   const readIds = new Set(read.map((turn) => turn.id));
   // The disk's copy wins wherever the read holds the turn — the carried one may be the words before the last batch
-  // — unless the sink lost a batch of it (`lostSnapshotsKept`), and the read is never re-sorted: its
-  // order is the order each turn BEGAN, which a turn's own instant, its last snapshot's, does not repeat.
+  // — unless the sink lost a batch of it or the verb's bound cut its line (`lostSnapshotsKept`), and the read is
+  // never re-sorted: its order is the order each turn BEGAN, which a turn's own instant, its last snapshot's, does
+  // not repeat.
   const kept = carried.filter((turn) => !readIds.has(turn.id));
   const placed = carriedAmong({ carried, kept, read: lostSnapshotsKept({ carried, read, unwritten }), readIds });
   const oldestRead = read.at(0);
@@ -194,12 +196,12 @@ export function earlierTurnsOf({
 
 /**
  * The read's turns, each the sink lost a batch of drawn from the page's carried copy instead, where the read holds
- * it: the disk's copy may be a partial whose final was refused. The disk's stands only when it is
- * finished and the carried one is not — then the batch it lacks was one before its last.
+ * it: the disk's copy may be a partial whose final was refused, or a line the verb's bound cut. The disk's stands
+ * only when it is finished and the carried one is not — then the batch it lacks was one before its last.
  *
  * @param read the thread off disk, oldest first
  * @param carried the turns of conversations that ended on this page
- * @param unwritten the turns whose speech the sink lost a batch of
+ * @param unwritten the turns whose speech the sink lost a batch of, or whose line the verb's bound cut
  * @returns the read's turns, in its order
  */
 function lostSnapshotsKept({

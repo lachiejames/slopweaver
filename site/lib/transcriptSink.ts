@@ -19,6 +19,9 @@
  *   again with the next line or the next `snapshot`, whichever comes first — so a batch left over after the call
  *   ended is still retried; any other status will refuse again, so the batch is dropped and SAID through
  *   `onRefused`, never silently.
+ * - **A stretch past the verb's bound is said cut, once.** A line carries the first 16,000 characters of a stretch
+ *   (`./talkTranscript.ts` `segmentText`), so the first queued line of a stretch that cut words of it is SAID through
+ *   `onCut`, and later words past the bound queue no copy of the same line.
  * - **Each line is minted a `writeId` once, as it is queued**, and keeps it through every retry. No answer does not
  *   mean nothing was written: the route can kill a verb a loaded machine has starved past its bound after it
  *   has appended, and the batch posted again would go in twice. With the ids the verb appends each line once. The
@@ -47,7 +50,7 @@ import {
 import { TranscriptCloses } from "./transcriptCloses";
 import { type CallSegment, TranscriptHearing } from "./transcriptHearing";
 import { callsOf, turnsOf } from "./transcriptLoss";
-import type { TranscriptPostAnswer, TranscriptSink } from "./transcriptSinkContract";
+import type { TranscriptLoss, TranscriptPostAnswer, TranscriptSink } from "./transcriptSinkContract";
 import { TranscriptStamps } from "./transcriptStamps";
 
 /** The most lines held while the disk is unreachable; the oldest go first past it, and the page says so. */
@@ -60,6 +63,8 @@ export const TRANSCRIPT_QUEUE_MAX = 2000;
  * @param onRefused says on the page that a batch was dropped, with how many lines, why, which calls they were of and
  *   the call open now — a batch can answer after its call ended, so the page must not read an earlier call's loss as
  *   this one's — and the turns whose speech was among the lost lines, which the history keeps on the page
+ * @param onCut says on the page, once per stretch of a call, that the verb's bound cut words from a queued line of it:
+ *   the turn as the history names it (`<callId>:<segmentId>`), so the page keeps the copy it carries
  * @param nowIso the clock each line is stamped with
  * @param mintWriteId a fresh v4 UUID for each line queued, the browser's own unless a test counts them
  * @param queueMax the most lines held while no post is taken; past it the oldest go, SAID through `onRefused`
@@ -68,18 +73,14 @@ export const TRANSCRIPT_QUEUE_MAX = 2000;
 export function createTranscriptSink({
   post,
   onRefused,
+  onCut,
   nowIso,
   mintWriteId = () => crypto.randomUUID(),
   queueMax = TRANSCRIPT_QUEUE_MAX,
 }: {
   post: (input: { wire: TalkTranscriptWire; keepalive: boolean }) => Promise<TranscriptPostAnswer>;
-  onRefused: (input: {
-    calls: readonly string[];
-    live: string | undefined;
-    lines: number;
-    turns: readonly string[];
-    why: string;
-  }) => void;
+  onRefused: (input: TranscriptLoss) => void;
+  onCut: (input: { turn: string }) => void;
   nowIso: () => string;
   mintWriteId?: () => string;
   queueMax?: number;
@@ -246,7 +247,9 @@ export function createTranscriptSink({
   // open line has not gone in yet is kept, so the open line lets it through; the open stretch stays held regardless.
   const enqueueHeard = ({ segment }: { segment: CallSegment }): void => {
     if (enqueue(segment)) {
-      hearing.wrote({ segment });
+      if (hearing.wrote({ segment })) {
+        onCut({ turn: `${segment.call}:${segment.heard.id}` });
+      }
       return;
     }
     const final = segment.line.kind === "segment" && segment.line.final;

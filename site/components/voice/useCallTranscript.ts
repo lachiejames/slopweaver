@@ -21,7 +21,7 @@ import {
   TRANSCRIPT_TEXT_MAX,
   wireForInstance,
 } from "../../lib/talkTranscript";
-import { refusedDetail } from "../../lib/transcriptLoss";
+import { cutDetail, refusedDetail } from "../../lib/transcriptLoss";
 import { createTranscriptSink } from "../../lib/transcriptSink";
 import type { TranscriptPostAnswer, TranscriptSink } from "../../lib/transcriptSinkContract";
 import { relayJournalDetail } from "./relayAttemptPost";
@@ -149,10 +149,10 @@ async function postBatch({
 /**
  * The call transcript for the page's life.
  *
- * @param setTools the page's tool lines, where a batch the route refused is said
+ * @param setTools the page's tool lines, where a batch the route refused, or a stretch the verb's bound cut, is said
  * @param kept how many tool lines the page keeps
- * @param onUnwritten told the turns whose speech a lost batch carried, so the history keeps them on the page; read
- *   once, so it must be stable for the page's life
+ * @param onUnwritten told the turns whose speech a lost batch carried, or whose line the verb's bound cut, so the
+ *   history keeps them on the page; read once, so it must be stable for the page's life
  * @param instance `e2e` when the desktop test instance runs the page: every batch posted, retries included, says so
  * @returns what the provider tells the transcript, stable for the page's life
  */
@@ -174,6 +174,17 @@ export function useCallTranscript({
   const [sink] = useState(() =>
     createTranscriptSink({
       nowIso: () => new Date().toISOString(),
+      onCut: ({ turn }) => {
+        const line: ToolLine = {
+          detail: cutDetail(),
+          ms: undefined,
+          name: "transcript",
+          refused: true,
+          usage: undefined,
+        };
+        setTools((held) => [...held.slice(-(kept - 1)), line]);
+        onUnwritten({ turns: [turn] });
+      },
       onRefused: (refused) => {
         const line: ToolLine = {
           detail: refusedDetail(refused),
