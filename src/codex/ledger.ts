@@ -400,7 +400,8 @@ export function ledgerForBranch({
   // record in neither `entries` nor this total, so it vanished exactly as the original defect did. A second
   // Codex review found it, once the landing guard started FAILING CLOSED on this count.
   const unattributed = mine.filter((record) => record.tree?.branch == null).length;
-  const unplaceable = unplaceableIn({ branch, mine, supersessions });
+  const branchEntryIds: ReadonlySet<string> = new Set(entries.map((entry) => entry.artifactId));
+  const unplaceable = unplaceableIn({ branch, branchEntryIds, mine, supersessions });
   const unknowable = unplaceable.filter((record) => record.superseded === undefined).length;
   return { entries, unattributed, unknowable, unplaceable };
 }
@@ -415,26 +416,38 @@ export function ledgerForBranch({
  *
  * A no-tree record retired by `codex supersede` (`./supersession.ts`) stays LISTED, so its retirement is printed
  * forever, and stops counting in `unknowable` — the one number the landing floor fails closed on. Only a
- * `no-tree` row taken on THIS branch retires one (`./unplaceable.ts`).
+ * `no-tree` row taken on THIS branch, or naming a replacement folded into this branch's entries, retires one
+ * (`./unplaceable.ts`).
  *
  * @param mine the records already narrowed to this checkout
- * @param branch the branch being judged, the only one a no-tree row may retire a record for
+ * @param branch the branch being judged
+ * @param branchEntryIds the artifact ids of this checkout's entries for `branch`, continuity-carried, stale and
+ *   retired rows included: a no-tree row's proof is historical, so it holds here as long as it holds on the branch
+ *   it was taken on. Built per checkout, never after a union of several
  * @param supersessions retirements keyed by artifact id; omitted means none are known
  * @returns every no-tree record, each marked with the retirement that holds on `branch`
  */
 function unplaceableIn({
   mine,
   branch,
+  branchEntryIds,
   supersessions,
 }: {
   mine: readonly CodexArtifactRecord[];
   branch: string;
+  branchEntryIds: ReadonlySet<string>;
   supersessions: ReadonlyMap<string, Supersession> | undefined;
 }): UnplaceableRecord[] {
   return mine
     .filter((record) => record.tree?.branch == null && !hasProvenance({ record }))
     .map((record) =>
-      toUnplaceable({ branch, record, row: supersessions?.get(record.artifactId), verdict: verdictOf({ record }) }),
+      toUnplaceable({
+        branch,
+        branchEntryIds,
+        record,
+        row: supersessions?.get(record.artifactId),
+        verdict: verdictOf({ record }),
+      }),
     )
     .toSorted((a, b) => b.createdAtIso.localeCompare(a.createdAtIso) || b.artifactId.localeCompare(a.artifactId));
 }
