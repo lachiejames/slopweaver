@@ -8,8 +8,9 @@
  */
 import type { FSWatcher } from "node:fs";
 
-import type { LiveChangeEvent } from "./liveChangeWire";
+import { type LiveChangeEvent, readyOfView } from "./liveChangeWire";
 import type { QueueLiveSlug } from "./queueLiveChanges";
+import { type StoreListenerFailure, type StoreListenerFailureCode, storeRetryClassOf } from "./storeQueueFailure";
 
 /** How long a burst of changes is gathered before the page is told, so one save is one re-read. */
 const SETTLE_MS = 750;
@@ -19,6 +20,11 @@ const MAX_BATCH_MS = 5_000;
 export const BACKOFF_FIRST_MS = 5_000;
 /** The longest wait between tries. */
 const BACKOFF_CAP_MS = 300_000;
+/**
+ * How long a store listener that failed in a way only a command or a fixed file can change waits before it checks
+ * again: the backoff's own cap, reached at once rather than after six doublings.
+ */
+export const STORE_SLOW_RECHECK_MS = BACKOFF_CAP_MS;
 
 /** One page's handler for what the broker says. */
 export type Listener = (event: LiveChangeEvent) => void;
@@ -28,6 +34,8 @@ export interface Broker {
   readonly listeners: Set<Listener>;
   files: boolean;
   store: boolean;
+  /** Why the store listener last ended, in the page's words; only ever set while `store` is false. */
+  storeFailure: StoreListenerFailure | undefined;
   readonly watchers: Map<string, FSWatcher>;
   readonly missingRoots: Set<string>;
   readonly pending: Set<QueueLiveSlug>;
@@ -76,6 +84,7 @@ export function broker(): Broker {
     store: false,
     storeAbort: undefined,
     storeBackoffMs: BACKOFF_FIRST_MS,
+    storeFailure: undefined,
     storeSilenceTimer: undefined,
     storeRetryTimer: undefined,
     storeRun: Promise.resolve(),
@@ -101,12 +110,13 @@ export function broadcast({ state, event }: { state: Broker; event: LiveChangeEv
 }
 
 /**
- * The `ready` message for the signals up now.
+ * The `ready` message for the signals up now: the store listener's reason rides it only while the store is down.
  *
- * @returns which of the two signals are up, as the page reads them
+ * @param state the broker's signals and the store listener's last reason
+ * @returns which of the two signals are up, and why the store is down when that is known, as the page reads them
  */
-export function readyEvent({ state }: { state: Broker }): LiveChangeEvent {
-  return { files: state.files, kind: "ready", store: state.store };
+export function readyEvent({ state }: { state: Pick<Broker, "files" | "store" | "storeFailure"> }): LiveChangeEvent {
+  return readyOfView({ files: state.files, store: state.store, storeFailure: state.storeFailure });
 }
 
 /** Send what has gathered, as one `changed`. */
@@ -158,4 +168,26 @@ export function signalMoved({ state }: { state: Broker }): void {
  */
 export function nextBackoff({ ms }: { ms: number }): number {
   return Math.min(BACKOFF_CAP_MS, ms * 2);
+}
+
+/**
+ * When a failed store listener tries again, and the backoff the try after it starts from. A failure only a command
+ * or a fixed file can change waits the slow re-check and leaves the backoff where it was, so a later transient failure
+ * still starts short; any other, an untyped throw included, waits the current backoff and doubles it.
+ *
+ * @param backoffMs the store's current backoff
+ * @param failureCode why the listener ended, `undefined` when it threw rather than returning a code
+ * @returns the wait before the next try, and the backoff to keep
+ */
+export function storeRetrySchedule({
+  backoffMs,
+  failureCode,
+}: {
+  backoffMs: number;
+  failureCode: StoreListenerFailureCode | undefined;
+}): { readonly waitMs: number; readonly nextBackoffMs: number } {
+  if (failureCode !== undefined && storeRetryClassOf({ code: failureCode }) === "slow-recheck") {
+    return { nextBackoffMs: backoffMs, waitMs: STORE_SLOW_RECHECK_MS };
+  }
+  return { nextBackoffMs: nextBackoff({ ms: backoffMs }), waitMs: backoffMs };
 }

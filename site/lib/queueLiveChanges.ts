@@ -303,16 +303,23 @@ export function queuePollMs({
  * one that is pushed: which signal, and what that costs. Nothing while every signal is up, or before the page has
  * either heard the stream or waited long enough to say it has not.
  *
+ * The store listener's reason, when the server gave one, follows it in brackets: what is wrong and what to run, so
+ * the line is never only "down". It is ignored while the store is up, so a reason the page still holds from before
+ * the store came back can never show.
+ *
  * @param health which signals are up
  * @param settled whether the page has heard the stream, or given up waiting for it
+ * @param storeFailure why the store listener is down, in the server's fixed words, or `undefined` when none was given
  * @returns the notice, or `undefined` when there is nothing to say
  */
 export function liveChangesNotice({
   health,
   settled,
+  storeFailure,
 }: {
   health: QueueChangeHealth;
   settled: boolean;
+  storeFailure: { readonly message: string } | undefined;
 }): string | undefined {
   if (!settled) {
     return undefined;
@@ -320,7 +327,8 @@ export function liveChangesNotice({
   if (!health.transport) {
     return "live updates off: no change stream, so every register is back on its old poll";
   }
-  const down = [!health.files && "the file watch", !health.store && "the store listener"].filter(
+  const why = storeFailure === undefined ? "" : ` (${storeFailure.message})`;
+  const down = [!health.files && "the file watch", !health.store && `the store listener${why}`].filter(
     (name): name is string => name !== false,
   );
   if (down.length === 0) {

@@ -7,7 +7,10 @@
  * a Postgres `LISTEN` on the notify triggers' channel, held in this process (`./storeQueuePostgres.ts`) — never a
  * child, because the console server holds no long-lived child process (AGENTS.md rule 2). Either can be down, and the
  * page is told which is up (`ready`), because a register whose signal is down goes back to its old poll: a quiet
- * stream must never read as "nothing changed" when it means "nobody is watching".
+ * stream must never read as "nothing changed" when it means "nobody is watching". A store listener that ended tells the
+ * page why, in fixed words (`./storeQueueFailure.ts`), and one that only a command can fix — a store lacking its
+ * notify triggers until `slopweaver store push` — is re-checked on a slow interval rather than reconnected every few
+ * seconds.
  *
  * The broker's state and its batching are in `./liveChangesBroker.ts`. It starts with the first page listening and
  * stops shortly after the last leaves, so a console nobody has open watches nothing.
@@ -26,10 +29,13 @@ import {
   nextBackoff,
   readyEvent,
   signalMoved,
+  storeRetrySchedule,
 } from "./liveChangesBroker";
 import { queueSlugsForHomePath, queueSlugsForSource, queueWatchRoots } from "./queueLiveChanges";
 import { type StoreQueueEvent, storeEventEffect } from "./storeQueueCore";
+import { publicStoreListenerFailure, type StoreListenerFailure } from "./storeQueueFailure";
 import { watchConsoleStoreQueue } from "./storeQueuePostgres";
+import { StoreQueueWatchErrors } from "./storeQueueWatch";
 
 /** How often the page is told the stream is alive, and missing roots are looked for again. */
 const HEARTBEAT_MS = 15_000;
@@ -37,6 +43,10 @@ const HEARTBEAT_MS = 15_000;
 const STORE_SILENCE_MS = 45_000;
 /** How long the broker outlives its last listener, so a page reload does not tear down and rebuild every watch. */
 const LINGER_MS = 30_000;
+/** What a listener silent past the limit is reported as: a store that stopped answering, the same as a failed round trip. */
+const SILENT_FAILURE = publicStoreListenerFailure({
+  error: StoreQueueWatchErrors.heartbeatFailed({ cause: `no heartbeat within ${STORE_SILENCE_MS}ms` }),
+});
 
 /**
  * Watch one root, or record it missing when its directory does not exist yet. A missing root leaves the file signal
@@ -120,24 +130,30 @@ function adoptAppearedRoots({ state }: { state: Broker }): void {
 }
 
 /**
- * The store signal went down: detach the listener and end its connection, say so, and try again after the backoff.
- * Detached FIRST, so nothing the old listener says afterwards — a late `ready` above all — reaches the broker.
+ * The store signal went down: detach the listener and end its connection, say so and why, and try again — soon for a
+ * failure that can pass by itself, on the slow re-check for one only a command or a fixed file can change
+ * (`storeRetrySchedule`). Detached FIRST, so nothing the old listener says afterwards — a late `ready` above all —
+ * reaches the broker. The page is told whenever the signal or its reason moves, so a store that was never up still
+ * says why.
  */
-function storeFailed({ state }: { state: Broker }): void {
+function storeFailed({ state, failure }: { state: Broker; failure: StoreListenerFailure | undefined }): void {
   const listener = state.storeAbort;
   state.storeAbort = undefined;
   clearTimeout(state.storeSilenceTimer);
   state.storeSilenceTimer = undefined;
   listener?.abort();
-  if (state.store) {
+  const reasonMoved = state.storeFailure?.code !== failure?.code || state.storeFailure?.message !== failure?.message;
+  state.storeFailure = failure;
+  if (state.store || reasonMoved) {
     state.store = false;
     signalMoved({ state });
   }
   if (state.running && state.storeRetryTimer === undefined) {
+    const schedule = storeRetrySchedule({ backoffMs: state.storeBackoffMs, failureCode: failure?.code });
     state.storeRetryTimer = setTimeout(() => {
       startStore({ state });
-    }, state.storeBackoffMs);
-    state.storeBackoffMs = nextBackoff({ ms: state.storeBackoffMs });
+    }, schedule.waitMs);
+    state.storeBackoffMs = schedule.nextBackoffMs;
   }
 }
 
@@ -152,7 +168,7 @@ function armStoreSilence({ state, listener }: { state: Broker; listener: AbortCo
   state.storeSilenceTimer = setTimeout(() => {
     state.storeSilenceTimer = undefined;
     if (state.storeAbort === listener) {
-      storeFailed({ state });
+      storeFailed({ failure: SILENT_FAILURE, state });
     }
   }, STORE_SILENCE_MS);
 }
@@ -172,6 +188,7 @@ function onStoreEvent({
     armStoreSilence({ listener, state });
   }
   if (effect.up) {
+    state.storeFailure = undefined;
     state.store = true;
     state.storeBackoffMs = BACKOFF_FIRST_MS;
     signalMoved({ state });
@@ -198,8 +215,9 @@ async function runStoreListener({ state, listener }: { state: Broker; listener: 
   if (listener.signal.aborted) {
     return;
   }
+  let failure: StoreListenerFailure | undefined;
   try {
-    await watchConsoleStoreQueue({
+    const ended = await watchConsoleStoreQueue({
       emit: (event) => {
         if (state.storeAbort === listener) {
           onStoreEvent({ event, listener, state });
@@ -207,11 +225,13 @@ async function runStoreListener({ state, listener }: { state: Broker; listener: 
       },
       signal: listener.signal,
     });
+    // Only the fixed public words cross to the page, never the error's own message (`./storeQueueFailure.ts`).
+    failure = ended.isErr() ? publicStoreListenerFailure({ error: ended.error }) : undefined;
   } catch {
-    // A throw is the same fact as an `err`: this listener is over, and the check below reports it.
+    // A throw is the same fact as an `err` with no code: this listener is over, retried on the ordinary backoff.
   }
   if (state.storeAbort === listener) {
-    storeFailed({ state });
+    storeFailed({ failure, state });
   }
 }
 
@@ -252,6 +272,7 @@ function stop({ state }: { state: Broker }): void {
   listener?.abort();
   state.files = false;
   state.store = false;
+  state.storeFailure = undefined;
   state.filesBackoffMs = BACKOFF_FIRST_MS;
   state.storeBackoffMs = BACKOFF_FIRST_MS;
 }
