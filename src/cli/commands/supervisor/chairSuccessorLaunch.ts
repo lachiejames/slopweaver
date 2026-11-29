@@ -10,12 +10,12 @@
  * in-process, its output collected so the caller's own lines stay the only ones printed.
  */
 import { CODEX_MODEL } from "../../../codex/profiles.js";
-import { boundedReason } from "../../../fleet/recoveryCheck.js";
-import type { RecoveryChairOpenFailure } from "../../../fleet/recoveryPassDeps.js";
+import { type RecoveryChairOpenFailure, RecoveryChairOpenFailures } from "../../../fleet/recoveryChairOpenFailure.js";
 import { collectOutput } from "../../../lib/outputCollect.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { foldSessions, parseSessionLog, type SessionItem } from "../../../sessions/session.js";
 import { readSessionLogText } from "../../../sessions/sessionStore.js";
+import { EXIT_DEFERRED } from "../../exitCodes.js";
 import { runCmuxSpawn, spawnExitWhy } from "../cmux/run.js";
 
 /** How much of a nested verb's stderr a reason keeps. */
@@ -104,8 +104,9 @@ function lastLine({ text }: { text: string }): string {
  * What a finished spawn opened. A spawn whose pickup was not proven submitted leaves its seat OPEN and exits non-zero
  * (`cmux/spawn.ts`'s `spawnFailureKeepsWorkspaceOpen`), so an open app row the ledger names is a chair to watch
  * whatever the exit code: calling it refused would close its row and open a second chair beside it. No row is not
- * proof of no chair, since the ledger append is best-effort, so a failure carries the slug and the caller asks the
- * app for a running session under it before counting the spawn refused (`../../../fleet/recoveryRestart.ts`).
+ * proof of no chair, since the ledger append is best-effort, so a failure carries the slug and a code naming its
+ * cause (exit 4, the backoff deferred it; another non-zero exit; exit 0), and the caller asks the app for a running
+ * session under the slug before counting the spawn refused (`../../../fleet/recoveryRestart.ts`).
  *
  * @param exitCode the spawn's exit code
  * @param sessionId the open app session the ledger names for the doc, when it names one
@@ -126,10 +127,13 @@ export function spawnedChairOf({
   if (sessionId !== undefined) {
     return ok({ sessionId, slug });
   }
-  if (exitCode !== 0) {
-    return err({ reason: boundedReason({ text: failure }), slug });
+  if (exitCode === EXIT_DEFERRED) {
+    return err(RecoveryChairOpenFailures.spawnDeferred({ reason: failure, slug }));
   }
-  return err({ reason: `the spawn exited 0 and the ledger names no open app session for ${slug}`, slug });
+  if (exitCode !== 0) {
+    return err(RecoveryChairOpenFailures.spawnExitedNonzero({ exitCode, reason: failure, slug }));
+  }
+  return err(RecoveryChairOpenFailures.spawnExitedZeroUnrecorded({ slug }));
 }
 
 /**

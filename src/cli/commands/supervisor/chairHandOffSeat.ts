@@ -184,7 +184,7 @@ async function launch({ ctx, started, slug }: SeatStep): Promise<number> {
     vendor: started.vendor,
   });
   if (opened.isErr()) {
-    const why = boundedReason({ text: withoutAddresses({ text: opened.error.reason }) });
+    const why = boundedReason({ text: withoutAddresses({ text: opened.error.message }) });
     const app = await appSeatOf({ ctx, slug });
     if (app.kind === "running") {
       return seatedFromApp({

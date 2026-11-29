@@ -42,14 +42,35 @@ describe("spawnedChairOf", () => {
       sessionId: undefined,
       slug: SLUG,
     });
-    expect(unwrapErr(opened)).toEqual({ reason: "the credential gate refused claude-1", slug: SLUG });
+    expect(unwrapErr(opened)).toEqual({
+      code: "SPAWN_EXITED_NONZERO",
+      exitCode: 1,
+      message: "the credential gate refused claude-1",
+      slug: SLUG,
+    });
   });
 
   it("reports no chair for a clean exit with no ledger row, naming the slug the pass then asks the app about", () => {
     const opened = spawnedChairOf({ exitCode: 0, failure: "unused", sessionId: undefined, slug: SLUG });
     expect(unwrapErr(opened)).toEqual({
-      reason: `the spawn exited 0 and the ledger names no open app session for ${SLUG}`,
+      code: "SPAWN_EXITED_ZERO_UNRECORDED",
+      message: `the spawn exited 0 and the ledger names no open app session for ${SLUG}`,
       slug: SLUG,
     });
+  });
+
+  it("names a deferred spawn with no ledger row by its own code, which proves nothing booted", () => {
+    const opened = spawnedChairOf({
+      exitCode: 4,
+      failure: "the spawn backoff deferred it",
+      sessionId: undefined,
+      slug: SLUG,
+    });
+    expect(unwrapErr(opened)).toEqual({ code: "SPAWN_DEFERRED", message: "the spawn backoff deferred it", slug: SLUG });
+  });
+
+  it("still opens the chair the ledger names when the spawn exited 4, so a row the ledger holds is never closed", () => {
+    const opened = spawnedChairOf({ exitCode: 4, failure: "unused", sessionId: "chair-1", slug: SLUG });
+    expect(unwrap(opened)).toEqual({ sessionId: "chair-1", slug: SLUG });
   });
 });

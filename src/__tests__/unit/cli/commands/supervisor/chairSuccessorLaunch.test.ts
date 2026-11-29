@@ -114,7 +114,9 @@ describe("launchChairSuccessor", () => {
       await launchChairSuccessor({ alias: "plan-two", home: at, runSpawn, slug: SLUG, vendor: "claude" }),
     );
     expect(refused).toEqual({
-      reason: "the successor did not boot cleanly (exit 1): no plan can take a seat",
+      code: "SPAWN_EXITED_NONZERO",
+      exitCode: 1,
+      message: "the successor did not boot cleanly (exit 1): no plan can take a seat",
       slug: SLUG,
     });
   });

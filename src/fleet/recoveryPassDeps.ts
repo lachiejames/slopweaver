@@ -8,6 +8,7 @@ import type { Result } from "#lib/result.js";
 import type { AppSessionSnapshot } from "../sessionHarness/appProtocol.js";
 import type { FleetChairRetireFailedError, FleetError } from "./errors.js";
 import type { RecoveryChairReading, RecoveryPinLook } from "./recoveryChair.js";
+import type { RecoveryChairOpenFailure } from "./recoveryChairOpenFailure.js";
 import type { RecoveryCandidate, RecoveryEvidence, RecoveryVendor } from "./recoveryCheck.js";
 import type { RecoveryPredecessor } from "./recoverySuccessor.js";
 
@@ -83,12 +84,6 @@ export interface RecoveryScratch {
    * @returns true inside this home's scratch
    */
   readonly holds: (options: { directory: string }) => boolean;
-}
-
-/** A chair that did not open, and the doc written for it when one was. */
-export interface RecoveryChairOpenFailure {
-  readonly reason: string;
-  readonly slug?: string;
 }
 
 /** The supervisor chair, as far as a pass needs it. */

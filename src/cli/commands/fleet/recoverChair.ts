@@ -25,13 +25,14 @@
 
 import { type FleetChairRetireFailedError, FleetErrors } from "../../../fleet/errors.js";
 import type { RecoveryChairReading, RecoveryPinLook } from "../../../fleet/recoveryChair.js";
+import { type RecoveryChairOpenFailure, RecoveryChairOpenFailures } from "../../../fleet/recoveryChairOpenFailure.js";
 import {
   type CmuxChairPresence,
   type RecoveryChairVerdict,
   recoveryChairVerdictOf,
 } from "../../../fleet/recoveryChairReading.js";
 import { boundedReason, type RecoveryCandidate } from "../../../fleet/recoveryCheck.js";
-import type { RecoveryChairDeps, RecoveryChairOpenFailure, RecoveryHost } from "../../../fleet/recoveryPassDeps.js";
+import type { RecoveryChairDeps, RecoveryHost } from "../../../fleet/recoveryPassDeps.js";
 import type { RecoveryPredecessor } from "../../../fleet/recoverySuccessor.js";
 import { writeRecoverySuccessor } from "../../../fleet/recoverySuccessorStore.js";
 import { planReap, reapCandidateOf } from "../../../handover/reap.js";
@@ -225,7 +226,7 @@ async function openRecoveryChair({
 }): Promise<Result<{ readonly slug: string; readonly sessionId: string }, RecoveryChairOpenFailure>> {
   const repo = checkoutForRunningRepo({ home, verb: "fleet recover" });
   if (repo.isErr()) {
-    return err({ reason: boundedReason({ text: `no main checkout to seat the chair in: ${repo.error.join("; ")}` }) });
+    return err(RecoveryChairOpenFailures.mainCheckoutUnavailable({ reasons: repo.error }));
   }
   const written = writeRecoverySuccessor({
     home,
@@ -234,7 +235,7 @@ async function openRecoveryChair({
     writtenAtIso: new Date().toISOString(),
   });
   if (written.isErr()) {
-    return err({ reason: boundedReason({ text: written.error.message }) });
+    return err(RecoveryChairOpenFailures.successorDocWriteFailed({ cause: written.error }));
   }
   return launchChairSuccessor({
     alias: candidate.alias,
