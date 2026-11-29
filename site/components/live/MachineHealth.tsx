@@ -8,6 +8,7 @@
  */
 import type { ReactElement, ReactNode } from "react";
 
+import { FLEET_NOW_OPENING_ORDER } from "./fleetNowOpeningOrder";
 import { ReadMark, ReadStandIn } from "./LiveMarks";
 import { isReadingNotRecorded, type RecordedReading } from "./reading";
 import type { Capacity, Listener } from "./readNow";
@@ -46,12 +47,14 @@ export function MachineHealthLine({ fixture }: { fixture: string | undefined }):
   const listener = useLive<RecordedReading<Listener>>({
     everyMs: FAST_POLL_MS,
     fixture,
+    openingOrder: FLEET_NOW_OPENING_ORDER["listener-reading"],
     read: readRecordedListener,
     slug: "listener-reading",
   });
   const capacity = useLive<RecordedReading<Capacity>>({
     everyMs: FAST_POLL_MS,
     fixture,
+    openingOrder: FLEET_NOW_OPENING_ORDER["capacity-reading"],
     read: readRecordedCapacity,
     slug: "capacity-reading",
   });

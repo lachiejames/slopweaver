@@ -11,8 +11,9 @@ page.
 
 A fresh window hands each section the console's saved readings (`site/lib/savedReadings.ts`) and re-reads them, every
 one queued behind the page's other first reads in three live-read slots (`site/lib/liveSlots.ts`), where every read
-rendered inside the routed page (`site/components/live/liveReadScope.tsx`) goes ahead of the shell's badges. Under the machine's
-usual load that takes 25 to 31 s. A section that marks itself busy (`aria-busy`, a block spinner) while it holds a
+rendered inside the routed page (`site/components/live/liveReadScope.tsx`) goes ahead of the shell's badges, and among
+those a page's declared opening order (`useLive`'s `openingOrder`, Fleet's in `site/components/live/fleetNowOpeningOrder.ts`)
+puts the readings its first draw is judged from first. Under the machine's usual load that takes 25 to 31 s. A section that marks itself busy (`aria-busy`, a block spinner) while it holds a
 handed-over reading therefore fails the walk although the page is drawn.
 
 The rule a section follows: draw a handed-over reading with an inline re-reading mark, and keep the busy mark for a

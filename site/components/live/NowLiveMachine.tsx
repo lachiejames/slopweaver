@@ -3,6 +3,7 @@
 import type { ReactElement } from "react";
 
 import { type WorkingSessionCard, workingSessionsOf } from "../../lib/workingSessions";
+import { FLEET_NOW_OPENING_ORDER } from "./fleetNowOpeningOrder";
 import { LiveMachine } from "./LiveMachine";
 import type { Board } from "./read";
 import { isReadingNotRecorded, type RecordedReading, recordedValueOf } from "./reading";
@@ -40,7 +41,13 @@ export function NowLiveMachine({
   reconcile: LiveState<RecordedReading<Reconcile>>;
   seats: LiveState<RecordedReading<Seats>>;
 }): ReactElement | null {
-  useLive({ everyMs: SERIES_POLL_MS, fixture, read: readMachineSeries, slug: "machine-series" });
+  useLive({
+    everyMs: SERIES_POLL_MS,
+    fixture,
+    openingOrder: FLEET_NOW_OPENING_ORDER["machine-series"],
+    read: readMachineSeries,
+    slug: "machine-series",
+  });
   if (fixture !== undefined) {
     return null;
   }

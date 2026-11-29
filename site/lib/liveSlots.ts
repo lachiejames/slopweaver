@@ -40,6 +40,15 @@
  * class is bounded: a channel's read is primary only until it draws a current reading, or for a press, so it can never
  * hold the other lines back past one read per channel the page reads. A read's line is asked again each time a slot is
  * handed back, so a read the shell queued on a channel the page then joined moves up with it.
+ *
+ * Within the primary line a page may say which of its first reads its first draw is judged from, as an opening order
+ * on each reader (`useLive`'s `openingOrder`): the lowest goes first, a tie and every unranked read first come first
+ * served behind them. A read only queues; the tab's slots are filled once the turn that asked has finished
+ * ({@link fillLiveReadSlots}), so a page's mount effects, which React runs children first, all reach the queue before
+ * any of them takes a slot. MEASURED on the shipped browser lane after the page went ahead of the shell (`yarn
+ * test:e2e`, the Fleet spec's `[request-timing]` lines): Fleet's capacity reading, which its health line and its state
+ * are judged from, was its ninth read, issued 16.6 s after navigation behind the machine series, the board and the
+ * plans, and the health line drew 0.3 s after it answered.
  */
 
 /** Live reads in flight at once across every console tab: three of the origin's six connections, the rest the owner's. */
@@ -72,10 +81,19 @@ export type LiveReadCause = "mount" | "poll" | "press" | "retry" | "catch-up";
  */
 export type LiveReadScope = "page" | "shell";
 
-/** One read waiting for a slot: what grants it, and the line it is in, asked again each time a slot comes back. */
+/**
+ * Where a waiting read stands: its line, and within the primary line the opening order the routed page declared for
+ * it — `undefined` for a read that is unranked, which waits behind every ranked one in its line.
+ */
+export interface LiveReadOrder {
+  readonly line: LiveReadPriority;
+  readonly openingOrder: number | undefined;
+}
+
+/** One read waiting for a slot: what grants it, and where it stands, asked again each time a slot comes back. */
 export interface LiveReadWaiter {
   readonly grant: () => void;
-  readonly line: () => LiveReadPriority;
+  readonly order: () => LiveReadOrder;
 }
 
 /**
@@ -130,27 +148,87 @@ export function liveReadPriority({
 }
 
 /**
- * Which waiting read a returned slot goes to, from each waiter's line in the order they asked. The oldest primary read
- * first, else the oldest foreground read — unless `limit` of either have already gone ahead of a waiting poll, when the
- * oldest poll does, so no tick starves.
+ * Where a read stands in the queue: its line ({@link liveReadPriority}), and the routed page's declared opening order
+ * only for a page's first read in the primary line. A press, a retry, a catch-up and a tick are never ranked, so a
+ * channel whose read keeps failing cannot hold the head of the primary line, and a tick over a current reading stays
+ * background work whatever the page declared.
  *
- * @param lines each waiter's line, oldest first
+ * @param openingOrder the lowest opening order any of the channel's page readers declared, `undefined` for none
+ * @returns the read's line and, for a ranked first read, its opening order
+ */
+export function liveReadOrder({
+  cause,
+  hasCurrentReading,
+  scope,
+  openingOrder,
+}: {
+  cause: LiveReadCause;
+  hasCurrentReading: boolean;
+  scope: LiveReadScope;
+  openingOrder: number | undefined;
+}): LiveReadOrder {
+  const line = liveReadPriority({ cause, hasCurrentReading, scope });
+  if (cause !== "mount" || line !== "primary") {
+    return { line, openingOrder: undefined };
+  }
+  return { line, openingOrder };
+}
+
+/**
+ * The primary waiter that goes first: the lowest declared opening order, the oldest of a tie, else the oldest unranked.
+ *
+ * @param orders each waiter's standing, oldest first
+ * @returns its index, or -1 when no primary read waits
+ */
+function nextPrimary({ orders }: { orders: readonly LiveReadOrder[] }): number {
+  let ranked = -1;
+  let rankedOrder = 0;
+  let unranked = -1;
+  orders.forEach((order, index) => {
+    if (order.line !== "primary") {
+      return;
+    }
+    if (order.openingOrder === undefined) {
+      if (unranked < 0) {
+        unranked = index;
+      }
+      return;
+    }
+    if (ranked < 0 || order.openingOrder < rankedOrder) {
+      ranked = index;
+      rankedOrder = order.openingOrder;
+    }
+  });
+  if (ranked >= 0) {
+    return ranked;
+  }
+  return unranked;
+}
+
+/**
+ * Which waiting read a slot goes to, from each waiter's standing in the order they asked. The primary read first — by
+ * opening order, then oldest — else the oldest foreground read, unless `limit` of either have already gone ahead of a
+ * waiting poll, when the oldest poll does, so no tick starves.
+ *
+ * @param orders each waiter's standing, oldest first
  * @param aheadGrantsWhilePollWaited how many primary or foreground reads have gone ahead of the oldest waiting poll
  * @param limit how many of them may go ahead of it
  * @returns the index of the waiter to grant, or `undefined` when nobody waits
  */
 export function nextLiveReadWaiter({
-  lines,
+  orders,
   aheadGrantsWhilePollWaited,
   limit,
 }: {
-  lines: readonly LiveReadPriority[];
+  orders: readonly LiveReadOrder[];
   aheadGrantsWhilePollWaited: number;
   limit: number;
 }): number | undefined {
-  const poll = lines.indexOf("poll");
-  const primary = lines.indexOf("primary");
-  const ahead = primary >= 0 ? primary : lines.indexOf("foreground");
+  const poll = orders.findIndex((order) => order.line === "poll");
+  let ahead = nextPrimary({ orders });
+  if (ahead < 0) {
+    ahead = orders.findIndex((order) => order.line === "foreground");
+  }
   if (poll >= 0 && (ahead < 0 || aheadGrantsWhilePollWaited >= limit)) {
     return poll;
   }
@@ -172,54 +250,77 @@ export function openLiveReadQueue({ limit }: { limit: number }): LiveReadQueue {
 }
 
 /**
- * Ask for a slot: granted now when one is free, else queued until one is handed back to it.
+ * Ask for a slot: the read waits in the queue until {@link fillLiveReadSlots} or a returned slot grants it. Never
+ * granted here, even with a slot free, so every read asked in one turn is weighed against the others before any of
+ * them takes one.
  *
  * @param queue the tab's queue
  * @param grant called once the slot is this caller's
- * @param line which line the read waits in, asked each time a slot comes back
+ * @param order where the read stands, asked each time a slot is given out
  */
 export function queueLiveRead({
   grant,
-  line,
+  order,
   queue,
 }: {
   grant: () => void;
-  line: () => LiveReadPriority;
+  order: () => LiveReadOrder;
   queue: LiveReadQueue;
 }): void {
-  if (queue.inUse < queue.limit) {
-    queue.inUse += 1;
-    grant();
-    return;
-  }
-  queue.waiting.push({ grant, line });
+  queue.waiting.push({ grant, order });
 }
 
 /**
- * Hand a slot back: straight to the next waiter when there is one ({@link nextLiveReadWaiter}), so the count never
- * dips between them, and the count of reads gone ahead of a waiting poll starts again once a poll has its slot. With
- * nobody waiting the slot is freed.
+ * Give one free slot to the waiter {@link nextLiveReadWaiter} names. The count of reads gone ahead of a waiting poll
+ * rises with a grant that passes one, and starts again once a poll has its slot or nobody waits.
  *
- * @param queue the tab's queue
+ * @returns whether a waiter was granted
  */
-export function releaseLiveRead({ queue }: { queue: LiveReadQueue }): void {
-  const lines = queue.waiting.map((waiter) => waiter.line());
+function grantNext({ queue }: { queue: LiveReadQueue }): boolean {
+  const orders = queue.waiting.map((waiter) => waiter.order());
   const at = nextLiveReadWaiter({
     aheadGrantsWhilePollWaited: queue.aheadGrantsWhilePollWaited,
     limit: queue.limit,
-    lines,
+    orders,
   });
   if (at === undefined) {
     queue.aheadGrantsWhilePollWaited = 0;
-    queue.inUse -= 1;
-    return;
+    return false;
   }
-  if (lines[at] !== "poll" && lines.includes("poll")) {
+  const passesPoll = orders[at].line !== "poll" && orders.some((order) => order.line === "poll");
+  if (passesPoll) {
     queue.aheadGrantsWhilePollWaited += 1;
   } else {
     queue.aheadGrantsWhilePollWaited = 0;
   }
-  // `at` indexes `lines`, which mapped `waiting` one to one, so a waiter is there.
+  // `at` indexes `orders`, which mapped `waiting` one to one, so a waiter is there.
   const next = queue.waiting.splice(at, 1)[0];
+  queue.inUse += 1;
   next.grant();
+  return true;
+}
+
+/**
+ * Give every free slot to a waiting read, best standing first. The browser calls this once the turn that queued reads
+ * has finished (`site/components/live/liveSlot.ts`), so the reads a page's mount effects asked for are all weighed
+ * together; it adds no read and holds none back past that turn.
+ *
+ * @param queue the tab's queue
+ */
+export function fillLiveReadSlots({ queue }: { queue: LiveReadQueue }): void {
+  let granted = true;
+  while (granted && queue.inUse < queue.limit) {
+    granted = grantNext({ queue });
+  }
+}
+
+/**
+ * Hand a slot back: straight to the next waiter when there is one ({@link nextLiveReadWaiter}), so the count never
+ * dips between them. With nobody waiting the slot is freed.
+ *
+ * @param queue the tab's queue
+ */
+export function releaseLiveRead({ queue }: { queue: LiveReadQueue }): void {
+  queue.inUse -= 1;
+  fillLiveReadSlots({ queue });
 }

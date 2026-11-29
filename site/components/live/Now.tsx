@@ -20,52 +20,25 @@ import { useNow } from "../console/QueueSections";
 import { ReadingIndicator } from "../console/ReadingIndicator";
 import { StaleMark } from "../console/StaleMark";
 import { FleetDoctrinePanel } from "./FleetDoctrinePanel";
+import { FLEET_NOW_OPENING_ORDER } from "./fleetNowOpeningOrder";
 import { StaleReadings } from "./LiveMarks";
 import { MachineHealthLine } from "./MachineHealth";
 import { BoardGap } from "./NowBoardGap";
 import { NowLiveMachine } from "./NowLiveMachine";
 import { type ParkedBandState, StateBand } from "./NowStateBand";
 import { type Board, readBoard } from "./read";
-import { readFleetHistory } from "./readFleetHistory";
 import { type FleetWhy, whyOfTick } from "./readGlance";
 import type { BoardRowQuote } from "./readHisWords";
 import { isReadingNotRecorded, type RecordedReading, recordedValueOf } from "./reading";
 import { readSeatsReading, type Seats } from "./readNow";
 import type { WakeCiReading } from "./readWakeReading";
 import type { Reconcile } from "./readWorkstreams";
-import {
-  readRecordedBurn,
-  readRecordedCapacity,
-  readRecordedCeiling,
-  readRecordedReconcile,
-  readRecordedWake,
-  readRecordedWhy,
-  usageReadOf,
-} from "./recordedReaders";
+import { readRecordedReconcile, readRecordedWake, usageReadOf } from "./recordedReaders";
 import { TILE_LIST, TILES, Tile } from "./Tile";
 import { useFleetOpeningRefresh } from "./useFleetOpeningRefresh";
+import { FAST_POLL_MS, useFleetTickReadings } from "./useFleetTickReadings";
 import { type LiveState, readyValueOf, useLive } from "./useLive";
 import { WorkingSessions } from "./WorkingSessions";
-
-/**
- * The fast lane's poll interval, the same twenty seconds the console uses.
- *
- * Every reading here but one comes off the readings ledger, never the verb: `reading last` is a file read. The
- * documents it carries were taken by the supervisor tick, or — for the seats and the burn — by this page's own
- * opening refresh through the sync route (`useFleetOpeningRefresh.ts`), once per opening and never on this poll
- * (`liveVerbs.ts` says why a drain must not run on a page's timer). Twenty seconds is therefore a cadence for noticing
- * a NEW reading, not a cost the machine pays. The live machine and the `machine series` sample Now keeps asking for
- * are `NowLiveMachine`'s own.
- */
-const FAST_POLL_MS = 20_000;
-
-/**
- * How often the history fold re-reads `fleet history`, so its newest span follows the badge to the next tick rather
- * than staying at the one the page opened on. Five minutes: the supervisor ticks every quarter hour or so, and one
- * read is a cold CLI start plus a backward read of a day of the tick ledger, 4.6s on a 250 MB ledger (`time slopweaver
- * fleet history --hours 24 --json`) — a cost a page left open should not pay every twenty seconds.
- */
-const HISTORY_POLL_MS = 300_000;
 
 /** The owner's words, with the anchor they were said at, by board row slug — what the glance judges alignment by. */
 type Words = ReadonlyMap<string, BoardRowQuote>;
@@ -91,11 +64,13 @@ function SeatsTile({
   const state = useLive<RecordedReading<Seats>>({
     everyMs: FAST_POLL_MS,
     fixture,
+    openingOrder: FLEET_NOW_OPENING_ORDER["watch-reading"],
     read: readSeatsReading,
     slug: "watch-reading",
   });
   const liveBoard = useLive<RecordedReading<Reconcile>>({
     everyMs: FAST_POLL_MS,
+    openingOrder: FLEET_NOW_OPENING_ORDER["reconcile-reading"],
     read: readRecordedReconcile,
     slug: "reconcile-reading",
   });
@@ -110,7 +85,7 @@ function SeatsTile({
   }
   // The owner's words behind each seat's row, off the board channel the voice already polls on every page — what the glance
   // judges whether the fleet is on the owner's steers by — and the rows parked on CI or a clock, which the working count omits.
-  const boardState = useLive<Board>({ read: readBoard, slug: "board" });
+  const boardState = useLive<Board>({ openingOrder: FLEET_NOW_OPENING_ORDER.board, read: readBoard, slug: "board" });
   const boardRows = readyValueOf({ state: boardState })?.rows;
   // The page's own clock, so "in 25m" keeps counting down on a page left open between board reads.
   const nowMs = useNow({ everyMs: FAST_POLL_MS });
@@ -118,6 +93,7 @@ function SeatsTile({
   // merged and closed rather than taken off the board's word for it (measured: 57 on CI while only twenty were open).
   const wakeState = useLive<RecordedReading<WakeCiReading>>({
     everyMs: FAST_POLL_MS,
+    openingOrder: FLEET_NOW_OPENING_ORDER["wake-reading"],
     read: readRecordedWake,
     slug: "wake-reading",
   });
@@ -141,47 +117,10 @@ function SeatsTile({
     }
     return quotesBySlug({ rows: boardRows });
   }, [boardRows]);
-  // The two readings the glance adds: the machine's hold and the plans' ceilings, and the working seats the plans'
-  // week carries. Both are the tick's own recording, so the glance judges the instant the supervisor did. A fixture
-  // freezes both with the seats; one with no capture of its own reads as not measured rather than as today's.
-  const capacityState = useLive({
-    everyMs: FAST_POLL_MS,
-    fixture,
-    read: readRecordedCapacity,
-    slug: "capacity-reading",
-  });
-  const ceilingState = useLive({
-    everyMs: FAST_POLL_MS,
-    fixture,
-    read: readRecordedCeiling,
-    slug: "ceiling-reading",
-  });
-  // Each host's 24-hour burn and the Codex sessions drawing now. No fixture capture is committed for it, so a
-  // fixture page draws the burn as not measured rather than as this machine's live one.
-  const burnState = useLive({
-    everyMs: FAST_POLL_MS,
-    fixture,
-    read: readRecordedBurn,
-    slug: "burn-reading",
-  });
+  // The tick's recordings the glance adds: the machine's hold and the plans' ceilings, the burn, the why, the history.
+  const { burnState, capacityState, ceilingState, historyState, whyState } = useFleetTickReadings({ fixture });
   // Opening the page takes its own seat and burn readings when the ones shown are missing or ten minutes old.
   useFleetOpeningRefresh({ burn: burnState, seats: state });
-  // Why the fleet is not running more, as the same tick judged it. No fixture capture is committed for it either.
-  const whyState = useLive({
-    everyMs: FAST_POLL_MS,
-    fixture,
-    read: readRecordedWhy,
-    slug: "why-reading",
-  });
-  // The state's history, read when the page opens and again on its own slow cadence. A fixture page passes its name,
-  // so it reads the fixture's own history capture — none is committed — and draws the fold as not read, never this
-  // machine's live ticks.
-  const historyState = useLive({
-    everyMs: HISTORY_POLL_MS,
-    fixture,
-    read: readFleetHistory,
-    slug: "fleet-history",
-  });
   // A reading the tick never recorded joins the glance as absent, which judges it not measured in words — the same as
   // before the first tick — while only a failed read draws a mark.
   const capacity = recordedValueOf({ state: capacityState });

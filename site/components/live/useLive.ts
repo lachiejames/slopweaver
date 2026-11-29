@@ -137,6 +137,7 @@ function subscribe({
   fixture,
   everyMs,
   scope,
+  openingOrder,
   deliver,
   onSuperseded,
   supersede,
@@ -146,6 +147,8 @@ function subscribe({
   everyMs: number | undefined;
   /** Whether this subscriber renders inside the routed page, whose reads go ahead of the shell's first reads. */
   scope: LiveReadScope;
+  /** Where a page reader ranks the channel's first read in the primary line; `undefined` for an unranked reader. */
+  openingOrder: number | undefined;
   /**
    * Handed each arrival. `provisional` is true for the one handed over on join — the channel's last, which a
    * read this join starts or rides is about to replace — and false for every arrival a read delivers. Answers
@@ -179,6 +182,7 @@ function subscribe({
       last: kept?.last,
       lastAnswered: kept?.answered,
       owed: false,
+      openingReaders: new Map(),
       pending: false,
       pageReaders: new Set(),
       retryAttempts: 0,
@@ -209,6 +213,9 @@ function subscribe({
   held.subscribers.add(onArrival);
   if (scope === "page") {
     held.pageReaders.add(onArrival);
+    if (openingOrder !== undefined) {
+      held.openingReaders.set(onArrival, openingOrder);
+    }
   }
   held.superseded.add(onSuperseded);
   asked.set(onArrival, everyMs);
@@ -248,6 +255,7 @@ function subscribe({
   const unsubscribe = (): void => {
     held.subscribers.delete(onArrival);
     held.pageReaders.delete(onArrival);
+    held.openingReaders.delete(onArrival);
     held.superseded.delete(onSuperseded);
     asked.delete(onArrival);
     if (held.subscribers.size === 0) {
@@ -334,13 +342,16 @@ export function refreshLive({ slug, fixture }: { slug: string; fixture?: string 
  *
  * A component rendered inside the routed page (`./liveReadScope.tsx`) reads as the page's: its first read and a press
  * go ahead of the shell's badges and the sidebar's first reads (`../../lib/liveSlots.ts`). Nothing the caller passes
- * decides that, so no page can leave its own readings at the back of the queue.
+ * decides that, so no page can leave its own readings at the back of the queue. Among those, a page names the readings
+ * its first draw is judged from with `openingOrder`, lowest first; an unranked reader goes behind every ranked one.
  *
  * @param slug the verb's allowlist slug
  * @param read narrows the payload, returning `undefined` when the shape is not what this tile reads
  * @param everyMs the poll interval; omit for a single read, the slow lane's usual contract (a slow verb whose page
  *   must not age takes a long one, as the Queue's board does — `../../lib/queueRegisterPolls.ts`)
  * @param fixture a frozen reading's name; the route serves it in the verb's place and labels it
+ * @param openingOrder where this page reader ranks the channel's first read among the page's, lowest first
+ *   (`../../lib/liveSlots.ts` `liveReadOrder`); a shell reader's is ignored, and a press, retry or tick is never ranked
  * @returns the tile's current state
  */
 export function useLive<T>({
@@ -348,11 +359,13 @@ export function useLive<T>({
   read,
   everyMs,
   fixture,
+  openingOrder,
 }: {
   slug: string;
   read: (payload: unknown) => T | undefined;
   everyMs?: number;
   fixture?: string;
+  openingOrder?: number;
 }): LiveState<T> {
   const scope = useLiveReadScope();
   // What a mount draws first: the live channel's reading, else one kept from this key's last channel, else
@@ -421,6 +434,7 @@ export function useLive<T>({
       everyMs,
       fixture,
       onSuperseded: dropProvisional,
+      openingOrder,
       scope,
       slug,
       supersede: false,
@@ -435,7 +449,7 @@ export function useLive<T>({
     // `read` is a fresh closure on every render by construction, so it is deliberately not a dependency —
     // including it would resubscribe on each render and turn the poll into a busy loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug, everyMs, fixture, scope]);
+  }, [slug, everyMs, fixture, scope, openingOrder]);
 
   return state;
 }

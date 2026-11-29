@@ -33,6 +33,11 @@ export interface Channel {
    */
   readonly pageReaders: Set<Subscriber>;
   /**
+   * The opening order each page reader declared (`useLive`'s `openingOrder`), only for those that declared one: the
+   * lowest ranks the channel's first read within the primary line (`liveReadOrder`).
+   */
+  readonly openingReaders: Map<Subscriber, number>;
+  /**
    * Told when a press supersedes the key, so a subscriber still drawing a handed-over reading drops it rather
    * than keep a reading from before the write on screen, marked re-reading, until the re-read lands.
    */
@@ -90,6 +95,21 @@ export interface Channel {
    * whose age nothing has bounded.
    */
   answeredAtMs: number | undefined;
+}
+
+/**
+ * The opening order a channel's first read ranks by: the lowest any of its page readers declared.
+ *
+ * @returns that order, or `undefined` when no page reader declared one
+ */
+export function openingOrderOf({ channel }: { channel: Channel }): number | undefined {
+  let lowest: number | undefined;
+  for (const order of channel.openingReaders.values()) {
+    if (lowest === undefined || order < lowest) {
+      lowest = order;
+    }
+  }
+  return lowest;
 }
 
 /** Every channel alive on this page, by slug and fixture. */

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  fillLiveReadSlots,
   LIVE_READ_SLOTS,
+  type LiveReadOrder,
   type LiveReadPriority,
   type LiveReadQueue,
   liveReadPriority,
@@ -13,7 +15,15 @@ import {
 } from "../../lib/liveSlots";
 
 /**
- * Queue one read whose grant records its label, so a test reads the grant order off one array.
+ * Each line as an unranked standing, the shape the queue weighs.
+ */
+function unranked({ lines }: { lines: readonly LiveReadPriority[] }): readonly LiveReadOrder[] {
+  return lines.map((line) => ({ line, openingOrder: undefined }));
+}
+
+/**
+ * Queue one unranked read whose grant records its label, then give out the free slots as the browser does once the
+ * turn ends — one read per turn, so a test reads the grant order off one array.
  */
 function ask({
   granted,
@@ -26,7 +36,12 @@ function ask({
   priority: LiveReadPriority;
   queue: LiveReadQueue;
 }): void {
-  queueLiveRead({ grant: () => granted.push(label), line: () => priority, queue });
+  queueLiveRead({
+    grant: () => granted.push(label),
+    order: () => ({ line: priority, openingOrder: undefined }),
+    queue,
+  });
+  fillLiveReadSlots({ queue });
 }
 
 /**
@@ -53,7 +68,7 @@ describe("the live reads' connection slots", () => {
     ask({ granted, label: "d", priority: "foreground", queue });
     expect(granted).toEqual(["a", "b"]);
     expect(queue.inUse).toBe(2);
-    expect(queue.waiting.map((waiter) => waiter.line())).toEqual(["poll", "foreground"]);
+    expect(queue.waiting.map((waiter) => waiter.order().line)).toEqual(["poll", "foreground"]);
   });
 
   it("hands a returned slot to a first read queued after two polls, ahead of both", () => {
@@ -274,9 +289,10 @@ describe("the page's primary reads in the slot queue", () => {
     ask({ granted, label: "badge", priority: "foreground", queue });
     queueLiveRead({
       grant: () => granted.push("shared"),
-      line: () => (joinedAsPrimary ? "primary" : "foreground"),
+      order: () => ({ line: joinedAsPrimary ? "primary" : "foreground", openingOrder: undefined }),
       queue,
     });
+    fillLiveReadSlots({ queue });
     joinedAsPrimary = true;
     releaseLiveRead({ queue });
     expect(granted).toEqual(["held", "shared"]);
@@ -285,18 +301,21 @@ describe("the page's primary reads in the slot queue", () => {
 
 describe("which waiting read a returned slot goes to", () => {
   it("names nobody when nobody waits", () => {
-    expect(nextLiveReadWaiter({ aheadGrantsWhilePollWaited: 0, limit: 3, lines: [] })).toBe(undefined);
+    expect(nextLiveReadWaiter({ aheadGrantsWhilePollWaited: 0, limit: 3, orders: [] })).toBe(undefined);
   });
 
   it("names the oldest primary, else the oldest foreground, else the oldest poll", () => {
-    const lines: readonly LiveReadPriority[] = ["poll", "foreground", "primary", "primary"];
-    expect(nextLiveReadWaiter({ aheadGrantsWhilePollWaited: 0, limit: 3, lines })).toBe(2);
-    expect(nextLiveReadWaiter({ aheadGrantsWhilePollWaited: 0, limit: 3, lines: ["poll", "foreground"] })).toBe(1);
-    expect(nextLiveReadWaiter({ aheadGrantsWhilePollWaited: 0, limit: 3, lines: ["poll", "poll"] })).toBe(0);
+    const orders = unranked({ lines: ["poll", "foreground", "primary", "primary"] });
+    expect(nextLiveReadWaiter({ aheadGrantsWhilePollWaited: 0, limit: 3, orders })).toBe(2);
+    const noPrimary = unranked({ lines: ["poll", "foreground"] });
+    expect(nextLiveReadWaiter({ aheadGrantsWhilePollWaited: 0, limit: 3, orders: noPrimary })).toBe(1);
+    const pollsOnly = unranked({ lines: ["poll", "poll"] });
+    expect(nextLiveReadWaiter({ aheadGrantsWhilePollWaited: 0, limit: 3, orders: pollsOnly })).toBe(0);
   });
 
   it("names the oldest poll once `limit` reads have gone ahead of it, a primary waiting or not", () => {
-    expect(nextLiveReadWaiter({ aheadGrantsWhilePollWaited: 3, limit: 3, lines: ["primary", "poll"] })).toBe(1);
-    expect(nextLiveReadWaiter({ aheadGrantsWhilePollWaited: 2, limit: 3, lines: ["primary", "poll"] })).toBe(0);
+    const orders = unranked({ lines: ["primary", "poll"] });
+    expect(nextLiveReadWaiter({ aheadGrantsWhilePollWaited: 3, limit: 3, orders })).toBe(1);
+    expect(nextLiveReadWaiter({ aheadGrantsWhilePollWaited: 2, limit: 3, orders })).toBe(0);
   });
 });
