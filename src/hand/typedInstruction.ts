@@ -29,6 +29,19 @@ import type { HandStep } from "./step.js";
 const DICTATED_WORDS = /\b(?:type|say)\s+["“‘][^"”’]+["”’]/i;
 
 /**
+ * The dictated phrase a text carries — `type` or `say` directly before quoted words — the one criterion
+ * {@link typedInstruction} refuses on. Exported so a writer composing a sentence from data it quotes (a monitor
+ * naming a plan by its store path, `../monitor/claudePlanUnusableDefinition.ts`) can choose a sentence the rule
+ * passes, rather than one the posting form refuses and the owner never sees.
+ *
+ * @param text the sentence to read
+ * @returns the dictated phrase as it appears in the text, or `undefined` when there is none
+ */
+export function dictatedPhrase({ text }: { text: string }): string | undefined {
+  return DICTATED_WORDS.exec(text)?.[0];
+}
+
+/**
  * The refusal for a step whose `what` or `where` dictates quoted words for the owner to type or say, or `undefined`
  * when neither does.
  *
@@ -41,7 +54,7 @@ export function typedInstruction({ step }: { step: HandStep }): HandStepError | 
     { field: "where", text: step.where },
   ];
   for (const { field, text } of fields) {
-    const dictated = text === undefined ? undefined : DICTATED_WORDS.exec(text)?.[0];
+    const dictated = text === undefined ? undefined : dictatedPhrase({ text });
     if (dictated !== undefined) {
       return HandStepErrors.invalidField({
         field,
