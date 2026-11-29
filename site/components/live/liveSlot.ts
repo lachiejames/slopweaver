@@ -12,11 +12,16 @@
  * slot outright and otherwise waits on one, round-robin, so waiters spread over the slots rather than all queueing
  * behind the first. The tab's permit is held through both, so the most one tab keeps waiting on the locks is its own
  * `LIVE_READ_SLOTS`, never its whole backlog.
+ *
+ * A read asked for only joins the tab's queue; the free slots are given out in a microtask once the turn that asked
+ * has finished, so every read a page's mount effects ask for in one commit is weighed by its opening order before any
+ * of them takes a slot. That is a batch, not a wait: nothing is added, retried or held past the turn.
  */
 
 import {
+  fillLiveReadSlots,
   LIVE_READ_SLOTS,
-  type LiveReadPriority,
+  type LiveReadOrder,
   liveSlotNames,
   openLiveReadQueue,
   queueLiveRead,
@@ -28,6 +33,21 @@ const NAMES = liveSlotNames();
 
 /** This tab's admission to the slots: one per renderer, never shared with another window. */
 const local = openLiveReadQueue({ limit: LIVE_READ_SLOTS });
+
+/** Whether a fill of the free slots is already due at the end of this turn. */
+let fillDue = false;
+
+/** Give out the free slots once this turn has finished, at most once per turn. */
+function fillAfterThisTurn(): void {
+  if (fillDue) {
+    return;
+  }
+  fillDue = true;
+  queueMicrotask(() => {
+    fillDue = false;
+    fillLiveReadSlots({ queue: local });
+  });
+}
 
 /** Which slot the next read that finds none free waits on. */
 let turn = 0;
@@ -42,20 +62,21 @@ const TAKEN = Symbol("taken");
  * Where the browser has no lock manager the tab's permit is the only bound, and it bounds THIS tab alone: two such
  * tabs could hold twice {@link LIVE_READ_SLOTS} connections between them.
  *
- * @param line which line of this tab's queue the read waits in (`liveReadPriority`), asked again each time a slot
- *   comes back, so a channel the routed page joins while its read waits moves the read up
+ * @param order where the read stands in this tab's queue (`liveReadOrder`), asked again each time a slot is given
+ *   out, so a channel the routed page joins while its read waits moves the read up
  * @param run the read — its fetch and its body, both, since the body holds the connection until it is read
  * @returns what the read returned
  */
 export async function withLiveSlot<T>({
-  line,
+  order,
   run,
 }: {
-  line: () => LiveReadPriority;
+  order: () => LiveReadOrder;
   run: () => Promise<T>;
 }): Promise<T> {
   await new Promise<void>((grant) => {
-    queueLiveRead({ grant, line, queue: local });
+    queueLiveRead({ grant, order, queue: local });
+    fillAfterThisTurn();
   });
   try {
     if (typeof navigator === "undefined" || !("locks" in navigator)) {

@@ -192,7 +192,7 @@ async function slotted({ abort, late }: { abort: AbortController; late: RecordAr
   // first check cannot see.
   const timeUp = (): boolean => abort.signal.aborted;
   return withLiveSlot({
-    line: () => "foreground",
+    order: () => ({ line: "foreground", openingOrder: undefined }),
     run: async (): Promise<RecordArrival> => {
       if (timeUp()) {
         return late;

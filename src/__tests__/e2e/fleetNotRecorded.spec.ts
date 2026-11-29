@@ -15,6 +15,10 @@ import { expect, LIVE_READ_TIMEOUT_MS, test } from "./fixtures/test.js";
 /** The subjects a Fleet reading the tick records is named by in a failed-read mark, any one of which is the defect. */
 const TICK_READINGS = /reconcile|wake|listen|capacity|ceiling|why|burn/i;
 
+/** The health line with both its facts answered as never recorded (`site/components/live/MachineHealth.tsx`). */
+const HEALTH_LINE_NOT_RECORDED =
+  /listener not recorded yet, and the supervisor tick records it\s*·\s*machine not recorded yet, and the supervisor tick records it/u;
+
 /**
  * Every failed-read mark on the page that names a reading the tick records.
  *
@@ -33,9 +37,9 @@ test("Fleet's Now view says the machine's readings are not recorded yet, never a
   try {
     await page.goto("/fleet");
     timings.mark({ step: "navigated" });
-    await expect(page.getByText("not recorded yet, and the supervisor tick records it").first()).toBeVisible({
-      timeout: LIVE_READ_TIMEOUT_MS,
-    });
+    // Both halves of the health line, the listener and the machine, which are text in ONE paragraph: matching either
+    // half alone would pass while the other was still loading.
+    await expect(page.getByText(HEALTH_LINE_NOT_RECORDED)).toBeVisible({ timeout: LIVE_READ_TIMEOUT_MS });
     timings.mark({ step: "health line drawn" });
     await expect(page.getByText("Fleet activity will appear here.")).toBeVisible({ timeout: LIVE_READ_TIMEOUT_MS });
     timings.mark({ step: "agents empty state drawn" });

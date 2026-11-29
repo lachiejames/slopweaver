@@ -6,7 +6,7 @@
 import { stillOwesFresh } from "../../lib/liveFresh";
 import { holdQuiet, tickRuns } from "../../lib/liveQuiet";
 import { fetchFailureRetries, retryDelayMs } from "../../lib/liveRetry";
-import { type LiveReadCause, type LiveReadPriority, type LiveReadScope, liveReadPriority } from "../../lib/liveSlots";
+import { type LiveReadCause, type LiveReadOrder, type LiveReadScope, liveReadOrder } from "../../lib/liveSlots";
 import { withLiveSlot } from "./liveSlot";
 import {
   admitSaved,
@@ -18,6 +18,7 @@ import {
   freshOwed,
   liveDeliveries,
   markPressed,
+  openingOrderOf,
   outliveSaved,
   pressesOf,
   quiet,
@@ -86,8 +87,9 @@ function catchUp({ key, heldAfterSeq }: { key: string; heldAfterSeq: number }): 
  *
  * Every caller names why it reads, and that with whether the channel has a reading drawn picks the line the read
  * waits in for a slot (`liveReadPriority`): a channel drawing nothing current yet ("loading", or a reading kept or saved from before), or a press, goes ahead of this tab's
- * poll ticks, and one the routed page reads goes ahead of the rest of those. The line decides only when the
- * read leaves, never whether or how its answer is delivered.
+ * poll ticks, and one the routed page reads goes ahead of the rest of those — a first read by the lowest opening order
+ * its page readers declared (`liveReadOrder`). The standing decides only when the read leaves, never whether or how its
+ * answer is delivered.
  *
  * @param cause why this read was asked for
  * @param channel the channel to fetch for
@@ -119,14 +121,14 @@ export async function fetchInto({
   // Whether the channel had a current reading as the read was asked for, and whether the routed page reads it as the
   // slot comes back: a channel the page joins while the shell's read of it waits moves that read up.
   const hasCurrentReading = channel.drewCurrent;
-  const line = (): LiveReadPriority => {
+  const order = (): LiveReadOrder => {
     let scope: LiveReadScope = "shell";
     if (channel.pageReaders.size > 0) {
       scope = "page";
     }
-    return liveReadPriority({ cause, hasCurrentReading, scope });
+    return liveReadOrder({ cause, hasCurrentReading, openingOrder: openingOrderOf({ channel }), scope });
   };
-  const { arrival, fresh, pressesAtStart } = await arrivalFrom({ key: channel.key, line, url });
+  const { arrival, fresh, pressesAtStart } = await arrivalFrom({ key: channel.key, order, url });
   channel.inflight = false;
   const owes = stillOwesFresh({
     landed: arrival.kind === "wire",
@@ -196,21 +198,21 @@ function freshWhen({ url, fresh }: { url: string; fresh: boolean }): string {
  * slot, never when it queued for one: a press made while it waited is owed `fresh=1` too.
  *
  * @param key the channel's key, whose fresh debt and press count are read as the fetch leaves
- * @param line which line of this tab's slot queue it waits in, asked each time a slot comes back
+ * @param order where it stands in this tab's slot queue, asked each time a slot is given out
  * @param url the live route
  * @returns the arrival, whether it went out fresh, and the press count when it left
  */
 async function arrivalFrom({
   key,
-  line,
+  order,
   url,
 }: {
   key: string;
-  line: () => LiveReadPriority;
+  order: () => LiveReadOrder;
   url: string;
 }): Promise<{ arrival: Arrival; fresh: boolean; pressesAtStart: number }> {
   return withLiveSlot({
-    line,
+    order,
     run: async () => {
       const fresh = freshOwed.has(key);
       const pressesAtStart = pressesOf({ key });
