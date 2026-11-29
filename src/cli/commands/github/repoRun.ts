@@ -1,7 +1,8 @@
 /**
  * Effectful shell for `github repo`: the dispatch to the governed description write in `./repoDescriptionRun.ts`, to
  * the three irreversible administration writes (rename, transfer, archive) in `./repoAdministrationRun.ts`, and to
- * the create, visibility change and Actions policy, each planned by its own module and run by `./repoApprovedWrite.ts`.
+ * the create, visibility change, settings apply, Actions policy, fresh-cut push and kind-label definition, each
+ * planned by its own module and run by `./repoApprovedWrite.ts`.
  */
 
 import { readFileSync } from "node:fs";
@@ -40,6 +41,7 @@ import {
 import { type GithubRepoInvocation, parseGithubRepoArgs } from "./repoCore.js";
 import { planRepoCreate } from "./repoCreateRun.js";
 import { runRepoDescription } from "./repoDescriptionRun.js";
+import { planRepoKindLabelsWrite } from "./repoKindLabelsRun.js";
 import { loadRepoApplyManifest, planRepoManifestWrite } from "./repoManifestRun.js";
 import type { RepoSettingsApplyManifest } from "./repoManifestSchema.js";
 import { type FreshCutPushGit, planRepoPushFreshCut } from "./repoPushFreshCutRun.js";
@@ -174,8 +176,8 @@ export async function runGithubRepo({
 }
 
 /**
- * A create, visibility change, settings apply or Actions policy: read live state into one previewed write, then the
- * shared shell.
+ * A create, visibility change, settings apply, Actions policy, fresh-cut push or kind-label definition: read live
+ * state into one previewed write, then the shared shell.
  */
 async function runApproved({
   args,
@@ -216,6 +218,9 @@ async function runApproved({
   } else if (args.write === "apply-manifest") {
     const api = deps.makeManifestApi({ home, token });
     planned = await planRepoManifestWrite({ api, manifest: manifest!, manifestPath: args.manifestPath!, owner, repo });
+  } else if (args.write === "define-kind-labels") {
+    const api = deps.makeManifestApi({ home, token });
+    planned = await planRepoKindLabelsWrite({ api, owner, repo, selected: args.kindLabels! });
   } else {
     planned = await planRepoEnableActions({ api: deps.makeActionsPolicyApi({ home, token }), owner, repo });
   }

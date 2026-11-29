@@ -13,6 +13,7 @@ import { err, ok, type Result, type ResultAsync } from "../../../lib/result.js";
 import type { GithubRepoManifestApi } from "../../../outbound/github/repoManifest.js";
 import { GithubVerbErrors, type GithubVerbResult } from "./errors.js";
 import type { ApprovedWriteOutcome } from "./repoApprovedWrite.js";
+import { repositoryDrift } from "./repoIdentity.js";
 import {
   descriptionMatches,
   labelMatches,
@@ -112,36 +113,6 @@ async function stepHolds({
       return unreachable;
     }
   }
-}
-
-/**
- * What changed about the repository since the plan read it: gone, a different repository at the address, or, for
- * a public-only step, no longer public. Empty when it is still the one planned. Asked before each send, so a
- * public-only setting is never sent to a repository made private mid-run, and after each read-back, so a 404 a
- * read maps to a state ("alerts off", "unprotected") is never taken as confirmation once the repository is gone.
- */
-async function repositoryDrift({
-  api,
-  address,
-  id,
-  publicOnly,
-}: {
-  api: GithubRepoManifestApi;
-  address: Address;
-  id: number;
-  publicOnly: boolean;
-}): Promise<readonly string[]> {
-  const read = await api.repository(address);
-  if (read.isErr()) {
-    return [`the repository could not be read: ${formatIngestError({ error: read.error })}`];
-  }
-  if (read.value.id !== id) {
-    return [`${address.owner}/${address.repo} is now repository id ${read.value.id}, not the planned ${id}`];
-  }
-  if (publicOnly && read.value.visibility !== "public") {
-    return [`the repository is ${read.value.visibility} now, so its public-only settings were not sent`];
-  }
-  return [];
 }
 
 /**

@@ -116,7 +116,8 @@ RE-READ → PATCH the base → read back → confirm the base actually changed �
 - **It refuses a label the repository does not already DEFINE**, and that refusal is the point of the verb.
   GitHub's `POST /issues/{n}/labels` CREATES an unknown name with a colour it picks itself rather than
   rejecting it, and reports success — so without the preflight one typo becomes a permanent repository label
-  and nothing anywhere says so. Create the label in the repository first, deliberately, or fix the spelling.
+  and nothing anywhere says so. Create it first, deliberately, or fix the spelling: a kind label through
+  `github repo --define-kind-labels` ([repository.md](repository.md)). Names compare without case, as on GitHub.
 - **A truncated defined-label read refuses too.** Past the page ceiling, "not in the list I read" stops
   meaning "not defined", and the honest answer is that the check could not be completed.
 - **Add-only.** GitHub's endpoint cannot remove, so removal is unrepresentable here rather than quietly

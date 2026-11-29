@@ -201,7 +201,7 @@ describe("runGithubRepo", () => {
 
     expect(code).toBe(2);
     expect(diagnostic[0]).toBe(
-      "one of --description, --rename-to, --transfer-to, --archive, --create, --set-public, --apply-manifest, --enable-actions or --push-fresh-cut is " +
+      "one of --description, --rename-to, --transfer-to, --archive, --create, --set-public, --apply-manifest, --enable-actions, --push-fresh-cut or --define-kind-labels is " +
         'required (pass --description "" to clear it)',
     );
     expect(administrationSent).toEqual([]);

@@ -5,14 +5,15 @@
  * Only a pull request the door already holds as the owner's own reaches here: `stack push` creates one, and
  * `pr update` refuses one another account authored. A pull request from a fork is skipped, because its labels are
  * the fork author's to choose. A label the repository does not define is refused rather than added, because
- * GitHub CREATES an undefined label on add, and a missing definition is a repository fact to fix once, not one to
- * paper over on every pull request.
+ * GitHub CREATES an undefined label on add, and a missing definition is a repository fact to fix once with
+ * `github repo --define-kind-labels`, not one to paper over on every pull request. A defined name differing only in
+ * case counts as defined, because GitHub matches a label name without regard to case.
  *
  * The label write is never the verb's outcome: the description write has already happened, so a label that could
  * not be applied is printed as a warning, and the CI gate's `KIND_LABEL_MISSING` is what holds the pull request.
  */
 import type { GithubWriteApi } from "../../../corpus/github/write.js";
-import { kindLabelsForTitle, missingKindLabels } from "../../../outbound/github/kindLabels.js";
+import { holdsLabel, kindLabelsForTitle, missingKindLabels } from "../../../outbound/github/kindLabels.js";
 
 /** What the pre-write reads say to do. */
 export type KindLabelPlan =
@@ -48,7 +49,7 @@ export function kindLabelPlan({
   if (missing.length === 0) {
     return { kind: "present" };
   }
-  const undefinedLabels = missing.filter((label) => !defined.includes(label));
+  const undefinedLabels = missing.filter((label) => !holdsLabel({ labels: defined, name: label }));
   if (undefinedLabels.length > 0) {
     return { kind: "undefined", labels: undefinedLabels, truncated };
   }
@@ -116,8 +117,11 @@ async function performPlan({
   }
   if (plan.kind === "undefined") {
     const read = plan.truncated ? " (the label read was truncated, so it may be further down)" : "";
+    const where = `${ref.owner}/${ref.repo}`;
+    const names = plan.labels.map((label) => `"${label}"`).join(", ");
+    const define = `slopweaver github repo --repo ${where} --define-kind-labels`;
     return [
-      `kind labels not applied: ${ref.owner}/${ref.repo} defines no ${plan.labels.map((label) => `"${label}"`).join(", ")} label${read}; define it once, then re-run`,
+      `kind labels not applied: ${where} defines no ${names} label${read}; define it once with \`${define}\`, then re-run`,
     ];
   }
   const added = await api.addIssueLabels({ ...ref, labels: plan.labels });

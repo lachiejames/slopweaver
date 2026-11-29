@@ -15,7 +15,7 @@ describe("parseGithubRepoArgs", () => {
     });
     expect(unwrapErr(parseGithubRepoArgs({ rest: ["--repo", "broken"] }))).toEqual(["--repo owner/name is required"]);
     expect(unwrapErr(parseGithubRepoArgs({ rest: ["--repo", "o/r"] }))).toEqual([
-      "one of --description, --rename-to, --transfer-to, --archive, --create, --set-public, --apply-manifest, --enable-actions or --push-fresh-cut is " +
+      "one of --description, --rename-to, --transfer-to, --archive, --create, --set-public, --apply-manifest, --enable-actions, --push-fresh-cut or --define-kind-labels is " +
         'required (pass --description "" to clear it)',
     ]);
   });
@@ -93,12 +93,50 @@ describe("parseGithubRepoArgs", () => {
     });
   });
 
+  it("parses a kind-label definition selecting every kind label, or the --kind-label subset", () => {
+    expect(unwrap(parseGithubRepoArgs({ rest: ["--repo", "o/r", "--define-kind-labels"] }))).toEqual({
+      args: {
+        approve: undefined,
+        home: undefined,
+        json: false,
+        kindLabels: ["bug fix", "feature", "refactor", "tests", "docs", "dependencies", "maintenance", "security"],
+        owner: "o",
+        public: false,
+        repo: "r",
+        write: "define-kind-labels",
+      },
+      kind: "approved",
+    });
+    const narrowed = ["--repo", "o/r", "--define-kind-labels", "--kind-label", "security,docs"];
+    expect(unwrap(parseGithubRepoArgs({ rest: narrowed })).args).toEqual(
+      expect.objectContaining({ kindLabels: ["docs", "security"], write: "define-kind-labels" }),
+    );
+  });
+
+  it("refuses --kind-label off a kind-label definition, and a name that is not a kind label", () => {
+    expect(unwrapErr(parseGithubRepoArgs({ rest: ["--repo", "o/r", "--create", "--kind-label", "docs"] }))).toEqual([
+      "--kind-label only qualifies --define-kind-labels",
+    ]);
+    expect(
+      unwrapErr(parseGithubRepoArgs({ rest: ["--repo", "o/r", "--define-kind-labels", "--kind-label", "bug"] })),
+    ).toEqual([
+      '--kind-label "bug" is not a kind label; the kind labels are bug fix, feature, refactor, tests, docs, ' +
+        "dependencies, maintenance, security",
+    ]);
+    expect(
+      unwrapErr(parseGithubRepoArgs({ rest: ["--repo", "o/r", "--define-kind-labels", "--enable-actions"] })),
+    ).toEqual([
+      "name one of --description, --rename-to, --transfer-to, --archive, --create, --set-public, --apply-manifest, " +
+        "--enable-actions, --push-fresh-cut or --define-kind-labels; each is its own write",
+    ]);
+  });
+
   it("refuses --public off a create, two lifecycle writes at once, and --dry-run on one", () => {
     expect(unwrapErr(parseGithubRepoArgs({ rest: ["--repo", "o/r", "--set-public", "--public"] }))).toEqual([
       "--public only qualifies --create; --set-public makes an existing repository public",
     ]);
     expect(unwrapErr(parseGithubRepoArgs({ rest: ["--repo", "o/r", "--create", "--enable-actions"] }))).toEqual([
-      "name one of --description, --rename-to, --transfer-to, --archive, --create, --set-public, --apply-manifest, --enable-actions or --push-fresh-cut; " +
+      "name one of --description, --rename-to, --transfer-to, --archive, --create, --set-public, --apply-manifest, --enable-actions, --push-fresh-cut or --define-kind-labels; " +
         "each is its own write",
     ]);
     expect(unwrapErr(parseGithubRepoArgs({ rest: ["--repo", "o/r", "--create", "--dry-run"] }))).toEqual([
@@ -155,11 +193,11 @@ describe("parseGithubRepoArgs", () => {
     expect(
       unwrapErr(parseGithubRepoArgs({ rest: ["--repo", "o/r", "--rename-to", "s", "--transfer-to", "p"] })),
     ).toEqual([
-      "name one of --description, --rename-to, --transfer-to, --archive, --create, --set-public, --apply-manifest, --enable-actions or --push-fresh-cut; " +
+      "name one of --description, --rename-to, --transfer-to, --archive, --create, --set-public, --apply-manifest, --enable-actions, --push-fresh-cut or --define-kind-labels; " +
         "each is its own write",
     ]);
     expect(unwrapErr(parseGithubRepoArgs({ rest: ["--repo", "o/r", "--description", "x", "--archive"] }))).toEqual([
-      "name one of --description, --rename-to, --transfer-to, --archive, --create, --set-public, --apply-manifest, --enable-actions or --push-fresh-cut; " +
+      "name one of --description, --rename-to, --transfer-to, --archive, --create, --set-public, --apply-manifest, --enable-actions, --push-fresh-cut or --define-kind-labels; " +
         "each is its own write",
     ]);
   });

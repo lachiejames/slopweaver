@@ -9,6 +9,7 @@ import { GithubVerbErrors, githubVerbErrorLines } from "../../../../../cli/comma
 import { githubPrErrorFactories } from "../../../../../cli/commands/github/prErrors.js";
 import { githubPushErrorFactories } from "../../../../../cli/commands/github/pushErrors.js";
 import { githubRepoErrorFactories } from "../../../../../cli/commands/github/repoErrors.js";
+import { githubRepoKindLabelErrorFactories } from "../../../../../cli/commands/github/repoKindLabelErrors.js";
 import { githubRepoLifecycleErrorFactories } from "../../../../../cli/commands/github/repoLifecycleErrors.js";
 import { githubRepoManifestErrorFactories } from "../../../../../cli/commands/github/repoManifestErrors.js";
 import { GithubReviewerErrors } from "../../../../../cli/commands/github/reviewerErrors.js";
@@ -20,13 +21,14 @@ const FRAGMENTS = [
   githubPrErrorFactories,
   githubPushErrorFactories,
   githubRepoErrorFactories,
+  githubRepoKindLabelErrorFactories,
   githubRepoLifecycleErrorFactories,
   githubRepoManifestErrorFactories,
   githubStackErrorFactories,
 ];
 
 describe("GithubVerbErrors", () => {
-  it("is exactly the seven fragments composed, with no name shadowed by another fragment", () => {
+  it("is exactly the eight fragments composed, with no name shadowed by another fragment", () => {
     const names = FRAGMENTS.flatMap((fragment) => Object.keys(fragment));
     expect(names.length).toBeGreaterThan(0);
     expect(new Set(names).size).toBe(names.length);

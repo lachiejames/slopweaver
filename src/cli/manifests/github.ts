@@ -240,8 +240,9 @@ export const githubManifest: Readonly<Record<string, VerbManifestEntry>> = {
       example: 'slopweaver github repo --repo owner/name --description "new text" --dry-run',
       parseRejectIsIoFree: true,
       summary:
-        "Replace a repository's description, or create, rename, transfer, archive, publish it or turn Actions on " +
-        "under a stated policy on the preview's digest, through the door and confirmed by read-back",
+        "Replace a repository's description, or create, rename, transfer, archive, publish it, turn Actions on " +
+        "under a stated policy or define its kind labels on the preview's digest, through the door and confirmed " +
+        "by read-back",
       usage: GITHUB_REPO_USAGE,
     },
   }),

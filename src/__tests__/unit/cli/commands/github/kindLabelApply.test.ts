@@ -40,6 +40,26 @@ describe("kindLabelPlan", () => {
     const plan = kindLabelPlan({ current: [], defined: ["bug fix"], title: TARGET.title, truncated: true });
     expect(plan).toStrictEqual({ kind: "undefined", labels: ["security"], truncated: true });
   });
+
+  it("reads a defined name differing only in case as defined, since GitHub matches it that way", () => {
+    const plan = kindLabelPlan({
+      current: [],
+      defined: ["Bug Fix", "Security"],
+      title: TARGET.title,
+      truncated: false,
+    });
+    expect(plan).toStrictEqual({ kind: "add", labels: ["bug fix", "security"] });
+  });
+
+  it("reads a carried name differing only in case as present", () => {
+    const plan = kindLabelPlan({
+      current: ["BUG FIX", "Security"],
+      defined: [],
+      title: TARGET.title,
+      truncated: false,
+    });
+    expect(plan).toStrictEqual({ kind: "present" });
+  });
 });
 
 /** Fake label edges: the labels the pull request carries before and after the add, and every add sent. */
@@ -89,9 +109,18 @@ describe("applyKindLabels", () => {
   it("adds nothing and says why when the repository does not define a derived label", async () => {
     const { adds, api } = edges({ after: [], before: [], defined: ["bug fix"] });
     expect(await applyKindLabels({ api, target: TARGET })).toStrictEqual([
-      'kind labels not applied: acme/widgets defines no "security" label; define it once, then re-run',
+      'kind labels not applied: acme/widgets defines no "security" label; define it once with ' +
+        "`slopweaver github repo --repo acme/widgets --define-kind-labels`, then re-run",
     ]);
     expect(adds).toStrictEqual([]);
+  });
+
+  it("confirms a label the read-back carries under a different case, as GitHub stores an existing one", async () => {
+    const { adds, api } = edges({ after: ["Bug Fix", "SECURITY"], before: [], defined: ["Bug Fix", "SECURITY"] });
+    expect(await applyKindLabels({ api, target: TARGET })).toStrictEqual([
+      "kind labels: added bug fix, security, read back",
+    ]);
+    expect(adds).toStrictEqual([["bug fix", "security"]]);
   });
 
   it("adds nothing and reads nothing for a title that derives no label", async () => {
