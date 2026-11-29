@@ -16,7 +16,7 @@ import {
 } from "../../../../../cli/commands/worktree/fseventsdCard.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK } from "../../../../../cli/exitCodes.js";
 import { handRegisterPath, readHandRows } from "../../../../../hand/store.js";
-import { ok, unwrap } from "../../../../../lib/result.js";
+import { err, ok, type Result, unwrap } from "../../../../../lib/result.js";
 import { fseventsdSpec } from "../../../../../monitor/fseventsdBloated.js";
 import type { FseventsdSeams } from "../../../../../monitor/fseventsdBloatedSource.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
@@ -35,12 +35,22 @@ afterEach(() => {
   rmSync(home, { force: true, recursive: true });
 });
 
+const LOG_LINE =
+  "2026-11-22 20:00:00.000 E  fseventsd[582:1] [com.apple.fsevents:daemon] " +
+  "fsevent_add_client: no bundle id available for pid 4101\n";
+
 /**
  * A process table holding fseventsd at {@link PID} with `top` reading `mem`, and onset seams that record every call
- * and keep what they "wrote" in memory — so a second pass finds the capture the first one took.
+ * and keep what they "wrote" in memory — so a second pass finds the capture the first one took. Each `log` read
+ * answers the next of `logs` (the last repeating), and notes which cards the register already held as it started.
  */
-function balloonAt({ mem }: { mem: string }): { processes: FseventsdSeams; onsetCalls: string[] } {
+function balloonAt({ mem, logs = [ok(LOG_LINE)] }: { mem: string; logs?: readonly Result<string, string>[] }): {
+  processes: FseventsdSeams;
+  onsetCalls: string[];
+  cardsAtLog: { id: string; postedBy: string }[][];
+} {
   const onsetCalls: string[] = [];
+  const cardsAtLog: { id: string; postedBy: string }[][] = [];
   const written = new Set<string>();
   const processes: FseventsdSeams = {
     comms: () => [{ comm: fseventsdSpec().comm, pid: PID }],
@@ -58,11 +68,9 @@ function balloonAt({ mem }: { mem: string }): { processes: FseventsdSeams; onset
         return written.has(path);
       },
       readLog: () => {
+        cardsAtLog.push(postedCards());
         onsetCalls.push("log");
-        return ok(
-          "2026-11-22 20:00:00.000 E  fseventsd[582:1] [com.apple.fsevents:daemon] " +
-            "fsevent_add_client: no bundle id available for pid 4101\n",
-        );
+        return logs[Math.min(cardsAtLog.length, logs.length) - 1]!;
       },
       readPs: ({ pids }) => {
         onsetCalls.push(`ps ${pids.join(",")}`);
@@ -71,7 +79,7 @@ function balloonAt({ mem }: { mem: string }): { processes: FseventsdSeams; onset
     },
     watchedTopReport: () => `PID    MEM  \n${String(PID)}    ${mem}\n`,
   };
-  return { onsetCalls, processes };
+  return { cardsAtLog, onsetCalls, processes };
 }
 
 /** Every posted card in the temp home's hand register, as its id and who posted it. */
@@ -83,7 +91,7 @@ function postedCards(): { id: string; postedBy: string }[] {
 describe("fireFseventsdBloated", () => {
   it("posts the balloon's card once, keyed by pid, however many prunes stand down while it stays open", async () => {
     const recording = recordingMonitorDeps({ nowIso: NOW });
-    const { processes, onsetCalls } = balloonAt({ mem: "7.4G" });
+    const { processes, onsetCalls, cardsAtLog } = balloonAt({ mem: "7.4G" });
     const deps = { ...recording.deps, processes };
 
     const first = await fireFseventsdBloated({ bySession: "worktree prune", deps, home });
@@ -93,10 +101,29 @@ describe("fireFseventsdBloated", () => {
     expect([first, second]).toStrictEqual([EXIT_OK, EXIT_OK]);
     expect(afterFirst).toStrictEqual([{ id: "mon-fsev-582", postedBy: "worktree prune" }]);
     expect(postedCards()).toStrictEqual([{ id: "mon-fsev-582", postedBy: "worktree prune" }]);
+    // The card is already in the register when `log` starts: a pass killed during that read has posted it.
+    expect(cardsAtLog).toStrictEqual([[{ id: "mon-fsev-582", postedBy: "worktree prune" }]]);
     // The capture is taken on the first pass only; the second finds it there and reads no log.
     expect(onsetCalls).toStrictEqual(["exists", "log", "ps 4101", "create", "exists"]);
     expect(recording.launches()).toBe(0);
     expect(recording.out).toStrictEqual([]);
+  });
+
+  it("posts the card on a pass whose log read fails, writes no capture, and takes it whole on the next", async () => {
+    const recording = recordingMonitorDeps({ nowIso: NOW });
+    const { processes, onsetCalls, cardsAtLog } = balloonAt({ logs: [err("timed out"), ok(LOG_LINE)], mem: "7.4G" });
+    const deps = { ...recording.deps, processes };
+
+    const first = await fireFseventsdBloated({ bySession: "worktree prune", deps, home });
+    const afterFirst = postedCards();
+    const second = await fireFseventsdBloated({ bySession: "worktree prune", deps, home });
+
+    const card = { id: "mon-fsev-582", postedBy: "worktree prune" };
+    expect([first, second]).toStrictEqual([EXIT_OK, EXIT_OK]);
+    expect(afterFirst).toStrictEqual([card]);
+    expect(postedCards()).toStrictEqual([card]);
+    expect(cardsAtLog).toStrictEqual([[card], [card]]);
+    expect(onsetCalls).toStrictEqual(["exists", "log", "exists", "log", "ps 4101", "create"]);
   });
 
   it("posts nothing while a voice call lease is live", async () => {
@@ -115,7 +142,7 @@ describe("fireFseventsdBloated", () => {
     expect(code).toBe(EXIT_OK);
     expect(postedCards()).toStrictEqual([]);
     expect(recording.launches()).toBe(0);
-    // The reading is unmeasurable, but the evidence is still taken: the capture runs before the evaluation.
+    // The reading is unmeasurable, but the evidence is still taken: the capture runs over the line whatever the leases say.
     expect(onsetCalls).toStrictEqual(["exists", "log", "ps 4101", "create"]);
   });
 

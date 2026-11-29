@@ -9,10 +9,13 @@ import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type CodexFleetCapPort, fileCodexFleetCapRecord } from "../../../codex/fleetCapPort.js";
-import { unwrap } from "../../../lib/result.js";
+import { ok, unwrap } from "../../../lib/result.js";
 import { appendRepairTake } from "../../../live/automation/repairTake.js";
 import type { SilentRow } from "../../../live/automation/silentRows.js";
 import { evaluateRecipeRepairing, evaluateRecipeStopped } from "../../../monitor/evaluateStopped.js";
+import { fseventsdSpec } from "../../../monitor/fseventsdBloated.js";
+import type { FseventsdSeams } from "../../../monitor/fseventsdBloatedSource.js";
+import type { OnsetCaptureSeams } from "../../../monitor/fseventsdOnset/capture.js";
 import { MONITORS } from "../../../monitor/registry.js";
 import { readAllMonitors } from "../../../monitor/sources.js";
 import { mergeHeldStops, readRepairs } from "../../../monitor/stoppedSource.js";
@@ -39,13 +42,13 @@ afterEach(() => {
   rmSync(home, { force: true, recursive: true });
 });
 
-/** Every monitor read over the home. */
-function readAll({
+/** Every monitor read over the home, as its readings. */
+async function readAll({
   fleetCapPort = memoryCodexFleetCapPort(),
 }: {
   fleetCapPort?: CodexFleetCapPort;
 } = {}): Promise<readonly MonitorReading[]> {
-  return readAllMonitors({
+  const observations = await readAllMonitors({
     inputs: {
       claudeProjectsDir: join(home, "claude-projects"),
       fleetCapPort,
@@ -60,11 +63,69 @@ function readAll({
       nowMs: Date.parse(NOW_ISO),
     },
   });
+  return observations.map(({ reading }) => reading);
+}
+
+/** fseventsd at 3 GB, over the restart line, with an onset capture that records each call and answers from fixtures. */
+function balloonedFseventsd(): { processes: FseventsdSeams; calls: string[] } {
+  const calls: string[] = [];
+  const onset: OnsetCaptureSeams = {
+    createExclusive: () => {
+      calls.push("create");
+      return ok("created");
+    },
+    exists: () => {
+      calls.push("exists");
+      return false;
+    },
+    readLog: () => {
+      calls.push("log");
+      return ok("fseventsd[345:1] fsevent_add_client: no bundle id available for pid 4101\n");
+    },
+    readPs: ({ pids }) => {
+      calls.push(`ps ${pids.join(",")}`);
+      return ok("4101 row\n");
+    },
+  };
+  return {
+    calls,
+    processes: {
+      comms: () => [{ comm: fseventsdSpec().comm, pid: 345 }],
+      onset,
+      watchedTopReport: () => "PID    MEM  \n345    3G\n",
+    },
+  };
 }
 
 describe("readAllMonitors", () => {
+  it("collects a ballooned fseventsd's reading with its capture still deferred, and runs it on no read", async () => {
+    const { calls, processes } = balloonedFseventsd();
+    const observations = await readAllMonitors({
+      inputs: {
+        claudeProjectsDir: join(home, "claude-projects"),
+        fleetCapPort: memoryCodexFleetCapPort(),
+        orgHealthPort: memoryOrgHealthPort(),
+        pagePublished: memoryPagesPublished(),
+        registerPort: memoryPlanRegisterPort(),
+        ...memoryPlanHealthPorts(),
+        processes,
+        home,
+        landingPath: undefined,
+        nowIso: NOW_ISO,
+        nowMs: Date.parse(NOW_ISO),
+        only: "fseventsd-bloated",
+      },
+    });
+    expect(observations.map(({ reading }) => [reading.monitorId, reading.state])).toEqual([
+      ["fseventsd-bloated", "firing"],
+    ]);
+    expect(calls).toStrictEqual([]);
+    observations[0]!.afterActions!();
+    expect(calls).toStrictEqual(["exists", "log", "ps 4101", "create"]);
+  });
+
   it("reads only the monitor --only names, and answers it unmeasurable on a home with no capacity reading", async () => {
-    const readings = await readAllMonitors({
+    const observations = await readAllMonitors({
       inputs: {
         claudeProjectsDir: join(home, "claude-projects"),
         fleetCapPort: memoryCodexFleetCapPort(),
@@ -80,7 +141,9 @@ describe("readAllMonitors", () => {
         only: "fleet-runs-dry",
       },
     });
-    expect(readings).toEqual([
+    // A source with no deferred evidence answers its bare reading, wrapped with no `afterActions`.
+    expect(observations).toStrictEqual([{ reading: expect.anything() }]);
+    expect(observations.map(({ reading }) => reading)).toEqual([
       {
         because:
           "no machine capacity reading could be read: the readings ledger holds no reading by `machine capacity` yet — record one with `slopweaver reading record`",
@@ -177,7 +240,7 @@ describe("readAllMonitors", () => {
 describe("readAllMonitors — secret-absent", () => {
   /** The one reading `--only secret-absent` answers over the home. */
   async function secretReading(): Promise<MonitorReading> {
-    const [reading] = await readAllMonitors({
+    const [observation] = await readAllMonitors({
       inputs: {
         claudeProjectsDir: join(home, "claude-projects"),
         fleetCapPort: memoryCodexFleetCapPort(),
@@ -193,7 +256,7 @@ describe("readAllMonitors — secret-absent", () => {
         only: "secret-absent",
       },
     });
-    return reading!;
+    return observation!.reading;
   }
 
   it("reads a home with no secrets directory as clear — an install that connected nothing", async () => {
