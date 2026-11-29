@@ -112,7 +112,7 @@ describe("aboveFoldVerdict", () => {
     expect(verdict.refusals).toHaveLength(1);
   });
 
-  it("refuses a colon-introduced list in a check", () => {
+  it("refuses a colon-introduced list in a check, naming the form's split rather than a second sentence", () => {
     const verdict = unwrap(
       aboveFoldVerdict({
         env: NO_ENV,
@@ -121,8 +121,23 @@ describe("aboveFoldVerdict", () => {
       }),
     );
     expect(verdict.findings).toHaveLength(1);
-    expect(verdict.refusals[0]).toContain("checks[0]:");
-    expect(verdict.refusals[0]).toContain("one sentence per fact");
+    expect(verdict.refusals[0]).toContain(
+      "checks[0]: a colon introducing a list packs several facts into one sentence. Split it into two checks.",
+    );
+  });
+
+  it("refuses a semicolon in a check with the split, and in the explainer with the generic two sentences", () => {
+    const text = "it refuses an open store; it names the lock.";
+    const check = unwrap(aboveFoldVerdict({ env: NO_ENV, form: formWith({ field: "check", text }), home: seedHome() }));
+    const explainer = unwrap(
+      aboveFoldVerdict({ env: NO_ENV, form: formWith({ field: "explainer", text }), home: seedHome() }),
+    );
+    expect(check.refusals[0]).toContain(
+      "checks[0]: a semicolon joins two clauses that are two facts. Split it into two checks.",
+    );
+    expect(explainer.refusals[0]).toContain(
+      "explainer: a semicolon joins two clauses that are two facts. Make them two sentences;",
+    );
   });
 
   it("admits the same body under a live voice-rules grant, and still reports what it admitted", () => {

@@ -168,7 +168,8 @@ function seedWorld(): WorldPaths {
     writeFileSync(join(paths.rules, file), `# ${file}\n\nA written rule.\n`);
   }
   writeFileSync(paths.bodyFile, BODY);
-  writeFileSync(paths.commentsFile, "[]\n");
+  // The change set touches code, so the write carries its walkthrough: a prepare refuses `[]` over it.
+  writeFileSync(paths.commentsFile, `${JSON.stringify([WALKTHROUGH])}\n`);
   return paths;
 }
 
@@ -244,7 +245,7 @@ function describedIn({
     baseBranch: "main",
     baseRef: "main",
     body: BODY,
-    comments: [],
+    comments: [WALKTHROUGH],
     existingComments: [],
     headRef: "feature",
     images: [],
@@ -314,8 +315,8 @@ function worldDeps({
 }
 
 /**
- * Build a fresh world: the seeded checkout and rules tree, an empty home, the body file and an empty
- * outgoing-comments file.
+ * Build a fresh world: the seeded checkout and rules tree, an empty home, the body file and an outgoing-comments
+ * file holding the one walkthrough comment.
  *
  * @returns the world, which the caller removes with `cleanUp`
  */

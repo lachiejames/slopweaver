@@ -6,7 +6,6 @@
  * RENDERED cell. Where proof is hosted is a rule here too, kept in `./formHosting.ts`. A badge the form cannot derive
  * — unranked risk, a hover longer than a reader is shown — is refused here, before anything renders.
  */
-import { splitSentences } from "../../briefing/sentences.js";
 import { countWords } from "../../prformat/checkCore.js";
 import { adjacentTextRunIssues } from "./contentRunRules.js";
 import { utcMidnightOf } from "./days.js";
@@ -14,6 +13,7 @@ import { plainTextOf, problemBadgeOf, proofBadgeOf, riskBadgeOf } from "./derive
 import { descriptionWordIssues, withholdingCredentialMessages } from "./descriptionWords.js";
 import { contentCellsOf } from "./formContent.js";
 import { hostingIssues } from "./formHosting.js";
+import { checkSentenceIssues, LENGTH_REMEDY, proofReasonSentenceIssues } from "./formSentenceRules.js";
 import { quoteIssues } from "./quoteRules.js";
 import { renderContent } from "./render.js";
 import type { BodyLayout, Content, IsoDay, PrBody } from "./types.js";
@@ -27,6 +27,7 @@ export type FormRuleCode =
   | "VISUAL_PROOF"
   | "UNCHECKED_SPLIT"
   | "PROOF_REASON_SENTENCES"
+  | "CHECK_SENTENCES"
   | "QUOTE_LINES"
   | "QUOTE_PII"
   | "IMAGE_NOT_USER_ATTACHMENT"
@@ -66,23 +67,30 @@ export const WORD_CAPS = {
   worst: 20,
 } as const;
 
-/** A cap issue when the text runs over, else nothing. */
+/**
+ * A cap issue when the text runs over, else nothing. A cell that could hold run output names the quote too: output
+ * goes verbatim in a proof slot's quote, since a description review refuses retyped or shortened output as evidence
+ * (`composing-a-body.md`).
+ */
 function capIssue({
   text,
   max,
   path,
   what,
+  outputGoesInQuote,
 }: {
   text: string;
   max: number;
   path: readonly (string | number)[];
   what: string;
+  outputGoesInQuote?: true;
 }): readonly FormRuleIssue[] {
   const words = countWords({ cell: text });
   if (words <= max) {
     return [];
   }
-  return [{ code: "WORD_CAP", message: `${what} is ${String(words)} words (max ${String(max)}). Trim it.`, path }];
+  const remedy = outputGoesInQuote === true ? LENGTH_REMEDY.output : LENGTH_REMEDY.plain;
+  return [{ code: "WORD_CAP", message: `${what} is ${String(words)} words (max ${String(max)}). ${remedy}.`, path }];
 }
 
 /** A cap on one content cell, counted over its rendered HTML. */
@@ -94,6 +102,7 @@ function contentCap({
   max: number;
   path: readonly (string | number)[];
   what: string;
+  outputGoesInQuote?: true;
 }): readonly FormRuleIssue[] {
   return capIssue({ ...rest, text: renderContent({ content }) });
 }
@@ -111,12 +120,19 @@ function hoverCapIssues({ body }: { body: PrBody }): readonly FormRuleIssue[] {
         text: item.worst,
         what: `Risk item ${String(index + 1)}'s worst case`,
       }),
-      ...capIssue({
-        max: WORD_CAPS.hover,
-        path: ["risk", "items", index, "check"],
-        text: item.check.kind === "checked" ? item.check.check : item.check.why,
-        what: `Risk item ${String(index + 1)}'s check`,
-      }),
+      ...(item.check.kind === "checked"
+        ? capIssue({
+            max: WORD_CAPS.hover,
+            path: ["risk", "items", index, "check", "check"],
+            text: item.check.check,
+            what: `Risk item ${String(index + 1)}'s check`,
+          })
+        : capIssue({
+            max: WORD_CAPS.hover,
+            path: ["risk", "items", index, "check", "why"],
+            text: item.check.why,
+            what: `Risk item ${String(index + 1)}'s check`,
+          })),
     ]),
   ];
 }
@@ -137,6 +153,7 @@ function groupCapIssues({ body }: { body: PrBody }): readonly FormRuleIssue[] {
       contentCap({
         content,
         max: WORD_CAPS.check,
+        outputGoesInQuote: true,
         path: ["checkGroups", groupIndex, "items", index],
         what: "A check",
       }),
@@ -150,13 +167,19 @@ function bodyCapIssues({ body }: { body: PrBody }): readonly FormRuleIssue[] {
     const slot = body[field];
     return slot.kind === "reason"
       ? contentCap({ content: slot.reason, max: WORD_CAPS.proves, path: [field, "reason"], what: "A proof reason" })
-      : contentCap({ content: slot.proves, max: WORD_CAPS.proves, path: [field, "proves"], what: "A proof line" });
+      : contentCap({
+          content: slot.proves,
+          max: WORD_CAPS.proves,
+          outputGoesInQuote: true,
+          path: [field, "proves"],
+          what: "A proof line",
+        });
   });
   return [
     ...contentCap({ content: body.explainer, max: WORD_CAPS.explainer, path: ["explainer"], what: "The explainer" }),
     ...slots,
     ...body.checks.flatMap((content, index) =>
-      contentCap({ content, max: WORD_CAPS.check, path: ["checks", index], what: "A check" }),
+      contentCap({ content, max: WORD_CAPS.check, outputGoesInQuote: true, path: ["checks", index], what: "A check" }),
     ),
     ...groupCapIssues({ body }),
     ...body.notChecked.flatMap((item, index) => [
@@ -222,63 +245,6 @@ function uncheckedSplitIssues({ body }: { body: PrBody }): readonly FormRuleIssu
           `what was not checked ("${check}") is one short phrase with no full stop: the item renders as ` +
           '"<check>. <why>" and reads back by splitting at the first ". ". Move the rest into why',
         path: ["notChecked", index, "check"],
-      },
-    ];
-  });
-}
-
-/** The most sentences a proof reason carries: why there is no screenshot, then where the proof is instead. */
-const PROOF_REASON_SENTENCES_MAX = 2;
-
-/**
- * The cap in words, printed by the refusal and carried verbatim by `skills/github/reference/composing-a-body.md`,
- * which the description review reads: the reviewer and the schema state one cap in one sentence.
- *
- * @internal exported so a unit test can hold the rule file to the same words
- */
-export const PROOF_REASON_CAP =
-  "a proof slot's reason is at most two sentences: why there is no screenshot, then where the proof is instead";
-
-/** An abbreviation whose own full stop is not a sentence's end ("e.g. only internals" is one sentence). */
-const ABBREVIATION = /\b(?:e\.g|i\.e|etc|vs|cf)\./giu;
-
-/** A sentence's terminator followed by closing quotes or brackets, which hide the end from the splitter. */
-const CLOSED_TERMINATOR = /([.!?]+)["'”’)\]]+/gu;
-
-/**
- * A reason's prose as the sentence count reads it: a code or link run is one placeholder word, so an identifier's
- * full stop or a linked title's own punctuation never ends the author's sentence, and an abbreviation's stop is
- * dropped for the same reason. A stop inside a closing quote (`"Tests pass." Done.`) still ends its sentence.
- */
-function reasonProseOf({ content }: { content: Content }): string {
-  const prose = content.map((run) => (run.kind === "code" || run.kind === "link" ? "x" : run.text)).join("");
-  return prose.replace(ABBREVIATION, "x").replace(CLOSED_TERMINATOR, "$1");
-}
-
-/**
- * A proof reason past {@link PROOF_REASON_SENTENCES_MAX} sentences. Its first sentence says why there is no
- * screenshot and its second, when there is one, where the proof is instead (the checks or a linked record, never a
- * test, whose common shapes `./descriptionWords.ts` refuses); a result belongs in `checks` and an unrun check in
- * `notChecked`. Refused here so a description review never has to choose between "one sentence" and "one fact per
- * sentence".
- */
-function proofReasonSentenceIssues({ body }: { body: PrBody }): readonly FormRuleIssue[] {
-  return (["problemProof", "solutionProof"] as const).flatMap((field): FormRuleIssue[] => {
-    const slot = body[field];
-    if (slot.kind !== "reason") {
-      return [];
-    }
-    const sentences = splitSentences({ text: reasonProseOf({ content: slot.reason }) }).length;
-    if (sentences <= PROOF_REASON_SENTENCES_MAX) {
-      return [];
-    }
-    return [
-      {
-        code: "PROOF_REASON_SENTENCES",
-        message:
-          `${field}.reason is ${String(sentences)} sentences, and ${PROOF_REASON_CAP}. Move a result into checks and ` +
-          "an unrun check into notChecked",
-        path: [field, "reason"],
       },
     ];
   });
@@ -368,6 +334,7 @@ export function c3FormErrors({
       ...visualProofIssues({ body }),
       ...uncheckedSplitIssues({ body }),
       ...proofReasonSentenceIssues({ body }),
+      ...checkSentenceIssues({ body }),
       ...quoteIssues({ body }),
       ...hostingIssues({ body }),
     ],

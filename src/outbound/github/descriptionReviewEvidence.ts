@@ -7,8 +7,10 @@
  * sources. A write that posts inline comments is a self-review round, and a round resolves the previous round its
  * ledger owns in the same mutation (`../../cli/commands/github/selfReviewRun.ts`), so those threads are read from the
  * same ledger, through the same {@link ownedThreadIds}, bound to the pull request's node id the read returned. A write
- * posting no comments resolves nothing, so the ledger is not read at all. A round whose send would refuse on a held
- * reservation resolves nothing either, so that write is refused here rather than reviewed as if it would.
+ * posting no comments resolves nothing, so its ledger read marks nothing: it only says whether the fleet's own round
+ * already stands, which the prepare's walkthrough decision asks (`./descriptionReviewWalkthrough.ts`). A round whose
+ * send would refuse on a held reservation resolves nothing either, so that write is refused here rather than reviewed
+ * as if it would.
  */
 import { err, ok, type Result } from "#lib/result.js";
 
@@ -16,6 +18,7 @@ import type { DescriptionReviewCommentsReader } from "./descriptionReviewComment
 import { type DescriptionReviewError, DescriptionReviewErrors } from "./descriptionReviewErrors.js";
 import { markSupersededReviewComments } from "./descriptionReviewHistory.js";
 import type { DescriptionReviewComment, ExistingPullRequestComment } from "./descriptionReviewTypes.js";
+import type { WalkthroughStanding } from "./descriptionReviewWalkthrough.js";
 import {
   readSelfReviewReservation,
   readSelfReviewRound,
@@ -27,34 +30,66 @@ import { ownedThreadIds } from "./selfReviewRound.js";
 /**
  * Read an open pull request's comments and mark the threads this write resolves.
  *
- * @param outgoingComments the inline comments the write posts; non-empty means a self-review round
- * @param readComments reads the pull request's comments; a test passes a plain function
+ * @param request which pull request to read, the inline comments the write posts, and the comment reader
  * @returns the comments, superseded marks applied, or why they or the round's ledger could not be read
  */
-export async function readDescriptionReviewEvidence({
+export async function readDescriptionReviewEvidence(
+  request: DescriptionReviewEvidenceRequest,
+): Promise<Result<readonly ExistingPullRequestComment[], DescriptionReviewError>> {
+  return (await readPrepareEvidence(request)).map(({ comments }) => comments);
+}
+
+/** Which open pull request's comments to read, and the comments the write posts beside them. */
+interface DescriptionReviewEvidenceRequest {
+  readonly home: string;
+  readonly owner: string;
+  readonly repo: string;
+  readonly number: number;
+  /** The inline comments the write posts; non-empty means a self-review round. */
+  readonly outgoingComments: readonly DescriptionReviewComment[];
+  /** Reads the pull request's comments; a test passes a plain function. */
+  readonly readComments: DescriptionReviewCommentsReader;
+}
+
+/**
+ * Read an open pull request's comments as {@link readDescriptionReviewEvidence} does, and say whether the fleet's
+ * own walkthrough round already stands on it, which `github pr review-prepare` asks before building a packet that
+ * posts no round (`./descriptionReviewWalkthrough.ts`). A record that cannot be trusted is `unreadable` when the
+ * write posts no round, so the walkthrough decision refuses on it, and the same refusal as ever when it posts one.
+ *
+ * @param outgoingComments the inline comments the write posts; non-empty means a self-review round
+ * @param readComments reads the pull request's comments; a test passes a plain function
+ * @returns the comments, superseded marks applied, and the round's standing, or why they could not be read
+ */
+export async function readPrepareEvidence({
   home,
   owner,
   repo,
   number,
   outgoingComments,
   readComments,
-}: {
-  home: string;
-  owner: string;
-  repo: string;
-  number: number;
-  outgoingComments: readonly DescriptionReviewComment[];
-  readComments: DescriptionReviewCommentsReader;
-}): Promise<Result<readonly ExistingPullRequestComment[], DescriptionReviewError>> {
+}: DescriptionReviewEvidenceRequest): Promise<
+  Result<
+    { readonly comments: readonly ExistingPullRequestComment[]; readonly standing: WalkthroughStanding },
+    DescriptionReviewError
+  >
+> {
   const reading = await readComments({ home, number, owner, repo });
   if (reading.isErr()) {
     return err(reading.error);
   }
-  if (outgoingComments.length === 0) {
-    return ok(reading.value.comments);
-  }
   const locus = selfReviewLocus({ number, owner, repo });
   const round = readSelfReviewRound({ home, locus, pullRequestId: reading.value.pullRequestId });
+  if (outgoingComments.length === 0) {
+    const { comments } = reading.value;
+    if (round.isErr()) {
+      return ok({ comments, standing: { detail: round.error.join("; "), kind: "unreadable" } });
+    }
+    return ok({
+      comments,
+      standing: { existing: comments, kind: "open", ownedThreadIds: ownedThreadIds({ read: round.value }) },
+    });
+  }
   if (round.isErr()) {
     // An untrusted ledger names no thread this write would resolve, and the round's own send refuses on it too.
     return err(DescriptionReviewErrors.commentsReadFailed({ detail: round.error.join("; ") }));
@@ -72,10 +107,9 @@ export async function readDescriptionReviewEvidence({
   if (selfReviewLockHeld({ home, locus })) {
     return err(DescriptionReviewErrors.selfReviewReserved({ heldHeadSha: null, number, owner, repo }));
   }
-  return ok(
-    markSupersededReviewComments({
-      comments: reading.value.comments,
-      supersededThreadIds: ownedThreadIds({ read: round.value }),
-    }),
-  );
+  const superseded = ownedThreadIds({ read: round.value });
+  return ok({
+    comments: markSupersededReviewComments({ comments: reading.value.comments, supersededThreadIds: superseded }),
+    standing: { existing: reading.value.comments, kind: "open", ownedThreadIds: superseded },
+  });
 }

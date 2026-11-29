@@ -138,6 +138,38 @@ describe("each rule on its own", () => {
     expect(aboveFoldFindings({ cells: [], rules: EM_DASH })).toStrictEqual([]);
   });
 
+  it("names a cell's own remedies in place of the generic on every packing rule, and leaves a voice rule alone", () => {
+    const packed =
+      `three broke: the pool, the queue, and the cache; (one) (two) ${"word ".repeat(ABOVE_FOLD_SENTENCE_MAX_WORDS)}` +
+      "end — twice.";
+    const cell = {
+      lengthRemedy: "Trim it",
+      packingRemedy: "Split it into two checks",
+      path: "checks[0]",
+      text: packed,
+    };
+    const messages = aboveFoldFindings({ cells: [cell], rules: EM_DASH }).map(
+      (finding) => `${finding.code}: ${finding.message}`,
+    );
+    expect(messages.slice(1)).toStrictEqual([
+      "colon-list: a colon introducing a list packs several facts into one sentence. Split it into two checks.",
+      "semicolon-clauses: a semicolon joins two clauses that are two facts. Split it into two checks.",
+      `long-sentence: one sentence is ${String(ABOVE_FOLD_SENTENCE_MAX_WORDS + 13)} authored-prose words (max ` +
+        `${String(ABOVE_FOLD_SENTENCE_MAX_WORDS)}). Trim it.`,
+      "parentheticals: 2 parenthetical asides (max 1). An aside above the fold is a fact the sentence did not want. " +
+        "Split it into two checks.",
+    ]);
+    expect(messages[0]).toMatch(/^voice-rule: .*Rewrite the authored prose\.$/u);
+  });
+
+  it("keeps the generic remedy on a cell that supplies none", () => {
+    const [finding] = aboveFoldFindings({ cells: [{ path: "explainer", text: "one fact; two facts." }], rules: [] });
+    expect(finding!.message).toBe(
+      "a semicolon joins two clauses that are two facts. Make them two sentences; nothing above the fold needs a " +
+        "reader to hold both halves at once.",
+    );
+  });
+
   it("reads no rule at all when the operator has configured none", () => {
     expect(aboveFoldFindings({ cells: [{ path: "problem", text: "we fixed it — twice." }], rules: [] })).toStrictEqual(
       [],

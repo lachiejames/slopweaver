@@ -18,6 +18,7 @@
 import type { AboveFoldCell } from "../voice/aboveFold.js";
 import type { GithubCommentArtifact } from "./commentTypes.js";
 import { type ContentPath, contentFieldsOf } from "./formContent.js";
+import { CHECK_SPLIT_REMEDY, LENGTH_REMEDY } from "./formSentenceRules.js";
 import type { Content, PrBody } from "./types.js";
 
 /**
@@ -41,7 +42,35 @@ function dotted({ path }: { path: ContentPath }): string {
 }
 
 /**
- * Every above-the-fold cell of a pull-request form, each named by the field a caller can go and fix.
+ * The remedies a check cell's fold refusals name, each the form's own (`./formRules.ts`): a packed check is told to
+ * become two checks, as `CHECK_SENTENCES` says, never two sentences in one check; a check too long for the fold is
+ * told what `WORD_CAP` tells it, since every check cell's cap sits under the fold's sentence maximum, so run output
+ * is quoted, never split across checks. Every other cell keeps the generic.
+ */
+function cellRemediesFor({
+  path,
+}: {
+  path: ContentPath;
+}): { readonly packingRemedy: string; readonly lengthRemedy: string } | undefined {
+  const [section, , , field, leaf] = path;
+  const isCheck =
+    (section === "checks" && path.length === 2) ||
+    (section === "checkGroups" && path[2] === "items" && path.length === 4);
+  if (isCheck) {
+    return { lengthRemedy: LENGTH_REMEDY.output, packingRemedy: CHECK_SPLIT_REMEDY.check };
+  }
+  if (section === "risk" && field === "check" && leaf === "check") {
+    return { lengthRemedy: LENGTH_REMEDY.plain, packingRemedy: CHECK_SPLIT_REMEDY.checkedRisk };
+  }
+  if (section === "risk" && field === "check" && leaf === "why") {
+    return { lengthRemedy: LENGTH_REMEDY.plain, packingRemedy: CHECK_SPLIT_REMEDY.uncheckedRisk };
+  }
+  return undefined;
+}
+
+/**
+ * Every above-the-fold cell of a pull-request form, each named by the field a caller can go and fix, a check cell
+ * carrying the form's own split and length remedies.
  *
  * @param form the validated pull-request form or draft
  * @returns every cell outside the Longer notes, in the order a reader meets them
@@ -49,7 +78,11 @@ function dotted({ path }: { path: ContentPath }): string {
 export function prAboveFoldCells({ form }: { form: PrBody }): readonly AboveFoldCell[] {
   return contentFieldsOf({ body: form })
     .filter((field) => field.fold === "above")
-    .map((field) => ({ path: dotted({ path: field.path }), text: proseOfContent({ content: field.content }) }));
+    .map((field): AboveFoldCell => {
+      const cell = { path: dotted({ path: field.path }), text: proseOfContent({ content: field.content }) };
+      const remedies = cellRemediesFor({ path: field.path });
+      return remedies === undefined ? cell : { ...cell, ...remedies };
+    });
 }
 
 /**

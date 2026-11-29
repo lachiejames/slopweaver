@@ -6,7 +6,8 @@
  * request's comments through the typed live reader.
  *
  * The shared edges and `review-record` live in `./prDescriptionReviewRun.ts`; the pure half in
- * `./prDescriptionReviewCore.ts`.
+ * `./prDescriptionReviewCore.ts`; what already stands on the pull request, and the refusals it decides, in
+ * `./prDescriptionReviewPrepareStanding.ts`.
  */
 import { readFileSync } from "node:fs";
 import { basename, extname } from "node:path";
@@ -20,7 +21,6 @@ import {
   type DescriptionReviewError,
   DescriptionReviewErrors,
 } from "../../../outbound/github/descriptionReviewErrors.js";
-import { readDescriptionReviewEvidence } from "../../../outbound/github/descriptionReviewEvidence.js";
 import {
   type DescriptionManifestReading,
   descriptionManifestFor,
@@ -31,11 +31,9 @@ import {
   type PacketImage,
   prepareDescriptionPacket,
 } from "../../../outbound/github/descriptionReviewPacket.js";
-import { readReceipt } from "../../../outbound/github/descriptionReviewStore.js";
 import type {
   DescriptionReviewComment,
   DescriptionReviewPreparation,
-  ExistingPullRequestComment,
 } from "../../../outbound/github/descriptionReviewTypes.js";
 import { EXIT_OK } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
@@ -50,6 +48,7 @@ import {
   visibleSessionOf,
 } from "./prDescriptionReviewCore.js";
 import { parseDescriptionComments, parseDescriptionImages } from "./prDescriptionReviewFiles.js";
+import { priorPullRequestState, refusalBeforePacket } from "./prDescriptionReviewPrepareStanding.js";
 import { failDescriptionReviewVerb, type GithubPrDescriptionReviewDeps } from "./prDescriptionReviewRun.js";
 import { GITHUB_PR_REVIEW_PREPARE_USAGE } from "./prDescriptionReviewUsage.js";
 
@@ -165,35 +164,6 @@ function withFindingEvidence({
   );
 }
 
-/**
- * The comments already on the pull request: none for one not yet opened, else read whole from GitHub with the
- * threads this write resolves marked superseded.
- */
-async function existingCommentsFor({
-  args,
-  comments,
-  deps,
-  home,
-}: {
-  args: GithubPrReviewPrepareArgs;
-  comments: readonly DescriptionReviewComment[];
-  deps: GithubPrDescriptionReviewDeps;
-  home: string;
-}): Promise<Result<readonly ExistingPullRequestComment[], DescriptionReviewError>> {
-  if (args.pullRequest.kind === "new") {
-    return ok([]);
-  }
-  const [owner, repo] = args.repository.split("/");
-  return readDescriptionReviewEvidence({
-    home,
-    number: args.pullRequest.number,
-    outgoingComments: comments,
-    owner: owner!,
-    readComments: deps.readComments,
-    repo: repo!,
-  });
-}
-
 /** What a prepared packet hands the shell to print. */
 interface PreparedPacket {
   readonly diffBytes: number;
@@ -202,7 +172,8 @@ interface PreparedPacket {
 }
 
 /**
- * Read the inputs, refuse a packet that already has its review, and commit the packet repository.
+ * Read the inputs, refuse a packet that is owed a walkthrough or already has its review, and commit the packet
+ * repository.
  *
  * @returns the prepared packet, or the first reason it could not be built
  */
@@ -220,10 +191,11 @@ async function preparePacket({
     return err(inputs.error);
   }
   const { body, comments, evidence, images } = inputs.value;
-  const existingComments = await existingCommentsFor({ args, comments, deps, home });
-  if (existingComments.isErr()) {
-    return err(existingComments.error);
+  const prior = await priorPullRequestState({ args, comments, deps, home });
+  if (prior.isErr()) {
+    return err(prior.error);
   }
+  const existingComments = prior.value.comments;
   const repoDir = typeof args.cwd === "string" ? args.cwd : deps.cwd;
   const reading = descriptionManifestFor({
     description: {
@@ -231,7 +203,7 @@ async function preparePacket({
       baseRef: args.baseRef,
       body,
       comments,
-      existingComments: existingComments.value,
+      existingComments,
       headRef: args.headRef,
       images: images.map((one) => one.image),
       installedRulesRoot: deps.installedRulesRoot,
@@ -243,21 +215,16 @@ async function preparePacket({
   if (reading.isErr()) {
     return err(reading.error);
   }
-  const existing = readReceipt({ home, manifestSha256: reading.value.manifestSha256 });
-  if (existing.isErr()) {
-    return err(existing.error);
-  }
-  if (existing.value !== undefined) {
-    const { receiptId, verdict } = existing.value;
-    const { manifestSha256 } = reading.value;
-    return err(DescriptionReviewErrors.alreadyReviewed({ manifestSha256, receiptId, verdict }));
+  const refusal = refusalBeforePacket({ comments, home, reading: reading.value, standing: prior.value.standing });
+  if (refusal !== undefined) {
+    return err(refusal);
   }
   const contents = {
     attachUploadPermitted: deps.attachUploadStanding({ home }).kind === "permitted",
     body,
     comments,
     evidence,
-    existingComments: existingComments.value,
+    existingComments,
     images,
     title: args.title,
   };

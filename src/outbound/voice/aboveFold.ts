@@ -58,10 +58,40 @@ export const ABOVE_FOLD_SENTENCE_MAX_WORDS = 30;
  */
 export const ABOVE_FOLD_MAX_PARENTHETICALS = 1;
 
-/** One above-the-fold region, named by the form field a caller can actually go and fix. */
+/**
+ * One above-the-fold region, named by the form field a caller can actually go and fix. `packingRemedy` is the fix a
+ * caller's own form names for a packed cell, printed in place of the generic one, so a gate and the form it serves
+ * never give two remedies for one cell; this module learns only that a remedy was supplied, never what the cell is.
+ * `lengthRemedy` is the same for a sentence too long for the fold, which a form's own word cap may already refuse
+ * with a fix of its own: a cell too long is told to trim, never told to split what a cap would refuse again.
+ */
 export interface AboveFoldCell {
   readonly path: string;
   readonly text: string;
+  readonly packingRemedy?: string;
+  readonly lengthRemedy?: string;
+}
+
+/** The two remedies a cell may supply, read once per cell. */
+interface CellRemedies {
+  readonly packing: string | undefined;
+  readonly length: string | undefined;
+}
+
+/** A packing finding's message: what is wrong, then the cell's own remedy when it supplies one, else the generic. */
+function packingMessage({
+  diagnosis,
+  generic,
+  remedy,
+}: {
+  diagnosis: string;
+  generic: string;
+  remedy: string | undefined;
+}): string {
+  if (remedy === undefined) {
+    return `${diagnosis} ${generic}`;
+  }
+  return `${diagnosis} ${remedy}.`;
 }
 
 /** Which fold rule one finding broke. Reachable from outside as `AboveFoldFinding["code"]`. */
@@ -117,23 +147,38 @@ function hasColonList({ sentence }: { sentence: string }): boolean {
 }
 
 /** Every finding in ONE sentence: a colon-introduced list, joined clauses, or simply too long. */
-function sentenceFindings({ sentence, path }: { sentence: string; path: string }): readonly AboveFoldFinding[] {
+function sentenceFindings({
+  sentence,
+  path,
+  remedies,
+}: {
+  sentence: string;
+  path: string;
+  remedies: CellRemedies;
+}): readonly AboveFoldFinding[] {
+  const remedy = remedies.packing;
   const findings: AboveFoldFinding[] = [];
   if (hasColonList({ sentence })) {
     findings.push({
       code: "colon-list",
-      message:
-        "a colon introducing a list packs several facts into one sentence. Split it into one sentence per " +
-        "fact, and move the taxonomy below the fold where it is already named in full.",
+      message: packingMessage({
+        diagnosis: "a colon introducing a list packs several facts into one sentence.",
+        generic:
+          "Split it into one sentence per fact, and move the taxonomy below the fold where it is already named in " +
+          "full.",
+        remedy,
+      }),
       path,
     });
   }
   if (sentence.includes(";")) {
     findings.push({
       code: "semicolon-clauses",
-      message:
-        "a semicolon joins two clauses that are two facts. Make them two sentences; nothing above the fold " +
-        "needs a reader to hold both halves at once.",
+      message: packingMessage({
+        diagnosis: "a semicolon joins two clauses that are two facts.",
+        generic: "Make them two sentences; nothing above the fold needs a reader to hold both halves at once.",
+        remedy,
+      }),
       path,
     });
   }
@@ -141,9 +186,11 @@ function sentenceFindings({ sentence, path }: { sentence: string; path: string }
   if (words > ABOVE_FOLD_SENTENCE_MAX_WORDS) {
     findings.push({
       code: "long-sentence",
-      message:
-        `one sentence is ${String(words)} authored-prose words (max ${String(ABOVE_FOLD_SENTENCE_MAX_WORDS)}). ` +
-        "Split it. Technical identifiers are not counted, so this is longer than it looks.",
+      message: packingMessage({
+        diagnosis: `one sentence is ${String(words)} authored-prose words (max ${String(ABOVE_FOLD_SENTENCE_MAX_WORDS)}).`,
+        generic: "Split it. Technical identifiers are not counted, so this is longer than it looks.",
+        remedy: remedies.length,
+      }),
       path,
     });
   }
@@ -151,7 +198,15 @@ function sentenceFindings({ sentence, path }: { sentence: string; path: string }
 }
 
 /** Every aside past the cap in one prose region, as at most one finding. */
-function asideFindings({ region, path }: { region: string; path: string }): readonly AboveFoldFinding[] {
+function asideFindings({
+  region,
+  path,
+  remedy,
+}: {
+  region: string;
+  path: string;
+  remedy: string | undefined;
+}): readonly AboveFoldFinding[] {
   const asides = region.match(PARENTHETICAL)?.length;
   if (asides === undefined || asides <= ABOVE_FOLD_MAX_PARENTHETICALS) {
     return [];
@@ -159,19 +214,26 @@ function asideFindings({ region, path }: { region: string; path: string }): read
   return [
     {
       code: "parentheticals",
-      message:
-        `${String(asides)} parenthetical asides (max ${String(ABOVE_FOLD_MAX_PARENTHETICALS)}). An aside above ` +
-        "the fold is a fact the sentence did not want. Promote it to its own sentence or move it below.",
+      message: packingMessage({
+        diagnosis:
+          `${String(asides)} parenthetical asides (max ${String(ABOVE_FOLD_MAX_PARENTHETICALS)}). An aside above ` +
+          "the fold is a fact the sentence did not want.",
+        generic: "Promote it to its own sentence or move it below.",
+        remedy,
+      }),
       path,
     },
   ];
 }
 
-/** Every sentence-shape finding in one cell's authored prose. */
+/** Every sentence-shape finding in one cell's authored prose, each naming the cell's own remedy when it has one. */
 function structureFindings({ cell }: { cell: AboveFoldCell }): readonly AboveFoldFinding[] {
+  const remedies: CellRemedies = { length: cell.lengthRemedy, packing: cell.packingRemedy };
   return authoredProseOf({ path: cell.path, text: cell.text }).flatMap((region) => [
-    ...sentencesOf({ text: region.text }).flatMap((sentence) => sentenceFindings({ path: region.path, sentence })),
-    ...asideFindings({ path: region.path, region: region.text }),
+    ...sentencesOf({ text: region.text }).flatMap((sentence) =>
+      sentenceFindings({ path: region.path, remedies, sentence }),
+    ),
+    ...asideFindings({ path: region.path, region: region.text, remedy: remedies.packing }),
   ]);
 }
 

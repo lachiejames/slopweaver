@@ -178,7 +178,7 @@ body](composing-a-body.md)); editing one re-renders it in layout 2, so its words
   actually look at every one there. Plain-English wayfinding beside the code that matters; never author receipts, a
   repeat of the diff, or a long narrative moved out of the description. Run `slopweaver slack voice-rules` first.
   After the diff changes, post a fresh round and resolve only the previous Slopweaver-owned round; never guess at a
-  human thread. Omission WARNS on `stack push` and `landing --author @me`, never refuses ([self-review](self-review.md)).
+  human thread. Omission over code changes is refused unless its own round stands ([self-review](self-review.md)).
 - **Every self-review comment is resolved by its author before the pull request lands**, because otherwise
   the pull request stays stuck open on comments that are not actually callouts: `enqueue` and `merge --admin`
   resolve the owner's one-voice notes just before the press ([self-review](self-review.md#every-walkthrough-is-resolved-before-the-pull-request-lands)).
