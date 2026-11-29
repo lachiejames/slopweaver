@@ -2,10 +2,12 @@
  * The transient-references gate's criterion, one class per kind of reference that only means something to one
  * installation's history or store: what each of the fifteen classes matches, which regions of a file it reads,
  * and which class wins where two would match the same characters. Pure data and pure matching;
- * `transientReferences.ts` runs it.
+ * `transientReferences.ts` runs it, and `transientReferenceSpans.ts` holds the span geometry it sorts by.
  *
  * Every pattern is a factory, since a global regular expression carries `lastIndex` between scans.
  */
+
+import { firstOfEachOverlap, overlaps, regionHolding } from "./transientReferenceSpans.js";
 
 /** Every class of transient reference, in the order a report prints them. */
 export const TRANSIENT_CLASSES = [
@@ -36,8 +38,9 @@ export type TransientClass = (typeof TRANSIENT_CLASSES)[number];
  * class whose shape a program also uses as DATA (an ISO instant, a clock time, a hex digest, a UUID) reads no
  * `string`, so a schedule is never counted; a class only prose uses (a written date, a pull request, a turn, a
  * call, a quotation) reads strings too, since a refusal or a test's name is prose a reader sees. Only the
- * installation-state identifier classes read `fixture` and `data`: a knowledge row, a store pointer or a voice turn
- * is an id into one installation's store wherever it is written, and a fixture needs a synthetic one, never a real.
+ * installation-state classes read `fixture` and `data`: a knowledge row, a store pointer, a voice turn, a chair or a
+ * cited handover run names one installation's store wherever it is written, and a fixture needs a synthetic one,
+ * never a real.
  */
 type RegionKind = "comment" | "prose" | "string" | "fixture" | "data";
 
@@ -46,7 +49,15 @@ interface ClassPattern {
   readonly regex: RegExp;
   /** `before` is the character preceding the match, `""` at the start of the file. */
   readonly keep?: (args: { text: string; before: string }) => boolean;
+  /**
+   * Whether the match is a synthetic form reserved only where a test's data is written, a fixture literal or a JSON
+   * file ({@link RESERVED_REGIONS}). In prose, a comment or a string it is counted like any other match.
+   */
+  readonly reserved?: (args: { text: string }) => boolean;
 }
+
+/** The regions a {@link ClassPattern}'s `reserved` form is allowed in: the data a test feeds in. */
+const RESERVED_REGIONS: ReadonlySet<RegionKind> = new Set<RegionKind>(["fixture", "data"]);
 
 /** One class's rule: what it matches and where. */
 interface ClassRule {
@@ -87,6 +98,15 @@ const UUID = String.raw`${HEX}{8}-${HEX}{4}-${HEX}{4}-${HEX}{4}-${HEX}{12}`;
 
 /** A lowercase slug of at least three hyphenated parts, the shape of a run's name, so `set-repo` is never one. */
 const RUN_SLUG = String.raw`[a-z0-9]+(?:-[a-z0-9]+){2,}`;
+
+/**
+ * Whether a cited handover run is one the repository reserves for fixtures and JSON: a slug whose first part is
+ * `acme`, the synthetic organisation every test names. `text` is the whole provenance phrase, and its first
+ * three-part slug is the run, since neither `handover` nor `board row` is one. Prose, a comment or a string still
+ * counts it, since nothing stops a real run being named that way.
+ */
+const isSyntheticRunSlug = ({ text }: { text: string }): boolean =>
+  new RegExp(RUN_SLUG, "u").exec(text)![0].startsWith("acme-");
 
 /**
  * Whether a knowledge row id is one the repository reserves for fixtures: twelve zeroes and a four-digit number
@@ -201,12 +221,13 @@ const CLASS_RULES: readonly ClassRule[] = [
     // A handover run or board row cited as provenance. Backticks, the word `handover` or `board row` beside the
     // name, or `handover resume`, and a slug of three parts at least, so `handover set-repo` is a verb, not one.
     name: "handover-id",
-    patterns: () => [
-      re({ source: String.raw`\x60${RUN_SLUG}\x60,? handover${RIGHT}` }),
-      re({ source: String.raw`${LEFT}(?:handover|board row) \x60${RUN_SLUG}\x60` }),
-      re({ source: String.raw`${LEFT}handover resume ${RUN_SLUG}${RIGHT}` }),
-    ],
-    reads: ["prose", "comment", "string"],
+    patterns: () =>
+      [
+        String.raw`\x60${RUN_SLUG}\x60,? handover${RIGHT}`,
+        String.raw`${LEFT}(?:handover|board row) \x60${RUN_SLUG}\x60`,
+        String.raw`${LEFT}handover resume ${RUN_SLUG}${RIGHT}`,
+      ].map((source): ClassPattern => ({ regex: re({ source }), reserved: isSyntheticRunSlug })),
+    reads: EVERY_REGION,
   },
   {
     name: "session-id",
@@ -328,6 +349,8 @@ export interface ClassMatch {
   readonly name: Exclude<TransientClass, "owner-pronoun">;
   readonly start: number;
   readonly end: number;
+  /** Whether the match is its pattern's reserved synthetic form, dropped in a fixture or JSON and counted elsewhere. */
+  readonly reserved: boolean;
 }
 
 /** A region of a file's text a class may read. */
@@ -365,48 +388,21 @@ export function dataCandidateMatches({ content }: { content: string }): readonly
 function candidatesOf({ content, rules }: { content: string; rules: readonly ClassRule[] }): readonly ClassMatch[] {
   return rules.flatMap((rule) =>
     rule.patterns().flatMap((pattern) => {
-      const { regex, keep }: ClassPattern = pattern instanceof RegExp ? { regex: pattern } : pattern;
+      const { regex, keep, reserved }: ClassPattern = pattern instanceof RegExp ? { regex: pattern } : pattern;
       return [...content.matchAll(regex)]
         .filter(
           (match) =>
             keep === undefined || keep({ before: match.index === 0 ? "" : content[match.index - 1]!, text: match[0] }),
         )
-        .map((match): ClassMatch => ({ end: match.index + match[0].length, name: rule.name, start: match.index }));
+        .map((match): ClassMatch => ({
+          end: match.index + match[0].length,
+          name: rule.name,
+          reserved: reserved?.({ text: match[0] }) === true,
+          start: match.index,
+        }));
     }),
   );
 }
-
-/** Whether two half-open spans share a character. */
-const overlaps = ({ a, b }: { a: { start: number; end: number }; b: { start: number; end: number } }): boolean =>
-  a.start < b.end && b.start < a.end;
-
-/** The region wholly containing a span, found by binary search over regions sorted by start and never overlapping. */
-function regionHolding({
-  regions,
-  span,
-}: {
-  regions: readonly TextRegion[];
-  span: { start: number; end: number };
-}): TextRegion | undefined {
-  let low = 0;
-  let high = regions.length - 1;
-  let found: TextRegion | undefined;
-  while (low <= high) {
-    const mid = Math.floor((low + high) / 2);
-    const region = regions[mid]!;
-    if (region.start <= span.start) {
-      found = region;
-      low = mid + 1;
-    } else {
-      high = mid - 1;
-    }
-  }
-  return found !== undefined && span.end <= found.end ? found : undefined;
-}
-
-/** The matches in `spans` that share no character with an earlier one, in their given order. */
-const firstOfEachOverlap = ({ spans }: { spans: readonly ClassMatch[] }): readonly ClassMatch[] =>
-  spans.filter((span, index) => !spans.slice(0, index).some((other) => overlaps({ a: span, b: other })));
 
 /**
  * Sort a file's candidates into what is COUNTED and what is DATA. Pure.
@@ -415,7 +411,8 @@ const firstOfEachOverlap = ({ spans }: { spans: readonly ClassMatch[] }): readon
  * priority, so one reference is one finding. Data: a token-class candidate in a region its class does not read (a
  * test's fixture string, a code string a comment-only class skips), touching no counted match. Data is not debt —
  * a date a test feeds to date logic stays — so it is reported beside the count, never ratcheted. A candidate in a
- * JSON or JSONL `data` region its class does not read is dropped outright, neither counted nor reported.
+ * JSON or JSONL `data` region its class does not read is dropped outright, neither counted nor reported, and so is
+ * a reserved synthetic form in a fixture or `data` region; in any other region a reserved form is counted.
  *
  * @param candidates every class's matches over the whole file, in priority order ({@link candidateMatches})
  * @param regions where the classes may read, sorted by start and never overlapping
@@ -435,6 +432,10 @@ export function classMatches({
   for (const found of candidates) {
     const region = regionHolding({ regions, span: found });
     const read = region !== undefined && reads.get(found.name)!.includes(region.kind);
+    if (found.reserved && region !== undefined && read && RESERVED_REGIONS.has(region.kind)) {
+      // A reserved synthetic form where a test's data is written: allowed, and claims nothing.
+      continue;
+    }
     if (!read && region?.kind === "data") {
       // A JSON date or digest no class reads is neither debt nor worth reporting: a data file is mostly that.
       continue;

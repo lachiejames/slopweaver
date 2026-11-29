@@ -31,6 +31,8 @@ const PROPOSAL = ["p", "6e1d0c9b8a7f5e4d"].join("-");
 const TURN = ["turn", "Q7mX2pL9vR4tK8nB3wY6z"].join("_");
 const UUID = ["5b2e9c41", "7d3a", "4f60", "9b18", "2c7e4a913d05"].join("-");
 const SLUG = ["a", "made", "up", "run"].join("-");
+/** A run slug in the reserved synthetic form, the synthetic organisation's name first. */
+const ACME_SLUG = ["acme", "made", "up", "run"].join("-");
 
 /** The parts of a counted hit a case asserts. */
 const found = ({ path, content }: { path: string; content: string }) =>
@@ -271,7 +273,7 @@ describe("the installation-state identifier classes", () => {
     );
   });
 
-  it("reads a test's fixture strings for the identifier classes alone, leaving a date and a hash as data", () => {
+  it("reads a test's fixture strings for the installation-state classes alone, leaving a date and a hash as data", () => {
     const content = `parse({ at: "31 Aug 2026", sha: "b4135f49", row: "${ROW}", turn: "${TURN}", via: "call:${UUID}" });`;
     const path = "src/__tests__/unit/x.test.ts";
 
@@ -286,7 +288,7 @@ describe("the installation-state identifier classes", () => {
     ]);
   });
 
-  it("reads JSON and JSONL for the identifier classes alone, never a pronoun, a date or a hash, nor as data", () => {
+  it("reads JSON and JSONL for the installation-state classes alone, never a pronoun, a date or a hash, nor as data", () => {
     const line = JSON.stringify({ at: "2026-09-01T00:00:00Z", by: PRONOUN, row: ROW, sha: "a254f341", via: TURN });
 
     expect(found({ content: `${line}\n${line}\n`, path: "src/__tests__/fixtures/x.jsonl" })).toStrictEqual([
@@ -298,13 +300,56 @@ describe("the installation-state identifier classes", () => {
     expect(data({ content: line, path: "site/fixtures/x.json" })).toStrictEqual([]);
   });
 
-  it("never reads a handover run in a fixture string, where a test names the run it builds", () => {
-    const content = `stage({ resume: "handover resume ${SLUG}" });`;
+  it("counts a cited handover run in a test's fixture string and in JSON, in every cited spelling", () => {
+    const fixture = `stage({ resume: "handover resume ${SLUG}", note: "the \`${SLUG}\` handover, board row \`${SLUG}\`" });`;
+    const json = JSON.stringify({ note: `see handover \`${SLUG}\``, resume: `handover resume ${SLUG}` });
 
-    expect(found({ content, path: "src/__tests__/unit/x.test.ts" })).toStrictEqual([]);
-    expect(found({ content, path: "src/x.ts" })).toStrictEqual([
+    expect(found({ content: fixture, path: "src/__tests__/unit/x.test.ts" })).toStrictEqual([
+      { kind: "handover-id", match: `handover resume ${SLUG}` },
+      { kind: "handover-id", match: `\`${SLUG}\` handover` },
+      { kind: "handover-id", match: `board row \`${SLUG}\`` },
+    ]);
+    expect(found({ content: json, path: "src/__tests__/fixtures/x.json" })).toStrictEqual([
+      { kind: "handover-id", match: `handover \`${SLUG}\`` },
       { kind: "handover-id", match: `handover resume ${SLUG}` },
     ]);
+  });
+
+  it("still counts a run slug opening acme- in prose, a comment and a string, as main does", () => {
+    const resume = `handover resume ${ACME_SLUG}`;
+
+    expect(found({ content: resume, path: "docs/a.md" })).toStrictEqual([{ kind: "handover-id", match: resume }]);
+    expect(found({ content: `// ${resume}\nconst why = "${resume}";`, path: "src/x.ts" })).toStrictEqual([
+      { kind: "handover-id", match: resume },
+      { kind: "handover-id", match: resume },
+    ]);
+  });
+
+  it("allows a run slug opening acme- in a fixture string and in JSON alone, in every cited spelling", () => {
+    const cited = `the \`${ACME_SLUG}\` handover; board row \`${ACME_SLUG}\`; handover resume ${ACME_SLUG}`;
+
+    expect(found({ content: `stage({ note: "${cited}" });`, path: "src/__tests__/unit/x.test.ts" })).toStrictEqual([]);
+    expect(found({ content: JSON.stringify({ note: cited }), path: "src/__tests__/fixtures/x.json" })).toStrictEqual(
+      [],
+    );
+  });
+
+  it("still counts another class's real id inside a reserved run slug, so acme- hides nothing else", () => {
+    const content = "handover resume acme-handoff-12-rerun";
+
+    expect(found({ content, path: "docs/a.md" })).toStrictEqual([{ kind: "chair-counter", match: "handoff-12" }]);
+    expect(found({ content: JSON.stringify({ note: content }), path: "src/__tests__/fixtures/x.json" })).toStrictEqual([
+      { kind: "chair-counter", match: "handoff-12" },
+    ]);
+  });
+
+  it("leaves a bare run slug under a key unread, in a fixture string and in JSON", () => {
+    const fixture = `seat({ slug: "${SLUG}", run: "${SLUG}" });`;
+
+    expect(found({ content: fixture, path: "src/__tests__/unit/x.test.ts" })).toStrictEqual([]);
+    expect(
+      found({ content: JSON.stringify({ registeredRun: SLUG, slug: SLUG }), path: "src/__tests__/fixtures/x.json" }),
+    ).toStrictEqual([]);
   });
 
   it("counts an install's pointer in a committed bump manifest's reason like any other JSON", () => {

@@ -36,8 +36,8 @@ A narrow run is never the push bar — `yarn validate` runs the lot. There is no
   **transient-references ratchet** (`transientReferences.ts`), holding every reference only one installation's history
   or store gives meaning — a dated ruling, a commit, PR, turn, call or session id, a time of day, an attributed quote, a
   masculine pronoun for the owner, a knowledge row, a store pointer, a voice turn, a cited handover run — to a per-file,
-  per-class debt list, test or code data reported apart, the four state-id ones reading fixtures and JSON too, bar their
-  reserved synthetic forms; the **hand-rolled-`Result` ban** that machine-enforces `error-handling.md`'s categorical
+  per-class debt list, test or code data reported apart, the four state-id ones and a cited handover run reading fixtures
+  and JSON too, bar their reserved synthetic forms (a run's is `acme-…`, in a fixture or JSON only); the **hand-rolled-`Result` ban** that machine-enforces `error-handling.md`'s categorical
   rule — a union type discriminating on a literal `ok` is a `Result` written by hand, and a plain
   `ok: boolean` success flag is not (`handRolledResult.ts` states the criterion and both deliberate exclusions); the
   **error-shape-threshold** (`errorShapeThreshold.ts`) that machine-enforces the other side of
