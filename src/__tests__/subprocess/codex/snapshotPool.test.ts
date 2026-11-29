@@ -334,6 +334,35 @@ describe("acquirePooledSnapshot", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
     expect(git({ args: ["rev-parse", "HEAD"], dir: second.path }).trim()).toBe(second.commit);
   });
 
+  it("replaces a slot whose marker vanished, rebuilding its tree at the same index under one registration", () => {
+    const repoRoot = seededRepo();
+    const poolParent = ownDir({ prefix: "slopweaver-pool-" });
+    const first = lease({ poolParent, repoRoot });
+    first.release();
+    rmSync(join(dirname(first.path), "state.free"));
+    writeFileSync(join(first.path, "debris.txt"), "from the markerless slot\n");
+    expect(listWorktrees({ repoRoot }).map((worktree) => worktree.path)).toEqual([
+      realpathSync(repoRoot),
+      realpathSync(first.path),
+    ]);
+
+    const second = lease({ poolParent, repoRoot });
+
+    expect(second.path).toBe(first.path);
+    expect(markersOf({ snapshot: second })).toHaveLength(1);
+    expect(markersOf({ snapshot: second })[0]!).toMatch(/^state\.busy\.\d+\.[0-9a-f]{12}\.[0-9a-f-]{36}$/);
+    expect(existsSync(join(second.path, "debris.txt"))).toBe(false);
+    expect(git({ args: ["status", "--porcelain", "--ignored"], dir: second.path })).toBe("");
+    expect(git({ args: ["rev-parse", "HEAD"], dir: second.path }).trim()).toBe(second.commit);
+    expect(second.contentTree).toBe(captureContentTree({ repoRoot })._unsafeUnwrap());
+    const registered = git({ args: ["worktree", "list", "--porcelain"], dir: repoRoot })
+      .split("\n")
+      .filter((line) => line === `worktree ${realpathSync(second.path)}`);
+    expect(registered).toHaveLength(1);
+    expect(listWorktrees({ repoRoot }).map((worktree) => worktree.path)).toEqual([realpathSync(repoRoot)]);
+    expect(readdirSync(dirname(dirname(second.path))).filter((entry) => entry.startsWith(".trash-"))).toEqual([]);
+  });
+
   it("gives two live leases two slots, and a released one back to the next caller", () => {
     const repoRoot = seededRepo();
     const poolParent = ownDir({ prefix: "slopweaver-pool-" });

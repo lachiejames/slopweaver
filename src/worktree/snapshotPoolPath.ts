@@ -33,7 +33,7 @@ export const SNAPSHOT_POOL_SLOTS = 8;
 /** The pool-level file naming the full common git dir, so a truncated-hash collision cannot share slots. */
 export const SNAPSHOT_POOL_IDENTITY_FILE = "common-dir";
 
-/** Every slot marker's prefix: `state.free`, or `state.busy.<pid>.<uuid>`. */
+/** Every slot marker's prefix: `state.free`, or `state.busy.<pid>.<start>.<uuid>`. */
 export const SNAPSHOT_SLOT_MARKER_PREFIX = "state.";
 
 /**
