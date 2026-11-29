@@ -8,9 +8,10 @@ import { describe, expect, it } from "vitest";
 import { APP_SUPPORT } from "../../../../../../cli/commands/desktop/installProcess.js";
 import { installHeld } from "../../../../../../cli/commands/desktop/installRun.js";
 import { takeStage } from "../../../../../../cli/commands/desktop/installStage.js";
+import { DesktopInstallErrors } from "../../../../../../desktop/errors.js";
 import { BUNDLE_ID, INSTALLED_BUNDLE } from "../../../../../../desktop/installPlan.js";
 import { stagedBundle, stagePaths } from "../../../../../../desktop/stagedBuild.js";
-import { unwrap } from "../../../../../../lib/result.js";
+import { unwrap, unwrapErr } from "../../../../../../lib/result.js";
 import {
   applications,
   EXPORTED,
@@ -99,6 +100,21 @@ describe("installHeld with a prebuilt build", () => {
     expect(mac.lines).toContain(`building: ${EXPORTED}`);
     expect(applications({ mac })).toEqual([`${INSTALLED_BUNDLE} new`]);
     expect(under({ mac, root: `${APP_SUPPORT}/staged` })).toEqual([READY_BUNDLE]);
+  });
+
+  it("puts a claimed build back in the stage when a call starts before the quit, and quits nothing", async () => {
+    const mac = macWith({ folders: [[INSTALLED_BUNDLE, "old", 1]] });
+    mac.running.set(29179, INSTALLED_BUNDLE);
+    stageBuild({ mac, sha: HEAD_SHA, tag: "new" });
+    const done = await installHeld({
+      home: "/home",
+      seams: fakeSeams({ behaviour: { callDuringCopy: true, launch: "runs" }, mac }),
+    });
+    expect(unwrapErr(done)).toEqual(DesktopInstallErrors.callLive({ calls: 1, staged: "461e873ed" }));
+    expect(mac.running.get(29179)).toBe(INSTALLED_BUNDLE);
+    expect(applications({ mac })).toEqual([`${INSTALLED_BUNDLE} old`]);
+    expect(under({ mac, root: `${APP_SUPPORT}/staged` })).toEqual([READY_BUNDLE]);
+    expect(mac.folders.get(READY_BUNDLE)!.tag).toBe("new");
   });
 
   it("checks the build it claimed, not the one the stage held before, when another takes its place", async () => {

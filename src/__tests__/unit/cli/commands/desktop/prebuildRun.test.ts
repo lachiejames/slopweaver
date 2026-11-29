@@ -266,9 +266,10 @@ describe("prebuildHeld", () => {
       arrange: (fake) => {
         fake.folders.add(`${PATHS.root}/building-3`);
         fake.folders.add(`${PATHS.root}/claimed-4`);
+        fake.folders.add(`${PATHS.root}/replaced-5`);
       },
     });
-    expect([...mac.folders].filter((path) => /building-3|claimed-4/.test(path))).toEqual([]);
+    expect([...mac.folders].filter((path) => /building-3|claimed-4|replaced-5/.test(path))).toEqual([]);
   });
 
   it("discards the build and the older ready one when HEAD moved while it ran", () => {

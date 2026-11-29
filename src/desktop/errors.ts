@@ -39,14 +39,26 @@ export type DesktopInstallError =
 
 /** Build a {@link DesktopInstallError}. */
 export const DesktopInstallErrors = {
-  callLive: ({ calls }: { calls: number }): DesktopInstallError => ({
-    calls,
-    code: "CALL_LIVE",
-    message:
-      `${calls === 1 ? "a voice call is" : `${String(calls)} voice calls are`} live, and installing quits the app, ` +
-      "which ends it — the app the call runs in was left running; run the install once the call has ended, and it " +
-      "puts right anything this run left part way",
-  }),
+  /** `staged` is the short sha of a signed build this run kept in the stage, else `undefined`. */
+  callLive: ({ calls, staged }: { calls: number; staged: string | undefined }): DesktopInstallError => {
+    const live = `${calls === 1 ? "a voice call is" : `${String(calls)} voice calls are`} live, and installing quits the app, `;
+    if (staged !== undefined) {
+      return {
+        calls,
+        code: "CALL_LIVE",
+        message:
+          `${live}which ends it — the app the call runs in was left running; the signed build of ${staged} is kept ` +
+          "staged, so the next Update, pressed once the call has ended, installs it without building again",
+      };
+    }
+    return {
+      calls,
+      code: "CALL_LIVE",
+      message:
+        `${live}which ends it — the app the call runs in was left running; run the install once the call has ended, ` +
+        "and it puts right anything this run left part way",
+    };
+  },
   stampMissing: ({ path, detail }: { path: string; detail: string }): DesktopInstallError => ({
     code: "STAMP_MISSING",
     message:

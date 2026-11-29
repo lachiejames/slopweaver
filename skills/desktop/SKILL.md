@@ -15,7 +15,9 @@ still does (`src/cmux/outsideEnv.ts`). Report each line it printed.
 
 - **Never during a voice call.** The install quits the app, and a call in it with the app, so `CALL_LIVE` refuses
   it while a call holds a console lease (`talk calls` lists them): at the start, touching nothing, and again at
-  every quit, so a call the owner starts mid-install keeps its app and the next install puts right what this one left. A shell fix that landed
+  every quit, so a call the owner starts mid-install keeps its app and the next install puts right what this one left.
+  A clean signed build that quit refuses is kept in the stage (a dirty one is deleted), so the next Update the owner
+  presses installs it through the stage's checks without building; nothing installs on hang-up. A shell fix that landed
   mid-call is a hand step through the chair for after the call, never an install over it.
 - **Every build is stamped with its commit**, and the sidebar's ONE update line reads it beside the page's build:
   "Update available" with every change either is missing in one list (the owner's asks first, read in the fold's

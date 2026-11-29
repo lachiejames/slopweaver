@@ -60,6 +60,8 @@ export interface Behaviour {
   readonly dirtyShell?: boolean;
   /** A voice call starts while the build runs, writing its console lease. */
   readonly callDuringBuild?: boolean;
+  /** A voice call starts while the build is copied beside the install, after any claim and before the quit. */
+  readonly callDuringCopy?: boolean;
   /** The owner reopens the app and starts a call while the swapped build registers. */
   readonly callAfterSwap?: boolean;
   /** A call starts in another copy of the app as the new build is opened. */

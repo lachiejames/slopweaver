@@ -184,6 +184,9 @@ function hookedProgram({
     if (behaviour.launchedDuringCopy === true) {
       mac.running.set(501, INSTALLED_BUNDLE);
     }
+    if (behaviour.callDuringCopy === true) {
+      writeLease({ mac, untilMs: NOW_MS + 30_000 });
+    }
     return ok("");
   }
   if (call.command === LSREGISTER) {

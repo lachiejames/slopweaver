@@ -23,6 +23,8 @@ export interface StagePaths {
   readonly claimed: string;
   /** The background half's record of its last run. */
   readonly log: string;
+  /** A ready build set aside while a build a call refused takes its place, put back if that move fails. */
+  readonly replaced: string;
   /** The commit's own `desktop/`, exported for the build to compile, so nothing the checkout does reaches it. */
   readonly source: string;
 }
@@ -41,6 +43,7 @@ export function stagePaths({ appSupport, nonce }: { appSupport: string; nonce: s
     claimed: join(root, `claimed-${nonce}`),
     log: join(root, "prebuild.log"),
     ready: join(root, "ready"),
+    replaced: join(root, `replaced-${nonce}`),
     root,
     source: join(root, `source-${nonce}`),
   };

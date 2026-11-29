@@ -83,7 +83,8 @@ export const DESKTOP_INSTALL_USAGE =
   "  microphone, System Audio Recording and Screen Recording grants across rebuilds (and clears them when the\n" +
   "  signature changed). Refuses a build missing its System Audio Recording helper.\n" +
   "  Stamps the build with the commit it was made from, which the console's sidebar compares with\n" +
-  "  origin/main. Refuses while a voice call is live, because installing ends it.\n" +
+  "  origin/main. Refuses while a voice call is live, because installing ends it; a clean signed build a call\n" +
+  "  refuses at the quit is kept in staged/ready for the next install, never installed without one.\n" +
   "  Installs the build `desktop prebuild` staged instead of building when it is exactly a clean HEAD,\n" +
   "  signed and verifying, and waits for a prebuild still running rather than building beside it.\n" +
   "  Quits any running copy first, replaces the old install (kept until\n" +

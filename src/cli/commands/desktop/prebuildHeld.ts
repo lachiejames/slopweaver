@@ -78,7 +78,8 @@ function clearLeftovers({ seams, paths }: { seams: InstallSeams; paths: StagePat
     return;
   }
   for (const name of seams.names({ path: paths.root })) {
-    if (name.startsWith("building-") || name.startsWith("claimed-") || name.startsWith("source-")) {
+    const leftover = ["building-", "claimed-", "replaced-", "source-"].some((prefix) => name.startsWith(prefix));
+    if (leftover) {
       seams.remove({ path: join(paths.root, name) });
     }
   }
