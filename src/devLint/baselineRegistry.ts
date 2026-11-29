@@ -165,7 +165,6 @@ export const BASELINE_POLICY_FILES: readonly string[] = [
   "src/codex/baselineBumpWitnessRun.ts",
   "src/codex/branchEvidenceRoots.ts",
   "src/codex/bumpRecordStore.ts",
-  "src/codex/committedBumpManifests.ts",
   "src/codex/ledgerUnion.ts",
   "src/codex/originBinding.ts",
   "src/codex/orphanedEvidence.ts",
@@ -180,12 +179,12 @@ export const BASELINE_POLICY_FILES: readonly string[] = [
 export const POLICY_ENTRY = "policy";
 
 /**
- * Where bump manifests are COMMITTED, beside the records in the state home (`src/codex/bumpRecordStore.ts`). A
- * landing CLI that predates the home reads a declaration only here, so a pull request may still add one, and the
- * current landing verbs read it too (`src/codex/committedBumpManifests.ts`). The stray check passes over a file
- * here a change adds, leaves byte-identical or deletes, and refuses one of main's it rewrites.
+ * Where bump manifests were committed before records moved to the state home (`src/codex/bumpRecordStore.ts`),
+ * which is the only place a landing reads one now. A file here declares nothing: the comparison passes over one of
+ * main's left byte-identical or deleted, and refuses any a change adds, renames or rewrites, a record turned into
+ * a tree included (`./baselineComparison.ts`).
  */
-export const COMMITTED_BUMP_DIR = ".baselines/bumps/";
+const COMMITTED_BUMP_DIR = ".baselines/bumps/";
 
 /**
  * Whether a path sits where bump records used to be committed. Pure.

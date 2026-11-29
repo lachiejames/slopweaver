@@ -46,7 +46,6 @@ import { measureLanding } from "./baselineBumpLanding.js";
 import { placeRecords } from "./baselineBumpPlacement.js";
 import { type UnwitnessedManifest, unwitnessedManifests } from "./baselineBumpWitness.js";
 import { type BumpRecord, readBumpRecords } from "./bumpRecordStore.js";
-import { committedBumpManifests, landingBumpRecords } from "./committedBumpManifests.js";
 import { reviewBaseRefs } from "./diffCarry.js";
 import { commitDiffsNow } from "./diffsNow.js";
 import type { PullRequestHead } from "./landingGate.js";
@@ -150,11 +149,6 @@ export async function readBaselineBumpWitness({
     return measured;
   }
   const { candidate, comparison, root } = measured;
-  // measureLanding refused any manifest the change adds, so this lists none; a listing git refuses still refuses.
-  const committed = committedBumpManifests({ base: baseSha, candidate, root });
-  if (committed.isErr()) {
-    return refused({ detail: `could not read the pull request's bump manifests: ${committed.error.message}` });
-  }
   if (comparison.loosened.length === 0) {
     return { kind: "clear" };
   }
@@ -169,7 +163,7 @@ export async function readBaselineBumpWitness({
     comparison,
     head,
     home,
-    records: landingBumpRecords({ committed: committed.value, stored: stored.value }),
+    records: stored.value,
     root,
     scan: scan.value,
     supersessions,

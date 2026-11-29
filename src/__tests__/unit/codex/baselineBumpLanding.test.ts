@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { unwrap } from "#lib/result.js";
 import { RECORD_FILENAME } from "../../../codex/artifactStore.js";
 import { measureLanding } from "../../../codex/baselineBumpLanding.js";
+import { placeRecords } from "../../../codex/baselineBumpPlacement.js";
 import { readBaselineBumpWitness } from "../../../codex/baselineBumpWitnessRun.js";
 import { bumpRecordPath, writeBumpRecord } from "../../../codex/bumpRecordStore.js";
 import { commitDiffsNow } from "../../../codex/diffsNow.js";
@@ -50,7 +51,14 @@ let base = "";
 let raised = "";
 let committed = "";
 let addedOnly = "";
+let holding = "";
+let renamedOnly = "";
 let manifest: BumpManifest;
+
+/** A manifest main already holds under `.baselines/bumps/`, history from before records moved to the home. */
+const held = manifestAgainst({ base: "f".repeat(40) });
+const heldPath = `.baselines/bumps/${held.digest}.json`;
+const renamedPath = ".baselines/bumps/notes.json";
 
 /** A fresh empty directory, removed after the file. */
 function scratch(): string {
@@ -89,6 +97,11 @@ beforeAll(() => {
   git("checkout", "-q", "--detach", base);
   put({ path: `.baselines/bumps/${"0".repeat(64)}.json`, text: "{}\n" });
   addedOnly = commit({ message: "no rise, only a file added under the bump directory" });
+  git("checkout", "-q", "--detach", base);
+  put({ path: heldPath, text: `${JSON.stringify(held, null, 2)}\n` });
+  holding = commit({ message: "main, holding one manifest committed before records moved to the home" });
+  git("mv", heldPath, renamedPath);
+  renamedOnly = commit({ message: "no rise, main's manifest renamed inside the bump directory" });
 }, REAL_GIT_TIMEOUT_MS);
 
 afterAll(() => {
@@ -283,6 +296,127 @@ describe("readBaselineBumpWitness reads records from the state home only", { tim
       ],
       kind: "refused",
     });
+  });
+
+  it("refuses a change that renames one of main's manifests inside .baselines/bumps/, naming where it came from", async () => {
+    const verdict = await readBaselineBumpWitness({
+      cwd: root,
+      head: { baseSha: holding, branch: "feature", headSha: renamedOnly, repository: "acme/widget" },
+      home: scratch(),
+      supersessions: memorySupersessionPort(),
+    });
+
+    expect(verdict).toEqual({
+      details: [
+        "the baselines could not be compared against the base: " +
+          BaselineComparisonErrors.bumpDirectoryWrite({
+            path: renamedPath,
+            write: { from: heldPath, kind: "renamed" },
+          }).message,
+      ],
+      kind: "refused",
+    });
+  });
+});
+
+/**
+ * A repository whose `.baselines/` tree object at one commit is gone, so `git ls-tree` cannot list it while
+ * both commits, and the merge landing would build, still resolve. The merge never reads that tree: its base is
+ * the merge base, so it takes the head's root tree whole.
+ *
+ * @param tornSide which commit's `.baselines/` tree to remove — the base's (which the head keeps unchanged) or
+ *   the head's own (a raise, so a different tree)
+ * @returns the checkout and both commits
+ */
+function tornBaselines({ tornSide }: { tornSide: "base" | "head" }): { cwd: string; base: string; head: string } {
+  const cwd = scratch();
+  const git = (...args: readonly string[]): string => gitInTemp({ args, cwd });
+  const put = ({ path, text }: { path: string; text: string }): void => {
+    mkdirSync(dirname(join(cwd, path)), { recursive: true });
+    writeFileSync(join(cwd, path), text);
+  };
+  git("init", "--initial-branch=main", ".");
+  git("config", "user.email", "fixture@example.invalid");
+  git("config", "user.name", "Fixture");
+  git("remote", "add", "origin", "https://github.com/acme/widget.git");
+  put({ path: SIZE, text: JSON.stringify({ exempt: [], offenders: [] }) });
+  put({ path: "tools/gen.ts", text: "export {};\n" });
+  git("add", ".");
+  git("commit", "-q", "-m", "base");
+  const baseSha = git("rev-parse", "HEAD");
+  if (tornSide === "head") {
+    put({ path: SIZE, text: JSON.stringify({ exempt: [], offenders: [{ codeLines: 319, path: "tools/gen.ts" }] }) });
+  } else {
+    put({ path: "tools/gen.ts", text: "export const changed = true;\n" });
+  }
+  git("add", ".");
+  git("commit", "-q", "-m", "head");
+  const headSha = git("rev-parse", "HEAD");
+  const tree = git("rev-parse", `${tornSide === "head" ? headSha : baseSha}:.baselines`);
+  rmSync(join(cwd, ".git", "objects", tree.slice(0, 2), tree.slice(2)));
+  return { base: baseSha, cwd, head: headSha };
+}
+
+describe("readBaselineBumpWitness refuses when a .baselines/ listing cannot be read", () => {
+  it("refuses when the base's listing will not read, naming the base", { timeout: REAL_GIT_TIMEOUT_MS }, async () => {
+    const torn = tornBaselines({ tornSide: "base" });
+
+    const verdict = await readBaselineBumpWitness({
+      cwd: torn.cwd,
+      head: { baseSha: torn.base, branch: "feature", headSha: torn.head, repository: "acme/widget" },
+      home: scratch(),
+      supersessions: memorySupersessionPort(),
+    });
+
+    expect(verdict).toEqual({
+      details: [
+        "the baselines could not be compared against the base: " +
+          BaselineComparisonErrors.unreadable({ path: `${torn.base}:.baselines/` }).message,
+      ],
+      kind: "refused",
+    });
+  });
+
+  it("refuses when the landing merge's listing will not read", { timeout: REAL_GIT_TIMEOUT_MS }, async () => {
+    const torn = tornBaselines({ tornSide: "head" });
+
+    const verdict = await readBaselineBumpWitness({
+      cwd: torn.cwd,
+      head: { baseSha: torn.base, branch: "feature", headSha: torn.head, repository: "acme/widget" },
+      home: scratch(),
+      supersessions: memorySupersessionPort(),
+    });
+
+    expect(verdict).toEqual({
+      details: [
+        expect.stringMatching(
+          /^the baselines could not be compared against the base: [0-9a-f]{40}:\.baselines\/ exists and could not be read$/u,
+        ),
+      ],
+      kind: "refused",
+    });
+  });
+});
+
+describe("placeRecords", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
+  it("places a home record declared against main's own commit, with nothing making it ineligible", () => {
+    const record = { manifest, path: homePath({ manifest }) };
+
+    expect(
+      placeRecords({ applicable: [record], baseSha: base, candidate: raised, changedPaths: new Set(), root }),
+    ).toEqual({ kind: "placed", records: [{ ineligible: [], record }] });
+  });
+
+  it("drops a home record whose base commit this checkout does not hold, as inert history", () => {
+    expect(
+      placeRecords({
+        applicable: [{ manifest: held, path: homePath({ manifest: held }) }],
+        baseSha: base,
+        candidate: raised,
+        changedPaths: new Set(),
+        root,
+      }),
+    ).toEqual({ kind: "placed", records: [] });
   });
 });
 
