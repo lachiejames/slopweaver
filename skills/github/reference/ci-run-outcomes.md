@@ -29,8 +29,9 @@ read that found none and an ABSENT `failedJobs` is a run whose jobs could not be
 - **Every attempt is read.** Jobs come through `readAllAttemptJobRows` (`src/live/github/runJobAttempts.ts`),
   every attempt and page, because a "re-run failed jobs" attempt holds only what it re-ran. Each job is read at
   the latest attempt that ran it, so a leg that failed and then passed on a re-run is not listed as failed.
-- **`jobs unreadable` claims nothing**: that run's jobs page could not be read, or a job row carried no name
-  and could itself have been the failure. It never means nothing failed.
+- **`jobs unreadable` claims nothing**: that run's jobs page could not be read, a job row carried no name and
+  could itself have been the failure, or a job carried no conclusion (still running, or malformed). It never
+  means nothing failed.
 - **Only COMPLETED runs are listed**, so a commit whose run is still going is absent rather than green;
   `github checks` reads a live one.
 - **`build` reads red whenever any leg does**, because its one step requires every leg to succeed. Read the
