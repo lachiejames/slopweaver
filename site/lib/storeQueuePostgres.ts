@@ -17,19 +17,10 @@ import {
   STORE_QUEUE_CHANNEL,
   STORE_QUEUE_HEARTBEAT_MS,
   type StoreQueueEvent,
-  type StoreQueueSelectionError,
   selectStoreQueueUrl,
 } from "./storeQueueCore";
-import { type StoreQueueWatchError, watchStoreQueue } from "./storeQueueWatch";
-
-/** The store-url secret exists but could not be read. */
-export interface StoreSecretUnreadableError {
-  readonly code: "STORE_SECRET_UNREADABLE";
-  readonly message: string;
-}
-
-/** Why the console's store listener ended other than by the broker's abort. */
-export type ConsoleStoreQueueError = StoreQueueSelectionError | StoreQueueWatchError | StoreSecretUnreadableError;
+import { type ConsoleStoreQueueError, StoreSecretErrors, type StoreSecretUnreadableError } from "./storeQueueFailure";
+import { watchStoreQueue } from "./storeQueueWatch";
 
 /** How long the driver may take to connect before the attempt counts as failed, in seconds. */
 const CONNECT_TIMEOUT_S = 30;
@@ -45,10 +36,7 @@ function readStoreUrlSecret({ path }: { path: string }): Result<string | undefin
     if (cause instanceof Error && "code" in cause && cause.code === "ENOENT") {
       return ok(undefined);
     }
-    return err({
-      code: "STORE_SECRET_UNREADABLE",
-      message: `secrets/store-url could not be read: ${cause instanceof Error ? cause.message : String(cause)}`,
-    });
+    return err(StoreSecretErrors.unreadable({ cause }));
   }
 }
 

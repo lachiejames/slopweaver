@@ -207,26 +207,81 @@ describe("eventRefreshDelayMs", () => {
 });
 
 describe("liveChangesNotice", () => {
+  const triggersMissing = { message: "the store lacks 21 notify trigger(s); run `slopweaver store push`" };
+
   it("says nothing while connecting, or while every signal is up", () => {
-    expect(liveChangesNotice({ health: QUEUE_CHANGE_HEALTH_DOWN, settled: false })).toBeUndefined();
-    expect(liveChangesNotice({ health: ALL_UP, settled: true })).toBeUndefined();
+    expect(
+      liveChangesNotice({ health: QUEUE_CHANGE_HEALTH_DOWN, settled: false, storeFailure: undefined }),
+    ).toBeUndefined();
+    expect(liveChangesNotice({ health: ALL_UP, settled: true, storeFailure: undefined })).toBeUndefined();
   });
 
   it("says the stream is gone", () => {
-    expect(liveChangesNotice({ health: QUEUE_CHANGE_HEALTH_DOWN, settled: true })).toBe(
+    expect(liveChangesNotice({ health: QUEUE_CHANGE_HEALTH_DOWN, settled: true, storeFailure: undefined })).toBe(
       "live updates off: no change stream, so every register is back on its old poll",
     );
   });
 
   it("names the one signal down", () => {
-    expect(liveChangesNotice({ health: { files: true, store: false, transport: true }, settled: true })).toBe(
-      "live updates partly off: the store listener is down, so those registers are back on their old poll",
-    );
+    expect(
+      liveChangesNotice({
+        health: { files: true, store: false, transport: true },
+        settled: true,
+        storeFailure: undefined,
+      }),
+    ).toBe("live updates partly off: the store listener is down, so those registers are back on their old poll");
   });
 
   it("names both signals down", () => {
-    expect(liveChangesNotice({ health: { files: false, store: false, transport: true }, settled: true })).toBe(
+    expect(
+      liveChangesNotice({
+        health: { files: false, store: false, transport: true },
+        settled: true,
+        storeFailure: undefined,
+      }),
+    ).toBe(
       "live updates partly off: the file watch and the store listener are down, so those registers are back on their old poll",
+    );
+  });
+
+  it("says why the store listener is down, and what to run, when the server gave a reason", () => {
+    expect(
+      liveChangesNotice({
+        health: { files: true, store: false, transport: true },
+        settled: true,
+        storeFailure: triggersMissing,
+      }),
+    ).toBe(
+      "live updates partly off: the store listener (the store lacks 21 notify trigger(s); run `slopweaver store push`) is down, so those registers are back on their old poll",
+    );
+  });
+
+  it("keeps the store reason beside the store listener when the file watch is down too", () => {
+    expect(
+      liveChangesNotice({
+        health: { files: false, store: false, transport: true },
+        settled: true,
+        storeFailure: triggersMissing,
+      }),
+    ).toBe(
+      "live updates partly off: the file watch and the store listener (the store lacks 21 notify trigger(s); run `slopweaver store push`) are down, so those registers are back on their old poll",
+    );
+  });
+
+  it("never shows a store reason once the store is up", () => {
+    expect(liveChangesNotice({ health: ALL_UP, settled: true, storeFailure: triggersMissing })).toBeUndefined();
+    expect(
+      liveChangesNotice({
+        health: { files: false, store: true, transport: true },
+        settled: true,
+        storeFailure: triggersMissing,
+      }),
+    ).toBe("live updates partly off: the file watch is down, so those registers are back on their old poll");
+  });
+
+  it("shows no store reason while the whole stream is gone", () => {
+    expect(liveChangesNotice({ health: QUEUE_CHANGE_HEALTH_DOWN, settled: true, storeFailure: triggersMissing })).toBe(
+      "live updates off: no change stream, so every register is back on its old poll",
     );
   });
 });

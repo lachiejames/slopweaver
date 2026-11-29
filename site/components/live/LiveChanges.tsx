@@ -21,7 +21,12 @@
  */
 import { type ReactElement, useEffect, useSyncExternalStore } from "react";
 
-import { LIVE_CHANGE_EVENT_KINDS, type LiveChangeEvent, liveChangeEventOf } from "../../lib/liveChangeWire";
+import {
+  LIVE_CHANGE_EVENT_KINDS,
+  type LiveChangeEvent,
+  liveChangeEventOf,
+  readyOfView,
+} from "../../lib/liveChangeWire";
 import {
   eventRefreshDelayMs,
   liveChangesNotice,
@@ -30,6 +35,7 @@ import {
   type QueueChangeHealth,
   type QueueLiveSlug,
 } from "../../lib/queueLiveChanges";
+import type { StoreListenerFailure } from "../../lib/storeQueueFailure";
 import { liveQuietHeld } from "./useLive";
 import { refreshSubscribedLive, setLiveChangeHealth } from "./useLiveChangeHealth";
 
@@ -52,9 +58,11 @@ interface ChangeView {
    * first connection, and a page that never connects still says so.
    */
   readonly settled: boolean;
+  /** Why the store listener is down, as the last `ready` said; replaced by every `ready`, cleared when deaf. */
+  readonly storeFailure: StoreListenerFailure | undefined;
 }
 
-let view: ChangeView = { settled: false, health: QUEUE_CHANGE_HEALTH_DOWN };
+let view: ChangeView = { settled: false, health: QUEUE_CHANGE_HEALTH_DOWN, storeFailure: undefined };
 const viewListeners = new Set<() => void>();
 
 /** Publish a new view to the hook and to every channel's poll. */
@@ -104,8 +112,8 @@ const LOST = "lost";
  * and re-reads every register when it hears again (`hear`).
  */
 function deafen(): void {
-  if (view.health.transport || view.health.files || view.health.store) {
-    setView({ next: { health: QUEUE_CHANGE_HEALTH_DOWN, settled: view.settled } });
+  if (view.health.transport || view.health.files || view.health.store || view.storeFailure !== undefined) {
+    setView({ next: { health: QUEUE_CHANGE_HEALTH_DOWN, settled: view.settled, storeFailure: undefined } });
   }
 }
 
@@ -154,9 +162,15 @@ function hear({ event }: { event: LiveChangeEvent }): void {
   heardAtMs = performance.now();
   const wasDeaf = view.settled && !view.health.transport;
   if (event.kind === "ready") {
-    setView({ next: { settled: true, health: { files: event.files, store: event.store, transport: true } } });
+    setView({
+      next: {
+        health: { files: event.files, store: event.store, transport: true },
+        settled: true,
+        storeFailure: event.storeFailure,
+      },
+    });
   } else if (!view.health.transport) {
-    setView({ next: { settled: true, health: { ...view.health, transport: true } } });
+    setView({ next: { health: { ...view.health, transport: true }, settled: true, storeFailure: undefined } });
   }
   if (wasDeaf) {
     // Deaf for a while: a change made then was never heard, so every register is owed one read.
@@ -179,7 +193,7 @@ function hear({ event }: { event: LiveChangeEvent }): void {
 function watchdog(): void {
   const silent = performance.now() - heardAtMs > SILENCE_MS;
   if (silent && (view.health.transport || !view.settled)) {
-    setView({ next: { health: QUEUE_CHANGE_HEALTH_DOWN, settled: true } });
+    setView({ next: { health: QUEUE_CHANGE_HEALTH_DOWN, settled: true, storeFailure: undefined } });
   }
 }
 
@@ -266,8 +280,8 @@ async function holdStream({
  * @returns the notice, or nothing while every signal is up
  */
 export function LiveChangesNotice(): ReactElement | null {
-  const { health, settled } = useLiveChangeView();
-  const words = liveChangesNotice({ health, settled });
+  const { health, settled, storeFailure } = useLiveChangeView();
+  const words = liveChangesNotice({ health, settled, storeFailure });
   if (words === undefined) {
     return null;
   }
@@ -295,7 +309,9 @@ export function LiveChanges(): null {
         if (message.data === HELLO) {
           // A tab just opened: the holder tells it which signals are up, which it would otherwise not hear until one moved.
           if (leading && view.health.transport) {
-            relay.postMessage({ files: view.health.files, kind: "ready", store: view.health.store });
+            relay.postMessage(
+              readyOfView({ files: view.health.files, store: view.health.store, storeFailure: view.storeFailure }),
+            );
           }
           return;
         }
