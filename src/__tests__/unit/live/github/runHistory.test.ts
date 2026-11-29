@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { err, ok, unwrap, unwrapErr } from "../../../../lib/result.js";
 import {
   breachesBar,
+  failedJobNames,
   percentileSeconds,
   rankJobsByWall,
   readRunHistory,
@@ -246,6 +247,39 @@ describe("breachesBar", () => {
   });
 });
 
+describe("failedJobNames", () => {
+  const timing = (over: Partial<JobTiming>): JobTiming => ({
+    conclusion: "success",
+    dependencyBlocked: false,
+    name: "lint",
+    queueSeconds: 1,
+    runId: 1,
+    skipped: false,
+    steps: [],
+    totalSeconds: 2,
+    wallSeconds: 1,
+    ...over,
+  });
+
+  it("names every unsuccessful conclusion in order and leaves success, skipped, neutral and unknown out", () => {
+    const timings = [
+      timing({ conclusion: "failure", name: "a" }),
+      timing({ conclusion: "success", name: "b" }),
+      timing({ conclusion: "timed_out", name: "c" }),
+      timing({ conclusion: "skipped", name: "d", skipped: true }),
+      timing({ conclusion: "cancelled", name: "e" }),
+      timing({ conclusion: "neutral", name: "f" }),
+      timing({ conclusion: undefined, name: "g" }),
+      timing({ conclusion: "action_required", name: "h" }),
+    ];
+    expect(failedJobNames({ timings })).toEqual(["a", "c", "e", "h"]);
+  });
+
+  it("answers an empty list for an empty run", () => {
+    expect(failedJobNames({ timings: [] })).toEqual([]);
+  });
+});
+
 describe("readRunHistory", () => {
   const address = { owner: "octo-self", repo: "slopweaver" };
   const selection = { branch: "main", event: "push", runs: 2, workflow: "ci.yml" };
@@ -266,6 +300,57 @@ describe("readRunHistory", () => {
     expect(document.jobs[0]!.runs).toBe(2);
     expect(document.readAtIso).toBe("2026-09-20T00:00:00.000Z");
     expect(document.residue).toEqual([]);
+  });
+
+  it("names each run's failed jobs beside its commit, conclusion and id", async () => {
+    const read = await readRunHistory({
+      ...address,
+      ...selection,
+      fetchJobs: async ({ runId }) =>
+        runId === 2
+          ? ok({ data: { jobs: [JOB_ROW, { ...JOB_ROW, conclusion: "failure", name: "desktop-e2e" }] } })
+          : ok({ data: { jobs: [JOB_ROW] } }),
+      fetchRuns: async () =>
+        ok({
+          data: {
+            workflow_runs: [
+              { ...RUN_ROW, conclusion: "failure", head_sha: "feedface00", id: 2, run_number: 102 },
+              RUN_ROW,
+            ],
+          },
+        }),
+      nowIso,
+    });
+    const runs = unwrap(read).runs;
+    expect(runs.map((run) => [run.id, run.headSha, run.conclusion, run.failedJobs])).toEqual([
+      [2, "feedface00", "failure", ["desktop-e2e"]],
+      [1, "a1b2c3d4e5f6a7b8", "success", []],
+    ]);
+  });
+
+  it("voids a run's failed-jobs claim when a job row was dropped, keeping its readable timings", async () => {
+    const read = await readRunHistory({
+      ...address,
+      ...selection,
+      fetchJobs: async () => ok({ data: { jobs: [JOB_ROW, { conclusion: "failure" }] } }),
+      fetchRuns: async () => ok({ data: { workflow_runs: [RUN_ROW] } }),
+      nowIso,
+    });
+    const document = unwrap(read);
+    expect(document.runs.map((run) => run.failedJobs)).toEqual([undefined]);
+    expect(document.jobs.map((job) => [job.name, job.runs])).toEqual([["lint", 1]]);
+    expect(document.residue).toEqual(["run 101 (a1b2c3d4): 1 job row(s) carried no name"]);
+  });
+
+  it("keeps a failed run's own conclusion when no job reads unsuccessful, inventing no failed job", async () => {
+    const read = await readRunHistory({
+      ...address,
+      ...selection,
+      fetchJobs: async () => ok({ data: { jobs: [JOB_ROW] } }),
+      fetchRuns: async () => ok({ data: { workflow_runs: [{ ...RUN_ROW, conclusion: "failure" }] } }),
+      nowIso,
+    });
+    expect(unwrap(read).runs.map((run) => [run.conclusion, run.failedJobs])).toEqual([["failure", []]]);
   });
 
   it("caps the window at the run count asked for", async () => {
@@ -292,6 +377,7 @@ describe("readRunHistory", () => {
       nowIso,
     });
     const document = unwrap(read);
+    expect(document.runs.map((run) => run.failedJobs)).toEqual([[], undefined]);
     expect(document.jobs[0]!.runs).toBe(1);
     expect(document.residue.length).toBe(1);
     expect(document.residue[0]!).toContain("403 forbidden");

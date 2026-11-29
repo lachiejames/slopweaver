@@ -46,6 +46,7 @@ function documentOf({ residue }: { residue: readonly string[] }): RunHistoryDocu
         conclusion: "success",
         createdAtIso: "2026-09-19T10:00:00Z",
         event: "push",
+        failedJobs: [],
         headSha: "a1b2c3d4",
         id: 1,
         runNumber: 101,
@@ -96,6 +97,44 @@ describe("renderRunHistoryText", () => {
 
   it("prints no residue heading when there is none", () => {
     expect(renderRunHistoryText({ document: documentOf({ residue: [] }) })).not.toContain("residue:");
+  });
+});
+
+describe("the per-run section", () => {
+  function runsDocument(): RunHistoryDocument {
+    const base = documentOf({ residue: [] });
+    const run = base.runs[0]!;
+    return {
+      ...base,
+      runs: [
+        { ...run, conclusion: "failure", failedJobs: ["desktop-e2e", "build"], headSha: "23df75bfe2", id: 606606 },
+        { ...run, failedJobs: [], headSha: "f76ec23aca", id: 599599, runNumber: 99 },
+        { ...run, conclusion: "failure", failedJobs: undefined, headSha: "0badc0de99", id: 598598, runNumber: 98 },
+        { ...run, conclusion: "cancelled", failedJobs: [], headSha: "cafebabe11", id: 597597, runNumber: 97 },
+        { ...run, conclusion: "action_required", failedJobs: ["lint"], headSha: "deadbeef22", id: 5, runNumber: 96 },
+      ],
+    };
+  }
+
+  it("prints each run's number, commit, conclusion, run id and failed jobs, aligned, newest first", () => {
+    const text = renderRunHistoryText({ document: runsDocument() });
+    const section = text.slice(text.indexOf("runs (newest first):")).split("\n");
+    expect(section).toEqual([
+      "runs (newest first):",
+      "      #  commit    conclusion       run id        failed jobs",
+      "    101  23df75bf  failure          606606        desktop-e2e, build",
+      "     99  f76ec23a  success          599599        none",
+      "     98  0badc0de  failure          598598        jobs unreadable",
+      "     97  cafebabe  cancelled        597597        none",
+      "     96  deadbeef  action_required  5             lint",
+    ]);
+  });
+
+  it("carries failed jobs into the JSON, omitting an unreadable run's rather than writing an empty list", () => {
+    const parsed: unknown = JSON.parse(renderRunHistoryJson({ document: runsDocument() }));
+    const runs = (parsed as { runs: readonly Record<string, unknown>[] }).runs;
+    expect(runs.map((run) => run["failedJobs"])).toEqual([["desktop-e2e", "build"], [], undefined, [], ["lint"]]);
+    expect(Object.keys(runs[2]!)).not.toContain("failedJobs");
   });
 });
 

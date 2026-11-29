@@ -15,6 +15,9 @@ slopweaver github checks --number <n> --log          # from a pull request — n
 slopweaver github run-log 35502228255 --job lint     # from a run id, e.g. out of an Actions URL
 ```
 
+A commit with no pull request, a push to `main`, gets its run id and failed jobs from
+`github ci-runs --branch main --event push` ([did this commit pass CI](ci-run-outcomes.md)).
+
 `checks --log` is the one to reach for from a pull request: a failed check's `detailsUrl` already names its
 Actions run AND its job, so nothing is searched for. It reads every FAILED check, groups them by run (one
 head can carry two runs after a re-run) and prints one report per group. `run-log` is the same read reached

@@ -3,7 +3,8 @@
  * ratchet — the same seam and the same reason as `./githubStackUsage.ts`.
  *
  * They belong together rather than merely fitting together. `checks` reports one pull request's STATE and
- * never a duration; `ci-runs` times a window of runs; `ci-timing` times every job of ONE run, the one it runs
+ * never a duration; `ci-runs` times a window of runs and names each run's commit, conclusion, run id and failed
+ * jobs; `ci-timing` times every job of ONE run, the one it runs
  * in; `run-log` prints what a red leg actually said. None of the timing verbs has an opinion — CI timing is
  * reported, not red. That ladder — state, measurement, evidence — is one story, and the rule that a seat
  * reads CI rather than re-running a lane locally is why every rung of it exists.
@@ -90,7 +91,8 @@ export const githubCiManifest: Readonly<Record<string, VerbManifestEntry>> = {
       parseRejectIsIoFree: true,
       summary:
         "Time every CI job over a window of workflow runs — wall and queue apart, ranked slowest-first, " +
-        "the measurement `checks` cannot make because it reports state and never duration",
+        "the measurement `checks` cannot make because it reports state and never duration — and name each " +
+        "run's commit, conclusion, run id and failed jobs",
       usage: githubCiRunsUsage(),
     },
   }),

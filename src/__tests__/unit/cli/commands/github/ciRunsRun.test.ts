@@ -34,6 +34,7 @@ function documentOf(): RunHistoryDocument {
         conclusion: "success",
         createdAtIso: "2026-09-19T10:00:00Z",
         event: "push",
+        failedJobs: [],
         headSha: "a1b2c3d4",
         id: 1,
         runNumber: 101,
@@ -77,6 +78,7 @@ describe("runGithubCiRuns", () => {
     expect(out.length).toBe(1);
     expect(out[0]!).toContain("octo-self/slopweaver · ci.yml · main · event push");
     expect(out[0]!).toContain("lint");
+    expect(out[0]!).toContain("    101  a1b2c3d4  success          1             none");
   });
 
   it("emits one JSON document under --json", async () => {
