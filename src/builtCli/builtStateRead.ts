@@ -9,7 +9,7 @@
 import { existsSync } from "node:fs";
 
 import type { BuiltState } from "./builtState.js";
-import { type RebuildWaitOutcome, waitForFreshBuild } from "./consoleRebuildWait.js";
+import { CONSOLE_REBUILD_WAIT_MS, type RebuildWaitOutcome, waitForFreshBuild } from "./consoleRebuildWait.js";
 import { pinnedToJudgedRoot, productionWaitSeams } from "./invocationGuard.js";
 import { scanSourceStamps } from "./sourceScan.js";
 import { parseBuildManifest, type SourceStamp, stalenessOf } from "./staleness.js";
@@ -46,7 +46,8 @@ export function readBuiltState({ builtRoot }: { builtRoot: string }): BuiltState
 }
 
 /**
- * Wait for a fresh build of the checkout a stale manifest names, bounded exactly as a console child's wait is.
+ * Wait for a fresh build of the checkout a stale manifest names, for the whole cap a console child with no caller
+ * bound waits: this parent has no console kill to fit inside.
  *
  * @param builtRoot the built tree's directory, absolute
  * @param judgedText the stale manifest's text, as {@link readBuiltState} read it
@@ -62,5 +63,6 @@ export async function waitForBuiltTree({
   return waitForFreshBuild({
     judgedText,
     seams: pinnedToJudgedRoot({ judgedText, seams: productionWaitSeams({ builtRoot }) }),
+    waitMs: CONSOLE_REBUILD_WAIT_MS,
   });
 }

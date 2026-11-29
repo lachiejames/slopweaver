@@ -54,10 +54,20 @@ export const CLI_DIR_VAR = "SLOPWEAVER_CLI_DIR";
  * It selects WAITING, never stale execution. MEASURED: a pull to the main checkout left its built CLI
  * stale until the post-merge `dev build` finished, and in that window every child refused with `[stale-build]` —
  * the root layout's organisation read included, so every console page drew "Organisation required" until the owner
- * reloaded. A marked child that meets that shape waits up to 30 s for the fresh build and restarts on it; past that,
- * it refuses as before. `SLOPWEAVER_ALLOW_STALE_BUILD` is not set here and never will be.
+ * reloaded. A marked child that meets that shape waits for the fresh build and restarts on it — for no longer than
+ * {@link CONSOLE_CHILD_BOUND_VAR} leaves it — and past that it refuses as before. `SLOPWEAVER_ALLOW_STALE_BUILD` is not
+ * set here and never will be.
  */
 export const CONSOLE_CHILD_VAR = "SLOPWEAVER_CONSOLE_CHILD";
+
+/**
+ * The child's own bound, in whole milliseconds: the `timeoutMs` `./spawnVerb.ts` kills it at. `src/builtCli/
+ * consoleRebuildWait.ts` reads it as `CONSOLE_CHILD_BOUND_ENV` and waits for a rebuild only inside it, less a reserve,
+ * so a wait is never killed before it can pay off. Restated for the reason {@link LAUNCHER_QUIET_VAR} is, and pinned
+ * by the same test. MEASURED before it existed: the page read's 20 s bound killed a 30 s wait every time, and the
+ * page said the store was not running.
+ */
+export const CONSOLE_CHILD_BOUND_VAR = "SLOPWEAVER_CONSOLE_CHILD_BOUND_MS";
 
 /**
  * The launcher's one-shot marker, `src/lib/launcherEnv.ts`'s `LAUNCHER_NO_TSX_WRAPPER_VAR`, restated for the reason
@@ -91,27 +101,33 @@ export const LAUNCHER_NO_TSX_WRAPPER_VAR = "SLOPWEAVER_LAUNCHER_NO_TSX_WRAPPER";
  * @param env the environment to copy; never mutated
  * @param root the serving checkout — the directory holding the `bin/slopweaver` about to be launched
  * It also starts the source in the launched pid itself ({@link LAUNCHER_NO_TSX_WRAPPER_VAR}), so a child killed at its
- * bound is the verb and not a wrapper over it.
+ * bound is the verb and not a wrapper over it, and it hands the child that bound ({@link CONSOLE_CHILD_BOUND_VAR}), so
+ * a rebuild wait fits inside it.
  *
  * @param env the environment to copy; never mutated
  * @param root the serving checkout — the directory holding the `bin/slopweaver` about to be launched
- * @returns the copy, quiet, pinned and marked
+ * @param boundMs the timeout the child is killed at, written as whole milliseconds over any value inherited
+ * @returns the copy, quiet, pinned, marked and bounded
  */
 export function consoleChildEnv<E extends Readonly<Record<string, string | undefined>>>({
   env,
   root,
+  boundMs,
 }: {
   env: E;
   root: string;
+  boundMs: number;
 }): E & {
   readonly [LAUNCHER_QUIET_VAR]: string;
   readonly [CLI_DIR_VAR]: string;
   readonly [CONSOLE_CHILD_VAR]: string;
+  readonly [CONSOLE_CHILD_BOUND_VAR]: string;
   readonly [LAUNCHER_NO_TSX_WRAPPER_VAR]: string;
 } {
   return {
     ...withQuietLauncher({ env }),
     [CLI_DIR_VAR]: root,
+    [CONSOLE_CHILD_BOUND_VAR]: String(Math.max(0, Math.floor(boundMs))),
     [CONSOLE_CHILD_VAR]: "1",
     [LAUNCHER_NO_TSX_WRAPPER_VAR]: "1",
   };

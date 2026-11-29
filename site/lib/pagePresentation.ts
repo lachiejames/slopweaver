@@ -7,12 +7,14 @@
  * The verb prints that document whether it exits 0, 3 or 1, so the decoder reads stdout from either arm of the
  * outcome, and believes a kind only with its own exit. A child that never finished, printed anything else, or printed a
  * kind under another exit, is a store that could not say — never a page that is not there, because nothing established
- * that it is not.
+ * that it is not. The one exception is a child that failed while waiting on a rebuild of the built CLI
+ * (`./consoleRebuild.ts`): nothing asked the store at all, so that is a CLI being rebuilt, and said so.
  *
  * Pure: the route runs the verb (`./spawnVerb.ts`) and hands its outcome here.
  */
 import { z } from "zod";
 
+import { unresolvedConsoleRebuild } from "./consoleRebuild";
 import type { SpawnOutcome } from "./spawnVerb";
 
 /** The verb line, as a failure names it. */
@@ -37,7 +39,9 @@ export type PresentationRead =
       readonly files: ReadonlyMap<string, PresentedFile>;
     }
   | { readonly kind: "not-found" }
-  | { readonly kind: "store-unreadable"; readonly why: string };
+  | { readonly kind: "store-unreadable"; readonly why: string }
+  /** The verb never reached the store: its child was killed or refused while the built CLI was being rebuilt. */
+  | { readonly kind: "cli-rebuilding"; readonly why: string };
 
 const SHA256 = /^[0-9a-f]{64}$/u;
 
@@ -84,9 +88,12 @@ export function pagePresentationArgv({ slug }: { slug: string }): readonly strin
  *
  * @param outcome the verb's run
  * @param slug the slug asked for; a document about another is refused
- * @returns the page's files, its absence, or why the store could not say
+ * @returns the page's files, its absence, why the store could not say, or that the CLI was being rebuilt
  */
 export function presentationOf({ outcome, slug }: { outcome: SpawnOutcome; slug: string }): PresentationRead {
+  if (!outcome.ok && unresolvedConsoleRebuild({ stderr: outcome.err })) {
+    return { kind: "cli-rebuilding", why: outcome.notMeasured };
+  }
   if (!outcome.ok && outcome.exitCode === undefined) {
     return { kind: "store-unreadable", why: `${PAGE_PRESENTATION_TITLE} did not finish` };
   }

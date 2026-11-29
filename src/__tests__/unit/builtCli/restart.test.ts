@@ -26,16 +26,30 @@ describe("restartArgv", () => {
 });
 
 describe("restartEnv", () => {
-  it("closes the console marker by emptying it, and keeps everything else, the stale-build hatch included", () => {
+  it("closes the console marker and its bound by emptying both, and keeps everything else, the hatch included", () => {
     expect(
       restartEnv({
-        env: { PATH: "/usr/bin", SLOPWEAVER_ALLOW_STALE_BUILD: "1", SLOPWEAVER_CONSOLE_CHILD: "1" },
+        env: {
+          PATH: "/usr/bin",
+          SLOPWEAVER_ALLOW_STALE_BUILD: "1",
+          SLOPWEAVER_CONSOLE_CHILD: "1",
+          SLOPWEAVER_CONSOLE_CHILD_BOUND_MS: "20000",
+        },
       }),
-    ).toEqual({ PATH: "/usr/bin", SLOPWEAVER_ALLOW_STALE_BUILD: "1", SLOPWEAVER_CONSOLE_CHILD: "" });
+    ).toEqual({
+      PATH: "/usr/bin",
+      SLOPWEAVER_ALLOW_STALE_BUILD: "1",
+      SLOPWEAVER_CONSOLE_CHILD: "",
+      SLOPWEAVER_CONSOLE_CHILD_BOUND_MS: "",
+    });
   });
 
-  it("closes a marker that was never set, so nothing downstream can fill one in", () => {
-    expect(restartEnv({ env: { PATH: "/usr/bin" } })).toEqual({ PATH: "/usr/bin", SLOPWEAVER_CONSOLE_CHILD: "" });
+  it("closes a marker and bound that were never set, so nothing downstream can fill one in", () => {
+    expect(restartEnv({ env: { PATH: "/usr/bin" } })).toEqual({
+      PATH: "/usr/bin",
+      SLOPWEAVER_CONSOLE_CHILD: "",
+      SLOPWEAVER_CONSOLE_CHILD_BOUND_MS: "",
+    });
   });
 
   it("copies rather than mutating the environment it was handed", () => {

@@ -143,7 +143,9 @@ missing is the partial answer a reader cannot see.
 The console asks through `slopweaver page read <slug> --presentation --json` (`src/cli/commands/page/readRun.ts`),
 because it cannot import `src/`. It prints the page's files, each signed, or `not-found`, or `store-unreadable`, so
 `/api/page/<slug>/<file…>` (`site/lib/localPageServe.ts`) answers 404 only for a page or file the store does not
-hold, and 503 when the store could not say. A file is served only when its bytes hash to its row's digest.
+hold, and 503 when the store could not say. A read killed or refused while the console's built CLI was being
+rebuilt is its own 503, saying so and asking for a reload, never blamed on the store (`site/lib/consoleRebuild.ts`;
+[built CLI](../toolchain/built-cli-and-worktrees.md)). A file is served only when its bytes hash to its row's digest.
 
 - **A page open asks the store afresh**, so a republished page is what is shown. Each file the page then loads
   reuses that answer until a minute before its addresses expire (`site/lib/pageStoreSource.ts`), so a page with

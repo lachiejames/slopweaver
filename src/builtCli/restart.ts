@@ -14,7 +14,7 @@
  */
 import { existsSync } from "node:fs";
 
-import { CONSOLE_CHILD_ENV } from "./consoleRebuildWait.js";
+import { CONSOLE_CHILD_BOUND_ENV, CONSOLE_CHILD_ENV } from "./consoleRebuildWait.js";
 
 /**
  * The new image's argv: the same Node, the same Node flags, the same entrypoint and verb.
@@ -37,7 +37,8 @@ export function restartArgv({
 }
 
 /**
- * The new image's environment: this one, with the console marker present but EMPTY, which reads as closed.
+ * The new image's environment: this one, with the console marker present but EMPTY, which reads as closed, and the
+ * caller's bound emptied with it, so the two travel together or not at all.
  *
  * Emptied rather than deleted because a deleted variable can come back: Node's `--env-file`, kept in the execArgv the
  * restart preserves, fills in a variable the environment lacks but never overrides one it carries
@@ -47,7 +48,7 @@ export function restartArgv({
  * @returns the copy
  */
 export function restartEnv({ env }: { env: NodeJS.ProcessEnv }): NodeJS.ProcessEnv {
-  return { ...env, [CONSOLE_CHILD_ENV]: "" };
+  return { ...env, [CONSOLE_CHILD_BOUND_ENV]: "", [CONSOLE_CHILD_ENV]: "" };
 }
 
 /**

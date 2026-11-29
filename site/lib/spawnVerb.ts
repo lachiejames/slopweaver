@@ -24,10 +24,13 @@
  *
  * **And marked as a console child**, so a built CLI a pull has just made stale waits for the rebuild and restarts on
  * it rather than refusing — the window that drew "Organisation required" over every console page
- * (`src/builtCli/consoleRebuildWait.ts`). The marker selects waiting, never stale execution.
+ * (`src/builtCli/consoleRebuildWait.ts`). The marker selects waiting, never stale execution. The child is handed its
+ * own `timeoutMs` beside it, so that wait ends inside the bound it is killed at, and a child killed or refused while
+ * waiting is named as the rebuild it was (`./consoleRebuild.ts`), never as the verb's own failure.
  */
 import { spawn } from "node:child_process";
 
+import { unresolvedConsoleRebuild } from "./consoleRebuild";
 import { consoleChildEnv } from "./launcherQuiet";
 import { slopweaverBin } from "./slopweaverBin";
 
@@ -125,7 +128,7 @@ export async function spawnVerb({
   return new Promise<SpawnOutcome>((resolve) => {
     const child = spawn(resolved.bin, [...argv], {
       ...(atCheckoutRoot ? { cwd: resolved.root } : {}),
-      env: consoleChildEnv({ env: process.env, root: resolved.root }),
+      env: consoleChildEnv({ boundMs: timeoutMs, env: process.env, root: resolved.root }),
       stdio: "pipe",
     });
     // A child that exits before reading closes the pipe under the write; the exit code is the answer then,
@@ -159,7 +162,7 @@ export async function spawnVerb({
       tookMs: Date.now() - startedAt,
     });
     const timedOut = (): SpawnOutcome =>
-      stated({ exitCode: undefined, reason: `${title} did not answer within ${String(timeoutMs / 1000)}s` });
+      stated({ exitCode: undefined, reason: spawnTimeoutReason({ err, timeoutMs, title }) });
     // Killed at the bound, the child may already have written what it had to say into the pipe without this side
     // having read it yet. Its `close` comes after its stdout has drained, so the outcome waits for that — capped,
     // because a pipe a grandchild inherited need never close — and a report finished before the kill is in `out`.
@@ -205,6 +208,31 @@ export async function spawnVerb({
       finish({ err, ok: true, out, tookMs: Date.now() - startedAt });
     });
   });
+}
+
+/**
+ * The sentence a child killed at its bound is reported by: that it did not answer in time, or — when its stderr shows
+ * it was still waiting on a rebuild of the built CLI — that it was killed waiting on that rebuild.
+ *
+ * @param title the verb line the sentence opens with
+ * @param timeoutMs the bound it was killed at
+ * @param err everything the child wrote to stderr before the kill
+ * @returns one sentence naming why it did not answer
+ */
+export function spawnTimeoutReason({
+  title,
+  timeoutMs,
+  err,
+}: {
+  title: string;
+  timeoutMs: number;
+  err: string;
+}): string {
+  const within = `within ${String(timeoutMs / 1000)}s`;
+  if (unresolvedConsoleRebuild({ stderr: err })) {
+    return `${title} did not answer ${within}: it was still waiting for the console's built CLI to be rebuilt`;
+  }
+  return `${title} did not answer ${within}`;
 }
 
 /**

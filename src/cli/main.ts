@@ -203,6 +203,8 @@ async function productionGuard({ argv }: { argv: readonly string[] }): Promise<I
     builtRoot,
     env: process.env,
     fromSource: runsFromSource({ moduleUrl: import.meta.url }),
+    // Node counts this from its own start, so a console child spends its caller's bound from there.
+    processElapsedMs: performance.now(),
     sourceLaunch: productionSourceLaunch,
     waitSeams: productionWaitSeams({ builtRoot }),
   });

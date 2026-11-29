@@ -361,8 +361,8 @@ stop_recorded() {
 
 # A dev console over a STALE built CLI, refused before anything is served or reused. MEASURED: every page of a
 # worktree's dev console took about 30 s (`GET /queue 200 in 31.2s (… application-code: 30.9s)`) and drew
-# "Organisation required", because each page's organisation read is a console child that waits out
-# `CONSOLE_REBUILD_WAIT_MS` for a rebuild nothing in a worktree starts (`src/builtCli/servingCheckout.ts`). The check
+# "Organisation required", because each page's organisation read is a console child that waits, inside its own
+# bound, for a rebuild nothing in a worktree starts (`src/builtCli/servingCheckout.ts`). The check
 # runs from SOURCE: `bin/slopweaver`'s own guard refuses before any verb could judge the build it guards. Its one
 # `docs-site:` line names `slopweaver dev build`; it never builds, since a build beside a test lap is a load decision.
 check_serving_cli() {

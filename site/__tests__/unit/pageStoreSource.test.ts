@@ -74,7 +74,7 @@ describe("keptPresentation", () => {
     expect(asked).toEqual(["alpha", "alpha"]);
   });
 
-  it("never keeps an absence or a store that could not say", async () => {
+  it("never keeps an absence, a store that could not say, or a CLI being rebuilt", async () => {
     const missing = source({ answer: { kind: "not-found" } });
     await missing.presentation({ fresh: false, slug: "alpha" });
     await missing.presentation({ fresh: false, slug: "alpha" });
@@ -83,6 +83,10 @@ describe("keptPresentation", () => {
     await stopped.presentation({ fresh: false, slug: "alpha" });
     await stopped.presentation({ fresh: false, slug: "alpha" });
     expect(stopped.asked).toEqual(["alpha", "alpha"]);
+    const rebuilding = source({ answer: { kind: "cli-rebuilding", why: "killed waiting" } });
+    await rebuilding.presentation({ fresh: false, slug: "alpha" });
+    await rebuilding.presentation({ fresh: false, slug: "alpha" });
+    expect(rebuilding.asked).toEqual(["alpha", "alpha"]);
   });
 });
 

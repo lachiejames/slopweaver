@@ -157,7 +157,7 @@ describe("docsSiteStart.entry.ts — the check the script runs, from source", ()
       3,
       "stale\n",
       `docs-site: refusing to serve or walk the console from ${checkout}: its built CLI is stale (src/a.ts is 21 ` +
-        "bytes, 20 at build time), so every console page would wait 30s for a rebuild nothing here starts — run " +
+        "bytes, 20 at build time), so every console page would wait out a rebuild nothing here starts — run " +
         "`slopweaver dev build` in that checkout\n",
     ]);
   });
@@ -174,7 +174,7 @@ describe("docsSiteStart.entry.ts — the check the script runs, from source", ()
       "stale\n",
       `docs-site: refusing to serve or walk the console from ${checkout}: its built CLI is stale (` +
         String.raw`"src/line\nbreak.ts"` +
-        " is new since the build), so every console page would wait 30s for a rebuild nothing here starts — run " +
+        " is new since the build), so every console page would wait out a rebuild nothing here starts — run " +
         "`slopweaver dev build` in that checkout\n",
     ]);
   });

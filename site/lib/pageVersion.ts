@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 
 import type { PresentationRead } from "./pagePresentation";
 
-/** What the store says of one page's version: the digest, that it is gone, or that the store could not say. */
+/** What the store says of one page's version: the digest, that it is gone, or that it could not be asked or say. */
 export type PageVersion =
   | { readonly kind: "version"; readonly version: string }
   | { readonly kind: "not-found" }
@@ -27,7 +27,7 @@ export function pageVersionOf({ read }: { read: PresentationRead }): PageVersion
   if (read.kind === "not-found") {
     return { kind: "not-found" };
   }
-  if (read.kind === "store-unreadable") {
+  if (read.kind === "store-unreadable" || read.kind === "cli-rebuilding") {
     return { kind: "unknown", why: read.why };
   }
   // Sorted, so the digest is the page's and never the order the store happened to list its files in.

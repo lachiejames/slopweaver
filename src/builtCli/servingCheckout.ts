@@ -5,7 +5,8 @@
  * MEASURED: a worktree's dev console answered every page in about 30 s and drew "Organisation required".
  * Its server log read `GET /queue 200 in 31.2s (next.js: 226ms, application-code: 30.9s)`. Every console page's root
  * layout reads `org show --json` as a console child (`site/lib/placementOrganisationLive.ts`), and against a stale
- * `dist-cli` that child waits `CONSOLE_REBUILD_WAIT_MS` for a rebuild (`./consoleRebuildWait.ts`). On main the
+ * `dist-cli` that child waits for a rebuild, up to `CONSOLE_REBUILD_WAIT_MS` and never past its caller's own bound
+ * (`./consoleRebuildWait.ts`). On main the
  * post-merge hook starts that rebuild; in a worktree whose head moved under a rebase nothing does, so every page waits
  * out the bound and then refuses. Repro in a built worktree: `touch src/cli/index.ts`, then
  * `SLOPWEAVER_CONSOLE_CHILD=1 SLOPWEAVER_CLI_DIR=$PWD ./bin/slopweaver org show --json` takes 30 s and exits 1.
@@ -43,7 +44,7 @@ export const ServingCheckoutErrors = {
     evidence,
     message:
       `refusing to serve or walk the console from ${checkout}: its built CLI is stale (${evidence}), so every ` +
-      "console page would wait 30s for a rebuild nothing here starts — run `slopweaver dev build` in that checkout",
+      "console page would wait out a rebuild nothing here starts — run `slopweaver dev build` in that checkout",
   }),
 } as const;
 
