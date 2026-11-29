@@ -27,7 +27,7 @@ import type { HandStep } from "../../../hand/step.js";
 import { readOpenHandSteps } from "../../../hand/store.js";
 import { parseIsoMs } from "../../../lib/date.js";
 import { err, ok } from "../../../lib/result.js";
-import { holdFiredPassLock } from "../../../monitor/firedPassLock.js";
+import type { DeferredEvidenceHolder } from "../../../monitor/deferredEvidence.js";
 import { keptDownRaiser } from "../../../monitor/kindAnswerGate.js";
 import { kindAnswerOffer } from "../../../monitor/noteAnswers.js";
 import { type NoteRaiser, type PassOutcome, runMonitorPass } from "../../../monitor/pass.js";
@@ -41,6 +41,7 @@ import { flag, type HandDeps, reportReconciled, resolvedHomeOf } from "../hand/d
 import { recordKindPressesAndCheckStores } from "../hand/kindPresses.js";
 import { runHandPush } from "../hand/push.js";
 
+import { underFiredPassLock } from "./checkFiredLock.js";
 import { withFiredStages } from "./checkFiredStages.js";
 import { reportPass } from "./checkReport.js";
 import { CHECK_USAGE, parseMonitorCheckArgs, VERB_ARG_OFFSET } from "./core.js";
@@ -179,32 +180,27 @@ async function checkPass({ rest, deps }: { rest: readonly string[]; deps: Monito
   const push = values["push"] === true;
   const fire = values["fire"] === true || push;
   if (!fire) {
-    return passBody({ deps, fire, home, push, scope, stillHeld: () => true, values });
+    return passBody({ deps, evidenceHolder: undefined, fire, home, push, scope, stillHeld: () => true, values });
   }
-  // A fired pass holds the home's one fired-pass lock from its Done reconciliation to its last settle, so two
-  // producers firing at once never both read "no card open" and post the same fault twice (`firedPassLock.ts`).
-  const held = await holdFiredPassLock({ home, now: deps.hand.now, wait: waitMs });
-  if (held.isErr()) {
-    deps.writeDiagnostic(`monitor check: ${held.error}`);
-    return EXIT_ERROR;
-  }
-  try {
-    return await passBody({ deps, fire, home, push, scope, stillHeld: held.value.stillHeld, values });
-  } finally {
-    held.value.release();
-  }
-}
-
-/** Wait on the machine clock — the fired-pass lock's backoff. */
-async function waitMs({ ms }: { ms: number }): Promise<void> {
-  await new Promise((resolve) => {
-    setTimeout(resolve, ms);
+  // A fired pass holds the home's one fired-pass lock around the whole body, so two producers firing at once never
+  // both read "no card open" and post the same fault twice, and runs its deferred evidence only after the release
+  // (`./checkFiredLock.ts`).
+  return underFiredPassLock({
+    body: ({ evidenceHolder, stillHeld }) =>
+      passBody({ deps, evidenceHolder, fire, home, push, scope, stillHeld, values }),
+    home,
+    now: deps.hand.now,
+    writeDiagnostic: deps.writeDiagnostic,
   });
 }
 
-/** One parsed pass: its Done reconciliation when fired, the open cards, the pass, and its report. */
+/**
+ * One parsed pass: its Done reconciliation when fired, the open cards, the pass, and its report. With an evidence
+ * holder the sources' deferred evidence comes back in it unrun; without one it runs inside the pass.
+ */
 async function passBody({
   deps,
+  evidenceHolder,
   fire,
   home,
   push,
@@ -213,6 +209,7 @@ async function passBody({
   values,
 }: {
   deps: MonitorDeps;
+  evidenceHolder: DeferredEvidenceHolder | undefined;
   fire: boolean;
   home: string;
   push: boolean;
@@ -237,6 +234,7 @@ async function passBody({
     }) > 0;
   const { outcome, stageFaulted } = await firedOrRehearsed({
     deps,
+    evidenceHolder,
     fire,
     home,
     open: steps,
@@ -301,6 +299,7 @@ function openCards({
  */
 async function firedOrRehearsed({
   deps,
+  evidenceHolder,
   fire,
   home,
   open,
@@ -310,6 +309,7 @@ async function firedOrRehearsed({
   values,
 }: {
   deps: MonitorDeps;
+  evidenceHolder: DeferredEvidenceHolder | undefined;
   fire: boolean;
   home: string;
   open: readonly HandStep[];
@@ -325,6 +325,7 @@ async function firedOrRehearsed({
   const raiseNote = keptDownRaiser({ home, raiseNote: rawRaiser });
   const passed = await runMonitorPass({
     consoleBase: deps.hand.consoleBase(),
+    evidenceHolder,
     fire,
     inputs: passInputs({ deps, home, scope, values }),
     nowIso,
