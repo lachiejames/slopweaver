@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { HandStepErrors } from "../../../hand/errors.js";
 import { postingRefusal } from "../../../hand/posting.js";
 import { buildHandStep, type HandStep, type HandStepDraft } from "../../../hand/step.js";
-import { typedInstruction } from "../../../hand/typedInstruction.js";
+import { dictatedPhrase, typedInstruction } from "../../../hand/typedInstruction.js";
 import { unwrap } from "../../../lib/result.js";
 
 const DRAFT: HandStepDraft = {
@@ -87,5 +87,27 @@ describe("typedInstruction", () => {
     const dictated = step({ what: 'Type "fix the usage reader" to the supervisor, so the plan works again' });
     expect(postingRefusal({ step: dictated })).toEqual(typedInstruction({ step: dictated }));
     expect(postingRefusal({ step: step() })).toBe(undefined);
+  });
+});
+
+describe("dictatedPhrase", () => {
+  it("names the phrase in each quote shape the rule refuses, as the text spells it", () => {
+    expect(
+      [
+        'Type "fix the usage reader" to the supervisor',
+        "the supervisor chat — say “repair the plans register” there",
+        "Open the chat and type ‘fix the usage reader’, so it works",
+      ].map((text) => dictatedPhrase({ text })),
+    ).toEqual(['Type "fix the usage reader"', "say “repair the plans register”", "type ‘fix the usage reader’"]);
+  });
+
+  it("finds nothing in a code to type, a button, or a label quoted after a question", () => {
+    expect(
+      [
+        "Type the code mailed to owner@acme.example into the sign-in prompt, so the token mints",
+        'Click "Approve" on the access request, so the group write can go out',
+        "Say whether the dialog reads “Approved”, so the group write can go out",
+      ].map((text) => dictatedPhrase({ text })),
+    ).toEqual([undefined, undefined, undefined]);
   });
 });

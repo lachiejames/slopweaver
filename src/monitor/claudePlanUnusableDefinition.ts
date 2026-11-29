@@ -6,6 +6,7 @@
 import { isSignInFault } from "../claude/planProbeRecord.js";
 import { fitLine } from "../hand/push/notice.js";
 import { UNBLOCKS_CAP, WHAT_CAP } from "../hand/step.js";
+import { dictatedPhrase } from "../hand/typedInstruction.js";
 
 import type { MonitorDefinition } from "./registry.js";
 import type { MonitorSubject } from "./types.js";
@@ -31,28 +32,82 @@ const REGISTER_OPENING = `${REPAIR_OPENING}a plans register repair — `;
 const REGISTER_UNBLOCKS =
   "Every new Claude session refuses to start until the plans register reads again, because the usage limit you set on each plan cannot be read";
 
+/** What a repair card's sentence closes with, after the plan's name. */
+const REPAIR_CLOSE = ", so the plan works again";
+
 /**
- * Who the card names: the address, with the alias in brackets while the cap leaves room. A row caching no address is
- * named by its store directory instead, never the alias alone, which would make the owner guess which account it is
- * (`../hand/planSignIn.ts`; the plans skill: where the register maps no account, name the store).
+ * The name the card's sentence carries when every name built from the plan's own data reads as dictated words. The
+ * card still says which plan: its `unblocks` opens with the alias, and a sign-in's copied command carries the store
+ * and the address.
+ */
+const DATA_FREE_NAME = "the Claude account this card names";
+
+/**
+ * The sign-in card's sentence when no name built from the plan's data passes — worded so it does NOT read as a
+ * sign-in (`../hand/decision.ts`'s `isSignIn`). A sign-in sentence names the address it signs in with
+ * (`../hand/planSignIn.ts`), which this one cannot carry, and its every word is checked as a registered alias: a plan
+ * aliased `account` would refuse "Sign in to the Claude account …" for want of the very address that tripped the
+ * dictated-words rule. The copied command still signs the plan in.
+ */
+const DATA_FREE_SIGN_IN = `Paste the copied command into your terminal, so ${DATA_FREE_NAME} works again`;
+
+/**
+ * Who the card may name, best first: the address with the alias in brackets while the cap leaves room, then the
+ * address alone. A row caching no address is named by its store directory instead, never the alias alone, which
+ * would make the owner guess which account it is (`../hand/planSignIn.ts`; the plans skill: where the register maps
+ * no account, name the store).
  *
  * @param subject the faulted plan
  * @param room how many characters the name may take
- * @returns the name
+ * @returns the candidate names, each fitted to the room
  */
-function planName({ subject, room }: { subject: MonitorSubject; room: number }): string {
+function planNames({ subject, room }: { subject: MonitorSubject; room: number }): readonly string[] {
   // Fitted HERE, never by cutting the whole sentence: a register's address or store path is unbounded, and a sentence
   // cut inside the name loses the half that says what the step is for, which the register refuses — so one long row
   // would cost its plan its card and hold every other plan's settling. The copied command
   // still carries the whole address.
   if (subject.email === undefined) {
-    return fitLine({ cap: room, text: `the Claude store ${String(subject.claudeStoreDir)}` });
+    return [fitLine({ cap: room, text: `the Claude store ${String(subject.claudeStoreDir)}` })];
   }
+  const short = fitLine({ cap: room, text: `${subject.email} on Claude` });
   const named = `${subject.email} on Claude (${subject.id})`;
   if (named.length <= room) {
-    return named;
+    return [named, short];
   }
-  return fitLine({ cap: room, text: `${subject.email} on Claude` });
+  return [short];
+}
+
+/**
+ * The first sentence naming the plan that the posting form's dictated-words rule passes, or `undefined` when every
+ * name built from the plan's data trips it.
+ *
+ * A name is the plan's own DATA — an address, an alias, a store path — and a store such as `…/type "x"` reads as
+ * words dictated for the owner to type (`../hand/typedInstruction.ts`). That rule is right about authored words,
+ * and this monitor declares no `plainWhat` for `./card.ts` to fall back on, so a sentence it refuses would cost the
+ * plan its card. So each candidate is judged as the FINISHED sentence, by the rule's own criterion, and the caller
+ * names the plan by {@link DATA_FREE_NAME} instead of losing the card.
+ *
+ * @param opening the authored words before the name
+ * @param close the authored words after it
+ * @param subject the faulted plan
+ * @returns the sentence, never longer than the cap, or `undefined` when no candidate passes
+ */
+function namedSentence({
+  close,
+  opening,
+  subject,
+}: {
+  close: string;
+  opening: string;
+  subject: MonitorSubject;
+}): string | undefined {
+  for (const name of planNames({ room: WHAT_CAP - opening.length - close.length, subject })) {
+    const sentence = fitLine({ cap: WHAT_CAP, text: `${opening}${name}${close}` });
+    if (dictatedPhrase({ text: sentence }) === undefined) {
+      return sentence;
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -69,14 +124,19 @@ function claudeWhat({ subject }: { subject: MonitorSubject }): string {
   const code = subject.claudeFault;
   if (code === undefined || isSignInFault({ code })) {
     const opening = subject.email === undefined ? "Sign in to " : "Sign in as ";
-    const name = planName({ room: WHAT_CAP - opening.length - SIGN_IN_CLOSE.length, subject });
-    return fitLine({ cap: WHAT_CAP, text: `${opening}${name}${SIGN_IN_CLOSE}` });
+    const sentence = namedSentence({ close: SIGN_IN_CLOSE, opening, subject });
+    if (sentence === undefined) {
+      return DATA_FREE_SIGN_IN;
+    }
+    return sentence;
   }
   const repair = code === "USAGE_SHAPE_CHANGED" ? "a usage reader fix for " : "a new setup token for ";
   const opening = `${REPAIR_OPENING}${repair}`;
-  const close = ", so the plan works again";
-  const name = planName({ room: WHAT_CAP - opening.length - close.length, subject });
-  return fitLine({ cap: WHAT_CAP, text: `${opening}${name}${close}` });
+  const sentence = namedSentence({ close: REPAIR_CLOSE, opening, subject });
+  if (sentence === undefined) {
+    return `${opening}${DATA_FREE_NAME}${REPAIR_CLOSE}`;
+  }
+  return sentence;
 }
 
 /** The half of the card's `unblocks` that says what doing nothing costs, kept whole. */
