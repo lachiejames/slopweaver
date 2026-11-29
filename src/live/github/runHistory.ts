@@ -373,11 +373,12 @@ async function collectJobTimings({
       continue;
     }
     // A dropped row keeps the run's readable timings but voids the failed-jobs claim: the nameless row is
-    // as likely as any other to be the one that failed.
-    const complete = jobs.value.dropped === 0;
-    if (!complete) {
+    // as likely as any other to be the one that failed. So does a job with no readable conclusion — one still
+    // running (null), or a malformed value — because nothing says whether it passed.
+    if (jobs.value.dropped > 0) {
       residue.push(`${where}: ${String(jobs.value.dropped)} job row(s) carried no name`);
     }
+    const complete = jobs.value.dropped === 0 && jobs.value.timings.every((timing) => timing.conclusion !== undefined);
     outcomes.push({ ...run, failedJobs: complete ? failedJobNames({ timings: jobs.value.timings }) : undefined });
     appendAll({ from: jobs.value.timings, into: timings });
   }

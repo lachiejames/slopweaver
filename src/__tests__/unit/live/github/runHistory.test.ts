@@ -353,6 +353,29 @@ describe("readRunHistory", () => {
     expect(unwrap(read).runs.map((run) => [run.conclusion, run.failedJobs])).toEqual([["failure", []]]);
   });
 
+  it("voids the failed-jobs claim for a job whose conclusion is not a string", async () => {
+    const read = await readRunHistory({
+      ...address,
+      ...selection,
+      fetchJobs: async () =>
+        ok({ data: { jobs: [{ id: 11, name: "lint", run_attempt: 1, conclusion: 17 }], total_count: 1 } }),
+      fetchRuns: async () => ok({ data: { workflow_runs: [RUN_ROW] } }),
+      nowIso,
+    });
+    expect(unwrap(read).runs.map((run) => run.failedJobs)).toEqual([undefined]);
+  });
+
+  it("voids the failed-jobs claim for a job still in progress, conclusion null", async () => {
+    const read = await readRunHistory({
+      ...address,
+      ...selection,
+      fetchJobs: async () => ok({ data: { jobs: [JOB_ROW, { ...JOB_ROW, conclusion: null, name: "unit" }] } }),
+      fetchRuns: async () => ok({ data: { workflow_runs: [RUN_ROW] } }),
+      nowIso,
+    });
+    expect(unwrap(read).runs.map((run) => run.failedJobs)).toEqual([undefined]);
+  });
+
   it("still lists a failed run whose complete jobs read held no job at all", async () => {
     const read = await readRunHistory({
       ...address,
