@@ -2,7 +2,7 @@
  * The remembered resync states of rows that still EXIST — what a monitor judges, rather than every state file ever
  * written.
  *
- * A row the registrar retires loses its definition file, never its state file, so its last attempt stays on disk
+ * A row the registrar delists, or the owner retires, loses its definition file, never its state file, so its last attempt stays on disk
  * forever. Read whole, that attempt kept feeding a card: a retired scheduled sync's walled attempts raised the same sign-in card
  * (`mon-signin-go-xero-com`) over and over.
  * A wall on a row nothing schedules any more will never be met again, so it is not the owner's to clear.

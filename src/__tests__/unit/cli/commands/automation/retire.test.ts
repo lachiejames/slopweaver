@@ -3,7 +3,7 @@
  * and removes the file, a repeat converges, `register-standing` does not write a retired row back, and `--undo`
  * gives it back. `readRecord` is a plain function returning a fixed record, never a mock.
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -18,7 +18,22 @@ import { err, ok, unwrap } from "../../../../../lib/result.js";
 import { RECIPE_DEFINITION_HOLDS_LOCK_KEY } from "../../../../../live/automation/failureHoldStore.js";
 import { findingDebtDir } from "../../../../../live/automation/findingDebt.js";
 import { readAutomationRetirements } from "../../../../../live/automation/retirementStore.js";
+import { buildResyncPolicies } from "../../../../../live/resync/policy.js";
+import { resyncDefinitionFor } from "../../../../../live/resync/registrationPlan.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+
+/** The one managed resync row these cases retire. */
+const AIRTABLE = buildResyncPolicies({
+  atlases: [
+    {
+      platform: "airtable",
+      resyncCommand: "slopweaver atlas airtable sync",
+      seated: true,
+      windowMs: 4 * 60 * 60 * 1000,
+    },
+  ],
+  corpus: [],
+}).policies[0]!;
 
 const ANCHOR = "talk-call:acme#turn_1";
 const RECORD = "Thread chase only made sense for the acme install. So I'd expect all of those to be switched off.";
@@ -76,6 +91,7 @@ function chaseFile(): string {
 function retireChase({ deps }: { deps: RetireDeps }): number {
   return retireAutomation({
     deps,
+    managedResyncIds: [],
     options: { anchor: ANCHOR, home, kind: "retire", recipeId: "thread-chase-daily", why: WHY, words: WORDS },
   });
 }
@@ -255,10 +271,87 @@ describe("retireAutomation", () => {
     const edge = edges();
     const exit = retireAutomation({
       deps: edge.deps,
+      managedResyncIds: [],
       options: { anchor: ANCHOR, home, kind: "retire", recipeId: "hand-written", why: WHY, words: WORDS },
     });
     expect(exit).toBe(1);
-    expect(edge.diagnostics[0]).toContain("hand-written is not a standing row this install declares");
+    expect(edge.diagnostics[0]).toContain(
+      "hand-written is neither a standing row this install declares nor a resync row this build derives",
+    );
+  });
+
+  // The other half of the off switch: before this, a resync id was refused here as not declared, so no install could
+  // record that it wanted one atlas read only on demand before the registrar first created its row.
+  it("retires a managed resync row the roster derives, before any row for it exists", () => {
+    const edge = edges();
+    const exit = retireAutomation({
+      deps: edge.deps,
+      managedResyncIds: ["resync-atlas-airtable"],
+      options: { anchor: ANCHOR, home, kind: "retire", recipeId: "resync-atlas-airtable", why: WHY, words: WORDS },
+    });
+
+    expect(exit).toBe(0);
+    expect(unwrap(readAutomationRetirements({ home })).retirements.map((entry) => entry.recipeId)).toEqual([
+      "resync-atlas-airtable",
+    ]);
+    expect(edge.out[1]).toBe("automation retire · resync-atlas-airtable had no definition file on this install");
+  });
+
+  it("records a resync retirement but leaves a hand-written file at that id where it stands", () => {
+    const store = stateHomePaths({ home }).live.recipe.definitionsDir;
+    mkdirSync(store, { recursive: true });
+    const file = join(store, "resync-atlas-airtable.json");
+    const theirs = JSON.stringify(resyncDefinitionFor({ policy: AIRTABLE }));
+    writeFileSync(file, theirs);
+    const edge = edges();
+
+    const exit = retireAutomation({
+      deps: edge.deps,
+      managedResyncIds: ["resync-atlas-airtable"],
+      options: { anchor: ANCHOR, home, kind: "retire", recipeId: "resync-atlas-airtable", why: WHY, words: WORDS },
+    });
+
+    expect(exit).toBe(0);
+    expect(unwrap(readAutomationRetirements({ home })).retirements.map((entry) => entry.recipeId)).toEqual([
+      "resync-atlas-airtable",
+    ]);
+    expect(readFileSync(file, "utf8")).toBe(theirs);
+    expect(edge.out[1]).toBe(
+      "automation retire · resync-atlas-airtable is retired and never fired here, but its file is not removed: no " +
+        "`register-resyncs` pass on this install recorded writing resync-atlas-airtable.json, so it is somebody's row — left in place",
+    );
+  });
+
+  it("refuses a managed-looking resync id the roster does not derive", () => {
+    const edge = edges();
+    const exit = retireAutomation({
+      deps: edge.deps,
+      managedResyncIds: ["resync-atlas-airtable"],
+      options: { anchor: ANCHOR, home, kind: "retire", recipeId: "resync-atlas-nowhere", why: WHY, words: WORDS },
+    });
+    expect(exit).toBe(1);
+    expect(edge.diagnostics[0]).toContain("resync-atlas-nowhere is neither a standing row");
+  });
+
+  it("names register-resyncs as the restore when it undoes a resync retirement", () => {
+    retireAutomation({
+      deps: edges().deps,
+      managedResyncIds: ["resync-atlas-airtable"],
+      options: { anchor: ANCHOR, home, kind: "retire", recipeId: "resync-atlas-airtable", why: WHY, words: WORDS },
+    });
+    const edge = edges();
+
+    const exit = retireAutomation({
+      deps: edge.deps,
+      managedResyncIds: [],
+      options: { home, kind: "undo", recipeId: "resync-atlas-airtable" },
+    });
+
+    expect(exit).toBe(0);
+    expect(edge.out).toEqual([
+      "automation retire --undo · UNRETIRED resync-atlas-airtable · its definition stays absent until " +
+        "`slopweaver automation register-resyncs` writes the build's current row back",
+    ]);
   });
 
   it("undoes a retirement, and register-standing writes the row back", () => {
@@ -266,9 +359,13 @@ describe("retireAutomation", () => {
     retireChase({ deps: edges().deps });
     const edge = edges();
 
-    expect(retireAutomation({ deps: edge.deps, options: { home, kind: "undo", recipeId: "thread-chase-daily" } })).toBe(
-      0,
-    );
+    expect(
+      retireAutomation({
+        deps: edge.deps,
+        managedResyncIds: [],
+        options: { home, kind: "undo", recipeId: "thread-chase-daily" },
+      }),
+    ).toBe(0);
     expect(unwrap(readAutomationRetirements({ home })).retirements).toEqual([]);
     seed();
 
@@ -277,7 +374,11 @@ describe("retireAutomation", () => {
 
   it("refuses to undo a row that is not retired", () => {
     const edge = edges();
-    const exit = retireAutomation({ deps: edge.deps, options: { home, kind: "undo", recipeId: "thread-chase-daily" } });
+    const exit = retireAutomation({
+      deps: edge.deps,
+      managedResyncIds: [],
+      options: { home, kind: "undo", recipeId: "thread-chase-daily" },
+    });
     expect(exit).toBe(1);
     expect(edge.diagnostics).toEqual([
       "automation retire --undo · thread-chase-daily is not retired on this install, so there is nothing to undo",

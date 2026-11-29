@@ -21,6 +21,8 @@
  * - **It never overwrites a managed row whose executable fields were hand-edited.** That is reported as a
  *   CONFLICT and left alone. Silently reverting somebody's edit and silently keeping it are both wrong; the
  *   only honest third option is to say so.
+ * - **It never writes a target this install RETIRED** (`slopweaver automation retire`). The owner's off switch
+ *   is install state read before the first create, so a row the owner wants read only on demand never exists.
  *
  * Pure: rosters in, a plan out. Nothing is written here.
  */
@@ -30,24 +32,38 @@ import { RESYNC_KIND } from "../automation/kinds.js";
 import { planVerbRun, VERB_RUN_KIND } from "../automation/verbRun.js";
 import { driftedKind, withOperatorFields } from "./managedRowFields.js";
 import type { ResyncPolicy } from "./policy.js";
+import { delistingFor, retiredResidue, unreadableConflict } from "./registrationResidue.js";
 import { isManagedResyncId, resyncTargetLabel } from "./target.js";
 
-/** What this pass would do to one row. */
-export type RegistrationAction = "create" | "update" | "unchanged" | "retire" | "conflict";
+/**
+ * What this pass would do to one row.
+ *
+ * `delist` removes a row this registrar owns that nothing should schedule any more — a target the build no longer
+ * derives, or one this install RETIRED. It is named apart from two other concepts on purpose: retirement is the
+ * owner's install-state decision (`../automation/retirementStore.ts`), and delisting a file is only one of its
+ * consequences; `withdraw` is `handover withdraw`, taking back a waiting question.
+ */
+export type RegistrationAction = "create" | "update" | "unchanged" | "delist" | "conflict";
 
 /** One row's verdict, and the definition that would be written for it. */
 export interface RegistrationChange {
   readonly recipeId: string;
   readonly action: RegistrationAction;
-  /** What the row should hold, for `create` and `update`; `null` for every other action. */
+  /**
+   * What the row should hold, for `create` and `update`. For an `unchanged` row no pass recorded writing, the row as
+   * the plan read it, so the writer adopts it only while the file under the lock still reads exactly the same.
+   * `null` for every other action.
+   */
   readonly definition: RecipeDefinition | null;
-  /** Why this row is a conflict, or why it is being retired. `null` when there is nothing to explain. */
+  /** Why this row is a conflict, or why it is being delisted. `null` when there is nothing to explain. */
   readonly reason: string | null;
 }
 
 /** Everything one reconciliation decided. */
 export interface RegistrationPlan {
   readonly changes: readonly RegistrationChange[];
+  /** Every target this build derives that this install retired, so it is withheld rather than written. Sorted. */
+  readonly retiredOnInstall: readonly string[];
 }
 
 /**
@@ -216,8 +232,10 @@ function executionFields({ definition }: { readonly definition: RecipeDefinition
  * obvious spelling — `JSON.stringify(value, Object.keys(value).toSorted())` — is wrong here and was the
  * first cut: an array replacer filters keys at EVERY level, so a nested key absent from the top-level list
  * is dropped rather than compared, and an unowned row carrying an extra `params` field was adopted.
+ *
+ * @returns whether the two rows are identical in every field
  */
-function sameDefinition({
+export function sameDefinition({
   left,
   right,
 }: {
@@ -250,129 +268,102 @@ function canonicalJson({ value }: { readonly value: unknown }): string {
 /**
  * Decide what one pass should write.
  *
+ * ## A retired target is withheld BEFORE it is ever written
+ *
+ * An install that wants one target read only on demand used to have no way to say so ahead of time: this plan read
+ * no retirement, so the row was created first and could only be disabled afterwards, and a tick between the two could
+ * fire one walk. A target in `retiredIds` therefore gets no create and no update. With no file standing it is quiet
+ * and only counted; an owned file left behind is delisted; anything else at that id stays the conflict it would be
+ * for any row this registrar cannot place, because retirement is never authority to delete a file it did not write.
+ *
  * @param policies every target this build schedules
  * @param existing every definition already in the store, managed and not
- * @param owned the recipe ids a previous pass recorded as its own, so a retire can be proven rather than guessed
+ * @param owned the recipe ids a previous pass recorded as its own, so a delisting can be proven rather than guessed
+ * @param retiredIds every recipe id this install retired (`../automation/retirementStore.ts`), read by the caller
+ *   fail-closed — required, because an omitted set is the defect this parameter exists to close
  * @param unreadable the file names `loadRecipeDefinitions` REFUSED — never treated as absent
  * @param aliased the recipe ids whose row is in a misnamed file or in more than one file
- * @returns one change per managed row, ordered by recipe id
+ * @returns one change per managed row, ordered by recipe id, and the retired targets withheld
  */
 export function planResyncRegistration({
   policies,
   existing,
   owned,
+  retiredIds,
   unreadable = [],
   aliased = [],
 }: {
   readonly policies: readonly ResyncPolicy[];
   readonly existing: readonly RecipeDefinition[];
   readonly owned: readonly string[];
+  readonly retiredIds: ReadonlySet<string>;
   readonly unreadable?: readonly string[];
   readonly aliased?: readonly string[];
 }): RegistrationPlan {
   const byId = new Map(existing.map((definition) => [definition.recipeId, definition]));
-  const changes: RegistrationChange[] = [];
   const wanted = new Set(policies.map((policy) => policy.recipeId));
-
-  for (const policy of policies) {
-    // A file that FAILED to parse is not an absent file, and the difference is somebody's work. Before
-    // this, `loadRecipeDefinitions`'s rejected half was dropped on the floor, so a row the parser refused
-    // — an unknown kind, a hand edit, a half-written file — read as nothing being there at all, and the
-    // create path then OVERWROTE it and recorded this registrar as its owner. It is the ownership rule the other two paths already keep, on the one
-    // path that had never been asked.
-    if (aliased.includes(policy.recipeId) || unreadable.includes(`${policy.recipeId}.json`)) {
-      changes.push(unreadableConflict({ aliased: aliased.includes(policy.recipeId), recipeId: policy.recipeId }));
-      continue;
-    }
-    changes.push(changeFor({ current: byId.get(policy.recipeId), owned, policy }));
-  }
+  const retiredOnInstall = policies.map((policy) => policy.recipeId).filter((id) => retiredIds.has(id));
+  const changes: RegistrationChange[] = policies.flatMap((policy) =>
+    policyChanges({
+      aliased,
+      current: byId.get(policy.recipeId),
+      owned,
+      policy,
+      retired: retiredIds.has(policy.recipeId),
+      unreadable,
+    }),
+  );
 
   for (const definition of byId.values()) {
     if (wanted.has(definition.recipeId) || !isManagedResyncId({ recipeId: definition.recipeId })) {
       continue;
     }
-    changes.push(retirementFor({ aliased, owned, recipeId: definition.recipeId }));
+    changes.push(
+      delistingFor({
+        aliased,
+        owned,
+        reason: "names a target this build no longer schedules",
+        recipeId: definition.recipeId,
+      }),
+    );
   }
 
-  return { changes: changes.toSorted((left, right) => left.recipeId.localeCompare(right.recipeId)) };
+  return {
+    changes: changes.toSorted((left, right) => left.recipeId.localeCompare(right.recipeId)),
+    retiredOnInstall: retiredOnInstall.toSorted(),
+  };
 }
 
 /**
- * The verdict for a managed-looking row whose target this build no longer derives.
+ * The changes one wanted target produces: a retired target's residue, a conflict for a file the plan cannot place,
+ * or the create, update or no-op its policy derives.
  *
- * Retiring is the last of three answers rather than the first: a row whose file cannot be placed, and a row
- * no pass here recorded writing, are somebody's work wearing the prefix. Deleting either would be this
- * registrar tidying a row it never owned, which the header promises it does not do.
- *
- * @param recipeId the row with no policy behind it
- * @param owned the recipe ids a previous pass recorded as its own
- * @param aliased the recipe ids whose row cannot be tied to one file named for it
- * @returns the change to report for that row
+ * A file that FAILED to parse is not an absent file, and the difference is somebody's work: before this was asked,
+ * the create path OVERWROTE a refused row and recorded this registrar as its owner (`./registrationResidue.ts`).
  */
-function retirementFor({
-  recipeId,
+function policyChanges({
+  policy,
+  current,
   owned,
+  retired,
+  unreadable,
   aliased,
 }: {
-  readonly recipeId: string;
+  readonly policy: ResyncPolicy;
+  readonly current: RecipeDefinition | undefined;
   readonly owned: readonly string[];
+  readonly retired: boolean;
+  readonly unreadable: readonly string[];
   readonly aliased: readonly string[];
-}): RegistrationChange {
-  if (aliased.includes(recipeId)) {
-    return unreadableConflict({ aliased: true, recipeId });
+}): readonly RegistrationChange[] {
+  const { recipeId } = policy;
+  if (retired) {
+    return retiredResidue({ aliased, current, owned, recipeId, unreadable });
   }
-  if (!owned.includes(recipeId)) {
-    return {
-      action: "conflict",
-      definition: null,
-      reason:
-        `carries a managed id but no pass on this install recorded writing it, so it is somebody else's ` +
-        "row wearing the prefix — left alone rather than retired",
-      recipeId,
-    };
+  if (aliased.includes(recipeId) || unreadable.includes(`${recipeId}.json`)) {
+    return [unreadableConflict({ aliased: aliased.includes(recipeId), recipeId })];
   }
-  return {
-    action: "retire",
-    definition: null,
-    reason: "names a target this build no longer schedules",
-    recipeId,
-  };
-}
-
-/**
- * The verdict for an id whose file the parser REFUSED.
- *
- * A file that failed to parse is not an absent file, and the difference is somebody's work. Before this,
- * `loadRecipeDefinitions`'s rejected half was dropped on the floor, so a row the parser refused — an
- * unknown kind, a hand edit, a half-written file — read as nothing being there at all, and the create path
- * OVERWROTE it and recorded this registrar as its owner. It is the
- * ownership rule the update and adopt paths already keep, on the one path that had never been asked.
- *
- * An ALIASED id takes the same road for the same reason. When this id's row was read from a file not named
- * for it, or appears in more than one file, the plan cannot know which file it is deciding about. An exact
- * copy in `zz-copy.json` would steer an update over a hand-edited canonical file.
- *
- * @param recipeId the id whose file could not be read, or whose row is not in its own file
- * @param aliased true when the row is aliased rather than unreadable, so the reason names the right cause
- * @returns the conflict to report instead of a create or update
- */
-function unreadableConflict({
-  recipeId,
-  aliased,
-}: {
-  readonly recipeId: string;
-  readonly aliased: boolean;
-}): RegistrationChange {
-  const cause = aliased
-    ? "this id's row was read from a file not named for it, or from more than one file, so which file the " +
-      "plan is deciding about is unknown"
-    : "a file stands at this id that the definition parser refused, so what it holds is unknown";
-  return {
-    action: "conflict",
-    definition: null,
-    reason: `${cause} — reported rather than written, because a row this registrar cannot place is somebody's work. Resolve it, then run this again`,
-    recipeId,
-  };
+  return [changeFor({ current, owned, policy })];
 }
 
 /**
@@ -432,7 +423,7 @@ function executionConflict({
  *
  * ## The ownership check is on the UPDATE path too, and that is not symmetry for its own sake
  *
- * A review found it missing here while it was already present on the retire
+ * A review found it missing here while it was already present on the delist
  * path, with this counterexample: hand-write `resync-atlas-airtable.json` carrying the argv this build
  * derives but a cadence of your own, leave `resync-owned.json` absent, and the registrar rewrote your
  * cadence and then recorded itself as the owner. The header's promise — it writes only rows it owns — was
@@ -490,7 +481,7 @@ function changeFor({
     return { action: "unchanged", definition: null, reason: null, recipeId: policy.recipeId };
   }
   if (!isOwned && sameDefinition({ left: current, right: wanted })) {
-    return { action: "unchanged", definition: null, reason: null, recipeId: policy.recipeId };
+    return { action: "unchanged", definition: current, reason: null, recipeId: policy.recipeId };
   }
   if (!isOwned) {
     return {
@@ -516,24 +507,24 @@ function changeFor({
  * How many rows each action covers, for the one line a pass prints.
  *
  * @param plan the plan just decided
- * @returns the count per action, zero included
+ * @returns the count per action, zero included, and — separately, since it is no action — the retired targets withheld
  */
 export function registrationCounts({
   plan,
 }: {
   readonly plan: RegistrationPlan;
-}): Readonly<Record<RegistrationAction, number>> {
+}): Readonly<Record<RegistrationAction, number>> & { readonly retiredOnInstall: number } {
   const counts: Record<RegistrationAction, number> = {
     conflict: 0,
     create: 0,
-    retire: 0,
+    delist: 0,
     unchanged: 0,
     update: 0,
   };
   for (const change of plan.changes) {
     counts[change.action] += 1;
   }
-  return counts;
+  return { ...counts, retiredOnInstall: plan.retiredOnInstall.length };
 }
 
 /**

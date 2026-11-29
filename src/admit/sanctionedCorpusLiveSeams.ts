@@ -239,10 +239,10 @@ export const CORPUS_LIVE_SEAMS = {
   // path it cannot prove empty rather than writing over somebody's file. Local machine state exclusively:
   // it reaches no provider, and the verb a row it writes eventually runs has its own door.
   "src/live/automation/standingRowStore.ts": "local-state",
-  // `automation retire`: the one `rmSync` of a canonical `<recipeId>.json` under
+  // `automation retire`: the one `rmSync` of a standing row's canonical `<recipeId>.json` under
   // `$SLOPWEAVER_HOME/live/recipe/definitions`, made only AFTER the retirement registry beside it records the row
   // retired, under the definition hold lock. Local machine state exclusively — it reaches no provider.
-  "src/cli/commands/automation/retire.ts": "local-state",
+  "src/cli/commands/automation/retireDefinitionFile.ts": "local-state",
   // `automation enable|disable`: the switch journal, one appended line per row switched under
   // `$SLOPWEAVER_HOME/live/recipe/switches.jsonl`, and the one-key `enabled` write of a canonical `<recipeId>.json`
   // through `writeAtomic.ts`. Local machine state exclusively — it reaches no provider, and a row it turns on runs
@@ -278,6 +278,11 @@ export const CORPUS_LIVE_SEAMS = {
   // `rmSync` retires a row this registrar itself recorded writing and nothing else — a managed-looking row
   // it did not write is reported as a conflict rather than removed, which is `registrationPlan.ts`'s rule.
   "src/live/resync/registrationStore.ts": "local-state",
+  // `automation retire` on a managed resync id: the one `rmSync` of that id's `<recipeId>.json` under
+  // `$SLOPWEAVER_HOME/live/recipe/definitions`, made only when the registrar's ownership record names the id, and
+  // that id's release from the record, both after the retirement registry records it, under the definition hold
+  // lock. Local machine state exclusively — it reaches no provider.
+  "src/live/resync/retiredRowFile.ts": "local-state",
   // `slack channel-view`'s picture cache: a READ verb's writer, same class as `read-thread`'s below. It keeps
   // Slack's own preview renditions, content-addressed, under `$SLOPWEAVER_HOME/live/slack/channel-media`
   // (0700/0600) for the console's channel window to serve by hash; nothing goes out to Slack.

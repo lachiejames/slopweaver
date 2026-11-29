@@ -75,7 +75,7 @@ pages.
 The atlas's only live reach is a browser walk, and a walk meets Xero's sign-in page whenever that session has
 lapsed, so a scheduled walk raises a sign-in card rather than a read. So the descriptor declares
 `resyncSchedule: { kind: "manual-only" }`, `atlasResyncInputs` derives no row from it, and `automation
-register-resyncs` retires `resync-atlas-xero`. A read is `slopweaver atlas xero refresh` when someone asks for one,
+register-resyncs` delists `resync-atlas-xero`. A read is `slopweaver atlas xero refresh` when someone asks for one,
 and it writes no resync state, so it raises no card.
 
 **A signed-in visit may land on `payroll.xero.com`, and the recheck walk reads it that way.** Xero's session row in

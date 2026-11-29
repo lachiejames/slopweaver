@@ -12,8 +12,22 @@ slopweaver automation retire <id> --undo     # then `automation register-standin
 It records the entry in `$SLOPWEAVER_HOME/live/recipe/retirements.json` (`src/live/automation/retirementStore.ts`),
 and `declaredStandingRows` SUBTRACTS it: a retired row is neither MISSING nor written back.
 
-- **Only a declared row may be retired**, because `--undo` plus `register-standing` is the restore; nothing could
-  restore a hand-written one.
+- **Only a row a registrar writes may be retired**: a declared standing row, or a managed resync row the roster
+  derives, because `--undo` plus `register-standing` or `register-resyncs` is the restore; nothing could restore a
+  hand-written one.
+- **A resync row is retired before it exists.** `register-resyncs` reads the registry before it plans, withholding a
+  retired target (`· N retired on this install`) and DELISTING a file it owns there, and reads it again under the
+  hold lock before each write, so a retirement landing mid-pass is never written back and a delisting an `--undo`
+  overtook is refused. An unreadable registry refuses the whole pass with nothing written. So an atlas wanted only
+  on demand is never created and fired once before it could be held.
+- **`retire` removes a resync row's file only when `register-resyncs` recorded writing it**, and releases that id
+  from `resync-owned.json` (`src/live/resync/retiredRowFile.ts`). A hand-written, unparseable or misnamed file at a
+  managed id is reported and left, and so is any file while `resync-owned.json` will not read, its line naming the
+  unreadable record. The retirement is still recorded, so it never fires.
+- **`register-resyncs` re-reads `resync-owned.json` under the hold lock**, so an update or a delisting of an id a
+  `retire` released since the plan was read is refused, and the ownership it writes starts from that locked read.
+  An unowned row is adopted only while its file still reads as the plan read it, and a `resync-owned.json` that will
+  not read refuses the whole pass, leaving it as it stands.
 - **`--words` must stand in the owner's record at `--anchor` byte for byte** (`src/live/automation/retirement.ts`):
   origin, as a journalled grant carries it. A general ruling may retire a row the owner did not name; `--why` says why that row.
 - **The registry is written FIRST, the canonical `<id>.json` removed SECOND**, both under the definition hold lock,
@@ -21,7 +35,7 @@ and `declaredStandingRows` SUBTRACTS it: a retired row is neither MISSING nor wr
   firing view (`loadLiftedRecipeDefinitions`) REJECTS the surviving file, so `run-due`, `claim` and `seat` never fire
   it, and an unreadable registry rejects every row. A dispatcher that loaded its roster before the retirement asks
   again at the take: `rowHeldNow` holds a retired row, and every row while the registry will not read. A rejected
-  or duplicated file is refused, never deleted unread.
+  or duplicated standing-row file refuses the retirement and a resync one is left; neither is deleted unread.
 - **It clears the row's owed finding debt**, and `run-due` skips a retired row's debt; a firing already running
   and a finding already filed are not touched — the seat settles the finding with its own witness.
 - **`automation due` names every retired row on one line** and tallies `· N RETIRED on this install`; an

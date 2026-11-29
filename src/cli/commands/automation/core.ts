@@ -133,6 +133,9 @@ export const RECIPE_REGISTER_RESYNCS_USAGE =
   "  atlas that lands in the repository afterwards is otherwise silently unscheduled.\n" +
   "  It writes only rows it OWNS. A hand-written row, a paused row and a managed-looking row no pass here\n" +
   "  recorded writing are each left exactly as they are, and reported.\n" +
+  "  A target `automation retire` took off this install is never written: it is withheld and counted as\n" +
+  "  `N retired on this install`, an owned file left behind is delisted, and a retirement registry that\n" +
+  "  will not read refuses the whole pass with nothing written.\n" +
   "  Every managed row is written on the `resync` kind, which a supervisor pass SEATS a session for rather\n" +
   "  than running in its own process — except a compile-only atlas, which needs no\n" +
   "  model, credential or browser and is written on `verb-run`, run in the tick with no seat. The kind\n" +

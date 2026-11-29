@@ -19,23 +19,30 @@
  * and a row wearing a managed id that no pass on this install recorded writing are each left exactly where
  * they are and reported — see `live/resync/registrationPlan.ts` for why each of those three is a refusal
  * rather than a correction.
+ *
+ * ## The roster MINUS what this install retired
+ *
+ * A target `slopweaver automation retire` took off this install is never created, so an install that wants one atlas
+ * read only on demand says so before its first row exists rather than disabling the row after a tick may already have
+ * fired it. The registry (`live/automation/retirementStore.ts`) is read before anything is planned, a dry run included,
+ * and one that will not read refuses the whole pass with nothing written: reading it as empty would write every
+ * retired row straight back. Each withheld target is counted on the tally, `· N retired on this install`.
  */
 import { slopweaverHome } from "../../../homeDir.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { safeJsonStringify } from "../../../lib/safeJson.js";
 import { loadRecipeDefinitions } from "../../../live/automation/definitionStore.js";
+import { readAutomationRetirements, retiredRecipeIds } from "../../../live/automation/retirementStore.js";
+import { readOwnedResyncIds } from "../../../live/resync/ownershipRecord.js";
+import type { ResyncPolicy } from "../../../live/resync/policy.js";
 import {
   aliasedRecipeIds,
   planResyncRegistration,
   type RegistrationPlan,
   registrationCounts,
 } from "../../../live/resync/registrationPlan.js";
-import {
-  applyResyncRegistration,
-  type RefusedWrite,
-  readOwnedResyncIds,
-} from "../../../live/resync/registrationStore.js";
+import { applyResyncRegistration, type RefusedWrite } from "../../../live/resync/registrationStore.js";
 import { readResyncRoster } from "../../../live/resync/roster.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
@@ -138,8 +145,9 @@ export function registerResyncsLines({
     ...lines,
     ...problems.map((problem) => `roster problem · ${problem}`),
     `automation register-resyncs · ${String(counts.create)} created · ${String(counts.update)} updated · ` +
-      `${String(counts.unchanged)} unchanged · ${String(counts.retire)} retired · ` +
-      `${String(counts.conflict)} conflict(s)${dryRun ? " · DRY RUN, nothing written" : ""}`,
+      `${String(counts.unchanged)} unchanged · ${String(counts.delist)} delisted · ` +
+      `${String(counts.conflict)} conflict(s) · ${String(counts.retiredOnInstall)} retired on this install` +
+      `${dryRun ? " · DRY RUN, nothing written" : ""}`,
   ];
 }
 
@@ -177,16 +185,15 @@ export async function runRegisterResyncs({
 
   const { dryRun, home, json } = options.value;
   const paths = stateHomePaths({ home }).live.recipe;
+  const retirements = readAutomationRetirements({ home });
+  if (retirements.isErr()) {
+    deps.writeDiagnostic(`automation register-resyncs · ${retirements.error.message} — nothing planned or written`);
+    return EXIT_ERROR;
+  }
   const roster = await readResyncRoster({ home });
   const owned = readOwnedResyncIds({ ownedPath: paths.resyncOwnedJson });
-  const store = loadRecipeDefinitions({ board: null, directory: paths.definitionsDir });
-  const plan = planResyncRegistration({
-    existing: store.definitions,
-    owned,
-    policies: roster.policies,
-    aliased: aliasedRecipeIds({ definitionFiles: store.definitionFiles, definitions: store.definitions }),
-    unreadable: store.rejected.map((rejection) => rejection.file),
-  });
+  const retiredIds = retiredRecipeIds({ retirements: retirements.value.retirements });
+  const plan = planOverStore({ definitionsDir: paths.definitionsDir, owned, policies: roster.policies, retiredIds });
 
   let refused: readonly RefusedWrite[] = [];
   if (!dryRun) {
@@ -194,7 +201,6 @@ export async function runRegisterResyncs({
       definitionsDir: paths.definitionsDir,
       home,
       nowIso: new Date().toISOString(),
-      owned,
       ownedPath: paths.resyncOwnedJson,
       plan,
     });
@@ -208,6 +214,29 @@ export async function runRegisterResyncs({
   }
   const planned = reportPlan({ deps, dryRun, json, plan, problems: roster.problems });
   return reportRefusals({ deps, planned, refused });
+}
+
+/** The plan for this roster over what the definition store holds now, refused and misnamed files included. */
+function planOverStore({
+  definitionsDir,
+  owned,
+  policies,
+  retiredIds,
+}: {
+  readonly definitionsDir: string;
+  readonly owned: readonly string[];
+  readonly policies: readonly ResyncPolicy[];
+  readonly retiredIds: ReadonlySet<string>;
+}): RegistrationPlan {
+  const store = loadRecipeDefinitions({ board: null, directory: definitionsDir });
+  return planResyncRegistration({
+    existing: store.definitions,
+    owned,
+    policies,
+    retiredIds,
+    aliased: aliasedRecipeIds({ definitionFiles: store.definitionFiles, definitions: store.definitions }),
+    unreadable: store.rejected.map((rejection) => rejection.file),
+  });
 }
 
 /**
@@ -265,7 +294,7 @@ function reportPlan({
     deps.writeOut(
       safeJsonStringify({
         label: "automation register-resyncs",
-        value: { changes: plan.changes, counts, dryRun, problems },
+        value: { changes: plan.changes, counts, dryRun, problems, retiredOnInstall: plan.retiredOnInstall },
       }),
     );
   } else {

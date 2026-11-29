@@ -148,8 +148,8 @@ is RETIRED, never deleted or held**: `automation retire <id> --anchor <owner-wor
 removed ([own-repository rows](reference/own-repository-rows.md)).
 
 `register-resyncs` runs at every decision point, never once at install: an atlas that lands in the repository
-afterwards joins the schedule by being registered and by nothing else. It writes only
-rows it owns, and reports a hand-written row, a paused row and a managed-looking row it did not write.
+afterwards joins the schedule by being registered and by nothing else. It writes only rows it owns, reports a
+hand-written, paused or unrecorded managed-looking row, and never creates a RETIRED one ([retired rows](reference/retired-rows.md)).
 
 **Every managed row's kind is derived from its TARGET on every write** — `resync`, seated, or `verb-run`
 run here for a compile-only atlas, which needs no model. No flag decides it, so a hand repair or a

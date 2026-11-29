@@ -250,7 +250,7 @@ function declaredOrg({ home }: { readonly home: string }): OrgRead {
 /**
  * Every atlas this build schedules, with its declared command and window.
  *
- * An atlas whose descriptor declares a manual-only `resyncSchedule` is left out, so the registrar retires the row it
+ * An atlas whose descriptor declares a manual-only `resyncSchedule` is left out, so the registrar delists the row it
  * once wrote for it, because such an atlas does not have to run a scheduled automated sync. Its
  * `resyncCommand` still runs by hand.
  *

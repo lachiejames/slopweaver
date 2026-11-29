@@ -1,11 +1,14 @@
 /**
- * `slopweaver automation retire <recipeId> --anchor <a> --words <w> --why <why>` — take one declared standing row off
- * THIS install for good, on the owner's word, and `--undo` to give it back.
+ * `slopweaver automation retire <recipeId> --anchor <a> --words <w> --why <why>` — take one declared standing row, or
+ * one managed resync row this build derives, off THIS install for good, on the owner's word, and `--undo` to give it
+ * back.
  *
  * A declared row the owner will never use on this computer is turned off, even removed, while the same build on
  * another machine may want it. Deleting a definition file is the defect `automation
  * due` shouts about and `register-standing` repairs, and an owner hold leaves the row on every page; so the decision
- * is recorded as install state the declaration subtracts (`live/automation/retirementStore.ts`).
+ * is recorded as install state the declaration subtracts (`live/automation/retirementStore.ts`). A resync row is the
+ * same decision — an atlas the owner wants read only on demand — and `register-resyncs` subtracts it the same way, so
+ * the row is never created rather than disabled after a tick may already have fired it.
  *
  * ## The order of the two writes is the safety property
  *
@@ -20,23 +23,19 @@
  * the seat's to settle with its own witness. It clears the row's owed finding DEBT, because a debt is a retry
  * obligation for a row that no longer exists, and `automation run-due` skips a retired row's debt besides.
  */
-import { rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { logger } from "#lib/logger.js";
 import { err, ok, type Result } from "#lib/result.js";
 import { type RawWords, resolveRawWords } from "../../../handover/hisWordsResolve.js";
 import { slopweaverHome } from "../../../homeDir.js";
-import { errorMessage } from "../../../lib/errorMessage.js";
 import { declaredStandingRows } from "../../../live/automation/declaredStandingRows.js";
-import { loadRecipeDefinitions } from "../../../live/automation/definitionStore.js";
 import { RECIPE_DEFINITION_HOLDS_LOCK_KEY } from "../../../live/automation/failureHoldStore.js";
 import { clearFindingDebt, readFindingDebts } from "../../../live/automation/findingDebt.js";
 import {
   AutomationRetirementRuleErrors,
   declaredForRetirement,
   retirementFromWords,
-  retirementTarget,
 } from "../../../live/automation/retirement.js";
 import {
   type AutomationRetirement,
@@ -46,12 +45,14 @@ import {
   writeAutomationRetirements,
 } from "../../../live/automation/retirementStore.js";
 import { acquireWaitingLock } from "../../../live/automation/waitingLock.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import { readResyncRoster } from "../../../live/resync/roster.js";
+import { isManagedResyncId } from "../../../live/resync/target.js";
 import { claudeHomeDir } from "../../../supervisor/chairRead.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { recipeCommandErrorLines } from "./errors.js";
 import { parseRetireArgs, type RetireOptions } from "./retireArgs.js";
+import { definitionTarget, settleDefinition } from "./retireDefinitionFile.js";
 import { recipeTreeEscape } from "./retireHomeCheck.js";
 import { RECIPE_RETIRE_USAGE } from "./retireUsage.js";
 
@@ -114,38 +115,20 @@ function clearDebtsOf({ home, recipeId }: { readonly home: string; readonly reci
     });
 }
 
-/** Remove the canonical definition file, or say why it is still there. */
-function removeDefinition({ home, file }: { readonly home: string; readonly file: string }): Result<void, string> {
-  try {
-    rmSync(join(stateHomePaths({ home }).live.recipe.definitionsDir, file));
-    return ok(undefined);
-  } catch (cause) {
-    return err(errorMessage({ error: cause }));
-  }
-}
-
-/** Every standing row the home declares, retired ones included — what a retirement may name. */
-function declaredUniverse({ home }: { readonly home: string }): Result<readonly string[], string> {
-  return declaredStandingRows({ home })
-    .map((declared) => declared.universe.map((row) => row.definition.recipeId))
-    .mapErr((error) => error.message);
-}
-
-/** The definition file a retirement removes, read under the lock — `null` when this install has none. */
-function definitionTarget({
+/**
+ * Every standing row the home declares, retired ones included, and every managed resync id the roster derives — what a
+ * retirement may name.
+ */
+function retirableUniverse({
   home,
-  recipeId,
+  managedResyncIds,
 }: {
   readonly home: string;
-  readonly recipeId: string;
-}): Result<string | null, string> {
-  const store = loadRecipeDefinitions({ board: null, directory: stateHomePaths({ home }).live.recipe.definitionsDir });
-  return retirementTarget({
-    definitionFiles: store.definitionFiles,
-    definitionIds: store.definitions.map((definition) => definition.recipeId),
-    recipeId,
-    rejected: store.rejected.map((rejection) => ({ file: rejection.file, why: rejection.error.message })),
-  }).mapErr((error) => error.message);
+  readonly managedResyncIds: readonly string[];
+}): Result<readonly string[], string> {
+  return declaredStandingRows({ home })
+    .map((declared) => [...new Set([...declared.universe.map((row) => row.definition.recipeId), ...managedResyncIds])])
+    .mapErr((error) => error.message);
 }
 
 /** The owner's retirement entry, checked against the declaration and composed off the owner's record — read BEFORE the lock. */
@@ -158,7 +141,7 @@ function composeRetirement({
   readonly deps: RetireDeps;
   readonly options: Extract<RetireOptions, { kind: "retire" }>;
 }): Result<AutomationRetirement, string> {
-  const declared = declaredForRetirement({ declaredIds, recipeId: options.recipeId });
+  const declared = declaredForRetirement({ recipeId: options.recipeId, retirableIds: declaredIds });
   if (declared.isErr()) {
     return err(declared.error.message);
   }
@@ -206,24 +189,20 @@ function retireLocked({
     }
   }
   const debtLines = clearDebtsOf({ home: options.home, recipeId: options.recipeId });
-  const removed = target.value === null ? ok(undefined) : removeDefinition({ file: target.value, home: options.home });
+  const settled = settleDefinition({ home: options.home, recipeId: options.recipeId, standingFile: target.value });
   const standing = added.retirements.find((retirement) => retirement.recipeId === options.recipeId)!;
   const head = added.added ? "RETIRED" : "ALREADY RETIRED";
   deps.writeOut(
     `automation retire · ${head} ${options.recipeId} on this install · on ${standing.anchor} ("${standing.words}") · ${standing.why}`,
   );
-  if (removed.isErr()) {
+  if (settled.isErr()) {
     return fail({
       line:
-        `${options.recipeId} is retired, but its definition ${String(target.value)} did not remove (${removed.error}) ` +
+        `${options.recipeId} is retired, but its definition did not remove (${settled.error}) ` +
         "— every firing reader rejects it as retired; run this again to remove the file",
     });
   }
-  deps.writeOut(
-    target.value === null
-      ? `automation retire · ${options.recipeId} had no definition file on this install`
-      : `automation retire · removed ${target.value}; a firing already running is not cancelled`,
-  );
+  deps.writeOut(`automation retire · ${settled.value}`);
   debtLines.forEach((line) => {
     deps.writeDiagnostic(`automation retire · ${line}`);
   });
@@ -259,9 +238,10 @@ function undoLocked({
   if (written.isErr()) {
     return fail({ line: `${written.error.message} — still retired` });
   }
+  const registrar = isManagedResyncId({ recipeId: options.recipeId }) ? "register-resyncs" : "register-standing";
   deps.writeOut(
     `automation retire --undo · UNRETIRED ${options.recipeId} · its definition stays absent until ` +
-      "`slopweaver automation register-standing` writes the build's current row back",
+      `\`slopweaver automation ${registrar}\` writes the build's current row back`,
   );
   return EXIT_OK;
 }
@@ -273,14 +253,18 @@ function undoLocked({
  * depends on is re-read under it.
  *
  * @param deps the injected edges
+ * @param managedResyncIds every managed resync id this build's roster derives for the home, read by the caller since
+ *   the roster is async; an undo needs none, so a target a later build dropped can still be given back
  * @param options the resolved invocation
  * @returns the process exit code
  */
 export function retireAutomation({
   deps,
+  managedResyncIds,
   options,
 }: {
   readonly deps: RetireDeps;
+  readonly managedResyncIds: readonly string[];
   readonly options: RetireOptions;
 }): number {
   const escape = recipeTreeEscape({ home: options.home });
@@ -288,7 +272,7 @@ export function retireAutomation({
     deps.writeDiagnostic(`automation retire · ${escape}`);
     return EXIT_ERROR;
   }
-  const universe = declaredUniverse({ home: options.home });
+  const universe = retirableUniverse({ home: options.home, managedResyncIds });
   if (universe.isErr()) {
     deps.writeDiagnostic(`automation retire · ${universe.error}`);
     return EXIT_ERROR;
@@ -332,13 +316,13 @@ export function retireAutomation({
  * @param deps the injected edges; omitted takes the production ones
  * @returns the process exit code
  */
-export function runRecipeRetire({
+export async function runRecipeRetire({
   argv,
   deps = productionRetireDeps(),
 }: {
   readonly argv: readonly string[];
   readonly deps?: RetireDeps;
-}): number {
+}): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     deps.writeOut(RECIPE_RETIRE_USAGE);
@@ -352,7 +336,12 @@ export function runRecipeRetire({
     deps.writeDiagnostic(RECIPE_RETIRE_USAGE);
     return EXIT_USAGE;
   }
-  return retireAutomation({ deps, options: options.value });
+  let managedResyncIds: readonly string[] = [];
+  if (options.value.kind === "retire") {
+    const roster = await readResyncRoster({ home: options.value.home });
+    managedResyncIds = roster.policies.map((policy) => policy.recipeId);
+  }
+  return retireAutomation({ deps, managedResyncIds, options: options.value });
 }
 
 export const recipeRetireCommand = defineCommand({
