@@ -41,11 +41,14 @@ describe("liveChangeEventOf", () => {
       { ...TRIGGERS_MISSING, host: "db.example.internal" },
       "TRIGGERS_MISSING",
       null,
+      { code: "LISTEN_FAILED", message: "postgres://acme:FIXTURE-PASSWORD@db.example.internal/acme" },
+      { code: "LISTEN_FAILED", message: "the store stopped answering" },
     ];
     const read = unvouched.map((storeFailure) =>
       liveChangeEventOf({ value: { files: true, kind: "ready", store: false, storeFailure } }),
     );
-    expect(read).toEqual([undefined, undefined, undefined, undefined, undefined, undefined, undefined]);
+    expect(read).toEqual(Array.from({ length: 9 }, () => undefined));
+    expect(read.length).toBe(9);
   });
 
   it("drops a ready message that says the store is up and gives a reason it is down", () => {

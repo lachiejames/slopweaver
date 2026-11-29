@@ -65,6 +65,29 @@ export function isStoreListenerFailureCode(value: unknown): value is StoreListen
   return (STORE_LISTENER_FAILURE_CODES as readonly unknown[]).includes(value);
 }
 
+/** The one sentence each code with no variable part may show. */
+const FIXED_SENTENCES: Readonly<Record<Exclude<StoreListenerFailureCode, "TRIGGERS_MISSING">, string>> = {
+  HEARTBEAT_FAILED: "the store stopped answering",
+  LISTEN_FAILED: "the store's LISTEN could not open",
+  STORE_SECRET_UNREADABLE: "the store secret could not be read",
+  STORE_URL_MISSING: "no store is selected",
+  STORE_URL_REMOTE: "the selected store is not on this machine",
+  TRIGGER_READ_FAILED: "the store's triggers could not be read",
+};
+
+/** The missing-trigger sentence, its count the only part a reader lets vary. */
+const TRIGGERS_MISSING_SENTENCE = /^the store lacks (\d+) notify trigger\(s\); run `slopweaver store push`$/u;
+
+/**
+ * The missing-trigger sentence for a count.
+ *
+ * @param count how many notify triggers the store lacks
+ * @returns the sentence, naming the command that installs them
+ */
+function triggersMissingSentence({ count }: { count: number }): string {
+  return `the store lacks ${count} notify trigger(s); run \`slopweaver store push\``;
+}
+
 /**
  * The page's words for why the listener ended: a fixed sentence per code, never the error's own message.
  *
@@ -72,29 +95,27 @@ export function isStoreListenerFailureCode(value: unknown): value is StoreListen
  * @returns the code and the sentence the page may show
  */
 export function publicStoreListenerFailure({ error }: { error: ConsoleStoreQueueError }): StoreListenerFailure {
-  switch (error.code) {
-    case "TRIGGERS_MISSING":
-      return {
-        code: error.code,
-        message: `the store lacks ${error.missing.length} notify trigger(s); run \`slopweaver store push\``,
-      };
-    case "STORE_URL_MISSING":
-      return { code: error.code, message: "no store is selected" };
-    case "STORE_URL_REMOTE":
-      return { code: error.code, message: "the selected store is not on this machine" };
-    case "STORE_SECRET_UNREADABLE":
-      return { code: error.code, message: "the store secret could not be read" };
-    case "TRIGGER_READ_FAILED":
-      return { code: error.code, message: "the store's triggers could not be read" };
-    case "LISTEN_FAILED":
-      return { code: error.code, message: "the store's LISTEN could not open" };
-    case "HEARTBEAT_FAILED":
-      return { code: error.code, message: "the store stopped answering" };
-    default: {
-      const unreachable: never = error;
-      return unreachable;
-    }
+  if (error.code === "TRIGGERS_MISSING") {
+    return { code: error.code, message: triggersMissingSentence({ count: error.missing.length }) };
   }
+  return { code: error.code, message: FIXED_SENTENCES[error.code] };
+}
+
+/**
+ * Whether a reason read off the wire is exactly what {@link publicStoreListenerFailure} says for its code, so a reader
+ * shows no words the server's fixed sentences do not: the missing-trigger count is the one part allowed to vary, and
+ * only as a plain decimal.
+ *
+ * @param code the reason's code
+ * @param message the words it carries
+ * @returns true only for the fixed sentence for that code
+ */
+export function isPublicStoreListenerFailure({ code, message }: StoreListenerFailure): boolean {
+  if (code !== "TRIGGERS_MISSING") {
+    return message === FIXED_SENTENCES[code];
+  }
+  const count = TRIGGERS_MISSING_SENTENCE.exec(message)?.[1];
+  return count !== undefined && message === triggersMissingSentence({ count: Number(count) });
 }
 
 /**

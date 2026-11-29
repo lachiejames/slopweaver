@@ -8,9 +8,11 @@ import { describe, expect, it } from "vitest";
 import { BACKOFF_FIRST_MS, STORE_SLOW_RECHECK_MS, storeRetrySchedule } from "../../lib/liveChangesBroker";
 import { StoreQueueSelectionErrors } from "../../lib/storeQueueCore";
 import {
+  isPublicStoreListenerFailure,
   isStoreListenerFailureCode,
   publicStoreListenerFailure,
   STORE_LISTENER_FAILURE_CODES,
+  type StoreListenerFailure,
   StoreSecretErrors,
   storeRetryClassOf,
 } from "../../lib/storeQueueFailure";
@@ -62,6 +64,46 @@ describe("publicStoreListenerFailure", () => {
       code: "STORE_URL_REMOTE",
       message: "the selected store is not on this machine",
     });
+  });
+});
+
+describe("isPublicStoreListenerFailure", () => {
+  it("accepts every sentence publicStoreListenerFailure says, and only that sentence for its code", () => {
+    const said = [
+      StoreQueueWatchErrors.triggersMissing({ missing: ["trg_a_queue_change"] }),
+      StoreQueueWatchErrors.heartbeatFailed({ cause: HOSTILE }),
+      StoreQueueWatchErrors.listenFailed({ cause: HOSTILE }),
+      StoreQueueWatchErrors.triggerReadFailed({ cause: HOSTILE }),
+      StoreSecretErrors.unreadable({ cause: HOSTILE }),
+      StoreQueueSelectionErrors.urlMissing(),
+      StoreQueueSelectionErrors.remote(),
+    ].map((error) => publicStoreListenerFailure({ error }));
+    expect(said.map((failure) => isPublicStoreListenerFailure(failure))).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
+  });
+
+  it("refuses a driver's words, another code's sentence, and a count that is not a plain decimal", () => {
+    const offWire: readonly StoreListenerFailure[] = [
+      { code: "LISTEN_FAILED", message: HOSTILE.message },
+      { code: "LISTEN_FAILED", message: "the store stopped answering" },
+      { code: "TRIGGERS_MISSING", message: "the store lacks 021 notify trigger(s); run `slopweaver store push`" },
+      { code: "TRIGGERS_MISSING", message: "the store lacks 2 notify trigger(s); run `slopweaver store push` now" },
+      { code: "TRIGGERS_MISSING", message: "the store lacks db.example.internal notify trigger(s)" },
+    ];
+    expect(offWire.map((failure) => isPublicStoreListenerFailure(failure))).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 });
 

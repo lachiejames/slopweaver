@@ -12,7 +12,11 @@
  * server, which sends none, and absent means "no reason given", never "the store is up".
  */
 import { isQueueLiveSlug, QUEUE_LIVE_SLUGS, type QueueLiveSlug } from "./queueLiveChanges";
-import { isStoreListenerFailureCode, type StoreListenerFailure } from "./storeQueueFailure";
+import {
+  isPublicStoreListenerFailure,
+  isStoreListenerFailureCode,
+  type StoreListenerFailure,
+} from "./storeQueueFailure";
 
 /** One message on the change stream. */
 export type LiveChangeEvent =
@@ -66,7 +70,8 @@ function changedSlugsOf({ value }: { value: unknown }): readonly QueueLiveSlug[]
 
 /**
  * A `ready` message's store reason, `undefined` when it carries none, or `false` when it carries one the reader cannot
- * vouch for: not a plain object of exactly a known code and a non-empty message.
+ * vouch for: not a plain object of exactly a known code and that code's own fixed sentence. Checking the words, not only
+ * their type, is what keeps anything but those sentences off the page and out of a relaying tab.
  */
 function storeFailureOf({ value }: { value: unknown }): StoreListenerFailure | undefined | false {
   if (value === undefined) {
@@ -76,7 +81,10 @@ function storeFailureOf({ value }: { value: unknown }): StoreListenerFailure | u
     return false;
   }
   const { code, message } = value;
-  if (!isStoreListenerFailureCode(code) || typeof message !== "string" || message === "") {
+  if (!isStoreListenerFailureCode(code) || typeof message !== "string") {
+    return false;
+  }
+  if (!isPublicStoreListenerFailure({ code, message })) {
     return false;
   }
   return { code, message };
