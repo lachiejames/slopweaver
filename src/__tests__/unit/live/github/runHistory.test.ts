@@ -353,6 +353,19 @@ describe("readRunHistory", () => {
     expect(unwrap(read).runs.map((run) => [run.conclusion, run.failedJobs])).toEqual([["failure", []]]);
   });
 
+  it("still lists a failed run whose complete jobs read held no job at all", async () => {
+    const read = await readRunHistory({
+      ...address,
+      ...selection,
+      fetchJobs: async () => ok({ data: { jobs: [] } }),
+      fetchRuns: async () => ok({ data: { workflow_runs: [{ ...RUN_ROW, conclusion: "failure" }] } }),
+      nowIso,
+    });
+    const document = unwrap(read);
+    expect(document.runs.map((run) => [run.id, run.conclusion, run.failedJobs])).toEqual([[1, "failure", []]]);
+    expect(document.jobs).toEqual([]);
+  });
+
   it("caps the window at the run count asked for", async () => {
     const read = await readRunHistory({
       ...address,
