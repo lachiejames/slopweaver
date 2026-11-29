@@ -91,14 +91,16 @@ export function jobRowsOfPage({
   runId: number;
 }): Result<{ rows: readonly unknown[]; totalCount: number }, CiTimingError> {
   const body = isRecord(payload) && isRecord(payload["data"]) ? payload["data"] : payload;
-  if (!isRecord(body) || !Array.isArray(body["jobs"]) || !isJobCount({ value: body["total_count"] })) {
+  const rows: unknown = isRecord(body) ? body["jobs"] : undefined;
+  const totalCount: unknown = isRecord(body) ? body["total_count"] : undefined;
+  if (!Array.isArray(rows) || !isJobCount(totalCount)) {
     return err(
       CiTimingErrors.runReadFailed({
         message: `GitHub's jobs page for run ${String(runId)} carried no jobs list and total — no attempt can be read from it`,
       }),
     );
   }
-  return ok({ rows: body["jobs"], totalCount: body["total_count"] });
+  return ok({ rows, totalCount });
 }
 
 /**
@@ -109,7 +111,7 @@ export function jobRowsOfPage({
  *
  * @returns true only for a value that can be a number of job rows
  */
-function isJobCount({ value }: { value: unknown }): value is number {
+function isJobCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && !Object.is(value, -0);
 }
 
