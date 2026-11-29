@@ -45,7 +45,15 @@ test("the page-version route names the published page's version: one digest over
 
 // A real second publish of the fixture would break its remover's one-version contract, so only the version route is
 // answered here, with a version the page never had; the route itself is proven against the store just above.
+// The press reloads the page, a navigation, so its `load` wait takes the lane's navigation budget, not the action one
+// a bare `waitForEvent` gets. MEASURED on CI run 46230798503 (`slopweaver github run-log 46230798503 --job desktop-e2e
+// --from "Running 2" --lines 260`): this test passed its retry in 16.4s beside 6.1s and 6.7s sibling opens, so its
+// reload took about 9-10s, and the failed attempt timed out on the 10s action budget.
 test("a newer version is offered beside the page and loads only on its press", async ({ page, console: running }) => {
+  const { navigationTimeout } = test.info().project.use;
+  if (navigationTimeout === undefined) {
+    throw new Error("the console's Playwright project sets no navigationTimeout, so the reload has no budget");
+  }
   await page.route(`**/api/page-version/${running.publishedPage.slug}`, async (route) => {
     await route.fulfill({ json: { kind: "version", version: "f".repeat(64) } });
   });
@@ -58,7 +66,7 @@ test("a newer version is offered beside the page and loads only on its press", a
   });
   await expect(page.frameLocator("iframe").locator(`main[${FIXTURE_MARKER}] h1`)).toBeVisible();
   expect(loads).toBe(0);
-  await Promise.all([page.waitForEvent("load"), newer.click()]);
+  await Promise.all([page.waitForEvent("load", { timeout: navigationTimeout }), newer.click()]);
   expect(loads).toBe(1);
 });
 
