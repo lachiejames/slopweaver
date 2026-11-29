@@ -50,10 +50,13 @@ async function postBeat({ callId, live }: { callId: string; live: boolean }): Pr
  * The call hold.
  *
  * @param live whether the voice's call is up now
+ * @param callId the id the server minted the live call under, the one its mint's lease was written under
+ *   (`site/lib/mintHold.ts`), so this page's hang-up ends that lease; `undefined` while no call carries one — a
+ *   reconnect's wait, or the gap after a rollover releases the old call — when the beats go under an id of the page's own
  * @returns the build a refresh is holding behind the call, and a navigation held until it ends — both only
  *   while it is live
  */
-export function useCallHold({ live }: { live: boolean }): {
+export function useCallHold({ live, callId }: { live: boolean; callId: string | undefined }): {
   waiting: WaitingBuild | undefined;
   held: string | undefined;
 } {
@@ -73,10 +76,14 @@ export function useCallHold({ live }: { live: boolean }): {
     if (!live) {
       return undefined;
     }
-    const callId = crypto.randomUUID();
+    // A new id — a reconnect or a rollover minted a new call — ends the old id's lease and beats the new one.
+    let leaseId = crypto.randomUUID();
+    if (callId !== undefined) {
+      leaseId = callId;
+    }
     let current = true;
     const beat = async (): Promise<void> => {
-      const answer = await postBeat({ callId, live: true });
+      const answer = await postBeat({ callId: leaseId, live: true });
       if (current && answer !== undefined) {
         setWaiting(answer.waiting);
       }
@@ -88,9 +95,9 @@ export function useCallHold({ live }: { live: boolean }): {
     return () => {
       current = false;
       window.clearInterval(timer);
-      void postBeat({ callId, live: false });
+      void postBeat({ callId: leaseId, live: false });
     };
-  }, [live]);
+  }, [callId, live]);
 
   useEffect(() => {
     if (!live || !("navigation" in window)) {

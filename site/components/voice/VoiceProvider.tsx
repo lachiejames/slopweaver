@@ -1090,7 +1090,7 @@ export function VoiceProvider({
   // A reconnect holds the build and the page exactly as the live call did: a swap in the gap would reload the page,
   // and a reload ends the call for good.
   const isLive = link === "live" || link === "reconnecting";
-  const { held: shownHeld, waiting: shownWaiting } = useCallHold({ live: isLive });
+  const { held: shownHeld, waiting: shownWaiting } = useCallHold({ callId: live?.callId, live: isLive });
   const callActiveElsewhere = desktop?.callActiveElsewhere === true;
   const startRoute = desktop?.startRoute;
   const screenSight: ScreenSight = desktop?.captureScreen === undefined ? "share" : "native";

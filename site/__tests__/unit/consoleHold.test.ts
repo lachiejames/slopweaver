@@ -32,7 +32,7 @@ describe("a call beat's body", () => {
   it("refuses a call id that is not the widget's UUID, because it names a file", () => {
     expect(parseCallBeat({ raw: JSON.stringify({ callId: "../../record", live: true }) })).toEqual({
       kind: "refused",
-      why: "callId must be the widget's own lowercase UUID",
+      why: "callId must be a lowercase UUID",
     });
   });
 

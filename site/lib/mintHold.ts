@@ -9,14 +9,17 @@ import { removeCallLease, writeCallLease } from "./callLeaseFile";
 import { leaseOf, mintLeaseOf } from "./consoleHold";
 
 /**
- * Run a mint under a call lease. The lease is written, and awaited, BEFORE the mint starts — so before `talk offer`
- * is spawned. A mint that opened a call keeps one lease's worth, which the page's first live beat takes over; any
+ * Run a mint under a call lease. The call's id is chosen HERE, before anything is spawned, and handed to the mint to
+ * open the call under, so one id names the call from the press to its hang-up: the lease is written under it, and
+ * awaited, BEFORE the mint starts — so before `talk offer` is spawned — and the page beats and hangs up under the same
+ * id, which ends that very lease. A mint that opened a call cuts its lease to one lease's worth for the page's beats
+ * to keep up; a cut that fails leaves the longer lease, which those beats rewrite and the hang-up still ends. Any
  * other outcome, a throw included, ends the lease at once. A lease that cannot be written never stops the call: the
  * hold protects the call, not the reverse.
  *
  * @param dir the hold directory the server was started with, or `undefined` for a server with no rebuild to hold
  * @param boundMs the longest the mint can take
- * @param mint the mint, answering whether it opened a call
+ * @param mint composes and opens the call under the id it is handed, `talk offer` spawned inside it
  * @param nowMs the clock the leases are stamped from
  * @returns whatever the mint returned
  */
@@ -29,22 +32,22 @@ export async function heldWhileMinting<T>({
 }: {
   dir: string | undefined;
   boundMs: number;
-  mint: () => Promise<T>;
-  /** Whether the mint's result is a call that opened, which keeps its lease for the page's first beat. */
+  mint: (call: { callId: string }) => Promise<T>;
+  /** Whether the mint's result is a call that opened, whose lease its page's beats then keep. */
   opened: (result: T) => boolean;
   nowMs: () => number;
 }): Promise<T> {
-  if (dir === undefined) {
-    return mint();
-  }
   const callId = randomUUID();
+  if (dir === undefined) {
+    return mint({ callId });
+  }
   const held = await writeCallLease({ dir, lease: mintLeaseOf({ boundMs, callId, nowMs: nowMs() }) }).then(
     () => true,
     () => false,
   );
   let keep = false;
   try {
-    const result = await mint();
+    const result = await mint({ callId });
     keep = opened(result);
     return result;
   } finally {
