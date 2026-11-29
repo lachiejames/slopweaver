@@ -87,4 +87,9 @@ describe("githubCiRunsUsage", () => {
   it("says why the event matters, so an absent job is not read as a fast one", () => {
     expect(githubCiRunsUsage()).toContain("an absent job is not");
   });
+
+  it("names the per-run section: commit, conclusion, run id and failed jobs", () => {
+    expect(githubCiRunsUsage()).toContain("its commit, its conclusion, the run id\n  `github run-log` takes");
+    expect(githubCiRunsUsage()).toContain("`jobs unreadable` claims nothing");
+  });
 });

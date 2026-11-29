@@ -54,6 +54,7 @@
 
 import { appendAll } from "../../lib/arrays.js";
 import { err, ok, type Result } from "../../lib/result.js";
+import { isUnsuccessfulJob } from "./jobLogShape.js";
 import { type GithubRunHistoryError, GithubRunHistoryErrors } from "./runHistoryErrors.js";
 import {
   DEPENDENCY_BLOCKED_JOBS,
@@ -97,6 +98,24 @@ export interface JobDurationSummary {
   readonly skipped: number;
 }
 
+/**
+ * One run in the window, with the jobs that made it red.
+ *
+ * This is what answers "did the commit on this branch pass its CI" in one read: the commit, the run's own
+ * conclusion, the run id `github run-log` takes, and which jobs failed. The run's own `conclusion` is the
+ * verdict; `failedJobs` is the job-level evidence under it, and a run can be `failure` with none (a
+ * workflow that failed to start names no job).
+ */
+export interface RunOutcome extends WorkflowRunRef {
+  /**
+   * The jobs this run concluded unsuccessfully (`isUnsuccessfulJob`, `./jobLogShape.ts`), in GitHub's
+   * order, across every attempt. Empty means a COMPLETE read found none; `undefined` means the run's jobs
+   * could not be read completely — an unreadable page, or a row dropped for carrying no name, which could
+   * itself have been the failure — so nothing is claimed, never an empty list standing in for that.
+   */
+  readonly failedJobs: readonly string[] | undefined;
+}
+
 /** A whole history read: what was selected, which runs it covered, and what each job costs. */
 export interface RunHistoryDocument {
   readonly source: "github";
@@ -105,7 +124,7 @@ export interface RunHistoryDocument {
   readonly branch: string;
   readonly event: string;
   readonly readAtIso: string;
-  readonly runs: readonly WorkflowRunRef[];
+  readonly runs: readonly RunOutcome[];
   readonly jobs: readonly JobDurationSummary[];
   /**
    * Per-step timings, present only when the caller asked for them (`--steps`). Empty means nobody asked,
@@ -322,7 +341,8 @@ export interface ReadRunHistoryArgs {
  *
  * @param runs the window, already trimmed to what the caller asked for
  * @param fetchJobs the jobs-page seam
- * @returns every readable job timing, and one residue line per run or row that could not be read
+ * @returns every readable job timing, each run with its failed jobs, and one residue line per run or row
+ * that could not be read
  */
 async function collectJobTimings({
   runs,
@@ -334,27 +354,45 @@ async function collectJobTimings({
   owner: string;
   repo: string;
   fetchJobs: FetchRunJobs;
-}): Promise<{ timings: readonly JobTiming[]; residue: readonly string[] }> {
+}): Promise<{ timings: readonly JobTiming[]; outcomes: readonly RunOutcome[]; residue: readonly string[] }> {
   const timings: JobTiming[] = [];
+  const outcomes: RunOutcome[] = [];
   const residue: string[] = [];
   for (const run of runs) {
     const where = `run ${String(run.runNumber)} (${run.headSha.slice(0, 8)})`;
     const jobsPage = await fetchJobs({ owner, repo, runId: run.id });
     if (jobsPage.isErr()) {
       residue.push(`${where}: ${jobsPage.error.message}`);
+      outcomes.push({ ...run, failedJobs: undefined });
       continue;
     }
     const jobs = parseRunJobsPage({ payload: jobsPage.value, runId: run.id });
     if (jobs.isErr()) {
       residue.push(`${where}: ${jobs.error.message}`);
+      outcomes.push({ ...run, failedJobs: undefined });
       continue;
     }
+    // A dropped row keeps the run's readable timings but voids the failed-jobs claim: the nameless row is
+    // as likely as any other to be the one that failed. So does a job with no readable conclusion — one still
+    // running (null), or a malformed value — because nothing says whether it passed.
     if (jobs.value.dropped > 0) {
       residue.push(`${where}: ${String(jobs.value.dropped)} job row(s) carried no name`);
     }
+    const complete = jobs.value.dropped === 0 && jobs.value.timings.every((timing) => timing.conclusion !== undefined);
+    outcomes.push({ ...run, failedJobs: complete ? failedJobNames({ timings: jobs.value.timings }) : undefined });
     appendAll({ from: jobs.value.timings, into: timings });
   }
-  return { residue, timings };
+  return { outcomes, residue, timings };
+}
+
+/**
+ * The names of one run's jobs that concluded red, in GitHub's order.
+ *
+ * @param timings one run's job timings
+ * @returns the names `isUnsuccessfulJob` judges red — the same set `github run-log` reads a red leg by
+ */
+export function failedJobNames({ timings }: { timings: readonly JobTiming[] }): readonly string[] {
+  return timings.filter((timing) => isUnsuccessfulJob({ conclusion: timing.conclusion })).map((timing) => timing.name);
 }
 
 /**
@@ -397,9 +435,9 @@ export async function readRunHistory(
   const collected = await collectJobTimings({ fetchJobs: args.fetchJobs, owner: args.owner, repo: args.repo, runs });
   appendAll({ from: collected.residue, into: residue });
   const timings = collected.timings;
-  if (timings.length === 0) {
-    return err(GithubRunHistoryErrors.empty({ selection }));
-  }
+  // Never refused once a run matched: each run's commit, conclusion and id came from the runs page, so the
+  // per-run section owes the reader every one, a run whose jobs read was incomplete printed as `jobs unreadable`
+  // and a run whose complete read held zero jobs as `none`, even when the timing table is left empty.
   const jobs = summariseJobDurations({ timings });
   const stepsRequested = args.steps === true;
   const steps = stepsRequested ? jobs.flatMap((job) => summariseStepDurations({ job: job.name, timings })) : [];
@@ -410,7 +448,7 @@ export async function readRunHistory(
     readAtIso: args.nowIso(),
     repo: `${args.owner}/${args.repo}`,
     residue,
-    runs,
+    runs: collected.outcomes,
     source: "github",
     steps,
     stepsRequested,

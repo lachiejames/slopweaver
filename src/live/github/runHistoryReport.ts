@@ -7,10 +7,13 @@
  */
 
 import { safeJsonStringify } from "../../lib/safeJson.js";
-import { breachesBar, type JobDurationSummary, type RunHistoryDocument } from "./runHistory.js";
+import { breachesBar, type JobDurationSummary, type RunHistoryDocument, type RunOutcome } from "./runHistory.js";
 
 /** The bar the owner set: every check under five minutes. */
 export const CI_BAR_MINUTES = 5;
+
+/** The run-conclusion column, wide enough for GitHub's longest, `startup_failure` and `action_required`. */
+const CONCLUSION_WIDTH = 15;
 
 /**
  * A duration as `m:ss` — never a zero standing in for a measurement nobody took.
@@ -108,6 +111,63 @@ function stepSection({ document }: { document: RunHistoryDocument }): readonly s
 }
 
 /**
+ * The conclusion cell for one run: GitHub's own word, or a dash when the payload carried none.
+ *
+ * @param run the run whose conclusion is printed
+ * @returns the cell text
+ */
+function conclusionCell({ run }: { run: RunOutcome }): string {
+  if (run.conclusion === undefined) {
+    return "—";
+  }
+  return run.conclusion;
+}
+
+/**
+ * The failed-jobs cell for one run: the names, `none`, or that the jobs page was never read.
+ *
+ * @param run the run whose jobs are judged
+ * @returns the cell text
+ */
+function failedJobsCell({ run }: { run: RunOutcome }): string {
+  if (run.failedJobs === undefined) {
+    return "jobs unreadable";
+  }
+  if (run.failedJobs.length === 0) {
+    return "none";
+  }
+  return run.failedJobs.join(", ");
+}
+
+/**
+ * One line per run, newest first: run number, commit, conclusion, the run id `github run-log` takes, and
+ * the jobs that failed. This is the half that answers "did this commit pass CI" without a second verb.
+ *
+ * @param document the history document whose runs are listed
+ * @returns the section's lines
+ */
+function runSection({ document }: { document: RunHistoryDocument }): readonly string[] {
+  const lines: string[] = [
+    "",
+    "runs (newest first):",
+    `  ${"#".padStart(5)}  ${"commit".padEnd(8)}  ${"conclusion".padEnd(CONCLUSION_WIDTH)}  ${"run id".padEnd(12)}  failed jobs`,
+  ];
+  for (const run of document.runs) {
+    lines.push(
+      [
+        "",
+        String(run.runNumber).padStart(5),
+        run.headSha.slice(0, 8).padEnd(8),
+        conclusionCell({ run }).padEnd(CONCLUSION_WIDTH),
+        String(run.id).padEnd(12),
+        failedJobsCell({ run }),
+      ].join("  "),
+    );
+  }
+  return lines;
+}
+
+/**
  * Render a history document as the ranked text table.
  *
  * @param document the timing document to render
@@ -125,7 +185,14 @@ export function renderRunHistoryText({ document }: { document: RunHistoryDocumen
     .filter((summary) => summary.skipped > 0 || summary.unreadable > 0)
     .map((summary) => notMeasuredLine({ summary, window: document.runs.length }));
   const residue = document.residue.length === 0 ? [] : ["", "residue:", ...document.residue.map((line) => `  ${line}`)];
-  return [...header, ...rows, ...notMeasured, ...stepSection({ document }), ...residue].join("\n");
+  return [
+    ...header,
+    ...rows,
+    ...notMeasured,
+    ...runSection({ document }),
+    ...stepSection({ document }),
+    ...residue,
+  ].join("\n");
 }
 
 /**

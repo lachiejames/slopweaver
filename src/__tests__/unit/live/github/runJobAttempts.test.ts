@@ -122,6 +122,17 @@ describe("jobRowsOfPage", () => {
     expect(unwrapErr(page).code).toBe("CI_TIMING_RUN_READ_FAILED");
     expect(unwrapErr(page).message).toContain("run 7");
   });
+
+  it("refuses a total that is not a count: negative, fractional or signed zero", () => {
+    const codes = [-1, 1.5, -0].map(
+      (total) => unwrapErr(jobRowsOfPage({ payload: { jobs: [], total_count: total }, runId: 7 })).code,
+    );
+    expect(codes).toEqual(["CI_TIMING_RUN_READ_FAILED", "CI_TIMING_RUN_READ_FAILED", "CI_TIMING_RUN_READ_FAILED"]);
+  });
+
+  it("still reads a genuine empty run, total zero", () => {
+    expect(unwrap(jobRowsOfPage({ payload: { jobs: [], total_count: 0 }, runId: 7 })).totalCount).toBe(0);
+  });
 });
 
 describe("allAttemptJobsParams", () => {

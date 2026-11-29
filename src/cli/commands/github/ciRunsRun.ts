@@ -3,6 +3,7 @@
 import { githubToken, type Repository } from "../../../config.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
+import { CiTimingErrors } from "../../../live/github/ciTimingErrors.js";
 import { githubReadRest } from "../../../live/github/read.js";
 import {
   ANY_BRANCH,
@@ -13,6 +14,7 @@ import {
 } from "../../../live/github/runHistory.js";
 import { type GithubRunHistoryError, GithubRunHistoryErrors } from "../../../live/github/runHistoryErrors.js";
 import { renderRunHistoryJson, renderRunHistoryText } from "../../../live/github/runHistoryReport.js";
+import { allAttemptJobsParams, readAllAttemptJobRows } from "../../../live/github/runJobAttempts.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { parseGithubCiRunsArgs } from "./ciRunsCore.js";
@@ -116,14 +118,23 @@ function productionSeams({ token }: { token: string | undefined }): {
       ? err(GithubRunHistoryErrors.fetchFailed({ cause: called.error, message: called.error.message }))
       : ok(called.value);
   };
+  // Every attempt, every page: a "re-run failed jobs" attempt holds only what it re-ran, so a latest-attempt
+  // read would drop each job left alone and name the wrong failed jobs. `readAllAttemptJobRows` carries the
+  // measurement and the fold, exactly as `ci-timing` reads it (`ciTimingEdges.ts`).
   const fetchJobs: FetchRunJobs = async ({ owner, repo, runId }) => {
-    const called = await rest({
-      params: { owner, per_page: 100, repo, run_id: runId },
-      route: "GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs",
+    const folded = await readAllAttemptJobRows({
+      fetchPage: async ({ page }) => {
+        const called = await rest({
+          params: allAttemptJobsParams({ owner, page, repo, runId }),
+          route: "GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs",
+        });
+        return called.isErr() ? err(CiTimingErrors.runReadFailed({ message: called.error.message })) : ok(called.value);
+      },
+      runId,
     });
-    return called.isErr()
-      ? err(GithubRunHistoryErrors.fetchFailed({ cause: called.error, message: called.error.message }))
-      : ok(called.value);
+    return folded.isErr()
+      ? err(GithubRunHistoryErrors.fetchFailed({ cause: folded.error, message: folded.error.message }))
+      : ok(folded.value);
   };
   return { fetchJobs, fetchRuns };
 }

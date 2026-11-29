@@ -84,6 +84,10 @@ export function githubCiRunsUsage(): string {
     "  which is what a five-minute bar is about), QUEUE (created→started) and the total a watcher sees.\n" +
     "  A job with `needs` reports its whole wait for those dependencies as queue time, so those jobs print\n" +
     "  `(needs)` rather than a number a reader would mistake for runner contention.\n" +
+    "  Then one line per COMPLETED run, newest first: its commit, its conclusion, the run id\n" +
+    "  `github run-log` takes, and the jobs that failed across every attempt — so whether a commit on a\n" +
+    "  branch passed CI is read here, no PR needed. `none` is a complete read that found no failed job;\n" +
+    "  `jobs unreadable` claims nothing. A run still going is absent: `github checks` reads a live one.\n" +
     "  --repo <owner/name>  the repository; default the current checkout's `origin` remote\n" +
     "  --branch <name>    the HEAD branch whose runs are read (default main), or `any` for no branch\n" +
     "                     filter at all. `any` is required to see a `pull_request` run: GitHub filters on\n" +
@@ -96,7 +100,7 @@ export function githubCiRunsUsage(): string {
     "  --workflow <file>  the workflow file name (default ci.yml)\n" +
     "  --steps            also break each job into its own steps, in declared order — the half that names\n" +
     "                     WHICH of install, lint or test a slow job is slow in, rather than that it is\n" +
-    "  --json             emit one machine-readable document instead of the ranked table\n" +
+    "  --json             emit one machine-readable document instead of the text report\n" +
     "  --home <dir>       resolve the credential from this Slopweaver state home"
   );
 }

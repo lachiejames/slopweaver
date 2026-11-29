@@ -91,14 +91,28 @@ export function jobRowsOfPage({
   runId: number;
 }): Result<{ rows: readonly unknown[]; totalCount: number }, CiTimingError> {
   const body = isRecord(payload) && isRecord(payload["data"]) ? payload["data"] : payload;
-  if (!isRecord(body) || !Array.isArray(body["jobs"]) || typeof body["total_count"] !== "number") {
+  const rows: unknown = isRecord(body) ? body["jobs"] : undefined;
+  const totalCount: unknown = isRecord(body) ? body["total_count"] : undefined;
+  if (!Array.isArray(rows) || !isJobCount(totalCount)) {
     return err(
       CiTimingErrors.runReadFailed({
         message: `GitHub's jobs page for run ${String(runId)} carried no jobs list and total — no attempt can be read from it`,
       }),
     );
   }
-  return ok({ rows: body["jobs"], totalCount: body["total_count"] });
+  return ok({ rows, totalCount });
+}
+
+/**
+ * Whether a `total_count` is a count at all: a non-negative safe integer, and never `-0`.
+ *
+ * `-0` is excluded on purpose. It equals `0`, so a page of no rows would read as a complete empty run, while
+ * no real count is ever signed — it is a malformed payload, and a malformed one claims nothing.
+ *
+ * @returns true only for a value that can be a number of job rows
+ */
+function isJobCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && !Object.is(value, -0);
 }
 
 /**
