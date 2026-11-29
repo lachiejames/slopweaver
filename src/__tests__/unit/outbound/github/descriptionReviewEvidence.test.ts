@@ -13,11 +13,15 @@ import { afterEach, describe, expect, it } from "vitest";
 import { err, ok, unwrap, unwrapErr } from "../../../../lib/result.js";
 import type { DescriptionReviewCommentsReader } from "../../../../outbound/github/descriptionReviewComments.js";
 import { DescriptionReviewErrors } from "../../../../outbound/github/descriptionReviewErrors.js";
-import { readDescriptionReviewEvidence } from "../../../../outbound/github/descriptionReviewEvidence.js";
+import {
+  readDescriptionReviewEvidence,
+  readPrepareEvidence,
+} from "../../../../outbound/github/descriptionReviewEvidence.js";
 import type {
   DescriptionReviewComment,
   ExistingPullRequestComment,
 } from "../../../../outbound/github/descriptionReviewTypes.js";
+import { reviewPrepareSelfReviewError } from "../../../../outbound/github/descriptionReviewWalkthrough.js";
 import {
   confirmSelfReviewRound,
   reserveSelfReviewRound,
@@ -58,6 +62,16 @@ function inline({ id, threadId }: { id: string; threadId: string }): ExistingPul
     url: `https://github.com/acme/widgets/pull/7#discussion_${id}`,
   };
 }
+
+/** One modified code file in the change set. */
+const CODE_ENTRY = {
+  newBlob: "b".repeat(40),
+  newMode: "100644",
+  oldBlob: "a".repeat(40),
+  oldMode: "100644",
+  path: "src/a.ts",
+  status: "M",
+} as const;
 
 const ON_THE_PULL_REQUEST = [inline({ id: "c1", threadId: "T_OLD" }), inline({ id: "c2", threadId: "T_PEER" })];
 
@@ -267,5 +281,73 @@ describe("readDescriptionReviewEvidence", () => {
     );
     expect(failure.code).toBe("COMMENTS_READ_FAILED");
     expect(failure.message).toContain("the review threads has more than 100 nodes");
+  });
+});
+
+describe("readPrepareEvidence — whether the fleet's own round already stands", () => {
+  /** The prepare read over a write posting `outgoingComments`, in `home`. */
+  async function standingIn({
+    home,
+    outgoingComments,
+  }: {
+    home: string;
+    outgoingComments: readonly DescriptionReviewComment[];
+  }): Promise<Awaited<ReturnType<typeof readPrepareEvidence>>> {
+    return readPrepareEvidence({
+      home,
+      number: 7,
+      outgoingComments,
+      owner: "acme",
+      readComments: reader().read,
+      repo: "widgets",
+    });
+  }
+
+  it("names the threads the record's round owns, beside the comments GitHub returned, for a write posting none", async () => {
+    const home = freshHome();
+    confirmRound({ home, pullRequestId: "PR_7", threadIds: ["T_OLD"] });
+    const read = unwrap(await standingIn({ home, outgoingComments: [] }));
+    expect(read).toStrictEqual({
+      comments: ON_THE_PULL_REQUEST,
+      standing: { existing: ON_THE_PULL_REQUEST, kind: "open", ownedThreadIds: ["T_OLD"] },
+    });
+  });
+
+  it("names no owned thread when the record holds no round, and none for a round on another pull request", async () => {
+    const empty = unwrap(await standingIn({ home: freshHome(), outgoingComments: [] }));
+    const elsewhere = freshHome();
+    confirmRound({ home: elsewhere, pullRequestId: "PR_RENAMED_AWAY", threadIds: ["T_OLD"] });
+    const renamed = unwrap(await standingIn({ home: elsewhere, outgoingComments: [] }));
+    expect([empty.standing, renamed.standing]).toStrictEqual([
+      { existing: ON_THE_PULL_REQUEST, kind: "open", ownedThreadIds: [] },
+      { existing: ON_THE_PULL_REQUEST, kind: "open", ownedThreadIds: [] },
+    ]);
+  });
+
+  it("reads a record it cannot trust as unreadable for a write posting none, never as no round", async () => {
+    const home = freshHome();
+    const directory = join(stateHomePaths({ home }).ledgers, "github-self-reviews");
+    mkdirSync(directory, { recursive: true });
+    const name = createHash("sha256").update(LOCUS, "utf8").digest("hex").slice(0, 32);
+    writeFileSync(join(directory, `${name}.json`), "not a round");
+    const read = unwrap(await standingIn({ home, outgoingComments: [] }));
+    expect(read.comments).toStrictEqual(ON_THE_PULL_REQUEST);
+    expect(read.standing.kind).toBe("unreadable");
+    expect(
+      reviewPrepareSelfReviewError({ comments: [], entries: [CODE_ENTRY], standing: read.standing })!.message,
+    ).toContain("the self-review record cannot be read, so no round can be shown to stand: ");
+  });
+
+  it("keeps the superseded marks for a round, and stands that round's owned threads beside the unmarked comments", async () => {
+    const home = freshHome();
+    confirmRound({ home, pullRequestId: "PR_7", threadIds: ["T_OLD"] });
+    const read = unwrap(await standingIn({ home, outgoingComments: OUTGOING }));
+    expect(read).toStrictEqual({
+      comments: [
+        { ...inline({ id: "c1", threadId: "T_OLD" }), supersededByThisWrite: true },
+        inline({ id: "c2", threadId: "T_PEER" }),
+      ],
+      standing: { existing: ON_THE_PULL_REQUEST, kind: "open", ownedThreadIds: ["T_OLD"] },
+    });
   });
 });

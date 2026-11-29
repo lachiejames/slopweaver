@@ -46,7 +46,8 @@ one-message-per-channel, lowercase, and the `yo`/`hey` openers.
 ## The explainer
 
 At most 70 words, and the first thing a reviewer reads after the badges. **Its first sentence names what broke and
-for whom.** Then what this changes. The one number that sells it goes first, in plain sentences. A mechanism comes
+for whom**, and "whom" is the role the change affects ("people exporting widgets"), never an event the evidence does
+not record ("an author waiting on last night's run"). Then what this changes. The one number that sells it goes first, in plain sentences. A mechanism comes
 last, if at all, because a mechanism is what a reader has to translate into a reason to care.
 
 > People exporting widgets lost the last entry when a sheet ended on a blank line, so **1 report in 40** came out
@@ -55,7 +56,7 @@ last, if at all, because a mechanism is what a reader has to translate into a re
 Five of the owner's calls on the explainer and title are refused at the door and in CI, in a layout-2 body:
 Slopweaver's own words (seat, handoff, chain, seed, register, door, lap, row, relay, projection) outside a code run
 (`TEAMMATE_WORDS`; a table "row" is refused too, a false positive the owner accepted); an opening on "Anyone",
-"Any install" or "Everyone" rather than on who it hit (`AUDIENCE_UNNAMED`); bold that is not a figure of at most
+"Any install" or "Everyone" rather than on the role it hits (`AUDIENCE_UNNAMED`); bold that is not a figure of at most
 four words (`BOLD_NOT_A_FIGURE`); a file name, flag, variable or `slopweaver`/`yarn` command as plain text
 (`CODE_UNFORMATTED`, every cell); and a bare commit id rather than a link (`COMMIT_UNLINKED`, every cell).
 
@@ -93,7 +94,12 @@ characters, plain text.
 - **Where the evidence is text, quote it.** A failing CI job or a command's output is proved by its own lines, not a
   screenshot of a terminal: a `quote` slot carries them verbatim, folded, under the line they prove and a source
   (the job log's link or the command). Paste the real output, never a retyping; quote only the lines that prove it.
+  A check or proof line over its word cap is refused (`WORD_CAP`), and the refusal says output is never trimmed into
+  one: it goes verbatim in the quote. A check too long for the fold is over its cap too, so that gate says the same.
 - **A check is one sentence with no screenshot**: what was checked and what it showed, under `## Checks` as a list.
+  A second sentence is a second check, so a check, a grouped check, a risk item's check and why a risk item was not
+  checked each carry exactly one, refused as `CHECK_SENTENCES` before any review with the remedy "split it into two
+  checks". The above-the-fold gate names the same split for a packed check, never "make them two sentences".
   A group of checks is a label with its checks nested under it, the base checks everyone shares first
   (`checkGroups`; in an authoring file, a `- <label>` bullet with ` -` bullets under it). Lint, typecheck or a gate
   passing, or work left to CI, is CI's own check list and is refused (`CI_WORK`). Anything not checked goes under

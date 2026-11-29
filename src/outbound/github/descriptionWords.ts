@@ -22,7 +22,9 @@
  *   `slopweaver`/`yarn` command written as plain text is refused, naming it, rather than wrapped silently.
  * - **Bold is for a figure.** A strong run carries a number and at most four words.
  * - **A commit is a link.** A bare 7 to 40 character hex id outside a link run is refused.
- * - **Name who it hit.** An explainer opening "Anyone", "Any install", "For anyone" or "Everyone" is refused.
+ * - **Name who it hits.** An explainer opening "Anyone", "Any install", "For anyone" or "Everyone" is refused, and
+ *   the refusal asks for the role the change affects, never an event the evidence does not record: a description
+ *   review refuses a named audience no record supports.
  *
  * Left out on purpose: "an agent ran it" in the problem hover only after a run. The form records who saw the problem
  * (`problemSeen.by`) but nothing records whether a run happened, so no rule here could tell a true claim from a
@@ -313,13 +315,10 @@ function audienceIssues({ body }: { body: PrBody }): readonly FormRuleIssue[] {
   if (!AUDIENCE_OPENING.test(allTextOf({ content: body.explainer }).trimStart())) {
     return [];
   }
-  return [
-    {
-      code: "AUDIENCE_UNNAMED",
-      message: 'the explainer opens on "anyone". Name who it hit: open on who met the problem and what they saw',
-      path: ["explainer"],
-    },
-  ];
+  const message =
+    'the explainer opens on "anyone". Open on who it hits, named as the role the change affects, never as an ' +
+    "event the evidence does not record, then what they saw";
+  return [{ code: "AUDIENCE_UNNAMED", message, path: ["explainer"] }];
 }
 
 /** The rules whose message quotes the author's own text back, so a credential in it would print with it. */

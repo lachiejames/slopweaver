@@ -25,7 +25,7 @@ describe("contentFieldsOf — the walk", () => {
       contentFieldsOf({ body: FEATURE_BODY }).map((field) => [joined({ path: field.path }), field.fold]),
     ).toStrictEqual([
       ["risk.items.0.worst", "above"],
-      ["risk.items.0.check", "above"],
+      ["risk.items.0.check.check", "above"],
       ["problemSeen.why", "above"],
       ["explainer", "above"],
       ["problemProof.reason", "above"],
@@ -40,14 +40,30 @@ describe("contentFieldsOf — the walk", () => {
     ]);
   });
 
-  it("reads every risk item's worst case and check, and a seen problem's what", () => {
+  it("reads every risk item's worst case and check at the check's own field, and a seen problem's what", () => {
     const paths = contentFieldsOf({ body: FIX_BODY }).map((field) => joined({ path: field.path }));
     expect(paths.filter((path) => isHover({ path }))).toStrictEqual([
       "risk.items.0.worst",
-      "risk.items.0.check",
+      "risk.items.0.check.check",
       "risk.items.1.worst",
-      "risk.items.1.check",
+      "risk.items.1.check.why",
       "problemSeen.what",
+    ]);
+  });
+
+  it("reads every check group's label and checks, after the checks, above the fold", () => {
+    const body = {
+      ...FIX_BODY,
+      checkGroups: [
+        { items: [t({ text: "It refuses." }), t({ text: "It names the lock." })], label: t({ text: "Lock" }) },
+      ],
+    };
+    const walked = contentFieldsOf({ body }).map((field) => [joined({ path: field.path }), field.fold]);
+    expect(walked.slice(walked.findIndex(([path]) => path === "checks.0"))).toStrictEqual([
+      ["checks.0", "above"],
+      ["checkGroups.0.label", "above"],
+      ["checkGroups.0.items.0", "above"],
+      ["checkGroups.0.items.1", "above"],
     ]);
   });
 
@@ -55,7 +71,7 @@ describe("contentFieldsOf — the walk", () => {
     const fields = contentFieldsOf({ body: FIX_BODY });
     const at = ({ path }: { path: string }): Content =>
       fields.find((field) => joined({ path: field.path }) === path)!.content;
-    expect([at({ path: "risk.items.1.check" }), at({ path: "solutionProof.proves" })]).toStrictEqual([
+    expect([at({ path: "risk.items.1.check.why" }), at({ path: "solutionProof.proves" })]).toStrictEqual([
       t({ text: "no staging copy of the widget store exists" }),
       t({ text: "On this branch, start refuses and names the setting." }),
     ]);
@@ -141,9 +157,9 @@ describe("contentFieldsOf — a body with no fold and nothing unchecked", () => 
       contentFieldsOf({ body: FIX_BODY }).map((field) => [joined({ path: field.path }), field.fold]),
     ).toStrictEqual([
       ["risk.items.0.worst", "above"],
-      ["risk.items.0.check", "above"],
+      ["risk.items.0.check.check", "above"],
       ["risk.items.1.worst", "above"],
-      ["risk.items.1.check", "above"],
+      ["risk.items.1.check.why", "above"],
       ["problemSeen.what", "above"],
       ["explainer", "above"],
       ["problemProof.proves", "above"],

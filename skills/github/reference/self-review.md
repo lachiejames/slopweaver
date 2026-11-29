@@ -78,11 +78,14 @@ No verb edits a posted comment, so a wrong one is corrected by the next round: i
 threads as `supersededByThisWrite`, history rather than a refutation of the corrected comment, and any resolved
 thread as history too ([thread history](description-review-history.md)).
 
-**Omission WARNS, never refuses.** `stack push` without `--self-review` prints `⚠ opened #N with no self-review
-walkthrough` and the exact `pr update` that posts one (`⚠ would open …` under `--dry-run`), and `github landing
---author @me` names every pull request of the owner's with no author-opened thread. A refusal would have the schema
-invent prose or block an otherwise valid write, and GitHub state cannot tell a walkthrough from an
-author-started discussion — so the warning is the mechanism, and posting the round is yours.
+**Omission is refused before any review is spent.** `github pr review-prepare` refuses `--comments` `[]` over a
+change set touching any file but a `.md` one unless the self-review record already holds a round of its own among
+the pull request's threads, so a new pull request, an open one with no recorded round, and a record that cannot be
+read all refuse (`SELF_REVIEW_REQUIRED`, `src/outbound/github/descriptionReviewWalkthrough.ts`). "Stands" is read
+from the record's owned thread ids, never from comment text, which cannot tell a walkthrough from an author-started
+discussion. Where `[]` is allowed, `stack push` without `--self-review` still prints `⚠ opened #N with no
+self-review walkthrough` and the exact `pr update` that posts one (`⚠ would open …` under `--dry-run`), and `github
+landing --author @me` names every pull request of the owner's with no author-opened thread.
 
 ## Every walkthrough is resolved before the pull request lands
 

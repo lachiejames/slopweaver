@@ -1,19 +1,12 @@
 /**
  * The rules a C3 body is held to beyond its shape, read by both the write schema and the CI gate: ranked risk, a real
  * seen day, every word cap, a visual-proof claim that agrees with its slots, a Not-checked phrase the reader can split,
- * and where proof is hosted. The last describe checks the door applies them, each message led by its code.
+ * and where proof is hosted. The last describe checks the door applies them, each message led by its code. The
+ * sentence-count rules are `./formSentenceRules.test.ts`.
  */
-import { readFileSync } from "node:fs";
-
 import { describe, expect, it } from "vitest";
 
-import { DESCRIPTION_RULE_FILES } from "../../../../outbound/github/descriptionReviewTypes.js";
-import {
-  c3FormErrors,
-  type FormRuleIssue,
-  PROOF_REASON_CAP,
-  WORD_CAPS,
-} from "../../../../outbound/github/formRules.js";
+import { c3FormErrors, type FormRuleIssue, WORD_CAPS } from "../../../../outbound/github/formRules.js";
 import { QUOTE_CAPS } from "../../../../outbound/github/quoteRules.js";
 import type { PrBody } from "../../../../outbound/github/types.js";
 import { prFormWriteSchema } from "../../../../outbound/github/writeSchema.js";
@@ -142,7 +135,42 @@ describe("c3FormErrors", () => {
         ],
       },
     };
-    expect(codes({ body })).toStrictEqual(["WORD_CAP risk.items.0.worst", "WORD_CAP risk.items.1.check"]);
+    expect(codes({ body })).toStrictEqual(["WORD_CAP risk.items.0.worst", "WORD_CAP risk.items.1.check.why"]);
+  });
+
+  it("tells a check or proof line over its cap that run output goes verbatim in a quote, and the explainer nothing", () => {
+    const long = t({ text: words({ n: WORD_CAPS.check + 1 }) });
+    const quoteRemedy = " Output a run printed is not trimmed: it goes verbatim in a proof slot's quote.";
+    const body: PrBody = {
+      ...FIX_BODY,
+      checkGroups: [{ items: [long], label: t({ text: "Group" }) }],
+      checks: [long],
+      explainer: t({ text: words({ n: WORD_CAPS.explainer + 1 }) }),
+      solutionProof: {
+        image: shot({ alt: "store start refusing on this branch", id: "22222222-aaaa-4bbb-8ccc-000000000002" }),
+        kind: "screenshot",
+        proves: long,
+        runBy: "agent",
+      },
+    };
+    expect(
+      issuesOf({ body, today: undefined })
+        .filter((issue) => issue.code === "WORD_CAP")
+        .map((issue) => `${issue.path.join(".")}: ${issue.message}`),
+    ).toStrictEqual([
+      "explainer: The explainer is 71 words (max 70). Trim it.",
+      `solutionProof.proves: A proof line is 26 words (max 25). Trim it.${quoteRemedy}`,
+      `checks.0: A check is 26 words (max 25). Trim it.${quoteRemedy}`,
+      `checkGroups.0.items.0: A check is 26 words (max 25). Trim it.${quoteRemedy}`,
+    ]);
+  });
+
+  it("asks an explainer opening on everybody for the role it hits, never an unrecorded event", () => {
+    const body: PrBody = { ...FIX_BODY, explainer: t({ text: "Anyone starting the store met it open." }) };
+    expect(issuesOf({ body, today: undefined }).map((issue) => issue.message)).toStrictEqual([
+      'the explainer opens on "anyone". Open on who it hits, named as the role the change affects, never as an ' +
+        "event the evidence does not record, then what they saw",
+    ]);
   });
 
   it("names the risk item and its count when a worst case runs over", () => {
@@ -339,92 +367,6 @@ describe("c3FormErrors", () => {
         body: { ...FEATURE_BODY, problemProof: { kind: "reason", reason: [{ kind: "link", text: "x", url }] } },
       }),
     ).toStrictEqual([]);
-  });
-});
-
-describe("c3FormErrors — a proof reason is at most two sentences", () => {
-  /** A body whose solution slot is the reason given, its problem slot untouched. */
-  function withSolutionReason({ reason }: { reason: PrBody["checks"][number] }): PrBody {
-    return { ...TESTS_ONLY_BODY, solutionProof: { kind: "reason", reason } };
-  }
-
-  it("states the cap in the same words as the rule file the description review reads", () => {
-    const rulePath = "skills/github/reference/composing-a-body.md";
-    const rule = readFileSync(new URL(`../../../../../${rulePath}`, import.meta.url), "utf8").replace(/\s+/gu, " ");
-    expect(DESCRIPTION_RULE_FILES).toContain(rulePath);
-    expect(rule).toContain(`so ${PROOF_REASON_CAP}.`);
-  });
-
-  it("refuses three sentences, naming the slot and where the rest goes", () => {
-    const issues = issuesOf({
-      body: withSolutionReason({
-        reason: t({ text: "Not run yet. There is no screenshot. The checks below are the proof." }),
-      }),
-      today: undefined,
-    });
-    expect(issues.map((issue) => `${issue.code} ${issue.path.join(".")}`)).toStrictEqual([
-      "PROOF_REASON_SENTENCES solutionProof.reason",
-    ]);
-    expect(issues[0]!.message).toBe(
-      "solutionProof.reason is 3 sentences, and a proof slot's reason is at most two sentences: why there is no " +
-        "screenshot, then where the proof is instead. Move a result into checks and an unrun check into notChecked",
-    );
-  });
-
-  it("accepts the reason and the pointer to the proof, a final full stop omitted included", () => {
-    expect(
-      codes({
-        body: withSolutionReason({
-          reason: t({ text: "Nothing on screen changes. The checks below are the proof" }),
-        }),
-      }),
-    ).toStrictEqual([]);
-    expect(codes({ body: withSolutionReason({ reason: t({ text: "Nothing on screen changes." }) }) })).toStrictEqual(
-      [],
-    );
-  });
-
-  it("does not end a sentence on a code or link run's own full stop", () => {
-    const reason: PrBody["checks"][number] = [
-      { kind: "text", text: "Nothing on screen changes. " },
-      { kind: "code", text: "yarn test. " },
-      { kind: "text", text: " and " },
-      { kind: "link", text: "the run. Twice.", url: "https://github.com/o/r/actions/runs/1" },
-      { kind: "text", text: " judge it." },
-    ];
-    expect(codes({ body: withSolutionReason({ reason }) })).toStrictEqual([]);
-  });
-
-  it("does not end a sentence on an abbreviation's full stop, yet still counts a real third sentence", () => {
-    const two = t({
-      text: "Nothing changes on screen, e.g. only internals. The linked record, i.e. the run, is the proof.",
-    });
-    const three = t({ text: "Nothing changes on screen, e.g. only internals. The linked record shows it. Twice." });
-    expect(codes({ body: withSolutionReason({ reason: two }) })).toStrictEqual([]);
-    expect(codes({ body: withSolutionReason({ reason: three }) })).toStrictEqual([
-      "PROOF_REASON_SENTENCES solutionProof.reason",
-    ]);
-  });
-
-  it("counts a sentence that ends inside a closing quote", () => {
-    const quoted = t({ text: 'No screenshot. "Nothing moves." Done.' });
-    expect(codes({ body: withSolutionReason({ reason: quoted }) })).toStrictEqual([
-      "PROOF_REASON_SENTENCES solutionProof.reason",
-    ]);
-  });
-
-  it("reports both slots when both run long, and never a screenshot slot", () => {
-    const long = t({ text: "One. Two. Three." });
-    const both: PrBody = {
-      ...TESTS_ONLY_BODY,
-      problemProof: { kind: "reason", reason: long },
-      solutionProof: { kind: "reason", reason: long },
-    };
-    expect(codes({ body: both }).filter((code) => code.startsWith("PROOF_REASON"))).toStrictEqual([
-      "PROOF_REASON_SENTENCES problemProof.reason",
-      "PROOF_REASON_SENTENCES solutionProof.reason",
-    ]);
-    expect(codes({ body: FEATURE_BODY })).toStrictEqual([]);
   });
 });
 

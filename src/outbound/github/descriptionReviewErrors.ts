@@ -5,10 +5,15 @@
  * One union for this bounded module, per `.claude/rules/error-handling.md`. A caller branches on `code` (a
  * description nobody reviewed is a different failure from one a reviewer found BROKEN) and prints `message`.
  * Nothing here is a policy refusal with a hatch: a description reaches GitHub only over a CLEAN review of its
- * exact bytes, and every message that refuses a write says there is no way around that.
+ * exact bytes, and every message that refuses a write says there is no way around that. The two self-review
+ * failures and their builders live in `./descriptionReviewSelfReviewErrors.ts`, spread into the factory here.
  */
 
-import { selfReviewLocus } from "./selfReviewLedger.js";
+import {
+  DescriptionReviewSelfReviewErrors,
+  type DescriptionReviewSelfReviewRequiredError,
+  type DescriptionReviewSelfReviewReservedError,
+} from "./descriptionReviewSelfReviewErrors.js";
 
 /** A flag the verb was given that it cannot act on. */
 export interface DescriptionReviewUsageError {
@@ -142,17 +147,6 @@ export interface DescriptionReviewHistoryReactivatedError {
   readonly threadIds: readonly string[];
 }
 
-/**
- * A self-review round is already reserved for the pull request, so this write's own round would refuse before it
- * resolves anything, and the previous round cannot be read as superseded. A reservation never expires.
- */
-export interface DescriptionReviewSelfReviewReservedError {
-  readonly code: "SELF_REVIEW_RESERVED";
-  readonly message: string;
-  /** The self-review ledger's locus for the pull request, `owner/repo#number`. */
-  readonly locus: string;
-}
-
 /** Every failure of the description-review domain. */
 export type DescriptionReviewError =
   | DescriptionReviewUsageError
@@ -173,7 +167,8 @@ export type DescriptionReviewError =
   | DescriptionReviewMissingError
   | DescriptionReviewBrokenError
   | DescriptionReviewHistoryReactivatedError
-  | DescriptionReviewSelfReviewReservedError;
+  | DescriptionReviewSelfReviewReservedError
+  | DescriptionReviewSelfReviewRequiredError;
 
 /** The sentence every write refusal ends on, so no reader goes looking for a hatch that does not exist. */
 const NO_HATCH =
@@ -329,27 +324,7 @@ export const DescriptionReviewErrors = {
     message: `review ${reviewId} cannot be recorded: ${why}`,
     reviewId,
   }),
-  selfReviewReserved: (pullRequest: {
-    owner: string;
-    repo: string;
-    number: number;
-    /** The head the held round was reserved for, or null when the lock is held with no round recorded. */
-    heldHeadSha: string | null;
-  }): DescriptionReviewSelfReviewReservedError => {
-    const { heldHeadSha, number, owner, repo } = pullRequest;
-    const locus = selfReviewLocus({ number, owner, repo });
-    const held = heldHeadSha === null ? "its lock is held with no round recorded" : `held for head ${heldHeadSha}`;
-    const headFlag = heldHeadSha === null ? "" : ` --head ${heldHeadSha}`;
-    return {
-      code: "SELF_REVIEW_RESERVED",
-      locus,
-      message:
-        `a self-review round for ${locus} is already reserved (${held}), so this write's round would refuse before ` +
-        "it resolves the previous one, and that round cannot be read as superseded. A reservation never expires: " +
-        "read the pull request's review threads on GitHub, then `slopweaver github self-review release --repo " +
-        `${owner}/${repo} --pr ${String(number)}${headFlag}\` and prepare this write again.`,
-    };
-  },
+  ...DescriptionReviewSelfReviewErrors,
   usage: ({ problems }: { problems: readonly string[] }): DescriptionReviewUsageError => ({
     code: "USAGE",
     message: problems.join("; "),

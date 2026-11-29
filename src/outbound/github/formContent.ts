@@ -9,9 +9,8 @@
  * worst case and check, what was seen or why not) are read as cells too, because a reader sees them on hover; they
  * are never REWRITTEN by {@link mapContentFields}, since a hover is plain text and cannot carry a link.
  *
- * A rule over a cell's own runs rather than its prose reads {@link contentCellsOf} instead: every content cell, check
- * groups included, no hover, and it takes an edit as well as a body, so an edit's appends are addressed by their own
- * paths.
+ * A rule over a cell's own runs rather than its prose reads {@link contentCellsOf} instead: every content cell, no
+ * hover, and it takes an edit as well as a body, so an edit's appends are addressed by their own paths.
  */
 import type { CheckGroup, Content, PrBody, PrFormEdit, ProofSlot, RerunItem, UncheckedItem } from "./types.js";
 
@@ -74,10 +73,9 @@ export function contentFieldsOf({ body }: { body: PrBody }): readonly ContentFie
   return [
     ...body.risk.items.flatMap((item, index) => [
       hoverCell({ path: ["risk", "items", index, "worst"], text: item.worst }),
-      hoverCell({
-        path: ["risk", "items", index, "check"],
-        text: item.check.kind === "checked" ? item.check.check : item.check.why,
-      }),
+      item.check.kind === "checked"
+        ? hoverCell({ path: ["risk", "items", index, "check", "check"], text: item.check.check })
+        : hoverCell({ path: ["risk", "items", index, "check", "why"], text: item.check.why }),
     ]),
     hoverCell({
       path: ["problemSeen", seen.kind === "seen" ? "what" : "why"],
@@ -87,6 +85,7 @@ export function contentFieldsOf({ body }: { body: PrBody }): readonly ContentFie
     slotField({ field: "problemProof", slot: body.problemProof }),
     slotField({ field: "solutionProof", slot: body.solutionProof }),
     ...body.checks.map((content, index): ContentField => ({ content, fold: "above", path: ["checks", index] })),
+    ...groupCells({ groups: body.checkGroups }).map((cell): ContentField => ({ ...cell, fold: "above" })),
     ...body.notChecked.flatMap((item, index): ContentField[] => [
       { content: item.check, fold: "above", path: ["notChecked", index, "check"] },
       { content: item.why, fold: "above", path: ["notChecked", index, "why"] },
