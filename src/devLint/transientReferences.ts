@@ -27,11 +27,11 @@
  * CSS comments; TypeScript comments, strings, templates and JSX text, where under a `__tests__` segment only a
  * test's name is a string and every other literal is a fixture. A class whose shape a program also uses as data
  * (an ISO instant, a clock time, a hex digest, a UUID) reads TypeScript comments only, so a fixture or a schedule
- * is never counted. Only the state-row, state-pointer, voice-turn and chair-counter classes read fixtures and data,
- * and each allows the repository's reserved synthetic forms (a row tail of twelve zeroes and a four-digit number, or
- * the documented format example, `turn_` and eighteen zeroes and three digits, a UUID whose second group is `0000`,
- * a chair counter of 9000 or more), so a
- * test names a synthetic id, never a real one. Where two token
+ * is never counted. Only the state-row, state-pointer, voice-turn, chair-counter and handover-id classes read
+ * fixtures and data, and each allows the repository's reserved synthetic forms (a row tail of twelve zeroes and a
+ * four-digit number, or the documented format example, `turn_` and eighteen zeroes and three digits, a UUID whose
+ * second group is `0000`, a chair counter of 9000 or more, and in a fixture or JSON only a run slug opening
+ * `acme-`), so a test names a synthetic id, never a real one. Where two token
  * classes would match the same characters the earlier class in priority order is the finding, so one reference is
  * one finding: a call id whose tail is hex is a call id, never also a commit hash.
  *
@@ -59,10 +59,18 @@
  *   input. The identifier classes can, only because the repository RESERVES its synthetic forms: an id in another
  *   shape is taken as real, so a fixture spells a reserved one. A bare UUID in a fixture or JSON is data too:
  *   message, provider and object ids are random UUIDs, so only one under a session-like key is a pointer.
- * - A handover run or board row in a fixture literal or JSON is the NAMED RESIDUE: `handover-id` reads prose,
- *   comments and strings only. Run names have no reserved synthetic form the way ids do, and a test names the run
- *   it builds as a plain slug literal, so reading fixtures would charge every synthetic fixture slug.
- *   A real run's name in a fixture is caught by review, and the repository's are `acme-…` or plainly made up.
+ * - A handover run is counted only where it is CITED (backticks with `handover` or `board row` beside it, or
+ *   `handover resume`), in every region. A bare slug under a key (`slug`, `run`, `row`, `runSlug`) is invisible in
+ *   a fixture or JSON as it is in prose: those keys overwhelmingly carry made-up fixture names, cmux workspaces and
+ *   act ids, and syntax cannot tell a real run's slug from one of them.
+ * - A run slug opening `acme-` is the reserved synthetic form in a fixture literal or JSON only, so a real
+ *   installation's run named `acme-…` and cited there is taken as synthetic: the synthetic organisation's name is
+ *   the reservation, as `acme` is for every other fixture name. Prose, a comment or a string still counts it,
+ *   because nothing reserves the prefix at the source: `handover start` accepts any safe slug, so a real run can be
+ *   named, or renamed, into the exempt form. Even in a fixture that hides nothing a bare slug does not already
+ *   hide, since a run written without its citation is invisible in every region: this class catches a careless
+ *   citation, never a deliberate evasion. The reservation covers the run alone: another class's real id inside the
+ *   slug, a chair counter say, is still that class's finding.
  * - A short hex head (`transcript:<8-hex>`) or a truncated turn id is outside the identifier classes, which want
  *   the whole id: `call-id` counts one in prose, a comment or a test name, but never in a fixture literal or JSON,
  *   since reading fixtures would charge every short parser fixture. A handover run named without backticks,
@@ -240,7 +248,8 @@ export function classTally({
 
 /**
  * This gate's declared scan predicate: every tracked prose, code and JSON or JSONL data file, tests included. A data
- * file, a committed bump manifest included, is read by the installation-state identifier classes alone.
+ * file, a committed bump manifest included, is read by the installation-state classes alone, a cited handover run
+ * among them.
  */
 const SCOPE: ScanScope = {
   extensions: [".ts", ".tsx", ".md", ".mdx", ".sh", ".mmd", ".yml", ".yaml", ".css", ".json", ".jsonl"],
