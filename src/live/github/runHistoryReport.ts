@@ -117,16 +117,17 @@ function stepSection({ document }: { document: RunHistoryDocument }): readonly s
 }
 
 /**
- * The conclusion cell for one run: GitHub's own word, or the run's status when it carries none.
+ * The conclusion cell for one run: the run's status while it is unfinished, else GitHub's own word, else the status.
  *
- * An unfinished run has no conclusion yet, so its status (`queued`, `in_progress`) is what is true of it; a
- * completed run with no conclusion prints `completed`, which is no verdict and never reads as a pass.
+ * Status is tested FIRST: an unfinished run prints its status (`queued`, `in_progress`) whatever conclusion its
+ * payload carries, because a conclusion on a run still going is no verdict and must never read as a pass. A
+ * completed run with no conclusion prints `completed`, which is no verdict either.
  *
  * @param run the run whose conclusion is printed
  * @returns the cell text
  */
 function conclusionCell({ run }: { run: RunOutcome }): string {
-  if (run.conclusion === undefined) {
+  if (!isFinishedRun({ run }) || run.conclusion === undefined) {
     return run.status;
   }
   return run.conclusion;

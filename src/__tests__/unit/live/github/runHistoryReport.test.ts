@@ -166,6 +166,30 @@ describe("an unfinished run in the per-run section", () => {
     ]);
   });
 
+  it("prints an unfinished run's status even when its payload carries a conclusion of success", () => {
+    const base = documentOf({ residue: [] });
+    const run = base.runs[0]!;
+    const document: RunHistoryDocument = {
+      ...base,
+      runs: [
+        {
+          ...run,
+          conclusion: "success",
+          failedJobs: undefined,
+          headSha: "3ce00bb64a",
+          id: 628628,
+          status: "in_progress",
+        },
+      ],
+    };
+    const text = renderRunHistoryText({ document });
+    expect(text.slice(text.indexOf("runs (newest first):")).split("\n")).toEqual([
+      "runs (newest first):",
+      "      #  commit    conclusion       run id        failed jobs",
+      "    101  3ce00bb6  in_progress      628628        not finished",
+    ]);
+  });
+
   it("carries the status into the JSON with no conclusion and no failed jobs on an unfinished run", () => {
     const parsed: unknown = JSON.parse(renderRunHistoryJson({ document: unfinishedDocument() }));
     const runs = (parsed as { runs: readonly Record<string, unknown>[] }).runs;
