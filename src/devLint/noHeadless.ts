@@ -57,7 +57,10 @@
  *   (`RECOGNIZED_DESKTOP_CHILDREN`, `noHeadlessCapability.ts`) — never the console's, never a file list — and
  *   `tools/` takes the plain NH001/NH002. One of those shapes, the owner's Recovery press running `fleet
  *   recover`, causes visible app sessions: throwaway cards the owner sees and can stop, never a headless model. Reproduce the measurement by running `scanNoHeadless` over every
- *   non-test `.ts` under `desktop/` and `tools/`.
+ *   non-test `.ts` under `desktop/` and `tools/`. The scan once read only `.ts` under `src/` and `tools/` and only
+ *   `.ts`/`.tsx` under `site/` and `desktop/`, so a `.mjs`, `.js` or `.cjs` holding a bare `spawn(` passed unseen while
+ *   `bin/` was scanned wholesale; each tree now takes the whole JavaScript family ({@link CORE_SCRIPT_EXTENSIONS},
+ *   {@link UI_SCRIPT_EXTENSIONS}), and the parser reads each file as the compiler infers its kind from its name.
  *
  * The trap shared by NH003/NH004: the WORDS "launchd", "launchctl" and ".plist" legitimately appear in this
  * repo's own doctrine prose (`AGENTS.md`, `skills/loop/SKILL.md`, a comment in
@@ -523,16 +526,29 @@ function isExcludedPath({ path }: { path: string }): boolean {
   return SELF_FILES.has(path) || isTest || isDoc || isFixture;
 }
 
-/** Whether a path is a production `.ts`/`.tsx` under one of the TypeScript trees that also scans `.tsx`. */
+/** The script extensions scanned under `src/` and `tools/`: TypeScript and JavaScript in every module flavour. */
+const CORE_SCRIPT_EXTENSIONS: readonly string[] = [".ts", ".mts", ".cts", ".js", ".mjs", ".cjs"];
+
+/** The script extensions scanned under `site/` and `desktop/`: the core set plus their JSX forms. */
+const UI_SCRIPT_EXTENSIONS: readonly string[] = [...CORE_SCRIPT_EXTENSIONS, ".tsx", ".jsx"];
+
+/** Whether a path is a production script (TypeScript or JavaScript, JSX included) under `site/` or `desktop/`. */
 function isUiTreeSource({ path }: { path: string }): boolean {
   const inUiTree = path.startsWith("site/") || path.startsWith("desktop/");
-  return inUiTree && !path.includes("/__tests__/") && /\.tsx?$/.test(path);
+  const isScript = UI_SCRIPT_EXTENSIONS.some((extension) => path.endsWith(extension));
+  return inUiTree && !path.includes("/__tests__/") && isScript;
+}
+
+/** Whether a path is a script (TypeScript or JavaScript, never JSX) under `src/` or `tools/`. */
+function isCoreTreeSource({ path }: { path: string }): boolean {
+  const inCoreTree = path.startsWith("src/") || path.startsWith("tools/");
+  return inCoreTree && CORE_SCRIPT_EXTENSIONS.some((extension) => path.endsWith(extension));
 }
 
 /**
- * Whether a repo-relative path is in scope: a production `.ts` under `src/`, a production `.ts`/`.tsx` under
- * the console's `site/` or the desktop shell's `desktop/` (their `__tests__/` excluded), a `.ts` under `tools/`,
- * anything under the plugin's shell surface, or a `.plist`.
+ * Whether a repo-relative path is in scope: a `.ts`/`.mts`/`.cts`/`.js`/`.mjs`/`.cjs` under `src/` or `tools/`,
+ * the same plus `.tsx`/`.jsx` under the console's `site/` or the desktop shell's `desktop/` (their `__tests__/`
+ * excluded), anything under the plugin's shell surface, or a `.plist`.
  * Tests, fixtures, recordings, Markdown/docs and this gate's own files are excluded everywhere.
  *
  * @param path the repo-relative path
@@ -542,9 +558,11 @@ export function isScannablePath({ path }: { path: string }): boolean {
   if (isExcludedPath({ path })) {
     return false;
   }
-  const isTsTree = (path.startsWith("src/") || path.startsWith("tools/")) && path.endsWith(".ts");
   return (
-    isTsTree || isUiTreeSource({ path }) || SCAN_DIRS.some((dir) => path.startsWith(dir)) || path.endsWith(".plist")
+    isCoreTreeSource({ path }) ||
+    isUiTreeSource({ path }) ||
+    SCAN_DIRS.some((dir) => path.startsWith(dir)) ||
+    path.endsWith(".plist")
   );
 }
 
