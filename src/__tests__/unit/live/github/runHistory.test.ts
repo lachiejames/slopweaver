@@ -434,7 +434,7 @@ describe("readRunHistory", () => {
     expect(unwrapErr(read).message).toContain("no-such-branch");
   });
 
-  it("refuses when every run's jobs page was unreadable", async () => {
+  it("lists a run whose jobs page was unreadable, even when it is the only run", async () => {
     const read = await readRunHistory({
       ...address,
       ...selection,
@@ -442,8 +442,24 @@ describe("readRunHistory", () => {
       fetchRuns: async () => ok({ data: { workflow_runs: [RUN_ROW] } }),
       nowIso,
     });
-    expect(read.isErr()).toBe(true);
-    expect(unwrapErr(read).code).toBe("RUN_HISTORY_EMPTY");
+    expect(read.isOk()).toBe(true);
+    const document = unwrap(read);
+    expect(document.jobs).toEqual([]);
+    expect(document.runs.map((run) => [run.id, run.failedJobs])).toEqual([[RUN_ROW.id, undefined]]);
+  });
+
+  it("lists a run whose only job row carried no name as unreadable", async () => {
+    const read = await readRunHistory({
+      ...address,
+      ...selection,
+      fetchJobs: async () => ok({ data: { jobs: [{ conclusion: "failure" }] } }),
+      fetchRuns: async () => ok({ data: { workflow_runs: [RUN_ROW] } }),
+      nowIso,
+    });
+    expect(read.isOk()).toBe(true);
+    const document = unwrap(read);
+    expect(document.runs.map((run) => [run.id, run.failedJobs])).toEqual([[RUN_ROW.id, undefined]]);
+    expect(document.residue).toEqual(["run 101 (a1b2c3d4): 1 job row(s) carried no name"]);
   });
 
   it("forwards a runs-page failure unchanged", async () => {

@@ -435,13 +435,9 @@ export async function readRunHistory(
   const collected = await collectJobTimings({ fetchJobs: args.fetchJobs, owner: args.owner, repo: args.repo, runs });
   appendAll({ from: collected.residue, into: residue });
   const timings = collected.timings;
-  // Refused only when NO run's jobs could be read: then nothing at all was established. A run whose complete
-  // jobs read held zero jobs — a workflow that failed before starting any — is still a run outcome the
-  // per-run section owes the reader, even when it leaves the timing table empty.
-  const anyRunRead = collected.outcomes.some((outcome) => outcome.failedJobs !== undefined);
-  if (timings.length === 0 && !anyRunRead) {
-    return err(GithubRunHistoryErrors.empty({ selection }));
-  }
+  // Never refused once a run matched: each run's commit, conclusion and id came from the runs page, so the
+  // per-run section owes the reader every one, a run whose jobs read was incomplete printed as `jobs unreadable`
+  // and a run whose complete read held zero jobs as `none`, even when the timing table is left empty.
   const jobs = summariseJobDurations({ timings });
   const stepsRequested = args.steps === true;
   const steps = stepsRequested ? jobs.flatMap((job) => summariseStepDurations({ job: job.name, timings })) : [];
