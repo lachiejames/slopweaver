@@ -125,3 +125,112 @@ export function orbDragBreaks({ seen }: { seen: E2eOrbDragSeen }): readonly stri
   }
   return breaks;
 }
+
+/** One pointer or boundary event the voice page heard, and whether the orb held the drag's pointer just after it. */
+export interface E2eOrbEdgeEvent {
+  /** Which leg of the walk was under way: `up-and-hold`, `back`, `out-and-back` or `let-go-outside`. */
+  readonly leg: string;
+  readonly type: string;
+  /** `MouseEvent.buttons` as the page read it. */
+  readonly buttons: number;
+  /** Whether the orb held the drag's pointer capture once the page's own handlers for the event had run. */
+  readonly captured: boolean;
+}
+
+/** What the two legs past the window's edge showed. */
+export interface E2eOrbEdgeSeen {
+  /** Every event the page heard over the whole step, in order. */
+  readonly events: readonly E2eOrbEdgeEvent[];
+  /** Out past the window's edge and back, held: where the orb was drawn just before the release, and where it was aimed. */
+  readonly outAndBackHeldAt: E2eScreenPoint;
+  readonly outAndBackAimedAt: E2eScreenPoint;
+  /**
+   * Let go past the window's edge: whether the crossing grew the window off its resting bounds at all, whether it
+   * still had the drag's bounds just before the release (the drag was still held), and whether it still had them once
+   * the release had settled (the drag never ended).
+   */
+  readonly letGoOutsideCrossed: boolean;
+  readonly letGoOutsideHeldToRelease: boolean;
+  readonly letGoOutsideStillFitted: boolean;
+}
+
+/** What one leg heard of its pointer capture and its release. */
+interface E2eOrbEdgeLeg {
+  readonly leg: string;
+  /** How many times the orb lost the pointer's capture, and how many times it got it back after a loss. */
+  readonly lost: number;
+  readonly regained: number;
+  /** Whether a `pointerup` reached the page. */
+  readonly upHeard: boolean;
+}
+
+/** The two platform facts the edge legs measure. */
+export interface E2eOrbEdgeReading {
+  /** A boundary entry or move heard with the primary button up while the out-and-back drag was still held. */
+  readonly buttonlessWhileHeld: readonly E2eOrbEdgeEvent[];
+  /** Each leg's capture losses, recaptures and release, in the order the legs ran. */
+  readonly legs: readonly E2eOrbEdgeLeg[];
+}
+
+/** How far the orb may be drawn from where a held drag aimed it, screen points: a frame's rounding, never a drop. */
+const DROP_TOLERANCE = 6;
+
+/**
+ * Read the events a drag past the window's edge heard: for every leg, whether the orb took its capture back after the
+ * shell's re-fit dropped it and whether the release reached the page, and for the held out-and-back leg, every entry or
+ * move that arrived with the primary button up while the button was still down.
+ *
+ * @param events every event the page heard, in order
+ * @returns the reading
+ */
+export function orbEdgeReading({ events }: { events: readonly E2eOrbEdgeEvent[] }): E2eOrbEdgeReading {
+  const order = [...new Set(events.map((event) => event.leg))];
+  const legs = order.map((leg): E2eOrbEdgeLeg => {
+    const own = events.filter((event) => event.leg === leg);
+    const firstLoss = own.findIndex((event) => event.type === "lostpointercapture");
+    const afterLoss = firstLoss === -1 ? [] : own.slice(firstLoss);
+    return {
+      leg,
+      lost: own.filter((event) => event.type === "lostpointercapture").length,
+      regained: afterLoss.filter((event) => event.type === "gotpointercapture").length,
+      upHeard: own.some((event) => event.type === "pointerup"),
+    };
+  });
+  const outAndBack = events.filter((event) => event.leg === "out-and-back");
+  const pressed = outAndBack.findIndex((event) => event.type === "pointerdown");
+  const released = outAndBack.findIndex((event) => event.type === "pointerup");
+  const end = released === -1 ? outAndBack.length : released;
+  const held = pressed === -1 ? [] : outAndBack.slice(pressed + 1, end);
+  const buttonlessWhileHeld = held.filter(
+    (event) => (event.type === "mouseenter" || event.type === "pointermove") && (event.buttons & 1) === 0,
+  );
+  return { buttonlessWhileHeld, legs };
+}
+
+/**
+ * Every way the legs past the window's edge broke: a held drag taken out and back that was dropped before its
+ * release, and a drag let go out there that never grew the window, was dropped before its release, or stayed held.
+ *
+ * @param seen what the driver measured on the two legs
+ * @returns the breaks, none when both drags ended as the owner's hand did
+ */
+export function orbEdgeBreaks({ seen }: { seen: E2eOrbEdgeSeen }): readonly string[] {
+  const breaks: string[] = [];
+  const drop = distance({ from: seen.outAndBackHeldAt, to: seen.outAndBackAimedAt });
+  if (drop > DROP_TOLERANCE) {
+    breaks.push(
+      `taken past the window's edge and back while held, the orb was drawn ${drop.toFixed(1)} points from the ` +
+        "pointer before it was let go: the drag was dropped while the button was still down",
+    );
+  }
+  if (!seen.letGoOutsideCrossed) {
+    breaks.push(
+      "taken down to be let go past the window's edge, the drag never grew the window: its end went unmeasured",
+    );
+  } else if (!seen.letGoOutsideHeldToRelease) {
+    breaks.push("taken past the window's edge to be let go there, the drag was dropped before the button was let go");
+  } else if (seen.letGoOutsideStillFitted) {
+    breaks.push("let go past the window's edge, the drag stayed held: the window kept the drag's bounds");
+  }
+  return breaks;
+}
