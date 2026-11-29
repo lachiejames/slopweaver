@@ -43,7 +43,8 @@ While a chair's `github lap-seat set <slug>` stands, only that run's session lap
   precondition no lap can fix — a native stack member, a draft, an unpaired Codex loop, a review rule no bypass
   waives, a door hold such as an unloaded profile — refuses here, not after the lanes; only GitHub's own merge
   endpoint stays unasked, since only a write can ask it. `--land --dry-run` runs that check and prints the plan. Without
-  it, a stack member laps green and is then refused at the merge on a membership that was true before its first lane.
+  it, a stack member laps green and is then refused at the merge on a membership that was true before its first lane;
+  one opened DURING the lap is refused only at the landing, its green kept ([refused landing](lap-refused-landing.md)).
 
 **Residue, stated.** A BATCH's landings are not checked ahead (`--land --dry-run` on a batch is refused), and a
 refused lap leaves no receipt of the refusal beyond its own output. Both are follow-ups, not oversights.
@@ -159,8 +160,7 @@ stale. A batch fetches every head over one base tip and SIMULATES the squash cha
 conflict refuses before anything posts, naming the member and its paths. So does a member whose content its
 link's history once held (`reverts-main`, measured over `s_{k-1}`, so undoing an earlier member counts): its merge
 would refuse it, and the batch never acknowledges one, so it lands alone with `--acknowledge <path>` or is rebased.
-The lanes run ONCE over `s_n`, with
-the coverage base set to the real tip, and the verdict is posted on every member's head as `local lap batch: …,
+The lanes run ONCE over `s_n`, with the coverage base set to the real tip, and the verdict is posted on every member's head as `local lap batch: …,
 batch of N`. That lead is never `local lap: `, so `--land-only` on one member never reads a batch's green as its own.
 The receipt, under `laps/<owner>-<repo>/batch/`, carries every link.
 

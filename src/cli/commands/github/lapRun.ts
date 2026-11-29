@@ -87,7 +87,7 @@ async function lapAndPost({ session, lock }: { session: LapSession; lock: LapLoc
   if (!posted || statuses.some((status) => status.state !== "success")) {
     return EXIT_ERROR;
   }
-  return session.args.land ? land({ session }) : EXIT_OK;
+  return session.args.land ? land({ reportEarnedLap: true, session }) : EXIT_OK;
 }
 
 /**
@@ -251,7 +251,7 @@ async function landOnEarnedLapInside({ session }: { session: LapSession }): Prom
   deps.out(
     `github lap: landing on the lap ${refs.headSha.slice(0, 10)} already earned over base ${refs.baseTip.slice(0, 10)}`,
   );
-  return land({ session });
+  return land({ reportEarnedLap: false, session });
 }
 
 /**

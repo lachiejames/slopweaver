@@ -33,6 +33,7 @@ export const LAP_PLAN_SOURCES: readonly string[] = [
     "lapPreflightReads",
     "lapProcess",
     "lapReceipts",
+    "lapRefusedLanding",
     "lapRun",
     "lapSeat",
     "lapSeatRun",
