@@ -37,8 +37,8 @@ import { RECIPE_DEFINITION_HOLDS_LOCK_KEY } from "../automation/failureHoldStore
 import { readAutomationRetirements, retiredRecipeIds } from "../automation/retirementStore.js";
 import { acquireWaitingLock } from "../automation/waitingLock.js";
 import { withOperatorFields } from "./managedRowFields.js";
-import { readOwnedResyncIds, writeOwnedResyncIds } from "./ownershipRecord.js";
-import type { RegistrationChange, RegistrationPlan } from "./registrationPlan.js";
+import { readOwnershipRecord, writeOwnedResyncIds } from "./ownershipRecord.js";
+import { type RegistrationChange, type RegistrationPlan, sameDefinition } from "./registrationPlan.js";
 
 /** One row this pass declined to touch at the moment of writing, and why. */
 export interface RefusedWrite {
@@ -66,6 +66,8 @@ function unreconciled({ why }: { why: string }): Result<AppliedRegistration> {
  * The ownership record is read again under the lock rather than taken from the plan's earlier read: `automation
  * retire` releases an id under the same lock, so an update or a delisting the plan took on ownership since released
  * is refused, and the record this pass writes starts from what stood under the lock, never re-adding a released id.
+ * An ownership record that will not read fails the whole pass and is left as it stands, since writing back from an
+ * empty read would drop every id it held and turn each of those rows into somebody else's for good.
  *
  * @param plan the plan `planResyncRegistration` decided
  * @param definitionsDir the definition store, from `stateHome.ts`'s `live.recipe.definitionsDir`
@@ -102,7 +104,13 @@ export function applyResyncRegistration({
       return unreconciled({ why: `${retirements.error.message} — nothing written` });
     }
     const retiredNow = retiredRecipeIds({ retirements: retirements.value.retirements });
-    const ownedNow: ReadonlySet<string> = new Set(readOwnedResyncIds({ ownedPath }));
+    const ownership = readOwnershipRecord({ ownedPath });
+    if (ownership.kind === "unreadable") {
+      return unreconciled({
+        why: `the ownership record at ${ownedPath} could not be read (${ownership.why}) — nothing written`,
+      });
+    }
+    const ownedNow: ReadonlySet<string> = new Set(ownership.kind === "read" ? ownership.recipeIds : []);
     const nowOwned = new Set(ownedNow);
     mkdirSync(definitionsDir, { recursive: true });
     const plannedRetired = new Set(plan.retiredOnInstall);
@@ -229,35 +237,59 @@ function writeRefusal({
 }
 
 /**
- * Record ownership of an unchanged row only when the file at ITS OWN path is that row.
+ * Record ownership of an unchanged row only when the file at ITS OWN path is that row, read under the lock.
  *
  * The plan indexes rows by the recipeId inside a file, so an exact copy in
  * `zz-copy.json` read as "unchanged" while the canonical path held somebody else's JSON — and ownership of
- * that path was recorded without ever reading it.
+ * that path was recorded without ever reading it. An id the locked ownership record already names stays as it is.
+ * Any other is adopted only when the plan found it identical to what this build derives AND the file under the
+ * lock still reads exactly as the plan read it, so an id `automation retire` released, or a row edited since the
+ * plan, is never claimed.
  *
- * @param recipeId the row the plan found unchanged
+ * @param change the unchanged verdict, carrying the row as the plan read it when it is an adoption
+ * @param ownedNow the ids the ownership record named under the lock
  * @param refused where a row whose own path is not that row is reported
  * @param nowOwned the ownership set this pass will write
  */
 function keepUnchanged({
+  change,
   definitionsDir,
-  recipeId,
+  ownedNow,
   refused,
   nowOwned,
 }: {
+  readonly change: RegistrationChange;
   readonly definitionsDir: string;
-  readonly recipeId: string;
+  readonly ownedNow: ReadonlySet<string>;
   readonly refused: RefusedWrite[];
   readonly nowOwned: Set<string>;
 }): void {
+  const { recipeId } = change;
   const occupant = occupantAt({ path: definitionPath({ definitionsDir, recipeId }) });
-  if (occupant.kind === "row" && occupant.recipeId === recipeId) {
+  if (occupant.kind !== "row" || occupant.recipeId !== recipeId) {
+    refused.push({
+      reason:
+        "the plan matched a row by its embedded recipeId, but the file at this id's own path is not that row — ownership not recorded",
+      recipeId,
+    });
+    return;
+  }
+  if (ownedNow.has(recipeId)) {
+    return;
+  }
+  if (change.definition === null) {
+    refused.push({
+      reason: "no longer recorded as this registrar's since this pass was planned, so it was left as it is",
+      recipeId,
+    });
+    return;
+  }
+  if (sameDefinition({ left: occupant.definition, right: change.definition })) {
     nowOwned.add(recipeId);
     return;
   }
   refused.push({
-    reason:
-      "the plan matched a row by its embedded recipeId, but the file at this id's own path is not that row — ownership not recorded",
+    reason: "changed since the plan found it identical to the derived row, so ownership was not recorded",
     recipeId,
   });
 }
@@ -283,7 +315,7 @@ function applyOne({
   readonly locked: LockedReads;
 }): void {
   if (change.action === "unchanged") {
-    keepUnchanged({ definitionsDir, nowOwned, recipeId: change.recipeId, refused });
+    keepUnchanged({ change, definitionsDir, nowOwned, ownedNow: locked.ownedNow, refused });
     return;
   }
   if (change.action === "conflict") {

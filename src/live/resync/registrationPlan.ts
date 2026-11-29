@@ -49,7 +49,11 @@ export type RegistrationAction = "create" | "update" | "unchanged" | "delist" | 
 export interface RegistrationChange {
   readonly recipeId: string;
   readonly action: RegistrationAction;
-  /** What the row should hold, for `create` and `update`; `null` for every other action. */
+  /**
+   * What the row should hold, for `create` and `update`. For an `unchanged` row no pass recorded writing, the row as
+   * the plan read it, so the writer adopts it only while the file under the lock still reads exactly the same.
+   * `null` for every other action.
+   */
   readonly definition: RecipeDefinition | null;
   /** Why this row is a conflict, or why it is being delisted. `null` when there is nothing to explain. */
   readonly reason: string | null;
@@ -228,8 +232,10 @@ function executionFields({ definition }: { readonly definition: RecipeDefinition
  * obvious spelling — `JSON.stringify(value, Object.keys(value).toSorted())` — is wrong here and was the
  * first cut: an array replacer filters keys at EVERY level, so a nested key absent from the top-level list
  * is dropped rather than compared, and an unowned row carrying an extra `params` field was adopted.
+ *
+ * @returns whether the two rows are identical in every field
  */
-function sameDefinition({
+export function sameDefinition({
   left,
   right,
 }: {
@@ -475,7 +481,7 @@ function changeFor({
     return { action: "unchanged", definition: null, reason: null, recipeId: policy.recipeId };
   }
   if (!isOwned && sameDefinition({ left: current, right: wanted })) {
-    return { action: "unchanged", definition: null, reason: null, recipeId: policy.recipeId };
+    return { action: "unchanged", definition: current, reason: null, recipeId: policy.recipeId };
   }
   if (!isOwned) {
     return {

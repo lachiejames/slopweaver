@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { unwrap, unwrapErr } from "../../../../lib/result.js";
+import { parseRecipeDefinition } from "../../../../live/automation/definition.js";
 import { writeAutomationRetirements } from "../../../../live/automation/retirementStore.js";
 import { readOwnedResyncIds, writeOwnedResyncIds } from "../../../../live/resync/ownershipRecord.js";
 import { buildResyncPolicies } from "../../../../live/resync/policy.js";
@@ -68,6 +69,19 @@ const updatePlan: RegistrationPlan = {
   ],
   retiredOnInstall: [],
 };
+
+/** An adoption verdict carrying the row as the plan reads it: the definition store's parser over the file's text. */
+const adoptionPlan = ({ text }: { text: string }): RegistrationPlan => ({
+  changes: [
+    {
+      action: "unchanged",
+      definition: unwrap(parseRecipeDefinition({ value: JSON.parse(text) as unknown })),
+      reason: null,
+      recipeId: airtable.recipeId,
+    },
+  ],
+  retiredOnInstall: [],
+});
 
 const delistPlan: RegistrationPlan = {
   changes: [{ action: "delist", definition: null, reason: null, recipeId: airtable.recipeId }],
@@ -417,5 +431,75 @@ describe("applyResyncRegistration, against the ownership record read under the l
     unwrap(applyResyncRegistration({ ...box, plan: createPlan }));
 
     expect(readOwnedResyncIds({ ownedPath: box.ownedPath })).toEqual(["resync-atlas-airtable", "resync-atlas-clerk"]);
+  });
+
+  it("refuses the whole pass on an ownership record that will not read, leaving it and the definitions as they stand", () => {
+    // Counterexample: the locked read took an unreadable record as owning nothing, and the write-back then
+    // replaced it with this pass's creates alone, so every id it held became somebody else's row for good.
+    const box = sandbox();
+    writeFileSync(box.ownedPath, "{ not json");
+
+    const refusal = unwrapErr(applyResyncRegistration({ ...box, plan: createPlan }));
+
+    expect(refusal[0]).toContain(`the ownership record at ${box.ownedPath} could not be read (`);
+    expect(refusal[0]).toContain("— nothing written");
+    expect(readFileSync(box.ownedPath, "utf8")).toBe("{ not json");
+    expect(existsSync(box.file)).toBe(false);
+  });
+
+  it("adopts an unowned unchanged row while the file under the lock still reads as the plan read it", () => {
+    const box = sandbox();
+    const derivedText = JSON.stringify(resyncDefinitionFor({ policy: airtable }));
+    unwrap(applyResyncRegistration({ ...box, plan: emptyPlan }));
+    seed({ contents: derivedText, definitionsDir: box.definitionsDir, file: box.file });
+
+    const applied = unwrap(applyResyncRegistration({ ...box, plan: adoptionPlan({ text: derivedText }) }));
+
+    expect(applied.refused).toEqual([]);
+    expect(readOwnedResyncIds({ ownedPath: box.ownedPath })).toEqual(["resync-atlas-airtable"]);
+  });
+
+  it("records no ownership for an unchanged row edited since the plan found it identical to the derived row", () => {
+    // Counterexample: the writer checked only that the canonical file parsed and named the id, so a
+    // cadence edited between the plan and the lock was recorded as this registrar's.
+    const box = sandbox();
+    const derived = resyncDefinitionFor({ policy: airtable });
+    const edited = JSON.stringify({ ...derived, cadence: "0 6 * * *" });
+    unwrap(applyResyncRegistration({ ...box, plan: emptyPlan }));
+    seed({ contents: edited, definitionsDir: box.definitionsDir, file: box.file });
+
+    const applied = unwrap(applyResyncRegistration({ ...box, plan: adoptionPlan({ text: JSON.stringify(derived) }) }));
+
+    expect(applied.refused).toEqual([
+      {
+        reason: "changed since the plan found it identical to the derived row, so ownership was not recorded",
+        recipeId: "resync-atlas-airtable",
+      },
+    ]);
+    expect(readOwnedResyncIds({ ownedPath: box.ownedPath })).toEqual([]);
+    expect(readFileSync(box.file, "utf8")).toBe(edited);
+  });
+
+  it("records no ownership for an unchanged row the plan read as owned whose ownership was released since", () => {
+    const box = sandbox();
+    unwrap(applyResyncRegistration({ ...box, plan: emptyPlan }));
+    seed({
+      contents: JSON.stringify(resyncDefinitionFor({ policy: airtable })),
+      definitionsDir: box.definitionsDir,
+      file: box.file,
+    });
+
+    const applied = unwrap(
+      applyResyncRegistration({
+        ...box,
+        plan: {
+          changes: [{ action: "unchanged", definition: null, reason: null, recipeId: airtable.recipeId }],
+          retiredOnInstall: [],
+        },
+      }),
+    );
+
+    expect(applied.refused).toEqual([{ reason: released, recipeId: "resync-atlas-airtable" }]);
+    expect(readOwnedResyncIds({ ownedPath: box.ownedPath })).toEqual([]);
   });
 });
