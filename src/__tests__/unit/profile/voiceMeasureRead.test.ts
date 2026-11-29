@@ -204,6 +204,23 @@ describe("readSlackVoiceMeasurement", () => {
     });
   });
 
+  it("still names the subtree the protect list kept out when a directory it did walk cannot be listed", () => {
+    const dir = home({ files: { "a.jsonl": [row({ id: "1", text: "one two" })] }, ownerId: OWNER });
+    const held = join(dir, "corpus", "bronze", "slack", "held");
+    const nested = join(dir, "corpus", "bronze", "slack", "archived");
+    mkdirSync(held);
+    mkdirSync(nested);
+    const entry = { addedIso: "2026-01-01T00:00:00.000Z", mode: "no-access" as const, path: held, why: "fixture" };
+    chmodSync(nested, 0o000);
+    const failure = unwrapErr(readSlackVoiceMeasurement({ home: dir, nowIso: NOW, protection: () => ok([entry]) }));
+    chmodSync(nested, 0o700);
+    expect(failure).toMatchObject({
+      code: "VOICE_MEASURE_CORPUS_UNREADABLE",
+      notRead: [`NOT READ, protected by the owner's list: ${held} [no-access]`],
+      path: nested,
+    });
+  });
+
   it("carries no NOT READ line on a failure that came before any walk", () => {
     const dir = home({ ownerId: OWNER });
     writeFileSync(join(dir, "profile.json"), "{ not json");

@@ -4,9 +4,37 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { measurementHeadline, measurementLines } from "../../../../../cli/commands/profile/voiceRun.js";
+import { failureLines, measurementHeadline, measurementLines } from "../../../../../cli/commands/profile/voiceRun.js";
 import { PROFILE_VOICE_USAGE } from "../../../../../cli/commands/profile/voiceUsage.js";
 import type { SlackVoiceMeasurement } from "../../../../../profile/voiceMeasure.js";
+import { VoiceMeasureErrors } from "../../../../../profile/voiceMeasureErrors.js";
+
+describe("failureLines", () => {
+  it("prints every NOT READ line the walk carried before the failure itself", () => {
+    const skipped = "NOT READ, protected by the owner's list: /fixture/corpus/bronze/slack/held [no-access]";
+    const error = VoiceMeasureErrors.corpusUnreadable({
+      detail: "the directory could not be listed",
+      notRead: [skipped],
+      path: "/fixture/corpus/bronze/slack/archived",
+    });
+    expect(failureLines({ error })).toEqual([
+      skipped,
+      "the Slack corpus at /fixture/corpus/bronze/slack/archived could not be read (the directory could not be " +
+        "listed), so nothing was measured",
+    ]);
+  });
+
+  it("prints the failure alone when it came before any walk", () => {
+    const error = VoiceMeasureErrors.profileUnreadable({
+      detail: "profile.json will not parse",
+      notRead: [],
+      path: "/x",
+    });
+    expect(failureLines({ error })).toEqual([
+      "profile.json will not parse — nothing was measured, because whose Slack messages to measure is read from it",
+    ]);
+  });
+});
 
 const MEASUREMENT: SlackVoiceMeasurement = {
   cohorts: [
