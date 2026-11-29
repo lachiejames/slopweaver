@@ -104,7 +104,7 @@ every visible decision point, never once: a hand-maintained roster is what drift
 the repository afterwards has to join the schedule by BEING REGISTERED and by nothing else.
 
 **The one exception is declared on the atlas, never in the roster.** A descriptor carrying `resyncSchedule: {
-kind: "manual-only", because }` derives no row, so the registrar retires a managed row it once wrote and the
+kind: "manual-only", because }` derives no row, so the registrar delists a managed row it once wrote and the
 atlas is read only when someone runs its `resyncCommand`. It is for a fact about the atlas itself, true on every
 install. Xero is the case: its only live reach is a browser walk, which meets a sign-in page whenever that session
 has lapsed, so a scheduled walk raises a sign-in card rather than a read ([Xero](../atlases/xero.md)). Unlike

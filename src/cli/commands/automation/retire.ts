@@ -1,11 +1,14 @@
 /**
- * `slopweaver automation retire <recipeId> --anchor <a> --words <w> --why <why>` — take one declared standing row off
- * THIS install for good, on the owner's word, and `--undo` to give it back.
+ * `slopweaver automation retire <recipeId> --anchor <a> --words <w> --why <why>` — take one declared standing row, or
+ * one managed resync row this build derives, off THIS install for good, on the owner's word, and `--undo` to give it
+ * back.
  *
  * A declared row the owner will never use on this computer is turned off, even removed, while the same build on
  * another machine may want it. Deleting a definition file is the defect `automation
  * due` shouts about and `register-standing` repairs, and an owner hold leaves the row on every page; so the decision
- * is recorded as install state the declaration subtracts (`live/automation/retirementStore.ts`).
+ * is recorded as install state the declaration subtracts (`live/automation/retirementStore.ts`). A resync row is the
+ * same decision — an atlas the owner wants read only on demand — and `register-resyncs` subtracts it the same way, so
+ * the row is never created rather than disabled after a tick may already have fired it.
  *
  * ## The order of the two writes is the safety property
  *
@@ -46,6 +49,8 @@ import {
   writeAutomationRetirements,
 } from "../../../live/automation/retirementStore.js";
 import { acquireWaitingLock } from "../../../live/automation/waitingLock.js";
+import { readResyncRoster } from "../../../live/resync/roster.js";
+import { isManagedResyncId } from "../../../live/resync/target.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { claudeHomeDir } from "../../../supervisor/chairRead.js";
 import { defineCommand } from "../../defineCommand.js";
@@ -124,10 +129,19 @@ function removeDefinition({ home, file }: { readonly home: string; readonly file
   }
 }
 
-/** Every standing row the home declares, retired ones included — what a retirement may name. */
-function declaredUniverse({ home }: { readonly home: string }): Result<readonly string[], string> {
+/**
+ * Every standing row the home declares, retired ones included, and every managed resync id the roster derives — what a
+ * retirement may name.
+ */
+function retirableUniverse({
+  home,
+  managedResyncIds,
+}: {
+  readonly home: string;
+  readonly managedResyncIds: readonly string[];
+}): Result<readonly string[], string> {
   return declaredStandingRows({ home })
-    .map((declared) => declared.universe.map((row) => row.definition.recipeId))
+    .map((declared) => [...new Set([...declared.universe.map((row) => row.definition.recipeId), ...managedResyncIds])])
     .mapErr((error) => error.message);
 }
 
@@ -158,7 +172,7 @@ function composeRetirement({
   readonly deps: RetireDeps;
   readonly options: Extract<RetireOptions, { kind: "retire" }>;
 }): Result<AutomationRetirement, string> {
-  const declared = declaredForRetirement({ declaredIds, recipeId: options.recipeId });
+  const declared = declaredForRetirement({ recipeId: options.recipeId, retirableIds: declaredIds });
   if (declared.isErr()) {
     return err(declared.error.message);
   }
@@ -259,9 +273,10 @@ function undoLocked({
   if (written.isErr()) {
     return fail({ line: `${written.error.message} — still retired` });
   }
+  const registrar = isManagedResyncId({ recipeId: options.recipeId }) ? "register-resyncs" : "register-standing";
   deps.writeOut(
     `automation retire --undo · UNRETIRED ${options.recipeId} · its definition stays absent until ` +
-      "`slopweaver automation register-standing` writes the build's current row back",
+      `\`slopweaver automation ${registrar}\` writes the build's current row back`,
   );
   return EXIT_OK;
 }
@@ -273,14 +288,18 @@ function undoLocked({
  * depends on is re-read under it.
  *
  * @param deps the injected edges
+ * @param managedResyncIds every managed resync id this build's roster derives for the home, read by the caller since
+ *   the roster is async; an undo needs none, so a target a later build dropped can still be given back
  * @param options the resolved invocation
  * @returns the process exit code
  */
 export function retireAutomation({
   deps,
+  managedResyncIds,
   options,
 }: {
   readonly deps: RetireDeps;
+  readonly managedResyncIds: readonly string[];
   readonly options: RetireOptions;
 }): number {
   const escape = recipeTreeEscape({ home: options.home });
@@ -288,7 +307,7 @@ export function retireAutomation({
     deps.writeDiagnostic(`automation retire · ${escape}`);
     return EXIT_ERROR;
   }
-  const universe = declaredUniverse({ home: options.home });
+  const universe = retirableUniverse({ home: options.home, managedResyncIds });
   if (universe.isErr()) {
     deps.writeDiagnostic(`automation retire · ${universe.error}`);
     return EXIT_ERROR;
@@ -332,13 +351,13 @@ export function retireAutomation({
  * @param deps the injected edges; omitted takes the production ones
  * @returns the process exit code
  */
-export function runRecipeRetire({
+export async function runRecipeRetire({
   argv,
   deps = productionRetireDeps(),
 }: {
   readonly argv: readonly string[];
   readonly deps?: RetireDeps;
-}): number {
+}): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     deps.writeOut(RECIPE_RETIRE_USAGE);
@@ -352,7 +371,12 @@ export function runRecipeRetire({
     deps.writeDiagnostic(RECIPE_RETIRE_USAGE);
     return EXIT_USAGE;
   }
-  return retireAutomation({ deps, options: options.value });
+  let managedResyncIds: readonly string[] = [];
+  if (options.value.kind === "retire") {
+    const roster = await readResyncRoster({ home: options.value.home });
+    managedResyncIds = roster.policies.map((policy) => policy.recipeId);
+  }
+  return retireAutomation({ deps, managedResyncIds, options: options.value });
 }
 
 export const recipeRetireCommand = defineCommand({

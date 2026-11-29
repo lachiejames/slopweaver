@@ -12,8 +12,14 @@ slopweaver automation retire <id> --undo     # then `automation register-standin
 It records the entry in `$SLOPWEAVER_HOME/live/recipe/retirements.json` (`src/live/automation/retirementStore.ts`),
 and `declaredStandingRows` SUBTRACTS it: a retired row is neither MISSING nor written back.
 
-- **Only a declared row may be retired**, because `--undo` plus `register-standing` is the restore; nothing could
-  restore a hand-written one.
+- **Only a row a registrar writes may be retired**: a declared standing row, or a managed resync row the roster
+  derives, because `--undo` plus `register-standing` or `register-resyncs` is the restore; nothing could restore a
+  hand-written one.
+- **A resync row is retired before it exists.** `register-resyncs` reads the registry before it plans, withholding a
+  retired target (`· N retired on this install`) and DELISTING a file it owns there, and reads it again under the
+  hold lock before each write, so a retirement landing mid-pass is never written back. An unreadable registry
+  refuses the whole pass with nothing written. So an atlas wanted only on demand is never created and fired once
+  before it could be held.
 - **`--words` must stand in the owner's record at `--anchor` byte for byte** (`src/live/automation/retirement.ts`):
   origin, as a journalled grant carries it. A general ruling may retire a row the owner did not name; `--why` says why that row.
 - **The registry is written FIRST, the canonical `<id>.json` removed SECOND**, both under the definition hold lock,

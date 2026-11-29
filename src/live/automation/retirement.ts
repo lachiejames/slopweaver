@@ -1,10 +1,12 @@
 /**
- * The pure rules of retiring a standing row on one install: which rows may be retired at all, and what proves the
+ * The pure rules of retiring a build-managed row on one install: which rows may be retired at all, and what proves the
  * word that retired one came from the owner's record. The effects — resolving the anchor, the lock, the registry write and
  * the definition removal — are `../../cli/commands/automation/retire.ts`.
  *
- * Only a DECLARED standing row may be retired, because the reversal is `register-standing` writing the build's
- * own row back: a hand-written or resync row retired here could never be restored by anything.
+ * Only a row one of the two registrars writes may be retired — a DECLARED standing row, or a managed resync row this
+ * build's roster currently derives — because the reversal is that registrar writing the build's own row back
+ * (`register-standing` or `register-resyncs`, each subtracting the registry). A hand-written row retired here could
+ * never be restored by anything.
  *
  * The owner's words are checked BYTE FOR BYTE against the record the anchor reads, never case-folded or matched on
  * a name. That is provenance, not a naming test: a general ruling ("any automation for anything employer related")
@@ -14,7 +16,7 @@
 import { err, ok, type Result } from "../../lib/result.js";
 import type { AutomationRetirement } from "./retirementStore.js";
 
-/** The recipe is not one this install declares as a standing row. */
+/** The recipe is neither a declared standing row nor a managed resync row this build derives. */
 export interface RetirementNotDeclaredError {
   readonly code: "RETIREMENT_NOT_DECLARED";
   readonly message: string;
@@ -98,8 +100,9 @@ export const AutomationRetirementRuleErrors = {
   notDeclared: ({ recipeId }: { recipeId: string }): RetirementNotDeclaredError => ({
     code: "RETIREMENT_NOT_DECLARED",
     message:
-      `${recipeId} is not a standing row this install declares, so nothing could restore it once retired — ` +
-      "only a row `automation register-standing` writes can be retired",
+      `${recipeId} is neither a standing row this install declares nor a resync row this build derives, so nothing ` +
+      "could restore it once retired — only a row `automation register-standing` or `automation register-resyncs` " +
+      "writes can be retired",
     recipeId,
   }),
   wordsNotInRecord: ({ anchor }: { anchor: string }): RetirementWordsNotInRecordError => ({
@@ -115,20 +118,21 @@ export const AutomationRetirementRuleErrors = {
 const FILLED = /[^\p{White_Space}]/u;
 
 /**
- * Whether a recipe is one this install declares — the only rows a retirement may name.
+ * Whether a recipe is one a registrar writes — the only rows a retirement may name.
  *
  * @param recipeId the row to retire
- * @param declaredIds every standing row's id the install declares, retired ones included
+ * @param retirableIds every standing row's id the install declares, retired ones included, and every managed resync
+ *   id this build's roster derives
  * @returns the recipe id, or why it may not be retired
  */
 export function declaredForRetirement({
   recipeId,
-  declaredIds,
+  retirableIds,
 }: {
   readonly recipeId: string;
-  readonly declaredIds: readonly string[];
+  readonly retirableIds: readonly string[];
 }): Result<string, AutomationRetirementRuleError> {
-  if (!declaredIds.includes(recipeId)) {
+  if (!retirableIds.includes(recipeId)) {
     return err(AutomationRetirementRuleErrors.notDeclared({ recipeId }));
   }
   return ok(recipeId);

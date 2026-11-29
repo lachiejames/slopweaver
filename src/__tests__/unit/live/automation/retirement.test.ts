@@ -15,13 +15,17 @@ const RECORD = "Report sweep only made sense for the acme install. So I'd expect
 
 describe("declaredForRetirement", () => {
   it("accepts a declared row", () => {
-    expect(unwrap(declaredForRetirement({ declaredIds: ["a", "b"], recipeId: "b" }))).toBe("b");
+    expect(unwrap(declaredForRetirement({ recipeId: "b", retirableIds: ["a", "b"] }))).toBe("b");
   });
 
-  it("refuses a row the install does not declare, since nothing could restore it", () => {
-    const refused = declaredForRetirement({ declaredIds: ["a"], recipeId: "hand-written" })._unsafeUnwrapErr();
+  it("refuses a row no registrar writes, since nothing could restore it", () => {
+    const refused = declaredForRetirement({ recipeId: "hand-written", retirableIds: ["a"] })._unsafeUnwrapErr();
     expect(refused.code).toBe("RETIREMENT_NOT_DECLARED");
-    expect(refused.message).toContain("hand-written is not a standing row this install declares");
+    expect(refused.message).toBe(
+      "hand-written is neither a standing row this install declares nor a resync row this build derives, so nothing " +
+        "could restore it once retired — only a row `automation register-standing` or `automation register-resyncs` " +
+        "writes can be retired",
+    );
   });
 });
 

@@ -1,11 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 
+import { describe, expect, it } from "vitest";
 import {
   parseRegisterResyncsArgs,
   registerResyncsLines,
   runRegisterResyncs,
 } from "../../../../../cli/commands/automation/registerResyncs.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
+import { writeAutomationRetirements } from "../../../../../live/automation/retirementStore.js";
+import { stateHomePaths } from "../../../../../stateHome.js";
 
 const HOME = "/tmp/home";
 
@@ -45,12 +50,13 @@ describe("registerResyncsLines", () => {
           { action: "unchanged", definition: null, reason: null, recipeId: "resync-atlas-b" },
           { action: "unchanged", definition: null, reason: null, recipeId: "resync-atlas-c" },
         ],
+        retiredOnInstall: [],
       },
       problems: [],
     });
     expect(lines).toEqual([
       "resync-atlas-a · did create",
-      "automation register-resyncs · 1 created · 0 updated · 2 unchanged · 0 retired · 0 conflict(s)",
+      "automation register-resyncs · 1 created · 0 updated · 2 unchanged · 0 delisted · 0 conflict(s) · 0 retired on this install",
     ]);
   });
 
@@ -59,16 +65,38 @@ describe("registerResyncsLines", () => {
       dryRun: false,
       plan: {
         changes: [{ action: "conflict", definition: null, reason: "argv was hand-edited", recipeId: "resync-atlas-a" }],
+        retiredOnInstall: [],
       },
       problems: [],
     });
     expect(lines[0]).toBe("resync-atlas-a · did conflict · argv was hand-edited");
   });
 
+  it("names a retired target's leftover file as delisted, and counts the target apart from the file", () => {
+    const lines = registerResyncsLines({
+      dryRun: true,
+      plan: {
+        changes: [
+          { action: "delist", definition: null, reason: "retired on this install", recipeId: "resync-atlas-a" },
+        ],
+        retiredOnInstall: ["resync-atlas-a"],
+      },
+      problems: [],
+    });
+    expect(lines).toEqual([
+      "resync-atlas-a · would delist · retired on this install",
+      "automation register-resyncs · 0 created · 0 updated · 0 unchanged · 1 delisted · 0 conflict(s) · " +
+        "1 retired on this install · DRY RUN, nothing written",
+    ]);
+  });
+
   it("says `would` and marks the tally when nothing was written", () => {
     const lines = registerResyncsLines({
       dryRun: true,
-      plan: { changes: [{ action: "create", definition: null, reason: null, recipeId: "resync-atlas-a" }] },
+      plan: {
+        changes: [{ action: "create", definition: null, reason: null, recipeId: "resync-atlas-a" }],
+        retiredOnInstall: [],
+      },
       problems: [],
     });
     expect(lines[0]).toBe("resync-atlas-a · would create");
@@ -78,7 +106,7 @@ describe("registerResyncsLines", () => {
   it("prints a roster problem beside the tally rather than instead of it", () => {
     const lines = registerResyncsLines({
       dryRun: true,
-      plan: { changes: [] },
+      plan: { changes: [], retiredOnInstall: [] },
       problems: ["atlas vanta: carries a placeholder"],
     });
     expect(lines[0]).toBe("roster problem · atlas vanta: carries a placeholder");
@@ -95,6 +123,63 @@ describe("runRegisterResyncs", () => {
     });
     expect(code).toBe(0);
     expect(out[0]).toContain("usage: slopweaver automation register-resyncs");
+  });
+
+  // The defect, written as it happened: with `resync-atlas-airtable` in this registry, this pass printed
+  // `resync-atlas-airtable · would create`, so the row the install wanted read only on demand was written first.
+  it("plans no create for a managed row the install retired, and counts it on the tally", async () => {
+    const home = mkdtempSync(join(tmpdir(), "register-resyncs-"));
+    try {
+      unwrap(
+        writeAutomationRetirements({
+          home,
+          retirements: [
+            {
+              anchor: "talk-call:acme#turn_1",
+              recipeId: "resync-atlas-airtable",
+              retiredAtIso: "2026-11-03T08:00:00.000Z",
+              why: "read only on demand on this install",
+              words: "only when I ask",
+            },
+          ],
+        }),
+      );
+      const { out, diagnostics } = sink();
+      await runRegisterResyncs({
+        argv: ["node", "slopweaver", "recipe", "register-resyncs", "--dry-run", "--home", home],
+        deps: { writeDiagnostic: (line) => diagnostics.push(line), writeOut: (line) => out.push(line) },
+      });
+
+      expect(out.filter((line) => line.startsWith("resync-atlas-airtable"))).toEqual([]);
+      expect(out.at(-1)).toContain("· 1 retired on this install · DRY RUN, nothing written");
+      // The witness that the pass really planned: every OTHER derived atlas row is still a create.
+      expect(out.filter((line) => line.endsWith("· would create")).length).toBeGreaterThan(0);
+    } finally {
+      rmSync(home, { force: true, recursive: true });
+    }
+  });
+
+  it("refuses the whole pass, writing nothing, when the retirement registry will not read", async () => {
+    const home = mkdtempSync(join(tmpdir(), "register-resyncs-"));
+    try {
+      const registry = stateHomePaths({ home }).live.recipe.retirementsJson;
+      mkdirSync(dirname(registry), { recursive: true });
+      writeFileSync(registry, "{ not json");
+      const { out, diagnostics } = sink();
+      const code = await runRegisterResyncs({
+        argv: ["node", "slopweaver", "recipe", "register-resyncs", "--home", home],
+        deps: { writeDiagnostic: (line) => diagnostics.push(line), writeOut: (line) => out.push(line) },
+      });
+
+      expect(code).toBe(1);
+      expect(out).toEqual([]);
+      expect(diagnostics[0]).toContain("the automation retirement registry at");
+      expect(diagnostics[0]).toContain("nothing planned or written");
+      expect(existsSync(stateHomePaths({ home }).live.recipe.definitionsDir)).toBe(false);
+      expect(existsSync(stateHomePaths({ home }).live.recipe.resyncOwnedJson)).toBe(false);
+    } finally {
+      rmSync(home, { force: true, recursive: true });
+    }
   });
 
   it("refuses an unknown flag with the usage exit code, touching no home", async () => {

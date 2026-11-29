@@ -1,5 +1,5 @@
 /**
- * WHICH standing rows this install has retired — `$SLOPWEAVER_HOME/live/recipe/retirements.json`.
+ * WHICH standing and managed resync rows this install has retired — `$SLOPWEAVER_HOME/live/recipe/retirements.json`.
  *
  * ## Why retirement is a registry, not a deleted file
  *

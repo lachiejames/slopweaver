@@ -76,6 +76,7 @@ function chaseFile(): string {
 function retireChase({ deps }: { deps: RetireDeps }): number {
   return retireAutomation({
     deps,
+    managedResyncIds: [],
     options: { anchor: ANCHOR, home, kind: "retire", recipeId: "thread-chase-daily", why: WHY, words: WORDS },
   });
 }
@@ -255,10 +256,62 @@ describe("retireAutomation", () => {
     const edge = edges();
     const exit = retireAutomation({
       deps: edge.deps,
+      managedResyncIds: [],
       options: { anchor: ANCHOR, home, kind: "retire", recipeId: "hand-written", why: WHY, words: WORDS },
     });
     expect(exit).toBe(1);
-    expect(edge.diagnostics[0]).toContain("hand-written is not a standing row this install declares");
+    expect(edge.diagnostics[0]).toContain(
+      "hand-written is neither a standing row this install declares nor a resync row this build derives",
+    );
+  });
+
+  // The other half of the off switch: before this, a resync id was refused here as not declared, so no install could
+  // record that it wanted one atlas read only on demand before the registrar first created its row.
+  it("retires a managed resync row the roster derives, before any row for it exists", () => {
+    const edge = edges();
+    const exit = retireAutomation({
+      deps: edge.deps,
+      managedResyncIds: ["resync-atlas-airtable"],
+      options: { anchor: ANCHOR, home, kind: "retire", recipeId: "resync-atlas-airtable", why: WHY, words: WORDS },
+    });
+
+    expect(exit).toBe(0);
+    expect(unwrap(readAutomationRetirements({ home })).retirements.map((entry) => entry.recipeId)).toEqual([
+      "resync-atlas-airtable",
+    ]);
+    expect(edge.out[1]).toBe("automation retire · resync-atlas-airtable had no definition file on this install");
+  });
+
+  it("refuses a managed-looking resync id the roster does not derive", () => {
+    const edge = edges();
+    const exit = retireAutomation({
+      deps: edge.deps,
+      managedResyncIds: ["resync-atlas-airtable"],
+      options: { anchor: ANCHOR, home, kind: "retire", recipeId: "resync-atlas-nowhere", why: WHY, words: WORDS },
+    });
+    expect(exit).toBe(1);
+    expect(edge.diagnostics[0]).toContain("resync-atlas-nowhere is neither a standing row");
+  });
+
+  it("names register-resyncs as the restore when it undoes a resync retirement", () => {
+    retireAutomation({
+      deps: edges().deps,
+      managedResyncIds: ["resync-atlas-airtable"],
+      options: { anchor: ANCHOR, home, kind: "retire", recipeId: "resync-atlas-airtable", why: WHY, words: WORDS },
+    });
+    const edge = edges();
+
+    const exit = retireAutomation({
+      deps: edge.deps,
+      managedResyncIds: [],
+      options: { home, kind: "undo", recipeId: "resync-atlas-airtable" },
+    });
+
+    expect(exit).toBe(0);
+    expect(edge.out).toEqual([
+      "automation retire --undo · UNRETIRED resync-atlas-airtable · its definition stays absent until " +
+        "`slopweaver automation register-resyncs` writes the build's current row back",
+    ]);
   });
 
   it("undoes a retirement, and register-standing writes the row back", () => {
@@ -266,9 +319,13 @@ describe("retireAutomation", () => {
     retireChase({ deps: edges().deps });
     const edge = edges();
 
-    expect(retireAutomation({ deps: edge.deps, options: { home, kind: "undo", recipeId: "thread-chase-daily" } })).toBe(
-      0,
-    );
+    expect(
+      retireAutomation({
+        deps: edge.deps,
+        managedResyncIds: [],
+        options: { home, kind: "undo", recipeId: "thread-chase-daily" },
+      }),
+    ).toBe(0);
     expect(unwrap(readAutomationRetirements({ home })).retirements).toEqual([]);
     seed();
 
@@ -277,7 +334,11 @@ describe("retireAutomation", () => {
 
   it("refuses to undo a row that is not retired", () => {
     const edge = edges();
-    const exit = retireAutomation({ deps: edge.deps, options: { home, kind: "undo", recipeId: "thread-chase-daily" } });
+    const exit = retireAutomation({
+      deps: edge.deps,
+      managedResyncIds: [],
+      options: { home, kind: "undo", recipeId: "thread-chase-daily" },
+    });
     expect(exit).toBe(1);
     expect(edge.diagnostics).toEqual([
       "automation retire --undo · thread-chase-daily is not retired on this install, so there is nothing to undo",

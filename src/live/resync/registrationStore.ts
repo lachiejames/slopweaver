@@ -2,17 +2,25 @@
  * Writing what `./registrationPlan.ts` decided into the definition store, and remembering which rows this
  * registrar wrote.
  *
- * ## The ownership file is what makes a retire honest
+ * ## The ownership file is what makes a delisting honest
  *
  * The definition directory is outside code review and nothing gates what lands there
- * (`live/automation/definitionStore.ts`'s own header says so). A registrar that retired every managed-looking
+ * (`live/automation/definitionStore.ts`'s own header says so). A registrar that delisted every managed-looking
  * id it did not currently derive would therefore delete a row somebody wrote by hand under the same
- * prefix. So a retire is only ever taken against an id THIS registrar recorded writing, and anything else
+ * prefix. So a delisting is only ever taken against an id THIS registrar recorded writing, and anything else
  * wearing the prefix is reported as a conflict and left where it is.
  *
  * Ownership is recorded AFTER the definition it names is written, never before. A pass that dies between
  * the two leaves a row this registrar will treat as somebody else's — visible, and reported every pass —
  * which is the failure that asks a human a question rather than the one that deletes their file.
+ *
+ * ## The retirement registry is read again under the lock
+ *
+ * The plan is decided before the definition hold lock is taken, and `automation retire` takes that same lock. So
+ * the registry is re-read once the lock is held, and a create or update of an id retired since the plan was read is
+ * refused rather than written: either this pass sees the retirement, or it finishes before `automation retire` gets
+ * the lock and that verb removes what it wrote. A registry that will not read fails the whole pass, since reading
+ * it as empty would write every retired row back.
  */
 import { randomUUID } from "node:crypto";
 import { closeSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
@@ -25,6 +33,7 @@ import { safeJsonParse, safeJsonStringify } from "../../lib/safeJson.js";
 import { writeFileAtomic } from "../../lib/writeAtomic.js";
 import { parseRecipeDefinition, type RecipeDefinition } from "../automation/definition.js";
 import { RECIPE_DEFINITION_HOLDS_LOCK_KEY } from "../automation/failureHoldStore.js";
+import { readAutomationRetirements, retiredRecipeIds } from "../automation/retirementStore.js";
 import { acquireWaitingLock } from "../automation/waitingLock.js";
 import { withOperatorFields } from "./managedRowFields.js";
 import type { RegistrationChange, RegistrationPlan } from "./registrationPlan.js";
@@ -39,8 +48,8 @@ export interface RefusedWrite {
 export interface AppliedRegistration {
   readonly created: readonly string[];
   readonly updated: readonly string[];
-  readonly retired: readonly string[];
-  /** Rows the plan asked for that the file on disk contradicted. Never written, never recorded as owned. */
+  readonly delisted: readonly string[];
+  /** Rows the plan asked for that the file on disk, or the retirement registry, contradicted. Never written. */
   readonly refused: readonly RefusedWrite[];
 }
 
@@ -82,7 +91,7 @@ function unreconciled({ why }: { why: string }): Result<AppliedRegistration> {
 }
 
 /**
- * Apply one plan: write every create and update, remove every retire, and record what is now owned.
+ * Apply one plan: write every create and update, remove every delisting, and record what is now owned.
  *
  * @param plan the plan `planResyncRegistration` decided
  * @param definitionsDir the definition store, from `stateHome.ts`'s `live.recipe.definitionsDir`
@@ -109,7 +118,7 @@ export function applyResyncRegistration({
 }): Result<AppliedRegistration> {
   const created: string[] = [];
   const updated: string[] = [];
-  const retired: string[] = [];
+  const delisted: string[] = [];
   const refused: RefusedWrite[] = [];
   const nowOwned = new Set(owned);
 
@@ -118,9 +127,14 @@ export function applyResyncRegistration({
     return unreconciled({ why: `the definition hold lock is busy: ${lock.error}` });
   }
   try {
+    const retirements = readAutomationRetirements({ home });
+    if (retirements.isErr()) {
+      return unreconciled({ why: `${retirements.error.message} — nothing written` });
+    }
+    const retiredNow = retiredRecipeIds({ retirements: retirements.value.retirements });
     mkdirSync(definitionsDir, { recursive: true });
     for (const change of plan.changes) {
-      applyOne({ change, created, definitionsDir, nowOwned, refused, retired, updated });
+      applyOne({ change, created, definitionsDir, delisted, nowOwned, refused, retiredNow, updated });
     }
     writeFileAtomic({
       contents: safeJsonStringify({
@@ -137,8 +151,8 @@ export function applyResyncRegistration({
 
   return ok({
     created: created.toSorted(),
+    delisted: delisted.toSorted(),
     refused: refused.toSorted((left, right) => left.recipeId.localeCompare(right.recipeId)),
-    retired: retired.toSorted(),
     updated: updated.toSorted(),
   });
 }
@@ -182,20 +196,25 @@ function occupantAt({ path }: { readonly path: string }): Occupant {
     : { kind: "unreadable" };
 }
 
-/** Why a planned write contradicts what is on disk, or `null` when it may proceed. */
+/** Why a planned write contradicts what is on disk or in the registry read under the lock, or `null` when it may proceed. */
 function writeRefusal({
   change,
   occupant,
+  retiredNow,
 }: {
   readonly change: RegistrationChange;
   readonly occupant: Occupant;
+  readonly retiredNow: ReadonlySet<string>;
 }): string | null {
+  if ((change.action === "create" || change.action === "update") && retiredNow.has(change.recipeId)) {
+    return "retired on this install since this pass was planned, so it was not written";
+  }
   if (change.action === "create") {
     return occupant.kind === "absent"
       ? null
       : "the plan saw no file here and one stands at this path, so it is not this registrar's to create over";
   }
-  if (change.action === "retire" && occupant.kind === "absent") {
+  if (change.action === "delist" && occupant.kind === "absent") {
     return null;
   }
   if (occupant.kind === "row" && occupant.recipeId === change.recipeId) {
@@ -246,17 +265,20 @@ function applyOne({
   definitionsDir,
   created,
   updated,
-  retired,
+  delisted,
   refused,
   nowOwned,
+  retiredNow,
 }: {
   readonly change: RegistrationChange;
   readonly definitionsDir: string;
   readonly created: string[];
   readonly updated: string[];
-  readonly retired: string[];
+  readonly delisted: string[];
   readonly refused: RefusedWrite[];
   readonly nowOwned: Set<string>;
+  /** The ids the registry retires as read under the lock — newer than whatever the plan was decided against. */
+  readonly retiredNow: ReadonlySet<string>;
 }): void {
   if (change.action === "unchanged") {
     keepUnchanged({ definitionsDir, nowOwned, recipeId: change.recipeId, refused });
@@ -267,15 +289,15 @@ function applyOne({
   }
   const path = definitionPath({ definitionsDir, recipeId: change.recipeId });
   const occupant = occupantAt({ path });
-  const reason = writeRefusal({ change, occupant });
+  const reason = writeRefusal({ change, occupant, retiredNow });
   if (reason !== null) {
     refused.push({ reason, recipeId: change.recipeId });
     return;
   }
-  if (change.action === "retire") {
+  if (change.action === "delist") {
     rmSync(path, { force: true });
     nowOwned.delete(change.recipeId);
-    retired.push(change.recipeId);
+    delisted.push(change.recipeId);
     return;
   }
   // Safe: the plan attaches a definition to exactly create and update.
