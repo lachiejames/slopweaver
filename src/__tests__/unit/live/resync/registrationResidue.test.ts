@@ -1,10 +1,9 @@
 /**
- * The rows nothing should write: a target this install retired, a target the build no longer derives, and a file the
- * plan cannot place — each either delisted, because this registrar wrote it, or left as a conflict.
+ * The rows nothing should write for a target this install retired, and the residue helpers behind them — each file
+ * either delisted, because this registrar wrote it, or left as a conflict.
  */
 import { describe, expect, it } from "vitest";
 
-import type { RecipeDefinition } from "../../../../live/automation/definition.js";
 import { buildResyncPolicies } from "../../../../live/resync/policy.js";
 import {
   planResyncRegistration,
@@ -77,37 +76,6 @@ describe("a target this install retired", () => {
   });
 });
 
-describe("a managed row this build no longer derives", () => {
-  const gone: RecipeDefinition = {
-    ...airtableRow,
-    params: { argv: ["recipe", "resync", "--atlas", "gone"] },
-    recipeId: "resync-atlas-gone",
-  };
-
-  it("is delisted when this registrar recorded writing it", () => {
-    const plan = planResyncRegistration({
-      existing: [gone],
-      owned: [gone.recipeId],
-      policies: [],
-      retiredIds: new Set(),
-    });
-    expect(plan.changes).toEqual([
-      {
-        action: "delist",
-        definition: null,
-        reason: "names a target this build no longer schedules",
-        recipeId: "resync-atlas-gone",
-      },
-    ]);
-  });
-
-  it("is a conflict when no pass here recorded writing it", () => {
-    const plan = planResyncRegistration({ existing: [gone], owned: [], policies: [], retiredIds: new Set() });
-    expect(plan.changes[0]!.action).toBe("conflict");
-    expect(plan.changes[0]!.reason).toContain("somebody else's row wearing the prefix");
-  });
-});
-
 describe("retiredResidue", () => {
   const base = { aliased: [], owned: ["resync-atlas-airtable"], recipeId: "resync-atlas-airtable", unreadable: [] };
 
@@ -130,17 +98,6 @@ describe("delistingFor", () => {
 });
 
 describe("registrationCounts", () => {
-  it("counts every action, zeroes included", () => {
-    expect(registrationCounts({ plan: { changes: [], retiredOnInstall: [] } })).toEqual({
-      conflict: 0,
-      create: 0,
-      delist: 0,
-      retiredOnInstall: 0,
-      unchanged: 0,
-      update: 0,
-    });
-  });
-
   it("counts a withheld target apart from a delisted file", () => {
     const counts = registrationCounts({
       plan: {

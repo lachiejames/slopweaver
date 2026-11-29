@@ -3,7 +3,7 @@
  * and removes the file, a repeat converges, `register-standing` does not write a retired row back, and `--undo`
  * gives it back. `readRecord` is a plain function returning a fixed record, never a mock.
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -18,7 +18,22 @@ import { err, ok, unwrap } from "../../../../../lib/result.js";
 import { RECIPE_DEFINITION_HOLDS_LOCK_KEY } from "../../../../../live/automation/failureHoldStore.js";
 import { findingDebtDir } from "../../../../../live/automation/findingDebt.js";
 import { readAutomationRetirements } from "../../../../../live/automation/retirementStore.js";
+import { buildResyncPolicies } from "../../../../../live/resync/policy.js";
+import { resyncDefinitionFor } from "../../../../../live/resync/registrationPlan.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+
+/** The one managed resync row these cases retire. */
+const AIRTABLE = buildResyncPolicies({
+  atlases: [
+    {
+      platform: "airtable",
+      resyncCommand: "slopweaver atlas airtable sync",
+      seated: true,
+      windowMs: 4 * 60 * 60 * 1000,
+    },
+  ],
+  corpus: [],
+}).policies[0]!;
 
 const ANCHOR = "talk-call:acme#turn_1";
 const RECORD = "Thread chase only made sense for the acme install. So I'd expect all of those to be switched off.";
@@ -280,6 +295,31 @@ describe("retireAutomation", () => {
       "resync-atlas-airtable",
     ]);
     expect(edge.out[1]).toBe("automation retire · resync-atlas-airtable had no definition file on this install");
+  });
+
+  it("records a resync retirement but leaves a hand-written file at that id where it stands", () => {
+    const store = stateHomePaths({ home }).live.recipe.definitionsDir;
+    mkdirSync(store, { recursive: true });
+    const file = join(store, "resync-atlas-airtable.json");
+    const theirs = JSON.stringify(resyncDefinitionFor({ policy: AIRTABLE }));
+    writeFileSync(file, theirs);
+    const edge = edges();
+
+    const exit = retireAutomation({
+      deps: edge.deps,
+      managedResyncIds: ["resync-atlas-airtable"],
+      options: { anchor: ANCHOR, home, kind: "retire", recipeId: "resync-atlas-airtable", why: WHY, words: WORDS },
+    });
+
+    expect(exit).toBe(0);
+    expect(unwrap(readAutomationRetirements({ home })).retirements.map((entry) => entry.recipeId)).toEqual([
+      "resync-atlas-airtable",
+    ]);
+    expect(readFileSync(file, "utf8")).toBe(theirs);
+    expect(edge.out[1]).toBe(
+      "automation retire · resync-atlas-airtable is retired and never fired here, but its file is not removed: no " +
+        "`register-resyncs` pass on this install recorded writing resync-atlas-airtable.json, so it is somebody's row — left in place",
+    );
   });
 
   it("refuses a managed-looking resync id the roster does not derive", () => {

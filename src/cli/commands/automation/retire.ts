@@ -23,23 +23,19 @@
  * the seat's to settle with its own witness. It clears the row's owed finding DEBT, because a debt is a retry
  * obligation for a row that no longer exists, and `automation run-due` skips a retired row's debt besides.
  */
-import { rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { logger } from "#lib/logger.js";
 import { err, ok, type Result } from "#lib/result.js";
 import { type RawWords, resolveRawWords } from "../../../handover/hisWordsResolve.js";
 import { slopweaverHome } from "../../../homeDir.js";
-import { errorMessage } from "../../../lib/errorMessage.js";
 import { declaredStandingRows } from "../../../live/automation/declaredStandingRows.js";
-import { loadRecipeDefinitions } from "../../../live/automation/definitionStore.js";
 import { RECIPE_DEFINITION_HOLDS_LOCK_KEY } from "../../../live/automation/failureHoldStore.js";
 import { clearFindingDebt, readFindingDebts } from "../../../live/automation/findingDebt.js";
 import {
   AutomationRetirementRuleErrors,
   declaredForRetirement,
   retirementFromWords,
-  retirementTarget,
 } from "../../../live/automation/retirement.js";
 import {
   type AutomationRetirement,
@@ -51,12 +47,12 @@ import {
 import { acquireWaitingLock } from "../../../live/automation/waitingLock.js";
 import { readResyncRoster } from "../../../live/resync/roster.js";
 import { isManagedResyncId } from "../../../live/resync/target.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { claudeHomeDir } from "../../../supervisor/chairRead.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { recipeCommandErrorLines } from "./errors.js";
 import { parseRetireArgs, type RetireOptions } from "./retireArgs.js";
+import { definitionTarget, settleDefinition } from "./retireDefinitionFile.js";
 import { recipeTreeEscape } from "./retireHomeCheck.js";
 import { RECIPE_RETIRE_USAGE } from "./retireUsage.js";
 
@@ -119,16 +115,6 @@ function clearDebtsOf({ home, recipeId }: { readonly home: string; readonly reci
     });
 }
 
-/** Remove the canonical definition file, or say why it is still there. */
-function removeDefinition({ home, file }: { readonly home: string; readonly file: string }): Result<void, string> {
-  try {
-    rmSync(join(stateHomePaths({ home }).live.recipe.definitionsDir, file));
-    return ok(undefined);
-  } catch (cause) {
-    return err(errorMessage({ error: cause }));
-  }
-}
-
 /**
  * Every standing row the home declares, retired ones included, and every managed resync id the roster derives — what a
  * retirement may name.
@@ -143,23 +129,6 @@ function retirableUniverse({
   return declaredStandingRows({ home })
     .map((declared) => [...new Set([...declared.universe.map((row) => row.definition.recipeId), ...managedResyncIds])])
     .mapErr((error) => error.message);
-}
-
-/** The definition file a retirement removes, read under the lock — `null` when this install has none. */
-function definitionTarget({
-  home,
-  recipeId,
-}: {
-  readonly home: string;
-  readonly recipeId: string;
-}): Result<string | null, string> {
-  const store = loadRecipeDefinitions({ board: null, directory: stateHomePaths({ home }).live.recipe.definitionsDir });
-  return retirementTarget({
-    definitionFiles: store.definitionFiles,
-    definitionIds: store.definitions.map((definition) => definition.recipeId),
-    recipeId,
-    rejected: store.rejected.map((rejection) => ({ file: rejection.file, why: rejection.error.message })),
-  }).mapErr((error) => error.message);
 }
 
 /** The owner's retirement entry, checked against the declaration and composed off the owner's record — read BEFORE the lock. */
@@ -220,24 +189,20 @@ function retireLocked({
     }
   }
   const debtLines = clearDebtsOf({ home: options.home, recipeId: options.recipeId });
-  const removed = target.value === null ? ok(undefined) : removeDefinition({ file: target.value, home: options.home });
+  const settled = settleDefinition({ home: options.home, recipeId: options.recipeId, standingFile: target.value });
   const standing = added.retirements.find((retirement) => retirement.recipeId === options.recipeId)!;
   const head = added.added ? "RETIRED" : "ALREADY RETIRED";
   deps.writeOut(
     `automation retire · ${head} ${options.recipeId} on this install · on ${standing.anchor} ("${standing.words}") · ${standing.why}`,
   );
-  if (removed.isErr()) {
+  if (settled.isErr()) {
     return fail({
       line:
-        `${options.recipeId} is retired, but its definition ${String(target.value)} did not remove (${removed.error}) ` +
+        `${options.recipeId} is retired, but its definition did not remove (${settled.error}) ` +
         "— every firing reader rejects it as retired; run this again to remove the file",
     });
   }
-  deps.writeOut(
-    target.value === null
-      ? `automation retire · ${options.recipeId} had no definition file on this install`
-      : `automation retire · removed ${target.value}; a firing already running is not cancelled`,
-  );
+  deps.writeOut(`automation retire · ${settled.value}`);
   debtLines.forEach((line) => {
     deps.writeDiagnostic(`automation retire · ${line}`);
   });

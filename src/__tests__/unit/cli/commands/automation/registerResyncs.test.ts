@@ -10,6 +10,7 @@ import {
 } from "../../../../../cli/commands/automation/registerResyncs.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
 import { writeAutomationRetirements } from "../../../../../live/automation/retirementStore.js";
+import { readResyncRoster } from "../../../../../live/resync/roster.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
 
 const HOME = "/tmp/home";
@@ -150,10 +151,18 @@ describe("runRegisterResyncs", () => {
         deps: { writeDiagnostic: (line) => diagnostics.push(line), writeOut: (line) => out.push(line) },
       });
 
+      // The witness that the input carries the retired target: this build's roster derives a row for it.
+      const derived = (await readResyncRoster({ home })).policies.map((policy) => policy.recipeId);
+      expect(derived).toContain("resync-atlas-airtable");
       expect(out.filter((line) => line.startsWith("resync-atlas-airtable"))).toEqual([]);
       expect(out.at(-1)).toContain("· 1 retired on this install · DRY RUN, nothing written");
-      // The witness that the pass really planned: every OTHER derived atlas row is still a create.
-      expect(out.filter((line) => line.endsWith("· would create")).length).toBeGreaterThan(0);
+      // Every OTHER derived row is still a create, exactly.
+      expect(out.filter((line) => line.endsWith("· would create"))).toEqual(
+        derived
+          .filter((recipeId) => recipeId !== "resync-atlas-airtable")
+          .toSorted()
+          .map((recipeId) => `${recipeId} · would create`),
+      );
     } finally {
       rmSync(home, { force: true, recursive: true });
     }

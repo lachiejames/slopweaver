@@ -305,6 +305,100 @@ describe("applyResyncRegistration, at the moment of writing", () => {
     expect(readFileSync(box.ownedPath, "utf8")).not.toContain("resync-atlas-airtable");
   });
 
+  it("refuses an update for an id retired after the plan was read, leaving the file as it stood", () => {
+    const box = sandbox();
+    unwrap(applyResyncRegistration({ ...box, owned: [], plan: { changes: [], retiredOnInstall: [] } }));
+    const stale = JSON.stringify({ ...resyncDefinitionFor({ policy: airtable }), cadence: "0 0 * * *" });
+    seed({ contents: stale, definitionsDir: box.definitionsDir, file: box.file });
+    retireAirtable({ home: box.home });
+
+    const applied = unwrap(
+      applyResyncRegistration({
+        ...box,
+        owned: ["resync-atlas-airtable"],
+        plan: {
+          changes: [
+            {
+              action: "update",
+              definition: resyncDefinitionFor({ policy: airtable }),
+              reason: null,
+              recipeId: airtable.recipeId,
+            },
+          ],
+          retiredOnInstall: [],
+        },
+      }),
+    );
+
+    expect(applied.updated).toEqual([]);
+    expect(applied.refused).toEqual([
+      {
+        reason: "retired on this install since this pass was planned, so it was not written",
+        recipeId: "resync-atlas-airtable",
+      },
+    ]);
+    expect(readFileSync(box.file, "utf8")).toBe(stale);
+  });
+
+  it("refuses a delisting taken on a retirement an undo has since removed, so the wanted row stays", () => {
+    // The plan saw the retirement and delisted the owned file; `retire --undo` then landed before the lock,
+    // so the registry read under it no longer retires the id and the file is wanted again.
+    const box = sandbox();
+    unwrap(applyResyncRegistration({ ...box, owned: [], plan: { changes: [], retiredOnInstall: [] } }));
+    const row = JSON.stringify(resyncDefinitionFor({ policy: airtable }));
+    seed({ contents: row, definitionsDir: box.definitionsDir, file: box.file });
+
+    const applied = unwrap(
+      applyResyncRegistration({
+        ...box,
+        owned: ["resync-atlas-airtable"],
+        plan: {
+          changes: [
+            { action: "delist", definition: null, reason: "retired on this install", recipeId: airtable.recipeId },
+          ],
+          retiredOnInstall: [airtable.recipeId],
+        },
+      }),
+    );
+
+    expect(applied.delisted).toEqual([]);
+    expect(applied.refused).toEqual([
+      {
+        reason: "no longer retired on this install since this pass was planned, so it was left standing",
+        recipeId: "resync-atlas-airtable",
+      },
+    ]);
+    expect(readFileSync(box.file, "utf8")).toBe(row);
+    expect(readFileSync(box.ownedPath, "utf8")).toContain("resync-atlas-airtable");
+  });
+
+  it("still delists a retired id's owned file when the registry read under the lock retires it too", () => {
+    const box = sandbox();
+    unwrap(applyResyncRegistration({ ...box, owned: [], plan: { changes: [], retiredOnInstall: [] } }));
+    seed({
+      contents: JSON.stringify(resyncDefinitionFor({ policy: airtable })),
+      definitionsDir: box.definitionsDir,
+      file: box.file,
+    });
+    retireAirtable({ home: box.home });
+
+    const applied = unwrap(
+      applyResyncRegistration({
+        ...box,
+        owned: ["resync-atlas-airtable"],
+        plan: {
+          changes: [
+            { action: "delist", definition: null, reason: "retired on this install", recipeId: airtable.recipeId },
+          ],
+          retiredOnInstall: [airtable.recipeId],
+        },
+      }),
+    );
+
+    expect(applied.delisted).toEqual(["resync-atlas-airtable"]);
+    expect(existsSync(box.file)).toBe(false);
+  });
+
   it("writes nothing at all when the retirement registry will not read under the lock", () => {
     const box = sandbox();
     mkdirSync(dirname(stateHomePaths({ home: box.home }).live.recipe.retirementsJson), { recursive: true });
