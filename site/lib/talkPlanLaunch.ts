@@ -77,22 +77,26 @@ export function planChildEnvironment({
  * @param offerSdp the page's WebRTC offer
  * @param signal the press's own request signal: the page going away mid-handshake stops the call there
  * @param instance the owner's call, or the desktop test instance's
+ * @param callId the id the call opens under, chosen before the mint so its console-hold lease already names it
+ *   (`./mintHold.ts`)
  * @returns the call's id with the handshake's outcome; any outcome but `open` has already killed the child
  */
 export async function openPlanCall({
+  callId,
   composition,
   mode,
   offerSdp,
   signal,
   instance,
 }: {
+  callId: string;
   composition: PlanComposition;
   mode: CallOpenMode;
   offerSdp: string;
   signal: AbortSignal;
   instance: ConversationInstance;
 }): Promise<{ readonly callId: string; readonly outcome: PlanOpenOutcome }> {
-  const call = startPlanChild({ composition, instance, make: (deps) => new PlanCall(deps) });
+  const call = startPlanChild({ composition, id: callId, instance, make: (deps) => new PlanCall(deps) });
   // Seated as it is made, so a later call's triage card always outranks this one's late answers. A test call is never
   // seated: a fresh seat clears the card the owner's call presented, and every triage step passes an unseated call by.
   if (instance === "owner") {
@@ -121,7 +125,12 @@ export async function openTypedSession({
   instance: ConversationInstance;
   signal: AbortSignal;
 }): Promise<{ readonly callId: string; readonly outcome: TypedOpenOutcome }> {
-  const session = startPlanChild({ composition, instance, make: (deps) => new TypedPlanSession(deps) });
+  const session = startPlanChild({
+    composition,
+    id: randomUUID(),
+    instance,
+    make: (deps) => new TypedPlanSession(deps),
+  });
   const outcome = await whileMinting({ call: session, run: () => session.openTyped({ composition }), signal });
   return { callId: session.id, outcome };
 }
@@ -162,15 +171,18 @@ async function whileMinting<T>({
  *
  * @param composition what the verb composed
  * @param instance whose it is, which picks the ledgers it claims its lines in
- * @param make builds the call over the child's port, this server's clock and a fresh id
+ * @param id the call's own id, a `randomUUID()` its caller chose
+ * @param make builds the call over the child's port, this server's clock and that id
  * @returns the held call
  */
 function startPlanChild<C extends PlanCall>({
   composition,
+  id,
   instance,
   make,
 }: {
   composition: PlanComposition;
+  id: string;
   instance: ConversationInstance;
   make: (deps: ConstructorParameters<typeof PlanCall>[0]) => C;
 }): C {
@@ -191,7 +203,6 @@ function startPlanChild<C extends PlanCall>({
   });
   let stderr = "";
   let exited = false;
-  const id = randomUUID();
   const call = make({
     clock: {
       after: ({ ms, run }) => {

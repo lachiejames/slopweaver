@@ -49,6 +49,7 @@ const BODY_MAX_BYTES = 96 * 1024;
  * Compose with the verb, start the app-server, run the handshake. A composition the verb could not print is a
  * definitive refusal — no child was started.
  *
+ * @param callId the id the call opens under, which its console-hold lease is already written under
  * @param offer the browser's SDP offer
  * @param voice the plan voice
  * @param mode why the page is opening this call — the owner's press, a dropped call coming back, or a rollover in a pause
@@ -58,12 +59,14 @@ const BODY_MAX_BYTES = 96 * 1024;
  * @returns the leg's outcome
  */
 async function planLeg({
+  callId: openAs,
   offer,
   voice,
   mode,
   signal,
   wanted,
 }: {
+  callId: string;
   offer: string;
   voice: string;
   mode: CallOpenMode;
@@ -98,7 +101,14 @@ async function planLeg({
   }
   // Held by its instance in the same tick as the check above, so a typed send arriving next already reads past it.
   const instance = wanted === "e2e-voice" ? "e2e" : "owner";
-  const { callId, outcome } = await openPlanCall({ composition, instance, mode, offerSdp: offer, signal });
+  const { callId, outcome } = await openPlanCall({
+    callId: openAs,
+    composition,
+    instance,
+    mode,
+    offerSdp: offer,
+    signal,
+  });
   if (outcome.kind !== "open") {
     return outcome;
   }
@@ -197,7 +207,8 @@ export async function POST(request: Request): Promise<NextResponse<TalkOfferResu
   const leg = await heldWhileMinting({
     boundMs: OFFER_ANSWER_BOUND_MS,
     dir: consoleHoldDir(),
-    mint: () => planLeg({ mode, offer, signal: request.signal, voice, wanted }),
+    // The call opens under the id its lease was written under, the one the page beats and hangs up under.
+    mint: ({ callId }) => planLeg({ callId, mode, offer, signal: request.signal, voice, wanted }),
     nowMs: () => Date.now(),
     opened: (held) => held.kind === "open",
   });

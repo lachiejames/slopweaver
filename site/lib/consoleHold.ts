@@ -15,7 +15,8 @@
  *   a build is waiting. No clock ends the hold, however long the call: a 30-minute cap fired during a
  *   live plan call and the restart ended it. A call that is really gone — a crashed tab,
  *   a lost server — stops beating, so its last lease lapses within {@link CALL_LEASE_MS}. A call being MINTED has
- *   no live page to beat for it, so `/api/talk/offer` holds its own lease for the mint ({@link mintLeaseOf}).
+ *   no live page to beat for it, so `/api/talk/offer` holds a lease for the mint ({@link mintLeaseOf}) under the id
+ *   the call then opens under — the one the page beats and hangs up under, so its hang-up ends that lease too.
  * - **The reload waits.** After a swap every client navigation on an older page is a document navigation:
  *   Next 16's router compares the flight response's build id with the page's and falls back to
  *   `location.assign` (`next/dist/client/components/router-reducer/fetch-server-response.js`). That navigation
@@ -36,7 +37,10 @@ export const CALL_BEAT_EVERY_MS = 15_000;
 /** The route a beat is posted to. */
 export const CALL_BEAT_ROUTE = "/api/console/call";
 
-/** A call id is the widget's own `crypto.randomUUID()`, and it names a file, so nothing else is accepted. */
+/**
+ * A call id is a `randomUUID()` — the server's, minted with the call, or the page's own while no call carries one —
+ * and it names a file, so nothing else is accepted.
+ */
 const CALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** The instant format `scripts/docs-site.sh` writes (`date -u +%Y-%m-%dT%H:%M:%SZ`). */
@@ -98,7 +102,7 @@ export function parseCallBeat({
   }
   const callId = str({ bag: body, key: "callId" });
   if (callId === undefined || !CALL_ID.test(callId)) {
-    return { kind: "refused", why: "callId must be the widget's own lowercase UUID" };
+    return { kind: "refused", why: "callId must be a lowercase UUID" };
   }
   const live = body["live"];
   if (typeof live !== "boolean") {
@@ -124,7 +128,8 @@ export function leaseOf({ callId, nowMs }: { callId: string; nowMs: number }): C
  * 90-minute limit, followed at once by a press for the follow-on call, let the next refresh round find no lease and
  * signal the server's whole tree — `talk offer` mid-composition with it (the refresh log read "8 process(es)
  * signalled"). So `/api/talk/offer` writes this before
- * it spawns anything: the route's own longest answer, plus one lease's worth for the page's first live beat.
+ * it spawns anything: the route's own longest answer, plus one lease's worth for the page's first live beat. It is
+ * written under the id the call opens under (`mintHold.ts`), so the page's beats keep it and its hang-up ends it.
  *
  * @param boundMs the longest the offer route can take to answer
  * @param nowMs the route's clock as the press arrived
