@@ -96,6 +96,7 @@ export function BuildStatus(): ReactElement {
   const callHere = voice?.callActive === true;
   const callLive = voice?.callActiveAnywhere === true;
   const standing = buildStanding({
+    callAnywhere: callLive,
     callLive: callHere,
     callWaiting: voice?.waiting,
     loaded: LOADED_BUILD,

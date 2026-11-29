@@ -166,7 +166,9 @@ function buildAge({
  *
  * @param loaded the build this page's bundle was baked from
  * @param report the last `checkout console --json` reading
- * @param callLive whether a voice call is up now — a reload would end it
+ * @param callLive whether a voice call is up in this page now — a reload would end it
+ * @param callAnywhere whether a voice call is up in any window of this app — the one an Update press ends, so a
+ *   build held for it is this press's to swap in (in the desktop app the call runs in the voice's window)
  * @param callWaiting the build a refresh round is holding for this call, from the call's own lease answer
  * @param nowMs the render's clock, for ages
  * @returns what to say, and the one step to take
@@ -175,12 +177,14 @@ export function buildStanding({
   loaded,
   report,
   callLive,
+  callAnywhere,
   callWaiting,
   nowMs,
 }: {
   loaded: LoadedBuild;
   report: ConsoleBuildReport;
   callLive: boolean;
+  callAnywhere: boolean;
   callWaiting: WaitingBuild | undefined;
   nowMs: number;
 }): BuildStanding {
@@ -237,10 +241,30 @@ export function buildStanding({
     }
     return { build, checked, ...fields, missing };
   };
+  // `missing` is counted against the upstream, so a reload or this window's swap brings every listed change only when
+  // the checkout has nothing left to pull; otherwise the reloaded page would at once offer what it could not bring.
+  const unsynced = (): BuildStanding | undefined => {
+    if (upstream === undefined || upstream.behind === 0) {
+      return undefined;
+    }
+    return standing({
+      glance: `${behind.short}, sync`,
+      headline: behind.counted ? `${behind.lag} ${upstream.ref}` : behind.lag,
+      kind: "unsynced",
+      step: `the checkout has not pulled them yet: \`slopweaver checkout sync\` pulls and rebuilds the console`,
+      tone: "attention",
+    });
+  };
   // During a call its own lease answer is the only word on what is held — including "nothing": a report polled
   // before the call can name a build an earlier call held and has since swapped in.
   const heldSha = callLive ? callWaiting?.sha : rebuild.waiting?.sha;
   if (heldSha !== undefined && newerOnLine({ report, sha: heldSha, than: loaded.sha })) {
+    // A press ends a call anywhere in this app, so a build held for one is the press's to swap in; one held for a call
+    // outside it — another browser's console — is not, and stays busy whatever is unpulled.
+    const pull = callLive || callAnywhere ? unsynced() : undefined;
+    if (pull !== undefined) {
+      return pull;
+    }
     const whose = callLive ? "this call" : "a live voice call";
     return standing({
       glance: `${behind.short}, build waiting`,
@@ -261,6 +285,10 @@ export function buildStanding({
         build,
         why: `the console now serves ${shortSha({ sha: served.sha })}, which is not newer than this page; reload to see it`,
       });
+    }
+    const pull = unsynced();
+    if (pull !== undefined) {
+      return pull;
     }
     let step = `hard refresh (⌘⇧R) loads ${shortSha({ sha: served.sha })}`;
     if (callLive) {
@@ -285,14 +313,9 @@ export function buildStanding({
       tone: "busy",
     });
   }
-  if (upstream !== undefined && upstream.behind > 0) {
-    return standing({
-      glance: `${behind.short}, sync`,
-      headline: behind.counted ? `${behind.lag} ${upstream.ref}` : behind.lag,
-      kind: "unsynced",
-      step: `the checkout has not pulled them yet: \`slopweaver checkout sync\` pulls and rebuilds the console`,
-      tone: "attention",
-    });
+  const pull = unsynced();
+  if (pull !== undefined) {
+    return pull;
   }
   if (head !== undefined && head.sha !== served.sha) {
     return standing({
