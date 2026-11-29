@@ -23,6 +23,7 @@
  * {@link recoveryChairSpawn} rather than the hand-off's gated `realSuccessorSpawn`.
  */
 
+import { type FleetChairRetireFailedError, FleetErrors } from "../../../fleet/errors.js";
 import type { RecoveryChairReading, RecoveryPinLook } from "../../../fleet/recoveryChair.js";
 import {
   type CmuxChairPresence,
@@ -272,7 +273,15 @@ function recoveryPinLook({ home }: { home: string }): RecoveryPinLook {
  * @param why why its chair did not take the pin
  * @returns nothing, or why the row could not be closed
  */
-function retireRecoveryChair({ home, slug, why }: { home: string; slug: string; why: string }): Result<void, string> {
+function retireRecoveryChair({
+  home,
+  slug,
+  why,
+}: {
+  home: string;
+  slug: string;
+  why: string;
+}): Result<void, FleetChairRetireFailedError> {
   return applyRowEvent({
     event: {
       atIso: new Date().toISOString(),
@@ -286,7 +295,7 @@ function retireRecoveryChair({ home, slug, why }: { home: string; slug: string; 
     slug,
   })
     .map(() => undefined)
-    .mapErr((error) => error.message);
+    .mapErr((error) => FleetErrors.chairRetireFailed({ detail: error.message, slug }));
 }
 
 /**

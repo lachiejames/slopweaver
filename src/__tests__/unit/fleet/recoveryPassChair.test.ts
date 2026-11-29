@@ -104,6 +104,20 @@ describe("runRecoveryPass, the chair", () => {
     expect(result.chair.reason).toBe("the supervisor restarted on Codex plan codex-1");
   });
 
+  it("stops the pass, opening no second chair, when an ended chair's board row cannot be closed", async () => {
+    const app = fakeApp({ behaviours: ALL_ANSWER });
+    const { scratch } = fakeScratch();
+    const opens = { "claude-1": "ends", "claude-2": "takes-pin", "codex-1": "takes-pin" } as const;
+    const chair = fakeChair({ app, opens, reading: DOWN, retireFailure: "the journal could not be written" });
+    const result = await runRecoveryPass({ deps: passDeps({ app, chair: chair.chair, scratch }), runId: "run" });
+    expect(result.status).toBe("infrastructure-failed");
+    expect(result.infrastructure).toBe(
+      "fresh-supervisor-handoff-9041's board row could not be closed: the journal could not be written",
+    );
+    expect(result.chair.restarts.map((attempt) => `${attempt.alias} ${attempt.outcome}`)).toEqual(["claude-1 ended"]);
+    expect(chair.opened).toEqual(["claude-1"]);
+  });
+
   it("leaves a chair that took the pin and then ended lost: its row kept, no chair opened after it", async () => {
     const app = fakeApp({ behaviours: ALL_ANSWER });
     const { scratch } = fakeScratch();

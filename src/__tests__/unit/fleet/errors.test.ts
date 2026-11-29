@@ -55,6 +55,17 @@ describe("FleetErrors", () => {
     });
   });
 
+  it("names the doc whose board row a Recovery pass could not close, and the row write's refusal", () => {
+    expect(
+      FleetErrors.chairRetireFailed({ detail: "the journal could not be written", slug: "acme-successor-doc" }),
+    ).toEqual({
+      code: "CHAIR_RETIRE_FAILED",
+      detail: "the journal could not be written",
+      message: "acme-successor-doc's board row could not be closed: the journal could not be written",
+      slug: "acme-successor-doc",
+    });
+  });
+
   it("prefixes a refused reorientation with the verb that was refused", () => {
     const error = FleetErrors.reorientationRefused({ why: "not the awaited chair" });
     expect(error).toEqual({

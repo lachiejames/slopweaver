@@ -9,6 +9,7 @@
  * left as a supervisor's own and nothing opened after it.
  */
 import type { AppSessionSnapshot } from "../sessionHarness/appProtocol.js";
+import type { FleetChairRetireFailedError } from "./errors.js";
 import {
   appSessionEnded,
   judgeRecoveryChair,
@@ -26,7 +27,7 @@ const RECOVERY_RESTART_MS = 180_000 + 120_000;
 /** One restart, and why the pass must stop after it when what it opened could not be settled. */
 export interface RestartDone {
   readonly attempt: RecoveryRestartAttempt;
-  readonly infrastructure?: string;
+  readonly infrastructure?: FleetChairRetireFailedError;
 }
 
 /**
@@ -90,7 +91,7 @@ function retired({
   }
   const closed = deps.chair.retire({ slug, why: attempt.reason });
   if (closed.isErr()) {
-    return { attempt, infrastructure: `${slug}'s board row could not be closed: ${closed.error}` };
+    return { attempt, infrastructure: closed.error };
   }
   return { attempt };
 }

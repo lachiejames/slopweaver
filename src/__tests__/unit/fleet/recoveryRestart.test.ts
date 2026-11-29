@@ -73,6 +73,42 @@ describe("reconfirmLastRestart", () => {
   });
 });
 
+describe("restartChair, a doc whose board row cannot be closed", () => {
+  it("hands the pass the typed failure, naming the doc whose row stayed open", async () => {
+    const app = fakeApp({ behaviours: {} });
+    const chair = fakeChair({
+      app,
+      opens: { "claude-1": "ends" },
+      reading: { kind: "down", why: "down" },
+      retireFailure: "the journal could not be written",
+    });
+    const deps = passDeps({ app, chair: chair.chair, scratch: fakeScratch().scratch });
+    const done = await restartChair({
+      candidate: CLAUDE.candidates[0]!,
+      deps,
+      predecessor: undefined,
+      startedMs: app.clock.ms,
+    });
+    expect(done).toEqual({
+      attempt: {
+        alias: "claude-1",
+        outcome: "ended",
+        reason: "the new chair was failed before it took the pin",
+        sessionId: "chair-1",
+        slug: "fresh-supervisor-handoff-9041",
+        vendor: "claude",
+      },
+      infrastructure: {
+        code: "CHAIR_RETIRE_FAILED",
+        detail: "the journal could not be written",
+        message: "fresh-supervisor-handoff-9041's board row could not be closed: the journal could not be written",
+        slug: "fresh-supervisor-handoff-9041",
+      },
+    });
+    expect(chair.retired).toEqual(["fresh-supervisor-handoff-9041: the new chair was failed before it took the pin"]);
+  });
+});
+
 describe("restartChair, a spawn that reports no chair", () => {
   /** One restart on claude-1 whose chair behaves as `behaviour`. */
   async function restartWith({

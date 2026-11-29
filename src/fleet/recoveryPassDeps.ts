@@ -6,7 +6,7 @@
 import type { Result } from "#lib/result.js";
 
 import type { AppSessionSnapshot } from "../sessionHarness/appProtocol.js";
-import type { FleetError } from "./errors.js";
+import type { FleetChairRetireFailedError, FleetError } from "./errors.js";
 import type { RecoveryChairReading, RecoveryPinLook } from "./recoveryChair.js";
 import type { RecoveryCandidate, RecoveryEvidence, RecoveryVendor } from "./recoveryCheck.js";
 import type { RecoveryPredecessor } from "./recoverySuccessor.js";
@@ -121,7 +121,7 @@ export interface RecoveryChairDeps {
    * @param options the doc, and why its chair did not take the pin
    * @returns nothing, or why the row could not be closed
    */
-  readonly retire: (options: { slug: string; why: string }) => Result<void, string>;
+  readonly retire: (options: { slug: string; why: string }) => Result<void, FleetChairRetireFailedError>;
 }
 
 /** Everything a pass does to the world. */
