@@ -7,6 +7,7 @@
  * Every pattern is a factory, since a global regular expression carries `lastIndex` between scans.
  */
 
+import { isReservedRunSlug } from "../handover/reservedRunSlug.js";
 import { firstOfEachOverlap, overlaps, regionHolding } from "./transientReferenceSpans.js";
 
 /** Every class of transient reference, in the order a report prints them. */
@@ -100,13 +101,14 @@ const UUID = String.raw`${HEX}{8}-${HEX}{4}-${HEX}{4}-${HEX}{4}-${HEX}{12}`;
 const RUN_SLUG = String.raw`[a-z0-9]+(?:-[a-z0-9]+){2,}`;
 
 /**
- * Whether a cited handover run is one the repository reserves for fixtures and JSON: a slug whose first part is
- * `acme`, the synthetic organisation every test names. `text` is the whole provenance phrase, and its first
- * three-part slug is the run, since neither `handover` nor `board row` is one. Prose, a comment or a string still
- * counts it, since nothing stops a real run being named that way.
+ * Whether a cited handover run is one the repository reserves for fixtures and JSON: a slug opening
+ * `RESERVED_RUN_SLUG_PREFIX`, the synthetic organisation every test names. `text` is the whole provenance phrase,
+ * and its first three-part slug is the run, since neither `handover` nor `board row` is one. `handover register`
+ * and `handover start` refuse that form for a new run, but prose, a comment or a string still counts it: a home
+ * can hold a real row named that way from before the reservation.
  */
 const isSyntheticRunSlug = ({ text }: { text: string }): boolean =>
-  new RegExp(RUN_SLUG, "u").exec(text)![0].startsWith("acme-");
+  isReservedRunSlug({ slug: new RegExp(RUN_SLUG, "u").exec(text)![0] });
 
 /**
  * Whether a knowledge row id is one the repository reserves for fixtures: twelve zeroes and a four-digit number

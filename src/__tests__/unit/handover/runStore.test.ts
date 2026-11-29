@@ -53,6 +53,10 @@ describe("isSafeSlug", () => {
     expect(isSafeSlug({ slug: ".hidden" })).toBe(false);
     expect(isSafeSlug({ slug: "-dash" })).toBe(false);
   });
+
+  it("still accepts a slug in the reserved fixture form, so a row named that way before the reservation reads", () => {
+    expect(isSafeSlug({ slug: "acme-legacy-run" })).toBe(true);
+  });
 });
 
 describe("the journal refuses an unsafe slug before touching disk", () => {
