@@ -5,6 +5,7 @@
  */
 import { logger } from "#lib/logger.js";
 
+import type { OwnerProtectionResolver } from "../../../corpus/bronzeProtection.js";
 import { writeCertifiedAsOf } from "../../../corpus/chatgpt/exportAsOf.js";
 import type { StoredExport } from "../../../corpus/chatgpt/exportStore.js";
 import { corpusFreshnessWindowMs } from "../../../corpus/freshnessPolicy.js";
@@ -21,6 +22,8 @@ const DAY_MS = 86_400_000;
  * @param code the exit the sync earned, returned when the record is written
  * @param newest the newest held export, the one the instant dates
  * @param root the managed export root
+ * @param home the Slopweaver home whose protect registry the record's write is judged against
+ * @param protection an injected resolver, which a test supplies so it never reads the owner's own registry
  * @returns `code`, or 1 when the record could not be written
  */
 export function certifiedEnding({
@@ -28,13 +31,17 @@ export function certifiedEnding({
   code,
   newest,
   root,
+  home,
+  protection,
 }: {
   asOfIso: string;
   code: number;
   newest: StoredExport;
   root: string;
+  home: string;
+  protection: OwnerProtectionResolver | undefined;
 }): number {
-  const written = writeCertifiedAsOf({ asOfIso, contentHash: newest.contentHash, root });
+  const written = writeCertifiedAsOf({ asOfIso, contentHash: newest.contentHash, home, protection, root });
   if (written.isErr()) {
     logger.error({ msg: `chatgpt: the corpus is in, but ${written.error.message}` });
     return EXIT_ERROR;
@@ -52,6 +59,8 @@ export function certifiedEnding({
  * @param newest the newest held export
  * @param nowIso the pass's own instant
  * @param root the managed export root
+ * @param home the Slopweaver home whose protect registry the record's write is judged against
+ * @param protection an injected resolver, which a test supplies so it never reads the owner's own registry
  * @returns 3 within the window, 4 past it, 1 when the as-of could not be recorded
  */
 export function alreadyInEnding({
@@ -59,17 +68,21 @@ export function alreadyInEnding({
   newest,
   nowIso,
   root,
+  home,
+  protection,
 }: {
   asOfIso: string;
   newest: StoredExport;
   nowIso: string;
   root: string;
+  home: string;
+  protection: OwnerProtectionResolver | undefined;
 }): number {
   const short = newest.contentHash.slice(0, 12);
   const ageMs = Date.parse(nowIso) - Date.parse(asOfIso);
   if (ageMs < corpusFreshnessWindowMs({ source: "chatgpt" })) {
     logger.out({ line: `chatgpt: export ${short} is already in the corpus, current as of ${asOfIso}` });
-    return certifiedEnding({ asOfIso, code: EXIT_EXPECTED_EMPTY, newest, root });
+    return certifiedEnding({ asOfIso, code: EXIT_EXPECTED_EMPTY, home, newest, protection, root });
   }
   const days = Math.floor(ageMs / DAY_MS);
   logger.error({

@@ -100,7 +100,8 @@ code can enforce, it does, in these places:
   hygiene scan, `identity`, `linear query`, the voice measure, Notion's ref heal content stores. The census, the
   tally and corpus resolution carry a `NOT READ` warning per skip, and every walk caller says it: `linear query`,
   `identity`, `dev slice-shape`, `dev heap-curve` and `profile voice measure` print each on stderr, and the
-  refresh voice leg counts them; `audit` names each protected source as `NOT AUDITED`; the hygiene
+  refresh voice leg counts them — the voice measure on a failed run as well as a measured one, since its every
+  failure after the walk carries the walk's skips; `audit` names each protected source as `NOT AUDITED`; the hygiene
   scan and its `corpus-hygiene` gate print `NOT CHECKED, protected by the owner's list` on every run, and the gate
   passes that arm alone. `listBronzeFiles` refuses a SOURCE holding a covered entry instead, since `compact`
   rewrites its file set: that covers the cycle reads, Notion's seen index and ref heal, Slack member hydration,
@@ -118,6 +119,16 @@ code can enforce, it does, in these places:
   with its receipt write and receipt sweep, the live snapshot hold, Notion's capture-coverage file, and the member
   and structure stores. They read the same two registries the bronze writer does and fail CLOSED; a refusal is an
   `Err` naming the entry, and nothing was written.
+
+- **The ChatGPT sidecars**, each judged on its exact final file before it is touched
+  (`src/corpus/chatgpt/sidecarProtection.ts`, over the same preflight): the archive index as a read and a write
+  before `takeInArchive` reads it, on the `known` arm too, so an unchanged archive is never answered from a covered
+  index; the held-export verification index as a read and a write before any held export is hashed; the certified
+  and live as-of stamps, each as a write and a read; and `live-sync`'s listing carry, read only when the run does
+  not `--relist`. Each is a cache or a record a sync certifies, but a covered one is never read as an absent one: a
+  refusal is a typed `Err` naming the file, and the sync, refresh or resync fails rather than reporting success. A
+  write's random temp sibling is not judged, and needs no judging: it is never at or under the final path
+  (`isAtOrUnder`, `src/protectedPaths/decide.ts`), and no entry can name a name that is minted at write time.
 
 **The account's own default home is not movable from a command line.** It comes from the password database
 (`accountDefaultHome`, `src/homeDir.ts`), and no flag or environment variable relocates it, so a verb pointed at a
@@ -145,12 +156,8 @@ The guard reads a command's words; it does not run them. Not judged:
 - Codex, which reads files through its own sandbox outside these hooks, and any native process run as the owner;
 - the other verbs that read a local file to upload it (Slack, Linear and Notion attachments, Vanta evidence,
   browser uploads and image inputs, provider body files) — none is wired to the registry yet;
-- the ChatGPT writers beside the take-in: the certified and live as-of stamps (`exportAsOf.ts`'s
-  `writeCertifiedAsOf`, `liveAsOf.ts`'s `writeLiveAsOf`), `live-sync`'s listing carry (`liveSyncCarry.ts`'s
-  `readListingCarry` and `writeListingCarry`, beside the live as-of stamp), the archive index (`archiveIndex.ts`'s `remember`, which
-  `takeInArchive` calls after a judged take-in), the held-export verification (`heldVerification.ts`'s
-  `rememberVerified`), and `locateExport`'s read of `--from` (`src/cli/commands/chatgpt/exportLocation.ts`), which
-  lists a folder before the take-in judges it. Beside them, derive's per-source freshness witness
+- `locateExport`'s read of `--from` (`src/cli/commands/chatgpt/exportLocation.ts`), which lists a folder before the
+  take-in judges it. Beside it, derive's per-source freshness witness
   (a one-level stat, `src/silver/derive/stamp.ts`) and the writer's own dedup-index seam for a caller that hands it
   no judge. So `refresh` as a whole is not a no-access fence; only its bronze append, the rewriters and the reads
   above are;

@@ -174,6 +174,44 @@ describe("readSlackVoiceMeasurement", () => {
     expect(failure.message).toContain("line 2 names the owner's Slack id but does not parse");
   });
 
+  it("still names the subtree the protect list kept out when a later line naming the owner will not parse", () => {
+    const dir = home({
+      files: { "a.jsonl": [row({ id: "1", text: "fine" }), `{"author":"${OWNER}",`] },
+      ownerId: OWNER,
+    });
+    const held = join(dir, "corpus", "bronze", "slack", "held");
+    mkdirSync(held);
+    writeFileSync(join(held, "b.jsonl"), `${row({ id: "2", text: "a b c" })}\n`);
+    const entry = { addedIso: "2026-01-01T00:00:00.000Z", mode: "no-access" as const, path: held, why: "fixture" };
+    const failure = unwrapErr(readSlackVoiceMeasurement({ home: dir, nowIso: NOW, protection: () => ok([entry]) }));
+    expect(failure.code).toBe("VOICE_MEASURE_ROW_MALFORMED");
+    expect(failure.notRead).toStrictEqual([`NOT READ, protected by the owner's list: ${held} [no-access]`]);
+  });
+
+  it("still names the subtree the protect list kept out when a file it did walk cannot be read", () => {
+    const dir = home({ files: { "a.jsonl": [row({ id: "1", text: "one two" })] }, ownerId: OWNER });
+    const path = join(dir, "corpus", "bronze", "slack", "a.jsonl");
+    const held = join(dir, "corpus", "bronze", "slack", "held");
+    mkdirSync(held);
+    const entry = { addedIso: "2026-01-01T00:00:00.000Z", mode: "no-access" as const, path: held, why: "fixture" };
+    chmodSync(path, 0o000);
+    const failure = unwrapErr(readSlackVoiceMeasurement({ home: dir, nowIso: NOW, protection: () => ok([entry]) }));
+    chmodSync(path, 0o600);
+    expect(failure).toMatchObject({
+      code: "VOICE_MEASURE_CORPUS_UNREADABLE",
+      notRead: [`NOT READ, protected by the owner's list: ${held} [no-access]`],
+      path,
+    });
+  });
+
+  it("carries no NOT READ line on a failure that came before any walk", () => {
+    const dir = home({ ownerId: OWNER });
+    writeFileSync(join(dir, "profile.json"), "{ not json");
+    expect(unwrapErr(readSlackVoiceMeasurement({ home: dir, nowIso: NOW, protection: NO_PROTECTION })).notRead).toEqual(
+      [],
+    );
+  });
+
   it("fails on a malformed line that could spell the owner's id through a JSON escape", () => {
     const escaped = `\\u0055${OWNER.slice(1)}`;
     const dir = home({

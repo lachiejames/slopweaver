@@ -32,6 +32,7 @@ import { logger } from "#lib/logger.js";
 import { err, ok, type Result } from "#lib/result.js";
 
 import { acquireOperationLockDetailed } from "../../../admit/operationLock.js";
+import type { OwnerProtectionResolver } from "../../../corpus/bronzeProtection.js";
 import { writeLiveAsOf } from "../../../corpus/chatgpt/liveAsOf.js";
 import { heldLiveManifests } from "../../../corpus/chatgpt/liveSnapshotStore.js";
 import { slopweaverHome } from "../../../homeDir.js";
@@ -199,21 +200,26 @@ export async function runChatgptLiveSync({
  * short by its bound, or one ChatGPT answered with a chat older than it listed, certifies nothing, so the previous
  * record stands and the freshness page ages.
  *
- * @returns false only when the certificate was due and could not be written, which it has logged
+ * @returns false only when the certificate was due and could not be written — a protect-list refusal included — which
+ *   it has logged
  */
 function certifyWholeRun({
   outcome,
   listStartedIso,
   root,
+  home,
+  protection,
 }: {
   outcome: FetchLegOutcome;
   listStartedIso: string;
   root: string;
+  home: string;
+  protection: OwnerProtectionResolver | undefined;
 }): boolean {
   if (outcome.read + outcome.gone !== outcome.planned || outcome.behind !== 0) {
     return true;
   }
-  const certified = writeLiveAsOf({ asOfIso: listStartedIso, root });
+  const certified = writeLiveAsOf({ asOfIso: listStartedIso, home, protection, root });
   if (certified.isErr()) {
     logger.error({ msg: certified.error.message });
     return false;
@@ -256,7 +262,7 @@ async function lockedRun({
   if (outcome.stoppedBy !== undefined) {
     return EXIT_ERROR;
   }
-  if (!certifyWholeRun({ listStartedIso, outcome, root })) {
+  if (!certifyWholeRun({ home, listStartedIso, outcome, protection: deps.protection, root })) {
     return EXIT_ERROR;
   }
   return outcome.read === 0 && refreshed === EXIT_EXPECTED_EMPTY ? EXIT_EXPECTED_EMPTY : EXIT_OK;

@@ -34,6 +34,16 @@ export interface ChatgptFileFailedError {
   readonly path: string;
 }
 
+/**
+ * The owner's protect list covers a file the verb would read or write, or cannot be read: refused before the file is
+ * touched. A policy refusal, never the disk failure {@link ChatgptFileFailedError} is, so a caller can tell them apart.
+ */
+export interface ChatgptProtectedError {
+  readonly code: "CHATGPT_PROTECTED";
+  readonly message: string;
+  readonly path: string;
+}
+
 /** The argument is not a conversation id, so no request is made at all. */
 export interface ChatgptNotAConversationIdError {
   readonly code: "NOT_A_CONVERSATION_ID";
@@ -104,6 +114,7 @@ export type ChatgptError =
   | ChatgptSessionAbsentError
   | ChatgptSessionMalformedError
   | ChatgptFileFailedError
+  | ChatgptProtectedError
   | ChatgptNotAConversationIdError
   | ChatgptHttpRefusedError
   | ChatgptTransportFailedError
@@ -190,6 +201,11 @@ export const ChatgptErrors = {
   pageMalformed: ({ path, problems }: { path: string; problems: readonly string[] }): ChatgptPageMalformedError => ({
     code: "PAGE_MALFORMED",
     message: `GET ${path} answered JSON that is not a page of messages: ${problems.join("; ")}`,
+  }),
+  protectedPath: ({ path, lines }: { path: string; lines: readonly string[] }): ChatgptProtectedError => ({
+    code: "CHATGPT_PROTECTED",
+    message: `${lines.join("; ")} — ${path} was not touched`,
+    path,
   }),
   sessionAbsent: ({ path }: { path: string }): ChatgptSessionAbsentError => ({
     code: "SESSION_ABSENT",

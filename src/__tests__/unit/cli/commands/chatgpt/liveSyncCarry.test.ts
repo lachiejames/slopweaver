@@ -2,7 +2,7 @@
  * The listing a live-sync run carries to the next: when a carried walk lets the next one stop early, how a walk is laid
  * over the carry, and the file's round trip. Synthetic ids and instants only; the one filesystem touch is a throwaway dir.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -17,6 +17,7 @@ import {
   writeListingCarry,
 } from "../../../../../cli/commands/chatgpt/liveSyncCarry.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
+import { protectingOnly, UNPROTECTED } from "../../../../noProtection.js";
 import { tempDir, useTempDirs } from "../../../corpus/chatgpt/ingest/harness.js";
 
 useTempDirs();
@@ -112,17 +113,44 @@ describe("mergeListing", () => {
 describe("the carry file", () => {
   it("reads as absent before any walk, and round-trips what a walk wrote", () => {
     const root = join(tempDir(), "live");
-    expect(unwrap(readListingCarry({ root }))).toBe(undefined);
+    expect(unwrap(readListingCarry({ ...UNPROTECTED, root }))).toBe(undefined);
     const carry = carryOf({ conversations: [chat({ id: "a", updatedIso: "2026-11-01T00:00:00.000Z" })] });
-    unwrap(writeListingCarry({ carry, root }));
-    expect(unwrap(readListingCarry({ root }))).toEqual(carry);
+    unwrap(writeListingCarry({ ...UNPROTECTED, carry, root }));
+    expect(unwrap(readListingCarry({ ...UNPROTECTED, root }))).toEqual(carry);
+  });
+
+  it("refuses to write a carry the owner's list marks read-only, naming the file and writing nothing", () => {
+    const home = tempDir();
+    const root = join(home, "live");
+    const path = join(root, "listing-carry.json");
+    const carry = carryOf({ conversations: [chat({ id: "a", updatedIso: "2026-11-01T00:00:00.000Z" })] });
+    const refused = unwrapErr(
+      writeListingCarry({ carry, home, protection: protectingOnly({ mode: "read-only", path }), root }),
+    );
+    expect(refused.code).toBe("CHATGPT_PROTECTED");
+    expect(refused.message).toContain(`refusing to write the ChatGPT listing carry: it would write to ${path}`);
+    expect(refused.message).toContain(`— ${path} was not touched`);
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it("refuses to read a carry the owner's list marks no-access, rather than reading it as absent", () => {
+    const home = tempDir();
+    const root = join(home, "live");
+    const path = join(root, "listing-carry.json");
+    const carry = carryOf({ conversations: [chat({ id: "a", updatedIso: "2026-11-01T00:00:00.000Z" })] });
+    unwrap(writeListingCarry({ ...UNPROTECTED, carry, root }));
+    const refused = unwrapErr(
+      readListingCarry({ home, protection: protectingOnly({ mode: "no-access", path }), root }),
+    );
+    expect(refused.code).toBe("CHATGPT_PROTECTED");
+    expect(refused.message).toContain(`it would read ${path}, which the owner's protect list marks no-access`);
   });
 
   it("refuses a file that is not what this writes, naming --relist as the way out", () => {
     const root = join(tempDir(), "live");
     mkdirSync(root, { recursive: true });
     writeFileSync(join(root, "listing-carry.json"), JSON.stringify({ schemaVersion: 2 }));
-    const refused = unwrapErr(readListingCarry({ root }));
+    const refused = unwrapErr(readListingCarry({ ...UNPROTECTED, root }));
     expect(refused.code).toBe("FILE_FAILED");
     expect(refused.message).toContain("run with --relist to list again");
   });
@@ -131,7 +159,7 @@ describe("the carry file", () => {
     const root = join(tempDir(), "live");
     mkdirSync(root, { recursive: true });
     writeFileSync(join(root, "listing-carry.json"), "{ not json");
-    const refused = unwrapErr(readListingCarry({ root }));
+    const refused = unwrapErr(readListingCarry({ ...UNPROTECTED, root }));
     expect(refused.code).toBe("FILE_FAILED");
     expect(refused.message).toContain("--relist");
   });

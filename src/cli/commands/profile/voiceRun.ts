@@ -79,6 +79,10 @@ export async function runProfileVoiceMeasure({
 }): Promise<number> {
   const outcome = await runVoiceMeasurement({ dryRun, home: talkHomeOf({ home }), nowIso: new Date().toISOString() });
   if (outcome.isErr()) {
+    // What the walk skipped before the failure is said too, so a failed run never hides a protected path it passed.
+    outcome.error.notRead.forEach((msg) => {
+      logger.error({ msg });
+    });
     logger.error({ msg: outcome.error.message });
     return EXIT_ERROR;
   }

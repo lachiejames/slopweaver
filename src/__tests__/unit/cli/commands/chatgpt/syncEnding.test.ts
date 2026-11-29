@@ -11,7 +11,7 @@ import { readCertifiedAsOf } from "../../../../../corpus/chatgpt/exportAsOf.js";
 import { heldExports, importChatgptExport, type StoredExport } from "../../../../../corpus/chatgpt/exportStore.js";
 import { err, unwrap } from "../../../../../lib/result.js";
 import { FUTURE, syntheticExportAt } from "../../../../chatgptFixture.js";
-import { UNPROTECTED } from "../../../../noProtection.js";
+import { protectingOnly, UNPROTECTED } from "../../../../noProtection.js";
 
 /** The synthetic export, dated past every clock here so an import dates it at its own `nowIso`. */
 const FIXTURE = syntheticExportAt({ modifiedIso: FUTURE });
@@ -41,28 +41,40 @@ describe("alreadyInEnding", () => {
   it("answers 3 inside the day and certifies the export's own instant", () => {
     const { root, newest } = held();
     const asOfIso = "2026-10-16T03:00:00.000Z";
-    expect(alreadyInEnding({ asOfIso, newest, nowIso: "2026-10-17T02:59:59.000Z", root })).toBe(EXIT_EXPECTED_EMPTY);
-    expect(unwrap(readCertifiedAsOf({ root }))).toBe(asOfIso);
+    const nowIso = "2026-10-17T02:59:59.000Z";
+    expect(alreadyInEnding({ ...UNPROTECTED, asOfIso, newest, nowIso, root })).toBe(EXIT_EXPECTED_EMPTY);
+    expect(unwrap(readCertifiedAsOf({ ...UNPROTECTED, root }))).toBe(asOfIso);
   });
 
   it("defers past the day and certifies nothing", () => {
     const { root, newest } = held();
     const asOfIso = "2026-10-16T03:00:00.000Z";
-    expect(alreadyInEnding({ asOfIso, newest, nowIso: "2026-10-17T03:00:00.000Z", root })).toBe(EXIT_DEFERRED);
+    const nowIso = "2026-10-17T03:00:00.000Z";
+    expect(alreadyInEnding({ ...UNPROTECTED, asOfIso, newest, nowIso, root })).toBe(EXIT_DEFERRED);
     expect(existsSync(join(root, "as-of.json"))).toBe(false);
   });
 });
 
 describe("certifiedEnding", () => {
+  const asOfIso = "2026-10-16T03:00:00.000Z";
+
   it("answers the code it was given once the instant is recorded", () => {
     const { root, newest } = held();
-    expect(certifiedEnding({ asOfIso: "2026-10-16T03:00:00.000Z", code: EXIT_OK, newest, root })).toBe(EXIT_OK);
-    expect(unwrap(readCertifiedAsOf({ root }))).toBe("2026-10-16T03:00:00.000Z");
+    expect(certifiedEnding({ ...UNPROTECTED, asOfIso, code: EXIT_OK, newest, root })).toBe(EXIT_OK);
+    expect(unwrap(readCertifiedAsOf({ ...UNPROTECTED, root }))).toBe(asOfIso);
   });
 
   it("fails a sync whose instant cannot be recorded, never answering the code it earned", () => {
     const { root, newest } = held();
     mkdirSync(join(root, "as-of.json"));
-    expect(certifiedEnding({ asOfIso: "2026-10-16T03:00:00.000Z", code: EXIT_OK, newest, root })).toBe(EXIT_ERROR);
+    expect(certifiedEnding({ ...UNPROTECTED, asOfIso, code: EXIT_OK, newest, root })).toBe(EXIT_ERROR);
+  });
+
+  it("fails a sync whose record the owner's list marks read-only, and writes nothing", () => {
+    const { root, newest } = held();
+    const path = join(root, "as-of.json");
+    const protection = protectingOnly({ mode: "read-only", path });
+    expect(certifiedEnding({ asOfIso, code: EXIT_OK, home: root, newest, protection, root })).toBe(EXIT_ERROR);
+    expect(existsSync(path)).toBe(false);
   });
 });

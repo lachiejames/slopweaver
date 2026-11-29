@@ -208,6 +208,7 @@ export function refreshOf({ home, root }: { home: string; root: string }): Retur
       committer: createBronzeCommitter({ home, protection: NO_PROTECTION, window: WINDOW }),
       exportsRoot: root,
       liveRoot: liveRootOf({ home }),
+      protection: NO_PROTECTION,
     },
     home,
     window: WINDOW,
