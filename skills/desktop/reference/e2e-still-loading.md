@@ -10,8 +10,8 @@ page.
 ## A busy mark over data in hand is the usual cause
 
 A fresh window hands each section the console's saved readings (`site/lib/savedReadings.ts`) and re-reads them, every
-one queued behind the page's other first reads in three live-read slots (`site/lib/liveSlots.ts`), where a page's
-primary content (the Queue's registers, `useLive`'s `primary`) goes ahead of the shell's badges. Under the machine's
+one queued behind the page's other first reads in three live-read slots (`site/lib/liveSlots.ts`), where every read
+rendered inside the routed page (`site/components/live/liveReadScope.tsx`) goes ahead of the shell's badges. Under the machine's
 usual load that takes 25 to 31 s. A section that marks itself busy (`aria-busy`, a block spinner) while it holds a
 handed-over reading therefore fails the walk although the page is drawn.
 

@@ -6,7 +6,7 @@
 import { stillOwesFresh } from "../../lib/liveFresh";
 import { holdQuiet, tickRuns } from "../../lib/liveQuiet";
 import { fetchFailureRetries, retryDelayMs } from "../../lib/liveRetry";
-import { type LiveReadCause, type LiveReadPriority, liveReadPriority } from "../../lib/liveSlots";
+import { type LiveReadCause, type LiveReadPriority, type LiveReadScope, liveReadPriority } from "../../lib/liveSlots";
 import { withLiveSlot } from "./liveSlot";
 import {
   admitSaved,
@@ -86,7 +86,7 @@ function catchUp({ key, heldAfterSeq }: { key: string; heldAfterSeq: number }): 
  *
  * Every caller names why it reads, and that with whether the channel has a reading drawn picks the line the read
  * waits in for a slot (`liveReadPriority`): a channel drawing nothing current yet ("loading", or a reading kept or saved from before), or a press, goes ahead of this tab's
- * poll ticks, and one a page's primary content reads goes ahead of the rest of those. The line decides only when the
+ * poll ticks, and one the routed page reads goes ahead of the rest of those. The line decides only when the
  * read leaves, never whether or how its answer is delivered.
  *
  * @param cause why this read was asked for
@@ -116,11 +116,16 @@ export async function fetchInto({
   channel.inflight = true;
   readSeq += 1;
   channel.startedSeq = readSeq;
-  // Whether the channel had a current reading as the read was asked for, and whether the page's primary content reads
-  // it as the slot comes back: a channel the page joins as primary while the shell's read of it waits moves that read up.
+  // Whether the channel had a current reading as the read was asked for, and whether the routed page reads it as the
+  // slot comes back: a channel the page joins while the shell's read of it waits moves that read up.
   const hasCurrentReading = channel.drewCurrent;
-  const line = (): LiveReadPriority =>
-    liveReadPriority({ cause, hasCurrentReading, primary: channel.primaryReaders.size > 0 });
+  const line = (): LiveReadPriority => {
+    let scope: LiveReadScope = "shell";
+    if (channel.pageReaders.size > 0) {
+      scope = "page";
+    }
+    return liveReadPriority({ cause, hasCurrentReading, scope });
+  };
   const { arrival, fresh, pressesAtStart } = await arrivalFrom({ key: channel.key, line, url });
   channel.inflight = false;
   const owes = stillOwesFresh({

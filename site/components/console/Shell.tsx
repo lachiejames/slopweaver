@@ -13,6 +13,7 @@ import {
   type SidebarMode,
 } from "../../lib/workContext";
 import { LiveChanges } from "../live/LiveChanges";
+import { PageLiveReads } from "../live/liveReadScope";
 import { Button } from "../ui/button";
 import type { DesktopVoiceSeam } from "../voice/desktopVoiceSeam";
 import { desktopBridge, useDesktopRole, useOverlayStatus } from "../voice/useDesktopShell";
@@ -243,7 +244,9 @@ function ConsoleFrame({
             ))}
           </ul>
         </aside>
-        <main className="sw-glass-page min-w-0">{children}</main>
+        <main className="sw-glass-page min-w-0">
+          <PageLiveReads>{children}</PageLiveReads>
+        </main>
         <SettingsModal />
         <AppearanceSync />
       </div>

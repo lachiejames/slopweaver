@@ -201,14 +201,12 @@ export interface SteerState {
  * Queue, the badge and the voice's `action_items` and triage pass — so none of them can disagree on which card is out.
  *
  * @param spoken the `talk cards` reading, which decides whether a card a steer gave back is held by another
- * @param primary set where the overlay decides what the page holds (the Queue), so its read goes ahead of the shell's
  * @returns the overlay and the `talk steers` reading
  */
-export function useSteerOverlay({ spoken, primary }: { spoken: LiveState<CardLandings>; primary?: true }): SteerState {
+export function useSteerOverlay({ spoken }: { spoken: LiveState<CardLandings> }): SteerState {
   const held = useSyncExternalStore(subscribe, snapshot, () => SERVER);
   const reading = useLive<SteeredCardsReading>({
     everyMs: STEERS_POLL_MS,
-    ...(primary === undefined ? {} : { primary }),
     read: readSteeredCards,
     slug: "talk-steers",
   });

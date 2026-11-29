@@ -163,56 +163,48 @@ export function useQueueRows(): QueueReading {
   // counts and the freshness line report.
   // Each register's interval is `QUEUE_REGISTER_POLLS`'s, so none is read once and left to age on an open page
   // (`../../lib/queueRegisterPolls.ts`): the board's slow verb polls once a minute, the rest on the fast lane.
-  // Every reading the page holds to a first-read bound (`QUEUE_FIRST_READ_BOUNDS_MS`) is `primary`, so its first read
-  // goes ahead of the shell's badges for one of the three slots (`../../lib/liveSlots.ts`).
+  // Every reading here renders inside the routed page, so its first read goes ahead of the shell's badges for one of
+  // the three slots (`../live/liveReadScope.tsx`, `../../lib/liveSlots.ts`).
   const hands = useLive<readonly HandStep[]>({
     everyMs: QUEUE_REGISTER_POLLS.hands,
-    primary: true,
     read: readHandSteps,
     slug: "hands",
   });
-  const board = useLive<Board>({ everyMs: QUEUE_REGISTER_POLLS.board, primary: true, read: readBoard, slug: "board" });
+  const board = useLive<Board>({ everyMs: QUEUE_REGISTER_POLLS.board, read: readBoard, slug: "board" });
   const drafts = useLive<readonly HeldDraft[]>({
     everyMs: QUEUE_REGISTER_POLLS.drafts,
-    primary: true,
     read: readHeldDrafts,
     slug: "drafts",
   });
   const landing = useLive<LandingReading>({
     everyMs: QUEUE_REGISTER_POLLS["landing-reading"],
-    primary: true,
     read: readLandingReading,
     slug: "landing-reading",
   });
   const posts = useLive<readonly ParkedDraft[]>({
     everyMs: QUEUE_REGISTER_POLLS["slack-drafts"],
-    primary: true,
     read: readParkedDrafts,
     slug: "slack-drafts",
   });
   const reviews = useLive<readonly ParkedReview[]>({
     everyMs: QUEUE_REGISTER_POLLS["review-drafts"],
-    primary: true,
     read: readParkedReviews,
     slug: "review-drafts",
   });
   const imports = useLive<ImportQuestionReading>({
     everyMs: QUEUE_REGISTER_POLLS["import-questions"],
-    primary: true,
     read: readImportQuestions,
     slug: "import-questions",
   });
   const acts = useLive<readonly AutonomyRow[]>({ read: readAutonomy, slug: "autonomy" });
   const spoken = useLive<CardLandings>({
     everyMs: FAST_POLL_MS,
-    primary: true,
     read: readCardLandings,
     slug: "talk-cards",
   });
   // An overlay on the landing register, not a ninth register: a reviewer the owner picked withdraws its naming card.
   const reviewers = useLive<Reviewers>({
     everyMs: FAST_POLL_MS,
-    primary: true,
     read: readReviewers,
     slug: "reviewers",
   });
@@ -220,13 +212,12 @@ export function useQueueRows(): QueueReading {
   // Never kept over a failed poll, so a withdrawn ask is never quoted from an old reading.
   const standingAsks = useLive<StandingAskReading>({
     everyMs: FAST_POLL_MS,
-    primary: true,
     read: readStandingAsks,
     slug: "standing-asks",
   });
   const { context, shows } = useWorkContext();
   const { hidden } = useSettling();
-  const steered = useSteerOverlay({ primary: true, spoken });
+  const steered = useSteerOverlay({ spoken });
   // Memoised so a row keeps its identity between renders that changed nothing: a page's snapshot compares
   // by identity, and rows rebuilt on every render would make it store one on every render.
   // Not a ninth register: the latest recorded check of whether each ask card is still the owner's, by the tick or by opening
@@ -245,7 +236,6 @@ export function useQueueRows(): QueueReading {
   // (`../../lib/queueFocus.ts`). It moves no count, so it is never one of `missing`.
   const workstreams = useLive<WorkstreamsReading>({
     everyMs: FOCUS_POLL_MS,
-    primary: true,
     read: (payload) => readWorkstreamsReading({ payload }),
     slug: "workstreams",
   });
