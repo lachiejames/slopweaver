@@ -6,6 +6,8 @@
  * Every failure is the domain's own typed union, so a usage problem and a refused packet are told apart by
  * `code` rather than by reading a sentence.
  */
+import { join } from "node:path";
+
 import { err, ok, type Result } from "#lib/result.js";
 import { shellCommandLine } from "#lib/shellCommandLine.js";
 
@@ -13,6 +15,7 @@ import {
   type DescriptionReviewError,
   DescriptionReviewErrors,
 } from "../../../outbound/github/descriptionReviewErrors.js";
+import { PACKET_UNITS_PATH } from "../../../outbound/github/descriptionReviewStore.js";
 import {
   DESCRIPTION_REVIEW_PROPERTY,
   DESCRIPTION_REVIEW_PROPERTY_ID,
@@ -316,44 +319,30 @@ export function descriptionReviewCommands({
   readonly fallbackRecord: string;
   readonly record: string;
 } {
-  const property = ["--property-id", DESCRIPTION_REVIEW_PROPERTY_ID, "--property", DESCRIPTION_REVIEW_PROPERTY];
+  // The ledger contract: every pass, Codex or the fallback, is told which units its evidence must name.
+  const property = [
+    "--property-id",
+    DESCRIPTION_REVIEW_PROPERTY_ID,
+    "--property",
+    DESCRIPTION_REVIEW_PROPERTY,
+    "--evidence-units-file",
+    join(repoRoot, PACKET_UNITS_PATH),
+  ];
   const bound = ["--base", preparation.baseSha, "--max-diff-bytes", String(maxDiffBytes)];
   const where = ["--repo", repoRoot, "--home", home];
   // Each fixed head is literal words with no space inside one, so splitting it is exact.
-  const words = ({ text }: { text: string }): string[] => text.split(" ");
+  const line = ({ head, rest }: { head: string; rest: readonly string[] }): string =>
+    shellCommandLine({ command: [...head.split(" "), ...rest] });
+  const recordHead = "slopweaver codex review-fallback record --request <request-id> --answer-file <answer.json>";
+  const reviewTail = [...property, ...bound, "--bound-seconds", String(REVIEW_BOUND_SECONDS), ...where];
   return {
-    fallbackPrepare: shellCommandLine({
-      command: [
-        ...words({ text: "slopweaver codex review-fallback prepare --pass r1" }),
-        ...property,
-        ...bound,
-        ...where,
-      ],
+    fallbackPrepare: line({
+      head: "slopweaver codex review-fallback prepare --pass r1",
+      rest: [...property, ...bound, ...where],
     }),
-    fallbackRecord: shellCommandLine({
-      command: [
-        ...words({
-          text: "slopweaver codex review-fallback record --request <request-id> --answer-file <answer.json>",
-        }),
-        ...where,
-      ],
-    }),
-    record: shellCommandLine({
-      command: [
-        ...words({ text: "slopweaver github pr review-record --review <artifact-or-receipt-id> --home" }),
-        home,
-      ],
-    }),
-    review: shellCommandLine({
-      command: [
-        ...words({ text: "slopweaver codex review --pass r1" }),
-        ...property,
-        ...bound,
-        "--bound-seconds",
-        String(REVIEW_BOUND_SECONDS),
-        ...where,
-      ],
-    }),
+    fallbackRecord: line({ head: recordHead, rest: where }),
+    record: line({ head: "slopweaver github pr review-record --review <artifact-or-receipt-id> --home", rest: [home] }),
+    review: line({ head: "slopweaver codex review --pass r1", rest: reviewTail }),
   };
 }
 

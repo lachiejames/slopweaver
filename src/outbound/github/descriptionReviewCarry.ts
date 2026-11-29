@@ -46,7 +46,7 @@ function readReviewedTreeDelta({
   home: string;
   receipt: DescriptionReviewReceipt;
 }): Result<readonly TreeDeltaEntry[], DescriptionReviewError> {
-  if (receipt.schemaVersion === 4) {
+  if (receipt.schemaVersion === 4 || receipt.schemaVersion === 5) {
     return ok(receipt.reviewedTreeDelta);
   }
   const repoRoot = join(preparationsDirectory({ home }), receipt.preparationId, PACKET_REPO_DIRNAME);

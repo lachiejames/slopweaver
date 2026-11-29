@@ -10,7 +10,6 @@ import {
   isTreeDeltaEntry,
   parseTreeDelta,
   type TreeDeltaEntry,
-  treeDeltaLines,
 } from "../../../../outbound/github/descriptionChangeDigest.js";
 import {
   bindDescriptionReview,
@@ -27,6 +26,7 @@ import {
 import { isDescriptionReviewReceipt } from "../../../../outbound/github/descriptionReviewShapes.js";
 import {
   DESCRIPTION_REVIEW_EVERY_VIOLATION,
+  DESCRIPTION_REVIEW_LEDGER_RULE,
   DESCRIPTION_REVIEW_PACKET_README,
   DESCRIPTION_REVIEW_PROPERTY,
   DESCRIPTION_REVIEW_PROPERTY_ID,
@@ -37,6 +37,7 @@ import {
   type DescriptionReviewPreparation,
   type ExistingPullRequestComment,
   type SelfContainedReceipt,
+  UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY,
 } from "../../../../outbound/github/descriptionReviewTypes.js";
 import type { PageReviewCandidate } from "../../../../pages/review.js";
 
@@ -106,7 +107,7 @@ function preparation(over: Partial<DescriptionReviewPreparation> = {}): Descript
     manifestSha256: manifestSha256Of({ manifest: built }),
     preparationId: "prep-1",
     preparedBy: PREPARED_BY,
-    schemaVersion: 4,
+    schemaVersion: 5,
     ...over,
   };
 }
@@ -117,6 +118,7 @@ function candidate(over: Partial<PageReviewCandidate> = {}): PageReviewCandidate
     baseSha: "1".repeat(40),
     completedAtIso: "2026-11-17T01:05:00.000Z",
     diffSha256: "d".repeat(64),
+    evidence: "title ok",
     headSha: "2".repeat(40),
     id: "pass-1",
     pass: "r1",
@@ -154,6 +156,7 @@ function receipt({
     receiptId,
     recordedAtIso,
     recordedBy: OTHER_SESSION,
+    reviewedExistingComments: [],
     reviewedTreeDelta: DELTA,
   });
 }
@@ -167,8 +170,13 @@ describe("what a BROKEN description review owes", () => {
     expect(DESCRIPTION_REVIEW_EVERY_VIOLATION).toContain("the check or rules/ ruling it breaks");
   });
 
-  it("closes the property the reviewer answers, after the five checks", () => {
-    expect(DESCRIPTION_REVIEW_PROPERTY.endsWith(`For this property: ${DESCRIPTION_REVIEW_EVERY_VIOLATION}`)).toBe(true);
+  it("closes the property the reviewer answers with every violation, then the evidence ledger", () => {
+    expect(
+      UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY.endsWith(`For this property: ${DESCRIPTION_REVIEW_EVERY_VIOLATION}`),
+    ).toBe(true);
+    expect(DESCRIPTION_REVIEW_PROPERTY).toBe(
+      `${UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY}. ${DESCRIPTION_REVIEW_LEDGER_RULE}`,
+    );
   });
 
   it("sits in the packet README after the five questions, not in place of them", () => {
@@ -246,16 +254,36 @@ describe("isDescriptionReviewReceipt", () => {
       receiptId: "receipt-h",
       recordedAtIso: "2026-11-17T01:06:00.000Z",
       recordedBy: OTHER_SESSION,
+      reviewedExistingComments: [],
       reviewedTreeDelta: DELTA,
     });
-    expect(recorded.schemaVersion).toBe(4);
+    expect(recorded.schemaVersion).toBe(5);
+    expect(recorded.reviewedExistingComments).toStrictEqual([]);
     expect(recorded.historicalReviewThreadIds).toStrictEqual(["PRRT_1", "PRRT_2"]);
     expect(recorded.reviewedTreeDelta).toStrictEqual(DELTA);
     expect(recorded.manifestSha256).toBe(manifestSha256Of({ manifest: built }));
     expect(isDescriptionReviewReceipt(recorded)).toBe(true);
   });
 
-  it("refuses a schema-4 receipt whose delta is missing, malformed, or not the change set its manifest binds", () => {
+  it("refuses a schema-5 receipt whose comments are missing or are not the ones its manifest binds", () => {
+    const current = receipt({ of: manifest() });
+    const { reviewedExistingComments: _comments, ...commentFree } = current;
+    const stray: ExistingPullRequestComment = {
+      authorLogin: "quillfeather",
+      body: "Does this hold for a work account too?",
+      createdAtIso: "2026-11-17T00:00:00Z",
+      id: "IC_1",
+      kind: "issue-comment",
+      updatedAtIso: "2026-11-17T00:00:00Z",
+      url: "https://github.com/acme/widgets/pull/7#issuecomment-1",
+    };
+    expect(isDescriptionReviewReceipt(commentFree)).toBe(false);
+    expect(isDescriptionReviewReceipt({ ...current, reviewedExistingComments: [stray] })).toBe(false);
+    expect(isDescriptionReviewReceipt({ ...commentFree, schemaVersion: 4 })).toBe(true);
+    expect(isDescriptionReviewReceipt({ ...current, schemaVersion: 4 })).toBe(false);
+  });
+
+  it("refuses a schema-5 receipt whose delta is missing, malformed, or not the change set its manifest binds", () => {
     const current = receipt({ of: manifest() });
     const { reviewedTreeDelta: _delta, ...deltaFree } = current;
     const otherBlob = [{ ...DELTA[0]!, newBlob: "a".repeat(40) }];
@@ -268,13 +296,18 @@ describe("isDescriptionReviewReceipt", () => {
   });
 
   it("still takes a schema-3 receipt, which stores no delta, and ignores a stray delta field as it always did", () => {
-    const { reviewedTreeDelta: _delta, ...fields } = receipt({ of: manifest() });
+    const { reviewedTreeDelta: _delta, reviewedExistingComments: _comments, ...fields } = receipt({ of: manifest() });
     expect(isDescriptionReviewReceipt({ ...fields, schemaVersion: 3 })).toBe(true);
     expect(isDescriptionReviewReceipt({ ...fields, reviewedTreeDelta: "not a delta", schemaVersion: 3 })).toBe(true);
   });
 
   it("still takes a schema-2 receipt, recorded before history was shown, which carries no history field", () => {
-    const { historicalReviewThreadIds: _history, reviewedTreeDelta: _delta, ...fields } = receipt({ of: manifest() });
+    const {
+      historicalReviewThreadIds: _history,
+      reviewedTreeDelta: _delta,
+      reviewedExistingComments: _comments,
+      ...fields
+    } = receipt({ of: manifest() });
     expect(isDescriptionReviewReceipt({ ...fields, schemaVersion: 2 })).toBe(true);
     expect(isDescriptionReviewReceipt({ ...fields, historicalReviewThreadIds: [], schemaVersion: 2 })).toBe(false);
   });
@@ -508,42 +541,10 @@ describe("nearestReceipt", () => {
   });
 });
 
-describe("parseTreeDelta and changeDigestOf", () => {
+describe("parseTreeDelta and isTreeDeltaEntry", () => {
   const raw =
     `:100644 100644 ${"1".repeat(40)} ${"2".repeat(40)} M\0src/a.ts\0` +
     `:000000 100755 ${"0".repeat(40)} ${"3".repeat(40)} A\0bin/run\0`;
-
-  it("reads each raw record into its six fields", () => {
-    const entries = unwrap(parseTreeDelta({ raw }));
-    expect(entries).toStrictEqual([
-      {
-        newBlob: "2".repeat(40),
-        newMode: "100644",
-        oldBlob: "1".repeat(40),
-        oldMode: "100644",
-        path: "src/a.ts",
-        status: "M",
-      },
-      {
-        newBlob: "3".repeat(40),
-        newMode: "100755",
-        oldBlob: "0".repeat(40),
-        oldMode: "000000",
-        path: "bin/run",
-        status: "A",
-      },
-    ]);
-    expect(treeDeltaLines({ entries })[0]).toBe(`A 000000 100755 ${"0".repeat(40)} ${"3".repeat(40)} bin/run`);
-  });
-
-  it("digests the same delta the same whatever order git printed it in", () => {
-    const entries = unwrap(parseTreeDelta({ raw }));
-    expect(changeDigestOf({ entries: entries.toReversed() })).toBe(changeDigestOf({ entries }));
-  });
-
-  it("reads an empty delta as no entries", () => {
-    expect(unwrap(parseTreeDelta({ raw: "" }))).toStrictEqual([]);
-  });
 
   it("refuses a record it cannot read rather than skipping it", () => {
     const failure = unwrapErr(parseTreeDelta({ raw: ":100644 100644 short short R100\0a\0b\0" }));

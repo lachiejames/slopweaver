@@ -10,9 +10,11 @@
  * review of these bytes that came back BROKEN refuses exactly like a missing one, because acknowledging a broken
  * review would publish the very thing the review found.
  *
- * The one exception to "the exact bytes" is the change set: a description byte-identical to one reviewed CLEAN is not
- * reviewed again over a change set that moved only in unnamed Markdown outside the judged trees
- * (`./descriptionReviewCarry.ts`, `./descriptionReviewMateriality.ts`), and the write prints that it rode one.
+ * Two exceptions to "the exact bytes", never combined, and the write prints which it rode: a description
+ * byte-identical to one reviewed CLEAN is not reviewed again over a change set that moved only in unnamed Markdown
+ * outside the judged trees (`./descriptionReviewCarry.ts`, `./descriptionReviewMateriality.ts`), nor over existing
+ * comments that moved only in threads GitHub reports resolved or this write resolves
+ * (`./descriptionReviewHistoryCarry.ts`).
  */
 import { err, ok, type Result } from "#lib/result.js";
 
@@ -28,6 +30,7 @@ import {
 import { carriedFromStore } from "./descriptionReviewCarry.js";
 import { type DescriptionReviewError, DescriptionReviewErrors } from "./descriptionReviewErrors.js";
 import { reactivatedHistoryThreadIds } from "./descriptionReviewHistory.js";
+import { historyCarriedFromStore } from "./descriptionReviewHistoryCarry.js";
 import { descriptionRulesSourceFor, readDescriptionRules } from "./descriptionReviewRules.js";
 import { listReadableReceipts, readReceipt } from "./descriptionReviewStore.js";
 import type {
@@ -136,8 +139,8 @@ export function descriptionManifestFor({
 
 /**
  * The CLEAN review that opens a write: one over these exact bytes, or an earlier review of the same description
- * carried over a change set that moved only immaterially (`./descriptionReviewMateriality.ts`), with the one line
- * the write prints saying so.
+ * carried over a change set that moved only immaterially (`./descriptionReviewMateriality.ts`) or over comments that
+ * moved only in history (`./descriptionReviewHistoryCarry.ts`), with the one line the write prints saying so.
  */
 export type DescriptionReviewAdmission =
   | { readonly kind: "exact"; readonly receipt: DescriptionReviewReceipt }
@@ -185,7 +188,8 @@ export function historyStillHolds({
  *
  * Call it immediately before the provider mutation, with the exact title and body bytes the mutation sends. A
  * receipt over these exact bytes decides first, so a BROKEN one refuses whatever an earlier review said; only on a
- * miss is an earlier CLEAN review of the same description considered for carrying.
+ * miss is an earlier CLEAN review of the same description considered for carrying, over history-only comment changes
+ * first and an immaterial change set second.
  *
  * @param home the state home holding the receipts
  * @param description what is about to be written, and where its change set lives
@@ -212,6 +216,19 @@ export function requireCleanDescriptionReview({
       .map((exact) => ({ kind: "exact" as const, receipt: exact }))
       .andThen((admission) => historyStillHolds({ admission, currentComments: description.existingComments }));
   }
+  // A comment change carries only when it is history alone and nothing else moved; a change set that moved too is never
+  // carried on both grounds at once, because each carry requires the other's field to match exactly.
+  const historyCarried = historyCarriedFromStore({
+    currentComments: description.existingComments,
+    home,
+    want: manifest,
+  });
+  if (historyCarried.kind === "carried") {
+    return historyStillHolds({
+      admission: { kind: "carried", notice: historyCarried.notice, receipt: historyCarried.receipt },
+      currentComments: description.existingComments,
+    });
+  }
   const carried = carriedFromStore({
     claims: {
       body: description.body,
@@ -231,5 +248,10 @@ export function requireCleanDescriptionReview({
   }
   const nearest = nearestReceipt({ receipts: listReadableReceipts({ home }), want: manifest });
   const differences = nearest === undefined ? [] : manifestDifferences({ have: nearest.manifest, want: manifest });
-  return err(DescriptionReviewErrors.missing({ differences: [...differences, ...carried.reasons], manifestSha256 }));
+  return err(
+    DescriptionReviewErrors.missing({
+      differences: [...differences, ...historyCarried.reasons, ...carried.reasons],
+      manifestSha256,
+    }),
+  );
 }

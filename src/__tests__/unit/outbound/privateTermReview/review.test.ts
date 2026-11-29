@@ -270,6 +270,7 @@ function candidateOf({
   return {
     ...packet,
     completedAtIso: "2026-11-22T00:05:00.000Z",
+    evidence: "match 1 is the calendar entry's own attendee",
     id: "r-0001",
     pass: "r1",
     property: { id: PRIVATE_TERM_REVIEW_PROPERTY_ID, statement: PRIVATE_TERM_REVIEW_PROPERTY },

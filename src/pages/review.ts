@@ -44,6 +44,8 @@ export interface PageReviewCandidate {
   readonly verdict: "CLEAN" | "BROKEN";
   /** The reviewer's own one-paragraph summary, which the page shows beside the verdict. */
   readonly summary: string;
+  /** The answer's evidence, which a ledger-contracted review is re-checked against at record time. */
+  readonly evidence: string;
   readonly completedAtIso: string;
 }
 
@@ -149,6 +151,7 @@ export function candidateFromCodexRecord({
     baseSha: scope.baseSha,
     completedAtIso: record.createdAtIso,
     diffSha256: scope.diffSha256,
+    evidence: answer.evidence,
     headSha: scope.headSha,
     id,
     pass: scope.pass,
@@ -180,6 +183,7 @@ export function candidateFromFallbackReceipt({
     baseSha: request.baseSha,
     completedAtIso: receipt.completedAtIso,
     diffSha256: request.diffSha256,
+    evidence: answer.evidence,
     headSha: request.headSha,
     id,
     pass: request.pass,

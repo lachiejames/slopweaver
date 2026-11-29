@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runGithubPrReviewPrepare } from "../../../../../cli/commands/github/prDescriptionReviewPrepareRun.js";
 import type { GithubPrDescriptionReviewDeps } from "../../../../../cli/commands/github/prDescriptionReviewRun.js";
-import type { CodexArtifactRecord } from "../../../../../codex/types.js";
+import type { CodexArtifactRecord, ReviewAnswer } from "../../../../../codex/types.js";
 import { err, unwrap, unwrapErr } from "../../../../../lib/result.js";
 import { safeJsonStringify } from "../../../../../lib/safeJson.js";
 import { textSha256 } from "../../../../../outbound/github/descriptionReview.js";
@@ -29,7 +29,7 @@ import {
 import {
   type DescriptionReviewReceipt,
   descriptionReviewPacketReadme,
-  type ExistingPullRequestComment,
+  type ExistingReviewComment,
   type StoredDescriptionReviewPreparation,
 } from "../../../../../outbound/github/descriptionReviewTypes.js";
 import {
@@ -79,6 +79,22 @@ describe("github pr review-prepare and review-record", () => {
     world.fallbackReview(options);
   };
   const described: DescriptionReviewWorld["described"] = (over) => world.described(over);
+
+  /** One open inline comment in thread `threadId`. */
+  const inlineIn = ({ threadId }: { threadId: string }): ExistingReviewComment => ({
+    authorLogin: "quillfeather",
+    body: "💡 The counter now reads each widget once.",
+    createdAtIso: "2026-11-17T00:00:00Z",
+    id: `c-${threadId}`,
+    kind: "review-comment",
+    originalLine: 1,
+    path: "src/count.ts",
+    supersededByThisWrite: false,
+    threadId,
+    threadResolved: false,
+    updatedAtIso: "2026-11-17T00:00:00Z",
+    url: `https://github.com/acme/widgets/pull/7#discussion_${threadId}`,
+  });
 
   it("opens the write over a CLEAN Codex review of these exact bytes", async () => {
     const prepared = await prepare();
@@ -173,7 +189,7 @@ describe("github pr review-prepare and review-record", () => {
     const carried = unwrap(requireCleanDescriptionReview({ description: described(), home }));
     expect([carried.kind, carried.receipt.schemaVersion, carried.receipt.reviewId]).toStrictEqual([
       "carried",
-      4,
+      5,
       "pass-1",
     ]);
   });
@@ -359,22 +375,6 @@ describe("github pr review-prepare and review-record", () => {
       return { exit, prepared: existsSync(preparationsDirectory({ home })) };
     }
 
-    /** One open inline comment in thread `threadId`. */
-    const inlineIn = ({ threadId }: { threadId: string }): ExistingPullRequestComment => ({
-      authorLogin: "quillfeather",
-      body: "💡 The counter now reads each widget once.",
-      createdAtIso: "2026-11-17T00:00:00Z",
-      id: `c-${threadId}`,
-      kind: "review-comment",
-      originalLine: 1,
-      path: "src/count.ts",
-      supersededByThisWrite: false,
-      threadId,
-      threadResolved: false,
-      updatedAtIso: "2026-11-17T00:00:00Z",
-      url: `https://github.com/acme/widgets/pull/7#discussion_${threadId}`,
-    });
-
     it("refuses [] over a code change on a new pull request, and prepares nothing", async () => {
       expect(await prepareEmpty()).toStrictEqual({ exit: 1, prepared: false });
       expect(diagnostics.at(-1)).toContain(
@@ -457,6 +457,55 @@ describe("github pr review-prepare and review-record", () => {
     );
     expect(failure.code).toBe("REVIEW_MISSING");
     expect(failure.message).toContain("the pull request's existing comments changed");
+    expect(failure.message).toContain("live issue-comment IC_2 was added since the review");
+  });
+
+  it("carries the CLEAN review when the pull request's comments moved only into a thread GitHub reports resolved", async () => {
+    const open = inlineIn({ threadId: "T_1" });
+    world.onThePr = [ON_THE_PR, open];
+    const prepared = await prepare({ number: 7 });
+    codexPass({ ...prepared, artifactId: "pass-1", verdict: "CLEAN" });
+    expect(await record({ reviewId: "pass-1", session: "writer" })).toBe(0);
+    const reply = { ...open, body: "💡 Done, thanks.", id: "c-T_1-reply", threadResolved: true };
+    const resolved = described({ existingComments: [ON_THE_PR, { ...open, threadResolved: true }, reply] });
+    const admission = unwrap(requireCleanDescriptionReview({ description: resolved, home }));
+    expect(admission.kind).toBe("carried");
+    expect(admission.receipt.reviewId).toBe("pass-1");
+    const reopened = described({
+      existingComments: [ON_THE_PR, { ...open, body: "💡 Reworded.", threadResolved: false }],
+    });
+    const failure = unwrapErr(requireCleanDescriptionReview({ description: reopened, home }));
+    expect(failure.code).toBe("REVIEW_MISSING");
+    expect(failure.message).toContain("live review-comment c-T_1 was edited since the review");
+  });
+
+  it("refuses a review whose ledger accounts for other units than the packet's", async () => {
+    const prepared = await prepare();
+    codexPass({ ...prepared, artifactId: "pass-1", verdict: "CLEAN" });
+    const pass = passes.get("pass-1")!;
+    const outcome = pass.outcome as Extract<CodexArtifactRecord["outcome"], { kind: "answered" }> & {
+      readonly answer: ReviewAnswer;
+    };
+    passes.set("pass-1", { ...pass, outcome: { ...outcome, answer: { ...outcome.answer, evidence: "title:1 ok" } } });
+    expect(await record({ reviewId: "pass-1", session: "writer" })).toBe(1);
+    expect(diagnostics[0]).toContain("its evidence ledger does not account for this packet's description/units.txt");
+    expect(listReadableReceipts({ home })).toStrictEqual([]);
+  });
+
+  it("records no receipt over an INCOMPLETE pass, and keeps the packet for its one retry", async () => {
+    const prepared = await prepare();
+    codexPass({ ...prepared, artifactId: "pass-1", verdict: "CLEAN" });
+    const incomplete = {
+      kind: "no-verdict" as const,
+      rawFinalResponse: "{}",
+      reason: "incomplete-evidence-ledger" as const,
+      salvage: null,
+    };
+    passes.set("pass-1", { ...passes.get("pass-1")!, outcome: incomplete });
+    expect(await record({ reviewId: "pass-1", session: "writer" })).toBe(1);
+    expect(diagnostics[0]).toContain("INCOMPLETE");
+    expect(listReadableReceipts({ home })).toStrictEqual([]);
+    expect(existsSync(join(preparationsDirectory({ home }), prepared.preparation.preparationId))).toBe(true);
   });
 
   it("refuses to prepare when the pull request's comments cannot be read whole", async () => {

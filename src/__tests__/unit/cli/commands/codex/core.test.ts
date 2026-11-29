@@ -4,10 +4,10 @@ import {
   codexResultJson,
   parseCodexPlanOptions,
   parseCodexReviewOptions,
-  validatePropertiesFile,
   verdictOf,
 } from "../../../../../cli/commands/codex/core.js";
 import { CodexCommandErrors } from "../../../../../cli/commands/codex/errors.js";
+import { validatePropertiesFile } from "../../../../../cli/commands/codex/properties.js";
 import type { CompletedPass } from "../../../../../codex/orchestrate.js";
 import type { CodexArtifactRecord, CodexPassOutcome } from "../../../../../codex/types.js";
 import { HomeReclaimErrors } from "../../../../../home/reclaim/errors.js";

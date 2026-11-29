@@ -218,6 +218,7 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--after-refusal": ["--after-refusal", "codex-r3-refused"],
     "--answer-file": ["--answer-file", "/tmp/answer.json"],
     "--base": ["--base", "main"],
+    "--evidence-units-file": ["--evidence-units-file", "/tmp/units.txt"],
     "--home": ["--home", "/tmp"],
     "--json": ["--json"],
     "--max-diff-bytes": ["--max-diff-bytes", "1000"],
@@ -227,6 +228,7 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--property-id": ["--property-id", "r1-01"],
     "--repo": ["--repo", "/tmp"],
     "--request": ["--request", "some-request-id"],
+    "--retry-after-incomplete": ["--evidence-units-file", "/tmp/units.txt", "--retry-after-incomplete", "A_1"],
     "--workspace": ["--workspace", "workspace:1"],
   },
   "codex status": {

@@ -12,6 +12,7 @@
 import { isRecord } from "#lib/parsers.js";
 import { err, ok, type Result } from "#lib/result.js";
 import { type CodexError, CodexErrors, codexErrorLines } from "./errors.js";
+import { fallbackContractFields } from "./fallbackEvidenceContract.js";
 import type {
   ClaudeFallbackReviewReceipt,
   ClaudeFallbackReviewRequest,
@@ -102,12 +103,14 @@ export function parseFallbackRequest({ value }: { value: unknown }): Result<Clau
   const tree = parseFallbackTree({ value: value["tree"] });
   const ground = parseRequestGround({ value });
   const patchIdentity = patchIdentityField({ value: value["patchIdentitySha256"] });
+  const contract = fallbackContractFields({ value });
   const errors = [
     ...(scalars.isErr() ? codexErrorLines({ error: scalars.error }) : []),
     ...(property.isErr() ? codexErrorLines({ error: property.error }) : []),
     ...(tree.isErr() ? codexErrorLines({ error: tree.error }) : []),
     ...(ground.isErr() ? codexErrorLines({ error: ground.error }) : []),
     ...patchIdentity.problems,
+    ...contract.problems,
   ];
   if (errors.length > 0 || scalars.isErr() || property.isErr() || tree.isErr() || ground.isErr()) {
     return err(CodexErrors.documentInvalid({ reasons: errors }));
@@ -116,6 +119,7 @@ export function parseFallbackRequest({ value }: { value: unknown }): Result<Clau
     ...scalars.value,
     ...ground.value,
     ...patchIdentity.field,
+    ...contract.field,
     property: property.value,
     schemaVersion: 1,
     tree: tree.value,

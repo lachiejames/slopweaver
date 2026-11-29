@@ -20,11 +20,10 @@ import type { CompletedPass } from "../../../codex/orchestrate.js";
 import { formatPassOutcomeContext } from "../../../codex/outcomeContext.js";
 import { CODEX_MODEL, parseCodexModel, parsePassId } from "../../../codex/profiles.js";
 import type { CodexPassId, ReviewProperty } from "../../../codex/types.js";
-import { isRecord } from "../../../lib/parsers.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { parseFlagTail } from "../../optionParsers.js";
 import { type PoolReclaimOutcome, poolReclaimJson } from "./descriptionReviewPoolReclaim.js";
-import { type CodexCommandError, CodexCommandErrors } from "./errors.js";
+import { REVIEW_CONTRACT_FLAGS, type ReviewContractOptions, reviewContractOptionsOf } from "./reviewContractFlags.js";
 import { scratchReclaimJson } from "./scratchReclaimReport.js";
 
 export const PLAN_USAGE =
@@ -33,47 +32,8 @@ export const PLAN_USAGE =
 
 export const REVIEW_USAGE =
   "usage: slopweaver codex review --pass r1|r2|r3 --base <ref> --bound-seconds <n> --max-diff-bytes <n> " +
-  "(--property-id <id> --property <claim> | --properties-file <path>) [--concurrency <n>] " +
-  "[--model <id>] [--repo <dir>] [--home <dir>]";
-
-/**
- * Validate a parsed properties file.
- *
- * @param parsed the parsed JSON
- * @returns the properties, or why the file was rejected — every invalid entry, once the file's shape is right
- */
-export function validatePropertiesFile({
-  parsed,
-}: {
-  parsed: unknown;
-}): Result<readonly ReviewProperty[], CodexCommandError> {
-  if (!isRecord(parsed)) {
-    return err(CodexCommandErrors.propertiesNotObject());
-  }
-  const raw = parsed["properties"];
-  if (!Array.isArray(raw) || raw.length === 0) {
-    return err(CodexCommandErrors.propertiesEmpty());
-  }
-  const errors: string[] = [];
-  const seen = new Set<string>();
-  const properties: ReviewProperty[] = [];
-  raw.forEach((entry, index) => {
-    const id = isRecord(entry) && typeof entry["id"] === "string" ? entry["id"] : "";
-    const statement = isRecord(entry) && typeof entry["statement"] === "string" ? entry["statement"] : "";
-    if (id.length === 0 || !/^[\w.-]+$/.test(id)) {
-      errors.push(`properties[${String(index)}].id must be a path-safe non-empty string`);
-    }
-    if (statement.trim().length === 0) {
-      errors.push(`properties[${String(index)}].statement must be a non-empty string`);
-    }
-    if (seen.has(id)) {
-      errors.push(`properties[${String(index)}].id ${JSON.stringify(id)} is a duplicate — ids identify artifacts`);
-    }
-    seen.add(id);
-    properties.push({ id, statement });
-  });
-  return errors.length > 0 ? err(CodexCommandErrors.propertiesEntriesInvalid({ reasons: errors })) : ok(properties);
-}
+  "(--property-id <id> --property <claim> [--evidence-units-file <path> [--retry-after-incomplete <id>]] | " +
+  "--properties-file <path>) [--concurrency <n>] [--model <id>] [--repo <dir>] [--home <dir>]";
 
 /** Options for a planning pass. */
 export interface CodexPlanOptions {
@@ -87,7 +47,7 @@ export interface CodexPlanOptions {
 }
 
 /** Options for a review pass over one or more properties. */
-export interface CodexReviewOptions {
+export interface CodexReviewOptions extends ReviewContractOptions {
   readonly pass: CodexPassId;
   /** Set when the caller named a single property inline. */
   readonly property: ReviewProperty | undefined;
@@ -244,6 +204,7 @@ export function parseCodexReviewOptions({ rest }: { rest: readonly string[] }): 
         "model",
         "repo",
         "home",
+        ...REVIEW_CONTRACT_FLAGS,
       ],
     },
   });
@@ -253,6 +214,8 @@ export function parseCodexReviewOptions({ rest }: { rest: readonly string[] }): 
   const { values } = parsed.value;
   const errors: string[] = [];
   const inlineProperty = inlinePropertyFrom({ errors, values });
+  const contract = reviewContractOptionsOf({ inline: inlineProperty !== undefined, values });
+  errors.push(...contract.errors);
   const propertiesFile = values["properties-file"];
   if (inlineProperty === undefined && propertiesFile === undefined) {
     errors.push(
@@ -268,6 +231,7 @@ export function parseCodexReviewOptions({ rest }: { rest: readonly string[] }): 
     boundSeconds: requiredPositiveInt({ errors, key: "bound-seconds", values }),
     // The bound applies PER PROPERTY, so a fan-out's parallelism is the caller's spend decision.
     concurrency: values["concurrency"] === undefined ? 1 : requiredPositiveInt({ errors, key: "concurrency", values }),
+    ...contract.options,
     home: values["home"],
     maxDiffBytes: requiredPositiveInt({ errors, key: "max-diff-bytes", values }),
     model: modelOf({ errors, values }),

@@ -47,6 +47,36 @@ export interface CodexPrepareFlagsMissingError {
   readonly message: string;
 }
 
+/** `codex review-fallback prepare` was given its unit-ledger flags in a combination that cannot run. */
+export interface CodexPrepareFlagsInvalidError {
+  readonly code: "PREPARE_FLAGS_INVALID";
+  readonly message: string;
+  readonly reasons: readonly string[];
+}
+
+/**
+ * The review's properties and `--evidence-units-file` do not fit the ledger contract: the ledger-owing property with
+ * no units file or beside another property, or a units file held to more than one property.
+ */
+export interface CodexEvidenceContractMisfitError {
+  readonly code: "EVIDENCE_CONTRACT_MISFIT";
+  readonly message: string;
+}
+
+/** `--evidence-units-file` could not be read. */
+export interface CodexEvidenceUnitsUnreadableError {
+  readonly code: "EVIDENCE_UNITS_UNREADABLE";
+  readonly message: string;
+  readonly path: string;
+}
+
+/** `--evidence-units-file` was read and holds lines that are not units; `reasons` names each. */
+export interface CodexEvidenceUnitsInvalidError {
+  readonly code: "EVIDENCE_UNITS_INVALID";
+  readonly message: string;
+  readonly reasons: readonly string[];
+}
+
 /** Every failure this verb directory authors. */
 export type CodexCommandError =
   | CodexNoPropertySourceError
@@ -54,13 +84,41 @@ export type CodexCommandError =
   | CodexPropertiesNotObjectError
   | CodexPropertiesEmptyError
   | CodexPropertiesEntriesInvalidError
-  | CodexPrepareFlagsMissingError;
+  | CodexPrepareFlagsMissingError
+  | CodexPrepareFlagsInvalidError
+  | CodexEvidenceContractMisfitError
+  | CodexEvidenceUnitsUnreadableError
+  | CodexEvidenceUnitsInvalidError;
 
 /** How to raise one — the factory the real code calls, so a test built the same way catches a drift. */
 export const CodexCommandErrors = {
+  evidenceUnitsInvalid: ({ reasons }: { reasons: readonly string[] }): CodexEvidenceUnitsInvalidError => ({
+    code: "EVIDENCE_UNITS_INVALID",
+    message: reasons.join("; "),
+    reasons,
+  }),
+  evidenceUnitsUnreadable: ({ path, why }: { path: string; why: string }): CodexEvidenceUnitsUnreadableError => ({
+    code: "EVIDENCE_UNITS_UNREADABLE",
+    message: `could not read --evidence-units-file ${path}: ${why}`,
+    path,
+  }),
+  ledgerUnitsBesideOthers: (): CodexEvidenceContractMisfitError => ({
+    code: "EVIDENCE_CONTRACT_MISFIT",
+    message: "--evidence-units-file holds exactly one property to its ledger",
+  }),
+  ledgerUncontracted: (): CodexEvidenceContractMisfitError => ({
+    code: "EVIDENCE_CONTRACT_MISFIT",
+    message:
+      "this property owes an evidence ledger, so it runs alone, inline, with --evidence-units-file <packet>/description/units.txt, exactly as `github pr review-prepare` printed it",
+  }),
   noPropertySource: (): CodexNoPropertySourceError => ({
     code: "NO_PROPERTY_SOURCE",
     message: "no property source",
+  }),
+  prepareFlagsInvalid: ({ reasons }: { reasons: readonly string[] }): CodexPrepareFlagsInvalidError => ({
+    code: "PREPARE_FLAGS_INVALID",
+    message: `codex review-fallback prepare: ${reasons.join("; ")}`,
+    reasons,
   }),
   prepareFlagsMissing: (): CodexPrepareFlagsMissingError => ({
     code: "PREPARE_FLAGS_MISSING",
@@ -101,7 +159,7 @@ export const CodexCommandErrors = {
  * @returns one line per problem, in the order they were found
  */
 export function codexCommandErrorLines({ error }: { error: CodexCommandError }): readonly string[] {
-  if (error.code === "PROPERTIES_ENTRIES_INVALID") {
+  if (error.code === "PROPERTIES_ENTRIES_INVALID" || error.code === "EVIDENCE_UNITS_INVALID") {
     return error.reasons;
   }
   return [error.message];

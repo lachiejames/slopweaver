@@ -20,23 +20,16 @@ import type { AttachUploadStanding } from "../../../../../handover/attachUploadR
 import { ok, unwrap } from "../../../../../lib/result.js";
 import type { DescriptionUnderReview } from "../../../../../outbound/github/descriptionReviewGate.js";
 import { releaseRecordedPreparation } from "../../../../../outbound/github/descriptionReviewReapStore.js";
+import { preparationsDirectory, readPreparationAtRoot } from "../../../../../outbound/github/descriptionReviewStore.js";
 import {
-  packetCommitFacts,
-  preparationsDirectory,
-  readPreparationAtRoot,
-} from "../../../../../outbound/github/descriptionReviewStore.js";
-import {
-  DESCRIPTION_REVIEW_PROPERTY,
-  DESCRIPTION_REVIEW_PROPERTY_ID,
   DESCRIPTION_RULE_FILES,
   type DescriptionReviewComment,
   type ExistingPullRequestComment,
-  type StoredDescriptionReviewPreparation,
 } from "../../../../../outbound/github/descriptionReviewTypes.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
 import { PERMITTED_ATTACH_UPLOAD } from "../../../../attachRunFixture.js";
-import { FIXTURE_REVIEW_SCOPE, fixtureCodexRecord, fixtureFallbackReceipt } from "../../../../pageReviewFixture.js";
 import { gitInTemp } from "../../../../tempGitRepo.js";
+import { codexPassRecord, fallbackReceiptOver, type PreparedPacket } from "./prDescriptionReviewReviewers.js";
 
 /** A fixed identity, no signing and no hooks, for every command that writes a commit. */
 export const IDENTITY: readonly string[] = [
@@ -53,7 +46,6 @@ export const IDENTITY: readonly string[] = [
 const TITLE = "fix(widgets): count every widget once";
 export const BODY =
   "Counts each widget once.\n\n## Test evidence\n\n| Check | Result |\n| --- | --- |\n| unit | pass |\n";
-const PROPERTY = { id: DESCRIPTION_REVIEW_PROPERTY_ID, statement: DESCRIPTION_REVIEW_PROPERTY };
 
 /** The one walkthrough comment the write posts. */
 export const WALKTHROUGH: DescriptionReviewComment = {
@@ -81,13 +73,6 @@ export const ON_THE_PR: ExistingPullRequestComment = {
 export function commitAll({ repo, message }: { repo: string; message: string }): void {
   gitInTemp({ args: ["add", "--all"], cwd: repo });
   gitInTemp({ args: [...IDENTITY, "commit", "--quiet", "--no-verify", "-m", message], cwd: repo });
-}
-
-/** A packet the writing session prepared, and what it wrote. */
-interface PreparedPacket {
-  readonly exit: number;
-  readonly preparation: StoredDescriptionReviewPreparation;
-  readonly repoRoot: string;
 }
 
 /** One world's paths, its reviewer fixtures, what it observed, and the verbs run inside it. */
@@ -171,42 +156,6 @@ function seedWorld(): WorldPaths {
   // The change set touches code, so the write carries its walkthrough: a prepare refuses `[]` over it.
   writeFileSync(paths.commentsFile, `${JSON.stringify([WALKTHROUGH])}\n`);
   return paths;
-}
-
-/** The commits and diff digest a reviewer of this packet would record. */
-function scopeOf({ preparation, repoRoot }: PreparedPacket): { baseSha: string; diffSha256: string; headSha: string } {
-  const { baseSha, headSha } = preparation;
-  const facts = unwrap(packetCommitFacts({ baseSha, headSha, repoRoot }));
-  return { baseSha, diffSha256: facts.diffSha256, headSha };
-}
-
-/** A Codex pass record over the packet, answering the verdict asked for. */
-function codexPassRecord(
-  packet: PreparedPacket & { artifactId: string; verdict: "CLEAN" | "BROKEN" },
-): CodexArtifactRecord {
-  const { baseSha, diffSha256, headSha } = scopeOf(packet);
-  const scope = { ...FIXTURE_REVIEW_SCOPE, baseRef: baseSha, baseSha, diffSha256, headSha, property: PROPERTY };
-  const answer = {
-    counterexample: "",
-    evidence: "read description/body.md against change/diff.patch",
-    propertyId: DESCRIPTION_REVIEW_PROPERTY_ID,
-    summary: `the description is ${packet.verdict}.`,
-    verdict: packet.verdict,
-  };
-  const outcome = { answer, kind: "answered" as const, rawFinalResponse: "{}" };
-  return { ...fixtureCodexRecord({ artifactId: packet.artifactId, outcome, scope }), repoRoot: packet.repoRoot };
-}
-
-/** A Claude fallback receipt over the packet. */
-function fallbackReceiptOver(packet: PreparedPacket & { receiptId: string }): ClaudeFallbackReviewReceipt {
-  const base = fixtureFallbackReceipt({ receiptId: packet.receiptId, requestId: `${packet.receiptId}-request` });
-  const { baseSha, diffSha256, headSha } = scopeOf(packet);
-  const request = { ...base.request, baseRef: baseSha, baseSha, diffSha256, headSha, property: PROPERTY };
-  return {
-    ...base,
-    answer: { ...base.answer, propertyId: DESCRIPTION_REVIEW_PROPERTY_ID },
-    request: { ...request, repoRoot: packet.repoRoot },
-  };
 }
 
 /** A fallback scan holding exactly the receipts given. */

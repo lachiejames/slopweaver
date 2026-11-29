@@ -87,6 +87,16 @@ function boundFieldsOf({ comment }: { comment: ExistingPullRequestComment }): Re
 }
 
 /**
+ * One existing comment's bound fields as the digest serialises them, so two readings of one comment compare by exactly
+ * what a manifest binds and never by its thread's history.
+ *
+ * @returns the comment's bound fields, stably serialised
+ */
+export function existingCommentBoundText({ comment }: { comment: ExistingPullRequestComment }): string {
+  return stableStringify({ value: boundFieldsOf({ comment }) });
+}
+
+/**
  * The text `existingCommentsSha256` is taken over: the canonical existing comments WITHOUT any thread's history, so
  * resolving a thread, or the write resolving its own previous round, never moves a manifest a CLEAN review is stored
  * under. These are the bytes the digest has always been taken over, so a receipt from before history was carried

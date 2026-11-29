@@ -240,7 +240,7 @@ describe("descriptionReviewCommands", () => {
     manifestSha256: "m".repeat(64),
     preparationId: "prep-1",
     preparedBy: null,
-    schemaVersion: 4,
+    schemaVersion: 5,
   };
   const repoRoot = "/tmp/home/pr-description-reviews/preparations/prep-1/repo";
   const commands = descriptionReviewCommands({ home: "/tmp/home", maxDiffBytes: 5000, preparation, repoRoot });
@@ -257,6 +257,14 @@ describe("descriptionReviewCommands", () => {
     expect(commands.review).toContain("never stop at the first violation");
     expect(commands.review).toContain(`--base ${"1".repeat(40)} --max-diff-bytes 5000`);
     expect(commands.review).toContain("--repo /tmp/home/pr-description-reviews/preparations/prep-1/repo");
+  });
+
+  it("holds both the Codex review and the fallback prepare to the packet's own units file", () => {
+    const units =
+      "--evidence-units-file /tmp/home/pr-description-reviews/preparations/prep-1/repo/description/units.txt";
+    expect(commands.review).toContain(units);
+    expect(commands.fallbackPrepare).toContain(units);
+    expect(commands.review).toContain("is INCOMPLETE, and is no verdict at all");
   });
 
   it("offers the visible Claude fallback over the same packet and property", () => {

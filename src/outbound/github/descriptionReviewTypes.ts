@@ -127,18 +127,32 @@ interface DescriptionReviewPreparationFields {
   readonly preparedBy: SupervisorSession | null;
 }
 
-/**
- * What `github pr review-prepare` writes now: a packet whose BASE holds only the frame and the images, and whose HEAD
- * adds every text file the review judges, so the diff a reviewer reads carries them (`./descriptionReviewPacket.ts`).
- * Schema 4 added the review threads the packet showed as history.
- */
-export interface DescriptionReviewPreparation extends DescriptionReviewPreparationFields {
-  readonly schemaVersion: 4;
+/** What a preparation carries from schema 4: the review threads its packet showed as history. */
+interface HistoryShowingFields extends DescriptionReviewPreparationFields {
   /**
    * The review threads the packet's evidence marked resolved or superseded by this write, sorted and distinct: what
    * the reviewer was told is history rather than a live refutation. Derived from the packet's own evidence.
    */
   readonly historicalReviewThreadIds: readonly string[];
+}
+
+/**
+ * What `github pr review-prepare` writes now: a packet whose BASE holds only the frame and the images, and whose HEAD
+ * adds every text file the review judges, so the diff a reviewer reads carries them (`./descriptionReviewPacket.ts`).
+ * Schema 4 added the review threads the packet showed as history; schema 5 added `description/units.txt`, the units
+ * a reviewer's evidence ledger names one by one, and binds {@link DESCRIPTION_REVIEW_PROPERTY}.
+ */
+export interface DescriptionReviewPreparation extends HistoryShowingFields {
+  readonly schemaVersion: 5;
+}
+
+/**
+ * A schema-4 preparation: schema 5's layout without a units file, so its review answers
+ * {@link UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY} with free-form evidence. Read and still reviewable, never written: a
+ * packet prepared before schema 5 is never rewritten under a session holding it.
+ */
+interface UnitFreePreparation extends HistoryShowingFields {
+  readonly schemaVersion: 4;
 }
 
 /**
@@ -156,7 +170,10 @@ interface BaseEvidencePreparation extends DescriptionReviewPreparationFields {
 
 /** Any preparation a store can hold: the layout its schema names decides where each packet file sits. */
 export type StoredDescriptionReviewPreparation =
-  DescriptionReviewPreparation | HistoryFreePreparation | BaseEvidencePreparation;
+  DescriptionReviewPreparation | UnitFreePreparation | HistoryFreePreparation | BaseEvidencePreparation;
+
+/** A preparation a new review may still bind to: schema 5, or a schema-4 packet answering the legacy property. */
+export type ReviewableDescriptionPreparation = DescriptionReviewPreparation | UnitFreePreparation;
 
 /** What every receipt carries, whichever schema it was written under. */
 interface DescriptionReviewReceiptFields {
@@ -175,16 +192,29 @@ interface DescriptionReviewReceiptFields {
   readonly recordedAtIso: string;
 }
 
-/**
- * A receipt written now: it names the threads its reviewer was told are history, and carries the tree delta its
- * reviewer read, so carrying it over an immaterial change reads nothing but the receipt itself.
- */
-export interface SelfContainedReceipt extends DescriptionReviewReceiptFields {
-  readonly schemaVersion: 4;
+/** What a receipt carries from schema 4: its history threads and the tree delta its reviewer read. */
+interface DeltaCarryingFields extends DescriptionReviewReceiptFields {
   /** The preparation's {@link DescriptionReviewPreparation.historicalReviewThreadIds}, copied at record time. */
   readonly historicalReviewThreadIds: readonly string[];
   /** The packet's `change/delta.txt` entries, which hash to `manifest.changeDigest`; copied at record time. */
   readonly reviewedTreeDelta: readonly TreeDeltaEntry[];
+}
+
+/**
+ * A receipt written now: it names the threads its reviewer was told are history, carries the tree delta its reviewer
+ * read, so carrying it over an immaterial change reads nothing but the receipt itself, and carries the existing
+ * comments its reviewer read, so a later write whose only difference is a provider-resolved thread can be decided
+ * from the receipt alone (`./descriptionReviewHistoryCarry.ts`).
+ */
+export interface SelfContainedReceipt extends DeltaCarryingFields {
+  readonly schemaVersion: 5;
+  /** The packet's existing comments, which hash to `manifest.existingCommentsSha256`; copied at record time. */
+  readonly reviewedExistingComments: readonly ExistingPullRequestComment[];
+}
+
+/** A schema-4 receipt: schema 5 without the existing comments its reviewer read, so it never carries a history change. */
+export interface CommentFreeReceipt extends DeltaCarryingFields {
+  readonly schemaVersion: 4;
 }
 
 /**
@@ -202,7 +232,8 @@ interface HistoryFreeReceipt extends DescriptionReviewReceiptFields {
 }
 
 /** The record of one description review. Only a CLEAN one opens a write. */
-export type DescriptionReviewReceipt = SelfContainedReceipt | HistoryBoundReceipt | HistoryFreeReceipt;
+export type DescriptionReviewReceipt =
+  SelfContainedReceipt | CommentFreeReceipt | HistoryBoundReceipt | HistoryFreeReceipt;
 
 /**
  * The written rules a description is judged against, as paths inside a tree: the reviewed head's for this source
@@ -239,8 +270,30 @@ export const DESCRIPTION_REVIEW_EVERY_VIOLATION =
   "counterexample, each naming its title or body line, comments.json or images.json entry and the check or rules/ " +
   "ruling it breaks";
 
-/** The one falsifiable claim a description review attacks: the five questions, joined, then what BROKEN owes. */
-export const DESCRIPTION_REVIEW_PROPERTY =
+/**
+ * What the evidence field of a schema-5 review must be: a ledger with one line per unit in `description/units.txt`,
+ * which `../../codex/reviewEvidenceLedger.ts` checks before any verdict is believed. Shared word for word by the
+ * property and the packet README.
+ *
+ * Why it exists: {@link DESCRIPTION_REVIEW_EVERY_VIOLATION} asked for every violation and still drew one new finding
+ * per pass over unchanged body bytes, because an answer that stopped early read exactly like one that had not. With
+ * the ledger, an answer that skipped a unit is INCOMPLETE rather than a verdict.
+ *
+ * @internal exported so a unit test can pin the wording both texts carry
+ */
+export const DESCRIPTION_REVIEW_LEDGER_RULE =
+  "The evidence field is a ledger and nothing else: exactly one line for EVERY unit id in description/units.txt, " +
+  "in any order, each either `<unit id> ok` or `<unit id> broken <check 1-5> <why>`, as in " +
+  "`body:7 broken 5 two facts in one sentence`, no other line. A unit is " +
+  "broken when it breaks a check alone or with another unit; verdict BROKEN exactly when some line is broken. An " +
+  "answer whose ledger misses, repeats or invents a unit is INCOMPLETE, and is no verdict at all";
+
+/**
+ * The property a schema-4 packet, which carries no units file, is still reviewed against. Kept by name so a packet
+ * prepared before schema 5 is never rewritten under the session holding it (`./descriptionReview.ts` binds the
+ * property by the preparation's schema).
+ */
+export const UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY =
   "The description under review (description/title.txt, description/body.md, the inline comments in " +
   "description/comments.json, and description/images.json with the images/ files it names) passes all five checks " +
   "in README.md: every claim matches change/, the image it cites and the pull request's live existing comments in " +
@@ -253,6 +306,9 @@ export const DESCRIPTION_REVIEW_PROPERTY =
   "files alone sit at the base commit, because a diff cannot carry image bytes, so open each one images.json names " +
   "in the repository the review names. For this property: " +
   DESCRIPTION_REVIEW_EVERY_VIOLATION;
+
+/** The one falsifiable claim a schema-5 description review attacks: the unit-free property, then the ledger it owes. */
+export const DESCRIPTION_REVIEW_PROPERTY = `${UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY}. ${DESCRIPTION_REVIEW_LEDGER_RULE}`;
 
 /**
  * The orientation file a packet's HEAD commit adds: what the packet is, the five questions, and what BROKEN owes. It
@@ -301,6 +357,10 @@ export const DESCRIPTION_REVIEW_PACKET_README = [
   "",
   `${DESCRIPTION_REVIEW_EVERY_VIOLATION}. Each pass is one rewrite for the author, so a violation left off the`,
   "list costs a whole further pass to find.",
+  "",
+  "`description/units.txt` lists every unit the answer accounts for: the title, each non-blank body line by its",
+  "line number, each `comments.json` entry and each `images.json` entry, one `<unit id>`, a tab and its text as a",
+  `JSON string per line. ${DESCRIPTION_REVIEW_LEDGER_RULE}.`,
   "",
   "This review is its own lane, separate from the pull request's two code-review passes, and it does not count",
   "toward them. Stay inside this folder.",

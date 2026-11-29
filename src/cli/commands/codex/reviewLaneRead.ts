@@ -26,6 +26,7 @@ import type { ReviewDiff } from "../../../codex/gitDiff.js";
 import { isReservedWitnessPropertyId, type ReviewLane, reviewLaneAdmission } from "../../../codex/reviewLane.js";
 import type { SupersessionPort } from "../../../codex/supersessionPort.js";
 import type { ReviewPassId, ReviewProperty } from "../../../codex/types.js";
+import { reviewAnnounceLines } from "./reviewAnnounce.js";
 import { refusedByReviewCap } from "./reviewCapGate.js";
 
 /**
@@ -129,6 +130,54 @@ export async function refusedByLaneOrCap({
     return true;
   }
   return refusedByReviewCap({ branch, diff, env, fallbackPort, home, lane: lane.value, supersessions, verb });
+}
+
+/**
+ * What `codex review` runs before anything is spent: lane admission and the two-pass cap in that lane
+ * ({@link refusedByLaneOrCap}), then the announce lines. The announce runs before routing, so a chase is read even
+ * when every destination is capped and the review goes to Claude.
+ *
+ * @param branch the branch the diff's tree was captured on, when one was
+ * @param concurrency the fan-out's parallelism, which the announce names
+ * @param pass the review profile, which admission reads with the WHOLE property list
+ * @param ports the fallback and supersession stores both reads consult
+ * @returns true when admission or the cap refused the review and nothing may run
+ */
+export async function refusedBeforeReviewSpend({
+  branch,
+  concurrency,
+  diff,
+  home,
+  pass,
+  ports: { fallbackPort, supersessions },
+  properties,
+}: {
+  branch: string | null | undefined;
+  concurrency: number;
+  diff: ReviewDiff;
+  home: string;
+  pass: ReviewPassId;
+  ports: { readonly fallbackPort: FallbackRegisterPort; readonly supersessions: SupersessionPort };
+  properties: readonly ReviewProperty[];
+}): Promise<boolean> {
+  const verb = "codex review";
+  const env = process.env;
+  if (await refusedByLaneOrCap({ branch, diff, env, fallbackPort, home, pass, properties, supersessions, verb })) {
+    return true;
+  }
+  for (const line of await reviewAnnounceLines({
+    branch,
+    concurrency,
+    count: properties.length,
+    diff,
+    fallbackPort,
+    home,
+    propertyIds: properties.map((property) => property.id),
+    supersessions,
+  })) {
+    logger.info({ msg: line });
+  }
+  return false;
 }
 
 /**

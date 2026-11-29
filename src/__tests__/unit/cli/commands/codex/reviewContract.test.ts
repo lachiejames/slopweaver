@@ -1,0 +1,129 @@
+/*
+ * The unit-ledger contract on `codex review` and `review-fallback prepare`: its two flags, the units file it reads,
+ * the attempt the fallback claims, and the fields a fallback request freezes.
+ */
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { CodexCommandErrors } from "../../../../../cli/commands/codex/errors.js";
+import {
+  claimFallbackAttempt,
+  fallbackLedgerFields,
+  type LedgerAttempt,
+  readEvidenceContract,
+} from "../../../../../cli/commands/codex/reviewContract.js";
+import { reviewContractOptionsOf } from "../../../../../cli/commands/codex/reviewContractFlags.js";
+import { fallbackContractFields, fallbackRequestContract } from "../../../../../codex/fallbackEvidenceContract.js";
+import { unwrap, unwrapErr } from "../../../../../lib/result.js";
+import { DESCRIPTION_REVIEW_PROPERTY } from "../../../../../outbound/github/descriptionReviewTypes.js";
+
+const UNITS_TEXT = 'title:1\t"fix: a title"\nbody:1\t"Counts once."\n';
+
+describe("reviewContractOptionsOf", () => {
+  it("reads both flags for one inline property", () => {
+    const values = { "evidence-units-file": "/p/units.txt", "retry-after-incomplete": "A_1" };
+    expect(reviewContractOptionsOf({ inline: true, values })).toStrictEqual({
+      errors: [],
+      options: { evidenceUnitsFile: "/p/units.txt", retryAfterIncomplete: "A_1" },
+    });
+  });
+
+  it("refuses a units file beside a properties file, and a retry with no units file", () => {
+    expect(
+      reviewContractOptionsOf({ inline: false, values: { "evidence-units-file": "/p/units.txt" } }).errors,
+    ).toStrictEqual([
+      "--evidence-units-file holds ONE inline property to its ledger; it cannot ride a --properties-file",
+    ]);
+    expect(reviewContractOptionsOf({ inline: true, values: { "retry-after-incomplete": "A_1" } }).errors).toStrictEqual(
+      ["--retry-after-incomplete retries a ledger review, so it needs the same --evidence-units-file"],
+    );
+  });
+});
+
+describe("readEvidenceContract and claimFallbackAttempt", () => {
+  let dir = "";
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "sw-contract-"));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { force: true, recursive: true });
+  });
+
+  it("holds an ordinary property to nothing", () => {
+    expect(unwrap(readEvidenceContract({ evidenceUnitsFile: undefined, statements: ["a property"] }))).toBe(undefined);
+  });
+
+  it("refuses the description property with no units file, or beside another property", () => {
+    const expected = CodexCommandErrors.ledgerUncontracted();
+    const units = join(dir, "units.txt");
+    expect(
+      unwrapErr(readEvidenceContract({ evidenceUnitsFile: undefined, statements: [DESCRIPTION_REVIEW_PROPERTY] })),
+    ).toStrictEqual(expected);
+    expect(
+      unwrapErr(readEvidenceContract({ evidenceUnitsFile: units, statements: [DESCRIPTION_REVIEW_PROPERTY, "b"] })),
+    ).toStrictEqual(expected);
+    expect(expected.message).toContain("this property owes an evidence ledger, so it runs alone");
+  });
+
+  it("reads the units a ledger must name, and names a file it cannot read", () => {
+    const units = join(dir, "units.txt");
+    writeFileSync(units, UNITS_TEXT);
+    expect(unwrap(readEvidenceContract({ evidenceUnitsFile: units, statements: ["a property"] }))).toStrictEqual({
+      kind: "unit-ledger",
+      units: [{ id: "title:1" }, { id: "body:1" }],
+    });
+    const missing = join(dir, "absent.txt");
+    const unreadable = unwrapErr(readEvidenceContract({ evidenceUnitsFile: missing, statements: ["a property"] }));
+    expect(unreadable.code).toBe("EVIDENCE_UNITS_UNREADABLE");
+    expect(unreadable.message).toContain(`could not read --evidence-units-file ${missing}`);
+  });
+
+  it("claims the fallback's initial slot, freezes it with the unit ids, and refuses a second prepare", () => {
+    const units = join(dir, "units.txt");
+    writeFileSync(units, UNITS_TEXT);
+    const args = {
+      base: "abc",
+      contract: { evidenceUnitsFile: units, retryAfterIncomplete: undefined },
+      maxDiffBytes: 5000,
+      pass: "r1" as const,
+      property: { id: "description-review", statement: DESCRIPTION_REVIEW_PROPERTY },
+    };
+    const claim = () =>
+      claimFallbackAttempt({ args, diffSha256: "d".repeat(64), home: dir, nowIso: "2026-11-30T00:00:00Z" });
+    const ledger = claim() as LedgerAttempt;
+    expect(fallbackLedgerFields({ ledger })).toStrictEqual({
+      attemptSlot: "initial",
+      evidenceUnitIds: ["title:1", "body:1"],
+    });
+    expect(claim()).toBe(1);
+  });
+
+  it("freezes nothing for an ordinary review", () => {
+    expect(fallbackLedgerFields({ ledger: { contract: undefined, held: undefined } })).toStrictEqual({});
+  });
+});
+
+describe("fallbackContractFields and fallbackRequestContract", () => {
+  it("reads both fields, or neither, and refuses one without the other", () => {
+    const both = fallbackContractFields({ value: { attemptSlot: "initial", evidenceUnitIds: ["title:1"] } });
+    expect(both).toStrictEqual({ field: { attemptSlot: "initial", evidenceUnitIds: ["title:1"] }, problems: [] });
+    expect(fallbackRequestContract({ request: both.field })).toStrictEqual({
+      kind: "unit-ledger",
+      units: [{ id: "title:1" }],
+    });
+    const neither = fallbackContractFields({ value: {} });
+    expect(neither).toStrictEqual({ field: {}, problems: [] });
+    expect(fallbackRequestContract({ request: neither.field })).toBe(undefined);
+    const expected = [
+      "evidenceUnitIds (a non-empty list of distinct unit ids) and attemptSlot (initial or incomplete-retry) are present together or not at all",
+    ];
+    expect(fallbackContractFields({ value: { evidenceUnitIds: ["title:1"] } }).problems).toStrictEqual(expected);
+    expect(
+      fallbackContractFields({ value: { attemptSlot: "initial", evidenceUnitIds: ["title:1", "title:1"] } }).problems,
+    ).toStrictEqual(expected);
+  });
+});

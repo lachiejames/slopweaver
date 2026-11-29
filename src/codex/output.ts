@@ -23,6 +23,7 @@
 
 import { extractJsonObject } from "../lib/extractJsonObject.js";
 import { err, ok, type Result } from "../lib/result.js";
+import { checkReviewEvidenceContract, type ReviewEvidenceContract } from "./reviewEvidenceLedger.js";
 import type { PlanAnswer, ReviewAnswer, ReviewProperty } from "./types.js";
 
 /** The JSON Schema given to a planning pass. */
@@ -60,7 +61,9 @@ export const REVIEW_OUTPUT_SCHEMA = {
       type: "string",
     },
     evidence: {
-      description: "The specific lines or hunks of the supplied diff the verdict rests on.",
+      description:
+        "The specific lines or hunks of the supplied diff the verdict rests on, or, when the property names a units " +
+        "file, the ledger it asks for: one line per unit and nothing else.",
       type: "string",
     },
     propertyId: { description: "Echo the exact id of the property you were asked about.", type: "string" },
@@ -202,4 +205,29 @@ export function parseReviewAnswer({
   // shape lets the checker itself narrow.
   // oxlint-disable-next-line no-unsafe-type-assertion
   return ok({ counterexample, evidence, propertyId, summary, verdict: verdict as ReviewAnswer["verdict"] });
+}
+
+/**
+ * Validate a review answer, then hold it to the contract its property carries: the shared shape first, so a malformed
+ * answer stays invalid, then the unit ledger, whose problems alone make the answer INCOMPLETE
+ * (`./reviewEvidenceLedger.ts`). Codex and the visible-Claude fallback both call this, so neither can accept an answer
+ * the other would refuse.
+ *
+ * @param response the raw final response
+ * @param property the property this pass was asked to attack
+ * @param contract the contract the property carries, or undefined for an ordinary property
+ * @returns the validated answer, or every reason it was rejected, ledger problems prefixed INCOMPLETE
+ */
+export function parseContractedReviewAnswer({
+  response,
+  property,
+  contract,
+}: {
+  response: string;
+  property: ReviewProperty;
+  contract: ReviewEvidenceContract | undefined;
+}): Result<ReviewAnswer> {
+  return parseReviewAnswer({ property, response }).andThen((answer) =>
+    checkReviewEvidenceContract({ answer, contract }).map(() => answer),
+  );
 }

@@ -27,7 +27,7 @@ import { codexErrorLines } from "../../../codex/errors.js";
 import { discardPacket, writeReviewPacket } from "../../../codex/fallbackPacket.js";
 import { type FallbackRegisterPort, fallbackRegisterPort } from "../../../codex/fallbackPort.js";
 import { fallbackRequestText } from "../../../codex/fallbackRequestRead.js";
-import { type ClaudeFallbackReviewRequest, fallbackGroundLine } from "../../../codex/fallbackReview.js";
+import type { ClaudeFallbackReviewRequest } from "../../../codex/fallbackReview.js";
 import { parseFallbackRequest } from "../../../codex/fallbackReviewParse.js";
 import { captureReviewDiffWithProvenance, type ReviewDiff } from "../../../codex/gitDiff.js";
 import { liveOriginRepositoryField } from "../../../codex/originBindingLive.js";
@@ -40,12 +40,13 @@ import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
 import { booleanFlagsOf, type FlagSpec, type ParsedFlags, parseFlags, stringFlagsOf } from "../../parseFlags.js";
 import { readFallbackGround } from "./fallbackCapRead.js";
-import { type PrepareArgs, preparePrepareArgs, stringFlag } from "./fallbackPrepareArgs.js";
+import { type PrepareArgs, preparedLines, prepareInputs, stringFlag } from "./fallbackPrepareArgs.js";
 import { requestGround } from "./fallbackReviewGround.js";
 import { recordFallbackReview } from "./fallbackReviewRecord.js";
 import { repoDirOf } from "./repoScope.js";
 import { refusedByReviewCap } from "./reviewCapGate.js";
-import { refusedAsReservedWitness } from "./reviewLaneRead.js";
+import { claimFallbackAttempt, fallbackLedgerFields } from "./reviewContract.js";
+import { REVIEW_CONTRACT_FLAGS } from "./reviewContractFlags.js";
 
 /** How many argv entries precede the verb's own tail (`node`, `slopweaver`, `codex`, `review-fallback`). */
 const VERB_ARG_OFFSET = 4;
@@ -69,6 +70,7 @@ const FALLBACK_FLAGS: FlagSpec = {
     "model",
     "repo",
     "home",
+    ...REVIEW_CONTRACT_FLAGS,
   ],
 };
 
@@ -84,6 +86,7 @@ export const CODEX_REVIEW_FALLBACK_FLAG_NAMES: readonly string[] = [
 export const CODEX_REVIEW_FALLBACK_USAGE =
   "usage: slopweaver codex review-fallback prepare --pass r1|r2|r3 --property-id <id> --property <claim>\n" +
   "           --base <ref> --max-diff-bytes <n> [--after-refusal <artifactId>]\n" +
+  "           [--evidence-units-file <path> [--retry-after-incomplete <id>]]\n" +
   "           [--repo <dir>] [--home <dir>] [--json]\n" +
   "       slopweaver codex review-fallback record --request <id> --answer-file <path>\n" +
   "           [--workspace <ref>] [--model <name>] [--repo <dir>] [--home <dir>] [--json]\n" +
@@ -97,6 +100,8 @@ export const CODEX_REVIEW_FALLBACK_USAGE =
   "           --after-refusal <artifactId> grounds it on that review pass instead of a cap: REFUSED unless the\n" +
   "           pass was this review (checkout, pass, property, diff, tree) refused on policy on BOTH its initial\n" +
   "           attempt and its one policy retry. A cap is not read on this path.\n" +
+  "           --evidence-units-file holds the answer to a unit ledger and claims one of the packet's two attempts,\n" +
+  "           shared with `codex review`; the second runs only with --retry-after-incomplete naming the first.\n" +
   "  record   Validates --answer-file (the review-output JSON a Codex pass returns: verdict, propertyId,\n" +
   "           summary, evidence, counterexample) against the request's property, REFUSES if the tree moved\n" +
   "           since prepare, and writes the receipt the landing floor reads. One receipt per request.";
@@ -248,8 +253,7 @@ async function refusedAsThirdPass({
  * The `prepare` half: refuse unless capped, capture, write.
  *
  * The refusal path never reads the cap, and the cap path never reads a pass record: which ground a request stands
- * on is the caller's explicit choice, never inferred, so a refused pass cannot quietly become a cap. A blank
- * `--after-refusal` is a mistake, never the cap path: a flag naming a ground must name one.
+ * on is the caller's explicit choice, never inferred, so a refused pass cannot quietly become a cap.
  */
 async function prepare({
   parsed,
@@ -264,25 +268,16 @@ async function prepare({
   repo: string;
   json: boolean;
 }): Promise<number> {
-  const args = preparePrepareArgs({ parsed });
-  if (args.isErr()) {
-    logger.error({ msg: args.error.message });
-    logger.error({ msg: CODEX_REVIEW_FALLBACK_USAGE });
-    return EXIT_USAGE;
+  const inputs = prepareInputs({ parsed, usage: CODEX_REVIEW_FALLBACK_USAGE });
+  if (typeof inputs === "number") {
+    return inputs;
   }
-  if (refusedAsReservedWitness({ propertyId: args.value.property.id })) {
-    return EXIT_USAGE;
-  }
-  const afterRefusal = stringFlag({ name: "after-refusal", parsed });
-  if (parsed.values["after-refusal"] !== undefined && afterRefusal === undefined) {
-    logger.error({ msg: "codex review-fallback prepare: --after-refusal needs the refused pass's artifact id" });
-    return EXIT_USAGE;
-  }
+  const { afterRefusal, args } = inputs;
   const fleetGround = afterRefusal === undefined ? await readFallbackGround({ home, verb: "review" }) : undefined;
   if (typeof fleetGround === "number") {
     return fleetGround;
   }
-  const scope = captureScope({ args: args.value, repo });
+  const scope = captureScope({ args, repo });
   if (typeof scope === "number") {
     return scope;
   }
@@ -290,22 +285,33 @@ async function prepare({
   if (await refusedAsThirdPass({ diff, home, port, tree })) {
     return EXIT_ERROR;
   }
-  const ground = requestGround({ afterRefusal, args: args.value, diff, fleetGround, home, tree });
+  const ground = requestGround({ afterRefusal, args, diff, fleetGround, home, tree });
   if (typeof ground === "number") {
     return ground;
+  }
+  const createdAtIso = new Date().toISOString();
+  const ledger = claimFallbackAttempt({ args, diffSha256: diff.sha256, home, nowIso: createdAtIso });
+  if (typeof ledger === "number") {
+    return ledger;
   }
   const request: ClaudeFallbackReviewRequest = {
     ...ground,
     ...recordedDiffFields({ diff }),
-    baseRef: args.value.base,
-    createdAtIso: new Date().toISOString(),
-    pass: args.value.pass,
-    property: args.value.property,
+    ...fallbackLedgerFields({ ledger }),
+    baseRef: args.base,
+    createdAtIso,
+    pass: args.pass,
+    property: args.property,
     requestId: randomUUID(),
     schemaVersion: 1,
     tree,
   };
-  return persistRequest({ diffText: diff.text, home, json, port, request: withOrigin({ request }) });
+  const code = await persistRequest({ diffText: diff.text, home, json, port, request: withOrigin({ request }) });
+  if (code !== EXIT_OK) {
+    // No request was stored, so nothing will ever record against the slot this prepare claimed.
+    ledger.held?.settle({ atIso: createdAtIso, attemptId: "", outcome: "release" });
+  }
+  return code;
 }
 
 /**
@@ -367,30 +373,6 @@ async function persistRequest({
     logger.out({ line });
   }
   return EXIT_OK;
-}
-
-/**
- * What `prepare` prints on success. Exported so the wording a session acts on is pinned by a test.
- *
- * @param request the request just written
- * @param packetPath where the packet landed
- * @returns the lines, in order
- */
-export function preparedLines({
-  request,
-  packetPath,
-}: {
-  request: ClaudeFallbackReviewRequest;
-  packetPath: string;
-}): readonly string[] {
-  return [
-    `prepared fallback review ${request.requestId} (${request.pass}, ${request.property.id})`,
-    `  packet: ${packetPath}`,
-    `  diff: ${String(request.diffBytes)} bytes, sha256 ${request.diffSha256.slice(0, 12)}…, HEAD ${request.headSha.slice(0, 12)}`,
-    `  ground: ${fallbackGroundLine({ request })}`,
-    "  Read the packet in THIS visible session, answer the one property as review-output JSON, then run",
-    `  slopweaver codex review-fallback record --request ${request.requestId} --answer-file <path>`,
-  ];
 }
 
 /** `slopweaver codex review-fallback`. */

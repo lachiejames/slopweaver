@@ -42,6 +42,7 @@ import {
   type DescriptionReviewReapOutcome,
   releaseRecordedPreparation,
 } from "../../../outbound/github/descriptionReviewReapStore.js";
+import { readReviewedComments, requirePacketLedger } from "../../../outbound/github/descriptionReviewRecordChecks.js";
 import { installedRulesRoot } from "../../../outbound/github/descriptionReviewRules.js";
 import {
   listReadableReceipts,
@@ -139,6 +140,11 @@ async function candidateFor({
   if (pass.isErr()) {
     return err(DescriptionReviewErrors.unusable({ reviewId, why: pass.error.message }));
   }
+  const outcome = pass.value?.outcome;
+  if (outcome?.kind === "no-verdict" && outcome.reason === "incomplete-evidence-ledger") {
+    const problems = ["the evidence ledger did not account for every unit; the pass's artifact names each problem"];
+    return err(DescriptionReviewErrors.incomplete({ problems, reviewId }));
+  }
   if (pass.value !== undefined) {
     return candidateFromCodexRecord({ id: reviewId, record: pass.value }).mapErr((error) =>
       DescriptionReviewErrors.unusable({ reviewId, why: error.message }),
@@ -207,16 +213,20 @@ async function recordReview({
     .andThen((facts) => bindDescriptionReview({ candidate: candidate.value, facts, preparation: packet }))
     .andThen((bound) =>
       decideReviewerFreshness({ preparedBy: packet.preparedBy, recordedBy, reviewer: bound.candidate.reviewer })
+        .andThen(() => requirePacketLedger({ candidate: bound.candidate, preparation: bound.preparation, repoRoot }))
         .andThen(() => readPacketTreeDelta({ preparation: packet, repoRoot }))
-        .map((reviewedTreeDelta) =>
-          descriptionReceiptOf({
-            candidate: bound.candidate,
-            preparation: bound.preparation,
-            receiptId: deps.newId(),
-            recordedAtIso: deps.nowIso(),
-            recordedBy,
-            reviewedTreeDelta,
-          }),
+        .andThen((reviewedTreeDelta) =>
+          readReviewedComments({ preparation: bound.preparation, repoRoot }).map((reviewedExistingComments) =>
+            descriptionReceiptOf({
+              candidate: bound.candidate,
+              preparation: bound.preparation,
+              receiptId: deps.newId(),
+              recordedAtIso: deps.nowIso(),
+              recordedBy,
+              reviewedExistingComments,
+              reviewedTreeDelta,
+            }),
+          ),
         ),
     );
   if (receipt.isErr()) {

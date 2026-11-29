@@ -1,0 +1,204 @@
+/**
+ * The unit-ledger contract on `codex review` and `codex review-fallback prepare`: read the units file a property's
+ * evidence must account for, refuse the ledger property without one, and hold the pass to the shared two-attempt
+ * register (`../../../codex/reviewAttemptStore.ts`).
+ *
+ * The description review's property is the one that owes a ledger today, so a review answering it with no units file
+ * is refused before any spend: its answer would be accepted here as a verdict and then refused at `review-record`,
+ * with the duplicate gate already closed against a retry.
+ */
+import { readFileSync } from "node:fs";
+
+import { errorMessage } from "#lib/errorMessage.js";
+import { logger } from "#lib/logger.js";
+import { err, ok, type Result } from "#lib/result.js";
+
+import type { FallbackContractFields } from "../../../codex/fallbackEvidenceContract.js";
+import { claimReviewAttempt, type HeldReviewAttempt } from "../../../codex/reviewAttemptStore.js";
+import { attemptOutcomeOf } from "../../../codex/reviewAttempts.js";
+import type { ReviewEvidenceContract } from "../../../codex/reviewEvidenceLedger.js";
+import { DESCRIPTION_REVIEW_PROPERTY } from "../../../outbound/github/descriptionReviewTypes.js";
+import { parseDescriptionReviewUnits } from "../../../outbound/github/descriptionReviewUnits.js";
+import { stateHomePaths } from "../../../stateHome.js";
+import { EXIT_ERROR } from "../../exitCodes.js";
+import { type CodexCommandError, CodexCommandErrors, codexCommandErrorLines } from "./errors.js";
+import type { PrepareArgs } from "./fallbackPrepareArgs.js";
+import type { PassInvocation } from "./passRoute.js";
+import type { ReviewContractOptions } from "./reviewContractFlags.js";
+
+/**
+ * The contract a review runs under: the units its ledger names when a units file was given, and none otherwise.
+ * The ledger-owing property runs alone and with its units file, so no fan-out and no bare property can answer it
+ * outside the two-attempt register.
+ *
+ * @param statements every property statement the review answers
+ * @param evidenceUnitsFile the `--evidence-units-file` path, when given
+ * @returns the contract, undefined for an ordinary review, or every reason it is refused
+ */
+export function readEvidenceContract({
+  statements,
+  evidenceUnitsFile,
+}: {
+  statements: readonly string[];
+  evidenceUnitsFile: string | undefined;
+}): Result<ReviewEvidenceContract | undefined, CodexCommandError> {
+  const owesLedger = statements.includes(DESCRIPTION_REVIEW_PROPERTY);
+  if (owesLedger && (evidenceUnitsFile === undefined || statements.length !== 1)) {
+    return err(CodexCommandErrors.ledgerUncontracted());
+  }
+  if (evidenceUnitsFile === undefined) {
+    return ok(undefined);
+  }
+  if (statements.length !== 1) {
+    return err(CodexCommandErrors.ledgerUnitsBesideOthers());
+  }
+  let text: string;
+  try {
+    text = readFileSync(evidenceUnitsFile, "utf8");
+  } catch (error: unknown) {
+    return err(CodexCommandErrors.evidenceUnitsUnreadable({ path: evidenceUnitsFile, why: errorMessage({ error }) }));
+  }
+  return parseDescriptionReviewUnits({ text })
+    .mapErr((reasons) => CodexCommandErrors.evidenceUnitsInvalid({ reasons }))
+    .map((units): ReviewEvidenceContract => ({
+      kind: "unit-ledger",
+      units: units.map((unit) => ({ id: unit.id })),
+    }));
+}
+
+/** A review's ledger contract and the attempt it holds: both undefined for an ordinary review. */
+export interface LedgerAttempt {
+  readonly contract: ReviewEvidenceContract | undefined;
+  readonly held: HeldReviewAttempt | undefined;
+}
+
+/**
+ * Read this review's ledger contract and, when it has one, claim its attempt; or print why it may not run. Asked
+ * after every other refusal before spend, so a review refused for another reason never holds a slot.
+ *
+ * @param properties every property the review answers; a contract holds exactly one
+ * @param flags the contract's two flags
+ * @param diffSha256 the captured diff's digest, which with the property id keys the attempt
+ * @param orchestrationRoot `$SLOPWEAVER_HOME/orchestration`
+ * @param reviewer who takes the attempt
+ * @param nowIso when the claim is taken
+ * @returns the contract and held slot, or {@link EXIT_ERROR} once the refusal is printed
+ */
+export function ledgerAttemptOrExit({
+  properties,
+  flags,
+  diffSha256,
+  orchestrationRoot,
+  reviewer,
+  nowIso,
+}: {
+  properties: readonly { readonly id: string; readonly statement: string }[];
+  flags: ReviewContractOptions;
+  diffSha256: string;
+  orchestrationRoot: string;
+  reviewer: "codex" | "claude-fallback";
+  nowIso: string;
+}): LedgerAttempt | number {
+  const contract = readEvidenceContract({
+    evidenceUnitsFile: flags.evidenceUnitsFile,
+    statements: properties.map((property) => property.statement),
+  });
+  if (contract.isErr()) {
+    for (const msg of codexCommandErrorLines({ error: contract.error })) {
+      logger.error({ msg: `refused before any spend: ${msg}` });
+    }
+    return EXIT_ERROR;
+  }
+  const property = properties[0];
+  if (contract.value === undefined || property === undefined) {
+    return { contract: undefined, held: undefined };
+  }
+  const held = claimReviewAttempt({
+    key: { diffSha256, propertyId: property.id },
+    nowIso,
+    orchestrationRoot,
+    requestedRetryOf: flags.retryAfterIncomplete,
+    reviewer,
+  });
+  if (held.isErr()) {
+    logger.error({ msg: `refused before any spend: ${held.error.message}` });
+    return EXIT_ERROR;
+  }
+  return { contract: contract.value, held: held.value };
+}
+
+/**
+ * Claim the attempt a ledger-contracted `codex review-fallback prepare` holds, after its every other refusal.
+ *
+ * @param args the read flags, whose property and contract key the claim
+ * @param diffSha256 the captured diff's digest
+ * @param home the state home whose orchestration register holds the attempts
+ * @param nowIso when the claim is taken
+ * @returns the contract and held slot, or the exit code once the refusal is printed
+ */
+export function claimFallbackAttempt({
+  args,
+  diffSha256,
+  home,
+  nowIso,
+}: {
+  args: PrepareArgs;
+  diffSha256: string;
+  home: string;
+  nowIso: string;
+}): LedgerAttempt | number {
+  return ledgerAttemptOrExit({
+    diffSha256,
+    flags: args.contract,
+    nowIso,
+    orchestrationRoot: stateHomePaths({ home }).orchestration,
+    properties: [args.property],
+    reviewer: "claude-fallback",
+  });
+}
+
+/**
+ * The contract a fallback request freezes: its unit ids and the slot `prepare` claimed, or nothing for an ordinary
+ * review.
+ *
+ * @param ledger what {@link ledgerAttemptOrExit} answered
+ * @returns the request's contract fields
+ */
+export function fallbackLedgerFields({ ledger }: { ledger: LedgerAttempt }): FallbackContractFields {
+  if (ledger.contract === undefined || ledger.held === undefined) {
+    return {};
+  }
+  return { attemptSlot: ledger.held.slot, evidenceUnitIds: ledger.contract.units.map((unit) => unit.id) };
+}
+
+/**
+ * Settle a Codex review's held attempt from the one pass it ran: its verdict, its INCOMPLETE, or a release when it
+ * produced neither or never ran.
+ *
+ * @param held the slot the review holds, or undefined for an ordinary review
+ * @param passes what the fan-out produced; a contracted review has exactly one property
+ * @param nowIso when it settled
+ */
+export function settleHeldAttempt({
+  held,
+  passes,
+  nowIso,
+}: {
+  held: HeldReviewAttempt | undefined;
+  passes: readonly PassInvocation[];
+  nowIso: string;
+}): void {
+  if (held === undefined) {
+    return;
+  }
+  const only = passes[0];
+  if (passes.length !== 1 || only?.kind !== "completed") {
+    held.settle({ atIso: nowIso, attemptId: "", outcome: "release" });
+    return;
+  }
+  held.settle({
+    atIso: nowIso,
+    attemptId: only.pass.record.artifactId,
+    outcome: attemptOutcomeOf({ outcome: only.pass.record.outcome }),
+  });
+}

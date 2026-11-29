@@ -130,13 +130,14 @@ describe("prepareDescriptionPacket", () => {
       "description/comments.json",
       "description/images.json",
       "description/title.txt",
+      "description/units.txt",
       "evidence/.kept",
       "evidence/01-owner-words.md",
       "evidence/pull-request-comments.json",
       "rules/01-pull-requests.md",
     ]);
     expect(readFileSync(join(repoRoot, "images", `${PNG_SHA}.png`)).equals(PNG)).toBe(true);
-    expect(preparation.schemaVersion).toBe(4);
+    expect(preparation.schemaVersion).toBe(5);
     expect(preparation.historicalReviewThreadIds).toStrictEqual([]);
     expect(preparation.preparedBy).toStrictEqual({ host: "claude-code", id: "writer" });
     const diff = reviewDiff({ baseSha: preparation.baseSha, headSha: preparation.headSha, repoRoot });
@@ -238,7 +239,7 @@ describe("prepareDescriptionPacket", () => {
       expect([
         git({ args: ["ls-tree", "-r", "--name-only", preparation.baseSha] }).split("\n").length,
         git({ args: ["diff", "--name-only", preparation.baseSha, preparation.headSha] }).split("\n").length,
-      ]).toStrictEqual([3, 12]);
+      ]).toStrictEqual([3, 13]);
       const { baseSha, headSha } = preparation;
       expect(GIT_BINARY_MARKER.test(reviewDiff({ baseSha, headSha, repoRoot }))).toBe(false);
     } finally {

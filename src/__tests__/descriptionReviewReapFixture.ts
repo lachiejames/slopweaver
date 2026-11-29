@@ -134,14 +134,14 @@ export function writeReapPreparation({ home, preparationId }: { home: string; pr
     manifestSha256: manifestSha256Of({ manifest }),
     preparationId,
     preparedBy: SESSION,
-    schemaVersion: 4,
+    schemaVersion: 5,
   };
   writePreparationRecord({ directory: join(preparationsDirectory({ home }), preparationId), preparation });
   return { preparation, repoRoot };
 }
 
 /**
- * A schema-4 receipt over a preparation, carrying the delta its reviewer read.
+ * A schema-5 receipt over a preparation, carrying the delta and the comments its reviewer read.
  *
  * @param verdict what the reviewer concluded
  * @returns the receipt
@@ -158,6 +158,7 @@ export function selfContainedReapReceipt({
       baseSha: preparation.baseSha,
       completedAtIso: "2026-11-28T01:05:00.000Z",
       diffSha256: "d".repeat(64),
+      evidence: "title ok",
       headSha: preparation.headSha,
       id: `pass-${preparation.preparationId}`,
       pass: "r1",
@@ -171,6 +172,7 @@ export function selfContainedReapReceipt({
     receiptId: `receipt-${preparation.preparationId}`,
     recordedAtIso: "2026-11-28T01:06:00.000Z",
     recordedBy: SESSION,
+    reviewedExistingComments: [],
     reviewedTreeDelta: DELTA,
   });
 }
@@ -178,7 +180,7 @@ export function selfContainedReapReceipt({
 /**
  * The same receipt as schema 2 wrote it, before receipts carried their thread history or delta.
  *
- * @param receipt the schema-4 receipt to rewrite
+ * @param receipt the schema-5 receipt to rewrite
  * @returns the schema-2 receipt, which reads its packet to carry
  */
 export function packetReapReceipt({ receipt }: { receipt: DescriptionReviewReceipt }): DescriptionReviewReceipt {

@@ -116,6 +116,7 @@ function unansweredClause({
     return `transport failed: ${formatTransportCause({ cause: outcome.cause })}${attemptsClause}`;
   }
   const reasonClause: Record<typeof outcome.reason, string> = {
+    "incomplete-evidence-ledger": "INCOMPLETE: the evidence ledger did not account for every unit",
     "invalid-output": "response failed validation",
     "unrecoverable-abort": "initial attempt aborted before a thread id was available",
     "no-conclusion-in-bound": "no valid conclusion before the bound expired",
