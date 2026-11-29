@@ -223,6 +223,16 @@ export interface MonitorDefinition {
    */
   readonly where?: string;
   /**
+   * The fixed words this monitor writes into a subject's sign-in sentences, or absent when it writes none.
+   *
+   * A registered plan's alias may be an ordinary word (`card`, `terminal`), and the hand register reads every alias
+   * said in a sign-in sentence as naming that plan, then demands its address (`../hand/planSignIn.ts`). So a monitor
+   * whose template says such a word declares the fragments it authored here, and the register cuts each out once
+   * before it looks for an alias. Only FIXED words of sentences that read as sign-ins for THIS subject, never the
+   * subject's own data: a fragment holding an alias, an address or a path would hide a real naming of a plan.
+   */
+  readonly authoredSignInText?: (options: { subject: MonitorSubject }) => readonly string[];
+  /**
    * The instant past which the subject a step's KEY names can no longer be true, whatever any read says, or
    * absent when a key names no such instant.
    *

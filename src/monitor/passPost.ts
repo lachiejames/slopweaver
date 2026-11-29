@@ -163,7 +163,8 @@ async function postArrival({
     return [{ detail: `would post: ${built.value.what}`, kind: "posted", monitorId, stepId: built.value.id }];
   }
   const { opened, shown } = await openFirst({ openPage, subject });
-  const recorded = await appendOccurrence({ build: buildOf({ shown }), home, nowIso, seenPosted });
+  const authoredSignInText = authoredSignInTextOf({ definition, subject: shown });
+  const recorded = await appendOccurrence({ authoredSignInText, build: buildOf({ shown }), home, nowIso, seenPosted });
   if (recorded.isErr()) {
     return [{ detail: recorded.error.detail, kind: "refused", monitorId, stepId: recorded.error.stepId }];
   }
@@ -237,6 +238,27 @@ function pageRows({
 /** Why one arrival was not recorded, naming the occurrence id it stopped at. */
 type OccurrenceRefusal = { readonly detail: string; readonly stepId: string };
 
+/**
+ * The fixed words a monitor wrote into this subject's sign-in sentences, for the register's alias check, or none when
+ * the monitor declares none.
+ *
+ * @param definition the monitor speaking
+ * @param subject the subject whose card is built, the same one the fragments are asked for
+ * @returns the declared fragments, or an empty list
+ */
+function authoredSignInTextOf({
+  definition,
+  subject,
+}: {
+  definition: MonitorDefinition;
+  subject: MonitorSubject;
+}): readonly string[] {
+  if (definition.authoredSignInText === undefined) {
+    return [];
+  }
+  return definition.authoredSignInText({ subject });
+}
+
 /** One arrival built for one occurrence of its id — `buildArrival` with every other input already bound. */
 type OccurrenceBuild = (options: { occurrence: number }) => Result<HandStep, OccurrenceRefusal>;
 
@@ -259,6 +281,7 @@ type OccurrenceBuild = (options: { occurrence: number }) => Result<HandStep, Occ
  * refused, and with it the second note. An occurrence the read DID see is the subject's own
  * earlier card — a returning leftover, or one the owner closed — which this posting follows.
  *
+ * @param authoredSignInText the fixed words the monitor wrote into the card's sign-in sentences
  * @param build the arrival, built for one occurrence
  * @param home the state home the register lives under
  * @param nowIso the instant to record
@@ -266,11 +289,13 @@ type OccurrenceBuild = (options: { occurrence: number }) => Result<HandStep, Occ
  * @returns the step as recorded, or the refusal naming the occurrence id it stopped at
  */
 async function appendOccurrence({
+  authoredSignInText,
   build,
   home,
   nowIso,
   seenPosted,
 }: {
+  authoredSignInText: readonly string[];
   build: OccurrenceBuild;
   home: string;
   nowIso: string;
@@ -290,7 +315,13 @@ async function appendOccurrence({
       return err(candidate.error);
     }
     base = occurrenceBase({ id: candidate.value.id });
-    const written = await appendHandRow({ admitPosting, home, nowIso, row: { kind: "posted", step: candidate.value } });
+    const written = await appendHandRow({
+      admitPosting,
+      authoredSignInText,
+      home,
+      nowIso,
+      row: { kind: "posted", step: candidate.value },
+    });
     // `appended: false` is a byte-identical earlier posting under this id — spent all the same, because the
     // caller only posts a subject with no open card.
     if (written.isOk() && written.value.appended) {

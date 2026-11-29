@@ -256,7 +256,14 @@ describe("the codex-plan-signed-out card", () => {
 
     it("passes the register's lock-held posting check, which refuses the alias-only sentence it replaces", () => {
       const check = (posted: ReturnType<typeof card>) =>
-        postingOrRowRefusal({ plans: PLANS, replacing: undefined, rows: [], step: posted, unparsed: [] });
+        postingOrRowRefusal({
+          authoredSignInText: [],
+          plans: PLANS,
+          replacing: undefined,
+          rows: [],
+          step: posted,
+          unparsed: [],
+        });
       expect([check(card({})).isOk(), check(card({ email: undefined }))._unsafeUnwrapErr().message]).toEqual([
         true,
         "what asks the owner to sign into codex-three without its email address — add ada-owner-codex-3@slopweaver.ai. " +

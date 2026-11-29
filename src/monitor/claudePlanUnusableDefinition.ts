@@ -4,6 +4,7 @@
  * wording is the whole of it, and `./registry.ts` lists it in its place in `MONITORS`.
  */
 import { isSignInFault } from "../claude/planProbeRecord.js";
+import { isSignIn } from "../hand/decision.js";
 import { fitLine } from "../hand/push/notice.js";
 import { UNBLOCKS_CAP, WHAT_CAP } from "../hand/step.js";
 import { dictatedPhrase } from "../hand/typedInstruction.js";
@@ -139,6 +140,39 @@ function claudeWhat({ subject }: { subject: MonitorSubject }): string {
   return sentence;
 }
 
+/**
+ * The card's `where`. One sentence, read as a sign-in for its noun "sign-in" (`../hand/decision.ts`'s `isSignIn`), so
+ * every word of it is checked as a registered plan's alias — which is why it is declared authored below.
+ */
+const CARD_WHERE =
+  "Your own terminal for a sign-in, or this card on the Queue for a repair — the card clears when a probe reads the plan";
+
+/** The fixed words a sign-in sentence is built from around the plan's name, each declared only where it appears. */
+const SIGN_IN_FRAGMENTS: readonly string[] = [
+  "Sign in as ",
+  "Sign in to ",
+  " on Claude",
+  "the Claude store ",
+  SIGN_IN_CLOSE,
+];
+
+/**
+ * The fixed words this card writes into its sign-in sentences, so the hand register never reads one of them as a
+ * registered plan's alias (`../hand/planSignIn.ts`): the `where` always, and the sign-in `what`'s own fixed words only
+ * when that `what` is a sign-in and carries them. Never built from the plan's address, alias or store, so a sentence
+ * that really names a plan by its alias is still refused.
+ *
+ * @param subject the faulted plan, whose `what` decides which fragments it holds
+ * @returns the fixed fragments, in no particular order
+ */
+function claudeAuthoredSignInText({ subject }: { subject: MonitorSubject }): readonly string[] {
+  const what = claudeWhat({ subject });
+  if (!isSignIn({ what })) {
+    return [CARD_WHERE];
+  }
+  return [CARD_WHERE, ...SIGN_IN_FRAGMENTS.filter((fragment) => what.includes(fragment))];
+}
+
 /** The half of the card's `unblocks` that says what doing nothing costs, kept whole. */
 const UNBLOCKS_CLOSE = ". Routing skips the plan, so its paid usage goes unspent until a probe finds it working";
 
@@ -177,6 +211,6 @@ export const CLAUDE_PLAN_UNUSABLE: MonitorDefinition = {
     "the plan register's unpaused Claude rows (a read that fails is the register card), the store's claude-plan-probes row (what `claude gauge`, `claude watch` or the pre-spawn routing gate last probed), and the hand register",
   unblocks: ({ subject }) => claudeUnblocks({ subject }),
   what: ({ subject }) => claudeWhat({ subject }),
-  where:
-    "Your own terminal for a sign-in, or this card on the Queue for a repair — the card clears when a probe reads the plan",
+  where: CARD_WHERE,
+  authoredSignInText: ({ subject }) => claudeAuthoredSignInText({ subject }),
 };

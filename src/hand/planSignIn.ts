@@ -10,7 +10,9 @@
  *
  * The residue, stated: an alias the register caches NO email for asks for nothing, since there is no address to
  * name; a plan sign-in that spells neither an alias nor `claude`/`codex` beside a plan or a login is not recognised;
- * and presence is the test — a text naming the right alias beside the wrong plan's address is not caught.
+ * presence is the test — a text naming the right alias beside the wrong plan's address is not caught; and a caller's
+ * authored fragments are trusted as declared — one claiming words it did not write into a sign-in sentence would
+ * hide a real naming among them, as would a naming spelled half in a fragment and half outside it.
  */
 import { type PlanRegisterPort, planRegisterPort } from "../plans/port.js";
 
@@ -89,29 +91,78 @@ function aliasPattern({ alias }: { alias: string }): RegExp {
 }
 
 /**
+ * What a declared fragment is cut down to: neither a word character nor a space nor a hyphen, so no alias matches
+ * into it, out of it, or across it (`aliasPattern`'s separators and bounds).
+ */
+const FRAGMENT_MASK = "\u0000";
+
+/**
+ * The sign-in sentences with each declared fragment cut out once, where it sits whole, so an alias is looked for only
+ * in what the caller did NOT author.
+ *
+ * Cut, never counted: two fragments side by side can spell an alias across their seam — "Sign in to " and "the Claude
+ * store " say `to-the` — which neither says alone, so a count per fragment misses it. A mark no alias crosses closes
+ * that seam, and every saying left standing is a word the caller did not declare. A fragment found in no sign-in
+ * sentence cuts nothing, so it can never hide a naming.
+ *
+ * @param sentences the text's sign-in sentences
+ * @param authored the fixed fragments the caller declared, each cut once
+ * @returns the sentences, each fragment replaced by the mark
+ */
+function withoutAuthored({
+  sentences,
+  authored,
+}: {
+  sentences: readonly string[];
+  authored: readonly string[];
+}): readonly string[] {
+  const cut = [...sentences];
+  for (const fragment of authored) {
+    const at = cut.findIndex((sentence) => fragment.length > 0 && sentence.includes(fragment));
+    if (at !== -1) {
+      cut[at] = cut[at]!.replace(fragment, FRAGMENT_MASK);
+    }
+  }
+  return cut;
+}
+
+/**
  * What a text asking the owner to sign into a plan is missing — the named plan's email, or which plan it is at all.
  *
  * Every alias named in a sentence that is itself a sign-in (`./decision.ts`'s `isSignIn`, or the split "sign … back
  * in"), whose row caches an email, must have that email somewhere in the text; the first one missing is the gap. A
  * text naming no alias but reading as a Claude or Codex plan sign-in must carry at least one registered address.
  *
+ * An alias may be an ordinary word (`card`, `terminal`), and a monitor's FIXED words around its data can say that word
+ * without naming any plan. So a caller passes the fixed fragments it wrote into the text's sign-in sentences as
+ * `authoredSignInText`, each is cut out of those sentences once, and an alias names a plan only when it is still said
+ * in what is left. Cut once per declaration, never the word everywhere: a fixed `where` saying `card` beside a `what`
+ * saying "Sign in to card" still names the `card` plan. Free-form text — a hand step, a handover question — passes
+ * none, since every word of it is the author's.
+ *
  * @param text the words the owner will read — a note's `what` and `where`, or a question's text
  * @param plans every registered plan's alias and cached address
+ * @param authoredSignInText the fixed fragments a monitor wrote into this text's sign-in sentences, never its data
  * @returns the gap, or `undefined` when the text names each plan by its address or asks no plan sign-in
  */
 export function planSignInGap({
   text,
   plans,
+  authoredSignInText,
 }: {
   text: string;
   plans: readonly PlanEmail[];
+  authoredSignInText: readonly string[];
 }): PlanSignInGap | undefined {
   const lowered = text.toLowerCase();
   const carries = ({ email }: { email: string }): boolean => lowered.includes(email.toLowerCase());
   const signIns = text
     .split(SENTENCE_BREAK)
     .filter((sentence) => isSignIn({ what: sentence }) || SPLIT_SIGN_IN.test(sentence));
-  const named = plans.filter((plan) => signIns.some((sentence) => aliasPattern({ alias: plan.alias }).test(sentence)));
+  const unauthored = withoutAuthored({ authored: authoredSignInText, sentences: signIns });
+  const named = plans.filter((plan) =>
+    unauthored.some((sentence) => aliasPattern({ alias: plan.alias }).test(sentence)),
+  );
   for (const plan of named) {
     if (plan.email !== undefined && !carries({ email: plan.email })) {
       return { alias: plan.alias, email: plan.email, kind: "alias-without-email" };

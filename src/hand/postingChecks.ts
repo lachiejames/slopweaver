@@ -73,8 +73,10 @@ function rowRefusal({
  * @param step the step about to be posted
  * @param rows what the register held when the lock was taken
  * @param unparsed the lines that read skipped
- * @param replacing the one open step this posting settles in the same append
+ * @param replacing the one open step this posting settles in the same append, absent when it settles none
  * @param plans every registered plan's alias and cached address, for a sign-in naming one
+ * @param authoredSignInText the fixed fragments a monitor wrote into this step's sign-in sentences; `[]` for a step
+ *   whose every word is its author's
  * @returns the first refusal, or ok when the posting may be written
  */
 export function postingOrRowRefusal({
@@ -83,18 +85,24 @@ export function postingOrRowRefusal({
   unparsed,
   replacing,
   plans,
+  authoredSignInText,
 }: {
   step: HandStep;
   rows: readonly HandRow[];
   unparsed: readonly HandStepError[];
-  replacing: string | undefined;
+  replacing?: string | undefined;
   plans: readonly PlanEmail[];
+  authoredSignInText: readonly string[];
 }): Result<void, HandStepError> {
   const form = postingRefusal({ step });
   if (form !== undefined) {
     return err(form);
   }
-  const gap = planSignInGap({ plans, text: [step.what, step.where].filter((part) => part !== undefined).join("\n") });
+  const gap = planSignInGap({
+    authoredSignInText,
+    plans,
+    text: [step.what, step.where].filter((part) => part !== undefined).join("\n"),
+  });
   if (gap !== undefined) {
     return err(HandStepErrors.invalidField({ field: "what", why: planSignInGapLine({ gap }) }));
   }

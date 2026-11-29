@@ -45,7 +45,8 @@ export function planSignInVerdict({
   command: string;
   env: Readonly<Record<string, string | undefined>>;
 }): PlanSignInVerdict {
-  const gap = planSignInGap({ plans, text: texts.join("\n") });
+  // A handover question is authored whole, so none of its words are a monitor's fixed template.
+  const gap = planSignInGap({ authoredSignInText: [], plans, text: texts.join("\n") });
   if (gap === undefined || env[PLAN_SIGN_IN_WITHOUT_EMAIL_HATCH] === "1") {
     return { kind: "ok" };
   }
