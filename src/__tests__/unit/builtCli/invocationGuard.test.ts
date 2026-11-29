@@ -4,77 +4,34 @@
  * where a test plays the rebuild a pull starts.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
-import { err, ok, type Result } from "#lib/result.js";
-import { CONSOLE_REBUILD_WAIT_MS, type RebuildWaitSeams } from "../../../builtCli/consoleRebuildWait.js";
-import {
-  guardInvocation as guardInvocationWith,
-  type InvocationGuard,
-  productionWaitSeams,
-  sourceFallbackLine,
-  WAITING_LINE,
-} from "../../../builtCli/invocationGuard.js";
+import { err } from "#lib/result.js";
+import { CONSOLE_REBUILD_WAIT_MS } from "../../../builtCli/consoleRebuildWait.js";
+import { sourceFallbackLine, waitingLine } from "../../../builtCli/invocationGuard.js";
 import { BUILT_TREE_VERBS } from "../../../builtCli/sourceFallbackPolicy.js";
-import { type SourceLaunch, type SourceLaunchError, SourceLaunchErrors } from "../../../builtCli/sourceRestart.js";
+import { type SourceLaunchError, SourceLaunchErrors } from "../../../builtCli/sourceRestart.js";
 import { scanSourceStamps } from "../../../builtCli/sourceScan.js";
 import { BUILD_MANIFEST_FILE } from "../../../builtCli/staleness.js";
-import { JUDGEMENT_NOTE } from "../../../hatch/render.js";
-import { gitInTemp } from "../../tempGitRepo.js";
+import {
+  builtCheckout,
+  guardInvocation,
+  launchable,
+  pull,
+  refusalOver,
+  removeCheckouts,
+  STALE_REFUSAL,
+  seamsFor,
+  stamp,
+  trackedTempDir,
+} from "./invocationGuardCheckout.js";
 
-const dirs: string[] = [];
+afterEach(removeCheckouts);
 
-/** An ordinary verb's argv — one no stale build is barred from handing to source. */
-const VERB_ARGV = ["node", "dist-cli/cli/index.js", "catalog"] as const;
-
-/** A checkout whose source can always run, recording every root it was asked about. */
-function launchable(): {
-  asked: string[];
-  sourceLaunch: (options: { root: string }) => Result<SourceLaunch, SourceLaunchError>;
-} {
-  const asked: string[] = [];
-  return {
-    asked,
-    sourceLaunch: ({ root }) => {
-      asked.push(root);
-      return ok({ root });
-    },
-  };
-}
-
-/** The guard's own options. */
-type GuardOptions = Parameters<typeof guardInvocationWith>[0];
-
-/** The guard from a built tree, with an ordinary verb and a checkout that can run its source, unless a case says otherwise. */
-function guardInvocation(
-  options: Omit<GuardOptions, "argv" | "fromSource" | "sourceLaunch"> &
-    Partial<Pick<GuardOptions, "argv" | "fromSource" | "sourceLaunch">>,
-): Promise<InvocationGuard> {
-  return guardInvocationWith({
-    argv: VERB_ARGV,
-    fromSource: false,
-    sourceLaunch: launchable().sourceLaunch,
-    ...options,
-  });
-}
-
-/** The exact four-line refusal the guard draws over one detail, every line spelled out. */
-function refusalOver({ detail }: { detail: string }): readonly string[] {
-  return [
-    `slopweaver <any verb> blocked because the built CLI in this checkout no longer describes the source beside it, so a verdict it gives is about code nobody is editing (${detail}).`,
-    "Legitimate exceptions may include reproducing a defect that only the older build shows, deliberately and knowing the source has moved; the source tree is mid-rebase and the built CLI is the only working copy of the verb being run.",
-    "To override use the designated escape hatch SLOPWEAVER_ALLOW_STALE_BUILD=1 slopweaver <any verb>.",
-    JUDGEMENT_NOTE,
-  ];
-}
-
-/** The exact four-line refusal the test checkout's one-byte edit draws. */
-const STALE_REFUSAL = refusalOver({
-  detail: "src/a.ts is 21 bytes, 20 at build time — rebuild with `slopweaver dev build`",
-});
+/** The line a console child with no caller bound announces: the whole cap, exactly as before the bound existed. */
+const CAP_WAITING_LINE = waitingLine({ waitMs: CONSOLE_REBUILD_WAIT_MS });
 
 /** The detail an unreadable manifest under `builtRoot` draws. */
 function unreadableDetail({ builtRoot }: { builtRoot: string }): string {
@@ -92,82 +49,6 @@ function hatchLines({ builtRoot, root }: { builtRoot: string; root: string }): r
     "slopweaver: [stale-build] override in force — src/a.ts is 21 bytes, 20 at build time.",
     `slopweaver:   this answer comes from ${builtRoot}, built at 1970-01-01T00:00:00.000Z, NOT from ${root}/src.`,
   ];
-}
-
-afterEach(() => {
-  while (dirs.length > 0) {
-    rmSync(dirs.pop()!, { force: true, recursive: true });
-  }
-});
-
-/** A throwaway checkout with one tracked source file and a manifest written from it, as `dev build` writes one. */
-function builtCheckout(): { root: string; builtRoot: string } {
-  const root = mkdtempSync(join(tmpdir(), "invocation-guard-"));
-  dirs.push(root);
-  mkdirSync(join(root, "src"), { recursive: true });
-  writeFileSync(join(root, "src/a.ts"), "export const a = 1;\n");
-  gitInTemp({ args: ["init", "-q"], cwd: root });
-  gitInTemp({ args: ["add", "-A"], cwd: root });
-  const builtRoot = join(root, "dist-cli");
-  mkdirSync(builtRoot, { recursive: true });
-  stamp({ builtRoot, root });
-  return { builtRoot, root };
-}
-
-/** Write the manifest from the source as it stands — what a finished rebuild leaves. */
-function stamp({ builtRoot, root }: { builtRoot: string; root: string }): void {
-  writeFileSync(
-    join(builtRoot, BUILD_MANIFEST_FILE),
-    JSON.stringify({ builtAtIso: new Date(0).toISOString(), root, stamps: scanSourceStamps({ root }) }),
-  );
-}
-
-/**
- * The real read and judgement over a fake clock. `onPause` runs at each pause, given its index — where a test
- * deletes the manifest or re-stamps it, as the emit would. Counts every pause so a test can tell a wait from none,
- * and logs every announced line and pause in order, so a test can pin that the announcement comes first.
- */
-function seamsFor({
-  builtRoot,
-  onAnnounce = () => undefined,
-  onPause,
-}: {
-  builtRoot: string;
-  onAnnounce?: () => void;
-  onPause: (index: number) => void;
-}): {
-  announce: (line: string) => void;
-  events: readonly string[];
-  seams: RebuildWaitSeams;
-  pauses: () => number;
-} {
-  let now = 0;
-  let count = 0;
-  const events: string[] = [];
-  return {
-    announce: (line) => {
-      events.push(line);
-      onAnnounce();
-    },
-    events,
-    pauses: () => count,
-    seams: {
-      ...productionWaitSeams({ builtRoot }),
-      nowMs: () => now,
-      pause: ({ ms }) => {
-        events.push(`pause ${String(count)}`);
-        onPause(count);
-        count += 1;
-        now += ms;
-        return Promise.resolve();
-      },
-    },
-  };
-}
-
-/** Move the source the way a pull does. */
-function pull({ root }: { root: string }): void {
-  writeFileSync(join(root, "src/a.ts"), "export const a = 11;\n");
 }
 
 describe("guardInvocation", () => {
@@ -368,8 +249,8 @@ describe("guardInvocation", () => {
         "slopweaver: [stale-build] a rebuild landed 250ms into this console read — restarting on the fresh build.",
       ],
     });
-    expect(events).toEqual([WAITING_LINE, "pause 0"]);
-    expect(WAITING_LINE).toBe(
+    expect(events).toEqual([CAP_WAITING_LINE, "pause 0"]);
+    expect(CAP_WAITING_LINE).toBe(
       "slopweaver: [stale-build] this build is stale; this console read waits up to 30s for a rebuild to land.",
     );
   });
@@ -402,7 +283,7 @@ describe("guardInvocation", () => {
         "slopweaver: [stale-build] a rebuild landed 750ms into this console read — restarting on the fresh build.",
       ],
     });
-    expect(events).toEqual([WAITING_LINE, "pause 0", "pause 1", "pause 2"]);
+    expect(events).toEqual([CAP_WAITING_LINE, "pause 0", "pause 1", "pause 2"]);
   });
 
   it("refuses a console child at the bound when no rebuild lands, naming the wait above the refusal", async () => {
@@ -430,8 +311,7 @@ describe("guardInvocation", () => {
   it("never takes a manifest naming another directory as fresh, even one that scans empty against empty stamps", async () => {
     const { builtRoot, root } = builtCheckout();
     pull({ root });
-    const elsewhere = mkdtempSync(join(tmpdir(), "invocation-guard-elsewhere-"));
-    dirs.push(elsewhere);
+    const elsewhere = trackedTempDir({ prefix: "invocation-guard-elsewhere-" });
     const { announce, seams, pauses } = seamsFor({
       builtRoot,
       onPause: (index) => {

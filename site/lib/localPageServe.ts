@@ -32,7 +32,8 @@
  * version it was served at to the viewer framing it (`./pageVersionReport.ts`), which compares against that.
  *
  * A page or file the store does not hold is a plain 404 naming the page-relative path. A store that could not say is a
- * 503 in fixed words, never a 404: nothing established that the page is not there.
+ * 503 in fixed words, never a 404: nothing established that the page is not there. A read that never reached the
+ * store because the console's built CLI was being rebuilt is a 503 in its own words, never the store's.
  */
 import { createHash } from "node:crypto";
 
@@ -49,6 +50,10 @@ export const PAGE_CSP =
 
 /** What a page shows when the store could not say whether it holds it. */
 export const STORE_UNREADABLE_BODY = "the store could not be read, so this page cannot be shown: is the store running?";
+
+/** What a page shows when its read never reached the store, because the console's built CLI was being rebuilt. */
+export const CLI_REBUILDING_BODY =
+  "the console's built CLI was being rebuilt, so this page could not be read yet: reload it in a moment";
 
 /** What the route asks the store, `fresh` to skip any answer it kept. */
 export type PresentationSource = (args: { slug: string; fresh: boolean }) => Promise<PresentationRead>;
@@ -139,8 +144,8 @@ function served({
  * @param pinned the version the viewer read for this page (`./pageVersion.ts`), named by its frame's `?v=`: the
  *   document is served off the kept answer while that answer is still this version, so a republish landing between
  *   the viewer's read and its frame's request never puts a version in the frame the viewer does not know it shows
- * @returns the file with its content type and a sandbox policy, a 404, a 503 when the store could not say, or a 502
- *   when it named a file it then did not return
+ * @returns the file with its content type and a sandbox policy, a 404, a 503 when the store could not say or the
+ *   console's built CLI was being rebuilt, or a 502 when it named a file it then did not return
  */
 export async function servePageFile({
   slug,
@@ -163,14 +168,22 @@ export async function servePageFile({
   const relativePath = wanted.segments.join("/");
   let fresh = relativePath === "index.html";
   if (fresh && pinned !== undefined) {
-    // Past its kept window, or a different version kept, the document is asked for fresh as before.
-    const kept = pageVersionOf({ read: await presentation({ fresh: false, slug }) });
+    // Past its kept window, or a different version kept, the document is asked for fresh as before. A rebuild that
+    // read met is said at once: asking again would spend a second wait and could blame the store for the first.
+    const keptRead = await presentation({ fresh: false, slug });
+    if (keptRead.kind === "cli-rebuilding") {
+      return plain({ body: CLI_REBUILDING_BODY, status: 503 });
+    }
+    const kept = pageVersionOf({ read: keptRead });
     fresh = kept.kind !== "version" || kept.version !== pinned;
   }
   for (;;) {
     const read = await presentation({ fresh, slug });
     if (read.kind === "store-unreadable") {
       return plain({ body: STORE_UNREADABLE_BODY, status: 503 });
+    }
+    if (read.kind === "cli-rebuilding") {
+      return plain({ body: CLI_REBUILDING_BODY, status: 503 });
     }
     const row = read.kind === "page" ? read.files.get(relativePath) : undefined;
     if (row === undefined) {

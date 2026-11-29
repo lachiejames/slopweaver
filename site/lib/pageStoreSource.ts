@@ -4,8 +4,9 @@
  *
  * **Kept, so one page open is one child.** A page open asks the store afresh for its document; every image, stylesheet
  * or script the page then loads reuses that answer, so a page with forty images costs one CLI start and one signing
- * request, never forty. An answer is kept until a minute before its addresses expire, and only a page's: an absence or
- * a store that could not say is asked again next time. A fresh ask takes an answer at most {@link FRESH_REUSE_MS} old.
+ * request, never forty. An answer is kept until a minute before its addresses expire, and only a page's: an absence,
+ * a store that could not say, or a CLI that was being rebuilt is asked again next time. A fresh ask takes an answer at
+ * most {@link FRESH_REUSE_MS} old.
  *
  * **Bounded, because the local gateway closes sockets past it.** MEASURED by
  * `src/__tests__/integration/publishedPageObjects.test.ts`: 300 addresses fetched 20 at a time each gave back its own

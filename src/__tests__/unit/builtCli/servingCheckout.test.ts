@@ -53,7 +53,7 @@ describe("ServingCheckoutErrors.staleBuiltCli", () => {
       evidence: "src/a.ts moved",
       message:
         "refusing to serve or walk the console from /dev/slopweaver/.claude/worktrees.noindex/seat: its built CLI is " +
-        "stale (src/a.ts moved), so every console page would wait 30s for a rebuild nothing here starts — run " +
+        "stale (src/a.ts moved), so every console page would wait out a rebuild nothing here starts — run " +
         "`slopweaver dev build` in that checkout",
     });
   });

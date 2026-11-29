@@ -157,6 +157,10 @@ export const DEV_TOOLING_SEAMS = {
   // The serving-checkout tests' fixture: one throwaway `mkdtempSync` git checkout per case, its one source file and
   // the `dist-cli` build manifest stamped from it, removed by the caller's `afterEach`. The class of `attachRunFixture.ts`.
   "src/__tests__/builtCheckoutFixture.ts": "dev-tooling",
+  // The two console-wait guard test files' checkout: one throwaway `mkdtempSync` git checkout per case, its source
+  // re-written as a pull would and its manifest re-stamped as a rebuild would, all removed by `removeCheckouts` in
+  // each file's `afterEach`. The class of `builtCheckoutFixture.ts` — it moved here when the guard's test file split.
+  "src/__tests__/unit/builtCli/invocationGuardCheckout.ts": "dev-tooling",
   // The description-review run tests' world: one throwaway `mkdtempSync` root per case holding a fixture git checkout,
   // a rules tree, a home, the body and comments files, all removed by the `cleanUp` the caller's `afterEach` runs.
   // Test support, the class of `builtCheckoutFixture.ts` — it moved here when `prDescriptionReviewRun.test.ts` split.

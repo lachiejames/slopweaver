@@ -64,11 +64,20 @@ checkout left its build stale until the post-merge `dev build` finished, every c
 window, and the root layout's `org show --json` refusing drew "Organisation required" over every console page
 until a reload. So a child the console launches carries `SLOPWEAVER_CONSOLE_CHILD=1` (`site/lib/launcherQuiet.ts`),
 and for it ALONE a valid manifest over a moved source is a rebuild in flight: `src/builtCli/invocationGuard.ts`
-prints `WAITING_LINE` to stderr before it waits, so a wait is never silent, then
-polls the manifest every 250 ms for up to 30 s, judges a text only when it changes, and once one judges fresh
+prints `waitingLine` to stderr before it waits, so a wait is never silent, then
+polls the manifest every 250 ms, judges a text only when it changes, and once one judges fresh
 **restarts the process in place** on the rebuilt entrypoint (`src/builtCli/restart.ts`, `process.execve`) —
-nothing is ever dispatched from the stale process. No fresh build in 30 s, and it refuses as before, one line
+nothing is ever dispatched from the stale process. No fresh build in the wait, and it refuses as before, one line
 longer. An unreadable manifest or a vanished checkout is never waited out, and an open hatch runs at once.
+
+**The wait fits inside the caller's own limit.** MEASURED: a page read is killed at 20 s while the wait ran 30 s,
+so a stale build read as an unreadable store. So `spawnVerb` hands each child its own timeout as
+`SLOPWEAVER_CONSOLE_CHILD_BOUND_MS`, and the child waits `consoleRebuildBoundMs`: that bound, less the time the
+process has already run and a 2 s reserve to refuse in, capped at 30 s (`src/builtCli/consoleRebuildWait.ts`). A
+child with no bound (a person running the verb) waits the full 30 s; a malformed one refuses at once; one with no
+time left refuses at once, naming the bound. When a child is still killed mid-wait, `site/lib/consoleRebuild.ts`
+reads its stderr, so the page says the CLI was being rebuilt (a 503 asking for a reload), never that the store
+could not say. A restart empties the bound, so the fresh process never waits again.
 
 **`supervisor tick open` waits as the PARENT, never in each child.** MEASURED: one tick lost 39 of
 its 50 serial readings to a landing's fast-forward of the main checkout, each child refusing `[stale-build]` in

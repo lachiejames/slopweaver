@@ -34,7 +34,8 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { WAITING_LINE } from "../../../builtCli/invocationGuard.js";
+import { CONSOLE_REBUILD_WAIT_MS } from "../../../builtCli/consoleRebuildWait.js";
+import { waitingLine } from "../../../builtCli/invocationGuard.js";
 import { BUILT_ENTRYPOINT } from "../../../builtCli/layout.js";
 import { BUILD_MANIFEST_FILE } from "../../../builtCli/staleness.js";
 import { JUDGEMENT_NOTE } from "../../../hatch/render.js";
@@ -160,6 +161,8 @@ describe("the built CLI's staleness guard", () => {
       cwd: repoRoot,
       env: { ...process.env, SLOPWEAVER_CONSOLE_CHILD: "1", SLOPWEAVER_HOME: home },
     });
+    // No caller bound in this environment, so the child waits the whole cap, as a seat setting the marker would.
+    const WAITING_LINE = waitingLine({ waitMs: CONSOLE_REBUILD_WAIT_MS });
     let text = "";
     let rebuilt = false;
     // The rebuild finishing, as the post-merge hook's `dev build` writes its manifest LAST — landed the moment the

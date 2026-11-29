@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import { FRAMED_LINK_SCRIPT } from "../../lib/framedLinks";
 import {
+  CLI_REBUILDING_BODY,
   PAGE_CSP,
   type PresentationSource,
   type SignedBodyFetch,
@@ -15,9 +16,11 @@ import {
   servePageFile,
 } from "../../lib/localPageServe";
 import { PLATFORM_SHELL_OPEN, SHELL_CLOSE, SHELL_OPEN } from "../../lib/localPageShell";
+import { type PresentationRead, presentationOf } from "../../lib/pagePresentation";
 import { keptPresentation } from "../../lib/pageStoreSource";
 import { pageVersionOf } from "../../lib/pageVersion";
 import { versionReportElement } from "../../lib/pageVersionReport";
+import type { SpawnOutcome } from "../../lib/spawnVerb";
 import { pageStoreFake } from "../pageStoreFake";
 
 const ALPHA = { "assets/style.css": "h1{}", "index.html": "<h1>alpha</h1>", "run.sh": "echo" };
@@ -118,6 +121,56 @@ describe("servePageFile", () => {
     const store = pageStoreFake({ pages: { alpha: ALPHA }, unreadable: true });
     const response = await servePageFile({ ...store, file: ["index.html"], slug: "alpha" });
     expect([response.status, await response.text()]).toEqual([503, STORE_UNREADABLE_BODY]);
+  });
+
+  // The defect: a page read killed while its child waited out a stale built CLI said the store was not running.
+  it("answers 503 naming the rebuild, never the store, for a read killed while the built CLI was rebuilt", async () => {
+    const killed: SpawnOutcome = {
+      err: "slopweaver: [stale-build] this build is stale; this console read waits up to 18s for a rebuild to land.\n",
+      exitCode: undefined,
+      notMeasured: "slopweaver page read <slug> --presentation --json did not answer within 20s",
+      ok: false,
+      out: "",
+      tookMs: 21_000,
+    };
+    let fetched = 0;
+    const response = await servePageFile({
+      fetchBody: () => {
+        fetched += 1;
+        return Promise.resolve(undefined);
+      },
+      file: ["index.html"],
+      presentation: () => Promise.resolve(presentationOf({ outcome: killed, slug: "alpha" })),
+      slug: "alpha",
+    });
+    expect([response.status, response.headers.get("cache-control"), await response.text(), fetched]).toEqual([
+      503,
+      "no-store",
+      CLI_REBUILDING_BODY,
+      0,
+    ]);
+    expect(CLI_REBUILDING_BODY).toBe(
+      "the console's built CLI was being rebuilt, so this page could not be read yet: reload it in a moment",
+    );
+  });
+
+  it("answers a pinned document's rebuild from its first read, never asking again to blame the store", async () => {
+    const asked: boolean[] = [];
+    const answers: PresentationRead[] = [
+      { kind: "cli-rebuilding", why: "killed waiting" },
+      { kind: "store-unreadable", why: "down" },
+    ];
+    const response = await servePageFile({
+      fetchBody: () => Promise.resolve(undefined),
+      file: ["index.html"],
+      pinned: "f".repeat(64),
+      presentation: ({ fresh }) => {
+        asked.push(fresh);
+        return Promise.resolve(answers[asked.length - 1]);
+      },
+      slug: "alpha",
+    });
+    expect([response.status, await response.text(), asked]).toEqual([503, CLI_REBUILDING_BODY, [false]]);
   });
 
   it("asks once more, fresh, when a kept address answers other bytes, then answers 502", async () => {

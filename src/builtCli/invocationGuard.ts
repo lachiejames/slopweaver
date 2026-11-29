@@ -12,7 +12,8 @@
  *    refusal. An unreadable manifest or a vanished checkout refuses as it stands.
  * 3. A process already running source (`runsFromSource`, `./guard.ts`) refuses as it stands, console child or not:
  *    it neither restarts on source nor waits to restart on a build, so no restart can loop.
- * 4. A console child waits that refusal out, exactly as before, and only a rebuild of THAT checkout ends the wait.
+ * 4. A console child waits that refusal out — for no longer than its caller's bound leaves it — and only a rebuild of
+ *    THAT checkout ends the wait. A bound it cannot read, or one with no time left, refuses at once.
  * 5. A verb that needs the built tree itself (`./sourceFallbackPolicy.ts`) refuses as it stands.
  * 6. Every other caller restarts on the checkout's source when that source can run there, and refuses as it stands
  *    when it cannot — the refusal's lines never change, so the remedy it names is the same either way.
@@ -23,7 +24,9 @@ import type { Result } from "#lib/result.js";
 import {
   CONSOLE_CHILD_ENV,
   CONSOLE_REBUILD_WAIT_MS,
+  consoleRebuildBoundMs,
   type RebuildWaitSeams,
+  readConsoleChildBound,
   waitForFreshBuild,
 } from "./consoleRebuildWait.js";
 import { guardBuiltTree, hatchIsOpen, STALE_BUILD_ENV } from "./guard.js";
@@ -33,10 +36,57 @@ import { scanSourceStamps } from "./sourceScan.js";
 import { BUILD_MANIFEST_FILE, parseBuildManifest, stalenessOf } from "./staleness.js";
 
 /**
- * The line a console child prints the moment it starts waiting, before the wait's first manifest read — so a rebuild
- * landing after it is one this wait sees, never one the first judgement already read as fresh.
+ * A wait in seconds as a line prints it: whole seconds stay whole, anything else to a tenth, rounded DOWN so a
+ * line never states more time than the wait really has.
+ *
+ * @param waitMs the wait in milliseconds
+ * @returns the seconds, without the unit
  */
-export const WAITING_LINE = `slopweaver: [stale-build] this build is stale; this console read waits up to ${String(CONSOLE_REBUILD_WAIT_MS / 1000)}s for a rebuild to land.`;
+function secondsOf({ waitMs }: { waitMs: number }): string {
+  return String(Math.floor(waitMs / 100) / 10);
+}
+
+/**
+ * The line a console child prints the moment it starts waiting, before the wait's first manifest read — so a rebuild
+ * landing after it is one this wait sees, never one the first judgement already read as fresh. The console reads it
+ * back to name a kill or a refusal as the rebuild it was (`site/lib/consoleRebuild.ts` restates its opening).
+ *
+ * @param waitMs the wait this child is allowed, inside its caller's bound
+ * @returns the line
+ */
+export function waitingLine({ waitMs }: { waitMs: number }): string {
+  return `slopweaver: [stale-build] this build is stale; this console read waits up to ${secondsOf({ waitMs })}s for a rebuild to land.`;
+}
+
+/**
+ * The line above the refusal when a console child's wait ran out with no fresh build.
+ *
+ * @param waitMs the wait this child was allowed
+ * @returns the line
+ */
+export function waitExpiredLine({ waitMs }: { waitMs: number }): string {
+  return `slopweaver: [stale-build] this console read waited ${secondsOf({ waitMs })}s for a rebuild, and no fresh build landed.`;
+}
+
+/**
+ * The line above the refusal when a console child's caller left it no time to wait at all.
+ *
+ * @param boundMs the caller's bound
+ * @returns the line
+ */
+export function noWaitLeftLine({ boundMs }: { boundMs: number }): string {
+  return `slopweaver: [stale-build] this console read had no time left inside its caller's ${secondsOf({ waitMs: boundMs })}s bound to wait for a rebuild.`;
+}
+
+/**
+ * The line a console child prints when a rebuild landed during its wait, just before it restarts on it.
+ *
+ * @param waitedMs how far into the wait the fresh build was judged
+ * @returns the line
+ */
+function rebuildLandedLine({ waitedMs }: { waitedMs: number }): string {
+  return `slopweaver: [stale-build] a rebuild landed ${String(waitedMs)}ms into this console read — restarting on the fresh build.`;
+}
 
 /**
  * The ONE line a source restart prints, to stderr, every time: which checkout, that its build is behind and why, that
@@ -79,14 +129,51 @@ export function pinnedToJudgedRoot({
 }
 
 /**
+ * How long a console child may wait for a rebuild, read from its caller's bound: the full cap when no bound was
+ * given, what is left of the bound when one was, and a refusal — the reason above the guard's own lines — when the
+ * bound is malformed or leaves nothing.
+ *
+ * @param env the process environment the bound is read from
+ * @param processElapsedMs how long this process has already run
+ * @param refusalLines the guard's own refusal lines, printed under the reason
+ * @returns the wait allowed, or the refusal's lines
+ */
+function consoleChildWait({
+  env,
+  processElapsedMs,
+  refusalLines,
+}: {
+  env: NodeJS.ProcessEnv;
+  processElapsedMs: number;
+  refusalLines: readonly string[];
+}):
+  { readonly kind: "wait"; readonly waitMs: number } | { readonly kind: "refuse"; readonly lines: readonly string[] } {
+  const bound = readConsoleChildBound({ env });
+  if (bound.isErr()) {
+    // A caller's bug: no wait at all, since nothing says how long the caller will let one run.
+    const reason = `slopweaver: [stale-build] ${bound.error.message}, so this console read does not wait.`;
+    return { kind: "refuse", lines: [reason, ...refusalLines] };
+  }
+  if (bound.value === null) {
+    return { kind: "wait", waitMs: CONSOLE_REBUILD_WAIT_MS };
+  }
+  const waitMs = consoleRebuildBoundMs({ boundMs: bound.value, elapsedMs: processElapsedMs });
+  if (waitMs === 0) {
+    return { kind: "refuse", lines: [noWaitLeftLine({ boundMs: bound.value }), ...refusalLines] };
+  }
+  return { kind: "wait", waitMs };
+}
+
+/**
  * Judge one invocation: run a fresh build, restart a stale one on its checkout's source, wait out a rebuild in flight
  * when, and only when, a console child met one, or refuse.
  *
- * @param announce prints {@link WAITING_LINE} BEFORE a console child waits, so a wait of up to 30s is never silent
- *   and a watcher can tell a wait from a hang
+ * @param announce prints {@link waitingLine} BEFORE a console child waits, so a wait is never silent and a watcher
+ *   can tell a wait from a hang
  * @param argv the canonical process argv, whose noun and verb say whether the verb needs the built tree itself
  * @param builtRoot the built tree's own directory, absolute
- * @param env the process environment — the hatch and the console marker are both read from it
+ * @param env the process environment — the hatch, the console marker and the caller's bound are all read from it
+ * @param processElapsedMs how long this process has already run, spent from the caller's bound before any wait
  * @param fromSource whether THIS process already runs TypeScript source (`runsFromSource`, `./guard.ts`); a source run never
  *   restarts on source again nor waits to restart on a build, whatever manifest sits where it looks, so no restart
  *   can loop
@@ -101,6 +188,7 @@ export async function guardInvocation({
   builtRoot,
   env,
   fromSource,
+  processElapsedMs,
   sourceLaunch,
   waitSeams,
 }: {
@@ -109,6 +197,7 @@ export async function guardInvocation({
   builtRoot: string;
   env: NodeJS.ProcessEnv;
   fromSource: boolean;
+  processElapsedMs: number;
   sourceLaunch: (options: { root: string }) => Result<SourceLaunch, SourceLaunchError>;
   waitSeams: RebuildWaitSeams;
 }): Promise<InvocationGuard> {
@@ -136,24 +225,22 @@ export async function guardInvocation({
       source: launch.value,
     };
   }
-  const judgedText = stale.manifestText;
-  announce(WAITING_LINE);
-  const waited = await waitForFreshBuild({ judgedText, seams: pinnedToJudgedRoot({ judgedText, seams: waitSeams }) });
-  if (waited.kind === "fresh") {
-    return {
-      disposition: "restart",
-      lines: [
-        `slopweaver: [stale-build] a rebuild landed ${String(waited.waitedMs)}ms into this console read — restarting on the fresh build.`,
-      ],
-    };
+  const allowed = consoleChildWait({ env, processElapsedMs, refusalLines: outcome.lines });
+  if (allowed.kind === "refuse") {
+    return { disposition: "refuse", lines: allowed.lines };
   }
-  return {
-    disposition: "refuse",
-    lines: [
-      `slopweaver: [stale-build] this console read waited ${String(CONSOLE_REBUILD_WAIT_MS / 1000)}s for a rebuild, and no fresh build landed.`,
-      ...outcome.lines,
-    ],
-  };
+  const { waitMs } = allowed;
+  const judgedText = stale.manifestText;
+  announce(waitingLine({ waitMs }));
+  const waited = await waitForFreshBuild({
+    judgedText,
+    seams: pinnedToJudgedRoot({ judgedText, seams: waitSeams }),
+    waitMs,
+  });
+  if (waited.kind === "fresh") {
+    return { disposition: "restart", lines: [rebuildLandedLine({ waitedMs: waited.waitedMs })] };
+  }
+  return { disposition: "refuse", lines: [waitExpiredLine({ waitMs }), ...outcome.lines] };
 }
 
 /**
@@ -191,7 +278,7 @@ export function productionWaitSeams({ builtRoot }: { builtRoot: string }): Rebui
   const manifestPath = join(builtRoot, BUILD_MANIFEST_FILE);
   return {
     isFresh: manifestIsFresh,
-    // Monotonic, so a wall-clock correction mid-wait can neither stretch nor cut the 30s bound.
+    // Monotonic, so a wall-clock correction mid-wait can neither stretch nor cut the wait.
     nowMs: () => performance.now(),
     pause: ({ ms }) =>
       new Promise<void>((resolve) => {

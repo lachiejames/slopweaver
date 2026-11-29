@@ -71,6 +71,13 @@ describe("pageVersionOf", () => {
       why: "the published-page store did not connect: connect ECONNREFUSED",
     });
   });
+
+  it("carries why when the read never reached the store because the built CLI was being rebuilt", () => {
+    expect(pageVersionOf({ read: { kind: "cli-rebuilding", why: "killed waiting" } })).toEqual({
+      kind: "unknown",
+      why: "killed waiting",
+    });
+  });
 });
 
 const A = "a".repeat(64);

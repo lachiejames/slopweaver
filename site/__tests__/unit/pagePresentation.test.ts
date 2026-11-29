@@ -112,4 +112,48 @@ describe("presentationOf", () => {
       why: "slopweaver page read <slug> --presentation --json did not finish",
     });
   });
+
+  // The defect: a read whose child was killed, or refused, while waiting out a stale built CLI blamed the store.
+  it("reads a child killed or refused while the built CLI was rebuilt as that, carrying the spawn's reason", () => {
+    const waiting =
+      "slopweaver: [stale-build] this build is stale; this console read waits up to 18s for a rebuild to land.";
+    const expired = "slopweaver: [stale-build] this console read waited 18s for a rebuild, and no fresh build landed.";
+    const killed: SpawnOutcome = {
+      err: `${waiting}\n`,
+      exitCode: undefined,
+      notMeasured: "killed waiting",
+      ok: false,
+      out: "",
+      tookMs: 21_000,
+    };
+    const refused: SpawnOutcome = {
+      err: `${waiting}\n${expired}\nslopweaver <any verb> blocked because …\n`,
+      exitCode: 1,
+      notMeasured: "refused after the wait",
+      ok: false,
+      out: "",
+      tookMs: 18_100,
+    };
+    expect([killed, refused].map((outcome) => presentationOf({ outcome, slug: "alpha" }))).toEqual([
+      { kind: "cli-rebuilding", why: "killed waiting" },
+      { kind: "cli-rebuilding", why: "refused after the wait" },
+    ]);
+  });
+
+  it("blames the store, not the rebuild, once a rebuild landed and the fresh verb then failed", () => {
+    const landed: SpawnOutcome = {
+      err:
+        "slopweaver: [stale-build] this build is stale; this console read waits up to 18s for a rebuild to land.\n" +
+        "slopweaver: [stale-build] a rebuild landed 9000ms into this console read — restarting on the fresh build.\n",
+      exitCode: undefined,
+      notMeasured: "timed out",
+      ok: false,
+      out: "",
+      tookMs: 21_000,
+    };
+    expect(presentationOf({ outcome: landed, slug: "alpha" })).toEqual({
+      kind: "store-unreadable",
+      why: "slopweaver page read <slug> --presentation --json did not finish",
+    });
+  });
 });
