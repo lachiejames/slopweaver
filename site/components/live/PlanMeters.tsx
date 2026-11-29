@@ -250,6 +250,11 @@ function HostPlans({
       </summary>
       <div className="grid gap-[0.45rem] pt-[0.35rem] pb-[0.2rem] pl-[1.1rem]">
         {usage.plans.kind === "reading" && <ReadingIndicator label={`Reading the ${usage.name} plans`} />}
+        {usage.plans.kind === "not-recorded" && (
+          <p className="m-0 text-muted-foreground">
+            the {usage.name} plans are {usage.plans.words}
+          </p>
+        )}
         {usage.plans.kind === "unread" && (
           <StaleMark
             facts={[{ subject: `the ${usage.name} plans`, why: usage.plans.why }]}

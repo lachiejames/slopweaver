@@ -8,10 +8,10 @@
  * (`openingRefresh.ts`), where its three bounds are stated.
  *
  * What is the Fleet page's own is the projection: both readings are aged from the ledger reading's own
- * `observedAtIso`, the instant the verb read the machine, and a seat reading the ledger holds as NOT recorded names
+ * `observedAtIso`, the instant the verb read the machine, and a reading the ledger holds as NOT recorded names
  * no reading at all, so opening the page asks over none. Pure.
  */
-import { isReadingNotRecorded, type Reading, type RecordedReading } from "../components/live/reading";
+import { isReadingNotRecorded, type RecordedReading } from "../components/live/reading";
 import type { Seats } from "../components/live/readNow";
 import type { LiveState } from "./liveState";
 import { type OpeningRefreshPlan, openingRefreshPlan } from "./openingRefresh";
@@ -67,7 +67,7 @@ export function burnOpeningRefreshPlan({
   settled,
   nowMs,
 }: {
-  state: LiveState<Reading<FleetBurn>>;
+  state: LiveState<RecordedReading<FleetBurn>>;
   asked: Readonly<Partial<Record<string, number>>>;
   settled: boolean;
   nowMs: number;
@@ -75,7 +75,13 @@ export function burnOpeningRefreshPlan({
   return openingRefreshPlan({
     asked,
     nowMs,
-    readingOf: (reading) => ({ observedAtIso: reading.observedAtIso, readingId: reading.readingId }),
+    // The same rule as the seats: a burn never recorded names no reading, so the page asks over none.
+    readingOf: (reading) => {
+      if (isReadingNotRecorded(reading)) {
+        return undefined;
+      }
+      return { observedAtIso: reading.observedAtIso, readingId: reading.readingId };
+    },
     settled,
     state,
   });

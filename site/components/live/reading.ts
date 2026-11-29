@@ -5,6 +5,7 @@
  * can never disagree about a shape.
  */
 import { isBag, str } from "../../lib/bag";
+import type { LiveState } from "../../lib/liveState";
 
 /** One recorded reading of a verb, with who took it and when it was true. */
 export interface Reading<T> {
@@ -78,6 +79,43 @@ export function isReadingNotRecorded<T>(reading: RecordedReading<T>): reading is
 }
 
 /**
+ * Whether a value a generic frame holds is exactly the not-recorded answer, for a frame such as a tile that cannot
+ * know its reading's type. Narrow on purpose: the two keys {@link ReadingNotRecorded} carries and no others, so no
+ * document that happens to say `kind: "not-recorded"` passes for an absent reading.
+ *
+ * @param value whatever the frame's ready state holds
+ * @returns true only for the not-recorded answer
+ */
+export function isNotRecordedValue(value: unknown): value is ReadingNotRecorded {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const keys = Object.keys(value);
+  return (
+    keys.length === 2 &&
+    "kind" in value &&
+    value.kind === "not-recorded" &&
+    "why" in value &&
+    typeof value.why === "string"
+  );
+}
+
+/**
+ * The readings a frame may take an age from: every source but one whose producer has recorded nothing, since an
+ * answer that there is no reading has no instant of its own and its route stamp would read as a fresh one.
+ *
+ * @param sources the channels a frame's figures are drawn from, each with what it is
+ * @returns those that hold an age
+ */
+export function agedSourcesOf<S extends { readonly state: LiveState<unknown> }>({
+  sources,
+}: {
+  sources: readonly S[];
+}): readonly S[] {
+  return sources.filter((source) => !(source.state.phase === "ready" && isNotRecordedValue(source.state.value)));
+}
+
+/**
  * Read a `reading last` payload whose row declares `NO_READING` as its expected-empty exit: the runner's envelope for
  * that code as {@link ReadingNotRecorded}, anything else through {@link readingOf}.
  *
@@ -92,14 +130,73 @@ export function readingOrNotRecordedOf<T>({
   payload: unknown;
   read: (document: unknown) => T | undefined;
 }): RecordedReading<T> | undefined {
-  if (isBag(payload) && payload["kind"] === "expected-empty") {
-    const why = payload["why"];
-    // Exactly the runner's three keys: the envelope travels in-band, so anything beyond them is the verb's own stdout.
-    const onlyEnvelopeKeys = Object.keys(payload).every((key) => ENVELOPE_KEYS.has(key));
-    if (payload["code"] !== NO_READING || typeof why !== "string" || !onlyEnvelopeKeys) {
-      return undefined;
-    }
-    return { kind: "not-recorded", why };
+  const envelope = notRecordedEnvelopeOf({ payload });
+  if (envelope !== "not-an-envelope") {
+    return envelope;
   }
   return readingOf({ payload, read });
+}
+
+/**
+ * The runner's expected-empty envelope for {@link NO_READING}, read: the not-recorded answer, `undefined` for an envelope
+ * that is not exactly that one, or `"not-an-envelope"` for a payload that is the verb's own document.
+ *
+ * @returns the answer, the refusal, or the word that the payload is a document
+ */
+function notRecordedEnvelopeOf({ payload }: { payload: unknown }): ReadingNotRecorded | undefined | "not-an-envelope" {
+  if (!isBag(payload) || payload["kind"] !== "expected-empty") {
+    return "not-an-envelope";
+  }
+  const why = payload["why"];
+  // Exactly the runner's three keys: the envelope travels in-band, so anything beyond them is the verb's own stdout.
+  const onlyEnvelopeKeys = Object.keys(payload).every((key) => ENVELOPE_KEYS.has(key));
+  if (payload["code"] !== NO_READING || typeof why !== "string" || !onlyEnvelopeKeys) {
+    return undefined;
+  }
+  return { kind: "not-recorded", why };
+}
+
+/**
+ * A whole-envelope reader, such as `readWakeReading`, lifted to take the not-recorded answer too: the runner's
+ * {@link NO_READING} envelope reads as {@link ReadingNotRecorded}, and every other payload goes to `read` unchanged.
+ * Built once at module scope, so a page's channel keeps one reader across renders.
+ *
+ * @param read the reader for a recorded reading's envelope
+ * @returns the lifted reader
+ */
+export function recordedReaderOf<T>({
+  read,
+}: {
+  read: (payload: unknown) => Reading<T> | undefined;
+}): (payload: unknown) => RecordedReading<T> | undefined {
+  return (payload) => {
+    const envelope = notRecordedEnvelopeOf({ payload });
+    if (envelope !== "not-an-envelope") {
+      return envelope;
+    }
+    return read(payload);
+  };
+}
+
+/**
+ * A channel's recorded reading, for a judgement that joins its value to others and says the gap itself: `undefined`
+ * while it loads, when it failed with nothing kept, and when the producer has recorded nothing yet.
+ *
+ * @returns the reading, or `undefined`
+ */
+export function recordedValueOf<T>({ state }: { state: LiveState<RecordedReading<T>> }): Reading<T> | undefined {
+  if (state.phase !== "ready" || isReadingNotRecorded(state.value)) {
+    return undefined;
+  }
+  return state.value;
+}
+
+/**
+ * Whether a channel holds the answer that its producer has recorded nothing yet — drawn as an empty state with who
+ * records it, never as a failed read. One kept over a failed re-read still holds it; its stale mark says the rest.
+ *
+ * @returns true for the not-recorded answer
+ */
+export function holdsNotRecorded<T>({ state }: { state: LiveState<RecordedReading<T>> }): boolean {
+  return state.phase === "ready" && isReadingNotRecorded(state.value);
 }

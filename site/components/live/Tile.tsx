@@ -8,6 +8,7 @@ import { cn } from "../../lib/utils";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { ReadMark, ReadStandIn } from "./LiveMarks";
 import { ReadingAge } from "./ReadingAge";
+import { agedSourcesOf, isNotRecordedValue } from "./reading";
 import type { LiveState } from "./useLive";
 
 /**
@@ -44,7 +45,9 @@ export const TILE_LIST = "m-0 list-disc pl-[1.1rem] text-[0.74rem] leading-[1.5]
  *
  * The age keeps counting while the page stays open ({@link ReadingAge}), so a read-once tile ages in front of the owner
  * rather than reading `just now` until something re-renders it. A tile whose figures also stand on another reading
- * ages the OLDER of the two (`../../lib/readingAge.ts`), and its hover names which one that is.
+ * ages the OLDER of the two (`../../lib/readingAge.ts`), and its hover names which one that is. A source whose
+ * producer recorded nothing has no instant, so it takes no part in that choice; a tile that is itself such an answer
+ * draws no stamp at all, since its body already says the reading is not recorded yet ({@link agedSourcesOf}).
  *
  * @param subject what the tile reads, for the mark's hover
  * @param alsoFrom the other channels the tile's figures are drawn from, each with what it is
@@ -60,7 +63,7 @@ function Stamp<T>({
   alsoFrom: readonly { readonly state: LiveState<unknown>; readonly subject: string }[];
 }): ReactElement {
   const aged = oldestReadingOf({
-    others: alsoFrom,
+    others: agedSourcesOf({ sources: alsoFrom }),
     primary: { observedAtIso: state.observedAtIso, stampedByRoute: state.stampedByRoute, subject },
   });
   const mark = <ReadMark state={state} subject={subject} />;
@@ -181,7 +184,9 @@ export function Tile<T>({
           <h3 className="m-0 text-[0.95rem] leading-[1.5] font-bold tracking-[-0.01em]">{heading}</h3>
         </CardTitle>
         <CardAction className="row-span-1 self-baseline text-right text-[0.72rem] text-muted-foreground">
-          {state.phase === "ready" && <Stamp state={state} subject={title} alsoFrom={alsoFrom} />}
+          {state.phase === "ready" && !isNotRecordedValue(state.value) && (
+            <Stamp state={state} subject={title} alsoFrom={alsoFrom} />
+          )}
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 px-0 [&>p]:m-0">

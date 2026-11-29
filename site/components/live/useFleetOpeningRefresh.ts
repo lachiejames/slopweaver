@@ -12,7 +12,7 @@
 import { burnOpeningRefreshPlan, seatsOpeningRefreshPlan } from "../../lib/fleetOpeningRefresh";
 import type { FleetBurn } from "../../lib/planMeters";
 import { useOpeningRefresh } from "../console/useOpeningRefresh";
-import type { Reading, RecordedReading } from "./reading";
+import type { RecordedReading } from "./reading";
 import type { Seats } from "./readNow";
 import type { LiveState } from "./useLive";
 
@@ -28,7 +28,7 @@ export function useFleetOpeningRefresh({
   burn,
 }: {
   seats: LiveState<RecordedReading<Seats>>;
-  burn: LiveState<Reading<FleetBurn>>;
+  burn: LiveState<RecordedReading<FleetBurn>>;
 }): void {
   useOpeningRefresh({
     planOf: seatsOpeningRefreshPlan,

@@ -70,11 +70,13 @@ export interface FleetBurn {
 }
 
 /**
- * A reading the block is drawn from, as its channel stands: in flight, failed with the route's reason, or in hand.
+ * A reading the block is drawn from, as its channel stands: in flight, failed with the route's reason, never recorded
+ * by its producer (an answer, drawn in words rather than as a failed read), or in hand.
  */
 export type UsageRead<T> =
   | { readonly phase: "loading" }
   | { readonly phase: "not-measured"; readonly why: string }
+  | { readonly phase: "not-recorded" }
   | { readonly phase: "ready"; readonly value: T };
 
 /**
@@ -113,6 +115,7 @@ export interface HostUsage {
   readonly plans:
     | { readonly kind: "read"; readonly rows: readonly PlanRow[] }
     | { readonly kind: "reading" }
+    | { readonly kind: "not-recorded"; readonly words: string }
     | { readonly kind: "unread"; readonly why: string };
 }
 
@@ -206,6 +209,12 @@ const BURN_SUBJECT = "the fleet burn reading";
 /** The words beside a burn figure's staleness mark. */
 const BURN_NOT_READ = "burn not read";
 
+/** A burn figure's words when `fleet burn` has never been recorded: the page's opening refresh records the first. */
+const BURN_NOT_RECORDED = "burn not recorded yet";
+
+/** What the plans read when the supervisor tick has never recorded a `machine capacity` reading. */
+const PLANS_NOT_RECORDED = "not recorded yet, and the supervisor tick records the plans' ceilings";
+
 /** The words beside Codex's session count's staleness mark, which comes off the same reading. */
 const SESSIONS_NOT_READ = "sessions not read";
 
@@ -226,6 +235,9 @@ function burnOf({ host, burn }: { host: "claude" | "codex"; burn: UsageRead<Flee
       burn: { kind: "unread", shortWords: BURN_NOT_READ, subject: BURN_SUBJECT, why: burn.why },
       burnProblems: [],
     };
+  }
+  if (burn.phase === "not-recorded") {
+    return { burn: words({ text: BURN_NOT_RECORDED }), burnProblems: [] };
   }
   const own = burn.value[host];
   if (own.kind === "unavailable") {
@@ -262,6 +274,9 @@ function codexSessionsOf({ burn }: { burn: UsageRead<FleetBurn> }): HostFigure {
   }
   if (burn.phase === "not-measured") {
     return { kind: "unread", shortWords: SESSIONS_NOT_READ, subject: BURN_SUBJECT, why: burn.why };
+  }
+  if (burn.phase === "not-recorded") {
+    return words({ text: "sessions not recorded yet" });
   }
   const codex = burn.value.codex;
   if (codex.kind === "unavailable") {
@@ -347,6 +362,9 @@ export function fleetUsageOf({
     if (plans.phase === "loading") {
       average = { average: { kind: "reading", subject }, remainingPercent: undefined };
       listed = { kind: "reading" };
+    } else if (plans.phase === "not-recorded") {
+      average = { average: words({ text: PLANS_NOT_RECORDED }), remainingPercent: undefined };
+      listed = { kind: "not-recorded", words: PLANS_NOT_RECORDED };
     } else if (unreadWhy === undefined) {
       average = averageOf({ host, name, plans: own });
       listed = { kind: "read", rows: own.map((plan) => planRowOf({ nowMs, plan })) };

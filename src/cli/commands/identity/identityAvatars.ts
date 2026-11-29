@@ -10,13 +10,16 @@
 import { avatarRoster } from "../../../corpus/members/avatars.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { IDENTITY_SOURCES, type IdentitySource } from "../../../silver/identity.js";
-import { EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
+import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { parseFlags } from "../../parseFlags.js";
 import { homeFor, type IdentityDeps, strFlag, verbTail } from "./identityShared.js";
 
 /** Hand-copied into `src/cli/manifests/identity.ts`; `manifestUsagePairs.test.ts` keeps the two equal. */
 export const IDENTITY_AVATARS_USAGE =
   "usage: slopweaver identity avatars [--source github|slack|linear|notion] [--ids <id,id>] [--home <dir>] [--json]";
+
+/** The refusal code this verb exits 3 with: no member on the install carries a picture. */
+const NO_AVATARS = "NO_AVATARS";
 
 /** The flag spec `identity avatars` parses. */
 const AVATARS_FLAGS = { boolean: ["json"], string: ["home", "ids", "source"] } as const;
@@ -86,7 +89,8 @@ function sourceOf({ value }: { value: string }): IdentitySource | undefined {
  *
  * @param argv the full process argv
  * @param deps the effectful seams
- * @returns the process exit code — `EXIT_EXPECTED_EMPTY` when no member carries a picture
+ * @returns the process exit code — `EXIT_EXPECTED_EMPTY`, saying {@link NO_AVATARS} on stderr, when every members file
+ * read and no member carries a picture; `EXIT_ERROR` when none does but a members file could not be read
  */
 export function runIdentityAvatarsWithDeps({ argv, deps }: { argv: readonly string[]; deps: IdentityDeps }): number {
   const rest = verbTail({ argv, verb: "avatars" });
@@ -121,5 +125,19 @@ export function runIdentityAvatarsWithDeps({ argv, deps }: { argv: readonly stri
       deps.logger.out({ line: `${person.source} ${person.nativeId} ${person.avatarUrl}` });
     });
   }
-  return people.length > 0 ? EXIT_OK : EXIT_EXPECTED_EMPTY;
+  if (people.length > 0) {
+    return EXIT_OK;
+  }
+  // An empty roster beside a members file that could not be read is not known to be empty: the pictures may be in
+  // the file that failed. That is a failed read, never the NO_AVATARS answer the console takes as "no pictures".
+  if (members.warnings.length > 0) {
+    deps.logger.error({
+      msg: `identity avatars: no member read carries a picture, but ${String(members.warnings.length)} members file(s) could not be read, so the roster is not known to be empty: ${members.warnings.join("; ")}`,
+    });
+    return EXIT_ERROR;
+  }
+  // The code the console's allowlist row declares for this exit (`site/lib/liveVerbs.ts`, slug `avatars`), said by the
+  // verb itself so the row and the verb's own words cannot name two different answers.
+  deps.logger.error({ msg: `identity avatars: ${NO_AVATARS} — no member on this install carries a picture` });
+  return EXIT_EXPECTED_EMPTY;
 }

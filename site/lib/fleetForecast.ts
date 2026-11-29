@@ -45,10 +45,14 @@ const HOUR_MS = 3_600_000;
 /** Which way the last day ran against the window's daily average. */
 export type ForecastTrend = "up" | "flat" | "down";
 
-/** The reconcile reading as the forecast receives it — still loading, not measured, or read. */
+/**
+ * The reconcile reading as the forecast receives it — still loading, not measured, never recorded by the supervisor
+ * tick (an answer, not a failed read), or read.
+ */
 export type ForecastReconcile =
   | { readonly kind: "loading" }
   | { readonly kind: "not-measured"; readonly why: string }
+  | { readonly kind: "not-recorded" }
   | { readonly kind: "ready"; readonly value: OrderReconcile };
 
 /** The measured pace, or the absence of one said as such — never a zero rate standing in for no measurement. */
@@ -91,6 +95,7 @@ export type ForecastOrder =
     }
   | { readonly kind: "loading" }
   | { readonly kind: "unavailable"; readonly why: string }
+  | { readonly kind: "not-recorded" }
   | { readonly kind: "no-pace" };
 
 /** A row parked on the owner, which the fleet cannot move until they answer. */
@@ -190,6 +195,9 @@ function orderOf({
   }
   if (reconcile.kind === "not-measured") {
     return { kind: "unavailable", why: reconcile.why };
+  }
+  if (reconcile.kind === "not-recorded") {
+    return { kind: "not-recorded" };
   }
   const order = openOrderOf({ reconcile: reconcile.value });
   if (order.kind === "unavailable") {

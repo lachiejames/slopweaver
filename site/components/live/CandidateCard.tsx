@@ -15,8 +15,8 @@ import { type ReactElement, useState } from "react";
 import { cn } from "../../lib/utils";
 import {
   answeredLine,
+  candidateEvidenceLine,
   candidateHeading,
-  candidatePeriod,
   type DefinitionChoice,
   definePress,
   standingChoice,
@@ -32,8 +32,12 @@ import {
 import { shortDate } from "../../lib/workstreamTiles";
 import { BUTTON, BUTTON_PRIMARY, CHIP } from "../console/controls";
 import { Outcome } from "../console/press";
+import { useNow } from "../console/QueueSections";
 import { CandidateAnswers, FIELD, Line, SMALL } from "./CandidateAnswers";
 import { useCandidatePress } from "./candidatePress";
+
+/** How often a card re-tells its evidence's age: a day-dated age moves slowly, so a minute never lags its scale. */
+const AGE_TICK_MS = 60_000;
 
 /** The words whose press may add or change a register tile, so the tiles below are re-read after one. */
 const MOVES_TILES: ReadonlySet<PressReaction> = new Set<PressReaction>(["yes", "done"]);
@@ -211,17 +215,21 @@ function Words({
 }
 
 /**
- * The card's head: number, heading, how much evidence over what period, and where it stands.
+ * The card's head: number, heading, how much evidence over what period, how old its newest evidence is, and where it
+ * stands. The age keeps counting, so a mine left unrun shows its proposals ageing rather than reading as current.
  *
  * @returns the summary line
  */
 function Head({ candidate }: { candidate: CandidateRowView }): ReactElement {
+  const nowMs = useNow({ everyMs: AGE_TICK_MS });
   return (
     <summary className="cursor-pointer text-[0.92rem]">
       <span className="text-muted-foreground tabular-nums">#{candidate.n}</span>{" "}
       <span className="font-[650]">{candidateHeading({ candidate })}</span>{" "}
       <span className={SMALL}>
-        {candidatePeriod({ candidate })} · {candidate.evidenceCount} messages
+        <span title={`the newest quote behind this card is dated ${candidate.last}`}>
+          {candidateEvidenceLine({ candidate, nowMs })}
+        </span>
       </span>{" "}
       {candidate.registerId === null ? null : (
         <span className={CHIP} data-tone="hot" title={candidate.registerId}>

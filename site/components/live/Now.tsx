@@ -10,7 +10,7 @@ import { openOrderOf } from "../../lib/fleetViews";
 import { nowSeatsOf } from "../../lib/nowSeats";
 import { provenNowOf } from "../../lib/pageEmpty";
 import { parkedWaitsOf } from "../../lib/parkedWaits";
-import { fleetUsageOf, type UsageRead } from "../../lib/planMeters";
+import { fleetUsageOf } from "../../lib/planMeters";
 import { raiseHeldOf } from "../../lib/planUsageLimit";
 import { quotesBySlug } from "../../lib/steerStanding";
 import { unreadReadingsOf } from "../../lib/unreadReadings";
@@ -26,14 +26,22 @@ import { BoardGap } from "./NowBoardGap";
 import { NowLiveMachine } from "./NowLiveMachine";
 import { type ParkedBandState, StateBand } from "./NowStateBand";
 import { type Board, readBoard } from "./read";
-import { readFleetBurnReading } from "./readFleetBurn";
 import { readFleetHistory } from "./readFleetHistory";
-import { type FleetWhy, readFleetWhyReading, readSeatCeilingReading, whyOfTick } from "./readGlance";
+import { type FleetWhy, whyOfTick } from "./readGlance";
 import type { BoardRowQuote } from "./readHisWords";
-import { isReadingNotRecorded, type Reading, type RecordedReading } from "./reading";
-import { readCapacityReading, readSeatsReading, type Seats } from "./readNow";
-import { readWakeReading, type WakeCiReading } from "./readWakeReading";
-import { type Reconcile, readReconcileReading } from "./readWorkstreams";
+import { isReadingNotRecorded, type RecordedReading, recordedValueOf } from "./reading";
+import { readSeatsReading, type Seats } from "./readNow";
+import type { WakeCiReading } from "./readWakeReading";
+import type { Reconcile } from "./readWorkstreams";
+import {
+  readRecordedBurn,
+  readRecordedCapacity,
+  readRecordedCeiling,
+  readRecordedReconcile,
+  readRecordedWake,
+  readRecordedWhy,
+  usageReadOf,
+} from "./recordedReaders";
 import { TILE_LIST, TILES, Tile } from "./Tile";
 import { useFleetOpeningRefresh } from "./useFleetOpeningRefresh";
 import { type LiveState, readyValueOf, useLive } from "./useLive";
@@ -63,23 +71,6 @@ const HISTORY_POLL_MS = 300_000;
 type Words = ReadonlyMap<string, BoardRowQuote>;
 
 /**
- * A channel as the usage block reads it: in flight, failed with the route's reason, or the part of its value the
- * block draws — so a figure off a reading not yet in hand is a spinner or a staleness mark, never a sentence.
- *
- * @param pick the part of a ready reading the block draws
- * @returns the read
- */
-function usageReadOf<T, V>({ state, pick }: { state: LiveState<T>; pick: (value: T) => V }): UsageRead<V> {
-  if (state.phase === "ready") {
-    return { phase: "ready", value: pick(state.value) };
-  }
-  if (state.phase === "loading") {
-    return { phase: "loading" };
-  }
-  return { phase: "not-measured", why: state.why };
-}
-
-/**
  * The fleet's state over every open seat, joined to the board the same tick reconciled, then the working sessions as
  * cards, with the drain's own diagnostics under them.
  *
@@ -103,9 +94,9 @@ function SeatsTile({
     read: readSeatsReading,
     slug: "watch-reading",
   });
-  const liveBoard = useLive<Reading<Reconcile>>({
+  const liveBoard = useLive<RecordedReading<Reconcile>>({
     everyMs: FAST_POLL_MS,
-    read: readReconcileReading,
+    read: readRecordedReconcile,
     slug: "reconcile-reading",
   });
   // A fixture freezes the seats, and no board capture is committed beside them — so a frozen seat list is
@@ -113,7 +104,7 @@ function SeatsTile({
   // checked as well as the URL, because a channel keeps its last frozen value for a render after the query
   // is gone.
   const seatsFrozen = fixture !== undefined || (state.phase === "ready" && state.fixture !== undefined);
-  let reconcile: LiveState<Reading<Reconcile>> = liveBoard;
+  let reconcile: LiveState<RecordedReading<Reconcile>> = liveBoard;
   if (seatsFrozen) {
     reconcile = { phase: "not-measured", why: "no board capture is committed beside a fixture's seats" };
   }
@@ -125,12 +116,14 @@ function SeatsTile({
   const nowMs = useNow({ everyMs: FAST_POLL_MS });
   // What each CI park's pull request WAS when the tick's wake read it, so "on CI" is split into still running, finished,
   // merged and closed rather than taken off the board's word for it (measured: 57 on CI while only twenty were open).
-  const wakeState = useLive<Reading<WakeCiReading>>({
+  const wakeState = useLive<RecordedReading<WakeCiReading>>({
     everyMs: FAST_POLL_MS,
-    read: readWakeReading,
+    read: readRecordedWake,
     slug: "wake-reading",
   });
-  const wakeReading = readyValueOf({ state: wakeState });
+  // A wake the tick never recorded splits nothing: the parked count stands on the board's word alone, as it does
+  // before the first wake lands.
+  const wakeReading = recordedValueOf({ state: wakeState });
   let parked: ParkedBandState = { kind: "loading" };
   if (seatsFrozen || boardState.phase === "not-measured") {
     parked = { kind: "unread" };
@@ -154,13 +147,13 @@ function SeatsTile({
   const capacityState = useLive({
     everyMs: FAST_POLL_MS,
     fixture,
-    read: readCapacityReading,
+    read: readRecordedCapacity,
     slug: "capacity-reading",
   });
   const ceilingState = useLive({
     everyMs: FAST_POLL_MS,
     fixture,
-    read: readSeatCeilingReading,
+    read: readRecordedCeiling,
     slug: "ceiling-reading",
   });
   // Each host's 24-hour burn and the Codex sessions drawing now. No fixture capture is committed for it, so a
@@ -168,7 +161,7 @@ function SeatsTile({
   const burnState = useLive({
     everyMs: FAST_POLL_MS,
     fixture,
-    read: readFleetBurnReading,
+    read: readRecordedBurn,
     slug: "burn-reading",
   });
   // Opening the page takes its own seat and burn readings when the ones shown are missing or ten minutes old.
@@ -177,7 +170,7 @@ function SeatsTile({
   const whyState = useLive({
     everyMs: FAST_POLL_MS,
     fixture,
-    read: readFleetWhyReading,
+    read: readRecordedWhy,
     slug: "why-reading",
   });
   // The state's history, read when the page opens and again on its own slow cadence. A fixture page passes its name,
@@ -189,9 +182,11 @@ function SeatsTile({
     read: readFleetHistory,
     slug: "fleet-history",
   });
-  const capacity = readyValueOf({ state: capacityState });
-  const ceiling = readyValueOf({ state: ceilingState });
-  const whyReading = readyValueOf({ state: whyState });
+  // A reading the tick never recorded joins the glance as absent, which judges it not measured in words — the same as
+  // before the first tick — while only a failed read draws a mark.
+  const capacity = recordedValueOf({ state: capacityState });
+  const ceiling = recordedValueOf({ state: ceilingState });
+  const whyReading = recordedValueOf({ state: whyState });
   let why: FleetWhy | undefined;
   if (whyReading !== undefined && capacity !== undefined) {
     why = whyOfTick({ capacity, why: whyReading });
@@ -227,7 +222,7 @@ function SeatsTile({
           }
           const reading = recorded;
           const seats = reading.value;
-          const reconcileReading = readyValueOf({ state: reconcile });
+          const reconcileReading = recordedValueOf({ state: reconcile });
           const view = nowSeatsOf({ reconcileReading, seatReading: reading });
           // A frozen capture's seats are never joined to this machine's live board, the same rule the reconcile keeps.
           let sessionBoardRows: typeof boardRows;
