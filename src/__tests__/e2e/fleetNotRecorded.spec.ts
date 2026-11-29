@@ -9,6 +9,7 @@
  */
 import { type Page } from "@playwright/test";
 
+import { recordRequestTimings } from "./fixtures/requestTimings.js";
 import { expect, LIVE_READ_TIMEOUT_MS, test } from "./fixtures/test.js";
 
 /** The subjects a Fleet reading the tick records is named by in a failed-read mark, any one of which is the defect. */
@@ -27,19 +28,34 @@ async function tickReadingFailures({ page }: { page: Page }): Promise<readonly s
 }
 
 test("Fleet's Now view says the machine's readings are not recorded yet, never a failed read", async ({ page }) => {
-  await page.goto("/fleet");
-  await expect(page.getByText("not recorded yet, and the supervisor tick records it").first()).toBeVisible({
-    timeout: LIVE_READ_TIMEOUT_MS,
-  });
-  await expect(page.getByText("Fleet activity will appear here.")).toBeVisible({ timeout: LIVE_READ_TIMEOUT_MS });
-  expect(await tickReadingFailures({ page })).toEqual([]);
+  // A measurement of where the page's time goes, not a check (`./fixtures/requestTimings.ts`).
+  const timings = recordRequestTimings({ page });
+  try {
+    await page.goto("/fleet");
+    timings.mark({ step: "navigated" });
+    await expect(page.getByText("not recorded yet, and the supervisor tick records it").first()).toBeVisible({
+      timeout: LIVE_READ_TIMEOUT_MS,
+    });
+    timings.mark({ step: "health line drawn" });
+    await expect(page.getByText("Fleet activity will appear here.")).toBeVisible({ timeout: LIVE_READ_TIMEOUT_MS });
+    timings.mark({ step: "agents empty state drawn" });
+    expect(await tickReadingFailures({ page })).toEqual([]);
+  } finally {
+    await timings.report({ label: "now" });
+  }
 });
 
 test("Fleet's Next view says the board reconcile is not recorded yet, never a failed read", async ({ page }) => {
-  await page.goto("/fleet?view=next");
-  await expect(page.getByText("The board reconcile is not recorded yet. The supervisor tick records it.")).toHaveCount(
-    2,
-    { timeout: LIVE_READ_TIMEOUT_MS },
-  );
-  expect(await tickReadingFailures({ page })).toEqual([]);
+  const timings = recordRequestTimings({ page });
+  try {
+    await page.goto("/fleet?view=next");
+    timings.mark({ step: "navigated" });
+    await expect(
+      page.getByText("The board reconcile is not recorded yet. The supervisor tick records it."),
+    ).toHaveCount(2, { timeout: LIVE_READ_TIMEOUT_MS });
+    timings.mark({ step: "reconcile notes drawn" });
+    expect(await tickReadingFailures({ page })).toEqual([]);
+  } finally {
+    await timings.report({ label: "next" });
+  }
 });
