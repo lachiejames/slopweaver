@@ -1,6 +1,7 @@
 /**
  * The usage lines of the description review's verbs: `slopweaver github pr review-prepare` and `review-record`, the
- * pair a review runs through, and `review-reap`, which removes what finished reviews left behind.
+ * pair a review runs through, `review-status`, which says whether a receipt still carries, and `review-reap`, which
+ * removes what finished reviews left behind.
  *
  * A LEAF, for the same reason as `./prUsage.ts`: the `github` manifests read these strings on every invocation, so a
  * command module holding them would put itself on every load path. Import only other leaves:
@@ -44,6 +45,23 @@ export const GITHUB_PR_REVIEW_RECORD_USAGE =
   "                     prepared the packet. Exits 0 on CLEAN, 1 on BROKEN; only a CLEAN receipt opens a write\n" +
   "  --review <id>      the Codex artifact id, or the Claude fallback receipt or request id\n" +
   "  --json             the receipt as one JSON object";
+
+/** `slopweaver github pr review-status`'s usage line. */
+export const GITHUB_PR_REVIEW_STATUS_USAGE =
+  "usage: slopweaver github pr review-status --repo <owner/name> --number <n> [--head <ref>] [--cwd <dir>]\n" +
+  "                     [--json] [--home <dir>]\n" +
+  "  review-status      say whether the description review receipt still carries, after a rebase or a rule\n" +
+  "                     change: read the live title, body and comments once, judge them at the head with the\n" +
+  "                     gate's own decision, and name the receipt, each bound field's receipt and live value,\n" +
+  "                     and whether each matches. Judges a write posting no inline comments. Writes nothing:\n" +
+  "                     no pending packet, no door record, nothing to GitHub\n" +
+  "  --head <ref>       the commit to judge the change set at (default the head GitHub reports); name a\n" +
+  "                     rebased local commit to ask before force-pushing it\n" +
+  "  --cwd <dir>        the checkout holding that commit and origin/<base> (default the working directory);\n" +
+  "                     origin/<base> is read as it stands, so fetch first when it may be stale\n" +
+  "  --json             the report as one JSON object\n" +
+  "  Exits 0 when a CLEAN review covers it exactly or is carried, 3 when none covers it, 1 on a BROKEN review,\n" +
+  "  a failed read, or a screenshot with no upload receipt to bind it (which refuses the write too).";
 
 /** `slopweaver github pr review-reap`'s usage line. */
 export const GITHUB_PR_REVIEW_REAP_USAGE =

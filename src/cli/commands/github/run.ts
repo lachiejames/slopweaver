@@ -53,6 +53,7 @@ import {
 import { runGithubPrReviewPrepare } from "./prDescriptionReviewPrepareRun.js";
 import { productionGithubPrReviewReapDeps, runGithubPrReviewReap } from "./prDescriptionReviewReapRun.js";
 import { productionGithubPrDescriptionReviewDeps, runGithubPrReviewRecord } from "./prDescriptionReviewRun.js";
+import { productionGithubPrReviewStatusDeps, runGithubPrReviewStatus } from "./prDescriptionReviewStatusRun.js";
 import { productionGithubPrReviewersDeps, runGithubPrReviewers } from "./prReviewersRun.js";
 import { productionGithubPrStandingDeps, runGithubPrStanding } from "./prStandingRun.js";
 import { productionGithubPrSummaryDeps, runGithubPrSummary } from "./prSummaryRun.js";
@@ -137,6 +138,10 @@ function runSubverb({ deps, tail }: { deps: GithubPrDeps; tail: readonly string[
   }
   if (tail[0] === "review-record") {
     return runGithubPrReviewRecord({ deps: productionGithubPrDescriptionReviewDeps(), rest: tail.slice(1) });
+  }
+  // `review-status` READS the live description and the receipt store and says whether a receipt still carries.
+  if (tail[0] === "review-status") {
+    return runGithubPrReviewStatus({ deps: productionGithubPrReviewStatusDeps(), rest: tail.slice(1) });
   }
   // `review-reap` removes what finished reviews left in the home and the temp directory; it reaches GitHub not at all.
   if (tail[0] === "review-reap") {

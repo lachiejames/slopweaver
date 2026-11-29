@@ -398,7 +398,7 @@ describe("the guard reads the registry's alternation shorthand as every alternat
     const command = "slopweaver github pr boguss";
     expect(resolveInvocation({ addresses: ADDRESSES, fragment: command })).toEqual([]);
     expect(unresolved({ commands: [{ command, source: "witness" }] })).toEqual([
-      "witness: unknown-subcommand — no `boguss` on `github pr`, whose usage declares update|request-review|retarget|release-reservation|summary|standing|reviewers|review-prepare|review-record|review-reap",
+      "witness: unknown-subcommand — no `boguss` on `github pr`, whose usage declares update|request-review|retarget|release-reservation|summary|standing|reviewers|review-prepare|review-record|review-status|review-reap",
     ]);
   });
 

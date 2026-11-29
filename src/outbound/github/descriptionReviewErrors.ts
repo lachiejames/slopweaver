@@ -6,9 +6,15 @@
  * description nobody reviewed is a different failure from one a reviewer found BROKEN) and prints `message`.
  * Nothing here is a policy refusal with a hatch: a description reaches GitHub only over a CLEAN review of its
  * exact bytes, and every message that refuses a write says there is no way around that. The two self-review
- * failures and their builders live in `./descriptionReviewSelfReviewErrors.ts`, spread into the factory here.
+ * failures and their builders live in `./descriptionReviewSelfReviewErrors.ts`, and the two live-read failures in
+ * `./descriptionReviewReadErrors.ts`, each spread into the factory here.
  */
 
+import {
+  type DescriptionReviewCommentsReadFailedError,
+  type DescriptionReviewPullRequestReadFailedError,
+  DescriptionReviewReadErrors,
+} from "./descriptionReviewReadErrors.js";
 import {
   DescriptionReviewSelfReviewErrors,
   type DescriptionReviewSelfReviewRequiredError,
@@ -55,12 +61,6 @@ export interface DescriptionReviewRuleAbsentAtHeadError {
 /** The change set's digest could not be computed from the checkout. */
 export interface DescriptionReviewChangeDigestError {
   readonly code: "CHANGE_DIGEST_FAILED";
-  readonly message: string;
-}
-
-/** The comments already on the pull request could not be read whole: a provider failure, a malformed node or a truncated page. */
-export interface DescriptionReviewCommentsReadFailedError {
-  readonly code: "COMMENTS_READ_FAILED";
   readonly message: string;
 }
 
@@ -169,6 +169,7 @@ export type DescriptionReviewError =
   | DescriptionReviewRuleAbsentAtHeadError
   | DescriptionReviewChangeDigestError
   | DescriptionReviewCommentsReadFailedError
+  | DescriptionReviewPullRequestReadFailedError
   | DescriptionReviewPreparationFailedError
   | DescriptionReviewFileNotTextError
   | DescriptionReviewAlreadyReviewedError
@@ -220,10 +221,6 @@ export const DescriptionReviewErrors = {
   changeDigestFailed: ({ detail }: { detail: string }): DescriptionReviewChangeDigestError => ({
     code: "CHANGE_DIGEST_FAILED",
     message: `the change set's digest could not be computed: ${detail}`,
-  }),
-  commentsReadFailed: ({ detail }: { detail: string }): DescriptionReviewCommentsReadFailedError => ({
-    code: "COMMENTS_READ_FAILED",
-    message: `the pull request's existing comments could not be read whole, so no review can say the description answers to them: ${detail}`,
   }),
   fileNotText: ({ path }: { path: string }): DescriptionReviewFileNotTextError => ({
     code: "FILE_NOT_TEXT",
@@ -353,6 +350,7 @@ export const DescriptionReviewErrors = {
     reviewId,
   }),
   ...DescriptionReviewSelfReviewErrors,
+  ...DescriptionReviewReadErrors,
   usage: ({ problems }: { problems: readonly string[] }): DescriptionReviewUsageError => ({
     code: "USAGE",
     message: problems.join("; "),

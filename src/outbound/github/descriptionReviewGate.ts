@@ -21,7 +21,6 @@ import { err, ok, type Result } from "#lib/result.js";
 import { type ChangeDigestReading, computeChangeDigest } from "./descriptionChangeDigest.js";
 import {
   buildDescriptionManifest,
-  decideDescriptionWrite,
   manifestDifferences,
   manifestSha256Of,
   nearestReceipt,
@@ -160,6 +159,76 @@ export function reviewedHistoricalThreadIds({ receipt }: { receipt: DescriptionR
 }
 
 /**
+ * What the receipt store says about one description: the CLEAN review that opens a write of it, or why none does,
+ * always with the receipt behind that answer, so a read-only status names the same receipt the gate decided on.
+ */
+export type DescriptionReviewCoverage =
+  | DescriptionReviewAdmission
+  /** A receipt over these exact bytes came back BROKEN; nothing older is reached behind it. */
+  | { readonly kind: "broken"; readonly receipt: DescriptionReviewReceipt }
+  /** An exact or carried CLEAN review whose history threads are live again, so it no longer covers the write. */
+  | {
+      readonly kind: "history-reactivated";
+      readonly receipt: DescriptionReviewReceipt;
+      readonly threadIds: readonly string[];
+    }
+  /** No receipt covers the description; `nearest` is the newest one over the same repository and base, if any. */
+  | {
+      readonly kind: "missing";
+      readonly manifestSha256: string;
+      readonly nearest: DescriptionReviewReceipt | undefined;
+      readonly differences: readonly string[];
+    };
+
+/** An admission, unless a thread its review read as history is live again. */
+function coverageAfterHistory({
+  admission,
+  currentComments,
+}: {
+  admission: DescriptionReviewAdmission;
+  currentComments: readonly ExistingPullRequestComment[];
+}): DescriptionReviewCoverage {
+  const threadIds = reactivatedHistoryThreadIds({
+    currentComments,
+    reviewedHistoricalThreadIds: reviewedHistoricalThreadIds({ receipt: admission.receipt }),
+  });
+  if (threadIds.length > 0) {
+    return { kind: "history-reactivated", receipt: admission.receipt, threadIds };
+  }
+  return admission;
+}
+
+/** A coverage as the write verbs read it: the admission that opens the write, or the refusal naming why not. */
+function admissionOfCoverage({
+  coverage,
+}: {
+  coverage: DescriptionReviewCoverage;
+}): Result<DescriptionReviewAdmission, DescriptionReviewError> {
+  switch (coverage.kind) {
+    case "exact":
+    case "carried": {
+      return ok(coverage);
+    }
+    case "broken": {
+      const { receiptId, summary } = coverage.receipt;
+      return err(DescriptionReviewErrors.broken({ receiptId, summary }));
+    }
+    case "history-reactivated": {
+      const { receipt, threadIds } = coverage;
+      return err(DescriptionReviewErrors.historyReactivated({ receiptId: receipt.receiptId, threadIds }));
+    }
+    case "missing": {
+      const { differences, manifestSha256 } = coverage;
+      return err(DescriptionReviewErrors.missing({ differences, manifestSha256 }));
+    }
+    default: {
+      const unhandled: never = coverage;
+      return unhandled;
+    }
+  }
+}
+
+/**
  * Keep an admission only while every thread its review read as history still is: refuse when one is live again.
  *
  * @param admission the CLEAN review an exact or carried match found
@@ -173,61 +242,27 @@ export function historyStillHolds({
   admission: DescriptionReviewAdmission;
   currentComments: readonly ExistingPullRequestComment[];
 }): Result<DescriptionReviewAdmission, DescriptionReviewError> {
-  const threadIds = reactivatedHistoryThreadIds({
-    currentComments,
-    reviewedHistoricalThreadIds: reviewedHistoricalThreadIds({ receipt: admission.receipt }),
-  });
-  if (threadIds.length > 0) {
-    return err(DescriptionReviewErrors.historyReactivated({ receiptId: admission.receipt.receiptId, threadIds }));
-  }
-  return ok(admission);
+  return admissionOfCoverage({ coverage: coverageAfterHistory({ admission, currentComments }) });
 }
 
-/**
- * Refuse a description write that no CLEAN description review covers.
- *
- * Call it immediately before the provider mutation, with the exact title and body bytes the mutation sends. A
- * receipt over these exact bytes decides first, so a BROKEN one refuses whatever an earlier review said; only on a
- * miss is an earlier CLEAN review of the same description considered for carrying, over history-only comment changes
- * first and an immaterial change set second.
- *
- * @param home the state home holding the receipts
- * @param description what is about to be written, and where its change set lives
- * @returns the CLEAN review that opens the write, or why the write may not go out
- */
-export function requireCleanDescriptionReview({
+/** The coverage of a description no receipt covers exactly: a carried CLEAN review, or the nearest and why not. */
+function coverageWithoutExactReceipt({
   home,
   description,
+  reading,
 }: {
   home: string;
   description: DescriptionUnderReview;
-}): Result<DescriptionReviewAdmission, DescriptionReviewError> {
-  const reading = descriptionManifestFor({ description });
-  if (reading.isErr()) {
-    return err(reading.error);
-  }
-  const { manifest, manifestSha256, change } = reading.value;
-  const receipt = readReceipt({ home, manifestSha256 });
-  if (receipt.isErr()) {
-    return err(receipt.error);
-  }
-  if (receipt.value !== undefined) {
-    return decideDescriptionWrite({ receipt: receipt.value, receipts: [], want: manifest })
-      .map((exact) => ({ kind: "exact" as const, receipt: exact }))
-      .andThen((admission) => historyStillHolds({ admission, currentComments: description.existingComments }));
-  }
+  reading: DescriptionManifestReading;
+}): DescriptionReviewCoverage {
+  const { manifest, manifestSha256, change } = reading;
+  const currentComments = description.existingComments;
   // A comment change carries only when it is history alone and nothing else moved; a change set that moved too is never
   // carried on both grounds at once, because each carry requires the other's field to match exactly.
-  const historyCarried = historyCarriedFromStore({
-    currentComments: description.existingComments,
-    home,
-    want: manifest,
-  });
+  const historyCarried = historyCarriedFromStore({ currentComments, home, want: manifest });
   if (historyCarried.kind === "carried") {
-    return historyStillHolds({
-      admission: { kind: "carried", notice: historyCarried.notice, receipt: historyCarried.receipt },
-      currentComments: description.existingComments,
-    });
+    const { notice, receipt } = historyCarried;
+    return coverageAfterHistory({ admission: { kind: "carried", notice, receipt }, currentComments });
   }
   const carried = carriedFromStore({
     claims: {
@@ -241,17 +276,81 @@ export function requireCleanDescriptionReview({
     want: manifest,
   });
   if (carried.kind === "carried") {
-    return historyStillHolds({
-      admission: { kind: "carried", notice: carried.notice, receipt: carried.receipt },
-      currentComments: description.existingComments,
-    });
+    const { notice, receipt } = carried;
+    return coverageAfterHistory({ admission: { kind: "carried", notice, receipt }, currentComments });
   }
   const nearest = nearestReceipt({ receipts: listReadableReceipts({ home }), want: manifest });
   const differences = nearest === undefined ? [] : manifestDifferences({ have: nearest.manifest, want: manifest });
-  return err(
-    DescriptionReviewErrors.missing({
-      differences: [...differences, ...historyCarried.reasons, ...carried.reasons],
-      manifestSha256,
-    }),
-  );
+  return {
+    differences: [...differences, ...historyCarried.reasons, ...carried.reasons],
+    kind: "missing",
+    manifestSha256,
+    nearest,
+  };
+}
+
+/**
+ * Read the rules, the change set and the receipt store, and say which review covers this description, if any.
+ *
+ * A receipt over these exact bytes decides first, so a BROKEN one refuses whatever an earlier review said; only on a
+ * miss is an earlier CLEAN review of the same description considered for carrying, over history-only comment changes
+ * first and an immaterial change set second. It writes nothing: the gate and `github pr review-status` both read it.
+ *
+ * @param home the state home holding the receipts
+ * @param description what is about to be written, and where its change set lives
+ * @returns the coverage and the manifest reading it was decided over, or why either could not be read
+ */
+export function assessDescriptionReview({
+  home,
+  description,
+}: {
+  home: string;
+  description: DescriptionUnderReview;
+}): Result<
+  { readonly coverage: DescriptionReviewCoverage; readonly reading: DescriptionManifestReading },
+  DescriptionReviewError
+> {
+  const reading = descriptionManifestFor({ description });
+  if (reading.isErr()) {
+    return err(reading.error);
+  }
+  const receipt = readReceipt({ home, manifestSha256: reading.value.manifestSha256 });
+  if (receipt.isErr()) {
+    return err(receipt.error);
+  }
+  const exact = receipt.value;
+  if (exact === undefined) {
+    return ok({
+      coverage: coverageWithoutExactReceipt({ description, home, reading: reading.value }),
+      reading: reading.value,
+    });
+  }
+  if (exact.verdict !== "CLEAN") {
+    return ok({ coverage: { kind: "broken", receipt: exact }, reading: reading.value });
+  }
+  const coverage = coverageAfterHistory({
+    admission: { kind: "exact", receipt: exact },
+    currentComments: description.existingComments,
+  });
+  return ok({ coverage, reading: reading.value });
+}
+
+/**
+ * Refuse a description write that no CLEAN description review covers.
+ *
+ * Call it immediately before the provider mutation, with the exact title and body bytes the mutation sends. The
+ * decision is {@link assessDescriptionReview}'s; this reads it as a write does.
+ *
+ * @param home the state home holding the receipts
+ * @param description what is about to be written, and where its change set lives
+ * @returns the CLEAN review that opens the write, or why the write may not go out
+ */
+export function requireCleanDescriptionReview({
+  home,
+  description,
+}: {
+  home: string;
+  description: DescriptionUnderReview;
+}): Result<DescriptionReviewAdmission, DescriptionReviewError> {
+  return assessDescriptionReview({ description, home }).andThen(({ coverage }) => admissionOfCoverage({ coverage }));
 }
