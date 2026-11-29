@@ -21,7 +21,13 @@ gives a new pid, and the next pass reads clear and settles the card.
   a later `ps` describes whatever holds those pids by then. It never changes the reading
   (`src/monitor/fseventsdOnset/`).
 - **Not floating.** It was asked for as a hand step on the owner's queue, and every floating monitor cites a ruling asking
-  for the note. Fired every `tick open` (`src/supervisor/scratch/tickCapture.ts`).
+  for the note.
+- **Two producers, the tick and the prune.** It is fired every `tick open` (`src/supervisor/scratch/tickCapture.ts`)
+  and by every `worktree prune --apply` that stands down on a ballooned fseventsd
+  (`src/cli/commands/worktree/fseventsdCard.ts`). The prune is the one that matters: it is hook-driven, while a chair
+  on the last Claude plan has no timer sweep, and an eleven-hour balloon once went uncarded because no tick ran. The
+  card is keyed by pid, so while it stays open an hourly stand-down on the same balloon posts nothing more; settled
+  while the pid is still over the line, it posts again as `.2`, the lane's arrival rule.
 - **Worse is bytes.** It declares `worsens` on the subject's `footprintBytes`, so its note offers **When it gets
   worse**: the push note stays down until a pass reads the same pid holding strictly more than it did at the owner's press
   ([snoozing](../../hand/reference/snoozing.md)).

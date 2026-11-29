@@ -45,7 +45,6 @@ import { setTimeout as setTimeoutPromise } from "node:timers/promises";
 import { acquireOperationLockDetailed } from "../../../admit/operationLock.js";
 import { slopweaverHome } from "../../../config.js";
 import { logger } from "../../../lib/logger.js";
-import { readFseventsdBalloonHold } from "../../../worktree/fseventsdBalloon.js";
 import {
   DEFAULT_APPLY_BUDGET,
   DEFAULT_NUKE_AFTER,
@@ -72,6 +71,7 @@ import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import type { ParsedFlags } from "../../parseFlags.js";
 import { parseWorktreeArgs, stringFlag, VERB_ARG_OFFSET, worktreeUsage } from "./core.js";
+import { standDownIfBallooned } from "./fseventsdCard.js";
 import { acquirePruneApplyLock } from "./pruneApplyLock.js";
 import { applyPlans } from "./pruneApplyPass.js";
 import { applyRefusal, readLiveState } from "./pruneLiveState.js";
@@ -400,11 +400,9 @@ export async function runWorktreePrune(argv: readonly string[]): Promise<number>
   // Before the lock and the scan, not just before a delete: a ballooned fseventsd's swap is what holds the disk
   // under the floor, so every ten minutes the threshold trigger would otherwise spend a full scan for nothing.
   const home = slopweaverHome();
-  const balloon = readFseventsdBalloonHold({ home });
-  if (balloon !== null) {
-    // stderr, so a `--json` caller's stdout stays one document or nothing.
-    logger.error({ msg: balloon });
-    return EXIT_EXPECTED_EMPTY;
+  const stoodDown = await standDownIfBallooned({ home });
+  if (stoodDown !== undefined) {
+    return stoodDown;
   }
   const lock = await acquirePruneApplyLock({
     deps: {
