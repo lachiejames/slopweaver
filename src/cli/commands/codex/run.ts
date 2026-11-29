@@ -12,14 +12,12 @@
  */
 
 import { makePassBound } from "../../../codex/bounds.js";
-import { type LockedCodexClient } from "../../../codex/client.js";
 import { refusalMessage } from "../../../codex/diff.js";
-import { type ExactPassKey, planPassKey, reviewPassKey } from "../../../codex/duplicate.js";
-import { capturePassTree, captureReviewDiffWithProvenance, type ReviewDiff } from "../../../codex/gitDiff.js";
-import { type CompletedPass, runPlanPass, runReviewProperty } from "../../../codex/orchestrate.js";
-import type { AdmittedPass } from "../../../codex/passAdmission.js";
+import { type ExactPassKey, planPassKey } from "../../../codex/duplicate.js";
+import { capturePassTree, captureReviewDiffWithProvenance } from "../../../codex/gitDiff.js";
+import { runPlanPass } from "../../../codex/orchestrate.js";
 import { type PassProfile, passProfile } from "../../../codex/profiles.js";
-import type { CodexPassTree, PassBound, PlanPassId, ReviewPassId, ReviewProperty } from "../../../codex/types.js";
+import type { PassBound, PlanPassId } from "../../../codex/types.js";
 import { logger } from "../../../lib/logger.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
@@ -37,11 +35,11 @@ import {
 import { reviewPoolReclaim } from "./descriptionReviewPoolReclaim.js";
 import { type CodexDeps, productionDeps, watchFor } from "./passDeps.js";
 import { reportInvocations } from "./passReport.js";
-import { admittedRoutedPass, fanOutAdmittedReview } from "./passRoute.js";
+import { admittedRoutedPass } from "./passRoute.js";
 import { propertiesOrExit } from "./properties.js";
 import { codexRepoRoot, repoDirOf } from "./repoScope.js";
-import { reviewAnnounceLines } from "./reviewAnnounce.js";
-import { refusedByLaneOrCap } from "./reviewLaneRead.js";
+import { ledgeredReviewFanOut, type ScopedDiff } from "./reviewFanOut.js";
+import { refusedBeforeReviewSpend } from "./reviewLaneRead.js";
 import { readTaskFile } from "./taskFile.js";
 
 /**
@@ -249,13 +247,6 @@ function scopeTheDiff({ options }: { options: CodexReviewOptions }): ScopedDiff 
   return { diff: captured.value.capture.value, tree: captured.value.tree };
 }
 
-/** The diff a review will judge, and the tree it came from — one reading for the whole fan-out. */
-interface ScopedDiff {
-  readonly diff: ReviewDiff;
-  /** `undefined` when the checkout moved while the diff was being read, so no single tree describes it. */
-  readonly tree: CodexPassTree | undefined;
-}
-
 /**
  * Run `codex review` over injected dependencies.
  *
@@ -289,120 +280,22 @@ export async function runCodexReviewWithDeps({
     return properties;
   }
   const home = resolveHome({ named: options.home });
-  const orchestrationRoot = stateHomePaths({ home }).orchestration;
-  if (await refusedBeforeSpend({ deps, home, options, pass: profile.id, properties, scoped })) {
+  // A reserved `baseline-bump-` id outside the exact witness, and a third pass in either lane, are refused here,
+  // whichever destination would have taken the review.
+  const branch = scoped.tree?.branch;
+  const { concurrency } = options;
+  const { diff } = scoped;
+  if (await refusedBeforeReviewSpend({ branch, concurrency, diff, home, pass: profile.id, ports: deps, properties })) {
     return EXIT_ERROR;
   }
-  // Each property is its OWN bounded call against the BYTE-IDENTICAL diff, so the verdicts are comparable
-  // and one property failing cannot erase a sibling's artifact — and each is admitted, then routed, when its
-  // own slot opens, so no property spends on a fleet reading taken before it started.
-  const passes = await fanOutAdmittedReview({
-    // A constant key: the diff was frozen before the fan-out started, so this key cannot go stale.
-    admitOf: ({ property }) =>
-      admitFor({
-        keyAt: () => reviewPassKey({ diffSha256: scoped.diff.sha256, pass: profile.id, propertyId: property.id }),
-        orchestrationRoot,
-        repoRoot: scoped.diff.repoRoot,
-      }),
-    concurrency: options.concurrency,
-    properties,
-    route: { bound, deps, home, model: options.model },
-    run: ({ admitted, client, property }) =>
-      runOneProperty({ admitted, bound, client, deps, home, options, profile, property, scoped }),
-  });
+  const passes = await ledgeredReviewFanOut({ inputs: { bound, deps, home, options, profile, properties, scoped } });
+  if (typeof passes === "number") {
+    return passes;
+  }
   // Every pass has settled and released its slot, so a description review's one-shot pool can go now — beside
   // the verdicts, never moving them or the exit code.
   const poolReclaim = reviewPoolReclaim({ clock: deps.runtime, diff: scoped.diff, home, invocations: passes });
   return reportInvocations({ invocations: passes, poolReclaim });
-}
-
-/**
- * What runs before anything is spent: review-lane admission, the two-pass cap in that lane, then the announce
- * lines.
- *
- * A reserved `baseline-bump-` id outside the exact witness, and a third pass in either lane, are refused here,
- * whichever destination would have taken the review. The announce runs before routing, so a chase is read even
- * when every destination is capped and the review goes to Claude.
- *
- * @param pass the review profile, which admission reads with the WHOLE property list
- * @returns true when admission or the cap refused the review and nothing may run
- */
-async function refusedBeforeSpend({
-  deps,
-  home,
-  options,
-  pass,
-  properties,
-  scoped,
-}: {
-  deps: CodexDeps;
-  home: string;
-  options: { readonly concurrency: number };
-  pass: ReviewPassId;
-  properties: readonly ReviewProperty[];
-  scoped: ScopedDiff;
-}): Promise<boolean> {
-  const branch = scoped.tree?.branch;
-  const { fallbackPort, supersessions } = deps;
-  const diff = scoped.diff;
-  const verb = "codex review";
-  const env = process.env;
-  if (await refusedByLaneOrCap({ branch, diff, env, fallbackPort, home, pass, properties, supersessions, verb })) {
-    return true;
-  }
-  for (const line of await reviewAnnounceLines({
-    branch,
-    concurrency: options.concurrency,
-    count: properties.length,
-    diff,
-    fallbackPort,
-    home,
-    propertyIds: properties.map((property) => property.id),
-    supersessions,
-  })) {
-    logger.info({ msg: line });
-  }
-  return false;
-}
-
-/** One admitted, routed property's own bounded review call, against the diff the fan-out froze before it started. */
-async function runOneProperty({
-  admitted,
-  bound,
-  client,
-  deps,
-  home,
-  options,
-  profile,
-  property,
-  scoped: { diff, tree },
-}: {
-  admitted: AdmittedPass;
-  bound: PassBound;
-  client: LockedCodexClient;
-  deps: CodexDeps;
-  home: string;
-  options: CodexReviewOptions;
-  profile: PassProfile & { readonly mode: "review" };
-  property: ReviewProperty;
-  scoped: ScopedDiff;
-}): Promise<CompletedPass> {
-  const paths = stateHomePaths({ home });
-  return runReviewProperty({
-    admitted,
-    baseRef: options.base,
-    bound,
-    client,
-    diff,
-    diffTree: tree,
-    orchestrationRoot: paths.orchestration,
-    profile,
-    property,
-    reclaimLedgerPath: paths.homeReclaimLedgerJsonl,
-    runtime: deps.runtime,
-    ...(deps.newId !== undefined ? { newId: deps.newId } : {}),
-    ...watchFor({ boundMs: bound.totalMs, deps, pass: options.pass }),
-  });
 }
 
 /**

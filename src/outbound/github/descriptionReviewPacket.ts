@@ -6,7 +6,7 @@
  * patch and as the exact tree delta its digest hashes (`change/`), the records the author cites and the comments
  * already on the pull request (`evidence/`), and the description itself (`description/title.txt`,
  * `description/body.md`, `description/comments.json`, `description/images.json` pairing each image with the line it
- * proves). So `codex review --repo <packet> --base <base>` judges the description and its evidence in one text diff.
+ * proves, and from schema 5 `description/units.txt`, the units a reviewer's evidence ledger names). So `codex review --repo <packet> --base <base>` judges the description and its evidence in one text diff.
  *
  * ## Why the evidence sits in the DIFF, and the images do not
  *
@@ -48,6 +48,7 @@ import {
   PACKET_EXISTING_COMMENTS_PATH,
   PACKET_REPO_DIRNAME,
   PACKET_TITLE_PATH,
+  PACKET_UNITS_PATH,
   preparationsDirectory,
   writePreparationRecord,
 } from "./descriptionReviewStore.js";
@@ -60,6 +61,11 @@ import {
   descriptionReviewPacketReadme,
   type ExistingPullRequestComment,
 } from "./descriptionReviewTypes.js";
+import {
+  descriptionReviewUnits,
+  descriptionReviewUnitsText,
+  descriptionUnitSources,
+} from "./descriptionReviewUnits.js";
 
 /** A fixed identity, no signing and no hooks, so a user's git setup can neither block a commit nor run code. */
 const COMMIT_CONFIG: readonly string[] = [
@@ -173,7 +179,11 @@ function headTextFiles({ contents }: { contents: PacketContents }): readonly Pac
     attachUploadPermitted: contents.attachUploadPermitted,
     rulesOrigin: contents.rulesOrigin,
   });
-  const images = contents.images.map((image) => ({ ...image.image, file: imageFile({ image }) }));
+  const sources = descriptionUnitSources({
+    comments: contents.comments,
+    images: contents.images.map((image) => ({ ...image.image, file: imageFile({ image }) })),
+  });
+  const units = descriptionReviewUnits({ body: contents.body, sources, title: contents.title });
   return [
     { contents: readme, path: "README.md" },
     ...contents.rules.map((rule, index) => ({
@@ -197,8 +207,9 @@ function headTextFiles({ contents }: { contents: PacketContents }): readonly Pac
     { contents: "evidence/ is empty when the author cited no record\n", path: "evidence/.kept" },
     { contents: contents.title, path: PACKET_TITLE_PATH },
     { contents: contents.body, path: PACKET_BODY_PATH },
-    { contents: descriptionCommentsText({ comments: contents.comments }), path: PACKET_COMMENTS_PATH },
-    { contents: `${stableStringify({ value: images })}\n`, path: "description/images.json" },
+    { contents: `${stableStringify({ value: sources.comments })}\n`, path: PACKET_COMMENTS_PATH },
+    { contents: `${stableStringify({ value: sources.images })}\n`, path: "description/images.json" },
+    { contents: descriptionReviewUnitsText({ units }), path: PACKET_UNITS_PATH },
   ];
 }
 
@@ -313,7 +324,7 @@ export function prepareDescriptionPacket({
       manifestSha256: manifestSha256Of({ manifest: contents.manifest }),
       preparationId,
       preparedBy,
-      schemaVersion: 4,
+      schemaVersion: 5,
     };
     writePreparationRecord({ directory, preparation });
     return ok({ diffBytes, preparation, repoRoot: realpathSync(repo) });

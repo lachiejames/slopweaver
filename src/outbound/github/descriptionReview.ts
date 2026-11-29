@@ -29,11 +29,12 @@ import {
   type DescriptionReviewComment,
   type DescriptionReviewer,
   type DescriptionReviewManifest,
-  type DescriptionReviewPreparation,
   type DescriptionReviewReceipt,
   type ExistingPullRequestComment,
+  type ReviewableDescriptionPreparation,
   type SelfContainedReceipt,
   type StoredDescriptionReviewPreparation,
+  UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY,
 } from "./descriptionReviewTypes.js";
 
 /** What the shell read back from a packet repository at a candidate's commits. */
@@ -169,10 +170,21 @@ export function manifestDifferences({
   return differences;
 }
 
-/** A review proven to have judged a packet prepared under the current schema. */
+/** A review proven to have judged a packet a new review may still bind to. */
 export interface BoundDescriptionReview {
   readonly candidate: PageReviewCandidate;
-  readonly preparation: DescriptionReviewPreparation;
+  readonly preparation: ReviewableDescriptionPreparation;
+}
+
+/**
+ * The property a review of this packet answers, by the schema it was prepared under: a schema-5 packet carries a
+ * units file and owes a ledger, while a schema-4 one, prepared before the units file existed, answers the unit-free
+ * property, so a packet a session already holds is never rewritten under it.
+ *
+ * @returns the property statement `review-prepare` printed for this packet
+ */
+function descriptionReviewPropertyFor({ preparation }: { preparation: ReviewableDescriptionPreparation }): string {
+  return preparation.schemaVersion === 5 ? DESCRIPTION_REVIEW_PROPERTY : UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY;
 }
 
 /**
@@ -210,7 +222,7 @@ export function bindDescriptionReview({
   }
   if (
     candidate.property.id !== DESCRIPTION_REVIEW_PROPERTY_ID ||
-    candidate.property.statement !== DESCRIPTION_REVIEW_PROPERTY
+    candidate.property.statement !== descriptionReviewPropertyFor({ preparation })
   ) {
     return wrong({
       why: `it answered property "${candidate.property.id}", not the five-question property \`review-prepare\` prints`,
@@ -288,6 +300,7 @@ export function decideReviewerFreshness({
  * The receipt a bound, fresh review becomes: self-contained, so no later read needs its packet repository.
  *
  * @param reviewedTreeDelta the packet's committed delta, already re-hashed to the manifest's change digest
+ * @param reviewedExistingComments the packet's existing comments, already re-hashed to the manifest's digest
  * @returns the receipt to store under its manifest digest
  */
 export function descriptionReceiptOf({
@@ -297,16 +310,19 @@ export function descriptionReceiptOf({
   receiptId,
   recordedAtIso,
   reviewedTreeDelta,
+  reviewedExistingComments,
 }: {
   candidate: PageReviewCandidate;
-  preparation: DescriptionReviewPreparation;
+  preparation: ReviewableDescriptionPreparation;
   recordedBy: SupervisorSession | null;
   receiptId: string;
   recordedAtIso: string;
   reviewedTreeDelta: readonly TreeDeltaEntry[];
+  reviewedExistingComments: readonly ExistingPullRequestComment[];
 }): SelfContainedReceipt {
   return {
     historicalReviewThreadIds: preparation.historicalReviewThreadIds,
+    reviewedExistingComments,
     manifest: preparation.manifest,
     manifestSha256: preparation.manifestSha256,
     preparationId: preparation.preparationId,
@@ -317,7 +333,7 @@ export function descriptionReceiptOf({
     reviewedTreeDelta,
     reviewId: candidate.id,
     reviewer: candidate.reviewer,
-    schemaVersion: 4,
+    schemaVersion: 5,
     summary: candidate.summary,
     verdict: candidate.verdict,
   };

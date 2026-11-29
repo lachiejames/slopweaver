@@ -21,7 +21,7 @@ import { createPassScratch, writePassDiff } from "./artifactStore.js";
 import type { LockedCodexClient } from "./client.js";
 import { scratchUnavailable } from "./fatalOutcome.js";
 import { capturePassTree, type ReviewDiff } from "./gitDiff.js";
-import { PLAN_OUTPUT_SCHEMA, parsePlanAnswer, parseReviewAnswer, REVIEW_OUTPUT_SCHEMA } from "./output.js";
+import { PLAN_OUTPUT_SCHEMA, parseContractedReviewAnswer, parsePlanAnswer, REVIEW_OUTPUT_SCHEMA } from "./output.js";
 import type { AdmittedPass } from "./passAdmission.js";
 import { type CompletedPass, persistPass } from "./passPersist.js";
 import { reviewPassProvenance, stableTree, withSnapshotCommit } from "./passProvenance.js";
@@ -29,6 +29,7 @@ import { planScope, reviewScope } from "./passRecord.js";
 import { runReviewPassWithPolicyRetry } from "./policyRetryPass.js";
 import type { PassProfile } from "./profiles.js";
 import { buildPlanPrompt, buildReviewPrompt } from "./prompt.js";
+import type { ReviewEvidenceContract } from "./reviewEvidenceLedger.js";
 import { type BoundedPassResult, type DeadlineRuntime, runBoundedPass } from "./runPass.js";
 import { captureContentTree, type TreeSnapshot } from "./snapshot.js";
 import { freezeForPass } from "./snapshotPool.js";
@@ -319,6 +320,7 @@ async function runReviewTurn({
  * @param client the locked Codex client for the destination this property was routed to
  * @param profile the review pass profile
  * @param property the single falsifiable claim
+ * @param contract what the answer is held to beyond the shared shape; undefined for an ordinary property
  * @param diff the captured diff, supplied byte-identically to every property
  * @param diffTree the tree the DIFF came from, captured once for the whole fan-out and shared by every
  *   property. Never re-read here, which is the whole point — see {@link reviewPassProvenance}.
@@ -329,7 +331,8 @@ async function runReviewTurn({
  * @param reclaimLedgerPath the reclaim ledger the pass journals its own scratch's removal into
  * @param newId an id generator
  * @param onEvent receives each step of the pass as it happens; omit to run blind
- * @returns the completed pass
+ * @returns the completed pass, carrying the snapshot pool root: the slot was released when the turn settled, so the
+ *   pool root travels on as the review's removal authority
  */
 export async function runReviewProperty({
   client,
@@ -343,12 +346,14 @@ export async function runReviewProperty({
   orchestrationRoot,
   reclaimLedgerPath,
   onEvent,
+  contract,
   newId = () => randomUUID(),
 }: {
   admitted: AdmittedPass;
   client: LockedCodexClient;
   profile: PassProfile & { readonly mode: "review" };
   property: ReviewProperty;
+  contract?: ReviewEvidenceContract | undefined;
   diff: ReviewDiff;
   diffTree: CodexPassTree | undefined;
   baseRef: string;
@@ -356,7 +361,6 @@ export async function runReviewProperty({
   runtime: DeadlineRuntime;
   orchestrationRoot: string;
   reclaimLedgerPath: string;
-  /** Receives each step of the pass as it happens. Omit to run blind. */
   onEvent?: CodexEventSink | undefined;
   newId?: () => string;
 }): Promise<CompletedPass> {
@@ -371,7 +375,7 @@ export async function runReviewProperty({
     profile,
     property,
     runtime,
-    validate: ({ response }) => parseReviewAnswer({ property, response }),
+    validate: ({ response }) => parseContractedReviewAnswer({ contract, property, response }),
   });
   const completed = persistPass({
     fields: {
@@ -388,7 +392,6 @@ export async function runReviewProperty({
     orchestrationRoot,
     reclaimLedgerPath,
   });
-  // The slot was released when the turn settled, so the pool root travels on as the review's removal authority.
   return { ...completed, snapshotPoolRoot: turn.snapshotPoolRoot };
 }
 

@@ -9,6 +9,7 @@
 import type { IngestError } from "#lib/ingestError.js";
 import type { Result } from "#lib/result.js";
 import type { LockedCodexThread } from "./client.js";
+import { isIncompleteLedger } from "./reviewEvidenceLedger.js";
 import type { DeadlineRuntime } from "./runPass.js";
 import type { CodexAttempt, CodexEventSink, PassSalvage, StructuredPassOutcome, UsageMeasurement } from "./types.js";
 
@@ -76,8 +77,10 @@ export function outcomeFromResponse<TAnswer>({
   const validated = validate({ response: finalResponse });
   if (validated.isErr()) {
     // `invalid-output` salvages too: the response is already in `rawFinalResponse`, but WHAT THE PASS DID is
-    // the part that tells a reader whether the schema was the problem or the investigation was.
-    return { kind: "no-verdict", rawFinalResponse: finalResponse, reason: "invalid-output", salvage: salvage() };
+    // the part that tells a reader whether the schema was the problem or the investigation was. A well-formed
+    // answer whose only fault is its unit ledger is INCOMPLETE, told apart so one retry can be admitted for it.
+    const reason = isIncompleteLedger({ problems: validated.error }) ? "incomplete-evidence-ledger" : "invalid-output";
+    return { kind: "no-verdict", rawFinalResponse: finalResponse, reason, salvage: salvage() };
   }
   return { answer: validated.value, kind: "answered", rawFinalResponse: finalResponse };
 }

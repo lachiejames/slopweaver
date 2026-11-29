@@ -302,6 +302,11 @@ export interface ReviewAnswer {
 export type NoVerdictReason =
   /** The response did not conform, or failed domain validation (wrong property id, missing evidence…). */
   | "invalid-output"
+  /**
+   * The answer was well formed, but its evidence ledger missed, repeated or invented a unit, or disagreed with its
+   * verdict (`./reviewEvidenceLedger.ts`): INCOMPLETE, which spends no verdict and admits one retry of the same packet.
+   */
+  | "incomplete-evidence-ledger"
   /** Aborted at the bound with no thread id, so no wrap-up turn was possible. */
   | "unrecoverable-abort"
   /** The wrap-up turn also failed to produce a valid verdict inside the original deadline. */

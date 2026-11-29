@@ -147,8 +147,21 @@ export interface DescriptionReviewHistoryReactivatedError {
   readonly threadIds: readonly string[];
 }
 
+/**
+ * The review's evidence ledger does not account for every unit of the packet it judged, so it is no verdict: no
+ * receipt is written, the preparation is kept, and the packet's one retry is named.
+ */
+export interface DescriptionReviewIncompleteError {
+  readonly code: "REVIEW_INCOMPLETE";
+  readonly message: string;
+  readonly reviewId: string;
+  /** Every way the ledger fell short, each prefixed INCOMPLETE. */
+  readonly problems: readonly string[];
+}
+
 /** Every failure of the description-review domain. */
 export type DescriptionReviewError =
+  | DescriptionReviewIncompleteError
   | DescriptionReviewUsageError
   | DescriptionReviewInputUnreadableError
   | DescriptionReviewImageMismatchError
@@ -245,6 +258,21 @@ export const DescriptionReviewErrors = {
     code: "IMAGE_MISMATCH",
     message: `${path} holds bytes ${actual.slice(0, SHORT)}…, not the ${declared.slice(0, SHORT)}… its entry declares`,
     path,
+  }),
+  incomplete: ({
+    reviewId,
+    problems,
+  }: {
+    reviewId: string;
+    problems: readonly string[];
+  }): DescriptionReviewIncompleteError => ({
+    code: "REVIEW_INCOMPLETE",
+    message:
+      `review ${reviewId} is INCOMPLETE, which is no verdict: ${problems.join("; ")}. No receipt was written and the ` +
+      `packet is kept. A first attempt's one retry runs over this same packet: the review command \`github pr ` +
+      `review-prepare\` printed, with --retry-after-incomplete ${reviewId}; after a retry, a changed description is a new packet.`,
+    problems,
+    reviewId,
   }),
   inputUnreadable: ({ path, detail }: { path: string; detail: string }): DescriptionReviewInputUnreadableError => ({
     code: "INPUT_UNREADABLE",

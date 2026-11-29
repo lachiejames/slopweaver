@@ -37,7 +37,8 @@ const reviewMeta = {
   summary: "Review ONE falsifiable property against a host-computed diff, bounded and streamed",
   usage:
     "usage: slopweaver codex review --pass r1|r2|r3 --property-id <id> --property <claim> " +
-    "--base <ref> --bound-seconds <n> --max-diff-bytes <n> [--model <id>] [--repo <dir>] [--home <dir>]",
+    "--base <ref> --bound-seconds <n> --max-diff-bytes <n> " +
+    "[--evidence-units-file <path> [--retry-after-incomplete <id>]] [--model <id>] [--repo <dir>] [--home <dir>]",
 } as const;
 
 const statusMeta = {
@@ -170,7 +171,8 @@ const reviewFallbackMeta = {
     "The review pass a VISIBLE Claude session takes when Codex is capped, no Codex plan is registered, or Codex refused the review on policy twice: prepare the packet, then record the receipt the landing floor reads",
   usage:
     "usage: slopweaver codex review-fallback prepare --pass r1|r2|r3 --property-id <id> --property <claim> " +
-    "--base <ref> --max-diff-bytes <n> [--after-refusal <artifactId>] [--repo <dir>] [--home <dir>] [--json]\n" +
+    "--base <ref> --max-diff-bytes <n> [--after-refusal <artifactId>] " +
+    "[--evidence-units-file <path> [--retry-after-incomplete <id>]] [--repo <dir>] [--home <dir>] [--json]\n" +
     "       slopweaver codex review-fallback record --request <id> --answer-file <path> " +
     "[--workspace <ref>] [--model <name>] [--repo <dir>] [--home <dir>] [--json]",
 } as const;

@@ -27,6 +27,18 @@ resolved by this write, refuses `REVIEW_HISTORY_REACTIVATED` (`src/outbound/gith
 whether the receipt matched exactly or was carried, with no hatch: answer the comment in the description or the
 outgoing comments, which makes a new packet. A thread reviewed as live that resolves later never refuses.
 
+## A change only in history carries the CLEAN review
+
+A reply landing in a resolved thread moves the digest, and once asked for a whole new review over unchanged body
+bytes. A schema-5 receipt copies the comments its reviewer read as `reviewedExistingComments`, re-hashed against the
+manifest at record and again at decode, so the write compares them with the live ones by comment id alone
+(`src/outbound/github/descriptionReviewHistoryCarry.ts`). The newest receipt over every OTHER manifest input,
+`changeDigest` included, carries when it is CLEAN and every difference is a comment GitHub reports resolved or this
+write supersedes. A live comment added or edited, one history to the review and live now, one the review read and
+now gone or back as another kind, or an id named twice on either side whatever its kind, asks for a fresh review, and the refusal names each. It is tried after
+the exact match and before the Markdown carry, never combined with it, and the thread check above runs after it. A
+receipt before schema 5 holds no copy, so it never carries this way.
+
 ## Residue, stated
 
 - A thread unresolved between the write's last read and its mutation is not seen, the same window a newly arriving

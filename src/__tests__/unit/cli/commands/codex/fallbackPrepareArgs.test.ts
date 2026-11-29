@@ -20,10 +20,28 @@ describe("preparePrepareArgs", () => {
   it("reads a complete flag set into one typed value", () => {
     expect(unwrap(preparePrepareArgs({ parsed: { positionals: [], values: COMPLETE } }))).toEqual({
       base: "origin/main",
+      contract: { evidenceUnitsFile: undefined, retryAfterIncomplete: undefined },
       maxDiffBytes: 2048,
       pass: "r2",
       property: { id: "r2-01", statement: "a landed leftover is named in the body" },
     });
+  });
+
+  it("reads the ledger contract's two flags", () => {
+    const values = { ...COMPLETE, "evidence-units-file": "/p/description/units.txt", "retry-after-incomplete": "A_1" };
+    expect(unwrap(preparePrepareArgs({ parsed: { positionals: [], values } })).contract).toEqual({
+      evidenceUnitsFile: "/p/description/units.txt",
+      retryAfterIncomplete: "A_1",
+    });
+  });
+
+  it("refuses a retry with no units file, naming why", () => {
+    const parsed = { positionals: [], values: { ...COMPLETE, "retry-after-incomplete": "A_1" } };
+    const failure = unwrapErr(preparePrepareArgs({ parsed }));
+    expect(failure.code).toBe("PREPARE_FLAGS_INVALID");
+    expect(failure.message).toBe(
+      "codex review-fallback prepare: --retry-after-incomplete retries a ledger review, so it needs the same --evidence-units-file",
+    );
   });
 
   it("refuses a pass that is not a review pass", () => {

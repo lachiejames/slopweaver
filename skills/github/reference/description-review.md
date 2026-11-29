@@ -1,7 +1,8 @@
 # Description review — a fresh reader checks the description before GitHub does
 
-**A pull-request description reaches GitHub only over a CLEAN review of its exact bytes**, bar one carried case
-([below](#an-unchanged-description-is-not-reviewed-again-over-an-immaterial-change)). `github stack push` and
+**A pull-request description reaches GitHub only over a CLEAN review of its exact bytes**, bar two carried cases
+([below](#an-unchanged-description-is-not-reviewed-again-over-an-immaterial-change), and a comment moving only in
+[history](description-review-history.md)). `github stack push` and
 `github pr update` call `requireCleanDescriptionReview` (`src/outbound/github/descriptionReviewGate.ts`) immediately
 before they mutate, and refuse without a receipt for the exact title, body, inline comments, images, written rules
 and change set they are about to send, and for every comment already on the pull request. There is no escape hatch: the refusal says so, and names what changed since the last
@@ -48,7 +49,8 @@ write verb reads them again immediately before its mutation. A comment that arri
 the digest and the write is refused, naming "the pull request's existing comments changed".
 
 **A thread's history is evidence, never bound**: a resolved thread, or one this write's round resolves, is shown as
-history, kept out of the digest, and recorded on the receipt ([thread history](description-review-history.md)).
+history, kept out of the digest, and recorded on the receipt; a comment moving only inside history carries the CLEAN
+review ([thread history](description-review-history.md)).
 
 **`stack push` reads the branch's open pull request once, before either of its reviews**, and both describe what it
 found (`src/cli/commands/github/stackPushPullRequest.ts`). None open reviews as `--new` and creates, as before. One
@@ -84,12 +86,14 @@ Its BASE commit holds only `.gitattributes` and `images/` by digest, because a r
 commit adds every text file, so the diff a reviewer is bound to carries all of it: a `README.md` stating the five
 questions, `rules/` (the six written rule files below), `change/diff.patch` and `change/delta.txt`, `evidence/`
 (the comments already on the pull request at `evidence/pull-request-comments.json`), and the description itself,
-`description/title.txt`, `description/body.md`, `description/comments.json`, `description/images.json`. A reviewer
+`description/title.txt`, `description/body.md`, `description/comments.json`, `description/images.json`,
+`description/units.txt`. A reviewer
 given only the diff once never saw the evidence; the page review lost a pass the same way. `.gitattributes` reads
 `* -text -filter diff`, so a global attributes file cannot turn a text file binary; every file is staged with
 `--force`, so a global excludes file cannot drop one, and the repository is initialised with no template, so an
 init template cannot install a `.git/info/attributes` that outranks the packet's own; and a text file holding a NUL byte refuses as
-`FILE_NOT_TEXT` before anything is written. A new review binds only to a packet prepared this way (schema 4): a
+`FILE_NOT_TEXT` before anything is written. A new review binds only to a packet prepared this way (schema 5, or a
+schema-4 one already prepared): a
 schema-2 packet, whose evidence sits at its base, and a schema-3 one, which showed no thread's history, refuse
 `review-record` naming `review-prepare`, while their recorded receipts still carry; a schema-2 receipt names no
 thread as history. The nested patch costs its own size plus a byte a line
@@ -104,12 +108,10 @@ The five questions, one property (`pr-description-review`) the review must answe
 4. Is anything a reader could disagree with hidden below the fold?
 5. Is any ruling in `rules/` broken?
 
-**A BROKEN answer lists every violation, never the first.** The property and the packet README both carry
-`DESCRIPTION_REVIEW_EVERY_VIOLATION` (`src/outbound/github/descriptionReviewTypes.ts`): read the whole title, body
-and image set against all five, then number every violation in `evidence` and `counterexample`, each with its line
-or image entry and the check or ruling it breaks. The shared review prompt asks for one counterexample, which suits
-a code property; a description breaks many small rules at once, and one pull request went BROKEN nine times when
-each pass named only its first hit. So fix every numbered item before preparing again.
+**A review accounts for every unit, never the first hit.** Its `evidence` is a ledger naming each title, body line,
+comment and image in `description/units.txt` as `ok` or `broken <check> <why>`; one that misses a unit is INCOMPLETE,
+no verdict, with one retry over the same packet ([the ledger](description-review-ledger.md)). Fix every broken unit
+before preparing again.
 
 The written rules are `pull-requests.md`, `composing-a-body.md`, `pr-badges.md`, `self-review.md` and
 `attachments.md` in this directory, plus `.claude/rules/area-outbound.md`, hashed as `rulesSha256`. On this source
@@ -156,10 +158,8 @@ current one in nothing but content, and only in files that:
 - sit outside `skills/` and `.claude/rules/`, the trees a description is judged against;
 - are named, by path or file name in any case, nowhere in the title, body, outgoing comments or proves lines.
 
-A schema-4 receipt stores that change set itself as `reviewedTreeDelta`, so it carries with its packet gone. An
-older receipt reads it back from its packet's `change/delta.txt` (at the head commit of a schema-3 or schema-4 packet,
-the base of a schema-2 one, never probing the other).
-
+A receipt of schema 4 or later stores that change set as `reviewedTreeDelta`, so it carries with its packet gone; an
+older one reads it from its packet's `change/delta.txt` (the head of a schema-3 packet, the base of a schema-2 one).
 The same paths, statuses, modes and base-side blobs are required. A receipt over the exact bytes still decides
 first, a BROKEN newest receipt refuses without reaching behind it, and a stored receipt that does not read, or a
 packet that is gone or does not re-hash, asks for a fresh review. The refusal names each path that forced it

@@ -1,11 +1,16 @@
 /**
  * `codex review-fallback`'s flag reads: one string flag, and `prepare`'s required set as one typed value or the
- * one failure naming every flag it requires (`./fallbackReviewRun.ts` is the verb).
+ * one failure naming every flag it requires (`./fallbackReviewRun.ts` is the verb), and the lines `prepare` prints.
  */
+import { type ClaudeFallbackReviewRequest, fallbackGroundLine } from "../../../codex/fallbackReview.js";
 import type { ReviewPassId, ReviewProperty } from "../../../codex/types.js";
+import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
+import { EXIT_USAGE } from "../../exitCodes.js";
 import type { ParsedFlags } from "../../parseFlags.js";
 import { type CodexCommandError, CodexCommandErrors } from "./errors.js";
+import { REVIEW_CONTRACT_FLAGS, type ReviewContractOptions, reviewContractOptionsOf } from "./reviewContractFlags.js";
+import { refusedAsReservedWitness } from "./reviewLaneRead.js";
 
 /**
  * A string flag's value, or `undefined` when it was not given or is blank.
@@ -31,6 +36,8 @@ export interface PrepareArgs {
   readonly property: ReviewProperty;
   readonly base: string;
   readonly maxDiffBytes: number;
+  /** The unit-ledger contract's flags, exactly as `codex review` reads them (`./reviewContractFlags.ts`). */
+  readonly contract: ReviewContractOptions;
 }
 
 /**
@@ -55,5 +62,83 @@ export function preparePrepareArgs({ parsed }: { parsed: ParsedFlags }): Result<
   if (!complete) {
     return err(CodexCommandErrors.prepareFlagsMissing());
   }
-  return ok({ base, maxDiffBytes, pass, property: { id: propertyId, statement } });
+  const contract = reviewContractOptionsOf({ inline: true, values: stringValues({ parsed }) });
+  if (contract.errors.length > 0) {
+    return err(CodexCommandErrors.prepareFlagsInvalid({ reasons: contract.errors }));
+  }
+  return ok({ base, contract: contract.options, maxDiffBytes, pass, property: { id: propertyId, statement } });
+}
+
+/**
+ * `prepare`'s flags read, or {@link EXIT_USAGE} once printed: a reserved witness property and a blank
+ * `--after-refusal` are refused here, since a flag naming a ground must name one.
+ *
+ * @param parsed the parsed flag tail
+ * @param usage the verb's usage line, printed under a missing-flag refusal
+ * @returns the arguments and the refused pass `--after-refusal` names, or the exit code once printed
+ */
+export function prepareInputs({
+  parsed,
+  usage,
+}: {
+  parsed: ParsedFlags;
+  usage: string;
+}): { readonly args: PrepareArgs; readonly afterRefusal: string | undefined } | number {
+  const args = preparePrepareArgs({ parsed });
+  if (args.isErr()) {
+    logger.error({ msg: args.error.message });
+    logger.error({ msg: usage });
+    return EXIT_USAGE;
+  }
+  if (refusedAsReservedWitness({ propertyId: args.value.property.id })) {
+    return EXIT_USAGE;
+  }
+  const afterRefusal = stringFlag({ name: "after-refusal", parsed });
+  if (parsed.values["after-refusal"] !== undefined && afterRefusal === undefined) {
+    logger.error({ msg: "codex review-fallback prepare: --after-refusal needs the refused pass's artifact id" });
+    return EXIT_USAGE;
+  }
+  return { afterRefusal, args: args.value };
+}
+
+/** The parsed flags' non-blank string values, as the contract reader takes them. */
+function stringValues({ parsed }: { parsed: ParsedFlags }): Readonly<Record<string, string>> {
+  const values: Record<string, string> = {};
+  for (const name of REVIEW_CONTRACT_FLAGS) {
+    const value = stringFlag({ name, parsed });
+    if (value !== undefined) {
+      values[name] = value;
+    }
+  }
+  return values;
+}
+
+/**
+ * What `prepare` prints on success. Exported so the wording a session acts on is pinned by a test.
+ *
+ * @param request the request just written
+ * @param packetPath where the packet landed
+ * @returns the lines, in order
+ */
+export function preparedLines({
+  request,
+  packetPath,
+}: {
+  request: ClaudeFallbackReviewRequest;
+  packetPath: string;
+}): readonly string[] {
+  const units = request.evidenceUnitIds;
+  return [
+    `prepared fallback review ${request.requestId} (${request.pass}, ${request.property.id})`,
+    `  packet: ${packetPath}`,
+    `  diff: ${String(request.diffBytes)} bytes, sha256 ${request.diffSha256.slice(0, 12)}…, HEAD ${request.headSha.slice(0, 12)}`,
+    `  ground: ${fallbackGroundLine({ request })}`,
+    ...(units === undefined
+      ? []
+      : [
+          `  evidence: a ledger naming each of the ${String(units.length)} units in description/units.txt exactly once (attempt: ${String(request.attemptSlot)})`,
+        ]),
+    "  Read the packet in THIS visible session, answer the one property as review-output JSON, then run",
+    `  slopweaver codex review-fallback record --request ${request.requestId} --answer-file <path>`,
+  ];
 }

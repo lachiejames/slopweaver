@@ -7,6 +7,7 @@ import { isRecord } from "#lib/parsers.js";
 
 import type { SupervisorSession } from "../../supervisor/session.js";
 import { changeDigestOf, isTreeDeltaEntry } from "./descriptionChangeDigest.js";
+import { existingCommentsMatching } from "./descriptionReviewCommentShapes.js";
 import type {
   DescriptionReviewManifest,
   DescriptionReviewReceipt,
@@ -69,16 +70,22 @@ function historyFieldFits({ record, carriedFrom }: { record: Record<string, unkn
   return !("historicalReviewThreadIds" in record);
 }
 
+/** Whether a record's schema is one this domain wrote, from schema 2 to {@link newest}. */
+function knownSchema({ record, newest }: { record: Record<string, unknown>; newest: number }): boolean {
+  const version = record["schemaVersion"];
+  return typeof version === "number" && Number.isInteger(version) && version >= 2 && version <= newest;
+}
+
 /**
- * Whether a parsed value is a preparation this domain wrote: schema 4 now, schema 3 before the packet carried thread
- * history, or schema 2 before the layout moved.
+ * Whether a parsed value is a preparation this domain wrote: schema 5 now, schema 4 before the packet carried a units
+ * file, schema 3 before it carried thread history, or schema 2 before the layout moved.
  *
- * @returns true for a schema-4, schema-3 or schema-2 preparation record
+ * @returns true for a preparation record of schema 2 to 5
  */
 export function isPreparation(value: unknown): value is StoredDescriptionReviewPreparation {
   return (
     isRecord(value) &&
-    (value["schemaVersion"] === 4 || value["schemaVersion"] === 3 || value["schemaVersion"] === 2) &&
+    knownSchema({ newest: 5, record: value }) &&
     historyFieldFits({ carriedFrom: 4, record: value }) &&
     ["preparationId", "createdAtIso", "manifestSha256", "baseSha", "headSha"].every(
       (key) => typeof value[key] === "string",
@@ -94,7 +101,8 @@ export function isPreparation(value: unknown): value is StoredDescriptionReviewP
  * its carry reads the packet repository's delta whatever the record holds.
  */
 function deltaFieldFits({ record }: { record: Record<string, unknown> }): boolean {
-  if (record["schemaVersion"] !== 4) {
+  const version = record["schemaVersion"];
+  if (typeof version !== "number" || version < 4) {
     return true;
   }
   const delta = record["reviewedTreeDelta"];
@@ -108,19 +116,41 @@ function deltaFieldFits({ record }: { record: Record<string, unknown> }): boolea
 }
 
 /**
- * Whether a parsed value is a receipt shape this domain writes or wrote: schema 4 now, carrying the tree delta its
- * reviewer read; schema 3 before that, naming the threads its reviewer was told are history but not the delta; or
- * schema 2 from before that, whose reviewer saw every comment as live. A receipt from before comments were bound
- * (schema 1) is not: it never certified the comments, so it is skipped when listed and refused when read.
+ * Whether a record's reviewed existing comments match its schema: at schema 5, the comments shape hashing to the
+ * manifest's own `existingCommentsSha256`, and absent before it.
+ */
+function commentsFieldFits({ record }: { record: Record<string, unknown> }): boolean {
+  if (record["schemaVersion"] !== 5) {
+    return !("reviewedExistingComments" in record);
+  }
+  const manifest = record["manifest"];
+  return (
+    isRecord(manifest) &&
+    typeof manifest["existingCommentsSha256"] === "string" &&
+    existingCommentsMatching({
+      existingCommentsSha256: manifest["existingCommentsSha256"],
+      source: "the receipt's reviewedExistingComments",
+      value: record["reviewedExistingComments"],
+    }).isOk()
+  );
+}
+
+/**
+ * Whether a parsed value is a receipt shape this domain writes or wrote: schema 5 now, carrying the existing comments
+ * its reviewer read; schema 4 before that, carrying the tree delta; schema 3, naming the threads its reviewer was told
+ * are history but not the delta; or schema 2, whose reviewer saw every comment as live. A receipt from before
+ * comments were bound (schema 1) is not: it never certified the comments, so it is skipped when listed and refused
+ * when read.
  *
- * @returns true for a schema-4, schema-3 or schema-2 receipt
+ * @returns true for a receipt of schema 2 to 5
  */
 export function isDescriptionReviewReceipt(value: unknown): value is DescriptionReviewReceipt {
   return (
     isRecord(value) &&
-    (value["schemaVersion"] === 4 || value["schemaVersion"] === 3 || value["schemaVersion"] === 2) &&
+    knownSchema({ newest: 5, record: value }) &&
     historyFieldFits({ carriedFrom: 3, record: value }) &&
     deltaFieldFits({ record: value }) &&
+    commentsFieldFits({ record: value }) &&
     ["receiptId", "preparationId", "manifestSha256", "reviewId", "summary", "recordedAtIso"].every(
       (key) => typeof value[key] === "string",
     ) &&

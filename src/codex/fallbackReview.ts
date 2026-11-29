@@ -56,10 +56,11 @@ import { createHash } from "node:crypto";
 import { parseJson } from "#lib/jsonParse.js";
 import { err, ok, type Result } from "#lib/result.js";
 import { stableStringify } from "#lib/stableStringify.js";
+import { type FallbackContractFields, fallbackRequestContract } from "./fallbackEvidenceContract.js";
 import { parseFallbackRequest } from "./fallbackReviewParse.js";
 import type { TreeFingerprint } from "./fingerprint.js";
 import { type FallbackGroundKind, type LedgerEntry, treeFreshness } from "./ledger.js";
-import { parseReviewAnswer } from "./output.js";
+import { parseContractedReviewAnswer } from "./output.js";
 import { reviewedPatchOf } from "./patchIdentity.js";
 import { POLICY_REFUSAL_REVIEW_MODE, type PolicyRefusalEvidence } from "./policyFallback.js";
 import {
@@ -94,8 +95,11 @@ export interface FallbackCapEvidence {
   readonly limitId: string | null;
 }
 
-/** The fields every fallback review request carries, whatever grounded going to Claude. */
-export interface FallbackReviewRequestCore {
+/**
+ * The fields every fallback review request carries, whatever grounded going to Claude; a ledger-contracted review
+ * adds its units and attempt slot (`./fallbackEvidenceContract.ts`).
+ */
+export interface FallbackReviewRequestCore extends FallbackContractFields {
   readonly schemaVersion: 1;
   readonly requestId: string;
   readonly createdAtIso: string;
@@ -246,7 +250,9 @@ export function fallbackTreeDrift({
  *
  * The answer is parsed by the SAME validator a Codex review's response goes through, against the SAME
  * property — so a fallback answer that names a different property, or a `BROKEN` with no counterexample, is
- * refused exactly as a Codex one would be. That is the whole basis for treating the two rows alike downstream.
+ * refused exactly as a Codex one would be. That is the whole basis for treating the two rows alike downstream. A
+ * ledger-contracted request holds the answer to its units the same way; a ledger shortfall comes back as problems
+ * each prefixed INCOMPLETE (`./reviewEvidenceLedger.ts`), which `record` settles as an incomplete attempt.
  *
  * @param request the frozen request being answered
  * @param requestBytes the request file's exact bytes, so the receipt can bind to them by digest
@@ -279,7 +285,11 @@ export function validateFallbackReview({
   if (drift !== undefined) {
     errors.push(`${drift}; prepare a new request over the tree you actually have`);
   }
-  const parsed = parseReviewAnswer({ property: request.property, response: answer });
+  const parsed = parseContractedReviewAnswer({
+    contract: fallbackRequestContract({ request }),
+    property: request.property,
+    response: answer,
+  });
   if (parsed.isErr()) {
     errors.push(...parsed.error);
   }

@@ -47,6 +47,9 @@ export const PACKET_BODY_PATH = "description/body.md";
 /** The comments the write posts, inside the packet repository at its head commit. */
 export const PACKET_COMMENTS_PATH = "description/comments.json";
 
+/** The units a reviewer's evidence ledger names one by one, at the packet's head commit from schema 5. */
+export const PACKET_UNITS_PATH = "description/units.txt";
+
 /**
  * The comments already on the pull request, inside the packet repository: at its head commit under schema 3, at its
  * base under schema 2.

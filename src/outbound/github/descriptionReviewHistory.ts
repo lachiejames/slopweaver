@@ -43,8 +43,13 @@ export function markSupersededReviewComments({
   );
 }
 
-/** Whether an inline comment sits in a thread a description review reads as history. */
-function isHistory({ comment }: { comment: ExistingPullRequestComment }): boolean {
+/**
+ * Whether a comment sits in a review thread a description review reads as history: one GitHub reports resolved, or
+ * one this write resolves. An issue comment has no thread, so it is never history.
+ *
+ * @returns true for an inline comment in a resolved or superseded thread
+ */
+export function isHistoryComment({ comment }: { comment: ExistingPullRequestComment }): boolean {
   return comment.kind === "review-comment" && (comment.threadResolved || comment.supersededByThisWrite);
 }
 
@@ -60,7 +65,7 @@ export function historicalReviewThreadIds({
 }): readonly string[] {
   const ids = new Set<string>();
   for (const comment of comments) {
-    if (comment.kind === "review-comment" && isHistory({ comment })) {
+    if (comment.kind === "review-comment" && isHistoryComment({ comment })) {
       ids.add(comment.threadId);
     }
   }
@@ -85,7 +90,7 @@ export function reactivatedHistoryThreadIds({
   const reviewed = new Set(reviewedHistoricalThreadIds);
   const live = new Set<string>();
   for (const comment of currentComments) {
-    if (comment.kind === "review-comment" && reviewed.has(comment.threadId) && !isHistory({ comment })) {
+    if (comment.kind === "review-comment" && reviewed.has(comment.threadId) && !isHistoryComment({ comment })) {
       live.add(comment.threadId);
     }
   }

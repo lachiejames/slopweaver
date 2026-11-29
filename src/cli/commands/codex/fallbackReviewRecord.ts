@@ -25,7 +25,10 @@ import {
   validateFallbackReview,
 } from "../../../codex/fallbackReview.js";
 import { captureTreeFingerprint } from "../../../codex/gitDiff.js";
+import { settleClaimedReviewAttempt } from "../../../codex/reviewAttemptStore.js";
+import { isIncompleteLedger } from "../../../codex/reviewEvidenceLedger.js";
 import { logger } from "../../../lib/logger.js";
+import { stateHomePaths } from "../../../stateHome.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
 
 /**
@@ -135,9 +138,62 @@ export async function recordFallbackReview({
     for (const problem of receipt.error) {
       logger.error({ msg: `codex review-fallback record: REFUSED — ${problem}` });
     }
+    if (isIncompleteLedger({ problems: receipt.error })) {
+      settledAttempt({ home, outcome: "incomplete", request: read.request });
+    }
+    return EXIT_ERROR;
+  }
+  if (!settledAttempt({ home, outcome: "conclusive", request: read.request })) {
     return EXIT_ERROR;
   }
   return persistReceipt({ home, json, port, receipt: receipt.value });
+}
+
+/**
+ * Settle the attempt a ledger-contracted request's `prepare` claimed, and say what follows: an INCOMPLETE leaves the
+ * request unanswered and names its one retry; a verdict closes the slot before its receipt is written, so a request
+ * the register no longer holds as pending writes none. An ordinary request settles nothing.
+ *
+ * @returns false when the slot could not be settled and no receipt may be written
+ */
+function settledAttempt({
+  home,
+  outcome,
+  request,
+}: {
+  home: string;
+  outcome: "conclusive" | "incomplete";
+  request: ClaudeFallbackReviewRequest;
+}): boolean {
+  if (request.attemptSlot === undefined) {
+    return true;
+  }
+  const settled = settleClaimedReviewAttempt({
+    atIso: new Date().toISOString(),
+    attemptId: request.requestId,
+    key: { diffSha256: request.diffSha256, propertyId: request.property.id },
+    orchestrationRoot: stateHomePaths({ home }).orchestration,
+    outcome,
+    slot: request.attemptSlot,
+  });
+  if (settled.isErr()) {
+    logger.error({ msg: `codex review-fallback record: REFUSED — ${settled.error.message}` });
+    return false;
+  }
+  if (outcome === "incomplete") {
+    logger.error({
+      msg: `codex review-fallback record: INCOMPLETE is no verdict and spent attempt ${request.requestId}; ${incompleteRetryLine({ request })}`,
+    });
+  }
+  return true;
+}
+
+/** Where an INCOMPLETE fallback attempt's one retry goes, or why there is none. */
+function incompleteRetryLine({ request }: { request: ClaudeFallbackReviewRequest }): string {
+  if (request.attemptSlot === "incomplete-retry") {
+    return "it was the retry, so both attempts over this packet are spent; a changed description is a new packet";
+  }
+  return `its one retry runs over the same packet with --retry-after-incomplete ${request.requestId}, under \`codex review\` or a new \`codex review-fallback prepare\``;
 }
 
 /** Write the receipt row, exactly once, and say where it landed. */
