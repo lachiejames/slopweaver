@@ -78,9 +78,20 @@ export interface FleetAppAnswerUnexpectedError {
   readonly kind: string;
 }
 
+/** A Recovery pass could not close the board row of a doc whose chair never took the supervisor pin. */
+export interface FleetChairRetireFailedError {
+  readonly code: "CHAIR_RETIRE_FAILED";
+  readonly message: string;
+  /** The successor doc whose row stayed open. */
+  readonly slug: string;
+  /** The row write's own refusal. */
+  readonly detail: string;
+}
+
 /** Why a fleet verb could not answer. */
 export type FleetError =
   | FleetAppAnswerUnexpectedError
+  | FleetChairRetireFailedError
   | FleetConfigConflictError
   | FleetConfigInvalidError
   | FleetIoError
@@ -98,6 +109,12 @@ export const FleetErrors = {
     code: "APP_ANSWER_UNEXPECTED",
     kind,
     message: `the desktop app answered ${request} with ${kind}, so what it holds was not read`,
+  }),
+  chairRetireFailed: ({ slug, detail }: { slug: string; detail: string }): FleetChairRetireFailedError => ({
+    code: "CHAIR_RETIRE_FAILED",
+    detail,
+    message: `${slug}'s board row could not be closed: ${detail}`,
+    slug,
   }),
   configConflict: ({ expectedRevision }: { expectedRevision: number }): FleetConfigConflictError => ({
     code: "CONFIG_CONFLICT",

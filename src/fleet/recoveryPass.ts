@@ -228,7 +228,7 @@ async function afterAttempt({
   });
   state.restarts.push(restart.attempt);
   if (restart.infrastructure !== undefined) {
-    return restart.infrastructure;
+    return restart.infrastructure.message;
   }
   return restartFallsBack({ attempt: restart.attempt }) ? "next-plan" : undefined;
 }

@@ -3,6 +3,7 @@
  * functions: shared by the pass's own cases and its chair cases. No mocks — every effect is a function that records
  * what it was asked.
  */
+import { FleetErrors } from "../../../fleet/errors.js";
 import type { RecoveryChairReading, RecoveryPinLook } from "../../../fleet/recoveryChair.js";
 import type { RecoveryEvidence, RecoveryVendor } from "../../../fleet/recoveryCheck.js";
 import type {
@@ -237,6 +238,7 @@ function chairSession({
  * @param reading what the press reads of the supervisor
  * @param later what every read after the first says instead, when the supervisor changes during the pass
  * @param opens what a chair opened on each plan does, by alias
+ * @param retireFailure the row write's refusal every close answers with, when closing a doc's row fails
  * @returns the chair and what it records
  */
 export function fakeChair({
@@ -244,11 +246,13 @@ export function fakeChair({
   reading,
   later,
   opens = {},
+  retireFailure,
 }: {
   app: FakeApp;
   reading: RecoveryChairReading;
   later?: RecoveryChairReading;
   opens?: Readonly<Record<string, ChairBehaviour>>;
+  retireFailure?: string;
 }): FakeChair {
   const opened: string[] = [];
   const retired: string[] = [];
@@ -288,6 +292,9 @@ export function fakeChair({
     },
     retire: ({ slug, why }) => {
       retired.push(`${slug}: ${why}`);
+      if (retireFailure !== undefined) {
+        return err(FleetErrors.chairRetireFailed({ detail: retireFailure, slug }));
+      }
       return ok(undefined);
     },
   };
