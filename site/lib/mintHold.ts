@@ -14,7 +14,9 @@ import { leaseOf, mintLeaseOf } from "./consoleHold";
  * awaited, BEFORE the mint starts — so before `talk offer` is spawned — and the page beats and hangs up under the same
  * id, which ends that very lease. A mint that opened a call cuts its lease to one lease's worth for the page's beats
  * to keep up; a cut that fails leaves the longer lease, which those beats rewrite and the hang-up still ends. Any
- * other outcome, a throw included, ends the lease at once. A lease that cannot be written never stops the call: the
+ * other outcome, a throw included, ends the lease at once, leaving no hang-up marker, since no page beats for a call
+ * that never opened. The mint's writes START the call's life, so unlike a live beat they never yield to a hang-up
+ * marker (`callLeaseFile.ts`). A lease that cannot be written never stops the call: the
  * hold protects the call, not the reverse.
  *
  * @param dir the hold directory the server was started with, or `undefined` for a server with no rebuild to hold

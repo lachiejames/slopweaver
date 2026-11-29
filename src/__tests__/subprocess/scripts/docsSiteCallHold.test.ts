@@ -14,7 +14,16 @@
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -176,5 +185,76 @@ describe("docs-site.sh --hold-for-calls", () => {
     expect(code).toBe(0);
     expect(output).toBe("");
     expect(existsSync(join(holdDirOf({ home }), "waiting.json"))).toBe(false);
+  });
+});
+
+/**
+ * The pid of a process that has already exited, as a marker written by a server since ended would name.
+ *
+ * @returns that pid, once the process is gone
+ */
+async function exitedPid(): Promise<number> {
+  const gone = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+  await new Promise((done) => {
+    gone.on("close", done);
+  });
+  return gone.pid!;
+}
+
+/**
+ * Run the clearing seam over a home.
+ *
+ * @returns its exit code
+ */
+async function clearEnded({ home: at }: { home: string }): Promise<number | null> {
+  const running = spawn("bash", [SCRIPT, "--clear-ended-call-leases"], {
+    cwd: repoRoot,
+    env: envFor({ home: at }),
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child = running;
+  return new Promise<number | null>((done) => {
+    running.on("close", done);
+  });
+}
+
+describe("docs-site.sh --clear-ended-call-leases", () => {
+  it("removes every marker whose server has exited, under both hold directories, and leaves every other file", async () => {
+    home = mkdtempSync(join(tmpdir(), "slop-call-hold-"));
+    const holdDir = holdDirOf({ home });
+    const calls = join(holdDir, "calls");
+    const legacyCalls = join(home, "docs-site", basename(holdDir), "calls");
+    mkdirSync(calls, { recursive: true });
+    mkdirSync(legacyCalls, { recursive: true });
+    const gone = `${String(await exitedPid())}\n`;
+    const live = randomUUID();
+    writeFileSync(join(calls, `${live}.json`), JSON.stringify({ callId: live, untilMs: Date.now() + 60_000 }));
+    writeFileSync(join(calls, `${randomUUID()}.ended`), gone);
+    writeFileSync(join(calls, "notes.txt"), "keep\n");
+    // The move keeps the cache root's NEWER copy, so the older one stays under the home's old directory, which the
+    // script then reads beside the cache root's — the case the clearing must reach as well.
+    const both = `${randomUUID()}.ended`;
+    writeFileSync(join(legacyCalls, both), gone);
+    const old = new Date("2026-01-01T00:00:00Z");
+    utimesSync(join(legacyCalls, both), old, old);
+    writeFileSync(join(calls, both), gone);
+
+    expect(await clearEnded({ home })).toBe(0);
+    expect(readdirSync(calls).toSorted()).toEqual([`${live}.json`, "notes.txt"]);
+    expect(readdirSync(legacyCalls)).toEqual([]);
+  });
+
+  it("keeps a marker whose server still runs, and one naming no pid", async () => {
+    home = mkdtempSync(join(tmpdir(), "slop-call-hold-"));
+    const calls = join(holdDirOf({ home }), "calls");
+    mkdirSync(calls, { recursive: true });
+    // This test's own process stands in for a server still finishing a beat.
+    const running = `${randomUUID()}.ended`;
+    writeFileSync(join(calls, running), `${String(process.pid)}\n`);
+    const unnamed = `${randomUUID()}.ended`;
+    writeFileSync(join(calls, unnamed), "not a pid\n");
+
+    expect(await clearEnded({ home })).toBe(0);
+    expect(readdirSync(calls).toSorted()).toEqual([running, unnamed].toSorted());
   });
 });

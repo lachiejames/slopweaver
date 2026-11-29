@@ -8,7 +8,11 @@
  * refresh round's swap and answers with the build waiting behind the call — for the sidebar build chip
  * (`BuildStatus.tsx`) to name, never either voice view; the last beat, on the way out —
  * Stop, a dropped connection or `pagehide` — rides `keepalive` so an unloading page still ends its lease, and a
- * beat that does not land lets the lease lapse a minute later with the call untouched. And it holds any
+ * beat that does not land lets the lease lapse a minute later with the call untouched. Nothing orders a live beat
+ * still in flight against the hang-up, so the route does: the hang-up marks the call ended, and while one server
+ * serves the hold directory a live beat that lands after it leaves no lease (`site/lib/callLeaseFile.ts`'s
+ * `settleLiveCallLease`). One call id is one call's whole
+ * life for that reason — a hung-up id is never beaten live again. And it holds any
  * navigation that would unload this document on the Navigation API's `navigate` event — a newer build's forced
  * reload, a crossing into the docs' own layout, a link off the console — and opens it once the call ends.
  * Chrome, which the console runs in, has that API; a browser without it keeps the server-side hold only.

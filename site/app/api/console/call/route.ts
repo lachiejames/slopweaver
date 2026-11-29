@@ -20,7 +20,7 @@ import { join } from "node:path";
 
 import { NextResponse } from "next/server";
 
-import { consoleHoldDir, HOLD_DIR_ENV, removeCallLease, writeCallLease } from "../../../../lib/callLeaseFile";
+import { consoleHoldDir, endCallLease, HOLD_DIR_ENV, writeLiveCallLease } from "../../../../lib/callLeaseFile";
 import {
   type CallBeatAnswer,
   isRefreshRoundArgs,
@@ -86,7 +86,8 @@ async function waitingIn({ dir }: { dir: string }): Promise<WaitingBuild | undef
 }
 
 /**
- * Record one beat: a live one writes the call's lease, a hang-up removes it.
+ * Record one beat: a live one writes the call's lease unless the call was hung up, a hang-up marks the call ended and
+ * removes its lease.
  *
  * @param request the beat, whose JSON body is `{ callId, live }`
  * @returns whether anything was recorded, and the build waiting behind the call if there is one
@@ -113,10 +114,11 @@ export async function POST(request: Request): Promise<NextResponse<CallBeatAnswe
     );
   }
   const { beat } = parsed;
+  // A live beat that lands after its call's hang-up finds the hang-up's marker and leaves no lease (`settleLiveCallLease`).
   if (beat.live) {
-    await writeCallLease({ dir, lease: leaseOf({ callId: beat.callId, nowMs: Date.now() }) });
+    await writeLiveCallLease({ dir, lease: leaseOf({ callId: beat.callId, nowMs: Date.now() }) });
   } else {
-    await removeCallLease({ callId: beat.callId, dir });
+    await endCallLease({ callId: beat.callId, dir });
   }
   return NextResponse.json({ recorded: true, waiting: await waitingIn({ dir }), why: undefined }, { headers });
 }

@@ -106,7 +106,12 @@ fifteen seconds while a call is live (`site/app/api/console/call/route.ts`). A r
 then holds the restart while any lease is unexpired, writing `waiting.json` — the sidebar build chip shows _new
 build waiting_ (the voice itself says nothing about it, by the owner's ruling), and `checkout sync`'s `console:` line names it — and swaps once the call ends. **No clock ends a hold**:
 a 30-minute cap once fired and the restart ended the owner's live plan call. A crashed tab stops beating, so
-its lease lapses within a minute. A call being MINTED has no live page to beat for it, so `/api/talk/offer` writes
+its lease lapses within a minute. A hang-up writes a `calls/<id>.ended` marker before it removes the lease, and a
+live beat reads that marker before and after its own write, so while one server serves the hold directory a beat
+still in flight at hang-up takes back down any lease it put back (`site/lib/callLeaseFile.ts`); each marker names
+the server pid that wrote it, and a round clears a marker only once that pid, the one process of that server that
+could still be finishing such a beat, has exited. Two servers on one hold directory, or a marker cleared by hand,
+fall outside that. A call being MINTED has no live page to beat for it, so `/api/talk/offer` writes
 its own lease before it spawns `talk offer` and holds it for the route's whole bound: without it, a round
 found no lease mid-mint and killed the follow-on call after the 90-minute limit. The page's half covers a call started on a stale page: any navigation that would
 unload the document mid-call — Next's forced reload when the build id changed, a crossing into the docs' layout, a

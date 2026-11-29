@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { removeCallLease } from "../../lib/callLeaseFile";
+import { endCallLease } from "../../lib/callLeaseFile";
 import { CALL_LEASE_MS } from "../../lib/consoleHold";
 import { heldWhileMinting } from "../../lib/mintHold";
 
@@ -59,6 +59,8 @@ describe("heldWhileMinting", () => {
       opened: () => false,
     });
     expect(leases()).toEqual([]);
+    // A mint that never opened leaves no hang-up marker either: no page ever beat for it.
+    expect(readdirSync(join(dir, "calls"))).toEqual([]);
   });
 
   it("ends the lease when the mint throws, and lets the throw through", async () => {
@@ -97,8 +99,9 @@ describe("heldWhileMinting", () => {
       nowMs: () => NOW_MS,
       opened: () => true,
     });
-    await removeCallLease({ callId: openedAs, dir });
+    await endCallLease({ callId: openedAs, dir });
     expect(leases()).toEqual([]);
+    expect(readdirSync(join(dir, "calls"))).toEqual([`${openedAs}.ended`]);
   });
 
   it("leaves no lease past the hang-up when cutting the opened call's lease fails", async () => {
@@ -120,7 +123,7 @@ describe("heldWhileMinting", () => {
       chmodSync(calls, 0o700);
     }
     expect(leases()).toEqual([{ callId: openedAs, untilMs: NOW_MS + BOUND_MS + CALL_LEASE_MS }]);
-    await removeCallLease({ callId: openedAs, dir });
+    await endCallLease({ callId: openedAs, dir });
     expect(leases()).toEqual([]);
   });
 
