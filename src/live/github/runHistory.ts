@@ -363,8 +363,10 @@ async function collectJobTimings({
     // An unfinished run is LISTED and never read: its jobs are half-done, so timing them would put partial
     // samples into the percentiles, and naming its failed jobs would claim a verdict GitHub has not reached.
     // Judged on the run's own `status`, never its conclusion — a completed run with no conclusion is read.
+    // A conclusion the payload carries on an unfinished run is DROPPED here, at the source, so neither the text
+    // nor the JSON report can render one as a verdict GitHub has not reached.
     if (!isFinishedRun({ run })) {
-      outcomes.push({ ...run, failedJobs: undefined });
+      outcomes.push({ ...run, conclusion: undefined, failedJobs: undefined });
       continue;
     }
     const where = `run ${String(run.runNumber)} (${run.headSha.slice(0, 8)})`;

@@ -9,6 +9,7 @@
 import { describe, expect, it } from "vitest";
 import { ok, unwrap } from "../../../../lib/result.js";
 import { isFinishedRun, readRunHistory } from "../../../../live/github/runHistory.js";
+import { renderRunHistoryJson } from "../../../../live/github/runHistoryReport.js";
 
 const RUN_ROW = {
   conclusion: "success",
@@ -111,6 +112,25 @@ describe("readRunHistory over an unfinished run", () => {
     ]);
     expect(document.jobs).toEqual([]);
     expect(document.residue).toEqual([]);
+  });
+
+  it("drops a conclusion an unfinished run's payload carries, from the outcome and from its JSON row", async () => {
+    const read = await readRunHistory({
+      ...address,
+      ...selection,
+      fetchJobs: async () => ok({ data: { jobs: [JOB_ROW] } }),
+      fetchRuns: async () =>
+        ok({ data: { workflow_runs: [{ ...RUN_ROW, conclusion: "success", status: "in_progress" }] } }),
+      nowIso,
+    });
+    const document = unwrap(read);
+    expect(document.runs.map((run) => [run.status, run.conclusion, run.failedJobs])).toEqual([
+      ["in_progress", undefined, undefined],
+    ]);
+    const parsed: unknown = JSON.parse(renderRunHistoryJson({ document }));
+    const row = (parsed as { runs: readonly Record<string, unknown>[] }).runs[0]!;
+    expect(row["status"]).toBe("in_progress");
+    expect(Object.keys(row)).not.toContain("conclusion");
   });
 
   it("still reads the jobs of a completed run that carries no conclusion", async () => {
