@@ -186,7 +186,7 @@ describe("the production exclusive create, on a real temp dir", () => {
   });
 });
 
-describe("readFseventsdBloated takes the capture", () => {
+describe("readFseventsdBloated defers the capture", () => {
   let home = "";
   afterEach(() => {
     rmSync(home, { force: true, recursive: true });
@@ -198,19 +198,26 @@ describe("readFseventsdBloated takes the capture", () => {
     watchedTopReport: () => `PID    MEM  \n345    ${mem}\n`,
   });
 
-  it("over the restart line, and fires as before", () => {
+  it("over the restart line: fires, has taken nothing yet, and captures when its deferred effect runs", () => {
     home = mkdtempSync(join(tmpdir(), "onset-"));
     const { seams, calls } = recordingSeams({});
-    const reading = readFseventsdBloated({ home, nowMs: 0, processes: processes({ mem: "3G", onset: seams }) });
-    expect(reading.state).toBe("firing");
+    const observation = readFseventsdBloated({ home, nowMs: 0, processes: processes({ mem: "3G", onset: seams }) });
+    expect(observation.reading.state).toBe("firing");
+    expect(calls).toStrictEqual([]);
+    observation.afterActions!();
     expect(calls).toStrictEqual(["exists", "log", "ps 4101,4202", "create"]);
   });
 
-  it("never at or under the line", () => {
+  it("never at or under the line, even once its deferred effect runs", () => {
     home = mkdtempSync(join(tmpdir(), "onset-"));
     const { seams, calls } = recordingSeams({});
-    const reading = readFseventsdBloated({ home, nowMs: 0, processes: processes({ mem: "2048M", onset: seams }) });
-    expect(reading.state).toBe("clear");
+    const observation = readFseventsdBloated({
+      home,
+      nowMs: 0,
+      processes: processes({ mem: "2048M", onset: seams }),
+    });
+    observation.afterActions!();
+    expect(observation.reading.state).toBe("clear");
     expect(calls).toStrictEqual([]);
   });
 });

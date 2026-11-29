@@ -48,6 +48,7 @@ import { evaluateCodexFleetCapped } from "./codexFleetCapped.js";
 import { readCodexResetFailed } from "./codexResetFailedSource.js";
 import { readCodexPlanSignedOut } from "./codexSource.js";
 import { evaluateConsoleSyncFailed } from "./consoleSyncFailed.js";
+import { type MonitorRead, observeInOrder } from "./deferredEvidence.js";
 import { evaluateBotOffTheAir, evaluatePrsBackedUp, type LandingSubjectInput } from "./evaluate.js";
 import { readFleetUnhealthy } from "./fleetHealthSource.js";
 import { readFleetRunsDry } from "./fleetRunsDrySource.js";
@@ -65,7 +66,7 @@ import { readSteerAtRisk } from "./steerAtRiskSource.js";
 import { stoppedRowReads } from "./stoppedSource.js";
 import { evaluateStoreRehearsal } from "./storeRehearsal.js";
 import { readTurnSignedOut } from "./turnSignedOutSource.js";
-import type { MonitorId, MonitorReading } from "./types.js";
+import type { MonitorId, MonitorObservation, MonitorReading } from "./types.js";
 
 /** What `monitor check` was given to read from, beyond the state home itself. */
 export interface MonitorInputs {
@@ -378,12 +379,6 @@ function readProfileUnloadedHere({
   return readProfileUnloaded({ home, neverConfigured: () => machineNeverConfigured({ home }), nowMs, projectsDir });
 }
 
-/** One monitor's read, a thunk, so a pass for one monitor reads only that monitor's source. */
-interface MonitorRead {
-  readonly id: MonitorId;
-  readonly read: () => MonitorReading | Promise<MonitorReading>;
-}
-
 /**
  * The two plan-health reads, Codex's then Claude's, each over the plan register and its own record of what the last
  * probe found.
@@ -405,12 +400,13 @@ function planHealthReads({ inputs }: { inputs: MonitorInputs }): readonly Monito
 /**
  * Run every monitor once, in the registry's order — or only the one named.
  *
- * Each read is a thunk, so a pass for one monitor reads only that monitor's source.
+ * Each read is a thunk, so a pass for one monitor reads only that monitor's source. Collection only: no observation's
+ * `afterActions` has run when this returns, and the pass runs them after every card action (`./pass.ts`).
  *
  * @param inputs the home, the instant, any document handed in, and the one monitor to run
- * @returns one reading per monitor run
+ * @returns one observation per monitor run, its deferred evidence effect not yet run
  */
-export async function readAllMonitors({ inputs }: { inputs: MonitorInputs }): Promise<readonly MonitorReading[]> {
+export async function readAllMonitors({ inputs }: { inputs: MonitorInputs }): Promise<readonly MonitorObservation[]> {
   const { claudeProjectsDir, home, nowMs, nowIso, landingPath, only, processes, registerPort } = inputs;
   const { fleetCapPort, orgHealthPort, pagePublished } = inputs;
   // The listener is read once a pass, by whichever of `fleet-unhealthy` and `bot-off-the-air` asks first.
@@ -460,9 +456,5 @@ export async function readAllMonitors({ inputs }: { inputs: MonitorInputs }): Pr
     { id: "meeting-prep-due", read: () => readMeetingPrepDue({ home, nowMs, pagePublished }) },
   ];
   // One read at a time, in the registry's order, so `bot` and `signIn` are each read by whichever asks first.
-  const readings: MonitorReading[] = [];
-  for (const entry of reads.filter((candidate) => only === undefined || candidate.id === only)) {
-    readings.push(await entry.read());
-  }
-  return readings;
+  return observeInOrder({ only, reads });
 }

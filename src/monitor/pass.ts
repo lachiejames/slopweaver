@@ -4,12 +4,13 @@
  * The effectful half of the lane, and deliberately thin — every decision it takes is made by a pure function
  * it calls (`./evaluate.ts`, `./arrival.ts`, `./card.ts`), so what is left here is ordering and I/O.
  *
- * ## The order is READ, POST, SETTLE, and each step is separately reported
+ * ## The order is READ, POST, SETTLE, then EVIDENCE, and each step is separately reported
  *
  * A pass that failed halfway must leave a reader able to say what it did. So the outcome carries every
  * posting, every settling and every refusal as its own row rather than one exit code: rule 6's failure mode
  * is a run that stopped somewhere and said nothing, and a monitor lane that could do that would be the joke
- * version of itself.
+ * version of itself. Evidence a source deferred (`MonitorObservation.afterActions`) runs only once every reading's
+ * actions are written, so it can delay a pass but never a card.
  *
  * ## Posting is QUIET, and the banner is `hand push`'s job — except for a monitor that FLOATS
  *
@@ -27,6 +28,7 @@
  * Posting an arrival is `./passPost.ts`; every way a card SETTLES is `./passSettle.ts`; this module decides when
  * each applies.
  */
+import { actThenEvidence } from "./deferredEvidence.js";
 import { foldOpenCards } from "./openCards.js";
 import { arrivalActions, type NoteRaiser, type PageOpener } from "./passPost.js";
 import { heldWhileFiring, lapsedSettlements, type PassAction, settleDuplicates, settleReplaced } from "./passSettle.js";
@@ -89,7 +91,8 @@ export async function runMonitorPass({
   consoleBase: string;
   stillHeld?: () => boolean;
 }): Promise<PassOutcome> {
-  const readings = await readAllMonitors({ inputs });
+  const observations = await readAllMonitors({ inputs });
+  const readings = observations.map(({ reading }) => reading);
   const shared = {
     consoleBase,
     fire,
@@ -102,16 +105,37 @@ export async function runMonitorPass({
     postedIds,
     raiseNote,
   };
-  // One reading at a time, in the order they were read, so every write lands in the order the pass reports it.
+  // Evidence last, after EVERY reading's actions rather than each one's own: a slow evidence read then costs no
+  // monitor its card, and a pass killed during one has already written them all (`./deferredEvidence.ts`).
+  const actions = await actThenEvidence({
+    act: () => everyReadingsActions({ readings, shared, stillHeld }),
+    observations,
+  });
+  return { actions, readings };
+}
+
+/**
+ * Every reading's card actions, one reading at a time in the order they were read, so every write lands in the
+ * order the pass reports it. A fired pass that has lost its lease writes nothing more and refuses each reading left.
+ */
+async function everyReadingsActions({
+  readings,
+  shared,
+  stillHeld,
+}: {
+  readings: readonly MonitorReading[];
+  shared: Omit<Parameters<typeof readingActions>[0], "reading">;
+  stillHeld: () => boolean;
+}): Promise<PassAction[]> {
   const actions: PassAction[] = [];
   for (const reading of readings) {
-    if (fire && !stillHeld()) {
+    if (shared.fire && !stillHeld()) {
       actions.push({ detail: LEASE_LOST, kind: "refused", monitorId: reading.monitorId, stepId: reading.monitorId });
       continue;
     }
     actions.push(...(await readingActions({ ...shared, reading })));
   }
-  return { actions, readings };
+  return actions;
 }
 
 /**

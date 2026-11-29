@@ -20,6 +20,10 @@ gives a new pid, and the next pass reads clear and settles the card.
   and the next pass retries it; a failed `ps` is written into the capture beside the log and never retaken, because
   a later `ps` describes whatever holds those pids by then. It never changes the reading
   (`src/monitor/fseventsdOnset/`).
+- **The card first, the evidence after.** The capture's `log` read may take its whole 120 s bound, which is the
+  tick's whole budget for this reading, so the source defers it (`MonitorObservation.afterActions`,
+  `src/monitor/types.ts`) and the pass runs it only once every reading of that pass has posted, settled or been
+  refused. A pass killed during the `log` read has already written the card.
 - **Not floating.** It was asked for as a hand step on the owner's queue, and every floating monitor cites a ruling asking
   for the note.
 - **Two producers, the tick and the prune.** It is fired every `tick open` (`src/supervisor/scratch/tickCapture.ts`)
