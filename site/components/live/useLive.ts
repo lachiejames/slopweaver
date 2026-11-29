@@ -5,7 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { joinReads } from "../../lib/liveJoin";
 import { holdQuiet } from "../../lib/liveQuiet";
 import { firstArrival, forget, retire, take } from "../../lib/liveRetained";
+import { type LiveReadScope } from "../../lib/liveSlots";
 import { type LiveState, liveStateAfter } from "../../lib/liveState";
+import { useLiveReadScope } from "./liveReadScope";
 import { wantedOf } from "./useLiveChangeHealth";
 import {
   answeredPressOf,
@@ -134,7 +136,7 @@ function subscribe({
   slug,
   fixture,
   everyMs,
-  primary,
+  scope,
   deliver,
   onSuperseded,
   supersede,
@@ -142,8 +144,8 @@ function subscribe({
   slug: string;
   fixture: string | undefined;
   everyMs: number | undefined;
-  /** Whether this subscriber is a page's primary content, whose reads go ahead of the shell's first reads. */
-  primary: boolean;
+  /** Whether this subscriber renders inside the routed page, whose reads go ahead of the shell's first reads. */
+  scope: LiveReadScope;
   /**
    * Handed each arrival. `provisional` is true for the one handed over on join — the channel's last, which a
    * read this join starts or rides is about to replace — and false for every arrival a read delivers. Answers
@@ -178,7 +180,7 @@ function subscribe({
       lastAnswered: kept?.answered,
       owed: false,
       pending: false,
-      primaryReaders: new Set(),
+      pageReaders: new Set(),
       retryAttempts: 0,
       retryTimer: undefined,
       subscribers: new Set(),
@@ -205,8 +207,8 @@ function subscribe({
     drawnBy({ arrival: delivery.arrival, drew: deliver(delivery), provisional: delivery.provisional });
   };
   held.subscribers.add(onArrival);
-  if (primary) {
-    held.primaryReaders.add(onArrival);
+  if (scope === "page") {
+    held.pageReaders.add(onArrival);
   }
   held.superseded.add(onSuperseded);
   asked.set(onArrival, everyMs);
@@ -245,7 +247,7 @@ function subscribe({
   }
   const unsubscribe = (): void => {
     held.subscribers.delete(onArrival);
-    held.primaryReaders.delete(onArrival);
+    held.pageReaders.delete(onArrival);
     held.superseded.delete(onSuperseded);
     asked.delete(onArrival);
     if (held.subscribers.size === 0) {
@@ -330,14 +332,15 @@ export function refreshLive({ slug, fixture }: { slug: string; fixture?: string 
  * keeping polled whose answer is younger than that poll — then it draws that answer as current and rides the
  * channel's timer (`site/lib/liveJoin.ts`), which is what stops a click re-reading every slug the shell holds.
  *
+ * A component rendered inside the routed page (`./liveReadScope.tsx`) reads as the page's: its first read and a press
+ * go ahead of the shell's badges and the sidebar's first reads (`../../lib/liveSlots.ts`). Nothing the caller passes
+ * decides that, so no page can leave its own readings at the back of the queue.
+ *
  * @param slug the verb's allowlist slug
  * @param read narrows the payload, returning `undefined` when the shape is not what this tile reads
  * @param everyMs the poll interval; omit for a single read, the slow lane's usual contract (a slow verb whose page
  *   must not age takes a long one, as the Queue's board does — `../../lib/queueRegisterPolls.ts`)
  * @param fixture a frozen reading's name; the route serves it in the verb's place and labels it
- * @param primary set by a reading that decides what the page holds (the Queue's registers and the readings that take a
- *   card on or off it), so its first read and a press go ahead of the shell's badges and the sidebar's first reads
- *   (`../../lib/liveSlots.ts`); omitted, the read waits with the rest
  * @returns the tile's current state
  */
 export function useLive<T>({
@@ -345,14 +348,13 @@ export function useLive<T>({
   read,
   everyMs,
   fixture,
-  primary,
 }: {
   slug: string;
   read: (payload: unknown) => T | undefined;
   everyMs?: number;
   fixture?: string;
-  primary?: true;
 }): LiveState<T> {
+  const scope = useLiveReadScope();
   // What a mount draws first: the live channel's reading, else one kept from this key's last channel, else
   // loading. The initializer only READS — taking or retiring an entry is `subscribe`'s alone, in an effect —
   // so the server, whose maps are always empty because no effect runs there, renders loading.
@@ -419,7 +421,7 @@ export function useLive<T>({
       everyMs,
       fixture,
       onSuperseded: dropProvisional,
-      primary: primary === true,
+      scope,
       slug,
       supersede: false,
     });
@@ -433,7 +435,7 @@ export function useLive<T>({
     // `read` is a fresh closure on every render by construction, so it is deliberately not a dependency —
     // including it would resubscribe on each render and turn the poll into a busy loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug, everyMs, fixture, primary]);
+  }, [slug, everyMs, fixture, scope]);
 
   return state;
 }

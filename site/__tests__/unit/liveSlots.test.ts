@@ -180,35 +180,38 @@ describe("the live reads' connection slots", () => {
 });
 
 describe("which line a live read waits in", () => {
-  it("puts a channel with nothing current drawn yet in the foreground, whatever asked for the read", () => {
-    expect(liveReadPriority({ cause: "mount", hasCurrentReading: false, primary: false })).toBe("foreground");
-    expect(liveReadPriority({ cause: "retry", hasCurrentReading: false, primary: false })).toBe("foreground");
-    expect(liveReadPriority({ cause: "poll", hasCurrentReading: false, primary: false })).toBe("foreground");
-    expect(liveReadPriority({ cause: "catch-up", hasCurrentReading: false, primary: false })).toBe("foreground");
+  it("puts a shell channel with nothing current drawn yet in the foreground, whatever asked for the read", () => {
+    expect(liveReadPriority({ cause: "mount", hasCurrentReading: false, scope: "shell" })).toBe("foreground");
+    expect(liveReadPriority({ cause: "retry", hasCurrentReading: false, scope: "shell" })).toBe("foreground");
+    expect(liveReadPriority({ cause: "poll", hasCurrentReading: false, scope: "shell" })).toBe("foreground");
+    expect(liveReadPriority({ cause: "catch-up", hasCurrentReading: false, scope: "shell" })).toBe("foreground");
   });
 
-  it("puts a press in the foreground even over a current reading", () => {
-    expect(liveReadPriority({ cause: "press", hasCurrentReading: true, primary: false })).toBe("foreground");
+  it("puts a press on a shell channel in the foreground even over a current reading", () => {
+    expect(liveReadPriority({ cause: "press", hasCurrentReading: true, scope: "shell" })).toBe("foreground");
   });
 
-  it("puts every other read of a channel drawing a current reading behind, as background work", () => {
-    expect(liveReadPriority({ cause: "poll", hasCurrentReading: true, primary: false })).toBe("poll");
-    expect(liveReadPriority({ cause: "catch-up", hasCurrentReading: true, primary: false })).toBe("poll");
-    expect(liveReadPriority({ cause: "retry", hasCurrentReading: true, primary: false })).toBe("poll");
-    expect(liveReadPriority({ cause: "mount", hasCurrentReading: true, primary: false })).toBe("poll");
+  it("puts every other read of a shell channel drawing a current reading behind, as background work", () => {
+    expect(liveReadPriority({ cause: "poll", hasCurrentReading: true, scope: "shell" })).toBe("poll");
+    expect(liveReadPriority({ cause: "catch-up", hasCurrentReading: true, scope: "shell" })).toBe("poll");
+    expect(liveReadPriority({ cause: "retry", hasCurrentReading: true, scope: "shell" })).toBe("poll");
+    expect(liveReadPriority({ cause: "mount", hasCurrentReading: true, scope: "shell" })).toBe("poll");
   });
 
-  it("puts a primary channel's first read, and a press on it, in the primary line", () => {
-    expect(liveReadPriority({ cause: "mount", hasCurrentReading: false, primary: true })).toBe("primary");
-    expect(liveReadPriority({ cause: "retry", hasCurrentReading: false, primary: true })).toBe("primary");
-    expect(liveReadPriority({ cause: "press", hasCurrentReading: true, primary: true })).toBe("primary");
+  it("puts a page channel's first read, whatever asked for it, and a press on it, in the primary line", () => {
+    expect(liveReadPriority({ cause: "mount", hasCurrentReading: false, scope: "page" })).toBe("primary");
+    expect(liveReadPriority({ cause: "retry", hasCurrentReading: false, scope: "page" })).toBe("primary");
+    expect(liveReadPriority({ cause: "poll", hasCurrentReading: false, scope: "page" })).toBe("primary");
+    expect(liveReadPriority({ cause: "catch-up", hasCurrentReading: false, scope: "page" })).toBe("primary");
+    expect(liveReadPriority({ cause: "press", hasCurrentReading: true, scope: "page" })).toBe("primary");
   });
 
-  // What bounds the primary line: once a primary channel draws a current reading, its ticks are background work.
-  it("puts a primary channel's tick over a current reading behind, as background work", () => {
-    expect(liveReadPriority({ cause: "poll", hasCurrentReading: true, primary: true })).toBe("poll");
-    expect(liveReadPriority({ cause: "catch-up", hasCurrentReading: true, primary: true })).toBe("poll");
-    expect(liveReadPriority({ cause: "mount", hasCurrentReading: true, primary: true })).toBe("poll");
+  // What bounds the primary line: once a page channel draws a current reading, its ticks are background work.
+  it("puts a page channel's tick over a current reading behind, as background work", () => {
+    expect(liveReadPriority({ cause: "poll", hasCurrentReading: true, scope: "page" })).toBe("poll");
+    expect(liveReadPriority({ cause: "catch-up", hasCurrentReading: true, scope: "page" })).toBe("poll");
+    expect(liveReadPriority({ cause: "retry", hasCurrentReading: true, scope: "page" })).toBe("poll");
+    expect(liveReadPriority({ cause: "mount", hasCurrentReading: true, scope: "page" })).toBe("poll");
   });
 });
 

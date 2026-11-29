@@ -4,7 +4,7 @@
  * The browser half of `site/lib/liveSlots.ts`: hold one of the origin's live-read slots for the length of a read.
  *
  * Two layers, in this order. First this tab's own `LiveReadQueue`, which admits at most `LIVE_READ_SLOTS` of its reads
- * at once, the page's primary content's first reads ahead of the rest, a first read and a press ahead of poll ticks,
+ * at once, the routed page's first reads ahead of the rest, a first read and a press ahead of poll ticks,
  * waiting ticks one grant in every four, oldest first — Web
  * Locks have no priority, so the ordering has to happen before a read reaches them. Then the Web Locks, which every
  * tab of one origin shares and which are what bound the reads in flight across the whole origin; a tab that closes
@@ -43,7 +43,7 @@ const TAKEN = Symbol("taken");
  * tabs could hold twice {@link LIVE_READ_SLOTS} connections between them.
  *
  * @param line which line of this tab's queue the read waits in (`liveReadPriority`), asked again each time a slot
- *   comes back, so a channel the page joins as primary while its read waits moves the read up
+ *   comes back, so a channel the routed page joins while its read waits moves the read up
  * @param run the read — its fetch and its body, both, since the body holds the connection until it is read
  * @returns what the read returned
  */

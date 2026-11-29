@@ -28,10 +28,10 @@ export interface Channel {
    */
   readonly subscribers: Set<Subscriber>;
   /**
-   * The subscribers that are a page's primary content (`useLive`'s `primary`): while any is joined, a read of the
+   * The subscribers rendered inside the routed page (`./liveReadScope.tsx`): while any is joined, a read of the
    * channel that goes ahead of poll ticks goes ahead of the shell's first reads too (`liveReadPriority`).
    */
-  readonly primaryReaders: Set<Subscriber>;
+  readonly pageReaders: Set<Subscriber>;
   /**
    * Told when a press supersedes the key, so a subscriber still drawing a handed-over reading drops it rather
    * than keep a reading from before the write on screen, marked re-reading, until the re-read lands.

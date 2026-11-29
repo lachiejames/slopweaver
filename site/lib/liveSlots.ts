@@ -28,15 +28,18 @@
  * per tab — one window cannot reorder another's — so the voice window's reads already waiting on a lock stay ahead
  * of a later page read in the main window; the most any one window keeps waiting there is its own three.
  *
- * Among the reads that go ahead of a poll, a page's PRIMARY content goes first: the readings that decide what the page
- * holds, declared by the page (`useLive`'s `primary`), ahead of the shell's badges and the sidebar's first reads.
- * MEASURED on the desktop app's work-context Queue over a synthetic store (`slopweaver desktop e2e --context work
+ * Among the reads that go ahead of a poll, the routed PAGE's go first, ahead of the shell's badges and the sidebar's
+ * first reads. Which reads are the page's is decided by where they render, never declared by the page: the shell wraps
+ * its `<main>` in one boundary (`site/components/live/liveReadScope.tsx`), so a page that names nothing still goes
+ * first. MEASURED on the shipped browser lane (`yarn test:e2e`, the Fleet spec's `[request-timing]` lines): when only the
+ * Queue declared its reads, Fleet's own were issued 32-43 s after navigation behind about 25 shell reads, each under
+ * 1.4 s at the server, and its health line drew at +44.5 s against a 45 s wait. MEASURED on the desktop app's work-context Queue over a synthetic store (`slopweaver desktop e2e --context work
  * --only queue`): the Queue's held replies, review drafts and import questions had not answered 20s after the page
  * opened and its board read was still in flight at the 30s cap, while each verb alone answered in 1.8–2.8s
  * (`/usr/bin/time -p slopweaver queue list --json`), so the time went on waiting for one of the three slots. The
  * class is bounded: a channel's read is primary only until it draws a current reading, or for a press, so it can never
- * hold the other lines back past one read per primary channel. A read's line is asked again each time a slot is
- * handed back, so a read the shell queued on a channel the page then joined as primary moves up with it.
+ * hold the other lines back past one read per channel the page reads. A read's line is asked again each time a slot is
+ * handed back, so a read the shell queued on a channel the page then joined moves up with it.
  */
 
 /** Live reads in flight at once across every console tab: three of the origin's six connections, the rest the owner's. */
@@ -52,7 +55,7 @@ export function liveSlotNames(): readonly string[] {
 }
 
 /**
- * Which line a read waits in: a first reading or a press on a channel the page's primary content reads, any other
+ * Which line a read waits in: a first reading or a press on a channel the routed page reads, any other
  * first reading or press, or a refresh of a reading already drawn.
  */
 export type LiveReadPriority = "primary" | "foreground" | "poll";
@@ -62,6 +65,12 @@ export type LiveReadPriority = "primary" | "foreground" | "poll";
  * quiet hold owed once released.
  */
 export type LiveReadCause = "mount" | "poll" | "press" | "retry" | "catch-up";
+
+/**
+ * Who reads a channel: the routed page's own content, or only the shell around it (the sidebar and its badges, the
+ * voice, the build line). Decided by where the reader renders, never by the reader saying so.
+ */
+export type LiveReadScope = "page" | "shell";
 
 /** One read waiting for a slot: what grants it, and the line it is in, asked again each time a slot comes back. */
 export interface LiveReadWaiter {
@@ -93,28 +102,28 @@ export interface LiveReadQueue {
  * (`slopweaver reading list --producer "machine capacity"`). The mount's re-read of each waited in the poll line
  * behind every shell tick, so a figure hours old stood as the fleet's state.
  *
- * A read that goes ahead goes in the primary line when a page's primary content reads its channel, so the page's own
- * first readings are not queued behind the shell's. Never a tick over a current reading: that stays background work
+ * A read that goes ahead goes in the primary line when the routed page reads its channel, so the page's own first
+ * readings are not queued behind the shell's. Never a tick over a current reading: that stays background work
  * whoever reads the channel, which is what bounds the primary line.
  *
  * @param hasCurrentReading whether a tile has drawn a reading this channel's own read answered (or a polled channel
  *   handed over as current), never a kept or saved one, whose age nothing bounds
- * @param primary whether a page's primary content reads the channel (`useLive`'s `primary`)
+ * @param scope `page` while any reader of the channel renders inside the routed page, else `shell`
  * @returns the line to wait in
  */
 export function liveReadPriority({
   cause,
   hasCurrentReading,
-  primary,
+  scope,
 }: {
   cause: LiveReadCause;
   hasCurrentReading: boolean;
-  primary: boolean;
+  scope: LiveReadScope;
 }): LiveReadPriority {
   if (cause !== "press" && hasCurrentReading) {
     return "poll";
   }
-  if (primary) {
+  if (scope === "page") {
     return "primary";
   }
   return "foreground";
