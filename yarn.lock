@@ -3231,6 +3231,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@openai/codex-sdk@patch:@openai/codex-sdk@npm%3A0.163.0#~/.yarn/patches/@openai-codex-sdk-npm-0.163.0-b247d9eff5.patch":
+  version: 0.163.0
+  resolution: "@openai/codex-sdk@patch:@openai/codex-sdk@npm%3A0.163.0#~/.yarn/patches/@openai-codex-sdk-npm-0.163.0-b247d9eff5.patch::version=0.163.0&hash=816885"
+  dependencies:
+    "@openai/codex": "npm:0.163.0"
+  checksum: 10c0/0ac77eb3cfc088c20a76f1f38be5c8414d815ccfcdccedf02a0bf1dea1659cdb07c985552b93042776f857137bc4beee643bc145d70ba2a7ca2aadf140e7e693
+  languageName: node
+  linkType: hard
+
 "@openai/codex-win32-arm64@npm:@openai/codex@0.163.0-win32-arm64":
   version: 0.163.0-win32-arm64
   resolution: "@openai/codex@npm:0.163.0-win32-arm64"

@@ -1,0 +1,56 @@
+diff --git a/dist/index.js b/dist/index.js
+index 04492aee5c59991ef0d40b0752a62d4b93a21338..a2156f11ebeb2609d482e729a5e99be4771f4544 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -141,8 +141,29 @@ function normalizeInput(input) {
+ import { spawn } from "child_process";
+ import { statSync } from "fs";
+ import path2 from "path";
+-import readline from "readline";
+ import { createRequire } from "module";
++// slopweaver patch (.yarn/patches/, src/__tests__/subprocess/codex/sdkLineFraming.test.ts): frame the CLI's JSON
++// lines on "\n" alone. `readline` also ends a line at U+2028 and U+2029, which the CLI writes raw inside JSON
++// strings, so an item carrying one was split in two and failed to parse. A trailing "\r" is dropped as
++// `crlfDelay: Infinity` dropped it, and a non-empty last line without a "\n" is yielded at the end, as before.
++async function* splitJsonLines(input) {
++  input.setEncoding("utf8");
++  let carry = "";
++  for await (const chunk of input) {
++    if (!chunk.includes("\n")) {
++      carry += chunk;
++      continue;
++    }
++    const pieces = (carry + chunk).split("\n");
++    carry = pieces.pop();
++    for (const piece of pieces) {
++      yield piece.endsWith("\r") ? piece.slice(0, -1) : piece;
++    }
++  }
++  if (carry.length > 0) {
++    yield carry.endsWith("\r") ? carry.slice(0, -1) : carry;
++  }
++}
+ var INTERNAL_ORIGINATOR_ENV = "CODEX_INTERNAL_ORIGINATOR_OVERRIDE";
+ var TYPESCRIPT_SDK_ORIGINATOR = "codex_sdk_ts";
+ var CODEX_NPM_NAME = "@openai/codex";
+@@ -293,10 +314,7 @@ var CodexExec = class {
+         });
+       }
+     );
+-    const rl = readline.createInterface({
+-      input: child.stdout,
+-      crlfDelay: Infinity
+-    });
++    const rl = splitJsonLines(child.stdout);
+     try {
+       for await (const line of rl) {
+         yield line;
+@@ -309,7 +327,7 @@ var CodexExec = class {
+         throw new Error(`Codex Exec exited with ${detail}: ${stderrBuffer.toString("utf8")}`);
+       }
+     } finally {
+-      rl.close();
++      await rl.return(void 0);
+       child.removeAllListeners();
+       try {
+         if (!child.killed) child.kill();
