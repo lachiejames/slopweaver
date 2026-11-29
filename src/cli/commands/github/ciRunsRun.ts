@@ -4,7 +4,7 @@ import { githubToken, type Repository } from "../../../config.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { CiTimingErrors } from "../../../live/github/ciTimingErrors.js";
-import { githubReadRest } from "../../../live/github/read.js";
+import { type GithubReadRest, githubReadRest } from "../../../live/github/read.js";
 import {
   ANY_BRANCH,
   type FetchRunJobs,
@@ -93,25 +93,28 @@ export async function runGithubCiRuns({
 }
 
 /**
- * Build the two production seams over the shared REST transport.
+ * Build the runs-page and jobs-page seams over one REST transport.
  *
- * Both go through `githubReadRest`, the same door `pr retarget`'s ruleset read and `landing`'s protection
- * read use — there is no second client here, which is what `scheduler-bypass` exists to keep true.
+ * Production passes `githubReadRest`, the same door `pr retarget`'s ruleset read and `landing`'s protection
+ * read use — there is no second client here, which is what `scheduler-bypass` exists to keep true. Taking the
+ * transport as a parameter is what lets a unit test pin the exact request with a plain recording fake.
  *
- * @param token the GitHub token, or undefined for an unauthenticated public read
+ * @param rest the REST transport every request goes through
  * @returns the runs-page and jobs-page seams
  */
-function productionSeams({ token }: { token: string | undefined }): {
+export function githubCiRunsSeams({ rest }: { rest: GithubReadRest }): {
   fetchRuns: FetchWorkflowRuns;
   fetchJobs: FetchRunJobs;
 } {
-  const rest = githubReadRest({ token });
   const fetchRuns: FetchWorkflowRuns = async ({ owner, repo, workflow, branch, event, perPage }) => {
     // `ANY_BRANCH` OMITS the parameter rather than sending a wildcard: GitHub has no wildcard here, and a
     // literal "any" would filter for a branch of that name and answer an honest, misleading zero.
     const branchFilter = branch === ANY_BRANCH ? {} : { branch };
+    // No `status` filter. MEASURED: `status=completed` left a finished `success` run on `main` out of the
+    // listing for 50+ minutes while the unfiltered request returned it (`ci-run-outcomes.md`), so the newest
+    // runs of any status are read and `readRunHistory` judges each one's own status.
     const called = await rest({
-      params: { ...branchFilter, event, owner, per_page: perPage, repo, status: "completed", workflow_id: workflow },
+      params: { ...branchFilter, event, owner, per_page: perPage, repo, workflow_id: workflow },
       route: "GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs",
     });
     return called.isErr()
@@ -148,7 +151,7 @@ export function productionGithubCiRunsDeps(): GithubCiRunsDeps {
   return {
     read: async ({ repo, branch, event, runs, workflow, steps, home }) => {
       const token = githubToken(home === undefined ? {} : { home });
-      const seams = productionSeams({ token });
+      const seams = githubCiRunsSeams({ rest: githubReadRest({ token }) });
       return readRunHistory({
         branch,
         event,

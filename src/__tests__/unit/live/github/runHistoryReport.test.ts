@@ -138,6 +138,69 @@ describe("the per-run section", () => {
   });
 });
 
+describe("an unfinished run in the per-run section", () => {
+  function unfinishedDocument(): RunHistoryDocument {
+    const base = documentOf({ residue: [] });
+    const run = base.runs[0]!;
+    return {
+      ...base,
+      runs: [
+        { ...run, conclusion: undefined, failedJobs: undefined, headSha: "f46199cc41", id: 631631, runNumber: 103 },
+        { ...run, conclusion: undefined, failedJobs: undefined, headSha: "3ce00bb64a", id: 628628, runNumber: 102 },
+        { ...run, failedJobs: [], headSha: "2288afd9a6", id: 625625 },
+        { ...run, conclusion: undefined, failedJobs: [], headSha: "6d55da6437", id: 617617, runNumber: 100 },
+      ].map((row, index) => ({ ...row, status: ["queued", "in_progress", "completed", "completed"][index]! })),
+    };
+  }
+
+  it("prints its status for a conclusion and `not finished` for failed jobs, never `none` or a pass", () => {
+    const text = renderRunHistoryText({ document: unfinishedDocument() });
+    const section = text.slice(text.indexOf("runs (newest first):")).split("\n");
+    expect(section).toEqual([
+      "runs (newest first):",
+      "      #  commit    conclusion       run id        failed jobs",
+      "    103  f46199cc  queued           631631        not finished",
+      "    102  3ce00bb6  in_progress      628628        not finished",
+      "    101  2288afd9  success          625625        none",
+      "    100  6d55da64  completed        617617        none",
+    ]);
+  });
+
+  it("carries the status into the JSON with no conclusion and no failed jobs on an unfinished run", () => {
+    const parsed: unknown = JSON.parse(renderRunHistoryJson({ document: unfinishedDocument() }));
+    const runs = (parsed as { runs: readonly Record<string, unknown>[] }).runs;
+    expect(runs.map((run) => [run["status"], run["conclusion"], run["failedJobs"]])).toEqual([
+      ["queued", undefined, undefined],
+      ["in_progress", undefined, undefined],
+      ["completed", "success", []],
+      ["completed", undefined, []],
+    ]);
+    expect(Object.keys(runs[0]!)).not.toContain("conclusion");
+    expect(Object.keys(runs[0]!)).not.toContain("failedJobs");
+  });
+
+  it("counts a skipped job against the runs whose jobs were read, not the unfinished ones", () => {
+    const base = unfinishedDocument();
+    const document: RunHistoryDocument = {
+      ...base,
+      jobs: summariseJobDurations({
+        timings: [625625, 617617].map((runId) => ({
+          conclusion: "skipped",
+          dependencyBlocked: false,
+          name: "integration",
+          queueSeconds: undefined,
+          runId,
+          skipped: true,
+          steps: [],
+          totalSeconds: undefined,
+          wallSeconds: undefined,
+        })),
+      }),
+    };
+    expect(renderRunHistoryText({ document })).toContain("integration: SKIPPED in 2 of 2 run(s)");
+  });
+});
+
 describe("renderRunHistoryJson", () => {
   it("emits the document a later measurement diffs against", () => {
     const json = renderRunHistoryJson({ document: documentOf({ residue: [] }) });

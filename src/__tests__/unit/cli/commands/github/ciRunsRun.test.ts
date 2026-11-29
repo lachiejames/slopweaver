@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { GithubCiRunsDeps } from "../../../../../cli/commands/github/ciRunsRun.js";
-import { runGithubCiRuns } from "../../../../../cli/commands/github/ciRunsRun.js";
+import { githubCiRunsSeams, runGithubCiRuns } from "../../../../../cli/commands/github/ciRunsRun.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import { err, ok } from "../../../../../lib/result.js";
-import type { RunHistoryDocument } from "../../../../../live/github/runHistory.js";
+import type { GithubReadRest } from "../../../../../live/github/read.js";
+import { ANY_BRANCH, type RunHistoryDocument } from "../../../../../live/github/runHistory.js";
 import { GithubRunHistoryErrors } from "../../../../../live/github/runHistoryErrors.js";
 
 /** A document with one measured job, enough for the shell to render either format. */
@@ -125,5 +126,58 @@ describe("runGithubCiRuns", () => {
     expect(code).toBe(EXIT_ERROR);
     expect(base.diagnostics[0]!).toContain("ci.yml on main (push)");
     expect(base.out).toEqual([]);
+  });
+});
+
+describe("githubCiRunsSeams", () => {
+  /** A plain recording transport: every request it is handed, answered with an empty runs page. Not a mock. */
+  function recordingRest(): { rest: GithubReadRest; seen: Parameters<GithubReadRest>[0][] } {
+    const seen: Parameters<GithubReadRest>[0][] = [];
+    const rest: GithubReadRest = async (request) => {
+      seen.push(request);
+      return ok({ data: { workflow_runs: [] } });
+    };
+    return { rest, seen };
+  }
+
+  it("asks for the newest runs of any status, with no status filter, on a named branch and on any branch", async () => {
+    const { rest, seen } = recordingRest();
+    const { fetchRuns } = githubCiRunsSeams({ rest });
+    const address = { event: "push", owner: "octo-self", perPage: 5, repo: "slopweaver", workflow: "ci.yml" };
+    await fetchRuns({ ...address, branch: "main" });
+    await fetchRuns({ ...address, branch: ANY_BRANCH });
+    const route = "GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs";
+    const params = { event: "push", owner: "octo-self", per_page: 5, repo: "slopweaver", workflow_id: "ci.yml" };
+    expect(seen).toEqual([
+      { params: { ...params, branch: "main" }, route },
+      { params, route },
+    ]);
+  });
+});
+
+describe("runGithubCiRuns over an unfinished run", () => {
+  it("prints the queued run's status and `not finished` above the finished run's verdict", async () => {
+    const base = seams();
+    const finished = documentOf();
+    const queued = {
+      ...finished.runs[0]!,
+      conclusion: undefined,
+      failedJobs: undefined,
+      headSha: "f46199cc",
+      id: 2,
+      runNumber: 102,
+      status: "queued",
+    };
+    const deps: GithubCiRunsDeps = {
+      ...base.deps,
+      read: async () => ok({ ...finished, runs: [queued, ...finished.runs] }),
+    };
+    expect(await runGithubCiRuns({ deps, rest: [] })).toBe(EXIT_OK);
+    expect(base.out[0]!).toContain(
+      "    102  f46199cc  queued           2             not finished\n" +
+        "    101  a1b2c3d4  success          1             none",
+    );
+    expect(await runGithubCiRuns({ deps, rest: ["--json"] })).toBe(EXIT_OK);
+    expect(base.out[1]!).toContain('"status": "queued"');
   });
 });
