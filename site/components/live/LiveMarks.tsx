@@ -3,6 +3,7 @@
 import type { ReactElement } from "react";
 
 import type { LiveState } from "../../lib/liveState";
+import { notRecordedSentence, type ReadingRecorder } from "../../lib/readingRecorder";
 import { ReadingIndicator } from "../console/ReadingIndicator";
 import { StaleMark } from "../console/StaleMark";
 
@@ -74,10 +75,11 @@ export function StaleReadings({
  * `ReadingNotRecorded`): an answer, said plainly with who records it, never a staleness mark.
  *
  * @param subject what is missing, in the page's own words and sentence case ("The board reconcile")
+ * @param recorder who records it: this page's opening as well as the tick, or the tick alone
  * @returns the note
  */
-export function NotRecordedNote({ subject }: { subject: string }): ReactElement {
-  return <p className="sw-tile-note">{subject} is not recorded yet. The supervisor tick records it.</p>;
+export function NotRecordedNote({ subject, recorder }: { subject: string; recorder: ReadingRecorder }): ReactElement {
+  return <p className="sw-tile-note">{notRecordedSentence({ recorder, subject })}</p>;
 }
 
 /**

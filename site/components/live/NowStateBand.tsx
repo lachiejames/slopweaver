@@ -10,12 +10,14 @@ import { type FleetDefence, type FleetInvestigation, type FleetState, type Fleet
 import { type ParkedWaits } from "../../lib/parkedWaits";
 import { type FleetUsage } from "../../lib/planMeters";
 import { type RaiseRecord } from "../../lib/planUsageLimit";
+import { type ReadingProvenance } from "../../lib/readingRecorder";
 import { cn } from "../../lib/utils";
 import { HistoryFold } from "./HistoryFold";
 import { PlanUsage } from "./PlanMeters";
 import { ReadingAge } from "./ReadingAge";
 import { type FleetWhy } from "./readGlance";
 import { type CpuConsumer, type MemoryConsumer } from "./readNow";
+import { SupervisorReadingNote } from "./SupervisorReadingNote";
 import { type LiveState } from "./useLive";
 
 /**
@@ -151,10 +153,11 @@ export type ParkedBandState =
       /** When the board the parked rows come off was read: it is read once, so the band carries its own age. */
       readonly readAtIso: string;
       /**
-       * When the tick's wake read each CI park's pull request, or `undefined` when no wake reading is in hand — the
-       * CI parks are then said only as "on CI no wake reading has measured", and the band says their pull requests were not read.
+       * Who took the tick's wake reading and when it read each CI park's pull request, or `undefined` when no wake
+       * reading is in hand — the CI parks are then said only as "on CI no wake reading has measured", and the band says
+       * their pull requests were not read.
        */
-      readonly wakeReadAtIso: string | undefined;
+      readonly wake: ReadingProvenance | undefined;
     };
 
 /**
@@ -188,12 +191,13 @@ function ParkedBand({ parked }: { parked: ParkedBandState }): ReactNode {
       ))}
       <p className="m-0 text-[0.76rem] text-muted-foreground">
         board read <ReadingAge iso={parked.readAtIso} />
-        {parked.wakeReadAtIso === undefined ? (
+        {parked.wake === undefined ? (
           <span data-wake="unread"> · whether each pull request is still open was not read</span>
         ) : (
           <span data-wake="read">
             {" "}
-            · pull requests read by the last wake <ReadingAge iso={parked.wakeReadAtIso} />
+            · pull requests read by the last wake <ReadingAge iso={parked.wake.observedAtIso} />
+            <SupervisorReadingNote reading={parked.wake} />
           </span>
         )}
       </p>
@@ -225,12 +229,18 @@ export function StateBand({
   history,
   badgeReadAtIso,
   why,
+  judgedFrom,
   unread,
   parked,
   raises,
   usageReadAtIso,
 }: {
   state: FleetState;
+  /**
+   * The two readings only the supervisor tick records that the band draws from — the capacity reading the badge is
+   * judged from and the `fleet why` reading — each said with its age and taker once it is ten minutes old.
+   */
+  judgedFrom: { readonly capacity: ReadingProvenance | undefined; readonly why: ReadingProvenance | undefined };
   /** When the supervisor took the capacity reading the plans' usage comes from, when one is held. */
   usageReadAtIso: string | undefined;
   /** The readings the page pressed a raise from, kept above the plan rows a press can unmount. */
@@ -276,6 +286,9 @@ export function StateBand({
             {state.badge}
           </strong>
           <span>{state.notMeasuredReason}</span>
+          {judgedFrom.capacity !== undefined && (
+            <SupervisorReadingNote reading={judgedFrom.capacity} subject="capacity" />
+          )}
         </p>
         <div className="flex flex-col gap-[0.25rem] text-[1rem] leading-[1.45]">
           <p className="m-0">
@@ -296,6 +309,9 @@ export function StateBand({
         >
           {state.badge}
         </strong>
+        {judgedFrom.capacity !== undefined && (
+          <SupervisorReadingNote reading={judgedFrom.capacity} subject="capacity" />
+        )}
       </div>
       <div className="flex flex-col gap-[0.25rem] text-[1rem] leading-[1.45]">
         <p className="m-0">
@@ -309,7 +325,7 @@ export function StateBand({
         <ParkedBand parked={parked} />
       </div>
       <DefenceBlock defence={state.defence} />
-      {why !== undefined && <WhyLines why={why} />}
+      {why !== undefined && <WhyLines why={why} provenance={judgedFrom.why} />}
       <HistoryFold badgeReadAtIso={badgeReadAtIso} history={history} />
       <PlanUsage usage={usage} record={raises} readAtIso={usageReadAtIso} />
     </div>
@@ -318,13 +334,17 @@ export function StateBand({
 
 /**
  * Why the fleet is not running more working seats: what binds it now in the open, and what the machine measured over
- * the window folded behind its own label — the tick's `fleet why` sentences, exactly as the verb prints them.
+ * the window folded behind its own label — the tick's `fleet why` sentences, exactly as the verb prints them, with
+ * the reading's age and taker once it is ten minutes old.
  */
-function WhyLines({ why }: { why: FleetWhy }): ReactElement {
+function WhyLines({ why, provenance }: { why: FleetWhy; provenance: ReadingProvenance | undefined }): ReactElement {
   const [binding, ...measured] = why.sentences;
   return (
     <>
-      <p className="text-[0.78rem]">{binding}</p>
+      <p className="text-[0.78rem]">
+        {binding}
+        {provenance !== undefined && <SupervisorReadingNote reading={provenance} subject="why" />}
+      </p>
       {measured.length > 0 && (
         <details className="text-[0.78rem] text-muted-foreground [&>summary]:cursor-pointer">
           <summary>what the machine measured, last {String(why.minutes)} min</summary>

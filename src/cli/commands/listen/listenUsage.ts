@@ -44,7 +44,7 @@ export const LISTEN_ARM_USAGE =
 
 /** `slopweaver listen status`'s usage line. */
 export const LISTEN_STATUS_USAGE =
-  "usage: slopweaver listen status [--home <dir>] [--json]\n" +
+  "usage: slopweaver listen status [--home <dir>] [--json [--record-reading <by>]]\n" +
   "  Report the listener's liveness: unarmed, starting, reconnecting, healthy, or one of the five ways it can\n" +
   "  be down — process-dead, heartbeat-missing/foreign/stale, or socket-down (process alive, socket gone: the\n" +
   "  failure a pidfile check can never see) — AND which commit the loop is actually running: its bin and its\n" +
@@ -55,7 +55,10 @@ export const LISTEN_STATUS_USAGE =
   "           (healthy/degraded/down/unarmed) with a one-sentence why, plus armId, pid, socketState, how\n" +
   "           long since Slack last sent anything, the deaths inside the re-arm window, the last death's\n" +
   "           reason AND the tail of that arm's log, whether an escalation is standing, threadReplyChannels\n" +
-  "           (always present, `[]` when off), and the freshness block with every read it could not take.";
+  "           (always present, `[]` when off), and the freshness block with every read it could not take.\n" +
+  "  --record-reading <by>   also append that exact document to the readings ledger as `listen status`, taken\n" +
+  "           by <by> (`sync-now` from the Fleet page's opening refresh). A recorded run exits 0 whatever the\n" +
+  "           grade, since the grade is in the document; a refused append exits 1.";
 
 /** `slopweaver listen supervise`'s usage line. */
 export const LISTEN_SUPERVISE_USAGE =

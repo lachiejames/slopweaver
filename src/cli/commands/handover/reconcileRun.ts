@@ -59,10 +59,10 @@ import { type BoardRow } from "../../../handover/rank.js";
 import { type Reconciliation, reconcile, type WorkedItem } from "../../../handover/reconcile.js";
 import { type ReleasedRowsRead, releasedRowsOf } from "../../../handover/releasedRows.js";
 import { scanBoard } from "../../../handover/store.js";
-import { unsetFieldAsNull } from "../../../lib/absent.js";
 import { logger } from "../../../lib/logger.js";
 import { standingDeferrals } from "../../../queueDefer/cardDeferral.js";
 import { readCardDeferrals } from "../../../queueDefer/cardDeferralStore.js";
+import type { PrintedReadingAppend } from "../../../readings/printedReading.js";
 import { listLiveCmuxWorkspaces } from "../../../sessionHarness/cmuxHost.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { INTAKE_SWEEP_WINDOW_MS, type IntakeReport } from "../../../supervisor/intake.js";
@@ -72,12 +72,13 @@ import { productionWorkstreamRegister } from "../../../workstreams/store/registe
 import type { WorkstreamAggregate } from "../../../workstreams/store/types.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
-import { booleanFlagsOf, type FlagSpec, parseFlags, stringFlagsOf } from "../../parseFlags.js";
+import { booleanFlagsOf, type FlagSpec, type ParsedFlags, parseFlags, stringFlagsOf } from "../../parseFlags.js";
 import { resolveHandoverDir } from "./commandSupport.js";
 import { readIntakeHalves } from "./intakeHalves.js";
 import { provenRecipeFailureSeats } from "./recipeFailureSeats.js";
-import { outcomeFields, outcomeRegister, type ReconciledCoverage, reconcileOutcomes } from "./reconcileOutcomes.js";
-import { type FleetSource, fullIntakeClause, renderReconciliationLines } from "./reconcilePrint.js";
+import { outcomeRegister, type ReconciledCoverage, reconcileOutcomes } from "./reconcileOutcomes.js";
+import { type FleetSource, renderReconciliationLines } from "./reconcilePrint.js";
+import { printReconcileJson, reconcileExit, reconcileRecordReadingBy } from "./reconcileReading.js";
 import {
   type BoardHolds,
   boardHolds,
@@ -95,7 +96,7 @@ const VERB_ARG_OFFSET = 4;
 const ASK_KEY = "ask:";
 
 /** The flags `handover reconcile` accepts. */
-const RECONCILE_FLAGS: FlagSpec = { boolean: ["full", "json"], string: ["dir", "home", "now"] };
+const RECONCILE_FLAGS: FlagSpec = { boolean: ["full", "json"], string: ["dir", "home", "now", "record-reading"] };
 
 /** `--`-prefixed, for the help-truth ratchet. */
 export const HANDOVER_RECONCILE_FLAG_NAMES: readonly string[] = [
@@ -117,11 +118,13 @@ export function parseHandoverReconcileArgs({ rest }: { rest: readonly string[] }
 }
 
 const RECONCILE_USAGE =
-  "usage: slopweaver handover reconcile [--json] [--full] [--now <iso>] [--dir <path>] [--home <dir>]\n" +
+  "usage: slopweaver handover reconcile [--json [--record-reading <by>]] [--full] [--now <iso>] [--dir <path>] [--home <dir>]\n" +
   "\n" +
   "The human read prints one line per row, its label cut to 120 characters, and at most five lines per\n" +
   "finding with the rest counted. --full prints every label whole and every finding uncapped; --json is the\n" +
-  "whole document either way.\n" +
+  "whole document either way. --record-reading <by> also appends that exact document to the readings ledger\n" +
+  "as `handover reconcile`, taken by <by> (`sync-now` from the Fleet page's opening refresh); a recorded run\n" +
+  "exits 0 whatever it found, since the finding is in the document, and a refused append exits 1.\n" +
   "\n" +
   "Ranks the whole board — Slack tags, the owner's open asks and planned docs on one scale — then says\n" +
   "which live sessions are on the top of it, which are lower down, which are on nothing the board knows,\n" +
@@ -137,35 +140,15 @@ const RECONCILE_USAGE =
   "example: slopweaver handover reconcile --json";
 
 /**
- * The board holds as `--json` fields, every list sorted so two runs over the same board print the same bytes.
+ * Print the finding as JSON for a composer (`./reconcileReading.ts`), or as the human read; the intake sentence is
+ * its own line and its own field. Under `--record-reading` the JSON text printed is the text handed back to append.
  *
- * @returns the hold fields of the JSON document
+ * @returns the append the print carried, or `undefined` when no reading was asked for
  */
-function holdFields({ holds }: { holds: BoardHolds }): Record<string, unknown> {
-  return {
-    disconnectedRows: [...holds.disconnected.held.entries()]
-      .toSorted(([a], [b]) => a.localeCompare(b))
-      .map(([path, row]) => ({ needs: row.needs, path, slug: row.slug })),
-    // `null` when the secrets store listed, so a present key always says whether the hold could look.
-    disconnectedUnread: unsetFieldAsNull({ key: "unread", record: holds.disconnected }),
-    repolessRows: holds.repoless,
-    duplicateRecipeFailures: holds.duplicateRecipeFailures,
-    repolessUrgentRows: holds.repolessUrgent,
-    sharedSlugs: holds.sharedSlugs,
-    supersededSupervisors: [...holds.supersession.superseded].toSorted(),
-    supersessionUnresolved: holds.supersession.unresolved,
-    trunkMovedRows: [...holds.trunkMoved.held.entries()]
-      .toSorted(([a], [b]) => a.localeCompare(b))
-      .map(([path, row]) => ({ moves: row.moves, path, slug: row.slug })),
-    trunkPullsUnchecked: holds.trunkMoved.pullsUnchecked,
-    trunkUnread: holds.trunkMoved.unread,
-  };
-}
-
-/** Print the finding as JSON for a composer, or as the human read; the intake sentence is its own line and its own field. */
 function emitReconciliation({
   intake,
   json,
+  recording,
   full,
   coverage,
   ranked,
@@ -178,6 +161,8 @@ function emitReconciliation({
 }: {
   intake: IntakeReport;
   json: boolean;
+  /** Who takes the reading, where it is recorded, and the instant the board was reconciled at. */
+  recording: { readonly by: string | undefined; readonly home: string; readonly nowIso: string };
   /** Whether the human read prints every label whole and every finding uncapped. */
   full: boolean;
   coverage: ReconciledCoverage;
@@ -190,22 +175,9 @@ function emitReconciliation({
   voice: VoiceRelayIntake;
   /** The `--dir` and `--home` this run was given, which every printed command carries. */
   scopeFlags: readonly string[];
-}): void {
+}): PrintedReadingAppend | undefined {
   if (json) {
-    logger.out({
-      line: JSON.stringify({
-        ...result,
-        intake,
-        intakeClause: fullIntakeClause({ intake, voice }),
-        ...outcomeFields({ coverage }),
-        rankedCount: ranked.length,
-        source,
-        releasedRows: released,
-        ...holdFields({ holds }),
-        voiceRelayIntake: voice,
-      }),
-    });
-    return;
+    return printReconcileJson({ coverage, holds, intake, ranked, recording, released, result, source, voice });
   }
   const lines = renderReconciliationLines({
     full,
@@ -222,6 +194,7 @@ function emitReconciliation({
   for (const line of lines) {
     logger.out({ line });
   }
+  return undefined;
 }
 
 /** Whether the reconciliation FOUND something — the diagnostic exit every other board verb uses. */
@@ -356,6 +329,46 @@ async function reconcileBoard({
 }
 
 /**
+ * Read the verb's argv before anything is scanned: help, the parser's refusals, and `--record-reading` without
+ * `--json`, each answered here with its exit code and its usage.
+ *
+ * @param rest the argv after the verb
+ * @returns the exit to end on, or the parsed values and who takes the reading
+ */
+function reconcileArgs({
+  rest,
+}: {
+  rest: readonly string[];
+}): { readonly exit: number } | { readonly values: ParsedFlags["values"]; readonly by: string | undefined } {
+  if (rest.includes("--help") || rest.includes("-h")) {
+    logger.out({ line: RECONCILE_USAGE });
+    return { exit: EXIT_OK };
+  }
+  const parsed = parseHandoverReconcileArgs({ rest });
+  if (parsed.isErr()) {
+    return usageRefusal({ refusals: parsed.error });
+  }
+  const recordReadingBy = reconcileRecordReadingBy({ values: parsed.value.values });
+  if (recordReadingBy.isErr()) {
+    return usageRefusal({ refusals: [recordReadingBy.error.message] });
+  }
+  return { by: recordReadingBy.value, values: parsed.value.values };
+}
+
+/**
+ * Print each refusal and then the usage, on stderr.
+ *
+ * @param refusals what was refused, one line each
+ * @returns the usage exit
+ */
+function usageRefusal({ refusals }: { refusals: readonly string[] }): { readonly exit: number } {
+  [...refusals, RECONCILE_USAGE].forEach((msg) => {
+    logger.error({ msg });
+  });
+  return { exit: EXIT_USAGE };
+}
+
+/**
  * Reconcile the fleet against the board.
  *
  * @param argv the full process argv
@@ -363,20 +376,11 @@ async function reconcileBoard({
  *   diagnostic-exit convention every other board verb uses
  */
 export async function runHandoverReconcile(argv: readonly string[]): Promise<number> {
-  const rest = argv.slice(VERB_ARG_OFFSET);
-  if (rest.includes("--help") || rest.includes("-h")) {
-    logger.out({ line: RECONCILE_USAGE });
-    return EXIT_OK;
+  const args = reconcileArgs({ rest: argv.slice(VERB_ARG_OFFSET) });
+  if ("exit" in args) {
+    return args.exit;
   }
-  const parsed = parseHandoverReconcileArgs({ rest });
-  if (parsed.isErr()) {
-    parsed.error.forEach((error) => {
-      logger.error({ msg: error });
-    });
-    logger.error({ msg: RECONCILE_USAGE });
-    return EXIT_USAGE;
-  }
-  const values = parsed.value.values;
+  const { values } = args;
   // Absolute, so a printed command pasted from another directory still names the board this run read, and
   // resolved BEFORE the scan, so the scan and the printed `--dir` are one path even through a symlink.
   const scope = scopePaths({ values });
@@ -404,20 +408,21 @@ export async function runHandoverReconcile(argv: readonly string[]): Promise<num
   const sinceIso = new Date(Date.parse(nowIso) - INTAKE_SWEEP_WINDOW_MS).toISOString();
   const { intake, voice } = readIntakeHalves({ docs, handoverDir, home, journals, nowIso, sinceIso });
   const json = values["json"] === true;
-  emitReconciliation({
+  const append = emitReconciliation({
     coverage,
     full: values["full"] === true,
     holds,
     intake,
     json,
     ranked,
+    recording: { by: args.by, home, nowIso },
     released: releasedRowsOf({ journals }),
     result,
     scopeFlags: scopeFlagsOf({ scope }),
     source,
     voice,
   });
-  return foundSomething({ intake, result, voice }) ? EXIT_ERROR : EXIT_OK;
+  return reconcileExit({ append, verdictExit: foundSomething({ intake, result, voice }) ? EXIT_ERROR : EXIT_OK });
 }
 
 export const handoverReconcileCommand = defineCommand({ run: runHandoverReconcile });

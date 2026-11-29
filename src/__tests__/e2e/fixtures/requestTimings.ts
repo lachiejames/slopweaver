@@ -4,7 +4,7 @@
  *
  * Why it exists: Fleet's two specs took 42.1s, 44.6s and 42.4s on CI (run 46240353264, job 141275538975) while every
  * other console spec drew in under ten. Fleet's opening fires 13 live reads, each its own `slopweaver` child
- * (`site/lib/spawnVerb.ts`), and two opening syncs (`site/components/live/useFleetOpeningRefresh.ts`), through a
+ * (`site/lib/spawnVerb.ts`), and its opening syncs (`site/components/live/useFleetOpeningRefresh.ts`), through a
  * browser that holds six connections to one HTTP/1.1 origin. Which of those the time goes to is what these lines
  * split: `before-send` is the wait from the request being issued to it being sent, a connection slot included;
  * `server` is from sent to the first response byte, the route and its child; `total` is issued to the last byte.

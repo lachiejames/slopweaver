@@ -136,6 +136,7 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--home": ["--home", "/tmp"],
     "--json": ["--json"],
     "--now": ["--now", "2026-09-01T00:00:00Z"],
+    "--record-reading": ["--json", "--record-reading", "sync-now"],
   },
   "handover register": {
     "--anchor": ["--anchor", "https://example.invalid/p1"],

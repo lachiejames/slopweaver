@@ -1,25 +1,43 @@
 "use client";
 
 /**
- * The installation's two health readings the supervisor tick records — whether a Slack tag would be
- * answered, and what the machine can carry — as the one line the Fleet page keeps. Both read the readings LEDGER,
- * never the verb: `listen status` and `machine capacity` are the tick's to run, and a page polling them would pay a
- * verb every twenty seconds (`liveVerbs.ts`).
+ * The installation's two health readings — whether a Slack tag would be answered, and what the machine can carry — as
+ * the one line the Fleet page keeps. Both read the readings LEDGER, never the verb: a page polling a verb would pay it
+ * every twenty seconds (`liveVerbs.ts`).
+ *
+ * They have different recorders. `listen status` is local and cheap, so opening the page takes it once when the one
+ * shown is missing or ten minutes old (`useFleetOpeningRefresh.ts`), as the supervisor tick also does. `machine
+ * capacity` probes each Claude plan with a token spent at Anthropic and publishes capacity alerts, so it stays the
+ * tick's alone, and an old one says its age, who took it and that only the tick records it.
  */
 import type { ReactElement, ReactNode } from "react";
 
+import {
+  openingRecorderOf,
+  type ReadingRecorder,
+  recorderClause,
+  supervisorProvenanceOf,
+} from "../../lib/readingRecorder";
 import { FLEET_NOW_OPENING_ORDER } from "./fleetNowOpeningOrder";
 import { ReadMark, ReadStandIn } from "./LiveMarks";
 import { isReadingNotRecorded, type RecordedReading } from "./reading";
 import type { Capacity, Listener } from "./readNow";
 import { readRecordedCapacity, readRecordedListener } from "./recordedReaders";
+import { SupervisorReadingNote } from "./SupervisorReadingNote";
+import { useFleetOpeningRefresh } from "./useFleetOpeningRefresh";
 import { useLive } from "./useLive";
 
-/** What either fact reads when the supervisor tick has never recorded it: an answer, never a failed read. */
-const NOT_RECORDED = "not recorded yet, and the supervisor tick records it";
-
-/** The fast lane's poll interval: a cadence for noticing a NEW tick's reading, not a verb run. */
+/** The fast lane's poll interval: a cadence for noticing a NEW reading, not a verb run. */
 const FAST_POLL_MS = 20_000;
+
+/**
+ * What a fact reads when nothing has recorded it yet: an answer naming its recorder, never a failed read.
+ *
+ * @returns the words
+ */
+function notRecordedWords({ recorder }: { recorder: ReadingRecorder }): string {
+  return `not recorded yet, and ${recorderClause({ recorder })}`;
+}
 
 /**
  * The capacity verdict as one word, in the verb's own terms.
@@ -38,7 +56,7 @@ function capacityTag({ capacity }: { capacity: Capacity }): string {
 
 /**
  * The listener's grade and the machine's verdict in one line. A reading still loading draws its spinner, and one not
- * read its staleness mark, rather than reading as healthy; one the tick never recorded says so in words.
+ * read its staleness mark, rather than reading as healthy; one never recorded says so in words, naming its recorder.
  *
  * @param fixture the capture name a `?fixture=` page froze its readings to
  * @returns the line
@@ -58,13 +76,16 @@ export function MachineHealthLine({ fixture }: { fixture: string | undefined }):
     read: readRecordedCapacity,
     slug: "capacity-reading",
   });
+  // Opening the page takes its own listener reading when the one shown is missing or ten minutes old.
+  useFleetOpeningRefresh({ fixture, readsSlug: "listener-reading", state: listener, syncSlug: "listener-status" });
   let listenerFact: ReactNode;
   if (listener.phase !== "ready") {
     listenerFact = <ReadStandIn state={listener} subject="the listener" />;
   } else if (isReadingNotRecorded(listener.value)) {
     listenerFact = (
       <>
-        {NOT_RECORDED} <ReadMark state={listener} subject="The listener" />
+        {notRecordedWords({ recorder: openingRecorderOf({ fixture }) })}{" "}
+        <ReadMark state={listener} subject="The listener" />
       </>
     );
   } else {
@@ -80,15 +101,17 @@ export function MachineHealthLine({ fixture }: { fixture: string | undefined }):
   } else if (isReadingNotRecorded(capacity.value)) {
     capacityFact = (
       <>
-        {NOT_RECORDED} <ReadMark state={capacity} subject="The machine" />
+        {notRecordedWords({ recorder: "supervisor-tick" })} <ReadMark state={capacity} subject="The machine" />
       </>
     );
   } else {
     const machine = capacity.value.value;
+    const provenance = supervisorProvenanceOf({ fixture, reading: capacity.value });
     capacityFact = (
       <>
         {capacityTag({ capacity: machine })}, load {String(machine.load1)} of {String(machine.loadHold)}{" "}
         <ReadMark state={capacity} subject="The machine" />
+        {provenance !== undefined && <SupervisorReadingNote reading={provenance} subject="capacity" />}
       </>
     );
   }

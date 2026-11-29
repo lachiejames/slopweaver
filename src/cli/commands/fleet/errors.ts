@@ -129,6 +129,13 @@ export const FleetCommandErrors = {
     got,
     message: "--record-reading records the --json document, so it needs --json",
   }),
+  recordReadingBesidePublish: ({ got }: { got: string }): FleetFlagValueInvalidError => ({
+    code: "FLAG_VALUE_INVALID",
+    flag: "--record-reading",
+    got,
+    message:
+      "--record-reading exits 0 exactly when the reading was recorded, so it is refused beside --publish, whose page can fail after the append",
+  }),
   resumeJournalReadFailed: ({ cause }: { cause: { readonly message: string } }): FleetResumeJournalReadFailedError => ({
     cause,
     code: "RESUME_JOURNAL_READ_FAILED",

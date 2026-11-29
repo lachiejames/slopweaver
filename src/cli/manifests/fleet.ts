@@ -43,13 +43,16 @@ export const fleetManifest: Readonly<Record<string, VerbManifestEntry>> = {
       // A bare run reads the drawdown journal and prints the seven-day report, so it acts rather than printing usage.
       dryParseSafe: false,
       // The drawdown journal, the Claude accounts file and the supervisor tick ledger; `--publish` writes one local
-      // page under $SLOPWEAVER_HOME and places no card. No probe, no network.
+      // page under $SLOPWEAVER_HOME and places no card, and `--record-reading` appends the printed document to the
+      // local readings ledger — refused beside `--publish`, so its exit says only whether the append landed. No probe,
+      // no network.
       effect: "local-state",
       example: "slopweaver fleet ceiling --days 7",
       parseRejectIsIoFree: true,
       summary:
         "How much of the Claude plans' week went unused against the seats that worked, and how many working seats the plans carry until they reset",
-      usage: "usage: slopweaver fleet ceiling [--days <value>] [--home <value>] [--now <value>] [--json] [--publish]",
+      usage:
+        "usage: slopweaver fleet ceiling [--days <value>] [--home <value>] [--now <value>] [--record-reading <value>] [--json] [--publish]",
     },
   }),
   configure: lazy({

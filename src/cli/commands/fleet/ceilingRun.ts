@@ -4,8 +4,9 @@
  *
  * Reads the drawdown journal, the configured plans and the supervisor tick ledger, and nothing else: no probe,
  * no network, no model. `--now` replays a past instant exactly. The supervisor's sweep captures `--json` for its
- * tick (`supervisor tick-draft --seat-ceiling`), and the daily `fleet-ceiling-weekly` row publishes the headline
- * as a local page, carding their Queue when more could have run.
+ * tick (`supervisor tick-draft --seat-ceiling`), the Fleet page's opening refresh records its own with
+ * `--json --record-reading sync-now` (`site/lib/syncVerbs.ts`), and the daily `fleet-ceiling-weekly` row publishes
+ * the headline as a local page, carding their Queue when more could have run.
  *
  * `--publish` writes that same morning page for the span ending at `--now` (the slot a firing would have used) and
  * places NO card. It is the repair seat's re-run: a firing that failed on a broken reading is settled, and no
@@ -22,14 +23,22 @@ import { err, ok, type Result } from "../../../lib/result.js";
 import { type FleetCeilingWhy } from "../../../live/automation/fleetCeilingAsk.js";
 import { fleetCeilingDelivery } from "../../../live/automation/fleetCeilingReport.js";
 import { productionPublishPage } from "../../../pages/productionPublish.js";
+import type { ReadingsError } from "../../../readings/errors.js";
+import type { PrintedReadingAppend } from "../../../readings/printedReading.js";
+import { recordReading } from "../../../readings/store.js";
+import type { ReadingReceipt } from "../../../readings/types.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { parseFlags } from "../../parseFlags.js";
+import { selfRecordedOutputOf } from "../../selfRecordedExit.js";
 import { readFleetWhyForCeiling } from "../automation/fleetCeilingDelivery.js";
 import { type FleetCommandError, FleetCommandErrors, fleetCommandErrorLines } from "./errors.js";
 
 /** The flags `fleet ceiling` accepts, and the ONLY place they are named. */
-const CEILING_FLAG_SPEC = { boolean: ["json", "publish"], string: ["days", "home", "now"] } as const;
+const CEILING_FLAG_SPEC = { boolean: ["json", "publish"], string: ["days", "home", "now", "record-reading"] } as const;
+
+/** The producer the reading files under — the verb words `reading last --producer "fleet ceiling"` reads. */
+export const FLEET_CEILING_PRODUCER = "fleet ceiling";
 
 /** Where a verb's own arguments start in `process.argv`: `[node, cli, fleet, ceiling, …]`. */
 const VERB_ARG_OFFSET = 4;
@@ -57,6 +66,8 @@ export interface FleetCeilingArgs {
   readonly publish: boolean;
   readonly home: string | undefined;
   readonly nowIso: string | undefined;
+  /** Who takes the reading under `--record-reading`; `undefined` when the flag is absent. */
+  readonly recordReadingBy: string | undefined;
 }
 
 /** A string flag's value, or `undefined` when it was not supplied. */
@@ -91,11 +102,20 @@ export function parseFleetCeilingArgs({
   }
   const nowText = stringFlag({ name: "now", values });
   const nowMs = nowText === undefined ? undefined : parseIsoMs({ tsIso: nowText });
+  const json = values["json"] === true;
+  const publish = values["publish"] === true;
+  const recordReadingBy = stringFlag({ name: "record-reading", values });
   const problems = [
     ...(Number.isInteger(days) && days >= 1 && days <= MAX_DAYS
       ? []
       : [FleetCommandErrors.daysOutOfRange({ got: daysText, max: MAX_DAYS })]),
     ...(nowText === undefined || nowMs !== undefined ? [] : [FleetCommandErrors.nowNotIso({ got: nowText })]),
+    ...(recordReadingBy === undefined || json
+      ? []
+      : [FleetCommandErrors.recordReadingNeedsJson({ got: recordReadingBy })]),
+    ...(recordReadingBy === undefined || !publish
+      ? []
+      : [FleetCommandErrors.recordReadingBesidePublish({ got: recordReadingBy })]),
   ];
   if (problems.length > 0) {
     return err(FleetCommandErrors.argumentsRefused({ problems }));
@@ -103,9 +123,10 @@ export function parseFleetCeilingArgs({
   return ok({
     days,
     home: stringFlag({ name: "home", values }),
-    json: values["json"] === true,
+    json,
     nowIso: nowMs === undefined ? undefined : new Date(nowMs).toISOString(),
-    publish: values["publish"] === true,
+    publish,
+    recordReadingBy,
   });
 }
 
@@ -121,6 +142,7 @@ export interface FleetCeilingDeps {
     fragment: string;
     nowIso: string;
   }) => Promise<Result<{ readonly url: string }>>;
+  readonly recordReading: (input: PrintedReadingAppend) => Result<ReadingReceipt, ReadingsError>;
   readonly writeOut: (line: string) => void;
   readonly writeDiagnostic: (line: string) => void;
 }
@@ -166,8 +188,13 @@ async function publishMorningPage({
 /**
  * Run `fleet ceiling` against injected seams.
  *
+ * Under `--json --record-reading <by>` the document prints first and is appended second, observed at the span's own
+ * end; a refused append exits non-zero, because the console's sync route reads exit 0 as a reading taken — and the
+ * parser refuses `--record-reading` beside `--publish`, whose page could fail after an append that landed.
+ *
  * @param rest the argv tail after `fleet ceiling`
- * @param deps the clock, the default home, the readers, the page publisher and the two output channels
+ * @param deps the clock, the default home, the readers, the page publisher, the ledger append and the two output
+ *   channels
  * @returns the process exit code
  */
 export async function runFleetCeiling({
@@ -189,7 +216,22 @@ export async function runFleetCeiling({
     return EXIT_ERROR;
   }
   if (args.value.json) {
-    deps.writeOut(JSON.stringify(report.value));
+    const output = selfRecordedOutputOf({
+      by: args.value.recordReadingBy,
+      document: report.value,
+      home,
+      observedAtIso: report.value.toIso,
+      producer: FLEET_CEILING_PRODUCER,
+      recordedAtIso: deps.now(),
+    });
+    deps.writeOut(output.text);
+    if (output.append !== undefined) {
+      const recorded = deps.recordReading(output.append);
+      if (recorded.isErr()) {
+        deps.writeDiagnostic(`fleet ceiling: the reading was not recorded — ${recorded.error.message}`);
+        return EXIT_ERROR;
+      }
+    }
   } else {
     renderFleetCeilingLines({ report: report.value }).forEach((line) => {
       deps.writeOut(line);
@@ -211,6 +253,7 @@ export const fleetCeilingCommand = defineCommand({
         publish: productionPublishPage,
         readReport: readFleetCeilingReport,
         readWhy: readFleetWhyForCeiling,
+        recordReading: (input) => recordReading({ ...input }),
         writeDiagnostic: (line) => {
           logger.error({ msg: line });
         },

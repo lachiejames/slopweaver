@@ -206,7 +206,8 @@ export const handoverManifest: Readonly<Record<string, VerbManifestEntry>> = {
       parseRejectIsIoFree: true,
       summary:
         "Rank the whole board and say which live sessions are on its top, which are not, what is ready with nobody on it, and what is held",
-      usage: "usage: slopweaver handover reconcile [--json] [--full] [--now <iso>] [--dir <path>] [--home <dir>]",
+      usage:
+        "usage: slopweaver handover reconcile [--json [--record-reading <by>]] [--full] [--now <iso>] [--dir <path>] [--home <dir>]",
     } as const,
   }),
   reap: lazy({
