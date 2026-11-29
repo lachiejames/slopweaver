@@ -50,6 +50,26 @@ describe("registerSlug", () => {
       refusal: "could not build a slug from --ask — pass --slug",
     });
   });
+
+  it("refuses a named slug in the form reserved for fixtures", () => {
+    expect(registerSlug({ ask: "x", named: "acme-real-run" })).toEqual({
+      refusal:
+        '"acme-real-run" opens acme-, the run-slug form reserved for fixtures; register the work under a --slug ' +
+        "without it",
+    });
+  });
+
+  it("refuses a slug built from an ask opening Acme, pointing at --slug", () => {
+    expect(registerSlug({ ask: "Acme admin rollout stalled", named: undefined })).toEqual({
+      refusal:
+        '"acme-admin-rollout-stalled" opens acme-, the run-slug form reserved for fixtures; register the work ' +
+        "under a --slug without it",
+    });
+  });
+
+  it("keeps a slug that names acme anywhere but its start", () => {
+    expect(registerSlug({ ask: "x", named: "close-acme-app-2" })).toEqual({ slug: "close-acme-app-2" });
+  });
 });
 
 describe("plannedTags", () => {

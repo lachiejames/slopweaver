@@ -16,6 +16,7 @@ import { isRecord } from "#lib/parsers.js";
 import { err, ok, type Result } from "#lib/result.js";
 
 import { type HandoverDoc, parseHandoverDoc } from "../../../handover/doc.js";
+import { isReservedRunSlug, reservedRunSlugRefusal } from "../../../handover/reservedRunSlug.js";
 import { isSafeSlug, runJournalPath } from "../../../handover/runStore.js";
 import { scanBoard } from "../../../handover/store.js";
 import { entryAt, type JudgedTagWrite, judgeTagWrite } from "../../../handover/tagStore.js";
@@ -234,7 +235,8 @@ function writeRowDoc({
  * The slug a new row is registered under — `--slug`, else one built from the ask — or why there is none usable.
  *
  * The journal's own rule is checked before any path is built from the slug: `../x` would otherwise write the doc
- * outside the board. No live row fails it (3,492 docs measured).
+ * outside the board. No live row fails it (3,492 docs measured). A slug in the form reserved for fixtures
+ * (`../../../handover/reservedRunSlug.ts`) is refused too, whether named or built from an ask opening "Acme".
  *
  * @param named what `--slug` carried, if anything
  * @param ask the ask the slug is built from when none is named
@@ -260,6 +262,9 @@ function usableSlug({ slug }: { slug: string }): { readonly refusal: string } | 
   }
   if (!isSafeSlug({ slug })) {
     return { refusal: `"${slug}" is not a usable slug — a plain name of letters, digits, . _ -` };
+  }
+  if (isReservedRunSlug({ slug })) {
+    return { refusal: reservedRunSlugRefusal({ slug }) };
   }
   return { slug };
 }

@@ -73,7 +73,7 @@ board is derived from it:
 
 ```yaml
 ---
-slug: short-kebab-name
+slug: short-kebab-name; never opening acme-, reserved for fixtures — register and start refuse it, an older row still ends
 summary: what the work is; wrap it over indented lines if long — the board reads it whole
 status: draft | ready | in-progress | paused (then `pausedOn:` is required) | done | cancelled | rejected
 statusSummary: why the CURRENT status is credible — required going forward, see below

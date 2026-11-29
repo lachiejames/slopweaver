@@ -18,11 +18,12 @@ import { readFileSync } from "node:fs";
 
 import { parseHandoverDoc } from "../../../handover/doc.js";
 import { runStateOf } from "../../../handover/ledger.js";
+import { isReservedRunSlug, reservedRunSlugRefusal } from "../../../handover/reservedRunSlug.js";
 import { applyRowEvent } from "../../../handover/rowEvent.js";
 import { docHash, readRunJournal } from "../../../handover/runStore.js";
 import { logger } from "../../../lib/logger.js";
 import type { SupervisorHost } from "../../../supervisor/session.js";
-import { EXIT_DEFERRED, EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
+import { EXIT_DEFERRED, EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { acquireClosingLock } from "./closingLock.js";
 import { type RunContext } from "./runContextTypes.js";
 import { openRunProbeGapLines } from "./startGates.js";
@@ -63,6 +64,10 @@ export function startUnderClosingLock({
 }): number {
   // Asked first of the row as `resolve` read it, so a row start would refuse anyway refuses with its own message
   // and exit code even while a closer holds the lock; asked again under the lock, below.
+  const reserved = reservedStartRefusal({ context });
+  if (reserved !== undefined) {
+    return reserved;
+  }
   if (refused(context)) {
     return EXIT_ERROR;
   }
@@ -83,6 +88,10 @@ export function startUnderClosingLock({
       logger.error({ msg: `handover start: ${current}` });
       return EXIT_ERROR;
     }
+    const reservedNow = reservedStartRefusal({ context: current });
+    if (reservedNow !== undefined) {
+      return reservedNow;
+    }
     if (refused(current)) {
       return EXIT_ERROR;
     }
@@ -90,6 +99,25 @@ export function startUnderClosingLock({
   } finally {
     lock.value.release();
   }
+}
+
+/**
+ * Refuse a new cycle for a slug in the form the repository reserves for fixtures
+ * (`../../../handover/reservedRunSlug.ts`). It is asked of EVERY start, a row that already ran a cycle included
+ * and whatever break-glass the caller set: grandfathering a journal that once started would leave exactly the
+ * citable real run the reservation closes. Resume, finish, close and settle never come here, so an open row in
+ * that form still ends normally. A caller mistake corrected by choosing another slug, so `EXIT_USAGE`.
+ *
+ * @param context the run about to be started
+ * @returns `EXIT_USAGE` after printing why, or `undefined` when the slug may open a run
+ */
+function reservedStartRefusal({ context }: { context: RunContext }): number | undefined {
+  const slug = context.doc.slug;
+  if (!isReservedRunSlug({ slug })) {
+    return undefined;
+  }
+  logger.error({ msg: `handover start: no run opened — ${reservedRunSlugRefusal({ slug })}` });
+  return EXIT_USAGE;
 }
 
 /**
