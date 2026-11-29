@@ -10,7 +10,7 @@
  * posting, every settling and every refusal as its own row rather than one exit code: rule 6's failure mode
  * is a run that stopped somewhere and said nothing, and a monitor lane that could do that would be the joke
  * version of itself. Evidence a source deferred (`MonitorObservation.afterActions`) runs only once every reading's
- * actions are written, so it can delay a pass but never a card.
+ * actions are written, so it can delay a pass but none of that pass's card writes.
  *
  * ## Posting is QUIET, and the banner is `hand push`'s job — except for a monitor that FLOATS
  *
@@ -105,8 +105,9 @@ export async function runMonitorPass({
     postedIds,
     raiseNote,
   };
-  // Evidence last, after EVERY reading's actions rather than each one's own: a slow evidence read then costs no
-  // monitor its card, and a pass killed during one has already written them all (`./deferredEvidence.ts`).
+  // Evidence last, after EVERY reading's actions rather than each one's own: a slow evidence read then delays none
+  // of this pass's card writes, and a pass killed during one has no card write left to make (`./deferredEvidence.ts`).
+  // That says its card writes are finished, which is not a promise of a card.
   const actions = await actThenEvidence({
     act: () => everyReadingsActions({ readings, shared, stillHeld }),
     observations,

@@ -1,6 +1,6 @@
 /**
  * The effectful half of `fseventsd-bloated`: read fseventsd's footprint and the voice call leases, then judge, and
- * defer a balloon's onset capture until the pass has carded it.
+ * defer a balloon's onset capture until the pass has finished its card writes, which is not a promise of a card.
  *
  * Both reads are local, so a pass opens no connection (monitors read local state only). The footprint goes through the same `ps` and
  * `top` seams `machine capacity` reads a watched daemon by (`../live/machine/read.ts`), so fseventsd is found by its
@@ -125,13 +125,14 @@ function captureIfBallooned({
 }
 
 /**
- * Read and evaluate `fseventsd-bloated`, and hand back a balloon's onset capture to run once the pass has carded it.
+ * Read and evaluate `fseventsd-bloated`, and hand back a balloon's onset capture to run once the pass has finished its
+ * card writes, which is not a promise of a card.
  *
  * The capture is DEFERRED rather than taken here. Its `log` read may block for its whole bound, the same 120 s the
  * supervisor tick gives this whole reading (`LOG_TIMEOUT_MS` in `./fseventsdOnset/capture.ts`, `READING_TIMEOUT_MS`
  * in `../supervisor/scratch/tickCapture.ts`), and taken before evaluation it held the restart card back for that
- * long: a tick that killed the pass at its budget lost the card and the capture together. Deferred, the card is in
- * the hand register before `log` starts.
+ * long: a tick that killed the pass at its budget lost the card and the capture together. Deferred, `log` starts only
+ * once the pass has no card write left to make, which is not a promise of a card.
  *
  * @param home the state home the call leases live under, and the onset capture is written under
  * @param nowMs the instant a lease is judged live at
