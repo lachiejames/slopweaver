@@ -287,10 +287,20 @@ export function heldExports({ root }: { root: string }): {
  * export's bytes are checked against its name, a receipted one read no more included (`heldVerification.ts`).
  *
  * @param root the managed export root
+ * @param home the Slopweaver home whose protect registry the verification index is judged against
+ * @param protection an injected resolver, which a test supplies so it never reads the owner's own registry
  * @returns the exports to read, or the refusal naming the owner's step when none is held or one will not read
  */
-export function exportsToRead({ root }: { root: string }): Result<readonly StoredExport[], ChatgptExportError> {
-  const held = verifiedHeldExports({ root });
+export function exportsToRead({
+  root,
+  home,
+  protection,
+}: {
+  root: string;
+  home: string;
+  protection?: OwnerProtectionResolver | undefined;
+}): Result<readonly StoredExport[], ChatgptExportError> {
+  const held = verifiedHeldExports({ home, protection, root });
   if (held.isErr()) {
     return err(held.error);
   }
@@ -304,16 +314,30 @@ export function exportsToRead({ root }: { root: string }): Result<readonly Store
  * Every held export, newest first, refused whole when any one will not read or no longer hashes to its name.
  *
  * @param root the managed export root
- * @returns the held exports — empty when none is — or the refusal naming each one that does not stand
+ * @param home the Slopweaver home whose protect registry the verification index is judged against
+ * @param protection an injected resolver, which a test supplies so it never reads the owner's own registry
+ * @returns the held exports — empty when none is — or the refusal naming each one that does not stand, or the
+ *   owner's protect list covering the verification index
  */
-export function verifiedHeldExports({ root }: { root: string }): Result<readonly StoredExport[], ChatgptExportError> {
+export function verifiedHeldExports({
+  root,
+  home,
+  protection,
+}: {
+  root: string;
+  home: string;
+  protection?: OwnerProtectionResolver | undefined;
+}): Result<readonly StoredExport[], ChatgptExportError> {
   const { exports: held, unreadable } = heldExports({ root });
   if (unreadable.length > 0) {
     return err(ChatgptExportErrors.heldExportUnreadable({ root, unreadable }));
   }
-  const damaged = damagedHeldExports({ held, root });
-  if (damaged.length > 0) {
-    return err(ChatgptExportErrors.heldExportUnreadable({ root, unreadable: damaged }));
+  const damaged = damagedHeldExports({ held, home, protection, root });
+  if (damaged.isErr()) {
+    return err(damaged.error);
+  }
+  if (damaged.value.length > 0) {
+    return err(ChatgptExportErrors.heldExportUnreadable({ root, unreadable: damaged.value }));
   }
   return ok(held);
 }

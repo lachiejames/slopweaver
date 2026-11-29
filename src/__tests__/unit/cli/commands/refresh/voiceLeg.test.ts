@@ -156,11 +156,26 @@ describe("voiceLegVerdict", () => {
   });
 
   it("fails on a read or write failure, withholding the reason under --numbers-only", () => {
-    const failure = VoiceMeasureErrors.storeFailed({ detail: "connect ECONNREFUSED 127.0.0.1:54322" });
+    const failure = VoiceMeasureErrors.storeFailed({ detail: "connect ECONNREFUSED 127.0.0.1:54322", notRead: [] });
     expect(voiceLegVerdict({ numbersOnly: true, outcome: err(failure) })).toStrictEqual({
       failures: [{ reason: failure.message, source: "slack" }],
       lines: [{ level: "error", text: "voice: [withheld]" }],
     });
+  });
+
+  it("counts what the protect list kept out of the walk on a failure too, the count surviving --numbers-only", () => {
+    const failure = VoiceMeasureErrors.rowMalformed({
+      detail: "Unexpected end of JSON input",
+      line: 1,
+      notRead: ["NOT READ, protected by the owner's list: /h/corpus/bronze/slack/held [no-access]"],
+      path: "/h/corpus/bronze/slack/a.jsonl",
+    });
+    expect(voiceLegVerdict({ numbersOnly: true, outcome: err(failure) }).lines).toStrictEqual([
+      { level: "error", text: "voice: [withheld]; 1 path(s) on the protect list not read" },
+    ]);
+    expect(voiceLegVerdict({ numbersOnly: false, outcome: err(failure) }).lines).toStrictEqual([
+      { level: "error", text: `voice: ${failure.message}; 1 path(s) on the protect list not read` },
+    ]);
   });
 });
 

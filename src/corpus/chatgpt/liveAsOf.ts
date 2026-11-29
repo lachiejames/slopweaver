@@ -14,8 +14,13 @@ import { z } from "zod";
 import { isAbsentError } from "#lib/presentFile.js";
 import { err, ok, type Result } from "#lib/result.js";
 import { writeFileAtomic } from "#lib/writeAtomic.js";
+import type { OwnerProtectionResolver } from "../bronzeProtection.js";
 import { parseSmallJson } from "./exportReceipts.js";
 import { type ChatgptSnapshotError, ChatgptSnapshotErrors } from "./liveSnapshotStore.errors.js";
+import { judgeChatgptSidecar } from "./sidecarProtection.js";
+
+/** The record as a protect-list refusal names it. */
+const WHAT = "the ChatGPT live copy's as-of record";
 
 const liveAsOfSchema = z.strictObject({
   asOfIso: z.iso.datetime(),
@@ -32,16 +37,26 @@ function liveAsOfPath({ root }: { root: string }): string {
  *
  * @param root the live copy's root, `CorpusPaths.chatgptLive`
  * @param asOfIso the instant the run's listing began
+ * @param home the Slopweaver home whose protect registry applies, beside the account's own
+ * @param protection an injected resolver, which a test supplies so it never reads the owner's own registry
  * @returns nothing, or why the record could not be written
  */
 export function writeLiveAsOf({
   root,
   asOfIso,
+  home,
+  protection,
 }: {
   root: string;
   asOfIso: string;
+  home: string;
+  protection?: OwnerProtectionResolver | undefined;
 }): Result<void, ChatgptSnapshotError> {
   const path = liveAsOfPath({ root });
+  const judged = judgeChatgptSidecar({ accesses: ["write"], home, path, protection, what: WHAT });
+  if (judged.isErr()) {
+    return err(ChatgptSnapshotErrors.protectedPath({ lines: judged.error }));
+  }
   try {
     writeFileAtomic({
       contents: `${JSON.stringify({ asOfIso, schemaVersion: 1 })}\n`,
@@ -61,10 +76,25 @@ export function writeLiveAsOf({
  * The instant the last completed live sync certified, `undefined` when no run has completed yet.
  *
  * @param root the live copy's root, `CorpusPaths.chatgptLive`
- * @returns the instant, `undefined` when the record is genuinely absent, or why a record that is there cannot be believed
+ * @param home the Slopweaver home whose protect registry applies, beside the account's own
+ * @param protection an injected resolver, which a test supplies so it never reads the owner's own registry
+ * @returns the instant, `undefined` when the record is genuinely absent, or why a record that is there cannot be
+ *   believed — a protect-list refusal included, which is never read as an absent record
  */
-export function readLiveAsOf({ root }: { root: string }): Result<string | undefined, ChatgptSnapshotError> {
+export function readLiveAsOf({
+  root,
+  home,
+  protection,
+}: {
+  root: string;
+  home: string;
+  protection?: OwnerProtectionResolver | undefined;
+}): Result<string | undefined, ChatgptSnapshotError> {
   const path = liveAsOfPath({ root });
+  const judged = judgeChatgptSidecar({ accesses: ["read"], home, path, protection, what: WHAT });
+  if (judged.isErr()) {
+    return err(ChatgptSnapshotErrors.protectedPath({ lines: judged.error }));
+  }
   let text: string;
   try {
     if (!lstatSync(path).isFile()) {

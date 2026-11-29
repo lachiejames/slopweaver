@@ -65,7 +65,9 @@ interface SlackBronzeFiles {
 function ownerUserIdOf({ home }: { home: string }): Result<string | VoiceMeasureSkipped, VoiceMeasureError> {
   const profile = readProfile({ home });
   if (profile.isErr()) {
-    return err(VoiceMeasureErrors.profileUnreadable({ detail: profile.error.message, path: profile.error.path }));
+    return err(
+      VoiceMeasureErrors.profileUnreadable({ detail: profile.error.message, notRead: [], path: profile.error.path }),
+    );
   }
   const ownerUserId = profile.value?.slackBot?.ownerUserId;
   if (ownerUserId === undefined || ownerUserId.length === 0) {
@@ -105,40 +107,47 @@ function slackBronzeFiles({
     protection: protectionResolver({ home, protection }),
   }).andThen((walk) => walk.judge({ access: "list", path: dir }).map(() => walk));
   if (judge.isErr()) {
-    return err(VoiceMeasureErrors.corpusProtected({ lines: judge.error }));
+    return err(VoiceMeasureErrors.corpusProtected({ lines: judge.error, notRead: [] }));
   }
   const statted = safeFs({ execute: () => statSync(dir).isDirectory(), operation: "voiceMeasure.stat", path: dir });
   if (statted.isErr()) {
     if (statted.error.code === "ENOENT") {
       return ok(noBronze({ notRead: [] }));
     }
-    return err(VoiceMeasureErrors.corpusUnreadable({ detail: statted.error.message, path: dir }));
+    return err(VoiceMeasureErrors.corpusUnreadable({ detail: statted.error.message, notRead: [], path: dir }));
   }
   const scanned = scanJsonlGuarded({ dir, walk: judge.value });
   if (scanned.isErr()) {
-    return err(VoiceMeasureErrors.corpusProtected({ lines: scanned.error }));
+    return err(VoiceMeasureErrors.corpusProtected({ lines: scanned.error, notRead: [] }));
   }
   const scan = scanned.value;
+  const notRead = protectedSkipWarnings({ scan });
   const [unreadable] = scan.unreadableDirs;
   if (unreadable !== undefined) {
-    return err(VoiceMeasureErrors.corpusUnreadable({ detail: "the directory could not be listed", path: unreadable }));
+    return err(
+      VoiceMeasureErrors.corpusUnreadable({ detail: "the directory could not be listed", notRead, path: unreadable }),
+    );
   }
-  const notRead = protectedSkipWarnings({ scan });
   if (scan.files.length === 0) {
     return ok(noBronze({ notRead }));
   }
   return ok({ notRead, paths: scan.files.map((file) => file.path) });
 }
 
-/** Stream one file, keeping every record naming the owner, or the first reason it could not be read whole. */
+/**
+ * Stream one file, keeping every record naming the owner, or the first reason it could not be read whole — carrying
+ * `notRead`, what the walk skipped before this file failed, so the failure still says it.
+ */
 function collectFile({
   path,
   ownerUserId,
   into,
+  notRead,
 }: {
   path: string;
   ownerUserId: string;
   into: CorpusRecord[];
+  notRead: readonly string[];
 }): VoiceMeasureError | undefined {
   let malformed: VoiceMeasureError | undefined;
   const read = safeFs({
@@ -152,7 +161,7 @@ function collectFile({
           }
           const row = parseRow({ line, projection: "bronze" });
           if ("error" in row) {
-            malformed = VoiceMeasureErrors.rowMalformed({ detail: row.error, line: index, path });
+            malformed = VoiceMeasureErrors.rowMalformed({ detail: row.error, line: index, notRead, path });
             return;
           }
           if (row.record.author === ownerUserId) {
@@ -166,7 +175,7 @@ function collectFile({
     path,
   });
   if (read.isErr()) {
-    return VoiceMeasureErrors.corpusUnreadable({ detail: read.error.message, path });
+    return VoiceMeasureErrors.corpusUnreadable({ detail: read.error.message, notRead, path });
   }
   return malformed;
 }
@@ -206,7 +215,7 @@ export function readSlackVoiceMeasurement({
   const { paths, notRead } = files.value;
   const records: CorpusRecord[] = [];
   for (const path of paths) {
-    const failed = collectFile({ into: records, ownerUserId, path });
+    const failed = collectFile({ into: records, notRead, ownerUserId, path });
     if (failed !== undefined) {
       return err(failed);
     }

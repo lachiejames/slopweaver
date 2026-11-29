@@ -16,7 +16,7 @@ import { createBronzeCommitter } from "../../../../../corpus/corpusWriter.js";
 import { ok, unwrap, unwrapErr } from "../../../../../lib/result.js";
 import { projectRecord } from "../../../../../store/project.js";
 import { FUTURE, syntheticExportAt, syntheticFileAlone } from "../../../../chatgptFixture.js";
-import { UNPROTECTED } from "../../../../noProtection.js";
+import { protectingOnly, UNPROTECTED } from "../../../../noProtection.js";
 import {
   bronzeTexts,
   conversation,
@@ -54,11 +54,35 @@ describe("chatgptIngestJob", () => {
         committer: keepingCommitter().committer,
         exportsRoot: join(home, "exports"),
         liveRoot: join(home, "live"),
+        protection: NO_ENTRIES,
       },
       home,
       window: WINDOW,
     });
     expect(unwrapErr(await job.run())).toEqual([ChatgptExportErrors.noImportedExport().message]);
+  });
+
+  it("refuses the whole refresh, committing nothing, when the owner's list covers the verification index", async () => {
+    const home = tempDir();
+    const exportsRoot = join(home, "exports");
+    const nowIso = "2026-10-17T00:00:00.000Z";
+    unwrap(importChatgptExport({ ...UNPROTECTED, archive: NO_ZIP, from: FIXTURE, nowIso, root: exportsRoot }));
+    const path = join(exportsRoot, "verified-index.json");
+    const keeping = keepingCommitter();
+    const job = chatgptIngestJob({
+      deps: {
+        committer: keeping.committer,
+        exportsRoot,
+        liveRoot: join(home, "live"),
+        protection: protectingOnly({ mode: "no-access", path }),
+      },
+      home,
+      window: WINDOW,
+    });
+    const refused = unwrapErr(await job.run());
+    expect(refused.length).toBe(1);
+    expect(refused[0]!).toContain(`it would read ${path}, which the owner's protect list marks no-access`);
+    expect(keeping.kept).toEqual([]);
   });
 
   it("reads the whole export into bronze, every visible message one private record, no gap", async () => {
@@ -78,6 +102,7 @@ describe("chatgptIngestJob", () => {
         committer: createBronzeCommitter({ home, protection: NO_ENTRIES, window: WINDOW }),
         exportsRoot,
         liveRoot: join(home, "live"),
+        protection: NO_ENTRIES,
       },
       home,
       window: WINDOW,
@@ -122,6 +147,7 @@ describe("chatgptIngestJob", () => {
           committer: createBronzeCommitter({ home, protection: NO_ENTRIES, window: WINDOW }),
           exportsRoot,
           liveRoot: join(home, "live"),
+          protection: NO_ENTRIES,
         },
         home,
         window: WINDOW,
@@ -173,6 +199,7 @@ describe("chatgptIngestJob", () => {
         committer: createBronzeCommitter({ home, protection: NO_ENTRIES, window: WINDOW }),
         exportsRoot,
         liveRoot: join(home, "live"),
+        protection: NO_ENTRIES,
       },
       home,
       window: WINDOW,

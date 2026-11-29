@@ -3,6 +3,9 @@
  * in inside the one transaction, which step's refusal becomes which error, and that the connection is always closed.
  * The real store is proven by `subprocess/profile/profileVoiceMeasureContract.test.ts`.
  */
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+
 import { afterEach, describe, expect, it } from "vitest";
 
 import { err, ok, type Result, unwrap, unwrapErr } from "../../../lib/result.js";
@@ -274,6 +277,38 @@ describe("runVoiceMeasurement", () => {
     expect(failure.code).toBe("VOICE_MEASURE_CACHE_FAILED");
     expect(failure.message).toContain("could not be rebuilt (disk full), so no cohort was written");
     expect(journal.events.slice(-2)).toStrictEqual(["rollback", "close"]);
+  });
+
+  it("keeps what the protect list kept out of the walk on every failure after it", async () => {
+    const dir = measurableHome();
+    const held = join(dir, "corpus", "bronze", "slack", "held");
+    mkdirSync(held);
+    const entry = { addedIso: "2026-01-01T00:00:00.000Z", mode: "no-access" as const, path: held, why: "fixture" };
+    const notRead = [`NOT READ, protected by the owner's list: ${held} [no-access]`];
+    const refusedOpen: OpenVoiceRegister = async () => err(StoreErrors.urlRemote({ host: "db.acme.example" }));
+    const openers: readonly OpenVoiceRegister[] = [
+      refusedOpen,
+      fakeRegister({ steps: { upsert: err("constraint") } }).open,
+      fakeRegister({ steps: { cache: err("disk full") } }).open,
+    ];
+    const failures = await Promise.all(
+      openers.map(async (openRegister) =>
+        unwrapErr(
+          await runVoiceMeasurement({
+            dryRun: false,
+            home: dir,
+            nowIso: NOW,
+            openRegister,
+            protection: () => ok([entry]),
+          }),
+        ),
+      ),
+    );
+    expect(failures.map((failure) => [failure.code, failure.notRead])).toStrictEqual([
+      ["VOICE_MEASURE_STORE_FAILED", notRead],
+      ["VOICE_MEASURE_STORE_FAILED", notRead],
+      ["VOICE_MEASURE_CACHE_FAILED", notRead],
+    ]);
   });
 
   it("keeps a committed write a success when closing the connection fails", async () => {

@@ -8,6 +8,7 @@
 import { logger } from "../../../lib/logger.js";
 import { safeJsonStringify } from "../../../lib/safeJson.js";
 import type { SlackVoiceMeasurement } from "../../../profile/voiceMeasure.js";
+import type { VoiceMeasureError } from "../../../profile/voiceMeasureErrors.js";
 import { runVoiceMeasurement, type VoiceMeasureWriteOutcome } from "../../../profile/voiceMeasureWrite.js";
 import { voiceCohortLine } from "../../../store/profile/core.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK } from "../../exitCodes.js";
@@ -61,6 +62,17 @@ export function measurementHeadline({
 }
 
 /**
+ * The stderr lines a failed measurement prints, in order: every path the walk skipped before the failure, then the
+ * failure itself — so a failed run never hides a protected path it passed.
+ *
+ * @param error the failure, carrying the walk's NOT READ lines
+ * @returns the lines, skips first
+ */
+export function failureLines({ error }: { error: VoiceMeasureError }): readonly string[] {
+  return [...error.notRead, error.message];
+}
+
+/**
  * Run `profile voice measure`.
  *
  * @param dryRun measure and print, selecting no store
@@ -79,7 +91,9 @@ export async function runProfileVoiceMeasure({
 }): Promise<number> {
   const outcome = await runVoiceMeasurement({ dryRun, home: talkHomeOf({ home }), nowIso: new Date().toISOString() });
   if (outcome.isErr()) {
-    logger.error({ msg: outcome.error.message });
+    failureLines({ error: outcome.error }).forEach((msg) => {
+      logger.error({ msg });
+    });
     return EXIT_ERROR;
   }
   const value = outcome.value;

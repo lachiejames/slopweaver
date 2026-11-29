@@ -15,7 +15,8 @@
  * do not move when a member inside it is rewritten.
  *
  * A cache, not a record of truth: an index that will not read is reported and treated as empty, which costs one
- * full take-in pass and never a wrong answer.
+ * full take-in pass and never a wrong answer. The owner's protect list covering the index is not that: it refuses the
+ * take-in before the index is read, since a `known` answer read from a covered index is a refused read answered.
  */
 import { lstatSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -30,6 +31,7 @@ import { type ChatgptExportError, ChatgptExportErrors } from "./errors.js";
 import { HASH_DIR, parseSmallJson } from "./exportReceipts.js";
 import { type ImportOutcome, importChatgptExport } from "./exportStore.js";
 import { fileIdentity, fileIdentitySchema, sameIdentity } from "./fileIdentity.js";
+import { judgeChatgptSidecar } from "./sidecarProtection.js";
 
 /** How many archives the index remembers; the oldest entry is dropped past it. */
 const MAX_INDEX_ENTRIES = 200;
@@ -128,6 +130,17 @@ export function takeInArchive({
   home: string;
   protection?: OwnerProtectionResolver | undefined;
 }): Result<ArchiveTakeIn, ChatgptExportError> {
+  // Judged before the index is read on either arm, the `known` one included, and as the write the import arm makes.
+  const judged = judgeChatgptSidecar({
+    accesses: ["read", "write"],
+    home,
+    path: indexPath({ root }),
+    protection,
+    what: "the ChatGPT archive index",
+  });
+  if (judged.isErr()) {
+    return err(ChatgptExportErrors.exportProtected({ lines: judged.error }));
+  }
   const path = resolve(from);
   const before = fileIdentity({ path });
   if (before === undefined) {

@@ -13,18 +13,22 @@
  * moved member is read in full. An entry is recorded only when no member moved while it was hashed.
  *
  * A cache, never a verdict: an index that will not read is reported and read as empty, which costs one full pass and
- * never passes a damaged export. A failed write is reported, and the next pass hashes again.
+ * never passes a damaged export. A failed write is reported, and the next pass hashes again. The one thing that is NOT
+ * a cache miss is the owner's protect list covering the index: that refuses the check, before any read.
  */
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { logger } from "#lib/logger.js";
+import { err, ok, type Result } from "#lib/result.js";
 import { writeFileAtomic } from "#lib/writeAtomic.js";
 
-import { ChatgptExportErrors } from "./errors.js";
+import type { OwnerProtectionResolver } from "../bronzeProtection.js";
+import { type ChatgptExportError, ChatgptExportErrors } from "./errors.js";
 import { verifyHeldContent } from "./exportIntegrity.js";
 import { HASH_DIR, parseSmallJson } from "./exportReceipts.js";
 import { type FileIdentity, fileIdentity, fileIdentitySchema, sameIdentity } from "./fileIdentity.js";
+import { judgeChatgptSidecar } from "./sidecarProtection.js";
 
 /** More exports than anyone would ever keep; an index past it is not one this writes. */
 const MAX_VERIFIED_BYTES = 1024 * 1024;
@@ -114,11 +118,37 @@ function checkOne({
  * Check every held export's bytes against its name, re-reading only those with a member written since it last
  * matched.
  *
+ * The index is judged against the owner's protect list as a read AND a write before it is touched or any member is
+ * hashed: whether this pass rewrites it is only known after the hashing, and a refusal must come before that work.
+ *
  * @param root the managed export root, where the index sits
  * @param held every held export, each already past its shape check
- * @returns one line per export whose bytes are no longer the ones taken in; empty when every one stands
+ * @param home the Slopweaver home whose protect registry applies, beside the account's own
+ * @param protection an injected resolver, which a test supplies so it never reads the owner's own registry
+ * @returns one line per export whose bytes are no longer the ones taken in — empty when every one stands — or the
+ *   refusal when the owner's list covers the index, which is never read as an empty one
  */
-export function damagedHeldExports({ root, held }: { root: string; held: readonly HeldForCheck[] }): readonly string[] {
+export function damagedHeldExports({
+  root,
+  held,
+  home,
+  protection,
+}: {
+  root: string;
+  held: readonly HeldForCheck[];
+  home: string;
+  protection?: OwnerProtectionResolver | undefined;
+}): Result<readonly string[], ChatgptExportError> {
+  const judged = judgeChatgptSidecar({
+    accesses: ["read", "write"],
+    home,
+    path: verifiedPath({ root }),
+    protection,
+    what: "the ChatGPT held-export verification index",
+  });
+  if (judged.isErr()) {
+    return err(ChatgptExportErrors.exportProtected({ lines: judged.error }));
+  }
   const known = new Map(readVerified({ root }).map((entry) => [entry.contentHash, entry]));
   const kept: VerifiedEntry[] = [];
   const damage: string[] = [];
@@ -139,7 +169,7 @@ export function damagedHeldExports({ root, held }: { root: string; held: readonl
   if (rehashed || kept.length !== known.size) {
     rememberVerified({ entries: kept, root });
   }
-  return damage;
+  return ok(damage);
 }
 
 /** Write the index whole; a failure is reported and costs the next pass one full hash. */

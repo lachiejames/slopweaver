@@ -53,6 +53,7 @@ import { readJsonArrayElements } from "#lib/jsonArrayFile.js";
 import { err, ok, type Result } from "#lib/result.js";
 
 import { stateHomePaths } from "../../stateHome.js";
+import type { OwnerProtectionResolver } from "../bronzeProtection.js";
 import { projectChatConversation } from "../chatHistory/project.js";
 import type { ChatHistoryConversation } from "../chatHistory/types.js";
 import { type BronzeCommitter, createBronzeCommitter } from "../corpusWriter.js";
@@ -88,6 +89,12 @@ export interface ChatgptIngestDeps {
   readonly liveRoot: string;
   /** The bronze committer; production is {@link createBronzeCommitter} over the run's window. */
   readonly committer: BronzeCommitter;
+  /**
+   * The owner's protect list the held-export verification index is judged against: `undefined` in production, which
+   * reads the home's registry beside the account's own. Required, so a test injecting edges cannot forget it and read
+   * the owner's.
+   */
+  readonly protection: OwnerProtectionResolver | undefined;
 }
 
 /**
@@ -112,9 +119,9 @@ export function chatgptIngestJob({
     label: "chatgpt (history export)",
     run: () => {
       if (deps !== undefined) {
-        return Promise.resolve(runChatgptIngest({ deps }));
+        return Promise.resolve(runChatgptIngest({ deps, home }));
       }
-      return Promise.resolve(runChatgptIngest({ deps: productionDeps({ home, window }) }));
+      return Promise.resolve(runChatgptIngest({ deps: productionDeps({ home, window }), home }));
     },
     source: "chatgpt",
     window,
@@ -127,6 +134,7 @@ function productionDeps({ home, window }: { home: string; window: ExportWindow }
     committer: createBronzeCommitter({ home, window }),
     exportsRoot: stateHomePaths({ home }).corpus.chatgptExports,
     liveRoot: stateHomePaths({ home }).corpus.chatgptLive,
+    protection: undefined,
   };
 }
 
@@ -325,7 +333,7 @@ export function ingestStoredConversationInput({
  * One run: every held export and the live copy weighed per conversation, then each read whole, exports newest first
  * and the live copy last. A home holding only the live copy reads it alone; one holding neither is refused.
  */
-function runChatgptIngest({ deps }: { deps: ChatgptIngestDeps }): Result<{
+function runChatgptIngest({ deps, home }: { deps: ChatgptIngestDeps; home: string }): Result<{
   records: readonly CorpusRecord[];
   warnings: readonly string[];
   notes: readonly string[];
@@ -333,7 +341,7 @@ function runChatgptIngest({ deps }: { deps: ChatgptIngestDeps }): Result<{
   committedPerContainer: number;
   projectedPerContainer: number;
 }> {
-  const exports = verifiedHeldExports({ root: deps.exportsRoot });
+  const exports = verifiedHeldExports({ home, protection: deps.protection, root: deps.exportsRoot });
   if (exports.isErr()) {
     return err([exports.error.message]);
   }

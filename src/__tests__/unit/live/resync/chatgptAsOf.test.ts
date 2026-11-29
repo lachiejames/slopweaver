@@ -21,7 +21,7 @@ import { buildResyncPolicies, type ResyncPolicy } from "../../../../live/resync/
 import { type ResyncRunDeps, runResync } from "../../../../live/resync/run.js";
 import { stateHomePaths } from "../../../../stateHome.js";
 import { FUTURE, syntheticExportAt, syntheticFileAlone } from "../../../chatgptFixture.js";
-import { NO_PROTECTION, UNPROTECTED } from "../../../noProtection.js";
+import { NO_PROTECTION, protectingOnly, UNPROTECTED } from "../../../noProtection.js";
 
 /** The synthetic export, its files dated past every clock here so it is dated at the instant it is taken in. */
 const FIXTURE = syntheticExportAt({ modifiedIso: FUTURE });
@@ -80,7 +80,8 @@ function runnerDeps({ home, nowIso, refreshExit }: { home: string; nowIso: strin
   return {
     deps: {
       now: () => nowIso,
-      readAsOf: () => readResyncAsOf({ home, target: { kind: "corpus", source: "chatgpt" } }),
+      readAsOf: () =>
+        readResyncAsOf({ protection: NO_PROTECTION, home, target: { kind: "corpus", source: "chatgpt" } }),
       readClock: () => Promise.resolve("2026-10-15T00:00:00.000Z"),
       runVerb: async (argv) => {
         const code = await runChatgptSync({ deps: sync, rest: argv.slice(4) });
@@ -154,40 +155,82 @@ describe("the chatgpt resync's verified-sync clock", () => {
       join(root, "as-of.json"),
       `${JSON.stringify({ asOfIso: "2026-10-16T23:00:00.000Z", contentHash: "a".repeat(64), schemaVersion: 1 })}\n`,
     );
-    const asOf = readResyncAsOf({ home, target: { kind: "corpus", source: "chatgpt" } });
+    const asOf = readResyncAsOf({ protection: NO_PROTECTION, home, target: { kind: "corpus", source: "chatgpt" } });
     expect(unwrapErr(asOf)[0]).toContain("it dates export aaaaaaaaaaaa, which is not the newest held");
   });
 
   it("reads a live-only home's instant off the live copy's own record", () => {
     const home = tempDir();
-    unwrap(writeLiveAsOf({ asOfIso: "2026-11-18T01:00:00.000Z", root: stateHomePaths({ home }).corpus.chatgptLive }));
-    expect(unwrap(readResyncAsOf({ home, target: CHATGPT }))).toBe("2026-11-18T01:00:00.000Z");
+    unwrap(
+      writeLiveAsOf({
+        ...UNPROTECTED,
+        asOfIso: "2026-11-18T01:00:00.000Z",
+        root: stateHomePaths({ home }).corpus.chatgptLive,
+      }),
+    );
+    expect(unwrap(readResyncAsOf({ protection: NO_PROTECTION, home, target: CHATGPT }))).toBe(
+      "2026-11-18T01:00:00.000Z",
+    );
   });
 
   it("takes the later of the live and export instants, and lets a live one stand beside a stale export record", async () => {
     const home = await syncedHome();
     const live = stateHomePaths({ home }).corpus.chatgptLive;
-    unwrap(writeLiveAsOf({ asOfIso: "2026-10-15T00:00:00.000Z", root: live }));
-    expect(unwrap(readResyncAsOf({ home, target: CHATGPT }))).toBe(IMPORTED);
-    unwrap(writeLiveAsOf({ asOfIso: "2026-11-18T01:00:00.000Z", root: live }));
-    expect(unwrap(readResyncAsOf({ home, target: CHATGPT }))).toBe("2026-11-18T01:00:00.000Z");
+    unwrap(writeLiveAsOf({ ...UNPROTECTED, asOfIso: "2026-10-15T00:00:00.000Z", root: live }));
+    expect(unwrap(readResyncAsOf({ protection: NO_PROTECTION, home, target: CHATGPT }))).toBe(IMPORTED);
+    unwrap(writeLiveAsOf({ ...UNPROTECTED, asOfIso: "2026-11-18T01:00:00.000Z", root: live }));
+    expect(unwrap(readResyncAsOf({ protection: NO_PROTECTION, home, target: CHATGPT }))).toBe(
+      "2026-11-18T01:00:00.000Z",
+    );
     writeFileSync(
       join(stateHomePaths({ home }).corpus.chatgptExports, "as-of.json"),
       `${JSON.stringify({ asOfIso: "2026-10-16T23:00:00.000Z", contentHash: "a".repeat(64), schemaVersion: 1 })}\n`,
     );
-    expect(unwrap(readResyncAsOf({ home, target: CHATGPT }))).toBe("2026-11-18T01:00:00.000Z");
+    expect(unwrap(readResyncAsOf({ protection: NO_PROTECTION, home, target: CHATGPT }))).toBe(
+      "2026-11-18T01:00:00.000Z",
+    );
+  });
+
+  it("fails a pass whose export record the owner's list covers, never letting a live instant stand in for it", async () => {
+    const home = await syncedHome();
+    const live = stateHomePaths({ home }).corpus.chatgptLive;
+    unwrap(writeLiveAsOf({ ...UNPROTECTED, asOfIso: "2026-11-18T01:00:00.000Z", root: live }));
+    const path = join(stateHomePaths({ home }).corpus.chatgptExports, "as-of.json");
+    const protection = protectingOnly({ mode: "no-access", path });
+    const refused = unwrapErr(readResyncAsOf({ home, protection, target: CHATGPT }));
+    expect(refused[0]!).toContain(`refusing to read the ChatGPT export's as-of record: it would read ${path}`);
+  });
+
+  it("fails a pass whose live record the owner's list covers", () => {
+    const home = tempDir();
+    const live = stateHomePaths({ home }).corpus.chatgptLive;
+    unwrap(writeLiveAsOf({ ...UNPROTECTED, asOfIso: "2026-11-18T01:00:00.000Z", root: live }));
+    const path = join(live, "as-of.json");
+    const protection = protectingOnly({ mode: "no-access", path });
+    const refused = unwrapErr(readResyncAsOf({ home, protection, target: CHATGPT }));
+    expect(refused[0]!).toContain(`refusing to read the ChatGPT live copy's as-of record: it would read ${path}`);
   });
 
   it("fails a pass whose live record is there but does not read", () => {
     const home = tempDir();
     const live = stateHomePaths({ home }).corpus.chatgptLive;
-    unwrap(writeLiveAsOf({ asOfIso: "2026-11-18T01:00:00.000Z", root: live }));
+    unwrap(writeLiveAsOf({ ...UNPROTECTED, asOfIso: "2026-11-18T01:00:00.000Z", root: live }));
     writeFileSync(join(live, "as-of.json"), "{");
-    expect(unwrapErr(readResyncAsOf({ home, target: CHATGPT }))[0]).toContain("is not a record this writes");
+    expect(unwrapErr(readResyncAsOf({ protection: NO_PROTECTION, home, target: CHATGPT }))[0]).toContain(
+      "is not a record this writes",
+    );
   });
 
   it("answers no certified instant for every target but chatgpt", () => {
-    expect(unwrap(readResyncAsOf({ home: tempDir(), target: { kind: "corpus", source: "slack" } }))).toBe(null);
-    expect(unwrap(readResyncAsOf({ home: tempDir(), target: { kind: "atlas", platform: "clerk" } }))).toBe(null);
+    expect(
+      unwrap(
+        readResyncAsOf({ protection: NO_PROTECTION, home: tempDir(), target: { kind: "corpus", source: "slack" } }),
+      ),
+    ).toBe(null);
+    expect(
+      unwrap(
+        readResyncAsOf({ protection: NO_PROTECTION, home: tempDir(), target: { kind: "atlas", platform: "clerk" } }),
+      ),
+    ).toBe(null);
   });
 });

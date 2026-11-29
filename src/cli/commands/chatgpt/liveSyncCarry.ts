@@ -21,6 +21,8 @@ import { err, ok, type Result } from "#lib/result.js";
 import { safeJsonParse, safeJsonStringify } from "#lib/safeJson.js";
 import { writeFileAtomic } from "#lib/writeAtomic.js";
 
+import type { OwnerProtectionResolver } from "../../../corpus/bronzeProtection.js";
+import { judgeChatgptSidecar } from "../../../corpus/chatgpt/sidecarProtection.js";
 import { type ChatgptError, ChatgptErrors } from "./errors.js";
 import type { ListedChatgptConversation } from "./listing.js";
 
@@ -129,13 +131,51 @@ export function mergeListing({
 }
 
 /**
+ * Judge the carry file itself against the owner's protect list before it is touched, so a covered carry is a refusal
+ * naming it and never a carry read as absent or a write that landed anyway.
+ */
+function judgeCarry({
+  path,
+  access,
+  home,
+  protection,
+}: {
+  path: string;
+  access: "read" | "write";
+  home: string;
+  protection: OwnerProtectionResolver | undefined;
+}): Result<void, ChatgptError> {
+  return judgeChatgptSidecar({
+    accesses: [access],
+    home,
+    path,
+    protection,
+    what: "the ChatGPT listing carry",
+  }).mapErr((lines) => ChatgptErrors.protectedPath({ lines, path }));
+}
+
+/**
  * The carry the last completed walk left, `undefined` when none has.
  *
  * @param root the live copy's root, `CorpusPaths.chatgptLive`
+ * @param home the Slopweaver home whose protect registry applies, beside the account's own
+ * @param protection an injected resolver, which a test supplies so it never reads the owner's own registry
  * @returns the carry, `undefined` when the file is genuinely absent, or why a file that is there cannot be believed
  */
-export function readListingCarry({ root }: { root: string }): Result<ListingCarry | undefined, ChatgptError> {
+export function readListingCarry({
+  root,
+  home,
+  protection,
+}: {
+  root: string;
+  home: string;
+  protection?: OwnerProtectionResolver | undefined;
+}): Result<ListingCarry | undefined, ChatgptError> {
   const path = carryPath({ root });
+  const judged = judgeCarry({ access: "read", home, path, protection });
+  if (judged.isErr()) {
+    return err(judged.error);
+  }
   let text: string;
   try {
     if (!lstatSync(path).isFile()) {
@@ -166,10 +206,26 @@ export function readListingCarry({ root }: { root: string }): Result<ListingCarr
  *
  * @param root the live copy's root, `CorpusPaths.chatgptLive`
  * @param carry the walk's start and every chat it named, merged over the carry it read
+ * @param home the Slopweaver home whose protect registry applies, beside the account's own
+ * @param protection an injected resolver, which a test supplies so it never reads the owner's own registry
  * @returns nothing, or why the file could not be written
  */
-export function writeListingCarry({ root, carry }: { root: string; carry: ListingCarry }): Result<void, ChatgptError> {
+export function writeListingCarry({
+  root,
+  carry,
+  home,
+  protection,
+}: {
+  root: string;
+  carry: ListingCarry;
+  home: string;
+  protection?: OwnerProtectionResolver | undefined;
+}): Result<void, ChatgptError> {
   const path = carryPath({ root });
+  const judged = judgeCarry({ access: "write", home, path, protection });
+  if (judged.isErr()) {
+    return err(judged.error);
+  }
   try {
     writeFileAtomic({
       contents: `${safeJsonStringify({ label: "the live-sync listing carry", value: { ...carry, schemaVersion: 1 } })}\n`,

@@ -118,6 +118,8 @@ async function walkListing({
  * @param carry what the last completed walk left, if anything
  * @param listedSinceIso the boundary the walk stopped at, `undefined` when it listed the whole account
  * @param walked what this walk listed
+ * @param home the Slopweaver home whose protect registry the carry write is judged against
+ * @param protection an injected resolver, which a test supplies so it never reads the owner's own registry
  * @returns the merged inventory and the carry written, or why the carry could not be written
  */
 function carryWalk({
@@ -126,12 +128,16 @@ function carryWalk({
   listStartedIso,
   root,
   walked,
+  home,
+  protection,
 }: {
   carry: ListingCarry | undefined;
   listedSinceIso: string | undefined;
   listStartedIso: string;
   root: string;
   walked: ChatgptInventory;
+  home: string;
+  protection: OwnerProtectionResolver | undefined;
 }): Result<{ readonly inventory: ChatgptInventory; readonly written: ListingCarry }, ChatgptError> {
   const carried = listedSinceIso === undefined || carry === undefined ? [] : carry.conversations;
   const merged = mergeListing({ carried, fresh: walked.conversations });
@@ -139,7 +145,7 @@ function carryWalk({
   const wholeWalkStartedIso =
     listedSinceIso === undefined || carry === undefined ? listStartedIso : carry.wholeWalkStartedIso;
   const written: ListingCarry = { conversations: merged, walkStartedIso: listStartedIso, wholeWalkStartedIso };
-  return writeListingCarry({ carry: written, root }).map(() => ({
+  return writeListingCarry({ carry: written, home, protection, root }).map(() => ({
     inventory: { ...walked, conversations: merged },
     written,
   }));
@@ -155,14 +161,18 @@ async function listingLeg({
   options,
   root,
   listStartedIso,
+  home,
 }: {
   deps: LiveSyncFetchDeps;
   fetchText: (args: { path: string }) => Promise<Result<string, ChatgptError>>;
   options: LiveSyncFetchOptions;
   root: string;
   listStartedIso: string;
+  home: string;
 }): Promise<ListingLegOutcome> {
-  const carry = options.relist ? ok(undefined) : readListingCarry({ root });
+  const { protection } = deps;
+  // `--relist` never reads the carry, so it is never refused for a read it does not make.
+  const carry = options.relist ? ok(undefined) : readListingCarry({ home, protection, root });
   if (carry.isErr()) {
     const ended = { listedSinceIso: undefined, listingRequests: 0, listingStoppedAt: undefined };
     return { ...ended, result: err(carry.error), written: undefined };
@@ -184,7 +194,15 @@ async function listingLeg({
     };
   }
   const listingRequests = walked.value.requests;
-  const held = carryWalk({ carry: carry.value, listedSinceIso, listStartedIso, root, walked: walked.value });
+  const held = carryWalk({
+    carry: carry.value,
+    home,
+    listedSinceIso,
+    listStartedIso,
+    protection,
+    root,
+    walked: walked.value,
+  });
   if (held.isErr()) {
     return {
       listedSinceIso,
@@ -208,10 +226,14 @@ function dropGoneFromCarry({
   carry,
   gone,
   root,
+  home,
+  protection,
 }: {
   carry: ListingCarry | undefined;
   gone: readonly string[];
   root: string;
+  home: string;
+  protection: OwnerProtectionResolver | undefined;
 }): ChatgptError | undefined {
   if (carry === undefined || gone.length === 0) {
     return undefined;
@@ -219,6 +241,8 @@ function dropGoneFromCarry({
   const dropped = new Set(gone);
   const rewritten = writeListingCarry({
     carry: { ...carry, conversations: carry.conversations.filter((one) => !dropped.has(one.id)) },
+    home,
+    protection,
     root,
   });
   return rewritten.isErr() ? rewritten.error : undefined;
@@ -270,7 +294,8 @@ export async function fetchLeg({
   root: string;
   listStartedIso: string;
 }): Promise<FetchLegOutcome> {
-  const listing = await listingLeg({ deps, fetchText, listStartedIso, options, root });
+  const { protection } = deps;
+  const listing = await listingLeg({ deps, fetchText, home, listStartedIso, options, root });
   const { listedSinceIso, listingRequests, listingStoppedAt } = listing;
   if (listing.result.isErr()) {
     const nothingRead = { behind: 0, current: 0, gone: 0, inventory: undefined, planned: 0, read: 0 };
@@ -288,12 +313,12 @@ export async function fetchLeg({
       logger.info({ msg: `chatgpt live-sync: held ${String(read)} of ${String(of)} this run` });
     },
     pacer: deps.pacer,
-    protection: deps.protection,
+    protection,
     root,
     toRead,
   });
   // The carry drops a deleted chat even when the reading stopped; a reading refusal is the one reported, since it came first.
-  const dropFailed = dropGoneFromCarry({ carry: listing.written, gone: outcome.gone, root });
+  const dropFailed = dropGoneFromCarry({ carry: listing.written, gone: outcome.gone, home, protection, root });
   const stoppedBy = firstStop({ dropFailed, readingStop: outcome.stoppedBy });
   return {
     behind: outcome.behind,

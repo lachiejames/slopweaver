@@ -67,9 +67,11 @@ class CohortWriteRefused extends Error {
 async function writeCohorts({
   target,
   cohorts,
+  notRead,
 }: {
   target: VoiceRegisterTarget;
   cohorts: readonly VoiceCohort[];
+  notRead: readonly string[];
 }): Promise<Result<"written" | "owner-absent", VoiceMeasureError>> {
   try {
     const outcome = await target.transact({
@@ -97,9 +99,11 @@ async function writeCohorts({
     return ok(outcome);
   } catch (error) {
     if (error instanceof CohortWriteRefused && error.step === "cache") {
-      return err(VoiceMeasureErrors.cacheFailed({ detail: error.message }));
+      return err(VoiceMeasureErrors.cacheFailed({ detail: error.message, notRead }));
     }
-    return err(VoiceMeasureErrors.storeFailed({ detail: error instanceof Error ? error.message : String(error) }));
+    return err(
+      VoiceMeasureErrors.storeFailed({ detail: error instanceof Error ? error.message : String(error), notRead }),
+    );
   } finally {
     // The outcome is decided by now: a pool that fails to close cannot undo a commit or a rollback, so its rejection
     // must not turn a committed write into a reported failure.
@@ -168,9 +172,9 @@ export async function runVoiceMeasurement({
     if (opened.error.code === "STORE_URL_MISSING" && storeOptional) {
       return ok({ kind: "no-store", measurement, message: opened.error.message, notRead });
     }
-    return err(VoiceMeasureErrors.storeFailed({ detail: opened.error.message }));
+    return err(VoiceMeasureErrors.storeFailed({ detail: opened.error.message, notRead }));
   }
-  const written = await writeCohorts({ cohorts: measurement.cohorts, target: opened.value });
+  const written = await writeCohorts({ cohorts: measurement.cohorts, notRead, target: opened.value });
   if (written.isErr()) {
     return err(written.error);
   }

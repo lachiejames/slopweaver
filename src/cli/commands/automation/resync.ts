@@ -397,7 +397,8 @@ function resyncRunDeps({
 }): ResyncRunDeps {
   return {
     now: deps.now,
-    readAsOf: () => readResyncAsOf({ home, target }),
+    // The production protect list: the home's registry beside the account's own.
+    readAsOf: () => readResyncAsOf({ home, protection: undefined, target }),
     readClock: () => readResyncClock({ home, target }),
     runVerb: deps.runVerb,
     takeRelayRecoveries,

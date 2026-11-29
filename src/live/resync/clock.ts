@@ -17,6 +17,7 @@
  */
 import { generationClock } from "../../atlas/kit/generationClock.js";
 import { atlasPathsFor } from "../../atlas/platformPaths.js";
+import type { OwnerProtectionResolver } from "../../corpus/bronzeProtection.js";
 import { readCertifiedAsOf } from "../../corpus/chatgpt/exportAsOf.js";
 import { readLiveAsOf } from "../../corpus/chatgpt/liveAsOf.js";
 import { err, ok, type Result } from "../../lib/result.js";
@@ -88,31 +89,38 @@ export async function readResyncClock({
  * Read after the steps succeeded, so a missing or mismatched record is a defect of THAT pass, never a target with no
  * history: it fails the attempt rather than letting the finish time stand in for an instant nobody certified.
  *
+ * A protect-list refusal of either record fails the attempt outright: the live record standing in for an export record
+ * the owner's list refused would be a refused read answered as a success.
+ *
  * @param target the atlas or corpus source
  * @param home the state home to read
+ * @param protection the protect list both records are judged against: `undefined` reads the home's registry beside the
+ *   account's own, and a test injects one so it never reads the owner's
  * @returns the certified instant, `null` for a target that certifies none, or why the record cannot be believed
  */
 export function readResyncAsOf({
   target,
   home,
+  protection,
 }: {
   readonly target: ResyncTarget;
   readonly home: string;
+  readonly protection: OwnerProtectionResolver | undefined;
 }): Result<string | null> {
   if (target.kind !== "corpus" || target.source !== "chatgpt") {
     return ok(null);
   }
   const paths = stateHomePaths({ home }).corpus;
-  const live = readLiveAsOf({ root: paths.chatgptLive });
+  const live = readLiveAsOf({ home, protection, root: paths.chatgptLive });
   if (live.isErr()) {
     return err([live.error.message]);
   }
-  const exported = readCertifiedAsOf({ root: paths.chatgptExports });
+  const exported = readCertifiedAsOf({ home, protection, root: paths.chatgptExports });
   if (live.value === undefined) {
     return exported.isOk() ? ok(exported.value) : err([exported.error.message]);
   }
   if (exported.isErr()) {
-    return ok(live.value);
+    return exported.error.code === "EXPORT_PROTECTED" ? err([exported.error.message]) : ok(live.value);
   }
   return ok(laterIso({ left: live.value, right: exported.value }));
 }

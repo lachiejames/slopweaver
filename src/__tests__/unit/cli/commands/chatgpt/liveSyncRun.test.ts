@@ -3,7 +3,7 @@
  * reading only what moved, the carried listing, the summary and the one-run lock. The reading leg alone is
  * `liveSyncRead.test.ts`. The listing walk and the GET edge are plain fakes passed in; the snapshot store is real.
  */
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -20,12 +20,13 @@ import {
 import { importRequestPaste } from "../../../../../cli/commands/chatgpt/session.js";
 import { CHATGPT_WEB_CAVEATS } from "../../../../../cli/commands/chatgpt/usage.js";
 import { EXIT_DEFERRED, EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK } from "../../../../../cli/exitCodes.js";
+import type { OwnerProtectionResolver } from "../../../../../corpus/bronzeProtection.js";
 import { readLiveAsOf } from "../../../../../corpus/chatgpt/liveAsOf.js";
 import { heldLiveManifests } from "../../../../../corpus/chatgpt/liveSnapshotStore.js";
 import { err, ok, type Result, unwrap, unwrapErr } from "../../../../../lib/result.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
 import { chatId } from "../../../../chatgptFixture.js";
-import { NO_PROTECTION } from "../../../../noProtection.js";
+import { NO_PROTECTION, protectingOnly, UNPROTECTED } from "../../../../noProtection.js";
 import { tempDir, useTempDirs } from "../../../corpus/chatgpt/ingest/harness.js";
 import { bodyOf, listed, NO_PACE, STALE_UPDATE, tableFetch, Y, Z } from "./liveSyncFakes.js";
 
@@ -46,10 +47,12 @@ function depsFor({
   inventory,
   answers,
   refreshExit,
+  protection = NO_PROTECTION,
 }: {
   inventory: Result<ChatgptInventory, ChatgptError>;
   answers: ReadonlyMap<string, Result<string, ChatgptError>>;
   refreshExit: number;
+  protection?: OwnerProtectionResolver;
 }): {
   deps: ChatgptLiveSyncDeps;
   asked: string[];
@@ -69,7 +72,7 @@ function depsFor({
       },
       nowIso: () => "2026-11-18T00:00:00.000Z",
       pacer: NO_PACE,
-      protection: NO_PROTECTION,
+      protection,
       runVerb: (argv) => {
         verbs.push(argv);
         return Promise.resolve(refreshExit);
@@ -229,11 +232,29 @@ describe("runChatgptLiveSync", () => {
     expect(await runChatgptLiveSync({ deps: bounded.deps, rest: ["--home", home, "--max-conversations", "1"] })).toBe(
       EXIT_OK,
     );
-    expect(unwrap(readLiveAsOf({ root }))).toBe(undefined);
+    expect(unwrap(readLiveAsOf({ ...UNPROTECTED, root }))).toBe(undefined);
     const rest = depsFor({ answers, inventory, refreshExit: EXIT_OK });
     expect(await runChatgptLiveSync({ deps: rest.deps, rest: ["--home", home] })).toBe(EXIT_OK);
     expect(rest.asked).toEqual([`/backend-api/conversation/${Y}`]);
-    expect(unwrap(readLiveAsOf({ root }))).toBe("2026-11-18T00:00:00.000Z");
+    expect(unwrap(readLiveAsOf({ ...UNPROTECTED, root }))).toBe("2026-11-18T00:00:00.000Z");
+  });
+
+  it("answers 1 and certifies nothing when the owner's list marks the live as-of record read-only", async () => {
+    const home = homeWithSession();
+    const root = stateHomePaths({ home }).corpus.chatgptLive;
+    const path = join(root, "as-of.json");
+    const answers = new Map<string, Result<string, ChatgptError>>([
+      [`/backend-api/conversation/${Y}`, ok(bodyOf({ name: "conv-y", text: "why" }))],
+    ]);
+    const inventory = ok(inventoryOf({ conversations: [listed({ id: Y, updatedIso: "2026-11-01T00:00:00.000Z" })] }));
+    const run = depsFor({
+      answers,
+      inventory,
+      protection: protectingOnly({ mode: "read-only", path }),
+      refreshExit: EXIT_OK,
+    });
+    expect(await runChatgptLiveSync({ deps: run.deps, rest: ["--home", home] })).toBe(EXIT_ERROR);
+    expect(existsSync(path)).toBe(false);
   });
 
   it("certifies nothing when ChatGPT answers a body older than its listing, and the next run reads it again", async () => {
@@ -245,7 +266,7 @@ describe("runChatgptLiveSync", () => {
     const inventory = ok(inventoryOf({ conversations: [listed({ id: Y, updatedIso: "2026-11-01T00:00:00.000Z" })] }));
     const first = depsFor({ answers, inventory, refreshExit: EXIT_OK });
     expect(await runChatgptLiveSync({ deps: first.deps, rest: ["--home", home] })).toBe(EXIT_OK);
-    expect(unwrap(readLiveAsOf({ root }))).toBe(undefined);
+    expect(unwrap(readLiveAsOf({ ...UNPROTECTED, root }))).toBe(undefined);
     const second = depsFor({ answers, inventory, refreshExit: EXIT_OK });
     expect(await runChatgptLiveSync({ deps: second.deps, rest: ["--home", home] })).toBe(EXIT_OK);
     expect(second.asked).toEqual([`/backend-api/conversation/${Y}`]);
@@ -333,8 +354,8 @@ describe("runChatgptLiveSync", () => {
     const second = depsFor({ answers, inventory: ok(inventoryOf({ conversations: [] })), refreshExit: EXIT_OK });
     expect(await runChatgptLiveSync({ deps: second.deps, rest: ["--home", home] })).toBe(EXIT_OK);
     expect(second.asked).toEqual([`/backend-api/conversation/${Z}`, `/backend-api/conversation/${Y}`]);
-    expect(unwrap(readListingCarry({ root }))!.conversations.map((one) => one.id)).toEqual([third, Y]);
-    expect(unwrap(readLiveAsOf({ root }))).toBe("2026-11-18T00:00:00.000Z");
+    expect(unwrap(readListingCarry({ ...UNPROTECTED, root }))!.conversations.map((one) => one.id)).toEqual([third, Y]);
+    expect(unwrap(readLiveAsOf({ ...UNPROTECTED, root }))).toBe("2026-11-18T00:00:00.000Z");
     const again = depsFor({ answers, inventory: ok(inventoryOf({ conversations: [] })), refreshExit: EXIT_OK });
     expect(await runChatgptLiveSync({ deps: again.deps, rest: ["--home", home] })).toBe(EXIT_OK);
     expect(again.asked).toEqual([]);
@@ -349,14 +370,14 @@ describe("runChatgptLiveSync", () => {
       refreshExit: EXIT_OK,
     });
     expect(await runChatgptLiveSync({ deps: failed.deps, rest: ["--home", home] })).toBe(EXIT_ERROR);
-    expect(unwrap(readListingCarry({ root }))).toBe(undefined);
+    expect(unwrap(readListingCarry({ ...UNPROTECTED, root }))).toBe(undefined);
     const conversations = [listed({ id: Y, updatedIso: "2026-11-01T00:00:00.000Z" })];
     const answers = new Map<string, Result<string, ChatgptError>>([
       [`/backend-api/conversation/${Y}`, ok(bodyOf({ name: "conv-y", text: "why" }))],
     ]);
     const first = depsFor({ answers, inventory: ok(inventoryOf({ conversations })), refreshExit: EXIT_OK });
     expect(await runChatgptLiveSync({ deps: first.deps, rest: ["--home", home] })).toBe(EXIT_OK);
-    expect(unwrap(readListingCarry({ root }))!.conversations.map((one) => one.id)).toEqual([Y]);
+    expect(unwrap(readListingCarry({ ...UNPROTECTED, root }))!.conversations.map((one) => one.id)).toEqual([Y]);
     const relisted = depsFor({ answers, inventory: ok(inventoryOf({ conversations })), refreshExit: EXIT_OK });
     expect(await runChatgptLiveSync({ deps: relisted.deps, rest: ["--home", home, "--relist"] })).toBe(EXIT_OK);
     expect(relisted.asked).toEqual([]);

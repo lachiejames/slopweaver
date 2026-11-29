@@ -58,10 +58,18 @@ describe("heldExports and exportsToRead", () => {
       nowIso: "2026-10-05T00:00:00.000Z",
     });
     const newest = take({ from: FIXTURE, nowIso: "2026-10-17T00:00:00.000Z" });
-    expect(unwrap(exportsToRead({ root })).map((one) => one.contentHash)).toEqual([newest, middle, oldest]);
+    expect(unwrap(exportsToRead({ ...UNPROTECTED, root })).map((one) => one.contentHash)).toEqual([
+      newest,
+      middle,
+      oldest,
+    ]);
     unwrap(writeReceipt({ ...UNPROTECTED, contentHash: middle, nowIso: "2026-10-05T01:00:00.000Z", root }));
     unwrap(writeReceipt({ ...UNPROTECTED, contentHash: newest, nowIso: "2026-10-17T01:00:00.000Z", root }));
-    expect(unwrap(exportsToRead({ root })).map((one) => one.contentHash)).toEqual([newest, middle, oldest]);
+    expect(unwrap(exportsToRead({ ...UNPROTECTED, root })).map((one) => one.contentHash)).toEqual([
+      newest,
+      middle,
+      oldest,
+    ]);
   });
 
   it("orders by the newest activity an export holds, never by when it was taken in", () => {
@@ -166,7 +174,7 @@ describe("heldExports and exportsToRead", () => {
     ).stored;
     const byHash = [whole.contentHash, part.contentHash].toSorted().toReversed();
     expect(heldExports({ root }).unreadable).toEqual([]);
-    expect(unwrap(exportsToRead({ root })).map((one) => one.contentHash)).toEqual(byHash);
+    expect(unwrap(exportsToRead({ ...UNPROTECTED, root })).map((one) => one.contentHash)).toEqual(byHash);
   });
 
   it("names a held export whose member was deleted, resized or swapped for a link, never listing it", () => {
@@ -219,7 +227,7 @@ describe("heldExports and exportsToRead", () => {
     bytes[1] = bytes[1]! ^ 1;
     writeFileSync(member, bytes);
     expect(heldExports({ root }).exports.length).toBe(1);
-    const refused = unwrapErr(exportsToRead({ root }));
+    const refused = unwrapErr(exportsToRead({ ...UNPROTECTED, root }));
     expect(refused.code).toBe("HELD_EXPORT_UNREADABLE");
     expect(refused.message).toContain("its members no longer hash to its name");
   });
@@ -230,13 +238,13 @@ describe("heldExports and exportsToRead", () => {
       importChatgptExport({ ...UNPROTECTED, archive: NO_ZIP, from: FIXTURE, nowIso: "2026-10-17T00:00:00.000Z", root }),
     );
     mkdirSync(join(root, "f".repeat(64)));
-    const refused = unwrapErr(exportsToRead({ root }));
+    const refused = unwrapErr(exportsToRead({ ...UNPROTECTED, root }));
     expect(refused.code).toBe("HELD_EXPORT_UNREADABLE");
     expect(refused.message).toContain(`1 held export(s) under ${root} will not read`);
   });
 
   it("refuses with the owner's one step when nothing was ever taken in", () => {
-    expect(unwrapErr(exportsToRead({ root: join(tempDir(), "never") }))).toEqual(
+    expect(unwrapErr(exportsToRead({ ...UNPROTECTED, root: join(tempDir(), "never") }))).toEqual(
       ChatgptExportErrors.noImportedExport(),
     );
   });

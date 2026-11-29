@@ -17,9 +17,14 @@ import { z } from "zod";
 import { err, ok, type Result } from "#lib/result.js";
 import { writeFileAtomic } from "#lib/writeAtomic.js";
 
+import type { OwnerProtectionResolver } from "../bronzeProtection.js";
 import { type ChatgptExportError, ChatgptExportErrors } from "./errors.js";
 import { HASH_DIR, parseSmallJson } from "./exportReceipts.js";
 import { heldExports } from "./exportStore.js";
+import { judgeChatgptSidecar } from "./sidecarProtection.js";
+
+/** The record as a protect-list refusal names it. */
+const WHAT = "the ChatGPT export's as-of record";
 
 const asOfSchema = z.strictObject({
   asOfIso: z.string().min(1),
@@ -38,18 +43,28 @@ function asOfPath({ root }: { root: string }): string {
  * @param root the managed export root
  * @param contentHash the newest held export, the one the instant dates
  * @param asOfIso the instant its corpus is current as of
+ * @param home the Slopweaver home whose protect registry applies, beside the account's own
+ * @param protection an injected resolver, which a test supplies so it never reads the owner's own registry
  * @returns nothing, or why the record could not be written
  */
 export function writeCertifiedAsOf({
   root,
   contentHash,
   asOfIso,
+  home,
+  protection,
 }: {
   root: string;
   contentHash: string;
   asOfIso: string;
+  home: string;
+  protection?: OwnerProtectionResolver | undefined;
 }): Result<void, ChatgptExportError> {
   const path = asOfPath({ root });
+  const judged = judgeChatgptSidecar({ accesses: ["write"], home, path, protection, what: WHAT });
+  if (judged.isErr()) {
+    return err(ChatgptExportErrors.exportProtected({ lines: judged.error }));
+  }
   try {
     // Renamed into place, so a link planted at the path is replaced, never written through.
     writeFileAtomic({
@@ -68,10 +83,25 @@ export function writeCertifiedAsOf({
  * The instant the last succeeding sync certified, believed only while the export it names is still the newest held.
  *
  * @param root the managed export root
- * @returns the instant, or why there is none to believe
+ * @param home the Slopweaver home whose protect registry applies, beside the account's own
+ * @param protection an injected resolver, which a test supplies so it never reads the owner's own registry
+ * @returns the instant, or why there is none to believe — a protect-list refusal as `EXPORT_PROTECTED`, which a caller
+ *   must never read as the merely unbelievable record `AS_OF_UNREADABLE` is
  */
-export function readCertifiedAsOf({ root }: { root: string }): Result<string, ChatgptExportError> {
+export function readCertifiedAsOf({
+  root,
+  home,
+  protection,
+}: {
+  root: string;
+  home: string;
+  protection?: OwnerProtectionResolver | undefined;
+}): Result<string, ChatgptExportError> {
   const path = asOfPath({ root });
+  const judged = judgeChatgptSidecar({ accesses: ["read"], home, path, protection, what: WHAT });
+  if (judged.isErr()) {
+    return err(ChatgptExportErrors.exportProtected({ lines: judged.error }));
+  }
   let text: string;
   try {
     if (!lstatSync(path).isFile()) {

@@ -21,11 +21,27 @@ import type { RefreshDeps } from "./deps.js";
 import type { RefreshLegFailures } from "./failureClosingLine.js";
 import { emitSummaryLine } from "./summary.js";
 
+/**
+ * Why the leg failed: the measurement's own error, or a throw folded into one. Either way it carries what the walk
+ * kept out before failing (`[]` for a throw, which walked nothing anybody can vouch for), so the count is never lost.
+ */
+type VoiceLegFailure = VoiceMeasureError | { readonly message: string; readonly notRead: readonly string[] };
+
 /** The seam that measures and writes their voice register under one home, a missing store answered `no-store`. */
 export type MeasureVoice = (args: {
   home: string;
   nowIso: string;
-}) => Promise<Result<VoiceMeasureWriteOutcome, VoiceMeasureError | { readonly message: string }>>;
+}) => Promise<Result<VoiceMeasureWriteOutcome, VoiceLegFailure>>;
+
+/**
+ * The suffix every voice line carries when the protect list kept paths out of the walk. Pure.
+ *
+ * @param notRead one line per path the walk skipped
+ * @returns `""` when none was skipped, else the count
+ */
+function notReadSuffix({ notRead }: { notRead: readonly string[] }): string {
+  return notRead.length === 0 ? "" : `; ${String(notRead.length)} path(s) on the protect list not read`;
+}
 
 /**
  * The production seam: measure, write when a store is selected, and answer `no-store` when none is.
@@ -46,20 +62,21 @@ export function voiceLegVerdict({
   outcome,
   numbersOnly,
 }: {
-  outcome: Result<VoiceMeasureWriteOutcome, { readonly message: string }>;
+  outcome: Result<VoiceMeasureWriteOutcome, VoiceLegFailure>;
   numbersOnly: boolean;
 }): RefreshLegFailures & { readonly lines: readonly RefreshSummaryLine[] } {
   if (outcome.isErr()) {
     const reason = outcome.error.message;
+    // The count is a number, so it survives `numbersOnly` while the prose reason is withheld.
+    const skipped = notReadSuffix({ notRead: outcome.error.notRead });
     return {
       failures: [{ reason, source: "slack" }],
-      lines: [{ level: "error", text: `voice: ${numbersOnly ? WITHHELD : reason}` }],
+      lines: [{ level: "error", text: `voice: ${numbersOnly ? WITHHELD : reason}${skipped}` }],
     };
   }
   const value = outcome.value;
   // Every outcome carries what the protect list kept out of the walk, so the count rides whichever line is printed.
-  const notRead =
-    value.notRead.length === 0 ? "" : `; ${String(value.notRead.length)} path(s) on the protect list not read`;
+  const notRead = notReadSuffix({ notRead: value.notRead });
   switch (value.kind) {
     case "written": {
       const counts = value.measurement.cohorts
@@ -111,8 +128,8 @@ export async function runRefreshVoiceStep({
   }
   const nowIso = deps.nowDate().toISOString();
   const ran = await safeFsAsync({ execute: () => measure({ home, nowIso }), operation: "measureVoice" });
-  const outcome: Result<VoiceMeasureWriteOutcome, { readonly message: string }> = ran.isErr()
-    ? err({ message: ran.error.message })
+  const outcome: Result<VoiceMeasureWriteOutcome, VoiceLegFailure> = ran.isErr()
+    ? err({ message: ran.error.message, notRead: [] })
     : ran.value;
   const verdict = voiceLegVerdict({ numbersOnly, outcome });
   for (const line of verdict.lines) {

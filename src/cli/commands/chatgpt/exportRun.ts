@@ -342,7 +342,8 @@ export async function runChatgptSync({
   }
   // Fail closed on ANY held export that will not read or no longer hashes to its name, a receipted older one included:
   // a 3 here would let the resync row stamp a verified sync off store rows whose archive is gone.
-  const held = verifiedHeldExports({ root });
+  const { protection } = deps;
+  const held = verifiedHeldExports({ home, protection, root });
   if (held.isErr()) {
     diagnose({ lines: [held.error.message] });
     return EXIT_ERROR;
@@ -364,10 +365,11 @@ export async function runChatgptSync({
       return refreshed;
     }
     const asOfIso = currentAsOfIso({ newest, nowIso: deps.nowIso(), seen: taken.seen });
-    return certifiedEnding({ asOfIso, code: EXIT_OK, newest, root });
+    return certifiedEnding({ asOfIso, code: EXIT_OK, home, newest, protection, root });
   }
   const nowIso = deps.nowIso();
-  return alreadyInEnding({ asOfIso: currentAsOfIso({ newest, nowIso, seen: taken.seen }), newest, nowIso, root });
+  const asOfIso = currentAsOfIso({ newest, nowIso, seen: taken.seen });
+  return alreadyInEnding({ asOfIso, home, newest, nowIso, protection, root });
 }
 
 /** The production edges. */

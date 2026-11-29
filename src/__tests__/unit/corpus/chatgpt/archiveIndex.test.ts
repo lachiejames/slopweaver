@@ -3,19 +3,30 @@
  * export it already became, so a pass's work follows the archives that changed, never every export the owner kept. The zip
  * edge is a plain fake that copies fixture files and COUNTS each extraction; every file and stat is real.
  */
-import { copyFileSync, mkdtempSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
 import { type ChatgptExportVerbDeps, runChatgptSync } from "../../../../cli/commands/chatgpt/exportRun.js";
-import { EXIT_EXPECTED_EMPTY, EXIT_OK } from "../../../../cli/exitCodes.js";
+import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK } from "../../../../cli/exitCodes.js";
+import type { OwnerProtectionResolver } from "../../../../corpus/bronzeProtection.js";
 import type { ChatgptArchiveDeps } from "../../../../corpus/chatgpt/archive.js";
 import { takeInArchive } from "../../../../corpus/chatgpt/archiveIndex.js";
 import { heldExports } from "../../../../corpus/chatgpt/exportStore.js";
-import { ok, unwrap } from "../../../../lib/result.js";
-import { NO_PROTECTION, UNPROTECTED } from "../../../noProtection.js";
+import { ok, unwrap, unwrapErr } from "../../../../lib/result.js";
+import { stateHomePaths } from "../../../../stateHome.js";
+import { NO_PROTECTION, protectingOnly, UNPROTECTED } from "../../../noProtection.js";
 
 /** The committed synthetic export. */
 const FIXTURE = join(import.meta.dirname, "../../../fixtures/chatgpt/synthetic-export");
@@ -196,6 +207,57 @@ describe("takeInArchive", () => {
     expect(JSON.parse(readFileSync(join(root, "archive-index.json"), "utf8")).entries.length).toBe(1);
     expect(extracted).toEqual([zip, zip]);
   });
+
+  it("refuses a known archive when the owner's list marks the index no-access, never answering from it", () => {
+    const root = tempDir();
+    const zip = join(tempDir(), "export.zip");
+    zipAt({ iso: "2026-10-16T02:00:00.000Z", path: zip });
+    const { archive, extracted } = countingZip({ listings: { [zip]: "conversations-000.json" } });
+    const args = { archive, from: zip, home: root, root };
+    unwrap(
+      takeInArchive({
+        ...args,
+        heldHashes: held({ root }),
+        nowIso: "2026-10-16T03:00:00.000Z",
+        protection: NO_PROTECTION,
+      }),
+    );
+    const path = join(root, "archive-index.json");
+    const refused = unwrapErr(
+      takeInArchive({
+        ...args,
+        heldHashes: held({ root }),
+        nowIso: "2026-10-17T03:00:00.000Z",
+        protection: protectingOnly({ mode: "no-access", path }),
+      }),
+    );
+    expect(refused.code).toBe("EXPORT_PROTECTED");
+    expect(refused.message).toContain(`refusing to read and write the ChatGPT archive index: it would read ${path}`);
+    expect(extracted).toEqual([zip]);
+  });
+
+  it("refuses a new archive before extracting it when the owner's list marks the index read-only", () => {
+    const root = tempDir();
+    const zip = join(tempDir(), "export.zip");
+    zipAt({ iso: "2026-10-16T02:00:00.000Z", path: zip });
+    const { archive, extracted } = countingZip({ listings: { [zip]: "conversations-000.json" } });
+    const path = join(root, "archive-index.json");
+    const refused = unwrapErr(
+      takeInArchive({
+        archive,
+        from: zip,
+        heldHashes: held({ root }),
+        home: root,
+        nowIso: "2026-10-16T03:00:00.000Z",
+        protection: protectingOnly({ mode: "read-only", path }),
+        root,
+      }),
+    );
+    expect(refused.code).toBe("EXPORT_PROTECTED");
+    expect(refused.message).toContain(`it would write to ${path}, which the owner's protect list marks read-only`);
+    expect(extracted).toEqual([]);
+    expect(existsSync(path)).toBe(false);
+  });
 });
 
 describe("a scheduled sync over kept exports", () => {
@@ -226,5 +288,25 @@ describe("a scheduled sync over kept exports", () => {
       EXIT_EXPECTED_EMPTY,
     );
     expect(extracted).toEqual([older, newer]);
+  });
+
+  it("fails a scheduled pass whose archive index the owner's list covers, rather than calling it a no-op", async () => {
+    const home = tempDir();
+    const downloads = tempDir();
+    const zip = join(downloads, "chatgpt-export.zip");
+    zipAt({ iso: "2026-10-15T02:00:00.000Z", path: zip });
+    const { archive, extracted } = countingZip({ listings: { [zip]: "conversations-000.json" } });
+    const deps = ({ protection }: { protection: OwnerProtectionResolver }): ChatgptExportVerbDeps => ({
+      archive,
+      downloadsDir: downloads,
+      nowIso: () => "2026-10-15T03:00:00.000Z",
+      protection,
+      runVerb: () => Promise.resolve(EXIT_OK),
+    });
+    expect(await runChatgptSync({ deps: deps({ protection: NO_PROTECTION }), rest: ["--home", home] })).toBe(EXIT_OK);
+    const path = join(stateHomePaths({ home }).corpus.chatgptExports, "archive-index.json");
+    const covered = deps({ protection: protectingOnly({ mode: "no-access", path }) });
+    expect(await runChatgptSync({ deps: covered, rest: ["--home", home] })).toBe(EXIT_ERROR);
+    expect(extracted).toEqual([zip]);
   });
 });

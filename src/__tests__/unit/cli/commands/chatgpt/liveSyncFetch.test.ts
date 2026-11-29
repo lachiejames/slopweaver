@@ -3,6 +3,7 @@
  * it stopped, plans nothing and leaves no carry, while a walk that completes is carried for the next run and its plan
  * is read. The listing walk and the GET edge are plain fakes passed in; the snapshot store and the carry are real.
  */
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -10,9 +11,10 @@ import { type ChatgptError, ChatgptErrors } from "../../../../../cli/commands/ch
 import type { ChatgptInventory } from "../../../../../cli/commands/chatgpt/listing.js";
 import { readListingCarry } from "../../../../../cli/commands/chatgpt/liveSyncCarry.js";
 import { fetchLeg, type LiveSyncFetchDeps } from "../../../../../cli/commands/chatgpt/liveSyncFetch.js";
+import type { OwnerProtectionResolver } from "../../../../../corpus/bronzeProtection.js";
 import { heldLiveManifests } from "../../../../../corpus/chatgpt/liveSnapshotStore.js";
 import { err, ok, type Result, unwrap } from "../../../../../lib/result.js";
-import { NO_PROTECTION } from "../../../../noProtection.js";
+import { NO_PROTECTION, protectingOnly, UNPROTECTED } from "../../../../noProtection.js";
 import { tempDir, useTempDirs } from "../../../corpus/chatgpt/ingest/harness.js";
 import { bodyOf, listed, NO_PACE, tableFetch, Y } from "./liveSyncFakes.js";
 
@@ -25,18 +27,29 @@ const OPTIONS = { maxConversations: undefined, maxPages: 500, relist: false };
  * The legs' edges over one listing answer.
  *
  * @param walk what the listing walk answers, after naming one page it asked for
+ * @param protection the protect list the carry is judged against; none when omitted
+ * @param walks every walk the leg started, appended to as each one starts
  * @returns the edges
  */
-function depsOver({ walk }: { walk: Result<ChatgptInventory, ChatgptError> }): LiveSyncFetchDeps {
+function depsOver({
+  walk,
+  protection = NO_PROTECTION,
+  walks = [],
+}: {
+  walk: Result<ChatgptInventory, ChatgptError>;
+  protection?: OwnerProtectionResolver;
+  walks?: string[];
+}): LiveSyncFetchDeps {
   return {
     backoff: () => Promise.resolve(),
     listInventory: ({ deps }) => {
+      walks.push("walk");
       deps.onPage?.({ kind: "offset", lane: "archived", offset: 28 });
       return Promise.resolve(walk);
     },
     nowIso: () => LISTED_AT,
     pacer: NO_PACE,
-    protection: NO_PROTECTION,
+    protection,
   };
 }
 
@@ -58,7 +71,53 @@ describe("fetchLeg", () => {
     expect(outcome.listingStoppedAt).toEqual({ kind: "offset", lane: "archived", offset: 28 });
     expect(outcome.planned).toBe(0);
     expect(table.asked).toEqual([]);
-    expect(unwrap(readListingCarry({ root }))).toBe(undefined);
+    expect(unwrap(readListingCarry({ ...UNPROTECTED, root }))).toBe(undefined);
+  });
+
+  it("stops before any listing when the owner's list marks the carry no-access, and reads nothing", async () => {
+    const home = tempDir();
+    const root = join(home, "live");
+    const walks: string[] = [];
+    const table = tableFetch({ answers: new Map() });
+    const conversations = [listed({ id: Y, updatedIso: "2026-11-01T00:00:00.000Z" })];
+    const protection = protectingOnly({ mode: "no-access", path: join(root, "listing-carry.json") });
+    const outcome = await fetchLeg({
+      deps: depsOver({ protection, walk: ok({ conversations, projects: [], repeats: 0, requests: 2 }), walks }),
+      fetchText: table.fetchText,
+      held: new Map(),
+      home,
+      listStartedIso: LISTED_AT,
+      options: OPTIONS,
+      root,
+    });
+    expect(outcome.stoppedBy!.code).toBe("CHATGPT_PROTECTED");
+    expect(walks).toEqual([]);
+    expect(outcome.read).toBe(0);
+    expect(table.asked).toEqual([]);
+  });
+
+  it("reads nothing a completed walk planned when the owner's list marks the carry read-only", async () => {
+    const home = tempDir();
+    const root = join(home, "live");
+    const path = join(root, "listing-carry.json");
+    const table = tableFetch({ answers: new Map() });
+    const conversations = [listed({ id: Y, updatedIso: "2026-11-01T00:00:00.000Z" })];
+    const outcome = await fetchLeg({
+      deps: depsOver({
+        protection: protectingOnly({ mode: "read-only", path }),
+        walk: ok({ conversations, projects: [], repeats: 0, requests: 2 }),
+      }),
+      fetchText: table.fetchText,
+      held: new Map(),
+      home,
+      listStartedIso: LISTED_AT,
+      options: OPTIONS,
+      root,
+    });
+    expect(outcome.stoppedBy!.message).toContain(`it would write to ${path}`);
+    expect(outcome.read).toBe(0);
+    expect(table.asked).toEqual([]);
+    expect(existsSync(path)).toBe(false);
   });
 
   it("carries a completed walk for the next run and reads what it planned", async () => {
@@ -84,7 +143,7 @@ describe("fetchLeg", () => {
     expect(outcome.listingRequests).toBe(2);
     expect(outcome.read).toBe(1);
     expect([...unwrap(heldLiveManifests({ root })).keys()]).toEqual([Y]);
-    expect(unwrap(readListingCarry({ root }))).toEqual({
+    expect(unwrap(readListingCarry({ ...UNPROTECTED, root }))).toEqual({
       conversations,
       walkStartedIso: LISTED_AT,
       wholeWalkStartedIso: LISTED_AT,
