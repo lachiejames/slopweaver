@@ -214,7 +214,9 @@ paths that differ from the slot's last pass rather than all 13k files per pass. 
 a checkout rule outside the commit (`core.autocrlf`, a filter, `info/attributes`, the global or system attributes file), or a sparse checkout or
 worktree-specific config left in the slot, rebuilds the slot, a tree
 with a gitlink, routed through a smudge filter or in a repository setting `core.filemode` or `core.trustctime` false (or `core.checkstat` minimal) is refused, and when every slot is leased the pass takes a fresh
-throwaway worktree (`src/codex/snapshotPool.ts`). The slots stay registered between passes,
+throwaway worktree (`src/codex/snapshotPool.ts`). A slot whose lease marker something outside the pool deleted
+is renamed aside whole and minted fresh, so its next pass rebuilds it, rather than being skipped for good
+(`src/codex/snapshotLease.ts`). The slots stay registered between passes,
 so `listWorktrees` and worktree prune omit them (`src/worktree/snapshotPoolPath.ts`).
 A description review's packet repository is new for every preparation, so its pool is never reused: once
 every pass has finished, `codex review` removes that one pool, the root its own acquires returned, under every

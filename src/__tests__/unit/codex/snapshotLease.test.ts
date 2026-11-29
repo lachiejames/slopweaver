@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -88,6 +88,81 @@ describe("claimSlot", () => {
 
     expect(held.slot).toBe(join(poolRoot, "slot-1"));
     expect(slotEntries({ index: 0 })).toEqual(["state.free", "state.unknown"]);
+  });
+
+  it("still leases a slot when every slot has lost its marker, replacing it whole rather than adopting it", () => {
+    for (let index = 0; index < SNAPSHOT_POOL_SLOTS; index += 1) {
+      mkdirSync(join(poolRoot, `slot-${String(index)}`, "tree"), { recursive: true });
+    }
+
+    const held = claimSlot({ poolRoot });
+
+    expect(held.slot).toBe(join(poolRoot, "slot-0"));
+    expect(slotEntries({ index: 0 })).toEqual([held.busyMarker]);
+    expect(slotEntries({ index: 1 })).toEqual(["tree"]);
+    expect(readdirSync(poolRoot).toSorted()).toEqual(
+      Array.from({ length: SNAPSHOT_POOL_SLOTS }, (_, index) => `slot-${String(index)}`).toSorted(),
+    );
+  });
+
+  it("gives two claims on markerless slots two different slots, each holding one marker", () => {
+    mkdirSync(join(poolRoot, "slot-0", "tree"), { recursive: true });
+    mkdirSync(join(poolRoot, "slot-1", "tree"), { recursive: true });
+
+    const first = claimSlot({ poolRoot });
+    const second = claimSlot({ poolRoot });
+
+    expect([first.slot, second.slot]).toEqual([join(poolRoot, "slot-0"), join(poolRoot, "slot-1")]);
+    expect(slotEntries({ index: 0 })).toEqual([first.busyMarker]);
+    expect(slotEntries({ index: 1 })).toEqual([second.busyMarker]);
+  });
+
+  it("never lets a holder whose marker was deleted release the slot that replaced it", () => {
+    const stranded = claimSlot({ poolRoot });
+    rmSync(join(stranded.slot, stranded.busyMarker));
+    const replacement = claimSlot({ poolRoot });
+    releaseHeldSlot({ held: stranded });
+
+    expect(replacement.slot).toBe(stranded.slot);
+    expect(slotEntries({ index: 0 })).toEqual([replacement.busyMarker]);
+  });
+
+  it("skips a slot carrying one marker of no known shape, leaving it as found", () => {
+    mkdirSync(join(poolRoot, "slot-0"));
+    writeFileSync(join(poolRoot, "slot-0", "state.unknown"), "");
+
+    const held = claimSlot({ poolRoot });
+
+    expect(held.slot).toBe(join(poolRoot, "slot-1"));
+    expect(slotEntries({ index: 0 })).toEqual(["state.unknown"]);
+  });
+
+  it("counts what each slot was, rather than calling a pool leased that is not", () => {
+    const live = busyMarkerFor({ pid: process.pid })!;
+    for (let index = 0; index < SNAPSHOT_POOL_SLOTS; index += 1) {
+      mkdirSync(join(poolRoot, `slot-${String(index)}`));
+      writeFileSync(join(poolRoot, `slot-${String(index)}`, index < 6 ? live : "state.unknown"), "");
+    }
+
+    expect(() => claimSlot({ poolRoot })).toThrow(
+      `none of the 8 snapshot slots in ${poolRoot} was claimable: 6 leased, 2 with an unknown marker state, 0 lost to another process`,
+    );
+  });
+
+  it("moves a reused marker's mtime on claim and on release, since a rename keeps it", () => {
+    mkdirSync(join(poolRoot, "slot-0"));
+    writeFileSync(join(poolRoot, "slot-0", "state.free"), "");
+    const old = new Date("2020-01-01T00:00:00.000Z");
+    utimesSync(join(poolRoot, "slot-0", "state.free"), old, old);
+
+    const held = claimSlot({ poolRoot });
+    const claimedAt = statSync(join(held.slot, held.busyMarker)).mtimeMs;
+    utimesSync(join(held.slot, held.busyMarker), old, old);
+    releaseHeldSlot({ held });
+    const releasedAt = statSync(join(held.slot, "state.free")).mtimeMs;
+
+    expect(claimedAt).toBeGreaterThan(old.getTime());
+    expect(releasedAt).toBeGreaterThan(old.getTime());
   });
 
   it("refuses once every slot is leased", () => {
@@ -236,6 +311,23 @@ describe("claimSlotForRemoval", () => {
       slot: join(poolRoot, "slot-2"),
     });
     expect(slotEntries({ index: 2 })).toEqual([live]);
+  });
+
+  it("never repairs a markerless slot, and a claim that repaired one first blocks it as live", () => {
+    mkdirSync(join(poolRoot, "slot-0", "tree"), { recursive: true });
+
+    expect(claimSlotForRemoval({ index: 0, poolRoot })).toEqual({
+      kind: "blocked",
+      reason: "unknown-marker",
+      slot: join(poolRoot, "slot-0"),
+    });
+    expect(slotEntries({ index: 0 })).toEqual(["tree"]);
+    const held = claimSlot({ poolRoot });
+    expect(claimSlotForRemoval({ index: 0, poolRoot })).toEqual({
+      kind: "blocked",
+      reason: "live-holder",
+      slot: held.slot,
+    });
   });
 
   it("claims only the index it was asked for, never scanning on", () => {
