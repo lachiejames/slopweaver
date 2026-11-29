@@ -61,6 +61,11 @@ Codex plan sign-in naming no plan by address. `handover ask` and `correct` refus
 shape (`src/handover/planSignInGate.ts`, hatch `SLOPWEAVER_ALLOW_PLAN_SIGN_IN_WITHOUT_EMAIL`). The
 `codex-plan-signed-out` and `claude-plan-unusable` cards lead on the address. An alias whose row caches no address asks for nothing.
 
+An alias may be an ordinary word (`card`, `terminal`), so a monitor whose fixed sentences say one declares them as
+`authoredSignInText` (`src/monitor/registry.ts`), and the append cuts each out once before looking for an alias: the
+`claude-plan-unusable` card's `where` never refuses its own card, while a card naming a plan by alias still does.
+Fixed words only, never a plan's alias, address or store.
+
 ## Any other browser sign-in: the fleet opens the window, the owner only signs in
 
 The sign-in itself, in the already opened browser, is the only thing the owner has to do. A seat that hands the

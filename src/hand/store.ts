@@ -316,6 +316,9 @@ function rowId({ row }: { row: HandRow }): string {
  * @param home the state home (defaults to the resolved home)
  * @param admitRow what a posting opening a new row-backed card must pass, judged under the lock
  * @param admitPosting what a new posting must pass against every posting at the append, judged under the lock
+ * @param authoredSignInText the fixed fragments a monitor wrote into the posting's sign-in sentences, so an ordinary
+ *   word of its own template is never read as a registered plan's alias (`./planSignIn.ts`); never persisted, and
+ *   absent for a posting whose every word is its author's
  * @returns what was written and where, or the failure
  */
 export async function appendHandRow({
@@ -324,18 +327,24 @@ export async function appendHandRow({
   home = slopweaverHome(),
   admitRow,
   admitPosting,
+  authoredSignInText = [],
 }: {
   row: HandRow;
   nowIso: string;
   home?: string;
   admitRow?: RowAdmission | undefined;
   admitPosting?: PostingAdmission | undefined;
+  authoredSignInText?: readonly string[];
 }): Promise<Result<HandAppendReceipt, HandStepError>> {
   let plans: readonly PlanEmail[] = [];
   if (!isSettledRow(row)) {
     plans = await readPlanEmails({ home });
   }
-  return underLock({ home, nowIso, section: (path) => writeUnderLock({ admitPosting, admitRow, path, plans, row }) });
+  return underLock({
+    home,
+    nowIso,
+    section: (path) => writeUnderLock({ admitPosting, admitRow, authoredSignInText, path, plans, row }),
+  });
 }
 
 /**
@@ -386,6 +395,7 @@ export function underLock<T>({
  *
  * @param admitRow what a posting opening a new row-backed card must pass
  * @param admitPosting what a new posting must pass against every posting now
+ * @param authoredSignInText the fixed fragments a monitor wrote into the posting's sign-in sentences
  * @param path the register file
  * @param plans every registered plan's alias and cached address, read before the lock
  * @param row the row to write
@@ -394,12 +404,14 @@ export function underLock<T>({
 function writeUnderLock({
   admitPosting,
   admitRow,
+  authoredSignInText,
   path,
   plans,
   row: offered,
 }: {
   admitPosting: PostingAdmission | undefined;
   admitRow: RowAdmission | undefined;
+  authoredSignInText: readonly string[];
   path: string;
   plans: readonly PlanEmail[];
   row: HandRow;
@@ -439,7 +451,7 @@ function writeUnderLock({
   // `hand post` is exactly how context-free cards reached the owner's queue (`./posting.ts`). After the duplicate
   // check, so re-posting a row already on disk stays the no-op it was.
   if (!isSettledRow(row)) {
-    const refused = postingOrRowRefusal({ plans, replacing: undefined, rows, step: row.step, unparsed })
+    const refused = postingOrRowRefusal({ authoredSignInText, plans, rows, step: row.step, unparsed })
       .andThen(() => rowAdmissionRefusal({ admitRow, step: row.step }))
       .andThen(() => postingAdmissionRefusal({ admitPosting, id, rows }));
     if (refused.isErr()) {

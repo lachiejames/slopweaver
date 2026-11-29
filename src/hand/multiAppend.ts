@@ -191,7 +191,8 @@ function recutPlan({
       }),
     );
   }
-  const refusal = postingOrRowRefusal({ plans, replacing: oldId, rows, step, unparsed });
+  // A re-cut is the caller's own words, so none of them are a monitor's fixed template.
+  const refusal = postingOrRowRefusal({ authoredSignInText: [], plans, replacing: oldId, rows, step, unparsed });
   if (refusal.isErr()) {
     return err(refusal.error);
   }

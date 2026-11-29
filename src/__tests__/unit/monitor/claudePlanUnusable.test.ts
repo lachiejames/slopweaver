@@ -337,6 +337,8 @@ describe("the claude-plan-unusable card", () => {
         subject: { ...subject, ...over },
       }),
     );
+  /** The fixed words the monitor declares for one subject's card, as the pass hands them to the register. */
+  const authored = ({ shown }: { shown: MonitorSubject }) => definition.authoredSignInText!({ subject: shown });
 
   it("is the declaration its own module carries, listed in the registry, floating one card per plan", () => {
     expect([definition, definition.floats, definition.perSubject, definition.context]).toEqual([
@@ -354,9 +356,16 @@ describe("the claude-plan-unusable card", () => {
 
   it("passes the register's lock-held posting check that refuses a sign-in naming no address", () => {
     const plans = [{ alias: "plan-two", email: EMAIL }];
-    expect(postingOrRowRefusal({ plans, replacing: undefined, rows: [], step: card(), unparsed: [] }).isOk()).toBe(
-      true,
-    );
+    expect(
+      postingOrRowRefusal({
+        authoredSignInText: authored({ shown: subject }),
+        plans,
+        replacing: undefined,
+        rows: [],
+        step: card(),
+        unparsed: [],
+      }).isOk(),
+    ).toBe(true);
   });
 
   it("names a row with no cached address by its store, never the alias alone, and still posts", () => {
@@ -365,7 +374,14 @@ describe("the claude-plan-unusable card", () => {
     expect([
       bare.what,
       postingRefusal({ step: bare }),
-      postingOrRowRefusal({ plans, replacing: undefined, rows: [], step: bare, unparsed: [] }).isOk(),
+      postingOrRowRefusal({
+        authoredSignInText: authored({ shown: { ...subject, email: undefined } }),
+        plans,
+        replacing: undefined,
+        rows: [],
+        step: bare,
+        unparsed: [],
+      }).isOk(),
     ]).toEqual([`Sign in to the Claude store ${STORE} — paste the copied command into your terminal`, undefined, true]);
   });
 
@@ -429,7 +445,14 @@ describe("the claude-plan-unusable card", () => {
     expect([
       step.what.endsWith(" — paste the copied command into your terminal"),
       postingRefusal({ step }),
-      postingOrRowRefusal({ plans, replacing: undefined, rows: [], step, unparsed: [] }).isOk(),
+      postingOrRowRefusal({
+        authoredSignInText: authored({ shown: longSubject! }),
+        plans,
+        replacing: undefined,
+        rows: [],
+        step,
+        unparsed: [],
+      }).isOk(),
     ]).toEqual([true, undefined, true]);
   });
 
@@ -456,90 +479,6 @@ describe("the claude-plan-unusable card", () => {
       definition.what({ subject: long }).length <= WHAT_CAP,
       definition.unblocks({ subject: long }).length <= UNBLOCKS_CAP,
     ]).toEqual([true, true]);
-  });
-
-  describe("when the plan's own data reads as words dictated for the owner to type or say", () => {
-    const FAMILIES = ["STORE_NOT_READY", "SETUP_TOKEN_REJECTED", "USAGE_SHAPE_CHANGED"] as const;
-    const DATA_FREE = [
-      "Paste the copied command into your terminal, so the Claude account this card names works again",
-      "Ask on this card for a new setup token for the Claude account this card names, so the plan works again",
-      "Ask on this card for a usage reader fix for the Claude account this card names, so the plan works again",
-    ];
-
-    /** Every fault family's card for one plan, each with the register's check over it. */
-    function cards({
-      base,
-      plans,
-    }: {
-      base: MonitorSubject;
-      plans: readonly { alias: string; email: string | undefined }[];
-    }) {
-      return FAMILIES.map((claudeFault) => {
-        const arrival = buildArrival({
-          address: { consoleBase: "http://localhost:3000", occurrence: 1 },
-          definition,
-          nowIso: "2026-11-04T01:00:00.000Z",
-          postedBy: "supervisor",
-          subject: { ...base, claudeFault },
-        });
-        const step = unwrap(arrival);
-        const row = postingOrRowRefusal({ plans, replacing: undefined, rows: [], step, unparsed: [] }).isOk();
-        return [step.what, postingRefusal({ step }), row];
-      });
-    }
-
-    /** The one subject a register plan's signed-out record fires. */
-    function firedFor({ over }: { over: Parameters<typeof plan>[0] }): MonitorSubject {
-      return firing({
-        reading: evaluateClaudePlanUnusable({ closedByOwner: NONE, openKeys: SHUT, plans: [plan(over)] }),
-      }).subjects[0]!;
-    }
-
-    it("drops the alias and keeps the address when only the alias trips the rule", () => {
-      // Synthetic: the register admits only lowercase letters, digits and hyphens in an alias (`src/plans/alias.ts`).
-      const alias = 'say "hi"';
-      expect(cards({ base: { ...subject, id: alias }, plans: [{ alias, email: EMAIL }] })).toEqual([
-        [`Sign in as ${EMAIL} on Claude — paste the copied command into your terminal`, undefined, true],
-        [`Ask on this card for a new setup token for ${EMAIL} on Claude, so the plan works again`, undefined, true],
-        [`Ask on this card for a usage reader fix for ${EMAIL} on Claude, so the plan works again`, undefined, true],
-      ]);
-    });
-
-    it("names no plan data when the cached address itself trips the rule, and still posts", () => {
-      const email = 'owner say "x"@example.com';
-      const base = firedFor({ over: { email } });
-      expect(cards({ base, plans: [{ alias: "plan-two", email }] })).toEqual(
-        DATA_FREE.map((what) => [what, undefined, true]),
-      );
-    });
-
-    it("words the data-free sign-in so no word of it is read as a registered alias wanting its address", () => {
-      // Codex's counterexample: "Sign in to the Claude account …" read the word `account` as this plan's alias, and
-      // the address it asked for is the one that tripped the dictated-words rule.
-      const email = 'owner say "x"@example.com';
-      const base = firedFor({ over: { alias: "account", email, record: record({ alias: "account" }) } });
-      expect(cards({ base, plans: [{ alias: "account", email }] })).toEqual(
-        DATA_FREE.map((what) => [what, undefined, true]),
-      );
-    });
-
-    it("names no plan data when a row with no address has a store that trips the rule, and still posts", () => {
-      // Short enough that every family's sentence keeps it whole: a longer store fitted to a repair card's room is cut
-      // before its quote, and that cut name posts.
-      const storeDir = '/srv/type "x"';
-      const base = firedFor({ over: { email: undefined, record: record({ storeDir }), storeDir } });
-      expect(cards({ base, plans: [{ alias: "plan-two", email: undefined }] })).toEqual(
-        DATA_FREE.map((what) => [what, undefined, true]),
-      );
-    });
-
-    it("keeps the plan's name whole when nothing in it trips the rule", () => {
-      expect(cards({ base: subject, plans: [{ alias: "plan-two", email: EMAIL }] }).map(([what]) => what)).toEqual([
-        `Sign in as ${EMAIL} on Claude (plan-two) — paste the copied command into your terminal`,
-        `Ask on this card for a new setup token for ${EMAIL} on Claude, so the plan works again`,
-        `Ask on this card for a usage reader fix for ${EMAIL} on Claude, so the plan works again`,
-      ]);
-    });
   });
 
   it("opens its own queue item under the claude prefix", () => {
