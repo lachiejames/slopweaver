@@ -11,7 +11,12 @@ import type { FreeDiskPlan } from "../../../../../live/machine/freeDisk/types.js
 const PLAN: FreeDiskPlan = {
   items: [
     {
-      action: { identity: { dev: 1, ino: 11 }, kind: "remove-tree", path: "/Users/someone/Library/Caches/pip" },
+      action: {
+        guard: "none",
+        identity: { dev: 1, ino: 11 },
+        kind: "remove-tree",
+        path: "/Users/someone/Library/Caches/pip",
+      },
       allocatedBytes: 840_000_000,
       disposition: "remove",
       expectedFreedBytes: 840_000_000,

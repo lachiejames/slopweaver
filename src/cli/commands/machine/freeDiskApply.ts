@@ -3,7 +3,8 @@
  * again and re-plan it, act only when the fresh plan names the same act on the same device and inode, then read
  * what the item's path holds after. The first item that changed or failed stops the loop, carrying every outcome
  * that already happened. The seams are bound in `freeDisk.ts`; the two file system acts carry the plan's inode
- * down to `boundAct.ts`, which checks it again on the very object it moves.
+ * down to `boundAct.ts`, which checks it again on the very object it moves, and a removal carries its guard,
+ * which `heldTreeGuard.ts` runs on that moved object before anything is deleted.
  */
 import { err, ok, type Result } from "#lib/result.js";
 
@@ -19,6 +20,7 @@ import type {
   FreeDiskPlan,
   FreeDiskPlanItem,
   PathIdentity,
+  RemoveTreeGuard,
 } from "../../../live/machine/freeDisk/types.js";
 
 /** Everything `machine free-disk` touches outside itself, injected so a test drives the whole verb. */
@@ -34,8 +36,15 @@ export interface MachineFreeDiskDeps {
   readonly bundleRuling: () => Result<BundleRuling, FreeDiskError>;
   /** The state home volume's `df -k`, or `undefined` when it could not be read. */
   readonly volume: () => VolumeReading | undefined;
-  /** Remove a tree only while it is still the object whose device and inode the plan captured. */
-  readonly removeTree: (input: { path: string; identity: PathIdentity }) => Result<true, FreeDiskError>;
+  /**
+   * Remove a tree only while it is still the object whose device and inode the plan captured, and only once its
+   * guard admits the tree as moved aside.
+   */
+  readonly removeTree: (input: {
+    path: string;
+    identity: PathIdentity;
+    guard: RemoveTreeGuard;
+  }) => Result<true, FreeDiskError>;
   /** Move a bundle into the Trash only while it is still the planned object. */
   readonly moveToTrash: (input: {
     source: string;
@@ -89,6 +98,7 @@ function sameAction({ planned, fresh }: { planned: FreeDiskAction; fresh: FreeDi
   if (planned.kind === "remove-tree" && fresh.kind === "remove-tree") {
     return (
       planned.path === fresh.path &&
+      planned.guard === fresh.guard &&
       planned.identity.dev === fresh.identity.dev &&
       planned.identity.ino === fresh.identity.ino
     );
@@ -140,7 +150,9 @@ function act({
 }): Result<string | undefined, FreeDiskError> {
   switch (action.kind) {
     case "remove-tree":
-      return deps.removeTree({ identity: action.identity, path: action.path }).map(() => undefined);
+      return deps
+        .removeTree({ guard: action.guard, identity: action.identity, path: action.path })
+        .map(() => undefined);
     case "move-to-trash":
       return deps
         .moveToTrash({ destination: action.destination, identity: action.identity, source: action.source })
