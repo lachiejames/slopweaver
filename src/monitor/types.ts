@@ -268,9 +268,10 @@ export type MonitorReading = FiringReading | ClearReading | SteeredReading | Unm
  *
  * `reading` is the whole judgement. `afterActions` only gathers evidence: it never changes the reading, it runs after
  * EVERY reading of the pass has posted, settled or been refused, so a slow evidence read delays none of that pass's
- * card writes, and a process killed during it has no card write left to make, which is not a promise of a card. A pass
- * that throws runs none of it (`./deferredEvidence.ts`). Synchronous, because the one effect it carries is
- * (`./fseventsdBloatedSource.ts`).
+ * card writes, and a process killed during it has no card write left to make, which is not a promise of a card. A
+ * fired `monitor check` holds it later still, past its fired-pass lock's release, so it holds no other pass off the
+ * lock. A pass that throws runs none of it (`./deferredEvidence.ts`). Synchronous, because the one effect it carries
+ * is (`./fseventsdBloatedSource.ts`).
  */
 export interface MonitorObservation {
   readonly reading: MonitorReading;

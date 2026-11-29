@@ -401,7 +401,8 @@ function planHealthReads({ inputs }: { inputs: MonitorInputs }): readonly Monito
  * Run every monitor once, in the registry's order — or only the one named.
  *
  * Each read is a thunk, so a pass for one monitor reads only that monitor's source. Collection only: no observation's
- * `afterActions` has run when this returns, and the pass runs them after every card action (`./pass.ts`).
+ * `afterActions` has run when this returns, and the pass runs them after every card action, or hands them to its
+ * caller's holder unrun (`./pass.ts`).
  *
  * @param inputs the home, the instant, any document handed in, and the one monitor to run
  * @returns one observation per monitor run, its deferred evidence effect not yet run

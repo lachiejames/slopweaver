@@ -5,7 +5,13 @@
  * passes that both read "no card open" before either posted would each post: the second finds the first's step id
  * spent and allocates occurrence `.2` (`./passPost.ts`), and each raises its own note. The producers that make it real are two: `claude watch` fires the plan-fault monitor on
  * every keep-alive tick, while the supervisor tick fires it too. So the whole fired pass — Done reconciliation, open-card
- * read, evaluation, posts and settles — holds this one lock, and a rehearsal, which writes nothing, never takes it.
+ * read, evaluation, posts and settles, its fired stages, report and push — holds this one lock, and a rehearsal, which
+ * writes nothing, never takes it.
+ *
+ * A source's DEFERRED EVIDENCE is outside it (`./deferredEvidence.ts`): it decides and writes no card, so a fired
+ * `monitor check` runs it only after release. Held, the onset capture's `log` read, bounded at 120 s, outlasted the
+ * contended wait below, so a second pass posted nothing until a later one. Two passes' captures may then race,
+ * and the capture's exclusive create keeps the first (`./fseventsdOnset/capture.ts`).
  *
  * The lease ages out, and the pass is FENCED rather than trusted. Both alternatives were tried against a review. An
  * age takeover alone is unfenced, so a slow pass overtaken mid-way posts from its stale open-card read beside the new

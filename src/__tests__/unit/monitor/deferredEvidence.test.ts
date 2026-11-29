@@ -1,10 +1,15 @@
 /*
- * A source's deferred evidence runs only after every card action has returned: collection holds it unrun, and a pass
- * that throws, in a read or in an action, runs none of it.
+ * A source's deferred evidence runs only after every card action has returned: collection holds it unrun, a holder
+ * keeps it unrun until its caller runs it, and a pass that throws, in a read or in an action, runs and holds none of it.
  */
 import { describe, expect, it } from "vitest";
 
-import { actThenEvidence, type MonitorRead, observeInOrder } from "../../../monitor/deferredEvidence.js";
+import {
+  actThenEvidence,
+  createDeferredEvidenceHolder,
+  type MonitorRead,
+  observeInOrder,
+} from "../../../monitor/deferredEvidence.js";
 import type { MonitorObservation } from "../../../monitor/types.js";
 
 /** A deferring read for `id` that records its read and its deferred effect into `log`. */
@@ -112,6 +117,54 @@ describe("actThenEvidence", () => {
     });
 
     await expect(acting).rejects.toThrow("hand register write failed");
+    expect(log).toStrictEqual(["post"]);
+  });
+
+  it("hands the effects to a holder UNRUN, and the holder runs them in order, once", async () => {
+    const log: string[] = [];
+    const evidenceHolder = createDeferredEvidenceHolder();
+    const numbered = ({ n }: { n: number }): MonitorObservation => ({
+      afterActions: () => {
+        log.push(`evidence ${String(n)}`);
+      },
+      reading: { monitorId: "fseventsd-bloated", state: "clear" },
+    });
+
+    const done = await actThenEvidence({
+      act: async () => {
+        log.push("post");
+        return "acted";
+      },
+      evidenceHolder,
+      observations: [
+        numbered({ n: 1 }),
+        { reading: { monitorId: "secret-absent", state: "clear" } },
+        numbered({ n: 2 }),
+      ],
+    });
+    log.push("lock released");
+    evidenceHolder.run();
+    evidenceHolder.run();
+
+    expect(done).toBe("acted");
+    expect(log).toStrictEqual(["post", "lock released", "evidence 1", "evidence 2"]);
+  });
+
+  it("holds nothing when the actions throw, so a later run starts no evidence beside an unwritten card", async () => {
+    const log: string[] = [];
+    const evidenceHolder = createDeferredEvidenceHolder();
+
+    const acting = actThenEvidence({
+      act: async () => {
+        log.push("post");
+        throw new Error("hand register write failed");
+      },
+      evidenceHolder,
+      observations: [observation({ log })],
+    });
+
+    await expect(acting).rejects.toThrow("hand register write failed");
+    evidenceHolder.run();
     expect(log).toStrictEqual(["post"]);
   });
 });

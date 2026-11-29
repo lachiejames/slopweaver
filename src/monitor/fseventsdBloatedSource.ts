@@ -1,6 +1,7 @@
 /**
  * The effectful half of `fseventsd-bloated`: read fseventsd's footprint and the voice call leases, then judge, and
- * defer a balloon's onset capture until the pass has finished its card writes, which is not a promise of a card.
+ * defer a balloon's onset capture until the pass has finished its card writes, which is not a promise of a card — and,
+ * for a fired `monitor check`, until its fired-pass lock is released too.
  *
  * Both reads are local, so a pass opens no connection (monitors read local state only). The footprint goes through the same `ps` and
  * `top` seams `machine capacity` reads a watched daemon by (`../live/machine/read.ts`), so fseventsd is found by its
@@ -132,7 +133,9 @@ function captureIfBallooned({
  * supervisor tick gives this whole reading (`LOG_TIMEOUT_MS` in `./fseventsdOnset/capture.ts`, `READING_TIMEOUT_MS`
  * in `../supervisor/scratch/tickCapture.ts`), and taken before evaluation it held the restart card back for that
  * long: a tick that killed the pass at its budget lost the card and the capture together. Deferred, `log` starts only
- * once the pass has no card write left to make, which is not a promise of a card.
+ * once the pass has no card write left to make, which is not a promise of a card. A fired `monitor check` starts it
+ * later still, once its fired stages, report and push are done and its fired-pass lock is released, so the read holds
+ * no other monitor's pass off that lock (`../cli/commands/monitor/checkFiredLock.ts`).
  *
  * @param home the state home the call leases live under, and the onset capture is written under
  * @param nowMs the instant a lease is judged live at

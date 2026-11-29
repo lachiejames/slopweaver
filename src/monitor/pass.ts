@@ -10,7 +10,9 @@
  * posting, every settling and every refusal as its own row rather than one exit code: rule 6's failure mode
  * is a run that stopped somewhere and said nothing, and a monitor lane that could do that would be the joke
  * version of itself. Evidence a source deferred (`MonitorObservation.afterActions`) runs only once every reading's
- * actions are written, so it can delay a pass but none of that pass's card writes.
+ * actions are written, so it can delay a pass but none of that pass's card writes — and a caller that hands in an
+ * evidence holder gets it back unrun: a fired `monitor check` runs it only after its fired-pass lock is released, so a
+ * slow evidence read holds no other pass off the lock (`./deferredEvidence.ts`, `./firedPassLock.ts`).
  *
  * ## Posting is QUIET, and the banner is `hand push`'s job — except for a monitor that FLOATS
  *
@@ -28,7 +30,7 @@
  * Posting an arrival is `./passPost.ts`; every way a card SETTLES is `./passSettle.ts`; this module decides when
  * each applies.
  */
-import { actThenEvidence } from "./deferredEvidence.js";
+import { actThenEvidence, type DeferredEvidenceHolder } from "./deferredEvidence.js";
 import { foldOpenCards } from "./openCards.js";
 import { arrivalActions, type NoteRaiser, type PageOpener } from "./passPost.js";
 import { heldWhileFiring, lapsedSettlements, type PassAction, settleDuplicates, settleReplaced } from "./passSettle.js";
@@ -64,6 +66,8 @@ const LEASE_LOST =
  * @param consoleBase the console origin every posted card's own link opens on (`hand/consoleLink.ts`)
  * @param stillHeld the fired-pass lease's fence, checked before each reading's writes: once a later pass took the
  * lease over, this one writes nothing more (`./firedPassLock.ts`) — always held for a rehearsal, which writes nothing
+ * @param evidenceHolder where the sources' deferred evidence goes UNRUN once every card action returned, for the caller
+ * to run after its own later work; absent, the evidence runs here, last. Neither runs nor holds any after a throw
  * @returns every reading and every action
  */
 export async function runMonitorPass({
@@ -78,6 +82,7 @@ export async function runMonitorPass({
   openPage,
   consoleBase,
   stillHeld = () => true,
+  evidenceHolder,
 }: {
   inputs: MonitorInputs;
   nowIso: string;
@@ -90,6 +95,7 @@ export async function runMonitorPass({
   openPage: PageOpener;
   consoleBase: string;
   stillHeld?: () => boolean;
+  evidenceHolder?: DeferredEvidenceHolder | undefined;
 }): Promise<PassOutcome> {
   const observations = await readAllMonitors({ inputs });
   const readings = observations.map(({ reading }) => reading);
@@ -107,9 +113,11 @@ export async function runMonitorPass({
   };
   // Evidence last, after EVERY reading's actions rather than each one's own: a slow evidence read then delays none
   // of this pass's card writes, and a pass killed during one has no card write left to make (`./deferredEvidence.ts`).
-  // That says its card writes are finished, which is not a promise of a card.
+  // That says its card writes are finished, which is not a promise of a card. With a holder it is handed back unrun,
+  // so a fired `monitor check` runs it after its fired stages, its report and its lock's release.
   const actions = await actThenEvidence({
     act: () => everyReadingsActions({ readings, shared, stillHeld }),
+    evidenceHolder,
     observations,
   });
   return { actions, readings };

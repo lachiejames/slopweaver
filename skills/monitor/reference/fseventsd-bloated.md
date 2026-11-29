@@ -23,7 +23,9 @@ gives a new pid, and the next pass reads clear and settles the card.
 - **The card first, the evidence after.** The capture's `log` read may take its whole 120 s bound, which is the
   tick's whole budget for this reading, so the source defers it (`MonitorObservation.afterActions`,
   `src/monitor/types.ts`) and the pass runs it only once every reading of that pass has posted, settled or been
-  refused. A pass killed during the `log` read has no card write left to make, which is not a promise of a card.
+  refused. A fired `monitor check` runs it later still, after its fired stages, report and push and once its
+  fired-pass lock is released: held, a 120 s read outlasted a second fired pass's 30 s wait, so that pass posted
+  nothing until a later one. A pass killed during the `log` read has no card write left to make, which is not a promise of a card.
   It may have written none for this reading: a rehearsal writes none, a pass that lost its fired-pass lease before
   this reading writes nothing for it, an `unmeasurable` reading posts nothing new, and a post can be refused.
 - **Not floating.** It was asked for as a hand step on the owner's queue, and every floating monitor cites a ruling asking
