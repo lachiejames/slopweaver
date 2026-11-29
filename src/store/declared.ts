@@ -70,7 +70,11 @@ export function declaredTableNames(): readonly string[] {
 }
 
 /**
- * Every enum the barrel exports, in export order.
+ * Every enum the barrel exports, sorted by Postgres name.
+ *
+ * Sorted, never in export order: `Object.values` over a module namespace is alphabetical by export name under native
+ * ESM (the shipped CLI) and source order under vitest's module runner, so an unsorted list made `enumValueStatements`
+ * and the guard-phase fingerprint over it differ between a verb and a test over the same code.
  *
  * @returns the enum objects, each carrying its Postgres name and its labels
  */
@@ -81,7 +85,8 @@ export function declaredEnums(): readonly PgEnum<[string, ...string[]]>[] {
       found.push(value);
     }
   }
-  return found;
+  // Postgres type names are unique, so no two compare equal; code-unit order, never a locale's.
+  return found.toSorted((a, b) => (a.enumName < b.enumName ? -1 : 1));
 }
 
 /** One table's row-level-security declaration, as the gate and the verifier both read it. */

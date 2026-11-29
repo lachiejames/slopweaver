@@ -13,8 +13,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
 import { declaredTableNames } from "../../../store/declared.js";
 import { StoreErrors } from "../../../store/errors.js";
+import { readJournal } from "../../../store/journalRead.js";
 import { landedUnreadable } from "../../../store/landedRead.js";
-import { declaredSchemaFacts, readJournal } from "../../../store/lifecycle.js";
+import { declaredSchemaFacts } from "../../../store/lifecycle.js";
 import { tablesOwnerMayInsert } from "../../../store/policies.js";
 
 const MIGRATION_SQL = "create table t (id int);\n";

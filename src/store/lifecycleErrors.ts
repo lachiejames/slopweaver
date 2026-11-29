@@ -53,7 +53,7 @@ export interface StoreJournalUnreadableError {
 export interface StoreLifecycleReadFailedError {
   readonly code: "LIFECYCLE_READ_FAILED";
   readonly message: string;
-  readonly subject: "migration-state" | "live-schema" | "catalog";
+  readonly subject: "migration-state" | "live-schema" | "catalog" | "guard-phase";
   readonly detail: string;
 }
 
@@ -180,9 +180,12 @@ export const StoreLifecycleErrors = {
     subject: StoreLifecycleReadFailedError["subject"];
     detail: string;
   }): StoreLifecycleReadFailedError => {
-    const what = { catalog: "the catalog", "live-schema": "the live schema", "migration-state": "the migration state" }[
-      subject
-    ];
+    const what = {
+      catalog: "the catalog",
+      "guard-phase": "the guard phase",
+      "live-schema": "the live schema",
+      "migration-state": "the migration state",
+    }[subject];
     return { code: "LIFECYCLE_READ_FAILED", detail, message: `could not read ${what}: ${detail}`, subject };
   },
   lifecycleRefused: ({ reasons }: { reasons: readonly string[] }): StoreLifecycleRefusedError => ({

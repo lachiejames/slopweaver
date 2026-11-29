@@ -47,6 +47,38 @@ catching up at once serialise on the apply's advisory lock; the second records n
 throwaway: push it from a tree one migration behind, then any store read from a tree without the catch-up
 refuses and from one with it reads, printing `store: caught up <migration>`.
 
+### The guard phase carries a receipt
+
+**A landing that adds only guard statements cannot leave the store silently behind.** The apply's third phase,
+`postMigrationStatements()` (`src/store/migrate.ts`) — enum values, the source-row presence trigger, the staging
+and steer immutability triggers, the Queue's notify triggers, the grants — has no migration file, so a landing
+that changes only it leaves the journal reading `current`. MEASURED: one landing added the Queue's 21 notify
+triggers that way, `store verify` read clean on a store lacking every one, and the Queue's listener sat down until
+a hand `store push`. So every apply writes the phase's fingerprint (sha256 of the statements,
+`src/store/guardPhase.ts`) to a receipt row in `store_guard_phase` after the phase, and a guard statement that
+fails removes the receipt instead. It is never removed BEFORE the phase: that window let a verb that had just caught
+up read "no receipt" while a second applier re-ran the same phase (the two-verb race in
+`src/__tests__/subprocess/store/catchUp.test.ts`). `store verify` names a missing or other receipt (`guard`), and each
+declared guard trigger absent or firing in the wrong mode (`trigger`: `always` for the staging, steer and Queue
+triggers, origin or always for the source-row one).
+
+**The door re-applies it only when it has landed, and never refuses on it.** For a store whose journal is `current`,
+`connectStore` reads the guard phase and, behind — on a local store, outside a dry run and the `stale-store` hatch — runs
+the phase alone under the apply's lock (`applyGuardPhase`) when `origin/main`'s
+`src/store/guardPhaseFingerprint.ts` declares this code's fingerprint, read with `git show` and no fetch, lazy fetching off too (`landedGitEnv`), so a partial clone missing that
+blob reads unreadable rather than asking its remote. Every
+other arm — a dry run, an open hatch, no or unreadable `origin/main`, another fingerprint, a remote store, a re-apply that failed or read
+back behind — prints one stderr line naming `slopweaver store push` and opens the store unchanged; it never
+retries. A refusal here would brick every verb on a store whose every column a query names is in place. The
+literal is pinned by `src/__tests__/unit/store/guardPhase.test.ts`, so a change to the phase changes that file
+in the same diff. `src/__tests__/subprocess/store/guardPhase.test.ts` proves each arm over a real Postgres.
+
+**What the receipt does not see**: a guard FUNCTION's body edited by hand after the apply (the fingerprint is of
+the statements run, not of the deparsed catalogue), a grant revoked by hand, and an apply KILLED part way through
+re-running the statements its receipt already names, which keeps that receipt (the trigger findings still name a
+trigger it left dropped). A `behind` journal's catch-up
+still runs the guard phase whole without the landed-literal check, as `store push` does.
+
 **A push applies only what has landed.** The local store is ONE database every checkout reads, and the
 migrator records the hash of the file in whichever checkout ran `store push` — so a branch's own migration
 recorded there reads `foreign` to every other checkout until that exact file lands on `origin/main`. `store

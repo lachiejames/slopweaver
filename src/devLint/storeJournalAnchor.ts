@@ -88,8 +88,8 @@ const ANCHOR = "installedTreeRoot";
 /**
  * Every function that resolves the migration journal from the `cwd` it is handed.
  *
- * The two connection openers (`../store/client.ts`, `../store/migrate.ts`) and the seven entry points in
- * `../store/lifecycle.ts`. Matched by NAME, which is one of this gate's three blind spots — see the file
+ * The two connection openers (`../store/client.ts`, `../store/migrate.ts`), the journal read
+ * (`../store/journalRead.ts`) and the seven entry points in `../store/lifecycle.ts`. Matched by NAME, which is one of this gate's three blind spots — see the file
  * header's § "What it does not see".
  */
 const JOURNAL_FAMILY: ReadonlySet<string> = new Set([

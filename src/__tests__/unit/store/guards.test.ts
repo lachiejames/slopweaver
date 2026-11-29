@@ -83,21 +83,23 @@ describe("per-source tables", () => {
     expect(hasSourceRowTable("gmail")).toBe(false);
   });
 
-  it("emits the function, the drop and the trigger, in that order", () => {
-    expect(SOURCE_ROW_PRESENCE_STATEMENTS.length).toBe(3);
+  it("emits the function, then the drop and the trigger in ONE statement, so no reader sees the trigger absent", () => {
+    expect(SOURCE_ROW_PRESENCE_STATEMENTS.length).toBe(2);
     expect(SOURCE_ROW_PRESENCE_STATEMENTS[0]!.includes("create or replace function content_source_row_present()")).toBe(
       true,
     );
-    expect(SOURCE_ROW_PRESENCE_STATEMENTS[1]!.includes(`drop trigger if exists ${SOURCE_ROW_PRESENCE_TRIGGER}`)).toBe(
-      true,
-    );
-    expect(
-      SOURCE_ROW_PRESENCE_STATEMENTS[2]!.includes(`create constraint trigger ${SOURCE_ROW_PRESENCE_TRIGGER}`),
-    ).toBe(true);
+    const replace = SOURCE_ROW_PRESENCE_STATEMENTS[1]!;
+    const drop = replace.indexOf(`drop trigger if exists ${SOURCE_ROW_PRESENCE_TRIGGER}`);
+    const create = replace.indexOf(`create constraint trigger ${SOURCE_ROW_PRESENCE_TRIGGER}`);
+    expect(replace.startsWith("do $$ begin")).toBe(true);
+    expect(replace.endsWith("end $$")).toBe(true);
+    expect(drop === -1).toBe(false);
+    expect(create === -1).toBe(false);
+    expect(drop < create).toBe(true);
   });
 
   it("defers the check to commit, without which the content insert would fail before its side row exists", () => {
-    expect(SOURCE_ROW_PRESENCE_STATEMENTS[2]!.includes("deferrable initially deferred")).toBe(true);
+    expect(SOURCE_ROW_PRESENCE_STATEMENTS[1]!.includes("deferrable initially deferred")).toBe(true);
   });
 
   it("exempts every source with no table, naming them in the function rather than in a caller", () => {

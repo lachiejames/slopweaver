@@ -12,7 +12,6 @@
  * place a database is selected, and the local-only rule lives there.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { readMigrationFiles } from "drizzle-orm/migrator";
@@ -21,13 +20,15 @@ import postgres from "postgres";
 import { hatchFor } from "../hatch/lookup.js";
 import { hatchOpen } from "../hatch/open.js";
 import { hatchRefusalLines } from "../hatch/render.js";
-import { gitEnv } from "../lib/gitRepo.js";
 import { err, ok, type Result } from "../lib/result.js";
 
 import { declaredEnums, declaredTableNames, declaredTablePolicies } from "./declared.js";
 import { isUnreachableReason, type StoreError, StoreErrors, storeErrorLines } from "./errors.js";
 import { generateMigrations } from "./generate.js";
-import { GIT_READ_TIMEOUT_MS, landedHashes, landedUnreadable } from "./landedRead.js";
+import { declaredGuardTriggers, guardPhaseFingerprint } from "./guardPhase.js";
+import { readGuardPhase } from "./guardPhaseStore.js";
+import { readJournal } from "./journalRead.js";
+import { GIT_READ_TIMEOUT_MS, landedGitEnv, landedHashes, landedUnreadable } from "./landedRead.js";
 import {
   type AppliedMigration,
   acknowledgementProblems,
@@ -49,60 +50,13 @@ import {
 } from "./lifecycleCore.js";
 import { verifyFindings } from "./lifecycleVerify.js";
 import { isLocalStoreUrl } from "./localStoreUrl.js";
-import { type ApplyReport, applyStore, firstLineOf, MIGRATIONS_DIR } from "./migrate.js";
+import { type ApplyReport, applyStore, firstLineOf, MIGRATIONS_DIR, postMigrationStatements } from "./migrate.js";
 import { STORE_EXTENSIONS, tablesOwnerMayInsert } from "./policies.js";
 import { declaredPolicyPredicates, readPolicyFacts } from "./policyPredicates.js";
 import { STORE_ROLES } from "./schema/enums.js";
 
 /** How {@link readLandedMigrations} runs git: text out, every migration file's ceiling, killed hard at its bound. */
 const LANDED_READ = { encoding: "utf8", killSignal: "SIGKILL", maxBuffer: 64 * 1024 * 1024, stdio: "pipe" } as const;
-
-/**
- * The journal as the migrator will read it: each entry's tag and generation instant from `_journal.json`,
- * zipped with the hash `readMigrationFiles` computes for the same position.
- *
- * `readMigrationFiles` is drizzle's own reader, so the hashes here are byte-for-byte what `migrate()`
- * records — a baseline written from them is one the migrator later agrees with.
- *
- * @param cwd the repository root the migrations directory is resolved from
- * @returns the journal, or the read failure
- * @internal
- */
-export function readJournal({ cwd }: { cwd: string }): Result<readonly JournalMigration[], StoreError> {
-  const folder = join(cwd, MIGRATIONS_DIR);
-  try {
-    const raw: unknown = JSON.parse(readFileSync(join(folder, "meta", "_journal.json"), "utf8"));
-    const entries = journalEntries({ raw });
-    const files = readMigrationFiles({ migrationsFolder: folder });
-    if (entries.length !== files.length) {
-      return err(StoreErrors.journalMismatch({ entries: entries.length, files: files.length }));
-    }
-    // `!` rather than a coalesce: the lengths were just checked equal, so an absent entry would be a fault
-    // in this function, and a migration recorded under an empty tag is worse than a crash.
-    return ok(files.map((file, index) => ({ hash: file.hash, tag: entries[index]!.tag, when: file.folderMillis })));
-  } catch (error: unknown) {
-    return err(StoreErrors.journalUnreadable({ detail: firstLineOf({ error }), folder }));
-  }
-}
-
-/**
- * The `entries` of a parsed journal, or none when the document is not a journal.
- *
- * @param raw the parsed JSON
- * @returns the entries' tags
- */
-function journalEntries({ raw }: { raw: unknown }): readonly { readonly tag: string }[] {
-  if (typeof raw !== "object" || raw === null || !("entries" in raw) || !Array.isArray(raw.entries)) {
-    return [];
-  }
-  const out: { tag: string }[] = [];
-  for (const entry of raw.entries as unknown[]) {
-    if (typeof entry === "object" && entry !== null && "tag" in entry && typeof entry.tag === "string") {
-      out.push({ tag: entry.tag });
-    }
-  }
-  return out;
-}
 
 /**
  * Where one database stands against the journal.
@@ -175,6 +129,8 @@ export function declaredSchemaFacts(): DeclaredSchemaFacts {
   return {
     enums: declaredEnums().map((enumeration) => ({ labels: enumeration.enumValues, name: enumeration.enumName })),
     extensions: [...STORE_EXTENSIONS],
+    guardFingerprint: guardPhaseFingerprint({ statements: postMigrationStatements() }),
+    guardTriggers: declaredGuardTriggers(),
     policies,
     predicates: declaredPolicyPredicates(),
     privileges,
@@ -218,6 +174,10 @@ export async function readLiveSchemaFacts({
   if (migration.isErr()) {
     return err(migration.error);
   }
+  const guardPhase = await readGuardPhase({ sql });
+  if (guardPhase.isErr()) {
+    return err(guardPhase.error);
+  }
   const declared = declaredSchemaFacts();
   try {
     const tables = await sql<{ name: string; rls: boolean }[]>`
@@ -244,6 +204,7 @@ export async function readLiveSchemaFacts({
       assumableRoles: assumable.map((row) => row.rolname),
       enums: enums.map((row) => ({ labels: row.labels, name: row.name })),
       extensions: extensions.map((row) => row.extname),
+      guardPhase: guardPhase.value,
       ...(migration.value.kind === "foreign" ? { landed: readLandedMigrations({ cwd }) } : {}),
       migration: migration.value,
       ...policyFacts,
@@ -376,15 +337,14 @@ export const ALLOW_UNLANDED_MIGRATION_ENV = "SLOPWEAVER_ALLOW_UNLANDED_MIGRATION
  *
  * The ref is resolved to ONE commit first and every name and blob is read from that commit, so a ref moved between
  * the listing and the batch cannot hand back names from one commit and bytes from another, and
- * every read ignores `refs/replace/`, which would otherwise serve another commit's tree under that commit's id.
+ * every read runs under {@link landedGitEnv}: `refs/replace/` ignored, and no lazy fetch from a promisor remote.
  *
  * @param cwd the checkout whose refs are read
  * @returns the hash per tag, or why the ref could not be read
  */
 export function readLandedMigrations({ cwd }: { cwd: string }): LandedMigrations {
   const baseRef = LANDED_BASE_REF;
-  const env = { ...gitEnv(), GIT_NO_REPLACE_OBJECTS: "1" };
-  const options = { ...LANDED_READ, env, timeout: GIT_READ_TIMEOUT_MS } as const;
+  const options = { ...LANDED_READ, env: landedGitEnv(), timeout: GIT_READ_TIMEOUT_MS } as const;
   try {
     const commit = execFileSync("git", ["-C", cwd, "rev-parse", "--verify", `${baseRef}^{commit}`], options).trim();
     const names = execFileSync("git", ["-C", cwd, "ls-tree", "--name-only", `${commit}:${MIGRATIONS_DIR}`], options)

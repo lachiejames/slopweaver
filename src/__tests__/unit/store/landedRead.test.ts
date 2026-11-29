@@ -4,7 +4,15 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { landedHashes, parseCatFileBatch, strictUtf8 } from "../../../store/landedRead.js";
+import { landedGitEnv, landedHashes, parseCatFileBatch, strictUtf8 } from "../../../store/landedRead.js";
+
+describe("landedGitEnv", () => {
+  it("turns off lazy fetching and replace refs for every landed read", () => {
+    const env = landedGitEnv();
+    expect(env["GIT_NO_LAZY_FETCH"]).toBe("1");
+    expect(env["GIT_NO_REPLACE_OBJECTS"]).toBe("1");
+  });
+});
 
 /**
  * One batch record as git prints it.

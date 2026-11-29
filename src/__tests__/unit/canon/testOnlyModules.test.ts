@@ -27,6 +27,8 @@ const CANON_NAMES_IT_LIVE =
   "canon (a skill, a doc or a header) describes it as live or as a declared next step, so it is the owner's to settle, not a sweep's";
 const UNWIRED_CONTROL =
   "a field-denial table the atlas descriptor names as the boundary and no production sync consults: an unwired control to wire, never to delete";
+const READ_LANDED_BY_PATH =
+  "a declaration the store's open reads from origin/main by path with git show, never imported, since the landed copy and not this checkout's decides";
 /** Every production module that tests alone keep alive today, each with the reason it is allowed to stay. */
 const ALLOWED: Readonly<Record<string, string>> = {
   "src/atlas/airtable/sensitiveFields.ts": UNWIRED_CONTROL,
@@ -73,6 +75,7 @@ const ALLOWED: Readonly<Record<string, string>> = {
   "src/reflect/briefingSectionErrors.ts": CANON_NAMES_IT_LIVE,
   "src/retrieval/justInTime.ts": CANON_NAMES_IT_LIVE,
   "src/route/sourceNouns.ts": TEST_IS_THE_CONSUMER,
+  "src/store/guardPhaseFingerprint.ts": READ_LANDED_BY_PATH,
   "src/talk/slackRouteCases.ts": TEST_IS_THE_CONSUMER,
 };
 

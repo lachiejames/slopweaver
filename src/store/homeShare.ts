@@ -142,6 +142,7 @@ const REGISTER_CHILD_TABLES: ReadonlySet<string> = new Set([
  * `dictations` and `codex-messages` legs (`src/store/fleet/captureSources.ts`) — so no home register stands behind
  * it either. The five `published_page*` tables are written by a publish and by `store pages-import` carrying the old
  * folders in once (`docs/store/published-pages.md`): a page's home is the store, so no home register stands behind them.
+ * `store_guard_phase` is the apply's own receipt, written only by the guard phase (`src/store/migrate.ts`).
  */
 const DERIVED_TABLES: ReadonlySet<string> = new Set([
   "autonomy_event",
@@ -166,6 +167,7 @@ const DERIVED_TABLES: ReadonlySet<string> = new Set([
   "published_page_file",
   "published_page_version",
   "spend_merchant",
+  "store_guard_phase",
   "store_import_application",
   "store_import_batch",
   "store_import_item",
