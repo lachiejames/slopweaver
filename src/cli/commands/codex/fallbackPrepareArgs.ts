@@ -2,7 +2,10 @@
  * `codex review-fallback`'s flag reads: one string flag, and `prepare`'s required set as one typed value or the
  * one failure naming every flag it requires (`./fallbackReviewRun.ts` is the verb), and the lines `prepare` prints.
  */
+import { fallbackRequestContract } from "../../../codex/fallbackEvidenceContract.js";
 import { type ClaudeFallbackReviewRequest, fallbackGroundLine } from "../../../codex/fallbackReview.js";
+import { ledgerAuditFrame } from "../../../codex/prompt.js";
+import type { ReviewEvidenceContract } from "../../../codex/reviewEvidenceLedger.js";
 import type { ReviewPassId, ReviewProperty } from "../../../codex/types.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
@@ -114,6 +117,25 @@ function stringValues({ parsed }: { parsed: ParsedFlags }): Readonly<Record<stri
 }
 
 /**
+ * What a ledger-contracted `prepare` adds: the ledger it owes, then the same audit frame a Codex pass reads in its
+ * prompt, so a fallback session is never left to answer it as a hunt for one counterexample.
+ */
+function contractedLines({
+  contract,
+  attemptSlot,
+}: {
+  contract: ReviewEvidenceContract;
+  attemptSlot: string;
+}): readonly string[] {
+  const frame = ledgerAuditFrame({ contract });
+  return [
+    `  evidence: a ledger naming each of the ${String(contract.units.length)} units in description/units.txt exactly once (attempt: ${attemptSlot})`,
+    `  purpose: ${frame.purpose}`,
+    ...frame.verdictLines.map((line) => `  ${line}`),
+  ];
+}
+
+/**
  * What `prepare` prints on success. Exported so the wording a session acts on is pinned by a test.
  *
  * @param request the request just written
@@ -127,17 +149,13 @@ export function preparedLines({
   request: ClaudeFallbackReviewRequest;
   packetPath: string;
 }): readonly string[] {
-  const units = request.evidenceUnitIds;
+  const contract = fallbackRequestContract({ request });
   return [
     `prepared fallback review ${request.requestId} (${request.pass}, ${request.property.id})`,
     `  packet: ${packetPath}`,
     `  diff: ${String(request.diffBytes)} bytes, sha256 ${request.diffSha256.slice(0, 12)}…, HEAD ${request.headSha.slice(0, 12)}`,
     `  ground: ${fallbackGroundLine({ request })}`,
-    ...(units === undefined
-      ? []
-      : [
-          `  evidence: a ledger naming each of the ${String(units.length)} units in description/units.txt exactly once (attempt: ${String(request.attemptSlot)})`,
-        ]),
+    ...(contract === undefined ? [] : contractedLines({ attemptSlot: String(request.attemptSlot), contract })),
     "  Read the packet in THIS visible session, answer the one property as review-output JSON, then run",
     `  slopweaver codex review-fallback record --request ${request.requestId} --answer-file <path>`,
   ];

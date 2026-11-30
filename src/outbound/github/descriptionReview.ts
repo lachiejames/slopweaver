@@ -35,6 +35,7 @@ import {
   type SelfContainedReceipt,
   type StoredDescriptionReviewPreparation,
   UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY,
+  UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,
 } from "./descriptionReviewTypes.js";
 
 /** What the shell read back from a packet repository at a candidate's commits. */
@@ -177,14 +178,26 @@ export interface BoundDescriptionReview {
 }
 
 /**
- * The property a review of this packet answers, by the schema it was prepared under: a schema-5 packet carries a
- * units file and owes a ledger, while a schema-4 one, prepared before the units file existed, answers the unit-free
- * property, so a packet a session already holds is never rewritten under it.
+ * The property a review of this packet answers, by the schema it was prepared under: a schema-6 packet owes the
+ * per-check ledger, a schema-5 one the one-verdict-per-unit ledger it was asked for, and a schema-4 one, prepared
+ * before the units file existed, the unit-free property, so a packet a session already holds is never rewritten
+ * under it.
  *
  * @returns the property statement `review-prepare` printed for this packet
  */
 function descriptionReviewPropertyFor({ preparation }: { preparation: ReviewableDescriptionPreparation }): string {
-  return preparation.schemaVersion === 5 ? DESCRIPTION_REVIEW_PROPERTY : UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY;
+  switch (preparation.schemaVersion) {
+    case 6:
+      return DESCRIPTION_REVIEW_PROPERTY;
+    case 5:
+      return UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY;
+    case 4:
+      return UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY;
+    default: {
+      const unreachable: never = preparation;
+      return unreachable;
+    }
+  }
 }
 
 /**

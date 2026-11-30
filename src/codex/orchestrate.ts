@@ -33,7 +33,7 @@ import type { ReviewEvidenceContract } from "./reviewEvidenceLedger.js";
 import { type BoundedPassResult, type DeadlineRuntime, runBoundedPass } from "./runPass.js";
 import { captureContentTree, type TreeSnapshot } from "./snapshot.js";
 import { freezeForPass } from "./snapshotPool.js";
-import type { CodexEventSink, CodexPassTree, PassBound, ReviewAnswer, ReviewProperty } from "./types.js";
+import type { CodexEventSink, CodexPassTree, PassBound, ReviewProperty } from "./types.js";
 
 export type { CompletedPass } from "./passPersist.js";
 
@@ -215,12 +215,14 @@ export async function runPlanPass({
 
 /** The review prompt's arguments, gathered in one place so the turn stays a thin sequence. Pure. */
 function reviewPrompt({
+  contract,
   diff,
   diffPath,
   profile,
   property,
   repoRoot,
 }: {
+  contract: ReviewEvidenceContract | undefined;
   diff: ReviewDiff;
   diffPath: string;
   profile: PassProfile;
@@ -228,6 +230,7 @@ function reviewPrompt({
   repoRoot: string;
 }): string {
   return buildReviewPrompt({
+    contract,
     diffBytes: diff.bytes,
     diffPath,
     diffSha256: diff.sha256,
@@ -256,24 +259,24 @@ async function runReviewTurn({
   artifactId,
   bound,
   client,
+  contract,
   diff,
   onEvent,
   orchestrationRoot,
   profile,
   property,
   runtime,
-  validate,
 }: {
   artifactId: string;
   bound: PassBound;
   client: LockedCodexClient;
+  contract: ReviewEvidenceContract | undefined;
   diff: ReviewDiff;
   onEvent?: CodexEventSink | undefined;
   orchestrationRoot: string;
   profile: PassProfile;
   property: ReviewProperty;
   runtime: DeadlineRuntime;
-  validate: (args: { response: string }) => Result<ReviewAnswer>;
 }): Promise<{
   readonly passResult: BoundedPassResult;
   readonly workspace: string | null;
@@ -301,10 +304,10 @@ async function runReviewTurn({
     client,
     onEvent,
     outputSchema: REVIEW_OUTPUT_SCHEMA,
-    prompt: reviewPrompt({ diff, diffPath: diffFile.value, profile, property, repoRoot: readRoot }),
+    prompt: reviewPrompt({ contract, diff, diffPath: diffFile.value, profile, property, repoRoot: readRoot }),
     repoRoot: readRoot,
     runtime,
-    validate,
+    validate: ({ response }) => parseContractedReviewAnswer({ contract, property, response }),
     workingDirectory: scratch.value,
   }).finally(() => frozen?.release());
   return { passResult, snapshotCommit: frozen?.commit, snapshotPoolRoot: frozen?.poolRoot, workspace: scratch.value };
@@ -369,13 +372,13 @@ export async function runReviewProperty({
     artifactId,
     bound,
     client,
+    contract,
     diff,
     onEvent,
     orchestrationRoot,
     profile,
     property,
     runtime,
-    validate: ({ response }) => parseContractedReviewAnswer({ contract, property, response }),
   });
   const completed = persistPass({
     fields: {

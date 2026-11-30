@@ -91,9 +91,10 @@ would. Then write the answer in the review-output shape, exactly as a Codex pass
 
 `BROKEN` requires a non-empty `counterexample` and `evidence`; `CLEAN` must leave `counterexample` empty; the
 `propertyId` must echo the one asked. The same validator a Codex response goes through refuses anything else.
-A prepare given `--evidence-units-file` (the description review's) also owes a one-line-per-unit `evidence` ledger;
-one missing a unit is INCOMPLETE, no verdict, retried once with `--retry-after-incomplete <id>`, a slot shared with
-Codex: [the ledger](../../github/reference/description-review-ledger.md).
+A prepare given `--evidence-units-file` (the description review's) also owes a one-line-per-unit `evidence` ledger,
+and prints the audit frame and the line grammar it is held to: answer every check of every unit, past the first
+violation. One missing a unit is INCOMPLETE, no verdict, retried once with `--retry-after-incomplete <id>`, a slot
+shared with Codex: [the ledger](../../github/reference/description-review-ledger.md).
 
 ```bash
 # 2. Record it. REFUSED if HEAD or the working tree moved since prepare — prepare again over the tree you have.

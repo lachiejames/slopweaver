@@ -92,12 +92,11 @@ given only the diff once never saw the evidence; the page review lost a pass the
 `* -text -filter diff`, so a global attributes file cannot turn a text file binary; every file is staged with
 `--force`, so a global excludes file cannot drop one, and the repository is initialised with no template, so an
 init template cannot install a `.git/info/attributes` that outranks the packet's own; and a text file holding a NUL byte refuses as
-`FILE_NOT_TEXT` before anything is written. A new review binds only to a packet prepared this way (schema 5, or a
-schema-4 one already prepared): a
-schema-2 packet, whose evidence sits at its base, and a schema-3 one, which showed no thread's history, refuse
-`review-record` naming `review-prepare`, while their recorded receipts still carry; a schema-2 receipt names no
-thread as history. The nested patch costs its own size plus a byte a line
-in the review diff; prepare's printed `--max-diff-bytes` is that diff's exact size plus 4096, and a too-large
+`FILE_NOT_TEXT` before anything is written. A new review binds only to a packet prepared this way (schema 6, or a
+schema-5 or schema-4 one already prepared, each against the property it was prepared under): a schema-2 packet,
+whose evidence sits at its base, and a schema-3 one, which showed no thread's history, refuse `review-record` naming
+`review-prepare`, while their recorded receipts still carry; a schema-2 receipt names no thread as history. The
+nested patch costs its own size plus a byte a line in the review diff; prepare's printed `--max-diff-bytes` is that diff's exact size plus 4096, and a too-large
 refusal names the value that holds the diff whole.
 
 The five questions, one property (`pr-description-review`) the review must answer exactly:
@@ -108,10 +107,11 @@ The five questions, one property (`pr-description-review`) the review must answe
 4. Is anything a reader could disagree with hidden below the fold?
 5. Is any ruling in `rules/` broken?
 
-**A review accounts for every unit, never the first hit.** Its `evidence` is a ledger naming each title, body line,
-comment and image in `description/units.txt` as `ok` or `broken <check> <why>`; one that misses a unit is INCOMPLETE,
-no verdict, with one retry over the same packet ([the ledger](description-review-ledger.md)). Fix every broken unit
-before preparing again.
+**A review accounts for every check of every unit, never the first hit.** Its `evidence` is a ledger answering all
+five checks for each title, body line, comment and image in `description/units.txt`, as
+`<unit id> 1:ok 2:ok 3:ok 4:ok 5:broken -- <why>`; one that misses a unit or a check is INCOMPLETE, no verdict, with
+one retry over the same packet ([the ledger](description-review-ledger.md)). Fix every broken unit before preparing
+again. A later pass may still find more: recall per pass is below 1.
 
 The written rules are `pull-requests.md`, `composing-a-body.md`, `pr-badges.md`, `self-review.md` and
 `attachments.md` in this directory, plus `.claude/rules/area-outbound.md`, hashed as `rulesSha256`. On this source

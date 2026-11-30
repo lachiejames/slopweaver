@@ -35,14 +35,16 @@ function scopeOf({ preparation, repoRoot }: PreparedPacket): { baseSha: string; 
 
 /**
  * The evidence a reviewer of this packet owes: a ledger naming every unit in its committed `description/units.txt`,
- * the first one broken when the verdict is BROKEN.
+ * each answering all five checks, the first unit breaking check 1 when the verdict is BROKEN.
  */
 function ledgerOver({ preparation, repoRoot, verdict }: PreparedPacket & { verdict: "CLEAN" | "BROKEN" }): string {
   const text = gitInTemp({ args: ["cat-file", "blob", `${preparation.headSha}:${PACKET_UNITS_PATH}`], cwd: repoRoot });
   const units = unwrap(parseDescriptionReviewUnits({ text: `${text}\n` }));
   return units
     .map((unit, index) =>
-      verdict === "BROKEN" && index === 0 ? `${unit.id} broken 1 the claim is not in change/` : `${unit.id} ok`,
+      verdict === "BROKEN" && index === 0
+        ? `${unit.id} 1:broken 2:ok 3:ok 4:ok 5:ok -- the claim is not in change/`
+        : `${unit.id} 1:ok 2:ok 3:ok 4:ok 5:ok`,
     )
     .join("\n");
 }
