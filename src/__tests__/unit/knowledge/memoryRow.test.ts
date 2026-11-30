@@ -8,7 +8,13 @@
 import { describe, expect, it } from "vitest";
 
 import { noInstallDomains } from "../../../knowledge/domainVocabulary.js";
-import { MEMORY_PLACEMENT_DESTINATIONS, MEMORY_PLACEMENTS, RETAINED_PLACEMENT } from "../../../knowledge/memory.js";
+import {
+  freshRecordingValues,
+  MEMORY_PLACEMENT_DESTINATIONS,
+  MEMORY_PLACEMENTS,
+  type MemoryRecording,
+  RETAINED_PLACEMENT,
+} from "../../../knowledge/memory.js";
 import { buildMemoryRecording, type MemoryInput, memoryId } from "../../../knowledge/memoryRow.js";
 import { unwrap } from "../../../lib/result.js";
 
@@ -348,5 +354,27 @@ describe("buildMemoryRecording supersedes", () => {
       recordingId: RECORDING_ID,
     });
     expect(built._unsafeUnwrapErr().message).toBe("supersedes is empty");
+  });
+});
+
+describe("freshRecordingValues", () => {
+  const built = (): MemoryRecording =>
+    unwrap(
+      buildMemoryRecording({
+        installDomains: NONE,
+        input: lesson(),
+        recordedAt: RECORDED_AT,
+        recordingId: RECORDING_ID,
+      }),
+    );
+
+  it("writes a fresh recording with no class, and every other field as built", () => {
+    expect(freshRecordingValues({ row: built() })).toEqual({ ...built(), dataClass: null });
+  });
+
+  it("drops a class a wider object smuggled in, such as one spread from a stored row", () => {
+    const widened: MemoryRecording & { dataClass: string } = { ...built(), dataClass: "restricted" };
+    expect(widened.dataClass).toBe("restricted");
+    expect(freshRecordingValues({ row: widened }).dataClass).toBe(null);
   });
 });

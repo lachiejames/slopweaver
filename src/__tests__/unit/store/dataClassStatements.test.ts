@@ -13,7 +13,7 @@ const POSTGRES_MAX_BIND_PARAMETERS = 65_535;
 const PARAMETERS_PER_WRITTEN_ROW = 2;
 
 describe("PAGE_READERS", () => {
-  it("reads exactly the three tables that carry a data_class column", () => {
+  it("reads exactly the three tables the rules sort, never the memory tables", () => {
     expect(Object.keys(PAGE_READERS).toSorted()).toEqual(["content", "owner_capture", "owner_turn"]);
   });
 });

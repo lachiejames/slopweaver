@@ -17,6 +17,7 @@ export const MEMORY_LINE = JSON.stringify({
   caveat: null,
   claim: "acme's widget queue drains in order",
   createdAt: "2026-10-01T09:00:01.000Z",
+  dataClass: null,
   domain: "datadog",
   evidence: "0 of 412 traces over 7d",
   id: "l-0000000000000001",
@@ -40,6 +41,7 @@ export const MEMORY_LINE = JSON.stringify({
 /** One exported recall line. */
 export const RECALL_LINE = JSON.stringify({
   createdAt: "2026-10-02T09:00:01.000Z",
+  dataClass: null,
   evidence: "re-ran the probe, still 0",
   memoryId: "l-0000000000000001",
   outcome: "held",

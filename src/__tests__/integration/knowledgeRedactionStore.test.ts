@@ -115,6 +115,7 @@ describe.skipIf(PROOF_URL === undefined)("knowledge redaction in place (live sto
     const restored = ({ row, seq }: { row: MemoryRecording; seq: number }): RestoredRecording => ({
       ...row,
       createdAt: row.recordedAt,
+      dataClass: null,
       seq,
     });
     const recallId = randomUUID();
@@ -130,6 +131,7 @@ describe.skipIf(PROOF_URL === undefined)("knowledge redaction in place (live sto
           recalls: [
             {
               createdAt: new Date("2026-10-04T00:00:00.000Z"),
+              dataClass: null,
               evidence: `re-ran it against ${location({ label: "wobble" })}`,
               memoryId: first.id,
               outcome: "held",

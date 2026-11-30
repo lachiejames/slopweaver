@@ -10,8 +10,8 @@ Seven parts, each its own file at the export's root, each with its own `schemaVe
 
 | Part               | File                           | Read with                                                           |
 | ------------------ | ------------------------------ | ------------------------------------------------------------------- |
-| `memories`         | `memories.jsonl`               | the `knowledge restore --file` decoder                              |
-| `memory-recalls`   | `memories.jsonl.recalls.jsonl` | the same decoder's recall half                                      |
+| `memories`         | `memories.jsonl`               | the `knowledge restore --file` decoder (v2); v1 reads class null    |
+| `memory-recalls`   | `memories.jsonl.recalls.jsonl` | the same decoder's recall half (v2); v1 reads class null            |
 | `owner-profile`    | `owner-profile.json`           | the profile's own schemas; `null` when unset                        |
 | `owner-voice`      | `owner-voice.jsonl`            | the voice register's cohort parser                                  |
 | `owner-directives` | `owner-directives.json`        | the directive overlay parser (v2)                                   |
@@ -110,10 +110,11 @@ the plan digest binds the comparison version, the content digest, every row's cl
 digest in key order, and the question ids. `--json` carries all of it under `plan` (its `comparisonVersion`
 included), `"stage":null` and `"writes":0`. The comparison version (`STORE_IMPORT_COMPARISON_VERSION`,
 `src/store/transfer/compare.ts`) moves whenever a rule change could reclassify a row or change a part's questions.
-It is 5: version 2 brought the standing-ask card overlap below; version 3 keys each steer measurement by its event
+It is 6: version 2 brought the standing-ask card overlap below; version 3 keys each steer measurement by its event
 id where version 2 kept only the folded readings still standing, by turn and kind; version 4 asks an append-only
 part's difference as an alignment where version 3 asked a conflict no apply could honour; version 5 meets a memory
-by its import key too and binds every imported payload into the plan digest. A new measurement asks nothing; an
+by its import key too and binds every imported payload into the plan digest; version 6 compares a memory and a recall
+by their `dataClass` too. A new measurement asks nothing; an
 event id the live store holds over a different line or ordinal is an alignment like any other append-only row's.
 
 A standing ask is compared by its cards as well as its id (`src/store/transfer/standingCompare.ts`, since

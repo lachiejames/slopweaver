@@ -75,6 +75,7 @@ import {
 import type { TraceOutcome } from "../../knowledge/memory.js";
 import type { LessonSurface, LessonTier, LessonVerdict } from "../../knowledge/types.js";
 
+import { dataClassEnum } from "./enums.js";
 import { storeTablePolicies } from "./rls.js";
 import { tsvector } from "./tsvector.js";
 
@@ -185,6 +186,11 @@ export const memoriesTable = pgTable(
     // not unique (a repeat is the consolidation signal), so there is no key to reference; the write edge
     // checks the target exists and is the same kind (`../../knowledge/memoryRecordStore.ts`'s `recordMemory`).
     supersedes: text("supersedes"),
+    /**
+     * This recording's data class (`../dataClass.ts`); null reads as `unknown`, which fails closed. Nothing writes
+     * it yet: no rule sorts a memory, and which memory is private is the owner's own marking, not a derivation.
+     */
+    dataClass: dataClassEnum("data_class"),
     searchable: tsvector("searchable").generatedAlwaysAs(
       (): ReturnType<typeof sql> => sql`to_tsvector(
         'english',

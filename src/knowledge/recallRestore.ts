@@ -11,9 +11,11 @@
  */
 import { isRecord } from "../lib/parsers.js";
 import { err, ok, type Result } from "../lib/result.js";
+import type { DataClass } from "../store/dataClass.js";
 
 import { type KnowledgeError, KnowledgeErrors } from "./errors.js";
 import { RECALL_OUTCOMES, type RecallOutcome } from "./recallAccounting.js";
+import { laterDataClass } from "./restore.js";
 
 /** One recall as an insert takes it — every identity preserved verbatim, exactly as `./restore.ts` does. */
 export interface RecallRecord {
@@ -26,6 +28,8 @@ export interface RecallRecord {
   readonly run: string;
   readonly recordedAt: Date;
   readonly createdAt: Date;
+  /** The recall's data class, null where the export held none; written back exactly as read. */
+  readonly dataClass: DataClass | null;
 }
 
 /** Whether a value is one of the three outcomes. Positional: TS1230 forbids destructuring in a predicate. */
@@ -75,11 +79,13 @@ export function parseExportedRecall({
   }
   const when = new Date(recordedAt);
   const entered = new Date(createdAt);
-  if (Number.isNaN(when.getTime()) || Number.isNaN(entered.getTime())) {
+  const dataClass = laterDataClass({ decoded });
+  if (Number.isNaN(when.getTime()) || Number.isNaN(entered.getTime()) || dataClass === undefined) {
     return err(KnowledgeErrors.corruptRow({ lineNumber }));
   }
   return ok({
     createdAt: entered,
+    dataClass,
     evidence,
     memoryId,
     outcome,

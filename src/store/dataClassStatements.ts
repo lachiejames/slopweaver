@@ -215,7 +215,30 @@ export async function storedCounts({
 }: {
   client: StoreClient;
   table: DataClassRuleTable;
-}): Promise<Result<{ classes: DataClassCounts; nulls: number }>> {
+}): Promise<Result<StoredClassCounts>> {
+  return classCountsOf({ client, table });
+}
+
+/** A table's stored classes, and the rows holding none. */
+export interface StoredClassCounts {
+  readonly classes: DataClassCounts;
+  readonly nulls: number;
+}
+
+/**
+ * Read any table with a `data_class` column grouped by class, strictly. Counts only: no row is selected.
+ *
+ * @param client the open store
+ * @param table a table the census calls row-classified
+ * @returns the stored counts and the rows holding none
+ */
+async function classCountsOf({
+  client,
+  table,
+}: {
+  client: StoreClient;
+  table: string;
+}): Promise<Result<StoredClassCounts>> {
   const rows = await client.db.execute(sql`
     select data_class::text as "dataClass", count(*)::text as rows
     from ${storeTable({ table })} group by 1
@@ -223,6 +246,60 @@ export async function storedCounts({
   return decodeStoredClassCounts({
     rows: [...rows].map((row) => ({ dataClass: row["dataClass"], rows: row["rows"] })),
   });
+}
+
+/**
+ * A census table that carries a `data_class` column the pass never sorts, and what its rows hold. No rule sorts a
+ * memory or a recall, so the pass reads these classes and writes none of them.
+ */
+export interface UnsortedTableCount {
+  readonly table: string;
+  /** Its stored classes and the rows holding none, or null when the store holds no such table. */
+  readonly counts: StoredClassCounts | null;
+}
+
+/**
+ * The tables the store holds in its schema, by name.
+ *
+ * @param client the open store
+ * @returns every table name under `STORE_SCHEMA`
+ */
+async function presentTables({ client }: { client: StoreClient }): Promise<ReadonlySet<string>> {
+  return new Set(
+    [...(await client.db.execute(sql`select tablename from pg_tables where schemaname = ${STORE_SCHEMA}`))].map((row) =>
+      String(row["tablename"]),
+    ),
+  );
+}
+
+/**
+ * Count every row-classified table the pass does not sort, by stored class, naming the ones the store does not hold.
+ *
+ * @param client the open store
+ * @param tables the census's row-classified tables no rule sorts
+ * @returns one count per table, null for a table the store lacks
+ */
+export async function countUnsortedTables({
+  client,
+  tables,
+}: {
+  client: StoreClient;
+  tables: readonly string[];
+}): Promise<Result<readonly UnsortedTableCount[]>> {
+  const present = await presentTables({ client });
+  const counts: UnsortedTableCount[] = [];
+  for (const table of tables) {
+    if (!present.has(table)) {
+      counts.push({ counts: null, table });
+      continue;
+    }
+    const counted = await classCountsOf({ client, table });
+    if (counted.isErr()) {
+      return err(counted.error);
+    }
+    counts.push({ counts: counted.value, table });
+  }
+  return ok(counts);
 }
 
 /**
@@ -239,11 +316,7 @@ export async function countUnclassifiedTables({
   client: StoreClient;
   tables: readonly string[];
 }): Promise<Result<readonly UnclassifiedTableCount[]>> {
-  const present = new Set(
-    [...(await client.db.execute(sql`select tablename from pg_tables where schemaname = ${STORE_SCHEMA}`))].map((row) =>
-      String(row["tablename"]),
-    ),
-  );
+  const present = await presentTables({ client });
   const counts: UnclassifiedTableCount[] = [];
   for (const table of tables) {
     if (!present.has(table)) {

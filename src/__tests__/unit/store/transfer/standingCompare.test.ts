@@ -194,9 +194,9 @@ describe("planImport over standing asks", () => {
     expect(sharesOne.questions[0]!.id).not.toBe(sharesOther.questions[0]!.id);
   });
 
-  it("plans by comparison version 5, which still compares a standing ask by its cards", () => {
-    expect(STORE_IMPORT_COMPARISON_VERSION).toBe(5);
-    expect(plan({ imported: [], live: [] }).comparisonVersion).toBe(5);
+  it("plans by comparison version 6, which still compares a standing ask by its cards", () => {
+    expect(STORE_IMPORT_COMPARISON_VERSION).toBe(6);
+    expect(plan({ imported: [], live: [] }).comparisonVersion).toBe(6);
   });
 });
 

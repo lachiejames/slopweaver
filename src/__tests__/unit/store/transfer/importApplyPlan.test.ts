@@ -360,7 +360,7 @@ describe("applicationReadiness", () => {
   });
 
   it.each([
-    [4, "it was staged under comparison version 4, and this build compares by version 5"],
+    [5, "it was staged under comparison version 5, and this build compares by version 6"],
     [null, "it was staged before batches recorded their comparison version"],
   ])("refuses a batch staged under comparison version %j", (comparisonVersion, why) => {
     const { rows } = staged();
@@ -382,11 +382,11 @@ describe("applicationReadiness", () => {
   it("refuses a fresh plan compared by another version, its digest and questions alike", () => {
     const { rows } = staged();
     const read = unwrap(reconstructStagedImport(rows));
-    const replanned = { ...replan({ import: read, live: EMPTY_LIVE }), comparisonVersion: 4 };
+    const replanned = { ...replan({ import: read, live: EMPTY_LIVE }), comparisonVersion: 5 };
     const refused = unwrapErr(applicationReadiness({ replanned, staged: read, stopOnConflict: false }));
 
     expect(refused.message).toBe(
-      `batch ${BATCH_ID} is stale: its fresh plan was compared by version 4, not the staged version 5; stage the export again and answer its questions`,
+      `batch ${BATCH_ID} is stale: its fresh plan was compared by version 5, not the staged version 6; stage the export again and answer its questions`,
     );
   });
 

@@ -46,6 +46,7 @@ const replacement = (over: Partial<MemoryRecording> = {}): MemoryRecording => ({
 const stored = (over: Partial<MemoryRecordingRow> = {}): MemoryRecordingRow => ({
   ...replacement({ id: "l-old", supersedes: null }),
   createdAt: new Date("2026-09-29T10:00:00.000Z"),
+  dataClass: null,
   searchable: "",
   seq: 1,
   ...over,

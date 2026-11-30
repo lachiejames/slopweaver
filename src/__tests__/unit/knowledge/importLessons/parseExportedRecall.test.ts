@@ -31,6 +31,29 @@ describe("parseExportedLine", () => {
     ]);
   });
 
+  it("carries a recall's data class back exactly, and reads a line from before the column as holding none", () => {
+    const base = {
+      createdAt: "2026-09-16T11:00:00.000Z",
+      evidence: "e",
+      memoryId: "t-abc",
+      outcome: "held",
+      recallId: "r",
+      recordedAt: "2026-09-16T10:00:00.000Z",
+      recordingId: "x",
+      run: "ad-hoc",
+      seq: 8,
+    };
+    const marked = unwrap(
+      parseExportedRecall({ line: JSON.stringify({ ...base, dataClass: "personal" }), lineNumber: 1 }),
+    );
+    expect(marked.dataClass).toBe("personal");
+    const cleared = unwrap(parseExportedRecall({ line: JSON.stringify({ ...base, dataClass: null }), lineNumber: 2 }));
+    expect(cleared.dataClass).toBeNull();
+    expect(unwrap(parseExportedRecall({ line: JSON.stringify(base), lineNumber: 3 })).dataClass).toBeNull();
+    const bad = parseExportedRecall({ line: JSON.stringify({ ...base, dataClass: "secret" }), lineNumber: 4 });
+    expect(unwrapErr(bad).code).toBe("CORRUPT_ROW");
+  });
+
   it("refuses a recall whose outcome is outside the vocabulary", () => {
     const parsed = parseExportedRecall({
       line: JSON.stringify({

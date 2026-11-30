@@ -38,15 +38,16 @@ otherwise.
 
 ## The column, and why it is nullable
 
-`data_class` is a nullable column of the `data_class` enum on `content`, `owner_capture` and `owner_turn`, with no
-default. Every row written before it existed holds `NULL` and reads as `unknown`. The migration adding it is one
-`CREATE TYPE` and three `ADD COLUMN`s, additive, so the door catches a store up to it with no hand `store push`. The
-migration backfills nothing; `store classify` (below) sorts the rows already stored.
+`data_class` is a nullable column of the `data_class` enum on `content`, `owner_capture`, `owner_turn`, `memories` and
+`memory_recalls`, with no default. Every row written before it existed holds `NULL` and reads as `unknown`. Its
+migrations are one `CREATE TYPE` and five `ADD COLUMN`s, additive, so the door catches a store up to them with no hand
+`store push`. They backfill nothing; `store classify` (below) sorts the stored rows of the first three, and never
+writes the two memory tables.
 
 ## The census
 
 `slopweaver store share` prints one summary line and `--json` carries every entry: each declared table, each home
-register and each classified home path, either `row-classified` (the three tables above) or `unclassified` with its
+register and each classified home path, either `row-classified` (the five tables above: a column where a class can live, not proof one was written) or `unclassified` with its
 reason. Tables are declared by name in closed lists, and `src/__tests__/unit/store/dataClassCensus.test.ts` fails when
 a table joins the barrel with no decision, or when the schema's `data_class` columns and the census's row-classified
 list disagree. Home paths follow from their backup class (`src/store/fleet/authoredDirectories.ts`), which says whether a
@@ -113,7 +114,7 @@ or a rules change that sends a row by another rule, make it due again. Nothing a
 
 ## Classifying what is already stored: `store classify`
 
-`slopweaver store classify` sorts every row the store already holds by the same rules and the same facts intake uses
+`slopweaver store classify` sorts every `content`, `owner_capture` and `owner_turn` row the store already holds by the same rules and the same facts intake uses
 (`src/store/resolveDataClasses.ts`; the facts builders are shared in `src/store/dataClassIntake.ts`). It reads each
 `content` row's source, kind, visibility, container native id and `author_native_id`, and each `owner_capture` and
 `owner_turn` row's key and capturing app, never a body. A row the rules send to `assess` takes the class recorded for
@@ -126,6 +127,10 @@ whose stored class differs, so a rules change narrows as readily as it widens an
 `NULL` is always rewritten as an explicit `unknown`, so a row the pass reached is distinguishable from one it never
 did, and an applying pass reads the three tables back and exits 1 if any `NULL` still stands (an import landed
 mid-pass: run it again).
+
+`memories` and `memory_recalls` carry the column, but no rule sorts them. The pass counts each one's stored classes and
+its `NULL` rows and writes none of them, and a `NULL` there never makes it exit 1: it reads as `unknown`, which already
+fails closed.
 
 The census decides what "nothing left unclassified" means for the rest. Each table with no class column is counted
 row for row and reported as failing closed. Each home register and home path is listed by its declared name and never
@@ -149,6 +154,10 @@ message or pull request. An unusable rules file refuses the pass exactly as it r
 - **The row-level security policies do not read the class yet.** A policy edit is not additive, so the door would
   refuse to catch a store up to it; it lands with the step that makes a narrower reader identity actually use those
   policies.
+- **Nothing writes a memory's class yet.** `memories` and `memory_recalls` hold the column, and a new recording or
+  recall is written `NULL`. Which memory is private is the owner's own marking, not a derivation, so no rule sorts
+  one; an export carries a held class as `dataClass` (null where none is held), and a restore or `store import`
+  compares and carries it unchanged.
 - **Derived knowledge and pages do not inherit a class yet.** The owner's scheme gives a derived lesson or page the
   highest class of anything it came from, and the higher class when a source cannot be named; no derivation writes
   one here.

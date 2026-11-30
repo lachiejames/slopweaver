@@ -21,6 +21,7 @@ import {
 import { declaredTableNames, declaredTables } from "../../../store/declared.js";
 import { HOME_DIRECTORY_CLASSIFICATION } from "../../../store/fleet/authoredDirectories.js";
 import { HOME_REGISTERS } from "../../../store/homeRegisters.js";
+import { unsortedTableNames } from "../../../store/resolveDataClasses.js";
 
 describe("the data-class census", () => {
   it("declares every table the barrel declares, and names no table the barrel does not", () => {
@@ -41,9 +42,11 @@ describe("the data-class census", () => {
       .filter((table) => getTableConfig(table).columns.some((column) => column.name === "data_class"))
       .map((table) => getTableName(table))
       .toSorted();
-    expect(withColumn).toEqual(["content", "owner_capture", "owner_turn"]);
+    expect(withColumn).toEqual(["content", "memories", "memory_recalls", "owner_capture", "owner_turn"]);
     expect([...ROW_CLASSIFIED_TABLES].toSorted()).toEqual(withColumn);
     expect(tableDataClass({ table: "content" })).toEqual({ column: "data_class", kind: "row-classified" });
+    expect(tableDataClass({ table: "memories" })).toEqual({ column: "data_class", kind: "row-classified" });
+    expect(tableDataClass({ table: "memory_recalls" })).toEqual({ column: "data_class", kind: "row-classified" });
   });
 
   it("gives every unclassified table a reason, and answers undefined for a name in no list", () => {
@@ -63,7 +66,11 @@ describe("the data-class census", () => {
   it("never classifies a register, and names the row-classified table its records reach", () => {
     expect(registerDataClass({ register: { table: "owner_turn" } })).toEqual({
       kind: "unclassified",
-      reason: "its files carry no class; their copies in owner_turn are classified one row at a time",
+      reason: "its files carry no class; their copies in owner_turn can carry one, row by row",
+    });
+    expect(registerDataClass({ register: { table: "memories" } })).toEqual({
+      kind: "unclassified",
+      reason: "its files carry no class; their copies in memories can carry one, row by row",
     });
     expect(registerDataClass({ register: { table: "run" } })).toEqual({
       kind: "unclassified",
@@ -91,6 +98,11 @@ describe("the data-class census", () => {
     expect(census.homePaths.length).toBeGreaterThan(0);
     expect(census.homePaths.filter((row) => row.entry?.kind !== "unclassified")).toEqual([]);
     expect(census.undeclaredTables).toEqual([]);
+  });
+
+  it("leaves the memories and their recalls to no rule, so store classify counts them and never sorts them", () => {
+    const census = dataClassCensus({ declaredTables: declaredTableNames(), registers: HOME_REGISTERS });
+    expect([...unsortedTableNames({ census })].toSorted()).toEqual(["memories", "memory_recalls"]);
   });
 
   it("reports a table no list names as undeclared rather than unclassified", () => {

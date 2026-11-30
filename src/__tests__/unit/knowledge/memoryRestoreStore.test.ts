@@ -29,6 +29,7 @@ const recording = (over: Partial<RestoredRecording> = {}): RestoredRecording => 
   caveat: null,
   claim: "acme's widget queue drains in order",
   createdAt: CREATED_AT,
+  dataClass: null,
   domain: "datadog",
   evidence: "0 of 412 traces over 7d",
   id: "l-0000000000000001",
@@ -53,6 +54,7 @@ const recording = (over: Partial<RestoredRecording> = {}): RestoredRecording => 
 /** One recall as the export decodes it. */
 const recall = (over: Partial<RecallRecord> = {}): RecallRecord => ({
   createdAt: CREATED_AT,
+  dataClass: null,
   evidence: "re-ran the probe, still 0",
   memoryId: "l-0000000000000001",
   outcome: "held",

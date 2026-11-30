@@ -9,7 +9,8 @@
  *
  * ## The unit of classification is ONE STORED RECORD
  *
- * A class belongs to one row: one `content` row, one `owner_capture` row, one `owner_turn` body. The owner's scheme
+ * A class belongs to one row: one `content` row, one `owner_capture` row, one `owner_turn` body, one memory
+ * recording, one recall. The owner's scheme
  * classes by passage, and the store holds no passages, so a record carries the HIGHEST class of any passage in it.
  * A source, a container, a channel, a home folder or a register is never classified and never lends its class to
  * the rows inside it. Those are facts a sorting rule may READ ("this row came from a direct message"), so two rows in
@@ -32,7 +33,8 @@
  * - `unknown` — nobody has classified it yet. Every reader treats it EXACTLY as `restricted`, while the stored value
  *   stays distinct so a census can count what is still unclassified. A record the store holds with no class at all
  *   (every row written before classification existed) reads as `unknown` ({@link effectiveDataClass}) until
- *   `store classify` (`./resolveDataClasses.ts`) writes it an explicit class.
+ *   `store classify` (`./resolveDataClasses.ts`) writes it an explicit class — in a table the rules sort. A memory
+ *   recording or recall stays `NULL` until the owner marks it: no rule sorts one.
  *
  * `private` is deliberately not a class name: it already names the other half of `visibility`, the source's own
  * access axis, which this one only ever narrows.

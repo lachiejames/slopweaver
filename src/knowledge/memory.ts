@@ -170,3 +170,22 @@ export interface MemoryRecording {
    */
   readonly seq?: number;
 }
+
+/**
+ * A FRESH recording as its insert writes it: the data class always `NULL`, whatever else the object carries.
+ *
+ * `MemoryRecording` names no `dataClass`, but an insert takes the whole object, and TypeScript lets a wider one
+ * through: a recording spread from a stored row, or any object holding the key, would write a class nobody chose.
+ * Which memory is private is the owner's own marking, so a fresh write, a regrade and a prune replacement all
+ * store none, and only a restore or `store import` carries a held one (`./restore.ts`'s `RestoredRecording`).
+ *
+ * @param row the recording a fresh writer is about to insert
+ * @returns the same recording with its class set to `NULL`
+ */
+export function freshRecordingValues({
+  row,
+}: {
+  row: MemoryRecording;
+}): MemoryRecording & { readonly dataClass: null } {
+  return { ...row, dataClass: null };
+}

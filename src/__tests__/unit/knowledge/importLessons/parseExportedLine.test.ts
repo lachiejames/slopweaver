@@ -220,6 +220,18 @@ describe("parseExportedLine", () => {
       ...over,
     });
 
+  it("carries a recording's data class back exactly, and reads a line from before the column as holding none", () => {
+    const line = (over: Record<string, unknown>): string => exportedRow({ verdict: "confirmed", ...over });
+    expect(unwrap(parseExportedLine({ line: line({ dataClass: "restricted" }), lineNumber: 1 })).dataClass).toBe(
+      "restricted",
+    );
+    expect(unwrap(parseExportedLine({ line: line({ dataClass: null }), lineNumber: 2 })).dataClass).toBeNull();
+    expect(unwrap(parseExportedLine({ line: line({}), lineNumber: 3 })).dataClass).toBeNull();
+    expect(unwrapErr(parseExportedLine({ line: line({ dataClass: "private" }), lineNumber: 4 })).code).toBe(
+      "CORRUPT_ROW",
+    );
+  });
+
   it("refuses a line whose surface is neither a valid surface nor null", () => {
     expect(unwrapErr(parseExportedLine({ line: exportedRow({ surface: "carrier-pigeon" }), lineNumber: 9 })).code).toBe(
       "CORRUPT_ROW",

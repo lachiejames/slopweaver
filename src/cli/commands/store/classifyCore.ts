@@ -9,6 +9,7 @@
  */
 import { err, ok, type Result } from "../../../lib/result.js";
 import { DATA_CLASSES } from "../../../store/dataClass.js";
+import type { UnsortedTableCount } from "../../../store/dataClassStatements.js";
 import type { StoreError } from "../../../store/errors.js";
 import type { DataClassificationReport, DataClassTableReport } from "../../../store/resolveDataClasses.js";
 import { type FlagSpec, parseFlags } from "../../parseFlags.js";
@@ -123,6 +124,21 @@ function tableLine({ table }: { table: DataClassTableReport }): string {
 }
 
 /**
+ * One table with a class column no rule sorts, as a line: every stored class count, then rows holding none.
+ *
+ * @param table the table's stored counts, read and never written
+ * @returns the line
+ */
+function unsortedLine({ table }: { table: UnsortedTableCount }): string {
+  if (table.counts === null) {
+    return `  ${table.table.padEnd(14)} not in this store`;
+  }
+  const { counts } = table;
+  const classes = DATA_CLASSES.map((one) => `${one} ${String(counts.classes[one])}`).join(", ");
+  return `  ${table.table.padEnd(14)} never written by this pass; ${classes}; no class ${String(counts.nulls)}`;
+}
+
+/**
  * The rule an outcome came from, as the report names it.
  *
  * @param ruleId the deciding rule's id, or null when no rule decided
@@ -147,7 +163,7 @@ export function classifyLines({ report }: { report: DataClassificationReport }):
   const stillNull = report.tables.reduce((sum, table) => sum + table.nulls, 0);
   const mode = report.dryRun ? "dry run, nothing written; counts are what an apply would store" : "applied";
   const lines = [
-    `store classify (${mode}): ${String(scanned)} row(s) across ${String(report.tables.length)} classified ` +
+    `store classify (${mode}): ${String(scanned)} row(s) across ${String(report.tables.length)} sorted ` +
       `table(s), ${String(written)} written`,
     ...report.tables.map((table) => tableLine({ table })),
     "  by rule:",
@@ -159,6 +175,12 @@ export function classifyLines({ report }: { report: DataClassificationReport }):
       ),
     ),
   ];
+  if (report.unsortedTables.length > 0) {
+    lines.push(
+      "  class column, but no rule sorts it, so a row with no class fails closed as unknown:",
+      ...report.unsortedTables.map((table) => unsortedLine({ table })),
+    );
+  }
   const counted = report.unclassifiedTables.flatMap((table) =>
     table.rows === null ? [] : [{ rows: table.rows, table: table.table }],
   );

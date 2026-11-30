@@ -65,6 +65,7 @@ describe("memoryRecallsTable", () => {
       { hasDefault: false, name: "recording_id", notNull: true, primary: false, type: "uuid" },
       { hasDefault: false, name: "outcome", notNull: true, primary: false, type: "recall_outcome" },
       { hasDefault: false, name: "evidence", notNull: true, primary: false, type: "text" },
+      { hasDefault: false, name: "data_class", notNull: false, primary: false, type: "data_class" },
       { hasDefault: false, name: "run", notNull: true, primary: false, type: "text" },
       { hasDefault: false, name: "recorded_at", notNull: true, primary: false, type: "timestamp (3) with time zone" },
       { hasDefault: true, name: "created_at", notNull: true, primary: false, type: "timestamp (3) with time zone" },

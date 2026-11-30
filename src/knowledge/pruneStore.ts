@@ -12,7 +12,7 @@ import { type MemoryRecordingRow, memoriesTable } from "../store/schema/memories
 import { type MemoryRecallRow, memoryRecallsTable } from "../store/schema/memoryRecalls.js";
 
 import { type KnowledgeError, KnowledgeErrors } from "./errors.js";
-import type { MemoryRecording } from "./memory.js";
+import { freshRecordingValues, type MemoryRecording } from "./memory.js";
 
 /** What one applied prune removed and wrote. */
 export interface PruneWrite {
@@ -93,7 +93,7 @@ export async function applyPrune({
           ? []
           : await writer
               .insert(memoriesTable)
-              .values([...inserts])
+              .values(inserts.map((row) => freshRecordingValues({ row })))
               .returning({ id: memoriesTable.recordingId });
       const recalls =
         recallIds.length === 0

@@ -227,4 +227,20 @@ describe("partDecoder", () => {
     expect(changed.fingerprint).not.toBe(one.fingerprint);
     expect(changed.key).toBe(one.key);
   });
+
+  it("fingerprints a memory and a recall by their data class, an export from before the column matching none", () => {
+    const fingerprint = ({ kind, line }: { kind: "memories" | "memory-recalls"; line: string }): string =>
+      unwrap(decode({ kind, lines: [line] })).retained[0]!.fingerprint;
+    for (const [kind, line] of [
+      ["memories", MEMORY_LINE],
+      ["memory-recalls", RECALL_LINE],
+    ] as const) {
+      const row = JSON.parse(line) as Record<string, unknown>;
+      expect(row["dataClass"]).toBeNull();
+      const { dataClass: _absent, ...older } = row;
+      const marked = fingerprint({ kind, line: JSON.stringify({ ...row, dataClass: "restricted" }) });
+      expect(fingerprint({ kind, line: JSON.stringify(older) })).toBe(fingerprint({ kind, line }));
+      expect(marked).not.toBe(fingerprint({ kind, line }));
+    }
+  });
 });

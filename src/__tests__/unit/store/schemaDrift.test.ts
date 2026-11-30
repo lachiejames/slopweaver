@@ -351,8 +351,10 @@ describe("the concrete recording shape against what an insert actually takes", (
     // to fail and a rename or a dropped column still breaks this one.
     // `createdAt` and `seq` are database-assigned on a fresh write and only SET on a restore, so they are
     // optional here and required there; `tier` narrows from `number` to the four-value ladder. Everything
-    // else must match exactly, so a rename or a dropped column still breaks this.
-    const fromTable: Omit<MemoryRecordingRow, "createdAt" | "searchable" | "seq" | "tier"> = recording;
+    // else must match exactly, so a rename or a dropped column still breaks this. `dataClass` is absent from a
+    // fresh write on purpose, so a new recording stores no class; only a restore carries one, and its exhaustive
+    // compared-column list in `restoreMerge.ts` is what guards it there.
+    const fromTable: Omit<MemoryRecordingRow, "createdAt" | "dataClass" | "searchable" | "seq" | "tier"> = recording;
     expect(fromTable.id).toBe("l-abc");
   });
 });

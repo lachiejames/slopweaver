@@ -36,8 +36,17 @@ export type DataClassCensusEntry =
   /** Nothing here carries a class; a consumer treats it as `unknown`. */
   | { readonly kind: "unclassified"; readonly reason: string };
 
-/** The tables whose rows each carry a `data_class` column: the intake records classified in this wave. */
-export const ROW_CLASSIFIED_TABLES: readonly string[] = ["content", "owner_capture", "owner_turn"];
+/**
+ * The tables whose rows each carry a `data_class` column: the intake records, and the memories and their recalls.
+ * A column is where a class CAN live, not proof one was written: a row holding `NULL` reads as `unknown`.
+ */
+export const ROW_CLASSIFIED_TABLES: readonly string[] = [
+  "content",
+  "memories",
+  "memory_recalls",
+  "owner_capture",
+  "owner_turn",
+];
 
 /** One closed group of unclassified tables, sharing one reason. */
 interface UnclassifiedTableGroup {
@@ -75,7 +84,7 @@ const UNCLASSIFIED_TABLE_GROUPS: readonly UnclassifiedTableGroup[] = [
   },
   {
     reason:
-      "the owner's or the fleet's own records (rulings, memories, pages, board rows, run journals), with no class column yet",
+      "the owner's or the fleet's own records (rulings, pages, board rows, run journals), with no class column yet",
     tables: [
       "authored_body",
       "authored_file",
@@ -90,8 +99,6 @@ const UNCLASSIFIED_TABLE_GROUPS: readonly UnclassifiedTableGroup[] = [
       "knowledge_domain",
       "measurement_blob",
       "measurement_location",
-      "memories",
-      "memory_recalls",
       "org_health_acknowledgement",
       "org_health_incident",
       "org_health_sighting",
@@ -178,7 +185,7 @@ export function registerDataClass({ register }: { register: Pick<HomeRegister, "
   if (register.table !== undefined && ROW_CLASSIFIED_TABLES.includes(register.table)) {
     return {
       kind: "unclassified",
-      reason: `its files carry no class; their copies in ${register.table} are classified one row at a time`,
+      reason: `its files carry no class; their copies in ${register.table} can carry one, row by row`,
     };
   }
   return { kind: "unclassified", reason: "a register is a place, never a record, and no table it reaches has a class" };
