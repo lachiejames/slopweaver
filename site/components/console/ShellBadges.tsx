@@ -14,23 +14,21 @@ import {
   unfinishedWorkstreamsReadingOf,
   workingSessionsCountOf,
 } from "../../lib/sidebarCounts";
+import { SIDEBAR_POLL_MS } from "../../lib/sidebarPoll";
 import { readWorkstreamsReading, type WorkstreamsReading } from "../../lib/workstreamsReading";
 import { readAutomations } from "../live/readAutomations";
 import { isReadingNotRecorded, type RecordedReading } from "../live/reading";
 import { readSeatsReading, type Seats } from "../live/readNow";
-import { type PlanLimitsView, readPlanLimits } from "../live/readPlanLimits";
 import { useLive } from "../live/useLive";
 import { useSharedAlignmentWaiting } from "./alignmentWaitingShared";
 import { useWorkspacePlacer } from "./organisationState";
 import { useQueueTags } from "./queueTagState";
 import { CountStandIn, LiveCountBadge, ReadingCountBadge, SideCount, WithheldCount } from "./ShellCount";
 import { useShellLandingRefresh } from "./shellLanding";
+import { useShellPlans } from "./shellPlans";
 import { alignmentNextWords } from "./useAlignmentAutoRefresh";
 import { queueShownOf, useQueueRows } from "./useQueueRows";
 import { useWorkContext } from "./workContextState";
-
-/** How often a sidebar-only count reads; a page open beside it that polls faster governs (`useLive`'s shortest wins). */
-const SIDEBAR_POLL_MS = 60_000;
 
 /**
  * The Workstreams badge: the unfinished workstreams in the context shown.
@@ -95,13 +93,14 @@ function FleetBadge({ attention }: { attention: boolean }): ReactElement {
 }
 
 /**
- * Whether the plans reading the sidebar polls shows no plan connected: `true` only off a current reading holding none,
- * `undefined` while it cannot tell (`noPlanConnectedOf`).
+ * Whether the plans reading the shell polls shows no plan connected: `true` only off a current reading holding none,
+ * `undefined` while it cannot tell (`noPlanConnectedOf`). The reading is the shell's one subscription
+ * (`./shellPlans.tsx`), which the Fleet page's plan register line reads too.
  *
  * @returns the verdict
  */
 export function useNoPlanConnected(): boolean | undefined {
-  const plans = useLive<PlanLimitsView>({ everyMs: SIDEBAR_POLL_MS, read: readPlanLimits, slug: "plans" });
+  const plans = useShellPlans({ who: "the sidebar's Settings plan dot" });
   return noPlanConnectedOf({ plans });
 }
 

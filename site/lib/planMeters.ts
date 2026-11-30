@@ -10,9 +10,12 @@
  * Each plan is named `plan-one`, `plan-two` with the signed-in email on hover;
  * every status says what it means where it appears; a paused plan reads paused, with its reason and its week's reset.
  *
- * A DERIVATION off three recorded readings and nothing else: the plans' ceilings inside `machine capacity`
- * (`./fleetGlancePlans.ts`'s `GlancePlans`), the seats `session watch` judged, and `fleet burn`'s 24-hour token reading.
- * Every figure is one a reading carried; a reading or a window that was not there says so rather than drawing as zero.
+ * A DERIVATION off three recorded readings and one the shell already polls, and nothing else: the plans' ceilings inside
+ * `machine capacity` (`./fleetGlancePlans.ts`'s `GlancePlans`), the seats `session watch` judged, `fleet burn`'s 24-hour
+ * token reading, and the plan register's `plans list --json` the shell reads for its Settings dot
+ * (`./fleetPlanRegister.ts`) — a local read of the register that asks no provider anything, which this page joins
+ * rather than starts. Every figure is one a reading carried; a reading or a window that was not there says so rather
+ * than drawing as zero.
  *
  * Three rules the derivation keeps, each because the alternative is a figure the owner would have to second-guess:
  *
@@ -33,9 +36,12 @@
  *   total scaled to seven days, and only for a host it measured whole; a lower bound carries none. Any
  *   forecast shown is labelled as based on historical usage trends, never as fact — so the line says whose trend
  *   it extends and that it is a forecast.
+ * - **The register names a host's plans only where the capacity reading names none**, in flight, never recorded,
+ *   failed, or carrying no plan for the host; `./fleetPlanRegister.ts` owns that line and its rules.
  */
 import type { Seat } from "../components/live/readNow";
 import { aliasOf, type GlancePlan, type GlancePlans } from "./fleetGlancePlans";
+import { type FleetPlanRegisterRead, registerLineOf } from "./fleetPlanRegister";
 import { leftOf, type PlanRow, planRowOf, WEEK_WINDOW } from "./planMetersRails";
 import { counted, tokenWords } from "./planMetersWords";
 import { isMonthlySpendPlan, usageLimitStopOf } from "./planUsageLimit";
@@ -117,6 +123,11 @@ export interface HostUsage {
     | { readonly kind: "reading" }
     | { readonly kind: "not-recorded"; readonly words: string }
     | { readonly kind: "unread"; readonly why: string };
+  /**
+   * `the plan register holds plan-one, plan-two`, or why it is not read, drawn while the capacity reading names none of
+   * the host's plans; `undefined` when the capacity reading names them, or on a fixture page.
+   */
+  readonly register: HostFigure | undefined;
 }
 
 /** Words for a figure. */
@@ -315,6 +326,7 @@ function plansUnreadWhy({ plans }: { plans: GlancePlans }): string | undefined {
  * The block: Claude's line and Codex's, each with its plans, its sessions and its burn.
  *
  * @param plans the plans' ceilings off the recorded `machine capacity`, as that reading's channel stands
+ * @param register the plan register the shell polls, which names a host's plans where the capacity reading names none
  * @param seats the seats `session watch` judged, Claude's working sessions counted off them
  * @param burn `fleet burn`'s recorded report, as its channel stands — `not-measured` on a fixture with no capture of it
  * @param nowIso the capacity reading's own instant, every reset measured from it
@@ -323,12 +335,14 @@ function plansUnreadWhy({ plans }: { plans: GlancePlans }): string | undefined {
  */
 export function fleetUsageOf({
   plans,
+  register,
   seats,
   burn,
   nowIso,
   raiseHeld,
 }: {
   plans: UsageRead<GlancePlans>;
+  register: FleetPlanRegisterRead;
   seats: readonly Seat[];
   burn: UsageRead<FleetBurn>;
   nowIso: string;
@@ -378,6 +392,8 @@ export function fleetUsageOf({
       host,
       name,
       plans: listed,
+      // `own` holds a plan only off a capacity reading in hand that read, so a non-empty one is the capacity naming them.
+      register: registerLineOf({ host, name, namedByCapacity: own.length > 0, register }),
       sessions,
     };
   };

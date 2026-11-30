@@ -21,7 +21,7 @@ import { WarningMark } from "./WarningMark";
 
 /**
  * What a badge over polled readings is doing about a failed one: each of them polls on the sidebar's cadence while the
- * window is in view (`./ShellBadges.tsx` `SIDEBAR_POLL_MS`), and a hidden window holds its polls (`../live/useLive.ts`).
+ * window is in view (`../../lib/sidebarPoll.ts` `SIDEBAR_POLL_MS`), and a hidden window holds its polls (`../live/useLive.ts`).
  */
 const POLLED_NEXT = "The console reads it again on its next poll, within a minute while this window is in view";
 

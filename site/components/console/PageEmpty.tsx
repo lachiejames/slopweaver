@@ -10,11 +10,10 @@
 import type { ReactElement } from "react";
 
 import { noPlanConnectedOf, type PageEmptyRequestedAction, pageEmptyActionOf } from "../../lib/pageEmpty";
-import { type PlanLimitsView, readPlanLimits } from "../live/readPlanLimits";
-import { useLive } from "../live/useLive";
 import { Button } from "../ui/button";
 import { ConnectIntegration } from "./ConnectIntegration";
 import { useSettingsModal } from "./SettingsModal";
+import { useShellPlans } from "./shellPlans";
 
 /** An empty list's box: the padding and muted ink a page's empty words sit in. */
 export const EMPTY = "m-0 px-[1.2rem] py-[1.4rem] text-[0.85rem] text-muted-foreground";
@@ -32,8 +31,9 @@ export type PageEmptySurface =
   | "workstreams";
 
 /**
- * A page's designed empty state. It reads the shared plans channel the sidebar's Settings dot already keeps polled, so
- * it adds no read of its own; while that cannot answer, the Plans button is withheld and the words stay.
+ * A page's designed empty state. It joins the shell's one plans reading, the one the sidebar's Settings dot draws from
+ * (`./shellPlans.tsx`), so it adds no read of its own — a `useLive` of its own would read on every mount; while that
+ * reading cannot answer, the Plans button is withheld and the words stay.
  *
  * @param title what will appear here, said plainly
  * @param appearsWhen what makes it appear
@@ -53,7 +53,7 @@ export function PageEmpty({
   surface: PageEmptySurface;
 }): ReactElement {
   const settings = useSettingsModal();
-  const plans = useLive<PlanLimitsView>({ read: readPlanLimits, slug: "plans" });
+  const plans = useShellPlans({ who: `the ${surface} empty state's Plans button` });
   const drawn = pageEmptyActionOf({ noPlanConnected: noPlanConnectedOf({ plans }), requested: action });
   return (
     <div className={EMPTY} data-page-empty={surface}>
