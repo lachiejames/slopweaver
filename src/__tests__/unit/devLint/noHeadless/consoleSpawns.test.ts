@@ -49,9 +49,31 @@ describe("NH008 — the console's async spawns", () => {
     expect(scanNoHeadless({ content, path: "src/talk/x.ts" }).map((hit) => hit.kind)).toEqual(["NH001", "NH002"]);
   });
 
+  it("parses a .jsx file as JSX, so a spawn handed to an element beside a recognized call keeps its import refused", () => {
+    const content = [
+      'import { spawn } from "node:child_process";',
+      "const child = spawn(resolved.bin, [...argv], { env });",
+      "export const Panel = () => <Button action={spawn} label={`${child.pid} < ${limit}`} />;",
+    ].join("\n");
+    expect(scanNoHeadless({ content, path: "site/components/Panel.jsx" })).toEqual([
+      { excerpt: "spawn", kind: "NH001", line: 1, path: "site/components/Panel.jsx" },
+    ]);
+  });
+
+  it("passes a .jsx file whose only use of the import is the recognized call, reading element text as text", () => {
+    const content = [
+      'import { spawn } from "node:child_process";',
+      "const child = spawn(resolved.bin, [...argv], { env });",
+      "export const Panel = () => <p>spawn {child.pid}</p>;",
+    ].join("\n");
+    expect(scanNoHeadless({ content, path: "site/components/Panel.jsx" })).toEqual([]);
+  });
+
   it("scans the console's production sources and not its tests", () => {
     expect(isScannablePath({ path: "site/lib/talkPlanLaunch.ts" })).toBe(true);
     expect(isScannablePath({ path: "site/components/voice/VoiceProvider.tsx" })).toBe(true);
+    expect(isScannablePath({ path: "site/next.config.mjs" })).toBe(true);
+    expect(isScannablePath({ path: "site/components/Panel.jsx" })).toBe(true);
     expect(isScannablePath({ path: "site/__tests__/unit/talkPlanCall.test.ts" })).toBe(false);
     expect(isScannablePath({ path: "site/content/console/call-widget.mdx" })).toBe(false);
   });

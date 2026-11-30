@@ -292,17 +292,17 @@ function recognizedShapesFor({ path }: { path: string }): readonly string[] | un
  *
  * @param content the file's text
  * @param shapes the recognized call shapes for this file's tree
- * @param tsx whether the file is a `.tsx`
+ * @param path the repo-relative path, whose extension decides how the parser reads the file
  * @returns each hit
  */
 function recognizedTreeHits({
   content,
+  path,
   shapes,
-  tsx,
 }: {
   content: string;
+  path: string;
   shapes: readonly string[];
-  tsx: boolean;
 }): NoHeadlessFinding[] {
   const calls: NoHeadlessFinding[] = [];
   const recognizedAt = new Map<string, Set<number>>();
@@ -323,8 +323,8 @@ function recognizedTreeHits({
       calls.push({ excerpt: lines[line - 1]!.trim(), kind, line, path: "" });
     }
   }
-  const imports = treeImportHits({ content, tsx }).filter(
-    (hit) => !onlyRecognizedUses({ content, member: hit.excerpt, recognizedAt: recognizedAt.get(hit.excerpt), tsx }),
+  const imports = treeImportHits({ content, path }).filter(
+    (hit) => !onlyRecognizedUses({ content, member: hit.excerpt, path, recognizedAt: recognizedAt.get(hit.excerpt) }),
   );
   return [...imports, ...calls];
 }
@@ -334,25 +334,20 @@ function recognizedTreeHits({
  * hand the tree to `use` for the length of the call only.
  *
  * @param content the file's text
- * @param tsx whether to parse JSX, as a `.tsx` file needs
+ * @param path the repo-relative path, whose extension picks TS, TSX, JS or JSX as the compiler infers it
  * @param use reads the tree and answers plain data, never a node
  * @returns whatever `use` answered
  */
 function withParsedSource<R>({
   content,
-  tsx,
+  path,
   use,
 }: {
   content: string;
-  tsx: boolean;
+  path: string;
   use: (source: ts.SourceFile) => LentAnswer<R>;
 }): LentAnswer<R> {
-  return withSourceFile({
-    fileName: tsx ? "file.tsx" : "file.ts",
-    text: content,
-    scriptKind: tsx ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-    use,
-  });
+  return withSourceFile({ fileName: path, text: content, use });
 }
 
 /**
@@ -362,13 +357,13 @@ function withParsedSource<R>({
  * finding at all. The parser sees only import declarations, comments excluded.
  *
  * @param content the file's text
- * @param tsx whether the file is a `.tsx`
+ * @param path the repo-relative path, whose extension decides how the parser reads the file
  * @returns one hit per async member named in a value import from `child_process`
  */
-function treeImportHits({ content, tsx }: { content: string; tsx: boolean }): NoHeadlessFinding[] {
+function treeImportHits({ content, path }: { content: string; path: string }): NoHeadlessFinding[] {
   const named = withParsedSource({
     content,
-    tsx,
+    path,
     use: (source): NoHeadlessFinding[] =>
       source.statements.filter(ts.isImportDeclaration).flatMap((statement) => {
         const line = lineAt({ content, index: statement.getEnd() });
@@ -415,21 +410,21 @@ function childProcessImportElements({ statement }: { statement: ts.ImportDeclara
  *
  * @param content the file's text
  * @param name the identifier to find
- * @param tsx whether to parse JSX, as a `.tsx` file needs
+ * @param path the repo-relative path, whose extension decides how the parser reads the file
  * @returns each identifier's starting offset, and whether it is the callee of a call (not a `new`, not a bare read)
  */
 function identifierUses({
   content,
   name,
-  tsx,
+  path,
 }: {
   content: string;
   name: string;
-  tsx: boolean;
+  path: string;
 }): { callee: boolean; offset: number }[] {
   return withParsedSource({
     content,
-    tsx,
+    path,
     use: (source): { callee: boolean; offset: number }[] => {
       const uses: { callee: boolean; offset: number }[] = [];
       const visit: NodeVisitor = (node) => {
@@ -457,24 +452,24 @@ function identifierUses({
  * @param content the file's text
  * @param member the imported name
  * @param recognizedAt the offsets of the file's recognized calls to the name, or undefined when it makes none
- * @param tsx whether the file is a `.tsx`, which the parser needs to know
+ * @param path the repo-relative path, whose extension decides how the parser reads the file
  * @returns true when the name is used, and only in those recognized calls
  */
 function onlyRecognizedUses({
   content,
   member,
+  path,
   recognizedAt,
-  tsx,
 }: {
   content: string;
   member: string;
+  path: string;
   recognizedAt: ReadonlySet<number> | undefined;
-  tsx: boolean;
 }): boolean {
   if (recognizedAt === undefined || !ASYNC_MEMBER_NAMES.has(member)) {
     return false;
   }
-  const uses = identifierUses({ content, name: member, tsx });
+  const uses = identifierUses({ content, name: member, path });
   return uses.length > 0 && uses.every((use) => use.callee && recognizedAt.has(use.offset));
 }
 
@@ -489,7 +484,7 @@ function onlyRecognizedUses({
 export function capabilityHits({ path, content }: { path: string; content: string }): NoHeadlessFinding[] {
   const shapes = recognizedShapesFor({ path });
   if (shapes !== undefined) {
-    return recognizedTreeHits({ content, shapes, tsx: path.endsWith(".tsx") });
+    return recognizedTreeHits({ content, path, shapes });
   }
   return [...importCapabilityHits({ content }), ...callBackstopHits({ content })];
 }

@@ -221,6 +221,6 @@ describe("NH008 — the desktop shell and tools/ are inside the scan", () => {
     expect(isScannablePath({ path: "desktop/src/view.tsx" })).toBe(true);
     expect(isScannablePath({ path: "desktop/src/view.test.tsx" })).toBe(false);
     expect(isScannablePath({ path: "site/lib/widget.test.tsx" })).toBe(true);
-    expect(isScannablePath({ path: "tools/example.js" })).toBe(false);
+    expect(isScannablePath({ path: "tools/example.js" })).toBe(true);
   });
 });

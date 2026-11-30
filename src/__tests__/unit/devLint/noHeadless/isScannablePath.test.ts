@@ -6,6 +6,54 @@ describe("isScannablePath", () => {
     expect(isScannablePath({ path: "src/llm/claudeCli.ts" })).toBe(true);
   });
 
+  it("accepts every TypeScript and JavaScript module flavour under src/ and tools/, and no JSX there", () => {
+    const extensions = [".ts", ".mts", ".cts", ".js", ".mjs", ".cjs", ".tsx", ".jsx"];
+    const scanned = ["src/live/x", "tools/x"].flatMap((stem) =>
+      extensions.map((extension) => [`${stem}${extension}`, isScannablePath({ path: `${stem}${extension}` })]),
+    );
+    expect(scanned).toEqual([
+      ["src/live/x.ts", true],
+      ["src/live/x.mts", true],
+      ["src/live/x.cts", true],
+      ["src/live/x.js", true],
+      ["src/live/x.mjs", true],
+      ["src/live/x.cjs", true],
+      ["src/live/x.tsx", false],
+      ["src/live/x.jsx", false],
+      ["tools/x.ts", true],
+      ["tools/x.mts", true],
+      ["tools/x.cts", true],
+      ["tools/x.js", true],
+      ["tools/x.mjs", true],
+      ["tools/x.cjs", true],
+      ["tools/x.tsx", false],
+      ["tools/x.jsx", false],
+    ]);
+  });
+
+  it("accepts every TypeScript and JavaScript flavour, JSX included, under site/ and desktop/ outside __tests__/", () => {
+    const extensions = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
+    const stems = ["site/lib/x", "desktop/src/x", "site/__tests__/x", "desktop/__tests__/x"];
+    const scanned = stems.map((stem) =>
+      extensions.map((extension) => isScannablePath({ path: `${stem}${extension}` })),
+    );
+    expect(scanned).toEqual([
+      [true, true, true, true, true, true, true, true],
+      [true, true, true, true, true, true, true, true],
+      [false, false, false, false, false, false, false, false],
+      [false, false, false, false, false, false, false, false],
+    ]);
+  });
+
+  it("keeps the test exclusion exactly as it was, so a newly admitted .test.mjs or .test.jsx is scanned", () => {
+    expect(isScannablePath({ path: "src/live/x.test.ts" })).toBe(false);
+    expect(isScannablePath({ path: "desktop/src/x.test.tsx" })).toBe(false);
+    expect(isScannablePath({ path: "src/live/x.test.mjs" })).toBe(true);
+    expect(isScannablePath({ path: "tools/x.test.cjs" })).toBe(true);
+    expect(isScannablePath({ path: "desktop/src/x.test.jsx" })).toBe(true);
+    expect(isScannablePath({ path: "src/__tests__/fixtures/x.mjs" })).toBe(false);
+  });
+
   it("accepts the plugin's shell/launcher/eval surface regardless of extension", () => {
     expect(isScannablePath({ path: "bin/slopweaver" })).toBe(true);
     expect(isScannablePath({ path: "scripts/check-hygiene.sh" })).toBe(true);
