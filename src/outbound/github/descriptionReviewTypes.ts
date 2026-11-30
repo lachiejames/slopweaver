@@ -141,9 +141,20 @@ interface HistoryShowingFields extends DescriptionReviewPreparationFields {
  * adds every text file the review judges, so the diff a reviewer reads carries them (`./descriptionReviewPacket.ts`).
  * Schema 4 added the review threads the packet showed as history; schema 5 added `description/units.txt`, the units
  * a reviewer's evidence ledger names one by one; schema 6 binds {@link DESCRIPTION_REVIEW_PROPERTY}, whose ledger
- * answers each of the five checks of each unit by name (`per-check-v2`).
+ * answers each of the five checks of each unit by name (`per-check-v2`); schema 7 binds
+ * {@link OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY}, the same ledger under a check 3 that expects the pull request's
+ * own repository and its owner as README.md names them.
  */
 export interface DescriptionReviewPreparation extends HistoryShowingFields {
+  readonly schemaVersion: 7;
+}
+
+/**
+ * A schema-6 preparation: schema 7's layout and ledger, bound to {@link DESCRIPTION_REVIEW_PROPERTY}, whose check 3
+ * names no exception for the pull request's own repository. Read and still reviewable, never written: a packet
+ * prepared before schema 7 records under the property it was asked.
+ */
+interface PerCheckPreparation extends HistoryShowingFields {
   readonly schemaVersion: 6;
 }
 
@@ -181,17 +192,18 @@ interface BaseEvidencePreparation extends DescriptionReviewPreparationFields {
 /** Any preparation a store can hold: the layout its schema names decides where each packet file sits. */
 export type StoredDescriptionReviewPreparation =
   | DescriptionReviewPreparation
+  | PerCheckPreparation
   | UnitVerdictPreparation
   | UnitFreePreparation
   | HistoryFreePreparation
   | BaseEvidencePreparation;
 
 /**
- * A preparation a new review may still bind to: schema 6, or a schema-5 or schema-4 packet answering the property it
- * was prepared under.
+ * A preparation a new review may still bind to: schema 7, or a schema-6, schema-5 or schema-4 packet answering the
+ * property it was prepared under.
  */
 export type ReviewableDescriptionPreparation =
-  DescriptionReviewPreparation | UnitVerdictPreparation | UnitFreePreparation;
+  DescriptionReviewPreparation | PerCheckPreparation | UnitVerdictPreparation | UnitFreePreparation;
 
 /** What every receipt carries, whichever schema it was written under. */
 interface DescriptionReviewReceiptFields {
@@ -357,8 +369,34 @@ export const UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY =
  */
 export const UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY = `${UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY}. ${UNIT_VERDICT_LEDGER_RULE}`;
 
-/** The one falsifiable claim a schema-6 description review attacks: the unit-free property, then the per-check ledger. */
+/**
+ * The claim a schema-6 description review answers: the unit-free property, then the per-check ledger. Kept by name
+ * and byte for byte so a schema-6 packet already prepared records against the property it was asked.
+ */
 export const DESCRIPTION_REVIEW_PROPERTY = `${UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY}. ${PER_CHECK_LEDGER_RULE}`;
+
+/** Check 3 as schemas 4 to 6 ask it, word for word inside {@link UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY}. */
+const UNQUALIFIED_CHECK_3 = "nothing in the text or an image identifies a person, an account, this machine or a secret";
+
+/**
+ * Check 3 as schema 7 asks it: the same clause, with the pull request's own repository expected. The address comes
+ * from README.md, whose section names the manifest's `--repo` (`pullRequestRepositorySection`), so this sentence stays
+ * one constant that every packet shares while the repository it means is each packet's own.
+ *
+ * Why it exists: the README told the reviewer that repository is expected while the property it answers still
+ * forbade identifying any account, so an exact review of that property had to fail a body naming the repository
+ * the pull request is raised against.
+ */
+const OWN_REPOSITORY_CHECK_3 =
+  `${UNQUALIFIED_CHECK_3}, except that naming the pull request's own repository, its owner or its name, ` +
+  "as README.md names them, is expected where it refers to that repository or its owner, and the same string " +
+  "naming another account still fails";
+
+/**
+ * The one falsifiable claim a schema-7 description review attacks: the unit-free property with check 3 expecting the
+ * pull request's own repository, then the per-check ledger.
+ */
+export const OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY = `${UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY.split(UNQUALIFIED_CHECK_3).join(OWN_REPOSITORY_CHECK_3)}. ${PER_CHECK_LEDGER_RULE}`;
 
 /**
  * The orientation file a packet's HEAD commit adds: what the packet is, the five questions, and what BROKEN owes. It
@@ -437,24 +475,64 @@ export const ATTACH_UPLOAD_CLOSED_SECTION: readonly string[] = [
 ];
 
 /**
- * The packet README for one install: {@link DESCRIPTION_REVIEW_PACKET_README}, then {@link rulesProvenanceSection},
- * then {@link ATTACH_UPLOAD_CLOSED_SECTION} when attach upload is not permitted. The closed section names no ruling,
- * row or anchor: the reviewer needs the fact, not the install's register. Neither section is in `rulesSha256`, and
- * neither needs a place there: both sit in the packet's head commit, inside the diff a review is bound to.
+ * The packet README for one packet: {@link DESCRIPTION_REVIEW_PACKET_README}, then
+ * {@link pullRequestRepositorySection}, then {@link rulesProvenanceSection}, then {@link ATTACH_UPLOAD_CLOSED_SECTION}
+ * when attach upload is not permitted. The closed section names no ruling, row or anchor: the reviewer needs the fact,
+ * not the install's register. No section is in `rulesSha256`, and none needs a place there: all of them sit in the
+ * packet's head commit, inside the diff a review is bound to.
  *
  * @param attachUploadPermitted whether `github attach upload` is permitted on the install preparing the packet
+ * @param repository the pull request's `owner/name`, which the README names as expected under check 3
  * @param rulesOrigin the tree `rules/` was read from, which the README names
  * @returns the README's text
  */
 export function descriptionReviewPacketReadme({
   attachUploadPermitted,
+  repository,
   rulesOrigin,
 }: {
   attachUploadPermitted: boolean;
+  repository: string;
   rulesOrigin: DescriptionRulesOrigin;
 }): string {
   const closed = attachUploadPermitted ? [] : ATTACH_UPLOAD_CLOSED_SECTION;
-  return [DESCRIPTION_REVIEW_PACKET_README, ...rulesProvenanceSection({ rulesOrigin }), ...closed].join("\n");
+  return [
+    DESCRIPTION_REVIEW_PACKET_README,
+    ...pullRequestRepositorySection({ repository }),
+    ...rulesProvenanceSection({ rulesOrigin }),
+    ...closed,
+  ].join("\n");
+}
+
+/**
+ * The README section naming the repository the pull request is raised against, so a reviewer reads its address as
+ * expected rather than as an account under check 3. The owner ruled that naming it in a description or its review
+ * comments is expected, a fork naming its own repository included. Only that one address is covered: the repository
+ * it was forked from and a head fork's are other accounts' and still fail. The owner or name is exempt only where it
+ * refers to this repository or its owner, so for `acme/bob` a body line "Reviewed by @bob" names another account and
+ * still fails.
+ *
+ * Why it exists: check 3 asks whether anything identifies "a person, an account", and the README never said which
+ * repository the pull request belongs to, so a reviewer had no way to tell that repository's owner from anyone else's.
+ * The address is the manifest's, from `--repo`, never a constant, so the section names whichever repository the
+ * packet is for. Every other person, account, machine or secret still fails.
+ *
+ * @param repository the pull request's `owner/name`, which `--repo` parsing holds to exactly one slash
+ * @returns the section's lines, ending on a blank one
+ * @internal exported so a unit test can pin the wording
+ */
+export function pullRequestRepositorySection({ repository }: { repository: string }): readonly string[] {
+  const [owner, name] = repository.split("/");
+  return [
+    "## The pull request's own repository",
+    "",
+    `This pull request is raised against \`${repository}\`. Naming \`${repository}\`, its owner \`${owner!}\` or its`,
+    `name \`${name!}\` in the title, body, comments or images is expected where it refers to this repository or its`,
+    `owner, and is never a check 3 failure. That holds when \`${repository}\` is itself a fork. The same string naming`,
+    "another account still fails check 3. No other repository is covered, the one it was forked from or a head fork",
+    "included. Every other person, account, machine or secret still fails check 3.",
+    "",
+  ];
 }
 
 /** Where a packet's `rules/` were read from: the reviewed head's commit, or the installed CLI's tree. */

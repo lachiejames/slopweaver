@@ -8,8 +8,8 @@ import type { CodexArtifactRecord } from "../../../../../codex/types.js";
 import { unwrap } from "../../../../../lib/result.js";
 import { PACKET_UNITS_PATH, packetCommitFacts } from "../../../../../outbound/github/descriptionReviewStore.js";
 import {
-  DESCRIPTION_REVIEW_PROPERTY,
   DESCRIPTION_REVIEW_PROPERTY_ID,
+  OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
   type StoredDescriptionReviewPreparation,
 } from "../../../../../outbound/github/descriptionReviewTypes.js";
 import { parseDescriptionReviewUnits } from "../../../../../outbound/github/descriptionReviewUnits.js";
@@ -17,7 +17,7 @@ import { FIXTURE_REVIEW_SCOPE, fixtureCodexRecord, fixtureFallbackReceipt } from
 import { gitInTemp } from "../../../../tempGitRepo.js";
 
 /** The property every reviewer here answers. */
-const PROPERTY = { id: DESCRIPTION_REVIEW_PROPERTY_ID, statement: DESCRIPTION_REVIEW_PROPERTY };
+const PROPERTY = { id: DESCRIPTION_REVIEW_PROPERTY_ID, statement: OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY };
 
 /** A packet the writing session prepared, and what it wrote. */
 export interface PreparedPacket {

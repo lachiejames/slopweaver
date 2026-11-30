@@ -18,6 +18,9 @@ describe("the description-review usage lines", () => {
 
   it("documents the flags each verb requires", () => {
     expect(GITHUB_PR_REVIEW_PREPARE_USAGE).toContain("--body-file <path>");
+    expect(GITHUB_PR_REVIEW_PREPARE_USAGE).toContain(
+      "an authoring file passed to --file is refused, since a write never sends those bytes",
+    );
     expect(GITHUB_PR_REVIEW_RECORD_USAGE).toContain("--review <id>");
     expect(GITHUB_PR_REVIEW_REAP_USAGE).toContain("without it nothing is removed");
   });

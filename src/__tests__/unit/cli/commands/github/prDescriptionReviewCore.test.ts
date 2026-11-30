@@ -240,7 +240,7 @@ describe("descriptionReviewCommands", () => {
     manifestSha256: "m".repeat(64),
     preparationId: "prep-1",
     preparedBy: null,
-    schemaVersion: 6,
+    schemaVersion: 7,
   };
   const repoRoot = "/tmp/home/pr-description-reviews/preparations/prep-1/repo";
   const commands = descriptionReviewCommands({ home: "/tmp/home", maxDiffBytes: 5000, preparation, repoRoot });
@@ -255,6 +255,9 @@ describe("descriptionReviewCommands", () => {
     expect(commands.review).toContain("slopweaver codex review --pass r1");
     expect(commands.review).toContain(`--property-id ${DESCRIPTION_REVIEW_PROPERTY_ID}`);
     expect(commands.review).toContain("never stop at the first violation");
+    expect(commands.review).toContain(
+      "as README.md names them, is expected where it refers to that repository or its owner, and the same string naming another account still fails",
+    );
     expect(commands.review).toContain(`--base ${"1".repeat(40)} --max-diff-bytes 5000`);
     expect(commands.review).toContain("--repo /tmp/home/pr-description-reviews/preparations/prep-1/repo");
   });

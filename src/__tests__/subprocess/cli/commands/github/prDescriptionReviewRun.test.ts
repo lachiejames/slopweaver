@@ -14,6 +14,7 @@ import type { GithubPrDescriptionReviewDeps } from "../../../../../cli/commands/
 import type { CodexArtifactRecord, ReviewAnswer } from "../../../../../codex/types.js";
 import { err, unwrap, unwrapErr } from "../../../../../lib/result.js";
 import { safeJsonStringify } from "../../../../../lib/safeJson.js";
+import { renderAuthoringFile } from "../../../../../outbound/github/authoringFile.js";
 import { textSha256 } from "../../../../../outbound/github/descriptionReview.js";
 import { DescriptionReviewErrors } from "../../../../../outbound/github/descriptionReviewErrors.js";
 import { requireCleanDescriptionReview } from "../../../../../outbound/github/descriptionReviewGate.js";
@@ -32,6 +33,7 @@ import {
   type ExistingReviewComment,
   type StoredDescriptionReviewPreparation,
 } from "../../../../../outbound/github/descriptionReviewTypes.js";
+import { EXAMPLE_PR_FORM } from "../../../../../outbound/github/formExample.js";
 import {
   confirmSelfReviewRound,
   reserveSelfReviewRound,
@@ -350,10 +352,29 @@ describe("github pr review-prepare and review-record", () => {
     }) => gitInTemp({ args: ["show", `${prepared.preparation.headSha}:README.md`], cwd: prepared.repoRoot });
     // gitInTemp trims its stdout, so each expected README is trimmed the same way.
     // Another repository's rules come from the installed tree, and its README says so.
+    const installed = { kind: "installed" } as const;
     expect([readme({ prepared: permitted }), readme({ prepared: refused })]).toEqual([
-      descriptionReviewPacketReadme({ attachUploadPermitted: true, rulesOrigin: { kind: "installed" } }).trim(),
-      descriptionReviewPacketReadme({ attachUploadPermitted: false, rulesOrigin: { kind: "installed" } }).trim(),
+      descriptionReviewPacketReadme({
+        attachUploadPermitted: true,
+        repository: "acme/widgets",
+        rulesOrigin: installed,
+      }).trim(),
+      descriptionReviewPacketReadme({
+        attachUploadPermitted: false,
+        repository: "acme/widgets",
+        rulesOrigin: installed,
+      }).trim(),
     ]);
+    expect(readme({ prepared: permitted })).toContain("This pull request is raised against `acme/widgets`.");
+  });
+
+  it("refuses an authoring file as the body before anything is prepared", async () => {
+    writeFileSync(bodyFile, renderAuthoringFile({ form: EXAMPLE_PR_FORM }));
+    const exit = await runGithubPrReviewPrepare({ deps: depsFor({ session: "writer" }), rest: prepareArgs() });
+    expect([exit, existsSync(preparationsDirectory({ home }))]).toStrictEqual([1, false]);
+    expect(diagnostics.join("\n")).toContain(
+      DescriptionReviewErrors.bodyFileIsAuthoringFile({ path: bodyFile }).message,
+    );
   });
 
   it("reads no comment for a pull request not yet opened", async () => {

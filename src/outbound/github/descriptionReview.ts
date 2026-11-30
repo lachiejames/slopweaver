@@ -31,6 +31,7 @@ import {
   type DescriptionReviewManifest,
   type DescriptionReviewReceipt,
   type ExistingPullRequestComment,
+  OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
   type ReviewableDescriptionPreparation,
   type SelfContainedReceipt,
   type StoredDescriptionReviewPreparation,
@@ -178,8 +179,9 @@ export interface BoundDescriptionReview {
 }
 
 /**
- * The property a review of this packet answers, by the schema it was prepared under: a schema-6 packet owes the
- * per-check ledger, a schema-5 one the one-verdict-per-unit ledger it was asked for, and a schema-4 one, prepared
+ * The property a review of this packet answers, by the schema it was prepared under: a schema-7 packet owes the
+ * per-check ledger under a check 3 expecting the pull request's own repository, a schema-6 one the same ledger under
+ * the unqualified check 3, a schema-5 one the one-verdict-per-unit ledger it was asked for, and a schema-4 one, prepared
  * before the units file existed, the unit-free property, so a packet a session already holds is never rewritten
  * under it.
  *
@@ -187,6 +189,8 @@ export interface BoundDescriptionReview {
  */
 function descriptionReviewPropertyFor({ preparation }: { preparation: ReviewableDescriptionPreparation }): string {
   switch (preparation.schemaVersion) {
+    case 7:
+      return OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY;
     case 6:
       return DESCRIPTION_REVIEW_PROPERTY;
     case 5:

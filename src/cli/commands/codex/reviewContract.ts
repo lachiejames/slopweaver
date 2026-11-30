@@ -19,6 +19,7 @@ import { attemptOutcomeOf } from "../../../codex/reviewAttempts.js";
 import type { ReviewEvidenceContract, ReviewEvidenceLedgerShape } from "../../../codex/reviewEvidenceLedger.js";
 import {
   DESCRIPTION_REVIEW_PROPERTY,
+  OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
   UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,
 } from "../../../outbound/github/descriptionReviewTypes.js";
 import { parseDescriptionReviewUnits } from "../../../outbound/github/descriptionReviewUnits.js";
@@ -32,7 +33,7 @@ import type { ReviewContractOptions } from "./reviewContractFlags.js";
 /**
  * The line shape a ledger review's property asks for. The schema-5 description property was asked with one verdict
  * per unit, so a review a session runs over a packet prepared then is held to exactly that; every other ledger
- * review, the schema-6 description property included, answers each check of each unit.
+ * review, the schema-6 and schema-7 description properties included, answers each check of each unit.
  *
  * @param statement the one property statement the review answers
  * @returns the shape its ledger is held to
@@ -43,7 +44,7 @@ function ledgerShapeFor({ statement }: { statement: string }): ReviewEvidenceLed
 
 /**
  * The contract a review runs under: the units its ledger names and the line shape it is held to when a units file
- * was given, and none otherwise. Either ledger-owing description property runs alone and with its units file, so no
+ * was given, and none otherwise. Every ledger-owing description property runs alone and with its units file, so no
  * fan-out and no bare property can answer it outside the two-attempt register.
  *
  * @param statements every property statement the review answers
@@ -57,8 +58,11 @@ export function readEvidenceContract({
   statements: readonly string[];
   evidenceUnitsFile: string | undefined;
 }): Result<ReviewEvidenceContract | undefined, CodexCommandError> {
-  const owesLedger =
-    statements.includes(DESCRIPTION_REVIEW_PROPERTY) || statements.includes(UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY);
+  const owesLedger = [
+    OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
+    DESCRIPTION_REVIEW_PROPERTY,
+    UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,
+  ].some((property) => statements.includes(property));
   if (owesLedger && (evidenceUnitsFile === undefined || statements.length !== 1)) {
     return err(CodexCommandErrors.ledgerUncontracted());
   }

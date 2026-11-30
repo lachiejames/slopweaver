@@ -9,6 +9,7 @@ import {
   DESCRIPTION_REVIEW_PACKET_README,
   DESCRIPTION_REVIEW_PROPERTY,
   DESCRIPTION_RULE_FILES,
+  OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
   PER_CHECK_LEDGER_RULE,
   UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY,
   UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,
@@ -31,6 +32,22 @@ describe("what a BROKEN description review owes", () => {
     expect(DESCRIPTION_REVIEW_PROPERTY).toBe(`${UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY}. ${PER_CHECK_LEDGER_RULE}`);
     expect(UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY).toBe(
       `${UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY}. ${UNIT_VERDICT_LEDGER_RULE}`,
+    );
+  });
+
+  it("qualifies schema 7's check 3 with the pull request's own repository, and leaves the schema-4 to 6 text unqualified", () => {
+    const unqualified = "nothing in the text or an image identifies a person, an account, this machine or a secret";
+    const exemption =
+      ", except that naming the pull request's own repository, its owner or its name, as README.md names them, is expected" +
+      " where it refers to that repository or its owner, and the same string naming another account still fails";
+    expect([
+      UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY.split(unqualified).length,
+      UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY.includes(exemption),
+      DESCRIPTION_REVIEW_PROPERTY.includes(exemption),
+      OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY.includes(`${unqualified}${exemption}`),
+    ]).toEqual([2, false, false, true]);
+    expect(OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY).toBe(
+      `${UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY.replace(unqualified, `${unqualified}${exemption}`)}. ${PER_CHECK_LEDGER_RULE}`,
     );
   });
 

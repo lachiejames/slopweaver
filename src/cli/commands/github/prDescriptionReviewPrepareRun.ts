@@ -17,6 +17,7 @@ import { err, ok, type Result } from "#lib/result.js";
 
 import { changePatch, treeDeltaLines } from "../../../outbound/github/descriptionChangeDigest.js";
 import { findingPacketEvidence } from "../../../outbound/github/descriptionFindingEvidence.js";
+import { descriptionReviewBodyInput } from "../../../outbound/github/descriptionReviewBodyInput.js";
 import {
   type DescriptionReviewError,
   DescriptionReviewErrors,
@@ -125,7 +126,10 @@ function readPrepareInputs({
   args: GithubPrReviewPrepareArgs;
   home: string;
 }): Result<PrepareInputs, DescriptionReviewError> {
-  return readText({ path: args.bodyFile }).andThen((body) =>
+  const bodyRead = readText({ path: args.bodyFile }).andThen((source) =>
+    descriptionReviewBodyInput({ path: args.bodyFile, source }),
+  );
+  return bodyRead.andThen((body) =>
     readText({ path: args.commentsFile })
       .andThen((text) => parseDescriptionComments({ source: args.commentsFile, text }))
       .andThen((comments) =>

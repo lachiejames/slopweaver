@@ -19,6 +19,7 @@ import { fallbackContractFields, fallbackRequestContract } from "../../../../../
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
 import {
   DESCRIPTION_REVIEW_PROPERTY,
+  OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
   UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,
 } from "../../../../../outbound/github/descriptionReviewTypes.js";
 
@@ -117,6 +118,24 @@ describe("readEvidenceContract and claimFallbackAttempt", () => {
     expect(
       unwrapErr(
         readEvidenceContract({ evidenceUnitsFile: undefined, statements: [UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY] }),
+      ),
+    ).toStrictEqual(CodexCommandErrors.ledgerUncontracted());
+  });
+
+  it("holds the schema-7 description property to every check, and refuses it with no units file", () => {
+    const units = join(dir, "units.txt");
+    writeFileSync(units, UNITS_TEXT);
+    expect(
+      unwrap(
+        readEvidenceContract({ evidenceUnitsFile: units, statements: [OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY] }),
+      )!.lineShape,
+    ).toBe("per-check-v2");
+    expect(
+      unwrapErr(
+        readEvidenceContract({
+          evidenceUnitsFile: undefined,
+          statements: [OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY],
+        }),
       ),
     ).toStrictEqual(CodexCommandErrors.ledgerUncontracted());
   });

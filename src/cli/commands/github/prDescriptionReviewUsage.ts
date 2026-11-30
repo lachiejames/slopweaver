@@ -24,7 +24,8 @@ export const GITHUB_PR_REVIEW_PREPARE_USAGE =
   "  --number <n>       the open pull request it is for; every comment already on it is read and bound, each\n" +
   "                     thread resolved, or resolved by this write's round, shown to the reviewer as history\n" +
   "  --title <text>     the exact title the write verb will send\n" +
-  "  --body-file <path>  a file holding the exact body bytes the write verb will send (its --dry-run prints them)\n" +
+  "  --body-file <path>  a file holding the exact body bytes the write verb will send (its --dry-run prints them);\n" +
+  "                     an authoring file passed to --file is refused, since a write never sends those bytes\n" +
   "  --base-ref <ref>   the git ref the merge base is taken against (default origin/<base>)\n" +
   "  --head <ref>       the commit the description describes (default HEAD)\n" +
   "  --branch <name>    the pull request's head branch; when a fleet-finding row claims it, the packet's evidence/\n" +

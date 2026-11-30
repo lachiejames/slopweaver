@@ -177,6 +177,7 @@ interface PacketTextFile {
 function headTextFiles({ contents }: { contents: PacketContents }): readonly PacketTextFile[] {
   const readme = descriptionReviewPacketReadme({
     attachUploadPermitted: contents.attachUploadPermitted,
+    repository: contents.manifest.repository,
     rulesOrigin: contents.rulesOrigin,
   });
   const sources = descriptionUnitSources({
@@ -324,7 +325,7 @@ export function prepareDescriptionPacket({
       manifestSha256: manifestSha256Of({ manifest: contents.manifest }),
       preparationId,
       preparedBy,
-      schemaVersion: 6,
+      schemaVersion: 7,
     };
     writePreparationRecord({ directory, preparation });
     return ok({ diffBytes, preparation, repoRoot: realpathSync(repo) });

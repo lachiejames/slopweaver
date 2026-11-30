@@ -32,6 +32,7 @@ import {
   type DescriptionReviewManifest,
   type DescriptionReviewPreparation,
   type ExistingPullRequestComment,
+  OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
   type SelfContainedReceipt,
   UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,
 } from "../../../../outbound/github/descriptionReviewTypes.js";
@@ -103,7 +104,7 @@ function preparation(over: Partial<DescriptionReviewPreparation> = {}): Descript
     manifestSha256: manifestSha256Of({ manifest: built }),
     preparationId: "prep-1",
     preparedBy: PREPARED_BY,
-    schemaVersion: 6,
+    schemaVersion: 7,
     ...over,
   };
 }
@@ -118,7 +119,7 @@ function candidate(over: Partial<PageReviewCandidate> = {}): PageReviewCandidate
     headSha: "2".repeat(40),
     id: "pass-1",
     pass: "r1",
-    property: { id: DESCRIPTION_REVIEW_PROPERTY_ID, statement: DESCRIPTION_REVIEW_PROPERTY },
+    property: { id: DESCRIPTION_REVIEW_PROPERTY_ID, statement: OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY },
     repoRoot: "/h/pr-description-reviews/preparations/prep-1/repo",
     reviewer: "codex",
     summary: "Every claim matches the change set.",
@@ -339,6 +340,25 @@ describe("bindDescriptionReview", () => {
     ).toBe("REVIEW_WRONG_PACKET");
   });
 
+  // A schema-6 packet was prepared before check 3 expected the pull request's own repository, so a review of it
+  // answers the unqualified property, and a schema-7 packet only the qualified one.
+  it("binds a schema-6 packet's review to the unqualified property, and refuses the schema-7 one", () => {
+    const stored = { ...preparation(), schemaVersion: 6 as const };
+    const unqualified = candidate({
+      property: { id: DESCRIPTION_REVIEW_PROPERTY_ID, statement: DESCRIPTION_REVIEW_PROPERTY },
+    });
+    expect(
+      unwrap(bindDescriptionReview({ candidate: unqualified, facts: FACTS, preparation: stored })).preparation
+        .schemaVersion,
+    ).toBe(6);
+    expect(unwrapErr(bindDescriptionReview({ candidate: candidate(), facts: FACTS, preparation: stored })).code).toBe(
+      "REVIEW_WRONG_PACKET",
+    );
+    expect(
+      unwrapErr(bindDescriptionReview({ candidate: unqualified, facts: FACTS, preparation: preparation() })).code,
+    ).toBe("REVIEW_WRONG_PACKET");
+  });
+
   it("refuses a review that answered a narrower property", () => {
     const narrow = candidate({ property: { id: DESCRIPTION_REVIEW_PROPERTY_ID, statement: "the title is short" } });
     const failure = unwrapErr(bindDescriptionReview({ candidate: narrow, facts: FACTS, preparation: preparation() }));
@@ -347,9 +367,9 @@ describe("bindDescriptionReview", () => {
   });
 
   it("refuses a review that answered the five questions without owing every violation", () => {
-    const beforeEveryViolation = DESCRIPTION_REVIEW_PROPERTY.slice(
+    const beforeEveryViolation = OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY.slice(
       0,
-      DESCRIPTION_REVIEW_PROPERTY.indexOf(" For this property: "),
+      OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY.indexOf(" For this property: "),
     );
     const stale = candidate({ property: { id: DESCRIPTION_REVIEW_PROPERTY_ID, statement: beforeEveryViolation } });
     const failure = unwrapErr(bindDescriptionReview({ candidate: stale, facts: FACTS, preparation: preparation() }));
