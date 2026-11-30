@@ -13,13 +13,12 @@ import {
   quoteIsVerbatim,
   SLACK_STEER_KINDS,
   STEER_RESIDUE,
-  type SteerPoint,
   type SteerVerdict,
-  steerKindsReading,
   steerVerdictLine,
   unreadSteerCandidates,
 } from "../../../profile/steerKinds.js";
 import { quietDays, steerKindsLines } from "../../../profile/steerKindsLines.js";
+import { type SteerPoint, steerKindsReading } from "../../../profile/steerKindsReading.js";
 import { withoutRelayTwins } from "../../../profile/steerRelayTwins.js";
 
 /** The install's own bot handle in these tests. */
@@ -178,6 +177,7 @@ describe("unreadSteerCandidates", () => {
 
 describe("steerKindsReading", () => {
   const reading = steerKindsReading({
+    absences: ["profile.json: declares no slackBot.selfHandles — a turn naming the bot by handle is not offered"],
     botHandles: OWN,
     gaps: ["supervisor: the chain starts at 2026-08-10"],
     nowIso: "2026-10-05T12:00:00.000Z",
@@ -199,6 +199,7 @@ describe("steerKindsReading", () => {
   it("leaves a corrected kind open until a turn of the owner's says it stopped", () => {
     expect(reading.kinds.find((one) => one.kind === "em-dashes")!.stoppedIso).toBeUndefined();
     const confirmed = steerKindsReading({
+      absences: [],
       botHandles: OWN,
       gaps: [],
       nowIso: "2026-10-05T12:00:00.000Z",
@@ -213,6 +214,7 @@ describe("steerKindsReading", () => {
 
   it("does not let a word that it stopped stand over a correction made after it", () => {
     const reopened = steerKindsReading({
+      absences: [],
       botHandles: OWN,
       gaps: [],
       nowIso: "2026-10-05T12:00:00.000Z",
@@ -226,6 +228,7 @@ describe("steerKindsReading", () => {
 
   it("draws only turns inside the window, and counts only those as read", () => {
     const narrow = steerKindsReading({
+      absences: [],
       botHandles: OWN,
       gaps: [],
       nowIso: "2026-10-05T12:00:00.000Z",
@@ -241,6 +244,7 @@ describe("steerKindsReading", () => {
 
   it("never draws a verdict whose quote the turn does not hold, and names it under the gaps", () => {
     const forged = steerKindsReading({
+      absences: [],
       botHandles: OWN,
       gaps: [],
       nowIso: "2026-10-05T12:00:00.000Z",
@@ -269,10 +273,21 @@ describe("steerKindsReading", () => {
       "Other voice rules            0",
     ]);
     expect(lines).toContain("not read: supervisor: the chain starts at 2026-08-10");
+    expect(lines).toContain(
+      "not recorded: profile.json: declares no slackBot.selfHandles — a turn naming the bot by handle is not offered",
+    );
+  });
+
+  it("carries a source never recorded through as an absence, never among the gaps", () => {
+    expect(reading.gaps).toEqual(["supervisor: the chain starts at 2026-08-10"]);
+    expect(reading.absences).toEqual([
+      "profile.json: declares no slackBot.selfHandles — a turn naming the bot by handle is not offered",
+    ]);
   });
 
   it("marks the owner's own word that a kind stopped, and names the journal lines that would not read", () => {
     const stopped = steerKindsReading({
+      absences: [],
       botHandles: OWN,
       gaps: [],
       nowIso: "2026-10-05T12:00:00.000Z",

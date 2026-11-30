@@ -10,7 +10,7 @@
  */
 
 import type { CardFeedback } from "../../lib/alignmentRules";
-import { type Bag, bags, bool, isBag, nullableNum, nullableStr, str } from "../../lib/bag";
+import { type Bag, bags, bool, isBag, nullableNum, nullableStr, str, strings } from "../../lib/bag";
 import {
   feedbackRefusal,
   type TriageRulingWire,
@@ -43,7 +43,16 @@ export interface VoiceRule {
 /** The owner's voice rules as the gate reads them, and the prose shape the composer is briefed with. */
 export interface VoiceRules {
   readonly rules: readonly VoiceRule[];
-  readonly shape: string;
+  /**
+   * Each `at-least-one` rule's words: a set of which at least one must APPEAR in a message written as the owner. A
+   * floor, never a ban, so it is kept apart from {@link VoiceRules.rules} rather than read as one.
+   */
+  readonly floors: readonly (readonly string[])[];
+  /**
+   * The response-shape prose, or `undefined` when the install configured none — the verb prints `null` for that
+   * (`src/outbound/voice/briefStore.ts`), which is a fresh home's ordinary state, never a failed read.
+   */
+  readonly shape: string | undefined;
 }
 
 /** One answer the owner gave on the Alignment page. */
@@ -106,29 +115,40 @@ export function readVoiceProfile(payload: unknown): readonly VoiceCohort[] | und
 }
 
 /**
- * Project `slack voice-rules --json`.
+ * Project `slack voice-rules --json`. A `null` shape is an install that configured none, read as `undefined`; an
+ * `at-least-one` rule carries `anyOf` and no `value` (`src/outbound/voice/exactRules.ts`), so it reads as a floor.
  *
- * @returns the rules and the shape, or `undefined` when the payload or any rule in it does not read
+ * @returns the bans, the floors and the shape, or `undefined` when the payload, its shape field or any rule in it does not read
  */
 export function readVoiceRules(payload: unknown): VoiceRules | undefined {
   if (!isBag(payload)) {
     return undefined;
   }
   const list = bags({ bag: payload, key: "rules" });
-  const shape = str({ bag: payload, key: "shape" });
-  if (list === undefined || shape === undefined) {
+  // `null` is the verb's word for an install with no shape configured; only a missing or mistyped field fails.
+  const shape = nullableStr({ bag: payload, key: "shape" });
+  if (list === undefined || shape === false) {
     return undefined;
   }
   const rules: VoiceRule[] = [];
+  const floors: (readonly string[])[] = [];
   for (const bag of list) {
     const kind = str({ bag, key: "kind" });
+    if (kind === "at-least-one") {
+      const anyOf = strings({ bag, key: "anyOf" });
+      if (anyOf === undefined || anyOf.length === 0) {
+        return undefined;
+      }
+      floors.push(anyOf);
+      continue;
+    }
     const value = str({ bag, key: "value" });
     if (kind === undefined || value === undefined) {
       return undefined;
     }
     rules.push({ kind, value });
   }
-  return { rules, shape };
+  return { floors, rules, shape };
 }
 
 /**

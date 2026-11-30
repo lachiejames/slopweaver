@@ -4,7 +4,13 @@ import { readAlignmentAnswers, readVoiceProfile, readVoiceRules } from "../../co
 import { readAutonomy } from "../../components/live/readAutonomy";
 import { alignmentStage, consoleCardPath, partitionAlignmentRows } from "../../lib/alignment";
 import { REPEAT_FLOOR, rulingCandidates, type SteeredAct } from "../../lib/alignmentRules";
-import { voiceBansOf, voiceMeasuredOf, voiceProfileOf, voiceSlackStepOf } from "../../lib/alignmentVoice";
+import {
+  voiceBansOf,
+  voiceFloorsOf,
+  voiceMeasuredOf,
+  voiceProfileOf,
+  voiceSlackStepOf,
+} from "../../lib/alignmentVoice";
 
 describe("partitionAlignmentRows", () => {
   it("moves every act to the Alignment page and keeps every other kind, check-ins included, on the Queue", () => {
@@ -390,6 +396,48 @@ describe("voice measured from the owner's sent Slack messages", () => {
       shape: "",
     })!;
     expect(voiceBansOf({ rules })).toEqual(["em-dashes", "“--”", "“delve”"]);
+  });
+
+  it("names each floor as the words of which a message must carry one, never as a ban", () => {
+    const rules = readVoiceRules({
+      rules: [
+        { kind: "word", value: "delve" },
+        { anyOf: ["maybe", "I think"], kind: "at-least-one" },
+      ],
+      shape: null,
+    })!;
+    expect(voiceBansOf({ rules })).toEqual(["“delve”"]);
+    expect(voiceFloorsOf({ rules })).toEqual(["at least one of “maybe”, “I think”"]);
+  });
+});
+
+describe("readVoiceRules", () => {
+  it("reads a home with no shape configured — the verb's `null` — as rules with no shape, never a failed read", () => {
+    const read = readVoiceRules({ enforcement: {}, paragraphSpacing: false, rules: [], shape: null })!;
+    expect(read.rules).toEqual([]);
+    expect(read.shape).toBe(undefined);
+  });
+
+  it("keeps a configured shape's prose", () => {
+    expect(readVoiceRules({ rules: [], shape: "Lead with the answer." })!.shape).toBe("Lead with the answer.");
+  });
+
+  it("refuses a payload whose shape is missing or not a string", () => {
+    expect([readVoiceRules({ rules: [] }), readVoiceRules({ rules: [], shape: 3 })]).toEqual([undefined, undefined]);
+  });
+
+  it("reads an at-least-one rule — anyOf, no value — as a floor rather than refusing the whole payload", () => {
+    const read = readVoiceRules({ rules: [{ anyOf: ["maybe"], kind: "at-least-one" }], shape: null })!;
+    expect(read.rules).toEqual([]);
+    expect(read.floors).toEqual([["maybe"]]);
+  });
+
+  it("refuses an at-least-one rule whose anyOf is empty or not a list of strings", () => {
+    expect([
+      readVoiceRules({ rules: [{ anyOf: [], kind: "at-least-one" }], shape: null }),
+      readVoiceRules({ rules: [{ anyOf: [3], kind: "at-least-one" }], shape: null }),
+      readVoiceRules({ rules: [{ kind: "at-least-one", value: "maybe" }], shape: null }),
+    ]).toEqual([undefined, undefined, undefined]);
   });
 });
 

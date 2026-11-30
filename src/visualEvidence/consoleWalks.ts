@@ -33,6 +33,48 @@ export const CONSOLE_WALKS: readonly ConsoleWalk[] = [
     summary: "the Automations page after its context is switched from Work to Slopweaver in the context switcher",
     witnesses: ['[data-context="slopweaver"]', "main"],
   },
+  {
+    initialPath: "/automations",
+    name: "automations-page",
+    region: ["main"],
+    summary: "the Automations page as it opens, every live read settled",
+    witnesses: ["main"],
+  },
+  {
+    initialPath: "/alignment",
+    name: "alignment-page",
+    region: ["main"],
+    summary: "the Alignment page as it opens, every live read settled",
+    witnesses: ["main"],
+  },
+  {
+    initialPath: "/alignment",
+    name: "alignment-page-end",
+    region: ["main"],
+    summary: "the Alignment page scrolled to its end, every live read settled",
+    witnesses: ["main"],
+  },
+  {
+    initialPath: "/automations",
+    name: "automations-page-end",
+    region: ["main"],
+    summary: "the Automations page scrolled to its end, every live read settled",
+    witnesses: ["main"],
+  },
+  {
+    initialPath: "/workstreams",
+    name: "workstreams-page",
+    region: ["main"],
+    summary: "the Workstreams page as it opens, every live read settled",
+    witnesses: ["main"],
+  },
+  {
+    initialPath: "/pull-requests",
+    name: "pull-requests-page",
+    region: ["main"],
+    summary: "the Pull requests page as it opens, every live read settled",
+    witnesses: ["main"],
+  },
 ];
 
 /**

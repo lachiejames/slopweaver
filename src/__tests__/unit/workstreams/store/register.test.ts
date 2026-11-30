@@ -12,7 +12,7 @@ const HOME = "/acme/home";
 describe("fencedWorkstreamStore", () => {
   it("passes every operation through to the store once the fence stands", async () => {
     const store = inMemoryWorkstreamStore({ nowIso: NOW });
-    const fenced = fencedWorkstreamStore({ fence: () => ok(undefined), store });
+    const fenced = fencedWorkstreamStore({ fence: () => Promise.resolve(ok(undefined)), store });
     unwrap(await fenced.put({ aggregate: acmeLocal({ id: "acme-scratch" }), expectedRevision: null, home: HOME }));
     unwrap(await fenced.put({ aggregate: acmeLocal({ id: "acme-spare" }), expectedRevision: null, home: HOME }));
     unwrap(await fenced.putMeta({ document: ACME_META, expectedRevision: null, home: HOME }));
@@ -24,7 +24,7 @@ describe("fencedWorkstreamStore", () => {
   it("answers every operation with the fence's refusal and leaves the store untouched", async () => {
     const store = inMemoryWorkstreamStore({ nowIso: NOW });
     const refusal = WorkstreamStoreErrors.tombstoneNotDurable({ path: "/acme/home/workstreams", reason: "EROFS" });
-    const fenced = fencedWorkstreamStore({ fence: () => err(refusal), store });
+    const fenced = fencedWorkstreamStore({ fence: () => Promise.resolve(err(refusal)), store });
     const answers = [
       await fenced.put({ aggregate: acmeLocal({ id: "acme-scratch" }), expectedRevision: null, home: HOME }),
       await fenced.putMeta({ document: ACME_META, expectedRevision: null, home: HOME }),

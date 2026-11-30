@@ -223,6 +223,19 @@ function Drawn({
         {/* A source or verdict line that did not read leaves the counts short: a mark naming each, never a line. */}
         {unreadFacts.length > 0 && <StaleMark facts={unreadFacts} />}
       </p>
+      {/* A source never recorded (a fresh home's) is not a read that failed: said behind a press, never warned on. */}
+      {steers.absences.length > 0 && (
+        <details className="mt-[0.3rem] text-[0.75rem] text-muted-foreground" data-testid="slack-steer-absences">
+          <summary className="cursor-pointer">
+            {String(steers.absences.length)} {steers.absences.length === 1 ? "source" : "sources"} not recorded yet
+          </summary>
+          <ul className="my-[0.3rem] pl-[1.1rem]">
+            {steers.absences.map((absence) => (
+              <li key={absence}>{absence}</li>
+            ))}
+          </ul>
+        </details>
+      )}
     </>
   );
 }

@@ -2,7 +2,7 @@
  * `slopweaver profile steers` — which kind of correction each turn from the owner names about the Slack drafts written as
  * them, the turns nobody has read for it yet, and the one write that journals a read.
  *
- * The shell is here; what a verdict is, what a candidate is and how a reading folds is `src/profile/steerKinds.ts`.
+ * The shell is here; what a verdict is, what a candidate is and how the journal folds is `src/profile/steerKinds.ts`, and the reading it folds into is `src/profile/steerKindsReading.ts`.
  * Their turns come from `profile words`' own gather, so the two verbs can never disagree about what they said.
  */
 import { join } from "node:path";
@@ -10,15 +10,16 @@ import { join } from "node:path";
 import { resolveRawWords } from "../../../handover/hisWordsResolve.js";
 import { logger } from "../../../lib/logger.js";
 import { safeJsonStringify } from "../../../lib/safeJson.js";
+import type { OwnerWordsGap } from "../../../profile/ownerWords.js";
 import {
   foldSteerVerdicts,
   quoteIsVerbatim,
   type SteerCandidate,
   type SteerVerdict,
-  steerKindsReading,
   unreadSteerCandidates,
 } from "../../../profile/steerKinds.js";
 import { steerKindsLines } from "../../../profile/steerKindsLines.js";
+import { steerKindsReading } from "../../../profile/steerKindsReading.js";
 import { type SteerMeasurementPort, steerMeasurementPort } from "../../../profile/steerMeasurementPort.js";
 import { readProfile } from "../../../profileStore.js";
 import { claudeHomeDir } from "../../../supervisor/chairRead.js";
@@ -166,14 +167,18 @@ export async function profileSteers({
   const gathered = gatherOwnerWords({ claudeHome, home, sinceIso, untilIso });
   const utterances = gathered.utterances.filter((one) => one.atIso >= sinceIso && one.atIso < untilIso);
   const bot = botHandlesOf({ home });
-  const gaps = [...gathered.gaps.map((gap) => `${gap.source}: ${gap.why}`), ...bot.gaps];
+  // A source that would not read and one never recorded are told apart here, once: the Alignment page warns on the
+  // first and only says the second, because a fresh home holds no supervisor chain and no bot handles by design.
+  const said = (gap: OwnerWordsGap): string => `${gap.source}: ${gap.why}`;
+  const gaps = [...gathered.gaps.filter((gap) => gap.absent !== true).map(said), ...bot.gaps];
+  const absences = [...gathered.gaps.filter((gap) => gap.absent === true).map(said), ...bot.absences];
   const botHandles = bot.handles;
   if (args.mode === "unread") {
     const unread = unreadSteerCandidates({ botHandles, read: foldSteerVerdicts({ verdicts }).read, utterances });
-    printUnread({ args, gaps, out, sinceIso, unread });
+    printUnread({ args, gaps: [...gaps, ...absences], out, sinceIso, unread });
     return EXIT_OK;
   }
-  const reading = steerKindsReading({ botHandles, gaps, nowIso, sinceIso, unparsed, utterances, verdicts });
+  const reading = steerKindsReading({ absences, botHandles, gaps, nowIso, sinceIso, unparsed, utterances, verdicts });
   if (args.json) {
     out(safeJsonStringify({ label: "profile steers", value: reading }));
   } else {
@@ -186,17 +191,22 @@ export async function profileSteers({
 
 /**
  * The bot's own Slack handles, as this home's `profile.json` records them, so a turn naming the bot by handle is
- * offered for reading. Offering none is always said among the gaps — a profile that would not read, or one
- * declaring no `slackBot.selfHandles` — because the role word `the bot` alone then places a turn, and a reading
- * that quietly misses turns naming the bot by handle would read as complete.
+ * offered for reading. Offering none is always said — because the role word `the bot` alone then places a turn, and a
+ * reading that quietly misses turns naming the bot by handle would read as complete — as a gap when the profile
+ * would not read, and as an absence when it reads and declares no `slackBot.selfHandles`, which a fresh home does.
  *
  * @param home the Slopweaver home
- * @returns the handles, and the gap left when there are none
+ * @returns the handles, and the gap or absence left when there are none
  */
-function botHandlesOf({ home }: { home: string }): { handles: readonly string[]; gaps: readonly string[] } {
+function botHandlesOf({ home }: { home: string }): {
+  handles: readonly string[];
+  gaps: readonly string[];
+  absences: readonly string[];
+} {
   const profile = readProfile({ home });
   if (profile.isErr()) {
     return {
+      absences: [],
       gaps: [`profile.json: ${profile.error.message} — a turn naming the bot by handle is not offered`],
       handles: [],
     };
@@ -204,11 +214,12 @@ function botHandlesOf({ home }: { home: string }): { handles: readonly string[];
   const handles = profile.value?.slackBot?.selfHandles;
   if (handles === undefined || handles.length === 0) {
     return {
-      gaps: ["profile.json: declares no slackBot.selfHandles — a turn naming the bot by handle is not offered"],
+      absences: ["profile.json: declares no slackBot.selfHandles — a turn naming the bot by handle is not offered"],
+      gaps: [],
       handles: [],
     };
   }
-  return { gaps: [], handles };
+  return { absences: [], gaps: [], handles };
 }
 
 /**

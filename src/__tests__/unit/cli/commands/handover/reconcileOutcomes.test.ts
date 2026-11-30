@@ -49,7 +49,7 @@ describe("outcomeRegister", () => {
     const populated = inMemoryWorkstreamStore({ nowIso: NOW });
     unwrap(await populated.put({ aggregate: acmeOutcome(), expectedRevision: null, home }));
     const outage = WorkstreamStoreErrors.unavailable({ doing: "read the workstreams", reason: "connection refused" });
-    const refusing = fencedWorkstreamStore({ fence: () => err(outage), store: populated });
+    const refusing = fencedWorkstreamStore({ fence: () => Promise.resolve(err(outage)), store: populated });
 
     expect(await outcomeRegister({ home, store: empty })).toEqual({ workstreams: null });
     const held = unwrap(await populated.read({ home })).workstreams;

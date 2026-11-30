@@ -234,6 +234,7 @@ describe("utterancesFromConsoleTurns", () => {
 describe("utterancesFromSupervisorTurns", () => {
   it("leaves out the console's relay and wake lines and an accepted suggestion, and marks a turn whose tail was cut", () => {
     const read = utterancesFromSupervisorTurns({
+      absences: [],
       problems: [],
       turns: [
         chairTurn({ text: "why is staging red", turnUuid: "a0000006-0000-4000-8000-000000000007" }),
@@ -253,7 +254,11 @@ describe("utterancesFromSupervisorTurns", () => {
 
   it("turns a spliced turn and every chain problem into gaps", () => {
     const spliced = chairTurn({ spliced: true, text: "a b", turnUuid: "55555555-5555-4555-8555-555555555555" });
-    const read = utterancesFromSupervisorTurns({ problems: ["chair X would not read: gone"], turns: [spliced] });
+    const read = utterancesFromSupervisorTurns({
+      absences: [],
+      problems: ["chair X would not read: gone"],
+      turns: [spliced],
+    });
 
     expect(read.utterances).toEqual([]);
     expect(read.gaps).toEqual([
@@ -262,6 +267,21 @@ describe("utterancesFromSupervisorTurns", () => {
         source: "supervisor",
         why: `1 turn(s) had a wrapper cut from between the owner's words, so none quotes verbatim (first: ${spliced.pointer})`,
       },
+    ]);
+  });
+
+  it("marks a chain never recorded as an absence, and a chain that would not read as a plain gap", () => {
+    const never =
+      "no supervisor chain is recorded, so no supervisor turn was read — `slopweaver supervisor chain --rescan`";
+    const read = utterancesFromSupervisorTurns({
+      absences: [never],
+      problems: ["the supervisor pin record at /acme/pin.json would not read", never],
+      turns: [],
+    });
+
+    expect(read.gaps).toEqual([
+      { source: "supervisor", why: "the supervisor pin record at /acme/pin.json would not read" },
+      { absent: true, source: "supervisor", why: never },
     ]);
   });
 });

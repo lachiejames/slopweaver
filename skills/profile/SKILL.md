@@ -67,7 +67,9 @@ The quote is the words about that kind, verbatim from the turn — the verb refu
 taken back with `--kind <k> --withdraw`; every read is a `steer_measurement` row in the store, which refuses any
 change or removal, and an old `judgement/steer-kinds.jsonl` is imported once and refused if it changes after. A turn is
 offered for reading only when it holds a kind's cue beside a word placing it on Slack, and the reading prints that
-limit with every answer. Judge the turns the owner spoke while the chart was being designed as `--nothing` unless they
+limit with every answer. A source that would not read is a `gaps` entry (`not read:`), which the page warns on. A source
+never recorded, such as a home with no supervisor chain or a profile declaring no `slackBot.selfHandles`, is an
+`absences` entry (`not recorded:`): it is said, never warned on. Judge the turns the owner spoke while the chart was being designed as `--nothing` unless they
 correct a draft or say a problem stopped.
 
 A row registered with no anchor is tied to the turn it came from with

@@ -46,6 +46,16 @@ describe("the console reads what profile steers --json prints over a real store"
     });
   });
 
+  it("reads a fresh home's missing chain and bot handles as absences, with no gap to warn on", () => {
+    expect([reading!.gaps, reading!.absences]).toEqual([
+      [],
+      [
+        "supervisor: no supervisor chain is recorded, so no supervisor turn was read — `slopweaver supervisor chain --rescan`",
+        "profile.json: declares no slackBot.selfHandles — a turn naming the bot by handle is not offered",
+      ],
+    ]);
+  });
+
   it("draws every kind, the empty ones as trails with no points", () => {
     expect(reading!.kinds.map((trail) => [trail.kind, trail.points.length])).toEqual([
       ["em-dashes", 1],

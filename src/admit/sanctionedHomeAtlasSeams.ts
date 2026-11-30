@@ -316,6 +316,10 @@ export const HOME_ATLAS_SEAMS = {
   // picture and observation file inside it, the directory the verb names through the capture-dir variable and
   // removes afterwards. It reaches no provider.
   "src/__tests__/e2e/capture/consoleWalks.capture.ts": "local-state",
+  // What a walk seeds into its worker's throwaway home before it opens its page: the checkout's own `bin/slopweaver`
+  // with an explicit `--home`, and one scratch document under the per-file temp root, removed once recorded.
+  "src/__tests__/e2e/fixtures/consoleWalkSeeds.ts": "local-state",
+  "src/__tests__/e2e/fixtures/consoleWalkLandingSeed.ts": "local-state",
   // The console browser lane's runner (`yarn test:e2e`): spawns the checkout's own CLI build, console build and
   // Playwright, a `git fetch` of the event's base commit from the checkout's own `origin` (as `ci.yml`'s coverage
   // floor does) and a `git diff`, and appends one line to CI's job summary file. It reaches no provider.

@@ -33,7 +33,8 @@ you is learnt from the Slack messages you sent. With Slack not connected it offe
 connected it shows how long your messages run, everything you send and your DMs apart, as `slopweaver profile voice
 --json` measured them, with when and over how many messages. Each Slack refresh measures them from the messages you
 typed (`slopweaver profile voice measure` by hand); until the first one has, it says so rather than guessing. The bans
-you set (`slopweaver slack voice-rules --json`) fold below it: stated by you, not learnt.
+you set, and any floor (words of which a message must carry one), fold below it from `slopweaver slack voice-rules
+--json`: stated by you, not learnt.
 
 The page also names your past Claude sessions (`slopweaver transcripts`) as a source the fleet reads as evidence.
 

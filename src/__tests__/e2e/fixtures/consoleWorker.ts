@@ -159,7 +159,9 @@ async function untilReady({
   child: ChildProcess;
   output: () => string;
 }): Promise<"ready" | "port-taken"> {
-  const deadline = Date.now() + READY_CAP_MS;
+  const startedMs = Date.now();
+  const deadline = startedMs + READY_CAP_MS;
+  const answers: string[] = [];
   while (Date.now() < deadline) {
     if (child.exitCode !== null) {
       if (output().includes(PORT_TAKEN)) {
@@ -169,16 +171,23 @@ async function untilReady({
     }
     // The page's body is the same fixture in every worker; its PATH is not. Another worker's console has no page
     // under this slug and answers 404, so a 200 here comes from a server reading this worker's home.
-    const ours = await fetch(`${origin}${page.framePath}`).then(
-      (response) => response.ok,
-      () => false,
+    const askedMs = Date.now();
+    const answer = await fetch(`${origin}${page.framePath}`).then(
+      async (response) => ({
+        ok: response.ok,
+        said: `${String(response.status)} ${(await response.text()).slice(0, 400)}`,
+      }),
+      (error: unknown) => ({ ok: false, said: `no answer: ${String(error)}` }),
     );
-    if (ours) {
+    if (answer.ok) {
       return "ready";
     }
+    answers.push(`+${String(askedMs - startedMs)}ms (${String(Date.now() - askedMs)}ms) ${answer.said}`);
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
-  throw new Error(`next start did not serve ${page.framePath} within ${String(READY_CAP_MS)}ms:\n${output()}`);
+  throw new Error(
+    `next start did not serve ${page.framePath} within ${String(READY_CAP_MS)}ms:\n${output()}\nwhat it answered:\n${answers.slice(-8).join("\n")}`,
+  );
 }
 
 /**

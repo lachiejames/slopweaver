@@ -22,7 +22,9 @@ import { productionWorkstreamStoreSeams } from "./rows.js";
 import type { WorkstreamRegisterSnapshot } from "./types.js";
 
 /** What stands before every operation: the tombstone, made durable, or the refusal that keeps the store shut. */
-export type WorkstreamRegisterFence = (request: { readonly home: string }) => Result<void, WorkstreamStoreError>;
+export type WorkstreamRegisterFence = (request: {
+  readonly home: string;
+}) => Promise<Result<void, WorkstreamStoreError>>;
 
 /**
  * A store whose every operation passes the fence first, and opens nothing when the fence refuses.
@@ -50,7 +52,7 @@ export function fencedWorkstreamStore({
     home: string;
     run: () => Promise<Result<Answer, WorkstreamStoreError>>;
   }): Promise<Result<Answer, WorkstreamStoreError>> => {
-    const fenced = fence({ home });
+    const fenced = await fence({ home });
     if (fenced.isErr()) {
       return err(fenced.error);
     }

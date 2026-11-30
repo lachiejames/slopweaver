@@ -167,7 +167,10 @@ describe("workstreams list", () => {
 
   it("refuses, never answers empty, when the store will not answer", async () => {
     const outage = WorkstreamStoreErrors.unavailable({ doing: "read the workstreams", reason: "connection refused" });
-    const store = fencedWorkstreamStore({ fence: () => err(outage), store: inMemoryWorkstreamStore({ nowIso: NOW }) });
+    const store = fencedWorkstreamStore({
+      fence: () => Promise.resolve(err(outage)),
+      store: inMemoryWorkstreamStore({ nowIso: NOW }),
+    });
     const run = await list({ rest: ["--home", scratch()], store });
     expect(run.exit).toBe(EXIT_ERROR);
     expect(run.diagnostics).toEqual([

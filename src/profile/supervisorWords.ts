@@ -207,30 +207,43 @@ function pinLink({ home }: { home: string }): {
 }
 
 /**
- * What the placed chain could not see of the window: nothing at all, or everything before its first link.
+ * What the placed chain could not see of the window: nothing at all, or everything before its first link. No link at
+ * all, with nothing about the journal or the pin in doubt, is a home where no supervisor was ever recorded — an
+ * ABSENCE, which a fresh home holds by design — never a source that failed to read; with either in doubt, the missing
+ * links may be the doubt's own work, so it stays a problem.
  *
  * @param links every link placed, in any order
  * @param sinceIso the window's floor, inclusive
- * @returns one sentence, or none when the chain reaches the floor
+ * @param inDoubt whether the journal or the pin would not read whole
+ * @returns at most one sentence, as a problem or an absence; none when the chain reaches the floor
  */
-function coverageProblems({
+function coverageOf({
   links,
   sinceIso,
+  inDoubt,
 }: {
   links: readonly SupervisorLink[];
   sinceIso: string;
-}): readonly string[] {
+  inDoubt: boolean;
+}): { readonly problems: readonly string[]; readonly absences: readonly string[] } {
   const oldestFirst = links.toSorted((a, b) => Date.parse(a.pinnedAtIso) - Date.parse(b.pinnedAtIso));
   if (chainReachesSince({ links: oldestFirst, sinceIso })) {
-    return [];
+    return { absences: [], problems: [] };
   }
   const earliest = oldestFirst[0];
   if (earliest === undefined) {
-    return [`no supervisor chain is recorded, so no supervisor turn was read — \`${CHAIN_RESCAN_COMMAND}\``];
+    const sentence = `no supervisor chain is recorded, so no supervisor turn was read — \`${CHAIN_RESCAN_COMMAND}\``;
+    if (inDoubt) {
+      return { absences: [], problems: [sentence] };
+    }
+    return { absences: [sentence], problems: [] };
   }
-  return [
-    `the supervisor chain starts at ${earliest.pinnedAtIso}, so no supervisor turn before it was read — \`${CHAIN_RESCAN_COMMAND}\``,
-  ];
+  return {
+    absences: [],
+    problems: [
+      `the supervisor chain starts at ${earliest.pinnedAtIso}, so no supervisor turn before it was read — \`${CHAIN_RESCAN_COMMAND}\``,
+    ],
+  };
 }
 
 /** Every chair tenure the chain can vouch for, the links it placed, and every reason it could vouch for less. */
@@ -338,7 +351,9 @@ export function outsideChairReason({
  * @param claudeHome the directory holding Claude Code's `projects`
  * @param sinceIso the window's floor, inclusive
  * @param untilIso the window's ceiling, exclusive
- * @returns the turns, unordered, and one sentence per thing not read
+ * @returns the turns, unordered, and one sentence per thing not read; `absences` repeats the ones that are a thing
+ *   never recorded (a home no supervisor ever ran in) rather than a read that failed, so a reader that draws only
+ *   failures can leave them out
  */
 export function readSupervisorWords({
   home,
@@ -350,9 +365,14 @@ export function readSupervisorWords({
   claudeHome: string;
   sinceIso: string;
   untilIso: string;
-}): { readonly turns: readonly OwnerTurn[]; readonly problems: readonly string[] } {
+}): {
+  readonly turns: readonly OwnerTurn[];
+  readonly problems: readonly string[];
+  readonly absences: readonly string[];
+} {
   const placed = placedTenures({ home });
-  const problems = [...placed.problems, ...coverageProblems({ links: placed.links, sinceIso })];
+  const coverage = coverageOf({ inDoubt: placed.problems.length > 0, links: placed.links, sinceIso });
+  const problems = [...placed.problems, ...coverage.problems, ...coverage.absences];
   const { tenures } = placed;
   const projectsDir = join(claudeHome, "projects");
   const turns = tenureReads({ sinceIso, tenures, untilIso }).flatMap((read) => {
@@ -390,5 +410,5 @@ export function readSupervisorWords({
     }
     return walked.value.turns.filter((turn) => insideTenures({ tenures: read.tenures, timestamp: turn.timestamp }));
   });
-  return { problems, turns };
+  return { absences: coverage.absences, problems, turns };
 }

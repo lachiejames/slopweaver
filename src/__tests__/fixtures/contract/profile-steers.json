@@ -1,8 +1,9 @@
 {
-  "gaps": [
+  "absences": [
     "supervisor: no supervisor chain is recorded, so no supervisor turn was read — `slopweaver supervisor chain --rescan`",
     "profile.json: declares no slackBot.selfHandles — a turn naming the bot by handle is not offered"
   ],
+  "gaps": [],
   "kinds": [
     {
       "kind": "em-dashes",

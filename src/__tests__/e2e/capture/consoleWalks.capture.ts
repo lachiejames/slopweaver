@@ -21,6 +21,9 @@ import {
   type ConsoleObservation,
 } from "../../../visualEvidence/consoleShot.js";
 import { CONSOLE_WALKS, type ConsoleWalk } from "../../../visualEvidence/consoleWalks.js";
+import { RUN_STORE_URL_ENV } from "../fixtures/consoleSeed.js";
+import { seedPullRequestsWalk } from "../fixtures/consoleWalkLandingSeed.js";
+import { seedAutomationsWalk, type WalkSeedTarget } from "../fixtures/consoleWalkSeeds.js";
 import { expect, LIVE_READ_TIMEOUT_MS, test } from "../fixtures/test.js";
 
 /**
@@ -30,12 +33,42 @@ import { expect, LIVE_READ_TIMEOUT_MS, test } from "../fixtures/test.js";
  */
 const STILL_READING = 'main [aria-busy="true"]';
 
+/**
+ * Wait for every live read to settle, then scroll the page to its end, so a walk photographs what sits below the fold.
+ *
+ * @param page the page
+ */
+async function scrollToEnd({ page }: { page: Page }): Promise<void> {
+  await expect(page.locator(STILL_READING)).toHaveCount(0, { timeout: LIVE_READ_TIMEOUT_MS });
+  await page.locator("main").evaluate((main) => {
+    main.scrollTop = main.scrollHeight;
+    window.scrollTo(0, document.body.scrollHeight);
+  });
+}
+
 /** The clicks each walk makes after opening its path, keyed by the walk's registered name. */
 const STEPS: Readonly<Record<string, ({ page }: { page: Page }) => Promise<void>>> = {
   "automations-context": async ({ page }) => {
     await page.locator("[data-context]").locator('button[aria-haspopup="menu"]').click();
     await page.locator('ul[aria-label="context"] button', { hasText: "Slopweaver" }).click();
   },
+  // The four pages as they open: no click, the shutter waits on every live read settling.
+  "alignment-page": async () => {},
+  "alignment-page-end": async ({ page }) => scrollToEnd({ page }),
+  "automations-page": async () => {},
+  "automations-page-end": async ({ page }) => scrollToEnd({ page }),
+  "pull-requests-page": async () => {},
+  "workstreams-page": async () => {},
+};
+
+/**
+ * What a walk lays into its worker's home before it opens its path (`../fixtures/consoleWalkSeeds.ts`), so its page
+ * draws cards in every state rather than its empty one. A walk with no entry opens on the shared seed alone.
+ */
+const SEEDS: Readonly<Record<string, ({ target }: { target: WalkSeedTarget }) => void>> = {
+  "automations-page": seedAutomationsWalk,
+  "automations-page-end": seedAutomationsWalk,
+  "pull-requests-page": seedPullRequestsWalk,
 };
 
 /**
@@ -91,12 +124,21 @@ test.describe.configure({ mode: "serial" });
 test("every registered walk has steps here, and every step a registered walk", () => {
   expect(CONSOLE_WALKS.length).toBeGreaterThan(0);
   expect(Object.keys(STEPS).toSorted()).toEqual(CONSOLE_WALKS.map((walk) => walk.name).toSorted());
+  expect(Object.keys(SEEDS).filter((name) => !Object.hasOwn(STEPS, name))).toEqual([]);
 });
 
 for (const walk of CONSOLE_WALKS) {
-  test(`walk:${walk.name}`, async ({ page }) => {
+  test(`walk:${walk.name}`, async ({ page, console }) => {
     const directory = captureDirectory();
     mkdirSync(directory, { recursive: true });
+    const seed = SEEDS[walk.name];
+    if (seed !== undefined) {
+      const storeUrl = process.env[RUN_STORE_URL_ENV];
+      if (storeUrl === undefined || storeUrl === "") {
+        throw new Error(`${RUN_STORE_URL_ENV} is unset: global setup did not start the run's store`);
+      }
+      seed({ target: { home: console.home, storeUrl } });
+    }
     await page.goto(walk.initialPath);
     await STEPS[walk.name]!({ page });
     for (const witness of walk.witnesses) {
