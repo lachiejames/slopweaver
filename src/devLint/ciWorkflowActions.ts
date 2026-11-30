@@ -24,7 +24,28 @@ const WORKFLOW_ACTIONS: ReadonlySet<string> = new Set([
   "actions/setup-node",
   "actions/upload-artifact",
   "actions/download-artifact",
+  "github/codeql-action/init",
+  "github/codeql-action/analyze",
 ]);
+
+/**
+ * Whether a `github/codeql-action/init` step turns off every cache CodeQL could write: its dependency cache, its
+ * TRAP cache, and its overlay-base database cache, which an explicit `CODEQL_OVERLAY_DATABASE_MODE` disables.
+ *
+ * @param step the step map carrying the `uses`
+ * @returns true only when all three are off
+ */
+function codeqlInitWritesNoCache({ step }: { step: Record<string, unknown> }): boolean {
+  const inputs = step["with"];
+  const env = step["env"];
+  if (!isRecord(inputs) || !isRecord(env)) {
+    return false;
+  }
+  const inputsOff = inputs["dependency-caching"] === "none" && inputs["trap-caching"] === false;
+  const mode = env["CODEQL_OVERLAY_DATABASE_MODE"];
+  const modeExplicit = mode === "overlay" || mode === "overlay-base" || mode === "none";
+  return inputsOff && modeExplicit;
+}
 
 /** The one `with` every `actions/setup-node` step carries, with no `cache` input. */
 const SETUP_NODE_WITH = { "node-version-file": ".nvmrc" };
@@ -106,6 +127,13 @@ export function workflowActionFindings({
         return [
           {
             line: `\`${path}\` runs \`actions/setup-node\` with inputs other than exactly ${JSON.stringify(SETUP_NODE_WITH)}, and its \`cache\` input writes a cache of its own`,
+          },
+        ];
+      }
+      if (action === "github/codeql-action/init" && !codeqlInitWritesNoCache({ step })) {
+        return [
+          {
+            line: `\`${path}\` runs \`github/codeql-action/init\` without \`dependency-caching: none\`, \`trap-caching: false\` and a step \`CODEQL_OVERLAY_DATABASE_MODE\`, so CodeQL could write the Actions cache`,
           },
         ];
       }

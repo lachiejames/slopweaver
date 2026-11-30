@@ -1,0 +1,201 @@
+# A throwaway measurement, never merged: does CodeQL's incremental (overlay) mode shorten this repository's
+# JavaScript/TypeScript scan? Each matrix row runs in ONE job on one runner, so nothing is written to the Actions
+# cache: it builds an overlay-base database at a base commit, checks out the head and times an overlay analysis
+# against that same database, then times a full analysis of the same head as the control. Nothing is uploaded —
+# every analyze step carries `upload: never` and `upload-database: false`, so default setup is untouched.
+#
+# Diff-informed queries are off in every arm, because the event's diff is this pull request's, not the fixture's;
+# the number isolates overlay mode, not default setup's overlay-plus-diff-informed combination.
+name: codeql-overlay-trial
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  actions: read
+  contents: read
+  security-events: read
+
+jobs:
+  codeql-overlay-trial:
+    runs-on: ${{ fromJSON(github.event.repository.owner.type == 'Organization' && '{"group":"default"}' || github.event.repository.owner.type == 'User' && '"ubuntu-latest"' || '') }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        # `back` picks one merged change on main, counted back from this pull request's base: its head is
+        # `base~back` and its base is that commit's parent. Empty means this pull request's own change.
+        include:
+          - fixture: this-pr
+            back: ""
+          - fixture: main-back-0
+            back: "0"
+          - fixture: main-back-1
+            back: "1"
+          - fixture: main-back-3
+            back: "3"
+    env:
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: "false"
+      CODEQL_ACTION_OVERLAY_ANALYSIS_STATUS_SAVE: "false"
+      TRIAL_DIR: ${{ runner.temp }}/codeql-overlay-trial/${{ matrix.fixture }}
+      CODEQL_BUNDLE: https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.5/codeql-bundle-linux64.tar.gz
+    steps:
+      - name: Refuse a pull request that is not a draft onto main
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          test "${{ github.event.pull_request.draft }}" = "true"
+          test "$BASE_REF" = "main"
+
+      - name: Runner facts
+        run: |
+          nproc
+          free -m
+          df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE"
+
+      - name: Check out main's recent history
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 10
+
+      - name: Pick the fixture's commits
+        id: pick
+        env:
+          BACK: ${{ matrix.back }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -z "$BACK" ]; then
+            base="$PR_BASE"
+            head="$PR_HEAD"
+          else
+            head=$(git rev-parse "HEAD~$BACK")
+            base=$(git rev-parse "HEAD~$((BACK + 1))")
+            git diff --shortstat "$base" "$head"
+            git log -1 --format=%s "$head"
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the base
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.pick.outputs.base }}
+          fetch-depth: 1
+
+      - name: Assert the base commit
+        run: test "$(git rev-parse HEAD)" = "${{ steps.pick.outputs.base }}"
+
+      - name: Mark base start
+        run: echo "T_BASE_START=$(date +%s%3N)" >> "$GITHUB_ENV"
+
+      - name: Init overlay-base
+        id: init-base
+        uses: github/codeql-action/init@v4.39.5
+        env:
+          CODEQL_OVERLAY_DATABASE_MODE: overlay-base
+        with:
+          languages: javascript-typescript
+          build-mode: none
+          db-location: ${{ env.TRIAL_DIR }}/overlay-db
+          tools: ${{ env.CODEQL_BUNDLE }}
+          dependency-caching: none
+          trap-caching: false
+
+      - name: Analyze overlay-base
+        uses: github/codeql-action/analyze@v4.39.5
+        env:
+          CODEQL_OVERLAY_DATABASE_MODE: overlay-base
+        with:
+          output: ${{ env.TRIAL_DIR }}/results/base
+          upload: never
+          upload-database: false
+
+      - name: Mark base end and check the base database
+        run: |
+          echo "T_BASE_END=$(date +%s%3N)" >> "$GITHUB_ENV"
+          test "${{ steps.init-base.outputs.codeql-version }}" = "2.27.5"
+          test -s "$TRIAL_DIR/overlay-db/base-database-oids.json"
+          du -sh "$TRIAL_DIR/overlay-db"
+          df -h "$RUNNER_TEMP"
+
+      - name: Check out the head
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.pick.outputs.head }}
+          fetch-depth: 1
+
+      - name: Assert the head commit
+        run: test "$(git rev-parse HEAD)" = "${{ steps.pick.outputs.head }}"
+
+      - name: Mark overlay start
+        run: echo "T_OVERLAY_START=$(date +%s%3N)" >> "$GITHUB_ENV"
+
+      - name: Init overlay
+        id: init-overlay
+        uses: github/codeql-action/init@v4.39.5
+        env:
+          CODEQL_OVERLAY_DATABASE_MODE: overlay
+        with:
+          languages: javascript-typescript
+          build-mode: none
+          db-location: ${{ env.TRIAL_DIR }}/overlay-db
+          tools: ${{ env.CODEQL_BUNDLE }}
+          dependency-caching: none
+          trap-caching: false
+
+      - name: Analyze overlay
+        uses: github/codeql-action/analyze@v4.39.5
+        env:
+          CODEQL_OVERLAY_DATABASE_MODE: overlay
+        with:
+          output: ${{ env.TRIAL_DIR }}/results/overlay
+          upload: never
+          upload-database: false
+
+      - name: Mark overlay end
+        run: |
+          echo "T_OVERLAY_END=$(date +%s%3N)" >> "$GITHUB_ENV"
+          test "${{ steps.init-overlay.outputs.codeql-version }}" = "2.27.5"
+
+      - name: Mark full start
+        run: echo "T_FULL_START=$(date +%s%3N)" >> "$GITHUB_ENV"
+
+      - name: Init full control
+        id: init-full
+        uses: github/codeql-action/init@v4.39.5
+        env:
+          CODEQL_OVERLAY_DATABASE_MODE: none
+        with:
+          languages: javascript-typescript
+          build-mode: none
+          db-location: ${{ env.TRIAL_DIR }}/full-db
+          tools: ${{ env.CODEQL_BUNDLE }}
+          dependency-caching: none
+          trap-caching: false
+
+      - name: Analyze full control
+        uses: github/codeql-action/analyze@v4.39.5
+        env:
+          CODEQL_OVERLAY_DATABASE_MODE: none
+        with:
+          output: ${{ env.TRIAL_DIR }}/results/full
+          upload: never
+          upload-database: false
+
+      - name: Mark full end and summarise
+        run: |
+          T_FULL_END=$(date +%s%3N)
+          test "${{ steps.init-full.outputs.codeql-version }}" = "2.27.5"
+          base_s=$(( (T_BASE_END - T_BASE_START) / 1000 ))
+          overlay_s=$(( (T_OVERLAY_END - T_OVERLAY_START) / 1000 ))
+          full_s=$(( (T_FULL_END - T_FULL_START) / 1000 ))
+          echo "TRIAL fixture=${{ matrix.fixture }} base=${{ steps.pick.outputs.base }} head=${{ steps.pick.outputs.head }} base_s=$base_s overlay_s=$overlay_s full_s=$full_s"
+          {
+            echo "| fixture | base | head | base build s | overlay s | full control s |"
+            echo "| --- | --- | --- | --- | --- | --- |"
+            echo "| ${{ matrix.fixture }} | ${{ steps.pick.outputs.base }} | ${{ steps.pick.outputs.head }} | $base_s | $overlay_s | $full_s |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          df -h "$RUNNER_TEMP"
