@@ -46,8 +46,11 @@ found none); `codex-plugin` is the export Codex's marketplace entry points at.
    does not claim to.
 5. A recheck and an act are still two calls, so each act renames first and checks the device and inode of the
    object it actually moved: a removal renames into a fresh sibling directory, a Trash move into the Trash. A
-   different object is renamed back and refused as `PLAN_CHANGED`; a rename back that itself fails is
-   `APPLY_FAILED`, naming where the object now sits.
+   different object is renamed back and refused as `PLAN_CHANGED`. Every rename back looks at the old name
+   first: when something already stands there, or the look or the rename fails, the object stays where it was
+   moved and `APPLY_FAILED` names where, so a second writer's file at the old name is never replaced. The look
+   and the rename are two calls, so an object made in the instant between them can still be replaced when the
+   rename accepts it: an empty directory for a moved directory, a file or link for anything else.
 6. Identity proves the same directory moved, never that its contents stayed the same, so a removal runs its
    guard on the moved tree before deleting it. The pre-setup copy's guard runs both git checks again there: a
    `.git` made inside it after the recheck, or a repository made around it, is refused as

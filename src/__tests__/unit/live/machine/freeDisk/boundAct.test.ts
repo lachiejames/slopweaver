@@ -23,6 +23,7 @@ import {
   type HeldTreeCheck,
   moveBoundToTrash,
   removeBoundTree,
+  restoreMoved,
 } from "../../../../../live/machine/freeDisk/boundAct.js";
 import { FreeDiskErrors } from "../../../../../live/machine/freeDisk/errors.js";
 import type { PathIdentity } from "../../../../../live/machine/freeDisk/types.js";
@@ -145,7 +146,61 @@ describe("moveBoundToTrash", () => {
 
     const refused = unwrapErr(moveBoundToTrash({ destination, identity: other.identity, source: source.path }));
 
-    expect(refused.code).toBe("PLAN_CHANGED");
+    expect([refused.code, refused.message]).toEqual([
+      "PLAN_CHANGED",
+      `${source.path} changed since the plan read it (a different object took its name before the act); nothing further was touched`,
+    ]);
     expect([existsSync(join(source.path, "f.bin")), existsSync(destination)]).toEqual([true, false]);
+  });
+});
+
+describe("restoreMoved", () => {
+  it("leaves a second writer's file at the old name untouched, and names where the moved object stays", () => {
+    const movedPath = join(root, "moved");
+    const oldPath = join(root, "old");
+    writeFileSync(movedPath, "moved object");
+    writeFileSync(oldPath, "second writer");
+    const failure = FreeDiskErrors.planChanged({
+      path: oldPath,
+      what: "a different object took its name before the act",
+    });
+
+    const stayed = unwrapErr(restoreMoved({ failure, movedPath, oldPath }));
+
+    expect([stayed.code, stayed.message]).toEqual([
+      "APPLY_FAILED",
+      `could not act on ${movedPath}: ${oldPath} changed since the plan read it (a different object took its name before the act); nothing further was touched; it stays at ${movedPath}, since something already stands at ${oldPath}`,
+    ]);
+    expect([readFileSync(oldPath, "utf8"), readFileSync(movedPath, "utf8")]).toEqual(["second writer", "moved object"]);
+  });
+
+  it("leaves an empty directory at the old name in place rather than renaming a directory over it", () => {
+    const movedPath = join(root, "moved");
+    const oldPath = join(root, "old");
+    mkdirSync(movedPath);
+    writeFileSync(join(movedPath, "f.bin"), "x");
+    mkdirSync(oldPath);
+    const failure = FreeDiskErrors.planChanged({
+      path: oldPath,
+      what: "a different object took its name before the act",
+    });
+
+    const stayed = unwrapErr(restoreMoved({ failure, movedPath, oldPath }));
+
+    expect(stayed.code).toBe("APPLY_FAILED");
+    expect([readdirSync(oldPath), readFileSync(join(movedPath, "f.bin"), "utf8")]).toEqual([[], "x"]);
+  });
+
+  it("puts the moved object back when the old name is free", () => {
+    const movedPath = join(root, "moved");
+    const oldPath = join(root, "old");
+    writeFileSync(movedPath, "moved object");
+    const failure = FreeDiskErrors.planChanged({
+      path: oldPath,
+      what: "a different object took its name before the act",
+    });
+
+    expect(unwrap(restoreMoved({ failure, movedPath, oldPath }))).toBe(true);
+    expect([readFileSync(oldPath, "utf8"), existsSync(movedPath)]).toEqual(["moved object", false]);
   });
 });
