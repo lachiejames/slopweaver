@@ -17,8 +17,14 @@ import {
   type RecoveryRestartAttempt,
   reconfirmedRestart,
 } from "./recoveryChair.js";
+import type {
+  RecoveryChairOpenFailure,
+  RecoverySpawnDeferredFailure,
+  RecoverySpawnExitedNonzeroFailure,
+  RecoverySpawnExitedZeroUnrecordedFailure,
+} from "./recoveryChairOpenFailure.js";
 import { boundedReason, RECOVERY_PASS_MS, type RecoveryCandidate } from "./recoveryCheck.js";
-import type { RecoveryChairOpenFailure, RecoveryPassDeps } from "./recoveryPassDeps.js";
+import type { RecoveryPassDeps } from "./recoveryPassDeps.js";
 import type { RecoveryPredecessor } from "./recoverySuccessor.js";
 
 /** What a chair restart may take: the app's own launch bound, then at least two minutes for it to take the pin. */
@@ -96,27 +102,26 @@ function retired({
   return { attempt };
 }
 
+/** What a spawn that reported no chair left behind: a verdict, or the chair the app runs for it. */
+type RefusedSpawnSeat =
+  { readonly done: RestartDone } | { readonly seated: { readonly slug: string; readonly sessionId: string } };
+
 /**
- * What a spawn that reported no chair left behind. The ledger row the spawn reads its chair from is written
+ * What a spawn that may have opened a chair left behind. The ledger row the spawn reads its chair from is written
  * best-effort, so a chair can be running with no row: the app is asked for a running session under the doc's slug
  * before the spawn counts as refused, and when the app cannot be asked, nothing more is opened.
  */
-async function seatOfRefusedSpawn({
+async function seatOfUnrecordedSpawn({
   deps,
   base,
   failure,
 }: {
   deps: RecoveryPassDeps;
   base: Pick<RecoveryRestartAttempt, "alias" | "vendor">;
-  failure: RecoveryChairOpenFailure;
-}): Promise<
-  { readonly done: RestartDone } | { readonly seated: { readonly slug: string; readonly sessionId: string } }
-> {
-  const { reason, slug } = failure;
+  failure: RecoverySpawnDeferredFailure | RecoverySpawnExitedNonzeroFailure | RecoverySpawnExitedZeroUnrecordedFailure;
+}): Promise<RefusedSpawnSeat> {
+  const { message: reason, slug } = failure;
   const refused = { base, deps, outcome: "spawn-refused", reason, sessionId: undefined, slug } as const;
-  if (slug === undefined) {
-    return { done: retired(refused) };
-  }
   const listed = await deps.host.list();
   if (listed.isErr()) {
     const text = `the spawn reported no chair (${reason}), and the app could not be asked whether one opened (${listed.error}), so nothing more was opened`;
@@ -127,6 +132,37 @@ async function seatOfRefusedSpawn({
     return { done: retired(refused) };
   }
   return { seated: { sessionId: running.sessionId, slug } };
+}
+
+/**
+ * What a spawn that reported no chair left behind, by what its cause proves. A failure before the spawn ran proves no
+ * chair is running, so it counts as refused without asking the app. Every spawn cause, a deferred one included, asks
+ * the app: recovery spawns past the backoff (`recoveryChairSpawn` in `cli/commands/fleet/recoverChair.ts`), so no
+ * recovery spawn exits 4 today, and a skip there would change an answer for a state nothing reaches.
+ */
+async function seatOfRefusedSpawn({
+  deps,
+  base,
+  failure,
+}: {
+  deps: RecoveryPassDeps;
+  base: Pick<RecoveryRestartAttempt, "alias" | "vendor">;
+  failure: RecoveryChairOpenFailure;
+}): Promise<RefusedSpawnSeat> {
+  const refused = { base, deps, outcome: "spawn-refused", reason: failure.message, sessionId: undefined } as const;
+  switch (failure.code) {
+    case "MAIN_CHECKOUT_UNAVAILABLE":
+    case "SUCCESSOR_DOC_WRITE_FAILED":
+      return { done: retired({ ...refused, slug: undefined }) };
+    case "SPAWN_DEFERRED":
+    case "SPAWN_EXITED_NONZERO":
+    case "SPAWN_EXITED_ZERO_UNRECORDED":
+      return seatOfUnrecordedSpawn({ base, deps, failure });
+    default: {
+      const unreachable: never = failure;
+      return unreachable;
+    }
+  }
 }
 
 /**

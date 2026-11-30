@@ -1,10 +1,8 @@
 /**
- * A scripted desktop app, scratch, clock and supervisor chair for driving one whole Recovery pass with plain
- * functions: shared by the pass's own cases and its chair cases. No mocks — every effect is a function that records
- * what it was asked.
+ * A scripted desktop app, scratch and clock for driving one whole Recovery pass with plain functions, its supervisor
+ * chair scripted beside it (`recoveryPassFakeChair.ts`): shared by the pass's own cases and its chair cases. No
+ * mocks — every effect is a function that records what it was asked.
  */
-import { FleetErrors } from "../../../fleet/errors.js";
-import type { RecoveryChairReading, RecoveryPinLook } from "../../../fleet/recoveryChair.js";
 import type { RecoveryEvidence, RecoveryVendor } from "../../../fleet/recoveryCheck.js";
 import type {
   RecoveryChairDeps,
@@ -15,6 +13,7 @@ import type {
 } from "../../../fleet/recoveryPassDeps.js";
 import { err, ok } from "../../../lib/result.js";
 import type { AppSessionSnapshot } from "../../../sessionHarness/appProtocol.js";
+import { fakeChair } from "./recoveryPassFakeChair.js";
 
 const START_MS = Date.parse("2026-11-25T10:00:00.000Z");
 export const SCRATCH = "/home/sessions/recovery-scratch";
@@ -188,117 +187,6 @@ function countingBytes(): (size: number) => Buffer {
     call += 1;
     return Buffer.alloc(size, call);
   };
-}
-
-/**
- * What a chair the press opens on one plan does: `takes-pin-then-ends` takes the pin and is already failed;
- * `unrecorded` runs and takes the pin while the spawn reports no chair, its ledger row lost; `unrecorded-app-gone`
- * reports no chair and the app stops answering.
- */
-export type ChairBehaviour =
-  "takes-pin" | "takes-pin-then-ends" | "refused" | "ends" | "silent" | "unrecorded" | "unrecorded-app-gone";
-
-/** The scripted chair and what it saw. */
-export interface FakeChair {
-  readonly chair: RecoveryChairDeps;
-  /** The plan of every chair opened, in order. */
-  readonly opened: string[];
-  /** The slug of every doc whose row was closed, with why. */
-  readonly retired: string[];
-}
-
-/** A chair the app lists under its doc's slug, already failed when it `ends`. */
-function chairSession({
-  ends,
-  sessionId,
-  slug,
-  vendor,
-}: {
-  ends: boolean;
-  sessionId: string;
-  slug: string;
-  vendor: RecoveryVendor;
-}): AppSessionSnapshot {
-  return {
-    directory: "/repo",
-    handle: `app:${sessionId}`,
-    ledgerKey: slug,
-    openedAtIso: "2026-11-25T10:01:00.000Z",
-    sessionId,
-    state: ends ? "failed" : "running",
-    title: "Supervisor",
-    vendor,
-  };
-}
-
-/**
- * A chair read as `reading`, whose opens behave as scripted per plan, over the fake app's own session list.
- *
- * @param app the fake app the chair's sessions appear in
- * @param reading what the press reads of the supervisor
- * @param later what every read after the first says instead, when the supervisor changes during the pass
- * @param opens what a chair opened on each plan does, by alias
- * @param retireFailure the row write's refusal every close answers with, when closing a doc's row fails
- * @returns the chair and what it records
- */
-export function fakeChair({
-  app,
-  reading,
-  later,
-  opens = {},
-  retireFailure,
-}: {
-  app: FakeApp;
-  reading: RecoveryChairReading;
-  later?: RecoveryChairReading;
-  opens?: Readonly<Record<string, ChairBehaviour>>;
-  retireFailure?: string;
-}): FakeChair {
-  const opened: string[] = [];
-  const retired: string[] = [];
-  let pin: RecoveryPinLook = { kind: "none" };
-  let reads = 0;
-  const chair: RecoveryChairDeps = {
-    open: async ({ candidate }) => {
-      opened.push(candidate.alias);
-      const slug = `fresh-supervisor-handoff-${String(opened.length + 9040)}`;
-      const behaviour = opens[candidate.alias]!;
-      if (behaviour === "refused") {
-        return err({ reason: `the spawn refused ${candidate.alias}`, slug });
-      }
-      const unrecorded = { reason: `the spawn exited 0 and the ledger names no open app session for ${slug}`, slug };
-      if (behaviour === "unrecorded-app-gone") {
-        app.listing.fails = true;
-        return err(unrecorded);
-      }
-      const sessionId = `chair-${String(opened.length)}`;
-      const ends = behaviour === "ends" || behaviour === "takes-pin-then-ends";
-      app.sessions.push(chairSession({ ends, sessionId, slug, vendor: candidate.vendor }));
-      if (behaviour === "takes-pin" || behaviour === "takes-pin-then-ends" || behaviour === "unrecorded") {
-        pin = { appSessionId: sessionId, kind: "app" };
-      }
-      if (behaviour === "unrecorded") {
-        return err(unrecorded);
-      }
-      return ok({ sessionId, slug });
-    },
-    pin: () => pin,
-    read: async () => {
-      reads += 1;
-      if (reads > 1 && later !== undefined) {
-        return later;
-      }
-      return reading;
-    },
-    retire: ({ slug, why }) => {
-      retired.push(`${slug}: ${why}`);
-      if (retireFailure !== undefined) {
-        return err(FleetErrors.chairRetireFailed({ detail: retireFailure, slug }));
-      }
-      return ok(undefined);
-    },
-  };
-  return { chair, opened, retired };
 }
 
 /**

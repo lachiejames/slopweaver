@@ -10,6 +10,7 @@ import { type FleetRecoverDeps, fleetRecover } from "../../../../../cli/commands
 import { EXIT_DEFERRED, EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import { acquireFleetRecoverLock } from "../../../../../fleet/locks.js";
 import type { RecoveryChairReading } from "../../../../../fleet/recoveryChair.js";
+import { RecoveryChairOpenFailures } from "../../../../../fleet/recoveryChairOpenFailure.js";
 import type { RecoveryEvidence } from "../../../../../fleet/recoveryCheck.js";
 import type { RecoveryHost } from "../../../../../fleet/recoveryPassDeps.js";
 import { recoveryScratchRoot } from "../../../../../fleet/recoveryScratch.js";
@@ -85,7 +86,8 @@ function evidenceOf({ codexPlans }: { codexPlans: boolean }): FleetRecoverDeps["
 /** A chair read as `reading` that is never opened: these cases leave a down chair's restart to the pass's own tests. */
 function chairReadAs({ reading }: { reading: RecoveryChairReading }): FleetRecoverDeps["chair"] {
   return () => ({
-    open: async () => err({ reason: "these cases open no chair" }),
+    open: async () =>
+      err(RecoveryChairOpenFailures.mainCheckoutUnavailable({ reasons: ["these cases open no chair"] })),
     pin: () => ({ kind: "none" }),
     read: async () => reading,
     retire: () => ok(undefined),

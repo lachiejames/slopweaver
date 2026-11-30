@@ -8,7 +8,8 @@ import type { RecoveryChairReading } from "../../../fleet/recoveryChair.js";
 import { RECOVERY_PASS_MS } from "../../../fleet/recoveryCheck.js";
 import { runRecoveryPass } from "../../../fleet/recoveryPass.js";
 import type { RecoveryPassDeps } from "../../../fleet/recoveryPassDeps.js";
-import { CLAUDE, CODEX, fakeApp, fakeChair, fakeScratch, passDeps } from "./recoveryPassFixture.js";
+import { fakeChair } from "./recoveryPassFakeChair.js";
+import { CLAUDE, CODEX, fakeApp, fakeScratch, passDeps } from "./recoveryPassFixture.js";
 
 const DOWN: RecoveryChairReading = {
   kind: "down",
