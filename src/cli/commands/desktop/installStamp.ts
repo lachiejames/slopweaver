@@ -39,7 +39,7 @@ export function refuseDuringCall({
   }
   const calls = liveCallLeases({ leases: leases.value, nowMs: seams.nowMs() });
   if (calls > 0) {
-    return err(DesktopInstallErrors.callLive({ calls }));
+    return err(DesktopInstallErrors.callLive({ calls, staged: undefined }));
   }
   return ok(undefined);
 }

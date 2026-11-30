@@ -37,6 +37,7 @@ describe("stagePaths", () => {
       claimed: "/s/staged/claimed-42",
       log: "/s/staged/prebuild.log",
       ready: "/s/staged/ready",
+      replaced: "/s/staged/replaced-42",
       root: "/s/staged",
       source: "/s/staged/source-42",
     });

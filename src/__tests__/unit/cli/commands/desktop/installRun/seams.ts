@@ -36,7 +36,10 @@ function folderSeams({
         .filter(([folder]) => folder.startsWith(`${path}/`) && !folder.slice(path.length + 1).includes("/"))
         .map(([folder, { mtimeMs }]) => ({ mtimeMs, name: folder.slice(path.length + 1) })),
     exists: ({ path }) =>
-      path === STATE_FILE ? mac.savedCheckout !== undefined : mac.folders.has(path) || mac.files.has(path),
+      // A folder holding anything exists, as on a real disk, though only its contents were registered.
+      path === STATE_FILE
+        ? mac.savedCheckout !== undefined
+        : under({ mac, root: path }).length > 0 || mac.files.has(path),
     mainCheckout: () => ok(MAIN),
     names: ({ path }) => {
       if (!mac.folders.has(path)) {
@@ -50,6 +53,10 @@ function folderSeams({
       const moving = under({ mac, root: from });
       if (moving.length === 0 || from === behaviour.unmovable) {
         throw new Error(`no such folder: ${from}`);
+      }
+      // A real rename onto a folder that holds anything fails rather than merging into it.
+      if (under({ mac, root: to }).length > 0) {
+        throw fsError({ code: "ENOTEMPTY", path: to });
       }
       for (const path of moving) {
         mac.folders.set(`${to}${path.slice(from.length)}`, mac.folders.get(path)!);

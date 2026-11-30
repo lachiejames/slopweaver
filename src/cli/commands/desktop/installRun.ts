@@ -43,12 +43,13 @@ import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { BUILD_LOCK_KEY, holdBuildLock } from "./buildLock.js";
 import { DESKTOP_INSTALL_USAGE } from "./desktopUsage.js";
 import { afterSwap, settle } from "./installAfterSwap.js";
+import { type BuiltAndSwapped, type KeepOnCall, type Swapped, swapThenDelete } from "./installBuildFolder.js";
 import { APP_SUPPORT, attempt, checkBundle, GRANTED_REQUIREMENT, SIGNING_KEYCHAIN } from "./installProcess.js";
 import { type InstallSeams, machineSeams } from "./installSeams.js";
 import { bundleRequirement, grantedRequirement, signBundle, signingIdentity } from "./installSigning.js";
 import { takeStage } from "./installStage.js";
 import { readHeadStamp, refuseDuringCall, sameHead, verifyStamp } from "./installStamp.js";
-import { type BuiltAndSwapped, recoverLeftovers, type Swapped, swapIn, swapThenDelete } from "./installSwap.js";
+import { recoverLeftovers, swapIn } from "./installSwap.js";
 import { exportCommit } from "./prebuildHeld.js";
 
 /** argv[0..3] are node, the script, the noun and the verb. */
@@ -181,6 +182,8 @@ export async function installHeld({
     const requirement = identityRequirement({ sha1: sha1.value });
     swapped = await swapThenDelete({
       folder: claimed,
+      // A call that refuses the swap puts the claimed build back where it was taken from.
+      keep: { aside: paths.replaced, folder: paths.ready, staged: head.sha.slice(0, 9) },
       seams,
       // `takeStage` checked this claimed bundle's shape, signature and stamp, and nothing else can reach its folder.
       swap: () => swapSigned({ bundle, home, requirement, seams }),
@@ -233,8 +236,14 @@ async function buildFresh({
     if (output.isErr()) {
       return err(output.error);
     }
+    // Only a clean export is kept for a call-refused swap: a dirty build is of no commit, so the stage never holds it.
+    let keep: KeepOnCall | undefined;
+    if (stamp.tree === "clean") {
+      keep = { aside: paths.replaced, folder: paths.ready, staged: stamp.sha.slice(0, 9) };
+    }
     return await swapThenDelete({
       folder: output.value,
+      keep,
       seams,
       swap: () =>
         buildAndSwap({ count: count.value.trim(), desktop, home, output: output.value, root, seams, sha1, stamp }),
