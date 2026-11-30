@@ -5,6 +5,7 @@ import { type ReactElement, useMemo, useState } from "react";
 import { doctrineGlanceOf, doctrineInputOf } from "../../lib/fleetDoctrineInput";
 import { fleetGlanceOf } from "../../lib/fleetGlance";
 import { badgeReadAtOf } from "../../lib/fleetHistory";
+import { fleetPlanRegisterReadOf } from "../../lib/fleetPlanRegister";
 import { fleetStateOf } from "../../lib/fleetState";
 import { openOrderOf } from "../../lib/fleetViews";
 import { nowSeatsOf } from "../../lib/nowSeats";
@@ -19,6 +20,7 @@ import { PageEmpty } from "../console/PageEmpty";
 import { useNow } from "../console/QueueSections";
 import { ReadingIndicator } from "../console/ReadingIndicator";
 import { StaleMark } from "../console/StaleMark";
+import { useShellPlans } from "../console/shellPlans";
 import { FleetDoctrinePanel } from "./FleetDoctrinePanel";
 import { FLEET_NOW_OPENING_ORDER } from "./fleetNowOpeningOrder";
 import { StaleReadings } from "./LiveMarks";
@@ -119,6 +121,9 @@ function SeatsTile({
   }, [boardRows]);
   // The tick's recordings the glance adds: the machine's hold and the plans' ceilings, the burn, the why, the history.
   const { burnState, capacityState, ceilingState, historyState, whyState } = useFleetTickReadings({ fixture });
+  // The plan register the shell already polls for its Settings dot: joined, never read again from this page, so naming
+  // the registered plans starts no read and no probe (`../console/shellPlans.tsx`).
+  const register = fleetPlanRegisterReadOf({ fixture, state: useShellPlans({ who: "the Fleet page's plan usage" }) });
   // Opening the page takes its own seat and burn readings when the ones shown are missing or ten minutes old.
   useFleetOpeningRefresh({ burn: burnState, seats: state });
   // A reading the tick never recorded joins the glance as absent, which judges it not measured in words — the same as
@@ -243,6 +248,7 @@ function SeatsTile({
                   nowIso,
                   plans: usageReadOf({ pick: (capacityReading) => capacityReading.value.plans, state: capacityState }),
                   raiseHeld: raiseHeldOf({ fixture, state: capacityState }),
+                  register,
                   seats: seats.rows,
                 })}
                 unread={unread}

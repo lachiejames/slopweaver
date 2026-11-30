@@ -204,6 +204,14 @@ derives every word from the readings, and its header states the rules so you can
 - **A bar with nothing measured** is drawn dashed and empty, never as spent. A reset is the instant the provider
   named, measured from the capacity reading's own instant. Claude's Fable week sits beside the bars and is never
   counted.
+- **The plan register line** names the host's plans the register holds — `the plan register holds plan-one, plan-two`,
+  or `holds no Claude plan` — whenever the capacity reading names none of them: while it is in flight, before the tick has recorded one, when it failed, or when it carries no plan for that host. Once the capacity
+  reading names even one of the host's plans the line is left out, so two readings taken at different instants are
+  never set side by side. It comes off the `plans list --json` reading the shell already polls each minute for the
+  Settings dot (`site/components/console/shellPlans.tsx`), which this page joins and never reads again: drawing it
+  starts no read and no probe. It spins while that reading is being re-read, is marked **register not read** when it
+  failed, and is not drawn on a fixture page, because the register is this machine's and never part of a capture.
+  `site/lib/fleetPlanRegister.ts` owns these rules.
 
 </details>
 
@@ -287,6 +295,7 @@ and as far as the transcript's last 8 MiB holds. Close and reopen the card to re
 | Health line    | `slopweaver machine capacity --json`     | `HOLD`, `ALERT` or clear, and the 1-min load against the verb's own `loadHold`                                            |
 | Usage lines    | `slopweaver machine capacity --json`     | each plan's `ceilings` windows, `account` and `freeResets`                                                                |
 | Usage lines    | `slopweaver fleet burn --json`           | each host's 24-hour tokens, the seven-day amount at that rate, and the sessions drawing now                               |
+| Usage lines    | `slopweaver plans list --json`           | each registered plan's `alias` and `provider`, off the shell's own poll; never on a fixture page                          |
 | Parked rows    | `slopweaver handover list --json`        | each row's `parked.wake`: a clock instant, or the pull request whose CI it waits on                                       |
 | State history  | `slopweaver fleet history --json`        | per supervisor tick: the hold, load, plans' ceilings, working count and ready rows with nobody on — every five minutes    |
 | Doctrine       | `slopweaver handover reconcile --json`   | `repolessRows`, `supersededSupervisors`, `trunkMovedRows`, `releasedRows`, `sharedSlugs`, `held`, and what went unchecked |
@@ -322,6 +331,9 @@ per opening each, when the one shown is missing or ten minutes old, through the 
 drain commits its fold and cursor together under one compare-and-set before it records, so a drain racing the tick's
 loses visibly and records nothing, and the events it does take are in the fold the tick reads next. `machine
 capacity` is never taken from the page: its plan-ceiling read spends a token at Anthropic, so it stays the tick's.
+The plan register line is the one plan reading the page draws that the tick does not record, and it is not the
+page's either: `plans list --json` is a local read of the register that asks no provider anything, polled once by the
+shell for every page, and the Fleet page only joins it.
 
 Until a fresh seat reading lands, the cards' heading says how old the one drawn is — **Working as of 2.3h ago** —
 and reads **Working now** only over a reading under ten minutes old. When a producer has no reading yet, the Agents

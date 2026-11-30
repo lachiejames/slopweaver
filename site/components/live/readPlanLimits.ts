@@ -19,12 +19,24 @@ export const USAGE_LIMIT_CHOICES: readonly number[] = [10, 20, 30, 40, 50, 60, 7
 /** Every allowance kind, restated from `src/plans/usageLimit.ts`'s `PLAN_ALLOWANCE_KINDS`; the same test binds them. */
 export const ALLOWANCE_KINDS: readonly string[] = ["weekly-window", "monthly-spend"];
 
-/** Both providers, restated from `src/plans/types.ts`'s `PlanProvider`. */
-const PROVIDERS: ReadonlySet<string> = new Set(["claude", "codex"]);
+/** A plan's model host, restated from `src/plans/types.ts`'s `PlanProvider`. */
+export type PlanHost = "claude" | "codex";
+
+/** Both model hosts. */
+const PLAN_HOSTS: readonly PlanHost[] = ["claude", "codex"];
+
+/**
+ * Whether the register's `provider` word is one of the two model hosts this reader admits.
+ *
+ * @returns true for `claude` or `codex`
+ */
+function isPlanHost(value: string): value is PlanHost {
+  return PLAN_HOSTS.some((host) => host === value);
+}
 
 /** One connected plan as its drop-down needs it. */
 export interface PlanLimit {
-  readonly provider: string;
+  readonly provider: PlanHost;
   readonly alias: string;
   /** The account the plan is signed into, as the register caches it; ABSENT when nothing has recorded one. */
   readonly email: string | undefined;
@@ -54,7 +66,7 @@ function planOf({ row }: { row: Bag }): PlanLimit | undefined {
   const alias = str({ bag: row, key: "alias" });
   const percent = num({ bag: row, key: "usageLimitPercent" });
   const allowanceBag = sub({ bag: row, key: "allowance" });
-  if (provider === undefined || !PROVIDERS.has(provider) || alias === undefined || alias.length === 0) {
+  if (provider === undefined || !isPlanHost(provider) || alias === undefined || alias.length === 0) {
     return undefined;
   }
   if (percent === undefined || !USAGE_LIMIT_CHOICES.includes(percent) || allowanceBag === undefined) {

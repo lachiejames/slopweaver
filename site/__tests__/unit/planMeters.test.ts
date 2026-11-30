@@ -5,7 +5,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { GlancePlan, GlancePlans } from "../../lib/fleetGlancePlans";
-import { type FleetBurn, fleetUsageOf, type UsageRead } from "../../lib/planMeters";
+import type { FleetPlanRegisterRead } from "../../lib/fleetPlanRegister";
+import { type FleetBurn, fleetUsageOf, type HostFigure, type UsageRead } from "../../lib/planMeters";
 import { CODEX_MONTHLY_SPEND_NOT_MEASURED } from "../../lib/planUsageLimit";
 import {
   BURN,
@@ -15,6 +16,7 @@ import {
   inHand,
   NOW,
   PAUSED,
+  REGISTER,
   read,
   said,
   seat,
@@ -134,6 +136,7 @@ describe("fleetUsageOf, each host's line", () => {
       nowIso: NOW,
       plans: inHand({ value: read({ plans: [CLAUDE] }) }),
       raiseHeld: undefined,
+      register: REGISTER,
       seats,
     });
     expect([block.hosts[0].sessions, block.hosts[1].sessions, block.unattributedWords]).toEqual([
@@ -174,6 +177,7 @@ describe("fleetUsageOf, each host's line", () => {
       nowIso: NOW,
       plans: inHand({ value: read({ plans: [] }) }),
       raiseHeld: undefined,
+      register: REGISTER,
       seats: [],
     }).hosts;
     expect([claude.burn, codex.burn, codex.burnProblems, codex.sessions]).toEqual([
@@ -196,6 +200,7 @@ describe("fleetUsageOf, each host's line", () => {
       nowIso: NOW,
       plans,
       raiseHeld: undefined,
+      register: REGISTER,
       seats: [],
     }).hosts;
     const failed = fleetUsageOf({
@@ -203,6 +208,7 @@ describe("fleetUsageOf, each host's line", () => {
       nowIso: NOW,
       plans,
       raiseHeld: undefined,
+      register: REGISTER,
       seats: [],
     }).hosts;
     expect([loading[0].burn, loading[1].sessions, failed[0].burn, failed[1].sessions]).toEqual([
@@ -219,6 +225,7 @@ describe("fleetUsageOf, each host's line", () => {
       nowIso: NOW,
       plans: { phase: "not-recorded" },
       raiseHeld: undefined,
+      register: REGISTER,
       seats: [],
     }).hosts;
     const plansWords = "not recorded yet, and the supervisor tick records the plans' ceilings";
@@ -246,6 +253,7 @@ describe("fleetUsageOf, with no plans to draw", () => {
         nowIso: NOW,
         plans,
         raiseHeld: undefined,
+        register: REGISTER,
         seats: [],
       });
       return [block.hosts[0].average, block.hosts[1].plans];
@@ -265,6 +273,100 @@ describe("fleetUsageOf, with no plans to draw", () => {
         { kind: "unread", subject, why: "the plans' ceilings in the machine capacity reading did not read" },
         { kind: "unread", why: "the plans' ceilings in the machine capacity reading did not read" },
       ],
+    ]);
+  });
+});
+
+/**
+ * The register line each host draws, over this capacity reading and register.
+ *
+ * @returns Claude's line, then Codex's
+ */
+function registerLines({
+  plans,
+  register,
+}: {
+  plans: UsageRead<GlancePlans>;
+  register: FleetPlanRegisterRead;
+}): readonly (HostFigure | undefined)[] {
+  const block = fleetUsageOf({
+    burn: inHand({ value: BURN }),
+    nowIso: NOW,
+    plans,
+    raiseHeld: undefined,
+    register,
+    seats: [],
+  });
+  return block.hosts.map((host) => host.register);
+}
+
+describe("fleetUsageOf, the plan register line", () => {
+  it("names each host's registered plans, in the register's order, wherever the capacity reading names none", () => {
+    const capacities: readonly UsageRead<GlancePlans>[] = [
+      { phase: "loading" },
+      { phase: "not-recorded" },
+      { phase: "not-measured", why: "exit 1" },
+      inHand({ value: { kind: "absent" } }),
+      inHand({ value: { kind: "unreadable" } }),
+      inHand({ value: read({ plans: [] }) }),
+    ];
+    const lines = capacities.map((plans) => registerLines({ plans, register: REGISTER }));
+    const named = [
+      said({ text: "the plan register holds plan-one, plan-two" }),
+      said({ text: "the plan register holds codex-two" }),
+    ];
+    expect(lines).toEqual([named, named, named, named, named, named]);
+  });
+
+  it("leaves the line out for a host the capacity reading names, and draws it for the host it does not", () => {
+    // A partial difference between the two readings is not reconciled: plan-two is registered and not in this reading.
+    expect(registerLines({ plans: inHand({ value: read({ plans: [CLAUDE] }) }), register: REGISTER })).toEqual([
+      undefined,
+      said({ text: "the plan register holds codex-two" }),
+    ]);
+  });
+
+  it("says a register holding none of a host's plans holds none, rather than leaving the fold blank", () => {
+    const claudeOnly: FleetPlanRegisterRead = { phase: "ready", plans: [{ alias: "plan-one", host: "claude" }] };
+    expect([
+      registerLines({ plans: { phase: "not-recorded" }, register: claudeOnly }),
+      registerLines({ plans: { phase: "not-recorded" }, register: { phase: "ready", plans: [] } }),
+    ]).toEqual([
+      [said({ text: "the plan register holds plan-one" }), said({ text: "the plan register holds no Codex plan" })],
+      [
+        said({ text: "the plan register holds no Claude plan" }),
+        said({ text: "the plan register holds no Codex plan" }),
+      ],
+    ]);
+  });
+
+  it("spins while the register is in flight and marks it stale with its reason when it did not read", () => {
+    const plans: UsageRead<GlancePlans> = { phase: "not-recorded" };
+    const failed = {
+      kind: "unread",
+      shortWords: "register not read",
+      subject: "the plan register",
+      why: "exit 1: the register could not be read",
+    };
+    expect([
+      registerLines({ plans, register: { phase: "loading" } }),
+      registerLines({ plans, register: { phase: "not-measured", why: "exit 1: the register could not be read" } }),
+    ]).toEqual([
+      [
+        { kind: "reading", subject: "the plan register" },
+        { kind: "reading", subject: "the plan register" },
+      ],
+      [failed, failed],
+    ]);
+  });
+
+  it("draws no register line on a fixture page, whatever the capacity reading holds", () => {
+    expect([
+      registerLines({ plans: { phase: "not-recorded" }, register: { phase: "hidden" } }),
+      registerLines({ plans: inHand({ value: read({ plans: [] }) }), register: { phase: "hidden" } }),
+    ]).toEqual([
+      [undefined, undefined],
+      [undefined, undefined],
     ]);
   });
 });

@@ -26,6 +26,7 @@ import { usePreference } from "./preference";
 import { SettingsModal } from "./SettingsModal";
 import { NavProgress, SidebarRow, usePendingNav } from "./ShellNav";
 import { ShellLandingProvider } from "./shellLanding";
+import { ShellPlansProvider } from "./shellPlans";
 import { useShellNavigation } from "./useShellNavigation";
 import { VoiceFailureToasts } from "./VoiceFailureToasts";
 import { useContextAddress } from "./workContextState";
@@ -147,7 +148,9 @@ export function Shell({ children }: { children: ReactNode }): ReactElement {
   return (
     <VoiceProvider desktop={desktop}>
       <ShellLandingProvider>
-        <ConsoleFrame sidebar={sidebar}>{children}</ConsoleFrame>
+        <ShellPlansProvider>
+          <ConsoleFrame sidebar={sidebar}>{children}</ConsoleFrame>
+        </ShellPlansProvider>
         <VoiceFailureToasts />
         <LiveChanges />
       </ShellLandingProvider>

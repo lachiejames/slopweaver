@@ -4,6 +4,7 @@
  */
 import type { Seat } from "../../components/live/readNow";
 import type { GlancePlan, GlancePlans, GlanceWindow } from "../../lib/fleetGlancePlans";
+import type { FleetPlanRegisterRead } from "../../lib/fleetPlanRegister";
 import {
   type FleetBurn,
   type FleetUsage,
@@ -168,8 +169,18 @@ export const inHand = <T>({ value }: { value: T }): UsageRead<T> => ({ phase: "r
  */
 export const said = ({ text }: { text: string }): HostFigure => ({ kind: "words", words: text });
 
+/** A current register holding the three plans above, in the register's own order. */
+export const REGISTER: FleetPlanRegisterRead = {
+  phase: "ready",
+  plans: [
+    { alias: "plan-one", host: "claude" },
+    { alias: "codex-two", host: "codex" },
+    { alias: "plan-two", host: "claude" },
+  ],
+};
+
 /**
- * The block over these plans, no seats and the measured burn.
+ * The block over these plans, no seats, the measured burn and the register above.
  *
  * @param lowest the plan id the reading names as the one with least headroom
  * @returns the block
@@ -180,6 +191,7 @@ export const usage = ({ plans, lowest }: { plans: readonly GlancePlan[]; lowest?
     nowIso: NOW,
     plans: inHand({ value: read({ lowest, plans }) }),
     raiseHeld: undefined,
+    register: REGISTER,
     seats: [],
   });
 

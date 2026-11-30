@@ -249,6 +249,11 @@ function HostPlans({
         </span>
       </summary>
       <div className="grid gap-[0.45rem] pt-[0.35rem] pb-[0.2rem] pl-[1.1rem]">
+        {usage.register !== undefined && (
+          <div className="text-muted-foreground" data-plan-register="">
+            <Figure figure={usage.register} className="" />
+          </div>
+        )}
         {usage.plans.kind === "reading" && <ReadingIndicator label={`Reading the ${usage.name} plans`} />}
         {usage.plans.kind === "not-recorded" && (
           <p className="m-0 text-muted-foreground">
