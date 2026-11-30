@@ -44,7 +44,7 @@ const botsMeta = {
     "  uses. Run once after the column lands and again after a rule change; new rows never need it.",
 } as const;
 
-/** `store classify` — every stored row's data class, by the rules intake uses. */
+/** `store classify` — the data class of every row the rules sort, by the rules intake uses. */
 const classifyMeta = {
   createsWorkItem: false,
   diagnostic: false,
@@ -54,12 +54,14 @@ const classifyMeta = {
   example: "slopweaver store classify --dry-run",
   parseRejectIsIoFree: true,
   summary:
-    "Sort every stored row by the data-class rules, writing an explicit class (unknown where no rule decides) and counting every table with no class column as failing closed — counts only, idempotent and safe to interrupt",
+    "Sort every content, owner_capture and owner_turn row by the data-class rules, writing an explicit class (unknown where no rule decides), counting the memory tables' classes without writing them, and every table with no class column as failing closed — counts only, idempotent and safe to interrupt",
   usage:
     "usage: slopweaver store classify [--dry-run] [--sample <1..100>] [--batch <1..30000>] [--home <dir>] [--json]\n" +
     "  Re-derives data_class on content, owner_capture and owner_turn by the same rules intake uses, in both\n" +
-    "  directions, and exits 1 if an applying pass leaves a row with no class. --dry-run writes nothing, not even a\n" +
-    "  migration catch-up. --sample lists that many row ids per most-private class, for the owner's own check only.",
+    "  directions, and exits 1 if an applying pass leaves one of those rows with no class. memories and\n" +
+    "  memory_recalls carry the column but no rule sorts them: counted, never written, never a reason to exit 1.\n" +
+    "  --dry-run writes nothing, not even a migration catch-up. --sample lists that many row ids per most-private\n" +
+    "  class, for the owner's own check only.",
 } as const;
 
 /** The three backfill verbs' rows, spread into `./store.ts`'s manifest in this order. */

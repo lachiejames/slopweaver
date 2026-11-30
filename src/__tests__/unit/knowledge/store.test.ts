@@ -60,6 +60,7 @@ function recording({
   return {
     ...lessonRecording({ importKey: null, learner: source.learner, lesson: source, recordingId: "r-1" }),
     createdAt: new Date("2026-09-07T01:00:00.000Z"),
+    dataClass: null,
     searchable: null,
     seq: 1,
     ...over,

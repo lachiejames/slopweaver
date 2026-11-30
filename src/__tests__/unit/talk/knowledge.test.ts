@@ -15,6 +15,7 @@ const row = (over: Partial<MemoryRecordingRow> = {}): MemoryRecordingRow => ({
   caveat: null,
   claim: "APM adaptive sampling sits upstream of retention filters",
   createdAt: new Date("2026-09-12T10:00:00.000Z"),
+  dataClass: null,
   domain: "datadog",
   evidence: "a 100%-error filter kept 0 of 412 traces over 7d",
   id: "l-abc123",

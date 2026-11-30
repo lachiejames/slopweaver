@@ -18,6 +18,7 @@ const recording = (over: Partial<MemoryRecordingRow> = {}): MemoryRecordingRow =
   caveat: "Linear only; the load-test thread may name it another way",
   claim: "slopweaver store probe k6 --source linear — for: why did the staging pool exhaust",
   createdAt: new Date("2026-09-16T03:00:00.000Z"),
+  dataClass: null,
   domain: "store-detective",
   evidence: "exact 0, wild-both 0",
   id: "t-0000000000000001",

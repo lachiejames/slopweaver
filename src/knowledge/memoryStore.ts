@@ -115,7 +115,7 @@ export const NOT_RETIRED: SQL = sql`
  * Every column the recall page reads, aliased by hand for the reason {@link RankedRow} gives.
  *
  * Hoisted out of the statement below because it is a LIST rather than logic — the query's shape is the
- * CTEs, the join and the order, and 27 aliases in the middle of them is what pushed the function past the
+ * CTEs, the join and the order, and 28 aliases in the middle of them is what pushed the function past the
  * length a reader can hold. The accounting counts are coalesced HERE, so a claim nobody has recalled reads
  * as three zeroes rather than three nulls.
  */
@@ -140,6 +140,7 @@ const SELECTED_COLUMNS: SQL = sql`
   latest.recorded_at as "recordedAt",
   latest.import_key as "importKey",
   latest.supersedes as "supersedes",
+  latest.data_class as "dataClass",
   latest.searchable as "searchable",
   latest.created_at as "createdAt",
   latest.seq as "seq",

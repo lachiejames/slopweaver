@@ -118,6 +118,7 @@ describe("knowledgeOpened", () => {
       caveat: null,
       claim: "Xero does not run a scheduled sync",
       createdAt: new Date("2026-10-08T07:38:00.000Z"),
+      dataClass: null,
       domain: "xero",
       evidence: "the owner's ruling on the 8 Oct call",
       id: "xero/sync-retired",

@@ -28,10 +28,13 @@ const tableRow = (over: Partial<DataClassTableReport> & Pick<DataClassTableRepor
   ...over,
 });
 
-/** A whole report: one content row classified unknown by no rule, one census table counted, one place. */
+/**
+ * A whole report: one content row classified unknown by no rule, one census table counted, one table with a class
+ * column no rule sorts holding two rows with no class, one such table absent, and one place.
+ */
 const report = (over: Partial<DataClassificationReport> = {}): DataClassificationReport => ({
   dryRun: false,
-  places: ["memories"],
+  places: ["knowledge register"],
   samples: [],
   tables: [
     tableRow({
@@ -47,7 +50,11 @@ const report = (over: Partial<DataClassificationReport> = {}): DataClassificatio
   ],
   unclassifiedTables: [
     { rows: 4, table: "board_row" },
-    { rows: null, table: "memories" },
+    { rows: null, table: "workstream" },
+  ],
+  unsortedTables: [
+    { counts: { classes: { ...zeroDataClassCounts(), restricted: 1 }, nulls: 2 }, table: "memories" },
+    { counts: null, table: "memory_recalls" },
   ],
   ...over,
 });
@@ -83,16 +90,24 @@ describe("parseStoreClassifyArgs", () => {
 describe("classifyLines", () => {
   it("prints counts and declared names, and no row id without a sample", () => {
     expect(classifyLines({ report: report() })).toEqual([
-      "store classify (applied): 3 row(s) across 3 classified table(s), 3 written",
+      "store classify (applied): 3 row(s) across 3 sorted table(s), 3 written",
       "  content        scanned 3, differing 3, written 3; public 0, internal 0, personal 0, restricted 0, unknown 3; no class 0",
       "  owner_capture  scanned 0, differing 0, written 0; public 0, internal 0, personal 0, restricted 0, unknown 0; no class 0",
       "  owner_turn     scanned 0, differing 0, written 0; public 0, internal 0, personal 0, restricted 0, unknown 0; no class 0",
       "  by rule:",
       "    content (no rule) unknown → unknown 3",
+      "  class column, but no rule sorts it, so a row with no class fails closed as unknown:",
+      "  memories       never written by this pass; public 0, internal 0, personal 0, restricted 1, unknown 0; no class 2",
+      "  memory_recalls not in this store",
       "  no class column, every row fails closed as unknown: 2 table(s), 4 row(s); board_row=4",
-      "  not in this store: memories",
-      "  places, never read and never classified, fail closed: 1; memories",
+      "  not in this store: workstream",
+      "  places, never read and never classified, fail closed: 1; knowledge register",
     ]);
+  });
+
+  it("prints no unsorted heading when no table carries an unsorted class column", () => {
+    const lines = classifyLines({ report: report({ unsortedTables: [] }) });
+    expect(lines.filter((line) => line.includes("no rule sorts it"))).toEqual([]);
   });
 
   it("prints sampled row ids only under a sample, and says none for an empty one", () => {
@@ -112,7 +127,7 @@ describe("classifyLines", () => {
 
   it("says a dry run wrote nothing", () => {
     expect(classifyLines({ report: report({ dryRun: true }) })[0]).toBe(
-      "store classify (dry run, nothing written; counts are what an apply would store): 3 row(s) across 3 classified table(s), 3 written",
+      "store classify (dry run, nothing written; counts are what an apply would store): 3 row(s) across 3 sorted table(s), 3 written",
     );
   });
 
@@ -127,6 +142,8 @@ describe("classifyLines", () => {
 
 describe("classifyIncomplete", () => {
   it("is false for a complete applying pass, and for a dry run whatever it found", () => {
+    // The fixture's memories hold two rows with no class: a table no rule sorts never makes the pass incomplete.
+    expect(report().unsortedTables[0]!.counts!.nulls).toBe(2);
     expect(classifyIncomplete({ report: report() })).toBe(false);
     const dry = report({ dryRun: true, tables: [tableRow({ nulls: 5, table: "content" })] });
     expect(classifyIncomplete({ report: dry })).toBe(false);

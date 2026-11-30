@@ -77,6 +77,7 @@ const MEMORY_COMPARED_COLUMNS = {
   behaviourChange: true,
   caveat: true,
   claim: true,
+  dataClass: true,
   domain: true,
   evidence: true,
   id: true,
@@ -96,6 +97,7 @@ const MEMORY_COMPARED_COLUMNS = {
 
 /** Every other recall column, exhaustive for the same reason. */
 const RECALL_COMPARED_COLUMNS = {
+  dataClass: true,
   evidence: true,
   memoryId: true,
   outcome: true,

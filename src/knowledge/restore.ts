@@ -19,6 +19,7 @@
  */
 import { isRecord } from "../lib/parsers.js";
 import { err, ok, type Result } from "../lib/result.js";
+import { DATA_CLASSES, type DataClass } from "../store/dataClass.js";
 
 import { type KnowledgeError, KnowledgeErrors } from "./errors.js";
 import { MEMORY_KINDS, type MemoryKind, type MemoryRecording, TRACE_OUTCOMES, type TraceOutcome } from "./memory.js";
@@ -86,9 +87,15 @@ function nullableSurface({ value }: { value: unknown }): LessonSurface | null | 
 
 /**
  * A recording decoded from an export: both ordering columns are always present, because the decoder refuses
- * a line that lacks either — so a merge can renumber `seq` and compare `createdAt` without guessing.
+ * a line that lacks either — so a merge can renumber `seq` and compare `createdAt` without guessing. Its data class
+ * rides beside them, null where the export held none, so a restore writes back exactly the class it read: a new
+ * recording is written with no class, and only a restore carries one.
  */
-export type RestoredRecording = MemoryRecording & { readonly createdAt: Date; readonly seq: number };
+export type RestoredRecording = MemoryRecording & {
+  readonly createdAt: Date;
+  readonly dataClass: DataClass | null;
+  readonly seq: number;
+};
 
 /**
  * Decode one exported line back into the row an insert takes.
@@ -200,11 +207,26 @@ function laterOutcome({ decoded }: { decoded: Record<string, unknown> }): TraceO
   return TRACE_OUTCOMES.find((entry) => entry === decoded["outcome"]);
 }
 
+/**
+ * A row's data class, an explicit null, an absent key (an export written before the column existed), or `undefined`
+ * when the value is not one of the classes. Shared with `./recallRestore.ts`, whose rows carry the same column.
+ *
+ * @param decoded one exported line, already known to be an object
+ * @returns the stored class, null for none, or undefined for a malformed one
+ */
+export function laterDataClass({ decoded }: { decoded: Record<string, unknown> }): DataClass | null | undefined {
+  if (!("dataClass" in decoded) || decoded["dataClass"] === null) {
+    return null;
+  }
+  return DATA_CLASSES.find((entry) => entry === decoded["dataClass"]);
+}
+
 /** Every column an export may leave null, decoded together — or `undefined` when any of them is malformed. */
 function nullableFields({ decoded }: { decoded: Record<string, unknown> }):
   | {
       behaviourChange: string | null;
       caveat: string | null;
+      dataClass: DataClass | null;
       importKey: string | null;
       learner: string | null;
       outcome: TraceOutcome | null;
@@ -219,7 +241,8 @@ function nullableFields({ decoded }: { decoded: Record<string, unknown> }):
   const question = laterText({ decoded, key: "question" });
   const outcome = laterOutcome({ decoded });
   const supersedes = laterText({ decoded, key: "supersedes" });
-  if (question === undefined || outcome === undefined || supersedes === undefined) {
+  const dataClass = laterDataClass({ decoded });
+  if (question === undefined || outcome === undefined || supersedes === undefined || dataClass === undefined) {
     return undefined;
   }
   const tier = nullableTier({ value: decoded["tier"] });
@@ -247,6 +270,7 @@ function nullableFields({ decoded }: { decoded: Record<string, unknown> }):
   return {
     behaviourChange,
     caveat,
+    dataClass,
     importKey,
     learner,
     outcome,

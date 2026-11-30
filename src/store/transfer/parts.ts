@@ -46,19 +46,21 @@ export interface StoreExportPartSpec {
  * copying them holds.
  */
 export const STORE_EXPORT_PARTS: readonly StoreExportPartSpec[] = [
+  // Version 2 of both memory parts carries each row's `dataClass`, null where none is held. Version 1 lacks the key
+  // and reads as null, which is what such a row held. An older build refuses a v2 part rather than dropping the class.
   {
-    exportSchemaVersion: 1,
+    exportSchemaVersion: 2,
     file: "memories.jsonl",
     kind: "memories",
     mediaType: "application/x-ndjson",
-    readableSchemaVersions: [1],
+    readableSchemaVersions: [1, 2],
   },
   {
-    exportSchemaVersion: 1,
+    exportSchemaVersion: 2,
     file: "memories.jsonl.recalls.jsonl",
     kind: "memory-recalls",
     mediaType: "application/x-ndjson",
-    readableSchemaVersions: [1],
+    readableSchemaVersions: [1, 2],
   },
   {
     exportSchemaVersion: 1,

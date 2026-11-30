@@ -25,6 +25,7 @@ import { bigserial, index, pgEnum, pgTable, text, timestamp, uuid } from "drizzl
 
 import type { RecallOutcome } from "../../knowledge/recallAccounting.js";
 
+import { dataClassEnum } from "./enums.js";
 import { storeTablePolicies } from "./rls.js";
 
 /** Every recall outcome, as the tuple `pgEnum` requires. `./memories.ts` says why a tuple lives here. */
@@ -53,6 +54,11 @@ export const memoryRecallsTable = pgTable(
     outcome: recallOutcomeEnum("outcome").notNull(),
     /** What the checking session observed. What makes `held` a measurement rather than a vote. */
     evidence: text("evidence").notNull(),
+    /**
+     * This recall's data class (`../dataClass.ts`), its own because its `evidence` is its own text; null reads as
+     * `unknown`, which fails closed. Nothing writes it yet.
+     */
+    dataClass: dataClassEnum("data_class"),
     /** The board row the recalling session was on, or `ad-hoc`. */
     run: text("run").notNull(),
     recordedAt: timestamp("recorded_at", { mode: "date", precision: 3, withTimezone: true }).notNull(),

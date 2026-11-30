@@ -85,6 +85,27 @@ describe("parseStoreExportManifest", () => {
     );
   });
 
+  it("writes both memory parts at v2, which carries the data class, reads v1, and refuses v3", () => {
+    const memoryParts = ["memories", "memory-recalls"] as const;
+    expect(
+      memoryParts.map((kind) => STORE_EXPORT_PARTS.find((spec) => spec.kind === kind)!.exportSchemaVersion),
+    ).toEqual([2, 2]);
+    const at = ({ version }: { version: number }): unknown[] =>
+      STORE_EXPORT_PARTS.map((spec) => ({
+        ...entryFor({ kind: spec.kind }),
+        ...(spec.kind === "memories" || spec.kind === "memory-recalls" ? { schemaVersion: version } : {}),
+      }));
+    const versionsOf = ({ value }: { value: unknown }): readonly number[] =>
+      memoryParts.map(
+        (kind) => unwrap(parseStoreExportManifest({ value })).parts.find((part) => part.kind === kind)!.schemaVersion,
+      );
+    expect(versionsOf({ value: manifest({ parts: at({ version: 1 }) }) })).toEqual([1, 1]);
+    expect(versionsOf({ value: manifest({ parts: at({ version: 2 }) }) })).toEqual([2, 2]);
+    expect(unwrapErr(parseStoreExportManifest({ value: manifest({ parts: at({ version: 3 }) }) })).message).toContain(
+      "part memories is application/x-ndjson v3; this build reads application/x-ndjson v1 or v2",
+    );
+  });
+
   it("refuses an unknown top-level field", () => {
     const extra = { ...(manifest() as Record<string, unknown>), note: "hi" };
     expect(unwrapErr(parseStoreExportManifest({ value: extra })).code).toBe("MANIFEST_INVALID");

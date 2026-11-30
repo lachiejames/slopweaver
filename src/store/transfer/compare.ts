@@ -97,9 +97,10 @@ export interface ImportQuestion {
  * row, where version 2 kept only the folded readings still standing, keyed by turn and kind. Version 4 asks an
  * append-only part's differing row as an alignment, which takes only `keep-current`, where version 3 asked it as a
  * conflict an apply could not honour. Version 5 meets a memory by its import key as well as its id, and binds each
- * imported row's payload digest into the plan digest.
+ * imported row's payload digest into the plan digest. Version 6 compares a memory and a recall by their data class
+ * too, so two rows differing only in class are no longer identical.
  */
-export const STORE_IMPORT_COMPARISON_VERSION = 5;
+export const STORE_IMPORT_COMPARISON_VERSION = 6;
 
 /** The whole plan, and the digest a later apply binds its answers to. */
 export interface ImportPlan {

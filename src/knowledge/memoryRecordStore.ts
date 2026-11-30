@@ -17,7 +17,7 @@ import { type MemoryRecordingRow, memoriesTable } from "../store/schema/memories
 import { type MemoryRecallRow, memoryRecallsTable } from "../store/schema/memoryRecalls.js";
 
 import { type KnowledgeError, KnowledgeErrors } from "./errors.js";
-import type { MemoryRecording } from "./memory.js";
+import { freshRecordingValues, type MemoryRecording } from "./memory.js";
 import { type RecallFields, recordingOf, regradeFor, regradeRecording } from "./recallAccounting.js";
 import { supersessionCheck } from "./supersession.js";
 
@@ -50,7 +50,7 @@ export async function recordMemory({
     }
   }
   try {
-    const inserted = await client.db.insert(memoriesTable).values(row).returning();
+    const inserted = await client.db.insert(memoriesTable).values(freshRecordingValues({ row })).returning();
     const first = inserted[0];
     if (first === undefined) {
       return err(KnowledgeErrors.databaseFailed({ cause: "insert returned no row", doing: "record the memory" }));
@@ -216,7 +216,10 @@ async function writeRecall({
   if (recording === null) {
     return { recall: row, regraded: null };
   }
-  const regraded = await writer.insert(memoriesTable).values(recording).returning();
+  const regraded = await writer
+    .insert(memoriesTable)
+    .values(freshRecordingValues({ row: recording }))
+    .returning();
   const first = regraded[0];
   if (first === undefined) {
     throw new Error("the regrade insert returned no row");

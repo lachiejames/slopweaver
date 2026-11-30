@@ -23,6 +23,7 @@ const recording = (over: Partial<RestoredRecording> = {}): RestoredRecording => 
   caveat: null,
   claim: "acme's widget queue drains in order",
   createdAt: CREATED_AT,
+  dataClass: null,
   domain: "datadog",
   evidence: "0 of 412 traces over 7d",
   id: "l-0000000000000001",
@@ -50,6 +51,7 @@ const stored = ({ row }: { row: RestoredRecording }): MemoryRecordingRow => ({ .
 /** One recall as the export decodes it. */
 const recall = (over: Partial<RecallRecord> = {}): RecallRecord => ({
   createdAt: CREATED_AT,
+  dataClass: null,
   evidence: "re-ran the probe, still 0",
   memoryId: "l-0000000000000001",
   outcome: "held",
@@ -159,6 +161,7 @@ describe("planRestore — merge mode, exhaustive and boundary cases", () => {
     ["behaviourChange", { behaviourChange: "changed" }],
     ["caveat", { caveat: "changed" }],
     ["claim", { claim: "changed" }],
+    ["dataClass", { dataClass: "restricted" }],
     ["domain", { domain: "github" }],
     ["evidence", { evidence: "changed" }],
     ["id", { id: "l-0000000000000238" }],
@@ -193,6 +196,7 @@ describe("planRestore — merge mode, exhaustive and boundary cases", () => {
 
   /** One differing value per compared recall column. */
   const RECALL_MUTATIONS: readonly [string, Partial<RecallRecord>][] = [
+    ["dataClass", { dataClass: "personal" }],
     ["evidence", { evidence: "changed" }],
     ["memoryId", { memoryId: "l-0000000000000002" }],
     ["outcome", { outcome: "broke" }],

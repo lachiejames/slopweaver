@@ -19,11 +19,13 @@
  *
  * ## What "nothing left unclassified" means, table by table
  *
- * The three tables with a `data_class` column end with an EXPLICIT class on every row, `unknown` written where no
- * rule decides or an assessment would, and an applying pass reads them back and reports any `NULL` still standing.
- * Every other table the census (`./dataClassCensus.ts`) declares has no class column: it is counted, row for row,
- * and reported as failing closed, which is what the census already says a consumer does with it. A home register or
- * home path is a place, never a record: it is listed by its declared name and never read.
+ * The three tables the rules sort end with an EXPLICIT class on every row, `unknown` written where no rule decides or
+ * an assessment would, and an applying pass reads them back and reports any `NULL` still standing. `memories` and
+ * `memory_recalls` carry the column too, but no rule sorts a memory: which one is private is the owner's own marking,
+ * so the pass counts their stored classes and writes nothing there, a `NULL` failing closed as `unknown` and never
+ * making the pass incomplete. Every other table the census (`./dataClassCensus.ts`) declares has no class column: it
+ * is counted, row for row, and reported as failing closed, which is what the census already says a consumer does. A
+ * home register or home path is a place, never a record: it is listed by its declared name and never read.
  *
  * ## Safe to interrupt, and idempotent
  *
@@ -35,7 +37,7 @@ import { err, ok, type Result } from "#lib/result.js";
 
 import type { StoreClient, StoreReader } from "./client.js";
 import type { DataClass } from "./dataClass.js";
-import { dataClassCensus } from "./dataClassCensus.js";
+import { type DataClassCensus, dataClassCensus } from "./dataClassCensus.js";
 import {
   type DataClassCandidate,
   type DataClassCounts,
@@ -52,6 +54,7 @@ import {
 } from "./dataClassResolution.js";
 import {
   type AssignedDataClass,
+  DATA_CLASS_RULE_TABLES,
   type DataClassAssessment,
   type DataClassRule,
   type DataClassRuleTable,
@@ -61,9 +64,11 @@ import {
   CLASSIFY_BATCH_ROWS,
   countRows,
   countUnclassifiedTables,
+  countUnsortedTables,
   PAGE_READERS,
   storedCounts,
   type UnclassifiedTableCount,
+  type UnsortedTableCount,
   writeClasses,
 } from "./dataClassStatements.js";
 import { declaredTableNames } from "./declared.js";
@@ -71,8 +76,22 @@ import { type StoreError, StoreErrors } from "./errors.js";
 import { HOME_REGISTERS } from "./homeRegisters.js";
 import { readStoredRowsCurrent } from "./storedRowAssessmentRead.js";
 
-/** The classified tables, in the order the pass walks them. */
-const CLASSIFIED_TABLES: readonly DataClassRuleTable[] = ["content", "owner_capture", "owner_turn"];
+/** The tables the rules sort, in the order the pass walks them. */
+const CLASSIFIED_TABLES: readonly DataClassRuleTable[] = DATA_CLASS_RULE_TABLES;
+
+/**
+ * The census tables that carry a class column this pass never sorts: row-classified, and in no rule's table set. Pure,
+ * so a test can hold that the memories and their recalls are exactly these.
+ *
+ * @param census the census over the declared tables
+ * @returns each such table's name, in census order
+ */
+export function unsortedTableNames({ census }: { census: Pick<DataClassCensus, "tables"> }): readonly string[] {
+  const sorted = new Set<string>(CLASSIFIED_TABLES);
+  return census.tables
+    .filter((row) => row.entry?.kind === "row-classified" && !sorted.has(row.name))
+    .map((row) => row.name);
+}
 
 /** One classified table's part of the report. */
 export interface DataClassTableReport {
@@ -95,6 +114,11 @@ export interface DataClassificationReport {
   readonly tables: readonly DataClassTableReport[];
   /** Every census table with no class column: each row of it is treated as `unknown`, which is `restricted`. */
   readonly unclassifiedTables: readonly UnclassifiedTableCount[];
+  /**
+   * Every census table WITH a class column that no rule sorts (the memories and their recalls): read by stored class,
+   * never written, a row holding none failing closed as `unknown`.
+   */
+  readonly unsortedTables: readonly UnsortedTableCount[];
   /** Every home register and home path the census names: places, never read, never classified. */
   readonly places: readonly string[];
   /** Row refs of the most private classes, only when a sample was asked for; empty otherwise. */
@@ -365,12 +389,17 @@ export async function resolveDataClasses({
     if (unclassified.isErr()) {
       return fail({ cause: unclassified.error.join("; ") });
     }
+    const unsorted = await countUnsortedTables({ client, tables: unsortedTableNames({ census }) });
+    if (unsorted.isErr()) {
+      return fail({ cause: unsorted.error.join("; ") });
+    }
     return ok({
       dryRun,
       places: [...census.registers.map((row) => row.name), ...census.homePaths.map((row) => row.name)],
       samples: samples === undefined ? [] : [...samples].map(([dataClass, refs]) => ({ dataClass, refs })),
       tables,
       unclassifiedTables: unclassified.value,
+      unsortedTables: unsorted.value,
     });
   } catch (error: unknown) {
     return err(StoreErrors.queryFailed({ cause: error, what: "store classify" }));
