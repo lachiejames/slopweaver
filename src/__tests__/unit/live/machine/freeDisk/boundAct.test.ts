@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { err, ok, unwrap, unwrapErr } from "../../../../../lib/result.js";
 import {
   type HeldTreeCheck,
+  type HeldTreeDelete,
   moveBoundToTrash,
   removeBoundTree,
   restoreMoved,
@@ -50,6 +51,12 @@ function planned({ name }: { name: string }): { path: string; identity: PathIden
 /** A held check that admits every tree. */
 const admitAll: HeldTreeCheck = () => ok(true);
 
+/** A held delete that removes the whole tree. */
+const deleteAll: HeldTreeDelete = ({ path }) => {
+  rmSync(path, { recursive: true });
+  return ok(true);
+};
+
 /** A held check that refuses every tree as a git repository, naming `path`. */
 function refuseAs({ path }: { path: string }): HeldTreeCheck {
   return () => err(FreeDiskErrors.gitRepositoryRefused({ path }));
@@ -59,8 +66,23 @@ describe("removeBoundTree", () => {
   it("removes the planned tree and leaves no holding directory behind", () => {
     const target = planned({ name: "pip" });
 
-    expect(unwrap(removeBoundTree({ ...target, checkHeld: admitAll }))).toBe(true);
+    expect(unwrap(removeBoundTree({ ...target, checkHeld: admitAll, deleteHeld: deleteAll }))).toBe(true);
     expect(readdirSync(root)).toEqual([]);
+  });
+
+  it("puts what a stopped delete left back at the tree's own name, and returns the delete's failure", () => {
+    const target = planned({ name: "copy" });
+    writeFileSync(join(target.path, "kept.bin"), "y");
+    const stopped = FreeDiskErrors.gitFoundWhileDeleting({ found: ".git", path: target.path });
+    const deleteOneThenStop: HeldTreeDelete = ({ path }) => {
+      rmSync(join(path, "f.bin"));
+      return err(stopped);
+    };
+
+    const failed = unwrapErr(removeBoundTree({ ...target, checkHeld: admitAll, deleteHeld: deleteOneThenStop }));
+
+    expect(failed).toEqual(stopped);
+    expect([readdirSync(target.path), readdirSync(root)]).toEqual([["kept.bin"], ["copy"]]);
   });
 
   it("runs the held check on the moved tree inside its holding directory, after the old name is gone", () => {
@@ -76,7 +98,7 @@ describe("removeBoundTree", () => {
       return ok(true);
     };
 
-    expect(unwrap(removeBoundTree({ ...target, checkHeld: record }))).toBe(true);
+    expect(unwrap(removeBoundTree({ ...target, checkHeld: record, deleteHeld: deleteAll }))).toBe(true);
 
     expect(seen.map((call) => [basename(call.path), call.oldNameExists, call.contents])).toEqual([
       ["copy", false, ["f.bin"]],
@@ -87,7 +109,9 @@ describe("removeBoundTree", () => {
   it("puts a refused tree back at its own name with its contents, and returns the check's refusal", () => {
     const target = planned({ name: "copy" });
 
-    const refused = unwrapErr(removeBoundTree({ ...target, checkHeld: refuseAs({ path: target.path }) }));
+    const refused = unwrapErr(
+      removeBoundTree({ ...target, checkHeld: refuseAs({ path: target.path }), deleteHeld: deleteAll }),
+    );
 
     expect([refused.code, refused.message]).toEqual([
       "GIT_REPOSITORY_REFUSED",
@@ -105,7 +129,7 @@ describe("removeBoundTree", () => {
       return err(FreeDiskErrors.gitRepositoryRefused({ path: target.path }));
     };
 
-    const failed = unwrapErr(removeBoundTree({ ...target, checkHeld: recreateThenRefuse }));
+    const failed = unwrapErr(removeBoundTree({ ...target, checkHeld: recreateThenRefuse, deleteHeld: deleteAll }));
 
     expect([failed.code, failed.message]).toEqual([
       "APPLY_FAILED",
@@ -118,7 +142,9 @@ describe("removeBoundTree", () => {
     const target = planned({ name: "pip" });
     const other = planned({ name: "other" });
 
-    const refused = unwrapErr(removeBoundTree({ checkHeld: admitAll, identity: other.identity, path: target.path }));
+    const refused = unwrapErr(
+      removeBoundTree({ checkHeld: admitAll, deleteHeld: deleteAll, identity: other.identity, path: target.path }),
+    );
 
     expect([refused.code, refused.message]).toEqual([
       "PLAN_CHANGED",

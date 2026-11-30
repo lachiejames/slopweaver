@@ -7,10 +7,11 @@
  * looks at the old name (`restoreMoved`): when something already stands there, the object stays where it was
  * moved and `APPLY_FAILED` names where.
  *
- * Identity is not contents. A removal therefore runs its held check on the moved tree before deleting it —
- * `heldTreeGuard.ts` for the pre-setup copy's git invariant — and a refused tree is renamed back, never deleted.
+ * Identity is not contents. A removal therefore runs its held check on the moved tree before deleting it, and
+ * deletes it through a seam — `heldTreeGuard.ts` for both halves of the pre-setup copy's git invariant. A refused
+ * tree is renamed back, never deleted, and so is what remains of one whose delete stopped part-way.
  */
-import { lstatSync, mkdtempSync, renameSync, rmdirSync, rmSync } from "node:fs";
+import { lstatSync, mkdtempSync, renameSync, rmdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import { isNotFoundError } from "#lib/presentFile.js";
@@ -107,12 +108,15 @@ function renameBound({
 /** A removal's last check on the tree it moved aside, handed the tree's path inside the holding directory. */
 export type HeldTreeCheck = (input: { path: string }) => Result<true, FreeDiskError>;
 
+/** A removal's delete of the tree its check admitted, handed the same path; a failure may leave part of it. */
+export type HeldTreeDelete = (input: { path: string }) => Result<true, FreeDiskError>;
+
 /**
- * Put a tree the held check refused back at its own name through `restoreMoved`, deleting none of its contents,
- * and remove its now-empty holding directory with `rmdir`, which removes nothing else. A tree that cannot go back
- * stays held, and the failure names where it sits.
+ * Put a tree the held check refused, or whatever a stopped delete left of it, back at its own name through
+ * `restoreMoved`, deleting nothing more, and remove its now-empty holding directory with `rmdir`, which removes
+ * nothing else. A tree that cannot go back stays held, and the failure names where it sits.
  *
- * @param refusal the held check's refusal, returned once the tree is back
+ * @param refusal the held check's refusal or the delete's failure, returned once the tree is back
  * @returns always an error: the refusal itself once restored, or `APPLY_FAILED` naming where the tree remains
  */
 function restoreRefused({
@@ -140,21 +144,26 @@ function restoreRefused({
 
 /**
  * Remove a directory tree only when it is still the object the plan read and its held check admits it: rename it
- * into a fresh sibling directory, check its device and inode there, run `checkHeld` on the moved tree, and only
- * then remove the sibling. A refused tree is put back at its own name, never deleted.
+ * into a fresh sibling directory, check its device and inode there, run `checkHeld` on the moved tree, then
+ * `deleteHeld` it and `rmdir` the emptied sibling. A refused tree is put back at its own name, never deleted, and
+ * so is what remains of one whose delete stopped part-way. The sibling's own `rmdir` runs after the tree is gone,
+ * so its failure is an `APPLY_FAILED` with nothing left to put back.
  *
  * @param identity the device and inode the plan captured for `path`
  * @param checkHeld the guard run on the moved tree before anything is deleted
- * @returns `true` once removed, or the refusal or failure that left it in place
+ * @param deleteHeld the delete run on the moved tree once `checkHeld` admits it
+ * @returns `true` once removed, or the refusal or failure that left it, or what remains of it, in place
  */
 export function removeBoundTree({
   path,
   identity,
   checkHeld,
+  deleteHeld,
 }: {
   path: string;
   identity: PathIdentity;
   checkHeld: HeldTreeCheck;
+  deleteHeld: HeldTreeDelete;
 }): Result<true, FreeDiskError> {
   let holding: string;
   try {
@@ -177,8 +186,12 @@ export function removeBoundTree({
   if (admitted.isErr()) {
     return restoreRefused({ held, holding, path, refusal: admitted.error });
   }
+  const deleted = deleteHeld({ path: held });
+  if (deleted.isErr()) {
+    return restoreRefused({ held, holding, path, refusal: deleted.error });
+  }
   try {
-    rmSync(holding, { force: false, recursive: true });
+    rmdirSync(holding);
     return ok(true);
   } catch (cause: unknown) {
     return err(FreeDiskErrors.applyFailed({ cause, path: holding }));

@@ -25,7 +25,7 @@ import { safeJsonStringify } from "../../../lib/safeJson.js";
 import { parseDfKib, type VolumeReading, volumeFreeGb } from "../../../live/machine/diskFootprint.js";
 import { moveBoundToTrash, removeBoundTree } from "../../../live/machine/freeDisk/boundAct.js";
 import { readBundleRuling } from "../../../live/machine/freeDisk/bundleRuling.js";
-import { checkHeldTree } from "../../../live/machine/freeDisk/heldTreeGuard.js";
+import { checkHeldTree, deleteHeldTree } from "../../../live/machine/freeDisk/heldTreeGuard.js";
 import { observeFreeDiskTarget, runDocker } from "../../../live/machine/freeDisk/read.js";
 import { DRY_RUN_CLOSING, outcomeLine, planLines, volumeLine } from "../../../live/machine/freeDisk/render.js";
 import type { FreeDiskPlan, FreeDiskReport } from "../../../live/machine/freeDisk/types.js";
@@ -193,6 +193,7 @@ export function productionMachineFreeDiskDeps(): MachineFreeDiskDeps {
     removeTree: ({ guard, identity, path }) =>
       removeBoundTree({
         checkHeld: ({ path: heldPath }) => checkHeldTree({ guard, path: heldPath, reportedPath: path }),
+        deleteHeld: ({ path: heldPath }) => deleteHeldTree({ guard, identity, path: heldPath, reportedPath: path }),
         identity,
         path,
       }),

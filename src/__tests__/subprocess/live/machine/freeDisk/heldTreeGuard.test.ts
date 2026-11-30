@@ -2,7 +2,8 @@
  * The pre-setup copy's held guard over real git and a real tree: `checkHeldTree` admits a clean tree, refuses one
  * holding a `.git` or sitting inside a repository, and fails a missing one closed. The composed witness puts the
  * `.git` into the copy AFTER `removeBoundTree` has moved it, which is the window the guard exists for, and proves
- * the copy comes back with it rather than being deleted. `gitInTemp` per `src/__tests__/tempGitRepo.ts`.
+ * the copy comes back with it rather than being deleted; a second puts it there after the guard's walk admitted
+ * the copy, and proves the delete keeps it. `gitInTemp` per `src/__tests__/tempGitRepo.ts`.
  */
 import {
   existsSync,
@@ -21,7 +22,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
 import { removeBoundTree } from "../../../../../live/machine/freeDisk/boundAct.js";
-import { checkHeldTree } from "../../../../../live/machine/freeDisk/heldTreeGuard.js";
+import { checkHeldTree, deleteHeldTree } from "../../../../../live/machine/freeDisk/heldTreeGuard.js";
 import { gitInTemp, REAL_GIT_SUITE } from "../../../../tempGitRepo.js";
 
 const fixtureDirs: string[] = [];
@@ -99,6 +100,8 @@ describe("removeBoundTree with the held guard", REAL_GIT_SUITE, () => {
     const copy = cleanCopy();
     const stats = lstatSync(copy);
 
+    const identity = { dev: stats.dev, ino: stats.ino };
+
     const refused = unwrapErr(
       removeBoundTree({
         checkHeld: ({ path }) => {
@@ -106,7 +109,8 @@ describe("removeBoundTree with the held guard", REAL_GIT_SUITE, () => {
           mkdirSync(join(path, "src", ".git"));
           return checkHeldTree({ guard: "no-git-repository", path, reportedPath: copy });
         },
-        identity: { dev: stats.dev, ino: stats.ino },
+        deleteHeld: ({ path }) => deleteHeldTree({ guard: "no-git-repository", identity, path, reportedPath: copy }),
+        identity,
         path: copy,
       }),
     );
@@ -116,15 +120,62 @@ describe("removeBoundTree with the held guard", REAL_GIT_SUITE, () => {
     expect(readdirSync(join(copy, "..")).filter((name) => name.startsWith(".free-disk-"))).toEqual([]);
   });
 
+  it("keeps a .git made after the held check admitted the copy, and puts what remains back", () => {
+    const copy = cleanCopy();
+    const stats = lstatSync(copy);
+    const identity = { dev: stats.dev, ino: stats.ino };
+    const order: string[] = [];
+
+    const refused = unwrapErr(
+      removeBoundTree({
+        checkHeld: ({ path }) => {
+          order.push("check");
+          return checkHeldTree({ guard: "no-git-repository", path, reportedPath: copy });
+        },
+        deleteHeld: ({ path }) => {
+          order.push("delete");
+          // The residue: a writer already inside the copy makes a .git after the check admitted it.
+          mkdirSync(join(path, "src", ".git"));
+          return deleteHeldTree({ guard: "no-git-repository", identity, path, reportedPath: copy });
+        },
+        identity,
+        path: copy,
+      }),
+    );
+
+    expect(order).toEqual(["check", "delete"]);
+    expect([refused.code, refused.message]).toEqual([
+      "GIT_REPOSITORY_REFUSED",
+      `${copy} gained src/.git while it was being deleted, so the delete stopped there; src/.git was kept, what was already deleted stays deleted`,
+    ]);
+    expect(readdirSync(join(copy, "src")).toSorted()).toEqual([".git", "data.bin"]);
+    expect(readdirSync(join(copy, "..")).filter((name) => name.startsWith(".free-disk-"))).toEqual([]);
+  });
+
+  it("deletes a .git inside a tree under the none guard, which only the pre-setup copy refuses", () => {
+    const copy = cleanCopy();
+    mkdirSync(join(copy, "src", ".git"));
+    const stats = lstatSync(copy);
+
+    expect(
+      unwrap(
+        deleteHeldTree({ guard: "none", identity: { dev: stats.dev, ino: stats.ino }, path: copy, reportedPath: copy }),
+      ),
+    ).toBe(true);
+    expect(existsSync(copy)).toBe(false);
+  });
+
   it("removes a copy that stayed clean", () => {
     const copy = cleanCopy();
     const stats = lstatSync(copy);
+    const identity = { dev: stats.dev, ino: stats.ino };
 
     expect(
       unwrap(
         removeBoundTree({
           checkHeld: ({ path }) => checkHeldTree({ guard: "no-git-repository", path, reportedPath: copy }),
-          identity: { dev: stats.dev, ino: stats.ino },
+          deleteHeld: ({ path }) => deleteHeldTree({ guard: "no-git-repository", identity, path, reportedPath: copy }),
+          identity,
           path: copy,
         }),
       ),

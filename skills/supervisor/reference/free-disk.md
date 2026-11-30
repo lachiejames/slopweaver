@@ -58,9 +58,16 @@ found none); `codex-plugin` is the export Codex's marketplace entry points at.
    rename back fails, it stays in its holding directory and the `APPLY_FAILED` names where; an empty directory
    made at the old name in the instant before the rename back is the one thing it can replace. A moved tree the
    guard cannot read is `READ_FAILED`, restored the same way, never admitted. Renaming first means
-   a writer using the old path cannot reach the moved tree; a writer already holding a descriptor or working
-   directory inside it can still make a `.git` during the walk or before the removal, and the verb does not
-   claim otherwise. This command does not write into the copy.
+   a writer using the old path cannot reach the moved tree. A writer already holding a descriptor or working
+   directory inside it can still make a `.git` during the walk or after it, so the copy's delete checks again as
+   it goes: it refuses any `.git` in a directory it lists, deleting nothing in that directory, removes each
+   directory with `rmdir`, which fails on an entry added after the listing, and stops on a directory that is no
+   longer the same real directory, sits on another device, or, for the copy itself, is no longer the inode the
+   plan captured. What it already deleted stays deleted; the rest is
+   put back at the copy's name the same way. Every call is by path — Node has no `unlinkat` — so a directory
+   swapped for a link or another directory after its listing is reached through what the name then holds, and
+   the repository-around-it half is not rechecked during the delete; the verb does not claim otherwise. This
+   command does not write into the copy.
 
 ## The Docker command
 
