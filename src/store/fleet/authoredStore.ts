@@ -29,6 +29,7 @@ import {
 } from "../schema/authored.js";
 
 import type { ProjectedAuthoredFile, StoredAuthoredVersion } from "./authoredFile.js";
+import { type AuthoredSelection, planAbsentReplacement } from "./authoredSelection.js";
 
 /** Rows per statement: five columns, so 2,500 bind parameters — far inside postgres's 65,535. */
 const INSERT_ROWS = 500;
@@ -248,7 +249,7 @@ export async function readStoredAuthoredPaths({
 }
 
 /**
- * The paths the last whole-home import did not find — the ones `store authored-restore` leaves out.
+ * The paths the last import of each selection did not find — the ones `store authored-restore` leaves out.
  *
  * @param client an open store connection
  * @returns the absent paths, or the typed database failure
@@ -267,27 +268,30 @@ export async function readAuthoredAbsent({
 }
 
 /**
- * Make `authored_absent` exactly `absent`, in one transaction: a path present again is deleted, a newly absent
- * one inserted, and one still absent keeps the instant it was first noticed.
+ * Make one selection's share of `authored_absent` exactly `absent`, in one transaction: a path present again is
+ * deleted, a newly absent one inserted, and one still absent keeps the instant it was first noticed. A row
+ * outside the selection is never touched (`planAbsentReplacement`, `./authoredSelection.ts`).
  *
  * @param client an open store connection
- * @param absent every stored path this import did not find on disk
- * @returns what changed, or the typed database failure
+ * @param absent every stored path inside the selection this import did not find on disk
+ * @param selection the part of the authored class the import walked
+ * @returns what changed inside the selection, or the typed database failure
  */
 export async function replaceAuthoredAbsent({
   client,
   absent,
+  selection,
 }: {
   client: StoreClient;
   absent: readonly string[];
+  selection: AuthoredSelection;
 }): Promise<Result<AuthoredAbsentCounts, StoreError>> {
-  const wanted = new Set(absent);
   try {
     const counts = await client.db.transaction(async (writer: StoreWriter): Promise<AuthoredAbsentCounts> => {
       const before = await writer.select({ path: authoredAbsentTable.relativePath }).from(authoredAbsentTable);
-      const held = new Set(before.map((row) => row.path));
-      const present = [...held].filter((path) => !wanted.has(path));
-      const fresh = absent.filter((path) => !held.has(path));
+      const plan = planAbsentReplacement({ absent, held: before.map((row) => row.path), selection });
+      const present = plan.clear;
+      const fresh = plan.insert;
       for (let start = 0; start < present.length; start += ABSENT_ROWS) {
         await writer
           .delete(authoredAbsentTable)
@@ -299,7 +303,7 @@ export async function replaceAuthoredAbsent({
           .values(fresh.slice(start, start + ABSENT_ROWS).map((relativePath) => ({ relativePath })))
           .onConflictDoNothing({ target: authoredAbsentTable.relativePath });
       }
-      return { absent: wanted.size, cleared: present.length, noticed: fresh.length };
+      return { absent: new Set(absent).size, cleared: present.length, noticed: fresh.length };
     });
     return ok(counts);
   } catch (cause) {

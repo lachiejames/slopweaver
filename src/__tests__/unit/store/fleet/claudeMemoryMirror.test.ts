@@ -11,6 +11,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -210,6 +211,21 @@ describe("syncClaudeMemoryMirror", () => {
     expect(outcome.plan).toEqual({ remove: [], retire: [], write: [] });
     expect(outcome.unreadable.map((entry) => entry.locator)).toEqual([join(mirrorRoot, "-u-repo")]);
     expect(readFileSync(join(mirrorRoot, "-u-repo", "MEMORY.md"), "utf8")).toBe("old\n");
+  });
+
+  it("never follows a mirror root that is a link, so a claude-memory linked to talk/ is neither read nor written", () => {
+    const { projectsDir, mirrorRoot } = fresh();
+    const talk = join(mirrorRoot, "..", "talk");
+    put({ dir: join(projectsDir, "-u-repo", "memory"), name: "MEMORY.md", text: "fresh\n" });
+    put({ dir: join(talk, "-u-repo"), name: "turn.md", text: "a call turn\n" });
+    symlinkSync(talk, mirrorRoot);
+
+    const outcome = unwrap(syncClaudeMemoryMirror({ apply: true, mirrorRoot, now: NOW, projectsDir }));
+
+    expect(outcome.corpora).toBe(0);
+    expect(outcome.plan).toEqual({ remove: [], retire: [], write: [] });
+    expect(outcome.unreadable).toEqual([{ locator: mirrorRoot, why: "a symbolic link, never followed" }]);
+    expect(readdirSync(join(talk, "-u-repo"))).toEqual(["turn.md"]);
   });
 
   it("removes a file deleted from a corpus that still exists", () => {

@@ -15,7 +15,10 @@ import type { AutomationPurpose } from "./purpose.js";
  */
 export const ATLAS_NAMES: Readonly<Record<string, string>> = atlasNamesOf({ manifests: integrations() });
 
-/** A verb-run row's purpose, keyed by `<noun> <verb>`. */
+/**
+ * A verb-run row's purpose, keyed by `<noun> <verb>` — or by the row's whole argv, which wins, when one row of a
+ * verb does something narrower than the verb (`store import-fleet --only memory`).
+ */
 export const VERB_PURPOSES: Readonly<Record<string, Pick<AutomationPurpose, "name" | "forWhat" | "whenBroken">>> = {
   "compact run": {
     forWhat: "Merges each source's overlapping history files into one, so the history stays small and quick to search.",
@@ -98,6 +101,12 @@ export const VERB_PURPOSES: Readonly<Record<string, Pick<AutomationPurpose, "nam
     forWhat: "Copies the board, run journals and ledgers into the store, so they are searchable and backed up.",
     name: "Store import",
     whenBroken: "The store, and so its backups, miss board and run history since it last ran.",
+  },
+  "store import-fleet --only memory": {
+    forWhat:
+      "Copies Claude Code's memory files and their pruned copies into the store, and nothing else, so they are backed up.",
+    name: "Memory import",
+    whenBroken: "The store, and so its backups, miss every memory written since it last ran.",
   },
   "store rehearse": {
     forWhat: "Restores the newest backup into a throwaway database and checks it against the live store.",

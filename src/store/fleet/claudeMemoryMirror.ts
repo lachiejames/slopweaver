@@ -4,8 +4,8 @@
  * Auto-memory lives at `~/.claude/projects/<project-dir>/memory/*.md`, outside `$SLOPWEAVER_HOME`, and every
  * backup leg is home-relative by contract (`src/__tests__/unit/stateHome.guard.test.ts`), so before this a new
  * Mac booted the supervisor with none of its memories ([new machine](../../../docs/store/new-machine.md)). The
- * authored leg of `store import-fleet` now copies each corpus into `$SLOPWEAVER_HOME/claude-memory/<project-dir>/`
- * before it walks, and everything the class already does — the secret scan, content addressing,
+ * memory leg of `store import-fleet` now copies each corpus into `$SLOPWEAVER_HOME/claude-memory/<project-dir>/`
+ * before it walks (`../../cli/commands/store/importMemoryLeg.ts`), and everything the class already does — the secret scan, content addressing,
  * `authored_absent`, the nightly import ahead of the dump — applies unchanged. `store authored-restore` writes the
  * mirror back into `~/.claude/projects/<project-dir>/memory/`, never over a file already there.
  *

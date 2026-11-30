@@ -253,7 +253,7 @@ describe("runStoreAuthoredShow", () => {
 
     expect(code).toBe(EXIT_ERROR);
     expect(diag).toEqual([
-      "store authored-show: the store holds nothing at briefs/none.md — run `slopweaver store import-fleet --only authored` while the file exists",
+      "store authored-show: the store holds nothing at briefs/none.md — run `slopweaver store import-fleet --only memory --only authored` while the file exists",
     ]);
   });
 

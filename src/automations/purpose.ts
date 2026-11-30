@@ -174,11 +174,16 @@ function atlasPurpose({
 }
 
 /**
- * A verb run's purpose, from the verb it runs — and a verb this build has no sentence for still says which verb, so
- * the line names the command rather than a generic "scheduled command".
+ * A verb run's purpose, from the verb it runs — its whole argv first, so a narrower row of a verb says what it
+ * narrows to — and a verb this build has no sentence for still says which verb, so the line names the command
+ * rather than a generic "scheduled command".
  */
 function verbPurpose({ argv }: { argv: readonly string[] }): AutomationPurpose {
   const path = argv.slice(0, 2).join(" ");
+  const whole = VERB_PURPOSES[argv.join(" ")];
+  if (whole !== undefined) {
+    return { ...whole, meanwhile: null };
+  }
   const known = VERB_PURPOSES[path];
   if (known === undefined) {
     return {

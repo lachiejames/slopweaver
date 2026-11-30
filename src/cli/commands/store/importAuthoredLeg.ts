@@ -1,16 +1,14 @@
 /**
- * `store import-fleet --only authored` — every file under the home's `authored` directories, into
- * `authored_body` and `authored_file`.
+ * `store import-fleet --only authored` — every file under the home's `authored` directories but the memory ones,
+ * into `authored_body` and `authored_file` — and the runner it shares with `--only memory` (`./importMemoryLeg.ts`).
  *
- * Which directories those are is `../../../store/fleet/authoredDirectories.ts`; the table shape and why it is
- * content-addressed is `../../../store/schema/authored.ts`. Files are read one at a time and streamed into the
- * store in bounded batches (`../../../store/fleet/authoredStore.ts`), in one transaction, every insert `DO
- * NOTHING` — so a second run over an unchanged home writes zero rows. `authored_absent`, the stored paths the
- * walk did not find, is `./importAuthoredAbsence.ts`.
- *
- * Against the default home the walk is preceded by the Claude Code auto-memory mirror
- * (`../../../store/fleet/claudeMemoryMirror.ts`): each `~/.claude/projects/<project-dir>/memory` is copied into
- * `claude-memory/<project-dir>/`, so the walk carries it like any other authored file.
+ * Which directories those are is `../../../store/fleet/authoredDirectories.ts`, and which of them are memory is
+ * `../../../store/fleet/authoredSelection.ts`: the two legs split the class between them, so a run of every leg
+ * reads each authored file once. The table shape and why it is content-addressed is
+ * `../../../store/schema/authored.ts`. Files are read one at a time and streamed into the store in bounded batches
+ * (`../../../store/fleet/authoredStore.ts`), in one transaction, every insert `DO NOTHING` — so a second run over
+ * an unchanged home writes zero rows. `authored_absent`, the stored paths the walk did not find, is
+ * `./importAuthoredAbsence.ts`, rewritten for the leg's own selection only.
  *
  * A file that trips a secret class is REFUSED by name and never written. A binary body is scanned as raw bytes
  * and a git bundle's pack inflated and scanned too; both are counted in the leg's notes, because a secret inside
@@ -25,12 +23,11 @@
  * (`./importAuthoredRead.ts`). A file still there that will not read stays a refusal.
  */
 import { loadDenylistResult } from "../../../hygiene/scan.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import type { StoreClient } from "../../../store/client.js";
 import { type ProjectedAuthoredFile, projectAuthoredFile } from "../../../store/fleet/authoredFile.js";
 import { listAuthoredFiles } from "../../../store/fleet/authoredFiles.js";
+import type { AuthoredSelection } from "../../../store/fleet/authoredSelection.js";
 import { importAuthoredFiles } from "../../../store/fleet/authoredStore.js";
-import { syncClaudeMemoryMirror } from "../../../store/fleet/claudeMemorySync.js";
 import { type FleetImportError, FleetImportErrors } from "../../../store/fleet/errors.js";
 import { homeRelativePath } from "../../../store/fleet/homeWalk.js";
 
@@ -154,59 +151,6 @@ export function unclassifiedNotes({ unclassified }: { unclassified: readonly str
   ];
 }
 
-/**
- * Mirror Claude Code's auto-memory into the home, so the walk that follows carries it — or on a dry run only
- * plan it, since a dry run writes nothing. A corpus or mirror directory that would not read is a refusal, like
- * an authored directory that would not read; the mirror's own files are then scanned by the walk as usual.
- *
- * @param projectsDir Claude Code's `~/.claude/projects`
- * @param home the state home the mirror lives under
- * @param apply whether to write the mirror
- * @param now the current epoch milliseconds
- * @param refused where a failure is recorded
- * @returns the note lines
- */
-function claudeMemoryNotes({
-  projectsDir,
-  home,
-  apply,
-  now,
-  refused,
-}: {
-  projectsDir: string;
-  home: string;
-  apply: boolean;
-  now: number;
-  refused: FleetImportError[];
-}): readonly string[] {
-  const synced = syncClaudeMemoryMirror({ apply, mirrorRoot: stateHomePaths({ home }).claudeMemory, now, projectsDir });
-  if (synced.isErr()) {
-    refused.push(
-      FleetImportErrors.unstorableAuthoredFile({
-        path: projectsDir,
-        reason: `Claude Code's projects directory would not list, so no auto-memory was mirrored: ${synced.error}`,
-      }),
-    );
-    return [];
-  }
-  const { plan, corpora, recent, unreadable } = synced.value;
-  for (const failure of unreadable) {
-    refused.push(
-      FleetImportErrors.unstorableAuthoredFile({
-        path: failure.locator,
-        reason: `the auto-memory directory would not read, so its mirror was left as it was: ${failure.why}`,
-      }),
-    );
-  }
-  const verb = apply ? "" : "would be ";
-  return [
-    `${String(corpora)} Claude auto-memory corpus(es) mirrored into claude-memory: ${String(plan.write.length)} file(s) ${verb}written, ${String(plan.remove.length)} ${verb}removed, ${String(plan.retire.length)} replaced version(s) ${verb}kept in an attic`,
-    ...(recent.length === 0
-      ? []
-      : [`  left out, changed in the last minute: ${recent.join(", ")} — mirrored on the next pass`]),
-  ];
-}
-
 /** An authored directory the walk could not read, as the refusal the leg reports. */
 function unreadableDirectoryRefusal({
   unreadable,
@@ -228,34 +172,64 @@ function unreadableDenylistRefusal({ path, reason }: { path: string; reason: str
 }
 
 /**
- * Project every authored file and, unless this is a dry run, write the rows.
+ * Which of the two legs over the authored class is running. The `authored` leg walks everything but the memory
+ * directories and runs retention; the `memory` leg (`./importMemoryLeg.ts`) runs its mirror and walks the memory
+ * directories alone. The shape keeps a caller from pairing a leg with the other leg's selection.
+ */
+export type AuthoredSelectionRun =
+  | { readonly leg: "authored" }
+  | {
+      readonly leg: "memory";
+      /** Mirror Claude Code's auto-memory into the home before the walk, returning its note lines. */
+      readonly mirror: (refused: FleetImportError[]) => readonly string[];
+    };
+
+/**
+ * Project every authored file, everything but the memory directories, and unless this is a dry run write the rows.
  *
  * @param client the open connection, or `undefined` on a dry run
  * @param home the state home whose authored directories are read
- * @param claudeProjects Claude Code's `~/.claude/projects`, whose auto-memory is mirrored into the home before
- *   the walk — given only for the default home, so an import against a throwaway `--home` never reads the
- *   operator's corpora
- * @param now the current epoch milliseconds, for the mirror's quiet window
  * @returns what this leg did — `written` is new bodies plus new locations, so a re-run over an unchanged home
  *   reports zero
  */
 export async function runAuthoredLeg({
   client,
   home,
-  claudeProjects,
-  now = Date.now(),
 }: {
   client: StoreClient | undefined;
   home: string;
-  claudeProjects?: string;
-  now?: number;
+}): Promise<LegOutcome> {
+  return runAuthoredSelectionLeg({ client, home, run: { leg: "authored" } });
+}
+
+/**
+ * Project one selection of the authored class and, unless this is a dry run, write the rows and rewrite that
+ * selection's share of `authored_absent`.
+ *
+ * @param client the open connection, or `undefined` on a dry run
+ * @param home the state home whose authored directories are read
+ * @param run which leg, and so which selection, retention and mirror
+ * @returns what this leg did — `written` is new bodies plus new locations, so a re-run over an unchanged home
+ *   reports zero
+ */
+export async function runAuthoredSelectionLeg({
+  client,
+  home,
+  run,
+}: {
+  client: StoreClient | undefined;
+  home: string;
+  run: AuthoredSelectionRun;
 }): Promise<LegOutcome> {
   const refused: FleetImportError[] = [];
   const tally: AuthoredTally = { binary: 0, bundles: 0, bytes: 0, projected: 0, vanished: [] };
-  const base = { absentSource: undefined, leg: "authored" as const, unreadableLines: 0 };
+  const base = { absentSource: undefined, leg: run.leg, unreadableLines: 0 };
+  const selection: AuthoredSelection = run.leg === "memory" ? "memory" : "not-memory";
   // Retention only ever takes data OUT of the store — a local-only path's rows, or a call version rewritten as a
   // strict subset of bytes already stored and scanned — so it needs no denylist and no later refusal holds it back.
-  const retention = await runAuthoredRetention({ client, home, refused });
+  // No local-only path and no call file is under a memory directory, so the memory leg has none to run.
+  const retention =
+    run.leg === "authored" ? await runAuthoredRetention({ client, home, refused }) : { notes: [], written: 0 };
   const denylist = loadDenylistResult({ home });
   if (denylist.kind === "unreadable") {
     // A denylist that exists and cannot be read would scan every body against nothing and store what it
@@ -263,11 +237,8 @@ export async function runAuthoredLeg({
     refused.push(unreadableDenylistRefusal({ path: denylist.path, reason: denylist.reason }));
     return { ...base, notes: retention.notes, projected: 0, refused, written: retention.written };
   }
-  const mirrored =
-    claudeProjects === undefined
-      ? []
-      : claudeMemoryNotes({ apply: client !== undefined, home, now, projectsDir: claudeProjects, refused });
-  const listing = listAuthoredFiles({ home });
+  const mirrored = run.leg === "memory" ? run.mirror(refused) : [];
+  const listing = listAuthoredFiles({ home, selection });
   listing.unreadable.forEach((unreadable) => refused.push(unreadableDirectoryRefusal({ unreadable })));
   const files = projectedFiles({
     denylist: denylist.kind === "loaded" ? denylist.lines : [],
@@ -279,11 +250,11 @@ export async function runAuthoredLeg({
   const written = await writeOrDrain({ client, files, home, refused });
   // `tally.vanished` is whole only when the write drained every file. A write that failed mid-stream stopped the
   // reads and recorded LEG_WRITE_FAILED, and `absenceWithheldBecause` then writes no absence from a partial walk.
-  const absence = await absenceNotes({ client, home, listing, refused, vanished: tally.vanished });
+  const absence = await absenceNotes({ client, home, listing, refused, selection, vanished: tally.vanished });
   return {
     ...base,
     notes: [
-      `${String(listing.directories.length)} authored director(ies), ${String(tally.bytes)} byte(s) read`,
+      `${String(listing.directories.length)} ${run.leg} director(ies), ${String(tally.bytes)} byte(s) read`,
       `${String(tally.binary)} binary file(s) scanned as raw bytes, ${String(tally.bundles)} of them git bundles also scanned object by object — a secret inside an image's compressed data is not seen`,
       ...retention.notes,
       ...mirrored,

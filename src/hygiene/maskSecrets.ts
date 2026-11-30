@@ -1,6 +1,6 @@
 /**
  * Mask every secret hit in one string — a credential class or a private-denylist word, exactly what `isSecretHit`
- * names and `store import-fleet --only authored` refuses a whole file for — as `[REDACTED:<label>]`, counted by label.
+ * names and `store import-fleet`'s `memory` and `authored` legs refuse a whole file for — as `[REDACTED:<label>]`, counted by label.
  * Identifiers are kept: the import does not refuse them, and an audit needs them. Pure: the denylist arrives loaded.
  *
  * Shared by the two console writers that keep text a tool or a provider handed over: a call's thread journal

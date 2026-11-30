@@ -137,6 +137,21 @@ describe("purposeOf", () => {
     });
   });
 
+  it("names the memory-only import by its whole argv, and the whole-fleet import by its verb", () => {
+    const memory = definition({ params: { argv: ["store", "import-fleet", "--only", "memory"] } });
+    const fleet = definition({ params: { argv: ["store", "import-fleet"] } });
+    const board = definition({ params: { argv: ["store", "import-fleet", "--only", "board"] } });
+    expect(purposeOf({ atlasQuestions: NO_QUESTIONS, definition: memory })).toEqual({
+      forWhat:
+        "Copies Claude Code's memory files and their pruned copies into the store, and nothing else, so they are backed up.",
+      meanwhile: null,
+      name: "Memory import",
+      whenBroken: "The store, and so its backups, miss every memory written since it last ran.",
+    });
+    expect(purposeOf({ atlasQuestions: NO_QUESTIONS, definition: fleet })!.name).toBe("Store import");
+    expect(purposeOf({ atlasQuestions: NO_QUESTIONS, definition: board })!.name).toBe("Store import");
+  });
+
   it("names the command a verb run it has no sentence for runs, rather than inventing what it is for", () => {
     const unknown = definition({ params: { argv: ["some", "verb"] } });
     expect(purposeOf({ atlasQuestions: NO_QUESTIONS, definition: unknown })).toEqual({

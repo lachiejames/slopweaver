@@ -44,7 +44,7 @@ front-matter into columns and `run_event` stores each journal line as `jsonb`, w
 top-level files are `.bak` copies, notes and caches.
 
 **Auto-memory lives outside the home, so it rides a mirror** (`src/store/fleet/claudeMemoryMirror.ts`): the
-nightly import copies each corpus into `claude-memory/<project-dir>/` before the authored walk, and
+nightly import's `memory` leg copies each corpus into `claude-memory/<project-dir>/` before its walk, and
 `authored-restore` writes it back into `~/.claude/projects/<project-dir>/memory/`. A corpus missing on disk keeps
 its mirror, and the mirror never destroys bytes: every version it would remove or overwrite is first kept in
 `claude-memory/<project-dir>/attic/<sha-prefix>-<file>`, which the store and the backup carry like the rest and
@@ -53,15 +53,16 @@ memory already in `~/.claude` with other bytes — a fresh `MEMORY.md`, or a sam
 alone and named on an `INDEX` or `DIFFERS` line, and the old copy stays readable in the home's mirror, then in
 its attic once the next nightly import follows the present file.
 
-**A file deleted on the old machine stays deleted.** `authored_file` only ever adds, so every import that
-walked the whole home from its own store rewrites `authored_absent` with the stored paths it did not find, and
+**A file deleted on the old machine stays deleted.** `authored_file` only ever adds, so every `memory` or
+`authored` leg that walked its whole selection from its own store rewrites that selection's share of
+`authored_absent` with the stored paths it did not find, and
 `authored-restore` leaves those out and counts them. A file the walk listed and the read found gone counts as
 absent on that same import. Without it, the first rehearsal brought back 22 recipe
 definitions live had deleted, a HubSpot resync among them; a swept board doc would have come back the same way.
 
 **Freshness is a standing row.** `store-import-fleet-nightly` runs `store import-fleet` at 02:30, half an hour
 before the 03:00 backup dumps the store, so a restore gets last night's board rather than whatever was last
-imported by hand ([declared rows](../../skills/automation/reference/declared-rows.md#the-nightly-fleet-import)).
+imported by hand ([the store import rows](../../skills/automation/reference/store-import-rows.md)).
 
 ## The recovery, in order
 
@@ -162,9 +163,9 @@ The pieces stay separate verbs for a partial restore: `store restore --into … 
 
 - **Sign-ins.** `claude-accounts/` and each `~/.codex*` hold OAuth material and are the `credential` class, so
   they never leave the machine. Each is a fresh sign-in.
-- **`hygiene-denylist.txt`.** Every word in it is a word the authored leg refuses to store, so it can never ride
-  the store. Re-create it by hand.
-- **A file the authored leg refused as a credential.** The nightly import names each one; it stays on the old
+- **`hygiene-denylist.txt`.** Every word in it is a word the memory and authored legs refuse to store, so it can
+  never ride the store. Re-create it by hand.
+- **A file the memory or authored leg refused as a credential.** The nightly import names each one; it stays on the old
   disk only.
 - **The session transcripts** under `~/.claude/projects/`. Not in any backup yet.
 - **Absolute paths.** `plans.json` and `profile.json` name directories under this machine's home, so a

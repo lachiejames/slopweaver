@@ -15,6 +15,7 @@ import { errorMessage } from "#lib/errorMessage.js";
 import { stateHomePaths } from "../../stateHome.js";
 
 import { classifyHomePath, isAuthoredHomeFile, isAuthoredPath, mayHoldAuthored } from "./authoredDirectories.js";
+import { type AuthoredSelection, inAuthoredSelection } from "./authoredSelection.js";
 
 /**
  * A path the walk could not read, and why.
@@ -42,13 +43,25 @@ export interface AuthoredListing {
 }
 
 /**
- * Every `authored` file under one home, at whatever depth its row sits, the named top-level files included.
+ * Every `authored` file under one home, at whatever depth its row sits, the named top-level files included — or
+ * one part of them (`./authoredSelection.ts`).
+ *
+ * The selection is applied to the TOP-LEVEL entries before any is entered, so a walk of the memory directories
+ * never lists a single entry of `talk/` or of any other directory outside its selection.
  *
  * @param home the state home
+ * @param selection which part of the authored class to walk; every file when omitted, as `store authored-restore`
+ *   and the repoint reader want
  * @returns the files, the top-level directories entered, every unclassified entry under a `split` directory, and
  *   every directory that would not read
  */
-export function listAuthoredFiles({ home }: { home: string }): AuthoredListing {
+export function listAuthoredFiles({
+  home,
+  selection = "every",
+}: {
+  home: string;
+  selection?: AuthoredSelection;
+}): AuthoredListing {
   const root = stateHomePaths({ home }).root;
   const unreadable: AuthoredUnreadable[] = [];
   let entries: readonly Dirent[];
@@ -58,11 +71,14 @@ export function listAuthoredFiles({ home }: { home: string }): AuthoredListing {
     unreadable.push({ locator: root, why: errorMessage({ error: cause }) });
     return { directories: [], files: [], unclassified: [], unreadable };
   }
-  const directories = entries
+  const selected = entries.filter((entry) =>
+    inAuthoredSelection({ relativePath: entry.isDirectory() ? `${entry.name}/` : entry.name, selection }),
+  );
+  const directories = selected
     .filter((entry) => entry.isDirectory() && mayHoldAuthored({ relativePath: entry.name }))
     .map((entry) => entry.name)
     .toSorted((left, right) => left.localeCompare(right));
-  const topLevelFiles = entries
+  const topLevelFiles = selected
     .filter((entry) => entry.isFile() && isAuthoredHomeFile({ name: entry.name }))
     .map((entry) => entry.name)
     .toSorted((left, right) => left.localeCompare(right))

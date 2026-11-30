@@ -1,14 +1,16 @@
 /**
- * The `authored_absent` half of `store import-fleet --only authored` (`./importAuthoredLeg.ts`): after the files
- * are written, a run that walked the whole home, from the store its own `secrets/store-url` selected, rewrites
- * `authored_absent` with the stored paths it did not find, so `store authored-restore` never brings back a file
- * deleted since it was stored. A listed file the read found deleted (`./importAuthoredRead.ts`) is absent on this
- * same run.
+ * The `authored_absent` half of `store import-fleet`'s `authored` and `memory` legs (`./importAuthoredSelectionLeg.ts`):
+ * after the files are written, a run that walked its whole selection, from the store its own `secrets/store-url`
+ * selected, rewrites that selection's share of `authored_absent` with the stored paths it did not find, so `store
+ * authored-restore` never brings back a file deleted since it was stored. A stored path outside the selection was
+ * never looked for, so it is neither marked absent nor cleared (`../../../store/fleet/authoredSelection.ts`). A
+ * listed file the read found deleted (`./importAuthoredRead.ts`) is absent on this same run.
  */
 import type { StoreClient } from "../../../store/client.js";
 import { storeUrlSelection } from "../../../store/config.js";
 import { absentAuthoredPaths } from "../../../store/fleet/authoredFile.js";
 import type { AuthoredListing } from "../../../store/fleet/authoredFiles.js";
+import { type AuthoredSelection, inAuthoredSelection } from "../../../store/fleet/authoredSelection.js";
 import { readStoredAuthoredPaths, replaceAuthoredAbsent } from "../../../store/fleet/authoredStore.js";
 import { type FleetImportError, FleetImportErrors } from "../../../store/fleet/errors.js";
 import { homeRelativePath } from "../../../store/fleet/homeWalk.js";
@@ -83,6 +85,7 @@ function ownStoreSelection({ home }: { home: string }): boolean {
  *   `present` so a home whose only listed file vanished still records that one deletion
  * @param unreadable how many directories the walk could not read
  * @param refused where a database failure is recorded, and read for one the import already hit
+ * @param selection the part of the authored class the walk covered, so only its stored paths are compared
  * @returns the one note to print
  */
 async function recordAbsence({
@@ -92,6 +95,7 @@ async function recordAbsence({
   listedCount,
   unreadable,
   refused,
+  selection,
 }: {
   client: StoreClient;
   home: string;
@@ -99,6 +103,7 @@ async function recordAbsence({
   listedCount: number;
   unreadable: number;
   refused: FleetImportError[];
+  selection: AuthoredSelection;
 }): Promise<string> {
   const withheld = absenceWithheldBecause({
     ownSelection: ownStoreSelection({ home }),
@@ -113,12 +118,13 @@ async function recordAbsence({
     refused.push(FleetImportErrors.legWriteFailed({ path: home, reason: stored.error.message }));
     return "absent paths not recorded — the stored paths would not read";
   }
-  const absent = absentAuthoredPaths({ present, stored: stored.value });
+  const inSelection = stored.value.filter((relativePath) => inAuthoredSelection({ relativePath, selection }));
+  const absent = absentAuthoredPaths({ present, stored: inSelection });
   const foreign = absenceOutweighsWalk({ absent: absent.length, listed: listedCount });
   if (foreign !== undefined) {
     return foreign;
   }
-  const counts = await replaceAuthoredAbsent({ absent, client });
+  const counts = await replaceAuthoredAbsent({ absent, client, selection });
   if (counts.isErr()) {
     refused.push(FleetImportErrors.legWriteFailed({ path: home, reason: counts.error.message }));
     return "absent paths not recorded — the write failed";
@@ -134,6 +140,7 @@ async function recordAbsence({
  * @param listing what the walk found
  * @param refused where a database failure is recorded, and read for one the import already hit
  * @param vanished the home-relative paths the read found deleted since the walk, so absent on this run
+ * @param selection the part of the authored class the listing walked
  * @returns no line on a dry run, else the one absence note
  */
 export async function absenceNotes({
@@ -142,12 +149,14 @@ export async function absenceNotes({
   listing,
   refused,
   vanished,
+  selection,
 }: {
   client: StoreClient | undefined;
   home: string;
   listing: AuthoredListing;
   refused: FleetImportError[];
   vanished: readonly string[];
+  selection: AuthoredSelection;
 }): Promise<readonly string[]> {
   if (client === undefined) {
     return [];
@@ -162,6 +171,7 @@ export async function absenceNotes({
     listedCount: listing.files.length,
     present,
     refused,
+    selection,
     unreadable: listing.unreadable.length,
   });
   return [note];

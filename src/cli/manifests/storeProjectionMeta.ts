@@ -29,7 +29,7 @@ export const importAtlasMeta = {
     "  --dry-run plans and counts the files without opening a connection.",
 } as const;
 
-/** `store import-fleet` — the board, the run journals, the Codex passes, the owner's dictations and Codex messages, the ledgers, the owner-turn files, the Claude fallback receipts, the measurements and the authored working state, into the store. */
+/** `store import-fleet` — the board, the run journals, the Codex passes, the owner's dictations and Codex messages, the ledgers, the owner-turn files, the Claude fallback receipts, the measurements, the memory files and the authored working state, into the store. */
 export const importFleetMeta = {
   createsWorkItem: false,
   diagnostic: false,

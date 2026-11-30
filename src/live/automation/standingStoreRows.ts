@@ -69,3 +69,33 @@ export const STORE_IMPORT_FLEET_NIGHTLY: StandingRow = {
     "nothing else projects the board, the run journals and the authored files into the store before the nightly " +
     "backup, so without this row a restore on another machine brings back only what was last imported by hand",
 };
+
+/**
+ * The nightly memory import — the `memory` leg alone (`../../cli/commands/store/importMemoryLeg.ts`): Claude Code's
+ * auto-memory mirrored into `claude-memory/` and the pruned `memory-deindexed-*` directories, into the store before
+ * the backup, and nothing else. The leg lists the home's top level and enters only the memory directories, so this
+ * row never walks `talk/` — the call turns the whole-fleet row's authored leg reads.
+ *
+ * **Declared OFF (`enabled: false`).** It exists so the memory files can reach the store every night while the
+ * whole-fleet row is off; landing it registers it parked, and an install turns its row on with `automation enable`,
+ * never by editing this declaration.
+ *
+ * **`0 2 * * *`, `onMissed: "backfill"`.** 02:00, half an hour before the whole-fleet row and an hour before the
+ * 03:00 backup, so the two imports never run together; a machine asleep at 02:00 imports when it next ticks.
+ */
+export const STORE_IMPORT_MEMORY_NIGHTLY: StandingRow = {
+  definition: {
+    cadence: "0 2 * * *",
+    destination: { kind: "local-atlas" },
+    effect: "read-write",
+    enabled: false,
+    kind: VERB_RUN_KIND,
+    onMissed: "backfill",
+    params: { argv: ["store", "import-fleet", "--only", "memory"] },
+    recipeId: "store-import-memory-nightly",
+    schemaVersion: RECIPE_DEFINITION_SCHEMA_VERSION,
+  },
+  why:
+    "nothing else carries the memory files into the store without also walking the call turns, so without this " +
+    "row a nightly backup taken while the whole-fleet import is off holds no memory newer than the last one by hand",
+};

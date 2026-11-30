@@ -3,7 +3,7 @@
  *
  * Split out of `./store.ts` the way `./atlasEstate.ts` left `./atlas.ts`: that manifest crossed its
  * `file-size-ratchet` cap when these landed. They belong together on a property the other `store` rows do not
- * share — all four read only what `store import-fleet --only authored` wrote, and never the disk copy.
+ * share — all four read only what `store import-fleet`'s `memory` and `authored` legs wrote, and never the disk copy.
  */
 import {
   AUTHORED_LIST_USAGE,

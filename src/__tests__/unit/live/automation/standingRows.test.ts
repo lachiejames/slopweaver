@@ -3,9 +3,9 @@
 // The daily publication audit row's cases are standingPublicationAuditRow.test.ts.
 // The shipped inbox rows' own cases went with the rows; an install declares its own.
 // The weekly value-sample row's case is standingValueSampleRow.test.ts.
+// The store's nightly import and rehearsal rows' cases are standingStoreRows.test.ts.
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_BACKUP_CADENCE } from "../../../../cli/commands/store/backupCore.js";
 import { unwrap } from "../../../../lib/result.js";
 import { parseRecipeDefinition, RECIPE_DEFINITION_SCHEMA_VERSION } from "../../../../live/automation/definition.js";
 import { runShapeForDefinition, runShapeForKind } from "../../../../live/automation/definitionShape.js";
@@ -29,11 +29,6 @@ import { ownRepositoryStandingRows } from "../../../../live/automation/standingO
 import type { StandingRow } from "../../../../live/automation/standingRow.js";
 import { absentStandingRowLine, absentStandingRows } from "../../../../live/automation/standingRowAbsence.js";
 import { GENERIC_STANDING_ROWS } from "../../../../live/automation/standingRows.js";
-import {
-  REHEARSAL_RECIPE_ID,
-  STORE_IMPORT_FLEET_NIGHTLY,
-  STORE_RESTORE_REHEARSAL,
-} from "../../../../live/automation/standingStoreRows.js";
 import { planVerbRun, VERB_RUN_KIND } from "../../../../live/automation/verbRun.js";
 
 /** One declared row, built from the real shape rather than a partial. */
@@ -419,6 +414,7 @@ describe("absentStandingRowLine", () => {
       "self-improvement",
       "slack-owed-daily",
       "store-import-fleet-nightly",
+      "store-import-memory-nightly",
       "store-restore-rehearsal-monthly",
       "sweep-board-daily",
       "thread-chase-daily",
@@ -513,28 +509,6 @@ describe("absentStandingRowLine", () => {
       schemaVersion: RECIPE_DEFINITION_SCHEMA_VERSION,
     });
     expect(unwrap(planVerbRun({ definition: survival.definition })).verb).toBe("check");
-  });
-
-  it("requires the nightly fleet import, every leg, half an hour before the backup dumps the store", () => {
-    const nightly = GENERIC_STANDING_ROWS.find(
-      (declared) => declared.definition.recipeId === "store-import-fleet-nightly",
-    )!;
-    expect(nightly).toBe(STORE_IMPORT_FLEET_NIGHTLY);
-    expect(GENERIC_STANDING_ROWS).toContain(STORE_RESTORE_REHEARSAL);
-    expect(STORE_RESTORE_REHEARSAL.definition.recipeId).toBe(REHEARSAL_RECIPE_ID);
-    expect(nightly.definition).toEqual({
-      cadence: "30 2 * * *",
-      destination: { kind: "local-atlas" },
-      effect: "read-write",
-      enabled: true,
-      kind: VERB_RUN_KIND,
-      onMissed: "backfill",
-      params: { argv: ["store", "import-fleet"] },
-      recipeId: "store-import-fleet-nightly",
-      schemaVersion: RECIPE_DEFINITION_SCHEMA_VERSION,
-    });
-    expect(DEFAULT_BACKUP_CADENCE).toBe("0 3 * * *");
-    expect(unwrap(planVerbRun({ definition: nightly.definition })).verb).toBe("import-fleet");
   });
 
   it("orders the two morning hygiene rows board, then landing, so the seat reads a fresh document", () => {

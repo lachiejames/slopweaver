@@ -3,8 +3,11 @@
  * quote it without loading the commands (`src/__tests__/unit/cli/manifestBarrelClosure.test.ts`).
  */
 
-/** The command that puts files into the store — every "the store holds nothing" line names it. */
-export const AUTHORED_IMPORT_COMMAND = "slopweaver store import-fleet --only authored";
+/**
+ * The command that puts files into the store — every "the store holds nothing" line names it. Both legs, because
+ * the memory files are the `memory` leg's and every other authored file the `authored` leg's.
+ */
+export const AUTHORED_IMPORT_COMMAND = "slopweaver store import-fleet --only memory --only authored";
 
 /** `store authored-list`'s usage. */
 export const AUTHORED_LIST_USAGE =

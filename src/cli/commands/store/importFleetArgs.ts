@@ -142,8 +142,9 @@ function applyToken({
   }
   if (token === "--only") {
     acc.problems.push(...legProblem({ value }));
+    // A repeated leg runs once: two memory legs in one invocation would run the Claude memory mirror twice.
     const leg = FLEET_LEGS.find((candidate) => candidate === value);
-    if (leg !== undefined) {
+    if (leg !== undefined && !acc.legs.includes(leg)) {
       acc.legs.push(leg);
     }
     return 1;

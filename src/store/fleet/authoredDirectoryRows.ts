@@ -1,6 +1,7 @@
 /**
  * The authored section of the state-home classification: every top-level directory the fleet wrote, that nothing
- * can rebuild and no other row owns — the rows `store import-fleet --only authored` reads — plus the `talk/attachments`
+ * can rebuild and no other row owns — the rows `store import-fleet`'s `memory` and `authored` legs read between them
+ * (`claude-memory` and `memory-deindexed-` are the memory leg's, `./authoredSelection.ts`) — plus the `talk/attachments`
  * and `talk/threads` local-only carve-outs that sit directly after `talk`, where the deepest-row rule finds them.
  *
  * Spread into `HOME_DIRECTORY_CLASSIFICATION` (`./authoredDirectories.ts`) after the top-level files; a new authored
