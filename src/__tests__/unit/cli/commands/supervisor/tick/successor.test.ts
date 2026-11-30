@@ -12,6 +12,7 @@ import { EXIT_OK } from "../../../../../../cli/exitCodes.js";
 import { CODEX_MODEL } from "../../../../../../codex/profiles.js";
 import { err, ok, type Result } from "../../../../../../lib/result.js";
 import { PlanRegisterErrors } from "../../../../../../plans/errors.js";
+import type { ChairSuccessorCodexSeat } from "../../../../../../supervisor/chairSuccessor.js";
 import { CODEX_ONLY, countedRegisterRead, derivedPlans, ONE_CLAUDE } from "../../../../../chairSuccessorFixture.js";
 import { LEAN_LANES } from "../../../../plans/laneFixtures.js";
 import { READ_CHAIR } from "../tickFixtures.js";
@@ -25,9 +26,9 @@ describe("the successor's host, as the close resolves it", () => {
     await seatAndOpen({ gauge: GAUGE_AT_THE_WALL });
     const register = countedRegisterRead({ snapshot: CODEX_ONLY });
     const seatAsked: string[] = [];
-    const readCodexSeat = ({ home }: { home: string }): Promise<Result<unknown, string>> => {
+    const readCodexSeat = ({ home }: { home: string }): Promise<Result<ChairSuccessorCodexSeat, string>> => {
       seatAsked.push(home);
-      return Promise.resolve(ok("codex-one"));
+      return Promise.resolve(ok({ alias: "codex-one", kind: "routed" }));
     };
     const run = fake({
       cadenceReads: { ...chairOn({ alias: "plan-one" }), readCodexSeat, readPlanRegister: register.read },

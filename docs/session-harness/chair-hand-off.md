@@ -18,6 +18,8 @@ Recovery press runs).
   a session or the owner, never by the app. A file that will not read or save pauses every press. The journal stays
   the authority. The menu bar shows the watch's first reason, the chair's plan, the successor's plan, a hold, the
   newest attempt and a pause.
+- **The plan comes from the watch's fresh pass**: a Claude successor's off the Fable route, a Codex successor's off
+  the live seat decision that pass makes (`decideCodexSeat`, the one `cmux spawn --driver codex` routes by).
 - **Overrides**: `hand-off hold|release`, `--now --reason`, `--plan`. A cmux chair is refused, `--now` or not,
   because cmux cannot hold a `later` line.
 

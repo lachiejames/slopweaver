@@ -66,6 +66,16 @@ describe("chairWatchLines", () => {
     ]);
   });
 
+  it("names a Codex successor's plan when the live seat decision routed one", () => {
+    const lines = chairWatchLines({
+      report: report({
+        status: "hand-off",
+        successor: { alias: "codex-work", target: { alias: "codex-work", kind: "codex" } },
+      }),
+    });
+    expect(lines[0]).toBe("chair-watch: HAND-OFF — 0 reason(s); successor on codex-work (codex)");
+  });
+
   it("says why no host can take it, and that the owner's hold is holding it back", () => {
     const lines = chairWatchLines({
       report: report({

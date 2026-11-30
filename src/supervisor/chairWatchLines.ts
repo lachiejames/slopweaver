@@ -20,7 +20,10 @@ function successorPhrase({ target, alias }: { target: ChairSuccessorTarget; alia
     return `none can take it — ${target.why}`;
   }
   if (target.kind === "codex") {
-    return "on the codex host";
+    if (alias === undefined) {
+      return "on the codex host";
+    }
+    return `on ${alias} (codex)`;
   }
   if (alias === undefined) {
     return "on whichever claude plan routing picks at spawn";

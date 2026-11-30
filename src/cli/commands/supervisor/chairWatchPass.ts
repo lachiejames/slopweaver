@@ -14,9 +14,10 @@ import type { ClaudeAccount, ClaudePlanSpend } from "../../../claude/contracts.j
 import type { ClaudePlanUsageSnapshot } from "../../../claude/planUsageSnapshot.js";
 import { ok, type Result } from "../../../lib/result.js";
 import type { RegisteredPlan } from "../../../plans/types.js";
-import type { ChairCadenceGauge } from "../../../supervisor/chairCadence.js";
+import type { ChairCadenceGauge, ChairCadenceRoute } from "../../../supervisor/chairCadence.js";
 import { reasonLine } from "../../../supervisor/chairCadenceLines.js";
 import type { ChairHandOffHoldError } from "../../../supervisor/chairHandOffHold.js";
+import type { ChairSuccessorCodexSeat, ChairSuccessorTarget } from "../../../supervisor/chairSuccessor.js";
 import {
   type ChairWatchChair,
   type ChairWatchHold,
@@ -41,7 +42,7 @@ import {
 } from "./tickRecordCadence.js";
 
 /** What {@link recordedCodexSeatRead} answers: the Codex seat is confirmed by `supervisor hand-off`, not by the watch. */
-const CODEX_SEAT_AT_HAND_OFF = { kind: "read-at-hand-off" } as const;
+const CODEX_SEAT_AT_HAND_OFF: ChairSuccessorCodexSeat = { kind: "read-at-hand-off" };
 
 /** The note a pass carries when it named a Codex successor without the live seat read. */
 export const CODEX_SEAT_AT_HAND_OFF_NOTE =
@@ -136,6 +137,31 @@ interface CadenceOutcome {
 }
 
 /**
+ * The plan the successor starts on, as the watch names it: the Fable route's pick for a Claude successor, the plan
+ * the live seat decision routed to for a Codex one. Undefined when neither named one — a Codex seat the read-only
+ * watch left to `supervisor hand-off`, or no host at all.
+ *
+ * @param target the host the successor boots on
+ * @param route the cadence's Fable route
+ * @returns the plan's alias, when one was named
+ */
+function successorAliasOf({
+  target,
+  route,
+}: {
+  target: ChairSuccessorTarget;
+  route: ChairCadenceRoute;
+}): string | undefined {
+  if (target.kind === "claude" && route.kind === "picks") {
+    return route.alias;
+  }
+  if (target.kind === "codex") {
+    return target.alias;
+  }
+  return undefined;
+}
+
+/**
  * The cadence's conclusion as the watch reports it: the verdict, every reason rendered, the successor, the notes.
  *
  * @param cadence what the cadence judged
@@ -150,7 +176,7 @@ function cadenceOutcome({ cadence }: { cadence: TickCadence }): CadenceOutcome {
   }
   const { route, reasons } = cadence.close.verdict;
   const { target } = cadence.close;
-  const alias = target.kind === "claude" && route.kind === "picks" ? route.alias : undefined;
+  const alias = successorAliasOf({ route, target });
   return {
     kind: "hand-off",
     notes: cadence.notes,
@@ -325,7 +351,7 @@ function watchedReads({ reads }: { reads: TickCadenceReads }): {
       },
       readCodexSeat: async (options) => {
         const seat = await reads.readCodexSeat(options);
-        seen.codexSeatDeferred = seat.isOk() && seat.value === CODEX_SEAT_AT_HAND_OFF;
+        seen.codexSeatDeferred = seat.isOk() && seat.value.kind === "read-at-hand-off";
         return seat;
       },
     },

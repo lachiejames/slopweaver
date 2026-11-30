@@ -50,7 +50,7 @@ export function chairOn({ alias }: { alias: string }): SupervisorTickDeps["caden
     readCodexChairCanon: () => {
       throw new Error("a Claude chair never reads a Codex chair's canon");
     },
-    readCodexSeat: () => Promise.resolve(ok("codex-one")),
+    readCodexSeat: () => Promise.resolve(ok({ alias: "codex-one", kind: "routed" } as const)),
     readPlanRegister: () => Promise.resolve(ok(CLAUDE_FLEET)),
   };
 }

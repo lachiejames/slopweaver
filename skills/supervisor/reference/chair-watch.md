@@ -27,7 +27,8 @@ then each section that has something to say:
 the last fetch for canon (no fetch); `ps`/`lsof` for boot plans; `claude --version`; the plan register; the hold
 journal; the snapshot and spend records; the app's `usage.read`. A **Codex** successor is named as chosen at
 hand-off time, no alias, with a note: its live seat read files sign-ins and the fleet-cap record, so `supervisor
-hand-off`'s own fresh pass makes it (`handOffChairWatchDeps`, [chairWatchRun.ts](../../../src/cli/commands/supervisor/chairWatchRun.ts)).
+hand-off`'s own fresh pass makes it (`handOffChairWatchDeps`, [chairWatchRun.ts](../../../src/cli/commands/supervisor/chairWatchRun.ts))
+and names the plan that read routed to as the successor's alias.
 Every register read is read-only (`readOnlyPlanRegisterPort`): a `behind` store or an unimported register file
 reads as an unread register rather than being caught up or imported.
 
