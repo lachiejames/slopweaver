@@ -21,6 +21,12 @@
  * `SLOPWEAVER_ALLOW_CODEX_REVIEW_PASS_CAP=1` runs it anyway, and says so — that unreadable fold is the ONLY thing the
  * hatch opens.
  *
+ * The one thing that admits a review over an unreadable fold without the hatch is the pinned supervisor's extension
+ * for THIS diff (below), read before the fold's failure is judged: it approves the diff whatever pass it would be,
+ * so the fold's count is not needed. The admitted line names no pass number, because none could be counted, and
+ * claims nothing about landing, whose floor still refuses until the fold reads. With no such row the refusal carries
+ * the register's note, so a damaged register reads as a possibly missed approval rather than as none.
+ *
  * ## One pass past the cap on a material rebase
  *
  * With exactly the lane's cap spent, a new diff whose base moved, whose edit changed with that movement removed,
@@ -36,7 +42,7 @@
  * THAT diff, in this lane, on this branch of this repository (`../../../codex/passExtension.ts`), and the row's
  * grantor is the session holding the pin in this same home; the refusal prints the diff's full sha256 so a seat
  * can name it in its one line to the supervisor, and the admitted line names the row it ran on, by id. The
- * register is read fail-SAFE: a row that will not decode, a register that will not read, a pin that is absent or
+ * register is read fail-SAFE (`./reviewCapApproval.ts`): a row that will not decode, a register that will not read, a pin that is absent or
  * will not read, or a row whose grantor does not hold the pin approves nothing — that only ever refuses a pass a
  * row would have allowed — and the refusal says so. A grant made under one chair stops approving once the pin
  * moves, and the successor grants again. Past the cap is a HOLD: no variable opens it.
@@ -49,18 +55,16 @@
  */
 
 import type { FallbackRegisterPort } from "../../../codex/fallbackPort.js";
-import { type ReviewDiff, resolveGitCommonDir } from "../../../codex/gitDiff.js";
-import { approvalFor, type CodexPassExtension } from "../../../codex/passExtension.js";
-import { readPassExtensions } from "../../../codex/passExtensionStore.js";
+import type { ReviewDiff } from "../../../codex/gitDiff.js";
+import type { CodexPassExtension } from "../../../codex/passExtension.js";
 import type { ReviewLane } from "../../../codex/reviewLane.js";
 import { type CapRefusal, LANE_PASS_CAP, reviewCapDecision } from "../../../codex/reviewPassCap.js";
 import type { SupersessionPort } from "../../../codex/supersessionPort.js";
 import { hatchFor } from "../../../hatch/lookup.js";
 import { hatchRefusalLines } from "../../../hatch/render.js";
 import { logger } from "../../../lib/logger.js";
-import { isRegisteredSupervisor, supervisorPinLabel } from "../../../sessions/supervisorPin.js";
-import { readSupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import { readBranchLedger } from "./branchLedgerRead.js";
+import { type DiffApproval, readApproval } from "./reviewCapApproval.js";
 import { ancestryIn, candidatePatchOf, MATERIAL_REBASE_ADMISSION, REBASE_REFUSAL } from "./reviewCapRebase.js";
 
 /** The break-glass variable that runs a review past its cap anyway — named in the refusal, asserted by its test. */
@@ -120,10 +124,11 @@ export async function reviewCapVerdict({
   }
   const ledger = await readBranchLedger({ branch, fallbackPort, home, repoRoot: diff.repoRoot, supersessions });
   const hatchOpen = env[ALLOW_CODEX_REVIEW_PASS_CAP_ENV] === "1";
-  if (ledger.isErr()) {
-    return unreadableFoldVerdict({ branch, hatchOpen, reason: ledger.error.message, verb });
-  }
+  // Read before the fold's failure is judged: an extension for THIS diff admits it whatever pass it would be.
   const approval = readApproval({ branch, diffSha256: diff.sha256, home, lane, repoRoot: diff.repoRoot });
+  if (ledger.isErr()) {
+    return unreadableFoldOutcome({ approval, branch, hatchOpen, reason: ledger.error.message, verb });
+  }
   const decision = reviewCapDecision({
     approvedPastCap: approval.row !== undefined,
     // Asked only once every recorded fact for a material rebase already holds: at most three git calls, never per row.
@@ -210,116 +215,84 @@ function pastCapAdmission({
   return ", a diff already reviewed past the cap";
 }
 
-/** The extension approving one diff, if any, and a sentence when some of the register went unread. */
-interface DiffApproval {
-  readonly row: CodexPassExtension | undefined;
-  /** Set when the register or the repository could not be fully read, so an approval may have been missed. */
-  readonly note: string | undefined;
-}
-
 /**
- * Read the supervisor-approved extension for this exact diff in one lane on one branch of the diff's repository.
+ * The verdict over a fold that could not be read: admitted when an extension approves this exact diff, else the
+ * unreadable-fold refusal carrying whatever of the register went unread.
  *
- * Fail-safe: whatever cannot be read approves nothing, and the note says so for the refusal to carry.
- *
- * @param repoRoot the checkout the diff came from, whose repository the row must name
- * @param diffSha256 the full sha256 of the diff about to be reviewed
- * @returns the approving row, or none, and the note when anything was unread
- */
-function readApproval({
-  branch,
-  diffSha256,
-  home,
-  lane,
-  repoRoot,
-}: {
-  branch: string;
-  diffSha256: string;
-  home: string;
-  lane: ReviewLane;
-  repoRoot: string;
-}): DiffApproval {
-  const register = readPassExtensions({ home });
-  if (register.isErr()) {
-    return { note: `${register.error.message}, so no extension was read`, row: undefined };
-  }
-  const { unreadable } = register.value;
-  const unreadNote =
-    unreadable.length === 0
-      ? undefined
-      : `${String(unreadable.length)} pass-extension row(s) would not decode and approve nothing (${unreadable.map((line) => line.detail).join("; ")})`;
-  const named = register.value.rows.filter(
-    (row) => row.branch === branch && row.lane === lane && row.diffSha256 === diffSha256,
-  );
-  if (named.length === 0) {
-    return { note: unreadNote, row: undefined };
-  }
-  const granted = grantedByThePin({ home, rows: named });
-  if (granted.rows.length === 0) {
-    return { note: granted.note, row: undefined };
-  }
-  const candidates = granted.rows;
-  // Only a diff some row names pays for the git call that says which repository this checkout is.
-  const gitCommonDir = resolveGitCommonDir({ cwd: repoRoot });
-  if (gitCommonDir.isErr()) {
-    return { note: `which repository ${repoRoot} is could not be read, so no extension was read`, row: undefined };
-  }
-  return {
-    note: unreadNote,
-    row: approvalFor({ branch, diffSha256, gitCommonDir: gitCommonDir.value, lane, rows: candidates }),
-  };
-}
-
-/**
- * The rows the session holding the supervisor pin — in THIS home, the one the gate reads — granted. A row is only as
- * good as its grantor: one minted under a caller-chosen `--home` whose pin named the caller, and carried into this
- * register some other way, names a grantor this pin does not, and approves nothing. A pin that is absent or will
- * not read approves no row at all.
- *
- * @param rows the rows naming this diff on this branch and lane
- * @returns the rows the pinned supervisor granted, and a note when any were set aside
- */
-function grantedByThePin({ home, rows }: { home: string; rows: readonly CodexPassExtension[] }): {
-  readonly rows: readonly CodexPassExtension[];
-  readonly note: string | undefined;
-} {
-  const pin = readSupervisorPinDisposition({ home });
-  if (pin.kind === "absent") {
-    return { note: "no supervisor pin is recorded, so no extension's grantor can be shown to hold it", rows: [] };
-  }
-  if (pin.kind === "unreadable") {
-    return { note: `${pin.why}, so no extension's grantor can be shown to hold it`, rows: [] };
-  }
-  const kept = rows.filter((row) => isRegisteredSupervisor({ record: pin.record, session: row.grantedBy }));
-  if (kept.length === rows.length) {
-    return { note: undefined, rows: kept };
-  }
-  return {
-    note:
-      `${String(rows.length - kept.length)} extension row(s) naming this diff were granted by a session that does ` +
-      `not hold the supervisor pin (${supervisorPinLabel({ pin: pin.record })}) and approve nothing`,
-    rows: kept,
-  };
-}
-
-/**
- * The verdict when the branch's fold could not be read: refused, since an unreadable fold cannot say this diff is
- * within the cap, unless the hatch runs it anyway.
- *
+ * @param approval what the extension register says about this diff
  * @param reason why the fold could not be read
  * @returns the verdict and its lines
  */
-function unreadableFoldVerdict({
+function unreadableFoldOutcome({
+  approval,
   branch,
   hatchOpen,
   reason,
   verb,
 }: {
+  approval: DiffApproval;
   branch: string;
   hatchOpen: boolean;
   reason: string;
   verb: string;
 }): ReviewCapVerdict {
+  if (approval.row !== undefined) {
+    return approvedUnreadableFoldVerdict({ branch, reason, row: approval.row, verb });
+  }
+  return unreadableFoldVerdict({ branch, extensionNote: approval.note, hatchOpen, reason, verb });
+}
+
+/**
+ * The verdict when the branch's fold could not be read but the pinned supervisor extended this exact diff: admitted,
+ * with no pass number, since the fold that would count one went unread. It says nothing about landing, whose floor
+ * refuses on the same unreadable read until it is repaired.
+ *
+ * @param reason why the fold could not be read
+ * @param row the extension approving this exact diff
+ * @returns the allowed verdict carrying that line
+ */
+function approvedUnreadableFoldVerdict({
+  branch,
+  reason,
+  row,
+  verb,
+}: {
+  branch: string;
+  reason: string;
+  row: CodexPassExtension;
+  verb: string;
+}): ReviewCapVerdict {
+  return {
+    lines: [
+      `${verb}: which review pass this diff would be on ${branch} cannot be told (${reason}), and extension ` +
+        `${row.id} by the pinned supervisor for run ${row.run} approves this exact diff past the cap: ${row.reason}`,
+    ],
+    refused: false,
+  };
+}
+
+/**
+ * The verdict when the branch's fold could not be read and no extension approves this diff: refused, since an
+ * unreadable fold cannot say this diff is within the cap, unless the hatch runs it anyway.
+ *
+ * @param reason why the fold could not be read
+ * @param extensionNote set when some of the extension register went unread, so an approval may have been missed
+ * @returns the verdict and its lines
+ */
+function unreadableFoldVerdict({
+  branch,
+  extensionNote,
+  hatchOpen,
+  reason,
+  verb,
+}: {
+  branch: string;
+  extensionNote: string | undefined;
+  hatchOpen: boolean;
+  reason: string;
+  verb: string;
+}): ReviewCapVerdict {
+  const unread = extensionNote === undefined ? "" : `; ${extensionNote}`;
   if (hatchOpen) {
     return {
       lines: [
@@ -332,7 +305,7 @@ function unreadableFoldVerdict({
     lines: hatchRefusalLines({
       detail:
         `which review pass this diff would be on ${branch} cannot be told, so it might be past the cap: ` +
-        `${reason} — the landing floor refuses on the same read, so repair it first`,
+        `${reason} — the landing floor refuses on the same read, so repair it first${unread}`,
       hatch: hatchFor({ id: "codex-review-pass-cap" }),
     }),
     refused: true,

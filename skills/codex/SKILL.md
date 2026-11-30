@@ -171,7 +171,7 @@ git toplevel, and only the FAILED count shows a pass reading nothing: [which tre
 A review refuses — with no model call and no cost — an empty diff, one over your `--max-diff-bytes`, a
 binary change, a submodule pointer, or an unmerged tree. These are refusals rather than truncations
 deliberately: a verdict over _part_ of a diff reads identically to a verdict over all of it. A THIRD
-reviewed diff on the branch is refused the same way, Codex or fallback, and so is one whose fold cannot be read (`codex-review-pass-cap`).
+reviewed diff on the branch is refused the same way, Codex or fallback, and so is one whose fold cannot be read (`codex-review-pass-cap`), unless the pinned supervisor's `codex extend` names that exact diff: it runs with no pass number, and landing still waits for the fold to read.
 
 If a refusal is wrong for your case, change the scope or raise the cap explicitly. Never work around it.
 
