@@ -122,7 +122,7 @@ function planPackageCaches({
       return err(checked.error);
     }
     items.push({
-      action: { identity: checked.value.identity, kind: "remove-tree", path: checked.value.path },
+      action: { guard: "none", identity: checked.value.identity, kind: "remove-tree", path: checked.value.path },
       allocatedBytes: checked.value.usage.allocatedBytes,
       disposition: "remove",
       expectedFreedBytes: checked.value.usage.freeableBytes,
@@ -263,7 +263,13 @@ function planBeforeSetupCopy({
   return ok({
     items: [
       {
-        action: { identity: checked.value.identity, kind: "remove-tree", path: expectedPath },
+        // The recheck's git checks run again on the moved tree, so a `.git` made after the recheck is refused.
+        action: {
+          guard: "no-git-repository",
+          identity: checked.value.identity,
+          kind: "remove-tree",
+          path: expectedPath,
+        },
         allocatedBytes: checked.value.usage.allocatedBytes,
         disposition: "remove",
         expectedFreedBytes: checked.value.usage.freeableBytes,

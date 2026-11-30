@@ -10,8 +10,10 @@
  * `freeDiskApply.ts`.
  *
  * The two file system acts are bound to the plan's inode in `../../../live/machine/freeDisk/boundAct.ts`: a tree
- * removal and one same-volume rename into the Trash. The Docker trim is a fixed argv run through
- * `../../../live/machine/freeDisk/read.ts`.
+ * removal and one same-volume rename into the Trash. A removal also runs its guard on the tree it moved aside,
+ * before deleting it (`../../../live/machine/freeDisk/heldTreeGuard.ts`): the pre-setup copy's git checks again,
+ * since identity proves the same directory moved, never that its contents stayed git-free. The Docker trim is a
+ * fixed argv run through `../../../live/machine/freeDisk/read.ts`.
  */
 import { execFileSync } from "node:child_process";
 import { userInfo } from "node:os";
@@ -23,6 +25,7 @@ import { safeJsonStringify } from "../../../lib/safeJson.js";
 import { parseDfKib, type VolumeReading, volumeFreeGb } from "../../../live/machine/diskFootprint.js";
 import { moveBoundToTrash, removeBoundTree } from "../../../live/machine/freeDisk/boundAct.js";
 import { readBundleRuling } from "../../../live/machine/freeDisk/bundleRuling.js";
+import { checkHeldTree } from "../../../live/machine/freeDisk/heldTreeGuard.js";
 import { observeFreeDiskTarget, runDocker } from "../../../live/machine/freeDisk/read.js";
 import { DRY_RUN_CLOSING, outcomeLine, planLines, volumeLine } from "../../../live/machine/freeDisk/render.js";
 import type { FreeDiskPlan, FreeDiskReport } from "../../../live/machine/freeDisk/types.js";
@@ -187,7 +190,12 @@ export function productionMachineFreeDiskDeps(): MachineFreeDiskDeps {
     moveToTrash: moveBoundToTrash,
     observe: ({ target, actedOnly }) =>
       observeFreeDiskTarget({ actedOnly, cwd, declaredMainCheckouts, target, userHome }),
-    removeTree: removeBoundTree,
+    removeTree: ({ guard, identity, path }) =>
+      removeBoundTree({
+        checkHeld: ({ path: heldPath }) => checkHeldTree({ guard, path: heldPath, reportedPath: path }),
+        identity,
+        path,
+      }),
     runDocker: ({ argv }) => runDocker({ argv }),
     volume: stateHomeVolume,
     writeDiagnostic: (line) => {

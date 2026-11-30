@@ -193,6 +193,7 @@ describe("planFreeDisk — package-caches", () => {
       ["mystery", "keep", 0],
     ]);
     expect(plan.items[2]!.action).toEqual({
+      guard: "none",
       identity: { dev: 1, ino: 10 },
       kind: "remove-tree",
       path: `${CACHES}/pip`,
@@ -319,6 +320,12 @@ describe("planFreeDisk — before-setup-copy", () => {
     expect(plan.items.map((item) => [item.path, item.disposition, item.expectedFreedBytes])).toEqual([
       [copy, "remove", 1000],
     ]);
+    expect(plan.items[0]!.action).toEqual({
+      guard: "no-git-repository",
+      identity: { dev: 1, ino: 10 },
+      kind: "remove-tree",
+      path: copy,
+    });
   });
 
   it("refuses a copy holding any .git entry, or sitting inside a repository", () => {

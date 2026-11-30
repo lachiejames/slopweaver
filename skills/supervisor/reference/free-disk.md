@@ -48,6 +48,16 @@ found none); `codex-plugin` is the export Codex's marketplace entry points at.
    object it actually moved: a removal renames into a fresh sibling directory, a Trash move into the Trash. A
    different object is renamed back and refused as `PLAN_CHANGED`; a rename back that itself fails is
    `APPLY_FAILED`, naming where the object now sits.
+6. Identity proves the same directory moved, never that its contents stayed the same, so a removal runs its
+   guard on the moved tree before deleting it. The pre-setup copy's guard runs both git checks again there: a
+   `.git` made inside it after the recheck, or a repository made around it, is refused as
+   `GIT_REPOSITORY_REFUSED` and the copy is renamed back. When something already stands at its old name, or the
+   rename back fails, it stays in its holding directory and the `APPLY_FAILED` names where; an empty directory
+   made at the old name in the instant before the rename back is the one thing it can replace. A moved tree the
+   guard cannot read is `READ_FAILED`, restored the same way, never admitted. Renaming first means
+   a writer using the old path cannot reach the moved tree; a writer already holding a descriptor or working
+   directory inside it can still make a `.git` during the walk or before the removal, and the verb does not
+   claim otherwise. This command does not write into the copy.
 
 ## The Docker command
 

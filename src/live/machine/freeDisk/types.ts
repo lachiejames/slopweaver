@@ -101,9 +101,21 @@ export interface AppObservation {
 export type FreeDiskObservation =
   PackageCachesObservation | DockerDataObservation | BeforeSetupCopyObservation | AppObservation;
 
+/**
+ * What a removal checks once more on the tree it already moved aside, just before deleting it: nothing, or the
+ * pre-setup copy's two-part git invariant — no `.git` entry inside it, and no repository enclosing it. Required on
+ * every removal, so a new removal site names its own guard rather than inheriting one.
+ */
+export type RemoveTreeGuard = "none" | "no-git-repository";
+
 /** The one act a plan item carries out. */
 export type FreeDiskAction =
-  | { readonly kind: "remove-tree"; readonly path: string; readonly identity: PathIdentity }
+  | {
+      readonly kind: "remove-tree";
+      readonly path: string;
+      readonly identity: PathIdentity;
+      readonly guard: RemoveTreeGuard;
+    }
   | {
       readonly kind: "docker-trim";
       readonly file: string;

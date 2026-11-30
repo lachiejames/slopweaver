@@ -7,201 +7,26 @@
 import { describe, expect, it } from "vitest";
 
 import { runMachineFreeDisk } from "../../../../../cli/commands/machine/freeDisk.js";
-import type { MachineFreeDiskDeps } from "../../../../../cli/commands/machine/freeDiskApply.js";
+import { applyPlan } from "../../../../../cli/commands/machine/freeDiskApply.js";
 import { MACHINE_FREE_DISK_USAGE_LINE } from "../../../../../cli/commands/machine/freeDiskUsage.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
-import { err, ok, type Result } from "../../../../../lib/result.js";
-import type { VolumeReading } from "../../../../../live/machine/diskFootprint.js";
-import { type FreeDiskError, FreeDiskErrors } from "../../../../../live/machine/freeDisk/errors.js";
-import type { FreeDiskObservation, PathObservation } from "../../../../../live/machine/freeDisk/types.js";
+import { err, unwrapErr } from "../../../../../lib/result.js";
+import { FreeDiskErrors } from "../../../../../live/machine/freeDisk/errors.js";
+import type { FreeDiskPlan, PathObservation } from "../../../../../live/machine/freeDisk/types.js";
 
-const CACHES = "/Users/someone/Library/Caches";
-const BUNDLE = "Acme Scanner Edition.app";
-const RULING = { kept: ["Acme Browser.app"], removable: [BUNDLE] };
-const SOURCE = `/Applications/${BUNDLE}`;
-const TRASH = "/Users/someone/.Trash";
-const RAW = "/Users/someone/Library/Containers/com.docker.docker/Data/vms/0/data/Docker.raw";
-const MAIN = "/Users/someone/dev/repo";
-const COPY = `${MAIN}.before-setup`;
-
-/** A present directory resolving to itself, holding `bytes`, all single-link. */
-function dir({ path, bytes, ino }: { path: string; bytes: number; ino: number }): PathObservation {
-  return {
-    identity: { dev: 1, ino },
-    kind: "directory",
-    path,
-    realPath: path,
-    state: "present",
-    usage: { allocatedBytes: bytes, freeableBytes: bytes, multiLinkFiles: 0, singleLinkFiles: 1 },
-  };
-}
-
-/** A fake machine: which paths exist, what every seam was asked, and the failures it is told to produce. */
-interface FakeMachine {
-  readonly present: Map<string, PathObservation>;
-  readonly calls: string[];
-  readonly out: string[];
-  readonly diagnostics: string[];
-  failRemoveOf?: string;
-  /** Swap a path's inode on its next recheck read, as if it were replaced between plan and act. */
-  replaceOnRecheck?: string;
-  /** Give every file under a path another hard link on its next recheck read, so none of it is freeable. */
-  linkOnRecheck?: string;
-  /** What the trim prints when it runs; a recognised line unless a test says otherwise. */
-  trimPrints?: string;
-  /** The bundle ruling read, or the refusal reading it produces. */
-  ruling?: Result<typeof RULING, FreeDiskError>;
-  /** Fail every read once an act has happened, as a read after the act that hits EACCES. */
-  failReadAfterAct?: boolean;
-  /** Stand in a main checkout `profile.json` does not declare. */
-  undeclaredCheckout?: boolean;
-}
-
-/** The observed state of one path. */
-function observed({ machine, path }: { machine: FakeMachine; path: string }): PathObservation {
-  const found = machine.present.get(path);
-  if (found === undefined) {
-    return { path, state: "absent" };
-  }
-  return found;
-}
-
-/** The fake's observation of a target, built from what is present. */
-function observation({
-  machine,
-  kind,
-  actedOnly,
-}: {
-  machine: FakeMachine;
-  kind: FreeDiskObservation["kind"];
-  actedOnly: boolean;
-}): FreeDiskObservation {
-  if (kind === "before-setup-copy") {
-    if (machine.undeclaredCheckout === true) {
-      return { checkout: "undeclared", kind, mainCheckout: MAIN };
-    }
-    const copy = observed({ machine, path: COPY });
-    return { checkout: "declared", copy, gitEntries: 0, insideGitRepository: false, kind, mainCheckout: MAIN };
-  }
-  if (kind === "docker-data") {
-    return {
-      kind: "docker-data",
-      raw: observed({ machine, path: RAW }),
-      trimDryRunOutput: "/var/lib: 0 B (dry run) trimmed\n",
-      vm: { totalKib: 65_739_308, usedKib: 1_000_000 },
-    };
-  }
-  if (kind === "app") {
-    return {
-      bundle: BUNDLE,
-      destination: observed({ machine, path: `${TRASH}/${BUNDLE}` }),
-      kind: "app",
-      runningPids: [],
-      source: observed({ machine, path: SOURCE }),
-      trash: observed({ machine, path: TRASH }),
-    };
-  }
-  const clearable = [
-    ["Poetry", "pypoetry"],
-    ["pnpm", "pnpm"],
-    ["pip", "pip"],
-    ["pipenv", "pipenv"],
-  ].map(([label, name]) => ({ label: label!, observed: observed({ machine, path: `${CACHES}/${name!}` }) }));
-  if (actedOnly) {
-    return { clearable, kept: [], kind: "package-caches", slopweaverChildren: [] };
-  }
-  return {
-    clearable,
-    kept: [{ label: "npm", observed: dir({ bytes: 5_000_000_000, ino: 90, path: "/Users/someone/.npm" }) }],
-    kind: "package-caches",
-    slopweaverChildren: [],
-  };
-}
-
-/** A volume reading whose free space is `freeKib`. */
-function volume({ freeKib }: { freeKib: number }): VolumeReading {
-  return { availableKib: freeKib, totalKib: 971_298_980, usedPct: 95 };
-}
-
-/** The fake seams over one machine. Free space rises by what each act freed, so the volume line is exact. */
-function fakeDeps({ machine }: { machine: FakeMachine }): MachineFreeDiskDeps {
-  let freeKib = 41_015_625;
-  let acted = false;
-  return {
-    bundleRuling: () => {
-      if (machine.ruling === undefined) {
-        return ok(RULING);
-      }
-      return machine.ruling;
-    },
-    moveToTrash: ({ source, destination }) => {
-      machine.calls.push(`move ${source} -> ${destination}`);
-      acted = true;
-      const moving = machine.present.get(source)!;
-      machine.present.delete(source);
-      machine.present.set(destination, { ...moving, path: destination, realPath: destination } as PathObservation);
-      return ok(true);
-    },
-    observe: ({ target, actedOnly }) => {
-      machine.calls.push(`observe ${target.kind}${actedOnly ? " (recheck)" : ""}`);
-      if (machine.failReadAfterAct === true && acted) {
-        return err(FreeDiskErrors.readFailed({ cause: new Error("EACCES"), path: "the read after the act" }));
-      }
-      if (actedOnly && machine.replaceOnRecheck !== undefined) {
-        // The same kind of entry at the same path, on a new inode — a replacement, not a removal.
-        const path = machine.replaceOnRecheck;
-        const replaced = machine.present.get(path)!;
-        machine.present.set(path, { ...replaced, identity: { dev: 1, ino: 999 } } as PathObservation);
-      }
-      const linked = machine.linkOnRecheck === undefined ? undefined : machine.present.get(machine.linkOnRecheck);
-      if (actedOnly && linked?.state === "present") {
-        const usage = { ...linked.usage, freeableBytes: 0, multiLinkFiles: 1, singleLinkFiles: 0 };
-        machine.present.set(linked.path, { ...linked, usage });
-      }
-      return ok(observation({ actedOnly, kind: target.kind, machine }));
-    },
-    removeTree: ({ path }): Result<true, FreeDiskError> => {
-      machine.calls.push(`remove ${path}`);
-      if (machine.failRemoveOf === path) {
-        return err(FreeDiskErrors.applyFailed({ cause: new Error("EACCES"), path }));
-      }
-      const removed = machine.present.get(path)!;
-      machine.present.delete(path);
-      acted = true;
-      if (removed.state === "present") {
-        freeKib += removed.usage.freeableBytes / 1024;
-      }
-      return ok(true);
-    },
-    runDocker: ({ argv }) => {
-      machine.calls.push(`docker ${argv.join(" ")}`);
-      acted = true;
-      if (machine.trimPrints === undefined) {
-        return ok("/var/lib: 1.1 GiB (1181116006 bytes) trimmed\n");
-      }
-      return ok(machine.trimPrints);
-    },
-    volume: () => {
-      machine.calls.push("volume");
-      return volume({ freeKib });
-    },
-    writeDiagnostic: (line) => machine.diagnostics.push(line),
-    writeOut: (line) => machine.out.push(line),
-  };
-}
-
-/** A machine with pip (0.5 GB) and pnpm (0.25 GB) present. */
-function cacheMachine(): FakeMachine {
-  return {
-    calls: [],
-    diagnostics: [],
-    out: [],
-    present: new Map([
-      [`${CACHES}/pip`, dir({ bytes: 512_000_000, ino: 11, path: `${CACHES}/pip` })],
-      [`${CACHES}/pnpm`, dir({ bytes: 256_000_000, ino: 12, path: `${CACHES}/pnpm` })],
-    ]),
-  };
-}
+import {
+  BUNDLE,
+  CACHES,
+  COPY,
+  cacheMachine,
+  dir,
+  type FakeMachine,
+  fakeDeps,
+  MAIN,
+  RAW,
+  SOURCE,
+  TRASH,
+} from "./freeDiskFakes.js";
 
 describe("runMachineFreeDisk — refusals before any read", () => {
   it("prints help and reads nothing", () => {
@@ -254,10 +79,10 @@ describe("runMachineFreeDisk — package-caches", () => {
       "volume",
       "observe package-caches",
       "observe package-caches (recheck)",
-      `remove ${CACHES}/pnpm`,
+      `remove ${CACHES}/pnpm (guard none)`,
       "observe package-caches (recheck)",
       "observe package-caches (recheck)",
-      `remove ${CACHES}/pip`,
+      `remove ${CACHES}/pip (guard none)`,
       "observe package-caches (recheck)",
       "volume",
     ]);
@@ -287,8 +112,8 @@ describe("runMachineFreeDisk — package-caches", () => {
     expect(runMachineFreeDisk({ deps: fakeDeps({ machine }), rest: ["package-caches", "--apply"] })).toBe(EXIT_ERROR);
 
     expect(machine.calls.filter((call) => call.startsWith("remove"))).toEqual([
-      `remove ${CACHES}/pnpm`,
-      `remove ${CACHES}/pip`,
+      `remove ${CACHES}/pnpm (guard none)`,
+      `remove ${CACHES}/pip (guard none)`,
     ]);
     expect(machine.diagnostics.slice(-2)).toEqual([
       "  removed pnpm: held 0.26 GB, now 0.00 GB, freed 0.26 GB (its single-link files, counted at the recheck)",
@@ -327,9 +152,17 @@ describe("runMachineFreeDisk — package-caches", () => {
     const document = JSON.parse(machine.out[0]!) as {
       schemaVersion: number;
       applied: boolean;
-      plan: { items: unknown[] };
+      plan: { items: readonly { action?: { guard: string } }[] };
     };
     expect([document.schemaVersion, document.applied, document.plan.items.length]).toEqual([1, false, 5]);
+    // The removal's guard is part of the version-1 plan document, additively.
+    expect(document.plan.items.map((item) => item.action?.guard)).toEqual([
+      undefined,
+      "none",
+      "none",
+      undefined,
+      undefined,
+    ]);
     expect(machine.diagnostics[0]).toBe("machine free-disk package-caches — state home volume 42 GB free (df)");
   });
 });
@@ -472,7 +305,7 @@ describe("runMachineFreeDisk — an act whose read after it failed is still repo
       EXIT_ERROR,
     );
 
-    expect(machine.calls.filter((call) => call.startsWith("remove"))).toEqual([`remove ${CACHES}/pnpm`]);
+    expect(machine.calls.filter((call) => call.startsWith("remove"))).toEqual([`remove ${CACHES}/pnpm (guard none)`]);
     expect(stoppedOutcomes({ machine })).toEqual([
       ["READ_FAILED"],
       ["remove-tree", null, 256_000_000, "counted-at-recheck"],
@@ -545,13 +378,36 @@ describe("runMachineFreeDisk — before-setup-copy", () => {
       "volume",
       "observe before-setup-copy",
       "observe before-setup-copy (recheck)",
-      `remove ${COPY}`,
+      `remove ${COPY} (guard no-git-repository)`,
       "observe before-setup-copy (recheck)",
       "volume",
     ]);
     expect(machine.out.at(-2)).toBe(
       "  removed pre-setup copy: held 0.40 GB, now 0.00 GB, freed 0.40 GB (its single-link files, counted at the recheck)",
     );
+  });
+
+  it("refuses a removal whose guard is not the one a fresh read plans, removing nothing", () => {
+    const machine = copyMachine();
+    const plan: FreeDiskPlan = {
+      items: [
+        {
+          action: { guard: "none", identity: { dev: 1, ino: 60 }, kind: "remove-tree", path: COPY },
+          allocatedBytes: 400_000_000,
+          disposition: "remove",
+          expectedFreedBytes: 400_000_000,
+          label: "pre-setup copy",
+          path: COPY,
+          reason: "a plan that dropped the copy's git guard",
+        },
+      ],
+      target: { kind: "before-setup-copy" },
+    };
+
+    const stopped = unwrapErr(applyPlan({ deps: fakeDeps({ machine }), plan }));
+
+    expect([stopped.error.code, stopped.outcomes]).toEqual(["PLAN_CHANGED", []]);
+    expect(machine.calls).toEqual(["observe before-setup-copy (recheck)"]);
   });
 
   it("refuses a checkout profile.json does not declare, removing nothing", () => {
