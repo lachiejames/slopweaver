@@ -16,6 +16,7 @@ export const FLEET_LEGS = [
   "owner-turns",
   "codex-fallback",
   "measurements",
+  "memory",
   "authored",
 ] as const;
 
@@ -41,9 +42,12 @@ export const IMPORT_FLEET_USAGE =
   `       slopweaver store import-fleet --only door ${ADOPT_FLAG} [--home <dir>] [--json]\n` +
   "  Projects the board, the run journals, the Codex passes, the owner's speech-to-text dictations and interactive\n" +
   "  Codex messages (each with the instant it was said), the ledgers, the owner-turn files, the Claude fallback requests and\n" +
-  "  receipts, the measurements (bakeoff, datadog-shots, evidence, proof) and the authored working-state\n" +
-  "  directories into the store; a measurement a text column cannot hold is uploaded to the Storage bucket\n" +
-  "  first, which needs the local stack running; its key is read off it, never stored.\n" +
+  "  receipts, the measurements (bakeoff, datadog-shots, evidence, proof), the memory files and the authored\n" +
+  "  working-state directories into the store; a measurement a text column cannot hold is uploaded to the\n" +
+  "  Storage bucket first, which needs the local stack running; its key is read off it, never stored.\n" +
+  "  memory: Claude Code's auto-memory, mirrored into claude-memory/ first (default home only), and the\n" +
+  "  memory-deindexed-* directories — nothing else, never talk/. authored: every other authored file, so a\n" +
+  "  run of every leg reads each file once.\n" +
   "  Re-runnable: a board document is re-projected whole; a ledger line, dictation, Codex message, owner-turn\n" +
   "  body, fallback receipt, measurement body or authored file once.\n" +
   `  ${DICTATIONS_FLAG} / ${CODEX_HOME_FLAG}: where those two sources are. A dictations folder holds one\n` +

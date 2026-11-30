@@ -9,7 +9,17 @@
  * half of it would record the other half deleted. Left out means its mirror is untouched until the next pass.
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 
 import { errorMessage } from "#lib/errorMessage.js";
@@ -172,6 +182,12 @@ function mirroredProjects({
 } {
   const mirror = new Map<string, MemoryFileHashes>();
   const unreadableProjects: string[] = [];
+  // A mirror root that is a link is never followed: `claude-memory` linked to `talk/` would read the call turns,
+  // and a pass would write into them.
+  if (lstatSync(mirrorRoot, { throwIfNoEntry: false })?.isSymbolicLink() === true) {
+    unreadable.push({ locator: mirrorRoot, why: "a symbolic link, never followed" });
+    return { kind: "unreadable", mirror, unreadableProjects };
+  }
   let projects: readonly string[];
   try {
     projects = readdirSync(mirrorRoot, { withFileTypes: true })

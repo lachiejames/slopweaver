@@ -34,6 +34,7 @@ describe("absenceNotes", () => {
       home,
       listing: { directories: [], files: [join(home, "talk/a.json")], unclassified: [], unreadable: [] },
       refused: [],
+      selection: "not-memory",
       vanished: ["talk/a.json"],
     });
 

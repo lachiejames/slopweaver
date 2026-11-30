@@ -2,7 +2,7 @@
  * The `authored` leg of `store import-fleet`, run dry over a real temp home: it reads only the directories
  * classified authored, refuses a body carrying a credential by name, and states its binary coverage.
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -103,25 +103,19 @@ describe("runAuthoredLeg, dry", () => {
     ]);
   });
 
-  it("plans the auto-memory mirror without writing it, and names the corpus it would carry", async () => {
+  it("leaves both memory directories to the memory leg, and still reads the boot files and talk/", async () => {
     const home = freshHome();
-    const projects = freshHome();
-    const still = new Date("2026-09-01T00:00:00.000Z");
-    put({ bytes: Buffer.from("- [a](a.md)\n"), home: projects, path: "-u-repo/memory/MEMORY.md" });
-    utimesSync(join(projects, "-u-repo/memory/MEMORY.md"), still, still);
+    put({ bytes: Buffer.from("- [a](a.md)\n"), home, path: "claude-memory/-u-repo/MEMORY.md" });
+    put({ bytes: Buffer.from("pruned\n"), home, path: "memory-deindexed-13sep/a.md" });
+    put({ bytes: Buffer.from("a brief\n"), home, path: "briefs/a.md" });
+    put({ bytes: Buffer.from("{}\n"), home, path: "talk/calls/a.json" });
+    put({ bytes: Buffer.from("{}\n"), home, path: "plans.json" });
 
-    const outcome = await runAuthoredLeg({
-      claudeProjects: projects,
-      client: undefined,
-      home,
-      now: still.getTime() + 3_600_000,
-    });
+    const outcome = await runAuthoredLeg({ client: undefined, home });
 
-    expect(outcome.refused).toEqual([]);
-    expect(outcome.notes).toContain(
-      "1 Claude auto-memory corpus(es) mirrored into claude-memory: 1 file(s) would be written, 0 would be removed, 0 replaced version(s) would be kept in an attic",
-    );
-    expect(existsSync(join(home, "claude-memory"))).toBe(false);
+    expect(outcome.leg).toBe("authored");
+    expect(outcome.projected).toBe(3);
+    expect(outcome.notes![0]).toBe("2 authored director(ies), 14 byte(s) read");
   });
 });
 

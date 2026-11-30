@@ -175,14 +175,8 @@ seated session works the list FIRST and runs the claimed `run-due` LAST ([bump-f
 
 ## The nightly fleet import
 
-`store-import-fleet-nightly` (`30 2 * * *`, `read-write`, `onMissed: "backfill"`) runs `store import-fleet` in
-the tick, every leg, half an hour before the 03:00 backup dumps the store. It is what makes a restore on
-another machine bring back last night's board, run journals, boot files and Claude auto-memory rather than
-whatever was last imported by hand ([new machine](../../../docs/store/new-machine.md)). A file the authored leg
-refuses as a credential — a mirrored memory file included — makes the run exit 1 while every other row still lands; that is recorded against the row, and a
-row that keeps running is not `recipe-stopped`'s card. The row never carries `--adopt-unmatched-door-lines`: a door
-line appended after the import marker is a one-shot operator repair, `store import-fleet --only door
---adopt-unmatched-door-lines`, never a schedule ([why](../../../docs/store/fleet-state-and-measurements.md)).
+`store-import-fleet-nightly` runs every leg at 02:30, before the 03:00 backup; `store-import-memory-nightly`,
+declared OFF, runs the memory leg alone at 02:00: [the store import rows](store-import-rows.md).
 
 ## The hourly fleet-capacity survival read
 

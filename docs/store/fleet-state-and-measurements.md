@@ -183,9 +183,9 @@ refuses `turn brief`. Witness: `src/__tests__/integration/ownerJudgementStore.te
 proof behind settled board rows, which the rows in the dump outlived until it joined this class.
 `src/store/fleet/authoredDirectories.ts` classifies every top-level directory of the home as `authored`,
 `scratch`, `credential` or `other-class` (a sibling row's, or rebuildable), one line of reason each, and the
-`authored` leg of `store import-fleet` reads only the first. `authored_body` holds each distinct content once
+`memory` and `authored` legs of `store import-fleet` read only the first. `authored_body` holds each distinct content once
 as `bytea`, keyed on its sha-256; `authored_file` holds each (path, content) pair with the file's mtime, so a
-file that changes gains a row and the old bytes stay readable. MEASURED: 6,777 files and 181,550,760 bytes under 50 directories (repro: `slopweaver store import-fleet --only authored --dry-run`), 4,075 files and 91,482,862 bytes of them `handover-evidence`. The other 49 directories' 90 MB is below the 257 MB an earlier audit put on them — that bucket's directory list was not recorded, and the gap is not
+file that changes gains a row and the old bytes stay readable. MEASURED: 6,777 files and 181,550,760 bytes under 50 directories (repro: `slopweaver store import-fleet --only memory --only authored --dry-run`, the two legs that split this class), 4,075 files and 91,482,862 bytes of them `handover-evidence`. The other 49 directories' 90 MB is below the 257 MB an earlier audit put on them — that bucket's directory list was not recorded, and the gap is not
 explained here. **A credential never reaches a row**: the dump leaves this machine for a bucket cleared for
 corpus data, so a text body tripping a SECRET class of the hygiene scanner is refused by name and the leg exits
 non-zero. A refused file stays on disk only, and the leg exits 1 until every credential is out of it — each
@@ -199,9 +199,14 @@ file the home is missing and hash-checks each one. A present file is never overw
 exclusive create, and a directory resolving outside the home through a link is refused. No individual reader
 was rewired to a table: the restore is what brings each file back to the path its reader already opens.
 
+**The memory files are the class's own leg, `--only memory`** (`src/cli/commands/store/importMemoryLeg.ts`): the
+`claude-memory/` mirror and every `memory-deindexed-*` directory, and nothing else. The split is judged on a path's
+first segment (`src/store/fleet/authoredSelection.ts`) before any directory is entered, so it never lists `talk/`;
+every leg reads each file once, and each leg rewrites only its own share of `authored_absent`.
+
 **Claude Code's auto-memory rides the same class through a mirror** (`src/store/fleet/claudeMemoryMirror.ts`).
 It lives at `~/.claude/projects/<project-dir>/memory/`, outside the home, so against the default home the
-authored leg first copies each corpus into `claude-memory/<project-dir>/` and the walk carries it. A corpus
+memory leg first copies each corpus into `claude-memory/<project-dir>/` and its walk carries it. A corpus
 missing from `~/.claude` keeps its whole mirror, and a mirror directory that will not read leaves its corpus out
 of the pass. Otherwise the mirror follows each corpus exactly, but never destroys bytes: every version it removes
 or overwrites is first kept in `claude-memory/<project-dir>/attic/`, content-addressed and never pruned, because
@@ -215,8 +220,8 @@ else neither reads nor writes `~/.claude`.
 `sync-author-denylist.txt`, `trusted-askers.json`, `general-rulings.json`). A retired `identity.json` is not
 one: the `identity-roster` row is its authority, and only that row's one-time import ever reads the file. `board_row` and `run_event` split a file into columns and `jsonb`, so neither
 table keeps a doc's or a journal's bytes; only this class brings them back. **A deleted file stays deleted**:
-the tables only ever add, so each import that walked the whole home, from the store its own
-`secrets/store-url` selected, rewrites `authored_absent` with the stored paths it did not find, and
+the tables only ever add, so each leg that walked its whole selection, from the store its own
+`secrets/store-url` selected, rewrites its share of `authored_absent` with the stored paths it did not find, and
 `authored-restore` writes none of them. MEASURED, before that table: a restore into an empty home
 brought back 22 recipe definitions live had deleted, one of them a HubSpot resync. The whole recovery:
 [new machine](new-machine.md). **A file deleted between the walk and its read is a deletion, not a refusal**
@@ -232,7 +237,7 @@ printed by the leg and never read), and a file row carves `listener/queue.jsonl`
 process state. The provider copies (`slack/thread-files`, `slack/file-reads`, `gmail/attachments`) are never a
 row: the provider serves them again, and they are private and unredacted. MEASURED: `live/` adds
 2,892 files and 26,707,199 bytes, 0 refused, 0 unclassified, and the whole leg then reads 5,594 files and
-116,776,539 bytes under 50 directories (repro: `slopweaver store import-fleet --only authored --dry-run`).
+116,776,539 bytes under 50 directories (repro: `slopweaver store import-fleet --only memory --only authored --dry-run`, the two legs that split this class).
 `store slack-asks [--stranded]` is the reader switched to the store: it folds the newest STORED ask ledger with
 the listener's own fold and says which asks were answered and which stranded — 270 asks, 37 stranded, at that
 measurement. It also prints the 69 ledger lines that fold cannot read (`dispatched` rows in an older shape); reading the

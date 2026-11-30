@@ -14,7 +14,8 @@
  * ## Four classes, and only one of them is imported
  *
  * - `authored` — the fleet wrote it, nothing can rebuild it, and it is not some other row's class. These are
- *   read into `authored_body` / `authored_file` by `store import-fleet --only authored`.
+ *   read into `authored_body` / `authored_file` by `store import-fleet`'s `memory` leg (the memory directories,
+ *   `./authoredSelection.ts`) and its `authored` leg (everything else).
  * - `scratch` — reproducible, or dead by what it is: a log, a query's own working files, a re-taken reading.
  *   Named so it is a decision, never imported.
  * - `credential` — holds token material. Never imported: the store's dump goes to the backup destination as corpus

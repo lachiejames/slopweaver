@@ -49,7 +49,11 @@ import {
 import { MEETING_PREP_HOURLY } from "./standingMeetingPrepRows.js";
 import { SLACK_OWED_DAILY } from "./standingOwedRows.js";
 import type { StandingRow } from "./standingRow.js";
-import { STORE_IMPORT_FLEET_NIGHTLY, STORE_RESTORE_REHEARSAL } from "./standingStoreRows.js";
+import {
+  STORE_IMPORT_FLEET_NIGHTLY,
+  STORE_IMPORT_MEMORY_NIGHTLY,
+  STORE_RESTORE_REHEARSAL,
+} from "./standingStoreRows.js";
 import { VERB_RUN_KIND } from "./verbRun.js";
 
 /**
@@ -472,6 +476,7 @@ export const GENERIC_STANDING_ROWS: readonly StandingRow[] = [
   HYGIENE_SWEEP,
   STORE_RESTORE_REHEARSAL,
   STORE_IMPORT_FLEET_NIGHTLY,
+  STORE_IMPORT_MEMORY_NIGHTLY,
   FLEET_CAPACITY_SURVIVAL,
   PUBLICATION_AUDIT_DAILY,
 ];

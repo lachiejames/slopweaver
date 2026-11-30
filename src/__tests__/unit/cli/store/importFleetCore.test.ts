@@ -41,9 +41,10 @@ describe("parseImportFleetArgs", () => {
     expect(unwrap(parseImportFleetArgs({ argv: ["--only", "codex-fallback"] })).legs).toEqual(["codex-fallback"]);
   });
 
-  it("accepts the authored leg on its own, and runs it last", () => {
+  it("accepts the authored leg on its own, and runs it last, straight after the memory leg", () => {
     expect(unwrap(parseImportFleetArgs({ argv: ["--only", "authored"] })).legs).toEqual(["authored"]);
-    expect(FLEET_LEGS.at(-1)).toBe("authored");
+    expect(unwrap(parseImportFleetArgs({ argv: ["--only", "memory"] })).legs).toEqual(["memory"]);
+    expect(FLEET_LEGS.slice(-2)).toEqual(["memory", "authored"]);
   });
 
   it("accepts the measurements leg on its own", () => {
@@ -54,6 +55,12 @@ describe("parseImportFleetArgs", () => {
     const parsed = parseImportFleetArgs({ argv: ["--only", "door", "--only", "board"] });
 
     expect(unwrap(parsed).legs).toEqual(["door", "board"]);
+  });
+
+  it("runs a leg named twice once, so two --only memory never mirror the memory twice", () => {
+    const parsed = parseImportFleetArgs({ argv: ["--only", "memory", "--only", "board", "--only", "memory"] });
+
+    expect(unwrap(parsed).legs).toEqual(["memory", "board"]);
   });
 
   it("reads --dry-run, --json and --home", () => {
