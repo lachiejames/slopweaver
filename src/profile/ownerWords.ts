@@ -68,6 +68,12 @@ export interface OwnerUtterance {
 export interface OwnerWordsGap {
   readonly source: "console-calls" | "console-relays" | "supervisor";
   readonly why: string;
+  /**
+   * Set when nothing was ever recorded there (a home no supervisor ran in), rather than a record that would not read:
+   * still a gap in what was read, but one a fresh home holds by design, so a surface that warns only on a failed read
+   * leaves it out (`profile steers --json`'s `absences`).
+   */
+  readonly absent?: true;
 }
 
 /** What a list asks for. */
@@ -213,16 +219,24 @@ export function utterancesFromConsoleTurns({
  *
  * @param turns the owner's turns across the chain, inside each chair's own tenures
  * @param problems what the chain read could not take whole: the journal, or a chair's transcript
- * @returns one written utterance per turn of the owner's, and the gaps
+ * @param absences which of `problems` are a chain never recorded rather than one that would not read
+ * @returns one written utterance per turn of the owner's, and the gaps, an absence marked `absent`
  */
 export function utterancesFromSupervisorTurns({
   turns,
   problems,
+  absences,
 }: {
   turns: readonly OwnerTurn[];
   problems: readonly string[];
+  absences: readonly string[];
 }): { readonly utterances: readonly OwnerUtterance[]; readonly gaps: readonly OwnerWordsGap[] } {
-  const gaps: OwnerWordsGap[] = problems.map((why) => ({ source: "supervisor" as const, why }));
+  const gaps: OwnerWordsGap[] = problems.map((why) => {
+    if (absences.includes(why)) {
+      return { absent: true, source: "supervisor" as const, why };
+    }
+    return { source: "supervisor" as const, why };
+  });
   const owners = turns.filter(
     (turn) => turn.source !== "suggestion-accepted" && !isConsoleTypedLine({ text: turn.text }),
   );

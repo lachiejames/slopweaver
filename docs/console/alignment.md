@@ -255,7 +255,12 @@ reading is in, the age is the older of the two; the cut-ins heading carries its 
   the page: a turn is offered for reading only when it holds a kind's cue and a word placing it on Slack, so one
   naming a kind in other words is never read; the owner's words before the supervisor chain's first chair, and anything the owner
   said outside a console call, the console or a chair, are not read; and a kind with no turn naming it is not a
-  solved kind, it stays open until a turn of the owner's says it stopped.
+  solved kind, it stays open until a turn of the owner's says it stopped. The ⚠ beside the counts names only the
+  verb's `gaps`, the sources that would not read. Its `absences` (no supervisor chain recorded, no bot handles declared)
+  are what a fresh home holds by design, so they stay off the page, like the residue.
+- **The bans the owner set, read strictly.** `slack voice-rules --json` prints `shape: null` when the owner set no
+  shape rule, and the reader takes that as "no shape rule" (`site/components/live/readAlignment.ts`); a missing or
+  mistyped `shape` still fails the reading.
 - **Voice cut-ins, what counts as one.** Each point is a week's answers that what reads as the console's own
   progress line cut into, so the voice stopped halfway and carried on from the line. That is most likely this
   setup, not the OpenAI voice: a call records the words, not which of the two said them.

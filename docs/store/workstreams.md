@@ -121,7 +121,14 @@ it in place and appends one note; a milestone placed under a workstream goes bef
   opened. A build from before the move then fails both its read and its staged rename against the directory, typed.
   Anything else at the path — the old file, a link, a directory holding more, a `RETIRED` that is not a regular
   file (never followed, and its sync opens with `O_NOFOLLOW`) — is
-  `WORKSTREAM_RETIRED_REGISTER_PRESENT`: a person moves it aside and re-enters what it held.
+  `WORKSTREAM_RETIRED_REGISTER_PRESENT`: a person moves it aside and re-enters what it held. Two operations at once
+  (the console's Workstreams page reads `list` and `candidates` together) meet at that lock, so the fence WAITS for a
+  live holder, silently, on a schedule whose sleeps fit inside 8 seconds (`RETIRED_REGISTER_LOCK_WAIT_SECONDS`,
+  `src/workstreams/store/retiredRegisterSeams.ts`). That is a budget for sleeping, not a wall-clock promise: a process
+  the system suspends mid-sleep wakes late and makes one more attempt, a single file operation, before it answers. A
+  dead holder is still taken over on the first attempt. A holder
+  that outlasts the bound is `WORKSTREAM_STORE_UNAVAILABLE`, saying the wait ran out and quoting the last attempt's
+  own words, which name the holding pid, its age and whether it answered alive.
 - **A whole-register writer is fenced by content, not revisions** (`src/workstreams/store/baseline.ts`). A read's
   baseline is `wsb1.` and the sha256 of the authored register — the document and every aggregate in canonical
   order, keys sorted, with revisions, timestamps and progress left out — so a token from another store passes only

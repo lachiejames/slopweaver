@@ -5,7 +5,7 @@
 
 import type { ReactElement } from "react";
 
-import { type VoiceProfileView, voiceBansOf, voiceSlackStepOf } from "../../lib/alignmentVoice";
+import { type VoiceProfileView, voiceBansOf, voiceFloorsOf, voiceSlackStepOf } from "../../lib/alignmentVoice";
 import { integrationOf } from "../../lib/integrations";
 import type { VoiceRules } from "../live/readAlignment";
 import { CARD } from "./AlignmentCommon";
@@ -27,21 +27,28 @@ const VOICE_EMPTY_TITLE = "Your voice will appear here.";
  * @returns the fold, or nothing while the rules have not read or hold none
  */
 function RulesYouSet({ rules }: { rules: VoiceRules | undefined }): ReactElement | null {
-  if (rules === undefined || rules.rules.length === 0) {
+  if (rules === undefined || (rules.rules.length === 0 && rules.floors.length === 0)) {
     return null;
   }
   const bans = voiceBansOf({ rules });
+  const floors = voiceFloorsOf({ rules });
+  const counts: string[] = [];
+  if (bans.length > 0) {
+    counts.push(`${String(bans.length)} ${bans.length === 1 ? "ban" : "bans"}`);
+  }
+  if (floors.length > 0) {
+    counts.push(`${String(floors.length)} ${floors.length === 1 ? "floor" : "floors"}`);
+  }
   return (
     <details className="mt-[0.6rem] text-[0.82rem]" data-testid="alignment-voice-rules">
-      <summary className="cursor-pointer text-muted-foreground">
-        Rules you set · {String(bans.length)} {bans.length === 1 ? "ban" : "bans"}
-      </summary>
+      <summary className="cursor-pointer text-muted-foreground">Rules you set · {counts.join(" · ")}</summary>
       <p className="mt-[0.3rem] mb-0 text-[0.75rem] text-muted-foreground">
-        Not learnt: these are yours, and the send door refuses any of them in a message written as you.
+        Not learnt: these are yours. The send door refuses a message written as you that carries a ban, or none of a
+        floor&apos;s words.
       </p>
       <ul className="my-[0.3rem] pl-[1.1rem]">
-        {bans.map((ban) => (
-          <li key={ban}>{ban}</li>
+        {[...bans, ...floors].map((line) => (
+          <li key={line}>{line}</li>
         ))}
       </ul>
     </details>

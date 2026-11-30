@@ -9,6 +9,7 @@ import { atlasPlatformOf, CORPUS_PURPOSES, purposeOf } from "../../../automation
 import { ATLAS_NAMES, KIND_PURPOSES, VERB_PURPOSES } from "../../../automations/purposeNames.js";
 import type { RecipeDefinition } from "../../../live/automation/definition.js";
 import { RECIPE_KINDS } from "../../../live/automation/kinds.js";
+import { GENERIC_STANDING_ROWS } from "../../../live/automation/standingRows.js";
 
 /** Every sentence a registry declares, so the voice checks read them all at once. */
 const DECLARED_SENTENCES = [
@@ -33,6 +34,15 @@ const definition = (over: Partial<RecipeDefinition>): RecipeDefinition => ({
 const NO_QUESTIONS = new Map<string, string>();
 
 describe("the purpose registries", () => {
+  it("name every standing row's verb, so no two standing cards both read as a generic scheduled command", () => {
+    const verbRuns = GENERIC_STANDING_ROWS.filter((row) => row.definition.kind === "verb-run");
+    expect(verbRuns.length).toBeGreaterThan(0);
+    const unnamed = verbRuns
+      .map((row) => purposeOf({ atlasQuestions: NO_QUESTIONS, definition: row.definition })!)
+      .filter((purpose) => purpose.name === KIND_PURPOSES["verb-run"].name);
+    expect(unnamed).toEqual([]);
+  });
+
   it("name every atlas this build registers", () => {
     const platforms = atlasPlatforms();
     expect(platforms.length).toBeGreaterThan(0);

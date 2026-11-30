@@ -66,9 +66,9 @@ function transcriptSeams({
       lock: ({ home }) => {
         log.push(`lock ${home}`);
         if (lock.isErr()) {
-          return lock;
+          return Promise.resolve(lock);
         }
-        return ok({ release: () => log.push("release") });
+        return Promise.resolve(ok({ release: () => log.push("release") }));
       },
       makeDirectory: ({ path }) => {
         effect({ line: `makeDirectory ${path}` });
@@ -134,10 +134,10 @@ describe("retiredRegisterStep", () => {
 });
 
 describe("fenceRetiredWorkstreamRegister over transcript seams", () => {
-  it("installs a fresh tombstone, then runs all four syncs in order, all under the lock", () => {
+  it("installs a fresh tombstone, then runs all four syncs in order, all under the lock", async () => {
     const { log, seams } = transcriptSeams({ node: { kind: "absent" } });
 
-    expect(unwrap(fenceRetiredWorkstreamRegister({ home: HOME, seams }))).toBe(undefined);
+    expect(unwrap(await fenceRetiredWorkstreamRegister({ home: HOME, seams }))).toBe(undefined);
     expect(log).toEqual([
       `lock ${HOME}`,
       `inspect ${PATH}`,
@@ -148,18 +148,18 @@ describe("fenceRetiredWorkstreamRegister over transcript seams", () => {
     ]);
   });
 
-  it("replays all four syncs over an existing tombstone, since a process before it may have died before any", () => {
+  it("replays all four syncs over an existing tombstone, since a process before it may have died before any", async () => {
     const { log, seams } = transcriptSeams({ node: TOMBSTONE });
 
-    expect(unwrap(fenceRetiredWorkstreamRegister({ home: HOME, seams }))).toBe(undefined);
+    expect(unwrap(await fenceRetiredWorkstreamRegister({ home: HOME, seams }))).toBe(undefined);
     expect(log).toEqual([`lock ${HOME}`, `inspect ${PATH}`, ...SYNCS, "release"]);
   });
 
   it.each(SYNCS.map((failAt, at) => ({ at, failAt })))(
     "refuses as not durable when sync $at fails over an existing tombstone, running nothing after it",
-    ({ at, failAt }) => {
+    async ({ at, failAt }) => {
       const { log, seams } = transcriptSeams({ failAt, node: TOMBSTONE });
-      const error = unwrapErr(fenceRetiredWorkstreamRegister({ home: HOME, seams }));
+      const error = unwrapErr(await fenceRetiredWorkstreamRegister({ home: HOME, seams }));
 
       expect(error.code).toBe("WORKSTREAM_TOMBSTONE_NOT_DURABLE");
       expect(error.message).toBe(
@@ -171,19 +171,19 @@ describe("fenceRetiredWorkstreamRegister over transcript seams", () => {
 
   it.each(SYNCS.map((failAt, at) => ({ at, failAt })))(
     "refuses as not durable when sync $at fails over a fresh install",
-    ({ at, failAt }) => {
+    async ({ at, failAt }) => {
       const { log, seams } = transcriptSeams({ failAt, node: { kind: "absent" } });
 
-      expect(unwrapErr(fenceRetiredWorkstreamRegister({ home: HOME, seams })).code).toBe(
+      expect(unwrapErr(await fenceRetiredWorkstreamRegister({ home: HOME, seams })).code).toBe(
         "WORKSTREAM_TOMBSTONE_NOT_DURABLE",
       );
       expect(log.slice(-2)).toEqual([SYNCS[at], "release"]);
     },
   );
 
-  it("refuses a regular file at the path, installing and syncing nothing", () => {
+  it("refuses a regular file at the path, installing and syncing nothing", async () => {
     const { log, seams } = transcriptSeams({ node: { kind: "file" } });
-    const error = unwrapErr(fenceRetiredWorkstreamRegister({ home: HOME, seams }));
+    const error = unwrapErr(await fenceRetiredWorkstreamRegister({ home: HOME, seams }));
 
     expect(error.message).toBe(
       `${PATH} holds a regular file where the retired workstream register was — the register lives in the store and nothing imports a file, so move it aside, then re-enter what it held with \`workstreams put\``,
@@ -191,14 +191,14 @@ describe("fenceRetiredWorkstreamRegister over transcript seams", () => {
     expect(log).toEqual([`lock ${HOME}`, `inspect ${PATH}`, "release"]);
   });
 
-  it("answers a failed inspection as an outage, and a held lock without inspecting at all", () => {
+  it("answers a failed inspection as an outage, and a held lock without inspecting at all", async () => {
     const failing = transcriptSeams({ failAt: `inspect ${PATH}`, node: { kind: "absent" } });
     const held = transcriptSeams({ lock: err("held by pid 4242"), node: { kind: "absent" } });
 
-    expect(unwrapErr(fenceRetiredWorkstreamRegister({ home: HOME, seams: failing.seams })).code).toBe(
+    expect(unwrapErr(await fenceRetiredWorkstreamRegister({ home: HOME, seams: failing.seams })).code).toBe(
       "WORKSTREAM_STORE_UNAVAILABLE",
     );
-    expect(unwrapErr(fenceRetiredWorkstreamRegister({ home: HOME, seams: held.seams })).message).toBe(
+    expect(unwrapErr(await fenceRetiredWorkstreamRegister({ home: HOME, seams: held.seams })).message).toBe(
       `the store could not take the workstreams-register lock to fence ${PATH}: held by pid 4242`,
     );
     expect(held.log).toEqual([`lock ${HOME}`]);
@@ -224,21 +224,21 @@ describe("fenceRetiredWorkstreamRegister on a real filesystem", () => {
     return home;
   };
 
-  it("stands an owner-only directory holding exactly the marker, and confirms it on the next open", () => {
+  it("stands an owner-only directory holding exactly the marker, and confirms it on the next open", async () => {
     const at = freshHome();
     const path = join(at, "workstreams", "register.json");
 
-    expect(unwrap(fenceRetiredWorkstreamRegister({ home: at, seams }))).toBe(undefined);
-    expect(unwrap(fenceRetiredWorkstreamRegister({ home: at, seams }))).toBe(undefined);
+    expect(unwrap(await fenceRetiredWorkstreamRegister({ home: at, seams }))).toBe(undefined);
+    expect(unwrap(await fenceRetiredWorkstreamRegister({ home: at, seams }))).toBe(undefined);
     expect(statSync(path).isDirectory()).toBe(true);
     expect(statSync(path).mode & 0o777).toBe(0o700);
     expect(readFileSync(join(path, "RETIRED"), "utf8")).toBe(RETIRED_REGISTER_MARKER);
   });
 
-  it("makes the old writer's staged rename and the old reader's read both fail, leaving the tombstone standing", () => {
+  it("makes the old writer's staged rename and the old reader's read both fail, leaving the tombstone standing", async () => {
     const at = freshHome();
     const path = join(at, "workstreams", "register.json");
-    unwrap(fenceRetiredWorkstreamRegister({ home: at, seams }));
+    unwrap(await fenceRetiredWorkstreamRegister({ home: at, seams }));
 
     expect(() => {
       writeFileAtomic({ contents: "{}\n", dirMode: 0o700, fileMode: 0o600, path });
@@ -247,19 +247,19 @@ describe("fenceRetiredWorkstreamRegister on a real filesystem", () => {
     expect(readFileSync(join(path, "RETIRED"), "utf8")).toBe(RETIRED_REGISTER_MARKER);
   });
 
-  it("refuses the old register file, a link and a foreign directory, changing none of them", () => {
+  it("refuses the old register file, a link and a foreign directory, changing none of them", async () => {
     const at = freshHome();
     const path = join(at, "workstreams", "register.json");
     mkdirSync(join(at, "workstreams"));
     writeFileSync(path, '{"schemaVersion":1}');
-    const file = unwrapErr(fenceRetiredWorkstreamRegister({ home: at, seams }));
+    const file = unwrapErr(await fenceRetiredWorkstreamRegister({ home: at, seams }));
     rmSync(path);
     symlinkSync(join(at, "nowhere"), path);
-    const link = unwrapErr(fenceRetiredWorkstreamRegister({ home: at, seams }));
+    const link = unwrapErr(await fenceRetiredWorkstreamRegister({ home: at, seams }));
     rmSync(path);
     mkdirSync(path);
     writeFileSync(join(path, "notes.md"), "kept");
-    const foreign = unwrapErr(fenceRetiredWorkstreamRegister({ home: at, seams }));
+    const foreign = unwrapErr(await fenceRetiredWorkstreamRegister({ home: at, seams }));
 
     expect([file, link, foreign].map((one) => [one.code, "found" in one ? one.found : ""])).toEqual([
       ["WORKSTREAM_RETIRED_REGISTER_PRESENT", "a regular file"],
@@ -269,14 +269,14 @@ describe("fenceRetiredWorkstreamRegister on a real filesystem", () => {
     expect(readFileSync(join(path, "notes.md"), "utf8")).toBe("kept");
   });
 
-  it("refuses a RETIRED link to a file holding the exact marker, leaving the link and its target unchanged", () => {
+  it("refuses a RETIRED link to a file holding the exact marker, leaving the link and its target unchanged", async () => {
     const at = freshHome();
     const path = join(at, "workstreams", "register.json");
     const decoy = join(at, "decoy");
     mkdirSync(path, { recursive: true });
     writeFileSync(decoy, RETIRED_REGISTER_MARKER);
     symlinkSync(decoy, join(path, "RETIRED"));
-    const error = unwrapErr(fenceRetiredWorkstreamRegister({ home: at, seams }));
+    const error = unwrapErr(await fenceRetiredWorkstreamRegister({ home: at, seams }));
 
     expect([error.code, "found" in error ? error.found : ""]).toEqual([
       "WORKSTREAM_RETIRED_REGISTER_PRESENT",

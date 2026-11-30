@@ -1,8 +1,8 @@
 /**
  * One turn of the owner's recorded twice is one point: a console relay of a call stretch and the stretch itself both reach
- * the steer journal, and `steerKindsReading` (`./steerKinds.ts`) draws only one of them. Pure.
+ * the steer journal, and `steerKindsReading` (`./steerKindsReading.ts`) draws only one of them. Pure.
  */
-import type { SteerPoint } from "./steerKinds.js";
+import type { SteerPoint } from "./steerKindsReading.js";
 
 /**
  * How far a console relay can land from the call stretch it relayed. A relay records no call or segment id

@@ -87,8 +87,11 @@ export interface RetiredRegisterSeams {
   readonly syncFile: (request: { readonly path: string }) => void;
   /** Open a directory and `fsync` it. */
   readonly syncDirectory: (request: { readonly path: string; readonly followLink: boolean }) => void;
-  /** Take {@link RETIRED_REGISTER_LOCK_KEY} under the home; the error is why it is held. */
-  readonly lock: (request: { readonly home: string }) => Result<{ readonly release: () => void }, string>;
+  /**
+   * Take {@link RETIRED_REGISTER_LOCK_KEY} under the home, waiting a bounded while for a live holder to let go; the
+   * error is why it is still held when the wait ran out.
+   */
+  readonly lock: (request: { readonly home: string }) => Promise<Result<{ readonly release: () => void }, string>>;
 }
 
 /**
@@ -187,17 +190,17 @@ function settleTombstone({
  * @param home the state home whose `workstreams/register.json` is fenced
  * @returns nothing once the tombstone is durable; otherwise the refusal, and nothing beyond the tombstone was touched
  */
-export function fenceRetiredWorkstreamRegister({
+export async function fenceRetiredWorkstreamRegister({
   home,
   seams,
 }: {
   home: string;
   seams: RetiredRegisterSeams;
-}): Result<void, WorkstreamStoreError> {
+}): Promise<Result<void, WorkstreamStoreError>> {
   const path = stateHomePaths({ home }).workstreamsRegisterJson;
   let lock: Result<{ readonly release: () => void }, string>;
   try {
-    lock = seams.lock({ home });
+    lock = await seams.lock({ home });
   } catch (cause) {
     lock = err(describeStoreCause({ cause }));
   }

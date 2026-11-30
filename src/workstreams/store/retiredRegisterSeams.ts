@@ -27,7 +27,9 @@ import { join } from "node:path";
 
 import { isRecord } from "#lib/parsers.js";
 
-import { acquireOperationLock } from "../../admit/operationLock.js";
+import { acquireOperationLock, type OperationLockResult } from "../../admit/operationLock.js";
+import { acquireOperationLockWaiting } from "../../admit/operationLockWait.js";
+import { realWaitClock, type WaitClock } from "../../wait/loop.js";
 
 import {
   RETIRED_REGISTER_LOCK_KEY,
@@ -108,6 +110,54 @@ function inspectMarker({
 }
 
 /**
+ * How long one fence waits for a LIVE holder of {@link RETIRED_REGISTER_LOCK_KEY} before refusing. The lock covers the
+ * tombstone's look and four fsyncs, never the store operation, and a holder was measured holding it 51ms while the
+ * console's Workstreams page fired `workstreams list` and `workstreams candidates` together (repro, before this wait:
+ * `slopweaver browser console-shot --walk workstreams-page`, the ⚠'s full message); the bound reaches the
+ * local schedule's fourth attempt (0s, 1s, 3s, 8s) and stays under the console's 20-second fast-lane spawn timeout
+ * (`site/lib/liveVerbs.ts`), so a refusal still reaches the page as words rather than a killed child.
+ */
+export const RETIRED_REGISTER_LOCK_WAIT_SECONDS = 8;
+
+/**
+ * Take {@link RETIRED_REGISTER_LOCK_KEY}, re-attempting on the local wait schedule while its sleeps fit inside
+ * {@link RETIRED_REGISTER_LOCK_WAIT_SECONDS} — a sleep budget, not a wall-clock promise: a process suspended mid-sleep
+ * wakes late and makes one more attempt, a single file operation, before it answers. Silent while it waits: every workstream verb passes this, a `--json` one
+ * included, and routine contention is not news. A holder that has died is taken over on the first attempt, by the
+ * lock's own stale path, exactly as before.
+ *
+ * @param nowIso the instant each attempt stamps its holder with, read again per attempt
+ * @param clock the time source the wait sleeps on
+ * @param acquire one whole no-wait attempt
+ * @returns the held lock, or the last attempt's refusal (naming the live holder) behind the words that the bound ran out
+ */
+export async function waitForRetiredRegisterLock({
+  home,
+  nowIso,
+  clock,
+  acquire,
+}: {
+  home: string;
+  nowIso: () => string;
+  clock: WaitClock;
+  acquire: (input: { home: string; key: string; nowIso: string }) => OperationLockResult;
+}): Promise<OperationLockResult> {
+  const held = await acquireOperationLockWaiting({
+    acquire,
+    clock,
+    emit: () => undefined,
+    home,
+    key: RETIRED_REGISTER_LOCK_KEY,
+    nowIso,
+    timeoutSeconds: RETIRED_REGISTER_LOCK_WAIT_SECONDS,
+  });
+  return held.mapErr(
+    (refusal) =>
+      `waited ${String(RETIRED_REGISTER_LOCK_WAIT_SECONDS)}s and it was still held, so the wait ran out — the last attempt said: ${refusal}`,
+  );
+}
+
+/**
  * The seams production fences a home with.
  *
  * @param nowIso the clock the lock stamps its holder with
@@ -116,7 +166,8 @@ function inspectMarker({
 export function productionRetiredRegisterSeams({ nowIso }: { nowIso: () => string }): RetiredRegisterSeams {
   return {
     inspect: ({ path }) => inspectPath({ path }),
-    lock: ({ home }) => acquireOperationLock({ home, key: RETIRED_REGISTER_LOCK_KEY, nowIso: nowIso() }),
+    lock: ({ home }) =>
+      waitForRetiredRegisterLock({ acquire: acquireOperationLock, clock: realWaitClock(), home, nowIso }),
     makeDirectory: ({ path }) => {
       mkdirSync(path, { mode: DIRECTORY_MODE, recursive: true });
     },

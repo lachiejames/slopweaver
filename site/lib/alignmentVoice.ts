@@ -227,3 +227,18 @@ function banLabel({ value }: { value: string }): string {
 export function voiceBansOf({ rules }: { rules: RulesInput }): readonly string[] {
   return rules.rules.map((rule) => banLabel({ value: rule.value }));
 }
+
+/**
+ * The floors the send door enforces on anything written as the owner: each `at-least-one` rule as the words of which a
+ * message must carry one.
+ *
+ * @param rules the owner's floors, as read
+ * @returns one line per floor, in the rules' order
+ */
+export function voiceFloorsOf({
+  rules,
+}: {
+  rules: { readonly floors: readonly (readonly string[])[] };
+}): readonly string[] {
+  return rules.floors.map((anyOf) => `at least one of ${anyOf.map((value) => banLabel({ value })).join(", ")}`);
+}

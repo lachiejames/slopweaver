@@ -20,6 +20,12 @@ export const ATLAS_NAMES: Readonly<Record<string, string>> = atlasNamesOf({ mani
  * verb does something narrower than the verb (`store import-fleet --only memory`).
  */
 export const VERB_PURPOSES: Readonly<Record<string, Pick<AutomationPurpose, "name" | "forWhat" | "whenBroken">>> = {
+  "audit publications": {
+    forWhat:
+      "Reads back what the fleet published on GitHub, Slack, Linear and Notion and flags what the outbound privacy check would refuse.",
+    name: "Publication leak audit",
+    whenBroken: "A leak a write door let through stays published until somebody happens on it.",
+  },
   "compact run": {
     forWhat: "Merges each source's overlapping history files into one, so the history stays small and quick to search.",
     name: "History compaction",
@@ -117,6 +123,12 @@ export const VERB_PURPOSES: Readonly<Record<string, Pick<AutomationPurpose, "nam
     forWhat: "Checks every board row against its evidence — shipped, orphaned or superseded — deleting nothing.",
     name: "Board sweep",
     whenBroken: null,
+  },
+  "value sample": {
+    forWhat:
+      "Picks up to five asks that ended in the last seven days and asks you on one Queue card whether each was used.",
+    name: "Weekly value sample",
+    whenBroken: "Nothing measures whether the fleet's finished asks are used.",
   },
   "worktree prune": {
     forWhat: "Removes worktrees that are clean, backed up and cold.",

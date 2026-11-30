@@ -38,7 +38,10 @@ export interface SlackSteers {
   readonly unread: number;
   /** The verdict journal's lines that would not read, 1-based — a verdict each may have held. */
   readonly unparsed: readonly number[];
+  /** Every source that would not read whole — the page warns on these. */
   readonly gaps: readonly string[];
+  /** Every source never recorded (a fresh home's missing supervisor chain or bot handles) — said, never warned on. */
+  readonly absences: readonly string[];
   readonly residue: readonly string[];
 }
 
@@ -131,12 +134,16 @@ export function readSlackSteers(payload: unknown): SlackSteers | undefined {
   const read = num({ bag: payload, key: "read" });
   const unread = num({ bag: payload, key: "unread" });
   const gaps = strings({ bag: payload, key: "gaps" });
+  const absences = strings({ bag: payload, key: "absences" });
   const residue = strings({ bag: payload, key: "residue" });
   const unparsed = lineNumbers({ bag: payload, key: "unparsed" });
   if (observedAtIso === undefined || sinceIso === undefined || list === undefined || read === undefined) {
     return undefined;
   }
   if (unread === undefined || gaps === undefined || residue === undefined || unparsed === undefined) {
+    return undefined;
+  }
+  if (absences === undefined) {
     return undefined;
   }
   const kinds: SteerKindTrail[] = [];
@@ -147,7 +154,7 @@ export function readSlackSteers(payload: unknown): SlackSteers | undefined {
     }
     kinds.push(trail);
   }
-  return { gaps, kinds, observedAtIso, read, residue, sinceIso, unparsed, unread };
+  return { absences, gaps, kinds, observedAtIso, read, residue, sinceIso, unparsed, unread };
 }
 
 /**

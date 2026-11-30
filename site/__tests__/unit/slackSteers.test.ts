@@ -35,6 +35,7 @@ const DASHES = {
 };
 
 const PAYLOAD = {
+  absences: ["profile.json: declares no slackBot.selfHandles — a turn naming the bot by handle is not offered"],
   gaps: ["supervisor: the chain starts at 2026-08-10"],
   kinds: [DASHES, { kind: "proof", points: [], title: "Proof attached" }],
   observedAtIso: "2026-10-05T00:00:00.000Z",
@@ -71,6 +72,18 @@ describe("readSlackSteers", () => {
     expect(readSlackSteers(broken)).toBeUndefined();
     expect(readSlackSteers({ ...PAYLOAD, kinds: [{ ...DASHES, stoppedIso: "yesterday" }] })).toBeUndefined();
     expect(readSlackSteers({ ...PAYLOAD, unread: undefined })).toBeUndefined();
+  });
+
+  it("keeps a source never recorded apart from one that would not read, and refuses a reading that omits either", () => {
+    const steers = readSlackSteers(PAYLOAD)!;
+    expect([steers.gaps, steers.absences]).toEqual([
+      ["supervisor: the chain starts at 2026-08-10"],
+      ["profile.json: declares no slackBot.selfHandles — a turn naming the bot by handle is not offered"],
+    ]);
+    expect([
+      readSlackSteers({ ...PAYLOAD, absences: undefined }),
+      readSlackSteers({ ...PAYLOAD, absences: [3] }),
+    ]).toEqual([undefined, undefined]);
   });
 });
 

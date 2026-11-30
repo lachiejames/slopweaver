@@ -208,7 +208,7 @@ describe("fencedWorkstreamStore", () => {
       found: "a regular file",
       path: "/acme/home/workstreams/register.json",
     });
-    const fenced = fencedWorkstreamStore({ fence: () => err(refusal), store: await seeded() });
+    const fenced = fencedWorkstreamStore({ fence: () => Promise.resolve(err(refusal)), store: await seeded() });
     expect(unwrapErr(await fenced.read({ home: HOME }))).toEqual(refusal);
     expect(unwrapErr(await fenced.applyBatch({ deletes: [], home: HOME, writes: [] }))).toEqual(refusal);
   });
@@ -218,7 +218,7 @@ describe("fencedWorkstreamStore", () => {
     const fenced = fencedWorkstreamStore({
       fence: ({ home }) => {
         asked.push(home);
-        return ok(undefined);
+        return Promise.resolve(ok(undefined));
       },
       store: await seeded(),
     });

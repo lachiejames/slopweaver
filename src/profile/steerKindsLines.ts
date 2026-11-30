@@ -1,8 +1,8 @@
 /**
- * `slopweaver profile steers` as plain text: one line per kind, then what was not read. The reading itself is
- * `steerKinds.ts`'s; this only says it.
+ * `slopweaver profile steers` as plain text: one line per kind, then what was not read and what was never recorded.
+ * The reading itself is `steerKindsReading.ts`'s; this only says it.
  */
-import type { SteerKindsReading } from "./steerKinds.js";
+import type { SteerKindsReading } from "./steerKindsReading.js";
 
 /** Milliseconds in a day. */
 const DAY_MS = 86_400_000;
@@ -49,6 +49,7 @@ export function steerKindsLines({ reading }: { reading: SteerKindsReading }): re
   return [
     ...lines,
     ...reading.gaps.map((gap) => `not read: ${gap}`),
+    ...reading.absences.map((absence) => `not recorded: ${absence}`),
     ...reading.residue.map((limit) => `not seen: ${limit}`),
   ];
 }

@@ -7,7 +7,7 @@
  */
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -17,7 +17,7 @@ import { PROFILE_STEERS_USAGE } from "../../../../../cli/commands/profile/steers
 import { EXIT_ERROR, EXIT_OK } from "../../../../../cli/exitCodes.js";
 import { unwrap } from "../../../../../lib/result.js";
 import { parseSteerVerdicts, type SteerVerdict } from "../../../../../profile/steerKinds.js";
-import { writeSupervisorPin } from "../../../../../sessions/supervisorPinStore.js";
+import { supervisorPinPath, writeSupervisorPin } from "../../../../../sessions/supervisorPinStore.js";
 import { appendSupervisorLink } from "../../../../../supervisor/chainStore.js";
 import { formRelayDraft } from "../../../../../talk/relayDraft.js";
 import { claimTurn } from "../../../../../talk/relayStore.js";
@@ -193,6 +193,39 @@ describe("profile steers", () => {
       "utf8",
     );
     expect(await gapsOf()).not.toContain(undeclared);
+  });
+
+  it("says a fresh home's missing chain and bot handles as absences, leaving the gaps to what would not read", async () => {
+    rmSync(home, { force: true, recursive: true });
+    home = mkdtempSync(join(tmpdir(), "sw-steers-fresh-"));
+
+    const { code, lines } = await run({ rest: ["--json"] });
+    const reading = JSON.parse(lines[0]!) as { gaps: readonly string[]; absences: readonly string[] };
+
+    expect(code).toBe(EXIT_OK);
+    expect(reading.gaps).toEqual([]);
+    expect(reading.absences).toEqual([
+      "supervisor: no supervisor chain is recorded, so no supervisor turn was read — `slopweaver supervisor chain --rescan`",
+      "profile.json: declares no slackBot.selfHandles — a turn naming the bot by handle is not offered",
+    ]);
+  });
+
+  it("keeps a supervisor pin that would not read a gap, and its empty chain with it", async () => {
+    rmSync(home, { force: true, recursive: true });
+    home = mkdtempSync(join(tmpdir(), "sw-steers-broken-"));
+    const pin = supervisorPinPath({ home });
+    mkdirSync(dirname(pin), { recursive: true });
+    writeFileSync(pin, "{ not json", "utf8");
+
+    const { lines } = await run({ rest: ["--json"] });
+    const reading = JSON.parse(lines[0]!) as { gaps: readonly string[]; absences: readonly string[] };
+
+    expect(reading.gaps).toContain(
+      "supervisor: no supervisor chain is recorded, so no supervisor turn was read — `slopweaver supervisor chain --rescan`",
+    );
+    expect(reading.absences).toEqual([
+      "profile.json: declares no slackBot.selfHandles — a turn naming the bot by handle is not offered",
+    ]);
   });
 
   it("names every mode in its usage", () => {
