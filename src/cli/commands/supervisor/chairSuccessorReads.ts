@@ -28,6 +28,7 @@ import { codexSignInPort } from "../../../codex/signInPort.js";
 import { slopweaverHome } from "../../../config.js";
 import type { PlanRegisterPort } from "../../../plans/port.js";
 import { claudeHomeDir } from "../../../supervisor/chairRead.js";
+import type { ChairSuccessorCodexSeat } from "../../../supervisor/chairSuccessor.js";
 import type {
   ChairBootPlanRead,
   ChairSuccessorClaudeSideRead,
@@ -86,7 +87,9 @@ export function liveChairCodexSeatRead({ port }: { port: PlanRegisterPort }): Ch
       requestedAlias: undefined,
       signInPort: codexSignInPort(),
     });
-    return decided.mapErr((error) => error.message);
+    return decided
+      .map((route): ChairSuccessorCodexSeat => ({ alias: route.destination.alias, kind: "routed" }))
+      .mapErr((error) => error.message);
   };
 }
 

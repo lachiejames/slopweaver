@@ -47,12 +47,20 @@ import type { ChairCadenceRoute } from "./chairCadence.js";
 /**
  * The host the successor boots on, or why no host can take it. A seatable target's `home` is the state home the
  * tick NAMED, when it named one: the register it was judged on, so the spawn reads that same register rather than
- * the ambient one.
+ * the ambient one. A Codex target's `alias` is the plan the live seat decision routed to, absent when the read
+ * left that decision to `supervisor hand-off` ({@link ChairSuccessorCodexSeat}).
  */
 export type ChairSuccessorTarget =
   | { readonly kind: "claude"; readonly home?: string }
-  | { readonly kind: "codex"; readonly home?: string }
+  | { readonly kind: "codex"; readonly alias?: string; readonly home?: string }
   | { readonly kind: "none"; readonly why: string };
+
+/**
+ * What a Codex seat read answered when the seat would open: the plan the live decision routed to, or that the read
+ * deliberately made no decision, leaving it to `supervisor hand-off` (the read-only `supervisor chair-watch`).
+ */
+export type ChairSuccessorCodexSeat =
+  { readonly kind: "routed"; readonly alias: string } | { readonly kind: "read-at-hand-off" };
 
 /** A target a spawn can be printed for. */
 export type SeatableSuccessor = Exclude<ChairSuccessorTarget, { readonly kind: "none" }>;
@@ -148,13 +156,16 @@ export function ambientClaudeVerdict({
 
 /**
  * A Codex target as the live seat decision leaves it: still Codex when `cmux spawn --driver codex` would open the
- * seat, else none, carrying the refusal that spawn would print.
+ * seat, carrying the plan it routed to when it routed one, else none, carrying the refusal that spawn would print.
  *
  * @param seat the live Codex seat decision, or the line refusing it
- * @returns Codex, or none naming why its seat would not open
+ * @returns Codex, on the routed plan when there is one, or none naming why its seat would not open
  */
-export function codexSeatVerdict({ seat }: { seat: Result<unknown, string> }): ChairSuccessorTarget {
+export function codexSeatVerdict({ seat }: { seat: Result<ChairSuccessorCodexSeat, string> }): ChairSuccessorTarget {
   if (seat.isOk()) {
+    if (seat.value.kind === "routed") {
+      return { alias: seat.value.alias, kind: "codex" };
+    }
     return { kind: "codex" };
   }
   return {
@@ -219,7 +230,9 @@ function noTargetWhy({
 }
 
 /**
- * The one command that seats the successor, as both the HAND OFF block and the hand-off prompt print it.
+ * The one command that seats the successor, as both the HAND OFF block and the hand-off prompt print it. It pins no
+ * plan on either host: a printed line runs later than the read that routed it, so the spawn routes live then. Only
+ * `supervisor hand-off`, which seats in the same pass that read the route, passes a Codex target's alias as `--plan`.
  *
  * @param slug the successor's handover slug, or a placeholder for it
  * @param target the host it boots on
@@ -253,6 +266,9 @@ export function targetOnHome({
 }): ChairSuccessorTarget {
   if (target.kind === "none" || spawnHome === undefined) {
     return target;
+  }
+  if (target.kind === "codex" && target.alias !== undefined) {
+    return { alias: target.alias, home: spawnHome, kind: "codex" };
   }
   return { home: spawnHome, kind: target.kind };
 }

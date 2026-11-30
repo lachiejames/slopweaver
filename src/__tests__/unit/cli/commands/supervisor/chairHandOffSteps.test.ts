@@ -11,6 +11,7 @@ import { noteDeadlineIso } from "../../../../../cli/commands/supervisor/chairHan
 import { successorDocReasons } from "../../../../../cli/commands/supervisor/chairHandOffSeat.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
 import type { ChairHandOffStarted } from "../../../../../supervisor/chairHandOff.js";
+import type { ChairWatchReport } from "../../../../../supervisor/chairWatch.js";
 import { APP_CHAIR, OLD_SLUG, type WatchScript, watchReport } from "./chairHandOffFixtures.js";
 
 const AT = "2026-11-27T08:00:00.000Z";
@@ -101,6 +102,46 @@ describe("successorPlan", () => {
       alias: "plan-four",
       override: { alias: "plan-four", reason: "switching tonight", watchAlias: "plan-two" },
       vendor: "codex",
+    });
+  });
+
+  it("takes a Codex successor's routed plan, its vendor off the watch's target", () => {
+    const report: ChairWatchReport = {
+      ...watchReport({ nowIso: AT, script: HAND_OFF }),
+      successor: { alias: "codex-work", target: { alias: "codex-work", kind: "codex" } },
+    };
+    expect(unwrap(successorPlan({ options: OPTIONS, report }))).toEqual({
+      alias: "codex-work",
+      override: undefined,
+      vendor: "codex",
+    });
+  });
+
+  it("takes the routed Codex plan as Codex when a Claude plan of the same name is read first", () => {
+    const base = watchReport({ nowIso: AT, script: HAND_OFF });
+    const report: ChairWatchReport = {
+      ...base,
+      readings: [
+        { alias: "shared", chair: false, reading: "Fable week 12%", state: "measured", vendor: "claude" },
+        ...base.readings,
+      ],
+      successor: { alias: "shared", target: { alias: "shared", kind: "codex" } },
+    };
+    expect(unwrap(successorPlan({ options: OPTIONS, report }))).toEqual({
+      alias: "shared",
+      override: undefined,
+      vendor: "codex",
+    });
+  });
+
+  it("refuses a Codex successor the watch named no plan for, asking for --plan", () => {
+    const report: ChairWatchReport = {
+      ...watchReport({ nowIso: AT, script: HAND_OFF }),
+      successor: { target: { kind: "codex" } },
+    };
+    expect(unwrapErr(successorPlan({ options: OPTIONS, report }))).toEqual({
+      exit: 1,
+      line: "refused: the watch named no successor plan with room; name one with --plan <alias>",
     });
   });
 

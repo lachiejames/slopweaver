@@ -94,7 +94,10 @@ export function watchRefusal({
 }
 
 /**
- * The successor's plan and vendor: `--plan` over the watch's choice, the vendor from the watch's readings.
+ * The successor's plan and vendor: `--plan` over the watch's choice — a Claude plan off the Fable route, a Codex plan
+ * off the live seat decision this pass made. The watch's own choice takes its vendor from the watch's target, the host
+ * that routed it: an alias is unique only within its provider (`../../../plans/structure.ts`), so a reading found by
+ * alias alone can be the other provider's plan of the same name. An owner's `--plan` takes it from the readings.
  *
  * @param report the fresh watch pass, whose readings name each plan's vendor
  * @param options the run's overrides
@@ -126,11 +129,12 @@ export function successorPlan({
       line: "refused: the watch named no successor plan with room; name one with --plan <alias>",
     });
   }
-  const reading = report.readings.find((one) => one.alias === alias);
   const target = report.successor?.target;
-  let vendor: ChairHandOffVendor | undefined = reading?.vendor;
-  if (vendor === undefined && alias === watchAlias && target !== undefined && target.kind !== "none") {
+  let vendor: ChairHandOffVendor | undefined;
+  if (alias === watchAlias && target !== undefined && target.kind !== "none") {
     vendor = target.kind;
+  } else {
+    vendor = report.readings.find((one) => one.alias === alias)?.vendor;
   }
   if (vendor === undefined) {
     return err({

@@ -32,7 +32,7 @@ describe("a Codex chair's stale canon on a one-plan Codex install", () => {
       }),
       readCodexSeat: () => {
         reads.push("codex seat");
-        return Promise.resolve(ok("codex-work"));
+        return Promise.resolve(ok({ alias: "codex-work", kind: "routed" } as const));
       },
       readPlanRegister: () => {
         reads.push("register");

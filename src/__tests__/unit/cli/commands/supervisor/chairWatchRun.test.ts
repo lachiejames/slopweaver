@@ -398,6 +398,21 @@ describe("readChairWatch", () => {
     ]);
   });
 
+  it("names the plan a live Codex seat decision routed to as the successor's, with no deferral note", async () => {
+    const report = await readChairWatch({
+      deps: watchDeps({
+        codexSeat: () => Promise.resolve(ok({ alias: "codex-work", kind: "routed" } as const)),
+        compactions: TRIAL_REACHED,
+        register: CODEX_ONLY,
+      }),
+      home,
+    });
+
+    expect(report.status).toBe("hand-off");
+    expect(report.successor).toStrictEqual({ alias: "codex-work", target: { alias: "codex-work", kind: "codex" } });
+    expect(report.notes.filter((note) => note === CODEX_SEAT_AT_HAND_OFF_NOTE)).toStrictEqual([]);
+  });
+
   it("names an unreachable app as a gap and still completes the pass", async () => {
     const report = await readChairWatch({
       deps: watchDeps({ app: { kind: "failed", why: "the desktop app did not answer (ENOENT)" } }),

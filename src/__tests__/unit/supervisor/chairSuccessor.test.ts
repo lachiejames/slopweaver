@@ -187,8 +187,15 @@ describe("ambientClaudeVerdict", () => {
 });
 
 describe("codexSeatVerdict", () => {
-  it("keeps Codex when the live seat would open", () => {
-    expect(codexSeatVerdict({ seat: ok("codex-one") })).toStrictEqual({ kind: "codex" });
+  it("keeps Codex on the plan the live seat decision routed to", () => {
+    expect(codexSeatVerdict({ seat: ok({ alias: "codex-one", kind: "routed" }) })).toStrictEqual({
+      alias: "codex-one",
+      kind: "codex",
+    });
+  });
+
+  it("keeps Codex with no plan when the read left the seat decision to the hand-off", () => {
+    expect(codexSeatVerdict({ seat: ok({ kind: "read-at-hand-off" }) })).toStrictEqual({ kind: "codex" });
   });
 
   it("names the spawn's own refusal when the live seat would not open", () => {
@@ -209,6 +216,12 @@ describe("successorSpawnLine", () => {
     );
   });
 
+  it("pins no plan on a Codex target that names one, so a printed line routes live when it runs", () => {
+    expect(successorSpawnLine({ slug: "h-9", target: { alias: "codex-one", kind: "codex" } })).toBe(
+      `slopweaver cmux spawn h-9 --driver codex --model ${CODEX_MODEL}`,
+    );
+  });
+
   it("appends the named home, quoted only where a shell needs it", () => {
     expect(successorSpawnLine({ slug: "h-9", target: { home: "/state/home", kind: "claude" } })).toBe(
       "slopweaver cmux spawn h-9 --driver claude --model fable --home /state/home",
@@ -221,6 +234,9 @@ describe("successorSpawnLine", () => {
 
 describe("targetOnHome", () => {
   it("puts a named home on a seatable target, and leaves the ambient home and an unseatable target alone", () => {
+    expect(JSON.stringify(targetOnHome({ spawnHome: "/state/home", target: { kind: "claude" } }))).toBe(
+      '{"home":"/state/home","kind":"claude"}',
+    );
     expect(targetOnHome({ spawnHome: "/state/home", target: { kind: "codex" } })).toStrictEqual({
       home: "/state/home",
       kind: "codex",
@@ -229,6 +245,14 @@ describe("targetOnHome", () => {
     expect(targetOnHome({ spawnHome: "/state/home", target: { kind: "none", why: "no plan" } })).toStrictEqual({
       kind: "none",
       why: "no plan",
+    });
+  });
+
+  it("keeps a Codex target's routed plan when it puts a named home on it", () => {
+    expect(targetOnHome({ spawnHome: "/state/home", target: { alias: "codex-one", kind: "codex" } })).toStrictEqual({
+      alias: "codex-one",
+      home: "/state/home",
+      kind: "codex",
     });
   });
 });

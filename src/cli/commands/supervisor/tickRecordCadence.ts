@@ -25,6 +25,7 @@ import type { ClosePromptCadence } from "../../../supervisor/chairHandOffPrompt.
 import {
   ambientClaudeSuccessor,
   ambientClaudeVerdict,
+  type ChairSuccessorCodexSeat,
   chairSuccessorTarget,
   codexSeatVerdict,
   targetOnHome,
@@ -103,12 +104,13 @@ export type ChairSuccessorRegisterRead = (args: {
 }) => Promise<Result<PlanRegisterSnapshot, PlanRegisterError>>;
 
 /**
- * Ask the live fleet whether `cmux spawn --driver codex` would open a seat now — asked only once the register has
- * picked a Codex successor, and answered by the spawn's own decision (`../../../codex/seatDecision.ts`'s `decideCodexSeat`).
+ * Ask the live fleet whether `cmux spawn --driver codex` would open a seat now, and on which plan — asked only once
+ * the register has picked a Codex successor, and answered by the spawn's own decision
+ * (`../../../codex/seatDecision.ts`'s `decideCodexSeat`).
  *
  * @internal -- a part of {@link TickCadenceReads}
  */
-export type ChairSuccessorCodexSeatRead = (args: { home: string }) => Promise<Result<unknown, string>>;
+export type ChairSuccessorCodexSeatRead = (args: { home: string }) => Promise<Result<ChairSuccessorCodexSeat, string>>;
 
 /**
  * Ask whether `cmux spawn --driver claude` reads the home's Claude side as unconfigured, so boots on the ambient

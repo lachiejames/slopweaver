@@ -19,7 +19,8 @@
  * **Two reads differ from the tick's, so the watch writes nothing.** The live Codex seat decision files sign-in
  * observations and the fleet-cap record and writes a temporary `read.tcl`, so the watch wires
  * `recordedCodexSeatRead` instead: a Codex pick stands as the successor's vendor, with no alias and a note saying its
- * live seat read happens in `supervisor hand-off`, whose own fresh pass uses {@link handOffChairWatchDeps}. And every
+ * live seat read happens in `supervisor hand-off`, whose own fresh pass uses {@link handOffChairWatchDeps} and names
+ * the plan that live read routed to as the successor's alias. And every
  * register read (the lanes, the boot plans, the Claude side — the register plus one file's existence — and the
  * successor's host) goes through `readOnlyPlanRegisterPort`: an ordinary read catches a `behind` store up and imports
  * a not-yet-imported register file, and this one refuses both, so such a store reads as an unread register.
