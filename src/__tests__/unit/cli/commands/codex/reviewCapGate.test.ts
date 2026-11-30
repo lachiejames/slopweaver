@@ -448,6 +448,65 @@ describe("reviewCapVerdict past the cap, with the supervisor's extension", { tim
     });
   });
 
+  it("admits the exact diff the pinned supervisor extended when the fold cannot be read, and says the fold went unread", async () => {
+    const { gitCommonDir, home, repoRoot } = await cappedAndPinned();
+    extension({ gitCommonDir, home });
+    const verdict = await verdictAt({ fallbackPort: unavailableFallbackRegisterPort(), home, minute: 30, repoRoot });
+    expect(verdict).toEqual({
+      lines: [
+        "codex review: which review pass this diff would be on feature cannot be told (the fallback receipts could " +
+          `not be read: ${FALLBACK_FIXTURE_OUTAGE.message}), and extension ${EXTENSION_ID} by the pinned supervisor ` +
+          "for run acme-parser approves this exact diff past the cap: the fix moved the parser",
+      ],
+      refused: false,
+    });
+  });
+
+  it("admits the extended diff over an unreadable fold beside an undecodable row, as the readable fold does", async () => {
+    const { gitCommonDir, home, port, repoRoot } = await cappedAndPinned();
+    extension({ gitCommonDir, home });
+    appendFileSync(stateHomePaths({ home }).codexPassExtensionsJsonl, "{not json\n");
+    const unreadable = await verdictAt({ fallbackPort: unavailableFallbackRegisterPort(), home, minute: 30, repoRoot });
+    expect(unreadable.refused).toBe(false);
+    expect(unreadable.lines[0]).toContain(`extension ${EXTENSION_ID} by the pinned supervisor for run acme-parser`);
+    const readable = await verdictAt({ fallbackPort: port, home, minute: 30, repoRoot });
+    expect(readable).toEqual({ lines: [ADMITTED], refused: false });
+  });
+
+  it("still refuses an unreadable fold when the only extension names another diff", async () => {
+    const { gitCommonDir, home, repoRoot } = await cappedAndPinned();
+    extension({ gitCommonDir, home, minute: 50 });
+    const verdict = await verdictAt({ fallbackPort: unavailableFallbackRegisterPort(), home, minute: 30, repoRoot });
+    expect(verdict.refused).toBe(true);
+    expect(verdict.lines.slice(1)).toEqual(refusalTail());
+  });
+
+  it("still refuses an unreadable fold when the extension's grantor does not hold the pin, and says so", async () => {
+    const { gitCommonDir, home, repoRoot } = await cappedAndPinned();
+    extension({ gitCommonDir, grantor: SEAT_ID, home });
+    const verdict = await verdictAt({ fallbackPort: unavailableFallbackRegisterPort(), home, minute: 30, repoRoot });
+    expect(verdict.refused).toBe(true);
+    expect(verdict.lines[0]).toContain(
+      "repair it first; 1 extension row(s) naming this diff were granted by a session that does not hold the " +
+        "supervisor pin (workspace:374) and approve nothing).",
+    );
+    expect(verdict.lines.slice(1)).toEqual(refusalTail());
+  });
+
+  it("refuses an unreadable fold over an undecodable register row, naming both reads that failed", async () => {
+    const { home, repoRoot } = await cappedAndPinned();
+    const path = stateHomePaths({ home }).codexPassExtensionsJsonl;
+    mkdirSync(dirname(path), { recursive: true });
+    appendFileSync(path, "{not json\n");
+    const verdict = await verdictAt({ fallbackPort: unavailableFallbackRegisterPort(), home, minute: 30, repoRoot });
+    expect(verdict.refused).toBe(true);
+    expect(verdict.lines[0]).toContain(`the fallback receipts could not be read: ${FALLBACK_FIXTURE_OUTAGE.message}`);
+    expect(verdict.lines[0]).toContain(
+      "repair it first; 1 pass-extension row(s) would not decode and approve nothing (line 1: not JSON)).",
+    );
+    expect(verdict.lines.slice(1)).toEqual(refusalTail());
+  });
+
   it("holds a row granted by a session that does not hold the pin, and says so", async () => {
     const { gitCommonDir, home, port, repoRoot } = await cappedAndPinned();
     extension({ gitCommonDir, grantor: SEAT_ID, home });
