@@ -106,7 +106,6 @@
     "devlint:transient-references-rebaseline": "tsx src/devLint/transientReferences.entry.ts --rebaseline",
     "devlint:untested-rebaseline": "tsx src/devLint/untestedModules.entry.ts --rebaseline",
     "docs": "bash scripts/docs-site.sh",
-    "eval": "promptfoo eval -c eval/promptfooconfig.yaml",
     "eval:routing": "tsx src/cli/index.ts route evaluate --cases eval/routing.cases.json --decisions eval/routing.decisions.json --judged-by \"visible session (see eval/routing.decisions.json for who/when)\" --out eval/routing.baseline.json --json",
     "eval:turn": "promptfoo eval -c eval/promptfooconfig.turn.yaml",
     "eval:view": "promptfoo view -y",
