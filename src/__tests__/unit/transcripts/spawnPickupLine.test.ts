@@ -192,3 +192,33 @@ describe("isSpawnPickupLine", () => {
     expect(START_LINE.endsWith(` ${WAIT_RULE_INSTRUCTION}`)).toBe(true);
   });
 });
+
+describe("isSpawnPickupLine — a console relay row's line, led by the relay sentence", () => {
+  /** The sentence spelled out rather than imported, so a changed sentence fails here before it reaches a seat. */
+  const FENCE =
+    "This row was relayed from the console. A seat started on it opens nothing under $SLOPWEAVER_HOME/talk/turns or " +
+    "$SLOPWEAVER_HOME/talk/attachments, even where its doc names a path there. It opens no other relay row's doc " +
+    "either. The supervisor's brief carries what the work needs.";
+  const fenced = `${FENCE} ${START_LINE}`;
+
+  it("recognises the current line led by the sentence, bare and wrapped", () => {
+    expect([
+      isSpawnPickupLine({ text: fenced }),
+      isSpawnPickupLine({ text: `<pasted_content id="b2c9">\n${fenced}\n</pasted_content id="b2c9">` }),
+    ]).toEqual([true, true]);
+  });
+
+  it("refuses a doubled or reworded sentence, and words of a person's on either side", () => {
+    expect([
+      isSpawnPickupLine({ text: `${FENCE} ${fenced}` }),
+      isSpawnPickupLine({ text: fenced.replace("opens nothing under", "may open") }),
+      isSpawnPickupLine({ text: `actually wait. ${fenced}` }),
+      isSpawnPickupLine({ text: `${fenced} Also check the bump PRs.` }),
+    ]).toEqual([false, false, false, false]);
+  });
+
+  it("refuses the sentence in front of a retired template, which no seat was ever sent", () => {
+    const retired = START_LINE.replace(WAIT_RULE_INSTRUCTION, PARK_ON_CI_WAIT_RULE);
+    expect(isSpawnPickupLine({ text: `${FENCE} ${retired}` })).toBe(false);
+  });
+});

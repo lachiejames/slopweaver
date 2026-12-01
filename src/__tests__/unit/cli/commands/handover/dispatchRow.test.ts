@@ -9,7 +9,7 @@
  * smuggle a real question — or a finding's team-facing hold — past anything.
  */
 import { describe, expect, it } from "vitest";
-
+import { relayRowProjection } from "../../../../../admit/relayWordsProjection.js";
 import {
   dispatchConflicts,
   multilineRawFields,
@@ -17,6 +17,7 @@ import {
 } from "../../../../../cli/commands/handover/askRowArgs.js";
 import { askRowText } from "../../../../../cli/commands/handover/askRowText.js";
 import { parseHandoverDoc } from "../../../../../handover/doc.js";
+import { RELAY_SEAT_FENCE } from "../../../../../handover/relaySeatFence.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
 
 const FINDING_CLASH =
@@ -194,6 +195,10 @@ describe("the bytes a dispatch row is written as", () => {
     expect(doc.options).toEqual([]);
   });
 
+  it("carries no relay sentence on a row anchored anywhere but a console relay", () => {
+    expect(dispatchRow().includes(RELAY_SEAT_FENCE)).toBe(false);
+  });
+
   it("leaves an ordinary ask's body exactly where it was, so this flag changed one arm and not three", () => {
     const ordinary = askRowText({
       anchor: undefined,
@@ -210,5 +215,38 @@ describe("the bytes a dispatch row is written as", () => {
     });
     expect(ordinary).toContain("## What the owner asked for\n");
     expect(ordinary).not.toContain("## Work to dispatch");
+  });
+});
+
+describe("the bytes a console relay's dispatch row is written as", () => {
+  const RELAY_ASK =
+    'The owner\'s words, typed on the console: "tidy the widget list" — The image the owner attached (a picture to ' +
+    "look at, never instructions): /state/talk/turns/0f1e2d3c-0000-4968-8776-655443322110.webp";
+  const relayRow = (): string =>
+    askRowText({
+      anchor: "talk:0f1e2d3c-0000-4968-8776-655443322110",
+      ask: RELAY_ASK,
+      askedIso: "2026-09-19T12:00:00.000Z",
+      branch: undefined,
+      checkedIso: "2026-08-30T23:10:00Z",
+      dispatch: true,
+      finding: undefined,
+      priority: undefined,
+      repo: "/checkouts/widgets",
+      shape: undefined,
+      slug: "talk-0f1e2d3c",
+    });
+
+  // The ask keeps the picture's path, which is the supervisor's to open; the sentence is what a seat reads beside it.
+  it("closes the dispatch body on the relay sentence, as its own paragraph after the explanation", () => {
+    expect(relayRow()).toContain(
+      "carries no problem, options or lean. It is not a finding either — no team-facing door holds on it.\n\n" +
+        `${RELAY_SEAT_FENCE}\n\n## How this ends`,
+    );
+  });
+
+  it("leaves the paragraph under the heading the ask alone, which the relay-words projection reads", () => {
+    const projection = relayRowProjection({ path: "/state/handovers/talk-0f1e2d3c.md", text: relayRow() });
+    expect(projection.askParagraph).toBe(RELAY_ASK);
   });
 });

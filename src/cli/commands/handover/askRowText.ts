@@ -16,6 +16,7 @@ import { ASK_HEADING } from "../../../handover/briefPaths.js";
 import { encodeFlatScalar } from "../../../handover/flatScalarCodec.js";
 import { type HisWordsRecord, hisWordsFields } from "../../../handover/hisWords.js";
 import type { RegisterProvenance } from "../../../handover/registerProvenance.js";
+import { isRelayRowAnchor, RELAY_SEAT_FENCE } from "../../../handover/relaySeatFence.js";
 import { summaryScalar } from "../../../handover/summaryCap.js";
 import type { StatedWorkspace } from "../../../handover/workspace.js";
 
@@ -111,7 +112,7 @@ export function askRowText({
     "",
     `# ${ask}`,
     "",
-    ...rowBody({ ask, dispatch, finding, slug }),
+    ...rowBody({ anchor: front.anchor, ask, dispatch, finding, slug }),
     "",
     ...(shape === undefined ? [] : shapeBody({ shape })),
     "## How this ends",
@@ -304,11 +305,13 @@ function stakesKeys({ stakes, checkedIso }: { stakes: AskStakes | undefined; che
  * heading picked by an expression is how the owner-ask heading ended up over a row nobody asked for.
  */
 function rowBody({
+  anchor,
   ask,
   dispatch,
   finding,
   slug,
 }: {
+  anchor: string | undefined;
   ask: string;
   dispatch: boolean;
   finding: { readonly observedBy: string; readonly evidence: readonly string[] } | undefined;
@@ -318,7 +321,7 @@ function rowBody({
     return findingBody({ ask, finding, slug });
   }
   if (dispatch) {
-    return dispatchBody({ ask });
+    return dispatchBody({ anchor, ask });
   }
   return [ASK_HEADING, "", ask];
 }
@@ -330,8 +333,12 @@ function rowBody({
  * board: same `kind: ask`, same ranking, same settlement. A reader who opens it should learn in one line
  * that the pull request is already the owner's and already team-facing, so clearing it is the fleet's own work
  * (`AGENTS.md` rule 10) rather than something to card the owner about.
+ *
+ * A console relay's row closes on {@link RELAY_SEAT_FENCE} as its own paragraph, because its ask names paths under the
+ * talk turns folder that are the supervisor's to open, never a seat's. It sits last, so the paragraph under the
+ * heading stays the ask alone, which `../../../admit/relayWordsProjection.ts` reads structurally.
  */
-function dispatchBody({ ask }: { ask: string }): readonly string[] {
+function dispatchBody({ anchor, ask }: { anchor: string | undefined; ask: string }): readonly string[] {
   return [
     "## Work to dispatch",
     "",
@@ -339,6 +346,7 @@ function dispatchBody({ ask }: { ask: string }): readonly string[] {
     "",
     "Registered as work a seat picks up, not as a question: nobody is waiting on the owner's word here, so this row",
     "carries no problem, options or lean. It is not a finding either — no team-facing door holds on it.",
+    ...(isRelayRowAnchor({ anchor }) ? ["", RELAY_SEAT_FENCE] : []),
   ];
 }
 

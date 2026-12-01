@@ -35,6 +35,7 @@
  */
 
 import { type RunEvent, type RunPhase, runStateOf } from "../handover/ledger.js";
+import { withRelaySeatFence } from "../handover/relaySeatFence.js";
 import type { HarnessLaunchOperation } from "../sessionHarness/errors.js";
 import { pickupLine, type SpawnPickupLocation } from "../transcripts/spawnPickupLine.js";
 
@@ -71,24 +72,36 @@ export function resolvePickupCommand({
  * Resolve a handover pickup command from the journal events themselves, keeping lifecycle folding out of the
  * effectful caller that read them.
  *
+ * A console relay's row is led by `RELAY_SEAT_FENCE` (`../handover/relaySeatFence.ts`), chosen from the doc's parsed `anchor:` and never from its
+ * prose: the line tells the seat to read the doc before `handover start` or `resume` prints anything, and that doc
+ * names paths under the talk turns folder that are the supervisor's. A row written before the doc carried the sentence
+ * is covered the same way.
+ *
  * @param docPath the doc's absolute path, named explicitly in the lifecycle instruction
+ * @param docAnchor the doc's `anchor:`, which decides whether the relay sentence leads; required, so a new call site
+ *   cannot drop it by omission
  * @param slug the doc's slug, for the lifecycle verb
  * @param runEvents the already-read journal events whose latest cycle decides start versus resume
  * @param location the `--dir` and `--home` the spawn was explicitly given, which the lifecycle verb carries
  * @returns the exact line to send to the freshly booted session
  */
 export function resolveSpawnPickupCommand({
+  docAnchor,
   docPath,
   slug,
   runEvents,
   location,
 }: {
+  docAnchor: string | undefined;
   docPath: string;
   slug: string;
   runEvents: readonly RunEvent[];
   location: SpawnPickupLocation;
 }): string {
-  return resolvePickupCommand({ docPath, location, runPhase: runStateOf({ events: runEvents }).phase, slug });
+  return withRelaySeatFence({
+    anchor: docAnchor,
+    text: resolvePickupCommand({ docPath, location, runPhase: runStateOf({ events: runEvents }).phase, slug }),
+  });
 }
 
 /**

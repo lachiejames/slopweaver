@@ -17,6 +17,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: "retrieval-passage-head",
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: [],
@@ -34,6 +35,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: [],
@@ -60,6 +62,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: [],
@@ -83,6 +86,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: "a-branch",
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: [],
@@ -102,6 +106,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: "a-branch",
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: [],
@@ -119,6 +124,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: "a-branch",
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: [],
@@ -135,6 +141,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: "a-branch",
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: [],
@@ -152,6 +159,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: [],
@@ -168,6 +176,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: "stacked-on-me",
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: [],
@@ -184,6 +193,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: [],
@@ -202,6 +212,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: [],

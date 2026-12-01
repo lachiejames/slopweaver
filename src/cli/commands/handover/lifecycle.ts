@@ -33,6 +33,7 @@ import { branchCandidates, commitsAhead } from "../../../handover/evaluate.js";
 import { runStateOf, type UnknownKindLine } from "../../../handover/ledger.js";
 import { pausedRefusal } from "../../../handover/paused.js";
 import { computeState, type ProbeResult } from "../../../handover/probe.js";
+import { isRelayRowAnchor, RELAY_SEAT_FENCE } from "../../../handover/relaySeatFence.js";
 import {
   closedNextStepLines,
   closedReading,
@@ -496,6 +497,10 @@ export function resumeRun({
 }): number {
   logger.out({ line: `RESUMING ${context.doc.slug}` });
   logger.out({ line: `  doc:     ${context.doc.path}` });
+  // A relay row's doc names paths under the talk turns folder that are the supervisor's, never a seat's.
+  if (isRelayRowAnchor({ anchor: context.doc.anchor })) {
+    logger.out({ line: `  ${RELAY_SEAT_FENCE}` });
+  }
   logger.out({ line: `  repo:    ${declaredRepo({ doc: context.doc })}` });
   // The DERIVED pointer, not the front-matter line: an `artifact` event supersedes it, and a resume that
   // printed the superseded one would send the reader to a page somebody has already repaired.

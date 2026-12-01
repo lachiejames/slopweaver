@@ -113,7 +113,7 @@ export async function launchSpawnThroughSeam({
 }: {
   harnessDeps: HarnessSpawnDeps;
   plan: ContinuingSpawnPlan;
-  doc: Pick<HandoverDoc, "path" | "slug">;
+  doc: Pick<HandoverDoc, "anchor" | "path" | "slug">;
   home: string | undefined;
   runEvents: readonly RunEvent[];
 }): Promise<SpawnOutcome> {
@@ -132,7 +132,13 @@ export async function launchSpawnThroughSeam({
   const launched = await launcher[operation]({
     // The plan's location, never re-derived: the line delivered carries exactly the flags the preview showed.
     resolveInitialMessage: () =>
-      currentSpawnPickupCommand({ docPath: doc.path, home, location: plan.pickupLocation, slug: doc.slug }),
+      currentSpawnPickupCommand({
+        docAnchor: doc.anchor,
+        docPath: doc.path,
+        home,
+        location: plan.pickupLocation,
+        slug: doc.slug,
+      }),
     spec: launchSpecFromPlan({ ledgerKey: plan.slug, plan, slug: plan.slug }),
   });
   if (launched.isErr()) {
