@@ -134,8 +134,8 @@ github alert list --repo owner/name --pr <number> --state open
 github alert dismiss --repo owner/name --number 29 --reason used_in_tests --comment "the sensitivity test fixture builds this taint on purpose" --dry-run
 ```
 
-- **`list` is a pure read**, no door record. `--pr` scopes to one pull request's head ref; `--state` is
-  exactly GitHub's own enum (`open`/`dismissed`/`fixed`), open by default, sent explicitly.
+- **`list` is a pure read**, no door record. `--pr` scopes to one pull request's head ref; `--state` takes
+  `open`/`dismissed`/`fixed`, open by default, sent explicitly.
 - **`dismiss` re-reads the exact alert first** — the independent re-verification this verb exists to force,
   not a rubber stamp on whatever the caller already believed.
 - **`--reason` is refused outside `false_positive`/`wont_fix`/`used_in_tests`**, and `--comment` is required
