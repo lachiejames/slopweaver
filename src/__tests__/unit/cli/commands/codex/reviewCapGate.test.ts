@@ -224,7 +224,8 @@ describe("reviewCapVerdict", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
     const hatch = hatchFor({ id: "codex-review-pass-cap" });
     expect(verdict).toEqual({
       lines: [
-        `${hatch.command} blocked because ${hatch.caught} (which review pass this diff would be on feature cannot ` +
+        `${hatch.command} blocked because ${hatch.caught} (which review pass this diff, ` +
+          `${diffAtMinute({ minute: 30 })}, would be on feature cannot ` +
           `be told, so it might be past the cap: the fallback receipts could not be read: ${FALLBACK_FIXTURE_OUTAGE.message} ` +
           "— the landing floor refuses on the same read, so repair it first).",
         ...refusalTail(),
