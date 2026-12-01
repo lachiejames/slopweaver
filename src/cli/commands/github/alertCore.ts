@@ -27,7 +27,13 @@ const SUB_VERBS = ["list", "dismiss"] as const;
  */
 export type GithubAlertSubVerb = (typeof SUB_VERBS)[number];
 
-/** The states `list --state` accepts — exactly GitHub's own `code-scanning-alert-state` query enum. */
+/**
+ * The states `list --state` accepts. The SDK disagrees with itself about `closed`, in the copy of
+ * `openapi-types` (27.0.0) nested under `node_modules/@octokit/plugin-rest-endpoint-methods`. In its
+ * `types.d.ts`, the repository list's `state` is typed `code-scanning-alert-state` (line 104987: these three, or
+ * `null`; defined at line 16640), while the doc text on line 104986 also names `closed`. The wider
+ * `code-scanning-alert-state-query` (line 16614) includes `closed`, and the organisation list uses it.
+ */
 const ALERT_STATES = ["open", "dismissed", "fixed"] as const;
 
 /** The CLI-facing dismissal reasons — underscored, unlike GitHub's own space- and apostrophe-carrying enum. */
@@ -102,7 +108,7 @@ function isSubVerb(value: string | undefined): value is GithubAlertSubVerb {
   return value !== undefined && (SUB_VERBS as readonly string[]).includes(value);
 }
 
-/** A narrowing guard for GitHub's own `code-scanning-alert-state` query enum. */
+/** A narrowing guard for the states `list --state` accepts. */
 function isAlertState(value: string): value is CodeScanningAlertState {
   return (ALERT_STATES as readonly string[]).includes(value);
 }

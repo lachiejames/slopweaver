@@ -13,7 +13,7 @@ export const GITHUB_ALERT_USAGE =
   "  list               code-scanning (CodeQL) alerts on the repository, open by default\n" +
   "  list [--pr <n>] [--state open|dismissed|fixed]\n" +
   "  --pr <n>           list only: scope to one pull request's head ref, rather than the whole repository\n" +
-  "  --state <s>        list only: open (default), dismissed or fixed — exactly GitHub's own state enum\n" +
+  "  --state <s>        list only: open (default), dismissed or fixed\n" +
   "  dismiss            dismiss one alert with a reason GitHub's own enum accepts, after re-reading it\n" +
   "  dismiss --number <n> --reason <false_positive|wont_fix|used_in_tests> --comment <text>\n" +
   "  --number <n>       dismiss only: the alert's number, as `list` prints it\n" +

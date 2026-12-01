@@ -75,7 +75,7 @@ describe("parseGithubAlertArgs", () => {
       ]);
     });
 
-    it("refuses a --state outside GitHub's own enum", () => {
+    it("refuses a --state outside the verb's accepted set", () => {
       expect(
         githubVerbErrorLines({
           error: unwrapErr(parseGithubAlertArgs({ argv: ["list", "--repo", "o/r", "--state", "closed"] })),
