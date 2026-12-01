@@ -267,12 +267,13 @@ function messageSeverity({ message }: { message: RawAlertMessage }): Severity | 
 const ATTACHMENT_TEXT_LINK = /<(https?:\/\/[^|>]+)(?:\|[^>]*)?>/;
 
 /**
- * Decode the handful of HTML entities Slack escapes inside a legacy attachment's `text`, so a URL extracted from
- * it is well-formed. Not a general HTML decoder — just the three entities that would otherwise corrupt a URL
- * (`&amp;` most of all: an unresolved query string reads as one parameter instead of several).
+ * Decode the handful of HTML entities Slack escapes inside a legacy attachment's `text`, once, in a URL already
+ * extracted from it, so the URL is well-formed. Not a general HTML decoder — just the three entities that would
+ * otherwise corrupt a URL (`&amp;` most of all: an unresolved query string reads as one parameter instead of
+ * several). `&amp;` goes LAST, so `&amp;lt;` decodes to `&lt;` and never on to `<`.
  */
 function decodeAttachmentEntities({ text }: { text: string }): string {
-  return text.replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">");
+  return text.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
 }
 
 /**
@@ -300,7 +301,13 @@ function messageEmbeddedLink({ message }: { message: RawAlertMessage }): string 
   if (typeof text !== "string") {
     return undefined;
   }
-  return ATTACHMENT_TEXT_LINK.exec(decodeAttachmentEntities({ text }))?.[1];
+  // Matched on the RAW text: Slack's link markup is a real `<…>`, and a `<` a poster typed arrives as `&lt;`, so
+  // decoding first would read escaped text as a link Slack never renders.
+  const rawUrl = ATTACHMENT_TEXT_LINK.exec(text)?.[1];
+  if (rawUrl === undefined) {
+    return undefined;
+  }
+  return decodeAttachmentEntities({ text: rawUrl });
 }
 
 /**

@@ -374,6 +374,35 @@ describe("tallyAlerts — the embedded link, real telemetry over Slack", () => {
     );
   });
 
+  it("reads only Slack's own link markup, never angle brackets a poster typed and Slack escaped", () => {
+    const withText = ({ text }: { text: string }): readonly RawAlertMessage[] => [
+      { attachments: [{ fallback: "Triggered: disk writes", text }], ts: "100.0" },
+    ];
+
+    expect([
+      tallyAlerts({ messages: withText({ text: "see &lt;https://example.invalid/escaped&gt;" }) }).rows[0]!
+        .embeddedLink,
+      tallyAlerts({
+        messages: withText({
+          text: "see &lt;https://example.invalid/escaped&gt; or <https://example.invalid/real|Real>",
+        }),
+      }).rows[0]!.embeddedLink,
+    ]).toStrictEqual([undefined, "https://example.invalid/real"]);
+  });
+
+  it("decodes each entity in the link exactly once, so an escaped &lt; stays &lt;", () => {
+    const messages: readonly RawAlertMessage[] = [
+      {
+        attachments: [
+          { fallback: "Triggered: disk writes", text: "<https://example.invalid/logs?query=a&amp;lt;b|Logs>" },
+        ],
+        ts: "100.0",
+      },
+    ];
+
+    expect(tallyAlerts({ messages }).rows[0]!.embeddedLink).toBe("https://example.invalid/logs?query=a&lt;b");
+  });
+
   it("carries no embeddedLink when the attachment has neither field", () => {
     const messages: readonly RawAlertMessage[] = [
       { attachments: [{ fallback: "Triggered: disk writes" }], ts: "100.0" },
