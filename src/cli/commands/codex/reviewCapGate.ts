@@ -25,7 +25,8 @@
  * for THIS diff (below), read before the fold's failure is judged: it approves the diff whatever pass it would be,
  * so the fold's count is not needed. The admitted line names no pass number, because none could be counted, and
  * claims nothing about landing, whose floor still refuses until the fold reads. With no such row the refusal carries
- * the register's note, so a damaged register reads as a possibly missed approval rather than as none.
+ * the register's note, so a damaged register reads as a possibly missed approval rather than as none, and prints the
+ * diff's full sha256, so a seat can name it to the pinned supervisor for `codex extend --diff`.
  *
  * ## One pass past the cap on a material rebase
  *
@@ -127,7 +128,8 @@ export async function reviewCapVerdict({
   // Read before the fold's failure is judged: an extension for THIS diff admits it whatever pass it would be.
   const approval = readApproval({ branch, diffSha256: diff.sha256, home, lane, repoRoot: diff.repoRoot });
   if (ledger.isErr()) {
-    return unreadableFoldOutcome({ approval, branch, hatchOpen, reason: ledger.error.message, verb });
+    const reason = ledger.error.message;
+    return unreadableFoldOutcome({ approval, branch, diffSha256: diff.sha256, hatchOpen, reason, verb });
   }
   const decision = reviewCapDecision({
     approvedPastCap: approval.row !== undefined,
@@ -220,18 +222,21 @@ function pastCapAdmission({
  * unreadable-fold refusal carrying whatever of the register went unread.
  *
  * @param approval what the extension register says about this diff
+ * @param diffSha256 the diff's full digest, which the refusal prints for the supervisor's `codex extend --diff`
  * @param reason why the fold could not be read
  * @returns the verdict and its lines
  */
 function unreadableFoldOutcome({
   approval,
   branch,
+  diffSha256,
   hatchOpen,
   reason,
   verb,
 }: {
   approval: DiffApproval;
   branch: string;
+  diffSha256: string;
   hatchOpen: boolean;
   reason: string;
   verb: string;
@@ -239,7 +244,7 @@ function unreadableFoldOutcome({
   if (approval.row !== undefined) {
     return approvedUnreadableFoldVerdict({ branch, reason, row: approval.row, verb });
   }
-  return unreadableFoldVerdict({ branch, extensionNote: approval.note, hatchOpen, reason, verb });
+  return unreadableFoldVerdict({ branch, diffSha256, extensionNote: approval.note, hatchOpen, reason, verb });
 }
 
 /**
@@ -275,18 +280,21 @@ function approvedUnreadableFoldVerdict({
  * The verdict when the branch's fold could not be read and no extension approves this diff: refused, since an
  * unreadable fold cannot say this diff is within the cap, unless the hatch runs it anyway.
  *
+ * @param diffSha256 the diff's full digest, printed so a seat can name it to the supervisor for `codex extend --diff`
  * @param reason why the fold could not be read
  * @param extensionNote set when some of the extension register went unread, so an approval may have been missed
  * @returns the verdict and its lines
  */
 function unreadableFoldVerdict({
   branch,
+  diffSha256,
   extensionNote,
   hatchOpen,
   reason,
   verb,
 }: {
   branch: string;
+  diffSha256: string;
   extensionNote: string | undefined;
   hatchOpen: boolean;
   reason: string;
@@ -304,7 +312,7 @@ function unreadableFoldVerdict({
   return {
     lines: hatchRefusalLines({
       detail:
-        `which review pass this diff would be on ${branch} cannot be told, so it might be past the cap: ` +
+        `which review pass this diff, ${diffSha256}, would be on ${branch} cannot be told, so it might be past the cap: ` +
         `${reason} — the landing floor refuses on the same read, so repair it first${unread}`,
       hatch: hatchFor({ id: "codex-review-pass-cap" }),
     }),
