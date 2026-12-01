@@ -114,6 +114,47 @@ describe("runGithubAlert list", () => {
     rmSync(home, { force: true, recursive: true });
   });
 
+  it("asks GitHub for open alerts only when no --state is given, with and without --pr", async () => {
+    const lists: unknown[] = [];
+    const home = mkdtempSync(join(tmpdir(), "slopweaver-alert-list-state-"));
+    const recordingDeps: GithubAlertDeps = {
+      ...depsFor({
+        diagnostic: [],
+        dismissResult: DISMISSED_ALERT,
+        dismisses: [],
+        getResult: OPEN_ALERT,
+        home,
+        out: [],
+        page: { alerts: [], truncated: false },
+      }),
+      makeApi: () => ({
+        ...alertApi({
+          dismissResult: DISMISSED_ALERT,
+          dismisses: [],
+          getResult: OPEN_ALERT,
+          page: { alerts: [], truncated: false },
+        }),
+        list: (args) => {
+          lists.push(args);
+          return ResultAsync.fromSafePromise(Promise.resolve({ alerts: [], truncated: false }));
+        },
+      }),
+    };
+
+    const bare = await runGithubAlert({ argv: [...ARGV_PREFIX, "list", "--repo", "o/r"], deps: recordingDeps });
+    const onPr = await runGithubAlert({
+      argv: [...ARGV_PREFIX, "list", "--repo", "o/r", "--pr", "95"],
+      deps: recordingDeps,
+    });
+
+    expect([bare, onPr]).toEqual([0, 0]);
+    expect(lists).toEqual([
+      { owner: "o", ref: undefined, repo: "r", state: "open" },
+      { owner: "o", ref: "refs/pull/95/head", repo: "r", state: "open" },
+    ]);
+    rmSync(home, { force: true, recursive: true });
+  });
+
   it("reports no alerts as a plain line rather than an empty list", async () => {
     const out: string[] = [];
     const diagnostic: string[] = [];
@@ -133,7 +174,7 @@ describe("runGithubAlert list", () => {
     });
 
     expect(code).toBe(0);
-    expect(out).toEqual(["no code-scanning alerts on o/r"]);
+    expect(out).toEqual(["no open code-scanning alerts on o/r"]);
     rmSync(home, { force: true, recursive: true });
   });
 

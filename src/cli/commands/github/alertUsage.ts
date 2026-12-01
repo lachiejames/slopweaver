@@ -10,7 +10,7 @@
 
 export const GITHUB_ALERT_USAGE =
   "usage: slopweaver github alert <list|dismiss> --repo <owner/name> [...] [--dry-run] [--json] [--home <dir>]\n" +
-  "  list               every code-scanning (CodeQL) alert on the repository, open by default\n" +
+  "  list               code-scanning (CodeQL) alerts on the repository, open by default\n" +
   "  list [--pr <n>] [--state open|dismissed|fixed]\n" +
   "  --pr <n>           list only: scope to one pull request's head ref, rather than the whole repository\n" +
   "  --state <s>        list only: open (default), dismissed or fixed — exactly GitHub's own state enum\n" +

@@ -106,7 +106,7 @@ async function runList({ deps, args }: { deps: GithubAlertDeps; args: GithubAler
     return EXIT_OK;
   }
   if (page.value.alerts.length === 0) {
-    deps.out(`no code-scanning alerts on ${args.owner}/${args.repo}`);
+    deps.out(`no ${args.state} code-scanning alerts on ${args.owner}/${args.repo}`);
   } else {
     page.value.alerts.forEach((alert) => {
       deps.out(alertLine({ alert }));
