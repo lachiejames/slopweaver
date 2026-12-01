@@ -22,6 +22,7 @@ describe("planSpawn over a held branch", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: "backup-ssd",
+      docAnchor: undefined,
       docPath: `${REPO_ROOT}/.claude/worktrees/land-backup-ssd/handover.md`,
       repoRoot: REPO_ROOT,
       runEvents: [],
@@ -46,6 +47,7 @@ describe("planSpawn over a held branch", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: "backup-ssd",
+      docAnchor: undefined,
       docPath: `${REPO_ROOT}/.claude/worktrees/land-backup-ssd/handover.md`,
       repoRoot: REPO_ROOT,
       runEvents: [],

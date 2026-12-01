@@ -259,12 +259,14 @@ function spawnWorktree({
  * @returns the doc-derived half of a {@link SpawnPlan}
  */
 function docDerivedPlanFields({
+  docAnchor,
   docPath,
   docRole,
   pickupLocation,
   runEvents,
   slug,
 }: {
+  docAnchor: string | undefined;
   docPath: string;
   docRole: SessionRole | undefined;
   pickupLocation: SpawnPickupLocation;
@@ -273,7 +275,7 @@ function docDerivedPlanFields({
 }): Pick<SpawnPlan, "pickupCommand" | "pickupLocation" | "respondingToHandle" | "role" | "sessionName"> {
   const located = pickupLocation.dir !== undefined || pickupLocation.home !== undefined;
   return {
-    pickupCommand: resolveSpawnPickupCommand({ docPath, location: pickupLocation, runEvents, slug }),
+    pickupCommand: resolveSpawnPickupCommand({ docAnchor, docPath, location: pickupLocation, runEvents, slug }),
     ...(located ? { pickupLocation } : {}),
     // No single addressed user for a handover's own spawn — it is purely slug-driven.
     respondingToHandle: undefined,
@@ -296,6 +298,8 @@ function docDerivedPlanFields({
  * @param docPath the doc's absolute path, named explicitly in the lifecycle pickup instruction — the doc's
  *   TEXT is never an input, because `pickupCommand.ts` composes the line from the path, the slug and the run
  *   phase alone
+ * @param docAnchor the doc's parsed `anchor:`, which leads a console relay's pickup with the sentence keeping a seat
+ *   out of the talk turns folder; required, so a new caller cannot drop it by omission
  * @param runEvents the doc's already-read run journal, for choosing start versus resume
  * @param worktrees the repository's current worktrees, already read
  * @param spawnedAt the already-captured wall-clock time of this spawn, ISO 8601
@@ -315,6 +319,7 @@ export function planSpawn({
   declaredBranch,
   baseBranch,
   codexHome,
+  docAnchor,
   docPath,
   docRole,
   runEvents,
@@ -335,6 +340,7 @@ export function planSpawn({
   repoRoot: string;
   declaredBranch: string | undefined;
   baseBranch: string | undefined;
+  docAnchor: string | undefined;
   docPath: string;
   docRole?: SessionRole | undefined;
   runEvents: readonly RunEvent[];
@@ -358,7 +364,7 @@ export function planSpawn({
     host: driver === "codex" ? "codex" : "claude-code",
     model,
     repoRoot,
-    ...docDerivedPlanFields({ docPath, docRole, pickupLocation, runEvents, slug }),
+    ...docDerivedPlanFields({ docAnchor, docPath, docRole, pickupLocation, runEvents, slug }),
     slug,
     spawnedAt,
     template,

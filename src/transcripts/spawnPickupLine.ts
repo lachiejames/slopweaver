@@ -28,11 +28,15 @@
  * the byte-for-byte rebuild still decides. Residue: a quoted flag value that itself holds the words
  * `, then execute the doc. It is complete;` splits early and reads as a person's turn.
  *
+ * A console relay's row is spawned with `RELAY_SEAT_FENCE` (`../handover/relaySeatFence.ts`) in front of the current
+ * line, chosen from the doc's `anchor:` and never its prose, and the reader accepts exactly that one prefix.
+ *
  * Pure: `../cmux/pickupCommand.ts` imports the line it emits from here.
  */
 import { shellCommandLine } from "#lib/shellCommandLine.js";
 
 import { shellWords } from "../admit/shellLexing.js";
+import { RELAY_SEAT_FENCE } from "../handover/relaySeatFence.js";
 
 /**
  * The one sentence every spawned session is told about waiting on something else to finish.
@@ -208,10 +212,15 @@ function unwrappedBody({ text }: { text: string }): string {
  * person's words.
  *
  * @param text the turn's text with its edge White_Space already trimmed
- * @returns true only for the current template or one of the two it replaced, whole
+ * @returns true only for the current template or one of the two it replaced, whole, or the current one led by a
+ *   console relay row's one sentence
  */
 export function isSpawnPickupLine({ text }: { text: string }): boolean {
-  const body = unwrappedBody({ text });
+  const unwrapped = unwrappedBody({ text });
+  // A console relay's row is spawned with the one relay sentence in front of the current template
+  // (`../cmux/pickupCommand.ts`). Exactly one copy is stripped, so a doubled or altered sentence still fails the head.
+  const fenced = unwrapped.startsWith(`${RELAY_SEAT_FENCE} `);
+  const body = fenced ? unwrapped.slice(RELAY_SEAT_FENCE.length + 1) : unwrapped;
   const head = PICKUP_HEAD.exec(body);
   if (head === null) {
     return false;
@@ -227,6 +236,10 @@ export function isSpawnPickupLine({ text }: { text: string }): boolean {
     slug: slug!,
     verb: verb === "start" ? "start" : "resume",
   });
+  if (fenced) {
+    // No retired template was ever sent with the sentence in front of it.
+    return body === current;
+  }
   const lead = current.slice(0, -WAIT_RULE_INSTRUCTION.length);
   const templates = [current, `${lead}${RETIRED_WAIT_RULE}`, `${lead}${RETIRED_SIDEBAR_SENTENCE} ${RETIRED_WAIT_RULE}`];
   return templates.includes(body);

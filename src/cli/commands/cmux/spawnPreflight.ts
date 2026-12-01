@@ -65,6 +65,8 @@ export function readSpawnRunEvents({
  * Re-read and resolve the state-dependent pickup command at the last responsible moment, with the launch act that
  * same read decides — so the line sent and the act the ledger records come from one journal read.
  *
+ * @param docAnchor the doc's `anchor:`, which leads a console relay's pickup with the sentence keeping a seat out of
+ *   the talk turns folder, exactly as the preview plan does
  * @param docPath the doc the pickup command names
  * @param home the state home the run journal lives under, or `undefined` for the ambient one
  * @param slug the doc's slug, whose journal decides start versus resume
@@ -73,12 +75,14 @@ export function readSpawnRunEvents({
  * @returns the resolved pickup command and its act, or why the journal could not be read
  */
 export function currentSpawnPickupCommand({
+  docAnchor,
   docPath,
   home,
   slug,
   // A plan with no location is a spawn given neither `--dir` nor `--home`: its pickup line is the bare one.
   location = {},
 }: {
+  docAnchor: string | undefined;
   docPath: string;
   home: string | undefined;
   slug: string;
@@ -86,7 +90,7 @@ export function currentSpawnPickupCommand({
 }): Result<ResolvedInitialMessage, string> {
   return readSpawnRunEvents({ home, slug }).map((runEvents) => ({
     operation: launchOperationForRun({ runEvents }),
-    text: resolveSpawnPickupCommand({ docPath, location, runEvents, slug }),
+    text: resolveSpawnPickupCommand({ docAnchor, docPath, location, runEvents, slug }),
   }));
 }
 

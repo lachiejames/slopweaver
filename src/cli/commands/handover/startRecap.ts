@@ -5,6 +5,7 @@
  */
 import type { HandoverDoc } from "../../../handover/doc.js";
 import { type ProbeResult, probeMark } from "../../../handover/probe.js";
+import { isRelayRowAnchor, RELAY_SEAT_FENCE } from "../../../handover/relaySeatFence.js";
 
 /** How much of a doc's `summary:` `start`'s recap line shows before truncating, in Unicode code points. */
 const START_SUMMARY_PREVIEW_CODE_POINTS = 160;
@@ -62,12 +63,16 @@ export function startOpenedLines({
   inheritedQuestion: string | undefined;
 }): readonly string[] {
   const summaryLine = startSummaryLine({ summary: doc.summary });
+  // A relay row's doc names paths under the talk turns folder that are the supervisor's, so a seat reads the sentence
+  // saying so beside the doc's own path, whether or not the run opens waiting on the owner.
+  const fenceLines = isRelayRowAnchor({ anchor: doc.anchor }) ? [`  ${RELAY_SEAT_FENCE}`] : [];
   if (inheritedQuestion !== undefined) {
     return [
       `handover start: opened a run for ${doc.slug} on ${branch}, WAITING ON THE OWNER`,
       ...(summaryLine === undefined ? [] : [`  summary: ${summaryLine}`]),
       `  journal: ${journalPath}`,
       `  doc:     ${doc.path}`,
+      ...fenceLines,
       "",
       "  NEXT: the previous cycle closed holding an unanswered question, and neither a dead session nor a " +
         "re-start is an answer. Do not proceed — the question is:",
@@ -80,6 +85,7 @@ export function startOpenedLines({
     ...(summaryLine === undefined ? [] : [`  summary: ${summaryLine}`]),
     `  journal: ${journalPath}`,
     `  doc:     ${doc.path}`,
+    ...fenceLines,
     `  ${String(results.length)} probe(s) to satisfy:`,
     ...results.map((result) => `  ${probeMark({ outcome: result.outcome })} ${result.note}`),
     "",

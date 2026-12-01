@@ -19,6 +19,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: "declared-branch",
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: [
@@ -68,6 +69,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: parkedRunEvents({ worktree: `${REPO_ROOT}-fleet/foreign` }),
@@ -91,6 +93,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: parkedRunEvents({ worktree: `${REPO_ROOT}/.claude/worktrees.noindex/foreign/apps/web` }),
@@ -116,6 +119,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: events,
@@ -136,6 +140,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: "declared-branch",
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: parkedRunEvents({ worktree: `${REPO_ROOT}-fleet/pruned` }),
@@ -157,6 +162,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: events,
@@ -174,6 +180,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: "declared-branch",
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: parkedRunEvents({ worktree: `${REPO_ROOT}-fleet/parked-seat` }),
@@ -192,6 +199,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: parkedRunEvents({ worktree: "/physical/repo" }).map((event) =>
@@ -211,6 +219,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: parkedRunEvents({ worktree: REPO_ROOT }),

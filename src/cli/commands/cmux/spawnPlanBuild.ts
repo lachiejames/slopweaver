@@ -157,11 +157,11 @@ export async function buildSpawnPlan({
     // The routed Codex home travels as a plan field for the same reason `credentialStoreDir` does: the boot
     // line is built in one place, and only this caller reads the register.
     ...(codexSeat === undefined ? {} : { codexHome: codexSeat.destination.codexHome }),
-    // A `--plan` (or a publisher pin) boots against a fixed credential store; any other seat, the supervisor
-    // chair included, gets undefined and routes. Resolved here rather than in `planSpawn`, because only the
-    // caller reads configuration.
+    // A `--plan` (or a publisher pin) boots against a fixed credential store; any other seat, the chair included,
+    // gets undefined and routes. Resolved here rather than in `planSpawn`, as only the caller reads configuration.
     ...(credentialStoreDir === undefined ? {} : { credentialStoreDir }),
     declaredBranch: doc.branch,
+    docAnchor: doc.anchor,
     docPath: doc.path,
     docRole: role,
     driver: pins.driver,

@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { WAIT_RULE_INSTRUCTION } from "../../../../cmux/pickupCommand.js";
 import { planSpawn } from "../../../../cmux/plan.js";
+import { RELAY_SEAT_FENCE } from "../../../../handover/relaySeatFence.js";
 import { DOC_PATH, REPO_ROOT } from "./harness.js";
 
 describe("planSpawn", () => {
@@ -13,6 +14,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: [],
@@ -34,6 +36,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       pickupLocation,
       repoRoot: REPO_ROOT,
@@ -51,10 +54,31 @@ describe("planSpawn", () => {
     expect(plan.pickupLocation).toEqual(pickupLocation);
   });
 
+  it("leads a console relay row's pickup with the relay sentence, ahead of the instruction to read the doc", () => {
+    const plan = planSpawn({
+      baseBranch: undefined,
+      declaredBranch: undefined,
+      docAnchor: "talk:0f1e2d3c-0000-4968-8776-655443322110",
+      docPath: DOC_PATH,
+      repoRoot: REPO_ROOT,
+      runEvents: [],
+      slug: "a-doc",
+      spawnedAt: "2026-08-17T00:00:00.000Z",
+      template: "code",
+      worktrees: [],
+    });
+
+    expect(plan.pickupCommand).toBe(
+      `${RELAY_SEAT_FENCE} Read ${DOC_PATH} end to end, then run: slopweaver handover start a-doc, then execute the ` +
+        `doc. It is complete; do not re-plan or ask what it covers. ${WAIT_RULE_INSTRUCTION}`,
+    );
+  });
+
   it("records no location on a spawn given neither flag", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: [],
@@ -71,6 +95,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: [],
@@ -88,6 +113,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       driver: "codex",
       repoRoot: REPO_ROOT,
@@ -110,6 +136,7 @@ describe("planSpawn", () => {
     const newPlan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       driver: "codex",
       repoRoot: REPO_ROOT,
@@ -122,6 +149,7 @@ describe("planSpawn", () => {
     const resumedPlan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       driver: "codex",
       repoRoot: REPO_ROOT,
@@ -153,6 +181,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: [],
@@ -169,6 +198,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       model: "sonnet",
       repoRoot: REPO_ROOT,
@@ -186,6 +216,7 @@ describe("planSpawn", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: [],
@@ -206,6 +237,7 @@ describe("planSpawn carries no sidebar checklist", () => {
     const plan = planSpawn({
       baseBranch: undefined,
       declaredBranch: undefined,
+      docAnchor: undefined,
       docPath: DOC_PATH,
       repoRoot: REPO_ROOT,
       runEvents: [],

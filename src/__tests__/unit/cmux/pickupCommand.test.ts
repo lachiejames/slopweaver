@@ -14,6 +14,7 @@ import {
   resolveSpawnPickupCommand,
   WAIT_RULE_INSTRUCTION,
 } from "../../../cmux/pickupCommand.js";
+import { RELAY_SEAT_FENCE } from "../../../handover/relaySeatFence.js";
 
 const DOC_PATH = "/repo/handovers/a-doc.md";
 
@@ -95,6 +96,7 @@ describe("a located spawn", () => {
   it("carries the --dir and --home the spawn was given onto the lifecycle verb, in that order", () => {
     expect(
       resolveSpawnPickupCommand({
+        docAnchor: undefined,
         docPath: DOC_PATH,
         location: { dir: "/scratch/docs", home: "/scratch/home" },
         runEvents: [],
@@ -167,14 +169,27 @@ describe("resolveSpawnPickupCommand", () => {
   };
 
   it("folds waiting, closed, and restarted journal cycles into the right lifecycle instruction", () => {
-    expect(resolveSpawnPickupCommand({ docPath: DOC_PATH, location: {}, runEvents: [], slug: "a-doc" })).toBe(
-      lifecycleInstruction({ slug: "a-doc", verb: "start" }),
-    );
-    expect(resolveSpawnPickupCommand({ docPath: DOC_PATH, location: {}, runEvents: [started], slug: "a-doc" })).toBe(
-      lifecycleInstruction({ slug: "a-doc", verb: "resume" }),
-    );
     expect(
       resolveSpawnPickupCommand({
+        docAnchor: undefined,
+        docPath: DOC_PATH,
+        location: {},
+        runEvents: [],
+        slug: "a-doc",
+      }),
+    ).toBe(lifecycleInstruction({ slug: "a-doc", verb: "start" }));
+    expect(
+      resolveSpawnPickupCommand({
+        docAnchor: undefined,
+        docPath: DOC_PATH,
+        location: {},
+        runEvents: [started],
+        slug: "a-doc",
+      }),
+    ).toBe(lifecycleInstruction({ slug: "a-doc", verb: "resume" }));
+    expect(
+      resolveSpawnPickupCommand({
+        docAnchor: undefined,
         docPath: DOC_PATH,
         location: {},
         runEvents: [started, { atIso: "2026-08-14T00:01:00.000Z", kind: "question", question: "Proceed?" }],
@@ -183,6 +198,7 @@ describe("resolveSpawnPickupCommand", () => {
     ).toBe(lifecycleInstruction({ slug: "a-doc", verb: "resume" }));
     expect(
       resolveSpawnPickupCommand({
+        docAnchor: undefined,
         docPath: DOC_PATH,
         location: {},
         runEvents: [started, { atIso: "2026-08-14T00:01:00.000Z", kind: "finished", residue: [] }],
@@ -191,6 +207,7 @@ describe("resolveSpawnPickupCommand", () => {
     ).toBe(lifecycleInstruction({ slug: "a-doc", verb: "start" }));
     expect(
       resolveSpawnPickupCommand({
+        docAnchor: undefined,
         docPath: DOC_PATH,
         location: {},
         runEvents: [started, { atIso: "2026-08-14T00:01:00.000Z", kind: "abandoned", why: "superseded" }],
@@ -199,6 +216,7 @@ describe("resolveSpawnPickupCommand", () => {
     ).toBe(lifecycleInstruction({ slug: "a-doc", verb: "start" }));
     expect(
       resolveSpawnPickupCommand({
+        docAnchor: undefined,
         docPath: DOC_PATH,
         location: {},
         runEvents: [
@@ -209,6 +227,36 @@ describe("resolveSpawnPickupCommand", () => {
         slug: "a-doc",
       }),
     ).toBe(lifecycleInstruction({ slug: "a-doc", verb: "resume" }));
+  });
+});
+
+describe("resolveSpawnPickupCommand on a console relay's row", () => {
+  const RELAY_ANCHOR = "talk:0f1e2d3c-0000-4968-8776-655443322110";
+
+  // The seat reads the doc BEFORE `handover start` prints anything, so the sentence has to arrive ahead of the line
+  // telling it to — which is also what covers a relay row written before its doc carried the sentence.
+  it("leads with the relay sentence, ahead of the instruction to read the doc", () => {
+    expect(
+      resolveSpawnPickupCommand({
+        docAnchor: RELAY_ANCHOR,
+        docPath: DOC_PATH,
+        location: {},
+        runEvents: [],
+        slug: "a-doc",
+      }),
+    ).toBe(`${RELAY_SEAT_FENCE} ${lifecycleInstruction({ slug: "a-doc", verb: "start" })}`);
+  });
+
+  it("leaves a row anchored anywhere else byte for byte the template", () => {
+    expect(
+      resolveSpawnPickupCommand({
+        docAnchor: "https://acme.slack.com/archives/C0FIXTURE/p1700000000000000",
+        docPath: DOC_PATH,
+        location: {},
+        runEvents: [],
+        slug: "a-doc",
+      }),
+    ).toBe(lifecycleInstruction({ slug: "a-doc", verb: "start" }));
   });
 });
 
