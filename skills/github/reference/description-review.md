@@ -36,6 +36,9 @@ send to `$SLOPWEAVER_HOME/pr-description-reviews/pending/`, the comments and the
 `review-prepare` command over those files with the head, branch and checkout filled in (`src/cli/commands/github/descriptionReviewCheck.ts`).
 Add `--evidence` to it and run it. A write that would change nothing sends nothing and owes no review.
 
+**`--body-file` is the rendered body, never the authoring file**, which is refused as `BODY_FILE_IS_AUTHORING_FILE`
+([the packet](description-review-packet.md#the-body-is-the-rendered-body-never-the-authoring-file)).
+
 ## The comments are part of the description
 
 A reviewer judging the body alone misses what the same write posts beside it, and what is already being said on
@@ -81,23 +84,10 @@ path reaches the packet.
 
 ## What the reviewer reads
 
-`review-prepare` commits a packet repository under `$SLOPWEAVER_HOME/pr-description-reviews/preparations/<id>/`.
-Its BASE commit holds only `.gitattributes` and `images/` by digest, because a review diff refuses binary. Its HEAD
-commit adds every text file, so the diff a reviewer is bound to carries all of it: a `README.md` stating the five
-questions, `rules/` (the six written rule files below), `change/diff.patch` and `change/delta.txt`, `evidence/`
-(the comments already on the pull request at `evidence/pull-request-comments.json`), and the description itself,
-`description/title.txt`, `description/body.md`, `description/comments.json`, `description/images.json`,
-`description/units.txt`. A reviewer
-given only the diff once never saw the evidence; the page review lost a pass the same way. `.gitattributes` reads
-`* -text -filter diff`, so a global attributes file cannot turn a text file binary; every file is staged with
-`--force`, so a global excludes file cannot drop one, and the repository is initialised with no template, so an
-init template cannot install a `.git/info/attributes` that outranks the packet's own; and a text file holding a NUL byte refuses as
-`FILE_NOT_TEXT` before anything is written. A new review binds only to a packet prepared this way (schema 6, or a
-schema-5 or schema-4 one already prepared, each against the property it was prepared under): a schema-2 packet,
-whose evidence sits at its base, and a schema-3 one, which showed no thread's history, refuse `review-record` naming
-`review-prepare`, while their recorded receipts still carry; a schema-2 receipt names no thread as history. The
-nested patch costs its own size plus a byte a line in the review diff; prepare's printed `--max-diff-bytes` is that diff's exact size plus 4096, and a too-large
-refusal names the value that holds the diff whole.
+`review-prepare` commits a packet repository whose head commit adds the README stating the five questions, `rules/`
+(the six written rule files below), the change set, `evidence/` and the description itself, so the diff a reviewer
+is bound to carries all of it. The layout, the schemas a review binds to, and the README section naming the pull
+request's own repository: [the packet](description-review-packet.md).
 
 The five questions, one property (`pr-description-review`) the review must answer exactly:
 
@@ -106,6 +96,9 @@ The five questions, one property (`pr-description-review`) the review must answe
 3. Does anything in the text or an image identify a person, an account, this machine or a secret?
 4. Is anything a reader could disagree with hidden below the fold?
 5. Is any ruling in `rules/` broken?
+
+**The pull request's own repository is never a check 3 failure**: naming its address, owner or name as this
+repository is expected, a fork naming its own included, and no other repository or account is ([the packet](description-review-packet.md#the-pull-requests-own-repository-is-never-a-check-3-failure)).
 
 **A review accounts for every check of every unit, never the first hit.** Its `evidence` is a ledger answering all
 five checks for each title, body line, comment and image in `description/units.txt`, as

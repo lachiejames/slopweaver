@@ -72,7 +72,7 @@ export function requirePacketLedger({
     return ok(true);
   }
   // The shape is the one the packet's own property asked for, never the one the answer happens to use: a schema-5
-  // packet records one verdict per unit, a schema-6 one every check of every unit.
+  // packet records one verdict per unit, a schema-6 or schema-7 one every check of every unit.
   const lineShape: ReviewEvidenceLedgerShape = preparation.schemaVersion === 5 ? "unit-verdict-v1" : "per-check-v2";
   return headFile({ path: PACKET_UNITS_PATH, preparation, repoRoot })
     .andThen((text) =>

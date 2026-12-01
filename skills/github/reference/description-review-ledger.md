@@ -77,10 +77,11 @@ the retry flag.
 
 ## Schemas
 
-`review-prepare` writes preparation schema 6, whose property carries the per-check rule. A packet already prepared
-is never rewritten under a session holding it, and each stays reviewable against the property it was prepared
-under:
+`review-prepare` writes preparation schema 7, whose property carries the per-check rule and a check 3 expecting the
+pull request's own repository (`OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY`). A packet already prepared is never
+rewritten under a session holding it, and each stays reviewable against the property it was prepared under:
 
+- schema 6 binds the same per-check rule under the unqualified check 3 (`DESCRIPTION_REVIEW_PROPERTY`);
 - schema 5 binds the one-verdict property (`UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY`) and its ledger is read as
   `unit-verdict-v1`, `<unit id> ok` or `<unit id> broken <check 1-5> <why>`;
 - schema 4 binds the legacy property with free-form evidence and owes no ledger.

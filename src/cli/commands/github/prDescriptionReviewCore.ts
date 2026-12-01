@@ -17,10 +17,10 @@ import {
 } from "../../../outbound/github/descriptionReviewErrors.js";
 import { PACKET_UNITS_PATH } from "../../../outbound/github/descriptionReviewStore.js";
 import {
-  DESCRIPTION_REVIEW_PROPERTY,
   DESCRIPTION_REVIEW_PROPERTY_ID,
   type DescriptionImage,
   type DescriptionReviewPreparation,
+  OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
 } from "../../../outbound/github/descriptionReviewTypes.js";
 import { detectSupervisorSession, type SupervisorSession } from "../../../supervisor/session.js";
 import { type FlagSpec, parseFlags } from "../../parseFlags.js";
@@ -324,7 +324,7 @@ export function descriptionReviewCommands({
     "--property-id",
     DESCRIPTION_REVIEW_PROPERTY_ID,
     "--property",
-    DESCRIPTION_REVIEW_PROPERTY,
+    OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
     "--evidence-units-file",
     join(repoRoot, PACKET_UNITS_PATH),
   ];

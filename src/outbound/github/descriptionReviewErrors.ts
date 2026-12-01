@@ -6,10 +6,17 @@
  * description nobody reviewed is a different failure from one a reviewer found BROKEN) and prints `message`.
  * Nothing here is a policy refusal with a hatch: a description reaches GitHub only over a CLEAN review of its
  * exact bytes, and every message that refuses a write says there is no way around that. The two self-review
- * failures and their builders live in `./descriptionReviewSelfReviewErrors.ts`, and the two live-read failures in
- * `./descriptionReviewReadErrors.ts`, each spread into the factory here.
+ * failures and their builders live in `./descriptionReviewSelfReviewErrors.ts`, the two live-read failures in
+ * `./descriptionReviewReadErrors.ts`, and the three input failures in `./descriptionReviewInputErrors.ts`, each
+ * spread into the factory here.
  */
 
+import {
+  type DescriptionReviewBodyFileIsAuthoringFileError,
+  type DescriptionReviewImageMismatchError,
+  DescriptionReviewInputErrors,
+  type DescriptionReviewInputUnreadableError,
+} from "./descriptionReviewInputErrors.js";
 import {
   type DescriptionReviewCommentsReadFailedError,
   type DescriptionReviewPullRequestReadFailedError,
@@ -26,20 +33,6 @@ export interface DescriptionReviewUsageError {
   readonly code: "USAGE";
   readonly message: string;
   readonly problems: readonly string[];
-}
-
-/** A title, body, image or evidence file the author named that could not be read. */
-export interface DescriptionReviewInputUnreadableError {
-  readonly code: "INPUT_UNREADABLE";
-  readonly message: string;
-  readonly path: string;
-}
-
-/** An image file whose bytes are not the digest its entry declares, so the reviewer would see another picture. */
-export interface DescriptionReviewImageMismatchError {
-  readonly code: "IMAGE_MISMATCH";
-  readonly message: string;
-  readonly path: string;
 }
 
 /** One of the written rules the packet carries could not be read from the tree it was selected from. */
@@ -164,6 +157,7 @@ export type DescriptionReviewError =
   | DescriptionReviewIncompleteError
   | DescriptionReviewUsageError
   | DescriptionReviewInputUnreadableError
+  | DescriptionReviewBodyFileIsAuthoringFileError
   | DescriptionReviewImageMismatchError
   | DescriptionReviewRulesUnreadableError
   | DescriptionReviewRuleAbsentAtHeadError
@@ -243,19 +237,6 @@ export const DescriptionReviewErrors = {
     receiptId,
     threadIds,
   }),
-  imageMismatch: ({
-    path,
-    declared,
-    actual,
-  }: {
-    path: string;
-    declared: string;
-    actual: string;
-  }): DescriptionReviewImageMismatchError => ({
-    code: "IMAGE_MISMATCH",
-    message: `${path} holds bytes ${actual.slice(0, SHORT)}…, not the ${declared.slice(0, SHORT)}… its entry declares`,
-    path,
-  }),
   incomplete: ({
     reviewId,
     problems,
@@ -270,11 +251,6 @@ export const DescriptionReviewErrors = {
       `review-prepare\` printed, with --retry-after-incomplete ${reviewId}; after a retry, a changed description is a new packet.`,
     problems,
     reviewId,
-  }),
-  inputUnreadable: ({ path, detail }: { path: string; detail: string }): DescriptionReviewInputUnreadableError => ({
-    code: "INPUT_UNREADABLE",
-    message: `${path} cannot be read: ${detail}`,
-    path,
   }),
   missing: ({
     manifestSha256,
@@ -351,6 +327,7 @@ export const DescriptionReviewErrors = {
   }),
   ...DescriptionReviewSelfReviewErrors,
   ...DescriptionReviewReadErrors,
+  ...DescriptionReviewInputErrors,
   usage: ({ problems }: { problems: readonly string[] }): DescriptionReviewUsageError => ({
     code: "USAGE",
     message: problems.join("; "),

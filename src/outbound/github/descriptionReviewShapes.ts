@@ -77,16 +77,16 @@ function knownSchema({ record, newest }: { record: Record<string, unknown>; newe
 }
 
 /**
- * Whether a parsed value is a preparation this domain wrote: schema 6 now, schema 5 before its ledger answered each
- * check, schema 4 before the packet carried a units file, schema 3 before it carried thread history, or schema 2
- * before the layout moved.
+ * Whether a parsed value is a preparation this domain wrote: schema 7 now, schema 6 before its check 3 expected the
+ * pull request's own repository, schema 5 before its ledger answered each check, schema 4 before the packet carried a
+ * units file, schema 3 before it carried thread history, or schema 2 before the layout moved.
  *
- * @returns true for a preparation record of schema 2 to 6
+ * @returns true for a preparation record of schema 2 to 7
  */
 export function isPreparation(value: unknown): value is StoredDescriptionReviewPreparation {
   return (
     isRecord(value) &&
-    knownSchema({ newest: 6, record: value }) &&
+    knownSchema({ newest: 7, record: value }) &&
     historyFieldFits({ carriedFrom: 4, record: value }) &&
     ["preparationId", "createdAtIso", "manifestSha256", "baseSha", "headSha"].every(
       (key) => typeof value[key] === "string",

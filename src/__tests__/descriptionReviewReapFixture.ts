@@ -134,7 +134,7 @@ export function writeReapPreparation({ home, preparationId }: { home: string; pr
     manifestSha256: manifestSha256Of({ manifest }),
     preparationId,
     preparedBy: SESSION,
-    schemaVersion: 6,
+    schemaVersion: 7,
   };
   writePreparationRecord({ directory: join(preparationsDirectory({ home }), preparationId), preparation });
   return { preparation, repoRoot };
