@@ -79,11 +79,11 @@ interface GithubAlertAddress {
   readonly home: string | undefined;
 }
 
-/** `list` — every alert on the repository, optionally scoped to one pull request and one state. */
+/** `list` — the repository's alerts in one state (`open` unless `--state` says otherwise), optionally on one pull request. */
 export interface GithubAlertListArgs extends GithubAlertAddress {
   readonly subVerb: "list";
   readonly pr: number | undefined;
-  readonly state: CodeScanningAlertState | undefined;
+  readonly state: CodeScanningAlertState;
 }
 
 /** `dismiss` — one exact alert, the reason GitHub's enum accepts, and the comment recording why. */
@@ -206,11 +206,25 @@ function readPayload({ values }: { values: Readonly<Record<string, string | bool
 }
 
 /**
- * Build `list`'s args once its own rules have already passed.
+ * The state a bare `list` reads, as its usage promises. GitHub's own endpoint applies no state filter when the
+ * query omits one and returns every alert, dismissed and fixed included, so the default is sent explicitly.
+ */
+const DEFAULT_LIST_STATE: CodeScanningAlertState = "open";
+
+/**
+ * The state `list` asks GitHub for: the given `--state`, or `open` when none was given.
  *
  * `listProblems` already required `--state` to be one of `ALERT_STATES` when present; re-checked with the
- * same guard here rather than coalesced, so the narrowing is real rather than an assertion.
+ * same guard here, so the narrowing is real rather than an assertion.
  */
+function listStateOf({ payload }: { payload: AlertPayload }): CodeScanningAlertState {
+  if (payload.state !== undefined && isAlertState(payload.state)) {
+    return payload.state;
+  }
+  return DEFAULT_LIST_STATE;
+}
+
+/** Build `list`'s args once its own rules have already passed. */
 function buildListArgs({
   address,
   payload,
@@ -221,7 +235,7 @@ function buildListArgs({
   return {
     ...address,
     pr: payload.pr === undefined ? undefined : Number(payload.pr),
-    state: payload.state !== undefined && isAlertState(payload.state) ? payload.state : undefined,
+    state: listStateOf({ payload }),
     subVerb: "list",
   };
 }

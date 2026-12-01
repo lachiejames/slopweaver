@@ -15,7 +15,7 @@ describe("parseGithubAlertArgs", () => {
   });
 
   describe("list", () => {
-    it("requires only --repo, with --pr and --state left undefined", () => {
+    it("requires only --repo, with --pr left undefined and --state reading open, as the usage says", () => {
       expect(unwrap(parseGithubAlertArgs({ argv: ["list", "--repo", "o/r"] }))).toEqual({
         dryRun: false,
         home: undefined,
@@ -23,7 +23,33 @@ describe("parseGithubAlertArgs", () => {
         owner: "o",
         repo: "r",
         pr: undefined,
-        state: undefined,
+        state: "open",
+        subVerb: "list",
+      });
+    });
+
+    it("reads open alerts on a pull request when --pr is given without --state", () => {
+      expect(unwrap(parseGithubAlertArgs({ argv: ["list", "--repo", "o/r", "--pr", "95"] }))).toEqual({
+        dryRun: false,
+        home: undefined,
+        json: false,
+        owner: "o",
+        repo: "r",
+        pr: 95,
+        state: "open",
+        subVerb: "list",
+      });
+    });
+
+    it("keeps an explicit --state other than open", () => {
+      expect(unwrap(parseGithubAlertArgs({ argv: ["list", "--repo", "o/r", "--state", "fixed"] }))).toEqual({
+        dryRun: false,
+        home: undefined,
+        json: false,
+        owner: "o",
+        repo: "r",
+        pr: undefined,
+        state: "fixed",
         subVerb: "list",
       });
     });

@@ -6,8 +6,8 @@
  * run. Neither had a door before its verb, so each was a human's own click or the raw API call rule 3 in
  * AGENTS.md forbids.
  *
- * `alert` has the same `list`/one-write shape as `thread`. `list` reads every alert (optionally scoped to one
- * pull request's head ref and one state) — a pure read, so it never reaches the door. `dismiss` re-reads the
+ * `alert` has the same `list`/one-write shape as `thread`. `list` reads the alerts in one state, open unless
+ * `--state` names another (optionally scoped to one pull request's head ref) — a pure read, so it never reaches the door. `dismiss` re-reads the
  * exact alert first, refuses a reason outside GitHub's own three-member enum and a dismissal with no comment,
  * then sends the write once through the door; the PATCH response IS the read-back.
  *
