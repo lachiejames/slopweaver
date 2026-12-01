@@ -240,7 +240,7 @@ describe("descriptionReviewCommands", () => {
     manifestSha256: "m".repeat(64),
     preparationId: "prep-1",
     preparedBy: null,
-    schemaVersion: 7,
+    schemaVersion: 8,
   };
   const repoRoot = "/tmp/home/pr-description-reviews/preparations/prep-1/repo";
   const commands = descriptionReviewCommands({ home: "/tmp/home", maxDiffBytes: 5000, preparation, repoRoot });
@@ -251,7 +251,7 @@ describe("descriptionReviewCommands", () => {
     );
   });
 
-  it("points Codex at the packet with the five-question property and its base commit", () => {
+  it("points Codex at the packet with the six-check property and its base commit", () => {
     expect(commands.review).toContain("slopweaver codex review --pass r1");
     expect(commands.review).toContain(`--property-id ${DESCRIPTION_REVIEW_PROPERTY_ID}`);
     expect(commands.review).toContain("never stop at the first violation");

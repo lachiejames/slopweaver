@@ -23,16 +23,11 @@ import type { FallbackStoreError } from "../../../codex/fallbackStoreErrors.js";
 import type { CodexArtifactRecord } from "../../../codex/types.js";
 import type { AttachUploadStanding } from "../../../handover/attachUploadRuling.js";
 import { readAttachUploadStanding } from "../../../handover/attachUploadRulingStore.js";
-import {
-  bindDescriptionReview,
-  decideReviewerFreshness,
-  descriptionReceiptOf,
-} from "../../../outbound/github/descriptionReview.js";
+import { bindDescriptionReview, decideReviewerFreshness } from "../../../outbound/github/descriptionReview.js";
 import {
   type DescriptionReviewCommentsReader,
   readDescriptionComments,
 } from "../../../outbound/github/descriptionReviewComments.js";
-import { readPacketTreeDelta } from "../../../outbound/github/descriptionReviewDelta.js";
 import {
   type DescriptionReviewError,
   DescriptionReviewErrors,
@@ -42,7 +37,6 @@ import {
   type DescriptionReviewReapOutcome,
   releaseRecordedPreparation,
 } from "../../../outbound/github/descriptionReviewReapStore.js";
-import { readReviewedComments, requirePacketLedger } from "../../../outbound/github/descriptionReviewRecordChecks.js";
 import { installedRulesRoot } from "../../../outbound/github/descriptionReviewRules.js";
 import {
   listReadableReceipts,
@@ -62,6 +56,7 @@ import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
 import { readCitedPass } from "../page/publishReview.js";
 import { parseGithubPrReviewRecordArgs, visibleSessionOf } from "./prDescriptionReviewCore.js";
+import { type RecordedReview, recordedReviewOf, releasePacket } from "./prDescriptionReviewRecordReceipt.js";
 import { GITHUB_PR_REVIEW_RECORD_USAGE } from "./prDescriptionReviewUsage.js";
 
 /** The edges both subverbs run over, injected so a test passes plain values and no mocks. */
@@ -188,7 +183,7 @@ async function recordReview({
   deps: GithubPrDescriptionReviewDeps;
   home: string;
   reviewId: string;
-}): Promise<Result<DescriptionReviewReceipt, DescriptionReviewError>> {
+}): Promise<Result<RecordedReview, DescriptionReviewError>> {
   const candidate = await candidateFor({ deps, home, reviewId });
   if (candidate.isErr()) {
     return err(candidate.error);
@@ -212,64 +207,19 @@ async function recordReview({
   const receipt = packetCommitFacts({ baseSha, headSha, repoRoot })
     .andThen((facts) => bindDescriptionReview({ candidate: candidate.value, facts, preparation: packet }))
     .andThen((bound) =>
-      decideReviewerFreshness({ preparedBy: packet.preparedBy, recordedBy, reviewer: bound.candidate.reviewer })
-        .andThen(() => requirePacketLedger({ candidate: bound.candidate, preparation: bound.preparation, repoRoot }))
-        .andThen(() => readPacketTreeDelta({ preparation: packet, repoRoot }))
-        .andThen((reviewedTreeDelta) =>
-          readReviewedComments({ preparation: bound.preparation, repoRoot }).map((reviewedExistingComments) =>
-            descriptionReceiptOf({
-              candidate: bound.candidate,
-              preparation: bound.preparation,
-              receiptId: deps.newId(),
-              recordedAtIso: deps.nowIso(),
-              recordedBy,
-              reviewedExistingComments,
-              reviewedTreeDelta,
-            }),
-          ),
-        ),
+      decideReviewerFreshness({
+        preparedBy: packet.preparedBy,
+        recordedBy,
+        reviewer: bound.candidate.reviewer,
+      }).andThen(() => recordedReviewOf({ bound, deps, home, packet, recordedBy, repoRoot })),
     );
   if (receipt.isErr()) {
     return err(receipt.error);
   }
-  return writeReceiptOnce({ home, receipt: receipt.value }).map(() => {
+  return writeReceiptOnce({ home, receipt: receipt.value.receipt }).map(() => {
     releasePacket({ deps, home, preparationId: packet.preparationId });
     return receipt.value;
   });
-}
-
-/**
- * Release the preparation a just-stored receipt names, with its packet's snapshot pool: the receipt now carries the
- * delta its reviewer read, so nothing later needs the packet. A release that removes nothing says why on the
- * diagnostic channel and leaves the exit code to the verdict; `github pr review-reap` takes what it kept.
- */
-function releasePacket({
-  deps,
-  home,
-  preparationId,
-}: {
-  deps: GithubPrDescriptionReviewDeps;
-  home: string;
-  preparationId: string;
-}): void {
-  const released = deps.releasePreparation({ home, preparationId, session: `description-review:${preparationId}` });
-  const kept = `review-record: the receipt is stored, but preparation ${preparationId} was kept`;
-  if (released.isErr()) {
-    deps.writeDiagnostic({ line: `${kept}: ${released.error.message}` });
-    return;
-  }
-  const { failures, movedReasons, preparationsRemoved } = released.value;
-  // Every step's failure is printed, a pool's included when the preparation itself went, as `review-reap --apply`
-  // prints them; the exit code stays the verdict's.
-  for (const note of [...movedReasons, ...failures]) {
-    deps.writeDiagnostic({ line: `review-record: the receipt is stored; ${note.code}: ${note.message}` });
-  }
-  if (preparationsRemoved === 1) {
-    return;
-  }
-  const held = "a live review holds its snapshot pool, a tree is registered against its packet, or its record moved";
-  const why = movedReasons.length + failures.length === 0 ? held : "as the line(s) above say";
-  deps.writeDiagnostic({ line: `${kept}: ${why}; \`github pr review-reap\` removes it once that clears` });
 }
 
 /**
@@ -296,8 +246,11 @@ export async function runGithubPrReviewRecord({
   if (recorded.isErr()) {
     return failDescriptionReviewVerb({ deps, error: recorded.error, usage });
   }
-  const receipt = recorded.value;
+  const { carryLines, carryRefusal, receipt } = recorded.value;
   const clean = receipt.verdict === "CLEAN";
+  if (carryRefusal !== null) {
+    deps.writeDiagnostic({ line: carryRefusal });
+  }
   if (json) {
     deps.out({ line: JSON.stringify(receipt) });
     return clean ? EXIT_OK : EXIT_ERROR;
@@ -305,6 +258,9 @@ export async function runGithubPrReviewRecord({
   deps.out({
     line: `receipt ${receipt.receiptId}: ${receipt.verdict} from ${receipt.reviewer} (review ${receipt.reviewId}) over packet ${receipt.manifestSha256}`,
   });
+  for (const line of carryLines) {
+    deps.out({ line });
+  }
   if (clean) {
     deps.out({
       line: "  the write verb now sends exactly these bytes; an edit to the title, body, comments, images, rules or change set, or a comment arriving on the pull request, needs a new review",

@@ -18,6 +18,7 @@ import { renderAuthoringFile } from "../../../../../outbound/github/authoringFil
 import { textSha256 } from "../../../../../outbound/github/descriptionReview.js";
 import { DescriptionReviewErrors } from "../../../../../outbound/github/descriptionReviewErrors.js";
 import { requireCleanDescriptionReview } from "../../../../../outbound/github/descriptionReviewGate.js";
+import { descriptionReviewPacketReadme } from "../../../../../outbound/github/descriptionReviewPacketReadme.js";
 import {
   listReadableReceipts,
   PACKET_COMMENTS_PATH,
@@ -29,7 +30,6 @@ import {
 } from "../../../../../outbound/github/descriptionReviewStore.js";
 import {
   type DescriptionReviewReceipt,
-  descriptionReviewPacketReadme,
   type ExistingReviewComment,
   type StoredDescriptionReviewPreparation,
 } from "../../../../../outbound/github/descriptionReviewTypes.js";
@@ -191,7 +191,7 @@ describe("github pr review-prepare and review-record", () => {
     const carried = unwrap(requireCleanDescriptionReview({ description: described(), home }));
     expect([carried.kind, carried.receipt.schemaVersion, carried.receipt.reviewId]).toStrictEqual([
       "carried",
-      5,
+      6,
       "pass-1",
     ]);
   });
@@ -509,7 +509,7 @@ describe("github pr review-prepare and review-record", () => {
     };
     passes.set("pass-1", {
       ...pass,
-      outcome: { ...outcome, answer: { ...outcome.answer, evidence: "title:1 1:ok 2:ok 3:ok 4:ok 5:ok" } },
+      outcome: { ...outcome, answer: { ...outcome.answer, evidence: "title:1 1:ok 2:ok 3:ok 4:ok 5:ok 6:ok" } },
     });
     expect(await record({ reviewId: "pass-1", session: "writer" })).toBe(1);
     expect(diagnostics[0]).toContain("its evidence ledger does not account for this packet's description/units.txt");

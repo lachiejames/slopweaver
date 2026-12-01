@@ -19,13 +19,17 @@ The three files are built from the same ordered arrays, so an id always names th
 
 ## The ledger, and what makes an answer INCOMPLETE
 
-The answer's `evidence` is one line per unit, any order, each answering all five checks in order
-(`src/codex/reviewEvidenceLedger.ts`, shape `per-check-v2`):
+The answer's `evidence` is one line per unit, any order, each answering all six checks in order
+(`src/codex/reviewEvidenceLedger.ts`, shape `six-check-v3`):
 
 ```text
-<unit id> 1:ok 2:ok 3:ok 4:ok 5:ok
-<unit id> 1:ok 2:ok 3:ok 4:ok 5:broken -- <why>
+<unit id> 1:ok 2:ok 3:ok 4:ok 5:ok 6:ok
+<unit id> 1:ok 2:ok 3:ok 4:ok 5:broken 6:ok -- <why>
 ```
+
+Check 5 is a ruling in `rules/` that a unit's own words break. Check 6 is a ruling about a unit's place in the
+description or its relation to another unit. The packet's `README.md` lists the check-6 rulings word for word
+(`PLACEMENT_RULINGS`, `src/outbound/github/descriptionReviewPacketReadme.ts`), so filing a ruling under 5 or 6 is a lookup.
 
 A line breaking any check ends in ` -- <why>`; an all-ok line carries no reason. The verdict must agree: BROKEN
 exactly when some check on some line is broken. A ledger that leaves a unit out, names one twice, invents one, misses,
@@ -75,21 +79,53 @@ review run over another packet's units, or a shortened list, refuses as `REVIEW_
 a verdict over units it never named. A Codex pass that came back INCOMPLETE refuses as `REVIEW_INCOMPLETE`, naming
 the retry flag.
 
+## A passed unit's verdict carries into the next review
+
+A fresh reviewer re-judges every unit, and its recall wobbles over identical bytes. Measured: one pull request's fourth
+review passed the one reworded sentence and failed two units unchanged since the third review, which had passed
+both. So `review-record` on a schema-8 packet carries a check forward (`src/outbound/github/descriptionReviewUnitCarry.ts`):
+
+- **The source** is the ONE newest earlier schema-6 receipt over the same evidence. Same evidence means the same
+  packet schema, the same `README.md` bytes, and a manifest equal in every field but the title, body and outgoing
+  comments digests. No older source is searched.
+- **A unit matches** by kind and byte-identical text, never by id, since a body line's number moves when a line above
+  it changes.
+- **Checks 2, 3 and 5** (`SIX_CHECK_UNIT_LOCAL_CHECKS`) carry whenever the unit is unchanged. They are judged on the
+  unit's own words.
+- **Checks 1, 4 and 6** carry only when no unit changed at all. Check 1 reads claims against the change set, check 4
+  is the fold, and check 6 is a unit's place or relation.
+- **Nothing carries** for a changed or new unit, nor from a source whose checks on that text were not all ok.
+- **A later failure blocks the text**: a receipt recorded after the source, in the same repository and packet schema,
+  that failed any check on that text stops it carrying, whatever evidence that receipt read.
+
+The receipt stores the effective ledger and verdict, plus the fresh verdict and every override with the fresh reason
+it replaced. `review-record` prints one `carried` line per override.
+
+The carry reads the store through `readUnitLedgerReceipts` (`src/outbound/github/descriptionReviewStore.ts`):
+
+- **Skipped**: a file that parses as a JSON object whose top-level `schemaVersion` is an integer below 6. It holds
+  no unit ledger, so it can be neither a source nor a later failure.
+- **Still blocking**: any other file that does not read. That is one that does not parse, is not an object, carries
+  no integer `schemaVersion`, claims a schema above 6, or claims 6 and fails its shape or hash. Then nothing
+  carries: the fresh verdict stands, and `review-record` says why.
+
 ## Schemas
 
-`review-prepare` writes preparation schema 7, whose property carries the per-check rule and a check 3 expecting the
-pull request's own repository (`OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY`). A packet already prepared is never
-rewritten under a session holding it, and each stays reviewable against the property it was prepared under:
+`review-prepare` writes preparation schema 8, whose property splits the rules check into checks 5 and 6 under the
+six-check rule (`SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY`). A packet already prepared is never rewritten under a
+session holding it, and each stays reviewable against the property it was prepared under:
 
+- schema 7 binds five checks and a check 3 expecting the pull request's own repository
+  (`OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY`), read as `per-check-v2`;
 - schema 6 binds the same per-check rule under the unqualified check 3 (`DESCRIPTION_REVIEW_PROPERTY`);
 - schema 5 binds the one-verdict property (`UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY`) and its ledger is read as
   `unit-verdict-v1`, `<unit id> ok` or `<unit id> broken <check 1-5> <why>`;
 - schema 4 binds the legacy property with free-form evidence and owes no ledger.
 
 A fallback request frozen before the per-check shape carries no `evidenceLedgerShape` and is held to
-`unit-verdict-v1`. The ledger is never stored in a receipt, so every receipt on disk reads exactly as before: the
-receipt is schema 5 whichever packet it came from, and only it carries the
-[comment history](description-review-history.md) case.
+`unit-verdict-v1`. A review of a schema-8 packet writes receipt schema 6, which stores its ledger. A review of any
+older packet writes receipt schema 5, with no ledger, so every receipt on disk reads exactly as before. Receipts 5
+and 6 both carry the [comment history](description-review-history.md) case.
 
 ## Residue, stated
 
@@ -100,3 +136,9 @@ receipt is schema 5 whichever packet it came from, and only it carries the
   still records what it said.
 - A ledger proves every check of every unit was ANSWERED, not that each was asked well: a line can say `ok` over a
   check it skimmed.
+- The same words under another kind are another unit, so a title the source failed never stops a body line with
+  those words carrying.
+- A listed receipt file the carry cannot open at read time, a dangling link included, is treated as absent, as the
+  strict reader already does.
+- A reviewer filing a cross-unit break under check 2, 3 or 5 makes that break carry. A check-6 ruling filed under 5
+  is the named case. The `README.md` list keeps it rare, and nothing at record can see the misfiling.

@@ -34,6 +34,7 @@ import {
   OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
   type ReviewableDescriptionPreparation,
   type SelfContainedReceipt,
+  SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
   type StoredDescriptionReviewPreparation,
   UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY,
   UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,
@@ -179,8 +180,9 @@ export interface BoundDescriptionReview {
 }
 
 /**
- * The property a review of this packet answers, by the schema it was prepared under: a schema-7 packet owes the
- * per-check ledger under a check 3 expecting the pull request's own repository, a schema-6 one the same ledger under
+ * The property a review of this packet answers, by the schema it was prepared under: a schema-8 packet owes the
+ * six-check ledger, its rules check split into a unit's own words and a unit's place; a schema-7 one the five-check
+ * ledger under a check 3 expecting the pull request's own repository, a schema-6 one the same ledger under
  * the unqualified check 3, a schema-5 one the one-verdict-per-unit ledger it was asked for, and a schema-4 one, prepared
  * before the units file existed, the unit-free property, so a packet a session already holds is never rewritten
  * under it.
@@ -189,6 +191,8 @@ export interface BoundDescriptionReview {
  */
 function descriptionReviewPropertyFor({ preparation }: { preparation: ReviewableDescriptionPreparation }): string {
   switch (preparation.schemaVersion) {
+    case 8:
+      return SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY;
     case 7:
       return OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY;
     case 6:
@@ -242,7 +246,7 @@ export function bindDescriptionReview({
     candidate.property.statement !== descriptionReviewPropertyFor({ preparation })
   ) {
     return wrong({
-      why: `it answered property "${candidate.property.id}", not the five-question property \`review-prepare\` prints`,
+      why: `it answered property "${candidate.property.id}", not the property \`review-prepare\` printed for this packet`,
     });
   }
   if (candidate.baseSha !== preparation.baseSha || candidate.headSha !== preparation.headSha) {

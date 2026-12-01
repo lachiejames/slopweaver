@@ -20,9 +20,9 @@ import {
 } from "../../../../outbound/github/descriptionReviewPacket.js";
 import { preparationsDirectory } from "../../../../outbound/github/descriptionReviewStore.js";
 import {
-  DESCRIPTION_REVIEW_EVERY_VIOLATION,
   type DescriptionReviewComment,
   type ExistingPullRequestComment,
+  SIX_CHECK_EVERY_VIOLATION,
 } from "../../../../outbound/github/descriptionReviewTypes.js";
 import { gitInTemp } from "../../../tempGitRepo.js";
 
@@ -137,7 +137,7 @@ describe("prepareDescriptionPacket", () => {
       "rules/01-pull-requests.md",
     ]);
     expect(readFileSync(join(repoRoot, "images", `${PNG_SHA}.png`)).equals(PNG)).toBe(true);
-    expect(preparation.schemaVersion).toBe(7);
+    expect(preparation.schemaVersion).toBe(8);
     expect(preparation.historicalReviewThreadIds).toStrictEqual([]);
     expect(preparation.preparedBy).toStrictEqual({ host: "claude-code", id: "writer" });
     const diff = reviewDiff({ baseSha: preparation.baseSha, headSha: preparation.headSha, repoRoot });
@@ -270,7 +270,7 @@ describe("prepareDescriptionPacket", () => {
       prepare({ contents: contentsWith({ images: [IMAGE] }), preparationId: "p-readme" }),
     );
     const readme = gitInTemp({ args: ["show", `${preparation.headSha}:README.md`], cwd: repoRoot });
-    expect(readme).toContain(`${DESCRIPTION_REVIEW_EVERY_VIOLATION}.`);
+    expect(readme).toContain(`${SIX_CHECK_EVERY_VIOLATION}.`);
     expect(readme).toContain("never stop at the first violation");
   });
 

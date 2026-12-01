@@ -1,6 +1,8 @@
 /**
- * What `github pr review-record` reads back from a packet before it writes a receipt: the units a schema-5 or
- * schema-6 review's ledger must account for, in the line shape its own property asked for, and the existing comments the reviewer was shown, both from the packet's HEAD commit.
+ * What `github pr review-record` reads back from a packet before it writes a receipt: the units a schema-5 to schema-8
+ * review's ledger must account for, in the line shape its own property asked for, and the existing comments the
+ * reviewer was shown, both from the packet's HEAD commit. For a schema-8 packet it also hands back every unit as the
+ * fresh ledger answered it and the README's digest, which a unit carry needs (`./descriptionReviewUnitCarry.ts`).
  *
  * The ledger was already enforced when the review ran (`../../codex/reviewEvidenceLedger.ts`), but against whatever
  * units file the review was handed. Re-checking it here against the packet's own `description/units.txt` is what
@@ -18,10 +20,12 @@ import { err, ok, type Result } from "#lib/result.js";
 import { runGitChecked } from "../../codex/gitRun.js";
 import { parseReviewEvidenceLedger, type ReviewEvidenceLedgerShape } from "../../codex/reviewEvidenceLedger.js";
 import type { PageReviewCandidate } from "../../pages/review.js";
+import { textSha256 } from "./descriptionReview.js";
 import { existingCommentsMatching } from "./descriptionReviewCommentShapes.js";
 import { type DescriptionReviewError, DescriptionReviewErrors } from "./descriptionReviewErrors.js";
-import { PACKET_EXISTING_COMMENTS_PATH, PACKET_UNITS_PATH } from "./descriptionReviewStore.js";
+import { PACKET_EXISTING_COMMENTS_PATH, PACKET_README_PATH, PACKET_UNITS_PATH } from "./descriptionReviewStore.js";
 import type { ExistingPullRequestComment, ReviewableDescriptionPreparation } from "./descriptionReviewTypes.js";
+import { type FreshReviewedUnit, freshUnitsOf } from "./descriptionReviewUnitCarry.js";
 import { parseDescriptionReviewUnits } from "./descriptionReviewUnits.js";
 
 /** One file at the packet's head commit, or why it cannot be read. */
@@ -52,12 +56,40 @@ function headFile({
 }
 
 /**
+ * What a packet's ledger gives a receipt: nothing to store under schemas 4 to 7, whose receipts carry no unit's
+ * verdict, or under schema 8 every unit as the fresh six-check ledger answered it, with the README digest a later
+ * carry must share.
+ */
+export type PacketLedger =
+  | { readonly kind: "none" }
+  | {
+      readonly kind: "six-check";
+      readonly freshUnits: readonly FreshReviewedUnit[];
+      readonly packetReadmeSha256: string;
+    };
+
+/**
+ * The line shape a packet's own property asked for, never the one the answer happens to use: a schema-5 packet
+ * records one verdict per unit, a schema-6 or schema-7 one five checks of every unit, a schema-8 one six.
+ */
+function lineShapeOf({ schemaVersion }: { schemaVersion: 5 | 6 | 7 | 8 }): ReviewEvidenceLedgerShape {
+  if (schemaVersion === 5) {
+    return "unit-verdict-v1";
+  }
+  if (schemaVersion === 8) {
+    return "six-check-v3";
+  }
+  return "per-check-v2";
+}
+
+/**
  * Hold a candidate's evidence to the packet's own units, when its preparation owes a ledger.
  *
  * @param candidate the review being recorded, with the evidence it answered
  * @param preparation the packet's preparation; schema 4 owes no ledger
  * @param repoRoot the packet repository
- * @returns true once the ledger names exactly this packet's units, or why the review is about another packet
+ * @returns what the ledger gives the receipt once it names exactly this packet's units, or why the review is about
+ *   another packet
  */
 export function requirePacketLedger({
   candidate,
@@ -67,13 +99,12 @@ export function requirePacketLedger({
   candidate: PageReviewCandidate;
   preparation: ReviewableDescriptionPreparation;
   repoRoot: string;
-}): Result<true, DescriptionReviewError> {
+}): Result<PacketLedger, DescriptionReviewError> {
   if (preparation.schemaVersion === 4) {
-    return ok(true);
+    return ok({ kind: "none" });
   }
-  // The shape is the one the packet's own property asked for, never the one the answer happens to use: a schema-5
-  // packet records one verdict per unit, a schema-6 or schema-7 one every check of every unit.
-  const lineShape: ReviewEvidenceLedgerShape = preparation.schemaVersion === 5 ? "unit-verdict-v1" : "per-check-v2";
+  const schemaVersion = preparation.schemaVersion;
+  const lineShape = lineShapeOf({ schemaVersion });
   return headFile({ path: PACKET_UNITS_PATH, preparation, repoRoot })
     .andThen((text) =>
       parseDescriptionReviewUnits({ text }).mapErr((problems) =>
@@ -81,15 +112,29 @@ export function requirePacketLedger({
       ),
     )
     .andThen((units) =>
-      parseReviewEvidenceLedger({ evidence: candidate.evidence, lineShape, units, verdict: candidate.verdict }).mapErr(
-        (problems) =>
+      parseReviewEvidenceLedger({ evidence: candidate.evidence, lineShape, units, verdict: candidate.verdict })
+        .mapErr((problems) =>
           DescriptionReviewErrors.wrongPacket({
             reviewId: candidate.id,
             why: `its evidence ledger does not account for this packet's ${PACKET_UNITS_PATH} (${problems.join("; ")}), so it was run over other units`,
           }),
-      ),
+        )
+        .map((ledger) => ({ ledger, units })),
     )
-    .map((): true => true);
+    .andThen(({ ledger, units }): Result<PacketLedger, DescriptionReviewError> => {
+      if (schemaVersion !== 8) {
+        return ok({ kind: "none" });
+      }
+      return freshUnitsOf({ ledger, units })
+        .mapErr((problems) => DescriptionReviewErrors.wrongPacket({ reviewId: candidate.id, why: problems.join("; ") }))
+        .andThen((freshUnits) =>
+          headFile({ path: PACKET_README_PATH, preparation, repoRoot }).map((readme): PacketLedger => ({
+            freshUnits,
+            kind: "six-check",
+            packetReadmeSha256: textSha256({ text: readme }),
+          })),
+        );
+    });
 }
 
 /**

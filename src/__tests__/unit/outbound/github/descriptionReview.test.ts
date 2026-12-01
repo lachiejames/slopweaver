@@ -1,6 +1,7 @@
 /*
  * The description review's pure half: what one review is bound to, whether a cited review judged this packet,
- * whether its reviewer was fresh, and whether a write may go out on the receipt the store holds.
+ * and whether a write may go out on the receipt the store holds. Whether its reviewer was fresh is
+ * `./descriptionReviewFreshness.test.ts`.
  */
 import { describe, expect, it } from "vitest";
 
@@ -15,7 +16,6 @@ import {
   bindDescriptionReview,
   buildDescriptionManifest,
   decideDescriptionWrite,
-  decideReviewerFreshness,
   descriptionReceiptOf,
   manifestDifferences,
   manifestSha256Of,
@@ -34,6 +34,7 @@ import {
   type ExistingPullRequestComment,
   OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
   type SelfContainedReceipt,
+  SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
   UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,
 } from "../../../../outbound/github/descriptionReviewTypes.js";
 import type { PageReviewCandidate } from "../../../../pages/review.js";
@@ -104,7 +105,7 @@ function preparation(over: Partial<DescriptionReviewPreparation> = {}): Descript
     manifestSha256: manifestSha256Of({ manifest: built }),
     preparationId: "prep-1",
     preparedBy: PREPARED_BY,
-    schemaVersion: 7,
+    schemaVersion: 8,
     ...over,
   };
 }
@@ -119,7 +120,7 @@ function candidate(over: Partial<PageReviewCandidate> = {}): PageReviewCandidate
     headSha: "2".repeat(40),
     id: "pass-1",
     pass: "r1",
-    property: { id: DESCRIPTION_REVIEW_PROPERTY_ID, statement: OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY },
+    property: { id: DESCRIPTION_REVIEW_PROPERTY_ID, statement: SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY },
     repoRoot: "/h/pr-description-reviews/preparations/prep-1/repo",
     reviewer: "codex",
     summary: "Every claim matches the change set.",
@@ -359,17 +360,36 @@ describe("bindDescriptionReview", () => {
     ).toBe("REVIEW_WRONG_PACKET");
   });
 
+  // A schema-7 packet was prepared before the rules check split in two, so a review of it answers the five-check
+  // property it printed, and a schema-8 packet only the six-check one.
+  it("binds a schema-7 packet's review to the five-check property, and refuses the six-check one", () => {
+    const stored = { ...preparation(), schemaVersion: 7 as const };
+    const fiveCheck = candidate({
+      property: { id: DESCRIPTION_REVIEW_PROPERTY_ID, statement: OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY },
+    });
+    expect(
+      unwrap(bindDescriptionReview({ candidate: fiveCheck, facts: FACTS, preparation: stored })).preparation
+        .schemaVersion,
+    ).toBe(7);
+    expect(unwrapErr(bindDescriptionReview({ candidate: candidate(), facts: FACTS, preparation: stored })).code).toBe(
+      "REVIEW_WRONG_PACKET",
+    );
+    expect(
+      unwrapErr(bindDescriptionReview({ candidate: fiveCheck, facts: FACTS, preparation: preparation() })).code,
+    ).toBe("REVIEW_WRONG_PACKET");
+  });
+
   it("refuses a review that answered a narrower property", () => {
     const narrow = candidate({ property: { id: DESCRIPTION_REVIEW_PROPERTY_ID, statement: "the title is short" } });
     const failure = unwrapErr(bindDescriptionReview({ candidate: narrow, facts: FACTS, preparation: preparation() }));
     expect(failure.code).toBe("REVIEW_WRONG_PACKET");
-    expect(failure.message).toContain("not the five-question property");
+    expect(failure.message).toContain("not the property `review-prepare` printed for this packet");
   });
 
-  it("refuses a review that answered the five questions without owing every violation", () => {
-    const beforeEveryViolation = OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY.slice(
+  it("refuses a review that answered the six questions without owing every violation", () => {
+    const beforeEveryViolation = SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY.slice(
       0,
-      OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY.indexOf(" For this property: "),
+      SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY.indexOf(" For this property: "),
     );
     const stale = candidate({ property: { id: DESCRIPTION_REVIEW_PROPERTY_ID, statement: beforeEveryViolation } });
     const failure = unwrapErr(bindDescriptionReview({ candidate: stale, facts: FACTS, preparation: preparation() }));
@@ -422,57 +442,6 @@ describe("bindDescriptionReview", () => {
     const facts = { ...FACTS, bodySha256: "8".repeat(64) };
     const failure = unwrapErr(bindDescriptionReview({ candidate: candidate(), facts, preparation: preparation() }));
     expect(failure.message).toContain("is not the description that was prepared");
-  });
-});
-
-describe("decideReviewerFreshness", () => {
-  it("takes a Codex review whoever records it, the preparer included", () => {
-    const decided = decideReviewerFreshness({ preparedBy: PREPARED_BY, recordedBy: PREPARED_BY, reviewer: "codex" });
-    expect(unwrap(decided)).toBe("codex");
-  });
-
-  it("refuses a Claude fallback review recorded by the session that prepared the packet", () => {
-    const decided = decideReviewerFreshness({
-      preparedBy: PREPARED_BY,
-      recordedBy: PREPARED_BY,
-      reviewer: "claude-fallback",
-    });
-    const failure = unwrapErr(decided);
-    expect(failure.code).toBe("REVIEWER_NOT_FRESH");
-    expect(failure.message).toContain(`session ${PREPARED_BY.id} prepared this packet`);
-  });
-
-  it("takes a Claude fallback review recorded by a different visible session", () => {
-    const decided = decideReviewerFreshness({
-      preparedBy: PREPARED_BY,
-      recordedBy: OTHER_SESSION,
-      reviewer: "claude-fallback",
-    });
-    expect(unwrap(decided)).toBe("claude-fallback");
-  });
-
-  it("reads the same id under another host as another session", () => {
-    const codexThread = { host: "codex" as const, id: PREPARED_BY.id };
-    const decided = decideReviewerFreshness({
-      preparedBy: PREPARED_BY,
-      recordedBy: codexThread,
-      reviewer: "claude-fallback",
-    });
-    expect(unwrap(decided)).toBe("claude-fallback");
-  });
-
-  it("refuses a fallback review when the recording session cannot be named", () => {
-    const failure = unwrapErr(
-      decideReviewerFreshness({ preparedBy: PREPARED_BY, recordedBy: null, reviewer: "claude-fallback" }),
-    );
-    expect(failure.message).toContain("names no visible session");
-  });
-
-  it("refuses a fallback review of a packet prepared outside any visible session", () => {
-    const failure = unwrapErr(
-      decideReviewerFreshness({ preparedBy: null, recordedBy: OTHER_SESSION, reviewer: "claude-fallback" }),
-    );
-    expect(failure.message).toContain("prepared outside any visible session");
   });
 });
 

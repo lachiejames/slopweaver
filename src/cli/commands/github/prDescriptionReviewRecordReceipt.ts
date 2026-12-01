@@ -1,0 +1,165 @@
+/**
+ * The receipt `github pr review-record` stores once a review is bound to its packet, and what follows storing it.
+ *
+ * A schema-8 packet's review becomes a unit-ledger receipt carrying each eligible check from the newest receipt over
+ * the same evidence (`../../../outbound/github/descriptionReviewUnitCarry.ts`); an earlier packet's review stays the
+ * self-contained receipt it always was. Once stored, the packet's preparation is released, since the receipt now
+ * carries the delta its reviewer read. The shell that resolves and binds the review is `./prDescriptionReviewRun.ts`.
+ */
+import type { Result } from "#lib/result.js";
+import { type BoundDescriptionReview, descriptionReceiptOf } from "../../../outbound/github/descriptionReview.js";
+import { readPacketTreeDelta } from "../../../outbound/github/descriptionReviewDelta.js";
+import type { DescriptionReviewError } from "../../../outbound/github/descriptionReviewErrors.js";
+import {
+  type PacketLedger,
+  readReviewedComments,
+  requirePacketLedger,
+} from "../../../outbound/github/descriptionReviewRecordChecks.js";
+import { readUnitLedgerReceipts } from "../../../outbound/github/descriptionReviewStore.js";
+import {
+  type DescriptionReviewReceipt,
+  type ReviewableDescriptionPreparation,
+  type SelfContainedReceipt,
+  SIX_CHECK_UNIT_LOCAL_CHECKS,
+  type StoredDescriptionReviewPreparation,
+} from "../../../outbound/github/descriptionReviewTypes.js";
+import {
+  decideUnitCarry,
+  unitCarryNoticeLines,
+  unitLedgerReceiptOf,
+  unitLedgerSourcesOf,
+} from "../../../outbound/github/descriptionReviewUnitCarry.js";
+import type { SupervisorSession } from "../../../supervisor/session.js";
+import type { GithubPrDescriptionReviewDeps } from "./prDescriptionReviewRun.js";
+
+/** A receipt about to be stored, and the lines `review-record` prints about its carry. */
+export interface RecordedReview {
+  readonly receipt: DescriptionReviewReceipt;
+  /** One line per carried unit, printed under the verdict. */
+  readonly carryLines: readonly string[];
+  /** Why no carry was attempted, printed on the diagnostic channel; null when the store read. */
+  readonly carryRefusal: string | null;
+}
+
+/**
+ * The receipt a review becomes once its packet's ledger is known: an earlier packet's self-contained receipt as
+ * before, or for a schema-8 packet a unit-ledger receipt carrying each eligible check from the newest receipt over
+ * the same evidence. A stored file whose `schemaVersion` is an integer below 6 is skipped, since it holds no unit
+ * ledger; any other file that does not read carries nothing, so the fresh verdict stands.
+ */
+function receiptWithCarry({
+  home,
+  ledger,
+  preparation,
+  receipt,
+}: {
+  home: string;
+  ledger: PacketLedger;
+  preparation: ReviewableDescriptionPreparation;
+  receipt: SelfContainedReceipt;
+}): RecordedReview {
+  if (ledger.kind === "none") {
+    return { carryLines: [], carryRefusal: null, receipt };
+  }
+  const stored = readUnitLedgerReceipts({ home });
+  const sources = stored.isOk() ? unitLedgerSourcesOf({ receipts: stored.value }) : [];
+  const decision = decideUnitCarry({
+    context: {
+      manifest: preparation.manifest,
+      packetReadmeSha256: ledger.packetReadmeSha256,
+      preparationSchemaVersion: preparation.schemaVersion,
+    },
+    freshUnits: ledger.freshUnits,
+    sources,
+    unitLocalChecks: SIX_CHECK_UNIT_LOCAL_CHECKS,
+  });
+  return {
+    carryLines: unitCarryNoticeLines({ carried: decision.carried }),
+    carryRefusal: stored.isOk()
+      ? null
+      : `review-record: no unit verdict was carried, because a stored receipt does not read: ${stored.error.message}`,
+    receipt: unitLedgerReceiptOf({ decision, packetReadmeSha256: ledger.packetReadmeSha256, receipt }),
+  };
+}
+
+/**
+ * The receipt a bound, fresh review becomes: its ledger held to the packet's units, the change set and existing
+ * comments it read checked against the manifest, and any eligible check carried.
+ *
+ * @param bound the review bound to its packet's own preparation
+ * @param packet the preparation as stored, whose delta the receipt keeps
+ * @param recordedBy the visible session recording the review, or null when none is detected
+ * @param repoRoot the packet repository the review read
+ * @returns the receipt and its carry lines, or why the review is not one of this packet
+ */
+export function recordedReviewOf({
+  bound,
+  deps,
+  home,
+  packet,
+  recordedBy,
+  repoRoot,
+}: {
+  bound: BoundDescriptionReview;
+  deps: Pick<GithubPrDescriptionReviewDeps, "newId" | "nowIso">;
+  home: string;
+  packet: StoredDescriptionReviewPreparation;
+  recordedBy: SupervisorSession | null;
+  repoRoot: string;
+}): Result<RecordedReview, DescriptionReviewError> {
+  const { candidate, preparation } = bound;
+  return requirePacketLedger({ candidate, preparation, repoRoot }).andThen((ledger) =>
+    readPacketTreeDelta({ preparation: packet, repoRoot }).andThen((reviewedTreeDelta) =>
+      readReviewedComments({ preparation, repoRoot }).map((reviewedExistingComments) =>
+        receiptWithCarry({
+          home,
+          ledger,
+          preparation,
+          receipt: descriptionReceiptOf({
+            candidate,
+            preparation,
+            receiptId: deps.newId(),
+            recordedAtIso: deps.nowIso(),
+            recordedBy,
+            reviewedExistingComments,
+            reviewedTreeDelta,
+          }),
+        }),
+      ),
+    ),
+  );
+}
+
+/**
+ * Release the preparation a just-stored receipt names, with its packet's snapshot pool: the receipt now carries the
+ * delta its reviewer read, so nothing later needs the packet. A release that removes nothing says why on the
+ * diagnostic channel and leaves the exit code to the verdict; `github pr review-reap` takes what it kept.
+ */
+export function releasePacket({
+  deps,
+  home,
+  preparationId,
+}: {
+  deps: Pick<GithubPrDescriptionReviewDeps, "releasePreparation" | "writeDiagnostic">;
+  home: string;
+  preparationId: string;
+}): void {
+  const released = deps.releasePreparation({ home, preparationId, session: `description-review:${preparationId}` });
+  const kept = `review-record: the receipt is stored, but preparation ${preparationId} was kept`;
+  if (released.isErr()) {
+    deps.writeDiagnostic({ line: `${kept}: ${released.error.message}` });
+    return;
+  }
+  const { failures, movedReasons, preparationsRemoved } = released.value;
+  // Every step's failure is printed, a pool's included when the preparation itself went, as `review-reap --apply`
+  // prints them; the exit code stays the verdict's.
+  for (const note of [...movedReasons, ...failures]) {
+    deps.writeDiagnostic({ line: `review-record: the receipt is stored; ${note.code}: ${note.message}` });
+  }
+  if (preparationsRemoved === 1) {
+    return;
+  }
+  const held = "a live review holds its snapshot pool, a tree is registered against its packet, or its record moved";
+  const why = movedReasons.length + failures.length === 0 ? held : "as the line(s) above say";
+  deps.writeDiagnostic({ line: `${kept}: ${why}; \`github pr review-reap\` removes it once that clears` });
+}

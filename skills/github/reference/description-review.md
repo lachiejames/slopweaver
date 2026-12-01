@@ -84,27 +84,31 @@ path reaches the packet.
 
 ## What the reviewer reads
 
-`review-prepare` commits a packet repository whose head commit adds the README stating the five questions, `rules/`
+`review-prepare` commits a packet repository whose head commit adds the README stating the six questions, `rules/`
 (the six written rule files below), the change set, `evidence/` and the description itself, so the diff a reviewer
 is bound to carries all of it. The layout, the schemas a review binds to, and the README section naming the pull
 request's own repository: [the packet](description-review-packet.md).
 
-The five questions, one property (`pr-description-review`) the review must answer exactly:
+The six questions, one property (`pr-description-review`) the review must answer exactly:
 
 1. Does every claim match the change set and the image it cites?
 2. Is any act credited to the owner without a record in `evidence/`, or is any prose written as I or we?
 3. Does anything in the text or an image identify a person, an account, this machine or a secret?
 4. Is anything a reader could disagree with hidden below the fold?
-5. Is any ruling in `rules/` broken?
+5. Do a unit's own words break any ruling in `rules/`?
+6. Does a unit's place in the description, or its relation to another unit, break any ruling in `rules/`? The packet
+   README lists those rulings word for word.
 
 **The pull request's own repository is never a check 3 failure**: naming its address, owner or name as this
 repository is expected, a fork naming its own included, and no other repository or account is ([the packet](description-review-packet.md#the-pull-requests-own-repository-is-never-a-check-3-failure)).
 
 **A review accounts for every check of every unit, never the first hit.** Its `evidence` is a ledger answering all
-five checks for each title, body line, comment and image in `description/units.txt`, as
-`<unit id> 1:ok 2:ok 3:ok 4:ok 5:broken -- <why>`; one that misses a unit or a check is INCOMPLETE, no verdict, with
-one retry over the same packet ([the ledger](description-review-ledger.md)). Fix every broken unit before preparing
-again. A later pass may still find more: recall per pass is below 1.
+six checks for each title, body line, comment and image in `description/units.txt`, as
+`<unit id> 1:ok 2:ok 3:ok 4:ok 5:broken 6:ok -- <why>`; one that misses a unit or a check is INCOMPLETE, no verdict,
+with one retry over the same packet ([the ledger](description-review-ledger.md)). Fix every broken unit before
+preparing again. A later pass may still find more: recall per pass is below 1. A check an earlier review passed on
+an unchanged unit can carry into the next receipt
+([which checks, and when](description-review-ledger.md#a-passed-units-verdict-carries-into-the-next-review)).
 
 The written rules are `pull-requests.md`, `composing-a-body.md`, `pr-badges.md`, `self-review.md` and
 `attachments.md` in this directory, plus `.claude/rules/area-outbound.md`, hashed as `rulesSha256`. On this source
@@ -121,7 +125,7 @@ landing grade's question, never a description violation.
 **When `github attach upload` is closed on the preparing install** ([attachments](attachments.md#attach-upload-is-closed-until-the-owners-ruling-permits-it)),
 the README adds a section saying no picture can be attached, that proof saying its picture stays local is an honest
 reading, and never to ask the author for one (`ATTACH_UPLOAD_CLOSED_SECTION`,
-`src/outbound/github/descriptionReviewTypes.ts`). A reviewer told by `attachments.md` alone to attach a
+`src/outbound/github/descriptionReviewPacketReadme.ts`). A reviewer told by `attachments.md` alone to attach a
 terminal-shot picture is how a seat uploaded one against the owner's rule. The README is not in `rulesSha256`; the
 packet's head commit holds it, inside the diff a review is bound to.
 

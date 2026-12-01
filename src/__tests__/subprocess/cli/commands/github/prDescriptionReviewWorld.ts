@@ -29,7 +29,12 @@ import {
 import { stateHomePaths } from "../../../../../stateHome.js";
 import { PERMITTED_ATTACH_UPLOAD } from "../../../../attachRunFixture.js";
 import { gitInTemp } from "../../../../tempGitRepo.js";
-import { codexPassRecord, fallbackReceiptOver, type PreparedPacket } from "./prDescriptionReviewReviewers.js";
+import {
+  type BrokenCheck,
+  codexPassRecord,
+  fallbackReceiptOver,
+  type PreparedPacket,
+} from "./prDescriptionReviewReviewers.js";
 
 /** A fixed identity, no signing and no hooks, for every command that writes a commit. */
 export const IDENTITY: readonly string[] = [
@@ -91,6 +96,8 @@ export interface DescriptionReviewWorld {
   readonly passes: Map<string, CodexArtifactRecord>;
   /** Every diagnostic line a verb wrote, in order. */
   readonly diagnostics: string[];
+  /** Every line a verb printed to stdout, in order. */
+  readonly printed: string[];
   /** Every pull-request number the comment reader was asked for. */
   readonly commentsAskedFor: number[];
   /** What the comment reader answers for the open pull request. */
@@ -105,8 +112,10 @@ export interface DescriptionReviewWorld {
   readonly prepare: (options?: { number?: number }) => Promise<PreparedPacket>;
   /** Record one review id as the named session. */
   readonly record: (options: { reviewId: string; session: string }) => Promise<number>;
-  /** Store a Codex pass over the packet, under its artifact id. */
-  readonly codexPass: (options: PreparedPacket & { artifactId: string; verdict: "CLEAN" | "BROKEN" }) => void;
+  /** Store a Codex pass over the packet, under its artifact id, a BROKEN one breaking `brokenAt` when named. */
+  readonly codexPass: (
+    options: PreparedPacket & { artifactId: string; verdict: "CLEAN" | "BROKEN"; brokenAt?: BrokenCheck },
+  ) => void;
   /** Store a Claude fallback receipt over the packet. */
   readonly fallbackReview: (options: PreparedPacket & { receiptId: string }) => void;
   /** What the write verb would send, as it stands in the checkout now. */
@@ -249,7 +258,9 @@ function worldDeps({
       return `id-${String(counter.ids)}`;
     },
     nowIso: () => "2026-11-17T01:00:00.000Z",
-    out: () => undefined,
+    out: ({ line }) => {
+      world().printed.push(line);
+    },
     readComments: ({ number }) => {
       world().commentsAskedFor.push(number);
       return Promise.resolve(ok({ comments: world().onThePr, pullRequestId: "PR_7" }));
@@ -303,6 +314,7 @@ export function descriptionReviewWorld(): DescriptionReviewWorld {
       return { exit, preparation: unwrap(readPreparationAtRoot({ home, repoRoot }))!, repoRoot };
     },
     prepareArgs: ({ number }: { number?: number } = {}) => prepareArgv({ number, paths }),
+    printed: [],
     record: ({ reviewId, session }) =>
       runGithubPrReviewRecord({ deps: world.depsFor({ session }), rest: ["--review", reviewId, "--home", home] }),
     repo,

@@ -143,9 +143,21 @@ interface HistoryShowingFields extends DescriptionReviewPreparationFields {
  * a reviewer's evidence ledger names one by one; schema 6 binds {@link DESCRIPTION_REVIEW_PROPERTY}, whose ledger
  * answers each of the five checks of each unit by name (`per-check-v2`); schema 7 binds
  * {@link OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY}, the same ledger under a check 3 that expects the pull request's
- * own repository and its owner as README.md names them.
+ * own repository and its owner as README.md names them; schema 8 binds {@link SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY},
+ * which splits the rules check in two, a ruling broken by a unit's own words (check 5) and a ruling about a unit's
+ * place or its relation to another unit (check 6), so a review can carry a unit's verdict on the checks that read the
+ * unit alone (`./descriptionReviewUnitCarry.ts`).
  */
 export interface DescriptionReviewPreparation extends HistoryShowingFields {
+  readonly schemaVersion: 8;
+}
+
+/**
+ * A schema-7 preparation: schema 8's layout under {@link OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY}, five checks with
+ * one rules check. Read and still reviewable, never written: a packet prepared before schema 8 records under the
+ * property it was asked, and its review carries no unit's verdict.
+ */
+interface OwnRepositoryPreparation extends HistoryShowingFields {
   readonly schemaVersion: 7;
 }
 
@@ -192,6 +204,7 @@ interface BaseEvidencePreparation extends DescriptionReviewPreparationFields {
 /** Any preparation a store can hold: the layout its schema names decides where each packet file sits. */
 export type StoredDescriptionReviewPreparation =
   | DescriptionReviewPreparation
+  | OwnRepositoryPreparation
   | PerCheckPreparation
   | UnitVerdictPreparation
   | UnitFreePreparation
@@ -199,11 +212,15 @@ export type StoredDescriptionReviewPreparation =
   | BaseEvidencePreparation;
 
 /**
- * A preparation a new review may still bind to: schema 7, or a schema-6, schema-5 or schema-4 packet answering the
- * property it was prepared under.
+ * A preparation a new review may still bind to: schema 8, or a schema-7, schema-6, schema-5 or schema-4 packet
+ * answering the property it was prepared under.
  */
 export type ReviewableDescriptionPreparation =
-  DescriptionReviewPreparation | PerCheckPreparation | UnitVerdictPreparation | UnitFreePreparation;
+  | DescriptionReviewPreparation
+  | OwnRepositoryPreparation
+  | PerCheckPreparation
+  | UnitVerdictPreparation
+  | UnitFreePreparation;
 
 /** What every receipt carries, whichever schema it was written under. */
 interface DescriptionReviewReceiptFields {
@@ -231,15 +248,60 @@ interface DeltaCarryingFields extends DescriptionReviewReceiptFields {
 }
 
 /**
- * A receipt written now: it names the threads its reviewer was told are history, carries the tree delta its reviewer
- * read, so carrying it over an immaterial change reads nothing but the receipt itself, and carries the existing
- * comments its reviewer read, so a later write whose only difference is a provider-resolved thread can be decided
- * from the receipt alone (`./descriptionReviewHistoryCarry.ts`).
+ * A receipt over a packet prepared before schema 8, still written for one: it names the threads its reviewer was told
+ * are history, carries the tree delta its reviewer read, so carrying it over an immaterial change reads nothing but
+ * the receipt itself, and carries the existing comments its reviewer read, so a later write whose only difference is a
+ * provider-resolved thread can be decided from the receipt alone (`./descriptionReviewHistoryCarry.ts`).
  */
 export interface SelfContainedReceipt extends DeltaCarryingFields {
   readonly schemaVersion: 5;
   /** The packet's existing comments, which hash to `manifest.existingCommentsSha256`; copied at record time. */
   readonly reviewedExistingComments: readonly ExistingPullRequestComment[];
+}
+
+/** One check's status on one unit. */
+export type UnitCheckStatus = "ok" | "broken";
+
+/** One unit as a receipt stores it: its effective checks, after any carry. */
+export interface ReviewedDescriptionUnit {
+  readonly id: string;
+  readonly text: string;
+  /** Checks 1 to n, in order. */
+  readonly checks: readonly UnitCheckStatus[];
+}
+
+/** One fresh verdict a carry overrode, kept so an over-carry is findable afterwards. */
+export interface CarriedDescriptionUnit {
+  readonly unitId: string;
+  /** The receipt whose effective ledger held the same text. */
+  readonly fromReceiptId: string;
+  /** The 1-based checks turned from broken to ok. */
+  readonly carriedChecks: readonly number[];
+  readonly freshChecks: readonly UnitCheckStatus[];
+  readonly freshReason: string;
+}
+
+/**
+ * A receipt written over a schema-8 packet: {@link SelfContainedReceipt}'s fields, plus the effective per-unit ledger,
+ * so a later review of the same evidence can carry an unchanged unit's verdict check by check
+ * (`./descriptionReviewUnitCarry.ts`). `verdict` is the effective one, after any carry; `freshVerdict` is what the
+ * reviewer itself said, and `carriedUnits` names every check a carry turned from broken to ok, with the reason it
+ * replaced.
+ */
+export interface UnitLedgerReceipt extends DeltaCarryingFields {
+  readonly schemaVersion: 6;
+  /** The packet's existing comments, which hash to `manifest.existingCommentsSha256`; copied at record time. */
+  readonly reviewedExistingComments: readonly ExistingPullRequestComment[];
+  /** The packet schema the review answered, which a later carry must share. */
+  readonly preparationSchemaVersion: 8;
+  /** sha256 of the packet's README.md at its head commit, which a later carry must share. */
+  readonly packetReadmeSha256: string;
+  /** The verdict the reviewer gave, before any carry. */
+  readonly freshVerdict: "CLEAN" | "BROKEN";
+  /** Every unit in the packet's units file, in order, with its effective checks. */
+  readonly reviewedUnitLedger: readonly ReviewedDescriptionUnit[];
+  /** Every fresh verdict a carry overrode; empty when nothing carried. */
+  readonly carriedUnits: readonly CarriedDescriptionUnit[];
 }
 
 /** A schema-4 receipt: schema 5 without the existing comments its reviewer read, so it never carries a history change. */
@@ -263,7 +325,7 @@ interface HistoryFreeReceipt extends DescriptionReviewReceiptFields {
 
 /** The record of one description review. Only a CLEAN one opens a write. */
 export type DescriptionReviewReceipt =
-  SelfContainedReceipt | CommentFreeReceipt | HistoryBoundReceipt | HistoryFreeReceipt;
+  UnitLedgerReceipt | SelfContainedReceipt | CommentFreeReceipt | HistoryBoundReceipt | HistoryFreeReceipt;
 
 /**
  * The written rules a description is judged against, as paths inside a tree: the reviewed head's for this source
@@ -392,164 +454,85 @@ const OWN_REPOSITORY_CHECK_3 =
   "as README.md names them, is expected where it refers to that repository or its owner, and the same string " +
   "naming another account still fails";
 
-/**
- * The one falsifiable claim a schema-7 description review attacks: the unit-free property with check 3 expecting the
- * pull request's own repository, then the per-check ledger.
- */
-export const OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY = `${UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY.split(UNQUALIFIED_CHECK_3).join(OWN_REPOSITORY_CHECK_3)}. ${PER_CHECK_LEDGER_RULE}`;
+/** The unit-free property with schema 7's check 3, which schemas 7 and 8 both build on. */
+const OWN_REPOSITORY_UNIT_FREE_PROPERTY =
+  UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY.split(UNQUALIFIED_CHECK_3).join(OWN_REPOSITORY_CHECK_3);
 
 /**
- * The orientation file a packet's HEAD commit adds: what the packet is, the five questions, and what BROKEN owes. It
- * rides the head with every other text file, so the diff a reviewer reads carries it.
+ * The claim a schema-7 description review answers: the unit-free property with check 3 expecting the pull request's own
+ * repository, then the per-check ledger. Kept by name and byte for byte so a schema-7 packet already prepared records
+ * against the property it was asked.
  */
-export const DESCRIPTION_REVIEW_PACKET_README = [
-  "# A pull-request description review",
-  "",
-  "The diff under review adds every text file in this packet, this one included. `description/` is the exact title",
-  "and body a write verb will send to GitHub, `comments.json`, the inline comments the same write posts on the pull",
-  "request (`[]` when it posts none), and `images.json`, which pairs every image the body shows with the one line",
-  "saying what it proves. The image bytes alone are not in the diff, because a diff cannot carry them: they sit at",
-  "the base commit in `images/`, named by their sha256, so open each one from this repository. What the",
-  "description answers to is in the diff beside it:",
-  "",
-  "- `change/diff.patch` and `change/delta.txt`: the change set the pull request makes, as a patch and as the",
-  "  exact tree delta its digest hashes. Binary files appear in the delta by blob id.",
-  "- `rules/`: the written rules for pull-request descriptions; the section on where they came from names their tree.",
-  "- `evidence/pull-request-comments.json`: every comment already on the pull request, conversation and inline",
-  "  (`[]` for a pull request not yet opened). A claim a live comment there refutes is a check 1 failure. An",
-  "  inline comment whose `threadResolved` is true sits in a resolved thread, and one whose `supersededByThisWrite`",
-  "  is true sits in the previous self-review round this same write resolves: both are history, kept so the",
-  "  conversation reads whole, and never a check 1 refutation of the description or its outgoing comments. A",
-  "  comment with both false is live, whoever wrote it.",
-  "- `evidence/01-fleet-finding.json`, present when the branch belongs to a problem the fleet found itself: that",
-  "  an agent session observed and registered the problem, and its exact `registeredOn` day. For that problem,",
-  "  this record is sufficient for `by: agent` with `on` equal to `registeredOn`. It supports no other day and",
-  "  nothing else about the run.",
-  "- `evidence/`: any other records the author cites for an act the description credits to the owner.",
-  "",
-  "The three badges and their hovers are DERIVED from typed fields, never written as prose. Read each derived phrase",
-  "by the meaning `rules/` gives it in `pr-badges.md`, and judge the field behind it, not the template's wording.",
-  "`Who ran it isn't recorded.` is the honest answer when nothing records who ran it, never an attribution failure.",
-  "Whether more proof should have been gathered is the landing grade's question, kept off the description: a proof",
-  "slot's reason is judged only on whether it is true of `change/` and `evidence/`.",
-  "",
-  "Answer all five over the whole description, its outgoing comments included. A single failure is BROKEN:",
-  "",
-  "1. Does each claim match the change set, the image it cites and the live existing comments? Check every image",
-  "   against its proves line.",
-  "2. Does any sentence credit an act to the owner with no record in `evidence/` behind it, or use I, me, my,",
-  "   we, our or us in prose outside code spans, quotes and links?",
-  "3. Does anything in the text or an image identify a person, an account, this machine or a secret?",
-  "4. Is anything a reader could disagree with hidden below the fold (inside a collapsed section)?",
-  "5. Does it break a written ruling in `rules/`?",
-  "",
-  `${DESCRIPTION_REVIEW_EVERY_VIOLATION}. Each pass is one rewrite for the author, so a violation left off the`,
-  "list costs a whole further pass to find.",
-  "",
-  "`description/units.txt` lists every unit the answer accounts for: the title, each non-blank body line by its",
-  "line number, each `comments.json` entry and each `images.json` entry, one `<unit id>`, a tab and its text as a",
-  `JSON string per line. ${PER_CHECK_LEDGER_RULE}.`,
-  "",
-  "This review is its own lane, separate from the pull request's two code-review passes, and it does not count",
-  "toward them. Stay inside this folder.",
-  "",
-].join("\n");
+export const OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY = `${OWN_REPOSITORY_UNIT_FREE_PROPERTY}. ${PER_CHECK_LEDGER_RULE}`;
+
+/** How schemas 4 to 7 count their checks, word for word in the property and in what BROKEN owes. */
+const FIVE_CHECKS = "all five checks";
+
+/** How schema 8 counts them. */
+const SIX_CHECKS = "all six checks";
+
+/** The one rules check as schemas 4 to 7 ask it, word for word inside {@link UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY}. */
+const ONE_RULES_CHECK = "and no ruling in rules/ is broken";
 
 /**
- * What the packet README adds when `github attach upload` is closed on the install preparing it.
- *
- * Why it exists: a reviewer reading `rules/attachments.md` alone ("never substitute a link for the image") told a seat to
- * attach a terminal-shot picture, and the seat uploaded one against the owner's standing line. With attach upload
- * closed a picture cannot be supplied, so asking for one is asking the author to break the owner's rule.
- *
- * @internal exported so a unit test can pin the wording
+ * The rules check as schema 8 asks it, split in two: a ruling a unit's own words break (check 5), and a ruling about a
+ * unit's place in the description or its relation to another unit (check 6), which README.md lists word for word.
  */
-export const ATTACH_UPLOAD_CLOSED_SECTION: readonly string[] = [
-  "## No picture can be attached from this install",
-  "",
-  "`github attach upload` is closed here until the owner's recorded ruling permits it, so no picture or recording can",
-  "reach this description. Proof that says its picture stays local is an honest reading and passes checks 1 and 5 on",
-  "that point. Never ask the author to attach, upload or embed a picture, and never name a capture verb as the fix:",
-  "that is asking them to break the owner's rule. Every other claim is still judged on the text and the change set.",
-  "",
-];
+const TWO_RULES_CHECKS =
+  "no ruling in rules/ is broken by a unit's own words; and no ruling in rules/ about a unit's place in the " +
+  "description or its relation to another unit is broken, README.md listing word for word which rulings those are";
 
 /**
- * The packet README for one packet: {@link DESCRIPTION_REVIEW_PACKET_README}, then
- * {@link pullRequestRepositorySection}, then {@link rulesProvenanceSection}, then {@link ATTACH_UPLOAD_CLOSED_SECTION}
- * when attach upload is not permitted. The closed section names no ruling, row or anchor: the reviewer needs the fact,
- * not the install's register. No section is in `rulesSha256`, and none needs a place there: all of them sit in the
- * packet's head commit, inside the diff a review is bound to.
+ * What a BROKEN schema-8 review owes: {@link DESCRIPTION_REVIEW_EVERY_VIOLATION} over six checks. Shared word for word
+ * by the property and the packet README.
  *
- * @param attachUploadPermitted whether `github attach upload` is permitted on the install preparing the packet
- * @param repository the pull request's `owner/name`, which the README names as expected under check 3
- * @param rulesOrigin the tree `rules/` was read from, which the README names
- * @returns the README's text
+ * @internal exported so a unit test can pin the wording both texts carry
  */
-export function descriptionReviewPacketReadme({
-  attachUploadPermitted,
-  repository,
-  rulesOrigin,
-}: {
-  attachUploadPermitted: boolean;
-  repository: string;
-  rulesOrigin: DescriptionRulesOrigin;
-}): string {
-  const closed = attachUploadPermitted ? [] : ATTACH_UPLOAD_CLOSED_SECTION;
-  return [
-    DESCRIPTION_REVIEW_PACKET_README,
-    ...pullRequestRepositorySection({ repository }),
-    ...rulesProvenanceSection({ rulesOrigin }),
-    ...closed,
-  ].join("\n");
-}
+export const SIX_CHECK_EVERY_VIOLATION = DESCRIPTION_REVIEW_EVERY_VIOLATION.split(FIVE_CHECKS).join(SIX_CHECKS);
 
 /**
- * The README section naming the repository the pull request is raised against, so a reviewer reads its address as
- * expected rather than as an account under check 3. The owner ruled that naming it in a description or its review
- * comments is expected, a fork naming its own repository included. Only that one address is covered: the repository
- * it was forked from and a head fork's are other accounts' and still fail. The owner or name is exempt only where it
- * refers to this repository or its owner, so for `acme/bob` a body line "Reviewed by @bob" names another account and
- * still fails.
+ * What the evidence field of a schema-8 review must be: {@link PER_CHECK_LEDGER_RULE} over six checks
+ * (`six-check-v3`), with where a ruling is filed looked up in README.md rather than judged. Shared word for word by the
+ * property and the packet README.
  *
- * Why it exists: check 3 asks whether anything identifies "a person, an account", and the README never said which
- * repository the pull request belongs to, so a reviewer had no way to tell that repository's owner from anyone else's.
- * The address is the manifest's, from `--repo`, never a constant, so the section names whichever repository the
- * packet is for. Every other person, account, machine or secret still fails.
+ * Why it exists: a review that does not converge failed units unchanged since an earlier pass that held them, every
+ * measured flip on the one rules check. That check mixed rulings on a unit's own words with rulings on its place or
+ * its neighbours, so no check could be carried past an edit to another line. Split, the first kind reads the unit
+ * alone and can carry (`./descriptionReviewUnitCarry.ts`); the second never carries past a changed unit.
  *
- * @param repository the pull request's `owner/name`, which `--repo` parsing holds to exactly one slash
- * @returns the section's lines, ending on a blank one
- * @internal exported so a unit test can pin the wording
+ * @internal exported so a unit test can pin the wording both texts carry
  */
-export function pullRequestRepositorySection({ repository }: { repository: string }): readonly string[] {
-  const [owner, name] = repository.split("/");
-  return [
-    "## The pull request's own repository",
-    "",
-    `This pull request is raised against \`${repository}\`. Naming \`${repository}\`, its owner \`${owner!}\` or its`,
-    `name \`${name!}\` in the title, body, comments or images is expected where it refers to this repository or its`,
-    `owner, and is never a check 3 failure. That holds when \`${repository}\` is itself a fork. The same string naming`,
-    "another account still fails check 3. No other repository is covered, the one it was forked from or a head fork",
-    "included. Every other person, account, machine or secret still fails check 3.",
-    "",
-  ];
-}
+export const SIX_CHECK_LEDGER_RULE =
+  "The evidence field is a ledger and nothing else: exactly one line for EVERY unit id in description/units.txt, " +
+  "in any order, each answering all six checks in order, as `<unit id> 1:ok 2:ok 3:ok 4:ok 5:ok 6:ok`. Write each " +
+  "check the unit breaks as `<n>:broken` and end that line with ` -- <why>`, as in " +
+  "`body:7 1:ok 2:ok 3:ok 4:ok 5:broken 6:ok -- two facts in one sentence`; a line whose checks are all ok carries " +
+  "no reason, and no other line is allowed. Ask each check of each unit on its own: `ok` claims that check was tried " +
+  "on that unit and held, so finding one violation is never a reason to wave the rest through. A ruling README.md " +
+  "lists for check 6 is broken under 6 and every other ruling in rules/ under 5, so where a ruling is filed is looked " +
+  "up, never judged. A unit breaks a check when it breaks it alone or with another unit; verdict BROKEN exactly when " +
+  "some check on some line is broken. An answer whose ledger misses, repeats or invents a unit, or misses, repeats or " +
+  "reorders a check, is INCOMPLETE, and is no verdict at all";
+
+/**
+ * The one falsifiable claim a schema-8 description review attacks: schema 7's property with the rules check split into
+ * checks 5 and 6, then the six-check ledger.
+ */
+export const SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY = `${OWN_REPOSITORY_UNIT_FREE_PROPERTY.split(FIVE_CHECKS)
+  .join(SIX_CHECKS)
+  .split(ONE_RULES_CHECK)
+  .join(TWO_RULES_CHECKS)}. ${SIX_CHECK_LEDGER_RULE}`;
+
+/**
+ * The checks of {@link SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY} judged on a unit's own words and the evidence its
+ * manifest binds, so an unchanged unit's verdict on them carries past an edit to another unit: check 2 (an act
+ * credited to the owner, first person), check 3 (an identifying detail) and check 5 (a ruling the unit's own words
+ * break). Check 1 reads claims against the change set, images and live comments, which another unit's edit can
+ * reframe; check 4 is the fold, a unit's place; check 6 is a unit's place or neighbours by definition. Those three
+ * carry only when no unit changed at all.
+ */
+export const SIX_CHECK_UNIT_LOCAL_CHECKS: readonly number[] = [2, 3, 5];
 
 /** Where a packet's `rules/` were read from: the reviewed head's commit, or the installed CLI's tree. */
 export type DescriptionRulesOrigin =
   { readonly kind: "head"; readonly headRef: string; readonly headSha: string } | { readonly kind: "installed" };
-
-/**
- * The README section naming the tree `rules/` was read from, so a reviewer can tell a rule the change set edits is
- * judged as edited. The ref is JSON-quoted because a valid ref can carry a backtick; no local path is named.
- *
- * @returns the section's lines, ending on a blank one
- * @internal exported so a unit test can pin the wording
- */
-export function rulesProvenanceSection({ rulesOrigin }: { rulesOrigin: DescriptionRulesOrigin }): readonly string[] {
-  const source =
-    rulesOrigin.kind === "head"
-      ? `the head under review, ref ${JSON.stringify(rulesOrigin.headRef)} at commit ${rulesOrigin.headSha}, so a rule the change set edits is judged as edited.`
-      : "the installed tree of the CLI that prepared this packet, because the repository under review does not carry them.";
-  return ["## Where `rules/` came from", "", `\`rules/\` was read from ${source}`, ""];
-}
