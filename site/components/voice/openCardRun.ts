@@ -27,7 +27,7 @@ import type { VoicePartialFailure } from "../../lib/voiceFailureToast";
 import { unreadAtEither, withRecordUnread } from "../../lib/voiceRecordQueue";
 import { TOOL_OUTPUT_MAX } from "../live/talkSession";
 import { type ReadBriefing, readCardBriefings } from "./cardBriefingRead";
-import { cardKeyOf, drawnCard, settledWhy } from "./drawnCard";
+import { cardKeyOf, type DrawnPlan, drawnCard, settledWhy } from "./drawnCard";
 import {
   linksForVoice,
   type Opening,
@@ -57,6 +57,13 @@ export interface VoiceCards {
   readonly unread: readonly UnreadSource[];
   /** The console's path and query, as its address bar holds them. */
   readonly fromPath: string;
+  /**
+   * The Queue rows the screen drew beside the record read — never a card tool's answer on their own: only `read_card`
+   * reads one, the card the owner has open, and only while {@link VoiceCards.recordRowsPartial} (`./drawnCard.ts`).
+   */
+  readonly screenRows: readonly QueueRow[];
+  /** Whether the record read missed a register a Queue row is built from (`../../lib/queueRowsPartial.ts`). */
+  readonly recordRowsPartial: boolean;
 }
 
 /** What `open_card` reaches. */
@@ -165,22 +172,25 @@ async function consoleOpening({ seams, path }: { seams: OpenCardSeams; path: str
  *
  * @param args the model's arguments
  * @param seams the rows the card resolves against, and the act lookup
- * @returns the card's plan, or the refusal as the call's answer
+ * @param screenRead whether the card the owner has open may be read off the screen (`./drawnCard.ts`): `read_card` only
+ * @returns the card's plan and where it was read from, or the refusal as the call's answer
  */
 async function resolvedCard({
   args,
   seams,
+  screenRead,
 }: {
   args: Record<string, unknown>;
   seams: Pick<OpenCardSeams, "actLookup" | "cards">;
-}): Promise<{ readonly plan: CardToolPlan } | { readonly refusal: OpenCardRan }> {
+  screenRead: boolean;
+}): Promise<DrawnPlan | { readonly refusal: OpenCardRan }> {
   const named = cardKeyOf({ key: args["key"] });
   if (!("key" in named)) {
     return named;
   }
   const { key } = named;
   const first = seams.cards();
-  const drawn = drawnCard({ cards: first, key });
+  const drawn = drawnCard({ cards: first, key, screenRead });
   if (!("plan" in drawn)) {
     return drawn;
   }
@@ -194,13 +204,16 @@ async function resolvedCard({
   // Queue call may have replaced the record while it waited.
   const later = seams.cards();
   const now = { ...later, unread: unreadAtEither({ after: later.unread, before: first.unread }) };
-  const after = drawnCard({ cards: now, key });
+  const after = drawnCard({ cards: now, key, screenRead });
   if (!("plan" in after) || lookupBranchOf({ plan: after.plan }) !== branch) {
     return after;
   }
-  // The same branch proves the act is still drawn: `lookupBranchOf` answers one only for an act.
+  // The same branch proves the act is still drawn: `lookupBranchOf` answers one only for an act, which the screen never resolves.
   const act = after.plan.act!;
-  return { plan: actToolPlan({ fromPath: now.fromPath, row: withLookedUpPull({ lookup, row: act }) }) };
+  return {
+    plan: actToolPlan({ fromPath: now.fromPath, row: withLookedUpPull({ lookup, row: act }) }),
+    readFrom: undefined,
+  };
 }
 
 /**
@@ -314,15 +327,17 @@ export async function runReadCard({
   args: Record<string, unknown>;
   seams: Pick<OpenCardSeams, "actLookup" | "cards" | "readBriefing">;
 }): Promise<OpenCardRan> {
-  const resolved = await resolvedCard({ args, seams });
+  const resolved = await resolvedCard({ args, screenRead: true, seams });
   if ("refusal" in resolved) {
     return resolved.refusal;
   }
-  const { plan } = resolved;
+  const { plan, readFrom } = resolved;
   const { card, key, links, page, removed } = plan;
   const files = links.briefingFiles;
   const read = await readCardBriefings({ files, readBriefing: seams.readBriefing, slugs: links.briefings });
-  const unbriefed = { card, links: linksForVoice({ links }), ...removedFields({ removed }) };
+  // Beside the card, before the briefings are fitted, so the sentence is never what a fit cuts.
+  const from = readFrom === undefined ? {} : { readFrom };
+  const unbriefed = { card, ...from, links: linksForVoice({ links }), ...removedFields({ removed }) };
   const { answer, failures, said } = briefed({ answer: unbriefed, plan, read });
   // Counted as a read: the card's own words are third-party text.
   const ran: OpenCardRan = {
@@ -353,7 +368,8 @@ export async function runOpenCard({
   args: Record<string, unknown>;
   seams: OpenCardSeams;
 }): Promise<OpenCardRan> {
-  const resolved = await resolvedCard({ args, seams });
+  // Never off the screen: opening moves the console and opens pages, which a row the record does not hold must not drive.
+  const resolved = await resolvedCard({ args, screenRead: false, seams });
   if ("refusal" in resolved) {
     return resolved.refusal;
   }

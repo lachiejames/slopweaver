@@ -232,7 +232,9 @@ describe("runTriageNext over a card that leaves before it opens", () => {
           focuses: [],
           fromPath: "/queue?context=slopweaver",
           recentlyLeft: [],
+          recordRowsPartial: false,
           rows: reads.n === 1 ? ROWS : [],
+          screenRows: [],
           unread: [],
         };
       },
@@ -256,7 +258,9 @@ describe("runTriageNext over a card that leaves before it opens", () => {
           focuses: [],
           fromPath: "/queue?context=slopweaver",
           recentlyLeft: first ? [] : [{ removed, row: ROWS[0] }],
+          recordRowsPartial: false,
           rows: first ? ROWS : [],
+          screenRows: [],
           unread: [],
         };
       },
@@ -293,7 +297,9 @@ describe("runTriageNext when a second triage_next moved past the card while it o
           focuses: [],
           fromPath: "/queue?context=slopweaver",
           recentlyLeft: [],
+          recordRowsPartial: false,
           rows: ROWS,
+          screenRows: [],
           unread: [],
         };
       },
@@ -325,7 +331,9 @@ describe("runTriageNext when a second triage_next moved past the card while it o
           focuses: [],
           fromPath: "/queue?context=slopweaver",
           recentlyLeft: [],
+          recordRowsPartial: false,
           rows: ROWS,
+          screenRows: [],
           unread: [],
         };
       },

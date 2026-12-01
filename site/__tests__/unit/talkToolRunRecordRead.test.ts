@@ -51,7 +51,9 @@ function logging({ log }: { log: string[] }): ToolSeams {
         focuses: [],
         fromPath: "/queue",
         recentlyLeft: [],
+        recordRowsPartial: false,
         rows: [card],
+        screenRows: [],
         unread: [],
       };
     },

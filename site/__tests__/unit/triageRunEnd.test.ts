@@ -242,7 +242,9 @@ describe("runTriageNext over a pass triage_end stopped", () => {
           focuses: [],
           fromPath: "/queue?context=slopweaver",
           recentlyLeft: [],
+          recordRowsPartial: false,
           rows: reads.n === 1 ? ROWS : [],
+          screenRows: [],
           unread: [],
         };
       },

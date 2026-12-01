@@ -434,8 +434,8 @@ export function unreadAtEither({
  * The list is added after the card was fitted, so it is held to the room the answer actually
  * leaves under `capBytes`, never more than `fitUnread`'s own budget, which the card's cap reserves. A card whose own
  * fields are near the cap leaves less than that reserve, and the list is shortened into what is left. An answer leaving no room even for the one entry folding every source is not carried; a short answer
- * saying so names the sources instead, rather than the page refusing the whole of it. A `unread` the answer already
- * carries is replaced, never counted as room taken.
+ * saying so names the sources instead, rather than the page refusing the whole of it, and keeps the answer's `readFrom`
+ * when it has one. A `unread` the answer already carries is replaced, never counted as room taken.
  *
  * @param answer what the card tool answered
  * @param unread the record sources the read before it could not read (`../components/voice/useOpenCardSeams.ts` `cards`)
@@ -463,7 +463,10 @@ export function withRecordUnread({
   if (answerBytes({ value: composed }) <= capBytes) {
     return composed;
   }
-  return { notCarried: NOT_CARRIED, unread: fitUnread({ unread }) };
+  // A card read off the screen says so even when the card itself is not carried (`../components/voice/drawnCard.ts`).
+  const { readFrom } = own;
+  const from = typeof readFrom === "string" ? { readFrom } : {};
+  return { notCarried: NOT_CARRIED, ...from, unread: fitUnread({ unread }) };
 }
 
 /** What stands in for an answer too near the cap to carry its unread sources beside it. */

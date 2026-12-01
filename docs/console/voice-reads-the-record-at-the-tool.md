@@ -69,6 +69,19 @@ reading, so time lost before the timer was armed never stretches the wait. The r
 (`screenBy`). A screen ask still out at the deadline is unreached, so the console stays where it was and the answer
 says so, never a late move after the voice has talked over the call.
 
+**`read_card` alone reads the card the owner has open off the screen when the record missed its rows.** A card the
+owner has open and asks about is read whole, even when every source of the record timed out and the record holds no
+rows while the screen draws the card. Three conditions must all hold
+(`drawnCard`, `site/components/voice/drawnCard.ts`). The first is that the record read missed a register a Queue row
+is built from (`queueRowsPartial`, `site/lib/queueRowsPartial.ts`). Deferrals, currency, workstreams and acts do not
+count, since they stamp, order or sit beside a row and never decide whether one exists. The second is that the
+console's address is on the Queue with exactly one card open (`openQueueKeyOf`). The third is that the key asked for
+and that open card resolve to the same row on screen. The answer then carries `readFrom`, saying the card was read
+as the screen draws it because the fresh read missed a source, and its `unread` list names which. A card too near the
+page's cap to carry beside that list keeps `readFrom` beside the sources named in its place (`withRecordUnread`). A
+record that holds the card answers from the record, with no `readFrom`. `open_card` never reads a row only the screen
+holds, so the console is never moved on one.
+
 ## The residue
 
 The 15 verbs are read across four concurrent processes, one after another within a batch, not at one instant, so two

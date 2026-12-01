@@ -96,7 +96,9 @@ function fakes({
           focuses: [],
           fromPath: "/queue",
           recentlyLeft: [],
+          recordRowsPartial: false,
           rows: [],
+          screenRows: [],
           unread: [],
         }),
         triage: {
