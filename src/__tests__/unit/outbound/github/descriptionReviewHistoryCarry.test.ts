@@ -13,7 +13,7 @@ import {
 } from "../../../../outbound/github/descriptionReviewHistoryCarry.js";
 import type {
   CommentFreeReceipt,
-  DescriptionReviewManifest,
+  DescriptionWriteManifest,
   ExistingPullRequestComment,
   SelfContainedReceipt,
 } from "../../../../outbound/github/descriptionReviewTypes.js";
@@ -68,7 +68,7 @@ function manifestOf({
 }: {
   existingComments: readonly ExistingPullRequestComment[];
   changeDigest?: string;
-}): DescriptionReviewManifest {
+}): DescriptionWriteManifest {
   return buildDescriptionManifest({
     baseBranch: "main",
     body: "A body.",

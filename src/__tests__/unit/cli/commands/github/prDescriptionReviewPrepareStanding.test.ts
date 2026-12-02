@@ -13,7 +13,10 @@ import type { TreeDeltaEntry } from "../../../../../outbound/github/descriptionC
 import type { DescriptionManifestReading } from "../../../../../outbound/github/descriptionReviewGate.js";
 import { receiptsDirectory } from "../../../../../outbound/github/descriptionReviewStore.js";
 
+/** The digest of the evidence-bound manifest a packet would bind. */
 const MANIFEST_SHA = "m".repeat(64);
+/** The digest of what a write would send, its evidence aside: never the digest a packet's receipt is stored under. */
+const WRITE_MANIFEST_SHA = "w".repeat(64);
 const homes: string[] = [];
 
 afterEach(() => {
@@ -22,13 +25,13 @@ afterEach(() => {
   }
 });
 
-/** A fresh fixture home; with `badReceipt`, one receipt file for {@link MANIFEST_SHA} that is not JSON. */
-function fixtureHome({ badReceipt }: { badReceipt: boolean }): string {
+/** A fresh fixture home; with `badReceiptAt`, one receipt file under that digest that is not JSON. */
+function fixtureHome({ badReceiptAt }: { badReceiptAt: string | undefined }): string {
   const home = mkdtempSync(join(tmpdir(), "prep-standing-"));
   homes.push(home);
-  if (badReceipt) {
+  if (badReceiptAt !== undefined) {
     mkdirSync(receiptsDirectory({ home }), { recursive: true });
-    writeFileSync(join(receiptsDirectory({ home }), `${MANIFEST_SHA}.json`), "not json");
+    writeFileSync(join(receiptsDirectory({ home }), `${badReceiptAt}.json`), "not json");
   }
   return home;
 }
@@ -57,19 +60,20 @@ function reading({ paths }: { paths: readonly string[] }): DescriptionManifestRe
       schemaVersion: 2,
       titleSha256: "t".repeat(64),
     },
-    manifestSha256: MANIFEST_SHA,
     patch: { evidence: { binaryPaths: [], patchIdentitySha256: "p".repeat(64) }, text: "" },
     rules: [],
     rulesOrigin: { kind: "installed" },
+    writeManifestSha256: WRITE_MANIFEST_SHA,
   };
 }
 
 describe("refusalBeforePacket", () => {
   it("refuses a new pull request's code change with no walkthrough before it reads the receipt", () => {
-    const home = fixtureHome({ badReceipt: true });
+    const home = fixtureHome({ badReceiptAt: MANIFEST_SHA });
     const refusal = refusalBeforePacket({
       comments: [],
       home,
+      manifestSha256: MANIFEST_SHA,
       reading: reading({ paths: ["src/count.ts"] }),
       standing: { kind: "new" },
     })!;
@@ -77,21 +81,35 @@ describe("refusalBeforePacket", () => {
   });
 
   it("reads the receipt once the walkthrough passes, so an unreadable one refuses", () => {
-    const home = fixtureHome({ badReceipt: true });
+    const home = fixtureHome({ badReceiptAt: MANIFEST_SHA });
     const refusal = refusalBeforePacket({
       comments: [],
       home,
+      manifestSha256: MANIFEST_SHA,
       reading: reading({ paths: ["docs/guide.md"] }),
       standing: { kind: "new" },
     })!;
     expect(refusal.code).toBe("RECEIPT_UNREADABLE");
   });
 
-  it("lets a documentation-only change with no receipt build its packet", () => {
-    const home = fixtureHome({ badReceipt: false });
+  it("reads the receipt under the evidence-bound digest, never the write's, so changed evidence is a new packet", () => {
+    const home = fixtureHome({ badReceiptAt: WRITE_MANIFEST_SHA });
     const refusal = refusalBeforePacket({
       comments: [],
       home,
+      manifestSha256: MANIFEST_SHA,
+      reading: reading({ paths: ["docs/guide.md"] }),
+      standing: { kind: "new" },
+    });
+    expect(refusal).toBe(undefined);
+  });
+
+  it("lets a documentation-only change with no receipt build its packet", () => {
+    const home = fixtureHome({ badReceiptAt: undefined });
+    const refusal = refusalBeforePacket({
+      comments: [],
+      home,
+      manifestSha256: MANIFEST_SHA,
       reading: reading({ paths: ["docs/guide.md"] }),
       standing: { kind: "new" },
     });

@@ -165,6 +165,10 @@ export const DEV_TOOLING_SEAMS = {
   // a rules tree, a home, the body and comments files, all removed by the `cleanUp` the caller's `afterEach` runs.
   // Test support, the class of `builtCheckoutFixture.ts` — it moved here when `prDescriptionReviewRun.test.ts` split.
   "src/__tests__/subprocess/cli/commands/github/prDescriptionReviewWorld.ts": "dev-tooling",
+  // The description-review run tests' legacy-receipt fixture: rewrites the one receipt and preparation a case just
+  // stored under its throwaway `mkdtempSync` home as main wrote them before evidence was bound, nothing else. Test
+  // support, the class of `prDescriptionReviewWorld.ts` above — it moved here so the run test file stays under its cap.
+  "src/__tests__/subprocess/cli/commands/github/prDescriptionReviewLegacy.ts": "dev-tooling",
   // The `profile words` verb-body tests' shared harness: `useWordsHomes()` mints one throwaway `mkdtempSync` state
   // home and one Claude home per case in a `beforeEach`, writes only a fixture chain link, pin record, empty chair
   // transcript and staged console turns beneath them, and removes both in the `afterEach` it registers. Test

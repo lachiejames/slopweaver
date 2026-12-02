@@ -69,8 +69,8 @@ describe("the write check over a store holding a retired receipt", () => {
   it("still carries when the retired file sits under the digest of the packet the write sends", async () => {
     await reviewThenTrimGuide();
     const described = world.described();
-    const { manifestSha256 } = unwrap(descriptionManifestFor({ description: described }));
-    const path = storedFile({ digest: manifestSha256, text: RETIRED });
+    const { writeManifestSha256 } = unwrap(descriptionManifestFor({ description: described }));
+    const path = storedFile({ digest: writeManifestSha256, text: RETIRED });
     const carried = unwrap(requireCleanDescriptionReview({ description: described, home: world.home }));
     expect([carried.kind, carried.receipt.reviewId]).toStrictEqual(["carried", "pass-1"]);
     expect(carried).toMatchObject({ skippedReceipts: [skippedLine({ path })] });
@@ -78,19 +78,18 @@ describe("the write check over a store holding a retired receipt", () => {
 
   it("reads a store holding only a retired receipt as no review, naming the file once", () => {
     const described = world.described();
-    const { manifestSha256 } = unwrap(descriptionManifestFor({ description: described }));
-    const path = storedFile({ digest: manifestSha256, text: RETIRED });
+    const { writeManifestSha256 } = unwrap(descriptionManifestFor({ description: described }));
+    const path = storedFile({ digest: writeManifestSha256, text: RETIRED });
     const failure = unwrapErr(requireCleanDescriptionReview({ description: described, home: world.home }));
     expect(failure).toMatchObject({ code: "REVIEW_MISSING", skippedReceipts: [skippedLine({ path })] });
   });
 
-  it("carries nothing beside a receipt file that does not parse, and names it in the refusal", async () => {
+  it("refuses the write beside a receipt file that does not parse, and names it in the refusal", async () => {
     await reviewThenTrimGuide();
     const path = storedFile({ digest: "7".repeat(64), text: "{" });
     const failure = unwrapErr(requireCleanDescriptionReview({ description: world.described(), home: world.home }));
-    expect(failure.code).toBe("REVIEW_MISSING");
-    expect(failure.message).toContain(
-      `a stored description review does not read, so none is carried (description review receipt ${path}: `,
-    );
+    expect(failure.code).toBe("RECEIPT_UNREADABLE");
+    expect(failure.message).toContain(`description review receipt ${path}: `);
+    expect(failure.message).toContain("until it reads or is moved out of the receipts directory");
   });
 });

@@ -40,10 +40,10 @@ const MANIFEST: DescriptionReviewManifest = {
 const READING: DescriptionManifestReading = {
   change: { changeDigest: MANIFEST.changeDigest, entries: [], headSha: HEAD, mergeBaseSha: MERGE_BASE },
   manifest: MANIFEST,
-  manifestSha256: "m".repeat(64),
   patch: { evidence: { binaryPaths: [], patchIdentitySha256: "p".repeat(64) }, text: "" },
   rules: [],
   rulesOrigin: { kind: "installed" },
+  writeManifestSha256: "m".repeat(64),
 };
 
 /** A receipt over a manifest, CLEAN unless named. */
@@ -219,7 +219,7 @@ describe("renderDescriptionReviewStatusText", () => {
       coverage: {
         differences: ["the body changed"],
         kind: "missing",
-        manifestSha256: READING.manifestSha256,
+        manifestSha256: READING.writeManifestSha256,
         nearest: undefined,
         skippedReceipts: ["skipped /home/receipts/old.json: retired"],
       },

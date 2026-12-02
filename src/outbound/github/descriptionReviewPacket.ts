@@ -24,7 +24,7 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { errorMessage } from "#lib/errorMessage.js";
 import { err, ok, type Result } from "#lib/result.js";
@@ -40,6 +40,12 @@ import {
   existingCommentsEvidenceText,
 } from "./descriptionReviewCommentText.js";
 import { type DescriptionReviewError, DescriptionReviewErrors } from "./descriptionReviewErrors.js";
+import {
+  type CitedEvidence,
+  evidenceSha256Of,
+  numberedPacketName,
+  packetEvidencePaths,
+} from "./descriptionReviewEvidenceDigest.js";
 import { historicalReviewThreadIds } from "./descriptionReviewHistory.js";
 import { descriptionReviewPacketReadme } from "./descriptionReviewPacketReadme.js";
 import {
@@ -58,9 +64,9 @@ import {
 import {
   type DescriptionImage,
   type DescriptionReviewComment,
-  type DescriptionReviewManifest,
   type DescriptionReviewPreparation,
   type DescriptionRulesOrigin,
+  type EvidenceBoundManifest,
   type ExistingPullRequestComment,
 } from "./descriptionReviewTypes.js";
 import {
@@ -98,14 +104,12 @@ export interface PacketImage {
 }
 
 /** One evidence file, named for the reviewer. */
-export interface PacketEvidence {
-  readonly name: string;
-  readonly contents: string;
-}
+export type PacketEvidence = CitedEvidence;
 
 /** Everything one packet commits. */
 export interface PacketContents {
-  readonly manifest: DescriptionReviewManifest;
+  /** The manifest the packet is bound to, its `evidenceSha256` naming exactly {@link PacketContents.evidence}. */
+  readonly manifest: EvidenceBoundManifest;
   readonly title: string;
   readonly body: string;
   /** The inline comments the same write posts, exactly as GitHub receives them. */
@@ -120,11 +124,6 @@ export interface PacketContents {
   readonly evidence: readonly PacketEvidence[];
   /** Whether `github attach upload` is permitted on this install; when not, the README says no picture can come. */
   readonly attachUploadPermitted: boolean;
-}
-
-/** A packet file name with anything path-like flattened and a two-digit order prefix. */
-function numberedName({ index, name }: { index: number; name: string }): string {
-  return `${String(index + 1).padStart(2, "0")}-${basename(name).replace(/[^A-Za-z0-9._-]/g, "-")}`;
 }
 
 /** The packet path an image's bytes are committed under. */
@@ -145,11 +144,12 @@ function checkImages({ images }: { images: readonly PacketImage[] }): Result<tru
   return ok(true);
 }
 
-/** Refuse contents whose title, body, comments or images are not the ones its manifest names. */
+/** Refuse contents whose title, body, comments, images or evidence are not the ones its manifest names. */
 function checkManifest({ contents }: { contents: PacketContents }): Result<true, DescriptionReviewError> {
   const { manifest } = contents;
   const images = canonicalImages({ images: contents.images.map((one) => one.image) });
   const agrees =
+    manifest.evidenceSha256 === evidenceSha256Of({ evidence: contents.evidence }) &&
     manifest.titleSha256 === textSha256({ text: contents.title }) &&
     manifest.bodySha256 === textSha256({ text: contents.body }) &&
     manifest.commentsSha256 === textSha256({ text: descriptionCommentsText({ comments: contents.comments }) }) &&
@@ -159,7 +159,8 @@ function checkManifest({ contents }: { contents: PacketContents }): Result<true,
   if (!agrees) {
     return err(
       DescriptionReviewErrors.preparationFailed({
-        detail: "the manifest does not name this title, body, comment set and image set; build it from the same values",
+        detail:
+          "the manifest does not name this title, body, comment set, image set and evidence; build it from the same values",
       }),
     );
   }
@@ -191,17 +192,15 @@ function headTextFiles({ contents }: { contents: PacketContents }): readonly Pac
     { contents: readme, path: PACKET_README_PATH },
     ...contents.rules.map((rule, index) => ({
       contents: rule.contents,
-      path: `rules/${numberedName({ index, name: rule.path })}`,
+      path: `rules/${numberedPacketName({ index, name: rule.path })}`,
     })),
     { contents: contents.change.patch, path: PACKET_DIFF_PATH },
     {
       contents: [`changeDigest ${contents.manifest.changeDigest}`, ...contents.change.deltaLines, ""].join("\n"),
       path: PACKET_DELTA_PATH,
     },
-    ...contents.evidence.map((one, index) => ({
-      contents: one.contents,
-      path: `evidence/${numberedName({ index, name: one.name })}`,
-    })),
+    // The same paths the manifest's evidence digest was taken over, from the one helper both read.
+    ...packetEvidencePaths({ evidence: contents.evidence }),
     {
       contents: existingCommentsEvidenceText({ comments: contents.existingComments }),
       path: PACKET_EXISTING_COMMENTS_PATH,

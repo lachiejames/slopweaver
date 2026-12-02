@@ -1,21 +1,16 @@
 /*
  * The description review's pure half: what one review is bound to, whether a cited review judged this packet,
- * and whether a write may go out on the receipt the store holds. Whether its reviewer was fresh is
- * `./descriptionReviewFreshness.test.ts`.
+ * and the receipt it writes. Whether its reviewer was fresh is `./descriptionReviewFreshness.test.ts`; which receipt
+ * opens a write is `./descriptionReviewWriteMatch.test.ts`.
+ *
+ * deleted-with-code: decideDescriptionWrite
  */
 import { describe, expect, it } from "vitest";
 
 import { unwrap, unwrapErr } from "../../../../lib/result.js";
-import {
-  changeDigestOf,
-  isTreeDeltaEntry,
-  parseTreeDelta,
-  type TreeDeltaEntry,
-} from "../../../../outbound/github/descriptionChangeDigest.js";
+import { isTreeDeltaEntry, parseTreeDelta } from "../../../../outbound/github/descriptionChangeDigest.js";
 import {
   bindDescriptionReview,
-  buildDescriptionManifest,
-  decideDescriptionWrite,
   descriptionReceiptOf,
   manifestDifferences,
   manifestSha256Of,
@@ -27,107 +22,21 @@ import { isDescriptionReviewReceipt } from "../../../../outbound/github/descript
 import {
   DESCRIPTION_REVIEW_PROPERTY,
   DESCRIPTION_REVIEW_PROPERTY_ID,
-  type DescriptionImage,
-  type DescriptionReviewComment,
-  type DescriptionReviewManifest,
-  type DescriptionReviewPreparation,
   type ExistingPullRequestComment,
   OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
-  type SelfContainedReceipt,
   SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
   UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,
 } from "../../../../outbound/github/descriptionReviewTypes.js";
-import type { PageReviewCandidate } from "../../../../pages/review.js";
-
-const IMAGE_A: DescriptionImage = {
-  proves: "The connect page loads after consent.",
-  receiptId: "upload-a",
-  sha256: "a".repeat(64),
-  url: "https://github.com/user-attachments/assets/a",
-};
-const IMAGE_B: DescriptionImage = {
-  proves: "The error no longer appears.",
-  receiptId: "upload-b",
-  sha256: "b".repeat(64),
-  url: "https://github.com/user-attachments/assets/b",
-};
-
-/** The tree delta the fixture packet committed, which its manifest's change digest is the digest of. */
-const DELTA: readonly TreeDeltaEntry[] = [
-  {
-    newBlob: "e".repeat(40),
-    newMode: "100644",
-    oldBlob: "f".repeat(40),
-    oldMode: "100644",
-    path: "src/outlook/connect.ts",
-    status: "M",
-  },
-];
-
-/** A manifest over fixed values, with any input overridden. */
-function manifest(
-  over: Partial<{
-    title: string;
-    body: string;
-    changeDigest: string;
-    rulesSha256: string;
-    images: DescriptionImage[];
-    comments: DescriptionReviewComment[];
-    existingComments: ExistingPullRequestComment[];
-  }> = {},
-): DescriptionReviewManifest {
-  return buildDescriptionManifest({
-    baseBranch: "main",
-    body: "Outlook connect failed after consent for a personal account.",
-    changeDigest: changeDigestOf({ entries: DELTA }),
-    comments: [],
-    existingComments: [],
-    images: [IMAGE_A, IMAGE_B],
-    repository: "acme/widgets",
-    rulesSha256: "r".repeat(64),
-    title: "fix(outlook): keep the session after consent",
-    ...over,
-  });
-}
-
-const PREPARED_BY = { host: "claude-code" as const, id: "a0000006-0000-4000-8000-000000000007" };
-const OTHER_SESSION = { host: "claude-code" as const, id: "a0000008-0000-4000-8000-000000000009" };
-
-/** The preparation a packet over {@link manifest} would have written. */
-function preparation(over: Partial<DescriptionReviewPreparation> = {}): DescriptionReviewPreparation {
-  const built = manifest();
-  return {
-    baseSha: "1".repeat(40),
-    createdAtIso: "2026-11-17T01:00:00.000Z",
-    headSha: "2".repeat(40),
-    historicalReviewThreadIds: [],
-    manifest: built,
-    manifestSha256: manifestSha256Of({ manifest: built }),
-    preparationId: "prep-1",
-    preparedBy: PREPARED_BY,
-    schemaVersion: 8,
-    ...over,
-  };
-}
-
-/** A review candidate over the fixture packet. */
-function candidate(over: Partial<PageReviewCandidate> = {}): PageReviewCandidate {
-  return {
-    baseSha: "1".repeat(40),
-    completedAtIso: "2026-11-17T01:05:00.000Z",
-    diffSha256: "d".repeat(64),
-    evidence: "title ok",
-    headSha: "2".repeat(40),
-    id: "pass-1",
-    pass: "r1",
-    property: { id: DESCRIPTION_REVIEW_PROPERTY_ID, statement: SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY },
-    repoRoot: "/h/pr-description-reviews/preparations/prep-1/repo",
-    reviewer: "codex",
-    summary: "Every claim matches the change set.",
-    verdict: "CLEAN",
-    ...over,
-  };
-}
+import {
+  candidate,
+  DELTA,
+  IMAGE_A,
+  IMAGE_B,
+  manifest,
+  OTHER_SESSION,
+  preparation,
+  receipt,
+} from "../../../descriptionReviewReceiptFixture.js";
 
 const FACTS = {
   bodySha256: manifest().bodySha256,
@@ -135,29 +44,6 @@ const FACTS = {
   diffSha256: "d".repeat(64),
   titleSha256: manifest().titleSha256,
 };
-
-/** A receipt over a manifest, recorded at an instant. */
-function receipt({
-  of,
-  verdict = "CLEAN",
-  recordedAtIso = "2026-11-17T01:06:00.000Z",
-  receiptId = "receipt-1",
-}: {
-  of: DescriptionReviewManifest;
-  verdict?: "CLEAN" | "BROKEN";
-  recordedAtIso?: string;
-  receiptId?: string;
-}): SelfContainedReceipt {
-  return descriptionReceiptOf({
-    candidate: candidate({ summary: verdict === "CLEAN" ? "all five hold" : "the body says we fixed it", verdict }),
-    preparation: preparation({ manifest: of, manifestSha256: manifestSha256Of({ manifest: of }) }),
-    receiptId,
-    recordedAtIso,
-    recordedBy: OTHER_SESSION,
-    reviewedExistingComments: [],
-    reviewedTreeDelta: DELTA,
-  });
-}
 
 describe("buildDescriptionManifest", () => {
   it("binds the exact title and body bytes by digest", () => {
@@ -442,41 +328,6 @@ describe("bindDescriptionReview", () => {
     const facts = { ...FACTS, bodySha256: "8".repeat(64) };
     const failure = unwrapErr(bindDescriptionReview({ candidate: candidate(), facts, preparation: preparation() }));
     expect(failure.message).toContain("is not the description that was prepared");
-  });
-});
-
-describe("decideDescriptionWrite", () => {
-  it("opens the write on a CLEAN receipt for these exact bytes", () => {
-    const want = manifest();
-    const opened = unwrap(decideDescriptionWrite({ receipt: receipt({ of: want }), receipts: [], want }));
-    expect(opened.verdict).toBe("CLEAN");
-  });
-
-  it("refuses on a BROKEN receipt, naming the reviewer's summary and the absent hatch", () => {
-    const want = manifest();
-    const failure = unwrapErr(
-      decideDescriptionWrite({ receipt: receipt({ of: want, verdict: "BROKEN" }), receipts: [], want }),
-    );
-    expect(failure.code).toBe("REVIEW_BROKEN");
-    expect(failure.message).toContain("the body says we fixed it");
-    expect(failure.message).toContain("There is no escape hatch");
-  });
-
-  it("refuses with no receipt, saying what moved since the last review of this description", () => {
-    const reviewed = manifest();
-    const want = manifest({ changeDigest: "e".repeat(64) });
-    const failure = unwrapErr(
-      decideDescriptionWrite({ receipt: undefined, receipts: [receipt({ of: reviewed })], want }),
-    );
-    expect(failure.code).toBe("REVIEW_MISSING");
-    expect(failure.message).toContain("the change set's content changed");
-    expect(failure.message).toContain("slopweaver github pr review-prepare");
-  });
-
-  it("refuses with no receipt and no history, naming no differences", () => {
-    const failure = unwrapErr(decideDescriptionWrite({ receipt: undefined, receipts: [], want: manifest() }));
-    expect(failure.code).toBe("REVIEW_MISSING");
-    expect(failure.message).toContain("written rules and change set this write sends). Run");
   });
 });
 

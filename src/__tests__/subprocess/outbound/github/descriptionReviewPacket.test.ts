@@ -13,8 +13,10 @@ import { gitCommitDiffCommand } from "../../../../codex/diff.js";
 import { runGitChecked } from "../../../../codex/gitRun.js";
 import { unwrap, unwrapErr } from "../../../../lib/result.js";
 import { buildDescriptionManifest, rulesSha256Of } from "../../../../outbound/github/descriptionReview.js";
+import { evidenceBoundManifest } from "../../../../outbound/github/descriptionReviewEvidenceDigest.js";
 import {
   type PacketContents,
+  type PacketEvidence,
   type PacketImage,
   prepareDescriptionPacket,
 } from "../../../../outbound/github/descriptionReviewPacket.js";
@@ -46,13 +48,15 @@ const IMAGE: PacketImage = {
   },
 };
 
-/** Packet contents whose manifest is built from the same title, body and images. */
+/** Packet contents whose manifest is built from the same title, body, images and cited evidence. */
 function contentsWith({
   images,
   comments = [],
+  evidence = [{ contents: "The owner asked for this.\n", name: "owner-words.md" }],
 }: {
   images: readonly PacketImage[];
   comments?: readonly DescriptionReviewComment[];
+  evidence?: readonly PacketEvidence[];
 }): PacketContents {
   const title = "fix(widgets): count every widget once";
   const body = "Counts each widget once.\n";
@@ -61,19 +65,22 @@ function contentsWith({
     body,
     comments,
     change: { deltaLines: ["M 100644 100644 src/count.ts"], patch: "diff --git a/src/count.ts b/src/count.ts\n" },
-    evidence: [{ contents: "The owner asked for this.\n", name: "owner-words.md" }],
+    evidence,
     existingComments: [],
     images,
-    manifest: buildDescriptionManifest({
-      baseBranch: "main",
-      body,
-      changeDigest: "c".repeat(64),
-      comments,
-      existingComments: [],
-      images: images.map((one) => one.image),
-      repository: "acme/widgets",
-      rulesSha256: rulesSha256Of({ files: RULES }),
-      title,
+    manifest: evidenceBoundManifest({
+      evidence,
+      writeManifest: buildDescriptionManifest({
+        baseBranch: "main",
+        body,
+        changeDigest: "c".repeat(64),
+        comments,
+        existingComments: [],
+        images: images.map((one) => one.image),
+        repository: "acme/widgets",
+        rulesSha256: rulesSha256Of({ files: RULES }),
+        title,
+      }),
     }),
     rules: RULES,
     rulesOrigin: { kind: "installed" },
@@ -163,16 +170,19 @@ describe("prepareDescriptionPacket", () => {
     const contents: PacketContents = {
       ...base,
       existingComments: [{ ...open, threadResolved: true }],
-      manifest: buildDescriptionManifest({
-        baseBranch: "main",
-        body: base.body,
-        changeDigest: "c".repeat(64),
-        comments: [],
-        existingComments: [open],
-        images: [],
-        repository: "acme/widgets",
-        rulesSha256: rulesSha256Of({ files: RULES }),
-        title: base.title,
+      manifest: evidenceBoundManifest({
+        evidence: base.evidence,
+        writeManifest: buildDescriptionManifest({
+          baseBranch: "main",
+          body: base.body,
+          changeDigest: "c".repeat(64),
+          comments: [],
+          existingComments: [open],
+          images: [],
+          repository: "acme/widgets",
+          rulesSha256: rulesSha256Of({ files: RULES }),
+          title: base.title,
+        }),
       }),
     };
     const { preparation, repoRoot } = unwrap(prepare({ contents, preparationId: "p-history" }));
@@ -253,10 +263,7 @@ describe("prepareDescriptionPacket", () => {
   });
 
   it("refuses a text file holding a NUL byte, and writes nothing", () => {
-    const contents = {
-      ...contentsWith({ images: [] }),
-      evidence: [{ contents: "a\0b\n", name: "owner-words.md" }],
-    };
+    const contents = contentsWith({ evidence: [{ contents: "a\0b\n", name: "owner-words.md" }], images: [] });
     const failure = unwrapErr(prepare({ contents, preparationId: "p-nul" }));
     expect(failure.code).toBe("FILE_NOT_TEXT");
     expect(failure.message).toBe(
@@ -320,7 +327,19 @@ describe("prepareDescriptionPacket", () => {
     const contents = { ...contentsWith({ images: [] }), body: "Another body.\n" };
     const failure = unwrapErr(prepare({ contents, preparationId: "p1" }));
     expect(failure.code).toBe("PREPARATION_FAILED");
-    expect(failure.message).toContain("the manifest does not name this title, body, comment set and image set");
+    expect(failure.message).toContain(
+      "the manifest does not name this title, body, comment set, image set and evidence",
+    );
+  });
+
+  it("refuses contents whose cited evidence is not the evidence its manifest names", () => {
+    const contents = {
+      ...contentsWith({ images: [] }),
+      evidence: [{ contents: "The owner asked for something else.\n", name: "owner-words.md" }],
+    };
+    const failure = unwrapErr(prepare({ contents, preparationId: "p1" }));
+    expect(failure.code).toBe("PREPARATION_FAILED");
+    expect(existsSync(preparationsDirectory({ home }))).toBe(false);
   });
 
   it("refuses contents whose comments are not the ones its manifest names", () => {

@@ -5,8 +5,9 @@
  * ## What one review is bound to
  *
  * A {@link DescriptionReviewManifest} names everything a published description depends on: the exact title and
- * body bytes, every image with the line it proves, the written rules it was judged against, and the change set it
- * describes. The change set is bound by `changeDigest` (`./descriptionChangeDigest.ts`), never by a head commit, so
+ * body bytes, every image with the line it proves, the written rules it was judged against, the change set it
+ * describes, and from manifest schema 3 every evidence file the author cited. A write verb never sees that evidence,
+ * so it builds the evidence-free {@link DescriptionWriteManifest} and the NEWEST receipt matching it decides. The change set is bound by `changeDigest` (`./descriptionChangeDigest.ts`), never by a head commit, so
  * a rebase that leaves every changed file's content alone keeps the review, while a content change needs a new one
  * unless the description is byte-identical and the change is one `./descriptionReviewMateriality.ts` carries, or the
  * same edit over a moved base (`./descriptionPatchEvidence.ts`). The manifest's own digest is the key a receipt is stored under, which is what makes "one pass per distinct
@@ -86,9 +87,8 @@ export interface ExistingReviewComment {
 /** Any comment already on the pull request that the description answers to. */
 export type ExistingPullRequestComment = ExistingIssueComment | ExistingReviewComment;
 
-/** Everything one description review is bound to. Its digest keys the receipt. */
-export interface DescriptionReviewManifest {
-  readonly schemaVersion: 2;
+/** What every manifest binds, whichever schema: the description a write sends and what it is judged against. */
+interface DescriptionManifestFields {
   /** `owner/name`. */
   readonly repository: string;
   /** The branch the pull request merges into. */
@@ -108,6 +108,30 @@ export interface DescriptionReviewManifest {
   /** Every image, in canonical order (url, then sha256). */
   readonly images: readonly DescriptionImage[];
 }
+
+/**
+ * The manifest of what a write SENDS, with no cited evidence: the one a write verb can build, because the evidence
+ * files are inputs to `review-prepare` alone. Two roles, one shape: the projection a write matches receipts by
+ * (`./descriptionReviewWriteMatch.ts`), and the manifest a packet prepared before evidence was bound
+ * stored, whose receipt still opens the write it covers.
+ */
+export interface DescriptionWriteManifest extends DescriptionManifestFields {
+  readonly schemaVersion: 2;
+}
+
+/**
+ * Everything one review is bound to: what the write sends, plus every evidence file the packet committed under
+ * `evidence/` for the author (`evidenceSha256`). Its digest keys the receipt, so a packet whose only change is its
+ * evidence is a new packet, and a unit carry reads a source only over the same evidence.
+ */
+export interface EvidenceBoundManifest extends DescriptionManifestFields {
+  readonly schemaVersion: 3;
+  /** sha256 over each cited evidence file's packet path and bytes, in commit order (`./descriptionReviewEvidenceDigest.ts`). */
+  readonly evidenceSha256: string;
+}
+
+/** Any manifest a preparation or receipt holds: evidence-bound since schema 3, evidence-free before it. */
+export type DescriptionReviewManifest = DescriptionWriteManifest | EvidenceBoundManifest;
 
 /** Who took a description review: Codex, or a separate visible Claude session when Codex could not. */
 export type DescriptionReviewer = "codex" | "claude-fallback";

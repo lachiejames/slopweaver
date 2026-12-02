@@ -17,11 +17,13 @@ import { err, ok, type Result } from "#lib/result.js";
 
 import { treeDeltaLines } from "../../../outbound/github/descriptionChangeDigest.js";
 import { findingPacketEvidence } from "../../../outbound/github/descriptionFindingEvidence.js";
+import { manifestSha256Of } from "../../../outbound/github/descriptionReview.js";
 import { descriptionReviewBodyInput } from "../../../outbound/github/descriptionReviewBodyInput.js";
 import {
   type DescriptionReviewError,
   DescriptionReviewErrors,
 } from "../../../outbound/github/descriptionReviewErrors.js";
+import { evidenceBoundManifest } from "../../../outbound/github/descriptionReviewEvidenceDigest.js";
 import {
   type DescriptionManifestReading,
   descriptionManifestFor,
@@ -35,7 +37,10 @@ import {
 import type {
   DescriptionReviewComment,
   DescriptionReviewPreparation,
+  EvidenceBoundManifest,
+  ExistingPullRequestComment,
 } from "../../../outbound/github/descriptionReviewTypes.js";
+import { readUnrecordedReviewNotice } from "../../../outbound/github/descriptionReviewUnrecorded.js";
 import { EXIT_OK } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
 import { readFindingBoard } from "./findingRulingGate.js";
@@ -170,9 +175,40 @@ function withFindingEvidence({
 
 /** What a prepared packet hands the shell to print. */
 interface PreparedPacket {
+  /** What the store says about an earlier review of this description that was never recorded. */
+  readonly notices: readonly string[];
   readonly diffBytes: number;
   readonly preparation: DescriptionReviewPreparation;
   readonly repoRoot: string;
+}
+
+/** The manifest a write of these inputs would send, read over the checkout's change set and rules. */
+function manifestReadingFor({
+  args,
+  deps,
+  existingComments,
+  inputs,
+}: {
+  args: GithubPrReviewPrepareArgs;
+  deps: GithubPrDescriptionReviewDeps;
+  existingComments: readonly ExistingPullRequestComment[];
+  inputs: PrepareInputs;
+}): Result<DescriptionManifestReading, DescriptionReviewError> {
+  return descriptionManifestFor({
+    description: {
+      baseBranch: args.baseBranch,
+      baseRef: args.baseRef,
+      body: inputs.body,
+      comments: inputs.comments,
+      existingComments,
+      headRef: args.headRef,
+      images: inputs.images.map((one) => one.image),
+      installedRulesRoot: deps.installedRulesRoot,
+      repoDir: typeof args.cwd === "string" ? args.cwd : deps.cwd,
+      repository: args.repository,
+      title: args.title,
+    },
+  });
 }
 
 /**
@@ -200,29 +236,23 @@ async function preparePacket({
     return err(prior.error);
   }
   const existingComments = prior.value.comments;
-  const repoDir = typeof args.cwd === "string" ? args.cwd : deps.cwd;
-  const reading = descriptionManifestFor({
-    description: {
-      baseBranch: args.baseBranch,
-      baseRef: args.baseRef,
-      body,
-      comments,
-      existingComments,
-      headRef: args.headRef,
-      images: images.map((one) => one.image),
-      installedRulesRoot: deps.installedRulesRoot,
-      repoDir,
-      repository: args.repository,
-      title: args.title,
-    },
-  });
+  const reading = manifestReadingFor({ args, deps, existingComments, inputs: inputs.value });
   if (reading.isErr()) {
     return err(reading.error);
   }
-  const refusal = refusalBeforePacket({ comments, home, reading: reading.value, standing: prior.value.standing });
+  const manifest = evidenceBoundManifest({ evidence, writeManifest: reading.value.manifest });
+  const refusal = refusalBeforePacket({
+    comments,
+    home,
+    manifestSha256: manifestSha256Of({ manifest }),
+    reading: reading.value,
+    standing: prior.value.standing,
+  });
   if (refusal !== undefined) {
     return err(refusal);
   }
+  // Read before the packet is written, so the packet being prepared never counts as an unrecorded earlier review.
+  const notices = readUnrecordedReviewNotice({ home, want: manifest });
   const contents = {
     attachUploadPermitted: deps.attachUploadStanding({ home }).kind === "permitted",
     body,
@@ -232,7 +262,10 @@ async function preparePacket({
     images,
     title: args.title,
   };
-  return commitPacket({ contents, deps, home, reading: reading.value });
+  return commitPacket({ contents, deps, home, manifest, reading: reading.value }).map((packet) => ({
+    ...packet,
+    notices,
+  }));
 }
 
 /** The packet repository committed over everything the review binds, the patch the manifest reading read included. */
@@ -240,14 +273,16 @@ function commitPacket({
   contents,
   deps,
   home,
+  manifest,
   reading,
 }: {
   contents: Omit<PacketContents, "change" | "manifest" | "rules" | "rulesOrigin">;
   deps: GithubPrDescriptionReviewDeps;
   home: string;
+  manifest: EvidenceBoundManifest;
   reading: DescriptionManifestReading;
-}): Result<PreparedPacket, DescriptionReviewError> {
-  const { change, manifest, patch, rules, rulesOrigin } = reading;
+}): Result<Omit<PreparedPacket, "notices">, DescriptionReviewError> {
+  const { change, patch, rules, rulesOrigin } = reading;
   return prepareDescriptionPacket({
     contents: {
       ...contents,
@@ -288,14 +323,14 @@ export async function runGithubPrReviewPrepare({
   if (prepared.isErr()) {
     return failDescriptionReviewVerb({ deps, error: prepared.error, usage });
   }
-  const { diffBytes, preparation, repoRoot } = prepared.value;
+  const { diffBytes, notices, preparation, repoRoot } = prepared.value;
   const maxDiffBytes = diffBytes + DIFF_HEADROOM_BYTES;
   const commands = descriptionReviewCommands({ home, maxDiffBytes, preparation, repoRoot });
   if (args.json) {
-    deps.out({ line: JSON.stringify({ commands, preparation, repoRoot }) });
+    deps.out({ line: JSON.stringify({ commands, notices, preparation, repoRoot }) });
     return EXIT_OK;
   }
-  for (const line of preparedPacketLines({ commands, preparation, repoRoot })) {
+  for (const line of [...notices, ...preparedPacketLines({ commands, preparation, repoRoot })]) {
     deps.out({ line });
   }
   return EXIT_OK;

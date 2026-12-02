@@ -87,7 +87,8 @@ both. So `review-record` on a schema-8 packet carries a check forward (`src/outb
 
 - **The source** is the ONE newest earlier schema-6 or schema-7 receipt over the same evidence. Same evidence means
   the same packet schema, the same `README.md` bytes, and a manifest equal in every field but the title, body and
-  outgoing comments digests. A schema-7 receipt binds the patch its reviewer read (`reviewedPatch`), so its change
+  outgoing comments digests, its cited evidence (`evidenceSha256`) included, so a review read over other evidence is
+  never a source. A schema-7 receipt binds the patch its reviewer read (`reviewedPatch`), so its change
   digest is compared through that patch instead: the same edit over a base a rebase moved is the same evidence
   (`src/outbound/github/descriptionPatchEvidence.ts`). A schema-6 one still needs the same change digest. No older
   source is searched.

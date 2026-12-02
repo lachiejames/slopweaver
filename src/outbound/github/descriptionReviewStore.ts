@@ -20,7 +20,7 @@ import { isRecord } from "#lib/parsers.js";
 import { isNotFoundError } from "#lib/presentFile.js";
 import { err, ok, type Result } from "#lib/result.js";
 import { safeJsonParse, safeJsonStringify } from "#lib/safeJson.js";
-import { createFileExclusive, ensureDirectory } from "#lib/writeAtomic.js";
+import { createFileExclusive, createFileExclusivePublished, ensureDirectory } from "#lib/writeAtomic.js";
 
 import { diffSha256, gitCommitDiffCommand } from "../../codex/diff.js";
 import { runGitChecked } from "../../codex/gitRun.js";
@@ -311,7 +311,9 @@ export function listReadableReceipts({ home }: { home: string }): readonly Descr
 }
 
 /**
- * Store a receipt under its manifest digest, exactly once.
+ * Store a receipt under its manifest digest, exactly once. The file appears whole or not at all, because every
+ * description write reads every stored receipt and refuses on one that does not parse: a receipt visible while it
+ * is still being written, or truncated by a crash, would refuse every write on the machine.
  *
  * @param home the state home
  * @param receipt the receipt to store
@@ -327,7 +329,7 @@ export function writeReceiptOnce({
   const path = receiptPath({ home, manifestSha256: receipt.manifestSha256 });
   try {
     ensureDirectory({ directory: receiptsDirectory({ home }) });
-    createFileExclusive({
+    createFileExclusivePublished({
       contents: `${safeJsonStringify({ label: "description review receipt", space: 2, value: receipt })}\n`,
       path,
     });

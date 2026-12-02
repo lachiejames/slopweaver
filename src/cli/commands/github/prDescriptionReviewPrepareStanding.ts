@@ -68,16 +68,20 @@ export async function priorPullRequestState({
  *
  * @param comments the inline comments the write posts
  * @param standing what the self-review record says about a round already on the pull request
+ * @param manifestSha256 the digest of the evidence-bound manifest the packet would bind, so a packet whose cited
+ *   evidence changed is a new packet rather than one already reviewed
  * @returns `SELF_REVIEW_REQUIRED`, `ALREADY_REVIEWED` or a receipt-read failure, or undefined when a packet may be built
  */
 export function refusalBeforePacket({
   comments,
   home,
+  manifestSha256,
   reading,
   standing,
 }: {
   comments: readonly DescriptionReviewComment[];
   home: string;
+  manifestSha256: string;
   reading: DescriptionManifestReading;
   standing: WalkthroughStanding;
 }): DescriptionReviewError | undefined {
@@ -85,7 +89,7 @@ export function refusalBeforePacket({
   if (walkthrough !== undefined) {
     return walkthrough;
   }
-  const existing = readReceipt({ home, manifestSha256: reading.manifestSha256 });
+  const existing = readReceipt({ home, manifestSha256 });
   if (existing.isErr()) {
     return existing.error;
   }
@@ -93,5 +97,5 @@ export function refusalBeforePacket({
     return undefined;
   }
   const { receiptId, verdict } = existing.value;
-  return DescriptionReviewErrors.alreadyReviewed({ manifestSha256: reading.manifestSha256, receiptId, verdict });
+  return DescriptionReviewErrors.alreadyReviewed({ manifestSha256, receiptId, verdict });
 }

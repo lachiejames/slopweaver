@@ -30,11 +30,23 @@ function isSessionOrNull(value: unknown): value is SupervisorSession | null {
   );
 }
 
-/** Whether a parsed value is the manifest shape this domain writes. */
+/**
+ * Whether a manifest's evidence field matches its schema: a sha256 at schema 3, which binds the cited evidence, and
+ * absent at schema 2, which never did.
+ */
+function evidenceFieldFits({ record }: { record: Record<string, unknown> }): boolean {
+  if (record["schemaVersion"] === 2) {
+    return !("evidenceSha256" in record);
+  }
+  const evidence = record["evidenceSha256"];
+  return record["schemaVersion"] === 3 && typeof evidence === "string" && /^[0-9a-f]{64}$/u.test(evidence);
+}
+
+/** Whether a parsed value is a manifest shape this domain writes or wrote: schema 3, or schema 2 before evidence. */
 function isManifest(value: unknown): value is DescriptionReviewManifest {
   return (
     isRecord(value) &&
-    value["schemaVersion"] === 2 &&
+    evidenceFieldFits({ record: value }) &&
     [
       "repository",
       "baseBranch",
@@ -51,6 +63,20 @@ function isManifest(value: unknown): value is DescriptionReviewManifest {
         isRecord(image) && ["url", "sha256", "proves", "receiptId"].every((key) => typeof image[key] === "string"),
     )
   );
+}
+
+/**
+ * Whether a record's manifest schema is one its own schema could carry: an evidence-bound manifest only from
+ * `boundFrom`, the first record schema written after evidence was bound, so an older record claiming one fails
+ * closed rather than reading as a review over evidence it never committed.
+ */
+function manifestSchemaFits({ record, boundFrom }: { record: Record<string, unknown>; boundFrom: number }): boolean {
+  const manifest = record["manifest"];
+  const version = record["schemaVersion"];
+  if (!isRecord(manifest) || manifest["schemaVersion"] !== 3) {
+    return true;
+  }
+  return typeof version === "number" && version >= boundFrom;
 }
 
 /** Whether a value is a list of distinct, non-empty strings: the thread ids a packet showed as history. */
@@ -97,6 +123,7 @@ export function isPreparation(value: unknown): value is StoredDescriptionReviewP
       (key) => typeof value[key] === "string",
     ) &&
     isManifest(value["manifest"]) &&
+    manifestSchemaFits({ boundFrom: 8, record: value }) &&
     isSessionOrNull(value["preparedBy"])
   );
 }
@@ -324,6 +351,7 @@ export function isDescriptionReviewReceipt(value: unknown): value is Description
     (value["reviewer"] === "codex" || value["reviewer"] === "claude-fallback") &&
     (value["verdict"] === "CLEAN" || value["verdict"] === "BROKEN") &&
     isManifest(value["manifest"]) &&
+    manifestSchemaFits({ boundFrom: 7, record: value }) &&
     isSessionOrNull(value["preparedBy"]) &&
     isSessionOrNull(value["recordedBy"])
   );

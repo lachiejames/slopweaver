@@ -135,7 +135,22 @@ packet's head commit holds it, inside the diff a review is bound to.
 this packet — its base and head commits, a diff that reproduces from them, the exact property — and stores ONE
 receipt under the digest of the manifest: repository, base branch, title, body and both comment-set digests (the inline comments the write posts, and every comment already on the pull
 request, so an update of an open pull request owes a fresh pass even when its body was cleared before it opened), every image's
-`{ url, sha256, proves, receiptId }`, `rulesSha256`, and `changeDigest`.
+`{ url, sha256, proves, receiptId }`, `rulesSha256`, `changeDigest`, and `evidenceSha256`, the digest of every
+`--evidence` file (and the fleet-finding record) at its packet path (`src/outbound/github/descriptionReviewEvidenceDigest.ts`).
+
+Evidence is bound because check 2 reads it: a packet whose only change is a new or amended evidence file is a new
+packet, so `review-prepare` builds it rather than refusing `ALREADY_REVIEWED`. A write never sees the evidence, so it
+matches the NEWEST receipt over exactly what it sends, whatever evidence each read
+(`src/outbound/github/descriptionReviewWriteMatch.ts`): a newer BROKEN refuses rather than reaching behind it, and a
+newer CLEAN over repaired evidence supersedes an older BROKEN. Finding it reads the whole receipt store strictly, so
+any stored receipt that does not read refuses every write until it is moved aside, so a receipt is written whole or
+not at all (staged, then hard-linked into place); a receipt from before evidence was bound still opens the write it
+covers.
+
+`review-prepare` also prints one line when an earlier review of the same description (same repository, title, body
+and outgoing comments) was prepared and never recorded, naming the newest: a unit carry reads only a recorded review,
+so an abandoned one is no source (`src/outbound/github/descriptionReviewUnrecorded.ts`; `--json` carries it as
+`notices`). Preparation records that do not read are counted on a second line naming the first three.
 
 `changeDigest` is the sha256 of the ordered tree delta between the merge base and the head
 (`src/outbound/github/descriptionChangeDigest.ts`): status, both modes, both blob ids and the path of every
@@ -146,8 +161,8 @@ the branch also touches moves it. Real-git witnesses:
 
 ## An unchanged description is not reviewed again over an immaterial change
 
-A write with no receipt for its exact manifest may ride the NEWEST receipt over the same description: every input
-but `changeDigest` byte-identical, and that receipt CLEAN. It rides when a schema-7 receipt's reviewed patch is the
+A write no receipt covers exactly may ride the NEWEST receipt over the same description: every input but
+`changeDigest` byte-identical, cited evidence set aside, and that receipt CLEAN. It rides when a schema-7 receipt's reviewed patch is the
 same edit over a base a rebase moved, or failing that, when the change set moved only in Markdown outside the judged
 trees that no claim names, the one route with a stated blind spot. Each route, what it prints and when it refuses:
 [carrying a review](description-review-carry.md).

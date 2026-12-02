@@ -109,8 +109,8 @@ describe("descriptionManifestFor's written rules", () => {
     const under = description({ repository: SOURCE_REPOSITORY });
     const first = unwrap(descriptionManifestFor({ description: under }));
     const second = unwrap(descriptionManifestFor({ description: under }));
-    expect([second.manifestSha256, second.manifest.rulesSha256]).toStrictEqual([
-      first.manifestSha256,
+    expect([second.writeManifestSha256, second.manifest.rulesSha256]).toStrictEqual([
+      first.writeManifestSha256,
       rulesSha256Of({ files: first.rules }),
     ]);
   });

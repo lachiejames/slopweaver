@@ -105,7 +105,9 @@ function liveDescription(): DescriptionUnderReview {
 
 /** Store a receipt over the description as it stands now, with the verdict given. */
 function storeReceipt({ verdict }: { verdict: "CLEAN" | "BROKEN" }): string {
-  const { manifest, manifestSha256 } = unwrap(descriptionManifestFor({ description: liveDescription() }));
+  const { manifest, writeManifestSha256: manifestSha256 } = unwrap(
+    descriptionManifestFor({ description: liveDescription() }),
+  );
   const receiptId = `receipt-${verdict.toLowerCase()}`;
   unwrap(
     writeReceiptOnce({
