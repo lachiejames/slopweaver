@@ -9,6 +9,7 @@ import {
   SENTENCE_AUDIT_LEDGER_RULE,
   SIX_CHECK_EVERY_VIOLATION,
 } from "./descriptionReviewTypes.js";
+import { REASON_HOVER_PREFIXES } from "./tooltips.js";
 
 /** One ruling check 6 holds: the rule file it sits in, and its words, quoted. */
 export interface PlacementRuling {
@@ -199,7 +200,9 @@ export const DESCRIPTION_REVIEW_PACKET_README = [
   "JSON string per line. Directly under each unit it lists that unit's sentences as `<unit id>#<n>`: the title's,",
   "each body line's (a badge's hover included, a heading or code fence never) and each comment body's, split by the",
   "packet so you judge sentences rather than finding them. A fragment the split produces is still a sentence to",
-  `answer. ${SENTENCE_AUDIT_LEDGER_RULE}.`,
+  "answer. A derived hover's fixed opening before an authored reason is form text, so that sentence is listed as",
+  `the reason alone, and its facts are the reason's: ${REASON_HOVER_PREFIXES.map((prefix) => `\`${prefix.trim()}\``).join(", ")}.`,
+  `${SENTENCE_AUDIT_LEDGER_RULE}.`,
   "",
   "This review is its own lane, separate from the pull request's two code-review passes, and it does not count",
   "toward them. Stay inside this folder.",

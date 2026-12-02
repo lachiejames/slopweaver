@@ -263,6 +263,26 @@ function oneSideHover({
   return `${opening} by ${ACTOR_WORDS[by]}.${sideMarkerOf({ quoted })} ${missing}`;
 }
 
+/** The fixed opening the solution-only hover writes before the problem slot's authored reason. */
+const PROBLEM_NOT_CAPTURED_PREFIX = "The problem wasn't captured: ";
+
+/** The fixed opening the problem-only hover writes before the solution slot's authored reason. */
+const SOLUTION_NOT_SHOWN_PREFIX = "The solution isn't shown yet: ";
+
+/** The fixed opening the not-run hover writes before the solution slot's authored reason. */
+const NOT_RUN_PREFIX = "Not run for real yet: ";
+
+/**
+ * Every fixed opening a proof hover joins to an authored reason in one sentence. The renderer wrote these words and
+ * the author wrote only what follows, so a description review's sentence split leaves them out of the sentence it
+ * audits (`./descriptionReviewSentences.ts`).
+ */
+export const REASON_HOVER_PREFIXES: readonly string[] = [
+  PROBLEM_NOT_CAPTURED_PREFIX,
+  SOLUTION_NOT_SHOWN_PREFIX,
+  NOT_RUN_PREFIX,
+];
+
 /**
  * The proof hover: what kind of proof there is and who ran it, never a grade.
  *
@@ -281,14 +301,14 @@ export function proofHover({ input, layout }: { input: ProofHoverInput; layout: 
     case "solution-only":
       return oneSideHover({
         by: input.solutionBy,
-        missing: `The problem wasn't captured: ${reasonSentence({ text: input.problemReason })}`,
+        missing: `${PROBLEM_NOT_CAPTURED_PREFIX}${reasonSentence({ text: input.problemReason })}`,
         quoted: input.quoted,
         side: "solution",
       });
     case "problem-only":
       return oneSideHover({
         by: input.problemBy,
-        missing: `The solution isn't shown yet: ${reasonSentence({ text: input.solutionReason })}`,
+        missing: `${SOLUTION_NOT_SHOWN_PREFIX}${reasonSentence({ text: input.solutionReason })}`,
         quoted: input.quoted,
         side: "problem",
       });
@@ -298,7 +318,7 @@ export function proofHover({ input, layout }: { input: ProofHoverInput; layout: 
       }
       return `No screenshots. ${reasonSentence({ text: input.solutionReason })}`;
     case "not-run":
-      return `Not run for real yet: ${reasonSentence({ text: input.solutionReason })}`;
+      return `${NOT_RUN_PREFIX}${reasonSentence({ text: input.solutionReason })}`;
   }
 }
 
@@ -327,11 +347,11 @@ const BOTH_QUOTED = new RegExp(
   "u",
 );
 const SOLUTION_QUOTED = new RegExp(
-  `^Quoted output of the solution from a real run by ${ACTOR}\\.${MARKER} The problem wasn't captured: `,
+  `^Quoted output of the solution from a real run by ${ACTOR}\\.${MARKER} ${PROBLEM_NOT_CAPTURED_PREFIX}`,
   "u",
 );
 const PROBLEM_QUOTED = new RegExp(
-  `^Quoted output of the problem from a real run by ${ACTOR}\\.${MARKER} The solution isn't shown yet: `,
+  `^Quoted output of the problem from a real run by ${ACTOR}\\.${MARKER} ${SOLUTION_NOT_SHOWN_PREFIX}`,
   "u",
 );
 
@@ -351,12 +371,12 @@ const BOTH_LABELLED = new RegExp(
 /** The inverses of the two one-side hovers whose runner is unrecorded, each capturing the marker sentence. */
 const SOLUTION_UNRECORDED = new RegExp(
   `^(?:A screenshot|Quoted output) of the solution from a real run\\. Who ran it isn't recorded\\.${MARKER} ` +
-    "The problem wasn't captured: ",
+    PROBLEM_NOT_CAPTURED_PREFIX,
   "u",
 );
 const PROBLEM_UNRECORDED = new RegExp(
   `^(?:A screenshot|Quoted output) of the problem from a real run\\. Who ran it isn't recorded\\.${MARKER} ` +
-    "The solution isn't shown yet: ",
+    SOLUTION_NOT_SHOWN_PREFIX,
   "u",
 );
 

@@ -11,11 +11,13 @@
  *
  * The split is the packet's, never the reviewer's, so the reviewer judges sentences rather than counting them. It is a
  * reading aid, not a parser: a fragment it produces (a group label, a heading-less line) is still audited, and a facts
- * count of one passes it. A code fence and a Markdown heading carry no authored sentence. Pure.
+ * count of one passes it. A code fence and a Markdown heading carry no authored sentence, and a derived hover's fixed
+ * reason opening (`The problem wasn't captured:`) is form text, so its sentence is the authored reason alone. Pure.
  */
 import { splitSentences } from "../../briefing/sentences.js";
 import type { DescriptionReviewUnit, DescriptionUnitSources } from "./descriptionReviewUnits.js";
 import { descriptionReviewUnits } from "./descriptionReviewUnits.js";
+import { REASON_HOVER_PREFIXES } from "./tooltips.js";
 
 /** The separator between a unit id and its sentence's 1-based index. */
 const SENTENCE_ID_SEPARATOR = "#";
@@ -94,20 +96,38 @@ function sentencesOfProse({ text }: { text: string }): readonly string[] {
 }
 
 /**
+ * A hover sentence with a renderer-written reason opening left out (`./tooltips.ts`'s `REASON_HOVER_PREFIXES`): the
+ * renderer joins its fixed words and the author's reason into one sentence, so counting both as one sentence's facts
+ * charges the author for words no wording of theirs can change. What follows the opening is audited in full.
+ */
+function authoredHoverSentence({ sentence }: { sentence: string }): string {
+  const prefix = REASON_HOVER_PREFIXES.find((opening) => sentence.startsWith(opening));
+  if (prefix === undefined) {
+    return sentence;
+  }
+  return sentence.slice(prefix.length).trim();
+}
+
+/**
  * The authored sentences of one rendered body line: each badge hover, then each block of its text with every tag
- * removed and the entities decoded, in that order.
+ * removed and the entities decoded, in that order. A hover sentence opening on a derived reason prefix is listed as
+ * the authored reason alone.
  *
  * @param line one body line as the write sends it
  * @returns the sentences a reader sees on that line
  */
 export function bodyLineSentences({ line }: { line: string }): readonly string[] {
-  const hovers = [...line.matchAll(TITLE_ATTRIBUTE)].map((match) => decodeEntities({ text: match[1]! }));
+  const hovers = [...line.matchAll(TITLE_ATTRIBUTE)].flatMap((match) =>
+    sentencesOfProse({ text: decodeEntities({ text: match[1]! }) })
+      .map((sentence) => authoredHoverSentence({ sentence }))
+      .filter((sentence) => LETTER.test(sentence)),
+  );
   const blocks = line
     .replace(TITLE_ATTRIBUTE, "")
     .split(BLOCK_TAG)
     // An inline tag sits inside a word run (`<b>today</b>.`), so it leaves nothing behind; a block tag split above.
     .map((block) => decodeEntities({ text: block.replace(INLINE_TAG, "").replace(BULLET, "") }));
-  return [...hovers, ...blocks].flatMap((text) => sentencesOfProse({ text }));
+  return [...hovers, ...blocks.flatMap((text) => sentencesOfProse({ text }))];
 }
 
 /**
