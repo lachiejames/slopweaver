@@ -168,4 +168,17 @@ describe("workerLaunchOf", () => {
       workerEntry: "/app/claudeAgentWorker.js",
     });
   });
+
+  it("asks a Messenger card's worker alone to stream its prose", () => {
+    const launch = ({ purpose }: { purpose: "messenger" | undefined }) =>
+      workerLaunchOf({
+        claudeTranscriptId: TRANSCRIPT,
+        instanceId: "instance-a",
+        paths: PATHS,
+        sessionId: "0b5e",
+        spec: purpose === undefined ? CLAUDE : { ...CLAUDE, purpose },
+      });
+    expect(launch({ purpose: "messenger" })).toMatchObject({ config: { streamProse: true, vendor: "claude" } });
+    expect(Object.keys((launch({ purpose: undefined }) as { config: object }).config)).not.toContain("streamProse");
+  });
 });

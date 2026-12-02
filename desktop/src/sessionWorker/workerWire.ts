@@ -86,6 +86,11 @@ export interface ClaudeWorkerLaunchConfig extends WorkerLaunchCommon {
   /** The Slopweaver plugin directory the session loads, when the spawn resolved one. */
   readonly pluginDir?: string;
   /**
+   * Report the agent's top-level prose as it streams (`agent-text-delta`): set for a Messenger card alone, whose
+   * conversation is the one reader of it.
+   */
+  readonly streamProse?: true;
+  /**
    * The UUID the app minted for the Claude transcript, handed to the SDK as its session id so the app knows which
    * transcript to resume before the session has said anything. Every message the SDK streams must carry it.
    */
@@ -119,6 +124,11 @@ export type FromWorker =
   /** The vendor session is open; `vendorSessionId` is the vendor's own id for it, the one a resume names. */
   | { readonly kind: "ready"; readonly sessionId: string; readonly vendorSessionId: string }
   | { readonly kind: "agent-text"; readonly sessionId: string; readonly text: string }
+  /**
+   * A piece of the agent's top-level prose as it streams, ahead of the `agent-text` that finishes its block: only a
+   * Messenger conversation keeps it (`../conversationLog.ts`); the card's own echo waits for the whole block.
+   */
+  | { readonly kind: "agent-text-delta"; readonly sessionId: string; readonly text: string }
   | { readonly kind: "turn-ended"; readonly sessionId: string; readonly stopReason: string }
   | { readonly kind: "failed"; readonly sessionId: string; readonly message: string }
   | { readonly kind: "closed"; readonly sessionId: string }
@@ -191,7 +201,8 @@ function isClaudeConfig({ value }: { value: Readonly<Record<string, unknown>> })
     Array.isArray(excludes) &&
     excludes.every((path) => typeof path === "string") &&
     (effort === undefined || APP_CLAUDE_EFFORTS.some((level) => level === effort)) &&
-    isOptionalString({ value: value["pluginDir"] })
+    isOptionalString({ value: value["pluginDir"] }) &&
+    (value["streamProse"] === undefined || value["streamProse"] === true)
   );
 }
 
@@ -252,7 +263,8 @@ export function isFromWorker(value: unknown): value is FromWorker {
     case "closed": {
       return true;
     }
-    case "agent-text": {
+    case "agent-text":
+    case "agent-text-delta": {
       return typeof value["text"] === "string";
     }
     case "turn-ended": {

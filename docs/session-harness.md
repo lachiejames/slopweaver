@@ -96,7 +96,7 @@ journal that moved during a capacity wait or the boot cannot leave the row and t
 
 ## The app implementation
 
-`--harness app` on `cmux spawn`, `list`, `send`, `stop`, `close`, `usage` and `picture` (`--delivery now|turn|later` on `send`), and on `automation seat` and `automation propagate --seat`, which hand it to their spawn (a propagation batch records it, so its liveness check asks that harness),
+`--harness app` on `cmux spawn`, `list`, `send`, `stop`, `close`, `usage`, `picture` and `follow` (`--delivery now|turn|later` on `send`), and on `automation seat` and `automation propagate --seat`, which hand it to their spawn (a propagation batch records it, so its liveness check asks that harness),
 points the verb at the desktop app's control plane, never at cmux as a fallback: an app that is not serving
 is `HARNESS_UNAVAILABLE` naming the app (`src/sessionHarness/harnessChoice.ts`). `picture` reads what one session has
 DONE, never its words or a tool's input, output or title: [the facts picture](session-harness/facts-picture.md).
@@ -105,9 +105,9 @@ DONE, never its words or a tool's input, output or title: [the facts picture](se
   socket `0600`, the directory checked as a real one however its path is spelled, and nothing served until the
   socket is `0600`), one JSON line each way. The boundary is another
   local user: an ACL the owner's own uid put on its own directory is out of scope, since nobody else can. `desktop/src/sessionControlProtocol.ts` is the protocol and
-  `src/sessionHarness/appProtocol.ts` its byte-for-byte copy, because neither tree imports the other; its five siblings,
+  `src/sessionHarness/appProtocol.ts` its byte-for-byte copy, because neither tree imports the other; its six siblings,
   `wireBasics.ts` (vendor, state, shape checks), `usageWire.ts` and `pictureWire.ts` (what a `usage` and a `picture` answer carry), `credentialRouteWire.ts`
-  (a Claude login's route) and `launchSpecWire.ts` (what a launch asks for) keep one name in both trees, and a mirror test holds every pair equal. The CLI half is `appSocketTransport.ts`, `appHarness.ts` and `appLaunch.ts`.
+  (a Claude login's route), `launchSpecWire.ts` (what a launch asks for) and `conversationWire.ts` (a Messenger conversation's events and bounds) keep one name in both trees, and a mirror test holds every pair equal. The CLI half is `appSocketTransport.ts`, `appHarness.ts`, `appLaunch.ts` and `appConversation.ts`.
 - **A launch's title and ledger key are bounded** at 200 characters, refused `BAD_REQUEST` by the app and by the CLI
   before the socket: [the launch bound](session-harness/launch-bound.md).
 - **Rule 2, as an order.** `launch.prepare` opens the session's card window (JavaScript off, a Stop link), and
@@ -277,7 +277,9 @@ exactly a new launch's, under the same app session id, and the CLI records `resu
 
 `cmux usage --harness app [--json]` prints, per session this run of the app hosted, the model asked for against the
 one that ran, its tokens counted at each turn's end, and each plan summed by its store:
-[reading an app session's usage](session-harness/app-usage.md).
+[reading an app session's usage](session-harness/app-usage.md). A Claude card launched for the Messenger keeps one
+bounded conversation, driven by `cmux send --message-id`, `cmux follow` and `cmux stop --turn-id`:
+[the Messenger conversation](session-harness/messenger-conversation.md).
 
 ## Which verbs go through it
 

@@ -3,6 +3,9 @@
  * against the sessions this app hosts (`sessionHosting.ts`). A launch, fresh or resumed, is `sessionLaunch.ts`'s,
  * which puts the card on screen with its Stop control BEFORE the worker that runs a model is started.
  */
+import { randomUUID } from "node:crypto";
+
+import { type ConversationLog, conversationHasNews, readConversation } from "./conversationLog";
 import {
   APP_HARNESS_PROTOCOL_VERSION,
   type AppHarnessRequest,
@@ -11,7 +14,7 @@ import {
   type AppHarnessResponseEnvelope,
 } from "./sessionControlProtocol";
 import { sessionPictureOf } from "./sessionFacts";
-import { applySessionEvent, hostedSessions, SessionRefusal, snapshotOf } from "./sessionHosting";
+import { applySessionEvent, conversationWaiters, hostedSessions, SessionRefusal, snapshotOf } from "./sessionHosting";
 import {
   instanceId,
   prepareSession,
@@ -140,11 +143,77 @@ async function answer({
       }
       return { kind: "session-origin", session: matched.value };
     }
+    case "conversation.turn.start": {
+      const { sessionId, clientTurnId, text } = request;
+      const step = applySessionEvent({
+        event: {
+          atIso: new Date().toISOString(),
+          clientTurnId,
+          kind: "conversation-turn",
+          sessionId,
+          text,
+          turnId: randomUUID(),
+        },
+      });
+      if (step.refusal !== undefined) {
+        throw new SessionRefusal(step.refusal.code, step.refusal.message);
+      }
+      const accepted = step.accepted!;
+      return {
+        clientTurnId,
+        disposition: accepted.disposition,
+        kind: "conversation.turn-accepted",
+        turnId: accepted.turnId,
+      };
+    }
+    // A read past the cursor answers at once when the conversation holds news, and otherwise waits for it to move.
+    case "conversation.events.read": {
+      const { sessionId, after, waitMs } = request;
+      const first = conversationOf({ sessionId });
+      if (!conversationHasNews({ after, conversation: first }) && waitMs > 0) {
+        await conversationWaiters.wait({ sessionId, waitMs });
+      }
+      return {
+        kind: "conversation.events",
+        ...readConversation({ after, conversation: conversationOf({ sessionId }) }),
+      };
+    }
+    case "conversation.history.read": {
+      const conversation = conversationOf({ sessionId: request.sessionId });
+      return { kind: "conversation.events", ...readConversation({ after: 0, conversation }) };
+    }
+    case "conversation.turn.stop": {
+      const step = applySessionEvent({
+        event: { kind: "conversation-stop", sessionId: request.sessionId, turnId: request.turnId },
+      });
+      if (step.refusal !== undefined) {
+        throw new SessionRefusal(step.refusal.code, step.refusal.message);
+      }
+      return { disposition: step.stopped!, kind: "conversation.turn-stopped", turnId: request.turnId };
+    }
     default: {
       const never: never = request;
       return never;
     }
   }
+}
+
+/**
+ * A session's conversation, refused when the app hosts no such session or it was not launched for the Messenger.
+ * A session that ended still answers: its conversation ends in `closed`, which is what a reader is waiting for.
+ */
+function conversationOf({ sessionId }: { sessionId: string }): ConversationLog {
+  const entry = hostedSessions().get(sessionId);
+  if (entry === undefined) {
+    throw new SessionRefusal("SESSION_NOT_FOUND", `no app session ${sessionId}`);
+  }
+  if (entry.conversation === undefined) {
+    throw new SessionRefusal(
+      "CONVERSATION_UNSUPPORTED",
+      `app session ${sessionId} was not launched for the Messenger, so it holds no conversation`,
+    );
+  }
+  return entry.conversation;
 }
 
 /**

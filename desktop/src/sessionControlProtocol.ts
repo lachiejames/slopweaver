@@ -6,7 +6,8 @@
  * `src/sessionHarness/appProtocol.ts` the mirror the CLI imports, because the desktop builds apart from `src/` and
  * imports none of it. `desktop/__tests__/unit/sessionControlProtocolMirror.test.ts` fails the moment the two differ.
  * So this file imports only its mirrored siblings, `wireBasics.ts` (the words and shape checks every wire shares),
- * `usageWire.ts` (what a `usage` answer carries), `pictureWire.ts` (what a `picture` answer carries) and
+ * `usageWire.ts` (what a `usage` answer carries), `pictureWire.ts` (what a `picture` answer carries),
+ * `conversationWire.ts` (what a Messenger conversation streams) and
  * `launchSpecWire.ts` (what a launch asks for, and the login a Claude launch presents through `credentialRouteWire.ts`),
  * under the one specifier both trees resolve; every check in it is a type predicate either side wraps in its own
  * `Result`.
@@ -16,11 +17,13 @@
  * id the CALLER claims, for the control plane to compare, and no answer ever carries the one it holds.
  */
 import {
-  APP_SESSION_TITLE_MAX_CHARS,
-  type AppLaunchSpec,
-  isAppLaunchSpec,
-  overlongLaunchField,
-} from "./launchSpecWire.js";
+  type ConversationRefusalCode,
+  type ConversationRequest,
+  type ConversationResponse,
+  isConversationRequest,
+  isConversationResponse,
+} from "./conversationWire.js";
+import { type AppLaunchSpec, isAppLaunchSpec } from "./launchSpecWire.js";
 import { type AppSessionPicture, isAppSessionPicture } from "./pictureWire.js";
 import { type AppUsageReport, isAppUsageReport } from "./usageWire.js";
 import {
@@ -37,6 +40,7 @@ export {
   APP_SESSION_TITLE_MAX_CHARS,
   type AppClaudeEffort,
   type AppLaunchSpec,
+  appLaunchBoundRefusal,
   type ClaudeAppLaunchSpec,
   type CodexAppLaunchSpec,
 } from "./launchSpecWire.js";
@@ -180,7 +184,9 @@ export type AppHarnessRequest =
       readonly appSessionId: string;
       readonly vendor: AppHarnessVendor;
       readonly vendorSessionId: string;
-    };
+    }
+  /** A Messenger card's four conversation requests. An app from before them refuses each as `BAD_REQUEST`. */
+  | ConversationRequest;
 
 /** One answer the control plane sends back to a request it carried out. */
 export type AppHarnessResponse =
@@ -212,7 +218,9 @@ export type AppHarnessResponse =
   | { readonly kind: "usage"; readonly report: AppUsageReport }
   | { readonly kind: "picture"; readonly picture: AppSessionPicture }
   /** The session a `session.origin` claim named, which the claim matched. */
-  | { readonly kind: "session-origin"; readonly session: AppSessionSnapshot };
+  | { readonly kind: "session-origin"; readonly session: AppSessionSnapshot }
+  /** The answers to a Messenger card's conversation requests. */
+  | ConversationResponse;
 
 /**
  * Why the control plane did not carry a request out.
@@ -224,7 +232,8 @@ export type AppHarnessRefusalCode =
   | "DELIVERY_UNSUPPORTED"
   | "LAUNCH_FAILED"
   | "OPERATION_FAILED"
-  | "ORIGIN_REFUSED";
+  | "ORIGIN_REFUSED"
+  | ConversationRefusalCode;
 
 /**
  * A request on the wire.
@@ -260,6 +269,10 @@ const REFUSALS: ReadonlySet<string> = new Set([
   "LAUNCH_FAILED",
   "OPERATION_FAILED",
   "ORIGIN_REFUSED",
+  "CONVERSATION_UNSUPPORTED",
+  "CLIENT_TURN_CONFLICT",
+  "TURN_NOT_CURRENT",
+  "CONVERSATION_FULL",
 ]);
 
 /**
@@ -278,24 +291,6 @@ export function isAppSessionSnapshot(value: unknown): value is AppSessionSnapsho
     APP_SESSION_STATES.has(value["state"]) &&
     hasOptionalStrings({ keys: ["lastSubmittedText", "lastSubmittedAtIso", "lastAgentText"], value })
   );
-}
-
-/**
- * Why a launch request is refused for a field past {@link APP_SESSION_TITLE_MAX_CHARS}, in the words both sides print:
- * the app answering a request off the wire, and the CLI before it opens the socket at all.
- *
- * @param request anything read as a request, typed or off the wire
- * @returns the refusal's message, or undefined when it is not a launch, or carries no overlong field
- */
-export function appLaunchBoundRefusal({ request }: { request: unknown }): string | undefined {
-  if (!isObject(request) || (request["kind"] !== "launch.prepare" && request["kind"] !== "launch.resume")) {
-    return undefined;
-  }
-  const field = overlongLaunchField({ value: request["spec"] });
-  if (field === undefined) {
-    return undefined;
-  }
-  return `${request["kind"]} spec.${field} must be at most ${String(APP_SESSION_TITLE_MAX_CHARS)} characters`;
 }
 
 function isRequest(value: unknown): value is AppHarnessRequest {
@@ -348,7 +343,7 @@ function isRequest(value: unknown): value is AppHarnessRequest {
       );
     }
     default: {
-      return false;
+      return isConversationRequest({ value });
     }
   }
 }
@@ -398,7 +393,7 @@ function isResponse(value: unknown): value is AppHarnessResponse {
       return isAppSessionPicture(value["picture"]);
     }
     default: {
-      return false;
+      return isConversationResponse({ value });
     }
   }
 }

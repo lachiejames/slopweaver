@@ -47,6 +47,7 @@ const SPECS = {
     repeatable: ["category", "name"],
     string: ["category", "home", "limit", "name", "since", "workspace"],
   },
+  follow: { boolean: ["history"], string: ["after", "harness"] },
   list: { boolean: ["full", "json"], string: ["harness"] },
   picture: { boolean: ["json"], string: ["harness"] },
   pin: { boolean: [], string: ["workspace"] },
@@ -54,12 +55,12 @@ const SPECS = {
   "read-screen": { boolean: ["json"], string: ["scrollback", "surface", "workspace"] },
   reseat: { boolean: ["all", "dry-run", "force", "json"], string: ["home", "model", "plan", "timeout-seconds"] },
   revive: { boolean: ["dry-run", "json"], string: ["bound-seconds", "home"] },
-  send: { boolean: ["interrupt"], string: ["delivery", "harness", "home", "surface", "workspace"] },
+  send: { boolean: ["interrupt"], string: ["delivery", "harness", "home", "message-id", "surface", "workspace"] },
   spawn: {
     boolean: ["build", "dev-build", "force", "full", "no-dev-build", "no-install", "require-current-base", "wait"],
     string: ["deps", "dir", "driver", "effort", "harness", "home", "model", "plan", "template", "timeout-seconds"],
   },
-  stop: { boolean: [], string: ["harness", "surface", "why", "workspace"] },
+  stop: { boolean: [], string: ["harness", "surface", "turn-id", "why", "workspace"] },
   strands: { boolean: ["json", "submit"], string: [] },
   submit: { boolean: ["force"], string: ["surface", "workspace"] },
   takeover: { boolean: ["dry-run"], string: ["home"] },
@@ -84,6 +85,7 @@ export const CMUX_FLAG_NAMES: Readonly<Record<string, readonly string[]>> = Obje
 
 /** The flags that take a value, so a usage line can render `[--x <value>]` for exactly those. */
 const WITH_VALUE: ReadonlySet<string> = new Set([
+  "--after",
   "--bound-seconds",
   "--category",
   "--delivery",
@@ -94,6 +96,7 @@ const WITH_VALUE: ReadonlySet<string> = new Set([
   "--harness",
   "--home",
   "--limit",
+  "--message-id",
   "--model",
   "--name",
   "--plan",
@@ -101,6 +104,7 @@ const WITH_VALUE: ReadonlySet<string> = new Set([
   "--since",
   "--surface",
   "--timeout-seconds",
+  "--turn-id",
   "--why",
   "--workspace",
 ]);
@@ -110,11 +114,17 @@ const WITH_VALUE: ReadonlySet<string> = new Set([
  * spawn with no pin inherited the saved default, which had silently become Fable for the whole fleet
  * (`cmux/modelPin.ts`).
  */
-const REQUIRED: ReadonlySet<string> = new Set(["picture --harness", "spawn --model", "usage --harness"]);
+const REQUIRED: ReadonlySet<string> = new Set([
+  "follow --harness",
+  "picture --harness",
+  "spawn --model",
+  "usage --harness",
+]);
 
 /** What each verb's positional tail is called in its usage line. */
 const POSITIONALS: Readonly<Record<string, string>> = {
   close: "<workspace>",
+  follow: "<handle>",
   picture: "<handle>",
   reseat: "<workspace>|--all",
   spawn: "<slug>",

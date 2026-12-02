@@ -3,6 +3,7 @@
  * is one. One of the protocol's mirrored siblings: the same bytes in the desktop and in the CLI, held equal by the
  * mirror test, so it names nothing either tree alone holds.
  */
+import { APP_SESSION_PURPOSES, type AppSessionPurpose } from "./conversationWire.js";
 import { type ClaudeCredentialRoute, isClaudeCredentialRoute } from "./credentialRouteWire.js";
 import { hasOnlyKeys, hasOptionalStrings, hasStrings, isObject } from "./wireBasics.js";
 
@@ -86,6 +87,12 @@ export interface ClaudeAppLaunchSpec extends AppLaunchCommon {
   readonly effort?: AppClaudeEffort;
   /** The Slopweaver plugin directory the seat loads, when the spawn resolved one. */
   readonly pluginDir?: string;
+  /**
+   * `messenger` for the orb Messenger's typed card, the one session whose conversation the wire serves
+   * (`conversationWire.ts`); absent on every other launch. An app that predates it refuses a launch carrying it,
+   * which is right: that app cannot serve the conversation the launch is for.
+   */
+  readonly purpose?: AppSessionPurpose;
 }
 
 /** What the control plane needs to open one session — never a credential, never the ledger. */
@@ -105,11 +112,15 @@ function isClaudeLaunchSpec(value: Readonly<Record<string, unknown>>): boolean {
   const excludes = value["claudeMdExcludes"];
   const effort = value["effort"];
   return (
-    hasOnlyKeys({ keys: [...COMMON_LAUNCH_KEYS, "credential", "claudeMdExcludes", "effort", "pluginDir"], value }) &&
+    hasOnlyKeys({
+      keys: [...COMMON_LAUNCH_KEYS, "credential", "claudeMdExcludes", "effort", "pluginDir", "purpose"],
+      value,
+    }) &&
     isClaudeCredentialRoute(value["credential"]) &&
     Array.isArray(excludes) &&
     excludes.every((path) => typeof path === "string") &&
     (effort === undefined || APP_CLAUDE_EFFORTS.some((level) => level === effort)) &&
+    (value["purpose"] === undefined || APP_SESSION_PURPOSES.some((purpose) => purpose === value["purpose"])) &&
     hasOptionalStrings({ keys: ["pluginDir"], value })
   );
 }
@@ -129,6 +140,24 @@ export function overlongLaunchField({ value }: { value: unknown }): AppLaunchBou
     const held = value[field];
     return typeof held === "string" && held.length > APP_SESSION_TITLE_MAX_CHARS;
   });
+}
+
+/**
+ * Why a launch request is refused for a field past {@link APP_SESSION_TITLE_MAX_CHARS}, in the words both sides print:
+ * the app answering a request off the wire, and the CLI before it opens the socket at all.
+ *
+ * @param request anything read as a request, typed or off the wire
+ * @returns the refusal's message, or undefined when it is not a launch, or carries no overlong field
+ */
+export function appLaunchBoundRefusal({ request }: { request: unknown }): string | undefined {
+  if (!isObject(request) || (request["kind"] !== "launch.prepare" && request["kind"] !== "launch.resume")) {
+    return undefined;
+  }
+  const field = overlongLaunchField({ value: request["spec"] });
+  if (field === undefined) {
+    return undefined;
+  }
+  return `${request["kind"]} spec.${field} must be at most ${String(APP_SESSION_TITLE_MAX_CHARS)} characters`;
 }
 
 /**

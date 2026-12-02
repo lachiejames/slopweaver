@@ -50,5 +50,6 @@ export function claudeSdkOptions({
     ...(config.model === undefined ? {} : { model: config.model }),
     ...(config.effort === undefined ? {} : { effort: config.effort }),
     ...(config.pluginDir === undefined ? {} : { plugins: [{ path: config.pluginDir, type: "local" }] }),
+    ...(config.streamProse === true ? { includePartialMessages: true } : {}),
   };
 }

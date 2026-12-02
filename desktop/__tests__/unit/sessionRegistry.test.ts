@@ -90,7 +90,7 @@ describe("reduceRegistry", () => {
     expect(step.sends).toEqual([]);
     expect(step.interrupted).toBe(false);
     expect(step.queued).toBe(true);
-    expect(step.registry.get(ID)!.pending).toEqual(["second"]);
+    expect(step.registry.get(ID)!.pending).toEqual([{ text: "second" }]);
   });
 
   it("cancels a running turn for a now message and delivers it when the cancelled turn ends", () => {
@@ -107,7 +107,7 @@ describe("reduceRegistry", () => {
     const step = message({ delivery: "now", registry: running });
     const repeated = reduceRegistry({ event: READY, registry: step.registry });
     expect(repeated.sends).toEqual([]);
-    expect(repeated.registry.get(ID)!.pending).toEqual(["second"]);
+    expect(repeated.registry.get(ID)!.pending).toEqual([{ text: "second" }]);
     expect(repeated.registry.get(ID)!.snapshot.state).toBe("running");
   });
 
@@ -115,7 +115,7 @@ describe("reduceRegistry", () => {
     const held = message({ delivery: "later", registry: starting });
     const early = reduceRegistry({ event: TURN_ENDED, registry: held.registry });
     expect(early.sends).toEqual([]);
-    expect(early.registry.get(ID)!.pending).toEqual(["second"]);
+    expect(early.registry.get(ID)!.pending).toEqual([{ text: "second" }]);
     expect(early.registry.get(ID)!.snapshot.state).toBe("starting");
   });
 
@@ -125,10 +125,10 @@ describe("reduceRegistry", () => {
       event: { atIso: AT, delivery: "now", kind: "message", sessionId: ID, text: "interrupt" },
       registry: later,
     });
-    expect(now.registry.get(ID)!.pending).toEqual(["interrupt", "second"]);
+    expect(now.registry.get(ID)!.pending).toEqual([{ text: "interrupt" }, { text: "second" }]);
     const ended = reduceRegistry({ event: TURN_ENDED, registry: now.registry });
     expect(ended.sends).toEqual([{ instruction: { kind: "prompt", text: "interrupt" }, sessionId: ID }]);
-    expect(ended.registry.get(ID)!.pending).toEqual(["second"]);
+    expect(ended.registry.get(ID)!.pending).toEqual([{ text: "second" }]);
     expect(ended.registry.get(ID)!.urgent).toBe(0);
   });
 
@@ -141,7 +141,7 @@ describe("reduceRegistry", () => {
       ],
       registry: running,
     });
-    expect(held.get(ID)!.pending).toEqual(["now-1", "now-2", "later"]);
+    expect(held.get(ID)!.pending).toEqual([{ text: "now-1" }, { text: "now-2" }, { text: "later" }]);
   });
 
   it("reports a second now message as queued, since the first one's turn runs before it", () => {
@@ -178,7 +178,10 @@ describe("reduceRegistry", () => {
   });
 
   it("refuses a message to a session that is stopping, and to one it never held", () => {
-    const stopping = reduceRegistry({ event: { kind: "stopping", sessionId: ID }, registry: running }).registry;
+    const stopping = reduceRegistry({
+      event: { atIso: AT, kind: "stopping", sessionId: ID },
+      registry: running,
+    }).registry;
     expect(message({ delivery: "later", registry: stopping }).refusal!.code).toBe("SESSION_NOT_FOUND");
     expect(message({ delivery: "later", registry: EMPTY_REGISTRY }).refusal!.code).toBe("SESSION_NOT_FOUND");
   });
@@ -247,7 +250,7 @@ describe("reduceRegistry", () => {
 
   it("marks a gone session failed or closed, and a stopping one drops what it held", () => {
     const held = message({ delivery: "later", registry: running }).registry;
-    const stopping = reduceRegistry({ event: { kind: "stopping", sessionId: ID }, registry: held }).registry;
+    const stopping = reduceRegistry({ event: { atIso: AT, kind: "stopping", sessionId: ID }, registry: held }).registry;
     expect(stopping.get(ID)!.pending).toEqual([]);
     expect(
       reduceRegistry({
@@ -331,7 +334,7 @@ describe("reduceRegistry usage", () => {
   it("still counts a report that lands while the session is stopping, and not again when it goes", () => {
     const stopped = apply({
       events: [
-        { kind: "stopping", sessionId: ID },
+        { atIso: AT, kind: "stopping", sessionId: ID },
         TURN_USAGE,
         { atIso: AT, failed: false, kind: "gone", sessionId: ID },
       ],

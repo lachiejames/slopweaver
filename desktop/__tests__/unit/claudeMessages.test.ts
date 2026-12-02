@@ -226,6 +226,32 @@ describe("reportsOf", () => {
   it("reports nothing for a system message", () => {
     expect(reportsOf({ message: sdk({ message: { subtype: "init", type: "system" } }), sessionId: ID })).toEqual([]);
   });
+
+  it("reports a top-level text delta as streamed prose, and never a subagent's, a thinking delta or a tool's input", () => {
+    const streamed = ({ parent, event }: { parent: string | null; event: Record<string, unknown> }) =>
+      reportsOf({
+        message: sdk({ message: { event, parent_tool_use_id: parent, type: "stream_event" } }),
+        sessionId: ID,
+      });
+    const text = { delta: { text: "Hel", type: "text_delta" }, index: 0, type: "content_block_delta" };
+    expect(streamed({ event: text, parent: null })).toEqual([{ kind: "agent-text-delta", sessionId: ID, text: "Hel" }]);
+    expect([
+      streamed({ event: text, parent: "toolu_parent" }),
+      streamed({
+        event: { delta: { thinking: "hmm", type: "thinking_delta" }, index: 0, type: "content_block_delta" },
+        parent: null,
+      }),
+      streamed({
+        event: {
+          delta: { partial_json: '{"command":"ls"}', type: "input_json_delta" },
+          index: 1,
+          type: "content_block_delta",
+        },
+        parent: null,
+      }),
+      streamed({ event: { message: {}, type: "message_start" }, parent: null }),
+    ]).toEqual([[], [], [], []]);
+  });
 });
 
 describe("accountRefusal", () => {

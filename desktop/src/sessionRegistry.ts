@@ -1,8 +1,9 @@
 /**
  * The control plane's memory of the sessions it hosts, as a pure reducer: an event in, the next registry and the
  * instructions to send each worker out. No Electron, no process, no clock — `sessionControl.ts` applies the effects.
- * The registry's types and its addressing are `sessionRegistryShape.ts`, and what a snapshot keeps of the words is
- * `sessionEcho.ts`.
+ * The registry's types and its addressing are `sessionRegistryShape.ts`, a turn's start and end
+ * `sessionRegistryTurn.ts`, a Messenger card's conversation `sessionRegistryConversation.ts`, and what a snapshot
+ * keeps of the words is `sessionEcho.ts`.
  *
  * Delivery is decided here, because it is the one place that knows whether a turn is running:
  *
@@ -14,37 +15,27 @@
  *   is wired, per the seam's rule that an implementation refuses a delivery it cannot honour rather than degrading
  *   it.
  */
-import { echoOnAgentText, echoOnSubmitted } from "./sessionEcho";
+import { EMPTY_CONVERSATION } from "./conversationLog";
+import { echoOnAgentText } from "./sessionEcho";
 import { EMPTY_SESSION_FACTS, withToolActivity } from "./sessionFacts";
 import {
+  closedConversation,
+  conversationHeard,
+  onConversationStop,
+  onConversationTurn,
+} from "./sessionRegistryConversation";
+import {
   appHandleOf,
-  type RegistryEntry,
+  type PendingPrompt,
   type RegistryEvent,
   type RegistryStep,
   type SessionRegistry,
   withEntry,
 } from "./sessionRegistryShape";
-import { usageOfSpec, usageOnPrompt, usageOnReady, usageOnTurn, usageOnTurnClosed } from "./sessionUsage";
+import { closedTurn, ENDED, onTurnEnded, submitted, withState } from "./sessionRegistryTurn";
+import { usageOfSpec, usageOnReady, usageOnTurn } from "./sessionUsage";
 import type { FromWorker } from "./sessionWorker/workerWire";
 import type { AppSessionState } from "./wireBasics";
-
-/** States a message can no longer reach: ended, or on the way out. */
-const ENDED: ReadonlySet<AppSessionState> = new Set(["closed", "failed", "stopping"]);
-
-function withState({ entry, state }: { entry: RegistryEntry; state: AppSessionState }): RegistryEntry {
-  return { ...entry, snapshot: { ...entry.snapshot, state } };
-}
-
-/** A message sent opens a new turn; the worker is sent the whole text by the caller, the snapshot only its head. */
-function submitted({ entry, text, atIso }: { entry: RegistryEntry; text: string; atIso: string }): RegistryEntry {
-  const snapshot = echoOnSubmitted({ atIso, snapshot: entry.snapshot, text });
-  return { ...entry, snapshot, usage: usageOnPrompt({ usage: entry.usage }) };
-}
-
-/** A turn is over, however it ended: one that never reported its usage is counted missing. */
-function closedTurn({ entry, atIso }: { entry: RegistryEntry; atIso: string }): RegistryEntry {
-  return { ...entry, usage: usageOnTurnClosed({ atIso, usage: entry.usage }) };
-}
 
 function onMessage({
   registry,
@@ -62,12 +53,13 @@ function onMessage({
     };
   }
   const { sessionId, text, atIso } = event;
+  const prompt: PendingPrompt = { text };
   // An idle session has no turn to land between, so every delivery is the same act there: send it now.
   if (entry.snapshot.state === "idle") {
     return {
       interrupted: false,
       queued: false,
-      registry: withEntry({ change: (held) => submitted({ atIso, entry: held, text }), registry, sessionId }),
+      registry: withEntry({ change: (held) => submitted({ atIso, entry: held, prompt }), registry, sessionId }),
       sends: [{ instruction: { kind: "prompt", text }, sessionId }],
     };
   }
@@ -90,10 +82,10 @@ function onMessage({
       event.delivery === "now"
         ? {
             ...held,
-            pending: [...held.pending.slice(0, held.urgent), text, ...held.pending.slice(held.urgent)],
+            pending: [...held.pending.slice(0, held.urgent), prompt, ...held.pending.slice(held.urgent)],
             urgent: held.urgent + 1,
           }
-        : { ...held, pending: [...held.pending, text] },
+        : { ...held, pending: [...held.pending, prompt] },
     registry,
     sessionId,
   });
@@ -110,46 +102,8 @@ function onMessage({
   };
 }
 
-function onTurnEnded({
-  registry,
-  sessionId,
-  atIso,
-}: {
-  registry: SessionRegistry;
-  sessionId: string;
-  atIso: string;
-}): RegistryStep {
-  const entry = registry.get(sessionId);
-  if (entry === undefined) {
-    return { registry, sends: [] };
-  }
-  const [next, ...rest] = entry.pending;
-  if (next === undefined) {
-    return {
-      registry: withEntry({
-        change: (held) => withState({ entry: closedTurn({ atIso, entry: held }), state: "idle" }),
-        registry,
-        sessionId,
-      }),
-      sends: [],
-    };
-  }
-  return {
-    registry: withEntry({
-      change: (held) => ({
-        ...submitted({ atIso, entry: closedTurn({ atIso, entry: held }), text: next }),
-        pending: rest,
-        urgent: Math.max(0, held.urgent - 1),
-      }),
-      registry,
-      sessionId,
-    }),
-    sends: [{ instruction: { kind: "prompt", text: next }, sessionId }],
-  };
-}
-
 function onWorker({
-  registry,
+  registry: reported,
   report,
   atIso,
 }: {
@@ -158,7 +112,13 @@ function onWorker({
   atIso: string;
 }): RegistryStep {
   const { sessionId } = report;
-  const state = registry.get(sessionId)?.snapshot.state;
+  const state = reported.get(sessionId)?.snapshot.state;
+  // A Messenger card's conversation hears the report first, so a turn's end is in it before the next prompt is sent.
+  const registry = withEntry({
+    change: (held) => conversationHeard({ atIso, entry: held, report }),
+    registry: reported,
+    sessionId,
+  });
   switch (report.kind) {
     // A message that arrived while the session was starting was held, and goes now, exactly as at a turn's end. Only a
     // STARTING session is released by ready: a repeated one must never release what a running turn holds.
@@ -172,7 +132,8 @@ function onWorker({
       });
       return state === "starting" ? onTurnEnded({ atIso, registry: up, sessionId }) : { registry: up, sends: [] };
     }
-    // The three usage reports and a tool activity are observations: none moves a turn or releases a held message.
+    // The three usage reports, a tool activity and streamed prose are observations: none moves a turn or releases a
+    // held message.
     case "model-resolved": {
       const { model } = report;
       return {
@@ -211,6 +172,9 @@ function onWorker({
     }
     case "tool-activity": {
       return { registry: withToolActivity({ activity: report.activity, atIso, registry, sessionId }), sends: [] };
+    }
+    case "agent-text-delta": {
+      return { registry, sends: [] };
     }
     case "agent-text": {
       return {
@@ -280,6 +244,7 @@ export function reduceRegistry({ registry, event }: { registry: SessionRegistry;
           title: spec.title,
           vendor: spec.vendor,
         },
+        conversation: spec.vendor === "claude" && spec.purpose === "messenger" ? EMPTY_CONVERSATION : undefined,
         facts: EMPTY_SESSION_FACTS,
         urgent: 0,
         usage: usageOfSpec({ spec }),
@@ -300,14 +265,28 @@ export function reduceRegistry({ registry, event }: { registry: SessionRegistry;
     case "message": {
       return onMessage({ event, registry });
     }
+    case "conversation-turn": {
+      return onConversationTurn({ event, registry });
+    }
+    case "conversation-stop": {
+      return onConversationStop({ event, registry });
+    }
     case "interrupt": {
       const running = registry.get(event.sessionId)?.snapshot.state === "running";
       return { registry, sends: running ? [{ instruction: { kind: "cancel" }, sessionId: event.sessionId }] : [] };
     }
     case "stopping": {
+      const reason = "stopped";
       return {
         registry: withEntry({
-          change: (held) => ({ ...withState({ entry: held, state: "stopping" }), pending: [], urgent: 0 }),
+          change: (held) => ({
+            ...withState({
+              entry: closedConversation({ atIso: event.atIso, entry: held, failure: undefined, reason }),
+              state: "stopping",
+            }),
+            pending: [],
+            urgent: 0,
+          }),
           registry,
           sessionId: event.sessionId,
         }),
@@ -319,12 +298,21 @@ export function reduceRegistry({ registry, event }: { registry: SessionRegistry;
     }
     case "gone": {
       const state: AppSessionState = event.failed ? "failed" : "closed";
+      const reason = event.failed ? "the session failed" : "the session closed";
       // A session that is gone has no launch left to settle, so its token is spent here: a failed prepare never
       // answered with it, and nothing may deliver to or abort a session through it afterwards.
       return {
         registry: withEntry({
           change: (held) => ({
-            ...withState({ entry: closedTurn({ atIso: event.atIso, entry: held }), state }),
+            ...withState({
+              entry: closedConversation({
+                atIso: event.atIso,
+                entry: closedTurn({ atIso: event.atIso, entry: held }),
+                failure: undefined,
+                reason,
+              }),
+              state,
+            }),
             launchToken: undefined,
           }),
           registry,
