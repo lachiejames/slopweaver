@@ -38,7 +38,6 @@ jobs:
     env:
       CODEQL_ACTION_DIFF_INFORMED_QUERIES: "false"
       CODEQL_ACTION_OVERLAY_ANALYSIS_STATUS_SAVE: "false"
-      TRIAL_DIR: ${{ runner.temp }}/codeql-overlay-trial/${{ matrix.fixture }}
       CODEQL_BUNDLE: https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.5/codeql-bundle-linux64.tar.gz
     steps:
       - name: Refuse a pull request that is not a draft onto main
@@ -47,6 +46,13 @@ jobs:
         run: |
           test "${{ github.event.pull_request.draft }}" = "true"
           test "$BASE_REF" = "main"
+
+      # The `runner` context is not available in a job-level `env`, so the trial directory is set here, where
+      # every later step reads it as `env.TRIAL_DIR`.
+      - name: Set the trial directory
+        env:
+          FIXTURE: ${{ matrix.fixture }}
+        run: echo "TRIAL_DIR=$RUNNER_TEMP/codeql-overlay-trial/$FIXTURE" >> "$GITHUB_ENV"
 
       - name: Runner facts
         run: |
