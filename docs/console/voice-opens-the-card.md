@@ -67,7 +67,9 @@ rows `action_items` answers from (`actionItemProjection`, `site/lib/talkActionIt
 console window's own, asked for at the tool, `site/components/voice/useQueueScreen.ts`) by the Queue's own
 exact-then-alias rule (`openCardPlan`, `site/lib/openCard.ts`), and both answer with the card, every address it
 links — pages with their file paths, the thread, any pull request — and **every briefing it links, already read**.
-A card read AHEAD during a walk is a `read_card` too.
+A card read AHEAD during a walk is a `read_card` too. When the record read missed a register its rows are built from,
+`read_card` reads the card the owner has open as the screen draws it, and says so in `readFrom`
+([the record at the tool](voice-reads-the-record-at-the-tool.md#the-screen-checked-against-the-record)).
 
 **The runner reads the briefings, never the model.** The owner expects a card's briefings read without asking when
 the card opens, and, when one will not open, to be told it could not be read. Measured over a week's calls, the model reading each briefing itself through

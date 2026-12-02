@@ -79,7 +79,7 @@ export function useOpenCardSeams({
   queue,
 }: {
   /** The Queue's record (`./useQueueRecord.ts`), whose cards these are. */
-  queue: Pick<QueueRecord, "cards" | "cardsUnread">;
+  queue: Pick<QueueRecord, "cards" | "cardsUnread" | "recordRowsPartial" | "screenRows">;
   /** The call the page is on now (`./useCallTranscript.ts` `current`), which the served snapshot is bound to. */
   callNow: () => string | undefined;
   items: () => { readonly unread: readonly UnreadSource[] };
@@ -139,7 +139,10 @@ export function useOpenCardSeams({
       focuses,
       fromPath,
       recentlyLeft,
+      recordRowsPartial: queueAt.current.recordRowsPartial(),
       rows: live,
+      // Read only by `read_card`, for the card the owner has open, while the record's rows are partial (`./drawnCard.ts`).
+      screenRows: queueAt.current.screenRows(),
       // The acts are no action item, so their reading's absence is named here and never in action_items.
       unread: [...itemsNow.current().unread, ...queueAt.current.cardsUnread(), ...heard.unread],
     };

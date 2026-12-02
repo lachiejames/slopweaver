@@ -13,9 +13,15 @@
  *
  * Before any Queue tool has read it, a tool that resolves a card without being a Queue tool (`draft_edit_start`) reads
  * the screen's cards, as it always has.
+ *
+ * One read-only exception rides the screen asked beside the record: when the record read missed a register a Queue row
+ * is built from, `read_card` may read the card the owner has open as the screen draws it, and says so
+ * (`./drawnCard.ts`). Nothing else answers from the screen's rows.
  */
 import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 
+import type { QueueRow } from "../../lib/queueRows";
+import { queueRowsPartial } from "../../lib/queueRowsPartial";
 import type { ActionItemReadings, ActionItemsAnswer, UnreadSource } from "../../lib/talkActionItems";
 import { TOOL_TIMEOUT_MS } from "../../lib/talkToolsList";
 import {
@@ -70,6 +76,13 @@ export interface QueueRecord {
   readonly cardsUnread: () => readonly UnreadSource[];
   /** The cards this page draws from its own readings: the screen, where this page is the console. */
   readonly pageCards: () => HeldCards;
+  /**
+   * The Queue rows the screen drew at the latest record read (none when it did not reach the voice), or as it stands
+   * before any: only `read_card` reads one, for the card the owner has open, when the record's rows are partial.
+   */
+  readonly screenRows: () => readonly QueueRow[];
+  /** Whether the latest record read missed a register a Queue row is built from (`queueRowsPartial`); false before any. */
+  readonly recordRowsPartial: () => boolean;
 }
 
 /**
@@ -185,8 +198,25 @@ export function useQueueRecord({
     }
     return cardOnlyUnreadOf({ acts: now.readings.acts });
   }, []);
+  const screenRows = useCallback((): readonly QueueRow[] => {
+    const now = latest.current;
+    if (now === undefined) {
+      return screenHeld().cards.rows;
+    }
+    if (now.screen.kind === "unreached") {
+      return [];
+    }
+    return now.screen.cards.rows;
+  }, [screenHeld]);
+  const recordRowsPartial = useCallback((): boolean => {
+    const now = latest.current;
+    if (now === undefined) {
+      return false;
+    }
+    return queueRowsPartial({ readings: now.readings });
+  }, []);
   return useMemo(
-    () => ({ actionItems, cards, cardsUnread, pageCards, readQueueRecord }),
-    [actionItems, cards, cardsUnread, pageCards, readQueueRecord],
+    () => ({ actionItems, cards, cardsUnread, pageCards, readQueueRecord, recordRowsPartial, screenRows }),
+    [actionItems, cards, cardsUnread, pageCards, readQueueRecord, recordRowsPartial, screenRows],
   );
 }

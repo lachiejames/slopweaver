@@ -223,7 +223,9 @@ export function fakes({
           focuses,
           fromPath: "/queue?context=slopweaver",
           recentlyLeft: [],
+          recordRowsPartial: false,
           rows,
+          screenRows: [],
           unread: [],
         };
       },

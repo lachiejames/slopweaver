@@ -105,6 +105,9 @@ export interface Presented {
  * @param recentlyLeft the cards recently off it
  * @param unreadable the briefing slugs whose read fails
  * @param undrawn the keys the screen has not drawn, each with why the console is not moved to it
+ * @param screenRows the Queue rows the screen drew beside the record read
+ * @param recordRowsPartial whether the record read missed a register a Queue row is built from
+ * @param fromPath the console's address, whose `?open=` names the card the owner has open
  * @returns the seams, the console moves, the presents they were asked for and the briefings read
  */
 export function recording({
@@ -116,6 +119,9 @@ export function recording({
   recentlyLeft = [],
   unreadable = [],
   undrawn = {},
+  screenRows = [],
+  recordRowsPartial = false,
+  fromPath = "/queue?context=slopweaver",
 }: {
   on: boolean;
   moved: ConsolePresentation;
@@ -125,6 +131,9 @@ export function recording({
   recentlyLeft?: readonly RecentlyLeftCard[];
   unreadable?: readonly string[];
   undrawn?: Readonly<Record<string, string>>;
+  screenRows?: readonly QueueRow[];
+  recordRowsPartial?: boolean;
+  fromPath?: string;
 }): { seams: OpenCardSeams; moves: string[]; presents: Presented[]; reads: string[] } {
   const moves: string[] = [];
   const presents: Presented[] = [];
@@ -148,9 +157,11 @@ export function recording({
       cards: () => ({
         alignment: NO_ALIGNMENT_CARDS,
         focuses: [],
-        fromPath: "/queue?context=slopweaver",
+        fromPath,
         recentlyLeft,
+        recordRowsPartial,
         rows,
+        screenRows,
         unread,
       }),
       openCardsOn: () => on,
