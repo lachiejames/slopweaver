@@ -20,10 +20,10 @@ is refused `CONVERSATION_UNSUPPORTED`.
 `cmux close` still ends the whole card. The Messenger page's adapter reads this JSON, not a person.
 
 **Only the owner's own terminal may open or stop a turn.** A turn is the owner's words, so a call from inside any
-session is refused before the socket is opened. That includes the supervisor's own session and a session whose claim
-did not verify (`appConversation.ts`'s `conversationCallerRefusal`). A follow only reads, so it asks nothing of its
-caller. The check is the same correlation the message arrows use, never an authentication: a process outside cmux and
-the app reads as the owner's terminal.
+session is refused before the turn request is sent. That includes the supervisor's own session, a session whose claim
+did not verify, and a Claude Code or Codex session outside cmux and the app (`appConversation.ts`'s
+`conversationCallerRefusal`). A follow only reads, so it asks nothing of its caller. The check reads the environment,
+never an authentication: a process naming no session reads as the owner's terminal.
 
 ## The protocol
 

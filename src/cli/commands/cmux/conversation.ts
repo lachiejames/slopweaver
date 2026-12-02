@@ -5,9 +5,9 @@
  * turn, and read its answer back as it streams. Each prints JSON, one object per line, because its reader is the
  * Messenger page's adapter rather than a person.
  *
- * A turn and a stop act on the OWNER's conversation, so both refuse a caller inside any session before the socket is
- * opened: a session reports to the supervisor, and the supervisor's own box is never the Messenger. A follow reads
- * only, so it asks nothing of its caller.
+ * A turn and a stop act on the OWNER's conversation, so both refuse a caller inside any session before the turn
+ * request is sent: a session reports to the supervisor, and the supervisor's own box is never the Messenger. A follow
+ * reads only, so it asks nothing of its caller.
  */
 import { logger } from "../../../lib/logger.js";
 import {
@@ -23,6 +23,7 @@ import { APP_SOCKET_ROOT, type AppTransport, socketAppTransport } from "../../..
 import { isClientTurnId, isConversationCursor, isConversationText } from "../../../sessionHarness/conversationWire.js";
 import { parseAddressedHarnessFlag } from "../../../sessionHarness/harnessChoice.js";
 import { resolveMessageCaller } from "../../../sessionHarness/messageArrowGuard.js";
+import { detectSupervisorSession } from "../../../supervisor/session.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import type { ParsedFlags } from "../../parseFlags.js";
@@ -75,7 +76,10 @@ async function ownerOnly({
   verb: CmuxVerb;
   transport: AppTransport;
 }): Promise<number | undefined> {
-  const refused = conversationCallerRefusal({ caller: await resolveMessageCaller({ env: process.env, transport }) });
+  const refused = conversationCallerRefusal({
+    caller: await resolveMessageCaller({ env: process.env, transport }),
+    detection: detectSupervisorSession({ env: process.env }),
+  });
   if (refused === undefined) {
     return undefined;
   }

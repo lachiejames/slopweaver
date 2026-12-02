@@ -82,13 +82,15 @@ type UnnumberedEvent = ConversationEvent extends infer Event
   : never;
 
 /**
- * The digest a caller key's text is remembered by, so a repeat is told from a conflict without holding the text.
+ * The digest a caller key's text is remembered by, so a repeat is told from a conflict without holding the text. It
+ * hashes the string's UTF-16 code units, never its UTF-8: UTF-8 turns every lone surrogate into U+FFFD, so two
+ * different texts would share a digest and a conflict would answer as a repeat.
  *
  * @param text the owner's turn
  * @returns the text's SHA-256, hex
  */
 export function conversationTextDigest({ text }: { text: string }): string {
-  return createHash("sha256").update(text).digest("hex");
+  return createHash("sha256").update(text, "utf16le").digest("hex");
 }
 
 function sizeOf({ event }: { event: ConversationEvent }): number {

@@ -109,7 +109,25 @@ describe("acceptConversationTurn", () => {
     expect((first as Extract<typeof first, { kind: "new" }>).conversation.accepted).toEqual([
       { clientTurnId: "k1", textDigest: digest, turnId: "t1" },
     ]);
-    expect(digest).toBe("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
+    expect(digest).toBe("06e44dc1b95c469f43aaccb49e93c36827626266eed5575eced74af9a016c9cd");
+  });
+
+  it("tells two texts apart that differ only in a lone surrogate, so the key is refused rather than repeated", () => {
+    const remembered = acceptConversationTurn({
+      clientTurnId: "k1",
+      conversation: EMPTY_CONVERSATION,
+      textDigest: conversationTextDigest({ text: "\ud800x" }),
+      turnId: "t1",
+    });
+    const conversation = (remembered as Extract<typeof remembered, { kind: "new" }>).conversation;
+    expect(
+      acceptConversationTurn({
+        clientTurnId: "k1",
+        conversation,
+        textDigest: conversationTextDigest({ text: "\ud801x" }),
+        turnId: "t2",
+      }),
+    ).toEqual({ kind: "conflict" });
   });
 });
 

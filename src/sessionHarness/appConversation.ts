@@ -5,11 +5,12 @@
  * it back, over the same owner-only socket every app verb uses.
  *
  * Only the owner's own terminal, or the Messenger page it serves, may open a turn: a turn is the OWNER speaking, so
- * a call from inside any session — the supervisor's included — is refused before the socket is opened
+ * a call from inside any session — the supervisor's included — is refused before the turn request is sent
  * ({@link conversationCallerRefusal}); the verbs ask the same of a stop, which acts on the owner's turn. A follow and a
  * history read only read, so they ask nothing of the caller.
  */
 import { err, ok, type Result } from "#lib/result.js";
+import type { SupervisorSessionDetection } from "../supervisor/session.js";
 import { APP_SESSION_HANDLE_PREFIX, type AppHarnessResponse } from "./appProtocol.js";
 import type { AppTransport, AppTransportFailure } from "./appSocketTransport.js";
 import {
@@ -80,14 +81,22 @@ export function appSessionIdOf({ handle }: { handle: string }): string {
 }
 
 /**
- * Why this caller may not open a Messenger turn: any session at all, or one whose claim did not verify.
+ * Why this caller may not open a Messenger turn: any session at all, one whose claim did not verify, or a Claude Code
+ * or Codex session outside cmux and the app, which the message arrows read as no session.
  *
  * @param caller who is sending, as far as this process can establish (`./messageArrowGuard.ts`)
+ * @param detection the Claude Code or Codex session this process's environment names, if any
  * @returns the refusal, or `undefined` for the owner's own terminal
  */
-export function conversationCallerRefusal({ caller }: { caller: MessageCaller }): AppConversationError | undefined {
+export function conversationCallerRefusal({
+  caller,
+  detection,
+}: {
+  caller: MessageCaller;
+  detection: SupervisorSessionDetection;
+}): AppConversationError | undefined {
   if (caller.kind === "none") {
-    return undefined;
+    return agentSessionRefusal({ detection });
   }
   if (caller.kind === "session") {
     return AppConversationErrors.callerNotOwner({
@@ -95,6 +104,22 @@ export function conversationCallerRefusal({ caller }: { caller: MessageCaller })
     });
   }
   return AppConversationErrors.callerNotOwner({ detail: `who is sending cannot be said (${caller.why})` });
+}
+
+/** Refuse a process its environment places inside a Claude Code or Codex session, wherever that session runs. */
+function agentSessionRefusal({
+  detection,
+}: {
+  detection: SupervisorSessionDetection;
+}): AppConversationError | undefined {
+  if (detection.kind === "missing") {
+    return undefined;
+  }
+  const sessions = detection.kind === "active" ? [detection.session] : detection.sessions;
+  const named = sessions.map((session) => `${session.host} session ${session.id}`).join(" and ");
+  return AppConversationErrors.callerNotOwner({
+    detail: `this runs inside ${named}, so report to the supervisor instead`,
+  });
 }
 
 /** Ask once, and read the one answer kind expected. */

@@ -48,13 +48,38 @@ describe("appSessionIdOf", () => {
 
 describe("conversationCallerRefusal", () => {
   it("lets the owner's terminal through and refuses any session or unproven claim", () => {
+    const missing = { kind: "missing" } as const;
     const refusals = [
-      conversationCallerRefusal({ caller: { kind: "none" } }),
-      conversationCallerRefusal({ caller: { host: "app", id: "0b5e", kind: "session" } }),
-      conversationCallerRefusal({ caller: { kind: "unproven", why: "the claim did not verify" } }),
+      conversationCallerRefusal({ caller: { kind: "none" }, detection: missing }),
+      conversationCallerRefusal({ caller: { host: "app", id: "0b5e", kind: "session" }, detection: missing }),
+      conversationCallerRefusal({ caller: { kind: "unproven", why: "the claim did not verify" }, detection: missing }),
     ];
     expect(refusals.map((refusal) => refusal?.code)).toEqual([undefined, "CALLER_NOT_OWNER", "CALLER_NOT_OWNER"]);
     expect(refusals[1]!.message).toContain("inside app session 0b5e");
+  });
+
+  it("refuses a Claude Code or Codex session outside cmux and the app, which the message arrows read as none", () => {
+    const refusals = [
+      conversationCallerRefusal({
+        caller: { kind: "none" },
+        detection: { kind: "active", session: { host: "claude-code", id: "a0000107" } },
+      }),
+      conversationCallerRefusal({
+        caller: { kind: "none" },
+        detection: {
+          kind: "ambiguous",
+          sessions: [
+            { host: "claude-code", id: "a0000107" },
+            { host: "codex", id: "c0000107" },
+          ],
+        },
+      }),
+    ];
+    expect(refusals.map((refusal) => refusal?.code)).toEqual(["CALLER_NOT_OWNER", "CALLER_NOT_OWNER"]);
+    expect(refusals.map((refusal) => refusal!.message)).toEqual([
+      expect.stringContaining("inside claude-code session a0000107, so report"),
+      expect.stringContaining("inside claude-code session a0000107 and codex session c0000107, so report"),
+    ]);
   });
 });
 
