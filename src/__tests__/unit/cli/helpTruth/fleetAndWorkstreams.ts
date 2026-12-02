@@ -104,6 +104,7 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--json": ["--json"],
   },
   "fleet resume": {
+    "--dry-run": ["--dry-run"],
     "--episode": ["--episode", "0b7c2a7e-0d8f-4a4e-9a43-7d6a1c0b2e11"],
     "--home": ["--home", "/tmp"],
     "--json": ["--json"],

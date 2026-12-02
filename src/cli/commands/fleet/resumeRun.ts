@@ -65,15 +65,11 @@
  * often enough, recently enough (`../../../fleet/crashLoop.ts`) is HELD — journalled `held` with `CRASH_LOOP` — and
  * the caught-up supervisor is asked to find the cause. Every other worker carries on.
  */
-import { randomUUID } from "node:crypto";
-
 import { err, ok, type Result } from "#lib/result.js";
 
-import { ownProcessStart } from "../../../admit/lockHolder.js";
 import type { ClaudeAccount } from "../../../claude/contracts.js";
 import type { CmuxWorkspaceSummary } from "../../../cmux/client.js";
-import { crashLoopingSeats } from "../../../fleet/crashLoop.js";
-import { acquireFleetLock } from "../../../fleet/locks.js";
+import type { FleetCrashLoop } from "../../../fleet/crashLoop.js";
 import type { FleetPort } from "../../../fleet/port.js";
 import type { FleetAppResumeTarget } from "../../../fleet/resumePlan.js";
 import type { PlanRegisterPort } from "../../../plans/port.js";
@@ -83,7 +79,6 @@ import type { SessionItem } from "../../../sessions/session.js";
 import { readSupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import { reseatProductionDeps } from "../cmux/reseatEffects.js";
 import type { ReseatDeps } from "../cmux/reseatPass.js";
-import { type FleetCommandError, FleetCommandErrors } from "./errors.js";
 import { type AppResumeDeps, resumeAppHalf } from "./resumeApp.js";
 import {
   awaitChairReorientation,
@@ -93,27 +88,11 @@ import {
   resumeChair,
 } from "./resumeChair.js";
 import { readColdWorkers } from "./resumeCold.js";
-import { accountNames, accountsOf, guardedDeps } from "./resumeEvidence.js";
-import {
-  type FleetResumeCompletion,
-  finish,
-  nowIso,
-  type PassState,
-  refusePass,
-  resumeConsole,
-} from "./resumePassState.js";
+import { guardedDeps } from "./resumeEvidence.js";
+import { type FleetResumeRequest, openRegisteredPass } from "./resumeOpen.js";
+import { type FleetResumeCompletion, finish, type PassState, refusePass, resumeConsole } from "./resumePassState.js";
 import { readWalls } from "./resumeSeat.js";
 import { entriesOf, nameUnresumed, resumeWorkers, targetsOf } from "./resumeWorkers.js";
-
-/** What one invocation asked for. */
-export interface FleetResumeRequest {
-  readonly home: string;
-  readonly episodeId: string;
-  /** The longest one worker relaunch paces on the boots in flight before it goes regardless. */
-  readonly bootPaceSeconds: number;
-  /** How long the supervisor gets to say it is caught up. */
-  readonly reorientSeconds: number;
-}
 
 /**
  * The reseat deps one pass relaunches through: production deps under the sign-in guard, never forced, each seat on
@@ -128,7 +107,7 @@ export interface FleetResumeRequest {
  * @param port the plan register the routing gate reads — the same one the pass's accounts came from
  * @returns the guarded deps
  */
-function passDeps({
+export function passDeps({
   request,
   client,
   accounts,
@@ -157,62 +136,6 @@ function passDeps({
     }),
     signedOut,
   });
-}
-
-/**
- * Open one attempt: take the lock, read the journal's history, and journal the start.
- *
- * @param request the invocation
- * @param fleet where the journal lives
- * @returns the pass's state and the seats the history says are looping, or why it could not open — the lock not
- *   free, or a journal that would not read or would not take the start
- */
-async function openPass({
-  fleet,
-  request,
-}: {
-  fleet: FleetPort;
-  request: FleetResumeRequest;
-}): Promise<Result<{ state: PassState; loops: ReturnType<typeof crashLoopingSeats> }, FleetCommandError>> {
-  const locked = acquireFleetLock({ home: request.home, nowIso: nowIso() });
-  if (locked.isErr()) {
-    return err(FleetCommandErrors.lockUnavailable({ cause: locked.error }));
-  }
-  const history = await fleet.readResumeJournal({ home: request.home });
-  if (history.isErr()) {
-    locked.value.release();
-    return err(FleetCommandErrors.resumeJournalReadFailed({ cause: history.error }));
-  }
-  const loops = crashLoopingSeats({ events: history.value.events, nowIso: nowIso() });
-  const state: PassState = {
-    attemptId: randomUUID(),
-    deferred: false,
-    fleet,
-    home: request.home,
-    lines: [],
-    passRefusal: undefined,
-    refusals: [],
-    releaseLock: locked.value.release,
-  };
-  const pidStart = ownProcessStart();
-  // Never best-effort: an attempt the journal does not show is one the page and the app cannot see, so nothing runs.
-  const started = await fleet.appendResumeEvent({
-    event: {
-      atIso: nowIso(),
-      attemptId: state.attemptId,
-      episodeId: request.episodeId,
-      kind: "attempt-started",
-      pid: process.pid,
-      schemaVersion: 1,
-      ...(pidStart === undefined ? {} : { pidStart }),
-    },
-    home: request.home,
-  });
-  if (started.isErr()) {
-    state.releaseLock();
-    return err(FleetCommandErrors.resumeStartJournalFailed({ cause: started.error }));
-  }
-  return ok({ loops, state });
 }
 
 /**
@@ -265,17 +188,14 @@ export async function runFleetResumePass({
   port: PlanRegisterPort;
   app: AppResumeDeps;
 }): Promise<Result<FleetResumeCompletion, string>> {
-  const opened = await openPass({ fleet, request });
+  const opened = await openRegisteredPass({ fleet, port, request });
   if (opened.isErr()) {
-    return err(opened.error.message);
+    return err(opened.error);
   }
-  const { loops, state } = opened.value;
-  const read = await accountsOf({ home: request.home, port });
-  if (read.isErr()) {
-    return ok(await refuseUnreadableRegister({ message: read.error.message, request, state }));
+  if (opened.value.kind === "refused") {
+    return ok(opened.value.completion);
   }
-  const accounts = read.value;
-  const names = accountNames({ accounts, home: request.home });
+  const { accounts, loops, names, state } = opened.value;
   await resumeConsole({ state });
   const disposition = readSupervisorPinDisposition({ home: request.home });
   const pin = readPinOrRecord({ disposition, state });
@@ -346,7 +266,7 @@ async function recoverWorkers({
   client: CmuxHostSurface & CmuxHostReach;
   deps: ReseatDeps;
   half: ChairHalf;
-  loops: ReturnType<typeof crashLoopingSeats>;
+  loops: ReadonlyMap<string, FleetCrashLoop>;
   request: FleetResumeRequest;
   rows: readonly SessionItem[];
   signedOut: ReadonlyMap<string, string>;
@@ -384,35 +304,6 @@ async function recoverWorkers({
     state,
     targets: [...cmuxTargets, ...app.targets],
   });
-}
-
-/**
- * End a pass whose plan register could not be read: journalled as a refusal, before the console, the chair or any
- * worker is touched.
- *
- * @param message why the register would not read
- * @param request the invocation, for its home
- * @param state the pass to record on
- * @returns how the pass ended, with no accounts to name
- */
-async function refuseUnreadableRegister({
-  message,
-  request,
-  state,
-}: {
-  message: string;
-  request: FleetResumeRequest;
-  state: PassState;
-}): Promise<FleetResumeCompletion> {
-  refusePass({
-    refusal: {
-      code: "STORE_REFUSED",
-      message: `the plan register could not be read, so no seat was touched: ${message}`,
-      storeRefusal: "configuration",
-    },
-    state,
-  });
-  return finish({ accounts: accountNames({ accounts: [], home: request.home }), state });
 }
 
 /** Once every worker is reseated, wait for a standing chair's own caught-up line; a chair that never stood is not waited on. */

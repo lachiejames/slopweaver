@@ -177,9 +177,9 @@ export const fleetManifest: Readonly<Record<string, VerbManifestEntry>> = {
       example: "slopweaver fleet resume",
       parseRejectIsIoFree: true,
       summary:
-        "Bring the fleet back after a restart or a lockout: the console, then the supervisor, then every walled or bare-shell seat by priority",
+        "Bring the fleet back after a restart or a lockout: the console, then the supervisor, then every walled or bare-shell seat by priority — or one named seat, or --dry-run to print what it would do",
       usage:
-        "usage: slopweaver fleet resume [--episode <value>] [--home <value>] [--json] [--reorient-seconds <value>] [--timeout-seconds <value>]",
+        "usage: slopweaver fleet resume [<seat>] [--dry-run] [--episode <value>] [--home <value>] [--json] [--reorient-seconds <value>] [--timeout-seconds <value>]",
     },
   }),
   status: lazy({

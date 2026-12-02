@@ -325,10 +325,17 @@ export function readFleetJournalFile({
  * Open the store a home selects, as the fleet's row operations.
  *
  * @param home the Slopweaver home whose store selection is read
+ * @param catchUp whether a `behind` store may be caught up on the way in; `false` for a reader promised to change nothing
  * @returns the row operations, or `STORE_UNAVAILABLE` carrying the store's own refusal
  */
-async function connectFleetRows({ home }: { home: string }): Promise<Result<FleetRows, FleetStoreUnavailableError>> {
-  const client = await connectStore({ home });
+async function connectFleetRows({
+  home,
+  catchUp,
+}: {
+  home: string;
+  catchUp: boolean;
+}): Promise<Result<FleetRows, FleetStoreUnavailableError>> {
+  const client = await connectStore({ catchUp, home });
   if (client.isErr()) {
     return err(FleetErrors.storeUnavailable({ doing: "be opened", reason: client.error.message }));
   }
@@ -342,8 +349,22 @@ async function connectFleetRows({ home }: { home: string }): Promise<Result<Flee
  */
 export function productionFleetStoreSeams(): FleetStoreSeams {
   return {
-    connect: connectFleetRows,
+    connect: ({ home }) => connectFleetRows({ catchUp: true, home }),
     readConfigFile: readFleetConfigFile,
     readJournalFile: readFleetJournalFile,
+  };
+}
+
+/**
+ * The production seams for a reader promised to change nothing: the same, but a `behind` store is refused rather than
+ * caught up (`../store/client.ts` `connectStore`'s dry-run mode). `fleet resume --dry-run` wraps them so every row
+ * write refuses too (`../cli/commands/fleet/resumeReadDeps.ts`).
+ *
+ * @returns the seams a read-only fleet port runs over
+ */
+export function readOnlyFleetStoreSeams(): FleetStoreSeams {
+  return {
+    ...productionFleetStoreSeams(),
+    connect: ({ home }) => connectFleetRows({ catchUp: false, home }),
   };
 }

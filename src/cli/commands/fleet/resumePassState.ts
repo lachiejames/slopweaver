@@ -17,6 +17,7 @@ import type { FleetJournalEvent } from "../../../fleet/journal.js";
 import type { FleetPort } from "../../../fleet/port.js";
 import type { FleetAccountNames, FleetRefusal } from "../../../fleet/refusals.js";
 import { attemptOutcome, type FleetAttemptOutcome } from "../../../fleet/resumePlan.js";
+import type { FleetResumeConsoleForecast } from "../../../fleet/resumePreview.js";
 import { mainCheckoutRoot } from "../../../worktree/shell.js";
 
 /** How long `docs-site.sh --serve` may take: it rebuilds a down console before serving — measured near 25s. */
@@ -211,6 +212,28 @@ export async function resumeConsole({ state }: { state: PassState }): Promise<vo
     return;
   }
   await consoleFailed({ detail: `docs-site.sh --serve exited ${String(run.status)} and nothing is serving`, state });
+}
+
+/**
+ * What {@link resumeConsole} would do, read without doing it: already serving, the serve script it would run, or the
+ * `CONSOLE_FAILED` detail it would record before running anything.
+ *
+ * @returns the console's forecast for `fleet resume --dry-run`
+ */
+export function consoleForecast(): FleetResumeConsoleForecast {
+  const root = mainCheckoutRoot({ cwd: installedTreeRoot({ importMetaUrl: import.meta.url }) });
+  if (root === undefined) {
+    return { detail: "not inside a checkout", kind: "refuse" };
+  }
+  const served = readConsoleBuild({ cwd: root, nowMs: Date.now() }).served;
+  if (served.kind !== "none" && served.live) {
+    return { kind: "serving", port: served.port };
+  }
+  const script = join(root, "scripts", "docs-site.sh");
+  if (!existsSync(script)) {
+    return { detail: `no ${script}`, kind: "refuse" };
+  }
+  return { kind: "would-start" };
 }
 
 /**

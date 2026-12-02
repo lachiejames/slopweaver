@@ -183,9 +183,15 @@ describe("runFleetResume usage paths", () => {
     expect(code).toBe(EXIT_USAGE);
   });
 
-  it("refuses a positional argument", async () => {
-    const code = await runFleetResume(argvOf({ rest: ["--home", home, "now"], verb: "resume" }));
-    expect(code).toBe(EXIT_USAGE);
+  // A seat name is a positional now, so each case is one refused BEFORE cmux is opened: a unit test must never
+  // reach the host, whose socket resolves to the live one.
+  it("refuses two seats, or --episode beside a seat or a dry run, before opening cmux or a journal", async () => {
+    const codes = [
+      await runFleetResume(argvOf({ rest: ["--home", home, "a", "b"], verb: "resume" })),
+      await runFleetResume(argvOf({ rest: ["--home", home, "--episode", "ep-1", "supervisor"], verb: "resume" })),
+      await runFleetResume(argvOf({ rest: ["--home", home, "--episode", "ep-1", "--dry-run"], verb: "resume" })),
+    ];
+    expect([codes, existsSync(join(home, "fleet"))]).toEqual([[EXIT_USAGE, EXIT_USAGE, EXIT_USAGE], false]);
   });
 
   it("prints usage and succeeds on --help without opening cmux or a journal", async () => {

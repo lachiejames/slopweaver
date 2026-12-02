@@ -230,8 +230,16 @@ export async function reseatWallOf({
   return bootReseatWall({ plan: await deps.readBoot({ session: session.value }) });
 }
 
-/** Read the one live session in a workspace, and its wall again, and plan its relaunch. */
-async function planOne({
+/**
+ * Read the one live session in a workspace, and its wall again, and plan its relaunch. Reads only: it routes no
+ * credential, takes no lock and stops nothing, so `fleet resume --dry-run` plans a walled seat through it too.
+ *
+ * @param deps the pass's effects, of which only the reads are used
+ * @param workspace the walled workspace
+ * @param prior the wall the caller read, read again here
+ * @returns the relaunch plan, or why the seat cannot be planned — the wall gone, no live session, a read that failed
+ */
+export async function planWalledReseat({
   deps,
   workspace,
   prior,
@@ -369,7 +377,7 @@ export async function reseatWorkspaceHeld({
   wall: ReseatWall | undefined;
 }): Promise<ReseatOutcome> {
   const workspaceRef = workspace.workspaceRef;
-  const planned = await planOne({ deps, prior, workspace });
+  const planned = await planWalledReseat({ deps, prior, workspace });
   if (planned.isOk()) {
     return relaunch({ deps, plan: planned.value });
   }
