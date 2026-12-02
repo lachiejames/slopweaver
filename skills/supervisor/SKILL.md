@@ -70,7 +70,7 @@ One call: loop and credential **keep-alive** ALIVE, those two plus the **supervi
 ITSELF via `session respawn loop`, the supervisor half by `checkout sync` or a reopened chat. **The
 keep-alive dies with the seat that started it, so it dies at EVERY handover** — leave an inherited one running, start
 yours on the first missing tick with no stand-down on record, through MAIN forced: [standing-sessions.md](reference/standing-sessions.md#the-keep-alive-dies-with-its-seat).
-So does **`talk courier --follow`**, the typist for relays cmux refused a console — start it in the background at EVERY boot ([relay-courier.md](reference/relay-courier.md)). It also types **`[boots refused …]`** when no new seat can start: act on it that turn ([boots-refused.md](reference/boots-refused.md)).
+So does **`talk courier --follow`**, the typist for relays cmux refused a console and an app chair's only one — start it in the background at EVERY boot ([relay-courier.md](reference/relay-courier.md)). It also types **`[boots refused …]`** when no new seat can start: act on it that turn ([boots-refused.md](reference/boots-refused.md)).
 
 ## 2. Narrate a plain-English briefing — this is the actual output, not a data dump
 

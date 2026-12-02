@@ -26,13 +26,14 @@ describe("freshResumeLines — the worker contract", () => {
       dispatchId: DISPATCH_ID,
       execution: ROUTING_INPUT.execution,
       leaseExpiresAt: "2099-01-01T00:00:00.000Z",
-      schemaVersion: 3,
+      schemaVersion: 4,
       session: {
+        endpointHandle: "surface:1",
+        endpointId: "id-surface:1",
+        handle: "workspace:1",
+        harness: "cmux",
         host: "claude-code",
-        surfaceId: "id-surface:1",
-        surfaceRef: "surface:1",
-        workspaceId: "id-workspace:1",
-        workspaceRef: "workspace:1",
+        sessionId: "id-workspace:1",
       },
     };
     const text = freshResumeLines({
@@ -77,13 +78,14 @@ describe("freshResumeLines — the worker contract", () => {
       dispatchId: DISPATCH_ID,
       execution: ROUTING_INPUT.execution,
       leaseExpiresAt: "2099-01-01T00:00:00.000Z",
-      schemaVersion: 3,
+      schemaVersion: 4,
       session: {
+        endpointHandle: "surface:1",
+        endpointId: "id-surface:1",
+        handle: "workspace:1",
+        harness: "cmux",
         host: "claude-code",
-        surfaceId: "id-surface:1",
-        surfaceRef: "surface:1",
-        workspaceId: "id-workspace:1",
-        workspaceRef: "workspace:1",
+        sessionId: "id-workspace:1",
       },
     };
 
@@ -119,13 +121,14 @@ describe("freshResumeLines — the worker contract", () => {
       dispatchId: DISPATCH_ID,
       execution: ROUTING_INPUT.execution,
       leaseExpiresAt: "2099-01-01T00:00:00.000Z",
-      schemaVersion: 3,
+      schemaVersion: 4,
       session: {
+        endpointHandle: "surface:1",
+        endpointId: "id-surface:1",
+        handle: "workspace:1",
+        harness: "cmux",
         host: "claude-code",
-        surfaceId: "id-surface:1",
-        surfaceRef: "surface:1",
-        workspaceId: "id-workspace:1",
-        workspaceRef: "workspace:1",
+        sessionId: "id-workspace:1",
       },
     };
 
@@ -176,14 +179,15 @@ describe("freshResumeLines — the worker contract", () => {
       dispatchId: DISPATCH_ID,
       execution: ROUTING_INPUT.execution,
       leaseExpiresAt: "2099-01-01T00:00:00.000Z",
-      schemaVersion: 3,
+      schemaVersion: 4,
       session: {
+        endpointHandle: "surface:1",
+        endpointId: "id-surface:1",
+        handle: "workspace:218",
+        harness: "cmux",
         host: "claude-code",
+        sessionId: "id-workspace:1",
         sessionName: "ask-C1-1785000000.000100",
-        surfaceId: "id-surface:1",
-        surfaceRef: "surface:1",
-        workspaceId: "id-workspace:1",
-        workspaceRef: "workspace:218",
       },
     };
 

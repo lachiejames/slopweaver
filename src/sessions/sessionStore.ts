@@ -9,6 +9,8 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { err, ok, type Result } from "#lib/result.js";
+
 import { appendLines } from "../lib/appendSeparator.js";
 import { stateHomePaths } from "../stateHome.js";
 import { type SessionEvent, sessionEventLine } from "./session.js";
@@ -73,5 +75,21 @@ export function readSessionLogTextStrict({ home }: { home?: string } = {}): stri
       return "";
     }
     throw error;
+  }
+}
+
+/**
+ * {@link readSessionLogTextStrict} as a `Result`, for a reader whose DECISION an unreadable ledger must stop rather
+ * than default: absent is the empty string, any other read failure an error naming the path and the cause.
+ *
+ * @param home the state home (defaults to the resolved home)
+ * @returns the log contents, `""` when there is no log yet, or why a log that exists did not read
+ */
+export function readSessionLogTextChecked({ home }: { home?: string } = {}): Result<string> {
+  try {
+    return ok(readSessionLogTextStrict(home === undefined ? {} : { home }));
+  } catch (error: unknown) {
+    const why = error instanceof Error ? error.message : "a value that is not an Error";
+    return err([`the session ledger did not read (${why})`]);
   }
 }

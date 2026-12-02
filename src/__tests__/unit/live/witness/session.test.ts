@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { VisibleSessionPlan } from "../../../../cmux/plan.js";
 import type { PickupDelivery, SpawnFailureDetail } from "../../../../cmux/spawn.js";
 import { err, ok, type Result, unwrap, unwrapErr } from "../../../../lib/result.js";
-import type { VisibleSessionLaunchOutcome } from "../../../../live/turn/tier.js";
+import type { CmuxWorkspaceLaunchOutcome } from "../../../../live/turn/tier.js";
 import { WitnessJournalErrors } from "../../../../live/witness/errors.js";
 import { dispatchWitness, type WitnessDispatchDeps, witnessPickupCommand } from "../../../../live/witness/session.js";
 import { settleWitness } from "../../../../live/witness/settle.js";
@@ -43,7 +43,7 @@ function fakeWorld({
   replyReserved = false,
 }: {
   initial?: readonly WitnessJournalEvent[];
-  launch?: VisibleSessionLaunchOutcome;
+  launch?: CmuxWorkspaceLaunchOutcome;
   deliver?: Result<PickupDelivery, SpawnFailureDetail>;
   appendFailsAt?: number;
   closeFailure?: string;

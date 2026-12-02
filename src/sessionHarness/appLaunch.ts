@@ -243,16 +243,19 @@ async function prepareSession({
   return ok({ launchToken, session });
 }
 
-/** Act two: resolve the message now the session is up, or abort the prepared session when it cannot be resolved. */
+/**
+ * Act two: resolve the message now the session is up, handing the resolver the address the app prepared it at, or
+ * abort the prepared session when it cannot be resolved. An app session's one endpoint is the session itself.
+ */
 async function initialMessageOrAbort({
   transport,
-  launchToken,
+  prepared: { launchToken, session },
   spec,
   resolveInitialMessage,
   operation,
 }: {
   transport: AppTransport;
-  launchToken: string;
+  prepared: { readonly launchToken: string; readonly session: AppSessionSnapshot };
   spec: HarnessLaunchSpec;
   resolveInitialMessage: InitialMessageResolver | undefined;
   operation: HarnessLaunchOperation;
@@ -260,7 +263,10 @@ async function initialMessageOrAbort({
   if (resolveInitialMessage === undefined) {
     return ok(spec.initialMessage);
   }
-  const resolved = resolveInitialMessage();
+  const { handle, sessionId } = session;
+  const resolved = resolveInitialMessage({
+    address: { endpointHandle: handle, endpointId: sessionId, handle, sessionId },
+  });
   if (resolved.isOk()) {
     return ok(resolved.value.text);
   }
@@ -277,15 +283,13 @@ async function initialMessageOrAbort({
 /** Act three: deliver the message, and say exactly what is known about the session when that is not confirmed. */
 async function deliverInitialMessage({
   transport,
-  launchToken,
+  prepared: { launchToken, session },
   initialMessage,
-  session,
   operation,
 }: {
   transport: AppTransport;
-  launchToken: string;
+  prepared: { readonly launchToken: string; readonly session: AppSessionSnapshot };
   initialMessage: string;
-  session: AppSessionSnapshot;
   operation: HarnessLaunchOperation;
 }): Promise<Result<HarnessOpenedSession, SessionLaunchFailedError>> {
   const delivered = await transport({
@@ -358,17 +362,17 @@ export function appSessionLauncherOver({
     }
     // Only a resume continues a recorded session; an open is always a new one.
     const resumes = operation === "resume" ? continuing : undefined;
-    const prepared = await prepareSession({ appSpec: appSpec.value, continuing: resumes, operation, transport });
-    if (prepared.isErr()) {
-      return err(prepared.error);
+    const preparing = await prepareSession({ appSpec: appSpec.value, continuing: resumes, operation, transport });
+    if (preparing.isErr()) {
+      return err(preparing.error);
     }
-    const { launchToken, session } = prepared.value;
-    const message = await initialMessageOrAbort({ launchToken, operation, resolveInitialMessage, spec, transport });
+    const prepared = preparing.value;
+    const message = await initialMessageOrAbort({ operation, prepared, resolveInitialMessage, spec, transport });
     if (message.isErr()) {
       return err(message.error);
     }
     const delivered = (
-      await deliverInitialMessage({ initialMessage: message.value, launchToken, operation, session, transport })
+      await deliverInitialMessage({ initialMessage: message.value, operation, prepared, transport })
     ).map((opened) => carryingGateChoice({ choice: capture.choice(), opened }));
     if (resumes === undefined) {
       return delivered;

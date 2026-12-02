@@ -28,10 +28,12 @@ type RefusedKind = Extract<DeliveryKind, "skipped" | "failed">;
 export type DeliveryVia = "direct" | "courier";
 
 /**
- * Why a `failed` or `skipped` delivery typed nothing — a closed class a reader branches on, where `detail` is cmux's
- * own words to display. `cmux-access-denied` is the failure where a console started outside cmux holds no
- * capability token and cmux's `cmuxOnly` layer refuses it. `unclassified` is only ever READ, off a stored turn
- * that names no class.
+ * Why a `failed` or `skipped` delivery typed nothing — a closed class a reader branches on, where `detail` is the
+ * host's own words to display. `cmux-access-denied` is the failure where a console started outside cmux holds no
+ * capability token and cmux's `cmuxOnly` layer refuses it. The `harness-*`, `session-not-found`,
+ * `delivery-unsupported` and `message-arrow-held` classes are a delivery through the session harness to a chair the
+ * desktop app hosts ({@link deliveryOfHarnessError}). `unclassified` is only ever READ, off a stored turn that names
+ * no class. A class is only ever ADDED here, so every stored turn still decodes.
  */
 export type DeliveryRefusal =
   | "cmux-access-denied"
@@ -42,6 +44,11 @@ export type DeliveryRefusal =
   | "composer-unreadable"
   | "cmux-send-failed"
   | "courier-unavailable"
+  | "harness-unreachable"
+  | "session-not-found"
+  | "delivery-unsupported"
+  | "message-arrow-held"
+  | "harness-send-failed"
   | "unclassified";
 
 /** Every {@link DeliveryRefusal}, for a reader that validates a stored one. */
@@ -54,6 +61,11 @@ export const DELIVERY_REFUSALS: readonly DeliveryRefusal[] = [
   "composer-unreadable",
   "cmux-send-failed",
   "courier-unavailable",
+  "harness-unreachable",
+  "session-not-found",
+  "delivery-unsupported",
+  "message-arrow-held",
+  "harness-send-failed",
   "unclassified",
 ];
 
@@ -153,19 +165,19 @@ export function sendFailureOf({ error, atIso, via }: { error: CmuxError; atIso: 
  * The delivery a reach outcome amounts to.
  *
  * @param disposition what the surface said became of the line
- * @param workspaceRef the supervisor's ref, named in the sentence
+ * @param targetLabel where the chair is, named in the sentence: its workspace ref, or `app:<id>` for an app chair
  * @param atIso when the reach finished
  * @param via which process typed it
  * @returns the delivery to record
  */
 export function deliveryOfDisposition({
   disposition,
-  workspaceRef,
+  targetLabel,
   atIso,
   via,
 }: {
   disposition: "submitted" | "queued" | "unknown" | "stranded" | "resubmitted";
-  workspaceRef: string;
+  targetLabel: string;
   atIso: string;
   via: DeliveryVia;
 }): Delivery {
@@ -174,28 +186,28 @@ export function deliveryOfDisposition({
     case "resubmitted":
       return {
         atIso,
-        detail: `typed into the supervisor's chat (${workspaceRef}) as a turn from the owner`,
+        detail: `typed into the supervisor's chat (${targetLabel}) as a turn from the owner`,
         kind: "typed",
         via,
       };
     case "queued":
       return {
         atIso,
-        detail: `typed into the supervisor's chat (${workspaceRef}), queued behind its running turn`,
+        detail: `typed into the supervisor's chat (${targetLabel}), queued behind its running turn`,
         kind: "queued",
         via,
       };
     case "stranded":
       return {
         atIso,
-        detail: `pasted into the supervisor's box (${workspaceRef}) but not submitted; it is sitting there unsent`,
+        detail: `pasted into the supervisor's box (${targetLabel}) but not submitted; it is sitting there unsent`,
         kind: "stranded",
         via,
       };
     case "unknown":
       return {
         atIso,
-        detail: `pasted into the supervisor's chat (${workspaceRef}); the screen did not confirm it was taken`,
+        detail: `pasted into the supervisor's chat (${targetLabel}); the screen did not confirm it was taken`,
         kind: "unconfirmed",
         via,
       };
@@ -204,4 +216,141 @@ export function deliveryOfDisposition({
       return never;
     }
   }
+}
+
+/**
+ * The transport cause codes a harness reports when its request never left this process: the socket was not there, or
+ * refused the connection, or the app is another protocol version's — so nothing could have reached the chair.
+ */
+const NEVER_SENT_CAUSES: ReadonlySet<string> = new Set([
+  "ENOENT",
+  "ECONNREFUSED",
+  "EACCES",
+  "EPERM",
+  "ENOTSOCK",
+  "NO_UID",
+  "PROTOCOL_MISMATCH",
+]);
+
+/**
+ * The cause codes of an operation the harness reached whose answer was lost or could not be read — the app's own
+ * (`MALFORMED`, `UNEXPECTED_ANSWER`) and cmux's (`TIMEOUT`, `MALFORMED_REPLY`): the host may have taken the message.
+ */
+const ANSWER_LOST_CAUSES: ReadonlySet<string> = new Set([
+  "MALFORMED",
+  "UNEXPECTED_ANSWER",
+  "TIMEOUT",
+  "MALFORMED_REPLY",
+]);
+
+/**
+ * What a failed delivery through the session harness records — the one mapper every harness-routed sender (the
+ * courier's line to a chair the desktop app hosts) goes through, so no relay or courier code switches on a
+ * {@link SessionHarnessError} itself.
+ *
+ * The policy is cmux's ({@link sendFailureOf}): a `message` whose request may have reached the host and whose answer
+ * was lost — a timeout, a connection dropped after it opened, an answer that could not be read — is `unconfirmed`,
+ * never `failed`, because the line may be in the chat. A refusal the harness typed (the arrow held, the session gone,
+ * the delivery unsupported), and a request that never left, typed nothing.
+ *
+ * @param error what the resolve or the message failed with
+ * @param targetLabel where the chair is, named in the sentence
+ * @param atIso when it failed
+ * @param via which process was delivering
+ * @returns the delivery to record
+ */
+export function deliveryOfHarnessError({
+  error,
+  targetLabel,
+  atIso,
+  via,
+}: {
+  error: SessionHarnessError;
+  targetLabel: string;
+  atIso: string;
+  via: DeliveryVia;
+}): Delivery {
+  const refused = ({
+    refusal,
+    kind,
+    detail,
+  }: {
+    refusal: DeliveryRefusal;
+    kind: RefusedKind;
+    detail: string;
+  }): Delivery => ({ atIso, detail, kind, refusal, via });
+  const unconfirmed: Delivery = {
+    atIso,
+    detail: `the session harness lost the line mid-send, so it may or may not be in the supervisor's chat (${targetLabel}): ${error.message}`,
+    kind: "unconfirmed",
+    via,
+  };
+  switch (error.code) {
+    case "MESSAGE_ARROW_HELD":
+      return refused({ detail: `not typed: ${error.message}`, kind: "skipped", refusal: "message-arrow-held" });
+    case "SESSION_NOT_FOUND":
+      return refused({
+        detail: `not typed: the chair ${targetLabel} is not reachable: ${error.message}`,
+        kind: "skipped",
+        refusal: "session-not-found",
+      });
+    case "DELIVERY_UNSUPPORTED":
+      return refused({ detail: error.message, kind: "failed", refusal: "delivery-unsupported" });
+    case "HARNESS_UNAVAILABLE":
+      return unavailableDelivery({ error, refused, unconfirmed });
+    case "HARNESS_OPERATION_FAILED":
+    case "STOP_PRESS_HELD": {
+      if (
+        error.code === "HARNESS_OPERATION_FAILED" &&
+        error.operation === "message" &&
+        ANSWER_LOST_CAUSES.has(error.causeCode)
+      ) {
+        return unconfirmed;
+      }
+      return refused({
+        detail: `the session harness refused the line: ${error.message}`,
+        kind: "failed",
+        refusal: "harness-send-failed",
+      });
+    }
+    default: {
+      const never: never = error;
+      return never;
+    }
+  }
+}
+
+/**
+ * What a harness that could not be reached records: refused for this process, possibly delivered when a `message`
+ * request may have left, else unreachable.
+ *
+ * @param error the unavailable harness's error
+ * @param refused builds a refused delivery stamped with this failure's instant and process
+ * @param unconfirmed the possibly-delivered record
+ * @returns the delivery to record
+ */
+function unavailableDelivery({
+  error,
+  refused,
+  unconfirmed,
+}: {
+  error: Extract<SessionHarnessError, { code: "HARNESS_UNAVAILABLE" }>;
+  refused: (options: { refusal: DeliveryRefusal; kind: RefusedKind; detail: string }) => Delivery;
+  unconfirmed: Delivery;
+}): Delivery {
+  if (error.accessDenied === true) {
+    return refused({
+      detail: `the session harness refused this process: ${error.message}`,
+      kind: "failed",
+      refusal: "cmux-access-denied",
+    });
+  }
+  if (error.operation === "message" && !NEVER_SENT_CAUSES.has(error.causeCode)) {
+    return unconfirmed;
+  }
+  return refused({
+    detail: `the session harness could not be reached: ${error.message}`,
+    kind: "failed",
+    refusal: "harness-unreachable",
+  });
 }

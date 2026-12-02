@@ -90,14 +90,15 @@ const RECORD: FreshDispatchRecord = {
   dispatchId: DISPATCH_ID,
   execution: { mode: "continuous-drain", supervisorHost: "claude-code" },
   leaseExpiresAt: LEASE,
-  schemaVersion: 3,
+  schemaVersion: 4,
   session: {
     cwd: "/tmp/checkout",
+    endpointHandle: "surface:400",
+    endpointId: SURFACE_ID,
+    handle: "workspace:399",
+    harness: "cmux",
     host: "claude-code",
-    surfaceId: SURFACE_ID,
-    surfaceRef: "surface:400",
-    workspaceId: WORKSPACE_ID,
-    workspaceRef: "workspace:399",
+    sessionId: WORKSPACE_ID,
   },
 };
 
@@ -126,8 +127,7 @@ function sweepDeps({ lines, submitted }: { lines: string[]; submitted: string | 
       }),
     latestSubmittedMessage: () => Promise.resolve(submitted),
     reviewer: quietReviewerSweepDeps(),
-    workerLiveness: ({ workspaceId }) =>
-      Promise.resolve({ kind: "unknown", reason: "no cmux in a unit test", workspaceId }),
+    workerTruth: () => Promise.resolve({ kind: "unknown", reason: "no cmux in a unit test" }),
     // No reaction assertion in this case: the sweep is being driven for a different finding, and an
     // `undefined` here is exactly what a home with no Slack bot token supplies.
     reaction: undefined,
@@ -307,7 +307,7 @@ describe("turn dispatch --sweep — an unwitnessed dispatch is swept like a runn
         Promise.resolve({
           record: { ...RECORD, dispatchId: dispatchIdOf({ askIdentity: entry }) },
           screen: "",
-          truth: { kind: "phantom", reason: "the workspace this dispatch recorded is gone", workspaceId: WORKSPACE_ID },
+          truth: { kind: "phantom", reason: "the workspace this dispatch recorded is gone", sessionId: WORKSPACE_ID },
         }),
     };
 

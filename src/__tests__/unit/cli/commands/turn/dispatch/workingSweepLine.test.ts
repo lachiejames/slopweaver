@@ -8,6 +8,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { workingSweepLine } from "../../../../../../cli/commands/turn/sweepLines.js";
+import type { FreshVisibleSessionRef } from "../../../../../../live/turn/tier.js";
 import { removeFixtureDirs } from "./harness.js";
 
 afterEach(removeFixtureDirs);
@@ -18,13 +19,14 @@ afterEach(removeFixtureDirs);
  */
 describe("workingSweepLine", () => {
   const ASK = { channel: "C1", messageTs: "1787720788.183959", threadTs: "1787720788.183959" };
-  const WORKER = {
-    host: "claude-code" as const,
+  const WORKER: FreshVisibleSessionRef = {
+    endpointHandle: "surface:236",
+    endpointId: "s-id",
+    handle: "workspace:218",
+    harness: "cmux",
+    host: "claude-code",
+    sessionId: "w-id",
     sessionName: "ask-C1-1787720788.183959",
-    surfaceId: "s-id",
-    surfaceRef: "surface:236",
-    workspaceId: "w-id",
-    workspaceRef: "workspace:218",
   };
 
   it("names the worker by the address ListAgents shows, so nobody resolves it by start time", () => {
@@ -33,10 +35,24 @@ describe("workingSweepLine", () => {
     );
   });
 
+  it("names an app worker by its app session handle", () => {
+    const appWorker: FreshVisibleSessionRef = {
+      ...WORKER,
+      endpointHandle: "app:abc-1",
+      endpointId: "abc-1",
+      handle: "app:abc-1",
+      harness: "app",
+      sessionId: "abc-1",
+    };
+    expect(workingSweepLine({ entry: ASK, reviewer: undefined, reviewerDone: false, worker: appWorker })).toBe(
+      "still working: C1/1787720788.183959 — worker ask-C1-1787720788.183959 (app:abc-1); no reviewer open",
+    );
+  });
+
   it("names an open reviewer too, and says outright that it must not be messaged", () => {
     const line = workingSweepLine({
       entry: ASK,
-      reviewer: { ...WORKER, sessionName: "review-C1-1787720788.183959", workspaceRef: "workspace:229" },
+      reviewer: { ...WORKER, handle: "workspace:229", sessionName: "review-C1-1787720788.183959" },
       reviewerDone: false,
       worker: WORKER,
     });
@@ -50,7 +66,7 @@ describe("workingSweepLine", () => {
   it("surfaces a reviewer that has already written its verdict and is still holding a workspace", () => {
     const line = workingSweepLine({
       entry: ASK,
-      reviewer: { ...WORKER, sessionName: "review-C1-1787720788.183959", workspaceRef: "workspace:229" },
+      reviewer: { ...WORKER, handle: "workspace:229", sessionName: "review-C1-1787720788.183959" },
       reviewerDone: true,
       worker: WORKER,
     });

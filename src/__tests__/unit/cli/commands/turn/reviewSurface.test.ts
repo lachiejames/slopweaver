@@ -20,13 +20,15 @@ import {
 } from "../../../../../cli/commands/turn/reviewSurface.js";
 import { type ReviewRecord } from "../../../../../live/turn/review.js";
 import { markReviewerReleased, reviewPaths, writeReview } from "../../../../../live/turn/reviewStore.js";
+import type { FreshVisibleSessionRef } from "../../../../../live/turn/tier.js";
 
-const REVIEWER = {
-  host: "claude-code" as const,
-  surfaceId: "id-surface:987",
-  surfaceRef: "surface:987",
-  workspaceId: "id-workspace:987",
-  workspaceRef: "workspace:987",
+const REVIEWER: FreshVisibleSessionRef = {
+  endpointHandle: "surface:987",
+  endpointId: "id-surface:987",
+  handle: "workspace:987",
+  harness: "cmux",
+  host: "claude-code",
+  sessionId: "id-workspace:987",
 };
 
 const ASK = { channel: "C1", messageTs: "1788325215.000100", threadTs: "1788325215.000100" };
@@ -60,7 +62,7 @@ function homeWithReview(): { readonly home: string; readonly record: ReviewRecor
     reviewer: REVIEWER,
     reviewerSession: "reviewer workspace workspace:987 (id-workspace:987)",
     round: 1,
-    schemaVersion: 2,
+    schemaVersion: 3,
     spawnedAt: SPAWNED_AT,
     threadTs: "1788325215.000100",
     verdictPath: paths.verdict,

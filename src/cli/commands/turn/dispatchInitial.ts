@@ -15,6 +15,7 @@ import type { TurnRoutingBrief } from "../../../live/turn/brief.js";
 import { readBrief } from "../../../live/turn/briefStore.js";
 import type { ReadOnlyTask } from "../../../live/turn/subagent.js";
 import { leaseExpiryFromNow, type RespondDecision } from "../../../live/turn/tier.js";
+import type { HarnessName } from "../../../sessionHarness/harnessName.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
 import { refuse } from "./core.js";
 import { admissibleRespondDecision, handleNoResponse, loadedAndAdmitted } from "./dispatchAdmit.js";
@@ -212,6 +213,7 @@ async function convergeDispatchedReaction({
  * @param card the live progress card this ask already has standing in its thread
  * @param decision the validated `respond` decision
  * @param decisionPath the decision file path a handed-back tier points its next command at
+ * @param harness where a `fresh-visible-session` worker opens; the other two tiers open nothing
  * @param home the resolved state home
  * @param leaseExpiresAt the freshly minted lease this dispatch is recorded under
  * @returns the process exit code
@@ -223,6 +225,7 @@ async function runTier({
   card,
   decision,
   decisionPath,
+  harness,
   home,
   leaseExpiresAt,
 }: {
@@ -232,6 +235,7 @@ async function runTier({
   card: StartedChecklist;
   decision: RespondDecision;
   decisionPath: string;
+  harness: HarnessName;
   home: string;
   leaseExpiresAt: string;
 }): Promise<number> {
@@ -255,6 +259,7 @@ async function runTier({
     briefPath,
     card,
     decision,
+    harness,
     home,
     leaseExpiresAt,
     question: brief.question,
@@ -266,15 +271,18 @@ async function runTier({
 /**
  * The initial (`--brief --decision`, no `--subagent-report`) mode: judge, then execute or hand back.
  *
+ * @param harness where a `fresh-visible-session` worker opens — `--harness`, defaulted by the shared parser
  * @returns the process exit code
  */
 export async function runInitial({
   briefPath,
   decisionPath,
+  harness,
   home,
 }: {
   briefPath: string;
   decisionPath: string;
+  harness: HarnessName;
   home: string;
 }): Promise<number> {
   const loaded = loadedAndAdmitted({ briefPath, decisionPath, home });
@@ -306,6 +314,7 @@ export async function runInitial({
     card: card.value.started,
     decision: parsed,
     decisionPath,
+    harness,
     home,
     leaseExpiresAt,
   });

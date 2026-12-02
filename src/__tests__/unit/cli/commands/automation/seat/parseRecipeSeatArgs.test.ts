@@ -31,7 +31,7 @@ describe("parseRecipeSeatArgs", () => {
     expect(parsed.isOk()).toBe(true);
     expect(unwrap(parsed)).toEqual({
       dryRun: true,
-      harness: "cmux",
+      harness: "app",
       home: "/tmp/home",
       limit: 6,
       model: "sonnet",

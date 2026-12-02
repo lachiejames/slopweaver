@@ -61,7 +61,7 @@ slopweaver automation seat --limit 6 --model sonnet --harness app          # the
 slopweaver automation seat --recipe growth-ops --limit 1 --model opus --harness app   # ONE named row
 ```
 
-It claims every row it hands over, registers a board row carrying each token, opens ONE session on it — a desktop app card with `--harness app`, else a cmux workspace — and exits.
+It claims every row it hands over, registers a board row carrying each token, opens ONE session on it — a desktop app card, the default, or a cmux workspace with `--harness cmux` — and exits.
 Exit 3 means nothing needed a session — a status, not a fault. A firing the ledger refuses is stepped past
 rather than refusing the whole seat — [exactly once](reference/exactly-once.md) is where that is written down.
 

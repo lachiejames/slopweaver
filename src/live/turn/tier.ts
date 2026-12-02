@@ -24,6 +24,7 @@
  * considered.** Wall-clock is not the eventual answer — token/dollar framing has no existing number either,
  * and wall-clock is at least observable without new instrumentation, which is the whole case for it now.
  */
+import type { HarnessName } from "../../sessionHarness/harnessName.js";
 import type { VisibleSessionHost } from "../../supervisor/session.js";
 import type { AskIdentity } from "../ask/identity.js";
 import type { RoutingDecision } from "./judgement.js";
@@ -36,20 +37,29 @@ export type ExecutionTier = "inline" | "read-only-subagent" | "fresh-visible-ses
 export type RespondDecision = Extract<RoutingDecision, { readonly response: "respond" }>;
 
 /**
- * A fresh visible session's real cmux locator — an ADDRESS to poll later, never a claim about progress.
+ * A fresh visible session's real locator on the harness that opened it — an ADDRESS to poll later, never a claim
+ * about progress — in the session harness's own vocabulary, so a worker or reviewer on the desktop app is recorded
+ * exactly the way a cmux one is.
  *
- * Carries the UUIDs as well as the `workspace:N`/`surface:N` refs, and the UUIDs are the ones anything
- * actually addresses through. Measured: cmux resolves a ref that names nothing by silently
- * falling back to the FOCUSED surface, so a stale ref — and refs go stale, because cmux renumbers them as
- * workspaces close — can address a completely different session while answering `ok`. The refs are kept
- * because they are what a human reads in the sidebar and what every log line here already quotes.
+ * Carries the ids as well as the handles, and the ids are what anything actually addresses through. Measured: cmux
+ * resolves a ref that names nothing by silently falling back to the FOCUSED surface, so a stale ref — and refs go
+ * stale, because cmux renumbers them as workspaces close — can address a completely different session while
+ * answering `ok`. The handles are kept because they are what a human reads in the sidebar and what every log line
+ * here already quotes. On cmux the session is the workspace (`sessionId` its UUID, `handle` its `workspace:N`) and
+ * the endpoint its surface; on the app a session has one endpoint, itself.
  */
 export interface FreshVisibleSessionRef {
+  /** The harness that opened the session, and so the one every later read and close of it goes through. */
+  readonly harness: HarnessName;
   readonly host: VisibleSessionHost;
-  readonly workspaceRef: string;
-  readonly surfaceRef: string;
-  readonly workspaceId: string;
-  readonly surfaceId: string;
+  /** The session's lifelong id: a cmux workspace UUID, or an app session id. */
+  readonly sessionId: string;
+  /** The session's display handle: a cmux `workspace:N`, or an app `app:<id>`. */
+  readonly handle: string;
+  /** The endpoint inside the session input goes to, by id: a cmux surface UUID, or the app session id again. */
+  readonly endpointId: string;
+  /** The endpoint's display handle: a cmux `surface:N`, or the app handle again. */
+  readonly endpointHandle: string;
   /**
    * Where the session was actually booted — the plan's own `cwd`.
    *
@@ -74,6 +84,41 @@ export interface FreshVisibleSessionRef {
    */
   readonly sessionName?: string | undefined;
 }
+
+/**
+ * Where a recorded session is, as a log line or a recorded reason names it — `workspace workspace:N` on cmux, byte
+ * for byte what every line said before the app could host a worker, and `app session app:<id>` on the app.
+ *
+ * @param session the recorded locator
+ * @returns the phrase naming the session
+ */
+export function sessionWhere({ session }: { session: Pick<FreshVisibleSessionRef, "handle" | "harness"> }): string {
+  if (session.harness === "app") {
+    return `app session ${session.handle}`;
+  }
+  return `workspace ${session.handle}`;
+}
+
+/**
+ * A cmux workspace's locator in cmux's own field names — the witness lane's (`../witness/session.ts`), which still
+ * boots and delivers in two calls over cmux alone (`./freshSession.ts`'s {@link bootCmuxWorkspaceSession}), and the
+ * shape a dispatch record at v3 or a review record at v2 carries (`./sessionRefSchema.ts`). The bot's turn lane
+ * records the host-neutral {@link FreshVisibleSessionRef} instead.
+ */
+export interface CmuxWorkspaceSessionRef {
+  readonly host: VisibleSessionHost;
+  readonly workspaceRef: string;
+  readonly surfaceRef: string;
+  readonly workspaceId: string;
+  readonly surfaceId: string;
+  /** Where the session was booted — the plan's own `cwd`. */
+  readonly cwd?: string | undefined;
+  /** The harness display name the session was registered under. */
+  readonly sessionName?: string | undefined;
+}
+
+/** The outcome of booting one cmux workspace for the witness lane. */
+export type CmuxWorkspaceLaunchOutcome = { readonly session: CmuxWorkspaceSessionRef } | { readonly reason: string };
 
 /** What one tier execution needs to run, by kind. */
 export type TierRequest =
@@ -171,7 +216,7 @@ export function effectiveLeaseExpiresAt({
 }
 
 /** The outcome of attempting to open a fresh visible session — the one real effect this module injects. */
-export type VisibleSessionLaunchOutcome = { readonly session: FreshVisibleSessionRef } | { readonly reason: string };
+type VisibleSessionLaunchOutcome = { readonly session: FreshVisibleSessionRef } | { readonly reason: string };
 
 /** The effects `executeTier` needs, injected so every tier is testable against a plain fake. */
 export interface TierDeps {

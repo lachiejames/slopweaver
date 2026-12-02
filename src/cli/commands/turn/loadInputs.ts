@@ -17,7 +17,8 @@ import { askIdentityFromDispatchId } from "../../../live/turn/dispatch.js";
 import { currentGenerationDispatchRecord } from "../../../live/turn/dispatchStore.js";
 import { parseRoutingDecision } from "../../../live/turn/judgement.js";
 import { answerDigestOf } from "../../../live/turn/poster.js";
-import type { RespondDecision } from "../../../live/turn/tier.js";
+import type { VisibleSessionTruthCheck } from "../../../live/turn/sessionTruth.js";
+import type { FreshVisibleSessionRef, RespondDecision } from "../../../live/turn/tier.js";
 import { type AnswerFormAnswer, parseAnswerArm } from "../../../outbound/assistant/answerForm.js";
 import type { VisibleSessionHost } from "../../../supervisor/session.js";
 import { botAnswerBareRefContext } from "../../bareRefContext.js";
@@ -189,25 +190,25 @@ export function loadDirectInputs({
  * @param askIdentity the ask this dispatch is for — resolves the durable marker file
  * @param dispatchId the dispatch being finished — a marker naming a different id is ignored, not accepted
  * @param home the resolved state home
- * @param surfaceId the workspace surface to read when no durable marker is found
- * @param workspaceId the workspace to read when no durable marker is found
- * @param readSurface the surface reader, defaulting to a real cmux client
+ * @param session the recorded worker, read on its own harness when no durable marker is found
+ * @param readSurface the cmux surface reader, defaulting to a real cmux client
+ * @param checkTruth the session truth check, defaulting to the real one on the session's own harness
  * @returns the ready answer's path, or every reason it is not ready yet
  */
 export async function readyAnswerPathFromLiveScreen({
   askIdentity,
   dispatchId,
   home,
-  surfaceId,
-  workspaceId,
+  session,
   readSurface,
+  checkTruth,
 }: {
   askIdentity: AskIdentity;
   dispatchId: string;
   home: string;
-  surfaceId: string;
-  workspaceId: string;
+  session: FreshVisibleSessionRef;
   readSurface?: SurfaceReader;
+  checkTruth?: VisibleSessionTruthCheck;
 }): Promise<Result<string, TurnCommandError>> {
   const { truth } = await liveScreenRead({
     askIdentity,
@@ -216,8 +217,8 @@ export async function readyAnswerPathFromLiveScreen({
     notBeforeIso: capturedAskFor({ channel: askIdentity.channel, home, messageTs: askIdentity.messageTs })?.firstAnswer
       ?.tsIso,
     ...(readSurface === undefined ? {} : { readSurface }),
-    surfaceId,
-    workspaceId,
+    ...(checkTruth === undefined ? {} : { checkTruth }),
+    session,
   });
   if (truth.kind === "ready") {
     return ok(truth.answerPath);
@@ -237,14 +238,14 @@ export async function readyAnswerPathFromLiveScreen({
 /**
  * The session that actually composed a dispatched answer, as its own record's `session` locator says — never
  * as the current process's environment guesses. Three uses, one source: the card's provenance label names it,
- * the workspace close acts on it, and the session ledger's entry is closed under `sessionKey`.
+ * the close acts on it through the harness it names, and the session ledger's entry is closed under `sessionKey`.
  */
 export interface DispatchedWorker {
   readonly host: VisibleSessionHost;
   /** The worker's session-ledger key — `cmux/plan.ts`'s `dispatchSessionName`, the same name `claude --name` gave it. */
   readonly sessionKey: string;
-  readonly workspaceId: string;
-  readonly workspaceRef: string;
+  /** The worker's recorded locator: its harness, id and handle. */
+  readonly session: FreshVisibleSessionRef;
 }
 
 /**
@@ -283,8 +284,7 @@ export async function loadDispatchInputs({ dispatchId, home }: { dispatchId: str
     askIdentity: record,
     dispatchId,
     home,
-    surfaceId: record.session.surfaceId,
-    workspaceId: record.session.workspaceId,
+    session: record.session,
   });
   if (answerPath.isErr()) {
     return err(answerPath.error);
@@ -304,8 +304,7 @@ export async function loadDispatchInputs({ dispatchId, home }: { dispatchId: str
         askMessageTs: record.messageTs,
         role: "ask",
       }),
-      workspaceId: record.session.workspaceId,
-      workspaceRef: record.session.workspaceRef,
+      session: record.session,
     },
   });
 }

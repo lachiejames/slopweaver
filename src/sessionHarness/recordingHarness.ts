@@ -142,8 +142,8 @@ export function recordingSessionLauncher({
         ...(resolveInitialMessage === undefined
           ? {}
           : {
-              resolveInitialMessage: () =>
-                resolveInitialMessage().map((resolved) => {
+              resolveInitialMessage: ({ address }) =>
+                resolveInitialMessage({ address }).map((resolved) => {
                   resolvedOperation = resolved.operation;
                   return resolved;
                 }),
@@ -161,7 +161,9 @@ export function recordingSessionLauncher({
 
 /**
  * Write the `open` row for a session a caller booted in TWO halves — the boot, then the initial message once its own
- * record exists (`../live/turn/freshSession.ts`) — so no {@link SessionLauncher} ran to record it. The same writer
+ * record exists (a witness worker, `../live/witness/launch.ts`) — so no {@link SessionLauncher} ran to record it. A
+ * caller that can record between the two through the resolver's address (the bot's turn lane) launches through
+ * {@link recordingSessionLauncher} instead, so this is never its row. The same writer
  * and the same never-fatal guard a launch's row goes through: a failed append is one warning, never a failed open.
  *
  * @param spec the launch spec the session booted from

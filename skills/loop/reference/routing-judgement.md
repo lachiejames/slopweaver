@@ -43,7 +43,9 @@ or
 ```
 
 `"model"` applies to `fresh-visible-session` only, pinning the worker at boot (Opus when absent — the
-explicit default, never the saved one); name `"sonnet"` when you can see the ask is narrow.
+explicit default, never the saved one); name `"sonnet"` when you can see the ask is narrow. WHERE the worker opens
+is not a decision field: the initial `turn dispatch` call's `--harness cmux|app` names it, and the dispatch records
+it, so the poll, the sweep, the review and the cleanup all follow that harness.
 
 **This is the whole point of the doc this loop implements: decide the way a person would, not by matching
 capability terms against the question.** A bare "yo" needs `no-response`? No — a person addressed like that

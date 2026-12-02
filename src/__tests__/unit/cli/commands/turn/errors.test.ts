@@ -8,11 +8,23 @@ import { ROUND_CLOCK_HEADING } from "../../../../../live/turn/reviewThroughput.j
 
 describe("TurnCommandErrors.packetWithoutClock", () => {
   it("names the packet, the missing heading and the reviewer to close", () => {
-    const error = TurnCommandErrors.packetWithoutClock({ packetPath: "/h/packet.md", workspaceRef: "workspace:9" });
+    const error = TurnCommandErrors.packetWithoutClock({
+      packetPath: "/h/packet.md",
+      session: { handle: "workspace:9", harness: "cmux" },
+    });
 
     expect(error.code).toBe("PACKET_WITHOUT_CLOCK");
     expect(error.message).toContain(`the packet at /h/packet.md carries no clock block (${ROUND_CLOCK_HEADING})`);
-    expect(error.message).toContain("slopweaver cmux close workspace:9");
+    expect(error.message).toContain("close the reviewer with slopweaver cmux close workspace:9, since");
+  });
+
+  it("names the app close for a reviewer the desktop app holds", () => {
+    const error = TurnCommandErrors.packetWithoutClock({
+      packetPath: "/h/packet.md",
+      session: { handle: "app:abc-1", harness: "app" },
+    });
+
+    expect(error.message).toContain("close the reviewer with slopweaver cmux close app:abc-1 --harness app, since");
   });
 });
 
@@ -29,13 +41,30 @@ describe("TurnCommandErrors", () => {
   });
 
   it("prints a reviewer's unsent pickup as the four lines that say what to do", () => {
-    const error = TurnCommandErrors.reviewerPickupUnsent({ cause: "socket closed", workspaceRef: "workspace:4" });
+    const error = TurnCommandErrors.reviewerPickupUnsent({
+      cause: "socket closed",
+      session: { handle: "workspace:4", harness: "cmux" },
+    });
 
     expect(error.code).toBe("PICKUP_UNSENT");
     expect(turnCommandErrorLines({ error })).toEqual([
       "the reviewer booted and its record is saved, but its pickup line was not delivered: socket closed",
       "read the surface before doing anything else: slopweaver cmux read-screen --workspace workspace:4",
       "if it is genuinely empty, close it with slopweaver cmux close workspace:4 and run turn review again —",
+      "hand-delivering into a session that failed its own readiness check is not a remedy this verb asks for",
+    ]);
+  });
+
+  it("points an app reviewer's unsent pickup at the app, never at a cmux screen", () => {
+    const error = TurnCommandErrors.reviewerPickupUnsent({
+      cause: "the app refused the send",
+      session: { handle: "app:abc-1", harness: "app" },
+    });
+
+    expect(turnCommandErrorLines({ error })).toEqual([
+      "the reviewer booted and its record is saved, but its pickup line was not delivered: the app refused the send",
+      "look at app session app:abc-1 in the desktop app before doing anything else",
+      "if it is genuinely empty, close it with slopweaver cmux close app:abc-1 --harness app and run turn review again —",
       "hand-delivering into a session that failed its own readiness check is not a remedy this verb asks for",
     ]);
   });

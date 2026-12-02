@@ -13,7 +13,7 @@
  * 3. Retire a `failed` attempt before a new one (`retireFailedAttempt`): refuse if a reply was ever reserved
  *    for the message, then close its old workspace or refuse. Then plan the session (`planWitnessSession`),
  *    pinning effort with `opusSpawnEffort`.
- * 4. Boot it with `launchFreshVisibleSession`. A boot failure writes NOTHING; a boot that stands writes its
+ * 4. Boot it with `bootCmuxWorkspaceSession`. A boot failure writes NOTHING; a boot that stands writes its
  *    session-ledger row at once, in the production `launch` seam (`registerDispatchedSession`). Every close
  *    below parks through the recording harness (`./close.ts`), so that row is closed by the same act.
  * 5. Append `dispatched` BEFORE the pickup is sent, so a fast worker that settles at once finds its own row.
@@ -46,7 +46,7 @@ import {
   supervisorSessionProblem,
   type VisibleSessionHost,
 } from "../../supervisor/session.js";
-import type { FreshVisibleSessionRef, VisibleSessionLaunchOutcome } from "../turn/tier.js";
+import type { CmuxWorkspaceLaunchOutcome, CmuxWorkspaceSessionRef } from "../turn/tier.js";
 import { type WitnessCloseTarget, witnessCloseTargetOf } from "./close.js";
 import { type WitnessDispatchError, WitnessDispatchErrors, type WitnessJournalError } from "./errors.js";
 import { foldWitnessJournal, witnessDispatchPermit } from "./journal.js";
@@ -81,12 +81,12 @@ export interface WitnessJournalDeps {
 export interface WitnessDispatchDeps extends WitnessJournalDeps {
   /** The current checkout the worker boots into — the dispatcher's own, never a new worktree. */
   readonly checkout: () => { readonly repoRoot: string; readonly branch: string };
-  /** Boot a visible session from a plan — `launchFreshVisibleSession` over `productionSpawnDeps()` for real. */
-  readonly launch: (args: { plan: VisibleSessionPlan }) => Promise<VisibleSessionLaunchOutcome>;
-  /** Send the plan's pickup line into the booted session — `deliverFreshSessionPickup` for real. */
+  /** Boot a visible session from a plan — `bootCmuxWorkspaceSession` over `productionSpawnDeps()` for real. */
+  readonly launch: (args: { plan: VisibleSessionPlan }) => Promise<CmuxWorkspaceLaunchOutcome>;
+  /** Send the plan's pickup line into the booted session — `deliverCmuxWorkspacePickup` for real. */
   readonly deliver: (args: {
     plan: VisibleSessionPlan;
-    session: FreshVisibleSessionRef;
+    session: CmuxWorkspaceSessionRef;
   }) => Promise<Result<PickupDelivery, SpawnFailureDetail>>;
   /**
    * Whether a witness reply was ever reserved for this message, at ANY age — the send ledger's keyed
@@ -269,7 +269,7 @@ function dispatchedRecord({
   witnessId,
 }: {
   request: { readonly key: WitnessKey; readonly text: string; readonly model: string };
-  session: FreshVisibleSessionRef;
+  session: CmuxWorkspaceSessionRef;
   tsIso: string;
   witnessId: string;
 }): WitnessDispatchedEvent {

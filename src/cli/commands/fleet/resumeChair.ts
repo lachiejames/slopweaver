@@ -29,15 +29,58 @@ import { crashLoopAction } from "../../../fleet/resumePlan.js";
 import type { CmuxHostReach, CmuxHostSurface } from "../../../sessionHarness/cmuxHost.js";
 import type { ReseatWall } from "../../../sessions/reseat.js";
 import {
+  appHeldPin,
   type ClaudeCmuxSupervisorPin,
+  claudeCmuxHeldPin,
   pinnedCmuxWorkspaceId,
   type SupervisorPinRecord,
 } from "../../../sessions/supervisorPin.js";
+import type { SupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import { chairNudgeLine } from "../../../transcripts/fleetNudge.js";
 import type { ReseatDeps } from "../cmux/reseatPass.js";
 import { chairStanding } from "./resumeChairStanding.js";
 import { chairReoriented } from "./resumeEvidence.js";
 import { journal, nowIso, type PassState, POLL_MS, pause, refusePass, refuseSeat } from "./resumePassState.js";
+
+/**
+ * The cmux chair off the supervisor pin, read STRICTLY, with its absence recorded — never a stop: the workers are
+ * recovered without a chair. A pin file that will not read is recorded the same way, never taken for any chair. A
+ * Codex chair is recorded too: recovery resumes a Claude session by its id, which a Codex thread is not. An
+ * app-hosted chair is not this half's: it has no cmux tab, and the app half (`./resumeApp.ts`) brings it back off the
+ * same disposition.
+ *
+ * @param disposition the pin as the strict read found it
+ * @param state the pass to record on
+ * @returns the Claude cmux pin to resume, or undefined when this half has no chair
+ */
+export function readPinOrRecord({
+  disposition,
+  state,
+}: {
+  disposition: SupervisorPinDisposition;
+  state: PassState;
+}): ClaudeCmuxSupervisorPin | undefined {
+  if (disposition.kind === "absent") {
+    refusePass({ refusal: { code: "NO_CHAIR_PIN", message: "no supervisor pin is recorded under this home" }, state });
+    return undefined;
+  }
+  if (disposition.kind === "unreadable") {
+    const message = `the supervisor pin did not read (${disposition.why}), so no chair was resumed off it`;
+    refusePass({ refusal: { code: "NO_CHAIR_PIN", message }, state });
+    return undefined;
+  }
+  const pin = disposition.record;
+  if (appHeldPin({ pin }) !== undefined) {
+    return undefined;
+  }
+  const held = claudeCmuxHeldPin({ pin });
+  if (held === undefined) {
+    const message = `the supervisor pin names Codex thread ${pin.session.id}, and recovery resumes only Claude sessions`;
+    refusePass({ refusal: { code: "CHAIR_ON_CODEX", message }, state });
+    return undefined;
+  }
+  return held;
+}
 
 /**
  * The workspace the supervisor runs in: the pin's, else cmux's own pinned supervisor tab — the one a pass with no

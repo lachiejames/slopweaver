@@ -1,17 +1,15 @@
 /**
- * `turn dispatch`'s `fresh-visible-session` tier: resolve a durable permalink, launch a real watched cmux
- * workspace, deliver its pickup command, and prove the recorded workspace actually holds a session before
- * this verb reports success — split out of `./dispatch.ts` (Codex code-quality ratchet, item 2) purely to
- * keep that file under the file-size cap; no behaviour here changed in the split.
+ * `turn dispatch`'s `fresh-visible-session` tier: resolve a durable permalink, launch a real watched session on
+ * the `--harness` named (a cmux workspace or a desktop-app session), write its record at the address the harness
+ * prepared before its pickup is delivered, and prove the recorded session actually holds a host before this verb
+ * reports success.
  *
  * `recordDispatchNeverLanded` is exported because it is also the seam the sweep's own phantom branch shares
  * (`./sweptRecords.ts`'s `recordPhantomDispatch`) and because the regression test that drives the recording half
  * against a real temp home imports it directly — see that test for why.
  */
 import { unsetFieldAsNull } from "#lib/absent.js";
-import { realWorkspaceLivenessCheck } from "../../../cmux/liveness.js";
 import type { VisibleSessionPlan } from "../../../cmux/plan.js";
-import { type PickupDelivery, spawnFailureKeepsWorkspaceOpen } from "../../../cmux/spawn.js";
 import { slackBotToken, slackUserToken } from "../../../config.js";
 import { makeSlackApi } from "../../../corpus/slack/api.js";
 import { resolveSlackReadToken } from "../../../corpus/slack/fetch.js";
@@ -20,21 +18,23 @@ import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import type { StartedChecklist } from "../../../live/ask/checklist.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
-import type { AskLifecycleEvent } from "../../../live/ask/lifecycle.js";
+import type { FailedEvent } from "../../../live/ask/lifecycleEvents.js";
 import { appendAskLifecycleEvent } from "../../../live/ask/store.js";
 import { slackAskPermalink } from "../../../live/slack/permalink.js";
 import { askSessionPlan } from "../../../live/turn/askSessionPlan.js";
 import { dispatchIdOf, sameSlackWorkspace } from "../../../live/turn/dispatch.js";
-import { deliverFreshSessionPickup, launchFreshVisibleSession } from "../../../live/turn/freshSession.js";
+import type { FreshSessionLaunched, FreshSessionLaunchFailure } from "../../../live/turn/freshSession.js";
 import type { RoutingJudgementInput } from "../../../live/turn/judgement.js";
 import {
   executeTier,
   type FreshVisibleSessionRef,
   type RespondDecision,
+  sessionWhere,
   type TierDeps,
 } from "../../../live/turn/tier.js";
 import type { SlackSelfIdentity } from "../../../outbound/slack/lifecycleGuards.js";
-import { productionSpawnDeps } from "../../../sessionHarness/recordedSpawn.js";
+import type { HarnessName } from "../../../sessionHarness/harnessName.js";
+import { launchLeftSessionOpen } from "../../../sessionHarness/launch.js";
 import { identityRosterPort } from "../../../silver/identityRoster.js";
 import type { IdentityRosterError } from "../../../silver/identityRosterErrors.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
@@ -46,6 +46,7 @@ import {
   recordFreshDispatch,
 } from "./dispatchFreshRecords.js";
 import { type TurnCommandError, TurnCommandErrors, turnCommandErrorLines } from "./errors.js";
+import { launchTurnSession, realVisibleSessionTruthCheck } from "./turnSessionHost.js";
 
 /**
  * A `TierDeps.subagent`/`.launchVisibleSession` that must never actually be called from a given path.
@@ -119,31 +120,58 @@ async function resolveAskPermalinkOrRefuse({
   return ok(slackAskPermalink({ askIdentity, workspaceUrl }));
 }
 
-/** Launch the fresh session and interpret `executeTier`'s result, or the one reason it failed. */
+/** What the fresh tier's one launch came to: the session it opened, or the exit code its refusal already printed. */
+type FreshLaunchInterpretation =
+  | { readonly kind: "launched"; readonly launched: FreshSessionLaunched }
+  | { readonly kind: "refused"; readonly code: number };
+
+/**
+ * Launch the fresh session through `executeTier` and interpret what came back.
+ *
+ * A launch that failed is told apart by how far it got, because each point leaves a different record standing:
+ *
+ * - **Before the record** (the boot failed, or the record could not be written): nothing claims a dispatch, so
+ *   the ask is recorded `failed`, exactly as before.
+ * - **After the record, the pickup still typed or unproven** (`launchLeftSessionOpen`): the line WAS sent into a
+ *   live seat, so ending the dispatch would free the ask for a second worker beside one that may be running it —
+ *   recorded `dispatch-unwitnessed`.
+ * - **After the record, the pickup refused**: the record claims a dispatch that never landed, so it is corrected
+ *   to `dispatch-failed`.
+ *
+ * @returns the opened session and its delivery, or the exit code of the refusal this already printed
+ */
 async function launchAndInterpret({
   askIdentity,
+  beforeDelivery,
   briefPath,
+  harness,
   home,
   leaseExpiresAt,
   plan,
 }: {
   askIdentity: AskIdentity;
+  beforeDelivery: (options: { readonly session: FreshVisibleSessionRef }) => Result<void, string>;
   briefPath: string;
+  harness: HarnessName;
   home: string;
   leaseExpiresAt: string;
   plan: VisibleSessionPlan;
-}): Promise<Result<FreshVisibleSessionRef, TurnCommandError>> {
+}): Promise<FreshLaunchInterpretation> {
+  const seen: { launch: Result<FreshSessionLaunched, FreshSessionLaunchFailure> | undefined } = { launch: undefined };
   const deps: TierDeps = {
-    // Opened and closed around the one launch. `productionSpawnDeps()` now holds a live socket AND an event
-    // subscription, both of which keep the Node event loop alive — a verb that forgets to close them prints
-    // its answer and then hangs forever.
     launchVisibleSession: async () => {
-      const spawnDeps = productionSpawnDeps();
-      try {
-        return await launchFreshVisibleSession({ deps: spawnDeps, plan });
-      } finally {
-        spawnDeps.close();
+      const launch = await launchTurnSession({
+        beforeDelivery,
+        harness,
+        home,
+        launchVerb: "turn dispatch",
+        plan,
+      });
+      seen.launch = launch;
+      if (launch.isErr()) {
+        return { reason: launch.error.failure.message };
       }
+      return { session: launch.value.session };
     },
     nowIso: () => new Date().toISOString(),
     subagent: neverCalled({ what: "subagent" }),
@@ -153,87 +181,85 @@ async function launchAndInterpret({
     request: { ask: askIdentity, briefPath, kind: "fresh-visible-session", leaseExpiresAt },
   });
   if (result.kind === "lease-expired") {
-    return err(TurnCommandErrors.dispatchInvariantBroken({ kind: "expired-lease" }));
+    return refusedWith({ error: TurnCommandErrors.dispatchInvariantBroken({ kind: "expired-lease" }) });
+  }
+  const launch = seen.launch;
+  if (result.kind === "failed" && launch?.isErr() === true) {
+    return { code: await recordLaunchFailure({ askIdentity, failed: launch.error, home }), kind: "refused" };
   }
   if (result.kind === "failed") {
-    const failed: AskLifecycleEvent = {
-      ...askIdentity,
-      kind: "failed",
-      reason: result.reason,
-      tsIso: new Date().toISOString(),
-    };
-    appendAskLifecycleEvent({ event: failed, home });
-    return err(TurnCommandErrors.upstreamRefused({ reasons: [result.reason] }));
+    appendAskLifecycleEvent({ event: failedEvent({ askIdentity, reason: result.reason }), home });
+    return refusedWith({ error: TurnCommandErrors.upstreamRefused({ reasons: [result.reason] }) });
   }
-  if (result.kind !== "dispatched") {
-    return err(TurnCommandErrors.dispatchInvariantBroken({ kind: "wrong-tier" }));
+  if (result.kind !== "dispatched" || launch === undefined || launch.isErr()) {
+    return refusedWith({ error: TurnCommandErrors.dispatchInvariantBroken({ kind: "wrong-tier" }) });
   }
-  return ok(result.session);
+  return { kind: "launched", launched: launch.value };
+}
+
+/** The ask's `failed` lifecycle event, stamped now. */
+function failedEvent({ askIdentity, reason }: { askIdentity: AskIdentity; reason: string }): FailedEvent {
+  return { ...askIdentity, kind: "failed", reason, tsIso: new Date().toISOString() };
+}
+
+/** Print a refusal and answer its exit code. */
+function refusedWith({ error }: { error: TurnCommandError }): { readonly kind: "refused"; readonly code: number } {
+  return { code: refuse({ code: EXIT_ERROR, errors: turnCommandErrorLines({ error }) }), kind: "refused" };
 }
 
 /**
- * Deliver a booted workspace's pickup command, translating a refused SEND — or a line still typed in the
- * composer after its Enter budget (`cmux/pickupComposerConfirm.ts`'s `confirmPickupLeftComposer`) — into the
- * errors a caller can refuse with; pulled out of {@link handleFreshVisibleSession} to keep it a thin shell.
+ * Record a failed launch by how far it got (see {@link launchAndInterpret}), and print its refusal.
  *
- * The `unwitnessed` delivery is deliberately NOT an error here and is passed through: the line was accepted
- * by the client, so a worker may well be reading it right now, and calling that a failure is what orphaned
- * one (`../../../live/ask/lifecycle.ts`'s `DispatchUnwitnessedEvent`). The old advice this used to print —
- * "resend the pickup line by hand if needed" — is now the wrong instruction as well as the wrong verdict:
- * a hand-resend on a landed line is the same duplicate the automatic retry was removed for.
- *
- * A line still in the composer, or one nothing saw submitted over a box read empty, was SENT into a live seat
- * (`cmux/spawn.ts`'s `spawnFailureKeepsWorkspaceOpen`), so it is refused with `keepsWorkspaceOpen` and the
- * caller tracks it rather than ending the dispatch.
- *
- * @param plan the plan naming the pickup text to send
- * @param session the already-booted workspace to deliver into
- * @returns how delivery ended, or the refusal and whether the seat it was sent into stays open
+ * @param askIdentity the ask being dispatched
+ * @param failed the failure, the session it had prepared, and whether its record was written
+ * @param home the resolved state home
+ * @returns the exit code of the refusal printed
  */
-async function deliverPickupOrRefuse({
-  plan,
-  session,
+async function recordLaunchFailure({
+  askIdentity,
+  failed,
+  home,
 }: {
-  plan: VisibleSessionPlan;
-  session: FreshVisibleSessionRef;
-}): Promise<Result<PickupDelivery, { readonly error: TurnCommandError; readonly keepsWorkspaceOpen: boolean }>> {
-  const spawnDeps = productionSpawnDeps();
-  const delivered = await (async () => {
-    try {
-      return await deliverFreshSessionPickup({ deps: spawnDeps, plan, session });
-    } finally {
-      spawnDeps.close();
-    }
-  })();
-  if (delivered.isErr()) {
-    return err({
-      error: TurnCommandErrors.workerPickupUnsent({ cause: delivered.error.reason }),
-      keepsWorkspaceOpen: spawnFailureKeepsWorkspaceOpen({ failure: delivered.error }),
-    });
+  askIdentity: AskIdentity;
+  failed: FreshSessionLaunchFailure;
+  home: string;
+}): Promise<number> {
+  const { failure, prepared, recorded } = failed;
+  if (!recorded || prepared === undefined) {
+    appendAskLifecycleEvent({ event: failedEvent({ askIdentity, reason: failure.message }), home });
+    return refusedWith({ error: TurnCommandErrors.upstreamRefused({ reasons: [failure.message] }) }).code;
   }
-  return ok(delivered.value);
+  const unsent = TurnCommandErrors.workerPickupUnsent({ cause: failure.message });
+  if (launchLeftSessionOpen({ failure })) {
+    recordDispatchUnwitnessed({ askIdentity, home, session: prepared });
+    return refusedWith({ error: unsent }).code;
+  }
+  await recordDispatchNeverLanded({
+    askIdentity,
+    home,
+    reason: `the pickup command was not delivered into ${sessionWhere({ session: prepared })}`,
+  });
+  return refusedWith({ error: unsent }).code;
 }
 
 /**
- * Deliver the pickup command and prove the recorded workspace actually holds a session, before this verb
- * prints a green line about either.
+ * Prove the recorded session actually holds a live host, before this verb prints a green line about it.
  *
- * The dispatch half of the phantom fix. Both refusals record `dispatch-failed`, because the durable record
- * and the `dispatched` lifecycle event are ALREADY written by the time this runs (the boot-vs-delivery race
- * forces that order) — so a refusal that only printed to stderr would leave the ledger claiming a dispatch
- * that never landed, which is the exact lie this change exists to remove.
+ * The dispatch half of the phantom fix. A phantom records `dispatch-failed`, because the durable record and the
+ * `dispatched` lifecycle event are ALREADY written by the time this runs (the boot-vs-delivery race forces that
+ * order) — so a refusal that only printed to stderr would leave the ledger claiming a dispatch that never landed,
+ * which is the exact lie this change exists to remove.
  *
- * A delivery that was SENT but unwitnessed is neither of those refusals and does not fail the verb: the
- * liveness check has already found a session in the workspace, so the only unproven thing is the pickup's
- * arrival. It is recorded as `dispatch-unwitnessed` and the verb reports success — see
- * {@link recordDispatchUnwitnessed} for the three things that recording deliberately does not do.
+ * A delivery that was SENT but unwitnessed does not fail the verb: the truth check has already found a session,
+ * so the only unproven thing is the pickup's arrival. It is recorded as `dispatch-unwitnessed` and the verb
+ * reports success — see {@link recordDispatchUnwitnessed} for the three things that recording deliberately does
+ * not do.
  *
  * @param askIdentity the ask being dispatched
  * @param card the live progress card the worker is told to drive, so it never has to find one
  * @param dispatchId the already-minted dispatch id, for the lines this prints on success
  * @param home the resolved state home
- * @param plan the plan naming the pickup text to send
- * @param session the booted, already-recorded session locator
+ * @param launched the opened, already-recorded session and how its pickup's delivery ended
  * @returns the process exit code
  */
 async function confirmDispatchLanded({
@@ -241,46 +267,32 @@ async function confirmDispatchLanded({
   card,
   dispatchId,
   home,
-  plan,
-  session,
+  launched,
 }: {
   askIdentity: AskIdentity;
   card: StartedChecklist;
   dispatchId: string;
   home: string;
-  plan: VisibleSessionPlan;
-  session: FreshVisibleSessionRef;
+  launched: FreshSessionLaunched;
 }): Promise<number> {
-  const delivered = await deliverPickupOrRefuse({ plan, session });
-  if (delivered.isErr() && delivered.error.keepsWorkspaceOpen) {
-    // The line WAS sent into a live seat and only its submission is unproven: ending the dispatch here would
-    // free the ask for a second worker beside one that may be running it, so it is tracked as unwitnessed.
-    recordDispatchUnwitnessed({ askIdentity, home, session });
-    return refuse({ code: EXIT_ERROR, errors: turnCommandErrorLines({ error: delivered.error.error }) });
-  }
-  if (delivered.isErr()) {
-    await recordDispatchNeverLanded({
-      askIdentity,
-      home,
-      reason: `the pickup command was not delivered into workspace ${session.workspaceRef}`,
-    });
-    return refuse({ code: EXIT_ERROR, errors: turnCommandErrorLines({ error: delivered.error.error }) });
-  }
-  const phantom = await phantomReasonFor({ checkLiveness: realWorkspaceLivenessCheck(), session });
+  const { delivery, session } = launched;
+  const phantom = await phantomReasonFor({ checkTruth: realVisibleSessionTruthCheck(), session });
   if (phantom !== undefined) {
     await recordDispatchNeverLanded({ askIdentity, home, reason: phantom });
     return refuse({ code: EXIT_ERROR, errors: [`the dispatch did not land: ${phantom}`] });
   }
-  // The liveness check above already ran and found a session, so an unwitnessed delivery here is exactly the
-  // ambiguous case: something IS in that workspace, and only the pickup's arrival is unproven.
-  if (delivered.value.kind === "unwitnessed") {
+  // The truth check above already ran and found a session, so an unwitnessed delivery here is exactly the
+  // ambiguous case: something IS in that session, and only the pickup's arrival is unproven.
+  if (delivery.kind === "unwitnessed") {
+    // Whose delivery record the sweep reconciles an unwitnessed pickup against, possessive.
+    const deliveryRecordOwner = session.harness === "app" ? "the desktop app's" : "cmux's";
     recordDispatchUnwitnessed({ askIdentity, home, session });
     logger.error({
       msg:
-        `turn dispatch: nothing witnessed the pickup command arriving in ${session.workspaceRef}, its ` +
+        `turn dispatch: nothing witnessed the pickup command arriving in ${session.handle}, its ` +
         `composer was submitted again, and it was NOT re-typed — recorded dispatch-unwitnessed. The sweep ` +
-        `tracks this ask like a running worker and reconciles it against cmux's own delivery record; do not ` +
-        `resend the line by hand.`,
+        `tracks this ask like a running worker and reconciles it against ${deliveryRecordOwner} own ` +
+        `delivery record; do not resend the line by hand.`,
     });
   }
   logger.out({ line: `dispatched to a fresh visible session — dispatch id ${dispatchId}` });
@@ -329,12 +341,13 @@ async function freshSessionPlan({
 }
 
 /**
- * Handle the `fresh-visible-session` tier: open a real, watched cmux workspace and return immediately.
+ * Handle the `fresh-visible-session` tier: open a real, watched session on `harness` and return immediately.
  *
  * @param askIdentity the ask being dispatched
  * @param briefPath the brief file path the launched session will be pointed back at
  * @param card the live progress card this ask already has standing, proved before this function is reachable
  * @param decision the parsed `respond` decision this tier is honouring
+ * @param harness where the worker opens — a cmux workspace or a desktop-app session — recorded on the dispatch
  * @param home the resolved state home
  * @param leaseExpiresAt the freshly minted lease this dispatch is recorded under
  * @param question the ask's own question text, for the session's pickup instructions
@@ -347,6 +360,7 @@ export async function handleFreshVisibleSession({
   briefPath,
   card,
   decision,
+  harness,
   home,
   leaseExpiresAt,
   question,
@@ -357,6 +371,7 @@ export async function handleFreshVisibleSession({
   briefPath: string;
   card: StartedChecklist;
   decision: RespondDecision;
+  harness: HarnessName;
   home: string;
   leaseExpiresAt: string;
   question: string;
@@ -372,25 +387,31 @@ export async function handleFreshVisibleSession({
   if (planned.isErr()) {
     return refuse({ code: EXIT_ERROR, errors: [planned.error.message] });
   }
-  const plan = planned.value;
-  const session = await launchAndInterpret({ askIdentity, briefPath, home, leaseExpiresAt, plan });
-  if (session.isErr()) {
-    return refuse({ code: EXIT_ERROR, errors: turnCommandErrorLines({ error: session.error }) });
-  }
-  // Write the durable record BEFORE sending the pickup command — a fast fresh agent may otherwise act on a
-  // verified pickup prompt before its own dispatch record exists (P3's boot-vs-delivery race). Boot and
-  // delivery are two separate calls precisely so this ordering is possible.
-  recordFreshDispatch({
+  const outcome = await launchAndInterpret({
     askIdentity,
-    askPermalink: askPermalink.value,
+    // Write the durable record BEFORE the pickup is sent — a fast fresh agent may otherwise act on a verified
+    // pickup prompt before its own dispatch record exists (P3's boot-vs-delivery race). The launcher runs this at
+    // the address it prepared the session at, and delivers nothing if it fails.
+    beforeDelivery: ({ session }) =>
+      recordFreshDispatch({
+        askIdentity,
+        askPermalink: askPermalink.value,
+        briefPath,
+        decision,
+        dispatchId,
+        home,
+        leaseExpiresAt,
+        routingInput,
+        session,
+      }).mapErr((error) => error.message),
     briefPath,
-    decision,
-    dispatchId,
+    harness,
     home,
     leaseExpiresAt,
-    plan,
-    routingInput,
-    session: session.value,
+    plan: planned.value,
   });
-  return confirmDispatchLanded({ askIdentity, card, dispatchId, home, plan, session: session.value });
+  if (outcome.kind === "refused") {
+    return outcome.code;
+  }
+  return confirmDispatchLanded({ askIdentity, card, dispatchId, home, launched: outcome.launched });
 }

@@ -8,6 +8,7 @@
 import { logger } from "../../../lib/logger.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import { reviewPollClosure, reviewPollLines } from "../../../live/turn/reviewPoll.js";
+import { sessionWhere } from "../../../live/turn/tier.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
 import { turnCommandErrorLines } from "./errors.js";
 import { readReviewTruth, refuse } from "./reviewCommon.js";
@@ -38,17 +39,19 @@ export async function runClose({ askIdentity, home }: { askIdentity: AskIdentity
     return refuse({
       code: EXIT_ERROR,
       errors: [
-        `refusing to close reviewer ${record.reviewer.workspaceRef}: ${closure.reason}`,
+        `refusing to close reviewer ${record.reviewer.handle}: ${closure.reason}`,
         ...reviewPollLines({ truth }).lines,
       ],
     });
   }
   const failure = await releaseReviewerWorkspace({ closeWorkspace: closure.closeWorkspace, home, record });
   if (failure !== undefined) {
-    logger.error({ msg: `the reviewer workspace ${record.reviewer.workspaceRef} could not be closed: ${failure}` });
+    logger.error({
+      msg: `the reviewer ${sessionWhere({ session: record.reviewer })} could not be closed: ${failure}`,
+    });
   }
   logger.out({
-    line: `${closure.closeWorkspace ? "closed" : "released"} reviewer ${record.reviewer.workspaceRef} — ${closure.reason}`,
+    line: `${closure.closeWorkspace ? "closed" : "released"} reviewer ${record.reviewer.handle} — ${closure.reason}`,
   });
   return EXIT_OK;
 }

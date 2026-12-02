@@ -11,6 +11,7 @@ import { readyAnswerPathFromLiveScreen } from "../../../../../../cli/commands/tu
 import { appendAskLifecycleEvent, ensureCapturedAskLifecycle } from "../../../../../../live/ask/store.js";
 import { dispatchIdOf } from "../../../../../../live/turn/dispatch.js";
 import { writeDispatchRecord } from "../../../../../../live/turn/dispatchStore.js";
+import type { FreshVisibleSessionRef } from "../../../../../../live/turn/tier.js";
 import { writeTurnMarker } from "../../../../../../live/turn/turnMarkerStore.js";
 import { DECISION, fixtureDirs, removeFixtureDirs } from "./harness.js";
 
@@ -27,6 +28,14 @@ describe("readyAnswerPathFromLiveScreen — the durable marker, checked before c
   const ASK_IDENTITY = { channel: "C1", messageTs: "1786992375.917659", threadTs: "1786992375.917659" };
   const DISPATCH_ID = dispatchIdOf({ askIdentity: ASK_IDENTITY });
   const CURRENT_LEASE = "2099-01-01T00:00:00.000Z";
+  const UNREACHABLE_SESSION: FreshVisibleSessionRef = {
+    endpointHandle: "unreachable-surface",
+    endpointId: "id-unreachable-surface",
+    handle: "unreachable-workspace",
+    harness: "cmux",
+    host: "claude-code",
+    sessionId: "id-unreachable-workspace",
+  };
 
   it("resolves ready from a current-generation durable marker, without ever reaching cmux", async () => {
     const home = mkdtempSync(join(tmpdir(), "slopweaver-turn-answer-marker-"));
@@ -53,14 +62,8 @@ describe("readyAnswerPathFromLiveScreen — the durable marker, checked before c
         dispatchId: DISPATCH_ID,
         execution: { mode: "single-turn", supervisorHost: "claude-code" },
         leaseExpiresAt: CURRENT_LEASE,
-        schemaVersion: 3,
-        session: {
-          host: "claude-code",
-          surfaceId: "id-unreachable-surface",
-          surfaceRef: "unreachable-surface",
-          workspaceId: "id-unreachable-workspace",
-          workspaceRef: "unreachable-workspace",
-        },
+        schemaVersion: 4,
+        session: UNREACHABLE_SESSION,
       },
     });
     writeTurnMarker({
@@ -74,8 +77,7 @@ describe("readyAnswerPathFromLiveScreen — the durable marker, checked before c
       dispatchId: DISPATCH_ID,
       home,
       readSurface: () => Promise.resolve({ unreachable: "no cmux in a unit test" }),
-      surfaceId: "unreachable-surface",
-      workspaceId: "unreachable-workspace",
+      session: UNREACHABLE_SESSION,
     });
 
     expect(result.isOk()).toBe(true);

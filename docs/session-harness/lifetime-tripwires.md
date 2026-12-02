@@ -41,3 +41,9 @@ guard. The verdict (`messageArrowVerdict`, `messageArrows.ts`) is pure, and its 
 The caller is the cmux workspace id or the vouched app session, matched against the strict pin by host as well as
 id. A subagent shares its parent's session id, so the PreToolUse `cmux send` guard keys on the payload's `agent_id`
 and treats a subagent as never the chair.
+
+**A line reaches an app chair only from that chair's own courier.** The self-message row is what lets it through:
+`talk courier`, admitted only inside the pinned app session the app vouches for, sends to its own `app:<id>` through
+this guarded harness, delivered `later` (`src/talk/appChairDelivery.ts`). Every other arrow into an app chair holds
+— a console's `talk wake-chair`, a worker — so `talk relay` never types into one itself: it holds every relay for
+the courier's batch before it claims a delivery ([relay courier](../../skills/supervisor/reference/relay-courier.md)).

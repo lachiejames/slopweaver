@@ -404,7 +404,7 @@ export function freshResumeLines({
  * review cycle.
  */
 function provenanceLine({ record }: { record: FreshDispatchRecord }): string {
-  return `PROVENANCE: your answer's grounding.provenance.model must read exactly "${dispatchedWorkerLabel({ host: record.session.host, workspaceRef: record.session.workspaceRef })}"`;
+  return `PROVENANCE: your answer's grounding.provenance.model must read exactly "${dispatchedWorkerLabel({ host: record.session.host, workspaceRef: record.session.handle })}"`;
 }
 
 /**

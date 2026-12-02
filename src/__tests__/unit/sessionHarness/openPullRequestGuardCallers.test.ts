@@ -28,6 +28,7 @@ const CALLERS: Readonly<Record<string, { readonly guardedIn: string } | { readon
   },
   "src/cli/commands/handover/parkCloseSeat.ts": { guardedIn: "src/cli/commands/handover/parkCloseSeat.ts" },
   "src/cli/commands/session/closeDoneApp.ts": { guardedIn: "src/cli/commands/session/closeDoneApp.ts" },
+  "src/cli/commands/turn/sessionClose.ts": { guardedIn: "src/cli/commands/turn/sessionClose.ts" },
   "src/fleet/recoveryHost.ts": { guardedIn: "src/fleet/recoveryHost.ts" },
   "src/live/witness/close.ts": { guardedIn: "src/cli/commands/witness/deps.ts" },
 };

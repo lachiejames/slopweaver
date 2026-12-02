@@ -404,14 +404,14 @@ async function advanceAndRecord({
   turnId: string;
 }): Promise<ChecklistAdvanceOutcome> {
   const chrome = chromeFromProfile({ home });
-  const supervisor = { host: read.record.session.host, id: read.record.session.surfaceRef };
+  const supervisor = { host: read.record.session.host, id: read.record.session.endpointHandle };
   // The WORKER wrote this work, so the card must name the worker. `supervisorModelLabel` says "the
   // supervisor session" whoever the session is, which on every swept dispatch is false — the same mislabel
   // `./status.ts` also carries, and the same resolver fixes both.
   const provenance: TurnProvenance = {
     modelId: dispatchedWorkerLabel({
       host: read.record.session.host,
-      workspaceRef: read.record.session.workspaceRef,
+      workspaceRef: read.record.session.handle,
     }),
     supervisor,
   };

@@ -39,13 +39,13 @@ narrate a raw protocol frame as if it mattered. Watch stdout alone.
 3. `slopweaver turn dispatch --brief <path> --decision <path>`, then follow what it prints for the tier:
    - **`no-response`** / **`for-a-human`** — nothing further. Read the next line.
    - **`fresh-visible-session`** — the default for anything needing research. `turn dispatch` opens a real,
-     watched cmux workspace for a worker (booting `codex --no-alt-screen` when this host is Codex, under a
-     `CODEX_HOME=` prefix naming the destination the register's own ranking picked — `src/cmux/seatRoute.ts`;
+     watched session for a worker, a desktop-app session under `--harness app` or else a cmux workspace
+     (on cmux, booting `codex --no-alt-screen` when this host is Codex, under a `CODEX_HOME=` prefix naming the destination the register's own ranking picked — `src/cmux/seatRoute.ts`;
      the decision's `"model"` pin applies to the Claude boot line only, a Codex seat taking the repository's
      own `CODEX_MODEL` pin instead, with the ChatGPT app's browser tools switched off —
      [browser route](../../../docs/browser-route.md#the-rule)) and returns immediately once it has
      booted. The worker owns the ask to its terminal outcome — it reviews and posts itself. Read the next
-     line right away; do not wait on that workspace's work finishing.
+     line right away; do not wait on that session's work finishing.
    - **`inline`** — the trivial-ack carve-out only: compose from context and judgement alone, `turn review
 --brief --decision --answer` then `--poll`, then `turn answer --brief --decision --answer --verdict`.
      Read the next line.

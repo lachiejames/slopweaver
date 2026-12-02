@@ -1,26 +1,48 @@
 /**
- * Which session harness a verb runs against: `--harness cmux` (the default, and every verb's behaviour before stage
- * 2) or `--harness app` (the desktop app's control plane). Chosen by the caller, never inferred — an app that is not
+ * Which session harness a verb runs against: `--harness app` (the desktop app's control plane) or `--harness cmux`.
+ * Unnamed, a verb opening a new session takes the app and a verb addressing existing ones asks cmux
+ * (`./harnessName.ts`). Chosen by the caller, never inferred — an app that is not
  * serving is a refusal naming the app, never a quiet fall back to cmux, because the two put a session in different
  * places on the owner's screen.
  */
 import { err, ok, type Result } from "#lib/result.js";
 import { withAppSessionHarness } from "./appHarness.js";
 import { withSessionHarness } from "./cmuxHarness.js";
-import { HARNESS_NAMES, type HarnessName } from "./harnessName.js";
+import { ADDRESSED_HARNESS, DEFAULT_HARNESS, HARNESS_NAMES, type HarnessName } from "./harnessName.js";
 import type { SessionHarness } from "./sessionHarness.js";
 
 export type { HarnessName } from "./harnessName.js";
 
 /**
- * Read `--harness`.
+ * Read `--harness` on a verb that opens a NEW session (spawn, seat, propagate, dispatch).
  *
  * @param value the flag's value, `undefined` when it was not given
- * @returns the harness, `cmux` when none was named, or the refusal of an unknown name
+ * @returns the harness, {@link DEFAULT_HARNESS} when none was named, or the refusal of an unknown name
  */
 export function parseHarnessFlag({ value }: { value: string | undefined }): Result<HarnessName, string> {
+  return harnessNamed({ fallback: DEFAULT_HARNESS, value });
+}
+
+/**
+ * Read `--harness` on a verb that addresses EXISTING sessions (list, send, stop, close, usage, picture).
+ *
+ * @param value the flag's value, `undefined` when it was not given
+ * @returns the harness, {@link ADDRESSED_HARNESS} when none was named, or the refusal of an unknown name
+ */
+export function parseAddressedHarnessFlag({ value }: { value: string | undefined }): Result<HarnessName, string> {
+  return harnessNamed({ fallback: ADDRESSED_HARNESS, value });
+}
+
+/** The harness `value` names, `fallback` when it names none, or the refusal of an unknown name. */
+function harnessNamed({
+  fallback,
+  value,
+}: {
+  fallback: HarnessName;
+  value: string | undefined;
+}): Result<HarnessName, string> {
   if (value === undefined) {
-    return ok("cmux");
+    return ok(fallback);
   }
   const named = HARNESS_NAMES.find((name) => name === value);
   if (named === undefined) {

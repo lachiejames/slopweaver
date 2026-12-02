@@ -71,14 +71,14 @@ export function answerProvenanceLabel({
 }: {
   modelOverride: string | undefined;
   supervisor: SupervisorSession;
-  worker: { readonly host: VisibleSessionHost; readonly workspaceRef: string } | undefined;
+  worker: { readonly host: VisibleSessionHost; readonly session: { readonly handle: string } } | undefined;
 }): string {
   if (modelOverride !== undefined) {
     return modelOverride;
   }
   return worker === undefined
     ? turnModelLabel({ session: supervisor })
-    : dispatchedWorkerLabel({ host: worker.host, workspaceRef: worker.workspaceRef });
+    : dispatchedWorkerLabel({ host: worker.host, workspaceRef: worker.session.handle });
 }
 
 /** The accepted `--surface` values, in the order the usage lines list them. */
@@ -148,7 +148,7 @@ export const TURN_FLAG_SPEC = {
 /** The `dispatch` verb's flag SPEC, exported for the same ratchet. */
 export const TURN_DISPATCH_FLAG_SPEC = {
   boolean: ["sweep"] as readonly string[],
-  string: ["brief", "decision", "subagent-report", "poll", "now", "ask", "warn", "warn-dispatched", "home"],
+  string: ["brief", "decision", "subagent-report", "poll", "now", "ask", "warn", "warn-dispatched", "harness", "home"],
 } as const;
 
 /** The `freeze` verb's flag SPEC, exported for the same ratchet. */

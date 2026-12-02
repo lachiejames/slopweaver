@@ -35,12 +35,11 @@ import { appendSessionEvent } from "../../sessions/sessionStore.js";
  * this ledger could offer that `workspaceRef` does not already carry, and inventing one would be the fuzzy
  * identity-matching `sessions/session.ts` refuses.
  *
- * @param home the state home the ledger lives under
- * @param plan the already-decided plan the session was booted from
  * The row is written by the session harness's own recorder (`../../sessionHarness/recordingHarness.ts`'s
  * `recordBootedSession`), the one writer every launch's row goes through, so it carries the same `harness`,
- * `openedBy` and `sessionId` fields a `cmux spawn` row does. The boot and the pickup are two calls here
- * (`./freshSession.ts`), which is why no launcher records it on the way past.
+ * `openedBy` and `sessionId` fields a `cmux spawn` row does. Only the witness lane calls this: it boots and
+ * delivers in two calls (`./freshSession.ts`'s `bootCmuxWorkspaceSession`), so no launcher records it on the way
+ * past. A bot worker or reviewer opens through the recording launcher, which writes its row itself.
  *
  * @param home the state home the ledger lives under
  * @param plan the already-decided plan the session was booted from
@@ -98,24 +97,34 @@ export function registerDispatchedSession({
  * hand, and events written before the field existed have none. This caller always knows exactly which
  * workspace it tore down, so it always says.
  *
+ * A session the harness recorder opened also carries its `sessionId`, which the fold matches FIRST: an id names
+ * one session for its whole life, while a cmux ref is reissued by a restart and an app session has no other.
+ *
  * @param home the state home the ledger lives under
  * @param sessionKey the session's key — its `plan.sessionName`
  * @param tsIso the already-captured wall-clock time of the close, ISO 8601
- * @param workspaceRef the one workspace this close tore down, so its siblings under the same key survive
+ * @param workspaceRef the one session handle this close tore down (`workspace:N`, or an app `app:<id>`), so its
+ *   siblings under the same key survive
+ * @param sessionId the harness id of that same session, when the record carries one
  */
 export function closeDispatchedSession({
   home,
   sessionKey,
   tsIso,
   workspaceRef,
+  sessionId,
 }: {
   home: string;
   sessionKey: string;
   tsIso: string;
   workspaceRef: string;
+  sessionId?: string | undefined;
 }): void {
   try {
-    appendSessionEvent({ event: { kind: "closed", sessionKey, tsIso, workspaceRef }, home });
+    appendSessionEvent({
+      event: { kind: "closed", sessionKey, tsIso, workspaceRef, ...(sessionId === undefined ? {} : { sessionId }) },
+      home,
+    });
   } catch (error) {
     logger.error({
       msg: `the workspace closed, but ${sessionKey}'s session-ledger entry could not be closed: ${error instanceof Error ? error.message : String(error)}`,

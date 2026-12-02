@@ -25,7 +25,9 @@
  * ## The logistical nightmares, and the branch that answers each
  *
  * - **Which workspace.** Resolved live by cmux's pin flag AND the fixed title, never a stored ref, because
- *   refs renumber as workspaces close. None, or more than one, and nothing is typed.
+ *   refs renumber as workspaces close. None, or more than one, and nothing is typed. This is the cmux adapter only:
+ *   a chair the desktop app hosts is never typed into from here — its relays are held for its own courier, which
+ *   reaches it through the session harness (`./chairHost.ts`, `./appChairDelivery.ts`).
  * - **The owner's own half-typed words.** A paste into a composer holding the owner's unsent text splices the two together.
  *   The composer is read first; `typed` — or `unreadable`, since not knowing is not "empty" — types nothing.
  * - **A chair mid-turn.** Never interrupted: the line queues behind the running turn, and says so.
@@ -421,7 +423,7 @@ export async function deliverLineToSupervisor({
   return deliveryOfDisposition({
     atIso: nowIso(),
     disposition: reached.value.disposition,
+    targetLabel: found.workspace.workspaceRef,
     via,
-    workspaceRef: found.workspace.workspaceRef,
   });
 }

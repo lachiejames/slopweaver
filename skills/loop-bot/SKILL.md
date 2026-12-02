@@ -123,8 +123,8 @@ dishonestly-grounded answer rather than previewing it, so getting the file right
 read-back this step gets. **Sweep once at the start of this turn too** (`turn dispatch --sweep`), for anything left
 over from an older turn. Why a posted answer deletes every card its ask posted before it, the command family and a
 brief's directives: [reference/posting.md](reference/posting.md); if you judge `fresh-visible-session` (either
-host), **the worker posts its own answer and the supervisor tick's sweep reconciles the rest** — a Claude Code turn
-may wake itself sooner: [reference/dispatch-and-wake.md](reference/dispatch-and-wake.md).
+host; `--harness app` opens the worker in the desktop app), **the worker posts its own answer and the supervisor
+tick's sweep reconciles the rest** — a Claude Code turn may wake itself sooner: [reference/dispatch-and-wake.md](reference/dispatch-and-wake.md).
 
 **Voice, the reply shapes and the boundary every turn states are in [reference/composing-the-answer.md](reference/composing-the-answer.md)**,
 read before composing (a user-facing impact ask also [reference/user-facing-impact.md](reference/user-facing-impact.md)) — one

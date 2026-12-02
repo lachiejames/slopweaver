@@ -85,7 +85,7 @@ describe("a hygiene-sweep row, seated and run under its claim", () => {
   it("is seated as ONE visible session holding the row's claim", async () => {
     const home = homeWith({ rows: [hygieneRow()] });
     const { opened, token } = await seated({ home });
-    expect(opened).toEqual([["automations-seat-token-00", "--model", "opus", "--home", home, "--harness", "cmux"]]);
+    expect(opened).toEqual([["automations-seat-token-00", "--model", "opus", "--home", home, "--harness", "app"]]);
     // 0001 names the seat (its board row); 0002 is the claim the session runs the row under.
     expect(token).toBe("token-0002-aaaa-bbbb-cccc-dddddddddddd");
   });

@@ -53,9 +53,11 @@ import { productionMachineCapacityDeps } from "../../../live/machine/read.js";
 import { recentBoots } from "../../../live/machine/recentBoots.js";
 import { spawnWindow } from "../../../live/machine/spawnBackoff.js";
 import { readSpawnBackoffState } from "../../../live/machine/spawnBackoffStore.js";
-import { foldSessions, parseSessionLog } from "../../../sessions/session.js";
+import { foldSessions } from "../../../sessions/session.js";
 import { recordedHarnessForSlug } from "../../../sessions/sessionRow.js";
-import { readSessionLogText } from "../../../sessions/sessionStore.js";
+import { readSessionLogTextChecked } from "../../../sessions/sessionStore.js";
+import { slugLedgerEvents } from "../../../sessions/slugLedger.js";
+import type { ChildOutcome } from "../../../supervisor/scratch/childOutcome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_DEFERRED, EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
@@ -298,8 +300,8 @@ function finishChildArgv({
 }
 
 /**
- * The `cmux spawn` a due park reseats with: a seat the app hosted comes back on the app, so a wake never moves a seat
- * back onto cmux. Any other seat takes the spawn's own default harness, so naming no harness stays the spawn's call.
+ * The `cmux spawn` a due park reseats with, always naming the harness the row recorded: a seat the app hosted comes
+ * back on the app and a cmux seat on cmux, so neither a wake nor a change of the spawn's default moves a seat.
  *
  * @param home the state home the reseat runs under
  * @param slug the parked run's slug
@@ -315,17 +317,55 @@ export function wakeReseatArgvFor({
   slug: string;
   harness: "app" | "cmux";
 }): readonly string[] {
-  const spawn = ["cmux", "spawn", slug, "--model", "opus", "--home", home];
-  if (harness === "app") {
-    return [...spawn, "--harness", "app"];
-  }
-  return spawn;
+  return ["cmux", "spawn", slug, "--model", "opus", "--home", home, "--harness", harness];
 }
 
-/** {@link wakeReseatArgvFor} over the session ledger as it reads now. */
-function wakeReseatArgv({ home, slug }: { home: string; slug: string }): readonly string[] {
-  const items = foldSessions({ events: parseSessionLog({ text: readSessionLogText({ home }) }).events });
-  return wakeReseatArgvFor({ harness: recordedHarnessForSlug({ items, slug }), home, slug });
+/**
+ * {@link wakeReseatArgvFor} over the session ledger as it reads now. A ledger that exists and will not read is an
+ * error, never an empty one: read as empty, an app seat's row would vanish and the wake would reseat it on cmux. So is
+ * a line that will not read and carries the slug (`../../../sessions/slugLedger.ts`).
+ *
+ * @param home the state home the reseat runs under
+ * @param slug the parked run's slug
+ * @returns the spawn's argv, or why the seat's harness could not be read
+ */
+export function wakeReseatArgv({ home, slug }: { home: string; slug: string }): Result<readonly string[]> {
+  return readSessionLogTextChecked({ home })
+    .andThen((text) => slugLedgerEvents({ question: `which harness ${slug} was seated on`, slug, text }))
+    .map((events) =>
+      wakeReseatArgvFor({ harness: recordedHarnessForSlug({ items: foldSessions({ events }), slug }), home, slug }),
+    );
+}
+
+/**
+ * Run the reseat child, or refuse it before launch when the seat's harness could not be read.
+ *
+ * @param bin the installed launcher
+ * @param home the state home the reseat runs under
+ * @param slug the parked run's slug
+ * @param timeoutMs the child's bound
+ * @returns how the child ended, or a `launch-failed` outcome naming the unread ledger
+ */
+async function reseatOnRecordedHarness({
+  bin,
+  home,
+  slug,
+  timeoutMs,
+}: {
+  bin: string;
+  home: string;
+  slug: string;
+  timeoutMs: number;
+}): Promise<ChildOutcome> {
+  const argv = wakeReseatArgv({ home, slug });
+  if (argv.isErr()) {
+    return {
+      durationMs: 0,
+      kind: "launch-failed",
+      message: `${argv.error.join("; ")}, so the harness ${slug}'s seat was on is unknown and nothing was spawned`,
+    };
+  }
+  return runBoundedChild({ argv: argv.value, bin, timeoutMs });
 }
 
 /**
@@ -340,7 +380,7 @@ export function productionWakeDeps(): HandoverWakeDeps {
     now: () => new Date(),
     readChecks: productionReadChecks,
     rerunAllowed: rerunAllowedBy({ env: process.env }),
-    reseat: ({ home, slug, timeoutMs }) => runBoundedChild({ argv: wakeReseatArgv({ home, slug }), bin, timeoutMs }),
+    reseat: ({ home, slug, timeoutMs }) => reseatOnRecordedHarness({ bin, home, slug, timeoutMs }),
     finish: (args) =>
       runBoundedChildWithStderr({
         argv: finishChildArgv(args),

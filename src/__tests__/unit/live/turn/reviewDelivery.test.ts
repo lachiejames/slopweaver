@@ -21,13 +21,15 @@ import {
   reviewPollLines,
   reviewPollTruth,
 } from "../../../../live/turn/reviewPoll.js";
+import type { FreshVisibleSessionRef } from "../../../../live/turn/tier.js";
 
-const REVIEWER = {
-  host: "claude-code" as const,
-  surfaceId: "id-surface:987",
-  surfaceRef: "surface:987",
-  workspaceId: "id-workspace:987",
-  workspaceRef: "workspace:987",
+const REVIEWER: FreshVisibleSessionRef = {
+  endpointHandle: "surface:987",
+  endpointId: "id-surface:987",
+  handle: "workspace:987",
+  harness: "cmux",
+  host: "claude-code",
+  sessionId: "id-workspace:987",
 };
 
 const RECORD: ReviewRecord = {
@@ -41,7 +43,7 @@ const RECORD: ReviewRecord = {
   reviewer: REVIEWER,
   reviewerSession: "reviewer workspace workspace:987 (id-workspace:987)",
   round: 1,
-  schemaVersion: 2,
+  schemaVersion: 3,
   spawnedAt: "2026-09-02T05:00:00.000Z",
   threadTs: "1788325215.000100",
   verdictPath: "/tmp/reviews/C1-1788325215.000100/verdict.json",
@@ -69,7 +71,7 @@ const WITH_SUBMITTED = row({
   latestSubmittedMessage: `${PICKUP.slice(0, CMUX_SUBMITTED_MESSAGE_MAX_CHARS)}…`,
 });
 
-const ALIVE = { kind: "alive" as const, pid: 41, process: "2.1.241", workspaceId: REVIEWER.workspaceId };
+const ALIVE = { kind: "alive" as const };
 
 /**
  * A composer rendering one long line the way Claude Code's actually does — hard-wrapped at the pane width
@@ -224,7 +226,6 @@ describe("reviewPollTruth over the two inventory rows", () => {
         kind: "phantom",
         reason: "the workspace is gone",
         why: "workspace-gone",
-        workspaceId: REVIEWER.workspaceId,
       },
       nowIso: "2026-09-02T05:14:00.000Z",
       record: RECORD,

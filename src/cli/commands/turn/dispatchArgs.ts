@@ -11,6 +11,8 @@ import { responderHatchOpenNow } from "../../../live/listen/responderHatch.js";
 import { admitResponder } from "../../../live/listen/whitelist.js";
 import { loadResponderWhitelist } from "../../../live/listen/whitelistStore.js";
 import { parseRoutingDecision, type RoutingDecision } from "../../../live/turn/judgement.js";
+import { parseHarnessFlag } from "../../../sessionHarness/harnessChoice.js";
+import type { HarnessName } from "../../../sessionHarness/harnessName.js";
 import { type ParsedFlags, parseFlags } from "../../parseFlags.js";
 import { readOrReport, str, TURN_DISPATCH_FLAG_SPEC } from "./core.js";
 import { type TurnCommandError, TurnCommandErrors } from "./errors.js";
@@ -70,6 +72,48 @@ export function requiredBriefAndDecisionPaths({
     };
   }
   return { briefPath, decisionPath };
+}
+
+/** A dispatch mode that opens no session, so has no harness to choose. */
+export type SessionlessDispatchMode = "--poll" | "--sweep" | "--subagent-report";
+
+/**
+ * The refusal of `--harness` on a mode that opens no session: a poll, a sweep and a subagent report all act on the
+ * harness a worker was RECORDED under, so a flag here could only disagree with that record. Pure.
+ *
+ * @param values the parsed flags
+ * @param mode the sessionless mode the flags selected
+ * @returns the usage refusal's lines, or `undefined` when `--harness` was not passed
+ */
+export function harnessOnSessionlessModeRefusal({
+  values,
+  mode,
+}: {
+  values: Readonly<Record<string, string | boolean>>;
+  mode: SessionlessDispatchMode;
+}): readonly string[] | undefined {
+  if (values["harness"] === undefined) {
+    return undefined;
+  }
+  return [
+    `--harness chooses where an initial dispatch opens its worker; ${mode} opens none and follows the harness the dispatch recorded`,
+    TURN_DISPATCH_USAGE,
+  ];
+}
+
+/**
+ * The harness an initial dispatch opens its `fresh-visible-session` worker on — `--harness`, read by the shared
+ * parser so an omitted flag defaults exactly as `cmux spawn`'s does. Pure.
+ *
+ * @param values the parsed flags
+ * @returns the harness, or the usage refusal of an unknown name
+ */
+export function initialDispatchHarness({
+  values,
+}: {
+  values: Readonly<Record<string, string | boolean>>;
+}): Result<HarnessName> {
+  return parseHarnessFlag({ value: str({ key: "harness", values }) }).mapErr((reason) => [reason, TURN_DISPATCH_USAGE]);
 }
 
 /**

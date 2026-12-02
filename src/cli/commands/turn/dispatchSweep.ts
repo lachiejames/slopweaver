@@ -92,7 +92,6 @@
  * is excluded rather than just its `ready` reading (three of the five arms below are outbound WRITES), and
  * the residue the `ignored (not swept)` line exists to keep visible.
  */
-import type { WorkspaceLivenessCheck } from "../../../cmux/liveness.js";
 import { logger } from "../../../lib/logger.js";
 import {
   type AskLifecycle,
@@ -111,7 +110,9 @@ import {
 } from "../../../live/turn/dispatch.js";
 import { currentGenerationDispatchRecord } from "../../../live/turn/dispatchStore.js";
 import { reviewPostureOf } from "../../../live/turn/reviewPosture.js";
+import type { VisibleSessionTruthCheck } from "../../../live/turn/sessionTruth.js";
 import { emptySweepCounts, type SweepCounts, sweepSummaryLine } from "../../../live/turn/sweepSummary.js";
+import type { FreshVisibleSessionRef } from "../../../live/turn/tier.js";
 import { EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { settleSweptTerminal, settleUndispatched } from "./abandoned.js";
 import { type LiveScreenRead, liveScreenRead } from "./liveScreenRead.js";
@@ -137,19 +138,20 @@ export interface DispatchSweepDeps {
     home: string;
   }) => Promise<(LiveScreenRead & { readonly record: FreshDispatchRecord }) | undefined>;
   /**
-   * cmux's own `latest_submitted_message` for one workspace — the surface a queued pickup command actually
-   * reaches, and therefore the only one that can reconcile a `dispatch-unwitnessed` ask. Separate from
-   * `freshScreenRead` because it is exactly NOT the rendering: the screen is where the false negative this
-   * whole state exists for lives.
+   * The recorded session's harness's own record of the last message it accepted (cmux's
+   * `latest_submitted_message` for a workspace) — the surface a queued pickup command actually reaches, and
+   * therefore the only one that can reconcile a `dispatch-unwitnessed` ask. Separate from `freshScreenRead`
+   * because it is exactly NOT the rendering: the screen is where the false negative this whole state exists for
+   * lives.
    */
-  readonly latestSubmittedMessage: (input: { workspaceId: string }) => Promise<string | undefined>;
+  readonly latestSubmittedMessage: (input: { session: FreshVisibleSessionRef }) => Promise<string | undefined>;
   /**
-   * Whether a dispatch's recorded workspace still holds a running host — asked ONLY for a `ready` truth
-   * already past its lease, the one case where a live worker is the reprieve `sweepDecision` weighs. A durable
-   * `ready` marker is read without cmux on purpose (`./liveScreenRead.ts`), so this is the sole liveness read
-   * a ready ask ever gets, and it costs nothing on the ordinary path.
+   * Whether a dispatch's recorded session still holds a running host, on the harness it names — asked ONLY for
+   * a `ready` truth already past its lease, the one case where a live worker is the reprieve `sweepDecision`
+   * weighs. A durable `ready` marker is read without a harness on purpose (`./liveScreenRead.ts`), so this is the
+   * sole liveness read a ready ask ever gets, and it costs nothing on the ordinary path.
    */
-  readonly workerLiveness: WorkspaceLivenessCheck;
+  readonly workerTruth: VisibleSessionTruthCheck;
   /**
    * The reviewer half of that same delivery record, plus the Enter a typed-unsent pickup wants. Kept as its
    * own pair rather than folded into `latestSubmittedMessage` because the reviewer's evidence is TWO
@@ -517,8 +519,7 @@ export async function freshVisibleSessionScreenRead({
     dispatchId: dispatchIdOf({ askIdentity: entry }),
     home,
     notBeforeIso: entry.firstAnswer?.tsIso,
-    surfaceId: record.session.surfaceId,
-    workspaceId: record.session.workspaceId,
+    session: record.session,
   });
   return { ...read, record };
 }

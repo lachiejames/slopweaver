@@ -12,7 +12,13 @@
 import { realReachWaits } from "../../../cmux/reach.js";
 import { logger } from "../../../lib/logger.js";
 import { safeJsonStringify } from "../../../lib/safeJson.js";
+import { appSessionHarnessOver } from "../../../sessionHarness/appHarness.js";
+import { APP_SOCKET_ROOT, socketAppTransport } from "../../../sessionHarness/appSocketTransport.js";
 import { withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
+import { guardedSessionHarness } from "../../../sessionHarness/openPullRequestGuard.js";
+import { readSupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
+import { deliverLineToAppChair } from "../../../talk/appChairDelivery.js";
+import { chairHostOf } from "../../../talk/chairHost.js";
 import { type ChairWakeOutcome, type ChairWakeReport, wakeChair } from "../../../talk/chairWakeShell.js";
 import type { Delivery, DeliveryVia } from "../../../talk/deliveryOutcome.js";
 import { processStartOf } from "../../../talk/relayLease.js";
@@ -29,16 +35,33 @@ import { parseWakeChairArgs, type WakeChairArgs } from "./wakeChairArgs.js";
 const VERB_ARG_OFFSET = 4;
 
 /**
- * What types a wake into the pinned chair over a live cmux connection — never a throw. `direct` is this verb, run by
- * the console; `courier` is the chair's own courier, which wakes it when cmux refused the console
- * (`./courierRun.ts`).
+ * What types a wake into the pinned chair — never a throw. `direct` is this verb, run by the console; `courier` is the
+ * chair's own courier, which wakes it when cmux refused the console (`./courierRun.ts`).
+ *
+ * Where the chair is hosted is read off the strict pin at each line (`../../../talk/chairHost.ts`). A chair cmux hosts
+ * (or no pin, or one that will not read) is typed into over a live cmux connection, as it always was. A chair the
+ * desktop app hosts is reached through the APP harness, named here and never a default, wrapped in the guarded
+ * harness and delivered `later` (`../../../talk/appChairDelivery.ts`): the message arrow sends only the chair's own
+ * courier through, so this verb's direct wake from a console is held, and the relays it named stay held for the
+ * courier's next batch.
  *
  * @param via which process types it
+ * @param home the state home whose supervisor pin names the chair
  * @returns the typist
  */
-export function chairDeliverer({ via }: { via: DeliveryVia }): (options: { line: string }) => Promise<Delivery> {
+export function chairDeliverer({
+  via,
+  home,
+}: {
+  via: DeliveryVia;
+  home: string;
+}): (options: { line: string }) => Promise<Delivery> {
   return async ({ line }) => {
     const nowIso = (): string => new Date().toISOString();
+    const chair = chairHostOf({ disposition: readSupervisorPinDisposition({ home }) });
+    if (chair.kind === "app") {
+      return appChairDeliverer({ handle: chair.handle, home, line, nowIso, via });
+    }
     try {
       return await withCmuxSessionHost({
         body: ({ host }) => deliverLineToSupervisor({ client: host, line, nowIso, via, waits: realReachWaits() }),
@@ -54,6 +77,41 @@ export function chairDeliverer({ via }: { via: DeliveryVia }): (options: { line:
       };
     }
   };
+}
+
+/**
+ * One line to an app chair over the installed app's socket, through the guarded APP harness — a throw is a
+ * `harness-unreachable` delivery, as a cmux connection that throws is `cmux-unreachable`.
+ */
+async function appChairDeliverer({
+  handle,
+  home,
+  line,
+  nowIso,
+  via,
+}: {
+  handle: string;
+  home: string;
+  line: string;
+  nowIso: () => string;
+  via: DeliveryVia;
+}): Promise<Delivery> {
+  try {
+    const harness = guardedSessionHarness({
+      harness: appSessionHarnessOver({ transport: socketAppTransport({ root: APP_SOCKET_ROOT }) }),
+      home,
+    });
+    return await deliverLineToAppChair({ handle, harness, line, nowIso, via });
+  } catch (cause) {
+    const why = cause instanceof Error ? cause.message : String(cause);
+    return {
+      atIso: nowIso(),
+      detail: `the session harness could not be reached: ${why}`,
+      kind: "failed",
+      refusal: "harness-unreachable",
+      via,
+    };
+  }
 }
 
 /**
@@ -157,7 +215,7 @@ export async function runTalkWakeChair(argv: readonly string[]): Promise<number>
   const { now } = args;
   const nowIso = (): string => (now === undefined ? new Date() : new Date(Date.parse(now))).toISOString();
   const woke = await wakeChair({
-    deliver: chairDeliverer({ via: "direct" }),
+    deliver: chairDeliverer({ home, via: "direct" }),
     dryRun: args.dryRun,
     home,
     lock: { pid: process.pid, startOf: (pid) => processStartOf({ pid }) },

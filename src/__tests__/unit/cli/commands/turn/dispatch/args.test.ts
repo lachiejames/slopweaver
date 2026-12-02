@@ -8,10 +8,15 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { runTurnDispatch, turnDispatchCommand } from "../../../../../../cli/commands/turn/dispatch.js";
-import { parseTurnDispatchArgs } from "../../../../../../cli/commands/turn/dispatchArgs.js";
+import {
+  harnessOnSessionlessModeRefusal,
+  initialDispatchHarness,
+  parseTurnDispatchArgs,
+} from "../../../../../../cli/commands/turn/dispatchArgs.js";
+import { TURN_DISPATCH_USAGE } from "../../../../../../cli/commands/turn/usage.js";
 import { EXIT_USAGE } from "../../../../../../cli/exitCodes.js";
 import { turnManifest } from "../../../../../../cli/manifests/turn.js";
-import { unwrapErr } from "../../../../../../lib/result.js";
+import { unwrap, unwrapErr } from "../../../../../../lib/result.js";
 import { removeFixtureDirs } from "./harness.js";
 
 afterEach(removeFixtureDirs);
@@ -30,6 +35,53 @@ describe("parseTurnDispatchArgs", () => {
       "unknown flag: --not-a-flag",
       "unexpected argument: x",
     ]);
+  });
+});
+
+describe("initialDispatchHarness", () => {
+  it("opens an initial dispatch on the harness --harness names", () => {
+    expect(unwrap(initialDispatchHarness({ values: { harness: "app" } }))).toBe("app");
+    expect(unwrap(initialDispatchHarness({ values: { harness: "cmux" } }))).toBe("cmux");
+  });
+
+  it("opens an omitted --harness's worker in the desktop app, exactly as the shared parser does", () => {
+    expect(unwrap(initialDispatchHarness({ values: {} }))).toBe("app");
+  });
+
+  it("refuses an unknown harness with the usage line", () => {
+    expect(unwrapErr(initialDispatchHarness({ values: { harness: "tmux" } }))).toEqual([
+      '--harness must be one of cmux, app, not "tmux"',
+      TURN_DISPATCH_USAGE,
+    ]);
+  });
+});
+
+describe("harnessOnSessionlessModeRefusal", () => {
+  it("says nothing when --harness was not passed", () => {
+    expect(harnessOnSessionlessModeRefusal({ mode: "--poll", values: { poll: "x" } })).toBeUndefined();
+  });
+
+  it("refuses --harness on a mode that opens no session, naming the mode", () => {
+    expect(harnessOnSessionlessModeRefusal({ mode: "--sweep", values: { harness: "app", sweep: true } })).toEqual([
+      "--harness chooses where an initial dispatch opens its worker; --sweep opens none and follows the harness the dispatch recorded",
+      TURN_DISPATCH_USAGE,
+    ]);
+  });
+});
+
+describe("turn dispatch — --harness on a sessionless mode", () => {
+  it.each([
+    ["--poll", ["--poll", '["C1","1.1","1.1"]']],
+    ["--sweep", ["--sweep"]],
+    ["--subagent-report", ["--brief", "b.json", "--decision", "d.json", "--subagent-report", "r.json"]],
+  ] as const)("refuses %s with a usage code before it reads anything", async (_mode, fragment) => {
+    const argv = ["node", "slopweaver", "turn", "dispatch", ...fragment, "--harness", "app", "--home", "/nonexistent"];
+    expect(await runTurnDispatch(argv)).toBe(EXIT_USAGE);
+  });
+
+  it("refuses an unknown harness on an initial dispatch with a usage code", async () => {
+    const argv = ["node", "slopweaver", "turn", "dispatch", "--brief", "b.json", "--decision", "d.json"];
+    expect(await runTurnDispatch([...argv, "--harness", "tmux", "--home", "/nonexistent"])).toBe(EXIT_USAGE);
   });
 });
 

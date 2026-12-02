@@ -71,6 +71,13 @@ export const KEEP_KEYS: ReadonlySet<string> = new Set([
   // the fixture holds files nothing can name. The value is derived from a digest and can carry nothing else.
   "draftFile",
   "effect",
+  // A dispatch or review record's host-neutral session locator (`../sessionRefSchema.ts`): which harness, and
+  // the session's and its endpoint's id and handle there — the same ids the cmux-workspace keys below carry.
+  // `harness` is an enum the record schema parses, so blanked it would make every frozen record unreadable.
+  "endpointHandle",
+  "endpointId",
+  "handle",
+  "harness",
   "host",
   "indexStyle",
   "kind",
@@ -91,6 +98,7 @@ export const KEEP_KEYS: ReadonlySet<string> = new Set([
   "reportPath",
   "requirement",
   "response",
+  "sessionId",
   "sessionName",
   "sourceClass",
   "sourceHash",

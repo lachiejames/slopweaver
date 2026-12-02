@@ -1,16 +1,16 @@
 /**
- * What cmux says about a dispatch's WORKER, read by `turn dispatch --sweep` only when a finding turns on it —
- * its delivery record, which settles an unwitnessed pickup, and its liveness, which is the one reprieve a
+ * What a dispatch's WORKER's harness says about it, read by `turn dispatch --sweep` only when a finding turns on
+ * it — its delivery record, which settles an unwitnessed pickup, and its liveness, which is the one reprieve a
  * `ready` answer gets once its lease has run out. Split out of `./dispatchSweep.ts` along that seam: both are
- * reads of the worker's own workspace, each consulted in exactly one narrow case, and neither decides a
+ * reads of the worker's own session, each consulted in exactly one narrow case, and neither decides a
  * finding on its own — `../../../live/turn/dispatch.ts`'s `sweepDecision` does.
  */
-import type { WorkspaceLivenessCheck } from "../../../cmux/liveness.js";
 import { askIdentityOf } from "../../../live/ask/identity.js";
 import type { AskLifecycle, DispatchedEvent } from "../../../live/ask/lifecycle.js";
 import { appendAskLifecycleEvent } from "../../../live/ask/store.js";
 import { type FreshDispatchRecord, unwitnessedPickupCorroboration } from "../../../live/turn/dispatch.js";
-import { effectiveLeaseExpiresAt, isLeaseExpired } from "../../../live/turn/tier.js";
+import type { VisibleSessionTruthCheck } from "../../../live/turn/sessionTruth.js";
+import { effectiveLeaseExpiresAt, type FreshVisibleSessionRef, isLeaseExpired } from "../../../live/turn/tier.js";
 import type { LiveScreenRead } from "./liveScreenRead.js";
 
 /**
@@ -37,7 +37,7 @@ export async function readyWorkerAlivePastLease({
   nowIso,
   read,
 }: {
-  deps: { readonly workerLiveness: WorkspaceLivenessCheck };
+  deps: { readonly workerTruth: VisibleSessionTruthCheck };
   dispatched: DispatchedEvent;
   firstAnswer?: { readonly leaseExpiresAt: string } | undefined;
   nowIso: string;
@@ -51,8 +51,8 @@ export async function readyWorkerAlivePastLease({
   if ((read.truth.kind !== "ready" && !building) || !isLeaseExpired({ leaseExpiresAt, nowIso })) {
     return false;
   }
-  const liveness = await deps.workerLiveness({ workspaceId: read.record.session.workspaceId });
-  return liveness.kind === "alive";
+  const verdict = await deps.workerTruth({ session: read.record.session });
+  return verdict.kind === "alive";
 }
 
 /**
@@ -79,7 +79,7 @@ export async function reconcileUnwitnessedDispatch({
   record,
 }: {
   deps: {
-    readonly latestSubmittedMessage: (input: { workspaceId: string }) => Promise<string | undefined>;
+    readonly latestSubmittedMessage: (input: { session: FreshVisibleSessionRef }) => Promise<string | undefined>;
     readonly writeLine: (input: { line: string }) => void;
   };
   entry: AskLifecycle;
@@ -92,7 +92,7 @@ export async function reconcileUnwitnessedDispatch({
   }
   const reason = unwitnessedPickupCorroboration({
     askIdentity: entry,
-    latestSubmittedMessage: await deps.latestSubmittedMessage({ workspaceId: record.session.workspaceId }),
+    latestSubmittedMessage: await deps.latestSubmittedMessage({ session: record.session }),
   });
   if (reason === undefined) {
     return;

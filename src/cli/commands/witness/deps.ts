@@ -28,7 +28,7 @@ import { admitResponder } from "../../../live/listen/whitelist.js";
 import { loadResponderWhitelist } from "../../../live/listen/whitelistStore.js";
 import { readWitnessState } from "../../../live/listen/witnessStateStore.js";
 import { fetchCompleteSlackThread } from "../../../live/slack/pagination.js";
-import { deliverFreshSessionPickup, launchFreshVisibleSession } from "../../../live/turn/freshSession.js";
+import { bootCmuxWorkspaceSession, deliverCmuxWorkspacePickup } from "../../../live/turn/freshSession.js";
 import { closeWitnessWorkspace, type WitnessCloseTarget } from "../../../live/witness/close.js";
 import type { WitnessHelpDeps, WitnessHelpRequest } from "../../../live/witness/help.js";
 import { WitnessHelpErrors } from "../../../live/witness/helpErrors.js";
@@ -341,7 +341,7 @@ export function productionWitnessDispatchDeps({ home }: { home: string | undefin
     deliver: async ({ plan, session }) => {
       const spawnDeps = productionSpawnDeps();
       try {
-        return await deliverFreshSessionPickup({ deps: spawnDeps, plan, session });
+        return await deliverCmuxWorkspacePickup({ deps: spawnDeps, plan, session });
       } finally {
         spawnDeps.close();
       }
@@ -351,7 +351,7 @@ export function productionWitnessDispatchDeps({ home }: { home: string | undefin
         boot: async ({ plan: booted }) => {
           const spawnDeps = productionSpawnDeps();
           try {
-            return await launchFreshVisibleSession({ deps: spawnDeps, plan: booted });
+            return await bootCmuxWorkspaceSession({ deps: spawnDeps, plan: booted });
           } finally {
             spawnDeps.close();
           }

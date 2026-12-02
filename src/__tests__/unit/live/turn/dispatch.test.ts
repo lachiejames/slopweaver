@@ -13,7 +13,6 @@ import {
   freshScreenTruth,
   freshSessionPickupPrompt,
   parseFreshDispatchRecord,
-  sameSlackWorkspace,
   sweepDecision,
   TURN_FAILED_MARKER,
   TURN_READY_MARKER,
@@ -40,13 +39,14 @@ const RECORD: FreshDispatchRecord = {
   execution: { mode: "continuous-drain", supervisorHost: "claude-code" },
   leaseExpiresAt: "2026-08-12T02:00:00.000Z",
   messageTs: "1785000000.000100",
-  schemaVersion: 3,
+  schemaVersion: 4,
   session: {
+    endpointHandle: "surface:1",
+    endpointId: "id-surface:1",
+    handle: "workspace:1",
+    harness: "cmux",
     host: "claude-code",
-    surfaceId: "id-surface:1",
-    surfaceRef: "surface:1",
-    workspaceId: "id-workspace:1",
-    workspaceRef: "workspace:1",
+    sessionId: "id-workspace:1",
   },
   threadTs: "1785000000.000100",
 };
@@ -62,7 +62,7 @@ describe("parseFreshDispatchRecord", () => {
     const result = parseFreshDispatchRecord({ value: { ...RECORD, askPermalink: undefined, schemaVersion: 1 } });
     expect(unwrapErr(result)).toEqual([
       "Invalid input: expected string, received undefined",
-      "Invalid input: expected 3",
+      "Invalid input: expected 4",
     ]);
   });
 
@@ -123,24 +123,6 @@ describe("parseFreshDispatchRecord", () => {
     };
     const result = parseFreshDispatchRecord({ value: replyRecord });
     expect(result.isOk()).toBe(true);
-  });
-});
-
-describe("sameSlackWorkspace", () => {
-  it("is true when both identities carry the same team id", () => {
-    expect(sameSlackWorkspace({ botIdentity: { teamId: "T1" }, readIdentity: { teamId: "T1" } })).toBe(true);
-  });
-
-  it("is false when the team ids disagree", () => {
-    expect(sameSlackWorkspace({ botIdentity: { teamId: "T1" }, readIdentity: { teamId: "T2" } })).toBe(false);
-  });
-
-  it("is false when the bot identity carries no team id — could not tell never reads as a match", () => {
-    expect(sameSlackWorkspace({ botIdentity: {}, readIdentity: { teamId: "T1" } })).toBe(false);
-  });
-
-  it("is false when the read identity carries no team id", () => {
-    expect(sameSlackWorkspace({ botIdentity: { teamId: "T1" }, readIdentity: {} })).toBe(false);
   });
 });
 
@@ -301,7 +283,7 @@ describe("sweepDecision", () => {
   };
 
   /** The dispatch's own workspace, polled and found to be holding no session at all. */
-  const PHANTOM = { kind: "phantom", reason: "nothing behind the green light", workspaceId: "ws-dead" } as const;
+  const PHANTOM = { kind: "phantom", reason: "nothing behind the green light", sessionId: "ws-dead" } as const;
 
   it("reports phantom over a review ROUND hold — an empty workspace refutes a claim about a live worker", () => {
     // Widening the hold to cover the between-rounds window would otherwise hide a dead worker

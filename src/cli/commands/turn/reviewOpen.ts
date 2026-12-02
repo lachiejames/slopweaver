@@ -1,11 +1,12 @@
 /*
- * The OPEN mode: validate the answer, boot a reviewer onto it, record where that reviewer is, deliver its
- * pickup, and report.
+ * The OPEN mode: validate the answer, open a reviewer onto it on the worker's own recorded harness, record where
+ * that reviewer is, deliver its pickup, and report.
  *
- * The boot-then-record-then-deliver order is the contract, and `openReview` is where it is visible in one
- * body — a reviewer that reads its packet before the record naming it exists is the race this ordering
- * closes, the same one `turn dispatch` closes for a worker. `./reviewPacket.js` owns what the reviewer READS;
- * this file owns when it is opened.
+ * The prepare-then-record-then-deliver order is the contract, and the launcher keeps it on either harness: the
+ * record is written inside its initial-message resolver, at the address the harness prepared, so a reviewer that
+ * reads its packet before the record naming it exists is the race this ordering closes — the same one `turn
+ * dispatch` closes for a worker. `./reviewPacket.js` owns what the reviewer READS; this file owns when it is
+ * opened.
  */
 import { readFileSync } from "node:fs";
 
@@ -16,17 +17,14 @@ import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { preflightRefusal } from "../../../live/turn/answerPreflight.js";
 import { answerableProjectionOf, validateAnswerForDispatch } from "../../../live/turn/briefAnswerable.js";
-import { deliverFreshSessionPickup, launchFreshVisibleSession } from "../../../live/turn/freshSession.js";
 import { answerDigestOf } from "../../../live/turn/poster.js";
 import { appendProgressLogEvent } from "../../../live/turn/progressLog.js";
 import { reviewerPickupPrompt } from "../../../live/turn/review.js";
 import { resolveReviewPacketImages } from "../../../live/turn/reviewImages.js";
 import { archiveSupersededVerdict, reviewPaths, writeReviewedAnswer } from "../../../live/turn/reviewStore.js";
 import { packetCarriesClock } from "../../../live/turn/reviewThroughput.js";
-import { registerDispatchedSession } from "../../../live/turn/sessionLedger.js";
 import type { FreshVisibleSessionRef } from "../../../live/turn/tier.js";
 import { type AnswerFormAnswer, parseAnswerArm } from "../../../outbound/assistant/answerForm.js";
-import { productionSpawnDeps } from "../../../sessionHarness/recordedSpawn.js";
 import { identityRosterPort } from "../../../silver/identityRoster.js";
 import { botAnswerBareRefContext } from "../../bareRefContext.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
@@ -37,6 +35,7 @@ import { recordCarryStarvation, recordRoundCap } from "./reviewLedger.js";
 import { inheritedRound, recordReview } from "./reviewPacket.js";
 import { type ReviewSubject, readJson } from "./reviewSubject.js";
 import { roundOneThreadRefusals } from "./reviewThreadPreflight.js";
+import { launchTurnSession } from "./turnSessionHost.js";
 
 /*
  * An early return rather than `runningCheckoutBranch() ?? "detached"`: `no-silent-fallback` refuses the `??`,
@@ -87,72 +86,101 @@ export function validatedAnswer({
     : ok(answer.value);
 }
 
-/** Boot the reviewer's workspace, opening and closing the spawn deps around the one launch. */
-async function bootReviewer({
-  plan,
-}: {
-  plan: ReturnType<typeof planReviewSession>;
-}): Promise<Result<FreshVisibleSessionRef, TurnCommandError>> {
-  const spawnDeps = productionSpawnDeps();
-  try {
-    const outcome = await launchFreshVisibleSession({ deps: spawnDeps, plan });
-    return "reason" in outcome
-      ? err(TurnCommandErrors.reviewerBootFailed({ cause: outcome.reason }))
-      : ok(outcome.session);
-  } finally {
-    spawnDeps.close();
-  }
-}
-
 /**
- * Deliver the pickup line into the already-recorded reviewer workspace.
+ * The reviewer's packet and record, written at the address its harness prepared — then the packet's clock checked,
+ * before a single character of the pickup is sent.
  *
- * An `unwitnessed` delivery is accepted rather than refused, and says so on stderr. The line was accepted by
- * cmux, so the reviewer most likely has it queued; refusing here would close and re-open a workspace that is
- * about to start work, and the `turn review --poll` this verb prints next is the check that actually settles
- * whether a verdict is coming. See `../../../cmux/pickupWitnessWindow.ts`'s `sendPickupOnceThenWitness` for why the line is
- * typed once, and its `resubmitPickupThenWitness` for the bare Enter that has already been sent by the time
- * this arm is reached — the reviewer strand is what that step closes.
+ * Every failure is an `err`, never a throw: this runs inside the launcher's initial-message resolver, and an `err`
+ * there is what makes the launcher send nothing (and, on the app, abort the prepared session).
  *
- * @param packetPath the written packet, checked for its clock before anything is sent
- * @param plan the reviewer's plan, naming the pickup text
- * @param session the already-booted reviewer workspace
- * @returns `ok` once the line was sent, or the reason it could not be sent at all
+ * @param record writes the packet and the record for the reviewer at its prepared address
+ * @param reviewer where the harness prepared the reviewer
+ * @returns `ok` once both are on disk and the packet carries its clock, or why the pickup must not be sent
  */
-async function deliverReviewerPickup({
-  packetPath,
-  plan,
-  session,
+function recordBeforePickup({
+  record,
+  reviewer,
 }: {
-  packetPath: string;
-  plan: ReturnType<typeof planReviewSession>;
-  session: FreshVisibleSessionRef;
-}): Promise<Result<void, TurnCommandError>> {
+  record: (options: { reviewer: FreshVisibleSessionRef }) => string;
+  reviewer: FreshVisibleSessionRef;
+}): Result<void, TurnCommandError> {
+  let packetPath: string;
+  try {
+    packetPath = record({ reviewer });
+  } catch (error) {
+    return err(TurnCommandErrors.reviewerBootFailed({ cause: `its record could not be written: ${String(error)}` }));
+  }
   // The packet's clock is composed by code, so this only fires if a later edit drops it — and then no
   // reviewer starts a round blind to the fact that it is on the asker's critical path.
   if (!packetCarriesClock({ packet: readFileSync(packetPath, "utf8") })) {
-    return err(TurnCommandErrors.packetWithoutClock({ packetPath, workspaceRef: session.workspaceRef }));
+    return err(TurnCommandErrors.packetWithoutClock({ packetPath, session: reviewer }));
   }
-  const spawnDeps = productionSpawnDeps();
-  try {
-    const delivered = await deliverFreshSessionPickup({ deps: spawnDeps, plan, session });
-    if (delivered.isErr()) {
-      return err(
-        TurnCommandErrors.reviewerPickupUnsent({ cause: delivered.error.reason, workspaceRef: session.workspaceRef }),
-      );
+  return ok(undefined);
+}
+
+/**
+ * Open the reviewer on the subject's harness — the worker's own recorded one, or the default for a direct review —
+ * write its packet and record at the address the harness prepared, then deliver its pickup: one launch, in that
+ * order, through the same recording launcher the worker opened through, which files its ledger row.
+ *
+ * An `unwitnessed` delivery is accepted rather than refused, and says so on stderr. The line was accepted by the
+ * harness, so the reviewer most likely has it queued; refusing here would close and re-open a session that is
+ * about to start work, and the `turn review --poll` this verb prints next is the check that actually settles
+ * whether a verdict is coming. See `../../../cmux/pickupWitnessWindow.ts`'s `sendPickupOnceThenWitness` for why
+ * the line is typed once on cmux.
+ *
+ * @param home the resolved state home
+ * @param plan the reviewer's plan, naming the pickup text
+ * @param record writes the packet and the record at the prepared address, answering the packet's path
+ * @param subject the ask, naming the harness the reviewer opens on
+ * @returns the reviewer's locator once its pickup was sent, or the reason it was not
+ */
+async function launchReviewer({
+  home,
+  plan,
+  record,
+  subject,
+}: {
+  home: string;
+  plan: ReturnType<typeof planReviewSession>;
+  record: (options: { reviewer: FreshVisibleSessionRef }) => string;
+  subject: ReviewSubject;
+}): Promise<Result<FreshVisibleSessionRef, TurnCommandError>> {
+  const refusal: { error: TurnCommandError | undefined } = { error: undefined };
+  const launch = await launchTurnSession({
+    beforeDelivery: ({ session }) => {
+      const written = recordBeforePickup({ record, reviewer: session });
+      if (written.isErr()) {
+        refusal.error = written.error;
+        return err(written.error.message);
+      }
+      return ok(undefined);
+    },
+    harness: subject.harness,
+    home,
+    launchVerb: "turn review",
+    plan,
+  });
+  if (launch.isErr()) {
+    if (refusal.error !== undefined) {
+      return err(refusal.error);
     }
-    if (delivered.value.kind === "unwitnessed") {
-      logger.error({
-        msg:
-          `turn review: the reviewer's pickup line was sent into ${session.workspaceRef}, its composer was ` +
-          `submitted again, and nothing witnessed it arriving — it was NOT re-typed, because a queued prompt ` +
-          `looks exactly like this. Poll for the verdict as normal; do not type the line in by hand.`,
-      });
-    }
-    return ok(undefined);
-  } finally {
-    spawnDeps.close();
+    const { failure, prepared, recorded } = launch.error;
+    // `prepared!` is honest: the record is only written once the harness handed over the prepared address.
+    return recorded
+      ? err(TurnCommandErrors.reviewerPickupUnsent({ cause: failure.message, session: prepared! }))
+      : err(TurnCommandErrors.reviewerBootFailed({ cause: failure.message }));
   }
+  const { delivery, session } = launch.value;
+  if (delivery.kind === "unwitnessed") {
+    logger.error({
+      msg:
+        `turn review: the reviewer's pickup line was sent into ${session.handle}, its composer was ` +
+        `submitted again, and nothing witnessed it arriving — it was NOT re-typed, because a queued prompt ` +
+        `looks exactly like this. Poll for the verdict as normal; do not type the line in by hand.`,
+    });
+  }
+  return ok(session);
 }
 
 /** What the caller said about its own read of the thread: `--read-through` and `--delta-cleared`. */
@@ -275,57 +303,29 @@ function archiveAndReport({ paths }: { paths: ReturnType<typeof reviewPaths> }):
 }
 
 /**
- * Put the booted reviewer on the same board the worker's own entry is on, under the reviewer's own name —
- * so "who is mid-verdict" is a row to read rather than a workspace ref to correlate by hand. Called straight
- * after the boot, before any snapshot or record write: the reviewer is already standing, so a write that throws
- * must not leave it off the ledger.
- *
- * @param booted the reviewer's freshly opened session
- * @param home the resolved state home
- * @param plan the session plan the reviewer was booted from
- */
-function registerBootedReviewer({
-  booted,
-  home,
-  plan,
-}: {
-  booted: FreshVisibleSessionRef;
-  home: string;
-  plan: ReturnType<typeof reviewPlan>;
-}): void {
-  registerDispatchedSession({
-    home,
-    plan,
-    surfaceRef: booted.surfaceRef,
-    workspaceId: booted.workspaceId,
-    workspaceRef: booted.workspaceRef,
-  });
-}
-
-/**
  * What an opened review prints — where the reviewer is, which bytes it is bound to, where its verdict lands.
  *
  * @param answerDigest the digest the verdict must name for the door to accept it
  * @param model the reviewer's pinned model
  * @param paths the ask's review paths
  * @param round which round this is, 1-based
- * @param workspaceRef the reviewer's own workspace
+ * @param handle the reviewer's own handle on its harness
  */
 function reportOpened({
   answerDigest,
   model,
   paths,
   round,
-  workspaceRef,
+  handle,
 }: {
   answerDigest: string;
   model: string;
   paths: ReturnType<typeof reviewPaths>;
   round: number;
-  workspaceRef: string;
+  handle: string;
 }): void {
   logger.out({
-    line: `reviewer opened in ${workspaceRef} (model ${model}, round ${String(round)}) — packet ${paths.packet}`,
+    line: `reviewer opened in ${handle} (model ${model}, round ${String(round)}) — packet ${paths.packet}`,
   });
   logger.out({ line: `digest ${answerDigest}` });
   logger.out({ line: `verdict will land at ${paths.verdict}` });
@@ -354,6 +354,11 @@ function recordReviewPhase({
 
 /**
  * The open mode, once the subject and answer are resolved: boot, record, deliver, report.
+ *
+ * The packet's images are resolved BEFORE the launch, not inside the synchronous `recordReview` the launcher's
+ * resolver runs, so the packet's one filesystem read stays visible to every caller. An attachment that will not
+ * read is a ROW in the inventory, never a dropped entry — a packet silently omitting a picture it could not open
+ * tells the reviewer there is nothing to look at.
  *
  * @param answer the validated answer this round reviews
  * @param answerPath where that answer was read from
@@ -393,33 +398,32 @@ export async function openReview({
   recordRoundCap({ askIdentity: subject.askIdentity, home, round: inherited.round });
   recordCarryStarvation({ askIdentity: subject.askIdentity, home, inherited });
   const plan = reviewPlan({ model, paths, subject });
-  const booted = await bootReviewer({ plan });
-  if (booted.isErr()) {
-    return refuse({ code: EXIT_ERROR, errors: turnCommandErrorLines({ error: booted.error }) });
-  }
-  registerBootedReviewer({ booted: booted.value, home, plan });
   const answerDigest = answerDigestOf({ answer });
-  writeReviewedAnswer({ answer, askIdentity: subject.askIdentity, digest: answerDigest, home });
-  // Resolved HERE, not inside the synchronous `recordReview`, so the packet's one filesystem read stays visible
-  // to every caller. An attachment that will not read is a ROW in the inventory, never a dropped entry — a
-  // packet silently omitting a picture it could not open tells the reviewer there is nothing to look at.
   const images = await resolveReviewPacketImages({ paths: answer.images });
-  recordReview({
-    answer,
-    answerDigest,
-    answerPath,
+  const launched = await launchReviewer({
     home,
-    images,
-    inherited,
-    reviewer: booted.value,
-    spawnedAt: plan.spawnedAt,
+    plan,
+    record: ({ reviewer }) => {
+      writeReviewedAnswer({ answer, askIdentity: subject.askIdentity, digest: answerDigest, home });
+      recordReview({
+        answer,
+        answerDigest,
+        answerPath,
+        home,
+        images,
+        inherited,
+        reviewer,
+        spawnedAt: plan.spawnedAt,
+        subject,
+      });
+      return paths.packet;
+    },
     subject,
   });
-  const delivered = await deliverReviewerPickup({ packetPath: paths.packet, plan, session: booted.value });
-  if (delivered.isErr()) {
-    return refuse({ code: EXIT_ERROR, errors: turnCommandErrorLines({ error: delivered.error }) });
+  if (launched.isErr()) {
+    return refuse({ code: EXIT_ERROR, errors: turnCommandErrorLines({ error: launched.error }) });
   }
   recordReviewPhase({ askIdentity: subject.askIdentity, home, round: inherited.round });
-  reportOpened({ answerDigest, model, paths, round: inherited.round, workspaceRef: booted.value.workspaceRef });
+  reportOpened({ answerDigest, handle: launched.value.handle, model, paths, round: inherited.round });
   return EXIT_OK;
 }

@@ -149,13 +149,8 @@ describe("propagateCorpusSync", () => {
     const batch = unwrap(readActiveBatch({ dir: stateHomePaths({ home }).live.recipe.propagationDir }))!;
 
     expect(seen.registered.length).toBe(1);
-    expect(seen.spawned).toEqual([[batch.seat.slug, "--model", PASS_MODEL, "--home", home, "--harness", "cmux"]]);
-    expect([batch.revision, batch.doneThrough, batch.seat.seatedAtIso, batch.seat.harness]).toEqual([
-      7,
-      0,
-      NOW,
-      "cmux",
-    ]);
+    expect(seen.spawned).toEqual([[batch.seat.slug, "--model", PASS_MODEL, "--home", home, "--harness", "app"]]);
+    expect([batch.revision, batch.doneThrough, batch.seat.seatedAtIso, batch.seat.harness]).toEqual([7, 0, NOW, "app"]);
     expect(batch.seat.slug).toBe("corpus-propagation-pass-2026-09-27-00000001");
   });
 
@@ -175,7 +170,7 @@ describe("propagateCorpusSync", () => {
       },
     };
     await propagateCorpusSync({ deps, sync: sync() });
-    expect(atSpawn).toEqual(["cmux"]);
+    expect(atSpawn).toEqual(["app"]);
   });
 
   it("never seats a second pass while the first one's workspace is open or cmux cannot say, however late", async () => {
@@ -294,17 +289,35 @@ describe("propagateCorpusSync", () => {
     expect(reseated.seat.slug).not.toBe(batch.seat.slug);
   });
 
+  it("reseats a pass seated on cmux on cmux, never on the app the spawn now defaults to", async () => {
+    const seen = seenSink();
+    await propagateCorpusSync({ deps: fakeDeps({ admitted: false, seen }), sync: sync() });
+    const dir = stateHomePaths({ home }).live.recipe.propagationDir;
+    await runRecipePropagate({
+      argv: ["node", "slopweaver", "recipe", "propagate", "--seat", "--harness", "cmux", "--home", home],
+      deps: { propagation: fakeDeps({ seen }), writeDiagnostic: () => undefined },
+    });
+    const batch = unwrap(readActiveBatch({ dir }))!;
+    await propagateCorpusSync({
+      deps: fakeDeps({ seen, session: "gone" }),
+      sync: sync({ recipeId: "resync-corpus-slack", source: "slack" }),
+    });
+    const reseated = unwrap(readActiveBatch({ dir }))!;
+    expect(seen.asked).toEqual([`cmux:${batch.seat.slug}`]);
+    expect([reseated.seat.harness, seen.spawned.at(-1)!.slice(-2)]).toEqual(["cmux", ["--harness", "cmux"]]);
+  });
+
   it("asks the harness an earlier failed attempt spawned on before spawning again, whatever this attempt names", async () => {
     const seen = seenSink();
     await propagateCorpusSync({ deps: fakeDeps({ seen, spawnExit: 1 }), sync: sync() });
     const dir = stateHomePaths({ home }).live.recipe.propagationDir;
-    expect(unwrap(readActiveBatch({ dir }))!.seat.harness).toBe("cmux");
+    expect(unwrap(readActiveBatch({ dir }))!.seat.harness).toBe("app");
     await runRecipePropagate({
-      argv: ["node", "slopweaver", "recipe", "propagate", "--seat", "--harness", "app", "--home", home],
+      argv: ["node", "slopweaver", "recipe", "propagate", "--seat", "--harness", "cmux", "--home", home],
       deps: { propagation: fakeDeps({ seen, session: "open" }), writeDiagnostic: () => undefined },
     });
     const batch = unwrap(readActiveBatch({ dir }))!;
-    expect([seen.asked, seen.spawned.length, batch.seat.harness]).toEqual([[`cmux:${batch.seat.slug}`], 1, "cmux"]);
+    expect([seen.asked, seen.spawned.length, batch.seat.harness]).toEqual([[`app:${batch.seat.slug}`], 1, "app"]);
   });
 
   it("exits 4 on --seat when the spawn backoff defers the spawn, and keeps the batch unseated for the next attempt", async () => {

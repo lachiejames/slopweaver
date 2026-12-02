@@ -12,9 +12,10 @@
  */
 import { err, ok, type Result } from "#lib/result.js";
 
-import { foldSessions, parseSessionLog } from "../sessions/session.js";
-import { newestAppSessionForSlug, openAppSessionForSlug } from "../sessions/sessionRow.js";
-import { readSessionLogText, readSessionLogTextStrict } from "../sessions/sessionStore.js";
+import { foldSessions, type SessionItem } from "../sessions/session.js";
+import { newestAppSessionForSlug, openAppSessionForSlug, recordedHarnessForSlug } from "../sessions/sessionRow.js";
+import { readSessionLogTextChecked } from "../sessions/sessionStore.js";
+import { slugLedgerEvents } from "../sessions/slugLedger.js";
 import type { AppLifecycle } from "./appLifecycle.js";
 import type { AppLaunchSpec } from "./appProtocol.js";
 import type { AppTransport } from "./appSocketTransport.js";
@@ -25,6 +26,7 @@ import {
   type SessionLaunchFailedError,
 } from "./errors.js";
 import type { HarnessName } from "./harnessChoice.js";
+import { DEFAULT_HARNESS } from "./harnessName.js";
 
 /** An inspection reads one journal: one bounded answer, no worker started. */
 const INSPECT_TIMEOUT_MS = 60_000;
@@ -51,16 +53,109 @@ export type AppContinuationPlan =
 /**
  * The app session a spawn continues, from the ledger: the newest OPEN app row keyed by the slug
  * (`../sessions/sessionRow.ts`'s `openAppSessionForSlug`, whose rule this keeps: ledger order, newest first, and a
- * newest row with no id names nothing even when an older row behind it has one). An unreadable line is skipped like
- * every other ledger reader skips one.
+ * newest row with no id names nothing even when an older row behind it has one). An unreadable line is skipped unless it
+ * carries the slug (`../sessions/slugLedger.ts`), and a ledger that exists and will not read is an error: read as empty it would
+ * name no session, and the spawn would open a fresh card beside the transcript it should have continued.
  *
  * @param home the state home the ledger lives under, or undefined for the environment's own
  * @param slug the handover slug the spawn is for
- * @returns the app's own id for the session, or undefined when the slug holds no open app row
+ * @returns the app's own id for the session, undefined when the slug holds no open app row, or why the ledger did
+ *   not read
  */
-export function continuedAppSession({ home, slug }: { home: string | undefined; slug: string }): string | undefined {
-  const text = readSessionLogText(home === undefined ? {} : { home });
-  return openAppSessionForSlug({ items: foldSessions({ events: parseSessionLog({ text }).events }), slug });
+export function continuedAppSession({
+  home,
+  slug,
+}: {
+  home: string | undefined;
+  slug: string;
+}): Result<string | undefined> {
+  return slugLedger({ home, question: `whether ${slug} has an app session to continue`, slug }).map((items) =>
+    openAppSessionForSlug({ items, slug }),
+  );
+}
+
+/**
+ * The folded ledger for a decision about one slug: an unreadable ledger, or a torn line carrying the slug
+ * (`../sessions/slugLedger.ts`), is an error naming `question`, never an empty ledger.
+ *
+ * @param home the state home the ledger lives under, or undefined for the environment's own
+ * @param slug the handover slug the decision is about
+ * @param question what the decision needs the ledger for, named in the refusal
+ * @returns the folded rows, newest first, or why they cannot be trusted
+ */
+function slugLedger({
+  home,
+  question,
+  slug,
+}: {
+  home: string | undefined;
+  question: string;
+  slug: string;
+}): Result<readonly SessionItem[]> {
+  return readSessionLogTextChecked(home === undefined ? {} : { home })
+    .mapErr((why) => [`${why.join("; ")}, so ${question} is unknown`])
+    .andThen((text) => slugLedgerEvents({ question, slug, text }))
+    .map((events) => foldSessions({ events }));
+}
+
+/**
+ * The command that closes an open seat, naming its workspace when its row recorded one and a placeholder when not.
+ *
+ * @param workspaceRef the handle the open row recorded, absent on a row no spawn wrote one for
+ * @param harness the harness that hosts the seat
+ * @returns the `cmux close` invocation that closes the seat and its row
+ */
+function closeCommand({ workspaceRef, harness }: { workspaceRef: string | undefined; harness: HarnessName }): string {
+  if (workspaceRef === undefined) {
+    return `slopweaver cmux close <workspace> --harness ${harness}`;
+  }
+  return `slopweaver cmux close ${workspaceRef} --harness ${harness}`;
+}
+
+/**
+ * Where a `cmux spawn` opens, read off the slug's newest ledger row in every case. With no `--harness`: the row's
+ * harness (a run already seated on cmux stays there, as a wake's reseat does), else {@link DEFAULT_HARNESS} for a slug
+ * no row names — only a brand-new run follows the default. With one named: that harness, when no row names the slug,
+ * the newest row is closed, or it records that same harness. A named harness that differs from an OPEN row's is
+ * refused, because it would put a second live seat on one run — on the supervisor's own slug, a second chair. Moving a
+ * run stays possible in two steps: close the seat, which closes its row, then spawn on the new harness. A ledger that
+ * will not read refuses rather than guessing either way.
+ *
+ * @param named the harness `--harness` named, `undefined` when it was omitted
+ * @param home the state home the ledger lives under, or undefined for the environment's own
+ * @param slug the handover slug the spawn is for
+ * @returns the harness to open on, or why the slug's ledger did not read or the named harness would seat the run twice
+ */
+export function recordedSpawnHarness({
+  named,
+  home,
+  slug,
+}: {
+  named: HarnessName | undefined;
+  home: string | undefined;
+  slug: string;
+}): Result<HarnessName> {
+  return slugLedger({ home, question: `which harness ${slug} was seated on`, slug }).andThen((items) => {
+    const newest = items.find((row) => row.slug === slug && row.sessionKey === slug);
+    if (newest === undefined) {
+      if (named === undefined) {
+        return ok(DEFAULT_HARNESS);
+      }
+      return ok(named);
+    }
+    const recorded = recordedHarnessForSlug({ items, slug });
+    if (named === undefined) {
+      return ok(recorded);
+    }
+    if (named === recorded || newest.status !== "open") {
+      return ok(named);
+    }
+    return err([
+      `${slug}'s newest session row is open on ${recorded}, so --harness ${named} would seat the run a second time ` +
+        `beside it. Close that seat first (\`${closeCommand({ harness: recorded, workspaceRef: newest.workspaceRef })}\`), ` +
+        `then spawn on ${named}. There is no override: moving a run is those two steps`,
+    ]);
+  });
 }
 
 /**
@@ -74,16 +169,9 @@ export function continuedAppSession({ home, slug }: { home: string | undefined; 
  *   ledger did not read
  */
 export function lastAppSession({ home, slug }: { home: string | undefined; slug: string }): Result<string | undefined> {
-  let text: string;
-  try {
-    text = readSessionLogTextStrict(home === undefined ? {} : { home });
-  } catch (error: unknown) {
-    const why = error instanceof Error ? error.message : "a value that is not an Error";
-    return err([
-      `the session ledger did not read (${why}), so whether ${slug}'s last app session still runs is unknown`,
-    ]);
-  }
-  return ok(newestAppSessionForSlug({ items: foldSessions({ events: parseSessionLog({ text }).events }), slug }));
+  return slugLedger({ home, question: `whether ${slug}'s last app session still runs`, slug }).map((items) =>
+    newestAppSessionForSlug({ items, slug }),
+  );
 }
 
 /**

@@ -17,7 +17,14 @@ and is not made here. The courier is a process cmux did start — a background t
 - **A spoken relay waits for the owner's quiet.** Its row lands on the board at once, then the relay is HELD: its request
   stays in `talk/courier/pending/` and its delivery reads `held` until a quiet batch carries it (the owner's word:
   one turn per quiet stretch, two minutes after the owner's last word). A relay the owner TYPED on the console is not
-  held — no speech follows it — and is typed at once, exactly as before.
+  held — no speech follows it — and is typed at once, exactly as before, unless the chair is an app chair.
+- **An app chair's only typist is its own courier.** When the strict pin names a chair the desktop app hosts
+  (`src/talk/chairHost.ts`), the relay holds EVERY relay for the batch, a `--typed` one included, before it claims a
+  delivery, so no line is typed twice. Each batch line reaches the chair through the guarded APP harness, named
+  explicitly and delivered `later` (`src/talk/appChairDelivery.ts`); the message arrows let only the chair's own
+  courier through, so a console's `talk wake-chair` to an app chair is `skipped (message-arrow-held)` and its relays
+  wait for the courier. A harness failure is recorded through one mapper (`deliveryOfHarnessError`): an answer lost
+  mid-send is `unconfirmed`, as cmux's is.
 - Every 5s while following, the courier asks the chair wake whether the owner has been quiet for `QUIET_BEFORE_DELIVERY_MS`
   since the owner's last word, a stretch's newest snapshot or a relay's hold (`src/talk/chairWake.ts`). If so it types ONE
   `[voice batch]` line naming every unread stretch and held relay, in order, and settles each relay it named; a batch
@@ -33,8 +40,10 @@ and is not made here. The courier is a process cmux did start — a background t
   Claude seat refuses; the courier re-reads the register and types ONE `[boots refused <card>]` line per card,
   never waiting on the owner's quiet, claimed under `talk/boot-refusals/` before the keystroke
   ([boots refused](boots-refused.md), `src/talk/bootRefusalWakeShell.ts`).
-- It refuses anywhere but the pinned chair's workspace (`CMUX_WORKSPACE_ID`), and the hook refuses it from every
-  other session. A second courier is harmless: one rename and one delivery claim win.
+- It refuses anywhere but the pinned chair (`src/cli/commands/talk/courierAdmission.ts`): a cmux chair's workspace
+  (`CMUX_WORKSPACE_ID`), or an app chair's own session, whose app session claim names the pinned one and which the
+  app vouches for (`session.origin`) — a cmux workspace id proves nothing about an app chair. The hook refuses it from
+  every other session. A second courier is harmless: one rename and one delivery claim win.
 
 ## It keeps itself on main's code
 

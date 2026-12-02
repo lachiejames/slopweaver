@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import { reviewPollLines, reviewPollTruth } from "../../../../../live/turn/reviewPoll.js";
-import { RECORD, REVIEWER } from "./harness.js";
+import { RECORD } from "./harness.js";
 
 /** cmux corroborating the reviewer's own pickup — the delivery every truth here is judged under unless it says otherwise. */
 const DELIVERED = { kind: "confirmed" as const, submittedAtIso: "2026-08-25T00:00:01.000Z" };
@@ -14,12 +14,11 @@ const DELIVERED = { kind: "confirmed" as const, submittedAtIso: "2026-08-25T00:0
 const NOW = "2026-08-25T00:10:00.000Z";
 
 describe("reviewPollTruth", () => {
-  const alive = { kind: "alive" as const, pid: 1, process: "2.1.241", workspaceId: REVIEWER.workspaceId };
+  const alive = { kind: "alive" as const };
   const gone = {
     kind: "phantom" as const,
     reason: "the workspace is gone",
     why: "workspace-gone" as const,
-    workspaceId: REVIEWER.workspaceId,
   };
 
   it("reports the verdict, bound, when the file exists with this answer's digest — whatever liveness says", () => {

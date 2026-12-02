@@ -75,6 +75,17 @@ const eventSchema = z.discriminatedUnion("kind", [
   // `session close-done` listed cmux after the attempt finished and this seat's workspace was not in it: the seat
   // the attempt refused or held no longer exists, so its refusal describes nothing (`./goneSeats.ts`).
   z.object({ ...base, kind: z.literal("seat-gone"), workspaceRef: z.string() }),
+  // A seat the desktop app hosts, named by the app's own session id and its row's slug — never a workspace ref it
+  // does not have. Its own kind, so no reader keyed on cmux workspaces mistakes it for one.
+  z.object({
+    ...base,
+    appSessionId: z.string(),
+    kind: z.literal("app-seat"),
+    phase: z.enum(["recovering", "reseated", "refused", "held"]),
+    refusal: refusalSchema.optional(),
+    role: z.enum(["supervisor", "worker"]),
+    slug: z.string(),
+  }),
 ]);
 
 /** The events, and every line that would not decode — counted, never silently dropped. */
@@ -106,8 +117,9 @@ export type FleetJournalEvent = DecodedEvent;
 
 /** A decoded event with its refusal's code narrowed. */
 type DecodedEvent =
-  | Exclude<RawEvent, { kind: "seat" | "attempt-finished" }>
+  | Exclude<RawEvent, { kind: "seat" | "app-seat" | "attempt-finished" }>
   | (Omit<Extract<RawEvent, { kind: "seat" }>, "refusal"> & { readonly refusal?: FleetRefusal })
+  | (Omit<Extract<RawEvent, { kind: "app-seat" }>, "refusal"> & { readonly refusal?: FleetRefusal })
   | (Omit<Extract<RawEvent, { kind: "attempt-finished" }>, "refusal"> & { readonly refusal?: FleetRefusal });
 
 /** Narrow a raw refusal's code, keeping a code this build cannot name as `UNKNOWN` with the original beside it. */
@@ -133,6 +145,10 @@ export function decodeFleetJournalEvent({ value }: { value: unknown }): FleetJou
   }
   const event = parsed.data;
   if (event.kind === "seat") {
+    const { refusal, ...rest } = event;
+    return refusal === undefined ? rest : { ...rest, refusal: normaliseRefusal({ raw: refusal }) };
+  }
+  if (event.kind === "app-seat") {
     const { refusal, ...rest } = event;
     return refusal === undefined ? rest : { ...rest, refusal: normaliseRefusal({ raw: refusal }) };
   }
@@ -257,58 +273,80 @@ export function foldNewestAttempt({ events }: { events: readonly FleetJournalEve
   if (started === undefined) {
     return undefined;
   }
-  let finished: FleetAttemptFold["finished"];
-  let consoleState: FleetAttemptFold["console"];
-  let chair: FleetAttemptFold["chair"] = { kind: "not-asked" };
-  const seats = new Map<string, FleetSeatPhase>();
+  const fold: AttemptFolding = {
+    chair: { kind: "not-asked" },
+    console: undefined,
+    finished: undefined,
+    seats: new Map(),
+  };
   for (const event of events) {
-    if (event.attemptId !== started.attemptId) {
-      continue;
-    }
-    switch (event.kind) {
-      case "attempt-finished":
-        finished = { outcome: event.outcome, refusal: event.refusal };
-        break;
-      case "console":
-        consoleState = { detail: event.detail, state: event.state };
-        break;
-      case "chair-awaiting-reorientation":
-        chair = { chairSessionId: event.chairSessionId, chairWorkspaceId: event.chairWorkspaceId, kind: "awaiting" };
-        break;
-      case "chair-reoriented":
-        if (chair.kind === "awaiting" && chair.chairSessionId === event.chairSessionId) {
-          chair = { atIso: event.atIso, chairSessionId: event.chairSessionId, kind: "reoriented" };
-        }
-        break;
-      case "seat":
-        seats.set(event.workspaceRef, {
-          phase: event.phase,
-          refusal: event.refusal,
-          role: event.role,
-          sessionId: event.sessionId,
-          workspaceRef: event.workspaceRef,
-        });
-        break;
-      case "seat-gone":
-        seats.delete(event.workspaceRef);
-        break;
-      case "attempt-started":
-        break;
-      default: {
-        const unreachable: never = event;
-        return unreachable;
-      }
+    if (event.attemptId === started.attemptId) {
+      foldAttemptEvent({ event, fold });
     }
   }
   return {
     attemptId: started.attemptId,
-    chair,
-    console: consoleState,
+    chair: fold.chair,
+    console: fold.console,
     episodeId: started.episodeId,
-    finished,
+    finished: fold.finished,
     pid: started.pid,
     pidStart: started.pidStart,
-    seats,
+    seats: fold.seats,
     startedAtIso: started.atIso,
   };
+}
+
+/** The parts of one attempt its events fold into, filled in event order. */
+interface AttemptFolding {
+  chair: FleetAttemptFold["chair"];
+  console: FleetAttemptFold["console"];
+  finished: FleetAttemptFold["finished"];
+  readonly seats: Map<string, FleetSeatPhase>;
+}
+
+/**
+ * Fold one of the newest attempt's events into what that attempt has folded so far.
+ *
+ * @param event one event of the attempt, in journal order
+ * @param fold the attempt so far, updated in place
+ */
+function foldAttemptEvent({ event, fold }: { event: FleetJournalEvent; fold: AttemptFolding }): void {
+  switch (event.kind) {
+    case "attempt-finished":
+      fold.finished = { outcome: event.outcome, refusal: event.refusal };
+      return;
+    case "console":
+      fold.console = { detail: event.detail, state: event.state };
+      return;
+    case "chair-awaiting-reorientation":
+      fold.chair = { chairSessionId: event.chairSessionId, chairWorkspaceId: event.chairWorkspaceId, kind: "awaiting" };
+      return;
+    case "chair-reoriented":
+      if (fold.chair.kind === "awaiting" && fold.chair.chairSessionId === event.chairSessionId) {
+        fold.chair = { atIso: event.atIso, chairSessionId: event.chairSessionId, kind: "reoriented" };
+      }
+      return;
+    case "seat":
+      fold.seats.set(event.workspaceRef, {
+        phase: event.phase,
+        refusal: event.refusal,
+        role: event.role,
+        sessionId: event.sessionId,
+        workspaceRef: event.workspaceRef,
+      });
+      return;
+    case "seat-gone":
+      fold.seats.delete(event.workspaceRef);
+      return;
+    // RESIDUE, stated: the seats map is the cmux one `fleet health` judges against cmux's live refs, and an app
+    // seat has none, so its lines are journalled for the record but not folded into the page's seats yet.
+    case "app-seat":
+    case "attempt-started":
+      return;
+    default: {
+      const unreachable: never = event;
+      return unreachable;
+    }
+  }
 }

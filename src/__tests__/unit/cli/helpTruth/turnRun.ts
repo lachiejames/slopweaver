@@ -100,6 +100,7 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--ask": ["--sweep", "--ask", "C123/1712345678.000100"],
     "--brief": ["--brief", "/tmp/brief.json"],
     "--decision": ["--decision", "/tmp/decision.json"],
+    "--harness": ["--brief", "/tmp/brief.json", "--decision", "/tmp/decision.json", "--harness", "app"],
     "--home": ["--home", "/tmp"],
     "--now": ["--now", "2026-08-28T01:01:33.471Z"],
     "--poll": ["--poll", '["C1","1.1","1.1"]'],

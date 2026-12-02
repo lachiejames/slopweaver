@@ -21,7 +21,7 @@ The sync's own verdict is written first and nothing below changes it or its exit
    (`batch.json`). Only OPENING a batch seats a session: a dispatch board row, then `cmux spawn <slug> --model
 opus --harness <h>`, the harness recorded on the batch's seat. Seven corpus syncs in one seat open one pass. A resync outside a visible session, or against a
    `--home` other than the ambient one, records the batch and prints `automation propagate --seat` instead (rule 2).
-   `--seat --harness app` opens it as a desktop app card; unnamed, a pass reseats where it was seated, a new one on cmux.
+   `--seat --harness app` opens it as a desktop app card; unnamed, a pass reseats where it was seated, a new one in the app.
 
 A seated pass whose session its recorded harness no longer lists, with syncs still pending, is lapsed and a fresh one is
 seated on that harness. Age never lapses one — a slow pass left open is still the one pass — and a harness that does not answer

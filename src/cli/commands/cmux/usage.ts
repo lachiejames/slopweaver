@@ -18,7 +18,7 @@ import {
   socketAppTransport,
 } from "../../../sessionHarness/appSocketTransport.js";
 import { recordedPlanChoices, type UsagePlanEntry, usageViewOf } from "../../../sessionHarness/appUsage.js";
-import { parseHarnessFlag } from "../../../sessionHarness/harnessChoice.js";
+import { parseAddressedHarnessFlag } from "../../../sessionHarness/harnessChoice.js";
 import type { AppUsageReport } from "../../../sessionHarness/usageWire.js";
 import { foldSessions, parseSessionLog } from "../../../sessions/session.js";
 import { readSessionLogText } from "../../../sessions/sessionStore.js";
@@ -48,7 +48,7 @@ export function usageAskOf({
   if (parsed.isErr()) {
     return { kind: "refused", lines: [...parsed.error, cmuxUsage({ verb: "usage" })] };
   }
-  const harnessName = parseHarnessFlag({ value: stringFlag({ name: "harness", parsed: parsed.value }) });
+  const harnessName = parseAddressedHarnessFlag({ value: stringFlag({ name: "harness", parsed: parsed.value }) });
   if (harnessName.isErr()) {
     return { kind: "refused", lines: [`cmux usage: ${harnessName.error}`] };
   }

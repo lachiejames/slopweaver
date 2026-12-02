@@ -20,10 +20,12 @@
 import { basename } from "node:path";
 
 import type { ReviewOutcome, ReviewVerdict } from "../../admit/reviewVerdict.js";
-import type { PhantomReason, WorkspaceLiveness } from "../../cmux/liveness.js";
+import type { PhantomReason } from "../../cmux/liveness.js";
 import type { LoopBreakage } from "./loopBreakage.js";
 import { type ReviewRecord, reviewerPickupPrompt } from "./review.js";
 import { type ReviewerDelivery, reviewerStrandedness, unsubmittedReviewerMinutes } from "./reviewDelivery.js";
+import type { VisibleSessionTruth } from "./sessionTruth.js";
+import { sessionWhere } from "./tier.js";
 
 /** What `--poll` found for one review, read fresh. */
 export type ReviewPollTruth =
@@ -130,7 +132,7 @@ export function reviewPollTruth({
 }: {
   record: ReviewRecord;
   verdictRead: VerdictFileRead;
-  liveness: WorkspaceLiveness;
+  liveness: VisibleSessionTruth;
   delivery: ReviewerDelivery;
   screen: string | undefined;
   nowIso: string;
@@ -165,7 +167,7 @@ export function reviewPollTruth({
   if (stranded.kind === "mid-turn") {
     return { kind: "working", reconciledDoubt: stranded.reason };
   }
-  const workspaceRef = record.reviewer.workspaceRef;
+  const workspaceRef = record.reviewer.handle;
   if (stranded.kind === "typed-unsent") {
     return { kind: "pickup-unsent", reason: stranded.reason, waitedMinutes, workspaceRef };
   }
@@ -280,7 +282,7 @@ export function reviewerDeathBreakage({
   record: ReviewRecord;
   truth: Extract<ReviewPollTruth, { kind: "phantom" }>;
 }): LoopBreakage {
-  const { cwd, host, sessionName, workspaceId, workspaceRef } = record.reviewer;
+  const { cwd, host, sessionName } = record.reviewer;
   // Both fields are optional on a `FreshVisibleSessionRef`, and the row has to say WHICH — a reader chasing a
   // dead reviewer by name needs to know the record never held one, not read a plausible-looking placeholder
   // as the name itself (`no-silent-fallback`).
@@ -299,8 +301,8 @@ export function reviewerDeathBreakage({
     error: truth.reason,
     thread: `${record.channel}/${record.messageTs}`,
     what:
-      `the reviewer for this ask died before writing a verdict — workspace ${workspaceRef} ` +
-      `(${workspaceId}), ${named}, host ${host}, spawned ${record.spawnedAt}, bound to ` +
+      `the reviewer for this ask died before writing a verdict — ${sessionWhere({ session: record.reviewer })} ` +
+      `(${record.reviewer.sessionId}), ${named}, host ${host}, spawned ${record.spawnedAt}, bound to ` +
       `${record.answerDigest}, ${where}, cause ${truth.why}`,
   };
 }

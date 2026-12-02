@@ -248,7 +248,8 @@ export function tickReadings({
       format: "text",
       name: "events",
     },
-    { argv: ["cmux", "list", "--json"], confined: KEEP, format: "json", name: "cmux" },
+    // The reading is the cmux fleet by name, so it says so rather than following the list's default harness.
+    { argv: ["cmux", "list", "--json", "--harness", "cmux"], confined: KEEP, format: "json", name: "cmux" },
     {
       argv: ["session", "close-done", "--json"],
       completedExits: [0, 1],

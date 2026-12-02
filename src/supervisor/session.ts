@@ -251,7 +251,7 @@ export function supervisorModelLabel({ session }: { session: SupervisorSession }
  * reviewer packet names the author by (`live/turn/review.ts`'s `reviewPartyName`), and it can be opened.
  *
  * @param host which visible CLI the worker was booted onto
- * @param workspaceRef the worker's own cmux workspace ref
+ * @param workspaceRef the worker's own handle on its recorded harness — a cmux workspace ref, or an app handle
  * @returns the provenance label naming that worker
  */
 export function dispatchedWorkerLabel({

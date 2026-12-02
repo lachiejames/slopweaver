@@ -19,6 +19,7 @@ import {
 } from "../../../live/turn/reviewDelivery.js";
 import { readReviewRecord, readVerdictFile } from "../../../live/turn/reviewStore.js";
 import { listCmuxWorkspacesThrough, withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
+import { withNamedSessionHarness } from "../../../sessionHarness/harnessChoice.js";
 
 /** What one look at a reviewer's workspace found — cmux's delivery record, and what the surface is rendering. */
 export interface ReviewerSurfaceRead {
@@ -41,25 +42,41 @@ export function reviewerPickupOf({ record }: { record: ReviewRecord }): string {
 }
 
 /**
- * Read cmux's delivery record and screen for one reviewer's workspace, over a single connection.
+ * Read the delivery record and screen for one reviewer's session, over a single connection to the harness its
+ * record names.
  *
- * Every failure collapses to the same shape a healthy-but-silent workspace produces — no delivery record and
+ * Every failure collapses to the same shape a healthy-but-silent session produces — no delivery record and
  * an unreadable screen — because a broken oracle must never be reported as a fact about the reviewer. The
  * pure decisions built on this both HOLD on that shape rather than acting.
  *
+ * An app reviewer has a delivery record (the app's own last submitted text) and no screen a verb can read, so its
+ * screen is always `undefined`: every decision that would act on a screen holds, and the record alone speaks.
+ *
  * @param record the review whose reviewer is being read
- * @returns what cmux says about the workspace right now
+ * @returns what the reviewer's harness says about its session right now
  */
 export async function readReviewerSurface({ record }: { record: ReviewRecord }): Promise<ReviewerSurfaceRead> {
   const pickup = reviewerPickupOf({ record });
+  if (record.reviewer.harness === "app") {
+    return withNamedSessionHarness({
+      body: async ({ harness }) => {
+        const listed = await harness.list();
+        const session = listed.isOk()
+          ? listed.value.find((candidate) => candidate.id === record.reviewer.sessionId)
+          : undefined;
+        return { delivery: reviewerDelivery({ pickup, workspace: session }), screen: undefined };
+      },
+      name: "app",
+    });
+  }
   return withCmuxSessionHost({
     body: async ({ harness, host }) => {
       const listed = await listCmuxWorkspacesThrough({ harness });
       const workspace = listed.isOk()
-        ? listed.value.find((candidate) => candidate.workspaceId === record.reviewer.workspaceId)
+        ? listed.value.find((candidate) => candidate.workspaceId === record.reviewer.sessionId)
         : undefined;
       const screen = await host.readScreen({
-        target: { surfaceId: record.reviewer.surfaceId, workspaceId: record.reviewer.workspaceId },
+        target: { surfaceId: record.reviewer.endpointId, workspaceId: record.reviewer.sessionId },
       });
       return {
         delivery: reviewerDelivery({ pickup, workspace }),
@@ -103,15 +120,18 @@ async function resubmitReviewerPickup({
   if (decision.kind === "hold") {
     return { kind: "held", reason: decision.reason };
   }
+  if (record.reviewer.harness === "app") {
+    return { kind: "held", reason: "an app session has no composer a verb presses Enter in" };
+  }
   const sent = await withCmuxSessionHost({
     body: ({ host }) =>
       host.submitComposer({
-        target: { surfaceId: record.reviewer.surfaceId, workspaceId: record.reviewer.workspaceId },
+        target: { surfaceId: record.reviewer.endpointId, workspaceId: record.reviewer.sessionId },
       }),
   });
   if (sent.isErr()) {
     logger.error({
-      msg: `could not press Enter on the reviewer's typed pickup in ${record.reviewer.workspaceRef}: ${sent.error.message}`,
+      msg: `could not press Enter on the reviewer's typed pickup in ${record.reviewer.handle}: ${sent.error.message}`,
     });
     return { kind: "failed", reason: sent.error.message };
   }
@@ -187,7 +207,7 @@ export async function reconcileStrandedReviewer({
   writeLine({
     line:
       `reviewer-delivery-unwitnessed: ${askIdentity.channel}/${askIdentity.messageTs} — cmux holds no record of ` +
-      `anything submitted to ${record.reviewer.workspaceRef} in ${String(waitedMinutes)}m, which is a doubt and ` +
+      `anything submitted to ${record.reviewer.handle} in ${String(waitedMinutes)}m, which is a doubt and ` +
       `not proof it never started; re-submit ${outcome.kind} (${outcome.reason})`,
   });
 }

@@ -17,7 +17,7 @@ import { stateHomePaths } from "../../stateHome.js";
 import type { AskIdentity } from "../ask/identity.js";
 import { askLifecycleKey, type DispatchedEvent, foldAskLifecycle, parseAskLifecycleLog } from "../ask/lifecycle.js";
 import { readAskLifecycleText } from "../ask/store.js";
-import { FRESH_DISPATCH_SCHEMA_VERSION, type FreshDispatchRecord, parseFreshDispatchRecord } from "./dispatch.js";
+import { FRESH_DISPATCH_READABLE_VERSIONS, type FreshDispatchRecord, parseFreshDispatchRecord } from "./dispatch.js";
 
 /**
  * Where a fresh-visible-session dispatch record lands for a given ASK — keyed the same way `briefStore.ts`
@@ -78,9 +78,9 @@ export function readDispatchRecord({
  *
  * @param askIdentity the exact ask whose record file to peek at
  * @param home the resolved state home
- * @returns the file's own `schemaVersion`, when it exists, is a number and differs from
- *   {@link FRESH_DISPATCH_SCHEMA_VERSION}; `undefined` when the file is absent, unreadable, carries no such
- *   field, or is already current
+ * @returns the file's own `schemaVersion`, when it exists, is a number and is none of
+ *   {@link FRESH_DISPATCH_READABLE_VERSIONS}; `undefined` when the file is absent, unreadable, carries no such
+ *   field, or is at a version this build reads
  */
 export function unmatchedDispatchRecordVersion({
   askIdentity,
@@ -96,7 +96,7 @@ export function unmatchedDispatchRecordVersion({
     return undefined;
   }
   const version = isRecord(raw) ? raw["schemaVersion"] : undefined;
-  return typeof version === "number" && version !== FRESH_DISPATCH_SCHEMA_VERSION ? version : undefined;
+  return typeof version === "number" && !FRESH_DISPATCH_READABLE_VERSIONS.includes(version) ? version : undefined;
 }
 
 /**

@@ -1,8 +1,9 @@
 /**
- * `launchFreshVisibleSession`/`deliverFreshSessionPickup` — the two glue points between `tier.ts`'s abstract
- * launch seam and the real spawn primitive, kept as separate calls so a caller can durably record the opened
- * session BETWEEN boot and pickup delivery. Same fake-client discipline as `cmux/spawn/fakeClient.ts`: no real
- * cmux, no mocking framework, just a recording fake over the exact `CmuxClient` shape.
+ * `launchFreshVisibleSession` — the turn lane's one launch, through the harness's launcher, with the caller's
+ * record written at the prepared address before the pickup is sent — and the witness lane's two cmux halves
+ * (`bootCmuxWorkspaceSession`/`deliverCmuxWorkspacePickup`). Same fake discipline as `cmux/spawn/fakeClient.ts`: no
+ * real cmux or app, no mocking framework, just recording fakes over the exact `CmuxClient` and `SessionLauncher`
+ * shapes.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,8 +15,16 @@ import { CmuxErrors } from "../../../../cmux/errors.js";
 import type { VisibleSessionPlan } from "../../../../cmux/plan.js";
 import { type CmuxRenderGrid, parseRenderGrid } from "../../../../cmux/renderGrid.js";
 import type { SpawnDeps } from "../../../../cmux/spawn.js";
-import { err, ok, unwrap } from "../../../../lib/result.js";
-import { deliverFreshSessionPickup, launchFreshVisibleSession } from "../../../../live/turn/freshSession.js";
+import { err, ok, unwrap, unwrapErr } from "../../../../lib/result.js";
+import {
+  bootCmuxWorkspaceSession,
+  deliverCmuxWorkspacePickup,
+  freshSessionRefOf,
+  launchFreshVisibleSession,
+} from "../../../../live/turn/freshSession.js";
+import type { FreshVisibleSessionRef } from "../../../../live/turn/tier.js";
+import { SessionHarnessErrors } from "../../../../sessionHarness/errors.js";
+import type { HarnessPreparedAddress, SessionLauncher } from "../../../../sessionHarness/launch.js";
 
 const PLAN: VisibleSessionPlan = {
   baseBranch: undefined,
@@ -128,23 +137,124 @@ function bootedClient(): { sent: string[]; client: CmuxClient } {
   });
 }
 
-describe("launchFreshVisibleSession", () => {
-  it("reports the opened workspace as a claude-code FreshVisibleSessionRef once boot alone is confirmed", async () => {
-    const outcome = await launchFreshVisibleSession({ deps: depsOver({ client: bootedClient().client }), plan: PLAN });
+/** Where a fake launcher says it prepared the session — an app session, where id and endpoint coincide. */
+const APP_ADDRESS: HarnessPreparedAddress = {
+  endpointHandle: "app:abc-1",
+  endpointId: "abc-1",
+  handle: "app:abc-1",
+  sessionId: "abc-1",
+};
 
+/**
+ * A fake launcher that prepares at {@link APP_ADDRESS}, runs the resolver there, and — only when it answered —
+ * "sends" its text; every step lands in `steps`, so the order is the assertion.
+ */
+function fakeLauncher({ steps }: { steps: string[] }): SessionLauncher {
+  const open: SessionLauncher["open"] = ({ resolveInitialMessage }) => {
+    steps.push("prepared");
+    const resolved = resolveInitialMessage!({ address: APP_ADDRESS });
+    if (resolved.isErr()) {
+      steps.push("aborted");
+      return Promise.resolve(
+        err(SessionHarnessErrors.launchFailed({ message: `nothing was sent: ${resolved.error}`, operation: "open" })),
+      );
+    }
+    steps.push(`sent: ${resolved.value.text}`);
+    return Promise.resolve(
+      ok({
+        ...APP_ADDRESS,
+        bootEvidence: { by: "screen", confirmed: true },
+        delivery: { kind: "unwitnessed" },
+        initialMessage: resolved.value.text,
+      }),
+    );
+  };
+  return { open, resume: open };
+}
+
+/** The locator every launch through {@link fakeLauncher} records, from {@link PLAN}. */
+const APP_SESSION: FreshVisibleSessionRef = {
+  cwd: PLAN.cwd,
+  endpointHandle: "app:abc-1",
+  endpointId: "abc-1",
+  handle: "app:abc-1",
+  harness: "app",
+  host: "claude-code",
+  sessionId: "abc-1",
+  sessionName: PLAN.sessionName,
+};
+
+describe("launchFreshVisibleSession", () => {
+  it("writes the record at the prepared address BEFORE the pickup is sent, and reports the session it names", async () => {
+    const steps: string[] = [];
+
+    const outcome = await launchFreshVisibleSession({
+      beforeDelivery: ({ session }) => {
+        steps.push(`recorded ${session.handle}`);
+        return ok(undefined);
+      },
+      harness: "app",
+      launcher: fakeLauncher({ steps }),
+      plan: PLAN,
+    });
+
+    expect(steps).toEqual(["prepared", "recorded app:abc-1", `sent: ${PLAN.pickupCommand}`]);
     // `cwd` rides along on the ref: a reader hunting a dispatched session on the machine looks for a
     // directory, and an ask session boots into the DISPATCHER'S checkout rather than one named after the ask.
-    // `sessionName` rides along for the same reason one step further: sharing that checkout is exactly why
-    // the ref cannot be resolved by directory, so the name the harness registered is what remains.
+    expect(unwrap(outcome)).toEqual({ delivery: { kind: "unwitnessed" }, session: APP_SESSION });
+  });
+
+  it("sends nothing when the record cannot be written, and says how far the launch got", async () => {
+    const steps: string[] = [];
+
+    const outcome = await launchFreshVisibleSession({
+      beforeDelivery: () => err("the disk is full"),
+      harness: "app",
+      launcher: fakeLauncher({ steps }),
+      plan: PLAN,
+    });
+
+    expect(steps).toEqual(["prepared", "aborted"]);
+    expect(unwrapErr(outcome)).toEqual({
+      failure: SessionHarnessErrors.launchFailed({ message: "nothing was sent: the disk is full", operation: "open" }),
+      prepared: APP_SESSION,
+      recorded: false,
+    });
+  });
+
+  it("names the cmux arm's workspace and surface in the harness's own vocabulary", () => {
+    const session = freshSessionRefOf({
+      address: { endpointHandle: "surface:1", endpointId: "id-surface-1", handle: "workspace:1", sessionId: "id-ws-1" },
+      harness: "cmux",
+      plan: { cwd: "/tmp/acme", host: "codex", sessionName: undefined },
+    });
+
+    expect(session).toEqual({
+      cwd: "/tmp/acme",
+      endpointHandle: "surface:1",
+      endpointId: "id-surface-1",
+      handle: "workspace:1",
+      harness: "cmux",
+      host: "codex",
+      sessionId: "id-ws-1",
+      sessionName: undefined,
+    });
+  });
+});
+
+describe("bootCmuxWorkspaceSession", () => {
+  it("reports the opened workspace once boot alone is confirmed", async () => {
+    const outcome = await bootCmuxWorkspaceSession({ deps: depsOver({ client: bootedClient().client }), plan: PLAN });
+
     expect(outcome).toEqual({
       session: { cwd: PLAN.cwd, host: "claude-code", sessionName: PLAN.sessionName, ...CREATED },
     });
   });
 
-  it("never sends the pickup command itself — that is deliverFreshSessionPickup's job", async () => {
+  it("never sends the pickup command itself — that is deliverCmuxWorkspacePickup's job", async () => {
     const { client, sent } = fakeClient({ screens: ["$ ", "Claude Code v2.1.231 booting…"] });
 
-    await launchFreshVisibleSession({ deps: depsOver({ client }), plan: PLAN });
+    await bootCmuxWorkspaceSession({ deps: depsOver({ client }), plan: PLAN });
 
     expect(sent.includes(PLAN.pickupCommand)).toBe(false);
   });
@@ -152,7 +262,7 @@ describe("launchFreshVisibleSession", () => {
   it("carries the spawn primitive's own failure reason through, unaltered", async () => {
     const { client } = fakeClient({ screens: ["$ ", "$ "] });
 
-    const outcome = await launchFreshVisibleSession({ deps: depsOver({ client }), plan: PLAN });
+    const outcome = await bootCmuxWorkspaceSession({ deps: depsOver({ client }), plan: PLAN });
 
     // A claude boot nothing witnessed is closed and tried once more, so the refusal names both attempts.
     expect(outcome).toEqual({
@@ -162,13 +272,13 @@ describe("launchFreshVisibleSession", () => {
   });
 });
 
-describe("deliverFreshSessionPickup", () => {
+describe("deliverCmuxWorkspacePickup", () => {
   const SESSION = { host: "claude-code" as const, ...CREATED };
 
   it("confirms the pickup command landed on an already-booted surface", async () => {
     const { client } = fakeClient({ screens: [`Claude Code v2.1.231 booting…\n> ${PLAN.pickupCommand}`] });
 
-    const outcome = await deliverFreshSessionPickup({ deps: depsOver({ client }), plan: PLAN, session: SESSION });
+    const outcome = await deliverCmuxWorkspacePickup({ deps: depsOver({ client }), plan: PLAN, session: SESSION });
 
     expect(outcome).toEqual(ok({ kind: "witnessed", witness: { by: "screen", confirmed: true } }));
   });
@@ -178,7 +288,7 @@ describe("deliverFreshSessionPickup", () => {
   it("reports an unseen pickup as an unwitnessed DELIVERY, not as a failure", async () => {
     const { client } = fakeClient({ screens: ["Claude Code booting…"] });
 
-    const outcome = await deliverFreshSessionPickup({ deps: depsOver({ client }), plan: PLAN, session: SESSION });
+    const outcome = await deliverCmuxWorkspacePickup({ deps: depsOver({ client }), plan: PLAN, session: SESSION });
 
     expect(outcome).toEqual(ok({ kind: "unwitnessed" }));
   });
@@ -186,7 +296,7 @@ describe("deliverFreshSessionPickup", () => {
   it("sends the pickup command exactly ONCE even when nothing witnesses it", async () => {
     const { client, sent } = fakeClient({ screens: ["Claude Code booting…"] });
 
-    await deliverFreshSessionPickup({ deps: depsOver({ client }), plan: PLAN, session: SESSION });
+    await deliverCmuxWorkspacePickup({ deps: depsOver({ client }), plan: PLAN, session: SESSION });
 
     expect(sent.filter((line) => line === PLAN.pickupCommand).length).toBe(1);
   });
@@ -201,7 +311,7 @@ describe("deliverFreshSessionPickup", () => {
       readScreenGrid: () => Promise.resolve(ok(TYPED_GRID)),
     };
 
-    const outcome = await deliverFreshSessionPickup({
+    const outcome = await deliverCmuxWorkspacePickup({
       deps: depsOver({ client: stranded }),
       plan: PLAN,
       session: SESSION,
@@ -235,7 +345,7 @@ describe("deliverFreshSessionPickup", () => {
         ),
     };
 
-    const outcome = await deliverFreshSessionPickup({
+    const outcome = await deliverCmuxWorkspacePickup({
       deps: depsOver({ client: refusing }),
       plan: PLAN,
       session: SESSION,

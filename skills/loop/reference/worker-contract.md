@@ -6,7 +6,8 @@ are read by the LISTENER: the loop dispatches and then reads the next line.
 ## The worker contract — what a dispatched session owns
 
 The worker's pickup line and `turn resume --dispatch <id>` hand it this whole chain, in order, and it runs every
-step ITSELF from inside its own workspace — nobody in this loop posts for it:
+step ITSELF from inside its own session (a cmux workspace, or a desktop-app session under `--harness app`) — nobody
+in this loop posts for it:
 
 0. **Start the card's clock, before investigating anything.** `turn resume` prints it as step 0a with this
    brief and home already on it: `"${CLAUDE_PLUGIN_ROOT}/bin/slopweaver" turn watch --brief <path> &`,
@@ -25,7 +26,7 @@ step ITSELF from inside its own workspace — nobody in this loop posts for it:
    duty, from the same constants the packet renders (`src/live/turn/reviewObligations.ts`). Every first round
    on record broke on one of them, 7 of 7; run all three on the draft before step 2.
 2. **Independent review, fail closed.** `turn review --dispatch <id> --answer <path> --read-through <ts>` opens the reviewer — a
-   second visible cmux session, pinned to a model — and hands it a packet CODE composed from the answer's own
+   second visible session on the worker's own recorded harness, pinned to a model — and hands it a packet CODE composed from the answer's own
    bytes. **The worker never writes a word the reviewer reads**, which is what keeps the review independent
    when the worker is the one pressing the button; [reviewer.md](reviewer.md) has the
    rule. It waits with ONE call, `turn review --dispatch <id> --poll --wait --timeout-seconds 1200`, backgrounded
@@ -53,9 +54,9 @@ step ITSELF from inside its own workspace — nobody in this loop posts for it:
    `turn review --brief` takes the same flags.
 
 3. **The door.** `turn answer --dispatch <id> --verdict <path>` — the same door, the same schema, the same
-   refusals as any answer; the worker's own workspace closes once the FINAL answer lands. A first answer
+   refusals as any answer; the worker's own session closes once the FINAL answer lands. A first answer
    whose form declares `followThrough` (a plan posted before a build, [raising-a-pr.md](../../loop-bot/reference/raising-a-pr.md))
-   writes `first-answered` instead: only its reviewer is reaped, and the workspace, the dispatch and the card
+   writes `first-answered` instead: only its reviewer is reaped, and the session, the dispatch and the card
    stay up until the final answer or a `--failed` report.
 4. **The terminal report.** `answered` is written by the door. A worker that cannot answer says so —
    `turn resume --dispatch <id> --failed "<why>"` — and stops. That FAILED report is the one terminal this loop

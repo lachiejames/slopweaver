@@ -21,7 +21,7 @@ import type { PickupDelivery } from "../cmux/spawn.js";
 import type { Witness } from "../cmux/witness.js";
 import type { SessionPlanChoice } from "../sessions/planChoice.js";
 import type { VisibleSessionHost } from "../supervisor/session.js";
-import type { HarnessLaunchOperation, SessionLaunchFailedError } from "./errors.js";
+import type { HarnessLaunchAddress, HarnessLaunchOperation, SessionLaunchFailedError } from "./errors.js";
 
 /** Everything decided about one session before it is launched, in the session's vocabulary rather than a host's. */
 export interface HarnessLaunchSpec {
@@ -124,8 +124,25 @@ export interface ResolvedInitialMessage {
   readonly operation: HarnessLaunchOperation;
 }
 
-/** Re-resolve the initial message immediately before it is sent, when it depends on state the boot may have moved. */
-export type InitialMessageResolver = () => Result<ResolvedInitialMessage, string>;
+/**
+ * Where a prepared session stands, every field named: the address an initial-message resolver is handed. The host
+ * has already opened the session at it, and nothing has been sent to it yet.
+ */
+export interface HarnessPreparedAddress extends HarnessLaunchAddress {
+  readonly sessionId: string;
+  /** The endpoint inside the session the initial message will go to, by id. */
+  readonly endpointId: string;
+}
+
+/**
+ * Re-resolve the initial message immediately before it is sent, when it depends on state the boot may have moved.
+ * It is handed the address the session was prepared at, so a caller can write the record a fast session will look
+ * for BEFORE the message that sends it looking (`../live/turn/freshSession.ts`); an `err` sends nothing, and the
+ * launcher ends the prepared session where its host can (the app aborts it).
+ */
+export type InitialMessageResolver = (options: {
+  readonly address: HarnessPreparedAddress;
+}) => Result<ResolvedInitialMessage, string>;
 
 /** The two launch acts, both answering the same shape. */
 export interface SessionLauncher {

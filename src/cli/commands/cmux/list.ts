@@ -9,7 +9,7 @@
  */
 import { logger } from "../../../lib/logger.js";
 import { cmuxWorkspaceFromSession } from "../../../sessionHarness/cmuxSession.js";
-import { parseHarnessFlag, withNamedSessionHarness } from "../../../sessionHarness/harnessChoice.js";
+import { parseAddressedHarnessFlag, withNamedSessionHarness } from "../../../sessionHarness/harnessChoice.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { cmuxUsage, parseCmuxArgs, stringFlag, VERB_ARG_OFFSET } from "./core.js";
@@ -35,7 +35,7 @@ export async function runCmuxList(argv: readonly string[]): Promise<number> {
     logger.error({ msg: cmuxUsage({ verb: "list" }) });
     return EXIT_USAGE;
   }
-  const harnessName = parseHarnessFlag({ value: stringFlag({ name: "harness", parsed: parsed.value }) });
+  const harnessName = parseAddressedHarnessFlag({ value: stringFlag({ name: "harness", parsed: parsed.value }) });
   if (harnessName.isErr()) {
     logger.error({ msg: `cmux list: ${harnessName.error}` });
     logger.error({ msg: cmuxUsage({ verb: "list" }) });

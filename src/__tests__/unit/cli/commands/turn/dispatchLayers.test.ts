@@ -126,6 +126,7 @@ describe("each layer refuses an input it cannot act on, from its own module", ()
     const code = await runInitial({
       briefPath: join(home, "no-such-brief.json"),
       decisionPath: join(home, "no-such-decision.json"),
+      harness: "cmux",
       home,
     });
     expect(code).toBe(EXIT_ERROR);

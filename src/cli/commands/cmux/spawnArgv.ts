@@ -1,6 +1,6 @@
 /**
  * Every `cmux spawn` refusal that needs the argv alone: flag parsing, the slug, `--model`, an `--effort` level, the
- * worktree flags, `--wait`/`--timeout-seconds` and `--harness`.
+ * worktree flags, `--wait`/`--timeout-seconds` and a named `--harness` (an omitted one is the ledger's to settle).
  *
  * One leaf, run FIRST, because an omitted `--driver` reads the plan register to choose a host, and that read can fail
  * or be slow. A malformed argv is a usage error whatever the store is doing, so none of these may sit behind it —
@@ -18,8 +18,11 @@ import { type SpawnWorktreeOptions, spawnWorktreeOptions } from "./spawnWorktree
 /** What the argv alone settled, once every argv-only refusal has declined. */
 export interface SpawnArgv {
   readonly argvPins: { readonly effort: string | undefined; readonly model: string };
-  /** `--harness`: where the session opens — a cmux workspace, or a card in the desktop app. */
-  readonly harness: HarnessName;
+  /**
+   * `--harness` as named: where the session opens — a cmux workspace, or a card in the desktop app. `undefined` when it
+   * was omitted, since the slug's own ledger row decides that, not the argv (`recordedSpawnHarness`).
+   */
+  readonly namedHarness: HarnessName | undefined;
   readonly parsed: ParsedFlags;
   readonly slug: string;
   readonly wait: WaitOptions;
@@ -56,11 +59,29 @@ export function resolveSpawnArgv({ argv }: { argv: readonly string[] }): SpawnAr
     logger.error({ msg: `cmux spawn: ${wait.error.join("; ")}` });
     return EXIT_USAGE;
   }
-  const harness = parseHarnessFlag({ value: stringFlag({ name: "harness", parsed }) });
+  const namedHarness = namedSpawnHarness({ parsed });
+  if (typeof namedHarness === "number") {
+    return namedHarness;
+  }
+  return { argvPins, namedHarness: namedHarness.harness, parsed, slug, wait: wait.value, worktree };
+}
+
+/**
+ * The harness `--harness` names, or none when it was omitted; an unknown name is a usage error.
+ *
+ * @param parsed the spawn's parsed flags
+ * @returns the named harness, `undefined` inside when omitted, or the exit code to stop on
+ */
+function namedSpawnHarness({ parsed }: { parsed: ParsedFlags }): { harness: HarnessName | undefined } | number {
+  const value = stringFlag({ name: "harness", parsed });
+  if (value === undefined) {
+    return { harness: undefined };
+  }
+  const harness = parseHarnessFlag({ value });
   if (harness.isErr()) {
     logger.error({ msg: `cmux spawn: ${harness.error}` });
     logger.error({ msg: cmuxUsage({ verb: "spawn" }) });
     return EXIT_USAGE;
   }
-  return { argvPins, harness: harness.value, parsed, slug, wait: wait.value, worktree };
+  return { harness: harness.value };
 }

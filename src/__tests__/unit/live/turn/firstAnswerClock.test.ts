@@ -55,7 +55,7 @@ const FIRST_ANSWER: FirstAnsweredEvent = {
 };
 
 const NO_REVIEW: ReviewPosture = { hasUsableVerdict: false, inFlight: false, recordOpen: false, spawnedAt: undefined };
-const PHANTOM = { kind: "phantom", reason: "nothing behind the green light", workspaceId: "ws-gone" } as const;
+const PHANTOM = { kind: "phantom", reason: "nothing behind the green light", sessionId: "ws-gone" } as const;
 
 /** A ready marker for this generation, recorded at the instant the caller names (or with none). */
 function readyMarker({ recordedAtIso }: { recordedAtIso?: string }): DurableTurnMarker {
@@ -161,15 +161,16 @@ describe("answerEditGate — the final answer over a posted plan discards nothin
     messageTs: ASK.messageTs,
     packetPath: "${SLOPWEAVER_HOME}/live/slack/reviews/C0SYN000010-1790924298.202269/packet.md",
     reviewer: {
+      endpointHandle: "surface:2",
+      endpointId: "surface-uuid",
+      handle: "workspace:1",
+      harness: "cmux",
       host: "claude-code",
-      surfaceId: "surface-uuid",
-      surfaceRef: "surface:2",
-      workspaceId: "workspace-uuid",
-      workspaceRef: "workspace:1",
+      sessionId: "workspace-uuid",
     },
     reviewerSession: "reviewer workspace workspace:1 (workspace-uuid)",
     round: 1,
-    schemaVersion: 2,
+    schemaVersion: 3,
     spawnedAt: "2026-10-02T07:30:00.000Z",
     threadTs: ASK.threadTs,
     verdictPath: "${SLOPWEAVER_HOME}/live/slack/reviews/C0SYN000010-1790924298.202269/verdict.json",

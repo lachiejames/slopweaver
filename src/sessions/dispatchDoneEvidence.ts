@@ -84,7 +84,7 @@ export type WorkerWorkspaceState =
  * is in flight a superseded round-2 workspace is indistinguishable by name and is now KEPT rather than reaped
  * until the current round writes a verdict or the ask goes terminal. That is the safe direction — one more
  * sweep tick against a lost turn — and it is the one close-done already takes for `dispatch-ref-reused`
- * and for an unreadable screen. `ReviewRecord.reviewer.workspaceRef` looks like the discriminator that
+ * and for an unreadable screen. `ReviewRecord.reviewer.handle` looks like the discriminator that
  * would close it, but it is stamped at spawn and goes stale across the renumber the pairing exists not to
  * trust.
  *

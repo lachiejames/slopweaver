@@ -20,7 +20,6 @@ import { recordDispatchNeverLanded } from "../../../../cli/commands/turn/dispatc
 import { type DispatchSweepDeps, sweepDispatchedAsks } from "../../../../cli/commands/turn/dispatchSweep.js";
 import { liveScreenRead } from "../../../../cli/commands/turn/liveScreenRead.js";
 import { CmuxErrors } from "../../../../cmux/errors.js";
-import type { WorkspaceLivenessCheck } from "../../../../cmux/liveness.js";
 import { classifyWorkspaceLiveness, isWorkspaceNotFound, workspaceGone } from "../../../../cmux/liveness.js";
 import { activeAsks } from "../../../../live/ask/burst.js";
 import type { AskIdentity } from "../../../../live/ask/identity.js";
@@ -30,6 +29,8 @@ import { appendAskLifecycleEvent, readAskLifecycleText } from "../../../../live/
 import type { FreshDispatchRecord } from "../../../../live/turn/dispatch.js";
 import { dispatchIdOf, sweepDecision, uncarriedAnswerDetail } from "../../../../live/turn/dispatch.js";
 import { writeDispatchRecord } from "../../../../live/turn/dispatchStore.js";
+import { truthOfWorkspaceLiveness, type VisibleSessionTruthCheck } from "../../../../live/turn/sessionTruth.js";
+import type { FreshVisibleSessionRef } from "../../../../live/turn/tier.js";
 import { quietReviewerSweepDeps } from "../../../reviewerSweepFakes.js";
 
 /** The instant every active-ask read in this file is judged at — inside the fixtures' own window. */
@@ -40,6 +41,26 @@ const DISPATCH_ID = dispatchIdOf({ askIdentity: ASK });
 const WORKSPACE_ID = "a0000011-0000-4000-8000-000000000012";
 const SURFACE_ID = "44444444-4444-4444-8444-444444444444";
 const LEASE = "2099-01-01T00:00:00.000Z";
+
+/** The recorded worker: cmux workspace 136, its surface 145. */
+const SESSION: FreshVisibleSessionRef = {
+  endpointHandle: "surface:145",
+  endpointId: SURFACE_ID,
+  handle: "workspace:136",
+  harness: "cmux",
+  host: "claude-code",
+  sessionId: WORKSPACE_ID,
+};
+
+/** The same worker had it been opened in the desktop app, which exposes no screen to read. */
+const APP_SESSION: FreshVisibleSessionRef = {
+  endpointHandle: "app:abc-1",
+  endpointId: "abc-1",
+  handle: "app:abc-1",
+  harness: "app",
+  host: "claude-code",
+  sessionId: "abc-1",
+};
 
 // Every fixture directory this file has minted, so `afterEach` can remove them.
 const fixtureDirs: string[] = [];
@@ -86,35 +107,34 @@ function dispatchedHome(): string {
     dispatchId: DISPATCH_ID,
     execution: { mode: "continuous-drain", supervisorHost: "claude-code" },
     leaseExpiresAt: LEASE,
-    schemaVersion: 3,
-    session: {
-      cwd: "/tmp/checkout",
-      host: "claude-code",
-      surfaceId: SURFACE_ID,
-      surfaceRef: "surface:145",
-      workspaceId: WORKSPACE_ID,
-      workspaceRef: "workspace:136",
-    },
+    schemaVersion: 4,
+    session: { ...SESSION, cwd: "/tmp/checkout" },
   };
   writeDispatchRecord({ home, record });
   return home;
 }
 
-/** A liveness check that always answers the same verdict, whatever it is asked. */
-function fixedLiveness({ verdict }: { verdict: "alive" | "gone" | "host-exited" | "unknown" }): WorkspaceLivenessCheck {
-  return ({ workspaceId }) => {
+/**
+ * A truth check that always answers the same cmux verdict, whatever it is asked — reduced through the same
+ * {@link truthOfWorkspaceLiveness} the real check uses, so each reason is cmux's own word for word.
+ */
+function fixedTruth({ verdict }: { verdict: "alive" | "gone" | "host-exited" | "unknown" }): VisibleSessionTruthCheck {
+  return ({ session }) => {
+    const workspaceId = session.sessionId;
     if (verdict === "alive") {
-      return Promise.resolve({ kind: "alive", pid: 75199, process: "2.1.241", workspaceId } as const);
+      return Promise.resolve({ kind: "alive" } as const);
     }
     if (verdict === "gone") {
-      return Promise.resolve(workspaceGone({ workspaceId }));
+      return Promise.resolve(truthOfWorkspaceLiveness({ liveness: workspaceGone({ workspaceId }) }));
     }
     if (verdict === "host-exited") {
       return Promise.resolve(
-        classifyWorkspaceLiveness({ processes: [{ children: [], name: "zsh", pid: 1 }], workspaceId }),
+        truthOfWorkspaceLiveness({
+          liveness: classifyWorkspaceLiveness({ processes: [{ children: [], name: "zsh", pid: 1 }], workspaceId }),
+        }),
       );
     }
-    return Promise.resolve({ kind: "unknown", reason: "the cmux socket did not answer", workspaceId } as const);
+    return Promise.resolve({ kind: "unknown", reason: "the cmux socket did not answer" } as const);
   };
 }
 
@@ -190,30 +210,28 @@ describe("liveScreenRead — a recorded-dispatched ask with no live session", ()
   it("reports phantom rather than working when the workspace is gone", async () => {
     const read = await liveScreenRead({
       askIdentity: ASK,
-      checkLiveness: fixedLiveness({ verdict: "gone" }),
+      checkTruth: fixedTruth({ verdict: "gone" }),
       dispatchId: DISPATCH_ID,
       home: dispatchedHome(),
       readSurface: () => Promise.resolve({ screen: "some shell prompt, no marker\n$ " }),
-      surfaceId: SURFACE_ID,
-      workspaceId: WORKSPACE_ID,
+      session: SESSION,
     });
     expect(read.truth.kind).toBe("phantom");
     expect(read.truth).toStrictEqual({
       kind: "phantom",
       reason: `cmux has no workspace ${WORKSPACE_ID} — the workspace this dispatch recorded is gone`,
-      workspaceId: WORKSPACE_ID,
+      sessionId: WORKSPACE_ID,
     });
   });
 
   it("reports phantom when an unreadable surface turns out to hold no session either", async () => {
     const read = await liveScreenRead({
       askIdentity: ASK,
-      checkLiveness: fixedLiveness({ verdict: "host-exited" }),
+      checkTruth: fixedTruth({ verdict: "host-exited" }),
       dispatchId: DISPATCH_ID,
       home: dispatchedHome(),
       readSurface: () => Promise.resolve({ unreachable: "Failed to read terminal text" }),
-      surfaceId: SURFACE_ID,
-      workspaceId: WORKSPACE_ID,
+      session: SESSION,
     });
     expect(read.truth.kind).toBe("phantom");
   });
@@ -221,12 +239,11 @@ describe("liveScreenRead — a recorded-dispatched ask with no live session", ()
   it("keeps working when the session IS alive", async () => {
     const read = await liveScreenRead({
       askIdentity: ASK,
-      checkLiveness: fixedLiveness({ verdict: "alive" }),
+      checkTruth: fixedTruth({ verdict: "alive" }),
       dispatchId: DISPATCH_ID,
       home: dispatchedHome(),
       readSurface: () => Promise.resolve({ screen: "esc to interrupt\n" }),
-      surfaceId: SURFACE_ID,
-      workspaceId: WORKSPACE_ID,
+      session: SESSION,
     });
     expect(read.truth).toStrictEqual({ kind: "working" });
   });
@@ -234,12 +251,11 @@ describe("liveScreenRead — a recorded-dispatched ask with no live session", ()
   it("never manufactures a phantom out of a broken oracle", async () => {
     const read = await liveScreenRead({
       askIdentity: ASK,
-      checkLiveness: fixedLiveness({ verdict: "unknown" }),
+      checkTruth: fixedTruth({ verdict: "unknown" }),
       dispatchId: DISPATCH_ID,
       home: dispatchedHome(),
       readSurface: () => Promise.resolve({ unreachable: "Failed to read terminal text" }),
-      surfaceId: SURFACE_ID,
-      workspaceId: WORKSPACE_ID,
+      session: SESSION,
     });
     expect(read.truth).toStrictEqual({ kind: "unreachable", reason: "Failed to read terminal text" });
   });
@@ -247,17 +263,64 @@ describe("liveScreenRead — a recorded-dispatched ask with no live session", ()
   it("lets a session's own ready marker outrank a later phantom — a finished turn is done, not missing", async () => {
     const read = await liveScreenRead({
       askIdentity: ASK,
-      checkLiveness: fixedLiveness({ verdict: "gone" }),
+      checkTruth: fixedTruth({ verdict: "gone" }),
       dispatchId: DISPATCH_ID,
       home: dispatchedHome(),
       readSurface: () =>
         Promise.resolve({
           screen: `SLOPWEAVER_TURN_READY {"dispatchId":${JSON.stringify(DISPATCH_ID)},"answerPath":"/tmp/a.json"}`,
         }),
-      surfaceId: SURFACE_ID,
-      workspaceId: WORKSPACE_ID,
+      session: SESSION,
     });
     expect(read.truth).toStrictEqual({ answerPath: "/tmp/a.json", dispatchId: DISPATCH_ID, kind: "ready" });
+  });
+
+  it("keeps an app worker with no marker working, and never reads a screen the app does not have", async () => {
+    const screensRead: string[] = [];
+    const read = await liveScreenRead({
+      askIdentity: ASK,
+      checkTruth: () => Promise.resolve({ kind: "alive" }),
+      dispatchId: DISPATCH_ID,
+      home: dispatchedHome(),
+      readSurface: ({ workspaceId }) => {
+        screensRead.push(workspaceId);
+        return Promise.resolve({ screen: "" });
+      },
+      session: APP_SESSION,
+    });
+    expect(read).toStrictEqual({ screen: "", truth: { kind: "working" } });
+    expect(screensRead).toStrictEqual([]);
+  });
+
+  it("reports an app worker the app holds no session for as a phantom, in the app's own words", async () => {
+    const read = await liveScreenRead({
+      askIdentity: ASK,
+      checkTruth: () =>
+        Promise.resolve({
+          kind: "phantom",
+          reason: "the desktop app holds no session app:abc-1",
+          why: "workspace-gone",
+        }),
+      dispatchId: DISPATCH_ID,
+      home: dispatchedHome(),
+      session: APP_SESSION,
+    });
+    expect(read.truth).toStrictEqual({
+      kind: "phantom",
+      reason: "the desktop app holds no session app:abc-1",
+      sessionId: "abc-1",
+    });
+  });
+
+  it("never manufactures a phantom for an app worker whose app could not be read", async () => {
+    const read = await liveScreenRead({
+      askIdentity: ASK,
+      checkTruth: () => Promise.resolve({ kind: "unknown", reason: "the desktop app could not be read for app:abc-1" }),
+      dispatchId: DISPATCH_ID,
+      home: dispatchedHome(),
+      session: APP_SESSION,
+    });
+    expect(read.truth).toStrictEqual({ kind: "working" });
   });
 });
 
@@ -269,7 +332,7 @@ describe("sweepDecision", () => {
         dispatched: DISPATCHED,
         nowIso: "2026-08-24T04:00:00.000Z",
         review: { hasUsableVerdict: false, inFlight: false, recordOpen: false, spawnedAt: undefined },
-        screenTruth: { kind: "phantom", reason: "the workspace is gone", workspaceId: WORKSPACE_ID },
+        screenTruth: { kind: "phantom", reason: "the workspace is gone", sessionId: WORKSPACE_ID },
       }),
     ).toStrictEqual({ ask: ASK, kind: "phantom", reason: "the workspace is gone" });
   });
@@ -281,7 +344,7 @@ describe("sweepDecision", () => {
         dispatched: { ...DISPATCHED, leaseExpiresAt: "2026-08-24T05:24:24.490Z" },
         nowIso: "2026-08-24T06:00:00.000Z",
         review: { hasUsableVerdict: false, inFlight: false, recordOpen: false, spawnedAt: undefined },
-        screenTruth: { kind: "phantom", reason: "the workspace is gone", workspaceId: WORKSPACE_ID },
+        screenTruth: { kind: "phantom", reason: "the workspace is gone", sessionId: WORKSPACE_ID },
       }),
     ).toStrictEqual({ ask: ASK, kind: "lease-expired" });
   });
@@ -294,8 +357,7 @@ describe("turn dispatch --sweep", () => {
     const deps: DispatchSweepDeps = {
       latestSubmittedMessage: () => Promise.resolve(undefined),
       reviewer: quietReviewerSweepDeps(),
-      workerLiveness: ({ workspaceId }) =>
-        Promise.resolve({ kind: "unknown", reason: "no cmux in a unit test", workspaceId }),
+      workerTruth: () => Promise.resolve({ kind: "unknown", reason: "no cmux in a unit test" }),
       freshScreenRead: ({ entry }) =>
         Promise.resolve({
           record: {
@@ -306,14 +368,8 @@ describe("turn dispatch --sweep", () => {
             dispatchId: dispatchIdOf({ askIdentity: entry }),
             execution: { mode: "continuous-drain", supervisorHost: "claude-code" },
             leaseExpiresAt: LEASE,
-            schemaVersion: 3,
-            session: {
-              host: "claude-code",
-              surfaceId: SURFACE_ID,
-              surfaceRef: "surface:145",
-              workspaceId: WORKSPACE_ID,
-              workspaceRef: "workspace:136",
-            },
+            schemaVersion: 4,
+            session: SESSION,
           },
           screen: "",
           truth: { dispatchId: DISPATCH_ID, kind: "failed", reason: "the vendor portal needs a login I do not have" },
@@ -347,8 +403,7 @@ describe("turn dispatch --sweep", () => {
     const deps: DispatchSweepDeps = {
       latestSubmittedMessage: () => Promise.resolve(undefined),
       reviewer: quietReviewerSweepDeps(),
-      workerLiveness: ({ workspaceId }) =>
-        Promise.resolve({ kind: "unknown", reason: "no cmux in a unit test", workspaceId }),
+      workerTruth: () => Promise.resolve({ kind: "unknown", reason: "no cmux in a unit test" }),
       freshScreenRead: ({ entry }) =>
         Promise.resolve({
           record: {
@@ -359,17 +414,11 @@ describe("turn dispatch --sweep", () => {
             dispatchId: dispatchIdOf({ askIdentity: entry }),
             execution: { mode: "continuous-drain", supervisorHost: "claude-code" },
             leaseExpiresAt: LEASE,
-            schemaVersion: 3,
-            session: {
-              host: "claude-code",
-              surfaceId: SURFACE_ID,
-              surfaceRef: "surface:145",
-              workspaceId: WORKSPACE_ID,
-              workspaceRef: "workspace:136",
-            },
+            schemaVersion: 4,
+            session: SESSION,
           },
           screen: "",
-          truth: { kind: "phantom", reason: "the workspace this dispatch recorded is gone", workspaceId: WORKSPACE_ID },
+          truth: { kind: "phantom", reason: "the workspace this dispatch recorded is gone", sessionId: WORKSPACE_ID },
         }),
       // No reaction assertion in this case: the sweep is being driven for a different finding, and an
       // `undefined` here is exactly what a home with no Slack bot token supplies.

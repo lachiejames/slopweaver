@@ -24,6 +24,7 @@ import {
 import { buildTurnRoutingBrief } from "../../../../../../live/turn/brief.js";
 import { dispatchIdOf } from "../../../../../../live/turn/dispatch.js";
 import { writeDispatchRecord } from "../../../../../../live/turn/dispatchStore.js";
+import type { FreshVisibleSessionRef } from "../../../../../../live/turn/tier.js";
 import { writeTurnMarker } from "../../../../../../live/turn/turnMarkerStore.js";
 import { stateHomePaths } from "../../../../../../stateHome.js";
 import { quietReviewerSweepDeps } from "../../../../../reviewerSweepFakes.js";
@@ -87,13 +88,14 @@ describe("turn dispatch — sweep and poll, with no fresh-session dispatch open"
         dispatchId,
         execution: { mode: "single-turn", supervisorHost: "claude-code" },
         leaseExpiresAt: "2020-01-01T00:00:00.000Z",
-        schemaVersion: 3,
+        schemaVersion: 4,
         session: {
+          endpointHandle: "prior-generation-surface",
+          endpointId: "id-prior-generation-surface",
+          handle: "prior-generation-workspace",
+          harness: "cmux",
           host: "claude-code",
-          surfaceId: "id-prior-generation-surface",
-          surfaceRef: "prior-generation-surface",
-          workspaceId: "id-prior-generation-workspace",
-          workspaceRef: "prior-generation-workspace",
+          sessionId: "id-prior-generation-workspace",
         },
       },
     });
@@ -124,6 +126,14 @@ describe("liveScreenRead — durable marker checked before cmux", () => {
   const ASK_IDENTITY = { channel: "C1", messageTs: "1785000000.000200", threadTs: "1785000000.000200" };
   const DISPATCH_ID = dispatchIdOf({ askIdentity: ASK_IDENTITY });
   const CURRENT_LEASE = "2099-01-01T00:00:00.000Z";
+  const UNREACHABLE_SESSION: FreshVisibleSessionRef = {
+    endpointHandle: "unreachable-surface",
+    endpointId: "id-unreachable-surface",
+    handle: "unreachable-workspace",
+    harness: "cmux",
+    host: "claude-code",
+    sessionId: "id-unreachable-workspace",
+  };
 
   /** Seed a CURRENT-generation dispatched ask + dispatch record, pointed at an unreachable fake surface. */
   function seedCurrentGeneration({ home }: { home: string }): void {
@@ -149,14 +159,8 @@ describe("liveScreenRead — durable marker checked before cmux", () => {
         dispatchId: DISPATCH_ID,
         execution: { mode: "single-turn", supervisorHost: "claude-code" },
         leaseExpiresAt: CURRENT_LEASE,
-        schemaVersion: 3,
-        session: {
-          host: "claude-code",
-          surfaceId: "id-unreachable-surface",
-          surfaceRef: "unreachable-surface",
-          workspaceId: "id-unreachable-workspace",
-          workspaceRef: "unreachable-workspace",
-        },
+        schemaVersion: 4,
+        session: UNREACHABLE_SESSION,
       },
     });
   }
@@ -176,8 +180,7 @@ describe("liveScreenRead — durable marker checked before cmux", () => {
       dispatchId: DISPATCH_ID,
       home,
       readSurface: () => Promise.resolve({ unreachable: "no cmux in a unit test" }),
-      surfaceId: "unreachable-surface",
-      workspaceId: "unreachable-workspace",
+      session: UNREACHABLE_SESSION,
     });
 
     expect(read.truth).toEqual({ answerPath: "/tmp/answer.json", dispatchId: DISPATCH_ID, kind: "ready" });
@@ -203,13 +206,11 @@ describe("liveScreenRead — durable marker checked before cmux", () => {
       // An unreadable surface now asks cmux whether the workspace holds a session at all. Injected as an
       // unanswerable oracle here, which is what a unit test genuinely has: `unknown` must leave the screen's
       // own verdict alone rather than manufacture a phantom out of a check that could not run.
-      checkLiveness: ({ workspaceId }) =>
-        Promise.resolve({ kind: "unknown", reason: "no cmux in a unit test", workspaceId }),
+      checkTruth: () => Promise.resolve({ kind: "unknown", reason: "no cmux in a unit test" }),
       dispatchId: DISPATCH_ID,
       home,
       readSurface: () => Promise.resolve({ unreachable: "no cmux in a unit test" }),
-      surfaceId: "unreachable-surface",
-      workspaceId: "unreachable-workspace",
+      session: UNREACHABLE_SESSION,
     });
 
     expect(read.truth.kind).toBe("unreachable");
@@ -248,13 +249,14 @@ describe("turn dispatch — sweepDispatchedAsks surfaces an expired lease, never
         dispatchId: dispatchIdOf({ askIdentity: ASK_IDENTITY }),
         execution: { mode: "single-turn", supervisorHost: "claude-code" },
         leaseExpiresAt: "2020-01-01T00:00:00.000Z",
-        schemaVersion: 3,
+        schemaVersion: 4,
         session: {
+          endpointHandle: "surface:1",
+          endpointId: "id-surface:1",
+          handle: "workspace:1",
+          harness: "cmux",
           host: "claude-code",
-          surfaceId: "id-surface:1",
-          surfaceRef: "surface:1",
-          workspaceId: "id-workspace:1",
-          workspaceRef: "workspace:1",
+          sessionId: "id-workspace:1",
         },
       },
     });
@@ -269,8 +271,7 @@ describe("turn dispatch — sweepDispatchedAsks surfaces an expired lease, never
     const deps: DispatchSweepDeps = {
       latestSubmittedMessage: () => Promise.resolve(undefined),
       reviewer: quietReviewerSweepDeps(),
-      workerLiveness: ({ workspaceId }) =>
-        Promise.resolve({ kind: "unknown", reason: "no cmux in a unit test", workspaceId }),
+      workerTruth: () => Promise.resolve({ kind: "unknown", reason: "no cmux in a unit test" }),
       freshScreenRead: async () => {
         screenReaderCalls += 1;
         // No current generation found — the SAME outcome the real wiring reports for an unreachable or
@@ -312,8 +313,7 @@ describe("turn dispatch — sweepDispatchedAsks surfaces an expired lease, never
       deps: {
         latestSubmittedMessage: () => Promise.resolve(undefined),
         reviewer: quietReviewerSweepDeps(),
-        workerLiveness: ({ workspaceId }) =>
-          Promise.resolve({ kind: "unknown", reason: "no cmux in a unit test", workspaceId }),
+        workerTruth: () => Promise.resolve({ kind: "unknown", reason: "no cmux in a unit test" }),
         freshScreenRead: () => Promise.resolve(undefined),
         // No reaction assertion in this case: the sweep is being driven for a different finding, and an
         // `undefined` here is exactly what a home with no Slack bot token supplies.

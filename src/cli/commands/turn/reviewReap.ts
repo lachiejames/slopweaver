@@ -1,5 +1,6 @@
 /**
- * The effectful half of releasing a reviewer: closing its cmux workspace and retiring its session-ledger row.
+ * The effectful half of releasing a reviewer: closing its session on the harness its record names
+ * (`./sessionClose.ts`) and retiring its session-ledger row.
  *
  * Split out of `./review.ts` because it now has two callers of very different shapes — that verb's `--close`,
  * which releases a reviewer mid-ask under a hard liveness gate, and the ask's own terminal paths
@@ -14,22 +15,24 @@ import type { ReviewRecord } from "../../../live/turn/review.js";
 import { reviewerReaping, reviewerReapLine } from "../../../live/turn/reviewRelease.js";
 import { markReviewerReleased, readReviewRecord } from "../../../live/turn/reviewStore.js";
 import { closeDispatchedSession } from "../../../live/turn/sessionLedger.js";
-import { withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
-
-/** Tear down one cmux workspace, answering cmux's refusal as text, or `undefined` when it closed. */
-export type ReviewerWorkspaceCloser = (args: { workspaceId: string }) => Promise<string | undefined>;
+import { type RecordedSessionCloser, recordedSessionCloser } from "./sessionClose.js";
 
 /** The wall-clock instant a release is stamped with, ISO 8601. */
 export type ReviewerReleaseNow = () => string;
 
-/** The production closer: one connection for the one close, released whatever the close answered. */
-const closeViaCmux: ReviewerWorkspaceCloser = async ({ workspaceId }) =>
-  withCmuxSessionHost({
-    body: async ({ host }) => {
-      const closed = await host.closeWorkspace({ workspaceId });
-      return closed.isErr() ? closed.error.message : undefined;
-    },
-  });
+/** The closer a release tears its reviewer down with: the caller's, else the guarded harness its record names. */
+function reviewerCloser({
+  closeReviewer,
+  home,
+}: {
+  closeReviewer: RecordedSessionCloser | undefined;
+  home: string;
+}): RecordedSessionCloser {
+  if (closeReviewer !== undefined) {
+    return closeReviewer;
+  }
+  return recordedSessionCloser({ home });
+}
 
 /** The production clock, sampled at the moment of the release. */
 const releaseNowIso: ReviewerReleaseNow = () => new Date().toISOString();
@@ -45,35 +48,39 @@ const releaseNowIso: ReviewerReleaseNow = () => new Date().toISOString();
  * The record is stamped `releasedAt` either way, including when cmux refused: the point of the stamp is that
  * nothing tries this workspace again, and a workspace that could not be closed is the strongest case of all.
  *
- * @param closeWorkspace whether cmux has a workspace left to tear down
+ * @param closeWorkspace whether the reviewer's harness has a session left to tear down
  * @param home the state home the session ledger lives under
  * @param record the review whose reviewer is being released
- * @param closeReviewer how the workspace is torn down; omitted, through a cmux client
+ * @param closeReviewer how the session is torn down; omitted, through the guarded harness its record names
  * @param nowIso the clock the release is stamped from, sampled after the close; omitted, the wall clock
- * @returns the cmux failure text, or `undefined` when there was nothing to close or the close succeeded
+ * @returns the close failure text, or `undefined` when there was nothing to close or the close succeeded
  */
 export async function releaseReviewerWorkspace({
   closeWorkspace,
   home,
   record,
-  closeReviewer = closeViaCmux,
+  closeReviewer,
   nowIso = releaseNowIso,
 }: {
   closeWorkspace: boolean;
   home: string;
   record: ReviewRecord;
-  closeReviewer?: ReviewerWorkspaceCloser;
+  closeReviewer?: RecordedSessionCloser;
   nowIso?: ReviewerReleaseNow;
 }): Promise<string | undefined> {
-  const failure = closeWorkspace ? await closeReviewer({ workspaceId: record.reviewer.workspaceId }) : undefined;
+  let failure: string | undefined;
+  if (closeWorkspace) {
+    failure = await reviewerCloser({ closeReviewer, home })({ session: record.reviewer });
+  }
   const tsIso = nowIso();
   closeDispatchedSession({
     home,
+    // This round's reviewer, never the key: three earlier rounds of the same review are still running under
+    // it, and an id-less close would retire their rows while their sessions lived on.
+    sessionId: record.reviewer.sessionId,
     sessionKey: dispatchSessionName({ askChannel: record.channel, askMessageTs: record.messageTs, role: "review" }),
     tsIso,
-    // This round's reviewer, never the key: three earlier rounds of the same review are still running under
-    // it, and a ref-less close would retire their rows while their workspaces lived on.
-    workspaceRef: record.reviewer.workspaceRef,
+    workspaceRef: record.reviewer.handle,
   });
   markReviewerReleased({ atIso: tsIso, home, record });
   return failure;

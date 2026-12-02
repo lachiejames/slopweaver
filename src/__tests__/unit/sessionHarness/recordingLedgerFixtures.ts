@@ -4,7 +4,12 @@
  */
 import type { Result } from "../../../lib/result.js";
 import type { SessionLaunchFailedError } from "../../../sessionHarness/errors.js";
-import type { HarnessLaunchSpec, HarnessOpenedSession, SessionLauncher } from "../../../sessionHarness/launch.js";
+import type {
+  HarnessLaunchSpec,
+  HarnessOpenedSession,
+  HarnessPreparedAddress,
+  SessionLauncher,
+} from "../../../sessionHarness/launch.js";
 import type { SessionLedgerDeps } from "../../../sessionHarness/recordingHarness.js";
 import type { SessionEvent } from "../../../sessions/session.js";
 
@@ -130,6 +135,21 @@ export function hostileLedger(): { ledger: SessionLedgerDeps; warnings: string[]
   };
 }
 
+/** Where a scripted launch prepared its session: the opened session's own address, or {@link OPENED}'s on a failure. */
+function preparedAddress({
+  outcome,
+}: {
+  outcome: Result<HarnessOpenedSession, SessionLaunchFailedError>;
+}): HarnessPreparedAddress {
+  const session = outcome.isOk() ? outcome.value : OPENED;
+  return {
+    endpointHandle: session.endpointHandle,
+    endpointId: session.endpointId,
+    handle: session.handle,
+    sessionId: session.sessionId,
+  };
+}
+
 /**
  * A launcher whose every act answers `outcome`, logging which act was called.
  *
@@ -144,9 +164,9 @@ export function scriptedLauncher({ outcome }: { outcome: Result<HarnessOpenedSes
     ({ act }: { act: string }): SessionLauncher["open"] =>
     async ({ resolveInitialMessage }) => {
       acts.push(act);
-      // Like a real launcher, resolve the initial message just before the send.
+      // Like a real launcher, resolve the initial message just before the send, over the session it prepared.
       if (resolveInitialMessage !== undefined) {
-        resolveInitialMessage();
+        resolveInitialMessage({ address: preparedAddress({ outcome }) });
       }
       return outcome;
     };

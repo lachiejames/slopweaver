@@ -6,6 +6,8 @@
  * The order is the handover's: the console, then the supervisor, then — only once the supervisor has said it is
  * caught up — every other walled seat by its board row's priority band, the board's own p0 to p3 with a seat no row
  * names last. The pass never starts a seat that was not already running: recovery restores, it never invents work.
+ * A seat the desktop app hosts takes the same order beside the cmux ones; which app seats there are is
+ * `./appResumePlan.ts`.
  *
  * Pure. The effects are `../cli/commands/fleet/resumeRun.ts`.
  */
@@ -51,12 +53,33 @@ export function stillWalledRefusal({
   };
 }
 
-/** One walled seat the pass will relaunch, with the row it runs. */
-export interface FleetResumeTarget {
+/** One walled or cold cmux seat the pass will relaunch in its own workspace, with the row it runs. */
+export interface FleetCmuxResumeTarget {
+  readonly kind: "cmux";
   readonly workspace: CmuxWorkspaceSummary;
   readonly priority: SeatPriority;
   readonly title: string;
 }
+
+/**
+ * One seat the desktop app hosts, from an OPEN ledger row with a session id and a real board doc
+ * (`./appResumePlan.ts`). It has no workspace: the app names it by its own session id, and the pass resumes it through
+ * `cmux spawn <slug> --harness app`, which continues exactly the session the slug's newest open app row records.
+ */
+export interface FleetAppResumeTarget {
+  readonly kind: "app";
+  /** The app's own id for the session — the one the slug's newest open app row records. */
+  readonly sessionId: string;
+  readonly slug: string;
+  readonly priority: SeatPriority;
+  readonly title: string;
+  readonly role: "worker" | "supervisor";
+  /** The model its spawn pinned, from its ledger row; `undefined` when nothing recorded one. */
+  readonly model: string | undefined;
+}
+
+/** One seat the pass brings back, on whichever host holds it. */
+export type FleetResumeTarget = FleetCmuxResumeTarget | FleetAppResumeTarget;
 
 /** A band's place in the order, `unassigned` after every board band. */
 function bandRank({ priority }: { priority: SeatPriority }): number {
@@ -67,16 +90,17 @@ function bandRank({ priority }: { priority: SeatPriority }): number {
 }
 
 /**
- * Order the walled seats the way the board ranks their rows.
+ * Order the seats the way the board ranks their rows, whichever host holds each: a p1 app seat comes back before a p2
+ * cmux one.
  *
- * @param targets every walled seat but the supervisor and the pass's own tab
+ * @param targets every walled or cold cmux seat and every app seat, but the supervisor and the pass's own tab
  * @returns them by priority band, then title, so two runs over one fleet agree
  */
-export function orderResumeTargets({
+export function orderResumeTargets<Target extends FleetResumeTarget>({
   targets,
 }: {
-  targets: readonly FleetResumeTarget[];
-}): readonly FleetResumeTarget[] {
+  targets: readonly Target[];
+}): readonly Target[] {
   return targets.toSorted((left, right) => {
     const byBand = bandRank({ priority: left.priority }) - bandRank({ priority: right.priority });
     if (byBand !== 0) {
@@ -211,7 +235,8 @@ export function attemptOutcome({
  * seat relaunched FRESH (`SEAT_NOT_RESUMED`) is handled the same way: `session close-done` re-seats an idle seat with
  * no pickup from its row, so the attempt is not healthy and nothing in it failed. A seat another reseat already holds
  * (`RESEAT_CONTENDED`) is that other reseat's to finish, and the next attempt reads whatever it left; so is a seat whose
- * wall had cleared by the time its lock was held (`WALL_CLEARED`).
+ * wall had cleared by the time its lock was held (`WALL_CLEARED`). An app seat the app would not answer for
+ * (`APP_SEAT_UNREADABLE`) was left exactly as it stood, and the next attempt asks again.
  */
 const NOT_YET_CODES: ReadonlySet<FleetRefusal["code"]> = new Set([
   "HELD",
@@ -220,6 +245,7 @@ const NOT_YET_CODES: ReadonlySet<FleetRefusal["code"]> = new Set([
   "CHAIR_REORIENTATION_TIMEOUT",
   "CRASH_LOOP",
   "SEAT_NOT_RESUMED",
+  "APP_SEAT_UNREADABLE",
 ]);
 
 /**

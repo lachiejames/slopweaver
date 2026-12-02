@@ -279,10 +279,6 @@
       "path": "src/__tests__/unit/live/github/mergeQueue.test.ts"
     },
     {
-      "codeLines": 510,
-      "path": "src/__tests__/unit/live/turn/dispatch.test.ts"
-    },
-    {
       "codeLines": 668,
       "path": "src/__tests__/unit/monitor/evaluate.test.ts"
     },

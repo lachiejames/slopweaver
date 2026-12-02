@@ -523,7 +523,7 @@ describe("relayTurnLine — a typed steer after a call", () => {
 describe("deliveryOfDisposition", () => {
   it("never calls a strand typed", () => {
     const kindOf = ({ disposition }: { disposition: "stranded" | "resubmitted" | "queued" | "unknown" }): string =>
-      deliveryOfDisposition({ atIso: AT, disposition, via: "direct", workspaceRef: "workspace:1" }).kind;
+      deliveryOfDisposition({ atIso: AT, disposition, targetLabel: "workspace:1", via: "direct" }).kind;
     expect(kindOf({ disposition: "stranded" })).toBe("stranded");
     expect(kindOf({ disposition: "resubmitted" })).toBe("typed");
     expect(kindOf({ disposition: "queued" })).toBe("queued");
@@ -532,7 +532,7 @@ describe("deliveryOfDisposition", () => {
 
   it("names the process that typed it", () => {
     expect(
-      deliveryOfDisposition({ atIso: AT, disposition: "submitted", via: "courier", workspaceRef: "workspace:1" }),
+      deliveryOfDisposition({ atIso: AT, disposition: "submitted", targetLabel: "workspace:1", via: "courier" }),
     ).toEqual({
       atIso: AT,
       detail: "typed into the supervisor's chat (workspace:1) as a turn from the owner",

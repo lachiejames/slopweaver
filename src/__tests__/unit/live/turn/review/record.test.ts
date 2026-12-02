@@ -23,6 +23,11 @@ describe("reviewerPickupPrompt / reviewPartyName", () => {
       "reviewer workspace workspace:9 (id-workspace:9)",
     );
   });
+
+  it("names an app party as a session, never a workspace it does not have", () => {
+    const session = { handle: "app:abc-1", harness: "app" as const, sessionId: "abc-1" };
+    expect(reviewPartyName({ role: "author", session })).toBe("author session app:abc-1 (abc-1)");
+  });
 });
 
 describe("parseReviewRecord", () => {
@@ -30,8 +35,23 @@ describe("parseReviewRecord", () => {
     expect(unwrap(parseReviewRecord({ value: RECORD }))).toStrictEqual(RECORD);
   });
 
+  it("reads a V2 record, written with no harness, as the cmux arm, field for field", () => {
+    const cmuxWorkspaceRecord = {
+      ...RECORD,
+      reviewer: {
+        host: "claude-code",
+        surfaceId: "id-surface:9",
+        surfaceRef: "surface:9",
+        workspaceId: "id-workspace:9",
+        workspaceRef: "workspace:9",
+      },
+      schemaVersion: 2,
+    };
+    expect(unwrap(parseReviewRecord({ value: cmuxWorkspaceRecord }))).toStrictEqual(RECORD);
+  });
+
   it("refuses a record at another schema version", () => {
-    expect(unwrapErr(parseReviewRecord({ value: { ...RECORD, schemaVersion: 3 } })).length).toBeGreaterThan(0);
+    expect(unwrapErr(parseReviewRecord({ value: { ...RECORD, schemaVersion: 4 } })).length).toBeGreaterThan(0);
   });
 
   it("refuses an unknown extra field", () => {

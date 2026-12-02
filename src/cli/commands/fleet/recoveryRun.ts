@@ -27,6 +27,7 @@ import type { ParsedFlags } from "../../parseFlags.js";
 import { boolFlag, fleetUsage, stringFlag } from "./core.js";
 import { fleetFlagsOnly } from "./flagsOnly.js";
 import { closeOwnShell } from "./ownShellClose.js";
+import { appResumeProductionDeps } from "./resumeApp.js";
 import type { FleetResumeResult } from "./resumePassState.js";
 import { runFleetResumePass } from "./resumeRun.js";
 
@@ -247,7 +248,13 @@ export async function runFleetResume(argv: readonly string[]): Promise<number> {
   const own = process.env["CMUX_WORKSPACE_ID"]?.trim();
   return withCmuxSessionHost({
     body: async ({ host: client }) => {
-      const ran = await runFleetResumePass({ client, fleet: fleetPort(), port: planRegisterPort(), request });
+      const ran = await runFleetResumePass({
+        app: appResumeProductionDeps({ home: request.home }),
+        client,
+        fleet: fleetPort(),
+        port: planRegisterPort(),
+        request,
+      });
       if (ran.isErr()) {
         logger.error({ msg: `fleet resume: ${ran.error}` });
         return EXIT_DEFERRED;

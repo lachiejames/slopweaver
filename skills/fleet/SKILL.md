@@ -14,7 +14,7 @@ hook for dealing with it. The page never raises itself; the owner sees the fleet
 
 ```bash
 slopweaver fleet health --json            # the sessions page's document; exit 0 healthy, 3 not, 1 no picture
-slopweaver fleet resume                   # the recovery pass — run INSIDE a cmux tab
+slopweaver fleet resume                   # the recovery pass, app seats too — run INSIDE a cmux tab
 slopweaver fleet configure --capacity 15  # how many SESSIONS the capacity line counts against (default 15)
 slopweaver fleet ceiling [--days 7] [--json] [--now <iso>] [--publish]  # plans' unused week vs working seats, and N
 slopweaver fleet why [--minutes 60] [--json] [--now <iso>]  # why not more working seats, and what the machine measured
@@ -80,7 +80,7 @@ workspace gone (`src/fleet/goneSeats.ts`). A chair refused `NO_LIVE_SESSION` nam
 back — `fleet resume` again, or `cmux reseat <its ref>` from a different workspace (every tab of one shares its id), once the tab shows a prompt — because `session re-seat` never
 seats the chair; a chair workspace holding more than one tab is `SPLIT_SURFACES`, cleared by closing the extra tabs, never by a rerun. A bare tab is read off cmux's `processes` AND its `unattributed_tty_process_pids` grafted from the process table: on cmux 0.65.2 the
 tab's own `login` and shell sit only in the latter, and reading `processes` alone refused the whole fleet; a tab cmux reports NO pid for is tied by its surface `tty`. A console that will not start is
-a `CONSOLE_FAILED` refusal, so the attempt reads `failed`, and health reads a console it cannot measure as down.
+a `CONSOLE_FAILED` refusal, so the attempt reads `failed`, and health reads a console it cannot measure as down. **A seat the desktop app hosts** is resumed by the same pass through `cmux spawn <slug> --driver <host> --model <its row's model> --home <home> --harness app`, never `cmux reseat`, and only off an OPEN app ledger row read strictly: the chair only when the supervisor pin's app arm and exactly one open app row name the same session and its doc declares `role: supervisor` (else `APP_CHAIR_UNMATCHED`; a cmux, missing or unreadable pin is never an app chair), each worker by its live board doc's priority among the cmux ones. The app is asked first: `starting`, `idle` or `running` is left alone, `failed` or `absent` resumed, no answer held `APP_SEAT_UNREADABLE`, a spawn that fails `APP_RESUME_FAILED` with its row left open; a ledger that will not read touches no app seat. An app chair gets no nudge, and each app seat is journalled `app-seat` before and after (`src/fleet/appResumePlan.ts`).
 
 **Nothing about the chair, and no capacity reading, holds a worker** (measured once: four attempts
 deferred, no worker touched, every seat reseated by the owner's hand). A chair with no pin, no tab or no live session is
@@ -194,7 +194,7 @@ whose hatch `ALLOW_FABLE_OVERRIDE=1` the owner had to find in the refusal's own 
   store answers or `fleet configure --capacity <n>` writes the row. A malformed file is never the default capacity,
   and `configure` writes only a valid one.
 - `cmux takeover` and `checkout sync` are not on the resume path, so they have no rows.
-- `fleet resume` passes no `--model`, so `MODEL_REFUSED` fires only on a hand `cmux reseat --model fable`.
+- `fleet resume` passes `--model` only to an app seat, its row's own pin, so `MODEL_REFUSED` fires there on a Fable row (`NO_MODEL` on a row that pinned none) or on a hand `cmux reseat --model fable`.
 - A seat relaunched by an ambient default-login restore names no plan, so its sign-in has no button.
 - The crash-loop guard sees only `resume`'s own relaunches: a row's worker respawned and dying by `cmux spawn` or a
-  sweep writes nothing here. Workspace refs renumber after a restart, so a loop across one is missed, never invented.
+  sweep writes nothing here. Workspace refs renumber after a restart, so a loop across one is missed, never invented. An app seat is in neither that guard nor `health`: its `app-seat` rows are journalled, never folded. A cmux that refuses its list ends the pass before any app seat is looked at.

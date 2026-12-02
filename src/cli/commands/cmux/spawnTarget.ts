@@ -17,15 +17,8 @@ import type { HandoverDoc } from "../../../handover/doc.js";
 import type { RunEvent } from "../../../handover/ledger.js";
 import { logger } from "../../../lib/logger.js";
 import { type PlanRegisterPort, planRegisterPort } from "../../../plans/port.js";
-import {
-  type AppContinuationPlan,
-  appReseatRefusal,
-  continuedAppSession,
-  inspectRecordedLaunch,
-  lastAppSession,
-} from "../../../sessionHarness/appContinuation.js";
-import { readAppLifecycle } from "../../../sessionHarness/appHarness.js";
-import { APP_SOCKET_ROOT, type AppTransport, socketAppTransport } from "../../../sessionHarness/appSocketTransport.js";
+import { type AppContinuationPlan, recordedSpawnHarness } from "../../../sessionHarness/appContinuation.js";
+import { APP_SOCKET_ROOT, socketAppTransport } from "../../../sessionHarness/appSocketTransport.js";
 import type { HarnessName } from "../../../sessionHarness/harnessChoice.js";
 import { type HarnessSpawnDeps, productionHarnessSpawnDeps } from "../../../sessionHarness/recordedSpawn.js";
 import type { WaitOptions } from "../../../wait/flags.js";
@@ -34,6 +27,7 @@ import type { ParsedFlags } from "../../parseFlags.js";
 import { claudeSeatNamedStore } from "./claudePlanFlag.js";
 import { resolveCodexSeat, resolveContinuingCodexSeat } from "./codexSeat.js";
 import { stringFlag } from "./core.js";
+import { type DiscoveredContinuation, discoverAppContinuation } from "./spawnAppContinuation.js";
 import { resolveSpawnArgv, type SpawnArgv } from "./spawnArgv.js";
 import { spawnDefaultDriver } from "./spawnDriver.js";
 import { resolveSpawnPins, type SpawnPins } from "./spawnPins.js";
@@ -49,7 +43,10 @@ export interface SpawnTarget {
   /** The plan, carrying the app session this spawn continues, decided before the Codex seat was routed. */
   readonly plan: ContinuingSpawnPlan;
   readonly driver: CmuxDriver;
-  /** `--harness`: a cmux workspace (the default) or a card in the desktop app. */
+  /**
+   * A card in the desktop app or a cmux workspace: `--harness` as named, else the slug's newest ledger row's, else the
+   * app for a brand-new run (`recordedSpawnHarness`).
+   */
   readonly harness: HarnessName;
   /** The routed Codex account this seat spends, or undefined for a Claude spawn, which routes none. */
   readonly codexSeat: CodexSeatRoute | undefined;
@@ -169,106 +166,6 @@ async function resolveSeatFor({
 }
 
 /**
- * The slug's open app session, found BEFORE any Codex routing: none for a cmux spawn or a slug with no open app row;
- * a Claude seat's id as it stands; a Codex seat's id with the `$CODEX_HOME` the app's recovery journal recorded it
- * opening on. Reading that launch is a request to the app, and any failure of it STOPS the spawn — an app refusal, a
- * torn journal or a malformed answer is never read as licence to open fresh. So does a recorded session the app still
- * runs: only one it reads `failed` or `absent` is resumed (`appReseatRefusal`).
- */
-type DiscoveredContinuation =
-  | { readonly kind: "none" }
-  | { readonly kind: "claude"; readonly sessionId: string }
-  | { readonly kind: "codex"; readonly sessionId: string; readonly codexHome: string };
-
-/**
- * Whether a reseat may go ahead past one recorded app session: only once the app no longer runs it, since a live one is
- * the seat itself. Says why on stderr when not.
- *
- * @param sessionId the app's own id for the session a ledger row records
- * @param slug the handover slug the spawn is for
- * @param transport the request channel to the app
- * @returns true when the app reads the session `failed` or `absent`
- */
-async function reseatMayProceed({
-  sessionId,
-  slug,
-  transport,
-}: {
-  sessionId: string;
-  slug: string;
-  transport: AppTransport;
-}): Promise<boolean> {
-  const lifecycle = await readAppLifecycle({ sessionId, transport });
-  const refusal = appReseatRefusal({ lifecycle, sessionId, slug });
-  if (refusal === undefined) {
-    return true;
-  }
-  logger.error({ msg: `cmux spawn: refusing — ${refusal}` });
-  return false;
-}
-
-/**
- * Find the slug's open app session and, for a Codex seat, the home it opened on. On either harness a spawn is refused
- * while the slug's newest app session still runs, so a cmux spawn cannot open a second seat beside a live app one.
- *
- * @param driver the already-resolved `--driver`
- * @param harness where the session opens
- * @param home the state home the ledger lives under
- * @param slug the handover slug the spawn is for
- * @param transport the request channel to the app
- * @returns what the spawn may continue, or the exit code to stop on
- */
-async function discoverAppContinuation({
-  driver,
-  harness,
-  home,
-  slug,
-  transport,
-}: {
-  driver: CmuxDriver;
-  harness: HarnessName;
-  home: string | undefined;
-  slug: string;
-  transport: AppTransport;
-}): Promise<DiscoveredContinuation | number> {
-  const sessionId = harness === "app" ? continuedAppSession({ home, slug }) : undefined;
-  if (sessionId === undefined) {
-    // A park closes its row before its session stops, and a cmux spawn never resumes an app session, so the slug's
-    // newest app session is checked gone before a fresh one opens on either harness.
-    const last = lastAppSession({ home, slug });
-    if (last.isErr()) {
-      logger.error({ msg: `cmux spawn: refusing — ${last.error.join("; ")}` });
-      return EXIT_ERROR;
-    }
-    if (last.value !== undefined && !(await reseatMayProceed({ sessionId: last.value, slug, transport }))) {
-      return EXIT_ERROR;
-    }
-    return { kind: "none" };
-  }
-  if (!(await reseatMayProceed({ sessionId, slug, transport }))) {
-    return EXIT_ERROR;
-  }
-  if (driver !== "codex") {
-    return { kind: "claude", sessionId };
-  }
-  const recorded = await inspectRecordedLaunch({ sessionId, transport });
-  if (recorded.isErr()) {
-    logger.error({ msg: `cmux spawn: refusing — ${recorded.error.message}` });
-    return EXIT_ERROR;
-  }
-  if (recorded.value.vendor !== "codex") {
-    logger.error({
-      msg:
-        `cmux spawn: refusing — app session ${sessionId} was opened as a ${recorded.value.vendor} session, and a codex ` +
-        `seat cannot resume it; close it (slopweaver cmux close app:${sessionId} --harness app) or spawn --driver ` +
-        recorded.value.vendor,
-    });
-    return EXIT_ERROR;
-  }
-  return { codexHome: recorded.value.codexHome, kind: "codex", sessionId };
-}
-
-/**
  * The production deps one spawn runs on. A Claude `--plan` was resolved against `--home`, so the gate judging that
  * store reads the same register, and measures that store with or without an explicit home; with no store named, the
  * gate keeps reading the ambient home exactly as it always has.
@@ -370,8 +267,14 @@ export async function resolveSpawnTarget({ argv }: { argv: readonly string[] }):
   if (typeof inputs === "number") {
     return inputs;
   }
-  const { doc, harness, parsed, pins, preflight, template, wait, worktree } = inputs;
+  const { doc, namedHarness, parsed, pins, preflight, template, wait, worktree } = inputs;
   const home = stringFlag({ name: "home", parsed });
+  const recorded = recordedSpawnHarness({ home, named: namedHarness, slug: doc.slug });
+  if (recorded.isErr()) {
+    logger.error({ msg: `cmux spawn: refusing — ${recorded.error.join("; ")}` });
+    return EXIT_ERROR;
+  }
+  const harness = recorded.value;
   const seats = await resolveSeatAccounts({ driver: pins.driver, harness, home, parsed, slug: doc.slug, ...ports });
   if (typeof seats === "number") {
     return seats;
