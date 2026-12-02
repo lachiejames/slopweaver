@@ -30,8 +30,9 @@ import { carriedFromStore } from "./descriptionReviewCarry.js";
 import { type DescriptionReviewError, DescriptionReviewErrors } from "./descriptionReviewErrors.js";
 import { reactivatedHistoryThreadIds } from "./descriptionReviewHistory.js";
 import { historyCarriedFromStore } from "./descriptionReviewHistoryCarry.js";
+import { readCarriableExactReceipt } from "./descriptionReviewReceiptListing.js";
 import { descriptionRulesSourceFor, readDescriptionRules } from "./descriptionReviewRules.js";
-import { listReadableReceipts, readReceipt } from "./descriptionReviewStore.js";
+import { listReadableReceipts } from "./descriptionReviewStore.js";
 import type {
   DescriptionImage,
   DescriptionReviewComment,
@@ -143,7 +144,13 @@ export function descriptionManifestFor({
  */
 export type DescriptionReviewAdmission =
   | { readonly kind: "exact"; readonly receipt: DescriptionReviewReceipt }
-  | { readonly kind: "carried"; readonly receipt: DescriptionReviewReceipt; readonly notice: string };
+  | {
+      readonly kind: "carried";
+      readonly receipt: DescriptionReviewReceipt;
+      readonly notice: string;
+      /** One line per retired receipt file the store read passed over, never a candidate. */
+      readonly skippedReceipts: readonly string[];
+    };
 
 /**
  * The threads a receipt's reviewer was told are history. A schema-2 receipt predates the packet carrying history, so
@@ -171,6 +178,7 @@ export type DescriptionReviewCoverage =
       readonly kind: "history-reactivated";
       readonly receipt: DescriptionReviewReceipt;
       readonly threadIds: readonly string[];
+      readonly skippedReceipts: readonly string[];
     }
   /** No receipt covers the description; `nearest` is the newest one over the same repository and base, if any. */
   | {
@@ -178,6 +186,7 @@ export type DescriptionReviewCoverage =
       readonly manifestSha256: string;
       readonly nearest: DescriptionReviewReceipt | undefined;
       readonly differences: readonly string[];
+      readonly skippedReceipts: readonly string[];
     };
 
 /** An admission, unless a thread its review read as history is live again. */
@@ -192,10 +201,18 @@ function coverageAfterHistory({
     currentComments,
     reviewedHistoricalThreadIds: reviewedHistoricalThreadIds({ receipt: admission.receipt }),
   });
-  if (threadIds.length > 0) {
-    return { kind: "history-reactivated", receipt: admission.receipt, threadIds };
+  if (threadIds.length === 0) {
+    return admission;
   }
-  return admission;
+  if (admission.kind === "carried") {
+    return {
+      kind: "history-reactivated",
+      receipt: admission.receipt,
+      skippedReceipts: admission.skippedReceipts,
+      threadIds,
+    };
+  }
+  return { kind: "history-reactivated", receipt: admission.receipt, skippedReceipts: [], threadIds };
 }
 
 /** A coverage as the write verbs read it: the admission that opens the write, or the refusal naming why not. */
@@ -214,12 +231,14 @@ function admissionOfCoverage({
       return err(DescriptionReviewErrors.broken({ receiptId, summary }));
     }
     case "history-reactivated": {
-      const { receipt, threadIds } = coverage;
-      return err(DescriptionReviewErrors.historyReactivated({ receiptId: receipt.receiptId, threadIds }));
+      const { receipt, skippedReceipts, threadIds } = coverage;
+      return err(
+        DescriptionReviewErrors.historyReactivated({ receiptId: receipt.receiptId, skippedReceipts, threadIds }),
+      );
     }
     case "missing": {
-      const { differences, manifestSha256 } = coverage;
-      return err(DescriptionReviewErrors.missing({ differences, manifestSha256 }));
+      const { differences, manifestSha256, skippedReceipts } = coverage;
+      return err(DescriptionReviewErrors.missing({ differences, manifestSha256, skippedReceipts }));
     }
     default: {
       const unhandled: never = coverage;
@@ -259,12 +278,14 @@ function coverageWithoutExactReceipt({
   const currentComments = description.existingComments;
   // A comment change carries only when it is history alone and nothing else moved; a change set that moved too is never
   // carried on both grounds at once, because each carry requires the other's field to match exactly.
-  const historyCarried = historyCarriedFromStore({ currentComments, home, want: manifest });
+  const history = historyCarriedFromStore({ currentComments, home, want: manifest });
+  const historyCarried = history.decision;
   if (historyCarried.kind === "carried") {
     const { notice, receipt } = historyCarried;
-    return coverageAfterHistory({ admission: { kind: "carried", notice, receipt }, currentComments });
+    const { skippedReceipts } = history;
+    return coverageAfterHistory({ admission: { kind: "carried", notice, receipt, skippedReceipts }, currentComments });
   }
-  const carried = carriedFromStore({
+  const changed = carriedFromStore({
     claims: {
       body: description.body,
       commentBodies: description.comments.map((comment) => comment.body),
@@ -275,9 +296,11 @@ function coverageWithoutExactReceipt({
     home,
     want: manifest,
   });
+  const carried = changed.decision;
   if (carried.kind === "carried") {
     const { notice, receipt } = carried;
-    return coverageAfterHistory({ admission: { kind: "carried", notice, receipt }, currentComments });
+    const { skippedReceipts } = changed;
+    return coverageAfterHistory({ admission: { kind: "carried", notice, receipt, skippedReceipts }, currentComments });
   }
   const nearest = nearestReceipt({ receipts: listReadableReceipts({ home }), want: manifest });
   const differences = nearest === undefined ? [] : manifestDifferences({ have: nearest.manifest, want: manifest });
@@ -286,6 +309,8 @@ function coverageWithoutExactReceipt({
     kind: "missing",
     manifestSha256,
     nearest,
+    // Both carries read the same store, so each retired file is named once.
+    skippedReceipts: [...new Set([...history.skippedReceipts, ...changed.skippedReceipts])],
   };
 }
 
@@ -314,7 +339,8 @@ export function assessDescriptionReview({
   if (reading.isErr()) {
     return err(reading.error);
   }
-  const receipt = readReceipt({ home, manifestSha256: reading.value.manifestSha256 });
+  // A retired file stored under this digest covers nothing, so the carries decide and name it, never refuse on it.
+  const receipt = readCarriableExactReceipt({ home, manifestSha256: reading.value.manifestSha256 });
   if (receipt.isErr()) {
     return err(receipt.error);
   }

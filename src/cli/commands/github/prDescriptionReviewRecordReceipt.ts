@@ -10,12 +10,12 @@ import type { Result } from "#lib/result.js";
 import { type BoundDescriptionReview, descriptionReceiptOf } from "../../../outbound/github/descriptionReview.js";
 import { readPacketTreeDelta } from "../../../outbound/github/descriptionReviewDelta.js";
 import type { DescriptionReviewError } from "../../../outbound/github/descriptionReviewErrors.js";
+import { readUnitLedgerReceipts } from "../../../outbound/github/descriptionReviewReceiptListing.js";
 import {
   type PacketLedger,
   readReviewedComments,
   requirePacketLedger,
 } from "../../../outbound/github/descriptionReviewRecordChecks.js";
-import { readUnitLedgerReceipts } from "../../../outbound/github/descriptionReviewStore.js";
 import {
   type DescriptionReviewReceipt,
   type ReviewableDescriptionPreparation,

@@ -124,7 +124,7 @@ function recordingRun({
     descriptionReview: ({ headRef, pullRequest }) => {
       asked.push({ headRef, pullRequest });
       if (asked.length <= clears) {
-        return Promise.resolve({ boundHead: undefined, kind: "clear", notice: undefined });
+        return Promise.resolve({ boundHead: undefined, kind: "clear", notices: [] });
       }
       return Promise.resolve({ kind: "refused", lines: ["no description review covers packet abc…"] });
     },

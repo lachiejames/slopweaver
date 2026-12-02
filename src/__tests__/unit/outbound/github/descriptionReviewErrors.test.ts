@@ -12,7 +12,7 @@ const NO_HATCH =
 
 describe("DescriptionReviewErrors", () => {
   it("names a missing review with no earlier one to compare against", () => {
-    const error = DescriptionReviewErrors.missing({ differences: [], manifestSha256: DIGEST });
+    const error = DescriptionReviewErrors.missing({ differences: [], manifestSha256: DIGEST, skippedReceipts: [] });
     expect(error.code).toBe("REVIEW_MISSING");
     expect(error.message).toBe(
       "no description review covers packet 0123456789ab… (the exact title, body, images, written rules and change " +
@@ -26,6 +26,7 @@ describe("DescriptionReviewErrors", () => {
     const error = DescriptionReviewErrors.missing({
       differences: ["the body changed", "the images changed"],
       manifestSha256: DIGEST,
+      skippedReceipts: [],
     });
     expect(error.differences).toStrictEqual(["the body changed", "the images changed"]);
     expect(error.message).toContain(

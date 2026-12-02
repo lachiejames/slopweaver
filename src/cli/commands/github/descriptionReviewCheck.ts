@@ -37,7 +37,11 @@ import {
 import { descriptionCommentsText } from "../../../outbound/github/descriptionReviewCommentText.js";
 import type { DescriptionReviewError } from "../../../outbound/github/descriptionReviewErrors.js";
 import { readDescriptionReviewEvidence } from "../../../outbound/github/descriptionReviewEvidence.js";
-import { requireCleanDescriptionReview } from "../../../outbound/github/descriptionReviewGate.js";
+import {
+  type DescriptionReviewAdmission,
+  requireCleanDescriptionReview,
+} from "../../../outbound/github/descriptionReviewGate.js";
+import { retiredReceiptsSummary } from "../../../outbound/github/descriptionReviewReceiptListing.js";
 import { installedRulesRoot } from "../../../outbound/github/descriptionReviewRules.js";
 import type {
   DescriptionReviewComment,
@@ -62,10 +66,11 @@ export type DescriptionReviewVerdict =
        */
       readonly boundHead: string | undefined;
       /**
-       * The line a write prints when an earlier CLEAN review of the same description was carried over a change set
-       * that moved only immaterially, naming the blind spot; undefined when a review of these exact bytes opened it.
+       * The lines a write prints: when an earlier CLEAN review of the same description was carried, its notice naming
+       * the blind spot, then one summary line for the retired receipt files the carry's store read passed over; empty when a review
+       * of these exact bytes opened it.
        */
-      readonly notice: string | undefined;
+      readonly notices: readonly string[];
     }
   | { readonly kind: "refused"; readonly lines: readonly string[] };
 
@@ -309,6 +314,42 @@ export function makeDescriptionReviewCheck({
   };
 }
 
+/**
+ * The lines a cleared write prints for its admission: none for a review of these exact bytes; for a carried one, its
+ * notice, then one summary line for the retired receipt files the carry's store read passed over.
+ *
+ * @param admission the CLEAN review that opened the write
+ * @param home the state home whose receipts the carries read
+ * @returns the lines, in print order
+ */
+function admissionNotices({
+  admission,
+  home,
+}: {
+  admission: DescriptionReviewAdmission;
+  home: string;
+}): readonly string[] {
+  if (admission.kind === "exact") {
+    return [];
+  }
+  return [admission.notice, ...retiredReceiptsSummary({ home, skippedReceipts: admission.skippedReceipts })];
+}
+
+/**
+ * The summary line a refused write prints above its refusal for the retired receipt files a carry's store read
+ * passed over, which only a refusal reached after that read carries.
+ *
+ * @param error why the write may not go out
+ * @param home the state home whose receipts the carries read
+ * @returns the one summary line, empty when nothing was passed over and for every other refusal
+ */
+function refusalSkippedReceipts({ error, home }: { error: DescriptionReviewError; home: string }): readonly string[] {
+  if (error.code === "REVIEW_MISSING" || error.code === "REVIEW_HISTORY_REACTIVATED") {
+    return retiredReceiptsSummary({ home, skippedReceipts: error.skippedReceipts });
+  }
+  return [];
+}
+
 /** The gate over everything the write sends and everything already on the pull request. */
 function checkReviewed({
   existingComments,
@@ -347,13 +388,14 @@ function checkReviewed({
     if (change.isErr()) {
       return { kind: "refused", lines: [change.error.message] };
     }
-    const notice = verdict.value.kind === "carried" ? verdict.value.notice : undefined;
-    return { boundHead: change.value.headSha, kind: "clear", notice };
+    const notices = admissionNotices({ admission: verdict.value, home });
+    return { boundHead: change.value.headSha, kind: "clear", notices };
   }
   const pending = writePendingPacket({ body, comments: write.comments, home, images });
   return {
     kind: "refused",
     lines: [
+      ...refusalSkippedReceipts({ error: verdict.error, home }),
       verdict.error.message,
       `the exact body this write sends is at ${pending.bodyFile}, its comments at ${pending.commentsFile}; prepare its review with:`,
       `  ${reviewPrepareCommand({ ...pending, write })}`,
@@ -373,4 +415,4 @@ export const productionDescriptionReviewCheck: DescriptionReviewCheck = makeDesc
  * @returns clear
  */
 export const clearDescriptionReview: DescriptionReviewCheck = () =>
-  Promise.resolve({ boundHead: undefined, kind: "clear", notice: undefined });
+  Promise.resolve({ boundHead: undefined, kind: "clear", notices: [] });

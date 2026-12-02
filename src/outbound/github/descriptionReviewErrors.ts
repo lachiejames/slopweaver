@@ -119,6 +119,8 @@ export interface DescriptionReviewMissingError {
   readonly manifestSha256: string;
   /** What differs from the nearest earlier review of this repository's description, empty when there is none. */
   readonly differences: readonly string[];
+  /** One line per retired receipt file the carries' store read passed over, printed above the message. */
+  readonly skippedReceipts: readonly string[];
 }
 
 /** The review that covers these exact bytes came back BROKEN. */
@@ -138,6 +140,8 @@ export interface DescriptionReviewHistoryReactivatedError {
   readonly receiptId: string;
   /** The reactivated review threads' node ids, sorted. */
   readonly threadIds: readonly string[];
+  /** One line per retired receipt file the carry's store read passed over, printed above the message. */
+  readonly skippedReceipts: readonly string[];
 }
 
 /**
@@ -223,9 +227,11 @@ export const DescriptionReviewErrors = {
   }),
   historyReactivated: ({
     receiptId,
+    skippedReceipts,
     threadIds,
   }: {
     receiptId: string;
+    skippedReceipts: readonly string[];
     threadIds: readonly string[];
   }): DescriptionReviewHistoryReactivatedError => ({
     code: "REVIEW_HISTORY_REACTIVATED",
@@ -235,6 +241,7 @@ export const DescriptionReviewErrors = {
       "never judged it. Answer it in the description or the outgoing comments, which makes a new packet, then " +
       `prepare and review it. ${NO_HATCH}`,
     receiptId,
+    skippedReceipts,
     threadIds,
   }),
   incomplete: ({
@@ -255,9 +262,11 @@ export const DescriptionReviewErrors = {
   missing: ({
     manifestSha256,
     differences,
+    skippedReceipts,
   }: {
     manifestSha256: string;
     differences: readonly string[];
+    skippedReceipts: readonly string[];
   }): DescriptionReviewMissingError => ({
     code: "REVIEW_MISSING",
     differences,
@@ -270,6 +279,7 @@ export const DescriptionReviewErrors = {
         : `; against the last review of this repository's description, ${differences.join(", ")}. `) +
       "Run `slopweaver github pr review-prepare` over the exact title and body this verb sends, have a fresh " +
       `reviewer take the pass, then \`slopweaver github pr review-record\`. ${NO_HATCH}`,
+    skippedReceipts,
   }),
   notFresh: ({ why }: { why: string }): DescriptionReviewerNotFreshError => ({
     code: "REVIEWER_NOT_FRESH",

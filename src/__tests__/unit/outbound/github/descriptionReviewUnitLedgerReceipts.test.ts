@@ -1,6 +1,7 @@
 /*
- * The store read a unit carry takes: a file holding a receipt from before the unit ledger is skipped, since it can be
- * neither a source nor a later failure, and every other file that does not read still refuses the whole listing.
+ * The two strict store reads. A unit carry's skips a file holding a receipt from before the unit ledger, since it can
+ * be neither a source nor a later failure; the whole-description and history carries' passes over only a retired
+ * schema-1 file and names it. Every other file that does not read still refuses the whole listing.
  * Real files under a throwaway home; synthetic values only.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -17,10 +18,13 @@ import {
   manifestSha256Of,
 } from "../../../../outbound/github/descriptionReview.js";
 import {
+  readCarriableExactReceipt,
+  readEveryReceipt,
   readUnitLedgerReceipts,
-  receiptsDirectory,
-  writeReceiptOnce,
-} from "../../../../outbound/github/descriptionReviewStore.js";
+  retiredReceiptsSummary,
+  skippedDescriptionReviewReceiptLine,
+} from "../../../../outbound/github/descriptionReviewReceiptListing.js";
+import { receiptsDirectory, writeReceiptOnce } from "../../../../outbound/github/descriptionReviewStore.js";
 import type {
   DescriptionReviewManifest,
   SelfContainedReceipt,
@@ -154,5 +158,106 @@ describe("readUnitLedgerReceipts", () => {
       return [failure.code, failure.message.startsWith(`description review receipt ${path}: `)];
     });
     expect(refusals).toStrictEqual(Array.from({ length: 8 }, () => ["RECEIPT_UNREADABLE", true]));
+  });
+});
+
+describe("readEveryReceipt", () => {
+  let home: string;
+
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "every-receipt-"));
+    unwrap(writeReceiptOnce({ home, receipt: LEDGER_RECEIPT }));
+  });
+
+  afterEach(() => {
+    rmSync(home, { force: true, recursive: true });
+  });
+
+  /** Write `text` as a stored receipt file under a digest no real receipt holds, and return its path. */
+  function stray({ text }: { text: string }): string {
+    const path = join(receiptsDirectory({ home }), `${"7".repeat(64)}.json`);
+    writeFileSync(path, text);
+    return path;
+  }
+
+  it("passes over a schema-1 receipt and names it, keeping every receipt that reads", () => {
+    const path = stray({ text: JSON.stringify({ schemaVersion: 1, verdict: "BROKEN" }) });
+    const listing = unwrap(readEveryReceipt({ home }));
+    expect(listing.receipts.map((one) => one.receiptId)).toStrictEqual(["R_six"]);
+    expect(listing.skipped.map((skipped) => skippedDescriptionReviewReceiptLine({ skipped }))).toStrictEqual([
+      `skipped ${path}: top-level schemaVersion 1 predates the oldest carriable description-review receipt schema 2, ` +
+        "so it is never a carry's source",
+    ]);
+  });
+
+  it("passes over nothing from a store whose every receipt reads", () => {
+    expect(unwrap(readEveryReceipt({ home })).skipped).toStrictEqual([]);
+  });
+
+  it("still refuses the whole listing over a file that could be a current or future receipt", () => {
+    const refusals = [
+      "{",
+      JSON.stringify({ schemaVersion: "1" }),
+      JSON.stringify({ schemaVersion: 1.5 }),
+      JSON.stringify({ ...LEDGER_RECEIPT, schemaVersion: 7 }),
+      JSON.stringify({ ...LEDGER_RECEIPT, verdict: "BROKEN" }),
+      JSON.stringify({ ...LEDGER_RECEIPT, manifest: { ...LEDGER_RECEIPT.manifest, schemaVersion: 1 } }),
+    ].map((text) => {
+      const path = stray({ text });
+      const failure = unwrapErr(readEveryReceipt({ home }));
+      return [failure.code, failure.message.startsWith(`description review receipt ${path}: `)];
+    });
+    expect(refusals).toStrictEqual(Array.from({ length: 6 }, () => ["RECEIPT_UNREADABLE", true]));
+  });
+});
+
+describe("retiredReceiptsSummary", () => {
+  it("prints nothing when no file was passed over", () => {
+    expect(retiredReceiptsSummary({ home: "/h", skippedReceipts: [] })).toStrictEqual([]);
+  });
+
+  it("prints one line with the count and directory however many files were passed over", () => {
+    expect(retiredReceiptsSummary({ home: "/h", skippedReceipts: ["skipped /a: x", "skipped /b: x"] })).toStrictEqual([
+      `skipped 2 retired description-review receipt(s) under ${receiptsDirectory({ home: "/h" })}: each claims a ` +
+        "top-level schemaVersion below 2, so none is a carry's source; `slopweaver github pr review-status` names each",
+    ]);
+  });
+});
+
+describe("readCarriableExactReceipt", () => {
+  let home: string;
+  const digest = manifestSha256Of({ manifest: MANIFEST });
+
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "exact-receipt-"));
+  });
+
+  afterEach(() => {
+    rmSync(home, { force: true, recursive: true });
+  });
+
+  it("reads the receipt stored under the digest", () => {
+    unwrap(writeReceiptOnce({ home, receipt: LEDGER_RECEIPT }));
+    expect(unwrap(readCarriableExactReceipt({ home, manifestSha256: digest }))!.receiptId).toBe("R_six");
+  });
+
+  it("answers undefined for no file, and for a retired schema-1 file stored under the digest", () => {
+    const absent = unwrap(readCarriableExactReceipt({ home, manifestSha256: digest }));
+    unwrap(writeReceiptOnce({ home, receipt: LEDGER_RECEIPT }));
+    writeFileSync(join(receiptsDirectory({ home }), `${digest}.json`), JSON.stringify({ schemaVersion: 1 }));
+    expect([absent, unwrap(readCarriableExactReceipt({ home, manifestSha256: digest }))]).toStrictEqual([
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("still refuses a file under the digest that does not parse or claims a current schema", () => {
+    unwrap(writeReceiptOnce({ home, receipt: LEDGER_RECEIPT }));
+    const path = join(receiptsDirectory({ home }), `${digest}.json`);
+    const refusals = ["{", JSON.stringify({ ...LEDGER_RECEIPT, verdict: "BROKEN" })].map((text) => {
+      writeFileSync(path, text);
+      return unwrapErr(readCarriableExactReceipt({ home, manifestSha256: digest })).code;
+    });
+    expect(refusals).toStrictEqual(["RECEIPT_UNREADABLE", "RECEIPT_UNREADABLE"]);
   });
 });

@@ -101,7 +101,7 @@ both. So `review-record` on a schema-8 packet carries a check forward (`src/outb
 The receipt stores the effective ledger and verdict, plus the fresh verdict and every override with the fresh reason
 it replaced. `review-record` prints one `carried` line per override.
 
-The carry reads the store through `readUnitLedgerReceipts` (`src/outbound/github/descriptionReviewStore.ts`):
+The carry reads the store through `readUnitLedgerReceipts` (`src/outbound/github/descriptionReviewReceiptListing.ts`):
 
 - **Skipped**: a file that parses as a JSON object whose top-level `schemaVersion` is an integer below 6. It holds
   no unit ledger, so it can be neither a source nor a later failure.

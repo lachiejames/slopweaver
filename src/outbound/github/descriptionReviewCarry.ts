@@ -23,12 +23,8 @@ import {
   decideDescriptionMateriality,
   sameDescriptionInputs,
 } from "./descriptionReviewMateriality.js";
-import {
-  PACKET_REPO_DIRNAME,
-  preparationsDirectory,
-  readEveryReceipt,
-  readPreparationAtRoot,
-} from "./descriptionReviewStore.js";
+import { readEveryReceipt, skippedDescriptionReviewReceiptLine } from "./descriptionReviewReceiptListing.js";
+import { PACKET_REPO_DIRNAME, preparationsDirectory, readPreparationAtRoot } from "./descriptionReviewStore.js";
 import type { DescriptionReviewManifest, DescriptionReviewReceipt } from "./descriptionReviewTypes.js";
 
 /**
@@ -68,6 +64,46 @@ function readReviewedTreeDelta({
 export type CarriedReview =
   | { readonly kind: "carried"; readonly receipt: DescriptionReviewReceipt; readonly notice: string }
   | { readonly kind: "none"; readonly reasons: readonly string[] };
+
+/**
+ * A carry decided over the whole store, with a line naming each retired receipt file the store read passed over. A
+ * passed-over file is never a candidate, so it can neither carry nor refuse; it is only named.
+ */
+export interface StoreCarriedReview {
+  readonly decision: CarriedReview;
+  readonly skippedReceipts: readonly string[];
+}
+
+/**
+ * Decide a carry over the store's strict listing: its readable receipts decide, and each retired file it passed over
+ * is named beside the decision; a listing that does not read carries nothing and names the file that refused it.
+ *
+ * @param home the state home holding the receipts
+ * @param decide the carry over the readable receipts
+ * @returns the decision, with a line per retired file the listing passed over
+ */
+export function carryOverStore({
+  home,
+  decide,
+}: {
+  home: string;
+  decide: (receipts: readonly DescriptionReviewReceipt[]) => CarriedReview;
+}): StoreCarriedReview {
+  const listing = readEveryReceipt({ home });
+  if (listing.isErr()) {
+    return {
+      decision: {
+        kind: "none",
+        reasons: [`a stored description review does not read, so none is carried (${listing.error.message})`],
+      },
+      skippedReceipts: [],
+    };
+  }
+  return {
+    decision: decide(listing.value.receipts),
+    skippedReceipts: listing.value.skipped.map((skipped) => skippedDescriptionReviewReceiptLine({ skipped })),
+  };
+}
 
 /**
  * Find the earlier review of this same description and decide whether it still covers the change set this write
@@ -126,13 +162,14 @@ export function carriedCleanReview({
 
 /**
  * {@link carriedCleanReview} over the whole store, read strictly: a store holding any receipt that does not read
- * carries nothing.
+ * carries nothing, bar a retired file, which is passed over and named beside the decision.
  *
  * @param home the state home holding the receipts and their preparations
  * @param want the manifest the write would send, which no receipt covers exactly
  * @param currentEntries the tree delta the write would send
  * @param claims the description's authored text
- * @returns the carried receipt with the line the write prints, or why the write needs a fresh review
+ * @returns the carried receipt with the line the write prints, or why the write needs a fresh review, with a line
+ *   per retired file passed over
  */
 export function carriedFromStore({
   home,
@@ -144,13 +181,9 @@ export function carriedFromStore({
   want: DescriptionReviewManifest;
   currentEntries: readonly TreeDeltaEntry[];
   claims: DescriptionClaimText;
-}): CarriedReview {
-  const receipts = readEveryReceipt({ home });
-  if (receipts.isErr()) {
-    return {
-      kind: "none",
-      reasons: [`a stored description review does not read, so none is carried (${receipts.error.message})`],
-    };
-  }
-  return carriedCleanReview({ claims, currentEntries, home, receipts: receipts.value, want });
+}): StoreCarriedReview {
+  return carryOverStore({
+    decide: (receipts) => carriedCleanReview({ claims, currentEntries, home, receipts, want }),
+    home,
+  });
 }

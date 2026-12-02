@@ -26,10 +26,9 @@
  */
 
 import { manifestSha256Of } from "./descriptionReview.js";
-import type { CarriedReview } from "./descriptionReviewCarry.js";
+import { type CarriedReview, carryOverStore, type StoreCarriedReview } from "./descriptionReviewCarry.js";
 import { existingCommentBoundText } from "./descriptionReviewCommentText.js";
 import { isHistoryComment } from "./descriptionReviewHistory.js";
-import { readEveryReceipt } from "./descriptionReviewStore.js";
 import type {
   DescriptionReviewManifest,
   DescriptionReviewReceipt,
@@ -226,12 +225,13 @@ export function historyCarriedReview({
 
 /**
  * {@link historyCarriedReview} over the whole store, read strictly: a store holding any receipt that does not read
- * carries nothing.
+ * carries nothing, bar a retired file, which is passed over and named beside the decision.
  *
  * @param home the state home holding the receipts
  * @param want the manifest the write would send, which no receipt covers exactly
  * @param currentComments the comments as the write reads them now, superseded marks applied
- * @returns the carried receipt with the line the write prints, or why the write needs a fresh review
+ * @returns the carried receipt with the line the write prints, or why the write needs a fresh review, with a line
+ *   per retired file passed over
  */
 export function historyCarriedFromStore({
   home,
@@ -241,13 +241,9 @@ export function historyCarriedFromStore({
   home: string;
   want: DescriptionReviewManifest;
   currentComments: readonly ExistingPullRequestComment[];
-}): CarriedReview {
-  const receipts = readEveryReceipt({ home });
-  if (receipts.isErr()) {
-    return {
-      kind: "none",
-      reasons: [`a stored description review does not read, so none is carried (${receipts.error.message})`],
-    };
-  }
-  return historyCarriedReview({ currentComments, receipts: receipts.value, want });
+}): StoreCarriedReview {
+  return carryOverStore({
+    decide: (receipts) => historyCarriedReview({ currentComments, receipts, want }),
+    home,
+  });
 }
