@@ -69,6 +69,18 @@ const idle = apply({
   registry: EMPTY_REGISTRY,
 });
 
+/** The card's Stop alone leaves it stopping; its process then going leaves it closed. */
+const ENDINGS: readonly { readonly ended: readonly RegistryEvent[]; readonly state: string }[] = [
+  { ended: [{ atIso: AT, kind: "stopping", sessionId: ID }], state: "stopping" },
+  {
+    ended: [
+      { atIso: AT, kind: "stopping", sessionId: ID },
+      { atIso: AT, failed: false, kind: "gone", sessionId: ID },
+    ],
+    state: "closed",
+  },
+];
+
 function kinds({ registry }: { registry: SessionRegistry }): readonly string[] {
   return registry.get(ID)!.conversation!.events.map((event: ConversationEvent) => `${String(event.seq)} ${event.kind}`);
 }
@@ -144,6 +156,32 @@ describe("a Messenger conversation in the registry", () => {
     });
     expect(conflict.refusal!.code).toBe("CLIENT_TURN_CONFLICT");
   });
+
+  it.each(ENDINGS)(
+    "answers a known key into a $state card as it would live, refuses a new one, and records and sends nothing",
+    ({ ended, state }) => {
+      const running = reduceRegistry({ event: turn({ text: "one", turnId: "t1" }), registry: idle }).registry;
+      const over = apply({ events: ended, registry: running });
+      expect(over.get(ID)!.snapshot.state).toBe(state);
+      const repeat = reduceRegistry({
+        event: { ...turn({ text: "one", turnId: "t9" }), clientTurnId: "key-t1" },
+        registry: over,
+      });
+      const conflict = reduceRegistry({
+        event: { ...turn({ text: "other", turnId: "t9" }), clientTurnId: "key-t1" },
+        registry: over,
+      });
+      const fresh = reduceRegistry({ event: turn({ text: "two", turnId: "t2" }), registry: over });
+      expect([repeat.accepted, repeat.refusal]).toEqual([{ disposition: "already-accepted", turnId: "t1" }, undefined]);
+      expect([conflict.accepted, conflict.refusal!.code]).toEqual([undefined, "CLIENT_TURN_CONFLICT"]);
+      expect([fresh.accepted, fresh.refusal!.code]).toEqual([undefined, "SESSION_NOT_FOUND"]);
+      expect([repeat, conflict, fresh].map((step) => [step.sends, step.registry === over])).toEqual([
+        [[], true],
+        [[], true],
+        [[], true],
+      ]);
+    },
+  );
 
   it("stops the running turn, finds an ended one already ended, and refuses a queued or unknown one", () => {
     const running = apply({

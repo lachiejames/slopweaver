@@ -137,6 +137,52 @@ function conversationEntry({
   return { conversation: entry.conversation, entry };
 }
 
+/** The refusal of a caller key already used for other text. */
+function conflictRefusal({
+  clientTurnId,
+  sessionId,
+}: {
+  clientTurnId: string;
+  sessionId: string;
+}): NonNullable<RegistryStep["refusal"]> {
+  return {
+    code: "CLIENT_TURN_CONFLICT",
+    message: `turn key ${clientTurnId} was already used for other text in app session ${sessionId}`,
+  };
+}
+
+/**
+ * A turn into a session that has ended but still holds its conversation: a key it remembers is answered as it would
+ * be live, so a caller whose answer was lost learns its turn was taken, and any other key is refused with nothing
+ * recorded. `undefined` for a session that is live, gone, or holds no conversation.
+ */
+function endedTurnAnswer({
+  registry,
+  event,
+}: {
+  registry: SessionRegistry;
+  event: Extract<RegistryEvent, { kind: "conversation-turn" }>;
+}): RegistryStep | undefined {
+  const { sessionId, clientTurnId, text, turnId } = event;
+  const entry = registry.get(sessionId);
+  if (entry?.conversation === undefined || !ENDED.has(entry.snapshot.state)) {
+    return undefined;
+  }
+  const textDigest = conversationTextDigest({ text });
+  const acceptance = acceptConversationTurn({ clientTurnId, conversation: entry.conversation, textDigest, turnId });
+  if (acceptance.kind === "repeat") {
+    return { accepted: { disposition: "already-accepted", turnId: acceptance.turnId }, registry, sends: [] };
+  }
+  if (acceptance.kind === "conflict") {
+    return { refusal: conflictRefusal({ clientTurnId, sessionId }), registry, sends: [] };
+  }
+  return {
+    refusal: { code: "SESSION_NOT_FOUND", message: `no live app session ${sessionId}` },
+    registry,
+    sends: [],
+  };
+}
+
 /** A new turn the conversation accepted: sent now to an idle session, otherwise held as a `later` message is. */
 function deliveredTurn({
   registry,
@@ -164,8 +210,9 @@ function deliveredTurn({
 }
 
 /**
- * An owner turn into a Messenger card. Its caller key is checked first, so a repeat is answered with the turn already
- * accepted and sent nothing; a new turn goes now to an idle session and otherwise waits as a `later` message does.
+ * An owner turn into a Messenger card. Its caller key is checked first, even after the card has ended, so a repeat is
+ * answered with the turn already accepted and sent nothing; a new turn goes now to an idle session and otherwise waits
+ * as a `later` message does, and an ended card refuses it.
  *
  * @param event the turn, its id minted by the control plane
  * @returns the registry after it, the prompt to send, and the turn's disposition or the refusal
@@ -178,6 +225,10 @@ export function onConversationTurn({
   event: Extract<RegistryEvent, { kind: "conversation-turn" }>;
 }): RegistryStep {
   const { sessionId, turnId, clientTurnId, text } = event;
+  const ended = endedTurnAnswer({ event, registry });
+  if (ended !== undefined) {
+    return ended;
+  }
   const found = conversationEntry({ registry, sessionId });
   if ("refusal" in found) {
     return { refusal: found.refusal, registry, sends: [] };
@@ -193,14 +244,7 @@ export function onConversationTurn({
       return { accepted: { disposition: "already-accepted", turnId: acceptance.turnId }, registry, sends: [] };
     }
     case "conflict": {
-      return {
-        refusal: {
-          code: "CLIENT_TURN_CONFLICT",
-          message: `turn key ${clientTurnId} was already used for other text in app session ${sessionId}`,
-        },
-        registry,
-        sends: [],
-      };
+      return { refusal: conflictRefusal({ clientTurnId, sessionId }), registry, sends: [] };
     }
     case "full": {
       return {
