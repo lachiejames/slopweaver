@@ -12,7 +12,12 @@ import {
   sentenceParentId,
 } from "../../../../outbound/github/descriptionReviewSentences.js";
 import { descriptionUnitSources } from "../../../../outbound/github/descriptionReviewUnits.js";
-import { type ProofHoverInput, proofHover, REASON_HOVER_PREFIXES } from "../../../../outbound/github/tooltips.js";
+import {
+  type ProofHoverInput,
+  problemHover,
+  proofHover,
+  REASON_HOVER_PREFIXES,
+} from "../../../../outbound/github/tooltips.js";
 
 const IMAGE = {
   file: "images/1.png",
@@ -190,6 +195,21 @@ describe("a derived hover's reason opening", () => {
       ).toStrictEqual([`${reasonId} breaks one-fact, but body:1 does not mark check 5 broken`]);
     },
   );
+});
+
+describe("the seen hover's day opening", () => {
+  it("lists the authored `what` alone, never the renderer's word and typed day, and still audits it whole", () => {
+    const seen = {
+      by: "agent",
+      kind: "seen",
+      on: "2026-12-02",
+      what: "one description failed five review passes",
+    } as const;
+    expect(bodyLineSentences({ line: `<img alt="problem" title="${problemHover({ seen })}" src="x">` })).toStrictEqual([
+      "one description failed five review passes.",
+      "An agent ran it.",
+    ]);
+  });
 });
 
 describe("isSentenceUnitId and sentenceParentId", () => {

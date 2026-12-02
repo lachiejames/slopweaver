@@ -16,8 +16,9 @@ id, a tab, then the text as a JSON string:
 - `image:<k>`, the k-th entry of `description/images.json`;
 - `<unit id>#<n>`, the n-th sentence of a title, body or comment unit, listed directly under it
   (`src/outbound/github/descriptionReviewSentences.ts`). A badge's hover counts as a body line's sentence, less
-  a derived reason opening such as `The problem wasn't captured:`: the renderer wrote it, so the sentence listed is the
-  authored reason alone, still judged in full (`REASON_HOVER_PREFIXES`, `src/outbound/github/tooltips.ts`). A heading or
+  a derived opening such as `The problem wasn't captured:` or the seen hover's `Seen <day>:`: the renderer wrote it, so
+  the sentence listed is the author's words alone, still judged in full (`REASON_HOVER_PREFIXES` and
+  `SEEN_HOVER_OPENING`, `src/outbound/github/tooltips.ts`). A heading or
   code fence has none, and neither does an image.
 
 The three files are built from the same ordered arrays, so an id always names the entry a reviewer opens. The packet

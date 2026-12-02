@@ -82,12 +82,28 @@ export function problemHover({ seen }: { seen: ProblemSeen }): string {
   if (seen.kind === "not-seen") {
     return sentence({ text: seen.why });
   }
-  return `Seen ${longDay({ day: seen.on })}: ${sentence({ text: seen.what })} ${SEEN_BY[seen.by]}`;
+  return `${SEEN_WORD}${longDay({ day: seen.on })}${SEEN_SEPARATOR}${sentence({ text: seen.what })} ${SEEN_BY[seen.by]}`;
 }
 
+/** The word a seen problem's hover opens on, before its typed day. */
+const SEEN_WORD = "Seen ";
+
+/** What joins the typed day to the authored `what` in one sentence. */
+const SEEN_SEPARATOR = ": ";
+
+/**
+ * The seen hover's opening: the renderer's word and the typed day as {@link longDay} writes it (captured), joined to the
+ * authored `what` in one sentence. A description review's sentence split strips it, as it strips
+ * {@link REASON_HOVER_PREFIXES}, so the sentence it audits is the author's words alone
+ * (`./descriptionReviewSentences.ts`).
+ */
+export const SEEN_HOVER_OPENING = new RegExp(`^${SEEN_WORD}(\\d{1,2} [A-Z][a-z]{2} \\d{4})${SEEN_SEPARATOR}`, "u");
+
 /** The inverse of {@link problemHover}'s seen template. */
-const SEEN_HOVER =
-  /^Seen (\d{1,2} [A-Z][a-z]{2} \d{4}): (.+)\. (An agent ran it\.|The owner ran it\.|Who ran it isn't recorded\.)$/u;
+const SEEN_HOVER = new RegExp(
+  `${SEEN_HOVER_OPENING.source}(.+)\\. (An agent ran it\\.|The owner ran it\\.|Who ran it isn't recorded\\.)$`,
+  "u",
+);
 
 /**
  * Recover the seen state from a seen problem's hover.
@@ -277,11 +293,7 @@ const NOT_RUN_PREFIX = "Not run for real yet: ";
  * the author wrote only what follows, so a description review's sentence split leaves them out of the sentence it
  * audits (`./descriptionReviewSentences.ts`).
  */
-export const REASON_HOVER_PREFIXES: readonly string[] = [
-  PROBLEM_NOT_CAPTURED_PREFIX,
-  SOLUTION_NOT_SHOWN_PREFIX,
-  NOT_RUN_PREFIX,
-];
+export const REASON_HOVER_PREFIXES = [PROBLEM_NOT_CAPTURED_PREFIX, SOLUTION_NOT_SHOWN_PREFIX, NOT_RUN_PREFIX];
 
 /**
  * The proof hover: what kind of proof there is and who ran it, never a grade.
