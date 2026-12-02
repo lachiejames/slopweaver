@@ -164,6 +164,43 @@ describe("parseReviewEvidenceLedger, per-check", () => {
   });
 });
 
+// The six-check shape is the per-check one over a property whose rules check split in two: exactly six statuses in
+// order, and neither it nor the five-check shape admits the other's line.
+describe("parseReviewEvidenceLedger, six checks", () => {
+  const V3 = "six-check-v3";
+  const clean =
+    "title:1 1:ok 2:ok 3:ok 4:ok 5:ok 6:ok\nbody:1 1:ok 2:ok 3:ok 4:ok 5:ok 6:ok\nbody:3 1:ok 2:ok 3:ok 4:ok 5:ok 6:ok";
+
+  it("reads a line breaking check 6 alone, with its reason", () => {
+    const evidence = clean.replace(
+      "body:1 1:ok 2:ok 3:ok 4:ok 5:ok 6:ok",
+      "body:1 1:ok 2:ok 3:ok 4:ok 5:ok 6:broken -- sits above the badges",
+    );
+    const ledger = unwrap(parseReviewEvidenceLedger({ evidence, lineShape: V3, units: UNITS, verdict: "BROKEN" }));
+    expect([ledger.brokenCount, ledger.lines[1]]).toStrictEqual([
+      1,
+      {
+        checks: ["ok", "ok", "ok", "ok", "ok", "broken"],
+        kind: "checked",
+        unitId: "body:1",
+        why: "sits above the badges",
+      },
+    ]);
+  });
+
+  it("refuses a five-check line, and the five-check shape refuses a six-check one", () => {
+    const five = "title:1 1:ok 2:ok 3:ok 4:ok 5:ok\nbody:1 1:ok 2:ok 3:ok 4:ok 5:ok\nbody:3 1:ok 2:ok 3:ok 4:ok 5:ok";
+    const grammar =
+      '"<unit id> 1:ok 2:ok 3:ok 4:ok 5:ok 6:ok", with any check broken as "<n>:broken" and the line ending " -- <why>"';
+    expect(
+      unwrapErr(parseReviewEvidenceLedger({ evidence: five, lineShape: V3, units: UNITS, verdict: "CLEAN" }))[0],
+    ).toBe(`ledger line 1 is not ${grammar}: "title:1 1:ok 2:ok 3:ok 4:ok 5:ok"`);
+    expect(
+      unwrapErr(parseReviewEvidenceLedger({ evidence: clean, lineShape: V2, units: UNITS, verdict: "CLEAN" })),
+    ).toHaveLength(4);
+  });
+});
+
 describe("ledgerGrammarOf", () => {
   it("spells the one-verdict grammar exactly as the refusals quoted it before the per-check shape existed", () => {
     expect(ledgerGrammarOf({ lineShape: V1 })).toBe('"<unit id> ok" or "<unit id> broken <check 1-5> <why>"');

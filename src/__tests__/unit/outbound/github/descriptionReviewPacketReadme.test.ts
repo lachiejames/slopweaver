@@ -1,6 +1,6 @@
 /**
- * The packet README a description reviewer reads: the base README, then the section naming which tree `rules/` came
- * from, then the closed section when `github attach upload` is not permitted, so the reviewer never asks the author
+ * The packet README a description reviewer reads: the base README, the rulings check 6 holds, the section naming the
+ * pull request's own repository, the section naming which tree `rules/` came from, then the closed section when `github attach upload` is not permitted, so the reviewer never asks the author
  * for a picture that cannot be supplied.
  */
 import { describe, expect, it } from "vitest";
@@ -9,9 +9,10 @@ import {
   ATTACH_UPLOAD_CLOSED_SECTION,
   DESCRIPTION_REVIEW_PACKET_README,
   descriptionReviewPacketReadme,
+  placementRulingsSection,
   pullRequestRepositorySection,
   rulesProvenanceSection,
-} from "../../../../outbound/github/descriptionReviewTypes.js";
+} from "../../../../outbound/github/descriptionReviewPacketReadme.js";
 
 const REPOSITORY = "acme/widgets";
 const INSTALLED = { kind: "installed" } as const;
@@ -19,12 +20,13 @@ const HEAD_SHA = "0123456789abcdef0123456789abcdef01234567";
 const HEAD = { headRef: "feature/rule`edit", headSha: HEAD_SHA, kind: "head" } as const;
 
 describe("descriptionReviewPacketReadme", () => {
-  it("is the base README, the repository section, then the provenance section when attach upload is permitted", () => {
+  it("is the base README, the check-6 rulings, the repository section, then the provenance section when attach upload is permitted", () => {
     expect(
       descriptionReviewPacketReadme({ attachUploadPermitted: true, repository: REPOSITORY, rulesOrigin: INSTALLED }),
     ).toBe(
       [
         DESCRIPTION_REVIEW_PACKET_README,
+        ...placementRulingsSection(),
         ...pullRequestRepositorySection({ repository: REPOSITORY }),
         ...rulesProvenanceSection({ rulesOrigin: INSTALLED }),
       ].join("\n"),
@@ -39,6 +41,7 @@ describe("descriptionReviewPacketReadme", () => {
     });
     const opening = [
       DESCRIPTION_REVIEW_PACKET_README,
+      ...placementRulingsSection(),
       ...pullRequestRepositorySection({ repository: REPOSITORY }),
       ...rulesProvenanceSection({ rulesOrigin: HEAD }),
     ].join("\n");

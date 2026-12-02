@@ -1,16 +1,28 @@
 /*
  * What the description review's property and packet README ask of a reviewer: every violation, then the evidence
- * ledger in the shape the packet's schema binds, and the rule files the five questions are judged against.
+ * ledger in the shape the packet's schema binds, the rule files the questions are judged against, and the rulings
+ * check 6 holds.
  */
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import {
-  DESCRIPTION_REVIEW_EVERY_VIOLATION,
   DESCRIPTION_REVIEW_PACKET_README,
+  PLACEMENT_RULINGS,
+  placementRulingsSection,
+} from "../../../../outbound/github/descriptionReviewPacketReadme.js";
+import {
+  DESCRIPTION_REVIEW_EVERY_VIOLATION,
   DESCRIPTION_REVIEW_PROPERTY,
   DESCRIPTION_RULE_FILES,
   OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
   PER_CHECK_LEDGER_RULE,
+  SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
+  SIX_CHECK_EVERY_VIOLATION,
+  SIX_CHECK_LEDGER_RULE,
+  SIX_CHECK_UNIT_LOCAL_CHECKS,
   UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY,
   UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,
   UNIT_VERDICT_LEDGER_RULE,
@@ -51,12 +63,84 @@ describe("what a BROKEN description review owes", () => {
     );
   });
 
-  it("sits in the packet README after the five questions, not in place of them", () => {
-    const fifth = DESCRIPTION_REVIEW_PACKET_README.indexOf("5. Does it break a written ruling in `rules/`?");
-    const owed = DESCRIPTION_REVIEW_PACKET_README.indexOf(`${DESCRIPTION_REVIEW_EVERY_VIOLATION}.`);
-    expect(fifth).toBeGreaterThan(0);
-    expect(owed).toBeGreaterThan(fifth);
-    expect(DESCRIPTION_REVIEW_PACKET_README).toContain("A single failure is BROKEN");
+  it("keeps every property an earlier packet schema binds byte for byte, so a packet already prepared still records", () => {
+    const digest = ({ text }: { text: string }): string => createHash("sha256").update(text).digest("hex");
+    expect({
+      ownRepository: digest({ text: OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY }),
+      perCheck: digest({ text: DESCRIPTION_REVIEW_PROPERTY }),
+      unitFree: digest({ text: UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY }),
+      unitVerdict: digest({ text: UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY }),
+    }).toStrictEqual({
+      ownRepository: "ede0242468627c3afffcd17d4248ab17339035bcd8e97693b48595e540e0b321",
+      perCheck: "eb7f03f7202348c83dab7931d4ee4e707229d78e4df63fe1eba85da069f2307c",
+      unitFree: "47fa7240cdc985d546710756d81f97d671aaf563965fcbf180b50de4449a97e0",
+      unitVerdict: "81cbedc68e8c94d0f4572a7140dcc523af2242fa0d3bd40fe4fe9cf26fbdde44",
+    });
+  });
+
+  it("sits in the packet README after the six questions, not in place of them", () => {
+    const sixth = DESCRIPTION_REVIEW_PACKET_README.indexOf(
+      "6. Does a unit break a ruling about its place in the description or its relation to another unit?",
+    );
+    const owed = DESCRIPTION_REVIEW_PACKET_README.indexOf(`${SIX_CHECK_EVERY_VIOLATION}.`);
+    expect(sixth).toBeGreaterThan(0);
+    expect(owed).toBeGreaterThan(sixth);
+    expect(DESCRIPTION_REVIEW_PACKET_README).toContain("Answer all six over the whole description");
+    expect(DESCRIPTION_REVIEW_PACKET_README).toContain("5. Do a unit's own words break a written ruling in `rules/`?");
+    expect(DESCRIPTION_REVIEW_PACKET_README).toContain(`${SIX_CHECK_LEDGER_RULE}.`);
+  });
+});
+
+describe("the six-check property a schema-8 packet binds", () => {
+  it("is schema 7's property with the rules check split in two and six checks counted, then the six-check ledger", () => {
+    const one = "and no ruling in rules/ is broken";
+    const two =
+      "no ruling in rules/ is broken by a unit's own words; and no ruling in rules/ about a unit's place in the " +
+      "description or its relation to another unit is broken, README.md listing word for word which rulings those are";
+    const schema7Questions = OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY.slice(0, -`. ${PER_CHECK_LEDGER_RULE}`.length);
+    expect([
+      schema7Questions.split(one).length,
+      schema7Questions.split("all five checks").length,
+      SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY.includes("five"),
+    ]).toEqual([2, 3, false]);
+    expect(SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY).toBe(
+      `${schema7Questions.replaceAll("all five checks", "all six checks").replace(one, two)}. ${SIX_CHECK_LEDGER_RULE}`,
+    );
+  });
+
+  it("asks for six statuses in order, and files a ruling by lookup", () => {
+    expect([
+      SIX_CHECK_LEDGER_RULE.includes("`<unit id> 1:ok 2:ok 3:ok 4:ok 5:ok 6:ok`"),
+      SIX_CHECK_LEDGER_RULE.includes(
+        "A ruling README.md lists for check 6 is broken under 6 and every other ruling in rules/ under 5",
+      ),
+      SIX_CHECK_EVERY_VIOLATION.includes("all six checks"),
+    ]).toEqual([true, true, true]);
+  });
+
+  it("carries only checks 2, 3 and 5 past a changed unit", () => {
+    expect(SIX_CHECK_UNIT_LOCAL_CHECKS).toEqual([2, 3, 5]);
+  });
+});
+
+describe("the rulings check 6 holds", () => {
+  it("quotes each one word for word from a rule file the packet carries", () => {
+    const flat = ({ path }: { path: string }): string =>
+      readFileSync(new URL(`../../../../../${path}`, import.meta.url), "utf8")
+        .replace(/\*\*/gu, "")
+        .replace(/\s+/gu, " ");
+    expect(PLACEMENT_RULINGS.length).toBeGreaterThan(0);
+    expect(PLACEMENT_RULINGS.filter((ruling) => !DESCRIPTION_RULE_FILES.includes(ruling.file))).toEqual([]);
+    expect(PLACEMENT_RULINGS.filter((ruling) => !flat({ path: ruling.file }).includes(ruling.words))).toEqual([]);
+  });
+
+  it("lists each quote under its rule file's name in the README section, and names check 5 as the rest", () => {
+    const section = placementRulingsSection();
+    expect(section.slice(0, 2)).toEqual(["## Which rulings are check 6", ""]);
+    expect(section.filter((line) => line.startsWith('  - "')).length).toBe(PLACEMENT_RULINGS.length);
+    expect(section).toContain("- `composing-a-body.md`");
+    expect(section).toContain('  - "Never make the owner do arithmetic"');
+    expect(section.join(" ")).toContain("A unit that breaks any other ruling in `rules/` breaks check 5");
   });
 
   it("carries the badge rule file, so a derived phrase is read by its meaning and its field is still judged", () => {

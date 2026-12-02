@@ -41,11 +41,13 @@ import {
 } from "./descriptionReviewCommentText.js";
 import { type DescriptionReviewError, DescriptionReviewErrors } from "./descriptionReviewErrors.js";
 import { historicalReviewThreadIds } from "./descriptionReviewHistory.js";
+import { descriptionReviewPacketReadme } from "./descriptionReviewPacketReadme.js";
 import {
   PACKET_BODY_PATH,
   PACKET_COMMENTS_PATH,
   PACKET_DELTA_PATH,
   PACKET_EXISTING_COMMENTS_PATH,
+  PACKET_README_PATH,
   PACKET_REPO_DIRNAME,
   PACKET_TITLE_PATH,
   PACKET_UNITS_PATH,
@@ -58,7 +60,6 @@ import {
   type DescriptionReviewManifest,
   type DescriptionReviewPreparation,
   type DescriptionRulesOrigin,
-  descriptionReviewPacketReadme,
   type ExistingPullRequestComment,
 } from "./descriptionReviewTypes.js";
 import {
@@ -186,7 +187,7 @@ function headTextFiles({ contents }: { contents: PacketContents }): readonly Pac
   });
   const units = descriptionReviewUnits({ body: contents.body, sources, title: contents.title });
   return [
-    { contents: readme, path: "README.md" },
+    { contents: readme, path: PACKET_README_PATH },
     ...contents.rules.map((rule, index) => ({
       contents: rule.contents,
       path: `rules/${numberedName({ index, name: rule.path })}`,
@@ -325,7 +326,7 @@ export function prepareDescriptionPacket({
       manifestSha256: manifestSha256Of({ manifest: contents.manifest }),
       preparationId,
       preparedBy,
-      schemaVersion: 7,
+      schemaVersion: 8,
     };
     writePreparationRecord({ directory, preparation });
     return ok({ diffBytes, preparation, repoRoot: realpathSync(repo) });

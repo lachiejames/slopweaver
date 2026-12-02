@@ -1,0 +1,517 @@
+/*
+ * The per-unit carry: a check a fresh description review broke on a unit carries forward as ok when the newest
+ * earlier review over the same evidence held it on byte-identical text. Synthetic values only.
+ */
+import { describe, expect, it } from "vitest";
+
+import { unwrap, unwrapErr } from "#lib/result.js";
+
+import { parseReviewEvidenceLedger } from "../../../../codex/reviewEvidenceLedger.js";
+import { changeDigestOf } from "../../../../outbound/github/descriptionChangeDigest.js";
+import {
+  buildDescriptionManifest,
+  descriptionReceiptOf,
+  manifestSha256Of,
+} from "../../../../outbound/github/descriptionReview.js";
+import { isDescriptionReviewReceipt } from "../../../../outbound/github/descriptionReviewShapes.js";
+import type {
+  DescriptionReviewManifest,
+  ReviewedDescriptionUnit,
+  SelfContainedReceipt,
+} from "../../../../outbound/github/descriptionReviewTypes.js";
+import {
+  decideUnitCarry,
+  type FreshReviewedUnit,
+  freshUnitsOf,
+  newestUnitCarrySource,
+  sameUnitCarryEvidence,
+  type UnitCarryContext,
+  type UnitLedgerSource,
+  unitCarryNoticeLines,
+  unitLedgerReceiptOf,
+  unitLedgerSourcesOf,
+} from "../../../../outbound/github/descriptionReviewUnitCarry.js";
+
+/** Checks 2, 3 and 5 read the unit alone; 1, 4 and 6 do not. */
+const UNIT_LOCAL = [2, 3, 5];
+
+const OK6 = ["ok", "ok", "ok", "ok", "ok", "ok"] as const;
+
+/** A manifest over `body`, every evidence field fixed unless overridden. */
+function manifestOf({
+  body = "A body.",
+  title = "fix: a title",
+  changeDigest = "c".repeat(64),
+  rulesSha256 = "r".repeat(64),
+  repository = "acme/widgets",
+}: {
+  body?: string;
+  title?: string;
+  changeDigest?: string;
+  rulesSha256?: string;
+  repository?: string;
+} = {}): DescriptionReviewManifest {
+  return buildDescriptionManifest({
+    baseBranch: "main",
+    body,
+    changeDigest,
+    comments: [],
+    existingComments: [],
+    images: [],
+    repository,
+    rulesSha256,
+    title,
+  });
+}
+
+const CONTEXT: UnitCarryContext = {
+  manifest: manifestOf({ body: "fresh body" }),
+  packetReadmeSha256: "a".repeat(64),
+  preparationSchemaVersion: 8,
+};
+
+/** A fresh unit, all ok unless `broken` names 1-based checks, with a reason exactly when one is broken. */
+function fresh({ id, text, broken = [] }: { id: string; text: string; broken?: readonly number[] }): FreshReviewedUnit {
+  const checks = OK6.map((status, index) => (broken.includes(index + 1) ? "broken" : status));
+  return { checks, id, text, why: broken.length === 0 ? null : `reason for ${id}` };
+}
+
+/** A stored unit, all ok unless `broken` names 1-based checks. */
+function stored({
+  id,
+  text,
+  broken = [],
+}: {
+  id: string;
+  text: string;
+  broken?: readonly number[];
+}): ReviewedDescriptionUnit {
+  return { checks: OK6.map((status, index) => (broken.includes(index + 1) ? "broken" : status)), id, text };
+}
+
+/** A source over the same evidence as {@link CONTEXT} unless overridden. */
+function source({
+  receiptId = "R_1",
+  recordedAtIso = "2026-11-30T01:00:00Z",
+  units,
+  manifest = manifestOf({ body: "older body" }),
+  preparationSchemaVersion = 8,
+  packetReadmeSha256 = "a".repeat(64),
+}: {
+  receiptId?: string;
+  recordedAtIso?: string;
+  units: readonly ReviewedDescriptionUnit[];
+  manifest?: DescriptionReviewManifest;
+  preparationSchemaVersion?: number;
+  packetReadmeSha256?: string;
+}): UnitLedgerSource {
+  return {
+    manifest,
+    packetReadmeSha256,
+    preparationSchemaVersion,
+    receiptId,
+    recordedAtIso,
+    reviewedUnitLedger: units,
+  };
+}
+
+describe("sameUnitCarryEvidence", () => {
+  it("ignores the title and body digests", () => {
+    expect(
+      sameUnitCarryEvidence({
+        reviewed: manifestOf({ body: "one", title: "fix: one" }),
+        want: manifestOf({ body: "two", title: "fix: two" }),
+      }),
+    ).toBe(true);
+  });
+
+  it("binds the change digest, the rules and the repository", () => {
+    const want = manifestOf();
+    expect(sameUnitCarryEvidence({ reviewed: manifestOf({ changeDigest: "d".repeat(64) }), want })).toBe(false);
+    expect(sameUnitCarryEvidence({ reviewed: manifestOf({ rulesSha256: "s".repeat(64) }), want })).toBe(false);
+    expect(sameUnitCarryEvidence({ reviewed: manifestOf({ repository: "acme/gadgets" }), want })).toBe(false);
+  });
+});
+
+describe("newestUnitCarrySource", () => {
+  const units = [stored({ id: "body:1", text: "Line." })];
+
+  it("never takes a source on another packet schema or README", () => {
+    const sources = [
+      source({ preparationSchemaVersion: 7, receiptId: "R_schema", units }),
+      source({ packetReadmeSha256: "b".repeat(64), receiptId: "R_readme", units }),
+    ];
+    expect(newestUnitCarrySource({ context: CONTEXT, sources })).toBe(undefined);
+  });
+
+  it("takes the newest eligible source, then the higher receipt id on a tie", () => {
+    const sources = [
+      source({ receiptId: "R_old", recordedAtIso: "2026-11-30T01:00:00Z", units }),
+      source({ receiptId: "R_a", recordedAtIso: "2026-11-30T02:00:00Z", units }),
+      source({ receiptId: "R_b", recordedAtIso: "2026-11-30T02:00:00Z", units }),
+    ];
+    expect(newestUnitCarrySource({ context: CONTEXT, sources })!.receiptId).toBe("R_b");
+  });
+});
+
+describe("decideUnitCarry", () => {
+  it("leaves the fresh ledger alone when no source is eligible", () => {
+    const freshUnits = [fresh({ broken: [5], id: "body:1", text: "Line." })];
+    const decision = decideUnitCarry({ context: CONTEXT, freshUnits, sources: [], unitLocalChecks: UNIT_LOCAL });
+    expect(decision).toEqual({
+      carried: [],
+      sourceReceiptId: null,
+      units: [{ checks: ["ok", "ok", "ok", "ok", "broken", "ok"], id: "body:1", text: "Line." }],
+      verdict: "BROKEN",
+    });
+  });
+
+  it("carries a unit-local check on unchanged text past a changed line, and the verdict turns CLEAN", () => {
+    const sources = [
+      source({
+        units: [stored({ broken: [5], id: "body:1", text: "Old sentence." }), stored({ id: "body:3", text: "Kept." })],
+      }),
+    ];
+    const freshUnits = [
+      fresh({ id: "body:1", text: "New sentence." }),
+      fresh({ broken: [5], id: "body:3", text: "Kept." }),
+    ];
+    const decision = decideUnitCarry({ context: CONTEXT, freshUnits, sources, unitLocalChecks: UNIT_LOCAL });
+    expect(decision.verdict).toBe("CLEAN");
+    expect(decision.carried).toEqual([
+      {
+        carriedChecks: [5],
+        freshChecks: ["ok", "ok", "ok", "ok", "broken", "ok"],
+        freshReason: "reason for body:3",
+        fromReceiptId: "R_1",
+        unitId: "body:3",
+      },
+    ]);
+  });
+
+  it("never carries checks 1, 4 or 6 when another unit changed, and carries 2, 3 and 5 beside them", () => {
+    const sources = [
+      source({ units: [stored({ id: "body:1", text: "Old sentence." }), stored({ id: "body:3", text: "Kept." })] }),
+    ];
+    const freshUnits = [
+      fresh({ id: "body:1", text: "New sentence." }),
+      fresh({ broken: [1, 2, 3, 4, 5, 6], id: "body:3", text: "Kept." }),
+    ];
+    const decision = decideUnitCarry({ context: CONTEXT, freshUnits, sources, unitLocalChecks: UNIT_LOCAL });
+    expect(decision.units[1]!.checks).toEqual(["broken", "ok", "ok", "broken", "ok", "broken"]);
+    expect(decision.carried[0]!.carriedChecks).toEqual([2, 3, 5]);
+    expect(decision.verdict).toBe("BROKEN");
+  });
+
+  it("carries every check when no unit changed", () => {
+    const units = [stored({ id: "title:1", text: "fix: a title" }), stored({ id: "body:1", text: "Kept." })];
+    const freshUnits = [
+      fresh({ id: "title:1", text: "fix: a title" }),
+      fresh({ broken: [1, 4, 6], id: "body:1", text: "Kept." }),
+    ];
+    const decision = decideUnitCarry({
+      context: CONTEXT,
+      freshUnits,
+      sources: [source({ units })],
+      unitLocalChecks: UNIT_LOCAL,
+    });
+    expect(decision.carried[0]!.carriedChecks).toEqual([1, 4, 6]);
+    expect(decision.verdict).toBe("CLEAN");
+  });
+
+  it("matches a body line by its text when an edit above moved its line number", () => {
+    const sources = [source({ units: [stored({ id: "body:3", text: "Kept." })] })];
+    const freshUnits = [fresh({ id: "body:1", text: "Added." }), fresh({ broken: [5], id: "body:5", text: "Kept." })];
+    const decision = decideUnitCarry({ context: CONTEXT, freshUnits, sources, unitLocalChecks: UNIT_LOCAL });
+    expect(decision.carried.map((one) => one.unitId)).toEqual(["body:5"]);
+  });
+
+  it("never carries changed text under the same id, or the same text under another kind", () => {
+    const sources = [
+      source({ units: [stored({ id: "body:1", text: "Was." }), stored({ id: "title:1", text: "Same." })] }),
+    ];
+    const freshUnits = [
+      fresh({ broken: [5], id: "body:1", text: "Is." }),
+      fresh({ broken: [5], id: "body:2", text: "Same." }),
+    ];
+    const decision = decideUnitCarry({ context: CONTEXT, freshUnits, sources, unitLocalChecks: UNIT_LOCAL });
+    expect(decision.carried).toEqual([]);
+    expect(decision.verdict).toBe("BROKEN");
+  });
+
+  it("never carries a unit the source itself held broken on any check", () => {
+    const sources = [source({ units: [stored({ broken: [3], id: "body:1", text: "Kept." })] })];
+    const freshUnits = [fresh({ broken: [5], id: "body:1", text: "Kept." }), fresh({ id: "body:2", text: "New." })];
+    const decision = decideUnitCarry({ context: CONTEXT, freshUnits, sources, unitLocalChecks: UNIT_LOCAL });
+    expect(decision.carried).toEqual([]);
+  });
+
+  it("never lets a passing duplicate stand in for a failing one", () => {
+    const mixed = [stored({ id: "body:1", text: "Same." }), stored({ broken: [5], id: "body:2", text: "Same." })];
+    const passing = [stored({ id: "body:1", text: "Same." }), stored({ id: "body:2", text: "Same." })];
+    const freshUnits = [fresh({ broken: [5], id: "body:1", text: "Same." }), fresh({ id: "body:3", text: "New." })];
+    const context = CONTEXT;
+    expect(
+      decideUnitCarry({ context, freshUnits, sources: [source({ units: mixed })], unitLocalChecks: UNIT_LOCAL })
+        .carried,
+    ).toEqual([]);
+    expect(
+      decideUnitCarry({ context, freshUnits, sources: [source({ units: passing })], unitLocalChecks: UNIT_LOCAL })
+        .carried.length,
+    ).toBe(1);
+  });
+
+  it("never reaches behind the newest eligible source to an older one that held the unit", () => {
+    const sources = [
+      source({
+        receiptId: "R_old",
+        recordedAtIso: "2026-11-30T01:00:00Z",
+        units: [stored({ id: "body:1", text: "Kept." })],
+      }),
+      source({
+        receiptId: "R_new",
+        recordedAtIso: "2026-11-30T02:00:00Z",
+        units: [stored({ broken: [5], id: "body:1", text: "Kept." })],
+      }),
+    ];
+    const freshUnits = [fresh({ broken: [5], id: "body:1", text: "Kept." }), fresh({ id: "body:2", text: "New." })];
+    const decision = decideUnitCarry({ context: CONTEXT, freshUnits, sources, unitLocalChecks: UNIT_LOCAL });
+    expect(decision.sourceReceiptId).toBe("R_new");
+    expect(decision.carried).toEqual([]);
+  });
+
+  it("never carries a text a later review over other evidence in the same repository failed", () => {
+    const older = source({ receiptId: "R_old", units: [stored({ id: "body:1", text: "Kept." })] });
+    const later = ({ broken, repository }: { broken: number[]; repository: string }): UnitLedgerSource =>
+      source({
+        manifest: manifestOf({ changeDigest: "d".repeat(64), repository }),
+        receiptId: "R_new",
+        recordedAtIso: "2026-11-30T02:00:00Z",
+        units: [stored({ broken, id: "body:1", text: "Kept." })],
+      });
+    const freshUnits = [fresh({ broken: [5], id: "body:1", text: "Kept." }), fresh({ id: "body:2", text: "New." })];
+    const carriedFrom = (newer: UnitLedgerSource): readonly string[] =>
+      decideUnitCarry({
+        context: CONTEXT,
+        freshUnits,
+        sources: [older, newer],
+        unitLocalChecks: UNIT_LOCAL,
+      }).carried.map((one) => one.fromReceiptId);
+    expect([
+      carriedFrom(later({ broken: [3], repository: "acme/widgets" })),
+      carriedFrom(later({ broken: [], repository: "acme/widgets" })),
+      carriedFrom(later({ broken: [3], repository: "acme/gadgets" })),
+    ]).toStrictEqual([[], ["R_old"], ["R_old"]]);
+  });
+
+  it("never carries from a source over other evidence", () => {
+    const sources = [
+      source({
+        manifest: manifestOf({ changeDigest: "d".repeat(64) }),
+        units: [stored({ id: "body:1", text: "Kept." })],
+      }),
+    ];
+    const freshUnits = [fresh({ broken: [5], id: "body:1", text: "Kept." })];
+    const decision = decideUnitCarry({ context: CONTEXT, freshUnits, sources, unitLocalChecks: UNIT_LOCAL });
+    expect(decision.sourceReceiptId).toBe(null);
+    expect(decision.verdict).toBe("BROKEN");
+  });
+
+  it("never carries between ledgers of different lengths", () => {
+    const sources = [source({ units: [{ checks: ["ok", "ok", "ok", "ok", "ok"], id: "body:1", text: "Kept." }] })];
+    const freshUnits = [fresh({ broken: [5], id: "body:1", text: "Kept." })];
+    expect(decideUnitCarry({ context: CONTEXT, freshUnits, sources, unitLocalChecks: UNIT_LOCAL }).carried).toEqual([]);
+  });
+
+  it("fails closed on a broken check with no reason", () => {
+    const sources = [source({ units: [stored({ id: "body:1", text: "Kept." })] })];
+    const freshUnits: FreshReviewedUnit[] = [
+      { checks: ["ok", "ok", "ok", "ok", "broken", "ok"], id: "body:1", text: "Kept.", why: null },
+    ];
+    expect(decideUnitCarry({ context: CONTEXT, freshUnits, sources, unitLocalChecks: UNIT_LOCAL }).carried).toEqual([]);
+  });
+});
+
+describe("freshUnitsOf", () => {
+  it("pairs each packet unit with its per-check line", () => {
+    const units = [
+      { id: "title:1", text: "fix: a title" },
+      { id: "body:1", text: "Line." },
+    ];
+    const ledger = unwrap(
+      parseReviewEvidenceLedger({
+        evidence: "body:1 1:ok 2:ok 3:ok 4:ok 5:broken -- two facts\ntitle:1 1:ok 2:ok 3:ok 4:ok 5:ok",
+        lineShape: "per-check-v2",
+        units,
+        verdict: "BROKEN",
+      }),
+    );
+    expect(unwrap(freshUnitsOf({ ledger, units }))).toEqual([
+      { checks: ["ok", "ok", "ok", "ok", "ok"], id: "title:1", text: "fix: a title", why: null },
+      { checks: ["ok", "ok", "ok", "ok", "broken"], id: "body:1", text: "Line.", why: "two facts" },
+    ]);
+  });
+
+  it("refuses a one-verdict-per-unit ledger", () => {
+    const units = [{ id: "body:1", text: "Line." }];
+    const ledger = unwrap(
+      parseReviewEvidenceLedger({ evidence: "body:1 ok", lineShape: "unit-verdict-v1", units, verdict: "CLEAN" }),
+    );
+    expect(unwrapErr(freshUnitsOf({ ledger, units }))).toEqual(["the ledger gives body:1 no per-check line"]);
+  });
+});
+
+/** The schema-5 receipt a fresh review of a packet over `manifest` alone would have written. */
+function selfContained({
+  manifest,
+  verdict,
+  receiptId = "R_new",
+}: {
+  manifest: DescriptionReviewManifest;
+  verdict: "CLEAN" | "BROKEN";
+  receiptId?: string;
+}): SelfContainedReceipt {
+  const session = { host: "claude-code" as const, id: "a0000006-0000-4000-8000-000000000007" };
+  return descriptionReceiptOf({
+    candidate: {
+      baseSha: "1".repeat(40),
+      completedAtIso: "2026-11-30T02:00:00Z",
+      diffSha256: "d".repeat(64),
+      evidence: "",
+      headSha: "2".repeat(40),
+      id: "pass-new",
+      pass: "r1",
+      property: { id: "p", statement: "s" },
+      repoRoot: "/unused",
+      reviewer: "codex",
+      summary: "a summary",
+      verdict,
+    },
+    preparation: {
+      baseSha: "1".repeat(40),
+      createdAtIso: "2026-11-30T01:59:00Z",
+      headSha: "2".repeat(40),
+      historicalReviewThreadIds: [],
+      manifest,
+      manifestSha256: manifestSha256Of({ manifest }),
+      preparationId: "prep-new",
+      preparedBy: session,
+      schemaVersion: 8,
+    },
+    receiptId,
+    recordedAtIso: "2026-11-30T02:01:00Z",
+    recordedBy: session,
+    reviewedExistingComments: [],
+    reviewedTreeDelta: [],
+  });
+}
+
+describe("unitLedgerReceiptOf and the schema-6 receipt it writes", () => {
+  const manifest = manifestOf({ changeDigest: changeDigestOf({ entries: [] }) });
+  const readme = "b".repeat(64);
+  const sources = [
+    source({
+      manifest: manifestOf({ body: "older body", changeDigest: changeDigestOf({ entries: [] }) }),
+      units: [stored({ id: "body:1", text: "Kept." }), stored({ id: "body:2", text: "Old." })],
+    }),
+  ];
+  const freshUnits = [fresh({ broken: [5], id: "body:1", text: "Kept." }), fresh({ id: "body:2", text: "New." })];
+  const decision = decideUnitCarry({
+    context: { manifest, packetReadmeSha256: "a".repeat(64), preparationSchemaVersion: 8 },
+    freshUnits,
+    sources,
+    unitLocalChecks: UNIT_LOCAL,
+  });
+  const written = unitLedgerReceiptOf({
+    decision,
+    packetReadmeSha256: readme,
+    receipt: selfContained({ manifest, verdict: "BROKEN" }),
+  });
+
+  it("stores the effective ledger and verdict, with the fresh verdict and each override beside them", () => {
+    expect([
+      written.schemaVersion,
+      written.preparationSchemaVersion,
+      written.verdict,
+      written.freshVerdict,
+      written.packetReadmeSha256,
+      written.reviewedUnitLedger,
+      written.carriedUnits.map((one) => `${one.unitId} ${one.carriedChecks.join(",")} ${one.fromReceiptId}`),
+    ]).toStrictEqual([
+      6,
+      8,
+      "CLEAN",
+      "BROKEN",
+      readme,
+      [stored({ id: "body:1", text: "Kept." }), stored({ id: "body:2", text: "New." })],
+      ["body:1 5 R_1"],
+    ]);
+    expect(isDescriptionReviewReceipt(written)).toBe(true);
+  });
+
+  it("refuses a schema-6 receipt whose verdicts, overrides or ledger do not agree", () => {
+    const override = written.carriedUnits[0]!;
+    expect([
+      isDescriptionReviewReceipt({ ...written, verdict: "BROKEN" }),
+      isDescriptionReviewReceipt({ ...written, freshVerdict: "CLEAN" }),
+      isDescriptionReviewReceipt({ ...written, preparationSchemaVersion: 7 }),
+      isDescriptionReviewReceipt({ ...written, packetReadmeSha256: "not a digest" }),
+      isDescriptionReviewReceipt({ ...written, reviewedUnitLedger: [] }),
+      isDescriptionReviewReceipt({ ...written, carriedUnits: [{ ...override, unitId: "body:9" }] }),
+      isDescriptionReviewReceipt({ ...written, carriedUnits: [{ ...override, carriedChecks: [4] }] }),
+      isDescriptionReviewReceipt({ ...written, carriedUnits: [override, override] }),
+      isDescriptionReviewReceipt({ ...written, carriedUnits: [{ ...override, freshReason: "" }] }),
+      isDescriptionReviewReceipt({
+        ...written,
+        reviewedUnitLedger: [...written.reviewedUnitLedger, written.reviewedUnitLedger[0]!],
+      }),
+      // A fresh break on check 2 that no override names, hidden under an ok effective check.
+      isDescriptionReviewReceipt({
+        ...written,
+        carriedUnits: [{ ...override, freshChecks: ["ok", "broken", "ok", "ok", "broken", "ok"] }],
+      }),
+    ]).toStrictEqual([false, false, false, false, false, false, false, false, false, false, false]);
+  });
+
+  it("reads a schema-5 receipt exactly as before, ignoring a stray unit ledger", () => {
+    const earlier = selfContained({ manifest, verdict: "CLEAN" });
+    expect([
+      isDescriptionReviewReceipt(earlier),
+      isDescriptionReviewReceipt({ ...earlier, reviewedUnitLedger: "not a ledger" }),
+    ]).toStrictEqual([true, true]);
+  });
+
+  it("takes a carry source from a schema-6 receipt alone", () => {
+    const earlier = selfContained({ manifest, receiptId: "R_old", verdict: "CLEAN" });
+    expect(unitLedgerSourcesOf({ receipts: [earlier, written] })).toStrictEqual([
+      {
+        manifest,
+        packetReadmeSha256: readme,
+        preparationSchemaVersion: 8,
+        receiptId: "R_new",
+        recordedAtIso: "2026-11-30T02:01:00Z",
+        reviewedUnitLedger: written.reviewedUnitLedger,
+      },
+    ]);
+  });
+});
+
+describe("unitCarryNoticeLines", () => {
+  it("names each carried unit, its checks and its source receipt", () => {
+    expect(
+      unitCarryNoticeLines({
+        carried: [
+          {
+            carriedChecks: [2, 5],
+            freshChecks: ["ok", "broken", "ok", "ok", "broken", "ok"],
+            freshReason: "two facts",
+            fromReceiptId: "R_1",
+            unitId: "body:3",
+          },
+        ],
+      }),
+    ).toEqual([
+      "  carried body:3 check(s) 2, 5 from receipt R_1, which held the same text over the same evidence; the fresh review said: two facts",
+    ]);
+  });
+});

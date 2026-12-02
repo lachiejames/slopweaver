@@ -7,11 +7,14 @@
  * at its first hit. Under a unit ledger the second is visible: a missing, repeated or invented unit makes the answer
  * INCOMPLETE, which is no verdict at all, rather than a BROKEN that cost a further pass to discover the rest.
  *
- * Two line shapes, chosen by the contract and never inferred from the text:
+ * Three line shapes, chosen by the contract and never inferred from the text:
  *
  *     unit-verdict-v1   <unit id> ok
  *                       <unit id> broken <check 1-5> <why>
  *     per-check-v2      <unit id> 1:ok 2:ok 3:ok 4:ok 5:broken -- <why>
+ *     six-check-v3      <unit id> 1:ok 2:ok 3:ok 4:ok 5:broken 6:ok -- <why>
+ *
+ * `six-check-v3` is `per-check-v2` over a property with six checks, held to exactly six in order.
  *
  * `unit-verdict-v1` is one overall verdict per unit. Measured on five fresh passes over one description, every one a
  * complete v1 ledger: three units flipped `ok` to `broken` with byte-identical text between consecutive passes,
@@ -34,7 +37,7 @@ export interface ReviewEvidenceUnit {
 }
 
 /** Which grammar a ledger's lines are held to: one verdict per unit, or one status per check per unit. */
-export type ReviewEvidenceLedgerShape = "unit-verdict-v1" | "per-check-v2";
+export type ReviewEvidenceLedgerShape = "unit-verdict-v1" | "per-check-v2" | "six-check-v3";
 
 /** One check's status on a per-check line. */
 type CheckStatus = "ok" | "broken";
@@ -51,8 +54,8 @@ type ReviewEvidenceLedgerLine =
   | {
       readonly kind: "checked";
       readonly unitId: string;
-      /** Checks 1 to 5, in order. */
-      readonly checks: readonly [CheckStatus, CheckStatus, CheckStatus, CheckStatus, CheckStatus];
+      /** Checks 1 to n, in order: five under `per-check-v2`, six under `six-check-v3`. */
+      readonly checks: readonly CheckStatus[];
       /** Why the unit is broken; null exactly when every check is ok. */
       readonly why: string | null;
     };
@@ -77,15 +80,28 @@ const UNIT_VERDICT_LINE = /^(\S+) (?:(ok)|(broken) (?:check )?([1-5]) (\S.*))$/u
 /** One v2 line: an id, the five checks in order, each `ok` or `broken`, then optionally ` -- ` and a reason. */
 const PER_CHECK_LINE = /^(\S+) 1:(ok|broken) 2:(ok|broken) 3:(ok|broken) 4:(ok|broken) 5:(ok|broken)(?: -- (\S.*))?$/u;
 
+/** One v3 line: an id, the six checks in order, each `ok` or `broken`, then optionally ` -- ` and a reason. */
+const SIX_CHECK_LINE =
+  /^(\S+) 1:(ok|broken) 2:(ok|broken) 3:(ok|broken) 4:(ok|broken) 5:(ok|broken) 6:(ok|broken)(?: -- (\S.*))?$/u;
+
 /**
  * The grammar a shape's lines are held to, as a refusal quotes it.
  *
  * @returns the grammar's one-line spelling
  */
 export function ledgerGrammarOf({ lineShape }: { lineShape: ReviewEvidenceLedgerShape }): string {
-  return lineShape === "unit-verdict-v1"
-    ? '"<unit id> ok" or "<unit id> broken <check 1-5> <why>"'
-    : '"<unit id> 1:ok 2:ok 3:ok 4:ok 5:ok", with any check broken as "<n>:broken" and the line ending " -- <why>"';
+  switch (lineShape) {
+    case "unit-verdict-v1":
+      return '"<unit id> ok" or "<unit id> broken <check 1-5> <why>"';
+    case "per-check-v2":
+      return '"<unit id> 1:ok 2:ok 3:ok 4:ok 5:ok", with any check broken as "<n>:broken" and the line ending " -- <why>"';
+    case "six-check-v3":
+      return '"<unit id> 1:ok 2:ok 3:ok 4:ok 5:ok 6:ok", with any check broken as "<n>:broken" and the line ending " -- <why>"';
+    default: {
+      const unreachable: never = lineShape;
+      return unreachable;
+    }
+  }
 }
 
 /** Whether a v1 line or v2 line carries a broken check. */
@@ -109,31 +125,32 @@ function parseUnitVerdictLine({ line, number }: { line: string; number: number }
   return { check: Number(match[4]), kind: "broken", unitId, why: match[5]! };
 }
 
-/** One v2 line parsed, else the problem naming why it is not a ledger line or why its reason does not fit. */
-function parsePerCheckLine({ line, number }: { line: string; number: number }): ReviewEvidenceLedgerLine | string {
-  const match = PER_CHECK_LINE.exec(line);
+/**
+ * One per-check line parsed under its shape, else the problem naming why it is not a ledger line or why its reason
+ * does not fit.
+ */
+function parseCheckedLine({
+  line,
+  number,
+  lineShape,
+}: {
+  line: string;
+  number: number;
+  lineShape: "per-check-v2" | "six-check-v3";
+}): ReviewEvidenceLedgerLine | string {
+  const count = lineShape === "per-check-v2" ? 5 : 6;
+  const match = (lineShape === "per-check-v2" ? PER_CHECK_LINE : SIX_CHECK_LINE).exec(line);
   const quoted = JSON.stringify(line.slice(0, 120));
+  const notALine = `ledger line ${String(number)} is not ${ledgerGrammarOf({ lineShape })}: ${quoted}`;
   if (match === null) {
-    return `ledger line ${String(number)} is not ${ledgerGrammarOf({ lineShape: "per-check-v2" })}: ${quoted}`;
+    return notALine;
   }
-  const [one, two, three, four, five] = [match[2], match[3], match[4], match[5], match[6]];
-  if (
-    !isCheckStatus(one) ||
-    !isCheckStatus(two) ||
-    !isCheckStatus(three) ||
-    !isCheckStatus(four) ||
-    !isCheckStatus(five)
-  ) {
-    return `ledger line ${String(number)} is not ${ledgerGrammarOf({ lineShape: "per-check-v2" })}: ${quoted}`;
+  const statuses = match.slice(2, 2 + count);
+  const checks = statuses.filter(isCheckStatus);
+  if (checks.length !== count) {
+    return notALine;
   }
-  const checks: readonly [CheckStatus, CheckStatus, CheckStatus, CheckStatus, CheckStatus] = [
-    one,
-    two,
-    three,
-    four,
-    five,
-  ];
-  const why = match[7];
+  const why = match[2 + count];
   const broken = checks.includes("broken");
   if (broken && why === undefined) {
     return `ledger line ${String(number)} marks a check broken but gives no " -- <why>": ${quoted}`;
@@ -199,11 +216,13 @@ export function parseReviewEvidenceLedger({
     problems.push("the contract names no units, so no ledger can account for the review");
     return err(problems);
   }
-  const parseLine = lineShape === "unit-verdict-v1" ? parseUnitVerdictLine : parsePerCheckLine;
   const text = evidence.endsWith("\n") ? evidence.slice(0, -1) : evidence;
   const lines: ReviewEvidenceLedgerLine[] = [];
   text.split("\n").forEach((line, index) => {
-    const parsed = parseLine({ line, number: index + 1 });
+    const parsed =
+      lineShape === "unit-verdict-v1"
+        ? parseUnitVerdictLine({ line, number: index + 1 })
+        : parseCheckedLine({ line, lineShape, number: index + 1 });
     if (typeof parsed === "string") {
       problems.push(parsed);
       return;

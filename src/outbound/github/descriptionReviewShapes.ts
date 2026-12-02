@@ -9,9 +9,12 @@ import type { SupervisorSession } from "../../supervisor/session.js";
 import { changeDigestOf, isTreeDeltaEntry } from "./descriptionChangeDigest.js";
 import { existingCommentsMatching } from "./descriptionReviewCommentShapes.js";
 import type {
+  CarriedDescriptionUnit,
   DescriptionReviewManifest,
   DescriptionReviewReceipt,
+  ReviewedDescriptionUnit,
   StoredDescriptionReviewPreparation,
+  UnitCheckStatus,
 } from "./descriptionReviewTypes.js";
 
 /** Whether a value is a recorded session or the explicit null this domain writes for none. */
@@ -77,16 +80,17 @@ function knownSchema({ record, newest }: { record: Record<string, unknown>; newe
 }
 
 /**
- * Whether a parsed value is a preparation this domain wrote: schema 7 now, schema 6 before its check 3 expected the
- * pull request's own repository, schema 5 before its ledger answered each check, schema 4 before the packet carried a
- * units file, schema 3 before it carried thread history, or schema 2 before the layout moved.
+ * Whether a parsed value is a preparation this domain wrote: schema 8 now, schema 7 before its rules check split in
+ * two, schema 6 before its check 3 expected the pull request's own repository, schema 5 before its ledger answered
+ * each check, schema 4 before the packet carried a units file, schema 3 before it carried thread history, or schema 2
+ * before the layout moved.
  *
- * @returns true for a preparation record of schema 2 to 7
+ * @returns true for a preparation record of schema 2 to 8
  */
 export function isPreparation(value: unknown): value is StoredDescriptionReviewPreparation {
   return (
     isRecord(value) &&
-    knownSchema({ newest: 7, record: value }) &&
+    knownSchema({ newest: 8, record: value }) &&
     historyFieldFits({ carriedFrom: 4, record: value }) &&
     ["preparationId", "createdAtIso", "manifestSha256", "baseSha", "headSha"].every(
       (key) => typeof value[key] === "string",
@@ -117,11 +121,11 @@ function deltaFieldFits({ record }: { record: Record<string, unknown> }): boolea
 }
 
 /**
- * Whether a record's reviewed existing comments match its schema: at schema 5, the comments shape hashing to the
- * manifest's own `existingCommentsSha256`, and absent before it.
+ * Whether a record's reviewed existing comments match its schema: at schema 5 and 6, the comments shape hashing to
+ * the manifest's own `existingCommentsSha256`, and absent before them.
  */
 function commentsFieldFits({ record }: { record: Record<string, unknown> }): boolean {
-  if (record["schemaVersion"] !== 5) {
+  if (record["schemaVersion"] !== 5 && record["schemaVersion"] !== 6) {
     return !("reviewedExistingComments" in record);
   }
   const manifest = record["manifest"];
@@ -136,22 +140,151 @@ function commentsFieldFits({ record }: { record: Record<string, unknown> }): boo
   );
 }
 
+/** How many checks a schema-8 packet's ledger answers per unit. */
+const SIX_CHECKS = 6;
+
+/** Whether a value is one check status, as a unit ledger stores it. */
+function isCheckStatus(value: unknown): value is UnitCheckStatus {
+  return value === "ok" || value === "broken";
+}
+
 /**
- * Whether a parsed value is a receipt shape this domain writes or wrote: schema 5 now, carrying the existing comments
- * its reviewer read; schema 4 before that, carrying the tree delta; schema 3, naming the threads its reviewer was told
- * are history but not the delta; or schema 2, whose reviewer saw every comment as live. A receipt from before
- * comments were bound (schema 1) is not: it never certified the comments, so it is skipped when listed and refused
- * when read.
+ * A guard for a list of exactly {@link count} check statuses. A factory, because a type predicate cannot destructure
+ * its parameter (TS1230) and a positional count beside it could be transposed.
+ */
+function checkListGuard({ count }: { count: number }): (value: unknown) => value is readonly UnitCheckStatus[] {
+  return (value): value is readonly UnitCheckStatus[] =>
+    Array.isArray(value) && value.length === count && value.every((status: unknown) => isCheckStatus(status));
+}
+
+/** A guard for one stored unit: an id, its text, and {@link count} checks. */
+function reviewedUnitGuard({ count }: { count: number }): (value: unknown) => value is ReviewedDescriptionUnit {
+  const isCheckList = checkListGuard({ count });
+  return (value): value is ReviewedDescriptionUnit =>
+    isRecord(value) &&
+    typeof value["id"] === "string" &&
+    value["id"].length > 0 &&
+    typeof value["text"] === "string" &&
+    isCheckList(value["checks"]);
+}
+
+/**
+ * A guard for one stored override against the ledger it sits beside: a unit the ledger names, distinct checks from 1
+ * to {@link count}, each broken in the fresh checks and ok in the effective ones, every other check the same in both,
+ * and a non-empty reason.
+ */
+function carriedUnitGuard({
+  count,
+  ledger,
+}: {
+  count: number;
+  ledger: ReadonlyMap<string, ReviewedDescriptionUnit>;
+}): (value: unknown) => value is CarriedDescriptionUnit {
+  const isCheckList = checkListGuard({ count });
+  return (value): value is CarriedDescriptionUnit => {
+    if (!isRecord(value) || typeof value["unitId"] !== "string") {
+      return false;
+    }
+    const unit = ledger.get(value["unitId"]);
+    const fresh = value["freshChecks"];
+    const carried = value["carriedChecks"];
+    if (unit === undefined || !isCheckList(fresh) || !Array.isArray(carried)) {
+      return false;
+    }
+    return carriedChecksFit({ carried, count, fresh, unit, value });
+  };
+}
+
+/**
+ * Whether an override's reason, source and carried checks fit the unit it names: the second half of
+ * {@link carriedUnitGuard}, once the unit and both check lists are known to be there.
+ */
+function carriedChecksFit({
+  value,
+  unit,
+  fresh,
+  carried,
+  count,
+}: {
+  value: Record<string, unknown>;
+  unit: ReviewedDescriptionUnit;
+  fresh: readonly UnitCheckStatus[];
+  carried: readonly unknown[];
+  count: number;
+}): boolean {
+  return (
+    typeof value["fromReceiptId"] === "string" &&
+    value["fromReceiptId"].length > 0 &&
+    typeof value["freshReason"] === "string" &&
+    value["freshReason"].length > 0 &&
+    carried.length > 0 &&
+    new Set(carried).size === carried.length &&
+    carried.every(
+      (check: unknown) => typeof check === "number" && Number.isInteger(check) && check >= 1 && check <= count,
+    ) &&
+    // Every position is accounted for: a carried check went from broken to ok, and every other check is the fresh
+    // status unchanged, so a fresh break no override names can never read ok in the effective ledger.
+    fresh.every((status, index) =>
+      carried.includes(index + 1) ? status === "broken" && unit.checks[index] === "ok" : unit.checks[index] === status,
+    )
+  );
+}
+
+/**
+ * Whether a schema-6 receipt's unit ledger fits: the schema-8 packet it answered, a README digest, six checks for
+ * every distinct unit, overrides that each name a unit and a broken-to-ok check, an effective verdict BROKEN exactly
+ * when a stored check is broken, and a fresh verdict BROKEN exactly when that or an override is. An earlier receipt is
+ * read exactly as before schema 6 existed, never looking at these fields.
+ */
+function unitLedgerFieldsFit({ record }: { record: Record<string, unknown> }): boolean {
+  if (record["schemaVersion"] !== 6) {
+    return true;
+  }
+  const units: unknown = record["reviewedUnitLedger"];
+  const carried: unknown = record["carriedUnits"];
+  const readme = record["packetReadmeSha256"];
+  if (
+    record["preparationSchemaVersion"] !== 8 ||
+    typeof readme !== "string" ||
+    !/^[0-9a-f]{64}$/u.test(readme) ||
+    !Array.isArray(units) ||
+    units.length === 0 ||
+    !units.every(reviewedUnitGuard({ count: SIX_CHECKS })) ||
+    !Array.isArray(carried)
+  ) {
+    return false;
+  }
+  const ledger = new Map(units.map((unit): [string, ReviewedDescriptionUnit] => [unit.id, unit]));
+  if (ledger.size !== units.length || !carried.every(carriedUnitGuard({ count: SIX_CHECKS, ledger }))) {
+    return false;
+  }
+  const carriedIds = carried.map((one) => one.unitId);
+  const anyBroken = units.some((unit) => unit.checks.includes("broken"));
+  const freshBroken = anyBroken || carried.length > 0;
+  return (
+    new Set(carriedIds).size === carriedIds.length &&
+    record["verdict"] === (anyBroken ? "BROKEN" : "CLEAN") &&
+    record["freshVerdict"] === (freshBroken ? "BROKEN" : "CLEAN")
+  );
+}
+
+/**
+ * Whether a parsed value is a receipt shape this domain writes or wrote: schema 6 over a schema-8 packet, carrying its
+ * effective unit ledger; schema 5 over an earlier packet, carrying the existing comments its reviewer read; schema 4
+ * before that, carrying the tree delta; schema 3, naming the threads its reviewer was told are history but not the
+ * delta; or schema 2, whose reviewer saw every comment as live. A receipt from before comments were bound (schema 1)
+ * is not: it never certified the comments, so it is skipped when listed and refused when read.
  *
- * @returns true for a receipt of schema 2 to 5
+ * @returns true for a receipt of schema 2 to 6
  */
 export function isDescriptionReviewReceipt(value: unknown): value is DescriptionReviewReceipt {
   return (
     isRecord(value) &&
-    knownSchema({ newest: 5, record: value }) &&
+    knownSchema({ newest: 6, record: value }) &&
     historyFieldFits({ carriedFrom: 3, record: value }) &&
     deltaFieldFits({ record: value }) &&
     commentsFieldFits({ record: value }) &&
+    unitLedgerFieldsFit({ record: value }) &&
     ["receiptId", "preparationId", "manifestSha256", "reviewId", "summary", "recordedAtIso"].every(
       (key) => typeof value[key] === "string",
     ) &&

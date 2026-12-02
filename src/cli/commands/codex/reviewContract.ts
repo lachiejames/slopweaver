@@ -20,6 +20,7 @@ import type { ReviewEvidenceContract, ReviewEvidenceLedgerShape } from "../../..
 import {
   DESCRIPTION_REVIEW_PROPERTY,
   OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
+  SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
   UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,
 } from "../../../outbound/github/descriptionReviewTypes.js";
 import { parseDescriptionReviewUnits } from "../../../outbound/github/descriptionReviewUnits.js";
@@ -32,14 +33,21 @@ import type { ReviewContractOptions } from "./reviewContractFlags.js";
 
 /**
  * The line shape a ledger review's property asks for. The schema-5 description property was asked with one verdict
- * per unit, so a review a session runs over a packet prepared then is held to exactly that; every other ledger
- * review, the schema-6 and schema-7 description properties included, answers each check of each unit.
+ * per unit, so a review a session runs over a packet prepared then is held to exactly that; the schema-8 property
+ * asks six checks of each unit; every other ledger review, the schema-6 and schema-7 description properties
+ * included, answers five checks of each unit.
  *
  * @param statement the one property statement the review answers
  * @returns the shape its ledger is held to
  */
 function ledgerShapeFor({ statement }: { statement: string }): ReviewEvidenceLedgerShape {
-  return statement === UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY ? "unit-verdict-v1" : "per-check-v2";
+  if (statement === UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY) {
+    return "unit-verdict-v1";
+  }
+  if (statement === SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY) {
+    return "six-check-v3";
+  }
+  return "per-check-v2";
 }
 
 /**
@@ -59,6 +67,7 @@ export function readEvidenceContract({
   evidenceUnitsFile: string | undefined;
 }): Result<ReviewEvidenceContract | undefined, CodexCommandError> {
   const owesLedger = [
+    SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
     OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
     DESCRIPTION_REVIEW_PROPERTY,
     UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,

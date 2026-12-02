@@ -20,6 +20,7 @@ import { unwrap, unwrapErr } from "../../../../../lib/result.js";
 import {
   DESCRIPTION_REVIEW_PROPERTY,
   OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
+  SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
   UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,
 } from "../../../../../outbound/github/descriptionReviewTypes.js";
 
@@ -140,6 +141,20 @@ describe("readEvidenceContract and claimFallbackAttempt", () => {
     ).toStrictEqual(CodexCommandErrors.ledgerUncontracted());
   });
 
+  it("holds the schema-8 description property to six checks, and refuses it with no units file", () => {
+    const units = join(dir, "units.txt");
+    writeFileSync(units, UNITS_TEXT);
+    expect(
+      unwrap(readEvidenceContract({ evidenceUnitsFile: units, statements: [SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY] }))!
+        .lineShape,
+    ).toBe("six-check-v3");
+    expect(
+      unwrapErr(
+        readEvidenceContract({ evidenceUnitsFile: undefined, statements: [SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY] }),
+      ),
+    ).toStrictEqual(CodexCommandErrors.ledgerUncontracted());
+  });
+
   it("freezes nothing for an ordinary review", () => {
     expect(fallbackLedgerFields({ ledger: { contract: undefined, held: undefined } })).toStrictEqual({});
   });
@@ -158,7 +173,7 @@ describe("fallbackContractFields and fallbackRequestContract", () => {
     expect(neither).toStrictEqual({ field: {}, problems: [] });
     expect(fallbackRequestContract({ request: neither.field })).toBe(undefined);
     const expected = [
-      "evidenceUnitIds (a non-empty list of distinct unit ids) and attemptSlot (initial or incomplete-retry) are present together or not at all, and evidenceLedgerShape (unit-verdict-v1 or per-check-v2) appears only beside them",
+      "evidenceUnitIds (a non-empty list of distinct unit ids) and attemptSlot (initial or incomplete-retry) are present together or not at all, and evidenceLedgerShape (unit-verdict-v1, per-check-v2 or six-check-v3) appears only beside them",
     ];
     expect(fallbackContractFields({ value: { evidenceUnitIds: ["title:1"] } }).problems).toStrictEqual(expected);
     expect(
@@ -182,5 +197,15 @@ describe("fallbackContractFields and fallbackRequestContract", () => {
       lineShape: "per-check-v2",
       units: [{ id: "title:1" }],
     });
+  });
+
+  it("reads a frozen six-check shape back as its contract's", () => {
+    const fields = fallbackContractFields({
+      value: { attemptSlot: "initial", evidenceLedgerShape: "six-check-v3", evidenceUnitIds: ["title:1"] },
+    });
+    expect([fields.problems, fallbackRequestContract({ request: fields.field })]).toStrictEqual([
+      [],
+      { kind: "unit-ledger", lineShape: "six-check-v3", units: [{ id: "title:1" }] },
+    ]);
   });
 });

@@ -34,7 +34,7 @@ function isUnitIdList(value: unknown): value is readonly string[] {
 
 /** The one problem a malformed contract reports. */
 const MALFORMED_CONTRACT =
-  "evidenceUnitIds (a non-empty list of distinct unit ids) and attemptSlot (initial or incomplete-retry) are present together or not at all, and evidenceLedgerShape (unit-verdict-v1 or per-check-v2) appears only beside them";
+  "evidenceUnitIds (a non-empty list of distinct unit ids) and attemptSlot (initial or incomplete-retry) are present together or not at all, and evidenceLedgerShape (unit-verdict-v1, per-check-v2 or six-check-v3) appears only beside them";
 
 /**
  * Decode a request's contract fields: the units and slot together, or neither, and a line shape only beside them.
@@ -53,7 +53,8 @@ export function fallbackContractFields({ value }: { value: Record<string, unknow
     return { field: {}, problems: [] };
   }
   const slotOk = slot === "initial" || slot === "incomplete-retry";
-  const shapeOk = shape === undefined || shape === "unit-verdict-v1" || shape === "per-check-v2";
+  const shapeOk =
+    shape === undefined || shape === "unit-verdict-v1" || shape === "per-check-v2" || shape === "six-check-v3";
   if (!isUnitIdList(units) || !slotOk || !shapeOk) {
     return { field: {}, problems: [MALFORMED_CONTRACT] };
   }
