@@ -167,9 +167,16 @@ export const WORKSPACE_SEAMS = {
   // that home. Nothing reaches a provider.
   "src/cli/commands/machine/freeDisk.ts": "local-state",
   // `machine free-disk`'s two acts, each bound to the inode its plan read: a `renameSync` of a registry-derived
-  // directory into a fresh sibling, then its `rmSync`, and one same-volume `renameSync` of a ruled app into
-  // `~/.Trash`, each renamed back when the moved object is not the planned one. Local machine state only.
+  // directory into a fresh sibling, then the `rmdirSync` of that emptied sibling, and one same-volume
+  // `renameSync` of a ruled app into `~/.Trash`, each renamed back when the moved object is not the planned one.
+  // Local machine state only.
   "src/live/machine/freeDisk/boundAct.ts": "local-state",
+  // `machine free-disk`'s delete of a cache tree its act already moved into that holding sibling, one recursive
+  // `rmSync`. Local machine state only.
+  "src/live/machine/freeDisk/heldTreeGuard.ts": "local-state",
+  // `machine free-disk before-setup-copy`'s delete of the moved copy: `unlinkSync` and `rmdirSync` over a walk
+  // that refuses a `.git` as it goes. Local machine state only.
+  "src/live/machine/freeDisk/gitRefusingDelete.ts": "local-state",
   // `machine free-disk before-setup-copy`'s `git rev-parse --show-toplevel` inside the copy, a read that fails
   // closed. Local machine state only.
   "src/live/machine/freeDisk/beforeSetupRead.ts": "local-state",

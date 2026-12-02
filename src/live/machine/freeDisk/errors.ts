@@ -247,6 +247,11 @@ export const FreeDiskErrors = {
     message: `${path} is, holds or sits inside a git repository, so it is not the pre-setup copy the owner ruled deletable`,
     path,
   }),
+  gitFoundWhileDeleting: ({ path, found }: { path: string; found: string }): GitRepositoryRefusedError => ({
+    code: "GIT_REPOSITORY_REFUSED",
+    message: `${path} gained ${found} while it was being deleted, so the delete stopped there; ${found} was kept, what was already deleted stays deleted`,
+    path,
+  }),
   hardlinkedFile: ({ path }: { path: string }): HardlinkedFileError => ({
     code: "HARDLINKED_FILE",
     message: `${path} has another hard link, so what trimming it frees cannot be counted as its own; nothing was planned`,

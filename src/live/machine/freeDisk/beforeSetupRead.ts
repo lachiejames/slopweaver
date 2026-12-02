@@ -29,7 +29,7 @@ const READ_TIMEOUT_MS = 60_000;
 const NOT_A_REPOSITORY = "not a git repository";
 
 /** The name every git entry carries: a repository's directory, or a worktree's or submodule's link file. */
-const GIT_ENTRY_NAME = ".git";
+export const GIT_ENTRY_NAME = ".git";
 
 /**
  * Whether a directory is in a git repository, failing closed: only git's own "not a git repository" is `false`.
