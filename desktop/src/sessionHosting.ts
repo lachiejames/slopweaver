@@ -174,7 +174,7 @@ export function applySessionEvent({ event }: { event: RegistryEvent }): Registry
 }
 
 /** Every Messenger read waiting for its conversation to move, woken by {@link applySessionEvent}. */
-export const conversationWaiters: ConversationWaiters = makeConversationWaiters({
+export const conversationWaiters: ConversationWaiters = makeConversationWaiters<ReturnType<typeof setTimeout>>({
   clearTimer: (timer) => {
     clearTimeout(timer);
   },

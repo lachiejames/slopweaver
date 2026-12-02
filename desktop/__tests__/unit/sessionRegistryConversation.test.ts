@@ -44,7 +44,13 @@ function worker({ report }: { report: Extract<RegistryEvent, { kind: "worker" }>
   return { atIso: AT, kind: "worker", report };
 }
 
-function turn({ turnId, text }: { turnId: string; text: string }): RegistryEvent {
+function turn({
+  turnId,
+  text,
+}: {
+  turnId: string;
+  text: string;
+}): Extract<RegistryEvent, { kind: "conversation-turn" }> {
   return { atIso: AT, clientTurnId: `key-${turnId}`, kind: "conversation-turn", sessionId: ID, text, turnId };
 }
 

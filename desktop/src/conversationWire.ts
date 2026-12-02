@@ -115,7 +115,7 @@ export function isConversationText(value: unknown): value is string {
  * @internal to the CLI's copy: the desktop's copy of this mirrored file is its consumer
  */
 export function isConversationWait(value: unknown): value is number {
-  return isCount({ floor: 0, value }) && value <= CONVERSATION_WAIT_MAX_MS;
+  return typeof value === "number" && isCount({ floor: 0, value }) && value <= CONVERSATION_WAIT_MAX_MS;
 }
 
 /**
@@ -263,12 +263,12 @@ export type ConversationRefusalCode =
   | "CONVERSATION_FULL";
 
 /** Whether a value is a whole number at least `floor`. */
-function isCount({ value, floor }: { value: unknown; floor: number }): value is number {
+function isCount({ value, floor }: { value: unknown; floor: number }): boolean {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= floor;
 }
 
 /** Whether a value is a string no longer than `max` code units. */
-function isBounded({ value, max }: { value: unknown; max: number }): value is string {
+function isBounded({ value, max }: { value: unknown; max: number }): boolean {
   return typeof value === "string" && value.length <= max;
 }
 
@@ -326,10 +326,13 @@ export function isConversationEvent(value: unknown): value is ConversationEvent 
  * @internal to the CLI's copy: the desktop's copy of this mirrored file is its consumer
  */
 export function isConversationRead(value: unknown): value is ConversationRead {
-  if (!isObject(value) || !isCount({ floor: 0, value: value["nextAfter"] })) {
+  if (!isObject(value)) {
     return false;
   }
   const { events, cut, nextAfter } = value;
+  if (typeof nextAfter !== "number" || !isCount({ floor: 0, value: nextAfter })) {
+    return false;
+  }
   if (!Array.isArray(events) || events.length > CONVERSATION_BATCH_MAX_EVENTS) {
     return false;
   }
