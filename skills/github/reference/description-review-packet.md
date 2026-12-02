@@ -56,3 +56,10 @@ The property agrees: from schema 9, check 3 expects only the exact address READM
 check 3 expects the owner or name as well; a schema-6 packet records against the unqualified one. A review of a
 schema-9 or schema-10 packet writes a schema-7 receipt whose `preparationSchemaVersion` is 9 or 10, so it never carries a unit's verdict
 from a review that was asked the wider question.
+
+**A receipt over a packet schema newer than the checkout reads is passed over by name, never refused.** Every write
+reads every stored receipt, and the first schema-10 receipt in the shared home refused every description write
+from a checkout reading schema 9 at most. That older checkout still refuses until it pulls or rebases, since its own
+reader predates the skip; from this one on, `readEveryReceipt` names such a file "pull or rebase to read it" and
+carries past it (`NEWEST_PREPARATION_SCHEMA`, `descriptionReviewReceiptListing.ts`). A receipt over a known packet
+schema is read as strictly as before.

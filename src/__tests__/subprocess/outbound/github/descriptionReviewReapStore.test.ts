@@ -13,6 +13,7 @@ import { decideDescriptionReviewReap } from "../../../../outbound/github/descrip
 import { renameSizeAndRemove } from "../../../../outbound/github/descriptionReviewReapAside.js";
 import { scanDescriptionReviewReapFacts } from "../../../../outbound/github/descriptionReviewReapScan.js";
 import { applyDescriptionReviewReapPlan } from "../../../../outbound/github/descriptionReviewReapStore.js";
+import { NEWEST_PREPARATION_SCHEMA } from "../../../../outbound/github/descriptionReviewShapes.js";
 import {
   PACKET_REPO_DIRNAME,
   preparationsDirectory,
@@ -122,11 +123,16 @@ describe("scanDescriptionReviewReapFacts and applyDescriptionReviewReapPlan", { 
     expect([existsSync(old), existsSync(join(preparationsDirectory({ home }), "prep-spent"))]).toEqual([true, false]);
   });
 
-  it("skips a schema-1 receipt, and still refuses the whole run over any other receipt that does not read", () => {
+  it("skips a schema-1 receipt and a newer checkout's, and still refuses the whole run over any other unreadable one", () => {
     const { home, poolParent } = world();
     const receipts = receiptsDirectory({ home });
     mkdirSync(receipts, { recursive: true });
     writeFileSync(join(receipts, `${"1".repeat(64)}.json`), `${JSON.stringify({ schemaVersion: 1 })}\n`);
+    // A newer checkout's receipt: it answered a packet schema this reader never wrote.
+    writeFileSync(
+      join(receipts, `${"4".repeat(64)}.json`),
+      `${JSON.stringify({ preparationSchemaVersion: NEWEST_PREPARATION_SCHEMA + 1, schemaVersion: 7 })}\n`,
+    );
 
     const skipped = scanDescriptionReviewReapFacts({ home, poolParent });
     writeFileSync(join(receipts, `${"2".repeat(64)}.json`), "{ not json\n");

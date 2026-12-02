@@ -108,17 +108,23 @@ function knownSchema({ record, newest }: { record: Record<string, unknown>; newe
 }
 
 /**
+ * The newest preparation schema this checkout writes and reads. A receipt answering a newer packet was written by a
+ * newer checkout, so a store read passes over it by name (`./descriptionReviewReceiptListing.ts`).
+ */
+export const NEWEST_PREPARATION_SCHEMA = 10;
+
+/**
  * Whether a parsed value is a preparation this domain wrote: schema 10 now, schema 9 before its ledger answered each
  * sentence's per-sentence rulings, schema 8 before its check 3 narrowed to the repository's exact address, schema 7 before its rules check split in two, schema 6 before its check 3 expected
  * the pull request's own repository, schema 5 before its ledger answered each check, schema 4 before the packet
  * carried a units file, schema 3 before it carried thread history, or schema 2 before the layout moved.
  *
- * @returns true for a preparation record of schema 2 to 10
+ * @returns true for a preparation record of schema 2 to {@link NEWEST_PREPARATION_SCHEMA}
  */
 export function isPreparation(value: unknown): value is StoredDescriptionReviewPreparation {
   return (
     isRecord(value) &&
-    knownSchema({ newest: 10, record: value }) &&
+    knownSchema({ newest: NEWEST_PREPARATION_SCHEMA, record: value }) &&
     historyFieldFits({ carriedFrom: 4, record: value }) &&
     ["preparationId", "createdAtIso", "manifestSha256", "baseSha", "headSha"].every(
       (key) => typeof value[key] === "string",
