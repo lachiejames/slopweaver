@@ -2,20 +2,18 @@ import { describe, expect, it } from "vitest";
 import { type LintCheck, lintChecks } from "../../../devLint/devLint.js";
 import {
   ageLabel,
+  changedExistingFiles,
   changedPathsOf,
   fetchHeadNamesOriginMain,
-  isSeatCheck,
   oxlintChangedFiles,
-  projectSeatChecks,
   reflogFetchAtMs,
   SEAT_FETCH_MAX_AGE_MS,
   type SeatLintContext,
   SeatPreparationErrors,
-  seatContextLines,
   seatFetchVerdict,
   seatOxlintWithheld,
-  seatUncovered,
 } from "../../../devLint/seatLint.js";
+import { isSeatCheck, projectSeatChecks, seatContextLines, seatUncovered } from "../../../devLint/seatProjection.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
 
 const BASE = "b".repeat(40);
@@ -23,7 +21,9 @@ const ORIGIN_MAIN = "c".repeat(40);
 
 const SEAT: SeatLintContext = {
   baseSha: BASE,
+  changedExistingFiles: ["docs/a.md", "src/a.ts", "src/b.tsx"],
   changedOxlintFiles: ["src/a.ts", "src/b.tsx"],
+  changedPaths: ["docs/a.md", "src/a.ts", "src/b.tsx", "src/gone.ts"],
   fetch: { ageMs: 90_000, source: "origin/main reflog" },
 };
 
@@ -150,10 +150,29 @@ describe("oxlintChangedFiles", () => {
   });
 });
 
+describe("changedExistingFiles", () => {
+  it("unions the three sources, drops deleted paths, keeps every type, and sorts", () => {
+    expect(
+      changedExistingFiles({
+        committed: ["src/z.ts", "src/gone.ts", "docs/a.md"],
+        existing: new Set(["src/z.ts", "docs/a.md", "assets/logo.png", "scripts/x.sh"]),
+        untracked: ["assets/logo.png"],
+        working: ["scripts/x.sh", "src/z.ts"],
+      }),
+    ).toEqual(["assets/logo.png", "docs/a.md", "scripts/x.sh", "src/z.ts"]);
+  });
+
+  it("answers no files for a branch that only deleted", () => {
+    expect(
+      changedExistingFiles({ committed: ["src/gone.ts"], existing: new Set(), untracked: [], working: [] }),
+    ).toEqual([]);
+  });
+});
+
 describe("isSeatCheck", () => {
   const row = (over: Partial<LintCheck>): LintCheck => ({ args: [], cmd: "/bin/x", name: "x", ...over });
 
-  it("keeps an ordinary gate, oxlint and internal-exports, and leaves out every other whole-project one", () => {
+  it("keeps an ordinary gate, oxlint, prettier and internal-exports, and leaves out every other whole-project one", () => {
     expect(
       [
         row({ name: "host-wording" }),
@@ -163,7 +182,7 @@ describe("isSeatCheck", () => {
         row({ name: "prettier" }),
         row({ name: "internal-exports" }),
       ].map((check) => isSeatCheck({ check })),
-    ).toEqual([true, true, false, false, false, true]);
+    ).toEqual([true, true, false, false, true, true]);
   });
 });
 
@@ -190,10 +209,11 @@ describe("projectSeatChecks", () => {
     expect(projected.env).toEqual({ GOMAXPROCS: "4", SLOPWEAVER_COVERAGE_BASE_SHA: BASE });
   });
 
-  it("projects the REAL oxlint row to its type-aware flags plus the changed files", () => {
+  it("projects the REAL oxlint row to its type-aware flags, --type-check, and the changed files", () => {
     const real = lintChecks({ cwd: "/repo" }).find((check) => check.name === "oxlint")!;
     expect(projectSeatChecks({ checks: [real], seat: SEAT })[0]!.args).toEqual([
       "--type-aware",
+      "--type-check",
       "--tsconfig",
       "./config/typescript/tsconfig.lint.json",
       "--deny-warnings",
@@ -201,6 +221,35 @@ describe("projectSeatChecks", () => {
       "--",
       "src/a.ts",
       "src/b.tsx",
+    ]);
+  });
+});
+
+describe("seatUncovered", () => {
+  it("names the REAL plan's whole-project gates, then the two no seat gate is, residue stated", () => {
+    expect(seatUncovered({ checks: lintChecks({ cwd: "/repo" }), seat: SEAT })).toEqual([
+      "knip",
+      "named-object-params",
+      "whole-tree oxlint",
+      "root typecheck (an untouched caller broken by a changed signature remains CI's)",
+    ]);
+  });
+});
+
+describe("seatContextLines", () => {
+  it("prints the full base, the fetch age and its source, and both narrowed scopes", () => {
+    expect(seatContextLines({ seat: SEAT })).toEqual([
+      `dev lint --lane seat: base ${BASE} (merge-base of HEAD and origin/main)`,
+      "dev lint --lane seat: origin/main last fetched 1 min ago (origin/main reflog)",
+      "changed-file oxlint: 2 eligible file(s) — --type-check enabled",
+      "changed-file prettier: 3 existing path(s)",
+    ]);
+  });
+
+  it("says oxlint and prettier do not run when nothing is eligible", () => {
+    expect(seatContextLines({ seat: { ...SEAT, changedExistingFiles: [], changedOxlintFiles: [] } }).slice(2)).toEqual([
+      "changed-file oxlint: 0 eligible file(s) — not run",
+      "changed-file prettier: 0 existing path(s) — not run",
     ]);
   });
 });
@@ -214,34 +263,6 @@ describe("seatOxlintWithheld", () => {
     expect(seatOxlintWithheld({ holder: { phase: "running", pid: 4242, subject: "acme/widgets#116" } })).toBe(
       "a lap holds this machine (pid 4242, running, acme/widgets#116), and its own oxlint beside this one would " +
         "exhaust memory — re-run `slopweaver dev lint --lane seat --only oxlint` once the lap ends",
-    );
-  });
-});
-
-describe("seatUncovered", () => {
-  it("names the REAL plan's whole-project gates, then the two no gate is", () => {
-    expect(seatUncovered({ checks: lintChecks({ cwd: "/repo" }) })).toEqual([
-      "prettier",
-      "knip",
-      "named-object-params",
-      "whole-tree oxlint",
-      "typecheck",
-    ]);
-  });
-});
-
-describe("seatContextLines", () => {
-  it("prints the full base, the fetch age and its source, and the oxlint scope", () => {
-    expect(seatContextLines({ seat: SEAT })).toEqual([
-      `dev lint --lane seat: base ${BASE} (merge-base of HEAD and origin/main)`,
-      "dev lint --lane seat: origin/main last fetched 1 min ago (origin/main reflog)",
-      "changed-file oxlint: 2 eligible file(s)",
-    ]);
-  });
-
-  it("says oxlint does not run when no file is eligible", () => {
-    expect(seatContextLines({ seat: { ...SEAT, changedOxlintFiles: [] } })[2]).toBe(
-      "changed-file oxlint: 0 eligible file(s) — not run",
     );
   });
 });

@@ -7,20 +7,16 @@
  * owns the base: it computes `git merge-base HEAD origin/main`, refuses when `origin/main` was fetched too long
  * ago to trust, prints both, and hands the SHA to every gate it spawns through that gate's own `env`.
  *
- * **A projection over the one registry, never a second list.** `lintChecks` stays the registry every proof reads;
- * {@link isSeatCheck} filters it and {@link projectSeatChecks} rewrites the one row whose seat form differs —
- * `oxlint`, narrowed from the whole tree to the files this branch changed. What the lane leaves out it NAMES on
- * every run ({@link seatUncovered}), because a green from a narrower bar reads as the whole bar otherwise.
+ * This module resolves what the lane judges — the base, the fetch's age, and the changed paths each narrowed
+ * gate takes. How those become the gates it spawns, and what it names as left out, is `seatProjection.ts`.
  *
  * Pure decisions here, one effectful edge ({@link prepareSeatLint}); `devLint.ts` plans and prints.
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
 
-import { WHOLE_TREE_GATES } from "../admit/devLintInvocation.js";
 import { err, ok, type Result } from "../lib/result.js";
-import { type LintCheck } from "./devLint.js";
-import { FLOOR_BASE_ENV, gitLines, gitNulFields } from "./gitAtCommit.js";
+import { gitLines, gitNulFields } from "./gitAtCommit.js";
 
 /**
  * How long ago `origin/main` may have been fetched before the seat lane refuses to trust its merge-base.
@@ -55,10 +51,15 @@ const OXLINT_EXTENSIONS: ReadonlySet<string> = new Set([
   ".vue",
 ]);
 
-/** What the seat lane resolved before planning: the base, how fresh it is, and the files oxlint is narrowed to. */
+/** What the seat lane resolved before planning: the base, how fresh it is, and the paths its narrowed gates take. */
 export interface SeatLintContext {
   readonly baseSha: string;
+  /** Every changed path that still exists, in path order — what Prettier is handed. */
+  readonly changedExistingFiles: readonly string[];
+  /** The changed paths oxlint lints, in path order. */
   readonly changedOxlintFiles: readonly string[];
+  /** Every changed path, a deleted one included, in path order — what decides whether whole-tree Prettier is owed. */
+  readonly changedPaths: readonly string[];
   readonly fetch: { readonly ageMs: number; readonly source: "FETCH_HEAD" | "origin/main reflog" };
 }
 
@@ -197,8 +198,33 @@ export function reflogFetchAtMs({ text, originMain }: { text: string; originMain
 }
 
 /**
- * The files oxlint is narrowed to: every path this branch committed, changed in the working tree or added
- * untracked, that still exists and is a type oxlint lints — deduplicated, in path order.
+ * The files Prettier is narrowed to: every path this branch committed, changed in the working tree or added
+ * untracked, that still exists — deduplicated, in path order. No type filter: Prettier's own `--ignore-unknown`
+ * and `.prettierignore` choose, as they do for the pre-commit hook.
+ *
+ * @param committed paths changed between the base and HEAD
+ * @param working tracked paths changed since HEAD, staged or not
+ * @param untracked new files git does not ignore
+ * @param existing which of those paths exist on disk now — a deleted file has nothing left to check
+ * @returns the existing repo-relative paths
+ * @internal — {@link prepareSeatLint} and this module's tests.
+ */
+export function changedExistingFiles({
+  committed,
+  working,
+  untracked,
+  existing,
+}: {
+  committed: readonly string[];
+  working: readonly string[];
+  untracked: readonly string[];
+  existing: ReadonlySet<string>;
+}): readonly string[] {
+  return [...new Set([...committed, ...working, ...untracked])].filter((path) => existing.has(path)).toSorted();
+}
+
+/**
+ * The files oxlint is narrowed to: the {@link changedExistingFiles} that are a type oxlint lints.
  *
  * @param committed paths changed between the base and HEAD
  * @param working tracked paths changed since HEAD, staged or not
@@ -218,64 +244,9 @@ export function oxlintChangedFiles({
   untracked: readonly string[];
   existing: ReadonlySet<string>;
 }): readonly string[] {
-  const all = new Set([...committed, ...working, ...untracked]);
-  return [...all].filter((path) => existing.has(path) && OXLINT_EXTENSIONS.has(extname(path))).toSorted();
-}
-
-/**
- * Whether a registry row runs in the seat lane: everything but the whole-project gates. `oxlint` is kept, to be
- * narrowed by {@link projectSeatChecks}; every other `exclusive` gate, each whole-tree CI gate the seat guard
- * already names (`WHOLE_TREE_GATES`: `prettier --check .` and `knip`, their cost measured there — and the
- * `pre-commit` hook formats every staged file anyway) are out, and {@link seatUncovered} names each.
- *
- * @param check one registry row
- * @returns whether the seat lane plans it
- */
-export function isSeatCheck({ check }: { check: LintCheck }): boolean {
-  if (check.name === "oxlint") {
-    return true;
-  }
-  return check.exclusive !== true && !WHOLE_TREE_GATES.has(check.name);
-}
-
-/**
- * The seat lane's checks as they will be spawned: `oxlint` narrowed to the changed files (dropped when there are
- * none, since a bare `oxlint` lints the whole tree), run last and alone rather than first, and every check
- * handed the base.
- *
- * @param checks the seat lane's selection, in plan order
- * @param seat what the lane resolved
- * @returns the checks to spawn, in plan order
- */
-export function projectSeatChecks({
-  checks,
-  seat,
-}: {
-  checks: readonly LintCheck[];
-  seat: SeatLintContext;
-}): readonly LintCheck[] {
-  const projected: LintCheck[] = [];
-  for (const check of checks) {
-    const env = { ...check.env, [FLOOR_BASE_ENV]: seat.baseSha };
-    if (check.name !== "oxlint") {
-      projected.push({ ...check, env });
-      continue;
-    }
-    if (seat.changedOxlintFiles.length === 0) {
-      continue;
-    }
-    // Rebuilt rather than spread, so `exclusive` cannot ride along and `runsLast` replaces it: a narrowed run
-    // still peaks past the bespoke-gate slot (its row in `gateGroups.ts` carries the measurement), so it runs
-    // alone, and last, where the lane can withhold it if a lap took the machine meanwhile.
-    const args = [
-      ...check.args.filter((arg) => arg !== "."),
-      "--no-error-on-unmatched-pattern",
-      "--",
-      ...seat.changedOxlintFiles,
-    ];
-    projected.push({ args, cmd: check.cmd, env, name: check.name, runsLast: true });
-  }
-  return projected;
+  return changedExistingFiles({ committed, existing, untracked, working }).filter((path) =>
+    OXLINT_EXTENSIONS.has(extname(path)),
+  );
 }
 
 /**
@@ -304,35 +275,6 @@ export function seatOxlintWithheld({ holder }: { holder: SeatLapHolder | undefin
     `a lap holds this machine (pid ${String(holder.pid)}, ${holder.phase}, ${holder.subject}), and its own oxlint ` +
     "beside this one would exhaust memory — re-run `slopweaver dev lint --lane seat --only oxlint` once the lap ends"
   );
-}
-
-/**
- * What the seat lane does not cover, by name, derived from the registry so a new whole-project gate is named
- * without anyone editing this: every `exclusive` gate but oxlint and each whole-tree CI gate, then the two things
- * no lint gate is — whole-tree oxlint and the typecheck.
- *
- * @param checks the whole registry
- * @returns the names a seat verdict prints
- */
-export function seatUncovered({ checks }: { checks: readonly LintCheck[] }): readonly string[] {
-  const names = checks.filter((check) => !isSeatCheck({ check })).map((check) => check.name);
-  return [...names, "whole-tree oxlint", "typecheck"];
-}
-
-/**
- * The lines the seat lane prints before it spawns anything: the base it will judge against, how fresh that is,
- * and how many files oxlint is narrowed to.
- *
- * @param seat what the lane resolved
- * @returns the lines, without trailing newlines
- */
-export function seatContextLines({ seat }: { seat: SeatLintContext }): readonly string[] {
-  const count = seat.changedOxlintFiles.length;
-  return [
-    `dev lint --lane seat: base ${seat.baseSha} (merge-base of HEAD and origin/main)`,
-    `dev lint --lane seat: origin/main last fetched ${ageLabel({ ms: seat.fetch.ageMs })} ago (${seat.fetch.source})`,
-    `changed-file oxlint: ${String(count)} eligible file(s)${count === 0 ? " — not run" : ""}`,
-  ];
 }
 
 /**
@@ -441,7 +383,8 @@ export function changedPathsOf({ changes }: { changes: Omit<SeatChanges, "baseSh
 
 /**
  * The effectful edge both the seat lane and `dev targeted-tests` stand on: resolve the base, prove origin/main is
- * fresh, and list what changed against that base.
+ * fresh, and list what changed against that base. Both diffs read with `--no-renames`: git's default rename
+ * detection names only a renamed file's destination, so a renamed `.prettierrc` would vanish from the list.
  *
  * @param cwd the checkout
  * @param nowMs the instant of this run, epoch milliseconds
@@ -468,9 +411,9 @@ export function prepareSeatChanges({
     return err(verdict.error);
   }
   const reads = {
-    committed: ["diff", "--name-only", "-z", `${baseSha}...HEAD`],
+    committed: ["diff", "--name-only", "--no-renames", "-z", `${baseSha}...HEAD`],
     untracked: ["ls-files", "--others", "--exclude-standard", "-z"],
-    working: ["diff", "--name-only", "-z", "HEAD"],
+    working: ["diff", "--name-only", "--no-renames", "-z", "HEAD"],
   } as const;
   const lists: Record<keyof typeof reads, readonly string[]> = { committed: [], untracked: [], working: [] };
   for (const key of ["committed", "working", "untracked"] as const) {
@@ -502,10 +445,13 @@ export function prepareSeatLint({
     return err(changes.error);
   }
   const { baseSha, committed, fetch, untracked, working } = changes.value;
-  const existing = new Set([...committed, ...working, ...untracked].filter((path) => existsSync(join(cwd, path))));
+  const changedPaths = changedPathsOf({ changes: { committed, untracked, working } });
+  const existing = new Set(changedPaths.filter((path) => existsSync(join(cwd, path))));
   return ok({
     baseSha,
+    changedExistingFiles: changedExistingFiles({ committed, existing, untracked, working }),
     changedOxlintFiles: oxlintChangedFiles({ committed, existing, untracked, working }),
+    changedPaths,
     fetch,
   });
 }

@@ -43,18 +43,14 @@ describe("checksForLane", () => {
     expect(all.length).toBeGreaterThan(local.length);
   });
 
-  it("leaves exactly the REAL plan's whole-project gates out of the seat lane, keeping oxlint to narrow", () => {
+  it("leaves exactly the REAL plan's whole-project gates out of the seat lane, keeping oxlint and prettier to narrow", () => {
     // The seat lane's own registry pin: a new `exclusive` row shows up here, and so does a filter that stopped
-    // keeping oxlint for `projectSeatChecks` to narrow.
+    // keeping oxlint or prettier for `projectSeatChecks` to narrow.
     const all = lintChecks({ cwd: "/repo" });
     const seat = new Set(checksForLane({ checks: all, lane: "seat" }).map((c) => c.name));
     expect(all.length).toBeGreaterThan(0);
-    expect(all.filter((c) => !seat.has(c.name)).map((c) => c.name)).toEqual([
-      "prettier",
-      "knip",
-      "named-object-params",
-    ]);
-    expect(seat.has("oxlint")).toBe(true);
+    expect(all.filter((c) => !seat.has(c.name)).map((c) => c.name)).toEqual(["knip", "named-object-params"]);
+    expect([seat.has("oxlint"), seat.has("prettier")]).toEqual([true, true]);
     // The three a split pull request went red on at the lap, which a seat must catch before handback, and
     // internal-exports, measured under the bespoke-gate slot (its row in `gateGroups.ts`).
     expect(

@@ -107,7 +107,7 @@ export function externalChecks({ bin }: { bin: BinResolver }): readonly LintChec
     // re-stages them, so a formatting miss reaching a push at all means the commit bypassed that hook.
     { args: PRETTIER_CHECK_ARGS, cmd: bin({ name: "prettier" }), name: "prettier" },
     // `oxlint`: `--type-aware`, `exclusive` and `GOMAXPROCS` are explained on this function's own doc comment.
-    // The seat lane's narrowed form (`seatLint.ts`) runs LAST and ALONE and is withheld while a lap holds the
+    // The seat lane's narrowed form (`seatProjection.ts`) runs LAST and ALONE and is withheld while a lap holds the
     // machine: narrowing the file list barely narrows the memory. MEASURED on a 16 GB M1, two points: 37 changed
     // files ran 3.27 s at max resident 4,455,120,896 bytes (about 4,249 MiB); 71 ran 4.48 s at 4,961,337,344
     // bytes (about 4,731 MiB). Both are past the 3,072 MiB bespoke-gate slot, and the peak GROWS with the file

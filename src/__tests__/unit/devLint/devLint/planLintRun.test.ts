@@ -23,9 +23,13 @@ const SEAT_PLAN: readonly LintCheck[] = [
 
 const SEAT: SeatLintContext = {
   baseSha: BASE,
+  changedExistingFiles: ["docs/a.md", "src/a.ts"],
   changedOxlintFiles: ["src/a.ts"],
+  changedPaths: ["docs/a.md", "src/a.ts"],
   fetch: { ageMs: 60_000, source: "FETCH_HEAD" },
 };
+
+const ROOT_TYPECHECK = "root typecheck (an untouched caller broken by a changed signature remains CI's)";
 
 describe("planLintRun", () => {
   it("runs the whole plan when the tail is empty, skipping nothing and calling the run whole", () => {
@@ -109,29 +113,50 @@ describe("planLintRun", () => {
     ]);
   });
 
-  it("plans the seat lane without the whole-project gates, narrows oxlint and hands every gate the base", () => {
+  it("plans the seat lane without the whole-project gates, narrows oxlint and prettier, hands every gate the base", () => {
     const run = unwrap(planLintRun({ checks: SEAT_PLAN, rest: ["--lane", "seat"], seat: SEAT }));
     expect(run.running).toEqual([
       {
-        args: ["--type-aware", "--no-error-on-unmatched-pattern", "--", "src/a.ts"],
+        args: ["--type-aware", "--type-check", "--no-error-on-unmatched-pattern", "--", "src/a.ts"],
         cmd: "/bin/oxlint",
         env: { GOMAXPROCS: "4", SLOPWEAVER_COVERAGE_BASE_SHA: BASE },
         name: "oxlint",
         runsLast: true,
       },
+      {
+        args: ["--ignore-unknown", "--no-error-on-unmatched-pattern", "--", "docs/a.md", "src/a.ts"],
+        cmd: "/bin/p",
+        env: { SLOPWEAVER_COVERAGE_BASE_SHA: BASE },
+        name: "prettier",
+      },
       { args: [], cmd: "/bin/h", env: { SLOPWEAVER_COVERAGE_BASE_SHA: BASE }, name: "host-wording" },
     ]);
-    expect(run.skipped).toEqual(["named-object-params", "knip", "prettier"]);
-    expect(run.laneScope).toEqual({ ran: 2, total: 5 });
-    expect(run.uncovered).toEqual(["named-object-params", "knip", "prettier", "whole-tree oxlint", "typecheck"]);
+    expect(run.skipped).toEqual(["named-object-params", "knip"]);
+    expect(run.laneScope).toEqual({ ran: 3, total: 5 });
+    expect(run.uncovered).toEqual(["named-object-params", "knip", "whole-tree oxlint", ROOT_TYPECHECK]);
+  });
+
+  it("refuses `--only prettier` on a seat whose changed files are all gone, saying why it is empty", () => {
+    const refusal = unwrapErr(
+      planLintRun({
+        checks: SEAT_PLAN,
+        rest: ["--lane", "seat", "--only", "prettier"],
+        seat: { ...SEAT, changedExistingFiles: [], changedOxlintFiles: [] },
+      }),
+    );
+    expect(refusal.code).toBe("EMPTY_SELECTION");
+    expect(refusal.reasons).toEqual([
+      "dev lint: --only selected nothing the `seat` lane runs: prettier",
+      "the seat lane narrows prettier to the changed files that still exist, and this branch has none",
+    ]);
   });
 
   it("drops oxlint from a seat run when the branch changed nothing it lints, rather than linting the tree", () => {
     const run = unwrap(
       planLintRun({ checks: SEAT_PLAN, rest: ["--lane", "seat"], seat: { ...SEAT, changedOxlintFiles: [] } }),
     );
-    expect(run.running.map((c) => c.name)).toEqual(["host-wording"]);
-    expect(run.laneScope).toEqual({ ran: 1, total: 5 });
+    expect(run.running.map((c) => c.name)).toEqual(["prettier", "host-wording"]);
+    expect(run.laneScope).toEqual({ ran: 2, total: 5 });
   });
 
   it("refuses `--only oxlint` on a seat with no eligible files, saying why it is empty", () => {

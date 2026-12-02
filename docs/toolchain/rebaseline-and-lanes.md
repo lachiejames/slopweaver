@@ -296,5 +296,5 @@ would put a minute-long compile back on the machine the lane inversion took it o
 ## The seat lane
 
 A working seat runs `slopweaver dev lint --lane seat` before handback, and no other lane: it resolves its own
-base, narrows oxlint to the changed files and names every whole-project gate it leaves out. What it does, and
+base, narrows oxlint and Prettier to the changed files and names every gate it leaves out. What it does, and
 why, is [the seat lane](seat-lane.md).
