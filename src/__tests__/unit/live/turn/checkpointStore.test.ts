@@ -5,6 +5,7 @@
  * the file the log names, and a test that mocked the write would prove nothing about that. Every write goes
  * to a `mkdtempSync` directory passed explicitly as `home`, per `.claude/rules/testing.md`.
  */
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -125,5 +126,13 @@ describe("readDraftCheckpoints", () => {
       "sha256:aaaa",
       "sha256:bbbb",
     ]);
+  });
+
+  it("is empty, rather than hanging, when a named pipe stands at the log path", () => {
+    const dir = checkpointDir({ askIdentity, home });
+    mkdirSync(dir, { recursive: true });
+    execFileSync("mkfifo", [join(dir, CHECKPOINT_LOG_FILE)]);
+
+    expect(readDraftCheckpoints({ askIdentity, home })).toEqual([]);
   });
 });

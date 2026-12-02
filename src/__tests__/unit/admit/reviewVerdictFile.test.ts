@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -98,6 +99,19 @@ describe("readReviewVerdict", () => {
 
     expect(result.isErr()).toBe(true);
     expect(unwrapErr(result)[0]).toContain("--verdict");
+  });
+
+  it("REFUSES a named pipe at the path as unreadable, returning instead of blocking on a writer", () => {
+    const dir = mkdtempSync(join(tmpdir(), "slopweaver-verdict-"));
+    fixtureDirs.push(dir);
+    const path = join(dir, "verdict.json");
+    execFileSync("mkfifo", [path]);
+
+    const refused = unwrapErr(readReviewVerdict({ path }));
+
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toContain(`--verdict ${path}: `);
+    expect(refused[0]).toContain(`${path} is not a regular file (a pipe, socket or device), so it is not read`);
   });
 
   it("KEEPS a claim's restsOn, which the rebuild used to drop", () => {

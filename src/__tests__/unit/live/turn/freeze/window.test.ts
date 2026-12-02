@@ -2,6 +2,7 @@
  * Which moment a record-set file belongs to — every instant read off a field, a filename or a log row, never an
  * mtime. Each case writes the files it judges into a throwaway directory.
  */
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -65,6 +66,12 @@ describe("readStringField", () => {
     expect(readStringField({ field: "spawnedAt", path: numeric })).toBeUndefined();
     expect(readStringField({ field: "other", path: numeric })).toBeUndefined();
     expect(readStringField({ field: "spawnedAt", path: join(dir, "absent.json") })).toBeUndefined();
+  });
+
+  it("answers undefined, rather than hanging, for a named pipe at the path", () => {
+    const path = join(freshDir(), "record.json");
+    execFileSync("mkfifo", [path]);
+    expect(readStringField({ field: "spawnedAt", path })).toBeUndefined();
   });
 });
 
@@ -215,6 +222,12 @@ describe("checkpointWindow", () => {
   it("freezes nothing when the log is a name that cannot be read as a file", () => {
     const dir = freshDir();
     mkdirSync(join(dir, "log.jsonl"));
+    expect(checkpointWindow({ dir, notAfterIso: AT })).toEqual({ entries: [], logLines: [] });
+  });
+
+  it("freezes nothing, rather than hanging, when the log is a named pipe", () => {
+    const dir = freshDir();
+    execFileSync("mkfifo", [join(dir, "log.jsonl")]);
     expect(checkpointWindow({ dir, notAfterIso: AT })).toEqual({ entries: [], logLines: [] });
   });
 });

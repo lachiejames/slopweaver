@@ -9,7 +9,8 @@
  * {@link withholdReason} is the rule that keeps those two in step, so a fixture describes one moment rather
  * than two; `../../../live/turn/freeze/window.ts` is where "when was this file written" is answered.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { nonBlockingFileBytes } from "#lib/presentFile.js";
 
 import { scanContent } from "../../../hygiene/scan.js";
 import { CHECKPOINT_LOG_FILE } from "../../../live/turn/checkpoint.js";
@@ -66,7 +67,7 @@ function withComposedAnswer({
   home: string;
   ids: FixtureIdMap;
 }): readonly FrozenFile[] {
-  const redacted = redactJsonDocument({ denylist, home, ids, raw: readFileSync(answer, "utf8") });
+  const redacted = redactJsonDocument({ denylist, home, ids, raw: sourceText({ path: answer }) });
   if (redacted === undefined) {
     return files;
   }
@@ -354,11 +355,23 @@ function redactedSource({
 }): string | undefined {
   const raw = source.from.endsWith(`/${CHECKPOINT_LOG_FILE}`)
     ? `${checkpointLogLines.join("\n")}\n`
-    : readFileSync(source.from, "utf8");
+    : sourceText({ path: source.from });
   if (source.from.endsWith(".jsonl")) {
     return redactJsonLines({ denylist, home, ids, raw });
   }
   return redactJsonDocument({ denylist, home, ids, raw });
+}
+
+/**
+ * A record-set file's text through ONE non-blocking open: a named pipe, socket or device standing at a review
+ * record, verdict or answer path throws at once naming the path, rather than blocking the freeze forever on
+ * a writer that never comes. Every collector read goes through here, so no plain `readFileSync` sits beside it.
+ *
+ * @param path the live file being frozen
+ * @returns its text
+ */
+function sourceText({ path }: { path: string }): string {
+  return nonBlockingFileBytes({ path }).toString("utf8");
 }
 
 /**

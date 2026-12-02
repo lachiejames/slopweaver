@@ -2,6 +2,7 @@
  * `reviewStore` — one directory per ask, three files, read back through the same strict parsers the verb
  * uses. Filesystem only for a genuine round-trip in a temp home.
  */
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -15,14 +16,20 @@ import {
   claimVerdictFile,
   linkVerdictArchive,
   markReviewerReleased,
+  previousAnswerChanges,
   readReviewRecord,
   readReviewRecordState,
   readVerdictFile,
   restoreClaimedVerdict,
+  reviewedAnswerFileName,
   reviewPaths,
   supersededVerdictName,
   writeReview,
+  writeReviewedAnswer,
 } from "../../../../live/turn/reviewStore.js";
+
+/** The refusal `#lib/presentFile.js` throws for a pipe, socket or device, after the path it names. */
+const NOT_REGULAR = "is not a regular file (a pipe, socket or device), so it is not read";
 
 const ASK = { channel: "C1", messageTs: "1785000000.000100", threadTs: "1785000000.000100" };
 
@@ -201,6 +208,19 @@ describe("readReviewRecordState", () => {
 
     expect(readReviewRecordState({ askIdentity: ASK, home }).kind).toBe("unreadable");
   });
+
+  it("is UNREADABLE, never absent, when a named pipe stands at the record path — and returns instead of hanging", () => {
+    const home = freshHome();
+    const paths = reviewPaths({ askIdentity: ASK, home });
+    mkdirSync(paths.dir, { recursive: true });
+    execFileSync("mkfifo", [paths.record]);
+
+    expect(readReviewRecordState({ askIdentity: ASK, home })).toStrictEqual({
+      kind: "unreadable",
+      path: paths.record,
+      reason: `${paths.record} ${NOT_REGULAR}`,
+    });
+  });
 });
 
 describe("archiveVerdictFile", () => {
@@ -377,5 +397,51 @@ describe("readVerdictFile", () => {
     const read = readVerdictFile({ record });
     expect(read.kind).toBe("invalid");
     expect((read as { kind: "invalid"; reason: string }).reason).toContain("answerDigest");
+  });
+
+  it("is INVALID, never absent, when a named pipe stands at the verdict path — and returns instead of hanging", () => {
+    const home = freshHome();
+    const record = recordIn({ home });
+    writeReview({ home, packet: "# packet", record });
+    execFileSync("mkfifo", [record.verdictPath]);
+
+    expect(readVerdictFile({ record })).toStrictEqual({
+      kind: "invalid",
+      reason: expect.stringContaining(`${record.verdictPath} ${NOT_REGULAR}`),
+    });
+  });
+
+  it("is INVALID, never absent, when a directory stands at the verdict path", () => {
+    const home = freshHome();
+    const record = recordIn({ home });
+    writeReview({ home, packet: "# packet", record });
+    mkdirSync(record.verdictPath);
+
+    expect(readVerdictFile({ record })).toStrictEqual({ kind: "invalid", reason: expect.stringContaining("EISDIR") });
+  });
+});
+
+describe("previousAnswerChanges", () => {
+  const DIGEST = "sha256:" + "b".repeat(64);
+  const ANSWER = { text: "the answer" };
+
+  it("compares against the snapshot the previous verdict named when it reads", () => {
+    const home = freshHome();
+    writeReviewedAnswer({ answer: ANSWER, askIdentity: ASK, digest: DIGEST, home });
+
+    expect(
+      previousAnswerChanges({ answer: ANSWER, askIdentity: ASK, home, inherited: { settledDigest: DIGEST } }),
+    ).toStrictEqual([]);
+  });
+
+  it("cannot tell, rather than hanging, when a named pipe stands at that snapshot's path", () => {
+    const home = freshHome();
+    const dir = reviewPaths({ askIdentity: ASK, home }).dir;
+    mkdirSync(dir, { recursive: true });
+    execFileSync("mkfifo", [join(dir, reviewedAnswerFileName({ digest: DIGEST }))]);
+
+    expect(
+      previousAnswerChanges({ answer: ANSWER, askIdentity: ASK, home, inherited: { settledDigest: DIGEST } }),
+    ).toBeUndefined();
   });
 });

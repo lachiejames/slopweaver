@@ -22,8 +22,9 @@
  * it.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { nonBlockingFileBytes } from "#lib/presentFile.js";
 
 import { readReviewVerdict } from "../../admit/reviewVerdictFile.js";
 import { appendLines } from "../../lib/appendSeparator.js";
@@ -170,7 +171,9 @@ export function readDraftCheckpoints({
   }
   let text = "";
   try {
-    text = readFileSync(log, "utf8");
+    // One non-blocking open: a named pipe at the log path is refused at once, reading as no drafts, rather
+    // than blocking every verb that asks what an ask checkpointed on a writer that never comes.
+    text = nonBlockingFileBytes({ path: log }).toString("utf8");
   } catch {
     return [];
   }

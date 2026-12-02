@@ -11,7 +11,8 @@
  * copied — so every instant below is a fact the record set itself states, in a field, in a filename, or in
  * the log row that names the file.
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
+import { nonBlockingFileBytes } from "#lib/presentFile.js";
 
 import { isRecord } from "../../../lib/parsers.js";
 import { CHECKPOINT_LOG_FILE, draftRowsWithin, parseSupersededVerdictName } from "../checkpoint.js";
@@ -39,7 +40,7 @@ export function checkpointWindow({ dir, notAfterIso }: { dir: string; notAfterIs
   }
   let logText = "";
   try {
-    logText = readFileSync(`${dir}/${CHECKPOINT_LOG_FILE}`, "utf8");
+    logText = nonBlockingFileBytes({ path: `${dir}/${CHECKPOINT_LOG_FILE}` }).toString("utf8");
   } catch {
     return { entries: [], logLines: [] };
   }
@@ -165,7 +166,8 @@ function namesThisSnapshot({ dir, entry, name }: { dir: string; entry: string; n
 }
 
 /**
- * One string field out of a JSON file, or `undefined` for anything that does not read as one.
+ * One string field out of a JSON file, or `undefined` for anything that does not read as one — a named pipe,
+ * socket or device at the path included, refused through one non-blocking open rather than waited on forever.
  *
  * @param path the file to read
  * @param field the field name
@@ -174,7 +176,7 @@ function namesThisSnapshot({ dir, entry, name }: { dir: string; entry: string; n
 export function readStringField({ path, field }: { path: string; field: string }): string | undefined {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(path, "utf8"));
+    parsed = JSON.parse(nonBlockingFileBytes({ path }).toString("utf8"));
   } catch {
     return undefined;
   }
