@@ -93,7 +93,7 @@ function notServing({ code, socket }: { code: string | undefined; socket: string
   return {
     causeCode,
     kind: "unreachable",
-    message: `the Slopweaver desktop app is not serving sessions at ${socket} (${causeCode}) — open the app, or use --harness cmux`,
+    message: `the Slopweaver desktop app is not serving sessions at ${socket} (${causeCode}) — open it with \`slopweaver desktop open\`, or use --harness cmux`,
   };
 }
 

@@ -3,12 +3,14 @@
  *
  * `e2e` launches a bundle as a test instance with its own throwaway saved state and writes photographs under the home.
  * `install` is `effect: "local-state"`:it builds locally, writes `/Applications/Slopweaver.app`, updates
- * LaunchServices and opens the app. `prebuild` builds into the app's own support folder and touches nothing else.
+ * LaunchServices and opens the app. `open` launches the installed app and pings its session socket, nothing more.
+ * `prebuild` builds into the app's own support folder and touches nothing else.
  * Nothing reaches Slack, GitHub or Linear, so none is the admit door's concern.
  */
 import {
   DESKTOP_E2E_USAGE,
   DESKTOP_INSTALL_USAGE,
+  DESKTOP_OPEN_USAGE,
   DESKTOP_PREBUILD_USAGE,
   DESKTOP_UPDATE_USAGE,
 } from "../commands/desktop/desktopUsage.js";
@@ -44,6 +46,20 @@ export const desktopManifest: Readonly<Record<string, VerbManifestEntry>> = {
       summary:
         "Build the desktop app and install it as /Applications/Slopweaver.app, open on the main checkout's console",
       usage: DESKTOP_INSTALL_USAGE,
+    },
+  }),
+  open: lazy({
+    load: () => import("../commands/desktop/openRun.js").then((m) => m.desktopOpenCommand),
+    meta: {
+      createsWorkItem: false,
+      diagnostic: false,
+      doorRouted: false,
+      dryParseSafe: true,
+      effect: "local-state",
+      example: "slopweaver desktop open",
+      parseRejectIsIoFree: true,
+      summary: "Open the installed desktop app, never installing or updating it, and say whether it serves sessions",
+      usage: DESKTOP_OPEN_USAGE,
     },
   }),
   prebuild: lazy({

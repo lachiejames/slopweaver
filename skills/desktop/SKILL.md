@@ -1,6 +1,6 @@
 ---
 name: desktop
-description: Install the Slopweaver desktop app as a real Mac app — /Applications/Slopweaver.app, one copy, with the Slopweaver logo as its Dock and menu bar icon, open on the main checkout's console — or reinstall it after the shell changes, or prove a change end to end on the real app before installing it. Use when the owner cannot find the desktop app after closing it, when the desktop shell (`desktop/`) landed a change the owner should be running, when two Slopweaver apps show up, or when the app icon should change. Phrases like "install the desktop app", "I can't find the app", "update the desktop app", "change the app icon", "end to end test the desktop app", "prove it on the real app".
+description: Install the Slopweaver desktop app as a real Mac app — /Applications/Slopweaver.app, one copy, with the Slopweaver logo as its Dock and menu bar icon, open on the main checkout's console — or reinstall it after the shell changes, or prove a change end to end on the real app before installing it, or open the installed app so the app harness can host sessions. Use when the owner cannot find the desktop app after closing it, when a verb says the desktop app is not serving sessions, when the desktop shell (`desktop/`) landed a change the owner should be running, when two Slopweaver apps show up, or when the app icon should change. Phrases like "install the desktop app", "open the desktop app", "I can't find the app", "update the desktop app", "change the app icon", "end to end test the desktop app", "prove it on the real app".
 ---
 
 Run `"${CLAUDE_PLUGIN_ROOT}/bin/slopweaver" desktop install` from a checkout of this repository. It needs no hand
@@ -12,6 +12,13 @@ the profile's declared MAIN checkout, waiting until the app has saved it. The ap
 Claude Code or Codex session key of the seat running the verb, nor its routed plan or a vendor credential, reaches it,
 so the sessions it hosts never inherit that seat's session or plan; the owner's own configuration (`CLAUDE_CONFIG_DIR`)
 still does (`src/cmux/outsideEnv.ts`). Report each line it printed.
+
+**To OPEN the installed app, run `slopweaver desktop open`, never an install.** It launches
+`/Applications/Slopweaver.app` in the background on the checkout its last install saved, and installs, builds, updates,
+quits and re-checks-out nothing. A copy already running is left alone and pinged once; a `desktop e2e` test instance
+is not counted as one. After a launch it waits up to 45s for a `pong` on the session socket, counted only from the installed
+app's own pid, never another copy holding the same socket, and prints whether the app serves sessions: exit 0 serving, 3 not installed, 2 an argument it does not take, 1 otherwise. Another protocol version's socket stops it at once;
+only an install fixes that, and a seat never installs unasked (`src/desktop/openPlan.ts`).
 
 - **Never during a voice call.** The install quits the app, and a call in it with the app, so `CALL_LIVE` refuses
   it while a call holds a console lease (`talk calls` lists them): at the start, touching nothing, and again at
