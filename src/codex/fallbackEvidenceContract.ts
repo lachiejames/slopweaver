@@ -10,7 +10,11 @@
  * a contract cannot be loosened between `prepare` and `record`. Pure.
  */
 import type { ReviewAttemptSlot } from "./reviewAttempts.js";
-import type { ReviewEvidenceContract, ReviewEvidenceLedgerShape } from "./reviewEvidenceLedger.js";
+import {
+  REVIEW_EVIDENCE_LEDGER_SHAPES,
+  type ReviewEvidenceContract,
+  type ReviewEvidenceLedgerShape,
+} from "./reviewEvidenceLedger.js";
 
 /** The contract fields of a fallback review request. */
 export interface FallbackContractFields {
@@ -32,9 +36,14 @@ function isUnitIdList(value: unknown): value is readonly string[] {
   );
 }
 
+/** Whether a stored value names one of the ledger shapes. A predicate, so TS1230 rules out destructuring. */
+function isLedgerShape(value: unknown): value is ReviewEvidenceLedgerShape {
+  return REVIEW_EVIDENCE_LEDGER_SHAPES.some((shape) => shape === value);
+}
+
 /** The one problem a malformed contract reports. */
 const MALFORMED_CONTRACT =
-  "evidenceUnitIds (a non-empty list of distinct unit ids) and attemptSlot (initial or incomplete-retry) are present together or not at all, and evidenceLedgerShape (unit-verdict-v1, per-check-v2 or six-check-v3) appears only beside them";
+  "evidenceUnitIds (a non-empty list of distinct unit ids) and attemptSlot (initial or incomplete-retry) are present together or not at all, and evidenceLedgerShape (unit-verdict-v1, per-check-v2, six-check-v3 or sentence-audit-v4) appears only beside them";
 
 /**
  * Decode a request's contract fields: the units and slot together, or neither, and a line shape only beside them.
@@ -53,8 +62,7 @@ export function fallbackContractFields({ value }: { value: Record<string, unknow
     return { field: {}, problems: [] };
   }
   const slotOk = slot === "initial" || slot === "incomplete-retry";
-  const shapeOk =
-    shape === undefined || shape === "unit-verdict-v1" || shape === "per-check-v2" || shape === "six-check-v3";
+  const shapeOk = shape === undefined || isLedgerShape(shape);
   if (!isUnitIdList(units) || !slotOk || !shapeOk) {
     return { field: {}, problems: [MALFORMED_CONTRACT] };
   }

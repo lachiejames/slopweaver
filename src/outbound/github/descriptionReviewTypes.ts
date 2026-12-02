@@ -180,9 +180,20 @@ interface HistoryShowingFields extends DescriptionReviewPreparationFields {
  * place or its relation to another unit (check 6), so a review can carry a unit's verdict on the checks that read the
  * unit alone (`./descriptionReviewUnitCarry.ts`); schema 9 binds
  * {@link EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY}, the same six checks with check 3 expecting only the
- * repository's exact address, the one thing the outbound privacy check forgives.
+ * repository's exact address, the one thing the outbound privacy check forgives; schema 10 binds
+ * {@link SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY}, the same six checks with each sentence the units file lists
+ * answering the per-sentence rulings by name (`./descriptionReviewSentences.ts`).
  */
 export interface DescriptionReviewPreparation extends HistoryShowingFields {
+  readonly schemaVersion: 10;
+}
+
+/**
+ * A schema-9 preparation: schema 10's layout without sentence units, its six-check ledger under
+ * {@link EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY}. Read and still reviewable, never written: a packet
+ * prepared before schema 10 records under the property it was asked.
+ */
+interface ExactAddressPreparation extends HistoryShowingFields {
   readonly schemaVersion: 9;
 }
 
@@ -247,6 +258,7 @@ interface BaseEvidencePreparation extends DescriptionReviewPreparationFields {
 /** Any preparation a store can hold: the layout its schema names decides where each packet file sits. */
 export type StoredDescriptionReviewPreparation =
   | DescriptionReviewPreparation
+  | ExactAddressPreparation
   | SixCheckPreparation
   | OwnRepositoryPreparation
   | PerCheckPreparation
@@ -256,11 +268,12 @@ export type StoredDescriptionReviewPreparation =
   | BaseEvidencePreparation;
 
 /**
- * A preparation a new review may still bind to: schema 9, or a schema-8, schema-7, schema-6, schema-5 or schema-4
- * packet answering the property it was prepared under.
+ * A preparation a new review may still bind to: schema 10, or a schema-9, schema-8, schema-7, schema-6, schema-5 or
+ * schema-4 packet answering the property it was prepared under.
  */
 export type ReviewableDescriptionPreparation =
   | DescriptionReviewPreparation
+  | ExactAddressPreparation
   | SixCheckPreparation
   | OwnRepositoryPreparation
   | PerCheckPreparation
@@ -334,7 +347,7 @@ export interface CarriedDescriptionUnit {
  * one, after any carry; `freshVerdict` is what the reviewer itself said, and `carriedUnits` names every check a carry
  * turned from broken to ok, with the reason it replaced.
  */
-interface UnitLedgerFields<PreparationSchema extends 8 | 9> extends DeltaCarryingFields {
+interface UnitLedgerFields<PreparationSchema extends 8 | 9 | 10> extends DeltaCarryingFields {
   /** The packet's existing comments, which hash to `manifest.existingCommentsSha256`; copied at record time. */
   readonly reviewedExistingComments: readonly ExistingPullRequestComment[];
   /**
@@ -353,11 +366,12 @@ interface UnitLedgerFields<PreparationSchema extends 8 | 9> extends DeltaCarryin
 }
 
 /**
- * The receipt a review of a schema-8 or schema-9 packet is written as: the unit ledger, plus the evidence of the patch
- * its reviewer read, so a later carry can tell a rebase that moved only the base under the same edit from a changed
- * edit (`./descriptionPatchEvidence.ts`).
+ * The receipt a review of a schema-8, schema-9 or schema-10 packet is written as: the unit ledger, plus the evidence of
+ * the patch its reviewer read, so a later carry can tell a rebase that moved only the base under the same edit from a
+ * changed edit (`./descriptionPatchEvidence.ts`). A schema-10 ledger stores its units alone; its sentence lines were
+ * held to their units at record and stay in the review's own artifact.
  */
-export interface UnitLedgerReceipt extends UnitLedgerFields<8 | 9> {
+export interface UnitLedgerReceipt extends UnitLedgerFields<8 | 9 | 10> {
   readonly schemaVersion: 7;
   /** The identity and binary paths of the packet's `change/diff.patch`, read at record time. */
   readonly reviewedPatch: DescriptionPatchEvidence;
@@ -621,6 +635,46 @@ const EXACT_OWN_REPOSITORY_ADDRESS_CHECK_3 =
 export const EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY = SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY.split(
   OWN_REPOSITORY_CHECK_3,
 ).join(EXACT_OWN_REPOSITORY_ADDRESS_CHECK_3);
+
+/**
+ * What the evidence field of a schema-10 review must be: {@link SIX_CHECK_LEDGER_RULE} for each unit, plus one line
+ * for each of its sentences the units file lists as `<unit id>#<n>`, answering the four per-sentence rulings README.md
+ * quotes after counting the sentence's facts (`sentence-audit-v4`). Shared word for word by the property and the packet
+ * README.
+ *
+ * Why it exists: three walkthrough comments, unchanged in bytes, were all-ok in three passes and failed "One fact per
+ * sentence" in the fourth. One `5:ok` answered every sentence of a unit at once, so a sentence never read looked
+ * exactly like one read and passed, and how strictly "one fact" was read was sampled per pass. A line per sentence, a
+ * fact count and a test README.md states make each sentence its own answer.
+ *
+ * @internal exported so a unit test can pin the wording both texts carry
+ */
+export const SENTENCE_AUDIT_LEDGER_RULE =
+  "The evidence field is a ledger and nothing else: exactly one line for EVERY id in description/units.txt, in any " +
+  "order. An id without `#` is a unit: its line answers all six checks in order, as " +
+  "`<unit id> 1:ok 2:ok 3:ok 4:ok 5:ok 6:ok`, each check the unit breaks written `<n>:broken` and that line ending " +
+  "` -- <why>`. An id `<unit id>#<n>` is the n-th sentence of that unit: its line counts the facts the sentence " +
+  "states, then answers the four per-sentence rulings README.md quotes, as " +
+  "`<unit id>#<n> facts:1 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok`, each ruling it breaks written " +
+  "`<ruling>:broken` and that line ending ` -- <why>`. one-fact is broken exactly when facts is above 1; a broken " +
+  "one-fact breaks its unit's check 5, and a broken mechanism-last, taxonomy or arithmetic its unit's check 6. A line " +
+  "whose answers are all ok carries no reason, and no other line is allowed. Ask each check of each unit, and each " +
+  "ruling of each sentence, on its own: `ok` claims it was tried there and held, so finding one violation is never a " +
+  "reason to wave the rest through. A ruling README.md lists for check 6 is broken under 6 and every other ruling in " +
+  "rules/ under 5, so where a ruling is filed is looked up, never judged. A unit breaks a check when it breaks it " +
+  "alone or with another unit; verdict BROKEN exactly when some check on some unit line is broken. An answer whose " +
+  "ledger misses, repeats or invents an id, misses, repeats or reorders a check or ruling, or whose sentence line " +
+  "disagrees with its fact count or its unit's line, is INCOMPLETE, and is no verdict at all";
+
+/**
+ * The one falsifiable claim a schema-10 description review attacks:
+ * {@link EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY} with its ledger rule widened to a line per listed
+ * sentence ({@link SENTENCE_AUDIT_LEDGER_RULE}).
+ */
+export const SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY =
+  EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY.split(SIX_CHECK_LEDGER_RULE).join(
+    SENTENCE_AUDIT_LEDGER_RULE,
+  );
 
 /**
  * The checks of {@link SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY} judged on a unit's own words and the evidence its

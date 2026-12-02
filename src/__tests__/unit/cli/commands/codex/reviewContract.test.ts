@@ -21,6 +21,7 @@ import {
   DESCRIPTION_REVIEW_PROPERTY,
   EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY,
   OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
+  SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY,
   SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
   UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,
 } from "../../../../../outbound/github/descriptionReviewTypes.js";
@@ -166,6 +167,35 @@ describe("readEvidenceContract and claimFallbackAttempt", () => {
     );
   });
 
+  it("holds the schema-10 sentence-audit property to the sentence ledger, its sentence ids among the units", () => {
+    const units = join(dir, "units.txt");
+    writeFileSync(units, `${UNITS_TEXT}title:1#1\t"A title."\n`);
+    const statements = [SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY];
+    const contract = unwrap(readEvidenceContract({ evidenceUnitsFile: units, statements }))!;
+    expect([contract.lineShape, contract.units.some((unit) => unit.id === "title:1#1")]).toEqual([
+      "sentence-audit-v4",
+      true,
+    ]);
+    expect(unwrapErr(readEvidenceContract({ evidenceUnitsFile: undefined, statements }))).toStrictEqual(
+      CodexCommandErrors.ledgerUncontracted(),
+    );
+  });
+
+  it("freezes a sentence-audit-v4 request back into the same contract", () => {
+    const field = fallbackContractFields({
+      value: {
+        attemptSlot: "initial",
+        evidenceLedgerShape: "sentence-audit-v4",
+        evidenceUnitIds: ["title:1", "title:1#1"],
+      },
+    });
+    expect(fallbackRequestContract({ request: field.field })).toStrictEqual({
+      kind: "unit-ledger",
+      lineShape: "sentence-audit-v4",
+      units: [{ id: "title:1" }, { id: "title:1#1" }],
+    });
+  });
+
   it("freezes nothing for an ordinary review", () => {
     expect(fallbackLedgerFields({ ledger: { contract: undefined, held: undefined } })).toStrictEqual({});
   });
@@ -184,7 +214,7 @@ describe("fallbackContractFields and fallbackRequestContract", () => {
     expect(neither).toStrictEqual({ field: {}, problems: [] });
     expect(fallbackRequestContract({ request: neither.field })).toBe(undefined);
     const expected = [
-      "evidenceUnitIds (a non-empty list of distinct unit ids) and attemptSlot (initial or incomplete-retry) are present together or not at all, and evidenceLedgerShape (unit-verdict-v1, per-check-v2 or six-check-v3) appears only beside them",
+      "evidenceUnitIds (a non-empty list of distinct unit ids) and attemptSlot (initial or incomplete-retry) are present together or not at all, and evidenceLedgerShape (unit-verdict-v1, per-check-v2, six-check-v3 or sentence-audit-v4) appears only beside them",
     ];
     expect(fallbackContractFields({ value: { evidenceUnitIds: ["title:1"] } }).problems).toStrictEqual(expected);
     expect(

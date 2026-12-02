@@ -201,6 +201,114 @@ describe("parseReviewEvidenceLedger, six checks", () => {
   });
 });
 
+// The sentence-audit shape: every unit as six checks, plus every listed sentence answering its facts count and four
+// rulings, each broken ruling carried by its unit's check 5 or 6.
+describe("parseReviewEvidenceLedger, sentence audit", () => {
+  const V4 = "sentence-audit-v4";
+  const SENTENCE_UNITS = [{ id: "title:1" }, { id: "title:1#1" }, { id: "comment:1" }, { id: "comment:1#1" }];
+  const TITLE = "title:1 1:ok 2:ok 3:ok 4:ok 5:ok 6:ok";
+  const TITLE_SENTENCE = "title:1#1 facts:1 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok";
+  const COMMENT = "comment:1 1:ok 2:ok 3:ok 4:ok 5:ok 6:ok";
+  const COMMENT_SENTENCE = "comment:1#1 facts:1 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok";
+  const clean = [TITLE, TITLE_SENTENCE, COMMENT, COMMENT_SENTENCE].join("\n");
+
+  it("reads a CLEAN ledger with a line per unit and per sentence", () => {
+    const ledger = unwrap(
+      parseReviewEvidenceLedger({ evidence: clean, lineShape: V4, units: SENTENCE_UNITS, verdict: "CLEAN" }),
+    );
+    expect([ledger.brokenCount, ledger.lines[1]]).toStrictEqual([
+      0,
+      {
+        facts: 1,
+        kind: "sentence",
+        parentId: "title:1",
+        rulings: { arithmetic: "ok", "mechanism-last": "ok", "one-fact": "ok", taxonomy: "ok" },
+        unitId: "title:1#1",
+        why: null,
+      },
+    ]);
+  });
+
+  it("reads a two-fact sentence breaking one-fact, carried by its unit's check 5, counting the unit once", () => {
+    const evidence = clean
+      .replace(COMMENT, "comment:1 1:ok 2:ok 3:ok 4:ok 5:broken 6:ok -- packs two facts")
+      .replace(
+        COMMENT_SENTENCE,
+        "comment:1#1 facts:2 one-fact:broken mechanism-last:ok taxonomy:ok arithmetic:ok -- reports X and is never retried",
+      );
+    const ledger = unwrap(
+      parseReviewEvidenceLedger({ evidence, lineShape: V4, units: SENTENCE_UNITS, verdict: "BROKEN" }),
+    );
+    expect(ledger.brokenCount).toBe(1);
+  });
+
+  it("refuses a sentence whose broken ruling its unit does not carry, naming the check it owes", () => {
+    const evidence = clean.replace(
+      COMMENT_SENTENCE,
+      "comment:1#1 facts:1 one-fact:ok mechanism-last:broken taxonomy:ok arithmetic:ok -- how before what",
+    );
+    expect(
+      unwrapErr(parseReviewEvidenceLedger({ evidence, lineShape: V4, units: SENTENCE_UNITS, verdict: "CLEAN" })),
+    ).toStrictEqual(["comment:1#1 breaks mechanism-last, but comment:1 does not mark check 6 broken"]);
+  });
+
+  it("refuses a fact count disagreeing with one-fact, in either direction", () => {
+    const tooMany = clean.replace(
+      TITLE_SENTENCE,
+      "title:1#1 facts:2 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok",
+    );
+    const tooFew = clean.replace(
+      TITLE_SENTENCE,
+      "title:1#1 facts:1 one-fact:broken mechanism-last:ok taxonomy:ok arithmetic:ok -- two facts",
+    );
+    expect([
+      unwrapErr(
+        parseReviewEvidenceLedger({ evidence: tooMany, lineShape: V4, units: SENTENCE_UNITS, verdict: "CLEAN" }),
+      )[0],
+      unwrapErr(
+        parseReviewEvidenceLedger({ evidence: tooFew, lineShape: V4, units: SENTENCE_UNITS, verdict: "CLEAN" }),
+      )[0],
+    ]).toStrictEqual([
+      `ledger line 2 counts 2 fact(s) but marks one-fact ok; one-fact is broken exactly when a sentence states more than one fact: "title:1#1 facts:2 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok"`,
+      `ledger line 2 counts 1 fact(s) but marks one-fact broken; one-fact is broken exactly when a sentence states more than one fact: "title:1#1 facts:1 one-fact:broken mechanism-last:ok taxonomy:ok arithmetic:ok -- two facts"`,
+    ]);
+  });
+
+  it("makes a skipped sentence INCOMPLETE rather than a free ok", () => {
+    const evidence = clean.replace(`\n${COMMENT_SENTENCE}`, "");
+    expect(
+      unwrapErr(parseReviewEvidenceLedger({ evidence, lineShape: V4, units: SENTENCE_UNITS, verdict: "CLEAN" })),
+    ).toStrictEqual(["the ledger leaves out 1 unit(s): comment:1#1"]);
+  });
+
+  it("refuses a sentence line with a reason on all-ok rulings, and one with no reason on a broken ruling", () => {
+    const reasoned = clean.replace(TITLE_SENTENCE, `${TITLE_SENTENCE} -- fine`);
+    const bare = clean
+      .replace(TITLE, "title:1 1:ok 2:ok 3:ok 4:ok 5:ok 6:broken -- sums")
+      .replace(TITLE_SENTENCE, "title:1#1 facts:1 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:broken");
+    expect([
+      unwrapErr(
+        parseReviewEvidenceLedger({ evidence: reasoned, lineShape: V4, units: SENTENCE_UNITS, verdict: "CLEAN" }),
+      )[0],
+      unwrapErr(
+        parseReviewEvidenceLedger({ evidence: bare, lineShape: V4, units: SENTENCE_UNITS, verdict: "BROKEN" }),
+      )[0],
+    ]).toStrictEqual([
+      `ledger line 2 marks every ruling ok but gives a reason: "title:1#1 facts:1 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok -- fine"`,
+      `ledger line 2 marks a ruling broken but gives no " -- <why>": "title:1#1 facts:1 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:broken"`,
+    ]);
+  });
+
+  it("refuses a six-check ledger with no sentence lines over a sentence-audit packet", () => {
+    const sixOnly = [TITLE, COMMENT].join("\n");
+    expect(
+      unwrapErr(
+        parseReviewEvidenceLedger({ evidence: sixOnly, lineShape: V4, units: SENTENCE_UNITS, verdict: "CLEAN" }),
+      ),
+    ).toStrictEqual(["the ledger leaves out 2 unit(s): title:1#1, comment:1#1"]);
+  });
+});
+
 describe("ledgerGrammarOf", () => {
   it("spells the one-verdict grammar exactly as the refusals quoted it before the per-check shape existed", () => {
     expect(ledgerGrammarOf({ lineShape: V1 })).toBe('"<unit id> ok" or "<unit id> broken <check 1-5> <why>"');

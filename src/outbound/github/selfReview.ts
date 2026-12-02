@@ -2,8 +2,8 @@
  * The typed form for one inline self-review round (V3).
  *
  * These comments exist to orient a cold reviewer through the current diff. The schema owns the parts a
- * machine can prove: one current-diff line, concise prose, no duplicate locus, exact private voice rules, a
- * declared KIND whose fixed emoji opens the comment, file names written in backticks, and no pinned link.
+ * machine can prove: one current-diff line, concise prose, no duplicate locus, exact private voice rules, the
+ * fold's packing rules ({@link walkthroughPackingFindings}), a declared KIND whose fixed emoji opens the comment, file names written in backticks, and no pinned link.
  * Whether the prose actually makes the review easier remains visible-agent judgement and is stated in the
  * GitHub command guidance rather than pretended into a heuristic here.
  *
@@ -17,6 +17,7 @@ import type { ReviewThreadDraft } from "../../corpus/github/write.js";
 import { countWords } from "../../prformat/checkCore.js";
 import { publicationProseMask } from "../publicationProse.js";
 import { strictForm } from "../strictForm.js";
+import { type AboveFoldFinding, aboveFoldFindings } from "../voice/aboveFold.js";
 import { authoredProseOf, type ExactVoiceRule, exactVoiceRuleFindings, voiceRuleLabel } from "../voice/exactRules.js";
 
 /** The owner's hard ceiling for one inline self-review comment. */
@@ -214,6 +215,28 @@ export interface SelfReviewVoiceFinding {
    * voice rule" was the exact opposite of what fired.
    */
   readonly label: string;
+}
+
+/**
+ * Every packing-rule violation in a list of walkthrough comment bodies: a colon-introduced list, semicolon-joined
+ * clauses, a second parenthetical aside, or a sentence over the fold's word cap (`../voice/aboveFold.ts`), each named
+ * `comments[<index>].body` in the order given.
+ *
+ * Why it exists: a description review reads these comments under "One fact per sentence", and the packing rules a
+ * machine decides were applied to the body and to `github comment` but never to a walkthrough. Measured, one comment's
+ * colon list passed three review passes and was BROKEN in the fourth over unchanged bytes: a refusal here would have
+ * named it for free on the first pass. The rules are the ones `aboveFoldFindings` owns, with no voice rule, which
+ * {@link selfReviewVoiceFindings} already applies. A rendered body's kind emoji carries no word, so either form reads
+ * the same.
+ *
+ * @param bodies the comment bodies, authored or as rendered
+ * @returns one finding per violation, in comment order then rule order
+ */
+export function walkthroughPackingFindings({ bodies }: { bodies: readonly string[] }): readonly AboveFoldFinding[] {
+  return aboveFoldFindings({
+    cells: bodies.map((text, index) => ({ path: `comments[${String(index)}].body`, text })),
+    rules: [],
+  });
 }
 
 /**

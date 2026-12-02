@@ -42,6 +42,7 @@ import type {
   ExistingPullRequestComment,
 } from "../../../outbound/github/descriptionReviewTypes.js";
 import { readUnrecordedReviewNotice } from "../../../outbound/github/descriptionReviewUnrecorded.js";
+import { walkthroughPackingRefusal } from "../../../outbound/github/descriptionReviewWalkthrough.js";
 import { EXIT_OK } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
 import { readFindingBoard } from "./findingRulingGate.js";
@@ -232,6 +233,10 @@ async function preparePacket({
     return err(inputs.error);
   }
   const { body, comments, evidence, images } = inputs.value;
+  const packed = walkthroughPackingRefusal({ comments });
+  if (packed !== undefined) {
+    return err(packed);
+  }
   const prior = await priorPullRequestState({ args, comments, deps, home });
   if (prior.isErr()) {
     return err(prior.error);

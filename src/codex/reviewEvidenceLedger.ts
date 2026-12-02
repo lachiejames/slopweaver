@@ -16,6 +16,18 @@
  *
  * `six-check-v3` is `per-check-v2` over a property with six checks, held to exactly six in order.
  *
+ *     sentence-audit-v4 <unit id> 1:ok 2:ok 3:ok 4:ok 5:ok 6:ok            (as six-check-v3)
+ *                       <unit id>#<n> facts:1 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok
+ *
+ * `sentence-audit-v4` (its sentence half in `./reviewEvidenceSentenceLine.ts`) adds a line for each sentence the
+ * units file lists under a unit, `<unit id>#<n>`, answering the
+ * four per-sentence rulings by name after counting the sentence's facts. The lines must agree: `one-fact` is broken
+ * exactly when `facts` is above one, a broken `one-fact` breaks its unit's check 5, and a broken `mechanism-last`,
+ * `taxonomy` or `arithmetic` (rulings check 6 holds) breaks its unit's check 6. Measured: three walkthrough comments
+ * with unchanged bytes were all-ok in three passes and failed "one fact per sentence" in the fourth, because one `5:ok`
+ * answered every sentence of the unit at once. A sentence line makes skipping a sentence INCOMPLETE, and a fact count
+ * of two written beside `one-fact:ok` is refused rather than believed. It still cannot prove a count is right.
+ *
  * `unit-verdict-v1` is one overall verdict per unit. Measured on five fresh passes over one description, every one a
  * complete v1 ledger: three units flipped `ok` to `broken` with byte-identical text between consecutive passes,
  * because once a pass had its first hits an `ok` cost nothing. `per-check-v2` asks each of the five checks of each
@@ -30,22 +42,34 @@
  * Pure.
  */
 import { err, ok, type Result } from "../lib/result.js";
+import {
+  type CheckStatus,
+  isCheckStatus,
+  isSentenceLedgerId,
+  parseSentenceLine,
+  SENTENCE_GRAMMAR,
+  type SentenceLedgerLine,
+  sentenceAgreementProblems,
+} from "./reviewEvidenceSentenceLine.js";
 
 /** One unit a ledger must name: only its id matters here. */
 export interface ReviewEvidenceUnit {
   readonly id: string;
 }
 
-/** Which grammar a ledger's lines are held to: one verdict per unit, or one status per check per unit. */
-export type ReviewEvidenceLedgerShape = "unit-verdict-v1" | "per-check-v2" | "six-check-v3";
+/**
+ * Which grammar a ledger's lines are held to: one verdict per unit, one status per check per unit, or the six checks
+ * per unit with the per-sentence rulings answered for each listed sentence.
+ */
+export type ReviewEvidenceLedgerShape = "unit-verdict-v1" | "per-check-v2" | "six-check-v3" | "sentence-audit-v4";
 
-/** One check's status on a per-check line. */
-type CheckStatus = "ok" | "broken";
-
-/** Whether a captured group is a check's answer. A predicate, so TS1230 rules out destructuring. */
-function isCheckStatus(value: string | undefined): value is CheckStatus {
-  return value === "ok" || value === "broken";
-}
+/** Every shape, for a reader decoding one from a stored request. */
+export const REVIEW_EVIDENCE_LEDGER_SHAPES: readonly ReviewEvidenceLedgerShape[] = [
+  "unit-verdict-v1",
+  "per-check-v2",
+  "six-check-v3",
+  "sentence-audit-v4",
+];
 
 /** One ledger line, parsed. */
 type ReviewEvidenceLedgerLine =
@@ -58,7 +82,8 @@ type ReviewEvidenceLedgerLine =
       readonly checks: readonly CheckStatus[];
       /** Why the unit is broken; null exactly when every check is ok. */
       readonly why: string | null;
-    };
+    }
+  | SentenceLedgerLine;
 
 /** A ledger that names every unit exactly once and agrees with its verdict. */
 export interface ReviewEvidenceLedger {
@@ -97,6 +122,8 @@ export function ledgerGrammarOf({ lineShape }: { lineShape: ReviewEvidenceLedger
       return '"<unit id> 1:ok 2:ok 3:ok 4:ok 5:ok", with any check broken as "<n>:broken" and the line ending " -- <why>"';
     case "six-check-v3":
       return '"<unit id> 1:ok 2:ok 3:ok 4:ok 5:ok 6:ok", with any check broken as "<n>:broken" and the line ending " -- <why>"';
+    case "sentence-audit-v4":
+      return `${ledgerGrammarOf({ lineShape: "six-check-v3" })} for a unit, and ${SENTENCE_GRAMMAR} for a sentence`;
     default: {
       const unreachable: never = lineShape;
       return unreachable;
@@ -104,12 +131,34 @@ export function ledgerGrammarOf({ lineShape }: { lineShape: ReviewEvidenceLedger
   }
 }
 
-/** Whether a v1 line or v2 line carries a broken check. */
+/**
+ * Whether a unit's line carries a broken check. A sentence line is never counted on its own: a broken ruling must
+ * break its unit's check too, which the consistency check holds, so the unit's line already counts it.
+ */
 function isBroken({ line }: { line: ReviewEvidenceLedgerLine }): boolean {
   if (line.kind === "checked") {
     return line.checks.includes("broken");
   }
   return line.kind === "broken";
+}
+
+/** One v4 line parsed: a sentence line for a sentence id, else a six-check unit line. */
+function parseSentenceAuditLine({ line, number }: { line: string; number: number }): ReviewEvidenceLedgerLine | string {
+  // `split` always yields at least one element, so the first is present even for a line with no space.
+  const id = line.split(" ", 1)[0]!;
+  if (isSentenceLedgerId({ id })) {
+    return parseSentenceLine({ line, number });
+  }
+  return parseCheckedLine({ line, lineShape: "six-check-v3", number });
+}
+
+/** Every sentence line whose broken ruling its unit's line does not carry, as problems. */
+function sentenceProblemsOf({ lines }: { lines: readonly ReviewEvidenceLedgerLine[] }): readonly string[] {
+  const unitChecks = new Map(
+    lines.flatMap((line) => (line.kind === "checked" ? [[line.unitId, line.checks] as const] : [])),
+  );
+  const sentences = lines.filter((line): line is SentenceLedgerLine => line.kind === "sentence");
+  return sentenceAgreementProblems({ sentences, unitChecks });
 }
 
 /** One v1 line parsed, else the problem naming why it is not a ledger line. */
@@ -162,6 +211,31 @@ function parseCheckedLine({
     return { checks, kind: "checked", unitId: match[1]!, why: null };
   }
   return { checks, kind: "checked", unitId: match[1]!, why };
+}
+
+/** One ledger line parsed under its shape's grammar, else the problem naming why it is not one. */
+function parseLedgerLine({
+  line,
+  lineShape,
+  number,
+}: {
+  line: string;
+  lineShape: ReviewEvidenceLedgerShape;
+  number: number;
+}): ReviewEvidenceLedgerLine | string {
+  switch (lineShape) {
+    case "unit-verdict-v1":
+      return parseUnitVerdictLine({ line, number });
+    case "per-check-v2":
+    case "six-check-v3":
+      return parseCheckedLine({ line, lineShape, number });
+    case "sentence-audit-v4":
+      return parseSentenceAuditLine({ line, number });
+    default: {
+      const unreachable: never = lineShape;
+      return unreachable;
+    }
+  }
 }
 
 /** Every unit the lines repeat, invent or leave out, as problems. */
@@ -219,10 +293,7 @@ export function parseReviewEvidenceLedger({
   const text = evidence.endsWith("\n") ? evidence.slice(0, -1) : evidence;
   const lines: ReviewEvidenceLedgerLine[] = [];
   text.split("\n").forEach((line, index) => {
-    const parsed =
-      lineShape === "unit-verdict-v1"
-        ? parseUnitVerdictLine({ line, number: index + 1 })
-        : parseCheckedLine({ line, lineShape, number: index + 1 });
+    const parsed = parseLedgerLine({ line, lineShape, number: index + 1 });
     if (typeof parsed === "string") {
       problems.push(parsed);
       return;
@@ -230,6 +301,9 @@ export function parseReviewEvidenceLedger({
     lines.push(parsed);
   });
   problems.push(...coverageProblems({ lines, units }));
+  if (lineShape === "sentence-audit-v4") {
+    problems.push(...sentenceProblemsOf({ lines }));
+  }
   const brokenCount = lines.filter((line) => isBroken({ line })).length;
   if (verdict === "BROKEN" && brokenCount === 0) {
     problems.push("verdict BROKEN, but no ledger line is broken");

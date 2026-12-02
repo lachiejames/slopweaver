@@ -8,6 +8,7 @@ import {
   type SelfReviewForm,
   selfReviewFormSchema,
   selfReviewVoiceFindings,
+  walkthroughPackingFindings,
 } from "../../../outbound/github/selfReview.js";
 import { publicationFindings } from "../../../outbound/publicationScan.js";
 import type { ExactVoiceRule } from "../../../outbound/voice/exactRules.js";
@@ -119,7 +120,8 @@ export function selfReviewPublicationReasons({
 }
 
 /**
- * Decode a strict review form, apply the operator's exact deterministic voice rules, then the publication scan.
+ * Decode a strict review form, apply the operator's exact deterministic voice rules and the fold's packing rules,
+ * then the publication scan.
  *
  * @param raw the JSON supplied to --self-review
  * @param exactVoiceRules private exact rules from profile.json
@@ -153,12 +155,17 @@ export function parseSelfReviewForm({
     return err(GithubVerbErrors.formInvalid({ form: "--self-review", reasons }));
   }
   const findings = selfReviewVoiceFindings({ form: decoded.data, rules: exactVoiceRules });
-  if (findings.length > 0) {
-    const reasons = findings.map(
-      (finding) =>
-        `${finding.path} ${finding.label}. ` +
-        "Rewrite the authored prose; inline self-review comments have no voice-rule override.",
-    );
+  const packed = walkthroughPackingFindings({ bodies: decoded.data.comments.map((comment) => comment.body) });
+  if (findings.length > 0 || packed.length > 0) {
+    // Both families at once, so one rewrite answers every refusal.
+    const reasons = [
+      ...findings.map(
+        (finding) =>
+          `${finding.path} ${finding.label}. ` +
+          "Rewrite the authored prose; inline self-review comments have no voice-rule override.",
+      ),
+      ...packed.map((finding) => `${finding.path}: ${finding.message}`),
+    ];
     return err(GithubVerbErrors.formInvalid({ form: "--self-review", reasons }));
   }
   const unpublishable = selfReviewPublicationReasons({ denylist, form: decoded.data, privateTerms });

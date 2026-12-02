@@ -5,7 +5,7 @@
  * One union for this bounded module, per `.claude/rules/error-handling.md`. A caller branches on `code` (a
  * description nobody reviewed is a different failure from one a reviewer found BROKEN) and prints `message`.
  * Nothing here is a policy refusal with a hatch: a description reaches GitHub only over a CLEAN review of its
- * exact bytes, and every message that refuses a write says there is no way around that. The two self-review
+ * exact bytes, and every message that refuses a write says there is no way around that. The three self-review
  * failures and their builders live in `./descriptionReviewSelfReviewErrors.ts`, the two live-read failures in
  * `./descriptionReviewReadErrors.ts`, the three input failures in `./descriptionReviewInputErrors.ts`, and a false
  * ♻️ comment beside the check that finds it in `./descriptionReviewMovedUnchanged.ts`, each spread into the factory
@@ -29,6 +29,7 @@ import {
 } from "./descriptionReviewReadErrors.js";
 import {
   DescriptionReviewSelfReviewErrors,
+  type DescriptionReviewSelfReviewPackedError,
   type DescriptionReviewSelfReviewRequiredError,
   type DescriptionReviewSelfReviewReservedError,
 } from "./descriptionReviewSelfReviewErrors.js";
@@ -186,6 +187,7 @@ export type DescriptionReviewError =
   | DescriptionReviewHistoryReactivatedError
   | DescriptionReviewSelfReviewReservedError
   | DescriptionReviewSelfReviewRequiredError
+  | DescriptionReviewSelfReviewPackedError
   | DescriptionReviewMovedUnchangedError;
 
 /** The sentence every write refusal ends on, so no reader goes looking for a hatch that does not exist. */

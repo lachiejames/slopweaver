@@ -71,6 +71,12 @@ The form refuses each of these, naming the comment and the fix; none has an over
   hygiene hit, the private denylist and private terms included. Code spans, fenced blocks, quoted text and link targets are not
   prose, so a quoted owner line or a pronoun inside backticks passes; installation state and hygiene are
   judged everywhere.
+- **A packed sentence**, by the fold's packing rules (`aboveFoldFindings`, `src/outbound/voice/aboveFold.ts`): a
+  colon-introduced list, two clauses joined by a semicolon, a second parenthetical aside, or a sentence over 30
+  words (`walkthroughPackingFindings`, `src/outbound/github/selfReview.ts`). Each of these failed "One fact per
+  sentence" in a later description review while earlier passes had marked it `ok`. A machine can decide it, so no
+  reviewer is asked to. `review-prepare` refuses the same comments file as `SELF_REVIEW_PACKED` before any review is
+  spent.
 
 Pass `--self-review <json|->` to `stack push`, `pr update`, or `push`. A `pr update` may contain
 only `--self-review`. `stack push` posts the round on whichever pull request its write produced, the open one it

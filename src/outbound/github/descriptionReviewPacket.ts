@@ -6,7 +6,8 @@
  * patch and as the exact tree delta its digest hashes (`change/`), the records the author cites and the comments
  * already on the pull request (`evidence/`), and the description itself (`description/title.txt`,
  * `description/body.md`, `description/comments.json`, `description/images.json` pairing each image with the line it
- * proves, and from schema 5 `description/units.txt`, the units a reviewer's evidence ledger names). So `codex review --repo <packet> --base <base>` judges the description and its evidence in one text diff.
+ * proves, and from schema 5 `description/units.txt`, the units a reviewer's evidence ledger names, from schema 10 with
+ * each unit's sentences under it). So `codex review --repo <packet> --base <base>` judges the description and its evidence in one text diff.
  *
  * ## Why the evidence sits in the DIFF, and the images do not
  *
@@ -48,6 +49,7 @@ import {
 } from "./descriptionReviewEvidenceDigest.js";
 import { historicalReviewThreadIds } from "./descriptionReviewHistory.js";
 import { descriptionReviewPacketReadme } from "./descriptionReviewPacketReadme.js";
+import { sentenceAuditUnits } from "./descriptionReviewSentences.js";
 import {
   PACKET_BODY_PATH,
   PACKET_COMMENTS_PATH,
@@ -69,11 +71,7 @@ import {
   type EvidenceBoundManifest,
   type ExistingPullRequestComment,
 } from "./descriptionReviewTypes.js";
-import {
-  descriptionReviewUnits,
-  descriptionReviewUnitsText,
-  descriptionUnitSources,
-} from "./descriptionReviewUnits.js";
+import { descriptionReviewUnitsText, descriptionUnitSources } from "./descriptionReviewUnits.js";
 
 /** A fixed identity, no signing and no hooks, so a user's git setup can neither block a commit nor run code. */
 const COMMIT_CONFIG: readonly string[] = [
@@ -187,7 +185,7 @@ function headTextFiles({ contents }: { contents: PacketContents }): readonly Pac
     comments: contents.comments,
     images: contents.images.map((image) => ({ ...image.image, file: imageFile({ image }) })),
   });
-  const units = descriptionReviewUnits({ body: contents.body, sources, title: contents.title });
+  const units = sentenceAuditUnits({ body: contents.body, sources, title: contents.title });
   return [
     { contents: readme, path: PACKET_README_PATH },
     ...contents.rules.map((rule, index) => ({
@@ -326,7 +324,7 @@ export function prepareDescriptionPacket({
       manifestSha256: manifestSha256Of({ manifest: contents.manifest }),
       preparationId,
       preparedBy,
-      schemaVersion: 9,
+      schemaVersion: 10,
     };
     writePreparationRecord({ directory, preparation });
     return ok({ diffBytes, preparation, repoRoot: realpathSync(repo) });

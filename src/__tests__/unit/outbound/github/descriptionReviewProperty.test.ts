@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import {
   DESCRIPTION_REVIEW_PACKET_README,
   PLACEMENT_RULINGS,
+  perSentenceRulingsSection,
   placementRulingsSection,
 } from "../../../../outbound/github/descriptionReviewPacketReadme.js";
 import {
@@ -20,6 +21,8 @@ import {
   EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY,
   OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
   PER_CHECK_LEDGER_RULE,
+  SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY,
+  SENTENCE_AUDIT_LEDGER_RULE,
   SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
   SIX_CHECK_EVERY_VIOLATION,
   SIX_CHECK_LEDGER_RULE,
@@ -90,7 +93,63 @@ describe("what a BROKEN description review owes", () => {
     expect(owed).toBeGreaterThan(sixth);
     expect(DESCRIPTION_REVIEW_PACKET_README).toContain("Answer all six over the whole description");
     expect(DESCRIPTION_REVIEW_PACKET_README).toContain("5. Do a unit's own words break a written ruling in `rules/`?");
-    expect(DESCRIPTION_REVIEW_PACKET_README).toContain(`${SIX_CHECK_LEDGER_RULE}.`);
+    expect(DESCRIPTION_REVIEW_PACKET_README).toContain(`${SENTENCE_AUDIT_LEDGER_RULE}.`);
+    expect(DESCRIPTION_REVIEW_PACKET_README.includes(SIX_CHECK_LEDGER_RULE)).toBe(false);
+  });
+});
+
+describe("the sentence-audit property a schema-10 packet binds", () => {
+  it("is schema 9's property with its ledger rule widened to a line per listed sentence", () => {
+    expect([
+      EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY.split(SIX_CHECK_LEDGER_RULE).length,
+      SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY.includes(SIX_CHECK_LEDGER_RULE),
+    ]).toEqual([2, false]);
+    expect(SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY).toBe(
+      EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY.replace(
+        SIX_CHECK_LEDGER_RULE,
+        SENTENCE_AUDIT_LEDGER_RULE,
+      ),
+    );
+  });
+
+  it("asks a facts count and four rulings of each sentence, and names where each ruling's break is filed", () => {
+    expect([
+      SENTENCE_AUDIT_LEDGER_RULE.includes("`<unit id> 1:ok 2:ok 3:ok 4:ok 5:ok 6:ok`"),
+      SENTENCE_AUDIT_LEDGER_RULE.includes(
+        "`<unit id>#<n> facts:1 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok`",
+      ),
+      SENTENCE_AUDIT_LEDGER_RULE.includes("one-fact is broken exactly when facts is above 1"),
+      SENTENCE_AUDIT_LEDGER_RULE.includes(
+        "a broken one-fact breaks its unit's check 5, and a broken mechanism-last, taxonomy or arithmetic its unit's check 6",
+      ),
+    ]).toEqual([true, true, true, true]);
+  });
+});
+
+describe("the per-sentence rulings section", () => {
+  it("quotes each ruling word for word from composing-a-body.md, with its key and check", () => {
+    const flat = readFileSync(
+      new URL("../../../../../skills/github/reference/composing-a-body.md", import.meta.url),
+      "utf8",
+    )
+      .replace(/\*\*/gu, "")
+      .replace(/\s+/gu, " ");
+    const section = perSentenceRulingsSection();
+    const quoted = section.flatMap((line) => [...line.matchAll(/^- `([a-z-]+)`, "([^"]+)", check ([56])\./gu)]);
+    expect(quoted.map((match) => [match[1], match[3]])).toEqual([
+      ["one-fact", "5"],
+      ["mechanism-last", "6"],
+      ["taxonomy", "6"],
+      ["arithmetic", "6"],
+    ]);
+    expect(quoted.filter((match) => !flat.includes(match[2]!))).toEqual([]);
+  });
+
+  it("states the fact-counting test with a two-fact and a one-fact example", () => {
+    const text = perSentenceRulingsSection().join(" ").replace(/\s+/gu, " ");
+    expect(text).toContain('"The verb reports the hold and is never retried" is two facts');
+    expect(text).toContain('"it refuses a, b and c" is one, a list under one verb');
+    expect(text).toContain("above 1 is broken");
   });
 });
 

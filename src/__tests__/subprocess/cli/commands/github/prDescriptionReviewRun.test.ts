@@ -340,9 +340,18 @@ describe("github pr review-prepare and review-record", () => {
     );
   });
 
+  it("refuses a walkthrough comment packing two clauses before anything is prepared", async () => {
+    const packed = { body: "The count is now 2; the old value undercounted.", line: 1, path: "src/count.ts" };
+    writeFileSync(commentsFile, `${JSON.stringify([packed])}\n`);
+    const exit = await runGithubPrReviewPrepare({ deps: depsFor({ session: "writer" }), rest: prepareArgs() });
+    expect([exit, existsSync(preparationsDirectory({ home }))]).toStrictEqual([1, false]);
+    expect(diagnostics.join("\n")).toContain("1 packing violation(s) in the walkthrough comments this write posts");
+    expect(diagnostics.join("\n")).toContain("comments[0].body: a semicolon joins two clauses that are two facts.");
+  });
+
   it("refuses a ♻️ comment the change set contradicts before anything is prepared", async () => {
     // `count = 1` became `count = 2`: the line the comment calls moved unchanged was edited, and nothing moved.
-    const falseMove = { body: "♻️ Moved as is; nothing changed.", line: 1, path: "src/count.ts" };
+    const falseMove = { body: "♻️ Moved as is. Nothing changed.", line: 1, path: "src/count.ts" };
     writeFileSync(commentsFile, `${JSON.stringify([falseMove])}\n`);
     const exit = await runGithubPrReviewPrepare({ deps: depsFor({ session: "writer" }), rest: prepareArgs() });
     expect([exit, existsSync(preparationsDirectory({ home }))]).toStrictEqual([1, false]);

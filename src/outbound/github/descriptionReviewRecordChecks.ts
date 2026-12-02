@@ -27,6 +27,7 @@ import { type DescriptionPatchEvidence, descriptionPatchEvidenceOf } from "./des
 import { textSha256 } from "./descriptionReview.js";
 import { existingCommentsMatching } from "./descriptionReviewCommentShapes.js";
 import { type DescriptionReviewError, DescriptionReviewErrors } from "./descriptionReviewErrors.js";
+import { isSentenceUnitId } from "./descriptionReviewSentences.js";
 import {
   PACKET_DIFF_PATH,
   PACKET_EXISTING_COMMENTS_PATH,
@@ -66,8 +67,8 @@ function headFile({
 
 /**
  * What a packet's ledger gives a receipt: nothing to store under schemas 4 to 7, whose receipts carry no unit's
- * verdict, or under schema 8 or 9 every unit as the fresh six-check ledger answered it, with the README digest a later
- * carry must share.
+ * verdict, or under schema 8, 9 or 10 every unit as the fresh six-check ledger answered it, with the README digest a
+ * later carry must share. A schema-10 sentence line is not stored: its verdict already sits in its unit's checks.
  */
 export type PacketLedger =
   | { readonly kind: "none" }
@@ -76,16 +77,20 @@ export type PacketLedger =
       readonly freshUnits: readonly FreshReviewedUnit[];
       readonly packetReadmeSha256: string;
       /** The six-check packet schema the review answered, which names its property. */
-      readonly preparationSchemaVersion: 8 | 9;
+      readonly preparationSchemaVersion: 8 | 9 | 10;
     };
 
 /**
  * The line shape a packet's own property asked for, never the one the answer happens to use: a schema-5 packet
- * records one verdict per unit, a schema-6 or schema-7 one five checks of every unit, a schema-8 or schema-9 one six.
+ * records one verdict per unit, a schema-6 or schema-7 one five checks of every unit, a schema-8 or schema-9 one six,
+ * and a schema-10 one six plus the per-sentence rulings of every sentence it lists.
  */
-function lineShapeOf({ schemaVersion }: { schemaVersion: 5 | 6 | 7 | 8 | 9 }): ReviewEvidenceLedgerShape {
+function lineShapeOf({ schemaVersion }: { schemaVersion: 5 | 6 | 7 | 8 | 9 | 10 }): ReviewEvidenceLedgerShape {
   if (schemaVersion === 5) {
     return "unit-verdict-v1";
+  }
+  if (schemaVersion === 10) {
+    return "sentence-audit-v4";
   }
   if (schemaVersion === 8 || schemaVersion === 9) {
     return "six-check-v3";
@@ -133,10 +138,13 @@ export function requirePacketLedger({
         .map((ledger) => ({ ledger, units })),
     )
     .andThen(({ ledger, units }): Result<PacketLedger, DescriptionReviewError> => {
-      if (schemaVersion !== 8 && schemaVersion !== 9) {
+      if (schemaVersion !== 8 && schemaVersion !== 9 && schemaVersion !== 10) {
         return ok({ kind: "none" });
       }
-      return freshUnitsOf({ ledger, units })
+      // A sentence line has already been held to its unit's checks by the ledger parse; the receipt stores units.
+      const unitsOnly = units.filter((unit) => !isSentenceUnitId({ id: unit.id }));
+      const unitLines = { ...ledger, lines: ledger.lines.filter((line) => line.kind !== "sentence") };
+      return freshUnitsOf({ ledger: unitLines, units: unitsOnly })
         .mapErr((problems) => DescriptionReviewErrors.wrongPacket({ reviewId: candidate.id, why: problems.join("; ") }))
         .andThen((freshUnits) =>
           headFile({ path: PACKET_README_PATH, preparation, repoRoot }).map((readme): PacketLedger => ({

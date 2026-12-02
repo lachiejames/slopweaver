@@ -21,8 +21,8 @@ content belongs, because the schema is the only thing that knows.
 
 ## The fold is a structure, not a length
 
-`voice/aboveFold.ts` owns the PACKING rules a machine can decide: colon-introduced lists,
-semicolon-joined clauses, a second parenthetical aside, an over-long sentence. Length was never the defect —
+`voice/aboveFold.ts` owns the PACKING rules a machine can decide: colon-introduced lists, semicolon-joined clauses, a
+second parenthetical aside, an over-long sentence; a walkthrough comment too (`github/selfReview.ts`). Length was never the defect —
 one measured rewrite came out a word LONGER and read far better. Which fact LEADS stays a judgement, bar one
 computable case: a message to a teammate opening on a pull request is refused at record and at every send (`slack/draftPrLead.ts`; producers in `slack/prLeadSeams.ts`).
 

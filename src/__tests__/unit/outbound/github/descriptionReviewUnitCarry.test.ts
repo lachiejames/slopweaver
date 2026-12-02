@@ -9,7 +9,6 @@ import { unwrap, unwrapErr } from "#lib/result.js";
 import { parseReviewEvidenceLedger } from "../../../../codex/reviewEvidenceLedger.js";
 import { changeDigestOf } from "../../../../outbound/github/descriptionChangeDigest.js";
 import { descriptionReceiptOf, manifestSha256Of } from "../../../../outbound/github/descriptionReview.js";
-import { evidenceBoundManifest } from "../../../../outbound/github/descriptionReviewEvidenceDigest.js";
 import { isDescriptionReviewReceipt } from "../../../../outbound/github/descriptionReviewShapes.js";
 import type {
   DescriptionReviewManifest,
@@ -21,7 +20,6 @@ import {
   type FreshReviewedUnit,
   freshUnitsOf,
   newestUnitCarrySource,
-  sameUnitCarryEvidence,
   type UnitCarryContext,
   type UnitLedgerSource,
   unitCarryNoticeLines,
@@ -39,57 +37,6 @@ import {
   stored,
   UNIT_LOCAL,
 } from "../../../descriptionReviewUnitCarryFixture.js";
-
-describe("sameUnitCarryEvidence", () => {
-  it("ignores the title and body digests", () => {
-    expect(
-      sameUnitCarryEvidence({
-        changeComparedElsewhere: false,
-        reviewed: manifestOf({ body: "one", title: "fix: one" }),
-        want: manifestOf({ body: "two", title: "fix: two" }),
-      }),
-    ).toBe(true);
-  });
-
-  it("binds the change digest, the rules and the repository", () => {
-    const want = manifestOf();
-    const same = ({ reviewed }: { reviewed: DescriptionReviewManifest }): boolean =>
-      sameUnitCarryEvidence({ changeComparedElsewhere: false, reviewed, want });
-    expect([
-      same({ reviewed: manifestOf({ changeDigest: "d".repeat(64) }) }),
-      same({ reviewed: manifestOf({ rulesSha256: "s".repeat(64) }) }),
-      same({ reviewed: manifestOf({ repository: "acme/gadgets" }) }),
-    ]).toEqual([false, false, false]);
-  });
-
-  it("ignores the change digest only when the edits were compared elsewhere, and still binds the rules", () => {
-    const want = manifestOf();
-    expect([
-      sameUnitCarryEvidence({
-        changeComparedElsewhere: true,
-        reviewed: manifestOf({ changeDigest: "d".repeat(64) }),
-        want,
-      }),
-      sameUnitCarryEvidence({
-        changeComparedElsewhere: true,
-        reviewed: manifestOf({ changeDigest: "d".repeat(64), rulesSha256: "s".repeat(64) }),
-        want,
-      }),
-    ]).toEqual([true, false]);
-  });
-
-  it("binds the cited evidence, so a packet that added or changed an evidence file is other evidence", () => {
-    const bound = ({ contents }: { contents: string }): DescriptionReviewManifest =>
-      evidenceBoundManifest({ evidence: [{ contents, name: "record.md" }], writeManifest: manifestOf() });
-    const want = bound({ contents: "the record" });
-    expect([
-      sameUnitCarryEvidence({ changeComparedElsewhere: false, reviewed: bound({ contents: "the record" }), want }),
-      sameUnitCarryEvidence({ changeComparedElsewhere: false, reviewed: bound({ contents: "amended" }), want }),
-      sameUnitCarryEvidence({ changeComparedElsewhere: false, reviewed: manifestOf(), want }),
-      sameUnitCarryEvidence({ changeComparedElsewhere: true, reviewed: bound({ contents: "amended" }), want }),
-    ]).toEqual([true, false, false, false]);
-  });
-});
 
 describe("newestUnitCarrySource over a rebase", () => {
   const units = [stored({ id: "body:1", text: "Line." })];
@@ -430,8 +377,39 @@ describe("unitLedgerReceiptOf and the schema-7 receipt it writes", () => {
       exactAddress.preparationSchemaVersion,
       isDescriptionReviewReceipt(exactAddress),
       isDescriptionReviewReceipt({ ...withoutPatch, schemaVersion: 6 }),
-      isDescriptionReviewReceipt({ ...exactAddress, preparationSchemaVersion: 10 }),
+      isDescriptionReviewReceipt({ ...exactAddress, preparationSchemaVersion: 11 }),
     ]).toStrictEqual([7, 9, true, false, false]);
+  });
+
+  it("reads a schema-7 receipt over a schema-10 sentence-audit packet, and refuses a schema-6 one claiming it", () => {
+    const sentenceAudit = unitLedgerReceiptOf({
+      decision,
+      packetReadmeSha256: readme,
+      preparationSchemaVersion: 10,
+      receipt: selfContained({ manifest, verdict: "BROKEN" }),
+      reviewedPatch: PATCH,
+    });
+    const { reviewedPatch: _patch, ...withoutPatch } = sentenceAudit;
+    expect([
+      sentenceAudit.schemaVersion,
+      sentenceAudit.preparationSchemaVersion,
+      isDescriptionReviewReceipt(sentenceAudit),
+      isDescriptionReviewReceipt({ ...withoutPatch, schemaVersion: 6 }),
+    ]).toStrictEqual([7, 10, true, false]);
+  });
+
+  it("refuses a stored ledger naming a sentence id, which review-record never writes", () => {
+    const extra = ({ id }: { id: string }): typeof written => ({
+      ...written,
+      reviewedUnitLedger: [
+        ...written.reviewedUnitLedger,
+        { checks: ["ok", "ok", "ok", "ok", "ok", "ok"], id, text: "Sentence." },
+      ],
+    });
+    expect([
+      isDescriptionReviewReceipt(extra({ id: "body:99" })),
+      isDescriptionReviewReceipt(extra({ id: "body:99#1" })),
+    ]).toStrictEqual([true, false]);
   });
 
   it("stores the effective ledger and verdict, with the fresh verdict and each override beside them", () => {

@@ -20,7 +20,10 @@ import type { DescriptionImage, DescriptionReviewComment } from "./descriptionRe
 
 /** One unit a reviewer's ledger accounts for: a stable id and the exact text it names. */
 export interface DescriptionReviewUnit {
-  /** `title:1`, `body:<line>`, `comment:<k>` or `image:<k>`, every number 1-based. */
+  /**
+   * `title:1`, `body:<line>`, `comment:<k>` or `image:<k>`, every number 1-based; on a schema-10 packet also
+   * `<unit id>#<n>`, one sentence of that unit.
+   */
   readonly id: string;
   readonly text: string;
 }
@@ -89,8 +92,11 @@ export function descriptionReviewUnitsText({ units }: { units: readonly Descript
   return units.map((unit) => `${unit.id}\t${JSON.stringify(unit.text)}\n`).join("");
 }
 
-/** A unit id: one of the four kinds, then a 1-based number. */
-const UNIT_ID = /^(?:title|body|comment|image):[1-9][0-9]*$/u;
+/**
+ * A unit id: one of the four kinds, then a 1-based number, or a schema-10 sentence of a title, body or comment unit,
+ * `#` and its 1-based index (`./descriptionReviewSentences.ts`). An older packet's file never carries the second.
+ */
+const UNIT_ID = /^(?:(?:title|body|comment|image):[1-9][0-9]*|(?:title|body|comment):[1-9][0-9]*#[1-9][0-9]*)$/u;
 
 /** The JSON string after a units line's tab, else undefined when it carries none. */
 function unitText({ json }: { json: string }): string | undefined {
