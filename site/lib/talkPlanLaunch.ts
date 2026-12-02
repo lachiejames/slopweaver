@@ -26,7 +26,13 @@ import { originArgvOfServer } from "./consoleOrigin";
 import { processMeetingLedger } from "./meetingLedger";
 import type { PlanOpenOutcome } from "./planCallContract";
 import type { ConversationInstance } from "./talkArbiter";
-import { forgetPlanCall, heldContextFor, holdPlanCall } from "./talkCallRegistry";
+import {
+  forgetPlanCall,
+  type HeldPlanCallContext,
+  heldContextFor,
+  holdPlanCall,
+  holdTypedConversation,
+} from "./talkCallRegistry";
 import { callThreadJournalFor } from "./talkCallThreadAppend";
 import { processTalkNoticeLedger } from "./talkNoticeLedger";
 import { PlanCall } from "./talkPlanCall";
@@ -96,7 +102,15 @@ export async function openPlanCall({
   signal: AbortSignal;
   instance: ConversationInstance;
 }): Promise<{ readonly callId: string; readonly outcome: PlanOpenOutcome }> {
-  const call = startPlanChild({ composition, id: callId, instance, make: (deps) => new PlanCall(deps) });
+  const call = startPlanChild({
+    composition,
+    hold: ({ call: held, context, killNow }) => {
+      holdPlanCall({ call: held, context, killNow });
+    },
+    id: callId,
+    instance,
+    make: (deps) => new PlanCall(deps),
+  });
   // Seated as it is made, so a later call's triage card always outranks this one's late answers. A test call is never
   // seated: a fresh seat clears the card the owner's call presented, and every triage step passes an unseated call by.
   if (instance === "owner") {
@@ -127,6 +141,19 @@ export async function openTypedSession({
 }): Promise<{ readonly callId: string; readonly outcome: TypedOpenOutcome }> {
   const session = startPlanChild({
     composition,
+    // The ChatGPT arm: its tools reach the page, so the session is its own plan call, and the page's Stop ends it at once.
+    hold: ({ call, context, killNow }) => {
+      holdTypedConversation({
+        call,
+        context,
+        end: ({ reason }) => {
+          call.stop({ reason });
+          return Promise.resolve();
+        },
+        killNow,
+        planCall: call,
+      });
+    },
     id: randomUUID(),
     instance,
     make: (deps) => new TypedPlanSession(deps),
@@ -173,15 +200,18 @@ async function whileMinting<T>({
  * @param instance whose it is, which picks the ledgers it claims its lines in
  * @param id the call's own id, a `randomUUID()` its caller chose
  * @param make builds the call over the child's port, this server's clock and that id
+ * @param hold puts the call in the registry as a voice call or a typed conversation, with its context and kill
  * @returns the held call
  */
 function startPlanChild<C extends PlanCall>({
   composition,
+  hold,
   id,
   instance,
   make,
 }: {
   composition: PlanComposition;
+  hold: (input: { call: C; context: HeldPlanCallContext; killNow: () => void }) => void;
   id: string;
   instance: ConversationInstance;
   make: (deps: ConstructorParameters<typeof PlanCall>[0]) => C;
@@ -254,7 +284,7 @@ function startPlanChild<C extends PlanCall>({
       child.kill("SIGKILL");
     }
   };
-  holdPlanCall({ call, context, killNow: killOnServerExit });
+  hold({ call, context, killNow: killOnServerExit });
   process.once("exit", killOnServerExit);
   child.stdin.on("error", () => undefined);
   child.stdout.setEncoding("utf8");

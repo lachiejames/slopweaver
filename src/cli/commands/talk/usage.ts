@@ -1,5 +1,5 @@
 /**
- * The usage lines of `slopweaver talk`'s code, file, log, offer, pack, row, supervisor, relay, transcript, calls, thread, unread, cursor-retire, land,
+ * The usage lines of `slopweaver talk`'s code, file, log, offer, messenger, pack, row, supervisor, relay, transcript, calls, thread, unread, cursor-retire, land,
  * cards, steers, laps, restore and attach verbs, and nothing else.
  *
  * A LEAF on purpose: `cli/manifests/talk.ts` reads these strings on EVERY invocation, because `--help`, `catalog` and
@@ -16,6 +16,9 @@ export const TALK_PACK_USAGE =
 /** The usage `talk offer` prints. */
 export const TALK_OFFER_USAGE =
   "usage: slopweaver talk offer [--voice <plan voice>] [--reconnect | --rollover | --typed] [--test-instance e2e] [--home <dir>] [--json]";
+
+/** The usage `talk messenger` prints. */
+export const TALK_MESSENGER_USAGE = "usage: slopweaver talk messenger [--home <dir>] [--json]";
 
 /** The usage `talk code` prints. */
 export const TALK_CODE_USAGE = [

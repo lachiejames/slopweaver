@@ -380,6 +380,21 @@ export function planCompositionOf({
       refused: `talk offer printed something that is not JSON, beginning \`${out.trim().slice(0, 120)}\``,
     };
   }
+  return planCompositionOfReport({ report: parsed });
+}
+
+/**
+ * Read a plan report already parsed — the verb's whole stdout, or the `offer` `talk messenger` carries on its ChatGPT
+ * arm — refusing any shape it does not document.
+ *
+ * @param report the parsed report
+ * @returns the composition, or the sentence naming the missing part
+ */
+export function planCompositionOfReport({
+  report: parsed,
+}: {
+  report: unknown;
+}): { readonly composition: PlanComposition } | { readonly refused: string } {
   if (!isBag(parsed)) {
     return { refused: "talk offer printed a report that is not a plan composition" };
   }

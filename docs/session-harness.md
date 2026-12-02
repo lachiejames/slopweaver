@@ -277,9 +277,9 @@ exactly a new launch's, under the same app session id, and the CLI records `resu
 
 `cmux usage --harness app [--json]` prints, per session this run of the app hosted, the model asked for against the
 one that ran, its tokens counted at each turn's end, and each plan summed by its store:
-[reading an app session's usage](session-harness/app-usage.md). A Claude card launched for the Messenger keeps one
-bounded conversation, driven by `cmux send --message-id`, `cmux follow` and `cmux stop --turn-id`:
-[the Messenger conversation](session-harness/messenger-conversation.md).
+[reading an app session's usage](session-harness/app-usage.md). The Claude card `talk messenger` opens for the
+Messenger page keeps one bounded conversation, driven by `cmux send --message-id`, `cmux follow` and
+`cmux stop --turn-id`: [the Messenger conversation](session-harness/messenger-conversation.md).
 
 ## Which verbs go through it
 

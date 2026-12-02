@@ -29,6 +29,7 @@ import {
   TALK_CALLS_USAGE,
   TALK_CODE_USAGE,
   TALK_LOG_USAGE,
+  TALK_MESSENGER_USAGE,
   TALK_OFFER_USAGE,
   TALK_PACK_USAGE,
   TALK_RELAY_USAGE,
@@ -54,6 +55,8 @@ describe("talkManifest", () => {
     expect(talkManifest["knowledge"]!.meta.usage).toBe(TALK_KNOWLEDGE_USAGE);
     expect(talkManifest["log"]!.meta.usage).toBe(TALK_LOG_USAGE);
     expect(talkManifest["meeting-due"]!.meta.usage).toBe(TALK_MEETING_DUE_USAGE);
+    expect(talkManifest["messenger"]!.meta.usage).toBe(TALK_MESSENGER_USAGE);
+    expect(talkManifest["messenger"]!.meta.effect).toBe("external-read");
     expect(talkManifest["offer"]!.meta.usage).toBe(TALK_OFFER_USAGE);
     expect(talkManifest["origin"]!.meta.usage).toBe(TALK_ORIGIN_USAGE);
     expect(talkManifest["pack"]!.meta.usage).toBe(TALK_PACK_USAGE);

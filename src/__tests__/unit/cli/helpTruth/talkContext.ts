@@ -1,5 +1,5 @@
 /**
- * The help-truth tables' rows for `talk`'s context, card-finding and Slack verbs — merged by `./allTables.ts` and swept by `../helpTruth.test.ts`,
+ * The help-truth tables' rows for `talk`'s context, card-finding, Messenger and Slack verbs — merged by `./allTables.ts` and swept by `../helpTruth.test.ts`,
  * whose header says what each table proves.
  */
 
@@ -37,6 +37,7 @@ import {
   TALK_LIST_FLAG_NAMES,
   TALK_LIST_REMOVE_FLAG_NAMES,
 } from "../../../../cli/commands/talk/listArgs.js";
+import { parseMessengerArgs, TALK_MESSENGER_FLAG_NAMES } from "../../../../cli/commands/talk/messengerArgs.js";
 import { talkPositionalArgsErrorLines } from "../../../../cli/commands/talk/positionalArgsErrors.js";
 import { parseQuarantineArgs, TALK_QUARANTINE_FLAG_NAMES } from "../../../../cli/commands/talk/quarantineArgs.js";
 import { parseRecallArgs, TALK_RECALL_FLAG_NAMES } from "../../../../cli/commands/talk/recallArgs.js";
@@ -71,6 +72,7 @@ const guarded: NonNullable<HelpTruthSlice["guarded"]> = {
   "talk find-card": TALK_FIND_CARD_FLAG_NAMES,
   "talk glossary": TALK_GLOSSARY_FLAG_NAMES,
   "talk knowledge": TALK_KNOWLEDGE_FLAG_NAMES,
+  "talk messenger": TALK_MESSENGER_FLAG_NAMES,
   "talk pack": TALK_PACK_FLAG_NAMES,
   "talk recall": TALK_RECALL_FLAG_NAMES,
   "talk slack-after": TALK_SLACK_AFTER_FLAG_NAMES,
@@ -166,6 +168,10 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--json": ["--card", "hand:voice-mark-step", "--anchor", "run:x", "--why", "a general remark", "--json"],
     "--why": ["--card", "hand:voice-mark-step", "--anchor", "run:x", "--why", "a general remark"],
   },
+  "talk messenger": {
+    "--home": ["--home", "/tmp/a-home"],
+    "--json": ["--json"],
+  },
   "talk pack": {
     "--base": ["--base", "origin/main"],
     "--dir": ["--dir", "/tmp/handovers"],
@@ -240,6 +246,7 @@ const parsers: NonNullable<HelpTruthSlice["parsers"]> = {
   "talk glossary": ({ fragment }) => parseGlossaryArgs({ rest: fragment }),
   "talk recall": ({ fragment }) => parseRecallArgs({ rest: fragment }),
   "talk knowledge": ({ fragment }) => parseKnowledgeArgs({ rest: fragment }),
+  "talk messenger": ({ fragment }) => parseMessengerArgs({ rest: fragment }),
   "talk pack": ({ fragment }) => parsePackArgs({ rest: fragment }),
   "talk find-card": ({ fragment }) =>
     parseFindCardArgs({ rest: fragment }).mapErr((error) => talkPositionalArgsErrorLines({ error })),

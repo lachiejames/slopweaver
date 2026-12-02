@@ -1,6 +1,8 @@
 /**
  * Stop a plan call: tell its app-server to stop realtime, kill it, and forget the call. Idempotent — a call
- * already gone answers `wasLive: false`, which a hang-up racing the call's own close is not an error.
+ * already gone answers `wasLive: false`, which a hang-up racing the call's own close is not an error. A Claude typed
+ * conversation is let go, not closed: its running turn is stopped and the card stays open for the next
+ * (`lib/claudeTypedConversation.ts`).
  *
  * The page posts this on hang-up and, with `keepalive`, when it is going away; the absent-stream grace in
  * `talkPlanCallWire.ts` is what ends a call whose page vanished without managing either. A page reloaded after the voice
@@ -10,7 +12,7 @@
 import { NextResponse } from "next/server";
 
 import { refuseUnlessConsolePress } from "../../../../../../lib/consolePress";
-import { planCallById } from "../../../../../../lib/talkCallRegistry";
+import { endConversationById } from "../../../../../../lib/talkCallRegistry";
 import { parseTalkCallStopRequest } from "../../../../../../lib/talkCallStop";
 
 /** Never prerendered: it ends a live call. */
@@ -44,10 +46,6 @@ export async function POST(
     return NextResponse.json({ ok: false, refused: parsed.why }, { headers, status: 400 });
   }
   const { id } = await context.params;
-  const call = planCallById({ id });
-  if (call === undefined) {
-    return NextResponse.json({ ok: true, wasLive: false }, { headers });
-  }
-  call.stop({ reason: parsed.reason });
-  return NextResponse.json({ ok: true, wasLive: true }, { headers });
+  const wasLive = await endConversationById({ id, reason: parsed.reason });
+  return NextResponse.json({ ok: true, wasLive }, { headers });
 }

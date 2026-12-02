@@ -42,6 +42,7 @@ import { PlanCall } from "./talkPlanCall";
 import { RUNNING_LIST_CHANGED_TEXT } from "./talkPlanListNotice";
 import { fateOf, type PlanComposition } from "./talkPlanProtocol";
 import { agentMessageOf, codexTurnOf, startedTurnIdOf } from "./talkPlanProtocolTurns";
+import type { TypedConversation, TypedSayOutcome } from "./typedConversation";
 
 /**
  * How often a message still being written reaches the page, at most: often enough to read as streaming, rarely
@@ -56,15 +57,6 @@ export const STILL_REPLYING = "the answer to your last message is still being wr
 export type TypedOpenOutcome =
   { readonly kind: "open"; readonly threadId: string } | { readonly kind: "refused"; readonly reason: string };
 
-/**
- * How one message landed: `accepted` with the turn it started; `refused` with nothing started; `ambiguous` when
- * the thread may have started it — no answer came in time — so the page says so rather than sending it again.
- */
-export type TypedSayOutcome =
-  | { readonly kind: "accepted"; readonly turnId: string }
-  | { readonly kind: "refused"; readonly reason: string }
-  | { readonly kind: "ambiguous"; readonly reason: string };
-
 /** A message being written: its text so far and when it last reached the page. */
 interface Writing {
   readonly turnId: string;
@@ -72,8 +64,8 @@ interface Writing {
   readonly sentMs: number | undefined;
 }
 
-/** A typed conversation on the owner's plan. */
-export class TypedPlanSession extends PlanCall {
+/** A typed conversation on the owner's plan: the ChatGPT arm of {@link TypedConversation}. */
+export class TypedPlanSession extends PlanCall implements TypedConversation {
   /** Every send by the page's id, kept so a retried one answers with the first's outcome. */
   private readonly said = new Map<string, Promise<TypedSayOutcome>>();
   /** A `turn/start` is out and unanswered. */

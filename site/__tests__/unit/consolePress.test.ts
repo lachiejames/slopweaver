@@ -19,7 +19,7 @@ const APP_DIR = join(import.meta.dirname, "..", "..", "app");
 const WRITE_HANDLER = /export\s+(?:(?:async\s+)?function|const|let)\s+(?:POST|PUT|PATCH|DELETE)\b/u;
 
 /** The guard itself, or a talk-route reader that calls it before anything else (`site/lib/talkCallRequest.ts`). */
-const GUARD_CALL = /\b(?:refuseUnlessConsolePress|readCallRequest|readConsoleBody)\(/u;
+const GUARD_CALL = /\b(?:refuseUnlessConsolePress|readCallRequest|readConversationRequest|readConsoleBody)\(/u;
 
 /**
  * A request carrying exactly the named headers.

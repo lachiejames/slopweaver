@@ -67,12 +67,19 @@ surfaces one conversation, each reading the same records rather than a copy. The
   own; a tray takes the turns' place, one at most, the same one carried onto the stage's left half, none by default:
   the running list, the session details, or the microphone and speaker. The running list (`RunningListTray.tsx`, [store](../store.md)) is the
   same in both media: a typed turn calls `offer_copy` exactly as a call does, and the item outlives both. A send
-  opens the call's own delegated thread with no realtime session — `talk offer --typed` composes
-  it, `/api/talk/typed` starts it (`site/lib/talkTypedSession.ts`) and each message is a `turn/start` on that thread
-  through `/api/talk/call/<id>/say`. It holds the provider's seat as a call does (`useTypedTalk`), so its tool calls
-  run through `answerTool` and its relays through the same gate, the owner's words count as heard, and the thread's writing
-  streams onto the same transcript. Its call file is marked `surface: "typed"`, so a later call reads it as
-  continuity. It is the console's one text input,
+  opens a conversation through `/api/talk/typed`, which asks `talk messenger` who answers
+  ([who drives it](../session-harness/messenger-conversation.md#who-drives-it-talk-messenger-and-the-messenger-page)):
+  ChatGPT whenever a plan row may pay, the owner's Claude Messenger card only when none may.
+  - **On ChatGPT** it is the call's own delegated thread with no realtime session, composed as `talk offer --typed`
+    composes it and started by `site/lib/talkTypedSession.ts`; each message is a `turn/start` on that thread through
+    `/api/talk/call/<id>/say`. It holds the provider's seat as a call does (`useTypedTalk`), so its tool calls run
+    through `answerTool` and its relays through the same gate, and the owner's words count as heard.
+  - **On Claude** each message is a turn in the visible card (`site/lib/claudeTypedConversation.ts`), through the
+    same `say` route. The page offers it no tools: Claude's tools run inside the card, outside the page's relay gate.
+    The page's Stop stops the running turn and leaves the card open for the next send.
+
+  Either way the writing streams onto the same transcript, and its call file is marked `surface: "typed"`, so a later
+  call reads it as continuity. It is the console's one text input,
   beside the secret paste a hand step keeps; a card wanting the owner's words points here, and the card the owner last touched is the open item it names. One
   conversation per console (`site/lib/talkArbiter.ts`, ruled on the server over every tab): a call started while the
   typed thread is idle ends it first, and waits while an answer is still being written, or for `TYPED_UNSURE_HOLD_MS`
@@ -85,6 +92,7 @@ surfaces one conversation, each reading the same records rather than a copy. The
   typed, is minted with none of the owner's state: no continuity, no context pack, no voice brief, no typed turn or
   relay — the arm is picked before any of it is read (`src/talk/mintContext.ts`), and its offer report carries no
   `continuity` field, so the relay gate reads no standing data rode in.
+
 - **Typing into a live call.** A Slack thread link pasted into the box mid-call has to be sendable. So with a call up the box's button
   reads **send to the call**, and it and Enter post the owner's words to `/api/talk/typed-in` (`site/components/voice/
 typedInClient.ts`), which finds the one live voice call of the sender's own instance itself — the window the owner types

@@ -243,8 +243,9 @@ with no generic write arm; `offer_copy` is its one `list-write`, onto the runnin
 ([the one draft write](../security/voice-boundary.md#the-one-draft-write)); and
 the page posts its relay writer, `relay_steer`, to `app/api/talk/relay` (`slopweaver talk relay`) only when
 `site/lib/relayGate.ts` passes the call — a gate in the page; the route itself checks the press's origin and
-the body's shape, not the gate. Messenger's box runs the same thread with no microphone
-(`app/api/talk/typed`, `slopweaver talk offer --typed`; [typed and voice](typed-and-voice-one-conversation.md)).
+the body's shape, not the gate. Messenger's box runs the same thread with no microphone while a ChatGPT plan row may
+pay, and the owner's Claude Messenger card when none may, with no page tools (`app/api/talk/typed`,
+`slopweaver talk messenger`; [typed and voice](typed-and-voice-one-conversation.md)).
 While a call is live the page also beats a lease to `app/api/console/call`, so a
 rebuild at a landing holds its swap, and the reload it would force, until the owner hangs up
 ([docs-site/runtime.md](../docs-site/runtime.md#the-production-console-built-and-served-rebuilt-when-the-checkout-moves)). What leaves the machine and why is

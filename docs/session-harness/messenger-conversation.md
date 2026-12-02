@@ -70,11 +70,44 @@ that as an app to update rather than starting anything.
 - **In memory, in this run of the app.** A restarted app starts every conversation again, as it does its usage and
   picture.
 
+## Who drives it: `talk messenger` and the Messenger page
+
+`slopweaver talk messenger [--json]` picks who answers the Messenger box, once per open:
+
+- **ChatGPT first.** It takes the same seat decision `talk offer` takes, and when a register row may pay it composes
+  exactly what `talk offer --typed --json` prints, under `"arm":"chatgpt"`.
+- **Claude only when no row may pay**: the decision refused the seat (`SEAT_REFUSED`) or routed nowhere
+  (`UNROUTED`). An unreadable register (`REGISTER_UNREADABLE`) is a refusal, never a reason to switch, and nothing
+  that failed after a row was picked falls through to Claude either (`src/talk/messengerArm.ts`).
+- **The Claude card is one card, reused.** Under one lock held for the user across every home, since there is one
+  app per user, it lists the app's cards and reuses the newest
+  whose ledger key is `talk-messenger:owner`, untouched, whatever model it runs. Only when none is live does it open
+  one: titled `Messenger`, the `supervisor` template, `opus` at `high`, in the serving repository's declared main
+  checkout, `purpose: "messenger"`, through the recording launcher and never `cmux spawn`, so no handover row is
+  written. A launch that may have opened a card says so (`sessionMayBeOpen`) and is never retried in the same run.
+  It then prints the card's held history under `"arm":"claude"`. It waits for nothing: the bootstrap turn is not a
+  turn, so nothing polls for it to settle.
+
+The page's half is `site/lib/claudeTypedConversation.ts`: each send is `cmux send --message-id`, the answer streams
+through one bounded `cmux follow` child, and the events map onto the same stream a ChatGPT typed turn draws
+(`site/lib/claudeConversationEvents.ts`). The page's history still comes from the call files (`talk thread --json`);
+the card's history only primes a turn already running, so a finished answer is journalled once, by the page that saw it
+finish.
+
+- **The page's Stop detaches, it never closes the card.** It stops the running turn (`cmux stop --turn-id`), ends the
+  follow and closes the page's conversation; the card stays on screen for the next open. The card's own Stop is the
+  other way round: the follow reads `closed` and the page's conversation ends with it.
+- **Claude's tools run in the card, not the page.** The Claude arm offers the page no tools, no claim and no answer,
+  and a draft edit anchored to its conversation is refused (`site/lib/talkCallRequest.ts`),
+  so the page's relay gate (`site/lib/relayGate.ts`) sees none of what the card does; the card is visible and
+  interruptible, and that is where its tool use is watched.
+- **The desktop test instance stays on ChatGPT.** Its typed open still runs `talk offer --typed --test-instance e2e`,
+  so a test never opens or reuses the owner's card.
+
 ## Limits, stated
 
-- **Nothing uses this in production yet.** No verb launches a card with `purpose: "messenger"`, and nothing in the
-  product calls the conversation requests. `talk messenger`, which opens or reuses the card for the Messenger page,
-  and the page's adapter over these verbs are the next pull request. Until then, every card answers
-  `CONVERSATION_UNSUPPORTED`.
+- **A completed answer the page never saw is not backfilled.** If the console was down while the card finished a turn,
+  that answer is in the card, never in a call file or on the page: nothing can prove which held entries a page
+  already journalled, so the page takes none of them.
 - **A cursor past the newest event restarts from the oldest one held**, so a reader that outlived an app restart
   re-reads rather than waiting on a `seq` that will never come.

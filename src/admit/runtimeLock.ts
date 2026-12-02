@@ -14,7 +14,7 @@
  */
 import { err, type Result } from "#lib/result.js";
 
-import { type RuntimeDirectoryError, runtimeLockDir } from "../stateRuntime.js";
+import { type RuntimeDirectoryError, runtimeLockDir, userRuntimeLockDir } from "../stateRuntime.js";
 import { acquireOperationLockDetailed, type OperationLockHandle } from "./operationLock.js";
 import type { OperationLockAcquireError } from "./operationLockHeld.js";
 
@@ -46,6 +46,36 @@ export function acquireRuntimeLock({
   return acquireOperationLockDetailed({
     directory: directory.value,
     home,
+    key,
+    nowIso,
+    staleAfterMs: Number.POSITIVE_INFINITY,
+  });
+}
+
+/**
+ * {@link acquireRuntimeLock}, made in this USER's machine-wide lock directory (`../stateRuntime.ts`
+ * `userRuntimeLockDir`) instead of one home's, so it excludes across every home. For a thing there is one of per
+ * user rather than per home: the desktop app's sessions, which every home's verbs list and launch into.
+ *
+ * @param key the lock's name
+ * @param nowIso the instant of the attempt
+ * @returns the handle that releases it, or the typed refusal
+ */
+export function acquireUserRuntimeLock({
+  key,
+  nowIso,
+}: {
+  key: string;
+  nowIso: string;
+}): Result<OperationLockHandle, RuntimeLockError> {
+  const directory = userRuntimeLockDir();
+  if (directory.isErr()) {
+    return err(directory.error);
+  }
+  return acquireOperationLockDetailed({
+    directory: directory.value,
+    // `home` only feeds the default directory, which `directory` replaces: the lock is the user's, not a home's.
+    home: directory.value,
     key,
     nowIso,
     staleAfterMs: Number.POSITIVE_INFINITY,

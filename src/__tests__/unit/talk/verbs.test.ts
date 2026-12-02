@@ -54,7 +54,7 @@ afterEach(() => {
 });
 
 describe("the talk manifest", () => {
-  it("registers exactly the forty-nine verbs this noun ships", () => {
+  it("registers exactly the fifty verbs this noun ships", () => {
     expect(Object.keys(talkManifest).toSorted()).toEqual([
       "assessment-due",
       "assessment-record",
@@ -83,6 +83,7 @@ describe("the talk manifest", () => {
       "list-remove",
       "log",
       "meeting-due",
+      "messenger",
       "offer",
       "origin",
       "pack",
@@ -234,6 +235,7 @@ describe("the talk manifest", () => {
       "runTalkListAdd",
       "runTalkListRemove",
       "runTalkLog",
+      "runTalkMessenger",
       "runTalkOffer",
       "runTalkPack",
       "runTalkRelay",

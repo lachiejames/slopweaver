@@ -34,18 +34,31 @@ export async function openTypedTalk(): Promise<TalkTypedResult> {
     return { notOpened: `the console server did not answer: ${String(cause)}`, ok: false };
   }
   const body: unknown = await response.json().catch(() => undefined);
+  return typedOpenOf({ body, status: response.status });
+}
+
+/**
+ * How the page reads the typed route's answer: an open names its model host, and one that names none is not read.
+ *
+ * @param body the route's JSON body, or `undefined` when it sent none
+ * @param status the HTTP status it answered with
+ * @returns the held conversation, or why there is none
+ */
+export function typedOpenOf({ body, status }: { body: unknown; status: number }): TalkTypedResult {
+  const unread = { notOpened: `the typed route answered HTTP ${String(status)} with no reading`, ok: false } as const;
   if (!isBag(body)) {
-    return { notOpened: `the typed route answered HTTP ${String(response.status)} with no reading`, ok: false };
+    return unread;
   }
-  const { backendModel, callId, threadId } = body;
+  const { backendModel, callId, modelHost, threadId } = body;
   if (body["ok"] === true && typeof callId === "string" && typeof threadId === "string") {
-    if (typeof backendModel === "string") {
+    if (typeof backendModel === "string" && (modelHost === "chatgpt" || modelHost === "claude")) {
       return {
         backendModel,
         callId,
         ok: true,
         // Unsure reads as carried, as `mintCarriesStandingData` does: the cost is a relay of the owner's words only.
         packed: body["packed"] !== false,
+        modelHost,
         threadId,
         tools: strings({ value: body["tools"] }),
         writers: strings({ value: body["writers"] }),
@@ -55,7 +68,7 @@ export async function openTypedTalk(): Promise<TalkTypedResult> {
   if (typeof body["notOpened"] === "string") {
     return { notOpened: body["notOpened"], ok: false };
   }
-  return { notOpened: `the typed route answered HTTP ${String(response.status)} with no reading`, ok: false };
+  return unread;
 }
 
 /**

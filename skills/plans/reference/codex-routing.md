@@ -142,7 +142,9 @@ One plan of either provider runs all of Slopweaver. Three consumers ask ONE deci
 `decideCodexSeat` (`src/codex/seatDecision.ts`): a `cmux spawn --driver codex` seat, the chair's Codex successor,
 and the console voice. `talk offer` routes the call to the row a seat would take, sets that row's home as the
 child's `CODEX_HOME`, and has no `--force`, so a paused, usage-limit or not-measured row never pays; a register
-with no Codex row (a Claude-only install) refuses in one line, since the voice has no Claude transport. On a
+with no Codex row (a Claude-only install) refuses in one line, since the voice has no Claude transport. The typed
+box asks the same decision through `talk messenger`, and on that refusal, or on no route, it opens the owner's
+visible Claude Messenger card instead; an unreadable register refuses there too. On a
 REGISTERED register holding Codex rows and no Claude row, a `cmux spawn` that names no `--driver` boots Codex
 (`src/cmux/driverDefault.ts`); every other register keeps the Claude default, a derived one included, since it
 carries only the Claude plans the user signed in to. Still open: a chair seated on Codex never judges its own hand-off, because the
