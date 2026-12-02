@@ -112,7 +112,7 @@ function basenameOf({ path }: { path: string }): string {
 }
 
 /**
- * The orientation file a schema-8 packet's HEAD commit adds: what the packet is, the six questions, and what BROKEN
+ * The orientation file a schema-9 packet's HEAD commit adds: what the packet is, the six questions, and what BROKEN
  * owes. It rides the head with every other text file, so the diff a reviewer reads carries it; a packet prepared under
  * an earlier schema keeps the README its own head committed.
  */
@@ -222,32 +222,44 @@ export function descriptionReviewPacketReadme({
 }
 
 /**
- * The README section naming the repository the pull request is raised against, so a reviewer reads its address as
- * expected rather than as an account under check 3. The owner ruled that naming it in a description or its review
+ * The README section naming the repository the pull request is raised against, so a reviewer reads its exact address
+ * as expected rather than as an account under check 3. The owner ruled that naming it in a description or its review
  * comments is expected, a fork naming its own repository included. Only that one address is covered: the repository
- * it was forked from and a head fork's are other accounts' and still fail. The owner or name is exempt only where it
- * refers to this repository or its owner, so for `acme/bob` a body line "Reviewed by @bob" names another account and
- * still fails.
+ * it was forked from and a head fork's are other accounts' and still fail.
+ *
+ * Its owner and its name are covered only as the two halves of that exact address. Standing alone, either is judged
+ * under check 3 like any other string, because the outbound privacy check every write crosses forgives a private term
+ * only wholly inside the exact address (`../privacyCheck.ts`). A wider promise would let the reviewer pass a body that,
+ * on an installation whose private terms list its owner, the write then refuses. The same holds of the address's
+ * edges: the gate forgives it only as a token (`../../hygiene/ownRepository.ts`'s pull-request edges), so a full stop
+ * after it or the `<code>` tag a rendered body wraps a code span in leaves it unforgiven, and the section lists the
+ * edges the gate admits rather than promising the address anywhere.
  *
  * Why it exists: check 3 asks whether anything identifies "a person, an account", and the README never said which
- * repository the pull request belongs to, so a reviewer had no way to tell that repository's owner from anyone else's.
- * The address is the manifest's, from `--repo`, never a constant, so the section names whichever repository the
- * packet is for. Every other person, account, machine or secret still fails.
+ * repository the pull request belongs to, so a reviewer had no way to tell that repository's address from anyone
+ * else's. The address is the manifest's, from `--repo`, never a constant, so the section names whichever repository
+ * the packet is for. Every other person, account, machine or secret still fails.
  *
  * @param repository the pull request's `owner/name`, which `--repo` parsing holds to exactly one slash
  * @returns the section's lines, ending on a blank one
  * @internal exported so a unit test can pin the wording
  */
 export function pullRequestRepositorySection({ repository }: { repository: string }): readonly string[] {
-  const [owner, name] = repository.split("/");
   return [
     "## The pull request's own repository",
     "",
-    `This pull request is raised against \`${repository}\`. Naming \`${repository}\`, its owner \`${owner!}\` or its`,
-    `name \`${name!}\` in the title, body, comments or images is expected where it refers to this repository or its`,
-    `owner, and is never a check 3 failure. That holds when \`${repository}\` is itself a fork. The same string naming`,
-    "another account still fails check 3. No other repository is covered, the one it was forked from or a head fork",
-    "included. Every other person, account, machine or secret still fails check 3.",
+    `This pull request is raised against \`${repository}\`. Naming that exact address, \`${repository}\`, in the title,`,
+    "body, comments or images is expected, a link carrying that exact address included, and is never a check 3",
+    "failure, when it is written in exactly that case with an edge the write gate admits on each side. In the exact",
+    "bytes the write sends (description/title.txt, description/body.md and each comment's body), the address starts a",
+    "line or follows a space, `(`, `<`, `[`, a straight quote, a backtick or a `github.com/` link prefix, and it ends",
+    "a line or comes before a space, `)`, `>`, `]`, a straight quote, a backtick, `/`, `#`, `@`, `,`, `;`, `:`, `?` or",
+    "`!`. With any other edge it is a different string, judged under check 3 like any other: a full stop straight",
+    `after it, as at the end of a sentence, or an HTML tag around it, as in \`<code>${repository}</code>\`, is not forgiven`,
+    "by the write gate. Its owner and its name are covered only as the two halves of that address: standing alone, either",
+    "one is judged under check 3 like any other string, because the write gate forgives a private word only inside",
+    `the exact address. That holds when \`${repository}\` is itself a fork. No other repository is covered, the one it`,
+    "was forked from or a head fork included. Every other person, account, machine or secret still fails check 3.",
     "",
   ];
 }

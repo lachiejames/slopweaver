@@ -374,13 +374,14 @@ export function unitLedgerSourcesOf({
 }
 
 /**
- * The schema-7 receipt a review of a schema-8 packet becomes: the self-contained receipt's fields, the effective
- * verdict and ledger after the carry, the fresh verdict and every override beside them, and the evidence of the patch
- * its reviewer read.
+ * The schema-7 receipt a review of a schema-8 or schema-9 packet becomes: the self-contained receipt's fields, the
+ * effective verdict and ledger after the carry, the fresh verdict and every override beside them, and the evidence of
+ * the patch its reviewer read.
  *
  * @param receipt the self-contained receipt the fresh review alone would have written
  * @param decision the carry's effective ledger, verdict and overrides
  * @param packetReadmeSha256 sha256 of the packet's README.md at its head commit
+ * @param preparationSchemaVersion the six-check packet schema the review answered, which names its property
  * @param reviewedPatch the identity and binary paths of the packet's patch
  * @returns the receipt to store under its manifest digest
  */
@@ -388,11 +389,13 @@ export function unitLedgerReceiptOf({
   receipt,
   decision,
   packetReadmeSha256,
+  preparationSchemaVersion,
   reviewedPatch,
 }: {
   receipt: SelfContainedReceipt;
   decision: UnitCarryDecision;
   packetReadmeSha256: string;
+  preparationSchemaVersion: 8 | 9;
   reviewedPatch: DescriptionPatchEvidence;
 }): UnitLedgerReceipt {
   return {
@@ -400,7 +403,7 @@ export function unitLedgerReceiptOf({
     carriedUnits: decision.carried,
     freshVerdict: receipt.verdict,
     packetReadmeSha256,
-    preparationSchemaVersion: 8,
+    preparationSchemaVersion,
     reviewedPatch,
     reviewedUnitLedger: decision.units,
     schemaVersion: 7,

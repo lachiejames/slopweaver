@@ -171,9 +171,20 @@ interface HistoryShowingFields extends DescriptionReviewPreparationFields {
  * own repository and its owner as README.md names them; schema 8 binds {@link SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY},
  * which splits the rules check in two, a ruling broken by a unit's own words (check 5) and a ruling about a unit's
  * place or its relation to another unit (check 6), so a review can carry a unit's verdict on the checks that read the
- * unit alone (`./descriptionReviewUnitCarry.ts`).
+ * unit alone (`./descriptionReviewUnitCarry.ts`); schema 9 binds
+ * {@link EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY}, the same six checks with check 3 expecting only the
+ * repository's exact address, the one thing the outbound privacy check forgives.
  */
 export interface DescriptionReviewPreparation extends HistoryShowingFields {
+  readonly schemaVersion: 9;
+}
+
+/**
+ * A schema-8 preparation: schema 9's layout and six-check ledger under {@link SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY},
+ * whose check 3 expects the repository's owner or name standing alone. Read and still reviewable, never written: a
+ * packet prepared before schema 9 records under the property it was asked.
+ */
+interface SixCheckPreparation extends HistoryShowingFields {
   readonly schemaVersion: 8;
 }
 
@@ -229,6 +240,7 @@ interface BaseEvidencePreparation extends DescriptionReviewPreparationFields {
 /** Any preparation a store can hold: the layout its schema names decides where each packet file sits. */
 export type StoredDescriptionReviewPreparation =
   | DescriptionReviewPreparation
+  | SixCheckPreparation
   | OwnRepositoryPreparation
   | PerCheckPreparation
   | UnitVerdictPreparation
@@ -237,11 +249,12 @@ export type StoredDescriptionReviewPreparation =
   | BaseEvidencePreparation;
 
 /**
- * A preparation a new review may still bind to: schema 8, or a schema-7, schema-6, schema-5 or schema-4 packet
- * answering the property it was prepared under.
+ * A preparation a new review may still bind to: schema 9, or a schema-8, schema-7, schema-6, schema-5 or schema-4
+ * packet answering the property it was prepared under.
  */
 export type ReviewableDescriptionPreparation =
   | DescriptionReviewPreparation
+  | SixCheckPreparation
   | OwnRepositoryPreparation
   | PerCheckPreparation
   | UnitVerdictPreparation
@@ -307,17 +320,20 @@ export interface CarriedDescriptionUnit {
 }
 
 /**
- * What a receipt over a schema-8 packet carries, whichever of its two schemas it was written under:
+ * What a receipt over a six-check packet (schema 8 or 9) carries, whichever of its two schemas it was written under:
  * {@link SelfContainedReceipt}'s fields, plus the effective per-unit ledger, so a later review of the same evidence can
  * carry an unchanged unit's verdict check by check (`./descriptionReviewUnitCarry.ts`). `verdict` is the effective
  * one, after any carry; `freshVerdict` is what the reviewer itself said, and `carriedUnits` names every check a carry
  * turned from broken to ok, with the reason it replaced.
  */
-interface UnitLedgerFields extends DeltaCarryingFields {
+interface UnitLedgerFields<PreparationSchema extends 8 | 9> extends DeltaCarryingFields {
   /** The packet's existing comments, which hash to `manifest.existingCommentsSha256`; copied at record time. */
   readonly reviewedExistingComments: readonly ExistingPullRequestComment[];
-  /** The packet schema the review answered, which a later carry must share. */
-  readonly preparationSchemaVersion: 8;
+  /**
+   * The packet schema the review answered, which a later carry must share: it names the property the review was
+   * asked, so a receipt's own layout stays one schema while the property it answered moves.
+   */
+  readonly preparationSchemaVersion: PreparationSchema;
   /** sha256 of the packet's README.md at its head commit, which a later carry must share. */
   readonly packetReadmeSha256: string;
   /** The verdict the reviewer gave, before any carry. */
@@ -329,11 +345,11 @@ interface UnitLedgerFields extends DeltaCarryingFields {
 }
 
 /**
- * The receipt a review of a schema-8 packet is written as: the unit ledger, plus the evidence of the patch its
- * reviewer read, so a later carry can tell a rebase that moved only the base under the same edit from a changed edit
- * (`./descriptionPatchEvidence.ts`).
+ * The receipt a review of a schema-8 or schema-9 packet is written as: the unit ledger, plus the evidence of the patch
+ * its reviewer read, so a later carry can tell a rebase that moved only the base under the same edit from a changed
+ * edit (`./descriptionPatchEvidence.ts`).
  */
-export interface UnitLedgerReceipt extends UnitLedgerFields {
+export interface UnitLedgerReceipt extends UnitLedgerFields<8 | 9> {
   readonly schemaVersion: 7;
   /** The identity and binary paths of the packet's `change/diff.patch`, read at record time. */
   readonly reviewedPatch: DescriptionPatchEvidence;
@@ -343,7 +359,7 @@ export interface UnitLedgerReceipt extends UnitLedgerFields {
  * A unit-ledger receipt bound to its change digest alone, carrying no patch evidence. Read only: its evidence must
  * match the fresh review's change digest byte for byte.
  */
-export interface DigestBoundUnitLedgerReceipt extends UnitLedgerFields {
+export interface DigestBoundUnitLedgerReceipt extends UnitLedgerFields<8> {
   readonly schemaVersion: 6;
 }
 
@@ -489,9 +505,10 @@ export const DESCRIPTION_REVIEW_PROPERTY = `${UNIT_FREE_DESCRIPTION_REVIEW_PROPE
 const UNQUALIFIED_CHECK_3 = "nothing in the text or an image identifies a person, an account, this machine or a secret";
 
 /**
- * Check 3 as schema 7 asks it: the same clause, with the pull request's own repository expected. The address comes
- * from README.md, whose section names the manifest's `--repo` (`pullRequestRepositorySection`), so this sentence stays
- * one constant that every packet shares while the repository it means is each packet's own.
+ * Check 3 as schemas 7 and 8 ask it, kept byte for byte for a packet already prepared under either: the same clause,
+ * with the pull request's own repository expected. Schema 9 narrows it ({@link EXACT_OWN_REPOSITORY_ADDRESS_CHECK_3}).
+ * The address comes from README.md, whose section names the manifest's `--repo` (`pullRequestRepositorySection`), so
+ * this sentence stays one constant that every packet shares while the repository it means is each packet's own.
  *
  * Why it exists: the README told the reviewer that repository is expected while the property it answers still
  * forbade identifying any account, so an exact review of that property had to fail a body naming the repository
@@ -570,6 +587,32 @@ export const SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY = `${OWN_REPOSITORY_UNIT_FREE
   .join(SIX_CHECKS)
   .split(ONE_RULES_CHECK)
   .join(TWO_RULES_CHECKS)}. ${SIX_CHECK_LEDGER_RULE}`;
+
+/**
+ * Check 3 as schema 9 asks it: the same clause, with only the pull request's own repository's exact address expected.
+ * The address comes from README.md (`pullRequestRepositorySection`), as schema 7's does.
+ *
+ * Why it exists: schema 7's and 8's check 3 expected the repository's owner or its name standing alone, while the
+ * outbound privacy check every write crosses forgives a private term only wholly inside that exact address
+ * (`../privacyCheck.ts`, `../../hygiene/ownRepository.ts`'s `ownAddressRanges`). On an installation whose private terms
+ * list its owner, a body the reviewer was told is fine was then refused at the write, so an author could not cite the
+ * reviewer's own instructions as proof. The gate forgives the address only between the token edges README.md lists,
+ * so the clause defers to that list: a full stop after the address, or a `<code>` tag around it, is not covered. The
+ * reviewer now expects exactly what the gate admits, and the gate is unchanged.
+ */
+const EXACT_OWN_REPOSITORY_ADDRESS_CHECK_3 =
+  `${UNQUALIFIED_CHECK_3}, except that naming the pull request's own repository by the exact owner/name address ` +
+  "README.md names, in that case and with an edge README.md lists on each side, is expected, a link carrying that " +
+  "exact address included; its owner and its name are covered only as the two halves of that address, and either " +
+  "one standing alone, or the address with any other edge, is judged like any other string";
+
+/**
+ * The one falsifiable claim a schema-9 description review attacks: {@link SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY} with
+ * check 3 expecting only the pull request's own repository's exact address.
+ */
+export const EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY = SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY.split(
+  OWN_REPOSITORY_CHECK_3,
+).join(EXACT_OWN_REPOSITORY_ADDRESS_CHECK_3);
 
 /**
  * The checks of {@link SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY} judged on a unit's own words and the evidence its

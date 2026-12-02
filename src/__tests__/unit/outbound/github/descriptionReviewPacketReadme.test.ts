@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { ownAddressRanges } from "../../../../hygiene/ownRepository.js";
 import {
   ATTACH_UPLOAD_CLOSED_SECTION,
   DESCRIPTION_REVIEW_PACKET_README,
@@ -63,39 +64,74 @@ describe("descriptionReviewPacketReadme", () => {
 });
 
 describe("pullRequestRepositorySection", () => {
-  it("names the address, its owner and its name as expected under check 3, and keeps check 3 for everything else", () => {
+  it("names only the exact address as expected under check 3, and keeps check 3 for everything else", () => {
     expect(pullRequestRepositorySection({ repository: REPOSITORY })).toEqual([
       "## The pull request's own repository",
       "",
-      "This pull request is raised against `acme/widgets`. Naming `acme/widgets`, its owner `acme` or its",
-      "name `widgets` in the title, body, comments or images is expected where it refers to this repository or its",
-      "owner, and is never a check 3 failure. That holds when `acme/widgets` is itself a fork. The same string naming",
-      "another account still fails check 3. No other repository is covered, the one it was forked from or a head fork",
-      "included. Every other person, account, machine or secret still fails check 3.",
+      "This pull request is raised against `acme/widgets`. Naming that exact address, `acme/widgets`, in the title,",
+      "body, comments or images is expected, a link carrying that exact address included, and is never a check 3",
+      "failure, when it is written in exactly that case with an edge the write gate admits on each side. In the exact",
+      "bytes the write sends (description/title.txt, description/body.md and each comment's body), the address starts a",
+      "line or follows a space, `(`, `<`, `[`, a straight quote, a backtick or a `github.com/` link prefix, and it ends",
+      "a line or comes before a space, `)`, `>`, `]`, a straight quote, a backtick, `/`, `#`, `@`, `,`, `;`, `:`, `?` or",
+      "`!`. With any other edge it is a different string, judged under check 3 like any other: a full stop straight",
+      "after it, as at the end of a sentence, or an HTML tag around it, as in `<code>acme/widgets</code>`, is not forgiven",
+      "by the write gate. Its owner and its name are covered only as the two halves of that address: standing alone, either",
+      "one is judged under check 3 like any other string, because the write gate forgives a private word only inside",
+      "the exact address. That holds when `acme/widgets` is itself a fork. No other repository is covered, the one it",
+      "was forked from or a head fork included. Every other person, account, machine or secret still fails check 3.",
       "",
     ]);
   });
 
-  it("exempts the repository's name only as this repository, so for acme/bob a body line 'Reviewed by @bob' still fails", () => {
-    const text = pullRequestRepositorySection({ repository: "acme/bob" }).join(" ");
+  // The section promises the address only between the edges it lists, so each edge it names must be one the write
+  // gate forgives, and each spelling it calls unforgiven must be one the gate does not forgive.
+  it("lists only edges the write gate forgives, and names as unforgiven only spellings the gate does not forgive", () => {
+    const forgiven = ({ content }: { content: string }): boolean =>
+      ownAddressRanges({ content, ownRepository: REPOSITORY }).length === 1;
+    const promised = [
+      "acme/widgets",
+      "see acme/widgets here",
+      "(acme/widgets)",
+      "<acme/widgets>",
+      "[acme/widgets]",
+      '"acme/widgets"',
+      "'acme/widgets'",
+      "`acme/widgets`",
+      "https://github.com/acme/widgets/pull/1",
+      "github.com/acme/widgets#readme",
+      "acme/widgets@main",
+      "acme/widgets, then",
+      "acme/widgets; then",
+      "acme/widgets: then",
+      "acme/widgets?",
+      "acme/widgets!",
+    ];
+    const unforgiven = ["Updated acme/widgets.", "<code>acme/widgets</code>", "Acme/Widgets", "**acme/widgets**"];
     expect([
-      text.includes(
-        "its name `bob` in the title, body, comments or images is expected where it refers to this repository or its owner",
-      ),
-      text.includes("The same string naming another account still fails check 3."),
-      text.includes("expected, and is never a check 3 failure"),
-    ]).toEqual([true, true, false]);
+      promised.filter((content) => !forgiven({ content })),
+      unforgiven.filter((content) => forgiven({ content })),
+    ]).toStrictEqual([[], []]);
   });
 
-  it("derives every name from the repository it is given, so a fork's own address is the one named", () => {
+  it("never promises the bare owner or the bare name, so a body naming `acme` alone is judged like any account", () => {
+    const text = pullRequestRepositorySection({ repository: REPOSITORY }).join(" ");
+    expect([
+      text.includes("`acme`"),
+      text.includes("`widgets`"),
+      text.includes("either one is judged under check 3 like any other string"),
+      text.includes("its owner `acme` or its name `widgets`"),
+    ]).toEqual([false, false, true, false]);
+  });
+
+  it("derives the address from the repository it is given, so a fork's own address is the one named", () => {
     const section = pullRequestRepositorySection({ repository: "forker/gadgets" }).join("\n");
     expect([
       section.includes("raised against `forker/gadgets`"),
-      section.includes("its owner `forker`"),
-      section.includes("name `gadgets`"),
+      section.includes("Naming that exact address, `forker/gadgets`,"),
       section.includes("when `forker/gadgets` is itself a fork"),
       section.includes("acme"),
-    ]).toEqual([true, true, true, true, false]);
+    ]).toEqual([true, true, true, false]);
   });
 });
 

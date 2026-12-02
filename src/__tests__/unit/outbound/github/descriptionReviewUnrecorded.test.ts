@@ -40,7 +40,7 @@ function manifestOf({ body, evidence }: { body: string; evidence: string }): Des
   });
 }
 
-/** A schema-8 preparation over `manifest`, prepared at `createdAtIso`. */
+/** A schema-9 preparation over `manifest`, prepared at `createdAtIso`. */
 function preparationOf({
   manifest,
   preparationId,
@@ -59,7 +59,7 @@ function preparationOf({
     manifestSha256: manifestSha256Of({ manifest }),
     preparationId,
     preparedBy: null,
-    schemaVersion: 8,
+    schemaVersion: 9,
   };
 }
 

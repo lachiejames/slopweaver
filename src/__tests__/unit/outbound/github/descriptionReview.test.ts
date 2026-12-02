@@ -2,8 +2,6 @@
  * The description review's pure half: what one review is bound to, whether a cited review judged this packet,
  * and the receipt it writes. Whether its reviewer was fresh is `./descriptionReviewFreshness.test.ts`; which receipt
  * opens a write is `./descriptionReviewWriteMatch.test.ts`.
- *
- * deleted-with-code: decideDescriptionWrite
  */
 import { describe, expect, it } from "vitest";
 
@@ -22,6 +20,7 @@ import { isDescriptionReviewReceipt } from "../../../../outbound/github/descript
 import {
   DESCRIPTION_REVIEW_PROPERTY,
   DESCRIPTION_REVIEW_PROPERTY_ID,
+  EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY,
   type ExistingPullRequestComment,
   OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
   SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
@@ -263,6 +262,29 @@ describe("bindDescriptionReview", () => {
     expect(
       unwrapErr(bindDescriptionReview({ candidate: fiveCheck, facts: FACTS, preparation: preparation() })).code,
     ).toBe("REVIEW_WRONG_PACKET");
+  });
+
+  // A schema-9 packet's check 3 expects only the repository's exact address, so a review of it answers that property,
+  // and a schema-8 packet, whose check 3 expected the bare owner or name, keeps the property it printed.
+  it("binds a schema-9 packet's review to the exact-address property, and refuses the schema-8 one either way", () => {
+    const exactAddress = candidate({
+      property: {
+        id: DESCRIPTION_REVIEW_PROPERTY_ID,
+        statement: EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY,
+      },
+    });
+    const sixCheck = candidate({
+      property: { id: DESCRIPTION_REVIEW_PROPERTY_ID, statement: SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY },
+    });
+    const legacy = { ...preparation(), schemaVersion: 8 as const };
+    expect([
+      unwrap(bindDescriptionReview({ candidate: exactAddress, facts: FACTS, preparation: preparation() })).preparation
+        .schemaVersion,
+      unwrap(bindDescriptionReview({ candidate: sixCheck, facts: FACTS, preparation: legacy })).preparation
+        .schemaVersion,
+      unwrapErr(bindDescriptionReview({ candidate: sixCheck, facts: FACTS, preparation: preparation() })).code,
+      unwrapErr(bindDescriptionReview({ candidate: exactAddress, facts: FACTS, preparation: legacy })).code,
+    ]).toStrictEqual([9, 8, "REVIEW_WRONG_PACKET", "REVIEW_WRONG_PACKET"]);
   });
 
   it("refuses a review that answered a narrower property", () => {

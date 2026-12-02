@@ -411,8 +411,27 @@ describe("unitLedgerReceiptOf and the schema-7 receipt it writes", () => {
   const written = unitLedgerReceiptOf({
     decision,
     packetReadmeSha256: readme,
+    preparationSchemaVersion: 8,
     receipt: selfContained({ manifest, verdict: "BROKEN" }),
     reviewedPatch: PATCH,
+  });
+
+  it("records the packet schema it is given, so a schema-9 review reads as one and only a schema-7 receipt may claim it", () => {
+    const exactAddress = unitLedgerReceiptOf({
+      decision,
+      packetReadmeSha256: readme,
+      preparationSchemaVersion: 9,
+      receipt: selfContained({ manifest, verdict: "BROKEN" }),
+      reviewedPatch: PATCH,
+    });
+    const { reviewedPatch: _patch, ...withoutPatch } = exactAddress;
+    expect([
+      exactAddress.schemaVersion,
+      exactAddress.preparationSchemaVersion,
+      isDescriptionReviewReceipt(exactAddress),
+      isDescriptionReviewReceipt({ ...withoutPatch, schemaVersion: 6 }),
+      isDescriptionReviewReceipt({ ...exactAddress, preparationSchemaVersion: 10 }),
+    ]).toStrictEqual([7, 9, true, false, false]);
   });
 
   it("stores the effective ledger and verdict, with the fresh verdict and each override beside them", () => {
@@ -485,7 +504,8 @@ describe("unitLedgerReceiptOf and the schema-7 receipt it writes", () => {
   it("takes a carry source from a schema-7 receipt bound to its edit, and from a schema-6 one bound to its digest", () => {
     const earlier = selfContained({ manifest, receiptId: "R_old", verdict: "CLEAN" });
     const { reviewedPatch: _patch, ...withoutPatch } = written;
-    const legacy: DigestBoundUnitLedgerReceipt = { ...withoutPatch, receiptId: "R_legacy", schemaVersion: 6 };
+    const legacyFields = { preparationSchemaVersion: 8 as const, receiptId: "R_legacy", schemaVersion: 6 as const };
+    const legacy: DigestBoundUnitLedgerReceipt = { ...withoutPatch, ...legacyFields };
     const fields = {
       manifest,
       packetReadmeSha256: readme,

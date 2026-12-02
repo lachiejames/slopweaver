@@ -91,7 +91,8 @@ const SIX_OK = "1:ok 2:ok 3:ok 4:ok 5:ok 6:ok";
 
 describe("requirePacketLedger", () => {
   it("hands back every unit of a schema-8 ledger and the README's digest", () => {
-    const { preparation, repoRoot } = packet();
+    const { preparation: written, repoRoot } = packet();
+    const preparation = { ...written, schemaVersion: 8 as const };
     const evidence = `title:1 ${SIX_OK}\nbody:1 1:ok 2:ok 3:ok 4:ok 5:broken 6:ok -- two facts in one sentence`;
     expect(unwrap(requirePacketLedger({ candidate: candidate({ evidence }), preparation, repoRoot }))).toStrictEqual({
       freshUnits: [
@@ -105,7 +106,22 @@ describe("requirePacketLedger", () => {
       ],
       kind: "six-check",
       packetReadmeSha256: textSha256({ text: README }),
+      preparationSchemaVersion: 8,
     });
+  });
+
+  it("holds a schema-9 packet to the same six checks and names schema 9 as the one its review answered", () => {
+    const { preparation, repoRoot } = packet();
+    const exactAddress = { ...preparation, schemaVersion: 9 as const };
+    const sixCheck = candidate({ evidence: `title:1 ${SIX_OK}\nbody:1 ${SIX_OK}` });
+    const fiveCheck = candidate({ evidence: `title:1 ${FIVE_OK}\nbody:1 ${FIVE_OK}` });
+    expect(unwrap(requirePacketLedger({ candidate: sixCheck, preparation: exactAddress, repoRoot }))).toMatchObject({
+      kind: "six-check",
+      preparationSchemaVersion: 9,
+    });
+    expect(unwrapErr(requirePacketLedger({ candidate: fiveCheck, preparation: exactAddress, repoRoot })).code).toBe(
+      "REVIEW_WRONG_PACKET",
+    );
   });
 
   // The shape is the packet's, never the answer's: a schema-7 packet is read exactly as before the six-check shape
@@ -114,10 +130,11 @@ describe("requirePacketLedger", () => {
     const { preparation, repoRoot } = packet();
     const fiveCheck = candidate({ evidence: `title:1 ${FIVE_OK}\nbody:1 ${FIVE_OK}` });
     const legacy = { ...preparation, schemaVersion: 7 as const };
+    const sixCheckPacket = { ...preparation, schemaVersion: 8 as const };
     expect(unwrap(requirePacketLedger({ candidate: fiveCheck, preparation: legacy, repoRoot }))).toStrictEqual({
       kind: "none",
     });
-    expect(unwrapErr(requirePacketLedger({ candidate: fiveCheck, preparation, repoRoot })).code).toBe(
+    expect(unwrapErr(requirePacketLedger({ candidate: fiveCheck, preparation: sixCheckPacket, repoRoot })).code).toBe(
       "REVIEW_WRONG_PACKET",
     );
   });

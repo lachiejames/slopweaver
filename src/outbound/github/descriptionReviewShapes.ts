@@ -107,17 +107,17 @@ function knownSchema({ record, newest }: { record: Record<string, unknown>; newe
 }
 
 /**
- * Whether a parsed value is a preparation this domain wrote: schema 8 now, schema 7 before its rules check split in
- * two, schema 6 before its check 3 expected the pull request's own repository, schema 5 before its ledger answered
- * each check, schema 4 before the packet carried a units file, schema 3 before it carried thread history, or schema 2
- * before the layout moved.
+ * Whether a parsed value is a preparation this domain wrote: schema 9 now, schema 8 before its check 3 narrowed to
+ * the repository's exact address, schema 7 before its rules check split in two, schema 6 before its check 3 expected
+ * the pull request's own repository, schema 5 before its ledger answered each check, schema 4 before the packet
+ * carried a units file, schema 3 before it carried thread history, or schema 2 before the layout moved.
  *
- * @returns true for a preparation record of schema 2 to 8
+ * @returns true for a preparation record of schema 2 to 9
  */
 export function isPreparation(value: unknown): value is StoredDescriptionReviewPreparation {
   return (
     isRecord(value) &&
-    knownSchema({ newest: 8, record: value }) &&
+    knownSchema({ newest: 9, record: value }) &&
     historyFieldFits({ carriedFrom: 4, record: value }) &&
     ["preparationId", "createdAtIso", "manifestSha256", "baseSha", "headSha"].every(
       (key) => typeof value[key] === "string",
@@ -264,7 +264,8 @@ function carriedChecksFit({
 }
 
 /**
- * Whether a schema-6 or schema-7 receipt's unit ledger fits: the schema-8 packet it answered, a README digest, six
+ * Whether a schema-6 or schema-7 receipt's unit ledger fits: the six-check packet it answered (schema 8 for either,
+ * schema 9 only for a schema-7 receipt, the only one written since schema 9 existed), a README digest, six
  * checks for every distinct unit, overrides that each name a unit and a broken-to-ok check, an effective verdict
  * BROKEN exactly when a stored check is broken, and a fresh verdict BROKEN exactly when that or an override is. An
  * earlier receipt is read exactly as before schema 6 existed, never looking at these fields.
@@ -276,8 +277,10 @@ function unitLedgerFieldsFit({ record }: { record: Record<string, unknown> }): b
   const units: unknown = record["reviewedUnitLedger"];
   const carried: unknown = record["carriedUnits"];
   const readme = record["packetReadmeSha256"];
+  const preparationSchema = record["preparationSchemaVersion"];
+  const answeredSixCheckPacket = preparationSchema === 8 || (preparationSchema === 9 && record["schemaVersion"] === 7);
   if (
-    record["preparationSchemaVersion"] !== 8 ||
+    !answeredSixCheckPacket ||
     typeof readme !== "string" ||
     !/^[0-9a-f]{64}$/u.test(readme) ||
     !Array.isArray(units) ||

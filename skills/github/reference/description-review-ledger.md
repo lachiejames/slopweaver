@@ -83,7 +83,7 @@ the retry flag.
 
 A fresh reviewer re-judges every unit, and its recall wobbles over identical bytes. Measured: one pull request's fourth
 review passed the one reworded sentence and failed two units unchanged since the third review, which had passed
-both. So `review-record` on a schema-8 packet carries a check forward (`src/outbound/github/descriptionReviewUnitCarry.ts`):
+both. So `review-record` on a schema-8 or schema-9 packet carries a check forward (`src/outbound/github/descriptionReviewUnitCarry.ts`):
 
 - **The source** is the ONE newest earlier schema-6 or schema-7 receipt over the same evidence. Same evidence means
   the same packet schema, the same `README.md` bytes, and a manifest equal in every field but the title, body and
@@ -115,10 +115,14 @@ The carry reads the store through `readUnitLedgerReceipts` (`src/outbound/github
 
 ## Schemas
 
-`review-prepare` writes preparation schema 8, whose property splits the rules check into checks 5 and 6 under the
-six-check rule (`SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY`). A packet already prepared is never rewritten under a
-session holding it, and each stays reviewable against the property it was prepared under:
+`review-prepare` writes preparation schema 9, whose property asks six checks, the rules check split into checks 5 and
+6, under a check 3 expecting only the pull request's own repository's exact address
+(`EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY`, [the packet](description-review-packet.md)). A packet
+already prepared is never rewritten under a session holding it, and each stays reviewable against the property it was
+prepared under:
 
+- schema 8 binds the same six checks under a check 3 expecting the repository's owner or name standing alone as well
+  (`SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY`), read as `six-check-v3`;
 - schema 7 binds five checks and a check 3 expecting the pull request's own repository
   (`OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY`), read as `per-check-v2`;
 - schema 6 binds the same per-check rule under the unqualified check 3 (`DESCRIPTION_REVIEW_PROPERTY`);
@@ -127,8 +131,9 @@ session holding it, and each stays reviewable against the property it was prepar
 - schema 4 binds the legacy property with free-form evidence and owes no ledger.
 
 A fallback request frozen before the per-check shape carries no `evidenceLedgerShape` and is held to
-`unit-verdict-v1`. A review of a schema-8 packet writes receipt schema 7, which stores its ledger and the evidence of
-the patch its reviewer read: the patch identity (`patchIdentitySha256`, its file headers and +/- lines with hunk
+`unit-verdict-v1`. A review of a schema-8 or schema-9 packet writes receipt schema 7, naming that packet schema as its
+`preparationSchemaVersion` (a schema-6 receipt only ever names 8), which stores its ledger and the evidence of the
+patch its reviewer read: the patch identity (`patchIdentitySha256`, its file headers and +/- lines with hunk
 positions and context dropped) and the paths it changes as binaries. A schema-6 receipt, the same shape without that
 evidence, still reads and carries exactly as before. A review of any older packet writes receipt schema 5, with no
 ledger. Receipts 5, 6 and 7 all carry the [comment history](description-review-history.md) case.

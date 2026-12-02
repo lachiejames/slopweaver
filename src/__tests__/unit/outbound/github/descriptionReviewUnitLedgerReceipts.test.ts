@@ -3,8 +3,6 @@
  * be neither a source nor a later failure; the whole-description and history carries' passes over only a retired
  * schema-1 file and names it. Every other file that does not read still refuses the whole listing.
  * Real files under a throwaway home; synthetic values only.
- *
- * deleted-with-code: readCarriableExactReceipt
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -112,6 +110,7 @@ function ledgerReceiptOver({ manifest, receiptId }: { manifest: DescriptionRevie
       unitLocalChecks: [2, 3, 5],
     }),
     packetReadmeSha256: "a".repeat(64),
+    preparationSchemaVersion: 8,
     receipt: selfContained({ manifest, receiptId }),
     reviewedPatch: PATCH,
   });
@@ -126,7 +125,7 @@ function digestBoundLedgerReceipt(): DigestBoundUnitLedgerReceipt {
     manifest: manifestOf({ body: "Legacy." }),
     receiptId: "R_legacy",
   });
-  return { ...fields, schemaVersion: 6 };
+  return { ...fields, preparationSchemaVersion: 8, schemaVersion: 6 };
 }
 
 describe("readUnitLedgerReceipts", () => {

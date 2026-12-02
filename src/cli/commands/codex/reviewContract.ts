@@ -19,6 +19,7 @@ import { attemptOutcomeOf } from "../../../codex/reviewAttempts.js";
 import type { ReviewEvidenceContract, ReviewEvidenceLedgerShape } from "../../../codex/reviewEvidenceLedger.js";
 import {
   DESCRIPTION_REVIEW_PROPERTY,
+  EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY,
   OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
   SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
   UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,
@@ -33,8 +34,8 @@ import type { ReviewContractOptions } from "./reviewContractFlags.js";
 
 /**
  * The line shape a ledger review's property asks for. The schema-5 description property was asked with one verdict
- * per unit, so a review a session runs over a packet prepared then is held to exactly that; the schema-8 property
- * asks six checks of each unit; every other ledger review, the schema-6 and schema-7 description properties
+ * per unit, so a review a session runs over a packet prepared then is held to exactly that; the schema-8 and schema-9
+ * properties ask six checks of each unit; every other ledger review, the schema-6 and schema-7 description properties
  * included, answers five checks of each unit.
  *
  * @param statement the one property statement the review answers
@@ -44,7 +45,10 @@ function ledgerShapeFor({ statement }: { statement: string }): ReviewEvidenceLed
   if (statement === UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY) {
     return "unit-verdict-v1";
   }
-  if (statement === SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY) {
+  if (
+    statement === EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY ||
+    statement === SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY
+  ) {
     return "six-check-v3";
   }
   return "per-check-v2";
@@ -67,6 +71,7 @@ export function readEvidenceContract({
   evidenceUnitsFile: string | undefined;
 }): Result<ReviewEvidenceContract | undefined, CodexCommandError> {
   const owesLedger = [
+    EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY,
     SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
     OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
     DESCRIPTION_REVIEW_PROPERTY,
