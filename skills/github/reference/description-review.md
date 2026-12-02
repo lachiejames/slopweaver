@@ -99,8 +99,10 @@ The six questions, one property (`pr-description-review`) the review must answer
 6. Does a unit's place in the description, or its relation to another unit, break any ruling in `rules/`? The packet
    README lists those rulings word for word.
 
-**The pull request's own repository is never a check 3 failure**: naming its address, owner or name as this
-repository is expected, a fork naming its own included, and no other repository or account is ([the packet](description-review-packet.md#the-pull-requests-own-repository-is-never-a-check-3-failure)).
+**The pull request's own repository's exact address is never a check 3 failure**: naming that `owner/name` with an
+edge the write gate admits is expected, a fork naming its own included; its owner or name standing alone, or the
+address with any other edge, is judged like any other string, because the write gate forgives nothing else, and no
+other repository or account is covered ([the packet](description-review-packet.md#the-pull-requests-own-repositorys-exact-address-is-never-a-check-3-failure)).
 
 **A review accounts for every check of every unit, never the first hit.** Its `evidence` is a ledger answering all
 six checks for each title, body line, comment and image in `description/units.txt`, as

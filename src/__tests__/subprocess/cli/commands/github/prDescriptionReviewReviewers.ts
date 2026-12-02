@@ -9,7 +9,7 @@ import { unwrap } from "../../../../../lib/result.js";
 import { PACKET_UNITS_PATH, packetCommitFacts } from "../../../../../outbound/github/descriptionReviewStore.js";
 import {
   DESCRIPTION_REVIEW_PROPERTY_ID,
-  SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
+  EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY,
   type StoredDescriptionReviewPreparation,
 } from "../../../../../outbound/github/descriptionReviewTypes.js";
 import { parseDescriptionReviewUnits } from "../../../../../outbound/github/descriptionReviewUnits.js";
@@ -17,7 +17,10 @@ import { FIXTURE_REVIEW_SCOPE, fixtureCodexRecord, fixtureFallbackReceipt } from
 import { gitInTemp } from "../../../../tempGitRepo.js";
 
 /** The property every reviewer here answers. */
-const PROPERTY = { id: DESCRIPTION_REVIEW_PROPERTY_ID, statement: SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY };
+const PROPERTY = {
+  id: DESCRIPTION_REVIEW_PROPERTY_ID,
+  statement: EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY,
+};
 
 /** A packet the writing session prepared, and what it wrote. */
 export interface PreparedPacket {

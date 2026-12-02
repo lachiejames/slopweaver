@@ -17,6 +17,7 @@ import {
   DESCRIPTION_REVIEW_EVERY_VIOLATION,
   DESCRIPTION_REVIEW_PROPERTY,
   DESCRIPTION_RULE_FILES,
+  EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY,
   OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
   PER_CHECK_LEDGER_RULE,
   SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
@@ -68,11 +69,13 @@ describe("what a BROKEN description review owes", () => {
     expect({
       ownRepository: digest({ text: OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY }),
       perCheck: digest({ text: DESCRIPTION_REVIEW_PROPERTY }),
+      sixCheck: digest({ text: SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY }),
       unitFree: digest({ text: UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY }),
       unitVerdict: digest({ text: UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY }),
     }).toStrictEqual({
       ownRepository: "ede0242468627c3afffcd17d4248ab17339035bcd8e97693b48595e540e0b321",
       perCheck: "eb7f03f7202348c83dab7931d4ee4e707229d78e4df63fe1eba85da069f2307c",
+      sixCheck: "f53f5ed8ac71a70735975b4d04f1851ec61326b7f51b921776c7fa40b4c5d48b",
       unitFree: "47fa7240cdc985d546710756d81f97d671aaf563965fcbf180b50de4449a97e0",
       unitVerdict: "81cbedc68e8c94d0f4572a7140dcc523af2242fa0d3bd40fe4fe9cf26fbdde44",
     });
@@ -120,6 +123,35 @@ describe("the six-check property a schema-8 packet binds", () => {
 
   it("carries only checks 2, 3 and 5 past a changed unit", () => {
     expect(SIX_CHECK_UNIT_LOCAL_CHECKS).toEqual([2, 3, 5]);
+  });
+});
+
+describe("the exact-address property a schema-9 packet binds", () => {
+  const unqualified = "nothing in the text or an image identifies a person, an account, this machine or a secret";
+  const bareHalves =
+    ", except that naming the pull request's own repository, its owner or its name, as README.md names them, is expected" +
+    " where it refers to that repository or its owner, and the same string naming another account still fails";
+  const exactAddress =
+    ", except that naming the pull request's own repository by the exact owner/name address README.md names, in that " +
+    "case and with an edge README.md lists on each side, is expected, a link carrying that exact address included; " +
+    "its owner and its name are covered only as the two halves of that address, and either one standing alone, or " +
+    "the address with any other edge, is judged like any other string";
+
+  it("is schema 8's property with check 3 expecting only the exact address, the bare owner and name no longer promised", () => {
+    expect([
+      SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY.split(`${unqualified}${bareHalves}`).length,
+      EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY.includes(bareHalves),
+      EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY.split(`${unqualified}${exactAddress}`).length,
+    ]).toEqual([2, false, 2]);
+    expect(EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY).toBe(
+      SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY.replace(bareHalves, exactAddress),
+    );
+  });
+
+  it("is pinned byte for byte, so a schema-9 packet prepared today still records after any later schema", () => {
+    expect(createHash("sha256").update(EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY).digest("hex")).toBe(
+      "26b8d3021e04e7876052333a4ec8cf16662ee56338862879c267285c47f38e9d",
+    );
   });
 });
 

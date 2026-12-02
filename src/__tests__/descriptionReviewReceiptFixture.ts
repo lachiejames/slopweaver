@@ -15,9 +15,9 @@ import {
   type DescriptionReviewManifest,
   type DescriptionReviewPreparation,
   type DescriptionWriteManifest,
+  EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY,
   type ExistingPullRequestComment,
   type SelfContainedReceipt,
-  SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
 } from "../outbound/github/descriptionReviewTypes.js";
 import type { PageReviewCandidate } from "../pages/review.js";
 
@@ -82,7 +82,7 @@ export const OTHER_SESSION = { host: "claude-code" as const, id: "a0000008-0000-
 /**
  * The preparation a packet over {@link manifest} would have written.
  *
- * @returns a schema-8 preparation, with any field overridden
+ * @returns a schema-9 preparation, with any field overridden
  */
 export function preparation(over: Partial<DescriptionReviewPreparation> = {}): DescriptionReviewPreparation {
   const built = manifest();
@@ -95,7 +95,7 @@ export function preparation(over: Partial<DescriptionReviewPreparation> = {}): D
     manifestSha256: manifestSha256Of({ manifest: built }),
     preparationId: "prep-1",
     preparedBy: PREPARED_BY,
-    schemaVersion: 8,
+    schemaVersion: 9,
     ...over,
   };
 }
@@ -103,7 +103,7 @@ export function preparation(over: Partial<DescriptionReviewPreparation> = {}): D
 /**
  * A review candidate over the fixture packet.
  *
- * @returns a CLEAN Codex pass under the six-check property, with any field overridden
+ * @returns a CLEAN Codex pass under the exact-address property, with any field overridden
  */
 export function candidate(over: Partial<PageReviewCandidate> = {}): PageReviewCandidate {
   return {
@@ -114,7 +114,10 @@ export function candidate(over: Partial<PageReviewCandidate> = {}): PageReviewCa
     headSha: "2".repeat(40),
     id: "pass-1",
     pass: "r1",
-    property: { id: DESCRIPTION_REVIEW_PROPERTY_ID, statement: SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY },
+    property: {
+      id: DESCRIPTION_REVIEW_PROPERTY_ID,
+      statement: EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY,
+    },
     repoRoot: "/h/pr-description-reviews/preparations/prep-1/repo",
     reviewer: "codex",
     summary: "Every claim matches the change set.",

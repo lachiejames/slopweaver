@@ -105,7 +105,22 @@ describe("requirePacketLedger", () => {
       ],
       kind: "six-check",
       packetReadmeSha256: textSha256({ text: README }),
+      preparationSchemaVersion: 8,
     });
+  });
+
+  it("holds a schema-9 packet to the same six checks and names schema 9 as the one its review answered", () => {
+    const { preparation, repoRoot } = packet();
+    const exactAddress = { ...preparation, schemaVersion: 9 as const };
+    const sixCheck = candidate({ evidence: `title:1 ${SIX_OK}\nbody:1 ${SIX_OK}` });
+    const fiveCheck = candidate({ evidence: `title:1 ${FIVE_OK}\nbody:1 ${FIVE_OK}` });
+    expect(unwrap(requirePacketLedger({ candidate: sixCheck, preparation: exactAddress, repoRoot }))).toMatchObject({
+      kind: "six-check",
+      preparationSchemaVersion: 9,
+    });
+    expect(unwrapErr(requirePacketLedger({ candidate: fiveCheck, preparation: exactAddress, repoRoot })).code).toBe(
+      "REVIEW_WRONG_PACKET",
+    );
   });
 
   // The shape is the packet's, never the answer's: a schema-7 packet is read exactly as before the six-check shape

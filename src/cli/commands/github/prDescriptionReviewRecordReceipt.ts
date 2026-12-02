@@ -45,7 +45,7 @@ export interface RecordedReview {
 }
 
 /**
- * The unit-ledger receipt a schema-8 packet's review becomes, carrying each eligible check from the newest receipt
+ * The unit-ledger receipt a schema-8 or schema-9 packet's review becomes, carrying each eligible check from the newest receipt
  * over the same evidence, and binding the patch its reviewer read. A stored file whose `schemaVersion` is an integer
  * below 6 is skipped, since it holds no unit ledger; any other file that does not read carries nothing, so the fresh
  * verdict stands.
@@ -70,7 +70,7 @@ function receiptWithCarry({
       change: { entries: receipt.reviewedTreeDelta, patch: reviewedPatch },
       manifest: preparation.manifest,
       packetReadmeSha256: ledger.packetReadmeSha256,
-      preparationSchemaVersion: preparation.schemaVersion,
+      preparationSchemaVersion: ledger.preparationSchemaVersion,
     },
     freshUnits: ledger.freshUnits,
     sources,
@@ -81,7 +81,13 @@ function receiptWithCarry({
     carryRefusal: stored.isOk()
       ? null
       : `review-record: no unit verdict was carried, because a stored receipt does not read: ${stored.error.message}`,
-    receipt: unitLedgerReceiptOf({ decision, packetReadmeSha256: ledger.packetReadmeSha256, receipt, reviewedPatch }),
+    receipt: unitLedgerReceiptOf({
+      decision,
+      packetReadmeSha256: ledger.packetReadmeSha256,
+      preparationSchemaVersion: ledger.preparationSchemaVersion,
+      receipt,
+      reviewedPatch,
+    }),
   };
 }
 

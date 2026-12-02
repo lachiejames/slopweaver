@@ -411,8 +411,27 @@ describe("unitLedgerReceiptOf and the schema-7 receipt it writes", () => {
   const written = unitLedgerReceiptOf({
     decision,
     packetReadmeSha256: readme,
+    preparationSchemaVersion: 8,
     receipt: selfContained({ manifest, verdict: "BROKEN" }),
     reviewedPatch: PATCH,
+  });
+
+  it("records the packet schema it is given, so a schema-9 review reads as one and only a schema-7 receipt may claim it", () => {
+    const exactAddress = unitLedgerReceiptOf({
+      decision,
+      packetReadmeSha256: readme,
+      preparationSchemaVersion: 9,
+      receipt: selfContained({ manifest, verdict: "BROKEN" }),
+      reviewedPatch: PATCH,
+    });
+    const { reviewedPatch: _patch, ...withoutPatch } = exactAddress;
+    expect([
+      exactAddress.schemaVersion,
+      exactAddress.preparationSchemaVersion,
+      isDescriptionReviewReceipt(exactAddress),
+      isDescriptionReviewReceipt({ ...withoutPatch, schemaVersion: 6 }),
+      isDescriptionReviewReceipt({ ...exactAddress, preparationSchemaVersion: 10 }),
+    ]).toStrictEqual([7, 9, true, false, false]);
   });
 
   it("stores the effective ledger and verdict, with the fresh verdict and each override beside them", () => {

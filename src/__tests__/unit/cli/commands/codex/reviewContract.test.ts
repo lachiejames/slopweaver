@@ -19,6 +19,7 @@ import { fallbackContractFields, fallbackRequestContract } from "../../../../../
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
 import {
   DESCRIPTION_REVIEW_PROPERTY,
+  EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY,
   OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
   SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
   UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,
@@ -153,6 +154,16 @@ describe("readEvidenceContract and claimFallbackAttempt", () => {
         readEvidenceContract({ evidenceUnitsFile: undefined, statements: [SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY] }),
       ),
     ).toStrictEqual(CodexCommandErrors.ledgerUncontracted());
+  });
+
+  it("holds the schema-9 exact-address property to six checks, and refuses it with no units file", () => {
+    const units = join(dir, "units.txt");
+    writeFileSync(units, UNITS_TEXT);
+    const statements = [EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY];
+    expect(unwrap(readEvidenceContract({ evidenceUnitsFile: units, statements }))!.lineShape).toBe("six-check-v3");
+    expect(unwrapErr(readEvidenceContract({ evidenceUnitsFile: undefined, statements }))).toStrictEqual(
+      CodexCommandErrors.ledgerUncontracted(),
+    );
   });
 
   it("freezes nothing for an ordinary review", () => {

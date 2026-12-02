@@ -251,13 +251,14 @@ describe("descriptionReviewCommands", () => {
     );
   });
 
-  it("points Codex at the packet with the six-check property and its base commit", () => {
+  it("points Codex at the packet with the exact-address property and its base commit", () => {
     expect(commands.review).toContain("slopweaver codex review --pass r1");
     expect(commands.review).toContain(`--property-id ${DESCRIPTION_REVIEW_PROPERTY_ID}`);
     expect(commands.review).toContain("never stop at the first violation");
     expect(commands.review).toContain(
-      "as README.md names them, is expected where it refers to that repository or its owner, and the same string naming another account still fails",
+      "in that case and with an edge README.md lists on each side, is expected, a link carrying that exact address included; its owner and its name are covered only as the two halves of that address, and either one standing alone, or the address with any other edge, is judged like any other string",
     );
+    expect(commands.review).not.toContain("its owner or its name, as README.md names them");
     expect(commands.review).toContain(`--base ${"1".repeat(40)} --max-diff-bytes 5000`);
     expect(commands.review).toContain("--repo /tmp/home/pr-description-reviews/preparations/prep-1/repo");
   });

@@ -168,6 +168,7 @@ describe("a rebase that moves only the base under the same edit", () => {
     return unitLedgerReceiptOf({
       decision,
       packetReadmeSha256: README,
+      preparationSchemaVersion: 8,
       receipt,
       reviewedPatch: reviewed.patch.evidence,
     });

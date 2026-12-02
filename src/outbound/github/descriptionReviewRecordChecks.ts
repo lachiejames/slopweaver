@@ -65,7 +65,7 @@ function headFile({
 
 /**
  * What a packet's ledger gives a receipt: nothing to store under schemas 4 to 7, whose receipts carry no unit's
- * verdict, or under schema 8 every unit as the fresh six-check ledger answered it, with the README digest a later
+ * verdict, or under schema 8 or 9 every unit as the fresh six-check ledger answered it, with the README digest a later
  * carry must share.
  */
 export type PacketLedger =
@@ -74,17 +74,19 @@ export type PacketLedger =
       readonly kind: "six-check";
       readonly freshUnits: readonly FreshReviewedUnit[];
       readonly packetReadmeSha256: string;
+      /** The six-check packet schema the review answered, which names its property. */
+      readonly preparationSchemaVersion: 8 | 9;
     };
 
 /**
  * The line shape a packet's own property asked for, never the one the answer happens to use: a schema-5 packet
- * records one verdict per unit, a schema-6 or schema-7 one five checks of every unit, a schema-8 one six.
+ * records one verdict per unit, a schema-6 or schema-7 one five checks of every unit, a schema-8 or schema-9 one six.
  */
-function lineShapeOf({ schemaVersion }: { schemaVersion: 5 | 6 | 7 | 8 }): ReviewEvidenceLedgerShape {
+function lineShapeOf({ schemaVersion }: { schemaVersion: 5 | 6 | 7 | 8 | 9 }): ReviewEvidenceLedgerShape {
   if (schemaVersion === 5) {
     return "unit-verdict-v1";
   }
-  if (schemaVersion === 8) {
+  if (schemaVersion === 8 || schemaVersion === 9) {
     return "six-check-v3";
   }
   return "per-check-v2";
@@ -130,7 +132,7 @@ export function requirePacketLedger({
         .map((ledger) => ({ ledger, units })),
     )
     .andThen(({ ledger, units }): Result<PacketLedger, DescriptionReviewError> => {
-      if (schemaVersion !== 8) {
+      if (schemaVersion !== 8 && schemaVersion !== 9) {
         return ok({ kind: "none" });
       }
       return freshUnitsOf({ ledger, units })
@@ -140,6 +142,7 @@ export function requirePacketLedger({
             freshUnits,
             kind: "six-check",
             packetReadmeSha256: textSha256({ text: readme }),
+            preparationSchemaVersion: schemaVersion,
           })),
         );
     });
