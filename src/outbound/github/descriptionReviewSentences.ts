@@ -4,7 +4,7 @@
  * directly under the unit it sits in, so the ledger answers the per-sentence rulings of each sentence by name
  * (`../../codex/reviewEvidenceLedger.ts`, `sentence-audit-v4`).
  *
- * Why it exists: five passes over one description each came back BROKEN, and three walkthrough comments the first
+ * Why it exists: every pass over one description came back BROKEN, and three walkthrough comments the first
  * three passes marked `ok` failed "One fact per sentence" in the fourth with their bytes unchanged. One `5:ok` per unit
  * answered every check-5 ruling of every sentence in that unit at once, so a sentence never asked about read exactly
  * like one asked and passed. Listing each sentence makes skipping one an INCOMPLETE ledger rather than a free `ok`.

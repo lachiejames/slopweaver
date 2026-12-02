@@ -67,7 +67,7 @@ check of every unit, keep going past the first violation, name every broken unit
 prompt, a fallback session in what `review-fallback prepare` prints. Every other review keeps the counterexample
 frame byte for byte, pinned by `src/__tests__/unit/codex/prompt.test.ts`.
 
-The same thing happened one level down. Five passes over one description each came back BROKEN. Three walkthrough
+The same thing happened one level down. Every pass over one description came back BROKEN. Three walkthrough
 comments that three passes marked all-ok then failed "One fact per sentence" in the fourth, with their bytes unchanged.
 One `5:ok` answered every sentence of the unit at once. The passes also read the rule at different strictnesses:
 three read "X, and Y" as one fact and the fourth read it as two. So a schema-10 packet lists each sentence, and its

@@ -111,7 +111,7 @@ export function placementRulingsSection(): readonly string[] {
  * The README section giving each per-sentence ruling a sentence line answers its words, the check it breaks, and the
  * test that decides it, so two passes reading the same sentence count its facts the same way.
  *
- * Why it exists: five passes over one description read "One fact per sentence" at five strictnesses. Three read "X,
+ * Why it exists: passes over one description read "One fact per sentence" at different strictnesses. Three read "X,
  * and Y" as one fact and the fourth as two, over byte-identical comments, because the rule named a property and no
  * test. The test here is the stricter reading, the one the later pass applied, written down so every pass applies it.
  *
