@@ -126,7 +126,10 @@ export const MERGE_USAGE =
   "                     which standing merge hold, if any, governs this invocation\n" +
   "  --base <ref>       the branch being merged into, as a ref THIS repository can already resolve\n" +
   "  --head <ref>       the branch being merged from, as a ref this repository can already resolve\n" +
-  '  --description <text|"-">  the pull request\'s body text, or "-" to read it from stdin\n' +
+  '  --description <text|"-">  the pull request\'s body text, or "-" to read it from stdin. It never reads a\n' +
+  "                     file: a value shaped like a path is refused, so pipe a body file in with\n" +
+  "                     `--description - < body.md`. Each large removal the body excuses is printed with\n" +
+  "                     the word that named it (its path, file name or directory)\n" +
   "  --cwd <dir>        the git repository to inspect (default: the current directory)\n" +
   "  --deletion-threshold <n>  removed lines above which a modified, unnamed file is also reported (default 40)\n" +
   "  --admin            merge for real once the report is clean, using the administrator bypass\n" +

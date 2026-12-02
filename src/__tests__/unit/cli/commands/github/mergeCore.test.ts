@@ -363,6 +363,7 @@ describe("mergeVerdict", () => {
   it("is not refused, and says so, when there are no findings", () => {
     const verdict = mergeVerdict({
       admin: false,
+      descriptionExcusals: [],
       acknowledge: [],
       acknowledgeAll: false,
       findings: [],
@@ -380,6 +381,7 @@ describe("mergeVerdict", () => {
   it("is refused when a finding is not acknowledged", () => {
     const verdict = mergeVerdict({
       admin: false,
+      descriptionExcusals: [],
       acknowledge: [],
       acknowledgeAll: false,
       findings: [DELETION_FINDING],
@@ -392,6 +394,7 @@ describe("mergeVerdict", () => {
   it("is not refused once every finding is individually acknowledged", () => {
     const verdict = mergeVerdict({
       admin: false,
+      descriptionExcusals: [],
       acknowledge: ["src/gone.ts"],
       acknowledgeAll: false,
       findings: [DELETION_FINDING],
@@ -403,6 +406,7 @@ describe("mergeVerdict", () => {
   it("prints the stated reason when --acknowledge-all was used", () => {
     const verdict = mergeVerdict({
       admin: false,
+      descriptionExcusals: [],
       acknowledge: [],
       acknowledgeAll: true,
       findings: [DELETION_FINDING],

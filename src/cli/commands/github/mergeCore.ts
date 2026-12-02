@@ -32,7 +32,12 @@
  */
 import { budgetOverruns, type DocBudget } from "../../../canon/alwaysOnDocs.js";
 import type { MergeDocsBudgetSweep } from "../../../outbound/github/docsBudgetSweep.js";
-import type { MergeFinding, MergeFindingKind, ProbeRegression } from "../../../outbound/github/mergeGuard.js";
+import type {
+  DescriptionExcusedDeletion,
+  MergeFinding,
+  MergeFindingKind,
+  ProbeRegression,
+} from "../../../outbound/github/mergeGuard.js";
 import type { MergeProbeSweep } from "../../../outbound/github/probeSweep.js";
 
 /** The acknowledgement subject for a report computed against the LOCAL base ref rather than the remote tip. */
@@ -291,6 +296,32 @@ export function mergeReportLines({
   return lines;
 }
 
+/**
+ * The removals the description excused, each with the alias in the description that excused it.
+ *
+ * Informational, never a finding: printed above the findings on every verdict, clean or refused, and nothing
+ * here can acknowledge, refuse or clear anything. It is what lets a seat predict the unmentioned-deletion rule
+ * before merging — `--admin --dry-run` shows which word in the body is carrying each large removal.
+ *
+ * @param excusals the removals `descriptionExcusedDeletions` found named, in diff order
+ * @returns the section's lines, or none when nothing was excused
+ */
+export function descriptionExcusalLines({
+  excusals,
+}: {
+  excusals: readonly DescriptionExcusedDeletion[];
+}): readonly string[] {
+  if (excusals.length === 0) {
+    return [];
+  }
+  return [
+    `description-excused deletions  (${String(excusals.length)})`,
+    ...excusals.map(
+      (excusal) => `  named by ${JSON.stringify(excusal.alias)}: ${excusal.path} (-${String(excusal.deleted)})`,
+    ),
+  ];
+}
+
 /** The complete report for one invocation: every line to print, and whether the merge is refused. */
 export interface MergeVerdict {
   readonly lines: readonly string[];
@@ -323,6 +354,7 @@ function cleanVerdictLine({ unacknowledged, admin }: { unacknowledged: number; a
  * The full verdict: the report lines plus whether this invocation refuses.
  *
  * @param findings every finding the guard produced
+ * @param descriptionExcusals the removals the description excused, printed first and never counted
  * @param acknowledge exact subjects the caller accepted individually
  * @param acknowledgeAll whether the caller accepted every finding at once
  * @param reason the caller's stated reason for `--acknowledge-all`, printed when it was used
@@ -331,19 +363,24 @@ function cleanVerdictLine({ unacknowledged, admin }: { unacknowledged: number; a
  */
 export function mergeVerdict({
   findings,
+  descriptionExcusals,
   acknowledge,
   acknowledgeAll,
   reason,
   admin,
 }: {
   findings: readonly MergeFinding[];
+  descriptionExcusals: readonly DescriptionExcusedDeletion[];
   acknowledge: readonly string[];
   acknowledgeAll: boolean;
   reason: string | undefined;
   admin: boolean;
 }): MergeVerdict {
   const unacknowledged = unacknowledgedFindings({ acknowledge, acknowledgeAll, findings });
-  const lines = [...mergeReportLines({ acknowledge, acknowledgeAll, findings })];
+  const lines = [
+    ...descriptionExcusalLines({ excusals: descriptionExcusals }),
+    ...mergeReportLines({ acknowledge, acknowledgeAll, findings }),
+  ];
   if (acknowledgeAll && findings.length > 0) {
     // `reason` is REQUIRED alongside --acknowledge-all and the parser refuses without it, so the
     // assertion is honest rather than defensive: coalescing to "" would print an acknowledgement

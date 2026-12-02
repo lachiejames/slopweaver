@@ -23,7 +23,7 @@ Bundled reference for the `github` skill, loaded when the body links here: the p
   GitHub then tests the entry against the tip and every entry ahead of it, and lands it. Nothing is handed to
   another session and no hold is taken, so a session that dies after queueing costs nothing — the entry is
   GitHub's. Subjects, refusals and `--dequeue`: [merge-queue.md](merge-queue.md).
-- **Where the base has NO merge queue, merge with the admin form, every flag required** (`--description -` reads stdin):
+- **Where the base has NO merge queue, merge with the admin form, every flag required** (`--description` is body TEXT, a path is refused, so `-` and the redirect read the file; a large removal clears when the body names its path, file or non-top-level directory, the word printed per removal — read it on `--admin --dry-run`):
   `slopweaver github merge --repo <owner/name> --base origin/main --head <branch> --description - --admin --number <n> < body.md`.
   ADMIN because the config leaves it open, not a rule escaped: the sole `CODEOWNERS` entry was the sole author, so the
   review could never arrive and a plain merge was refused **permanently**, `enforce_admins: false` the other half.

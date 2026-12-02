@@ -42,7 +42,7 @@ import { logger } from "../../../lib/logger.js";
 import type { Result } from "../../../lib/result.js";
 import { type MergeDocsBudgetSweep, sweepMergeDocsBudget } from "../../../outbound/github/docsBudgetSweep.js";
 import { type MergeFacts, measureMergeFacts } from "../../../outbound/github/mergeFacts.js";
-import { mergeGuardFindings } from "../../../outbound/github/mergeGuard.js";
+import { descriptionExcusedDeletions, mergeGuardFindings } from "../../../outbound/github/mergeGuard.js";
 import { type MergeProbeSweep, sweepMergeProbeRegressions } from "../../../outbound/github/probeSweep.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
@@ -245,6 +245,11 @@ function verdictFor({
     acknowledge: args.acknowledge,
     acknowledgeAll: args.acknowledgeAll,
     admin: args.admin,
+    descriptionExcusals: descriptionExcusedDeletions({
+      deletionThreshold: args.deletionThreshold,
+      description,
+      diff: facts.diff,
+    }),
     findings: [
       ...mergeGuardFindings({
         baseAhead: facts.baseAhead,
