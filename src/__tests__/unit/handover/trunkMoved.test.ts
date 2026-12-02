@@ -15,8 +15,8 @@ import {
   trunkCheckFloor,
   trunkMovedLines,
   trunkMovesFor,
-  unquoteGitPath,
 } from "../../../handover/trunkMoved.js";
+import { unquoteGitPath } from "../../../lib/gitPath.js";
 
 /** The settle-refuses row's fix, as the trunk log reads it. */
 const FIX_1645: TrunkCommit = {

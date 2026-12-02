@@ -44,7 +44,8 @@ Add `--evidence` to it and run it. A write that would change nothing sends nothi
 A reviewer judging the body alone misses what the same write posts beside it, and what is already being said on
 the pull request. So `--comments` is required: a JSON array of `{ path, line, body }`, the inline comments exactly as
 GitHub receives them, `[]` only where no walkthrough is owed, else refused unprepared ([self-review](self-review.md)).
-A create posts its walkthrough round, a `pr update` its `--self-review` round; one posted with no description change
+A ♻️ comment the patch contradicts refuses `MOVED_UNCHANGED_FALSE` before any packet is built
+([self-review](self-review.md#a-moved-unchanged-comment-is-checked-against-the-patch)). A create posts its walkthrough round, a `pr update` its `--self-review` round; one posted with no description change
 answers to the same review over the live description (`src/cli/commands/github/selfReviewFlow.ts`). Exactly one of
 `--new` (not yet opened, so none exist) or `--number <n>` names which; for an open one every conversation comment and
 every inline review comment is read whole (`src/outbound/github/descriptionReviewComments.ts`) and bound, and the

@@ -35,6 +35,8 @@
  * Pure: docs, commits and manifest texts in, holds out. `../cli/commands/handover/trunkMovedRead.ts` reads git.
  */
 
+import { unquoteGitPath } from "#lib/gitPath.js";
+
 import { pathsOverlap } from "../cmux/baseFreshness.js";
 import type { BoardSection } from "./boardTypes.js";
 import type { HandoverDoc } from "./doc.js";
@@ -113,63 +115,6 @@ const GITHUB_COMMITTER = "noreply@github.com";
  * may carry any other control character, and one carrying the old U+001F separator dropped its commit.
  */
 export const TRUNK_LOG_FORMAT = "%x1e%H%x00%cI%x00%ce%x00%s";
-
-/** The byte each of git's single-letter C escapes stands for. */
-const GIT_C_ESCAPES: Readonly<Record<string, number>> = {
-  '"': 0x22,
-  "\\": 0x5c,
-  a: 0x07,
-  b: 0x08,
-  f: 0x0c,
-  n: 0x0a,
-  r: 0x0d,
-  t: 0x09,
-  v: 0x0b,
-};
-
-/**
- * A `--name-only` path line as the path itself. `core.quotePath=false` stops git escaping non-ASCII bytes, but it
- * still C-quotes a path holding `"`, `\` or a control character, octal-escaping any byte it has no letter for — so
- * a quoted line is decoded back to its bytes and read as UTF-8.
- *
- * @param line one path line, trimmed
- * @returns the path git meant
- */
-export function unquoteGitPath({ line }: { line: string }): string {
-  if (line.length < 2 || !line.startsWith('"') || !line.endsWith('"')) {
-    return line;
-  }
-  const body = line.slice(1, -1);
-  const bytes: Buffer[] = [];
-  let at = 0;
-  while (at < body.length) {
-    const char = body[at]!;
-    if (char !== "\\") {
-      const codePoint = body.codePointAt(at)!;
-      const raw = String.fromCodePoint(codePoint);
-      bytes.push(Buffer.from(raw, "utf8"));
-      at += raw.length;
-      continue;
-    }
-    const octal = /^[0-7]{3}/u.exec(body.slice(at + 1));
-    if (octal !== null) {
-      bytes.push(Buffer.from([Number.parseInt(octal[0], 8)]));
-      at += 4;
-      continue;
-    }
-    const letter = body[at + 1];
-    if (letter === undefined) {
-      return line;
-    }
-    const escaped = GIT_C_ESCAPES[letter];
-    if (escaped === undefined) {
-      return line;
-    }
-    bytes.push(Buffer.from([escaped]));
-    at += 2;
-  }
-  return Buffer.concat(bytes).toString("utf8");
-}
 
 /**
  * Parse `git log --format=<TRUNK_LOG_FORMAT> [--name-only]` output, line by line. A header is a line OPENING

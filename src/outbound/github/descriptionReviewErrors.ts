@@ -7,8 +7,9 @@
  * Nothing here is a policy refusal with a hatch: a description reaches GitHub only over a CLEAN review of its
  * exact bytes, and every message that refuses a write says there is no way around that. The two self-review
  * failures and their builders live in `./descriptionReviewSelfReviewErrors.ts`, the two live-read failures in
- * `./descriptionReviewReadErrors.ts`, and the three input failures in `./descriptionReviewInputErrors.ts`, each
- * spread into the factory here.
+ * `./descriptionReviewReadErrors.ts`, the three input failures in `./descriptionReviewInputErrors.ts`, and a false
+ * ♻️ comment beside the check that finds it in `./descriptionReviewMovedUnchanged.ts`, each spread into the factory
+ * here.
  */
 
 import {
@@ -17,6 +18,10 @@ import {
   DescriptionReviewInputErrors,
   type DescriptionReviewInputUnreadableError,
 } from "./descriptionReviewInputErrors.js";
+import {
+  type DescriptionReviewMovedUnchangedError,
+  DescriptionReviewMovedUnchangedErrors,
+} from "./descriptionReviewMovedUnchanged.js";
 import {
   type DescriptionReviewCommentsReadFailedError,
   type DescriptionReviewPullRequestReadFailedError,
@@ -180,7 +185,8 @@ export type DescriptionReviewError =
   | DescriptionReviewBrokenError
   | DescriptionReviewHistoryReactivatedError
   | DescriptionReviewSelfReviewReservedError
-  | DescriptionReviewSelfReviewRequiredError;
+  | DescriptionReviewSelfReviewRequiredError
+  | DescriptionReviewMovedUnchangedError;
 
 /** The sentence every write refusal ends on, so no reader goes looking for a hatch that does not exist. */
 const NO_HATCH =
@@ -339,6 +345,7 @@ export const DescriptionReviewErrors = {
     reviewId,
   }),
   ...DescriptionReviewSelfReviewErrors,
+  ...DescriptionReviewMovedUnchangedErrors,
   ...DescriptionReviewReadErrors,
   ...DescriptionReviewInputErrors,
   usage: ({ problems }: { problems: readonly string[] }): DescriptionReviewUsageError => ({
