@@ -125,29 +125,9 @@ function retiredReceiptAt({ path }: { path: string }): SkippedDescriptionReviewR
 }
 
 /**
- * The receipt stored under one manifest digest, read as strictly as `readReceipt` reads it, bar a retired file there,
- * which answers undefined: it can never cover a write, and {@link readEveryReceipt} names it beside the decision.
- *
- * @param home the state home
- * @param manifestSha256 the digest of the manifest a write would send
- * @returns the receipt; `undefined` when none is stored or the file there is retired; an error when it does not read
- */
-export function readCarriableExactReceipt({
-  home,
-  manifestSha256,
-}: {
-  home: string;
-  manifestSha256: string;
-}): Result<DescriptionReviewReceipt | undefined, DescriptionReviewError> {
-  const path = join(receiptsDirectory({ home }), `${manifestSha256}.json`);
-  if (existsSync(path) && retiredReceiptAt({ path }) !== undefined) {
-    return ok(undefined);
-  }
-  return readReceipt({ home, manifestSha256 });
-}
-
-/**
- * Every receipt in the store a carry may read, strictly. Unlike `listReadableReceipts`, one file that does not read
+ * Every receipt in the store a write or a carry may read, strictly. A write reads the whole store because a receipt
+ * is keyed by the evidence-bound manifest its review read, which a write cannot rebuild, so the receipt covering it
+ * is found by matching rather than by its file name. Unlike `listReadableReceipts`, one file that does not read
  * refuses the whole listing; the one exception is a retired file, passed over and named. A file of a known or future
  * schema that fails its shape still refuses, whatever its manifest claims.
  *

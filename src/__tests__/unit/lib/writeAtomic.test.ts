@@ -17,6 +17,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   atomicTempWriterPid,
+  createFileExclusive,
+  createFileExclusivePublished,
   ensureDirectory,
   fsyncDirectories,
   fsyncFile,
@@ -34,6 +36,44 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(dir, { force: true, recursive: true });
+});
+
+describe("createFileExclusive", () => {
+  it("creates the file at its final path with the exact bytes and the mode it is given, staging nothing", () => {
+    const path = join(dir, "lock");
+    createFileExclusive({ contents: "pid 42\n", mode: 0o600, path });
+    expect(readFileSync(path, "utf8")).toBe("pid 42\n");
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    expect(readdirSync(dir)).toStrictEqual(["lock"]);
+  });
+
+  it("fails EEXIST over a file already there and keeps its bytes", () => {
+    const path = join(dir, "lock");
+    writeFileSync(path, "first");
+    expect(() => createFileExclusive({ contents: "second", path })).toThrow(
+      expect.objectContaining({ code: "EEXIST" }),
+    );
+    expect(readFileSync(path, "utf8")).toBe("first");
+  });
+});
+
+describe("createFileExclusivePublished", () => {
+  it("creates the file with the exact bytes and leaves nothing staged beside it", () => {
+    const path = join(dir, "receipt.json");
+    createFileExclusivePublished({ contents: '{"ok":1}\n', path });
+    expect(readFileSync(path, "utf8")).toBe('{"ok":1}\n');
+    expect(readdirSync(dir)).toStrictEqual(["receipt.json"]);
+  });
+
+  it("fails EEXIST over a file already there, keeping its bytes and leaving nothing staged", () => {
+    const path = join(dir, "receipt.json");
+    writeFileSync(path, "first");
+    expect(() => createFileExclusivePublished({ contents: "second", path })).toThrow(
+      expect.objectContaining({ code: "EEXIST" }),
+    );
+    expect(readFileSync(path, "utf8")).toBe("first");
+    expect(readdirSync(dir)).toStrictEqual(["receipt.json"]);
+  });
 });
 
 describe("removeEntry", () => {

@@ -1,7 +1,8 @@
 # Carrying a CLEAN description review over a change set that moved
 
-A write with no receipt for its exact manifest may ride the NEWEST receipt over the same description: every input
-but `changeDigest` byte-identical, and that receipt CLEAN. It rides on one of two routes
+A write no receipt covers exactly may ride the NEWEST receipt over the same description: every input but
+`changeDigest` byte-identical, and that receipt CLEAN. The cited evidence a receipt binds is set aside here, as
+in the exact match, because a write cannot see it. It rides on one of two routes
 (`src/outbound/github/descriptionReviewMateriality.ts` decides, `src/outbound/github/descriptionReviewCarry.ts` reads).
 The parent page is [description review](description-review.md).
 
@@ -39,9 +40,10 @@ separate open question.
 
 A receipt of schema 4 or later stores the change set it reviewed as `reviewedTreeDelta`, so it carries with its packet
 gone; an older one reads it from its packet's `change/delta.txt` (the head of a schema-3 packet, the base of a schema-2
-one). A receipt over the exact bytes still decides first, a BROKEN newest receipt refuses without reaching behind it,
-and a stored receipt that does not read, or a packet that is gone or does not re-hash, asks for a fresh review. The
-refusal names each path that forced it.
+one). The newest receipt over the exact bytes still decides first, a BROKEN newest receipt refuses without reaching
+behind it, and a packet that is gone or does not re-hash asks for a fresh review. A stored receipt that does not read
+refuses the write outright, since the receipt store is read whole before any match. The refusal names each path that
+forced it.
 
 A retired schema-1 receipt is never read as a pass; a write prints ONE `skipped N retired …` line, `review-status`
 names each. A file that does not parse, or claims schema 2+ and does not decode, still refuses

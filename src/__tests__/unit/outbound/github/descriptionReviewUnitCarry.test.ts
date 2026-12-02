@@ -9,6 +9,7 @@ import { unwrap, unwrapErr } from "#lib/result.js";
 import { parseReviewEvidenceLedger } from "../../../../codex/reviewEvidenceLedger.js";
 import { changeDigestOf } from "../../../../outbound/github/descriptionChangeDigest.js";
 import { descriptionReceiptOf, manifestSha256Of } from "../../../../outbound/github/descriptionReview.js";
+import { evidenceBoundManifest } from "../../../../outbound/github/descriptionReviewEvidenceDigest.js";
 import { isDescriptionReviewReceipt } from "../../../../outbound/github/descriptionReviewShapes.js";
 import type {
   DescriptionReviewManifest,
@@ -75,6 +76,18 @@ describe("sameUnitCarryEvidence", () => {
         want,
       }),
     ]).toEqual([true, false]);
+  });
+
+  it("binds the cited evidence, so a packet that added or changed an evidence file is other evidence", () => {
+    const bound = ({ contents }: { contents: string }): DescriptionReviewManifest =>
+      evidenceBoundManifest({ evidence: [{ contents, name: "record.md" }], writeManifest: manifestOf() });
+    const want = bound({ contents: "the record" });
+    expect([
+      sameUnitCarryEvidence({ changeComparedElsewhere: false, reviewed: bound({ contents: "the record" }), want }),
+      sameUnitCarryEvidence({ changeComparedElsewhere: false, reviewed: bound({ contents: "amended" }), want }),
+      sameUnitCarryEvidence({ changeComparedElsewhere: false, reviewed: manifestOf(), want }),
+      sameUnitCarryEvidence({ changeComparedElsewhere: true, reviewed: bound({ contents: "amended" }), want }),
+    ]).toEqual([true, false, false, false]);
   });
 });
 

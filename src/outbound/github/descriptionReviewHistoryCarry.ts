@@ -22,21 +22,24 @@
  *
  * What it ignores: a comment that GitHub reports in a resolved thread, or that this write supersedes, new or edited.
  * The thread-level check after any carry still refuses a thread the reviewer read as history that is live again
- * (`historyStillHolds` in `./descriptionReviewGate.ts`). Everything but {@link historyCarriedFromStore} is pure.
+ * (`historyStillHolds` in `./descriptionReviewGate.ts`). Everything here is pure: the gate passes the receipts it read.
  */
 
-import { manifestSha256Of } from "./descriptionReview.js";
-import { type CarriedReview, carryOverStore, type StoreCarriedReview } from "./descriptionReviewCarry.js";
+import { manifestSha256Of, newestFirst } from "./descriptionReview.js";
+import type { CarriedReview } from "./descriptionReviewCarry.js";
 import { existingCommentBoundText } from "./descriptionReviewCommentText.js";
 import { isHistoryComment } from "./descriptionReviewHistory.js";
 import type {
   DescriptionReviewManifest,
   DescriptionReviewReceipt,
+  DescriptionWriteManifest,
   ExistingPullRequestComment,
 } from "./descriptionReviewTypes.js";
+import { writeManifestOf } from "./descriptionReviewWriteMatch.js";
 
 /**
- * Whether two manifests bind the same description in every field but the existing comments' digest.
+ * Whether two manifests bind the same description in every field but the existing comments' digest, the reviewed
+ * one's cited evidence set aside because the write cannot see it.
  *
  * @param want the manifest the write would send
  * @param reviewed a manifest an earlier review covered
@@ -46,13 +49,13 @@ export function sameDescriptionInputsExceptExistingComments({
   want,
   reviewed,
 }: {
-  want: DescriptionReviewManifest;
+  want: DescriptionWriteManifest;
   reviewed: DescriptionReviewManifest;
 }): boolean {
   // Through the manifest digest with the one field blanked, so a field added later is compared without being named.
   return (
     manifestSha256Of({ manifest: { ...want, existingCommentsSha256: "" } }) ===
-    manifestSha256Of({ manifest: { ...reviewed, existingCommentsSha256: "" } })
+    manifestSha256Of({ manifest: { ...writeManifestOf({ manifest: reviewed }), existingCommentsSha256: "" } })
   );
 }
 
@@ -192,16 +195,13 @@ export function historyCarriedReview({
   currentComments,
   receipts,
 }: {
-  want: DescriptionReviewManifest;
+  want: DescriptionWriteManifest;
   currentComments: readonly ExistingPullRequestComment[];
   receipts: readonly DescriptionReviewReceipt[];
 }): CarriedReview {
-  const newest = receipts
-    .filter((one) => sameDescriptionInputsExceptExistingComments({ reviewed: one.manifest, want }))
-    .toSorted(
-      (left, right) =>
-        right.recordedAtIso.localeCompare(left.recordedAtIso) || right.receiptId.localeCompare(left.receiptId),
-    )[0];
+  const newest = newestFirst({
+    receipts: receipts.filter((one) => sameDescriptionInputsExceptExistingComments({ reviewed: one.manifest, want })),
+  })[0];
   if (newest === undefined) {
     return { kind: "none", reasons: [] };
   }
@@ -221,29 +221,4 @@ export function historyCarriedReview({
     return { kind: "none", reasons: decision.reasons };
   }
   return { kind: "carried", notice: historyCarriedNotice({ receiptId: newest.receiptId }), receipt: newest };
-}
-
-/**
- * {@link historyCarriedReview} over the whole store, read strictly: a store holding any receipt that does not read
- * carries nothing, bar a retired file, which is passed over and named beside the decision.
- *
- * @param home the state home holding the receipts
- * @param want the manifest the write would send, which no receipt covers exactly
- * @param currentComments the comments as the write reads them now, superseded marks applied
- * @returns the carried receipt with the line the write prints, or why the write needs a fresh review, with a line
- *   per retired file passed over
- */
-export function historyCarriedFromStore({
-  home,
-  want,
-  currentComments,
-}: {
-  home: string;
-  want: DescriptionReviewManifest;
-  currentComments: readonly ExistingPullRequestComment[];
-}): StoreCarriedReview {
-  return carryOverStore({
-    decide: (receipts) => historyCarriedReview({ currentComments, receipts, want }),
-    home,
-  });
 }

@@ -3,6 +3,8 @@
  * be neither a source nor a later failure; the whole-description and history carries' passes over only a retired
  * schema-1 file and names it. Every other file that does not read still refuses the whole listing.
  * Real files under a throwaway home; synthetic values only.
+ *
+ * deleted-with-code: readCarriableExactReceipt
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,8 +19,8 @@ import {
   descriptionReceiptOf,
   manifestSha256Of,
 } from "../../../../outbound/github/descriptionReview.js";
+import { evidenceBoundManifest } from "../../../../outbound/github/descriptionReviewEvidenceDigest.js";
 import {
-  readCarriableExactReceipt,
   readEveryReceipt,
   readUnitLedgerReceipts,
   retiredReceiptsSummary,
@@ -27,13 +29,14 @@ import {
 import { receiptsDirectory, writeReceiptOnce } from "../../../../outbound/github/descriptionReviewStore.js";
 import type {
   DescriptionReviewManifest,
+  DescriptionWriteManifest,
   DigestBoundUnitLedgerReceipt,
   SelfContainedReceipt,
 } from "../../../../outbound/github/descriptionReviewTypes.js";
 import { decideUnitCarry, unitLedgerReceiptOf } from "../../../../outbound/github/descriptionReviewUnitCarry.js";
 
 /** A manifest over `body`, its change digest the empty tree delta's, every other field fixed. */
-function manifestOf({ body }: { body: string }): DescriptionReviewManifest {
+function manifestOf({ body }: { body: string }): DescriptionWriteManifest {
   return buildDescriptionManifest({
     baseBranch: "main",
     body,
@@ -235,6 +238,22 @@ describe("readEveryReceipt", () => {
     });
     expect(refusals).toStrictEqual(Array.from({ length: 6 }, () => ["RECEIPT_UNREADABLE", true]));
   });
+
+  it("reads a schema-7 receipt bound to its cited evidence, and refuses a schema-6 one claiming that manifest", () => {
+    const bound = evidenceBoundManifest({
+      evidence: [{ contents: "the record", name: "record.md" }],
+      writeManifest: MANIFEST,
+    });
+    unwrap(writeReceiptOnce({ home, receipt: ledgerReceiptOver({ manifest: bound, receiptId: "R_bound" }) }));
+    const read = unwrap(readEveryReceipt({ home })).receipts.map((one) => one.receiptId);
+    const { reviewedPatch: _patch, ...fields } = ledgerReceiptOver({ manifest: bound, receiptId: "R_early" });
+    const path = join(receiptsDirectory({ home }), `${manifestSha256Of({ manifest: bound })}.json`);
+    writeFileSync(path, JSON.stringify({ ...fields, schemaVersion: 6 }));
+    expect([read.toSorted(), unwrapErr(readEveryReceipt({ home })).code]).toStrictEqual([
+      ["R_bound", "R_six"],
+      "RECEIPT_UNREADABLE",
+    ]);
+  });
 });
 
 describe("retiredReceiptsSummary", () => {
@@ -247,43 +266,5 @@ describe("retiredReceiptsSummary", () => {
       `skipped 2 retired description-review receipt(s) under ${receiptsDirectory({ home: "/h" })}: each claims a ` +
         "top-level schemaVersion below 2, so none is a carry's source; `slopweaver github pr review-status` names each",
     ]);
-  });
-});
-
-describe("readCarriableExactReceipt", () => {
-  let home: string;
-  const digest = manifestSha256Of({ manifest: MANIFEST });
-
-  beforeEach(() => {
-    home = mkdtempSync(join(tmpdir(), "exact-receipt-"));
-  });
-
-  afterEach(() => {
-    rmSync(home, { force: true, recursive: true });
-  });
-
-  it("reads the receipt stored under the digest", () => {
-    unwrap(writeReceiptOnce({ home, receipt: LEDGER_RECEIPT }));
-    expect(unwrap(readCarriableExactReceipt({ home, manifestSha256: digest }))!.receiptId).toBe("R_six");
-  });
-
-  it("answers undefined for no file, and for a retired schema-1 file stored under the digest", () => {
-    const absent = unwrap(readCarriableExactReceipt({ home, manifestSha256: digest }));
-    unwrap(writeReceiptOnce({ home, receipt: LEDGER_RECEIPT }));
-    writeFileSync(join(receiptsDirectory({ home }), `${digest}.json`), JSON.stringify({ schemaVersion: 1 }));
-    expect([absent, unwrap(readCarriableExactReceipt({ home, manifestSha256: digest }))]).toStrictEqual([
-      undefined,
-      undefined,
-    ]);
-  });
-
-  it("still refuses a file under the digest that does not parse or claims a current schema", () => {
-    unwrap(writeReceiptOnce({ home, receipt: LEDGER_RECEIPT }));
-    const path = join(receiptsDirectory({ home }), `${digest}.json`);
-    const refusals = ["{", JSON.stringify({ ...LEDGER_RECEIPT, verdict: "BROKEN" })].map((text) => {
-      writeFileSync(path, text);
-      return unwrapErr(readCarriableExactReceipt({ home, manifestSha256: digest })).code;
-    });
-    expect(refusals).toStrictEqual(["RECEIPT_UNREADABLE", "RECEIPT_UNREADABLE"]);
   });
 });

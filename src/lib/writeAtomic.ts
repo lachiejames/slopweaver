@@ -28,6 +28,7 @@ import {
   fchmodSync,
   fsyncSync,
   futimesSync,
+  linkSync,
   mkdirSync,
   openSync,
   renameSync,
@@ -441,6 +442,37 @@ export function createFileExclusive({
     fsyncSync(handle);
   } finally {
     closeSync(handle);
+  }
+  fsyncDirectory({ directory: dirname(path) });
+}
+
+/**
+ * Create a file that is NOT there, as {@link createFileExclusive} does, except that no reader ever sees it
+ * part-written: the body is staged and fsynced under a temp name, then hard-linked to `path`, which fails with
+ * `EEXIST` exactly as `O_EXCL` does, and the temp name is removed whatever happened.
+ *
+ * Use it where a reader scans every file in a directory while another process may be creating one, or where a
+ * crash mid-write must not leave a truncated file at the final path: {@link createFileExclusive} opens the final
+ * path first, so its file is visible, empty and then partial, until the write ends. A description-review receipt is
+ * the case that needed it, because every description write reads every stored receipt and one that does not parse
+ * refuses the write. A crash after the link and before the temp is removed leaves only a `.tmp` sibling.
+ *
+ * @param path the file to create; its parent must already exist
+ * @param contents the whole body, written and flushed before the file appears
+ */
+export function createFileExclusivePublished({ path, contents }: { path: string; contents: string }): void {
+  const staged = atomicTempPath({ path });
+  try {
+    const handle = openSync(staged, "wx");
+    try {
+      writeAll({ handle, text: contents });
+      fsyncSync(handle);
+    } finally {
+      closeSync(handle);
+    }
+    linkSync(staged, path);
+  } finally {
+    rmSync(staged, { force: true });
   }
   fsyncDirectory({ directory: dirname(path) });
 }

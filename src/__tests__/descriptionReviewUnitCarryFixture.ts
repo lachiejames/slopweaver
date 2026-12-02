@@ -5,7 +5,11 @@
 import type { TreeDeltaEntry } from "../outbound/github/descriptionChangeDigest.js";
 import type { DescriptionPatchEvidence, DescriptionPatchReading } from "../outbound/github/descriptionPatchEvidence.js";
 import { buildDescriptionManifest } from "../outbound/github/descriptionReview.js";
-import type { DescriptionReviewManifest, ReviewedDescriptionUnit } from "../outbound/github/descriptionReviewTypes.js";
+import type {
+  DescriptionReviewManifest,
+  DescriptionWriteManifest,
+  ReviewedDescriptionUnit,
+} from "../outbound/github/descriptionReviewTypes.js";
 import type {
   FreshReviewedUnit,
   UnitCarryContext,
@@ -34,7 +38,7 @@ export function manifestOf({
   changeDigest?: string;
   rulesSha256?: string;
   repository?: string;
-} = {}): DescriptionReviewManifest {
+} = {}): DescriptionWriteManifest {
   return buildDescriptionManifest({
     baseBranch: "main",
     body,

@@ -18,7 +18,7 @@ import {
 } from "../../../../outbound/github/descriptionReviewCommentText.js";
 import type {
   DescriptionReviewComment,
-  DescriptionReviewManifest,
+  DescriptionWriteManifest,
   ExistingPullRequestComment,
 } from "../../../../outbound/github/descriptionReviewTypes.js";
 
@@ -64,7 +64,7 @@ const INLINE: ExistingPullRequestComment = {
 /** A manifest over fixed values, with either comment set overridden. */
 function manifest(
   over: Partial<{ comments: DescriptionReviewComment[]; existingComments: ExistingPullRequestComment[] }> = {},
-): DescriptionReviewManifest {
+): DescriptionWriteManifest {
   return buildDescriptionManifest({
     baseBranch: "main",
     body: "Outlook connect failed after consent for a personal account.",

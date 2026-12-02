@@ -6,7 +6,10 @@
  * `github stack push` and `github pr update` call {@link requireCleanDescriptionReview} after the body is rendered
  * and every gate on it has passed, and before the provider mutation. It recomputes the manifest from what the
  * verb is about to send rather than trusting any id the author passes, so there is nothing to cite and nothing to
- * get wrong: the receipt is found by the digest of the exact bytes, or it is not there. There is no hatch. A
+ * get wrong: the newest receipt over the exact bytes decides, or none is there. A receipt also binds the evidence the
+ * author cited, which a write never sees, so the write matches on everything else and the newest such review stands
+ * for the description: a BROKEN review answered by citing the missing record is superseded by the CLEAN one after it.
+ * There is no hatch. A
  * review of these bytes that came back BROKEN refuses exactly like a missing one, because acknowledging a broken
  * review would publish the very thing the review found.
  *
@@ -28,21 +31,21 @@ import {
   nearestReceipt,
   rulesSha256Of,
 } from "./descriptionReview.js";
-import { carriedFromStore } from "./descriptionReviewCarry.js";
+import { carriedCleanReview } from "./descriptionReviewCarry.js";
 import { type DescriptionReviewError, DescriptionReviewErrors } from "./descriptionReviewErrors.js";
 import { reactivatedHistoryThreadIds } from "./descriptionReviewHistory.js";
-import { historyCarriedFromStore } from "./descriptionReviewHistoryCarry.js";
-import { readCarriableExactReceipt } from "./descriptionReviewReceiptListing.js";
+import { historyCarriedReview } from "./descriptionReviewHistoryCarry.js";
+import { readEveryReceipt, skippedDescriptionReviewReceiptLine } from "./descriptionReviewReceiptListing.js";
 import { descriptionRulesSourceFor, readDescriptionRules } from "./descriptionReviewRules.js";
-import { listReadableReceipts } from "./descriptionReviewStore.js";
 import type {
   DescriptionImage,
   DescriptionReviewComment,
-  DescriptionReviewManifest,
   DescriptionReviewReceipt,
   DescriptionRulesOrigin,
+  DescriptionWriteManifest,
   ExistingPullRequestComment,
 } from "./descriptionReviewTypes.js";
+import { newestReceiptForWrite } from "./descriptionReviewWriteMatch.js";
 
 /** What a description about to be written is, in the terms a review binds. */
 export interface DescriptionUnderReview {
@@ -77,10 +80,14 @@ export interface DescriptionUnderReview {
   readonly installedRulesRoot: string;
 }
 
-/** The manifest of a description, with the readings it was built from. */
+/**
+ * The manifest of what a write sends, with the readings it was built from. Evidence-free: a write never sees the
+ * evidence, and `review-prepare` completes it with what the author cites (`./descriptionReviewEvidenceDigest.ts`).
+ */
 export interface DescriptionManifestReading {
-  readonly manifest: DescriptionReviewManifest;
-  readonly manifestSha256: string;
+  readonly manifest: DescriptionWriteManifest;
+  /** The digest of {@link DescriptionManifestReading.manifest}: what a refusal names, never a receipt's file name. */
+  readonly writeManifestSha256: string;
   readonly change: ChangeDigestReading;
   /** The change set's patch, read once: the packet stores its text, a carry compares its evidence. */
   readonly patch: { readonly text: string; readonly evidence: DescriptionPatchEvidence };
@@ -144,10 +151,10 @@ export function descriptionManifestFor({
   return ok({
     change: change.value,
     manifest,
-    manifestSha256: manifestSha256Of({ manifest }),
     patch: patch.value,
     rules: rules.value.files,
     rulesOrigin: rules.value.origin,
+    writeManifestSha256: manifestSha256Of({ manifest }),
   });
 }
 
@@ -283,23 +290,27 @@ function coverageWithoutExactReceipt({
   home,
   description,
   reading,
+  receipts,
+  skippedReceipts,
 }: {
   home: string;
   description: DescriptionUnderReview;
   reading: DescriptionManifestReading;
+  /** The store's strict listing the exact match was decided over; both carries read the same one. */
+  receipts: readonly DescriptionReviewReceipt[];
+  /** One line per retired receipt file that listing passed over. */
+  skippedReceipts: readonly string[];
 }): DescriptionReviewCoverage {
-  const { manifest, manifestSha256, change } = reading;
+  const { manifest, writeManifestSha256, change } = reading;
   const currentComments = description.existingComments;
   // A comment change carries only when it is history alone and nothing else moved; a change set that moved too is never
   // carried on both grounds at once, because each carry requires the other's field to match exactly.
-  const history = historyCarriedFromStore({ currentComments, home, want: manifest });
-  const historyCarried = history.decision;
+  const historyCarried = historyCarriedReview({ currentComments, receipts, want: manifest });
   if (historyCarried.kind === "carried") {
     const { notice, receipt } = historyCarried;
-    const { skippedReceipts } = history;
     return coverageAfterHistory({ admission: { kind: "carried", notice, receipt, skippedReceipts }, currentComments });
   }
-  const changed = carriedFromStore({
+  const carried = carriedCleanReview({
     claims: {
       body: description.body,
       commentBodies: description.comments.map((comment) => comment.body),
@@ -308,32 +319,33 @@ function coverageWithoutExactReceipt({
     },
     current: { entries: change.entries, patch: reading.patch.evidence },
     home,
+    receipts,
     want: manifest,
   });
-  const carried = changed.decision;
   if (carried.kind === "carried") {
     const { notice, receipt } = carried;
-    const { skippedReceipts } = changed;
     return coverageAfterHistory({ admission: { kind: "carried", notice, receipt, skippedReceipts }, currentComments });
   }
-  const nearest = nearestReceipt({ receipts: listReadableReceipts({ home }), want: manifest });
+  const nearest = nearestReceipt({ receipts, want: manifest });
   const differences = nearest === undefined ? [] : manifestDifferences({ have: nearest.manifest, want: manifest });
   return {
     differences: [...differences, ...historyCarried.reasons, ...carried.reasons],
     kind: "missing",
-    manifestSha256,
+    manifestSha256: writeManifestSha256,
     nearest,
-    // Both carries read the same store, so each retired file is named once.
-    skippedReceipts: [...new Set([...history.skippedReceipts, ...changed.skippedReceipts])],
+    skippedReceipts,
   };
 }
 
 /**
  * Read the rules, the change set and the receipt store, and say which review covers this description, if any.
  *
- * A receipt over these exact bytes decides first, so a BROKEN one refuses whatever an earlier review said; only on a
- * miss is an earlier CLEAN review of the same description considered for carrying, over history-only comment changes
- * first and an immaterial change set second. It writes nothing: the gate and `github pr review-status` both read it.
+ * The NEWEST receipt over exactly what the write sends decides first, whatever evidence its review read, so a BROKEN
+ * one refuses whatever an earlier review said and a CLEAN one over repaired evidence answers an earlier BROKEN; only
+ * when none matches is an earlier CLEAN review of the same description considered for carrying, over history-only
+ * comment changes first and an immaterial change set second. The store is listed once, strictly: one receipt that does
+ * not read refuses rather than letting an older one decide. It writes nothing: the gate and `github pr review-status`
+ * both read it.
  *
  * @param home the state home holding the receipts
  * @param description what is about to be written, and where its change set lives
@@ -353,15 +365,17 @@ export function assessDescriptionReview({
   if (reading.isErr()) {
     return err(reading.error);
   }
-  // A retired file stored under this digest covers nothing, so the carries decide and name it, never refuse on it.
-  const receipt = readCarriableExactReceipt({ home, manifestSha256: reading.value.manifestSha256 });
-  if (receipt.isErr()) {
-    return err(receipt.error);
+  // A retired file covers nothing, so the listing passes over it and every coverage names it, never refusing on it.
+  const listing = readEveryReceipt({ home });
+  if (listing.isErr()) {
+    return err(listing.error);
   }
-  const exact = receipt.value;
+  const { receipts, skipped } = listing.value;
+  const exact = newestReceiptForWrite({ receipts, want: reading.value.manifest });
   if (exact === undefined) {
+    const skippedReceipts = skipped.map((one) => skippedDescriptionReviewReceiptLine({ skipped: one }));
     return ok({
-      coverage: coverageWithoutExactReceipt({ description, home, reading: reading.value }),
+      coverage: coverageWithoutExactReceipt({ description, home, reading: reading.value, receipts, skippedReceipts }),
       reading: reading.value,
     });
   }

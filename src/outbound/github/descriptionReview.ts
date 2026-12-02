@@ -30,6 +30,7 @@ import {
   type DescriptionReviewer,
   type DescriptionReviewManifest,
   type DescriptionReviewReceipt,
+  type DescriptionWriteManifest,
   type ExistingPullRequestComment,
   OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
   type ReviewableDescriptionPreparation,
@@ -83,7 +84,8 @@ export function canonicalImages({ images }: { images: readonly DescriptionImage[
 }
 
 /**
- * The manifest one review is bound to.
+ * The manifest of what a write sends, evidence aside: what a write verb builds and matches receipts by, and what
+ * `review-prepare` completes with the cited evidence (`./descriptionReviewEvidenceDigest.ts`).
  *
  * @param repository `owner/name`
  * @param baseBranch the branch the pull request merges into
@@ -94,7 +96,7 @@ export function canonicalImages({ images }: { images: readonly DescriptionImage[
  * @param images every image the body shows
  * @param comments every inline comment the same write posts, exactly as GitHub receives it
  * @param existingComments every comment already on the pull request; `[]` for one not yet opened
- * @returns the manifest
+ * @returns the evidence-free manifest
  */
 export function buildDescriptionManifest({
   repository,
@@ -116,7 +118,7 @@ export function buildDescriptionManifest({
   changeDigest: string;
   rulesSha256: string;
   images: readonly DescriptionImage[];
-}): DescriptionReviewManifest {
+}): DescriptionWriteManifest {
   return {
     baseBranch,
     bodySha256: textSha256({ text: body }),
@@ -141,7 +143,25 @@ export function manifestSha256Of({ manifest }: { manifest: DescriptionReviewMani
 }
 
 /**
- * What changed between a reviewed manifest and the one a write would send, in a reader's words.
+ * Receipts newest first: by record time, then by receipt id, so two recorded in the same instant still order the same
+ * way on every read.
+ *
+ * @returns a sorted copy
+ */
+export function newestFirst<R extends { readonly recordedAtIso: string; readonly receiptId: string }>({
+  receipts,
+}: {
+  receipts: readonly R[];
+}): readonly R[] {
+  return receipts.toSorted(
+    (left, right) =>
+      right.recordedAtIso.localeCompare(left.recordedAtIso) || right.receiptId.localeCompare(left.receiptId),
+  );
+}
+
+/**
+ * What changed between a reviewed manifest and the one a write would send, in a reader's words. Evidence is never
+ * named: the write cannot see it, so it is never why a write is refused.
  *
  * @param want the manifest the write would send
  * @param have a manifest an earlier review covered
@@ -151,7 +171,7 @@ export function manifestDifferences({
   want,
   have,
 }: {
-  want: DescriptionReviewManifest;
+  want: DescriptionWriteManifest;
   have: DescriptionReviewManifest;
 }): readonly string[] {
   const differences: string[] = [];
@@ -372,12 +392,14 @@ export function nearestReceipt({
   want,
   receipts,
 }: {
-  want: DescriptionReviewManifest;
+  want: DescriptionWriteManifest;
   receipts: readonly DescriptionReviewReceipt[];
 }): DescriptionReviewReceipt | undefined {
-  const sameBase = receipts
-    .filter((one) => one.manifest.repository === want.repository && one.manifest.baseBranch === want.baseBranch)
-    .toSorted((left, right) => right.recordedAtIso.localeCompare(left.recordedAtIso));
+  const sameBase = newestFirst({
+    receipts: receipts.filter(
+      (one) => one.manifest.repository === want.repository && one.manifest.baseBranch === want.baseBranch,
+    ),
+  });
   const sameText = sameBase.find(
     (one) => one.manifest.titleSha256 === want.titleSha256 && one.manifest.bodySha256 === want.bodySha256,
   );
@@ -389,33 +411,4 @@ export function nearestReceipt({
     return sameChange;
   }
   return sameBase[0];
-}
-
-/**
- * Decide whether a write may send the description a manifest describes.
- *
- * @param want the manifest of exactly what the write would send
- * @param receipt the receipt stored under that manifest's digest, or undefined when there is none
- * @param receipts every receipt the store holds, read only to explain a refusal
- * @returns the CLEAN receipt, or why the write may not go out
- */
-export function decideDescriptionWrite({
-  want,
-  receipt,
-  receipts,
-}: {
-  want: DescriptionReviewManifest;
-  receipt: DescriptionReviewReceipt | undefined;
-  receipts: readonly DescriptionReviewReceipt[];
-}): Result<DescriptionReviewReceipt, DescriptionReviewError> {
-  const manifestSha256 = manifestSha256Of({ manifest: want });
-  if (receipt === undefined) {
-    const nearest = nearestReceipt({ receipts, want });
-    const differences = nearest === undefined ? [] : manifestDifferences({ have: nearest.manifest, want });
-    return err(DescriptionReviewErrors.missing({ differences, manifestSha256, skippedReceipts: [] }));
-  }
-  if (receipt.verdict !== "CLEAN") {
-    return err(DescriptionReviewErrors.broken({ receiptId: receipt.receiptId, summary: receipt.summary }));
-  }
-  return ok(receipt);
 }

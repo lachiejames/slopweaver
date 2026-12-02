@@ -13,7 +13,6 @@ import { runGithubPrReviewPrepare } from "../../../../../cli/commands/github/prD
 import type { GithubPrDescriptionReviewDeps } from "../../../../../cli/commands/github/prDescriptionReviewRun.js";
 import type { CodexArtifactRecord, ReviewAnswer } from "../../../../../codex/types.js";
 import { err, unwrap, unwrapErr } from "../../../../../lib/result.js";
-import { safeJsonStringify } from "../../../../../lib/safeJson.js";
 import { renderAuthoringFile } from "../../../../../outbound/github/authoringFile.js";
 import { textSha256 } from "../../../../../outbound/github/descriptionReview.js";
 import { DescriptionReviewErrors } from "../../../../../outbound/github/descriptionReviewErrors.js";
@@ -24,12 +23,9 @@ import {
   PACKET_COMMENTS_PATH,
   PACKET_EXISTING_COMMENTS_PATH,
   preparationsDirectory,
-  readPreparationAtRoot,
   receiptsDirectory,
-  writeReceiptOnce,
 } from "../../../../../outbound/github/descriptionReviewStore.js";
 import {
-  type DescriptionReviewReceipt,
   type ExistingReviewComment,
   type StoredDescriptionReviewPreparation,
 } from "../../../../../outbound/github/descriptionReviewTypes.js";
@@ -41,6 +37,7 @@ import {
 } from "../../../../../outbound/github/selfReviewLedger.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
 import { gitInTemp } from "../../../../tempGitRepo.js";
+import { storeReceiptAsLegacy } from "./prDescriptionReviewLegacy.js";
 import {
   BODY,
   commitAll,
@@ -177,12 +174,13 @@ describe("github pr review-prepare and review-record", () => {
     expect(failure.message).toContain("the body changed, the change set's content changed. Run");
   });
 
-  it("carries nothing past a stored receipt that does not read, rather than skipping it for an older CLEAN one", async () => {
+  it("refuses the write past a stored receipt that does not read, rather than skipping it for an older CLEAN one", async () => {
     await reviewThenTrimGuide({ body: BODY });
-    writeFileSync(join(receiptsDirectory({ home }), `${"7".repeat(64)}.json`), "{");
+    const path = join(receiptsDirectory({ home }), `${"7".repeat(64)}.json`);
+    writeFileSync(path, "{");
     const failure = unwrapErr(requireCleanDescriptionReview({ description: described(), home }));
-    expect(failure.code).toBe("REVIEW_MISSING");
-    expect(failure.message).toContain("a stored description review does not read, so none is carried (");
+    expect(failure.code).toBe("RECEIPT_UNREADABLE");
+    expect(failure.message).toContain(`description review receipt ${path}: `);
   });
 
   it("carries a receipt that stores its own delta after every preparation is gone", async () => {
@@ -206,44 +204,9 @@ describe("github pr review-prepare and review-record", () => {
     expect(failure.message).toContain("the change set id-2 reviewed cannot be read back (description review packet:");
   });
 
-  /**
-   * Rewrite the one stored receipt and its preparation as main wrote them before the packet carried thread history:
-   * a schema-2 receipt over a schema-3 preparation, the shape of every receipt already in flight.
-   */
+  /** Rewrite the one stored receipt and its preparation as main wrote them before the packet carried history. */
   function storeAsLegacy(): void {
-    const receipt = listReadableReceipts({ home })[0]!;
-    rmSync(join(receiptsDirectory({ home }), `${receipt.manifestSha256}.json`));
-    const legacyReceipt: DescriptionReviewReceipt = {
-      manifest: receipt.manifest,
-      manifestSha256: receipt.manifestSha256,
-      preparationId: receipt.preparationId,
-      preparedBy: receipt.preparedBy,
-      receiptId: receipt.receiptId,
-      recordedAtIso: receipt.recordedAtIso,
-      recordedBy: receipt.recordedBy,
-      reviewId: receipt.reviewId,
-      reviewer: receipt.reviewer,
-      schemaVersion: 2,
-      summary: receipt.summary,
-      verdict: receipt.verdict,
-    };
-    unwrap(writeReceiptOnce({ home, receipt: legacyReceipt }));
-    const directory = join(preparationsDirectory({ home }), receipt.preparationId);
-    const preparation = unwrap(readPreparationAtRoot({ home, repoRoot: join(directory, "repo") }))!;
-    const legacyPreparation = {
-      baseSha: preparation.baseSha,
-      createdAtIso: preparation.createdAtIso,
-      headSha: preparation.headSha,
-      manifest: preparation.manifest,
-      manifestSha256: preparation.manifestSha256,
-      preparationId: preparation.preparationId,
-      preparedBy: preparation.preparedBy,
-      schemaVersion: 3,
-    } satisfies StoredDescriptionReviewPreparation;
-    writeFileSync(
-      join(directory, "preparation.json"),
-      `${safeJsonStringify({ label: "legacy preparation", space: 2, value: legacyPreparation })}\n`,
-    );
+    storeReceiptAsLegacy({ home });
   }
 
   it("opens the write on the exact path over a CLEAN receipt written before the packet carried history", async () => {

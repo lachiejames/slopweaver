@@ -50,7 +50,8 @@ import type { DescriptionReviewReceipt } from "./descriptionReviewTypes.js";
 /**
  * The prefix a renamed-aside preparation directory carries; never a preparation id, which is a UUID.
  *
- * @internal shared with `./descriptionReviewReapStore.ts`, which renames under it.
+ * @internal shared with `./descriptionReviewReapStore.ts`, which renames under it, and
+ *   `./descriptionReviewUnrecorded.ts`, which passes over it.
  */
 export const REAP_TRASH_PREFIX = ".trash-";
 

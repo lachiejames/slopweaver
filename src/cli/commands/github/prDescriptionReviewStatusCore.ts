@@ -170,7 +170,12 @@ export interface DescriptionReviewStatusReport {
     readonly recordedAtIso: string;
     readonly manifestSha256: string;
   } | null;
+  /**
+   * The digest of the evidence-free manifest a write would send. A receipt bound to cited evidence is stored under a
+   * different digest even when it covers that write exactly, because the write cannot see the evidence.
+   */
   readonly liveManifestSha256: string;
+  /** Every part a write binds; the cited evidence a receipt may also bind has no live value to compare. */
   readonly fields: readonly DescriptionReviewFieldComparison[];
   /**
    * The carried notice, a BROKEN summary, reactivated threads, or why nothing carried, with a `skipped <path>` line per
@@ -255,7 +260,7 @@ export function descriptionReviewStatusReport({
     carries: verdict === "exact" || verdict === "carried",
     fields: descriptionReviewFieldComparisons({ live: reading.manifest, receipt: receipt?.manifest }),
     head: { githubSha: githubHeadSha, requested: requestedHead, resolvedSha: reading.change.headSha },
-    liveManifestSha256: reading.manifestSha256,
+    liveManifestSha256: reading.writeManifestSha256,
     number,
     outgoingComments: 0,
     reasons,

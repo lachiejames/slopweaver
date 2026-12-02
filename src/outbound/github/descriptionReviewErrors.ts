@@ -291,7 +291,10 @@ export const DescriptionReviewErrors = {
   }),
   receiptUnreadable: ({ path, detail }: { path: string; detail: string }): DescriptionReviewReceiptUnreadableError => ({
     code: "RECEIPT_UNREADABLE",
-    message: `description review receipt ${path}: ${detail}`,
+    message:
+      `description review receipt ${path}: ${detail}. Every description write and unit carry reads every stored ` +
+      "receipt, so this one file refuses them all until it reads or is moved out of the receipts directory; moving " +
+      "it aside costs only the review it held, which a fresh `github pr review-prepare` replaces",
     path,
   }),
   receiptWriteFailed: ({ path, detail }: { path: string; detail: string }): DescriptionReviewReceiptWriteError => ({

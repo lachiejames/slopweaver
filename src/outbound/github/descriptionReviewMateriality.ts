@@ -31,7 +31,8 @@
 import type { TreeDeltaEntry } from "./descriptionChangeDigest.js";
 import { compareDescriptionPatches, type DescriptionPatchEvidence } from "./descriptionPatchEvidence.js";
 import { manifestSha256Of } from "./descriptionReview.js";
-import type { DescriptionReviewManifest } from "./descriptionReviewTypes.js";
+import type { DescriptionReviewManifest, DescriptionWriteManifest } from "./descriptionReviewTypes.js";
+import { writeManifestOf } from "./descriptionReviewWriteMatch.js";
 
 /**
  * The trees holding text a description could be judged against. A changed Markdown file under one of them always
@@ -64,7 +65,8 @@ export type DescriptionMaterialityDecision =
   | { readonly kind: "review"; readonly reasons: readonly string[] };
 
 /**
- * Whether two manifests bind the same description, every input but the change set compared byte for byte.
+ * Whether two manifests bind the same description, every input but the change set compared byte for byte, the
+ * reviewed one's cited evidence set aside because the write cannot see it.
  *
  * @param want the manifest the write would send
  * @param reviewed the manifest an earlier receipt bound
@@ -74,14 +76,14 @@ export function sameDescriptionInputs({
   want,
   reviewed,
 }: {
-  want: DescriptionReviewManifest;
+  want: DescriptionWriteManifest;
   reviewed: DescriptionReviewManifest;
 }): boolean {
   // Compared through the manifest digest with the change set blanked, so a field added to the manifest later is
   // compared too without this function having to learn its name.
   return (
     manifestSha256Of({ manifest: { ...want, changeDigest: "" } }) ===
-    manifestSha256Of({ manifest: { ...reviewed, changeDigest: "" } })
+    manifestSha256Of({ manifest: { ...writeManifestOf({ manifest: reviewed }), changeDigest: "" } })
   );
 }
 

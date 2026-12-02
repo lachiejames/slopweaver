@@ -147,7 +147,7 @@ describe("a rebase that moves only the base under the same edit", () => {
         headSha: reviewed.change.headSha,
         historicalReviewThreadIds: [],
         manifest: reviewed.manifest,
-        manifestSha256: reviewed.manifestSha256,
+        manifestSha256: reviewed.writeManifestSha256,
         preparationId: "prep-reviewed",
         preparedBy: session,
         schemaVersion: 8,
