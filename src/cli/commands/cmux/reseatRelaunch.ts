@@ -272,23 +272,47 @@ export async function coldResumeWorkspace({
   workspace: CmuxWorkspaceSummary;
   pinnedSessionId: string | undefined;
 }): Promise<ReseatOutcome> {
+  const planned = await planColdWorkspace({ deps, pinnedSessionId, workspace });
+  if (planned.isErr()) {
+    return { error: planned.error, kind: "refused", workspaceRef: workspace.workspaceRef };
+  }
+  return relaunch({ deps, plan: planned.value });
+}
+
+/**
+ * Judge a tab cold and plan its resume, the half of {@link coldResumeWorkspace} before anything is routed or typed:
+ * reads only, so `fleet resume --dry-run` plans a cold seat through it too.
+ *
+ * @param deps the pass's effects, of which only the reads are used
+ * @param workspace the tab to judge
+ * @param pinnedSessionId the supervisor pin's session id, for the chair's tab only
+ * @returns the resume plan, or why the tab is not one to resume — not cold, its transcript gone, a read that failed
+ */
+export async function planColdWorkspace({
+  deps,
+  workspace,
+  pinnedSessionId,
+}: {
+  deps: ReseatDeps;
+  workspace: CmuxWorkspaceSummary;
+  pinnedSessionId: string | undefined;
+}): Promise<Result<ReseatPlan, ReseatError>> {
   const workspaceRef = workspace.workspaceRef;
   if (workspace.workspaceId === deps.ownWorkspaceId) {
-    return { error: ReseatErrors.ownWorkspace({ workspaceRef }), kind: "refused", workspaceRef };
+    return err(ReseatErrors.ownWorkspace({ workspaceRef }));
   }
   const judged = await judgeWorkspaceCold({ deps, pinnedSessionId, workspace });
   if (judged.isErr()) {
-    return { error: judged.error, kind: "refused", workspaceRef };
+    return err(judged.error);
   }
   const verdict = judged.value;
   if (verdict.kind === "unresumable") {
-    const error = ReseatErrors.noResumableSession({ cwd: verdict.cwd, sessionId: verdict.sessionId, workspaceRef });
-    return { error, kind: "refused", workspaceRef };
+    return err(ReseatErrors.noResumableSession({ cwd: verdict.cwd, sessionId: verdict.sessionId, workspaceRef }));
   }
   if (verdict.kind === "not-cold") {
-    return { error: ReseatErrors.notCold({ why: verdict.why, workspaceRef }), kind: "refused", workspaceRef };
+    return err(ReseatErrors.notCold({ why: verdict.why, workspaceRef }));
   }
-  const planned = planColdReseat({
+  return planColdReseat({
     argv: verdict.argv,
     // A pinned id is passed for the chair's tab alone, so it marks the chair even where cmux renumbered the tab.
     chair: pinnedSessionId !== undefined || isChair({ deps, workspace }),
@@ -301,8 +325,4 @@ export async function coldResumeWorkspace({
     sessionId: verdict.sessionId,
     workspace,
   });
-  if (planned.isErr()) {
-    return { error: planned.error, kind: "refused", workspaceRef };
-  }
-  return relaunch({ deps, plan: planned.value });
 }

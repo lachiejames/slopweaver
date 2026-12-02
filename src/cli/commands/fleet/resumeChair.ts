@@ -25,6 +25,7 @@ import { realReachWaits } from "../../../cmux/reach.js";
 import { isPinnedSupervisorWorkspace } from "../../../cmux/supervisorWorkspace.js";
 import type { FleetCrashLoop } from "../../../fleet/crashLoop.js";
 import { foldNewestAttempt } from "../../../fleet/journal.js";
+import type { FleetRefusal } from "../../../fleet/refusals.js";
 import { crashLoopAction } from "../../../fleet/resumePlan.js";
 import type { CmuxHostReach, CmuxHostSurface } from "../../../sessionHarness/cmuxHost.js";
 import type { ReseatWall } from "../../../sessions/reseat.js";
@@ -60,27 +61,56 @@ export function readPinOrRecord({
   disposition: SupervisorPinDisposition;
   state: PassState;
 }): ClaudeCmuxSupervisorPin | undefined {
-  if (disposition.kind === "absent") {
-    refusePass({ refusal: { code: "NO_CHAIR_PIN", message: "no supervisor pin is recorded under this home" }, state });
+  const verdict = cmuxPinVerdict({ disposition });
+  if (verdict.kind === "refused") {
+    refusePass({ refusal: verdict.refusal, state });
     return undefined;
+  }
+  return verdict.pin;
+}
+
+/**
+ * The cmux chair the pin names, or the pass refusal its absence is — {@link readPinOrRecord} without a pass to record
+ * on, so `fleet resume --dry-run` forecasts the same refusal in the same words.
+ *
+ * @param disposition the pin as the strict read found it
+ * @returns the Claude cmux pin, `undefined` for an app-held pin (the app half's), or the pass refusal
+ */
+export function cmuxPinVerdict({
+  disposition,
+}: {
+  disposition: SupervisorPinDisposition;
+}):
+  | { readonly kind: "pin"; readonly pin: ClaudeCmuxSupervisorPin | undefined }
+  | { readonly kind: "refused"; readonly refusal: FleetRefusal } {
+  if (disposition.kind === "absent") {
+    return {
+      kind: "refused",
+      refusal: { code: "NO_CHAIR_PIN", message: "no supervisor pin is recorded under this home" },
+    };
   }
   if (disposition.kind === "unreadable") {
     const message = `the supervisor pin did not read (${disposition.why}), so no chair was resumed off it`;
-    refusePass({ refusal: { code: "NO_CHAIR_PIN", message }, state });
-    return undefined;
+    return { kind: "refused", refusal: { code: "NO_CHAIR_PIN", message } };
   }
   const pin = disposition.record;
   if (appHeldPin({ pin }) !== undefined) {
-    return undefined;
+    return { kind: "pin", pin: undefined };
   }
   const held = claudeCmuxHeldPin({ pin });
   if (held === undefined) {
     const message = `the supervisor pin names Codex thread ${pin.session.id}, and recovery resumes only Claude sessions`;
-    refusePass({ refusal: { code: "CHAIR_ON_CODEX", message }, state });
-    return undefined;
+    return { kind: "refused", refusal: { code: "CHAIR_ON_CODEX", message } };
   }
-  return held;
+  return { kind: "pin", pin: held };
 }
+
+/** The refusal for a pin naming no cmux workspace the pass can find, shared by the pass and its preview. */
+export const NO_CHAIR_WORKSPACE_REFUSAL: FleetRefusal = {
+  code: "NO_LIVE_SESSION",
+  message: "no cmux workspace is the supervisor's — neither the pinned id nor a pinned supervisor tab",
+  workspaceRef: "supervisor",
+};
 
 /**
  * The workspace the supervisor runs in: the pin's, else cmux's own pinned supervisor tab — the one a pass with no
@@ -252,11 +282,7 @@ export async function resumeChair({
   const chair = chairWorkspaceOf({ pin, workspaces });
   if (chair === undefined) {
     await refuseSeat({
-      refusal: {
-        code: "NO_LIVE_SESSION",
-        message: "no cmux workspace is the supervisor's — neither the pinned id nor a pinned supervisor tab",
-        workspaceRef: "supervisor",
-      },
+      refusal: NO_CHAIR_WORKSPACE_REFUSAL,
       role: "supervisor",
       sessionId,
       state,

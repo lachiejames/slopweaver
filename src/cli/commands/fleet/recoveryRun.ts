@@ -14,7 +14,6 @@ import { judgeFleet } from "../../../fleet/judge.js";
 import { type FleetPort, fleetPort } from "../../../fleet/port.js";
 import { readFleetEvidence } from "../../../fleet/read.js";
 import { REORIENT_SECONDS } from "../../../fleet/reorientation.js";
-import { resumeFinishLine } from "../../../fleet/resumeShell.js";
 import type { FleetHealthDocument, FleetSeat } from "../../../fleet/types.js";
 import { BOOT_WINDOW_SECONDS } from "../../../live/machine/recentBoots.js";
 import { codexThreadObserver } from "../../../measurement/codexOpenFiles.js";
@@ -25,11 +24,14 @@ import { EXIT_DEFERRED, EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } f
 import { resolveHome } from "../../optionParsers.js";
 import type { ParsedFlags } from "../../parseFlags.js";
 import { boolFlag, fleetUsage, stringFlag } from "./core.js";
-import { fleetFlagsOnly } from "./flagsOnly.js";
+import { fleetFlags, fleetFlagsOnly } from "./flagsOnly.js";
 import { closeOwnShell } from "./ownShellClose.js";
 import { appResumeProductionDeps } from "./resumeApp.js";
-import type { FleetResumeResult } from "./resumePassState.js";
+import { resumeInvocation } from "./resumeArgs.js";
+import type { FleetResumeRequest } from "./resumeOpen.js";
+import { printResume, resumeExit } from "./resumePrint.js";
 import { runFleetResumePass } from "./resumeRun.js";
+import { runScopedResume } from "./resumeScoped.js";
 
 /** A whole number of seconds from a flag, its default when the flag is absent, or the usage problem. */
 function secondsFlag({
@@ -197,37 +199,14 @@ export async function runFleetConfigure(argv: readonly string[]): Promise<number
   return fleetConfigure({ argv, fleet: fleetPort() });
 }
 
-/** The exit code an attempt's outcome reads as. */
-function resumeExit({ result }: { result: FleetResumeResult }): number {
-  switch (result.outcome) {
-    case "healthy":
-      return EXIT_OK;
-    case "hand-step":
-      return EXIT_EXPECTED_EMPTY;
-    case "deferred":
-      return EXIT_DEFERRED;
-    case "failed":
-      return EXIT_ERROR;
-    default: {
-      const unreachable: never = result.outcome;
-      return unreachable;
-    }
-  }
-}
-
-/**
- * `fleet resume` — the recovery pass, in the cmux tab it was typed into, which it closes once its finish is journalled,
- * however it ended, when the desktop launched it (`--episode`).
- *
- * @param argv the full process argv
- * @returns 0 once the fleet is back, 3 on a step only they can take, 4 when a prerequisite is still pending or another
- *   pass is running, 1 on a refusal
- */
-export async function runFleetResume(argv: readonly string[]): Promise<number> {
-  const parsed = fleetFlagsOnly({ argv, verb: "resume" });
-  if (typeof parsed === "number") {
-    return parsed;
-  }
+/** The invocation's request off its flags, or the usage exit after naming the bad timing flag. */
+function resumeRequestOf({
+  parsed,
+  named,
+}: {
+  parsed: Exclude<ReturnType<typeof fleetFlags>, number>;
+  named: string | undefined;
+}): FleetResumeRequest | number {
   const bootPace = secondsFlag({ name: "timeout-seconds", parsed, whenAbsent: BOOT_WINDOW_SECONDS });
   const reorient = secondsFlag({ name: "reorient-seconds", parsed, whenAbsent: REORIENT_SECONDS });
   if (typeof bootPace !== "number") {
@@ -238,16 +217,50 @@ export async function runFleetResume(argv: readonly string[]): Promise<number> {
     logger.error({ msg: `fleet resume: ${reorient.problem}` });
     return EXIT_USAGE;
   }
-  const named = stringFlag({ name: "episode", parsed });
-  const request = {
+  return {
     bootPaceSeconds: bootPace,
     episodeId: episodeIdOf({ named }),
     home: resolveHome({ named: stringFlag({ name: "home", parsed }) }),
     reorientSeconds: reorient,
   };
+}
+
+/**
+ * `fleet resume` — the recovery pass, in the cmux tab it was typed into, which it closes once its finish is journalled,
+ * however it ended, when the desktop launched it (`--episode`). `--dry-run` prints what it would do instead, and a
+ * seat named narrows it to that seat (`./resumeScoped.ts`).
+ *
+ * @param argv the full process argv
+ * @returns 0 once the fleet is back, 3 on a step only they can take or a seat name that matched none, 4 when a
+ *   prerequisite is still pending or another pass is running, 1 on a refusal, 2 on a usage error
+ */
+export async function runFleetResume(argv: readonly string[]): Promise<number> {
+  const parsed = fleetFlags({ argv, verb: "resume" });
+  if (typeof parsed === "number") {
+    return parsed;
+  }
+  const named = stringFlag({ name: "episode", parsed });
+  const invocation = resumeInvocation({
+    dryRun: boolFlag({ name: "dry-run", parsed }),
+    episode: named,
+    positionals: parsed.positionals,
+  });
+  if (invocation.kind === "usage") {
+    logger.error({ msg: `fleet resume: ${invocation.problem}` });
+    logger.error({ msg: fleetUsage({ verb: "resume" }) });
+    return EXIT_USAGE;
+  }
+  const request = resumeRequestOf({ named, parsed });
+  if (typeof request === "number") {
+    return request;
+  }
   const own = process.env["CMUX_WORKSPACE_ID"]?.trim();
+  const json = boolFlag({ name: "json", parsed });
   return withCmuxSessionHost({
     body: async ({ host: client }) => {
+      if (invocation.dryRun || invocation.seat !== undefined) {
+        return runScopedResume({ client, dryRun: invocation.dryRun, json, request, seat: invocation.seat });
+      }
       const ran = await runFleetResumePass({
         app: appResumeProductionDeps({ home: request.home }),
         client,
@@ -260,7 +273,7 @@ export async function runFleetResume(argv: readonly string[]): Promise<number> {
         return EXIT_DEFERRED;
       }
       const { result, finishJournalled } = ran.value;
-      printResume({ json: boolFlag({ name: "json", parsed }), result });
+      printResume({ json, result });
       const exit = resumeExit({ result });
       await closeOwnShell({
         client,
@@ -272,18 +285,6 @@ export async function runFleetResume(argv: readonly string[]): Promise<number> {
       return exit;
     },
   });
-}
-
-/** The pass's lines and its finish line, or the whole result as one JSON line. */
-function printResume({ json, result }: { json: boolean; result: FleetResumeResult }): void {
-  if (json) {
-    logger.out({ line: JSON.stringify(result) });
-    return;
-  }
-  for (const line of result.lines) {
-    logger.out({ line });
-  }
-  logger.out({ line: resumeFinishLine({ finish: result }) });
 }
 
 export const fleetHealthCommand = defineCommand({ run: runFleetHealth });

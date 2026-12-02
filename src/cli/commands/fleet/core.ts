@@ -28,7 +28,7 @@ const SPECS = {
   health: { boolean: ["json"], string: ["home"] },
   recover: { string: ["home"] },
   "restore-policy": { boolean: ["apply", "json"], string: ["config"] },
-  resume: { boolean: ["json"], string: ["episode", "home", "reorient-seconds", "timeout-seconds"] },
+  resume: { boolean: ["dry-run", "json"], string: ["episode", "home", "reorient-seconds", "timeout-seconds"] },
   status: { boolean: ["json"], string: [...COMMON, "base"] },
 } satisfies Readonly<Record<string, FlagSpec>>;
 
@@ -59,6 +59,7 @@ const WITH_VALUE: ReadonlySet<string> = new Set([
 
 /** What each verb's positional tail is called in its usage line. A verb absent from this map renders no tail. */
 const POSITIONALS: Readonly<Record<string, string>> = {
+  resume: "[<seat>]",
   status: "[<slug>…]",
 };
 

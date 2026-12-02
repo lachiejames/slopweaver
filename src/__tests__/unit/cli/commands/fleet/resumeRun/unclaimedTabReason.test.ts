@@ -3,7 +3,7 @@ import { rmSync } from "node:fs";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { unclaimedTabReason } from "../../../../../../cli/commands/fleet/resumeCold.js";
+import { unclaimedTabReason } from "../../../../../../cli/commands/fleet/resumeColdPairing.js";
 import { makeHome } from "../fleetKit.js";
 
 let home = "";

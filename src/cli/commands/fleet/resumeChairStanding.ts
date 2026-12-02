@@ -61,8 +61,12 @@ export function pinHostedHere({
  * It names WHY the tab was not read as a bare shell and the way back — `fleet resume` again, or `cmux reseat` on the
  * chair's ref — because the worker fallback (`session re-seat`) excludes the chair by design, and a chair refused with
  * that fallback has no next move (measured, the cmux 0.65.2 relaunch).
+ *
+ * @param workspaceRef the chair's tab
+ * @param why the reason the tab was not read as a bare shell
+ * @returns the `NO_LIVE_SESSION` refusal the pass records, and `fleet resume --dry-run` forecasts
  */
-function noSessionRefusal({ workspaceRef, why }: { workspaceRef: string; why: string }): FleetRefusal {
+export function noSessionRefusal({ workspaceRef, why }: { workspaceRef: string; why: string }): FleetRefusal {
   const error = ReseatErrors.noLiveSession({ notCold: { chair: true, why }, workspaceRef });
   return { code: error.code, message: error.message, workspaceRef };
 }
@@ -70,8 +74,12 @@ function noSessionRefusal({ workspaceRef, why }: { workspaceRef: string; why: st
 /**
  * The chair's refusal for a tab that is not cold. A second tab is closed by hand, never resumed past or retried, so it
  * is `SPLIT_SURFACES` with its count rather than the no-session refusal every other reason gets.
+ *
+ * @param chair the chair's workspace
+ * @param verdict the not-cold verdict its tab was judged
+ * @returns the refusal the pass records, and `fleet resume --dry-run` forecasts
  */
-function notColdChairRefusal({
+export function notColdChairRefusal({
   chair,
   verdict,
 }: {
@@ -237,8 +245,17 @@ export async function chairHostsPin({
   return false;
 }
 
-/** Read the chair's tab, the live registry and the table, and fail with the reason the pin is not hosted there. */
-async function readChairHosting({
+/**
+ * Read the chair's tab, the live registry and the table, and fail with the reason the pin is not hosted there. Reads
+ * only, so `fleet resume --dry-run` asks it too.
+ *
+ * @param client the cmux client whose process listing reads the chair's tab
+ * @param deps the reseat deps, whose live-session and process-table reads it uses
+ * @param chair the supervisor's workspace
+ * @param sessionId the pinned Claude session
+ * @returns `true` when the pin's own process runs in the tab, else the reason it does not
+ */
+export async function readChairHosting({
   client,
   deps,
   chair,

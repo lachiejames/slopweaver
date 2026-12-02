@@ -155,8 +155,20 @@ async function refuseAppSeat({
   await journalAppSeat({ phase, refusal, state, target });
 }
 
+/**
+ * The hold for an app seat the desktop app would not answer for, shared by the pass and its preview.
+ *
+ * @param target the app seat
+ * @param why what the app's lifecycle read said
+ * @returns the `APP_SEAT_UNREADABLE` refusal
+ */
+export function appUnreadableRefusal({ target, why }: { target: FleetAppResumeTarget; why: string }): FleetRefusal {
+  const message = `${appSeatLabel({ target })} (${target.slug}): the desktop app did not answer for it (${why}), so it was left as it stood`;
+  return { code: "APP_SEAT_UNREADABLE", message };
+}
+
 /** How one app seat ended in this pass. */
-type AppSeatOutcome = "live" | "resumed" | "held" | "refused";
+export type AppSeatOutcome = "live" | "resumed" | "held" | "refused";
 
 /** Journal how the spawn that resumed one app seat ended. */
 async function recordSpawn({
@@ -193,7 +205,7 @@ async function recordSpawn({
  * @param target the app seat
  * @returns how it ended
  */
-async function resumeAppSeat({
+export async function resumeAppSeat({
   state,
   deps,
   target,
@@ -205,8 +217,7 @@ async function resumeAppSeat({
   const label = appSeatLabel({ target });
   const action = appSeatAction({ look: await deps.look({ sessionId: target.sessionId }) });
   if (action.kind === "hold") {
-    const message = `${label} (${target.slug}): the desktop app did not answer for it (${action.why}), so it was left as it stood`;
-    await refuseAppSeat({ phase: "held", refusal: { code: "APP_SEAT_UNREADABLE", message }, state, target });
+    await refuseAppSeat({ phase: "held", refusal: appUnreadableRefusal({ target, why: action.why }), state, target });
     return "held";
   }
   if (action.kind === "leave") {
@@ -281,6 +292,17 @@ export async function resumeAppChair({
 }
 
 /**
+ * The session ledger, read STRICTLY and folded to its rows — the one read both halves of a pass, and its preview,
+ * plan from.
+ *
+ * @param home the state home whose ledger is read
+ * @returns every row, or why the ledger would not read
+ */
+export function readLedgerRows({ home }: { home: string }): Result<readonly SessionItem[]> {
+  return readSessionLogTextChecked({ home }).map((text) => foldSessions({ events: parseSessionLog({ text }).events }));
+}
+
+/**
  * The app half off ONE strict ledger read: a ledger that will not read leaves the cmux half with no rows, as it
  * always has, and touches no app seat at all.
  *
@@ -298,9 +320,7 @@ export async function resumeAppHalf({
   deps: AppResumeDeps;
   disposition: SupervisorPinDisposition;
 }): Promise<{ readonly rows: readonly SessionItem[]; readonly targets: readonly FleetAppResumeTarget[] }> {
-  const ledger = readSessionLogTextChecked({ home: state.home }).map((text) =>
-    foldSessions({ events: parseSessionLog({ text }).events }),
-  );
+  const ledger = readLedgerRows({ home: state.home });
   const plan = planAppResume({ docOf: deps.docOf, ledger, pin: disposition });
   const targets = await resumeAppChair({ deps, plan, state });
   if (ledger.isErr()) {

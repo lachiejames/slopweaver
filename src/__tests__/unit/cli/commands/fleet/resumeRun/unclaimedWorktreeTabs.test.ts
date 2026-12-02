@@ -3,7 +3,7 @@ import { rmSync } from "node:fs";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { unclaimedWorktreeTabs } from "../../../../../../cli/commands/fleet/resumeCold.js";
+import { unclaimedWorktreeTabs } from "../../../../../../cli/commands/fleet/resumeColdPairing.js";
 import { pairRowsToWorkspaces } from "../../../../../../sessions/closeDone.js";
 import { makeHome, workspace } from "../fleetKit.js";
 import { dispatchRow } from "./harness.js";
