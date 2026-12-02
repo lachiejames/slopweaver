@@ -121,6 +121,12 @@ const DOCUMENT_EXTENSION = /\.(?:md|markdown|txt|html)$/iu;
 const WEB_URL = /^https?:\/\//iu;
 
 /**
+ * A word break: whitespace, or a zero-width separator `\s` does not match (U+200B to U+200D, U+2060, U+FEFF),
+ * so two words joined only by one are still prose rather than one path-shaped token.
+ */
+const WORD_BREAK = /[\s​-‍⁠﻿]/u;
+
+/**
  * Whether a `--description` value is a FILE PATH rather than the body text the flag takes.
  *
  * Passed a path, the verb uses that path string AS the body and the unmentioned-deletion rule matches against
@@ -135,7 +141,7 @@ const WEB_URL = /^https?:\/\//iu;
  * @returns true when the value should have been piped in with `--description -`
  */
 export function isDescriptionFilePath({ source }: { source: string }): boolean {
-  if (source === "-" || /\s/u.test(source) || WEB_URL.test(source)) {
+  if (source === "-" || WORD_BREAK.test(source) || WEB_URL.test(source)) {
     return false;
   }
   return FILE_PATH_PREFIX.test(source) || DOCUMENT_EXTENSION.test(source);

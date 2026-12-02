@@ -39,6 +39,8 @@ describe("isDescriptionFilePath", () => {
       "Reworks src/cli/commands/talk/offerRun.ts and the talk offer path.",
       "client/server",
       "scratch/body",
+      "Update​README.md",
+      "Update﻿README.md",
       "https://example.invalid/body.html",
     ];
     expect(sources.filter((source) => isDescriptionFilePath({ source }))).toEqual([]);
