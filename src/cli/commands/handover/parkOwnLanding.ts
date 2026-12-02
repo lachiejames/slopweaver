@@ -1,8 +1,9 @@
 /**
  * The effectful half of `handover park`'s own-landing refusal. A `--wake-on-checks` takes one head read of the pull
  * request it names, and the run's branches, handed to `../../../handover/ownLandingPark.ts`'s pure judge. A
- * `--wake-at` asks `session close-done`'s own question through close-done's own read — every pull request on the
- * run's branches (`../hand/rowPullRequestsRead.ts`), judged by `../../../sessions/parkSeat.ts`'s
+ * `--wake-at`, or a park on the owner's question alone (nothing would wake on the pull request's checks, the close
+ * `../../../sessionHarness/openPullRequestGuard.ts` holds), asks `session close-done`'s own question through close-done's own read — every pull request on the
+ * run's branches (`../../../handover/rowPullRequestsRead.ts`), judged by `../../../sessions/parkSeat.ts`'s
  * `ownPullRequestKeep` — so the seat's own clock park and the sweep cannot disagree about the same seat.
  * `./parkRun.ts` runs it before anything touches cmux, so a refused park closes nothing and journals nothing.
  *
@@ -14,8 +15,14 @@
 import { currentBranch } from "../../../codex/gitDiff.js";
 import { githubToken } from "../../../config.js";
 import type { RowPullRequests } from "../../../hand/rowPullRequest.js";
-import { checksParkRefusalDetail, clockParkRefusalDetail, judgeChecksPark } from "../../../handover/ownLandingPark.js";
+import {
+  checksParkRefusalDetail,
+  clockParkRefusalDetail,
+  judgeChecksPark,
+  questionParkRefusalDetail,
+} from "../../../handover/ownLandingPark.js";
 import type { ParkWake } from "../../../handover/parkWake.js";
+import { readRowPullRequests } from "../../../handover/rowPullRequestsRead.js";
 import { hatchFor } from "../../../hatch/lookup.js";
 import { hatchRefusalLines } from "../../../hatch/render.js";
 import { hatchEnvVar } from "../../../hatch/types.js";
@@ -25,7 +32,6 @@ import { type GithubLiveError, GithubLiveErrors } from "../../../live/github/err
 import { makeFetchPrHead, type PrHead } from "../../../live/github/prHead.js";
 import { githubReadGraphql } from "../../../live/github/read.js";
 import { ownPullRequestKeep } from "../../../sessions/parkSeat.js";
-import { readRowPullRequests } from "../hand/rowPullRequestsRead.js";
 
 /** The hatch past the refusal; its key is `SLOPWEAVER_ALLOW_PARK_OWN_LANDING`, read below. */
 const PARK_OWN_LANDING_HATCH = hatchFor({ id: "park-own-landing" });
@@ -68,7 +74,7 @@ export function productionParkOwnLandingDeps({ home }: { home: string }): ParkOw
  * @param runTree the worktree the run recorded for its seat, whose current branch is read too
  * @param seatTree the directory the park runs in, whose current branch is read as well
  * @param slug the run's row, whose pull requests a clock wake reads
- * @param wake the wake the park names; a question-only park reads nothing
+ * @param wake the wake the park names; a park on the owner's question alone reads the row's pull requests, as a clock does
  * @returns the four-line refusal, or an empty list when the park may proceed
  */
 export async function ownLandingRefusal({
@@ -88,15 +94,15 @@ export async function ownLandingRefusal({
   slug: string;
   wake: ParkWake | undefined;
 }): Promise<readonly string[]> {
-  if (wake === undefined) {
-    return [];
-  }
   // `SLOPWEAVER_ALLOW_PARK_OWN_LANDING`, the `park-own-landing` row's key, spelled for `escape-hatch`.
   if (env[hatchEnvVar({ suffix: "PARK_OWN_LANDING" })] === "1") {
     return [];
   }
+  if (wake === undefined) {
+    return openPullRequestParkRefusal({ deps, detailOf: questionParkRefusalDetail, slug });
+  }
   if (wake.kind === "at") {
-    return clockParkRefusal({ deps, slug });
+    return openPullRequestParkRefusal({ deps, detailOf: clockParkRefusalDetail, slug });
   }
   // The worktree's branch is read on BOTH sides of the head read, so a checkout switched while that
   // read was in flight still leaves the branch the seat had out in the set the head is compared with.
@@ -119,14 +125,17 @@ export async function ownLandingRefusal({
 }
 
 /**
- * The refusal for a clock park while the run's own pull request is open, or its pull requests did not read — one
- * read, whose answer both decides and is quoted. A read that throws is UNREAD, never "no pull request".
+ * The refusal for a park that names no pull request — a clock, or the owner's question alone — while the run's own
+ * pull request is open, or its pull requests did not read: one read, whose answer both decides and is quoted. A read
+ * that throws is UNREAD, never "no pull request".
  */
-async function clockParkRefusal({
+async function openPullRequestParkRefusal({
   deps,
+  detailOf,
   slug,
 }: {
   deps: ParkOwnLandingDeps;
+  detailOf: (options: { why: string }) => string;
   slug: string;
 }): Promise<readonly string[]> {
   // `.then` turns a synchronous throw from the seam into a rejection, so both reach the `.catch`.
@@ -140,7 +149,7 @@ async function clockParkRefusal({
   if (keep === undefined) {
     return [];
   }
-  return hatchRefusalLines({ detail: clockParkRefusalDetail({ why: keep.why }), hatch: PARK_OWN_LANDING_HATCH });
+  return hatchRefusalLines({ detail: detailOf({ why: keep.why }), hatch: PARK_OWN_LANDING_HATCH });
 }
 
 /**

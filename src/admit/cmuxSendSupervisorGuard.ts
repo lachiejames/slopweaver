@@ -221,25 +221,34 @@ function namesSupervisorWorkspace({ ref, pin }: { ref: string; pin: SupervisorPi
  * `../sessions/supervisorPin.ts`: being unregistered can only ever make this guard do nothing, never block
  * the wrong session.
  *
+ * A SUBAGENT is never the pinned supervisor, though its payload's `session_id` is the supervisor's own: it inherits
+ * the chair's identity everywhere else, so this hook, keyed on `agent_id`, is the one place the second lifetime
+ * tripwire (`../sessionHarness/messageArrows.ts`) holds a subagent's reach into the chair's box.
+ *
  * @param command the raw shell command line
  * @param pin the recorded supervisor pin, or `undefined` when none is registered
  * @param callerSessionId the calling Claude session's own id, from the hook payload
+ * @param agentId the subagent's id, from the hook payload, when a subagent is calling
  * @returns the refusal message, or `undefined` to allow
  */
 export function cmuxSendSupervisorRefusal({
   command,
   pin,
   callerSessionId,
+  agentId,
 }: {
   command: string;
   pin: SupervisorPinRecord | undefined;
   callerSessionId: string;
+  agentId?: string | undefined;
 }): string | undefined {
   if (pin === undefined) {
     return undefined;
   }
-  // The pinned supervisor reaching its own workspace is not the reach this guards against.
-  const callerIsPinned = isRegisteredSupervisor({ record: pin, session: { host: "claude-code", id: callerSessionId } });
+  // The pinned supervisor reaching its own workspace is not the reach this guards against; its subagent's is.
+  const callerIsPinned =
+    agentId === undefined &&
+    isRegisteredSupervisor({ record: pin, session: { host: "claude-code", id: callerSessionId } });
   for (const segment of shellSegments({ command })) {
     const tokens = stripEnvPrefix({
       tokens: segment.command

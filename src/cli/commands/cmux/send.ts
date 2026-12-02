@@ -21,10 +21,11 @@
  *   `submitted` regardless, and that cost the owner an hour on a thirty-second job. See
  *   `cmux/reach.ts` for the incident and `cmux/turnBusy.ts` for why neither delivery witness in this
  *   repository can see a queued line at all.
- * - **It refuses the pinned supervisor**, unless the caller IS that workspace. That box is the one the owner
- *   types into, and a spawned session once delivered its report there with this exact verb, a class of problem the owner should never have to ask about twice. See
- *   `cmux/supervisorWorkspace.ts` — the same message is what `admit/cmuxSendSupervisorGuard.ts` refuses the
- *   shell command with, before this verb's own process even starts.
+ * - **It sends only along the supervisor-to-session arrows.** The guarded harness holds every other message before
+ *   anything is typed (`sessionHarness/messageArrows.ts`): the pinned supervisor's box is the owner's, and a spawned
+ *   session once delivered its report there with this exact verb; a session never messages another session either.
+ *   `admit/cmuxSendSupervisorGuard.ts` holds the shell command before this verb's own process even starts, and is
+ *   the one place a subagent of the supervisor, which inherits its identity, is told apart.
  * - **It never pastes a relay long enough to lose its middle.** When its paste would pass `RELAY_INLINE_MAX_CHARS` the text is
  *   written to `$SLOPWEAVER_HOME/cmux-relays/`, read back byte for byte, and the session is sent one short
  *   line naming the file. A paste of 1,418 characters reached a seat with 922 of them gone
@@ -43,15 +44,16 @@ import {
   relayFilePath,
   relayPointerLine,
 } from "../../../cmux/relayFile.js";
-import { supervisorSendRefusal } from "../../../cmux/supervisorWorkspace.js";
 import { describeSendDisposition } from "../../../cmux/turnBusy.js";
 import { logger } from "../../../lib/logger.js";
 import { parseDeliveryFlag } from "../../../sessionHarness/delivery.js";
 import { parseHarnessFlag, withNamedSessionHarness } from "../../../sessionHarness/harnessChoice.js";
+import { guardedSessionHarness } from "../../../sessionHarness/openPullRequestGuard.js";
 import type { SessionDelivery, SessionHarness } from "../../../sessionHarness/sessionHarness.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
+import { resolveHome } from "../../optionParsers.js";
 import { cmuxUsage, parseCmuxArgs, stringFlag, VERB_ARG_OFFSET } from "./core.js";
 
 /** What is actually pasted: the text itself, or the pointer line to the file that holds it. */
@@ -111,13 +113,11 @@ function reportRelayFile({ file }: { file: StagedRelay["file"] }): void {
 }
 
 /**
- * Resolve the target, refuse the pinned supervisor, deliver the line through the session harness, and report
- * what really happened to it.
+ * Resolve the target, deliver the line through the guarded session harness, and report what really happened to it.
  *
  * Split out of {@link runCmuxSend} so that the argv half stays readable: everything here needs an open
- * harness and nothing here needs argv. The supervisor refusal and the relay file stay HERE, outside the
- * harness: the first is policy about the owner's own input box, the second this verb's own answer to a paste
- * losing its middle (`docs/session-harness.md`).
+ * harness and nothing here needs argv. The relay file stays HERE, outside the harness: it is this verb's own answer
+ * to a paste losing its middle (`docs/session-harness.md`).
  */
 async function sendThroughHarness({
   delivery,
@@ -143,14 +143,6 @@ async function sendThroughHarness({
     return EXIT_ERROR;
   }
   const { session } = resolved.value;
-  const refused = supervisorSendRefusal({
-    callerWorkspaceId: process.env["CMUX_WORKSPACE_ID"],
-    target: { pinned: session.pinned, title: session.title, workspaceId: session.id, workspaceRef: session.handle },
-  });
-  if (refused !== undefined) {
-    logger.error({ msg: `cmux send: ${refused.message}` });
-    return EXIT_ERROR;
-  }
   const staged = stageRelay({ home, text });
   if (staged.isErr()) {
     logger.error({ msg: `cmux send: REFUSED — ${staged.error.message}` });
@@ -222,7 +214,15 @@ export async function runCmuxSend(argv: readonly string[]): Promise<number> {
   }
   const home = stringFlag({ name: "home", parsed: parsed.value });
   return withNamedSessionHarness({
-    body: ({ harness }) => sendThroughHarness({ delivery: delivery.value, harness, home, ref, surfaceId, text }),
+    body: ({ harness }) =>
+      sendThroughHarness({
+        delivery: delivery.value,
+        harness: guardedSessionHarness({ harness, home: resolveHome({ named: home }) }),
+        home,
+        ref,
+        surfaceId,
+        text,
+      }),
     name: harnessName.value,
   });
 }

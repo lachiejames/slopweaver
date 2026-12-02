@@ -19,11 +19,12 @@ The sync's own verdict is written first and nothing below changes it or its exit
    surface's outcome and the reading's receipt (`readingId`, `observedAtIso`). A failed read is on the record.
 3. **Join or seat ONE pass.** Under the `corpus-propagation-batch` lock the sync joins the open batch
    (`batch.json`). Only OPENING a batch seats a session: a dispatch board row, then `cmux spawn <slug> --model
-opus`. Seven corpus syncs in one seat open one pass. A resync outside a visible session, or against a
+opus --harness <h>`, the harness recorded on the batch's seat. Seven corpus syncs in one seat open one pass. A resync outside a visible session, or against a
    `--home` other than the ambient one, records the batch and prints `automation propagate --seat` instead (rule 2).
+   `--seat --harness app` opens it as a desktop app card; unnamed, a pass reseats where it was seated, a new one on cmux.
 
-A seated pass whose workspace cmux no longer lists, with syncs still pending, is lapsed and a fresh one is
-seated. Age never lapses one — a slow pass left open is still the one pass — and a cmux that does not answer
+A seated pass whose session its recorded harness no longer lists, with syncs still pending, is lapsed and a fresh one is
+seated on that harness. Age never lapses one — a slow pass left open is still the one pass — and a harness that does not answer
 reseats nothing. A seat the fleet spawn backoff defers (exit 4) stays recorded unseated with that problem; the
 resync still exits on its SYNC, which is done, and the next join or `automation propagate --seat` (exit 4 while
 still held) seats it — re-running a sync on a held machine to retry a seat would be the wrong load.

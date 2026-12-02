@@ -38,6 +38,7 @@ export async function runCmuxSendSupervisorGuard({
     return EXIT_ALLOW;
   }
   const refusal = cmuxSendSupervisorRefusal({
+    agentId: parsed.agentId,
     callerSessionId: parsed.sessionId,
     command: parsed.command,
     pin: readPin(),

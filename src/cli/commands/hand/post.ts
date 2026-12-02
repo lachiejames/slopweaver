@@ -18,19 +18,18 @@ import { buildHandStep, type HandStep } from "../../../hand/step.js";
 import { isTerminalDocStatus } from "../../../handover/doc.js";
 import { READ_OWNER_WORDS_FLAG } from "../../../handover/laterOwnerWords.js";
 import { rowOwnerWordsBeforeReaskRefusal } from "../../../handover/ownerWordsBeforeReaskRead.js";
+import { readRowPullRequests } from "../../../handover/rowPullRequestsRead.js";
 import { readDerivedRowState } from "../../../handover/rowState.js";
 import { githubReadGraphql } from "../../../live/github/read.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR } from "../../exitCodes.js";
-
 import { handAdmissionExit, handSeatRefused, recordHandStep } from "./applyPost.js";
 import { VERB_ARG_OFFSET } from "./core.js";
 import { flag, type HandDeps, productionHandDeps, resolvedHomeOf } from "./deps.js";
 import { handPostDraft, handPostInputs } from "./postInputs.js";
 import { lookedAtUrl, lookPicture, unmergedCheckInExit } from "./postLook.js";
 import { shotDraftOf } from "./postPicture.js";
-import { readRowPullRequests } from "./rowPullRequestsRead.js";
 
 /**
  * A named row checked against the board it will be read from: on it, readable whole, and not already finished.

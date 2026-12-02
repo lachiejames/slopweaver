@@ -411,7 +411,7 @@ async function registerAndOpen({
     return EXIT_ERROR;
   }
   const opened = await deps.openSession({
-    argv: [plan.slug, "--model", options.model, "--home", options.home],
+    argv: [plan.slug, "--model", options.model, "--home", options.home, "--harness", options.harness],
   });
   if (opened !== EXIT_OK) {
     deps.writeDiagnostic(`cmux spawn exited ${String(opened)}, so the rows it would have run are released`);

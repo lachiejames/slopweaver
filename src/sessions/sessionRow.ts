@@ -76,3 +76,49 @@ export function openAppSessionForSlug({
   }
   return sessionId;
 }
+
+/**
+ * The app session a run's seat last sat in, open or closed: the newest row keyed by the slug, when the app hosted it
+ * and it recorded an id. A park closes its own row BEFORE the session stops, so a closed row's session may still be
+ * running, and a reseat opening fresh beside it would put two sessions on one run.
+ *
+ * @param items the folded ledger, newest row first as `foldSessions` returns it
+ * @param slug the handover slug the run is for
+ * @returns the app session id, or `undefined` when the newest row is no app row or names no id
+ */
+export function newestAppSessionForSlug({
+  items,
+  slug,
+}: {
+  items: readonly SessionItem[];
+  slug: string;
+}): string | undefined {
+  const newest = items.find((row) => row.slug === slug && row.sessionKey === slug);
+  if (newest?.harness !== "app" || newest.sessionId === undefined || newest.sessionId === "") {
+    return undefined;
+  }
+  return newest.sessionId;
+}
+
+/**
+ * Where a run's seat last sat: `app` when the slug's newest row, open or closed, records the desktop app as its
+ * harness, else `cmux` — a row no session harness wrote, or none at all, is the harness every seat had before the app.
+ * A wake reseats a parked seat here, so a seat the supervisor moved to the app comes back on the app.
+ *
+ * @param items the folded ledger, newest row first as `foldSessions` returns it
+ * @param slug the handover slug the run is for
+ * @returns the harness the run's newest row records
+ */
+export function recordedHarnessForSlug({
+  items,
+  slug,
+}: {
+  items: readonly SessionItem[];
+  slug: string;
+}): "app" | "cmux" {
+  const newest = items.find((row) => row.slug === slug && row.sessionKey === slug);
+  if (newest?.harness === "app") {
+    return "app";
+  }
+  return "cmux";
+}

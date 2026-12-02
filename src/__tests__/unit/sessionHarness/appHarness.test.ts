@@ -4,11 +4,12 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { err, ok, unwrap, unwrapErr } from "#lib/result.js";
+import { err, ok, type Result, unwrap, unwrapErr } from "#lib/result.js";
 import {
   appSessionHarnessOver,
   harnessErrorFromApp,
   messageOutcomeOf,
+  readAppLifecycle,
   sessionFromApp,
 } from "../../../sessionHarness/appHarness.js";
 import {
@@ -41,6 +42,23 @@ function scripted({ answer }: { answer: AppHarnessResponse }): { transport: AppT
   const transport: AppTransport = async ({ request }) => {
     asked.push(request);
     return ok(answer);
+  };
+  return { asked, transport };
+}
+
+/** A transport that answers each request with the next scripted result, recording what it was asked. */
+function sequenced({ answers }: { answers: readonly Result<AppHarnessResponse, AppTransportFailure>[] }): {
+  transport: AppTransport;
+  asked: AppHarnessRequest[];
+} {
+  const asked: AppHarnessRequest[] = [];
+  const transport: AppTransport = async ({ request }) => {
+    const answer = answers[asked.length];
+    asked.push(request);
+    if (answer === undefined) {
+      throw new Error(`no answer scripted for request ${String(asked.length)} (${request.kind})`);
+    }
+    return answer;
   };
   return { asked, transport };
 }
@@ -137,13 +155,69 @@ describe("appSessionHarnessOver", () => {
     expect(sent.disposition).toBe("queued");
   });
 
-  it("parks by closing, reporting whether the close had to force", async () => {
+  it("parks a forced park by closing at once, reporting whether the close had to force", async () => {
     const { asked, transport } = scripted({
       answer: { forced: true, kind: "closed", session: { ...SNAPSHOT, state: "closed" } },
     });
-    const parked = unwrap(await appSessionHarnessOver({ transport }).park({ mode: "bounded", target: TARGET }));
+    const parked = unwrap(await appSessionHarnessOver({ transport }).park({ mode: "force", target: TARGET }));
     expect(asked).toEqual([{ kind: "close", sessionId: "0b5e" }]);
     expect(parked).toEqual({ forced: true, kind: "parked", session: TARGET.session });
+  });
+
+  it("parks a bounded park only after two looks both read the session idle", async () => {
+    const { asked, transport } = sequenced({
+      answers: [
+        ok({ kind: "sessions", sessions: [SNAPSHOT] }),
+        ok({ kind: "sessions", sessions: [SNAPSHOT] }),
+        ok({ forced: false, kind: "closed", session: { ...SNAPSHOT, state: "closed" } }),
+      ],
+    });
+    let paused = 0;
+    const pause = async (): Promise<void> => {
+      paused += 1;
+    };
+    const parked = unwrap(await appSessionHarnessOver({ pause, transport }).park({ mode: "bounded", target: TARGET }));
+    expect(asked).toEqual([{ kind: "list" }, { kind: "list" }, { kind: "close", sessionId: "0b5e" }]);
+    expect(paused).toBe(1);
+    expect(parked).toEqual({ forced: false, kind: "parked", session: TARGET.session });
+  });
+
+  it.each([
+    {
+      answers: [ok({ kind: "sessions" as const, sessions: [{ ...SNAPSHOT, state: "running" as const }] })],
+      detail: "app:0b5e read running, and only a session idle on two looks is closed",
+      name: "running on the first look is busy",
+      reason: "busy",
+    },
+    {
+      answers: [
+        ok({ kind: "sessions" as const, sessions: [SNAPSHOT] }),
+        ok({ kind: "sessions" as const, sessions: [{ ...SNAPSHOT, state: "stopping" as const }] }),
+      ],
+      detail: "app:0b5e read idle then running, and only a session idle on two looks is closed",
+      name: "idle then stopping is unproven",
+      reason: "unproven",
+    },
+    {
+      answers: [err({ causeCode: "ENOENT", kind: "unreachable" as const, message: "open the app" })],
+      detail: "app:0b5e could not be read idle twice: open the app",
+      name: "an unreadable look is unreadable",
+      reason: "unreadable",
+    },
+  ])("holds a bounded park when $name, closing nothing", async ({ answers, detail, reason }) => {
+    const { asked, transport } = sequenced({ answers });
+    const pause = async (): Promise<void> => undefined;
+    const parked = unwrap(await appSessionHarnessOver({ pause, transport }).park({ mode: "bounded", target: TARGET }));
+    expect(parked).toEqual({ detail, kind: "held", reason, session: TARGET.session });
+    expect(asked.filter((request) => request.kind === "close")).toEqual([]);
+  });
+
+  it("reads a session the app lists as failed, and one it does not list as absent", async () => {
+    const { transport } = scripted({
+      answer: { kind: "sessions", sessions: [{ ...SNAPSHOT, state: "failed" }] },
+    });
+    expect(unwrap(await readAppLifecycle({ sessionId: "0b5e", transport }))).toBe("failed");
+    expect(unwrap(await readAppLifecycle({ sessionId: "1c6f", transport }))).toBe("absent");
   });
 
   it("carries the delivery a refused message asked for into the seam's error", async () => {
@@ -213,7 +287,7 @@ describe("appSessionHarnessOver", () => {
 
   it("refuses a park the app answered with another kind", async () => {
     const { transport } = scripted({ answer: { kind: "interrupted" } });
-    const error = unwrapErr(await appSessionHarnessOver({ transport }).park({ mode: "bounded", target: TARGET }));
+    const error = unwrapErr(await appSessionHarnessOver({ transport }).park({ mode: "force", target: TARGET }));
     expect(error.message).toBe("the desktop app answered close with interrupted");
   });
 

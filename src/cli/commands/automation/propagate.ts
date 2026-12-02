@@ -9,7 +9,6 @@
  * resync that ran outside a visible session or against another home.
  */
 import { slopweaverHome } from "../../../homeDir.js";
-import { err, ok, type Result } from "../../../lib/result.js";
 import { safeJsonStringify } from "../../../lib/safeJson.js";
 import {
   completeThrough,
@@ -23,86 +22,23 @@ import {
   retireActiveBatch,
   writeActiveBatch,
 } from "../../../live/resync/propagationStore.js";
+import type { HarnessName } from "../../../sessionHarness/harnessChoice.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_DEFERRED, EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
-import { parseFlags } from "../../parseFlags.js";
-import { RECIPE_PROPAGATE_FLAG_SPEC, RECIPE_PROPAGATE_USAGE } from "./core.js";
-import { type RecipeCommandError, RecipeCommandErrors, recipeCommandErrorLines } from "./errors.js";
+import { RECIPE_PROPAGATE_USAGE } from "./core.js";
+import { recipeCommandErrorLines } from "./errors.js";
+import { parseRecipePropagateArgs } from "./propagateArgs.js";
 import { type CorpusPropagationDeps, productionCorpusPropagationDeps, surfaceLine } from "./propagateRun.js";
-import { seatIfNeeded } from "./propagateSeat.js";
+import { passHarnessOf, seatIfNeeded } from "./propagateSeat.js";
 
 /** Where the flag tail starts: past the runtime, the script, the `recipe` noun and the `propagate` verb. */
 const VERB_ARG_OFFSET = 4;
-
-/** What one invocation asks for. */
-export type PropagateAction =
-  | { readonly kind: "status"; readonly json: boolean }
-  | { readonly kind: "done"; readonly batchId: string; readonly through: number }
-  | { readonly kind: "seat" };
-
-/** The resolved invocation. */
-export interface PropagateOptions {
-  readonly action: PropagateAction;
-  readonly home: string;
-}
 
 /** The injected edges: the propagation edges plus a diagnostic channel. */
 export interface RecipePropagateDeps {
   readonly propagation: CorpusPropagationDeps;
   readonly writeDiagnostic: (line: string) => void;
-}
-
-/**
- * Parse this verb's own tail.
- *
- * @param rest the argv tail after `automation propagate`
- * @param defaultHome the home to use when the caller named none
- * @returns the resolved options, or every reason the invocation was rejected
- */
-export function parseRecipePropagateArgs({
-  rest,
-  defaultHome,
-}: {
-  readonly rest: readonly string[];
-  readonly defaultHome: string;
-}): Result<PropagateOptions, RecipeCommandError> {
-  const parsed = parseFlags({
-    args: rest,
-    spec: { boolean: [...RECIPE_PROPAGATE_FLAG_SPEC.boolean], string: [...RECIPE_PROPAGATE_FLAG_SPEC.string] },
-  });
-  if (parsed.isErr()) {
-    return err(RecipeCommandErrors.flagsInvalid({ reasons: parsed.error }));
-  }
-  const values = parsed.value.values;
-  const home = typeof values["home"] === "string" ? values["home"] : defaultHome;
-  const chosen = (["status", "done", "seat"] as const).filter((name) => values[name] === true);
-  const [only] = chosen;
-  if (chosen.length !== 1 || only === undefined) {
-    return err(RecipeCommandErrors.propagateModeMissing());
-  }
-  const json = values["json"] === true;
-  const through = values["through-revision"];
-  const batchId = values["batch"];
-  if (only !== "status" && json) {
-    return err(RecipeCommandErrors.propagateJsonWithoutStatus());
-  }
-  if (only !== "done" && (through !== undefined || batchId !== undefined)) {
-    return err(RecipeCommandErrors.propagateRevisionWithoutDone());
-  }
-  if (only === "status") {
-    return ok({ action: { json, kind: "status" }, home });
-  }
-  if (only === "seat") {
-    return ok({ action: { kind: "seat" }, home });
-  }
-  if (typeof through !== "string" || !/^\d+$/.test(through)) {
-    return err(RecipeCommandErrors.propagateRevisionMissing({ got: String(through) }));
-  }
-  if (typeof batchId !== "string" || batchId === "") {
-    return err(RecipeCommandErrors.propagateBatchMissing());
-  }
-  return ok({ action: { batchId, kind: "done", through: Number(through) }, home });
 }
 
 /**
@@ -144,7 +80,7 @@ export async function runRecipePropagate({
     run: () =>
       action.kind === "done"
         ? Promise.resolve(confirmPass({ batchId: action.batchId, home, through: action.through }))
-        : seatPass({ deps, home }),
+        : seatPass({ deps, harness: action.harness, home }),
   });
   if (outcome.isErr()) {
     deps.writeDiagnostic(`automation propagate: the batch lock was not taken — ${outcome.error}`);
@@ -242,9 +178,11 @@ function confirmPass({
  */
 async function seatPass({
   home,
+  harness,
   deps,
 }: {
   readonly home: string;
+  readonly harness: HarnessName | undefined;
   readonly deps: RecipePropagateDeps;
 }): Promise<string[]> {
   const dir = stateHomePaths({ home }).live.recipe.propagationDir;
@@ -259,6 +197,7 @@ async function seatPass({
     batch: active.value,
     deps: deps.propagation,
     dir,
+    harness: passHarnessOf({ batch: active.value, named: harness }),
     home,
     nowIso: deps.propagation.now(),
   });

@@ -58,7 +58,8 @@ export const RECIPE_RUN_DUE_FLAG_SPEC = {
 } as const;
 
 export const RECIPE_SEAT_USAGE =
-  "usage: slopweaver automation seat --limit <n> --model <name> [--recipe <id>] [--dry-run] [--home <dir>]\n" +
+  "usage: slopweaver automation seat --limit <n> --model <name> [--recipe <id>] [--harness cmux|app] [--dry-run]\n" +
+  "       [--home <dir>]\n" +
   "  Open ONE visible session on the automations that need a session, and claim each row it takes —\n" +
   "  nothing stands by for these, a supervisor pass decides to seat them. It registers\n" +
   "  a board row, claims every row it hands over, and spawns a workspace on that row; a spawn that fails\n" +
@@ -72,6 +73,8 @@ export const RECIPE_SEAT_USAGE =
   "              so a row that is less overdue than forty resyncs cannot be reached with it; and two\n" +
   "              rows that each drive THEIR ONE CHROME must not be seated together (MEASURED: two\n" +
   "              browser-walk seats contended and every navigation read ETIMEDOUT)\n" +
+  "  --harness   where the seated session opens, handed to `cmux spawn`: cmux (the default) or app, a\n" +
+  "              card in the desktop app; an app that is not serving is a refusal, never a fall back\n" +
   "  --dry-run   print which rows would be seated, and each row the ledger refuses, and stop:\n" +
   "              nothing registered, claimed or spawned\n" +
   "  --home      the state home whose definitions to read, instead of $SLOPWEAVER_HOME\n" +
@@ -79,7 +82,7 @@ export const RECIPE_SEAT_USAGE =
 
 export const RECIPE_SEAT_FLAG_SPEC = {
   boolean: ["dry-run"],
-  string: ["home", "limit", "model", "recipe"],
+  string: ["harness", "home", "limit", "model", "recipe"],
 } as const;
 
 /** Every flag `automation seat` accepts, as the `--`-prefixed tokens a caller types. */
@@ -193,7 +196,7 @@ export const RECIPE_RESYNC_FLAG_NAMES: readonly string[] = [
 export const RECIPE_PROPAGATE_USAGE =
   "usage: slopweaver automation propagate --status [--json] [--home <dir>]\n" +
   "       slopweaver automation propagate --done --batch <id> --through-revision <n> [--home <dir>]\n" +
-  "       slopweaver automation propagate --seat [--home <dir>]\n" +
+  "       slopweaver automation propagate --seat [--harness cmux|app] [--home <dir>]\n" +
   "  The ONE open judgement pass every successful corpus resync joins. The resync itself re-derives the\n" +
   "  readings that read its source (docs/propagation-map.md) and seats the pass when none is open; this\n" +
   "  verb is how the seated session reads what it covers and says it is finished.\n" +
@@ -206,11 +209,15 @@ export const RECIPE_PROPAGATE_USAGE =
   "  --through-revision  the revision --status printed when the pass read it\n" +
   "  --seat              open the pass's visible session now — for a resync run outside a visible session or\n" +
   "                      against another home, which records the pass and seats nothing\n" +
+  "  --harness           with --seat, where the session opens, handed to `cmux spawn`: cmux or app, a card\n" +
+  "                      in the desktop app. Unnamed, a pass reseats on the harness it was seated on, and a\n" +
+  "                      pass never seated opens on cmux. The batch records it, so its liveness is asked of\n" +
+  "                      that harness; an app that is not serving is a refusal, never a fall back\n" +
   "  --home              the state home, instead of $SLOPWEAVER_HOME";
 
 export const RECIPE_PROPAGATE_FLAG_SPEC = {
   boolean: ["status", "json", "done", "seat"],
-  string: ["batch", "through-revision", "home"],
+  string: ["batch", "through-revision", "harness", "home"],
 } as const;
 
 /** Every flag `automation propagate` accepts, as the `--`-prefixed tokens a caller types. */

@@ -21,6 +21,7 @@ import { APP_SESSION_HANDLE_PREFIX, type AppSessionSnapshot } from "../sessionHa
 import type { AppTransport } from "../sessionHarness/appSocketTransport.js";
 import type { SessionHarnessError } from "../sessionHarness/errors.js";
 import type { HarnessLaunchSpec } from "../sessionHarness/launch.js";
+import { guardedSessionHarness } from "../sessionHarness/openPullRequestGuard.js";
 import {
   recordingSessionHarness,
   recordingSessionLauncher,
@@ -286,10 +287,13 @@ export function appRecoveryHost({ deps }: { deps: RecoveryHostDeps }): RecoveryH
     launcher: appSessionLauncherOver({ deps: deps.launch, ledgerHome: deps.home, transport: deps.transport }),
     ledger: deps.ledger,
   });
-  const harness = recordingSessionHarness({
-    callerSessionId: undefined,
-    harness: appSessionHarnessOver({ transport: deps.transport }),
-    ledger: deps.ledger,
+  const harness = guardedSessionHarness({
+    harness: recordingSessionHarness({
+      callerSessionId: undefined,
+      harness: appSessionHarnessOver({ transport: deps.transport }),
+      ledger: deps.ledger,
+    }),
+    home: deps.home,
   });
   return {
     close: async ({ session }) => {

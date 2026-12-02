@@ -69,8 +69,14 @@ running turn ends, so `later` answers `DELIVERY_UNSUPPORTED` before anything tou
 nothing was sent. The app holds `later` but cannot yet land a line between a running turn's tool calls, so it
 refuses `turn` on a running session the same way; on an idle or starting one every delivery is the same act.
 
-What stays in the verb, not the seam: the pinned-supervisor refusal, relay staging for a long send, and the
-worktree residue reap after a close. Those are Slopweaver policy over a session, not a property of the host.
+What stays in the verb, not the seam: `cmux stop`'s pinned-supervisor refusal, relay staging for a long send, and
+the worktree residue reap after a close. Those are Slopweaver policy over a session, not a property of the host.
+
+## Lifetime tripwires
+
+Two guards wrap the seam for every caller, on either harness: no close or park over the run's own open pull request
+with nothing waking on its checks, and no message outside the supervisor's arrows. `guardedSessionHarness` composes
+both; the rules, their order and their residue are [the lifetime tripwires](session-harness/lifetime-tripwires.md).
 
 ## The cmux implementation
 
@@ -93,7 +99,7 @@ journal that moved during a capacity wait or the boot cannot leave the row and t
 
 ## The app implementation
 
-`--harness app` on `cmux spawn`, `list`, `send`, `stop`, `close`, `usage` and `picture` (`--delivery now|turn|later` on `send`)
+`--harness app` on `cmux spawn`, `list`, `send`, `stop`, `close`, `usage` and `picture` (`--delivery now|turn|later` on `send`), and on `automation seat` and `automation propagate --seat`, which hand it to their spawn (a propagation batch records it, so its liveness check asks that harness),
 points the verb at the desktop app's control plane, never at cmux as a fallback: an app that is not serving
 is `HARNESS_UNAVAILABLE` naming the app (`src/sessionHarness/harnessChoice.ts`). `picture` reads what one session has
 DONE, never its words or a tool's input, output or title: [the facts picture](session-harness/facts-picture.md).
@@ -226,6 +232,12 @@ refused inspection or a malformed answer fails the spawn; it never falls back to
 exactly one open app row, `cmux close app:<id> --harness app` writes its `closed` event and prints `cmux close:
 app:<id> is already gone; closed its ledger row` (`src/sessionHarness/absentAppClose.ts`). Every other failure
 keeps its error; nothing selects by slug or by newest.
+
+**An app seat is parked, reseated and swept by its lifecycle** (`appLifecycleOf`, `src/sessionHarness/appLifecycle.ts`:
+`starting`, `idle`, `running`, `failed` or `absent`). A bounded park and `session close-done` close one only on two
+`idle` looks (`twoIdleLooks`), through both guards, by the id they looked at. A spawn for the slug on either harness,
+open row or closed, goes ahead only once its session reads `failed` or `absent` (`appReseatRefusal`), and a wake reseats on the
+harness the row recorded (`recordedHarnessForSlug`, `src/sessions/sessionRow.ts`).
 
 **A Codex seat's row records the model it boots**, the repository's Codex pin, never the Claude tier passed on
 `--model` (`bootModelForLaunch`, `src/sessionHarness/recordingHarness.ts`); a respawn or reseat reading a pin that

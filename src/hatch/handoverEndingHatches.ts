@@ -75,8 +75,8 @@ export const HANDOVER_ENDING_HATCHES = [
   },
   {
     caught:
-      "the seat would park on its OWN open pull request's checks, or on a clock while its run's own pull request is " +
-      "open (or its pull requests will not read), and waiting for CI, rebasing, fixing red CI and " +
+      "the seat would park on its OWN open pull request's checks, or on a clock or the owner's question alone while " +
+      "its run's own pull request is open (or its pull requests will not read), and waiting for CI, rebasing, fixing red CI and " +
       "landing are the work, not a reason to close (a session that does ninety-nine percent " +
       "and says bye at the last one percent is a massive bug) — one seat parked itself on its CI seven times in a day",
     command: "slopweaver handover park",

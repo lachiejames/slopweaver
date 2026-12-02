@@ -25,15 +25,17 @@ import { z } from "zod";
 import { type CorpusSource } from "../../corpus/types.js";
 import { ALL_CORPUS_SOURCES } from "../../integrations/corpusSources.js";
 import { err, ok, type Result } from "../../lib/result.js";
+import { HARNESS_NAMES, type HarnessName } from "../../sessionHarness/harnessName.js";
 import { type PropagationSurface, SURFACES } from "./propagation.js";
 import { type PropagationError, PropagationErrors } from "./propagationErrors.js";
 
 /**
- * Whether the seated pass's workspace is still there, as cmux's own inventory answers it.
+ * Whether the seated pass's session is still there, as the inventory of the harness it was seated on answers it —
+ * cmux's workspaces, or the desktop app's sessions.
  *
  * A pass whose session was closed leaves its batch open, and every later sync would join a pass nobody is working
  * — the silent stop this lane exists to end — so `gone` reseats it. Age never does: a clock that reseats a
- * slow pass puts two visible sessions on one batch. `unknown` — cmux did not answer —
+ * slow pass puts two visible sessions on one batch. `unknown` — the harness did not answer —
  * reseats nothing, because a false `gone` is the duplicate and a false `open` costs one more sync's wait.
  */
 export type PassSession = "open" | "gone" | "unknown";
@@ -104,26 +106,47 @@ const coveredSchema = z
 /** One sync a batch covers. */
 export type CoveredSync = z.output<typeof coveredSchema>;
 
-const seatSchema = z
-  .object({
-    lastProblem: z.string().nullable(),
-    registeredAtIso: isoInstant.nullable(),
-    seatedAtIso: isoInstant.nullable(),
-    slug: z.string().min(1),
-  })
-  .strict();
+/** Where a pass's session was opened: a cmux workspace, or a card in the desktop app. */
+const seatHarness = z.enum(HARNESS_NAMES);
 
-const batchSchema = z
-  .object({
-    batchId: z.string().min(1),
-    covered: z.array(coveredSchema),
-    doneThrough: z.number().int().nonnegative(),
-    openedAtIso: isoInstant,
-    revision: z.number().int().nonnegative(),
-    schemaVersion: z.literal(1),
-    seat: seatSchema,
-  })
-  .strict();
+const seatFields = {
+  lastProblem: z.string().nullable(),
+  registeredAtIso: isoInstant.nullable(),
+  seatedAtIso: isoInstant.nullable(),
+  slug: z.string().min(1),
+};
+
+/**
+ * A seat's harness is `null` until an attempt reaches its spawn: only then is there a session for the liveness check
+ * to look for, and only on the harness that attempt chose.
+ */
+const seatSchema = z.object({ ...seatFields, harness: seatHarness.nullable() }).strict();
+
+const batchFields = {
+  batchId: z.string().min(1),
+  covered: z.array(coveredSchema),
+  doneThrough: z.number().int().nonnegative(),
+  openedAtIso: isoInstant,
+  revision: z.number().int().nonnegative(),
+};
+
+const batchSchema = z.object({ ...batchFields, schemaVersion: z.literal(2), seat: seatSchema }).strict();
+
+/**
+ * A batch written before seats named their harness. Every session it seated was a cmux workspace, since cmux was the
+ * only harness a pass could open on, so it reads as cmux once an attempt had begun — and as no harness before that.
+ */
+const batchSchemaV1 = z
+  .object({ ...batchFields, schemaVersion: z.literal(1), seat: z.object(seatFields).strict() })
+  .strict()
+  .transform((v1): z.output<typeof batchSchema> => {
+    const attempted = v1.seat.registeredAtIso !== null || v1.seat.seatedAtIso !== null;
+    let harness: HarnessName | null = null;
+    if (attempted) {
+      harness = "cmux";
+    }
+    return { ...v1, schemaVersion: 2, seat: { ...v1.seat, harness } };
+  });
 
 /** The one open judgement pass. */
 export type PropagationBatch = z.output<typeof batchSchema>;
@@ -149,7 +172,14 @@ export function parsePropagationRecord({ value }: { readonly value: unknown }): 
  * @returns the batch, or every reason it is not one
  */
 export function parsePropagationBatch({ value }: { readonly value: unknown }): Result<PropagationBatch> {
-  const parsed = batchSchema.safeParse(value);
+  // Chosen by the version the file declares, never by trying both: a union reports a bad field as the union failing,
+  // which loses the path that names it.
+  const declaresV1 =
+    typeof value === "object" && value !== null && "schemaVersion" in value && value.schemaVersion === 1;
+  let parsed = batchSchema.safeParse(value);
+  if (declaresV1) {
+    parsed = batchSchemaV1.safeParse(value);
+  }
   if (!parsed.success) {
     return err(parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`));
   }
@@ -195,8 +225,14 @@ function emptyBatch({ batchId, nowIso }: { readonly batchId: string; readonly no
     doneThrough: 0,
     openedAtIso: nowIso,
     revision: 0,
-    schemaVersion: 1,
-    seat: { lastProblem: null, registeredAtIso: null, seatedAtIso: null, slug: passSlugOf({ batchId, nowIso }) },
+    schemaVersion: 2,
+    seat: {
+      harness: null,
+      lastProblem: null,
+      registeredAtIso: null,
+      seatedAtIso: null,
+      slug: passSlugOf({ batchId, nowIso }),
+    },
   };
 }
 
@@ -318,7 +354,7 @@ export function reseatBatch({
   readonly batch: PropagationBatch;
   readonly slug: string;
 }): PropagationBatch {
-  return { ...batch, seat: { lastProblem: null, registeredAtIso: null, seatedAtIso: null, slug } };
+  return { ...batch, seat: { harness: null, lastProblem: null, registeredAtIso: null, seatedAtIso: null, slug } };
 }
 
 /** What confirming a pass through one revision produced. */

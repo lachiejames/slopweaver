@@ -7,13 +7,10 @@
 import { err, ok, type Result } from "#lib/result.js";
 import { withAppSessionHarness } from "./appHarness.js";
 import { withSessionHarness } from "./cmuxHarness.js";
+import { HARNESS_NAMES, type HarnessName } from "./harnessName.js";
 import type { SessionHarness } from "./sessionHarness.js";
 
-/** The harnesses a verb can be pointed at. */
-const HARNESS_NAMES = ["cmux", "app"] as const;
-
-/** One harness's name. */
-export type HarnessName = (typeof HARNESS_NAMES)[number];
+export type { HarnessName } from "./harnessName.js";
 
 /**
  * Read `--harness`.

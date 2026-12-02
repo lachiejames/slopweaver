@@ -263,8 +263,30 @@ describe("ownLandingRefusal", () => {
     expect([lines, calls]).toEqual([[], []]);
   });
 
-  it("reads nothing for a question-only park", async () => {
+  it("refuses a park on the owner's question alone while the run's own pull request is open", async () => {
     const { lines, calls } = await clockPark({ pulls: OPEN_PULLS, wake: undefined });
+    expect(lines.length).toBe(4);
+    expect(lines[0]).toContain(
+      "a park on the owner's question would close this seat with nothing waking on its checks, but its run's own " +
+        "pull request is open, and landing it is its work: https://github.com/acme/widgets/pull/3454 — keep the seat",
+    );
+    expect(calls).toEqual(["pulls fix-relay"]);
+  });
+
+  it("lets a park on the owner's question through when the run has no open pull request", async () => {
+    const { lines, calls } = await clockPark({
+      pulls: { branches: ["fix-relay"], kind: "read", pulls: [], repo: "acme/widgets" },
+      wake: undefined,
+    });
+    expect([lines, calls]).toEqual([[], ["pulls fix-relay"]]);
+  });
+
+  it("lets a park on the owner's question through once the hatch is open, reading nothing", async () => {
+    const { lines, calls } = await clockPark({
+      env: { SLOPWEAVER_ALLOW_PARK_OWN_LANDING: "1" },
+      pulls: OPEN_PULLS,
+      wake: undefined,
+    });
     expect([lines, calls]).toEqual([[], []]);
   });
 

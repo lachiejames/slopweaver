@@ -29,7 +29,30 @@ describe("parseRecipeSeatArgs", () => {
       rest: ["--limit", "6", "--model", "sonnet", "--dry-run"],
     });
     expect(parsed.isOk()).toBe(true);
-    expect(unwrap(parsed)).toEqual({ dryRun: true, home: "/tmp/home", limit: 6, model: "sonnet", recipeId: null });
+    expect(unwrap(parsed)).toEqual({
+      dryRun: true,
+      harness: "cmux",
+      home: "/tmp/home",
+      limit: 6,
+      model: "sonnet",
+      recipeId: null,
+    });
+  });
+
+  it("carries --harness app through to the spawn it will hand the seated session to", () => {
+    const parsed = parseRecipeSeatArgs({
+      defaultHome: "/tmp/home",
+      rest: ["--limit", "1", "--model", "sonnet", "--harness", "app"],
+    });
+    expect(unwrap(parsed).harness).toBe("app");
+  });
+
+  it("refuses a harness it does not know, naming the ones it does", () => {
+    const parsed = parseRecipeSeatArgs({
+      defaultHome: "/tmp/home",
+      rest: ["--limit", "1", "--model", "sonnet", "--harness", "tmux"],
+    });
+    expect(parsed._unsafeUnwrapErr()).toEqual(['--harness must be one of cmux, app, not "tmux"']);
   });
 
   it("carries --recipe through as the one row to seat", () => {

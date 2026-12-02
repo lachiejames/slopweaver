@@ -33,6 +33,7 @@ import { type FleetPort, fleetPort } from "../../../fleet/port.js";
 import { readProcessStarts } from "../../../fleet/processStarts.js";
 import type { HandoverDoc } from "../../../handover/doc.js";
 import { runStateOf } from "../../../handover/ledger.js";
+import { readRowPullRequests } from "../../../handover/rowPullRequestsRead.js";
 import { readRunJournal } from "../../../handover/runStore.js";
 import { type StandingSessionRuling, standingSessionRuling } from "../../../handover/standingSession.js";
 import { scanBoard } from "../../../handover/store.js";
@@ -59,9 +60,9 @@ import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
 import { productionResidueDeps, type ResidueDeps, reapSeatResidue } from "../cmux/worktreeResidue.js";
-import { readRowPullRequests } from "../hand/rowPullRequestsRead.js";
 import { resolveHandoverDir } from "../handover/commandSupport.js";
 import { type MonitorDeps, productionMonitorDeps } from "../monitor/deps.js";
+import { type AppCloseDoneDeps, productionAppCloseDoneDeps, sweepAppRows } from "./closeDoneApp.js";
 import { sweepItem } from "./closeDoneCandidate.js";
 import { type FleetSweepReads, liveClaudeSessions, runningCmuxApp, sweepFleetUnderLock } from "./closeDoneFleet.js";
 import type { KeepAliveSweep } from "./closeDoneKeepAlive.js";
@@ -122,6 +123,11 @@ export interface CloseDoneDeps {
    * {@link CloseDoneDeps.residue}, so no test reaches the real note launcher or Chrome by leaving it out.
    */
   readonly monitor: MonitorDeps;
+  /**
+   * The desktop app's lifecycle reads and the guarded close the app rows are swept through (`./closeDoneApp.ts`).
+   * REQUIRED, so no test reaches the real app socket by leaving it out.
+   */
+  readonly app: AppCloseDoneDeps;
 }
 
 /**
@@ -171,6 +177,32 @@ function standingReader({
 }
 
 /**
+ * The session ledger's rows and the ask-lifecycle log's events, saying on stderr how many lines of either would not
+ * read; each reader skips such a line.
+ *
+ * @param home the state home both logs live under
+ * @returns the folded rows and the ask events
+ */
+function readCloseDoneLedgers({ home }: { home: string }): {
+  readonly asks: ReturnType<typeof parseAskLifecycleLog>;
+  readonly rows: ReturnType<typeof foldSessions>;
+} {
+  const { events, unreadable } = parseSessionLog({ text: readSessionLogText({ home }) });
+  if (unreadable.length > 0) {
+    logger.error({
+      msg: `session close-done: ${String(unreadable.length)} line(s) of the session ledger could not be read`,
+    });
+  }
+  const asks = parseAskLifecycleLog({ text: readAskLifecycleText({ home }) });
+  if (asks.unreadable.length > 0) {
+    logger.error({
+      msg: `session close-done: ${String(asks.unreadable.length)} line(s) of the ask-lifecycle log could not be read`,
+    });
+  }
+  return { asks, rows: foldSessions({ events }) };
+}
+
+/**
  * Run the whole sweep over an already-connected client: plan from the ledger and the live inventory, read
  * each candidate's screen, close what is idle, and return every row's outcome in ledger order.
  *
@@ -194,22 +226,11 @@ export async function closeDoneWithClient({
     return { error: `the board at ${deps.handoverDir} could not be read — ${board.error.message}` };
   }
   const docsBySlug = new Map(board.value.docs.map((doc) => [doc.slug, doc] as const));
-  const { events, unreadable } = parseSessionLog({ text: readSessionLogText({ home: deps.home }) });
-  if (unreadable.length > 0) {
-    logger.error({
-      msg: `session close-done: ${String(unreadable.length)} line(s) of the session ledger could not be read`,
-    });
-  }
-  const asks = parseAskLifecycleLog({ text: readAskLifecycleText({ home: deps.home }) });
-  if (asks.unreadable.length > 0) {
-    logger.error({
-      msg: `session close-done: ${String(asks.unreadable.length)} line(s) of the ask-lifecycle log could not be read`,
-    });
-  }
-  const rows = foldSessions({ events });
+  const { asks, rows } = readCloseDoneLedgers({ home: deps.home });
+  const evidenceFor = evidenceReader({ docsBySlug, runsDir: stateHomePaths({ home: deps.home }).runs });
   const plan = planCloseDone({
     askEvents: asks.events,
-    evidenceFor: evidenceReader({ docsBySlug, runsDir: stateHomePaths({ home: deps.home }).runs }),
+    evidenceFor,
     nowIso: deps.nowIso,
     ownWorkspaceId: deps.ownWorkspaceId,
     reviewPostureFor: ({ child }) =>
@@ -227,6 +248,14 @@ export async function closeDoneWithClient({
   for (const item of plan) {
     outcomes.push(await sweepItem({ deps, item, sweep }));
   }
+  const apps = await sweepAppRows({
+    deps: deps.app,
+    dryRun: deps.dryRun,
+    evidenceFor,
+    home: deps.home,
+    nowIso: deps.nowIso,
+    rows,
+  });
   const fleet = await sweepFleetUnderLock({
     client: deps.client,
     dryRun: deps.dryRun,
@@ -238,7 +267,7 @@ export async function closeDoneWithClient({
     rows,
     workspaces: workspaces.value,
   });
-  return { ...(await reapThenReclaim({ deps, outcomes })), goneSeats: fleet.gone, shells: fleet.shells };
+  return { ...(await reapThenReclaim({ deps, outcomes })), apps, goneSeats: fleet.gone, shells: fleet.shells };
 }
 
 /**
@@ -255,7 +284,7 @@ async function reapThenReclaim({
 }: {
   deps: CloseDoneDeps;
   outcomes: readonly CloseDoneOutcome[];
-}): Promise<Omit<CloseDoneSwept, "goneSeats" | "shells">> {
+}): Promise<Omit<CloseDoneSwept, "apps" | "goneSeats" | "shells">> {
   const seats = closedSeats({ outcomes });
   const residue = await reapSeatResidue({
     client: deps.client,
@@ -340,6 +369,7 @@ export async function runSessionCloseDone(argv: readonly string[]): Promise<numb
           parkSeat: productionParkSeat({ home }),
           processTable: readProcessTableWhole,
           residue: productionResidueDeps({ home }),
+          app: productionAppCloseDoneDeps({ home }),
         },
       }),
   });
@@ -349,13 +379,14 @@ export async function runSessionCloseDone(argv: readonly string[]): Promise<numb
   }
   const counts = countCloseDone({ outcomes: swept.outcomes });
   const shellsFailed = swept.shells.filter((shell) => shell.kind === "close-failed").length;
+  const appsFailed = swept.apps.filter((app) => app.kind === "close-failed").length;
   if (boolFlag({ name: "json", parsed: parsed.value })) {
     // Every field of the sweep, by name: `CloseDoneSwept` is exactly the report.
     logger.out({ line: JSON.stringify({ counts, dryRun, ...swept }) });
   } else {
     printCloseDoneText({ dryRun, swept });
   }
-  return counts.failed > 0 || shellsFailed > 0 ? EXIT_ERROR : EXIT_OK;
+  return counts.failed > 0 || shellsFailed > 0 || appsFailed > 0 ? EXIT_ERROR : EXIT_OK;
 }
 
 export const sessionCloseDoneCommand = defineCommand({ run: runSessionCloseDone });

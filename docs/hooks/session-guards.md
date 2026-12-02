@@ -91,10 +91,11 @@ NAMES that workspace's own ref or id on `--workspace`. It fails open on a malfor
 pin — a workflow trip-wire, not a security boundary, and a bug here that failed closed would block ordinary
 `cmux send` traffic fleet-wide. The pin names its holder as a host AND an id (a Claude Code session or a Codex
 thread), and the hook's caller is the Claude session in its payload, so a Codex-held pin is never the caller and
-every Claude session's send at that workspace is refused. `slopweaver cmux send` itself carries the same refusal, resolved LIVE against
-cmux rather than text-matched against the pin file, so a session that shells out to the governed verb gets an
-identical answer either way (`src/cmux/supervisorWorkspace.ts`'s `supervisorSendRefusalMessage`, shared by
-both). The logic is in `src/admit/cmuxSendSupervisorGuard.ts`, unit-tested there.
+every Claude session's send at that workspace is refused. A subagent's payload carries an `agent_id` beside its
+parent's session id, so a subagent is never read as the pinned caller. `slopweaver cmux send` itself is held by the
+harness's message arrows, resolved LIVE against the pin and cmux rather than text-matched
+([the lifetime tripwire](../session-harness/lifetime-tripwires.md#a-message-travels-only-the-supervisors-arrows)).
+The logic is in `src/admit/cmuxSendSupervisorGuard.ts`, unit-tested there.
 
 ## The home-git guard
 

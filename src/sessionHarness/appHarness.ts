@@ -8,6 +8,7 @@
  * {@link harnessErrorFromApp}, keeping the app's message so a verb's stderr says what the app said.
  */
 import { err, ok, type Result } from "#lib/result.js";
+import { type AppLifecycle, appLifecycleOf, pauseBetweenLooks, twoIdleLooks, twoLooksDetail } from "./appLifecycle.js";
 import type { AppHarnessRequest, AppHarnessResponse, AppSessionSnapshot } from "./appProtocol.js";
 import {
   APP_SOCKET_ROOT,
@@ -17,7 +18,9 @@ import {
 } from "./appSocketTransport.js";
 import { type SessionHarnessError, SessionHarnessErrors, type SessionHarnessOperation } from "./errors.js";
 import type {
+  HarnessCloseHold,
   HarnessMessageOutcome,
+  HarnessParkOutcome,
   HarnessSession,
   HarnessTarget,
   SessionDelivery,
@@ -181,12 +184,114 @@ async function pressStopOver({
 }
 
 /**
+ * One app session's lifecycle, read now off the app's whole list — every state, so a failed session is told apart
+ * from one this run of the app never hosted (`./appLifecycle.ts`).
+ *
+ * @param transport the request channel to the app
+ * @param sessionId the app's own id for the session
+ * @returns where the session is, or the typed failure when the app could not be read
+ */
+export async function readAppLifecycle({
+  transport,
+  sessionId,
+}: {
+  transport: AppTransport;
+  sessionId: string;
+}): Promise<Result<AppLifecycle, SessionHarnessError>> {
+  return sendToApp({
+    handle: `app:${sessionId}`,
+    operation: "list",
+    pick: (response) =>
+      response.kind === "sessions" ? appLifecycleOf({ sessionId, snapshots: response.sessions }) : undefined,
+    request: { kind: "list" },
+    timeoutMs: REQUEST_TIMEOUT_MS,
+    transport,
+  });
+}
+
+/**
+ * A bounded park's gate: the session is closed only when two looks, {@link pause} apart, both read it idle. A forced
+ * park is a close its caller already settled — its own seat, mid-turn by construction — so it is never looked at.
+ */
+async function boundedParkHold({
+  target,
+  transport,
+  pause,
+}: {
+  target: HarnessTarget;
+  transport: AppTransport;
+  pause: () => Promise<void>;
+}): Promise<HarnessParkOutcome | undefined> {
+  const looks = await twoIdleLooks({
+    look: async () => readAppLifecycle({ sessionId: target.session.id, transport }),
+    pause,
+  });
+  if (looks.kind === "idle") {
+    return undefined;
+  }
+  let reason: HarnessCloseHold = "unreadable";
+  if (looks.kind === "not-idle") {
+    reason = looks.seen.length === 2 ? "unproven" : "busy";
+  }
+  return {
+    detail: twoLooksDetail({ handle: target.session.handle, looks }),
+    kind: "held",
+    reason,
+    session: target.session,
+  };
+}
+
+/**
+ * A park closes the session at rest. The app never holds a close itself, so a bounded park proves rest first on two
+ * looks; a forced one is a close its caller already settled.
+ *
+ * @param close the harness's own close
+ * @param mode `bounded` to prove rest first, `force` when the caller settled it
+ * @param pause the wait between the two looks
+ * @param target the session to park
+ * @param transport the request channel the looks go over
+ * @returns the park's outcome, held when either look found the session not idle
+ */
+async function parkOver({
+  close,
+  mode,
+  pause,
+  target,
+  transport,
+}: {
+  close: SessionHarness["close"];
+  mode: Parameters<SessionHarness["park"]>[0]["mode"];
+  pause: () => Promise<void>;
+  target: Parameters<SessionHarness["park"]>[0]["target"];
+  transport: AppTransport;
+}): ReturnType<SessionHarness["park"]> {
+  if (mode === "bounded") {
+    const held = await boundedParkHold({ pause, target, transport });
+    if (held !== undefined) {
+      return ok(held);
+    }
+  }
+  return (await close({ target })).map((closed): HarnessParkOutcome => ({
+    forced: closed.kind === "closed" && closed.forced,
+    kind: "parked",
+    session: target.session,
+  }));
+}
+
+/**
  * The app harness over a transport.
  *
  * @param transport the request channel — the socket in production, a fake in a test
+ * @param pause the wait between a bounded park's two looks — {@link pauseBetweenLooks} unless a test passes nothing
  * @returns the harness
  */
-export function appSessionHarnessOver({ transport }: { transport: AppTransport }): SessionHarness {
+export function appSessionHarnessOver({
+  transport,
+  pause = pauseBetweenLooks,
+}: {
+  transport: AppTransport;
+  pause?: () => Promise<void>;
+}): SessionHarness {
   const send = async <T>(asked: Omit<AppAsk<T>, "timeoutMs">): Promise<Result<T, SessionHarnessError>> =>
     sendToApp({ ...asked, timeoutMs: REQUEST_TIMEOUT_MS, transport });
   const close: SessionHarness["close"] = async ({ target }) =>
@@ -226,13 +331,7 @@ export function appSessionHarnessOver({ transport }: { transport: AppTransport }
         request: { delivery, kind: "message", sessionId: target.session.id, text },
       }),
     pressStop: async ({ target }) => pressStopOver({ target, transport }),
-    // A park closes the session at rest; the app never holds a close, so the mode has nothing to settle.
-    park: async ({ target }) =>
-      (await close({ target })).map((closed) => ({
-        forced: closed.kind === "closed" && closed.forced,
-        kind: "parked" as const,
-        session: target.session,
-      })),
+    park: async ({ target, mode }) => parkOver({ close, mode, pause, target, transport }),
     resolve: async ({ handle }) =>
       send({
         handle,

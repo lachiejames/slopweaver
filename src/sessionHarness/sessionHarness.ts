@@ -72,16 +72,23 @@ export interface HarnessMessageOutcome {
   readonly inputDetail?: string;
 }
 
-/** Why a close was held rather than forced: the session was busy, had a queued message, or could not be proven idle. */
-export type HarnessCloseHold = "busy" | "queued" | "unreadable" | "unproven";
+/**
+ * Why a close was held rather than forced: the session was busy, had a queued message, or could not be proven idle —
+ * or its run's own pull request is open and nothing wakes on its checks (`open-pull-request`, the lifetime tripwire
+ * `./openPullRequestGuard.ts` holds for every implementation).
+ */
+export type HarnessCloseHold = "busy" | "queued" | "unreadable" | "unproven" | "open-pull-request";
 
 /**
- * How a close ended when the harness did not fail it.
+ * How a close ended when the harness did not fail it. A held close may carry one line saying what holds it and what
+ * clears it; the open-pull-request hold always does, since its reason alone names neither the pull request nor the
+ * wake that would let it close.
  *
  * @internal
  */
 export type HarnessCloseOutcome =
-  { readonly kind: "closed"; readonly forced: boolean } | { readonly kind: "held"; readonly reason: HarnessCloseHold };
+  | { readonly kind: "closed"; readonly forced: boolean }
+  | { readonly kind: "held"; readonly reason: HarnessCloseHold; readonly detail?: string };
 
 /**
  * How a park may close the session: `force` only for one whose close the caller has already settled (its own
@@ -99,7 +106,12 @@ export type HarnessParkMode = "force" | "bounded";
  */
 export type HarnessParkOutcome =
   | { readonly kind: "parked"; readonly forced: boolean; readonly session: HarnessSession }
-  | { readonly kind: "held"; readonly reason: HarnessCloseHold; readonly session: HarnessSession };
+  | {
+      readonly kind: "held";
+      readonly reason: HarnessCloseHold;
+      readonly session: HarnessSession;
+      readonly detail?: string;
+    };
 
 /** The seam every verb reaches a session through. */
 export interface SessionHarness {

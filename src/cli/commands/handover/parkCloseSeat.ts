@@ -9,6 +9,7 @@ import { parkCloseMode } from "../../../handover/parkPolicy.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import type { CmuxHostSurface } from "../../../sessionHarness/cmuxHost.js";
 import { sessionFromCmux } from "../../../sessionHarness/cmuxSession.js";
+import { guardedSessionHarness } from "../../../sessionHarness/openPullRequestGuard.js";
 import { recordingSessionHarness } from "../../../sessionHarness/recordingHarness.js";
 import type { SessionHarness } from "../../../sessionHarness/sessionHarness.js";
 import { sessionLedgerDeps } from "../../../sessionHarness/sessionLedger.js";
@@ -42,10 +43,13 @@ export async function closeSeat({
   home: string;
   seat: CmuxWorkspaceSummary;
 }): Promise<Result<readonly string[], ParkFailure>> {
-  const harness = recordingSessionHarness({
-    callerSessionId: callerWorkspaceId,
-    harness: hostHarness,
-    ledger: sessionLedgerDeps({ home }),
+  const harness = guardedSessionHarness({
+    harness: recordingSessionHarness({
+      callerSessionId: callerWorkspaceId,
+      harness: hostHarness,
+      ledger: sessionLedgerDeps({ home }),
+    }),
+    home,
   });
   const own = seat.workspaceId === callerWorkspaceId;
   // The row's key is read BEFORE the park: the recorder closes the row once the park goes through, and the reap
@@ -59,11 +63,13 @@ export async function closeSeat({
     return err({ error: parked.error, journalled: true, kind: "cmux" });
   }
   if (parked.value.kind === "held") {
+    const { detail, reason, session } = parked.value;
     return err({
       journalled: true,
       kind: "held",
-      verdict: parked.value.reason,
-      workspaceRef: parked.value.session.handle,
+      verdict: reason,
+      workspaceRef: session.handle,
+      ...(detail === undefined ? {} : { detail }),
     });
   }
   const { session } = parked.value;

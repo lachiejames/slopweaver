@@ -115,3 +115,19 @@ export function clockParkRefusalDetail({ why }: { why: string }): string {
     `--repo <owner/name> --wait as a background job, or --until merge once it is queued`
   );
 }
+
+/**
+ * The detail line a park on the owner's question alone prints while the run's own pull request is open: nothing would
+ * wake on its checks, which is the close the session harness's tripwire holds (`../sessionHarness/openPullRequestGuard.ts`),
+ * so this verb refuses it before anything is journalled rather than journal a park whose close is then held.
+ *
+ * @param why the keep's reason, verbatim
+ * @returns the detail folded into the hatch refusal
+ */
+export function questionParkRefusalDetail({ why }: { why: string }): string {
+  return (
+    `a park on the owner's question would close this seat with nothing waking on its checks, but ${why} — keep the ` +
+    `seat and run slopweaver github checks --number <n> --repo <owner/name> --wait as a background job while the ` +
+    `question stands`
+  );
+}

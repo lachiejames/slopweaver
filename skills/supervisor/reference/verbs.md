@@ -32,7 +32,7 @@ slopweaver supervisor owner-turns --check                   # what is unread, pr
 slopweaver supervisor owner-turn-record --file <path>       # an owner-turn-*.txt you just wrote, byte-exact into the store's owner_turn; non-zero when it did not land
 slopweaver supervisor owner-turn-show --ref <anchor|turn> [--all]  # the owner's turn FROM THE STORE by anchor or label — never the disk copy, so a reclaimed file still reads
 slopweaver supervisor successor-summary --reconcile <json> --out <path>  # DERIVE the outcomes half of a handover: the owner's words, the owner's anchors, this tick's coverage, the whole ready set
-slopweaver cmux spawn <slug> [--full]                       # open + boot + verify + auto-record; one receipt line, --full for worktree and boot detail
+slopweaver cmux spawn <slug> --harness app [--full]         # open + boot + verify + auto-record as a desktop app card, every seat's harness; one receipt line, --full for worktree and boot detail
 slopweaver cmux spawn <slug> --model <m> --plan <alias>     # boot on the plan you name over routing and any role pin, judged on its own gauge (a Codex destination on --driver codex)
 slopweaver cmux spawn <slug> --template research           # a seat that never edits code boots without the three code-standards rules (code|research|supervisor|bot)
 slopweaver cmux spawn <slug> --dir <docs> --home <scratch>   # the pickup's lifecycle verb carries both flags, and an app seat's verbs run under SLOPWEAVER_HOME=<scratch>

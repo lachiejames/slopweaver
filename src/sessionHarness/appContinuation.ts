@@ -13,11 +13,17 @@
 import { err, ok, type Result } from "#lib/result.js";
 
 import { foldSessions, parseSessionLog } from "../sessions/session.js";
-import { openAppSessionForSlug } from "../sessions/sessionRow.js";
-import { readSessionLogText } from "../sessions/sessionStore.js";
+import { newestAppSessionForSlug, openAppSessionForSlug } from "../sessions/sessionRow.js";
+import { readSessionLogText, readSessionLogTextStrict } from "../sessions/sessionStore.js";
+import type { AppLifecycle } from "./appLifecycle.js";
 import type { AppLaunchSpec } from "./appProtocol.js";
 import type { AppTransport } from "./appSocketTransport.js";
-import { type HarnessLaunchOperation, SessionHarnessErrors, type SessionLaunchFailedError } from "./errors.js";
+import {
+  type HarnessLaunchOperation,
+  type SessionHarnessError,
+  SessionHarnessErrors,
+  type SessionLaunchFailedError,
+} from "./errors.js";
 import type { HarnessName } from "./harnessChoice.js";
 
 /** An inspection reads one journal: one bounded answer, no worker started. */
@@ -55,6 +61,29 @@ export type AppContinuationPlan =
 export function continuedAppSession({ home, slug }: { home: string | undefined; slug: string }): string | undefined {
   const text = readSessionLogText(home === undefined ? {} : { home });
   return openAppSessionForSlug({ items: foldSessions({ events: parseSessionLog({ text }).events }), slug });
+}
+
+/**
+ * The app session the slug's newest row records, open or closed (`newestAppSessionForSlug`): the session a spawn
+ * opening fresh must first see is no longer running. A ledger that exists and will not read is an error, never an
+ * empty ledger: read as empty, it would name no session and let a spawn open beside one still running.
+ *
+ * @param home the state home the ledger lives under, or undefined for the environment's own
+ * @param slug the handover slug the spawn is for
+ * @returns the app's own id for the session, undefined when the newest row is no app row with an id, or why the
+ *   ledger did not read
+ */
+export function lastAppSession({ home, slug }: { home: string | undefined; slug: string }): Result<string | undefined> {
+  let text: string;
+  try {
+    text = readSessionLogTextStrict(home === undefined ? {} : { home });
+  } catch (error: unknown) {
+    const why = error instanceof Error ? error.message : "a value that is not an Error";
+    return err([
+      `the session ledger did not read (${why}), so whether ${slug}'s last app session still runs is unknown`,
+    ]);
+  }
+  return ok(newestAppSessionForSlug({ items: foldSessions({ events: parseSessionLog({ text }).events }), slug }));
 }
 
 /**
@@ -129,4 +158,36 @@ export async function inspectRecordedLaunch({
     return err(failed({ why: `the app answered launch.inspect with session ${response.sessionId}` }));
   }
   return ok(response.spec);
+}
+
+/**
+ * Why a spawn must not reseat a slug's open app row, or undefined when it may. A reseat resumes the recorded session
+ * only when the app reads it `failed` or `absent`: one `starting`, `idle` or `running` is still the seat, and a second
+ * launch beside it would put two sessions on one row. An app that could not be read refuses too, since nothing then
+ * says the recorded session is gone.
+ *
+ * @param lifecycle the app's read of the recorded session, or why it could not be read
+ * @param sessionId the app's own id for the session the open ledger row records
+ * @param slug the handover slug the spawn is for
+ * @returns the refusal line, or undefined when the reseat may go ahead
+ */
+export function appReseatRefusal({
+  lifecycle,
+  sessionId,
+  slug,
+}: {
+  lifecycle: Result<AppLifecycle, SessionHarnessError>;
+  sessionId: string;
+  slug: string;
+}): string | undefined {
+  if (lifecycle.isErr()) {
+    return `could not read whether app session ${sessionId} for ${slug} is still running (${lifecycle.error.message}), so it is not reseated`;
+  }
+  if (lifecycle.value === "failed" || lifecycle.value === "absent") {
+    return undefined;
+  }
+  return (
+    `app session ${sessionId} for ${slug} is ${lifecycle.value}, so it is still the seat and is not reseated — ` +
+    `message it (slopweaver cmux send app:${sessionId} --harness app), or park it before a reseat`
+  );
 }

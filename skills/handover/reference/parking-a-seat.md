@@ -135,10 +135,10 @@ park --wake-on-checks` **refuses** a pull request that is open on a branch the r
 worktree's current one, or the one the directory the park runs in has out), a head it cannot read, and an open
 head it cannot rule out because a current branch is unknown (no worktree recorded, a failed read, a detached HEAD
 mid-rebase, or a branch that changed during the head read), before touching cmux (`src/handover/ownLandingPark.ts`,
-hatch `SLOPWEAVER_ALLOW_PARK_OWN_LANDING`). `handover park --wake-at` asks close-done's own question through
+hatch `SLOPWEAVER_ALLOW_PARK_OWN_LANDING`). `handover park --wake-at`, and a park on the owner's question alone, ask close-done's own question through
 close-done's own read (`ownPullRequestKeep`): an OPEN pull request on the run's branches (the doc's `branch:`, its
-journal's `start` branch, the slug) or a read that fails refuses it, under the same hatch, so the seat's clock park and
-the sweep never disagree about one seat. A question-only park reads nothing.
+journal's `start` branch, the slug) or a read that fails refuses it, under the same hatch, so a seat's park and the sweep never disagree about one seat.
+**Every other close is held the same way**, with no hatch: [the lifetime tripwire](../../../docs/session-harness/lifetime-tripwires.md#no-close-over-an-open-pull-request).
 
 What still parks is a wait the seat would sit genuinely idle through (there should never be a session that is not doing work) — a repair seat sleeping to a recipe's next firing, a
 seat waiting on another branch's pull request:
@@ -154,8 +154,8 @@ slopweaver handover wake --retry <nonce>                                    # on
   may stand beside one. The checkpoint carries the wake (`src/handover/parkWake.ts`); the row reads `parked
 until <iso>` or `parked on CI for <repo>#<n>`. A checks park journalled on a seat's own pull
   request by an older build still wakes as below; the reseated seat is told to keep its seat and does.
-- **`handover wake` reseats a due one by a visible `cmux spawn <slug> --model opus`** — the `supervisor tick`
-  reading right after close-done. A checks wake is due once every check is terminal, RED included (a failed
+- **`handover wake` reseats a due one by a visible `cmux spawn <slug> --model opus`**, plus `--harness app` when
+  the seat's row recorded the app — the `supervisor tick` reading right after close-done. A checks wake is due once every check is terminal, RED included (a failed
   build is what the seat comes back to fix), or the pull request merged or closed. A failed or truncated read (a context
   that did not decode included) is UNKNOWN and never wakes, and so is a read cut at 30 seconds or one the run's
   two-minute judging window closed before it started — reads run six at a time, longest-waiting first (below), so a

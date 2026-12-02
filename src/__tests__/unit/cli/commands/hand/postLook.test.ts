@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { lookPicture } from "../../../../../cli/commands/hand/postLook.js";
-import { pullPageOf, readRowPullRequests } from "../../../../../cli/commands/hand/rowPullRequestsRead.js";
 import type { ReadShot } from "../../../../../hand/shotStore.js";
+import { pullPageOf, readRowPullRequests } from "../../../../../handover/rowPullRequestsRead.js";
 import { ok } from "../../../../../lib/result.js";
 
 const SHA = "a".repeat(64);

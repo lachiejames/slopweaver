@@ -4,20 +4,20 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { parseRecipePropagateArgs, runRecipePropagate } from "../../../../../cli/commands/automation/propagate.js";
+import { runRecipePropagate } from "../../../../../cli/commands/automation/propagate.js";
 import {
   type CorpusPropagationDeps,
   propagateCorpusSync,
   type SyncToPropagate,
 } from "../../../../../cli/commands/automation/propagateRun.js";
+import { appPassSessionFrom, passSessionFrom } from "../../../../../cli/commands/automation/propagateSeat.js";
 import {
   PASS_MODEL,
   passRegisterArgv,
-  passSessionFrom,
   SPAWN_DEFERRED_PROBLEM,
-} from "../../../../../cli/commands/automation/propagateSeat.js";
+} from "../../../../../cli/commands/automation/propagateSeatOpen.js";
 import { EXIT_DEFERRED, EXIT_ERROR } from "../../../../../cli/exitCodes.js";
-import { err, ok, unwrap, unwrapErr } from "../../../../../lib/result.js";
+import { err, ok, unwrap } from "../../../../../lib/result.js";
 import type { PassSession } from "../../../../../live/resync/propagationBatch.js";
 import { readActiveBatch, readPropagationRecord } from "../../../../../live/resync/propagationStore.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
@@ -26,6 +26,8 @@ const NOW = "2026-09-27T14:30:00.000Z";
 
 /** What the fake edges saw, in order. */
 interface Seen {
+  /** Each liveness probe, as `<harness>:<slug>`. */
+  readonly asked: string[];
   readonly out: string[];
   readonly readings: string[];
   readonly registered: (readonly string[])[];
@@ -75,7 +77,10 @@ function fakeDeps({
         seen.registered.push(argv);
         return Promise.resolve(0);
       },
-      passSession: () => Promise.resolve(session),
+      passSession: ({ harness, slug }) => {
+        seen.asked.push(`${harness}:${slug}`);
+        return Promise.resolve(session);
+      },
       rowExists: () => false,
     },
     takeLandingReading: ({ by }) => {
@@ -93,7 +98,7 @@ function fakeDeps({
 }
 
 function seenSink(): Seen {
-  return { out: [], readings: [], registered: [], spawned: [] };
+  return { asked: [], out: [], readings: [], registered: [], spawned: [] };
 }
 
 function sync(over: Partial<SyncToPropagate> = {}): SyncToPropagate {
@@ -144,9 +149,33 @@ describe("propagateCorpusSync", () => {
     const batch = unwrap(readActiveBatch({ dir: stateHomePaths({ home }).live.recipe.propagationDir }))!;
 
     expect(seen.registered.length).toBe(1);
-    expect(seen.spawned).toEqual([[batch.seat.slug, "--model", PASS_MODEL, "--home", home]]);
-    expect([batch.revision, batch.doneThrough, batch.seat.seatedAtIso]).toEqual([7, 0, NOW]);
+    expect(seen.spawned).toEqual([[batch.seat.slug, "--model", PASS_MODEL, "--home", home, "--harness", "cmux"]]);
+    expect([batch.revision, batch.doneThrough, batch.seat.seatedAtIso, batch.seat.harness]).toEqual([
+      7,
+      0,
+      NOW,
+      "cmux",
+    ]);
     expect(batch.seat.slug).toBe("corpus-propagation-pass-2026-09-27-00000001");
+  });
+
+  it("saves the seat's harness before the spawn, so a process dying mid-spawn leaves it on disk", async () => {
+    const seen = seenSink();
+    const dir = stateHomePaths({ home }).live.recipe.propagationDir;
+    const base = fakeDeps({ seen });
+    const atSpawn: (string | null)[] = [];
+    const deps: CorpusPropagationDeps = {
+      ...base,
+      seatEdges: {
+        ...base.seatEdges,
+        openSession: ({ argv }) => {
+          atSpawn.push(unwrap(readActiveBatch({ dir }))!.seat.harness);
+          return base.seatEdges.openSession({ argv });
+        },
+      },
+    };
+    await propagateCorpusSync({ deps, sync: sync() });
+    expect(atSpawn).toEqual(["cmux"]);
   });
 
   it("never seats a second pass while the first one's workspace is open or cmux cannot say, however late", async () => {
@@ -243,6 +272,41 @@ describe("propagateCorpusSync", () => {
     expect(unwrap(readActiveBatch({ dir }))!.seat.seatedAtIso).toBe(NOW);
   });
 
+  it("opens a --seat --harness app pass as an app card, records it, and asks the app — not cmux — whether it stands", async () => {
+    const seen = seenSink();
+    await propagateCorpusSync({ deps: fakeDeps({ admitted: false, seen }), sync: sync() });
+    const dir = stateHomePaths({ home }).live.recipe.propagationDir;
+    const code = await runRecipePropagate({
+      argv: ["node", "slopweaver", "recipe", "propagate", "--seat", "--harness", "app", "--home", home],
+      deps: { propagation: fakeDeps({ seen }), writeDiagnostic: () => undefined },
+    });
+    const batch = unwrap(readActiveBatch({ dir }))!;
+    expect([code, batch.seat.harness, seen.spawned.at(-1)!.slice(-2)]).toEqual([0, "app", ["--harness", "app"]]);
+
+    // A later sync finds the app pass gone and reseats it where it was, on the app, naming no harness itself.
+    await propagateCorpusSync({
+      deps: fakeDeps({ seen, session: "gone" }),
+      sync: sync({ recipeId: "resync-corpus-slack", source: "slack" }),
+    });
+    const reseated = unwrap(readActiveBatch({ dir }))!;
+    expect(seen.asked).toEqual([`app:${batch.seat.slug}`]);
+    expect([reseated.seat.harness, seen.spawned.at(-1)!.slice(-2)]).toEqual(["app", ["--harness", "app"]]);
+    expect(reseated.seat.slug).not.toBe(batch.seat.slug);
+  });
+
+  it("asks the harness an earlier failed attempt spawned on before spawning again, whatever this attempt names", async () => {
+    const seen = seenSink();
+    await propagateCorpusSync({ deps: fakeDeps({ seen, spawnExit: 1 }), sync: sync() });
+    const dir = stateHomePaths({ home }).live.recipe.propagationDir;
+    expect(unwrap(readActiveBatch({ dir }))!.seat.harness).toBe("cmux");
+    await runRecipePropagate({
+      argv: ["node", "slopweaver", "recipe", "propagate", "--seat", "--harness", "app", "--home", home],
+      deps: { propagation: fakeDeps({ seen, session: "open" }), writeDiagnostic: () => undefined },
+    });
+    const batch = unwrap(readActiveBatch({ dir }))!;
+    expect([seen.asked, seen.spawned.length, batch.seat.harness]).toEqual([[`cmux:${batch.seat.slug}`], 1, "cmux"]);
+  });
+
   it("exits 4 on --seat when the spawn backoff defers the spawn, and keeps the batch unseated for the next attempt", async () => {
     const seen = seenSink();
     await propagateCorpusSync({ deps: fakeDeps({ seen, spawnExit: EXIT_DEFERRED }), sync: sync() });
@@ -337,6 +401,16 @@ describe("propagateCorpusSync", () => {
   });
 });
 
+describe("appPassSessionFrom", () => {
+  it("is open only when a session the app holds stands in the pass's own worktree", () => {
+    expect(
+      [[], ["/w/other-pass"], ["/w/other-pass", "/w/the-pass"], ["/w/the-pass/sub"]].map((directories) =>
+        appPassSessionFrom({ directories, slug: "the-pass" }),
+      ),
+    ).toEqual(["gone", "gone", "open", "gone"]);
+  });
+});
+
 describe("passSessionFrom", () => {
   const alive = { kind: "alive", pid: 7, process: "2.1.241", workspaceId: "w1" } as const;
   const empty = { kind: "phantom", reason: "idle shell", why: "host-exited", workspaceId: "w2" } as const;
@@ -370,36 +444,6 @@ describe("passRegisterArgv", () => {
       home,
     ]);
     expect(argv[1]).toContain("skills/automation/reference/corpus-propagation.md");
-  });
-});
-
-describe("parseRecipePropagateArgs", () => {
-  it("resolves each mode", () => {
-    expect(
-      [["--status", "--json"], ["--done", "--batch", "b1", "--through-revision", "3"], ["--seat"]].map(
-        (rest) => unwrap(parseRecipePropagateArgs({ defaultHome: "/h", rest })).action,
-      ),
-    ).toEqual([{ json: true, kind: "status" }, { batchId: "b1", kind: "done", through: 3 }, { kind: "seat" }]);
-  });
-
-  it("refuses no mode, two modes, a stray --json or --batch, and a --done with no revision or batch", () => {
-    expect(
-      [
-        [],
-        ["--status", "--seat"],
-        ["--seat", "--json"],
-        ["--done"],
-        ["--done", "--through-revision", "1"],
-        ["--status", "--batch", "b1"],
-      ].map((rest) => unwrapErr(parseRecipePropagateArgs({ defaultHome: "/h", rest })).message),
-    ).toEqual([
-      "name exactly one of --status, --done or --seat",
-      "name exactly one of --status, --done or --seat",
-      "--json only means anything beside --status",
-      "--done needs --through-revision <n>, the revision `automation propagate --status` printed",
-      "--done needs --batch <id>, the batch `automation propagate --status` printed",
-      "--through-revision and --batch only mean anything beside --done",
-    ]);
   });
 });
 

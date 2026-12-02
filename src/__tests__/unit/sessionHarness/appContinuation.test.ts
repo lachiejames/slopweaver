@@ -6,18 +6,26 @@
  * so the journal alone picks `open` — and the app then opened a NEW card beside the session the ledger still held
  * open. The row now selects `resume`, while the pickup line stays the journal's `handover start`.
  */
-import { describe, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
 
 import { err, ok, type Result, unwrap, unwrapErr } from "#lib/result.js";
 import { launchOperationForRun, resolveSpawnPickupCommand } from "../../../cmux/pickupCommand.js";
 import type { RunEvent } from "../../../handover/ledger.js";
 import {
+  appReseatRefusal,
   continuingSessionOf,
   inspectRecordedLaunch,
+  lastAppSession,
   launchActForSpawn,
 } from "../../../sessionHarness/appContinuation.js";
 import type { AppHarnessRequest, AppHarnessResponse, AppLaunchSpec } from "../../../sessionHarness/appProtocol.js";
 import type { AppTransport, AppTransportFailure } from "../../../sessionHarness/appSocketTransport.js";
+import { SessionHarnessErrors } from "../../../sessionHarness/errors.js";
+import { sessionLogPath } from "../../../sessions/sessionStore.js";
 import { WAIT_RULE_INSTRUCTION } from "../../../transcripts/spawnPickupLine.js";
 
 /** A journal a spawn dispatched into and whose `handover start` never ran. */
@@ -138,5 +146,56 @@ describe("inspectRecordedLaunch", () => {
     expect(failure.message).toBe(
       "app harness: could not read the launch app session 0b5e was opened with, so it is not resumed — the app answered launch.inspect with session 9f00",
     );
+  });
+});
+
+describe("appReseatRefusal", () => {
+  it.each(["failed", "absent"] as const)("lets a reseat resume a recorded session the app reads %s", (state) => {
+    expect(appReseatRefusal({ lifecycle: ok(state), sessionId: "0b5e", slug: "a-doc" })).toBe(undefined);
+  });
+
+  it.each(["starting", "idle", "running"] as const)("refuses to reseat a recorded session still %s", (state) => {
+    expect(appReseatRefusal({ lifecycle: ok(state), sessionId: "0b5e", slug: "a-doc" })).toBe(
+      `app session 0b5e for a-doc is ${state}, so it is still the seat and is not reseated — ` +
+        "message it (slopweaver cmux send app:0b5e --harness app), or park it before a reseat",
+    );
+  });
+
+  it("refuses when the app could not be read, since nothing says the session is gone", () => {
+    const failure = SessionHarnessErrors.unavailable({
+      causeCode: "ENOENT",
+      message: "open the app",
+      operation: "list",
+    });
+    expect(appReseatRefusal({ lifecycle: err(failure), sessionId: "0b5e", slug: "a-doc" })).toBe(
+      `could not read whether app session 0b5e for a-doc is still running (${failure.message}), so it is not reseated`,
+    );
+  });
+});
+
+describe("lastAppSession", () => {
+  const homes: string[] = [];
+  afterEach(() => {
+    for (const home of homes.splice(0)) {
+      rmSync(home, { force: true, recursive: true });
+    }
+  });
+  const freshHome = (): string => {
+    const home = mkdtempSync(join(tmpdir(), "last-app-"));
+    homes.push(home);
+    return home;
+  };
+
+  it("names no session when the home has never tracked one", () => {
+    expect(unwrap(lastAppSession({ home: freshHome(), slug: "a-doc" }))).toBe(undefined);
+  });
+
+  it("refuses a ledger that exists and will not read, rather than reading it as empty", () => {
+    const home = freshHome();
+    mkdirSync(sessionLogPath({ home }), { recursive: true });
+    const refusal = unwrapErr(lastAppSession({ home, slug: "a-doc" }));
+    expect(refusal).toHaveLength(1);
+    expect(refusal[0]).toContain("so whether a-doc's last app session still runs is unknown");
+    expect(refusal[0]).toContain("EISDIR");
   });
 });

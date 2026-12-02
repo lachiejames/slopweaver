@@ -43,6 +43,7 @@ import type { WitnessDispatchDeps, WitnessJournalDeps } from "../../../live/witn
 import type { WitnessStandDownDeps } from "../../../live/witness/standDown.js";
 import { standDownReactionEmojiFromProfile } from "../../../profileStore.js";
 import { withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
+import { guardedSessionHarness } from "../../../sessionHarness/openPullRequestGuard.js";
 import { productionSpawnDeps } from "../../../sessionHarness/recordedSpawn.js";
 import { recordingSessionHarness } from "../../../sessionHarness/recordingHarness.js";
 import { sessionLedgerDeps } from "../../../sessionHarness/sessionLedger.js";
@@ -75,13 +76,17 @@ async function closeWorkspaceRecorded({
 }): Promise<string | undefined> {
   const callerWorkspaceId = process.env["CMUX_WORKSPACE_ID"];
   // The same resolved home the boot's row was written under (`productionWitnessDispatchDeps`'s `launch`).
-  const ledger = sessionLedgerDeps({ home: lockHomeOf({ home }) });
+  const ledgerHome = lockHomeOf({ home });
+  const ledger = sessionLedgerDeps({ home: ledgerHome });
   try {
     return await withCmuxSessionHost({
       body: ({ harness }) =>
         closeWitnessWorkspace({
           callerWorkspaceId,
-          harness: recordingSessionHarness({ callerSessionId: callerWorkspaceId, harness, ledger }),
+          harness: guardedSessionHarness({
+            harness: recordingSessionHarness({ callerSessionId: callerWorkspaceId, harness, ledger }),
+            home: ledgerHome,
+          }),
           ledger,
           target,
         }),

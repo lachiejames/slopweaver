@@ -44,11 +44,39 @@ describe("recipe seat", () => {
       deps,
     });
     expect(code).toBe(EXIT_OK);
-    expect(deps.opened).toEqual([["automations-seat-token-00", "--model", "sonnet", "--home", home]]);
+    expect(deps.opened).toEqual([
+      ["automations-seat-token-00", "--model", "sonnet", "--home", home, "--harness", "cmux"],
+    ]);
     const held = unwrap(
       readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }),
     );
     expect(held!.holder).toBe("automations-seat-token-00");
+  });
+
+  it("hands --harness app to the spawn, so the seated session opens as a card in the desktop app", async () => {
+    const home = homeWith({ rows: [resyncRow()] });
+    const deps = seatDeps();
+    const code = await runRecipeSeat({
+      argv: [
+        "node",
+        "slopweaver",
+        "recipe",
+        "seat",
+        "--limit",
+        "4",
+        "--model",
+        "sonnet",
+        "--harness",
+        "app",
+        "--home",
+        home,
+      ],
+      deps,
+    });
+    expect(code).toBe(EXIT_OK);
+    expect(deps.opened).toEqual([
+      ["automations-seat-token-00", "--model", "sonnet", "--home", home, "--harness", "app"],
+    ]);
   });
 
   // MEASURED on the first real seat: the board row carried no `repo:`, so `cmux spawn` refused
