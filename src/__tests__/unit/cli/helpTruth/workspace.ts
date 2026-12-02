@@ -17,6 +17,7 @@ import {
 import { PANE_PR_STATUS_FLAG_NAMES, parsePanePrStatusArgs } from "../../../../cli/commands/pane/prStatus.js";
 import { parseWaitArgs, WAIT_FLAG_NAMES } from "../../../../cli/commands/wait/run.js";
 import { parseWorktreeArgs, WORKTREE_FLAG_NAMES } from "../../../../cli/commands/worktree/core.js";
+import { DESKTOP_OPEN_FLAGS, desktopOpenArgs } from "../../../../desktop/openPlan.js";
 import { DESKTOP_UPDATE_FLAGS, desktopUpdateArgs } from "../../../../desktop/updateOutcome.js";
 import { err, ok } from "../../../../lib/result.js";
 import { type HelpTruthSlice } from "./mergeSlices.js";
@@ -46,6 +47,7 @@ const guarded: NonNullable<HelpTruthSlice["guarded"]> = {
   "worktree mirror-prune": WORKTREE_FLAG_NAMES["mirror-prune"]!,
   "checkout sync": CHECKOUT_FLAG_NAMES["sync"]!,
   "desktop e2e": DESKTOP_E2E_FLAG_NAMES,
+  "desktop open": DESKTOP_OPEN_FLAGS,
   "desktop prebuild": DESKTOP_PREBUILD_FLAG_NAMES,
   "desktop update": DESKTOP_UPDATE_FLAGS,
   "compact heal-refs": COMPACT_HEAL_REFS_FLAG_NAMES,
@@ -198,6 +200,13 @@ const parsers: NonNullable<HelpTruthSlice["parsers"]> = {
   "worktree mirror-prune": ({ fragment }) => parseWorktreeArgs({ rest: [...fragment], verb: "mirror-prune" }),
   "checkout sync": ({ fragment }) => parseCheckoutArgs({ rest: [...fragment], verb: "sync" }),
   "desktop e2e": ({ fragment }) => parseDesktopE2eArgs({ rest: [...fragment] }),
+  "desktop open": ({ fragment }) => {
+    const parsed = desktopOpenArgs({ args: fragment });
+    if (parsed === undefined) {
+      return err(["desktop open refused the arguments"]);
+    }
+    return ok(parsed);
+  },
   "desktop prebuild": ({ fragment }) => parseDesktopPrebuildArgs({ rest: [...fragment] }),
   "desktop update": ({ fragment }) => {
     const parsed = desktopUpdateArgs({ args: fragment });

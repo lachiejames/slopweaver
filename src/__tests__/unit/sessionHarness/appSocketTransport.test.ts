@@ -189,7 +189,7 @@ describe("socketAppTransport", () => {
     expect(failed).toEqual({
       causeCode: "ENOENT",
       kind: "unreachable",
-      message: `the Slopweaver desktop app is not serving sessions at ${socket} (ENOENT) — open the app, or use --harness cmux`,
+      message: `the Slopweaver desktop app is not serving sessions at ${socket} (ENOENT) — open it with \`slopweaver desktop open\`, or use --harness cmux`,
     });
   });
 

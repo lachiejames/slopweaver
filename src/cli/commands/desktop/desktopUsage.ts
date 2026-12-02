@@ -93,6 +93,20 @@ export const DESKTOP_INSTALL_USAGE =
   "  console. Local only; asks for nothing.\n" +
   "  --home <dir>  the state home whose profile declares the main checkouts";
 
+/** `slopweaver desktop open`'s usage line. */
+export const DESKTOP_OPEN_USAGE =
+  "usage: slopweaver desktop open\n" +
+  "  Open the installed /Applications/Slopweaver.app, so the app harness can host sessions, and say whether it\n" +
+  "  serves them. It installs, builds and updates nothing, changes no checkout and quits nothing: it opens the\n" +
+  "  installed bundle in the background, as a launch from Applications does, and the app uses the checkout its last\n" +
+  "  install saved. A copy already running is left alone and asked once whether it serves sessions; a `desktop e2e`\n" +
+  "  test instance does not count as one. After a launch it waits up to 45s for the app to answer on its session\n" +
+  "  socket, and stops at once on an app speaking another session protocol, which only a `desktop install` fixes.\n" +
+  "  It counts an answer only when the pid that answered is the installed app's own, never another copy holding\n" +
+  "  the same per-user socket.\n" +
+  "  Asked for help, it prints this and exits 0. Otherwise it exits 0 when the app serves sessions, 3 when it is\n" +
+  "  not installed, 2 for an argument it does not take, and 1 otherwise.";
+
 /** `slopweaver desktop prebuild`'s usage line. */
 export const DESKTOP_PREBUILD_USAGE =
   "usage: slopweaver desktop prebuild [--decide | --log] [--home <dir>]\n" +
