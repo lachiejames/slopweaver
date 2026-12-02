@@ -251,6 +251,24 @@ describe("commentCarriedReview", () => {
     expect(carried).toEqual({ kind: "none", reasons: ["live issue-comment IC_1 was added since the review"] });
   });
 
+  // Deliberate, and the one place review-status (which judges a write posting none) and a write disagree: a write
+  // posting the reviewed round AGAIN once it is on GitHub would leave a second copy, which no review read.
+  it("asks for a review when the write posts the reviewed round again after it is already on GitHub", () => {
+    const current = [REMARK, ...postedWalkthrough()];
+    const carried = commentCarriedReview({
+      currentComments: current,
+      receipts: [receiptOf({ outgoing: WALKTHROUGH, reviewed: [REMARK] })],
+      want: manifestOf({ comments: WALKTHROUGH, existingComments: current }),
+    });
+    expect(carried).toEqual({
+      kind: "none",
+      reasons: [
+        "live review-comment RC_P0 was added since the review",
+        "live review-comment RC_P1 was added since the review",
+      ],
+    });
+  });
+
   it("still asks for a review when a comment the reviewer read was edited beside the posted round", () => {
     const current = [inline({ body: "a sharper point", id: "RC_1" }), ...postedWalkthrough()];
     const carried = commentCarriedReview({

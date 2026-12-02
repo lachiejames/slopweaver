@@ -38,7 +38,7 @@ The newest receipt over every OTHER manifest input, `changeDigest` included, car
 either the comments it read or none, and every difference is one of two things:
 
 - a comment GitHub reports resolved or this write supersedes (history only);
-- the round the review read as the write's own, posted (posted round,
+- the round the review read as the write's own, posted, when the write now posts none (posted round,
   `src/outbound/github/descriptionReviewPostedRound.ts`). The read names the GitHub review each inline
   comment was submitted in (`pullRequestReviewId`, evidence no digest binds), and exactly ONE wholly new review (none
   of its comments read by the review, none the review read naming it)
