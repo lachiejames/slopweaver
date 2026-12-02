@@ -39,6 +39,7 @@
  *   no packet measured so far has carried a block of that size.
  * - "Unchanged" written as prose inside another kind of comment stays the reviewer's to catch.
  */
+import { alignedPairs } from "./descriptionReviewAlignment.js";
 import { type PatchFile, patchFiles } from "./descriptionReviewPatchFiles.js";
 import type { DescriptionReviewComment } from "./descriptionReviewTypes.js";
 import { claimsMovedUnchanged } from "./selfReview.js";
@@ -108,16 +109,16 @@ function addedBlockAround({
 }): readonly BlockLine[] {
   const { lines } = file;
   const anchor = lines[index]!;
-  const inBlock = (at: number): boolean => {
+  const inBlock = ({ at }: { at: number }): boolean => {
     const line = lines[at];
     return line?.kind === "add" && line.hunk === anchor.hunk;
   };
   let first = index;
-  while (inBlock(first - 1)) {
+  while (inBlock({ at: first - 1 })) {
     first -= 1;
   }
   let last = index;
-  while (inBlock(last + 1)) {
+  while (inBlock({ at: last + 1 })) {
     last += 1;
   }
   return lines
@@ -147,79 +148,6 @@ function sharedCount({ left, right }: { left: readonly BlockLine[]; right: reado
   return shared;
 }
 
-/**
- * The best alignment's score for every pair of suffixes, in two tables. A score is `matches × weight − gaps`, with
- * `weight` above any possible gap count, so the most matches wins and, among those, the fewest lines left unaligned
- * between the first and last match. `before` scores a suffix where no match has been made yet, so a skipped line
- * is free (wrapper ahead of the move); `inside` scores one after a match, where a skipped line costs one and
- * stopping is free (wrapper after it). Charging a skip eagerly is sound: skipping and then stopping is never better
- * than stopping at once.
- */
-interface AlignmentTables {
-  readonly before: Float64Array;
-  readonly inside: Float64Array;
-  readonly columns: number;
-  readonly weight: number;
-}
-
-/** Fill the two alignment tables from the last lines back. */
-function alignmentTables({
-  added,
-  removed,
-}: {
-  added: readonly BlockLine[];
-  removed: readonly BlockLine[];
-}): AlignmentTables {
-  const columns = removed.length + 1;
-  const weight = added.length + removed.length + 1;
-  // A suffix with either side empty scores 0 in both tables, which a fresh array already holds.
-  const before = new Float64Array((added.length + 1) * columns);
-  const inside = new Float64Array((added.length + 1) * columns);
-  for (let a = added.length - 1; a >= 0; a -= 1) {
-    for (let r = removed.length - 1; r >= 0; r -= 1) {
-      const at = a * columns + r;
-      const skipAdded = at + columns;
-      const match = added[a]!.key === removed[r]!.key ? inside[skipAdded + 1]! + weight : 0;
-      inside[at] = Math.max(match, inside[skipAdded]! - 1, inside[at + 1]! - 1);
-      before[at] = Math.max(match, before[skipAdded]!, before[at + 1]!);
-    }
-  }
-  return { before, columns, inside, weight };
-}
-
-/** The index pairs of the alignment the tables score best, in order. */
-function alignedPairs({
-  added,
-  removed,
-}: {
-  added: readonly BlockLine[];
-  removed: readonly BlockLine[];
-}): readonly (readonly [number, number])[] {
-  const { before, columns, inside, weight } = alignmentTables({ added, removed });
-  const pairs: (readonly [number, number])[] = [];
-  let a = 0;
-  let r = 0;
-  while (a < added.length && r < removed.length) {
-    const at = a * columns + r;
-    const table = pairs.length === 0 ? before : inside;
-    if (table[at] === 0) {
-      return pairs;
-    }
-    const matches = added[a]!.key === removed[r]!.key && table[at] === inside[at + columns + 1]! + weight;
-    const skipCost = pairs.length === 0 ? 0 : 1;
-    if (matches) {
-      pairs.push([a, r]);
-      a += 1;
-      r += 1;
-    } else if (table[at] === table[at + columns]! - skipCost) {
-      a += 1;
-    } else {
-      r += 1;
-    }
-  }
-  return pairs;
-}
-
 /** The lines of a block strictly between two indexes that no aligned pair names. */
 function unalignedBetween({
   lines,
@@ -244,7 +172,7 @@ interface Alignment {
 
 /** Align a claimed block with one removed run sharing at least one line with it. */
 function alignWith({ block, source }: { block: readonly BlockLine[]; source: readonly BlockLine[] }): Alignment {
-  const pairs = alignedPairs({ added: block, removed: source });
+  const pairs = alignedPairs({ added: block.map((line) => line.key), removed: source.map((line) => line.key) });
   const [firstAdded, firstRemoved] = pairs[0]!;
   const [lastAdded, lastRemoved] = pairs.at(-1)!;
   return {
