@@ -2,8 +2,10 @@
  * Lazy manifest for the `talk` noun — the console's voice tab, its bounded read of this checkout, and the
  * one press that puts a conversation on the board.
  *
- * `offer` is the only verb in this product that calls a model API, which is why its `effect` is
- * `external-read` and why `docs/security/voice-boundary.md` § "The console-voice boundary" exists. `relay` is `local-state`
+ * `offer` composes what the console's ChatGPT call is launched with, which is why its `effect` is
+ * `external-read` and why `docs/security/voice-boundary.md` § "The console-voice boundary" exists. `messenger` shares
+ * that composition and, when no ChatGPT row may pay, opens or reuses the owner's visible Claude Messenger card in the
+ * desktop app — `external-read` for the same plan-register read, the card a session the owner watches. `relay` is `local-state`
  * rather than `external-write`: it writes a board row and keeps the owner's screen picture under
  * `$SLOPWEAVER_HOME`, and its supervisor delivery types one line into the owner's own supervisor chat on this
  * machine — no provider and no other person.
@@ -26,6 +28,7 @@ import {
   TALK_LAND_USAGE,
   TALK_LAPS_USAGE,
   TALK_LOG_USAGE,
+  TALK_MESSENGER_USAGE,
   TALK_OFFER_USAGE,
   TALK_PACK_USAGE,
   TALK_RELAY_USAGE,
@@ -57,6 +60,19 @@ const talkOfferMeta = {
   summary:
     "Print what a console voice call on the owner's ChatGPT plan is launched with — the codex app-server, the voice and the prompts",
   usage: TALK_OFFER_USAGE,
+} as const;
+
+const talkMessengerMeta = {
+  createsWorkItem: false,
+  diagnostic: false,
+  doorRouted: false,
+  dryParseSafe: true,
+  effect: "external-read",
+  example: "slopweaver talk messenger --json",
+  parseRejectIsIoFree: true,
+  summary:
+    "Decide the typed Messenger's provider once — the owner's ChatGPT plan when a row may pay, else the visible Claude Messenger card it opens or reuses — and print it",
+  usage: TALK_MESSENGER_USAGE,
 } as const;
 
 const talkRelayMeta = {
@@ -246,6 +262,7 @@ const talkRestoreMeta = {
 } as const;
 
 const loadOffer = () => import("../commands/talk/offerRun.js").then((m) => m.talkOfferCommand);
+const loadMessenger = () => import("../commands/talk/messengerRun.js").then((m) => m.talkMessengerCommand);
 const loadRelay = () => import("../commands/talk/relayRun.js").then((m) => m.talkRelayCommand);
 const loadRow = () => import("../commands/talk/rowRun.js").then((m) => m.talkRowCommand);
 const loadSupervisor = () => import("../commands/talk/supervisorRun.js").then((m) => m.talkSupervisorCommand);
@@ -276,6 +293,7 @@ export const talkManifest: Readonly<Record<string, VerbManifestEntry>> = {
   // `list`, `list-add` and `list-remove` are declared in `./talkList.ts` and spread in here.
   ...talkListManifest,
   log: lazy({ load: loadLog, meta: talkLogMeta }),
+  messenger: lazy({ load: loadMessenger, meta: talkMessengerMeta }),
   offer: lazy({ load: loadOffer, meta: talkOfferMeta }),
   pack: lazy({ load: loadPack, meta: talkPackMeta }),
   relay: lazy({ load: loadRelay, meta: talkRelayMeta }),

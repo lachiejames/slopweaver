@@ -199,6 +199,9 @@ the retry carries strictly less of the model's than the first attempt did (`site
   a SIGKILL nothing. `talk/threads` stays on this machine only (the backup keeps your words
   and the record, call threads and tool answers out): it is classed local-only like `talk/attachments`, so
   `store import-fleet` never copies it into your store and no `store backup` dump carries it. A wiped Mac loses it.
+  A typed conversation on the Claude Messenger card journals no thread at all: the page sees only the card's words,
+  its call file keeps those, and the card's own tool use stays in the card
+  ([Messenger conversation](../session-harness/messenger-conversation.md)).
 - **What a conversation leaves on THIS machine.** No audio is written here. The transcript is, as each call
   runs, at `$SLOPWEAVER_HOME/talk/calls/<callId>.jsonl` (`0600`), so a dropped call is not lost, with each completed
   message the thinking model wrote, and the link each answered read tool opened, which the next call's mint sends back so it never asks for it again.

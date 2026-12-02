@@ -11,7 +11,7 @@ import { NextResponse } from "next/server";
 
 import { num } from "../../../../../../lib/bag";
 import type { SequencedEvent } from "../../../../../../lib/planCallContract";
-import { readCallRequest } from "../../../../../../lib/talkCallRequest";
+import { readConversationRequest } from "../../../../../../lib/talkCallRequest";
 
 /** Never prerendered, never cached: it is a live stream. */
 export const dynamic = "force-dynamic";
@@ -34,7 +34,7 @@ const HEARTBEAT_MS = 15_000;
  */
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }): Promise<Response> {
   const { id } = await context.params;
-  const read = await readCallRequest({ id, maxBytes: BODY_MAX_BYTES, request });
+  const read = await readConversationRequest({ id, maxBytes: BODY_MAX_BYTES, request });
   if ("refused" in read) {
     return NextResponse.json({ ok: false, refused: read.refused }, { status: read.status });
   }
@@ -42,7 +42,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   if (after === undefined || after < 0) {
     return NextResponse.json({ ok: false, refused: "the body carries no `after` sequence number" }, { status: 400 });
   }
-  const { call } = read;
+  const { call } = read.conversation;
   const encoder = new TextEncoder();
   let stop: () => void = () => undefined;
   const stream = new ReadableStream<Uint8Array>({

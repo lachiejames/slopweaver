@@ -21,6 +21,7 @@ import type { PickupDelivery } from "../cmux/spawn.js";
 import type { Witness } from "../cmux/witness.js";
 import type { SessionPlanChoice } from "../sessions/planChoice.js";
 import type { VisibleSessionHost } from "../supervisor/session.js";
+import type { AppSessionPurpose } from "./conversationWire.js";
 import type { HarnessLaunchAddress, HarnessLaunchOperation, SessionLaunchFailedError } from "./errors.js";
 
 /** Everything decided about one session before it is launched, in the session's vocabulary rather than a host's. */
@@ -72,6 +73,12 @@ export interface HarnessLaunchSpec {
    * host: `./appLaunchSpec.ts` builds the app's wire spec field by field, and this is the ledger's.
    */
   readonly planChoice?: SessionPlanChoice;
+  /**
+   * What the card is for, when it is not an ordinary seat: `messenger` opens the owner's typed conversation card,
+   * whose turns the app keeps as conversation events (`docs/session-harness/messenger-conversation.md`). Only a
+   * Claude card carries it to the app; every other launch leaves it absent.
+   */
+  readonly purpose?: AppSessionPurpose;
 }
 
 /** A session a launch opened, booted and sent its initial message to. */

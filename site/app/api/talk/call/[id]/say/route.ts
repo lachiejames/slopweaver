@@ -1,7 +1,8 @@
 /**
- * One message the owner typed into the orb messenger's box, sent to the typed conversation it opened: one `turn/start` on its
- * thread (`TypedPlanSession.say` in `site/lib/talkTypedSession.ts`). What the thread writes back reaches the page on
- * the conversation's own event stream, never in this answer.
+ * One message the owner typed into the orb messenger's box, sent to the typed conversation it opened, whichever provider
+ * answers it (`site/lib/typedConversation.ts`): one `turn/start` on a ChatGPT thread (`site/lib/talkTypedSession.ts`), or
+ * one `cmux send --message-id` into the Claude card (`site/lib/claudeTypedConversation.ts`). What comes back reaches the
+ * page on the conversation's own event stream, never in this answer.
  *
  * The body is `{ messageId, text }`: the id is the page's own, so a retry of a send whose answer was lost answers
  * with the first one's outcome and never starts a second turn.
@@ -11,8 +12,7 @@ import { NextResponse } from "next/server";
 import { TYPED_MESSAGE_ID_MAX_CHARS, TYPED_TEXT_MAX_CHARS } from "../../../../../../lib/planCallContract";
 import { typedSendRefusal } from "../../../../../../lib/talkArbiter";
 import { liveConversations } from "../../../../../../lib/talkCallRegistry";
-import { readCallRequest } from "../../../../../../lib/talkCallRequest";
-import { TypedPlanSession } from "../../../../../../lib/talkTypedSession";
+import { readConversationRequest } from "../../../../../../lib/talkCallRequest";
 
 /** Never prerendered: it writes to a live thread. */
 export const dynamic = "force-dynamic";
@@ -47,15 +47,15 @@ export async function POST(
 ): Promise<NextResponse<TalkCallSayResult>> {
   const headers = { "cache-control": "no-store" };
   const { id } = await context.params;
-  const read = await readCallRequest({ id, maxBytes: SAY_MAX_BYTES, request });
+  const read = await readConversationRequest({ id, maxBytes: SAY_MAX_BYTES, request });
   if ("refused" in read) {
     return NextResponse.json(
       { ambiguous: false, gone: read.status === 404, ok: false, refused: read.refused },
       { headers, status: read.status },
     );
   }
-  const { body, call } = read;
-  if (!(call instanceof TypedPlanSession)) {
+  const { body, conversation } = read;
+  if (conversation.kind !== "typed") {
     return NextResponse.json(
       {
         ambiguous: false,
@@ -87,7 +87,7 @@ export async function POST(
   if (busy !== undefined) {
     return NextResponse.json({ ambiguous: false, ok: false, refused: busy }, { headers, status: 409 });
   }
-  const said = await call.say({ messageId, text });
+  const said = await conversation.call.say({ messageId, text });
   if (said.kind === "accepted") {
     return NextResponse.json({ ok: true, turnId: said.turnId }, { headers });
   }

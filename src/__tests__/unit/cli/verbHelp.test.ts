@@ -33,6 +33,16 @@ describe("wantsHelp", () => {
     expect(wantsHelp({ argv: ["node", "cli", "doctor", "--help"] })).toBe(true);
   });
 
+  it("answers false for a --help or -h that is data after --", () => {
+    const send = ["node", "cli", "cmux", "send", "--workspace", "app:1", "--harness", "app", "--"];
+    expect(wantsHelp({ argv: [...send, "--help"] })).toBe(false);
+    expect(wantsHelp({ argv: [...send, "-h"] })).toBe(false);
+  });
+
+  it("answers true for --help before a --", () => {
+    expect(wantsHelp({ argv: ["node", "cli", "cmux", "send", "--help", "--", "words"] })).toBe(true);
+  });
+
   it("answers false when the tail carries no help flag", () => {
     expect(wantsHelp({ argv: ["node", "cli", "doctor", "run", "--json"] })).toBe(false);
   });

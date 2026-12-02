@@ -179,6 +179,8 @@ not prove about the remote side.
   drawn in the messenger it was typed in. A send DURING a call goes into that call instead: the owner's text, verbatim, as
   a `user` item on the realtime session (`thread/realtime/appendText`), so it reaches OpenAI exactly as the owner's speech
   would, and a Slack link in it is read through `slack_open` the same way.
+- **With no ChatGPT row to pay, the box goes to Anthropic, as turns in the owner's visible Claude Messenger card**
+  ([why and how](../session-harness/messenger-conversation.md)): no tool here is offered, so the relay gate attests none.
 - **A file the owner attaches in the box crosses only when the model reads it, and only through `file_read`.** The
   paperclip, a paste or a drop ([typed and voice](../console/typed-and-voice-one-conversation.md)) takes ONE picture (PNG, JPEG or
   WebP, by its own first bytes, up to 8 MiB) or UTF-8 text file (up to 1 MiB); anything larger, or any other

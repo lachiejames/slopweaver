@@ -84,6 +84,7 @@ function claudeDraftOf({
     ...(pluginDir === undefined ? {} : { pluginDir }),
     ...(ledgerHome === undefined ? {} : { ledgerHome }),
     ...(stateHome === undefined ? {} : { stateHome }),
+    ...(spec.purpose === undefined ? {} : { purpose: spec.purpose }),
   });
 }
 

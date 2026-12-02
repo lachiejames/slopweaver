@@ -14,6 +14,7 @@ import { NextResponse } from "next/server";
 import { refuseUnlessConsolePress } from "../../../../lib/consolePress";
 import { parseTalkDraftRequest, TALK_DRAFT_ARGV_TITLE, talkDraftArgv } from "../../../../lib/draftEdit";
 import { spawnVerb } from "../../../../lib/spawnVerb";
+import { refuseAnchorWithoutPageTools } from "../../../../lib/talkCallRequest";
 
 /** Never prerendered: it writes the drafts register. */
 export const dynamic = "force-dynamic";
@@ -51,6 +52,10 @@ export async function POST(request: Request): Promise<NextResponse<TalkDraftResu
   const wire = parseTalkDraftRequest({ raw: await request.text() });
   if ("why" in wire) {
     return NextResponse.json({ outcome: "refused", why: wire.why }, { headers, status: 400 });
+  }
+  const noPageTools = refuseAnchorWithoutPageTools({ anchor: wire.anchor });
+  if (noPageTools !== undefined) {
+    return NextResponse.json({ outcome: "refused", why: noPageTools.refused }, { headers, status: noPageTools.status });
   }
   const { argv, stdin } = talkDraftArgv({ wire });
   const ran = await spawnVerb({

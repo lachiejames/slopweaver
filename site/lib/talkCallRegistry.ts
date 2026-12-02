@@ -24,7 +24,7 @@ import {
 import { drainCallThreadJournals, unwrittenCallThreadLines } from "./talkCallThreadJournal";
 import { TalkNoticeLedger } from "./talkNoticeLedger";
 import type { PlanCall } from "./talkPlanCall";
-import { TypedPlanSession } from "./talkTypedSession";
+import type { TypedConversation } from "./typedConversation";
 
 /**
  * Every catchable signal whose default action ends the server. SIGINT and SIGTERM are among them although Next's own
@@ -82,15 +82,29 @@ export function heldContextFor({
   return { instance, meetings: ownerMeetings, notices: ownerNotices };
 }
 
-/** One held call, what it was made with, and the synchronous SIGKILL of its child. */
-interface HeldCall extends HeldPlanCallContext {
-  readonly call: PlanCall;
-  readonly killNow: () => void;
-}
+/**
+ * One held conversation, what it was made with, and the synchronous SIGKILL of its child. A voice call is a
+ * {@link PlanCall}; a typed one is a {@link TypedConversation}, with the PlanCall behind it when its provider's tools
+ * reach the page (the ChatGPT arm) and none when they run elsewhere (the Claude arm, whose tools run in its visible card).
+ * `end` is what the stop route awaits: a typed conversation's provider may have a turn of its own to stop first.
+ */
+type HeldConversation = HeldPlanCallContext & { readonly killNow: () => void } & (
+    | { readonly kind: "voice"; readonly call: PlanCall }
+    | {
+        readonly kind: "typed";
+        readonly call: TypedConversation;
+        readonly planCall: PlanCall | undefined;
+        readonly end: (input: { reason: string }) => Promise<void>;
+      }
+  );
+
+/** A live conversation by id, as a route reads it: a voice call, or a typed conversation of either provider. */
+export type HeldConversationRef =
+  { readonly kind: "voice"; readonly call: PlanCall } | { readonly kind: "typed"; readonly call: TypedConversation };
 
 /** The process-global state. */
 interface RegistryState {
-  readonly calls: Map<string, HeldCall>;
+  readonly calls: Map<string, HeldConversation>;
   exitHooked: boolean;
 }
 
@@ -112,7 +126,7 @@ function state(): RegistryState {
 }
 
 /**
- * Hold a call until it ends, and make sure the server's own exit ends it.
+ * Hold a voice call until it ends, and make sure the server's own exit ends it.
  *
  * @param call the call, whose `onEnded` must call {@link forgetPlanCall}
  * @param context whose it is and the ledgers it was made with
@@ -127,8 +141,43 @@ export function holdPlanCall({
   context: HeldPlanCallContext;
   killNow: () => void;
 }): void {
+  hold({ held: { ...context, call, kind: "voice", killNow } });
+}
+
+/**
+ * Hold a typed conversation until it ends, and make sure the server's own exit ends it.
+ *
+ * @param call the conversation, which must call {@link forgetPlanCall} as it ends
+ * @param context whose it is and the ledgers it was made with
+ * @param end what the stop route awaits: stops any turn its provider runs, then the conversation
+ * @param killNow SIGKILLs its child at once, for a signal that may never reach an `exit` event
+ * @param planCall the call behind it whose claim, answer and tool routes serve the page, or `undefined` when its
+ *   provider's tools never reach the page
+ */
+export function holdTypedConversation({
+  call,
+  context,
+  end,
+  killNow,
+  planCall,
+}: {
+  call: TypedConversation;
+  context: HeldPlanCallContext;
+  end: (input: { reason: string }) => Promise<void>;
+  killNow: () => void;
+  planCall: PlanCall | undefined;
+}): void {
+  hold({ held: { ...context, call, end, kind: "typed", killNow, planCall } });
+}
+
+/**
+ * Put one conversation in the registry, hooking the server's exit and ending signals the first time.
+ *
+ * @param held the conversation and what it was made with
+ */
+function hold({ held }: { held: HeldConversation }): void {
   const registry = state();
-  registry.calls.set(call.id, { ...context, call, killNow });
+  registry.calls.set(held.call.id, held);
   if (!registry.exitHooked) {
     registry.exitHooked = true;
     process.once("exit", () => {
@@ -252,21 +301,82 @@ export function forgetPlanCall({ id }: { id: string }): void {
 }
 
 /**
- * A live call by id.
+ * The {@link PlanCall} behind one held conversation: a voice call is one, a typed one may hold one.
  *
- * @returns the call, or `undefined` when none is live under that id
+ * @param held the held conversation
+ * @returns its call, or `undefined` for a typed conversation whose provider's tools never reach the page
  */
-export function planCallById({ id }: { id: string }): PlanCall | undefined {
-  return state().calls.get(id)?.call;
+function planCallOf({ held }: { held: HeldConversation }): PlanCall | undefined {
+  if (held.kind === "voice") {
+    return held.call;
+  }
+  return held.planCall;
 }
 
 /**
- * Every live call and typed conversation, in the order they were held — what `./talkArbiter.ts` rules over.
+ * A live plan call by id — what every route serving the page's tools, claims and answers takes. A typed conversation
+ * whose tools run in its provider's own card is held under its id too, but has no plan call.
  *
- * @returns the live ones
+ * @returns the call, or `undefined` when no plan call is live under that id
+ */
+export function planCallById({ id }: { id: string }): PlanCall | undefined {
+  const held = state().calls.get(id);
+  if (held === undefined) {
+    return undefined;
+  }
+  return planCallOf({ held });
+}
+
+/**
+ * A live conversation by id, whichever surface and provider: what the events and say routes take.
+ *
+ * @returns the conversation, or `undefined` when none is live under that id
+ */
+export function conversationById({ id }: { id: string }): HeldConversationRef | undefined {
+  const held = state().calls.get(id);
+  if (held === undefined) {
+    return undefined;
+  }
+  if (held.kind === "voice") {
+    return { call: held.call, kind: "voice" };
+  }
+  return { call: held.call, kind: "typed" };
+}
+
+/**
+ * End the conversation held under an id, as the page's Stop asks: a voice call stops at once, a typed one through its
+ * own `end`, which may first stop a turn its provider runs.
+ *
+ * @param id the conversation's id
+ * @param reason why, in a sentence the page shows
+ * @returns whether one was live under that id
+ */
+export async function endConversationById({ id, reason }: { id: string; reason: string }): Promise<boolean> {
+  const held = state().calls.get(id);
+  if (held === undefined) {
+    return false;
+  }
+  if (held.kind === "voice") {
+    held.call.stop({ reason });
+    return true;
+  }
+  await held.end({ reason });
+  return true;
+}
+
+/**
+ * Every live plan call, in the order they were held.
+ *
+ * @returns the live ones that hold a plan call
  */
 export function livePlanCalls(): readonly PlanCall[] {
-  return [...state().calls.values()].map(({ call }) => call);
+  return [...state().calls.values()].flatMap((held) => {
+    const call = planCallOf({ held });
+    if (call === undefined) {
+      return [];
+    }
+    return [call];
+  });
 }
 
 /**
@@ -300,11 +410,12 @@ export function heldConversations({ nowMs }: { nowMs: number }): readonly HeldCo
  * @param nowMs the server's clock now
  * @returns its surface, whether it is answering, whether it is a test call and whether it is a typed one at rest
  */
-function viewOf({ held, nowMs }: { held: HeldCall; nowMs: number }): LiveConversation {
-  const { call, instance } = held;
-  if (!(call instanceof TypedPlanSession)) {
-    return { atRest: false, replying: false, surface: call.surface, test: instance === "e2e" };
+function viewOf({ held, nowMs }: { held: HeldConversation; nowMs: number }): LiveConversation {
+  const { instance } = held;
+  if (held.kind === "voice") {
+    return { atRest: false, replying: false, surface: held.call.surface, test: instance === "e2e" };
   }
+  const { call } = held;
   return liveTypedConversationOf({
     activityMs: call.activityMs,
     nowMs,
@@ -348,10 +459,11 @@ export function liveConversations({ nowMs }: { nowMs: number }): readonly LiveCo
 }
 
 /**
- * Every live call with whether it is a test call — what the typed-in route picks the owner's voice call from
- * (`./talkArbiter.ts` `liveVoiceCallOf`), so the owner's words never go into a test call.
+ * Every live plan call with whether it is a test call — what the typed-in route picks the owner's voice call from
+ * (`./talkArbiter.ts` `liveVoiceCallOf`), so the owner's words never go into a test call. A typed conversation with no
+ * plan call behind it is left out: the pick reads only voice calls, so leaving it out changes no pick.
  *
- * @returns each live call, its surface, when it was made and whether it is a test call, in the order they were held
+ * @returns each live plan call, its surface, when it was made and whether it is a test call, in the order they were held
  */
 export function liveCallsByInstance(): readonly {
   readonly call: PlanCall;
@@ -359,12 +471,13 @@ export function liveCallsByInstance(): readonly {
   readonly madeMs: number;
   readonly test: boolean;
 }[] {
-  return [...state().calls.values()].map(({ call, instance }) => ({
-    call,
-    madeMs: call.madeMs,
-    surface: call.surface,
-    test: instance === "e2e",
-  }));
+  return [...state().calls.values()].flatMap((held) => {
+    const call = planCallOf({ held });
+    if (call === undefined) {
+      return [];
+    }
+    return [{ call, madeMs: call.madeMs, surface: call.surface, test: held.instance === "e2e" }];
+  });
 }
 
 /**

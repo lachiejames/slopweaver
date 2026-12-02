@@ -1,24 +1,31 @@
 /**
- * Open the orb messenger's typed conversation: the console voice's typed twin, on the owner's ChatGPT plan and nothing else.
+ * Open the orb messenger's typed conversation: the console voice's typed twin, on whichever provider
+ * `slopweaver talk messenger` picks (`lib/talkTypedOpen.ts`).
  *
- * `slopweaver talk offer --typed` composes it exactly as it composes a call — the same delegated thread, tools,
- * writers, model and pack, plus the typed block on the thread's instructions — and `lib/talkPlanLaunch.ts` starts
- * that composition's `codex app-server` and opens the thread with no realtime session (`lib/talkTypedSession.ts`
- * says why). It is then a held call like any other: `/api/talk/call/[id]/{events,claim,answer,stop}` serve it
- * unchanged, and `/api/talk/call/[id]/say` sends what the owner types.
+ * - **The ChatGPT arm.** The verb carries the composition `talk offer --typed` prints — the same delegated thread,
+ *   tools, writers, model and pack a call gets, plus the typed block on the thread's instructions — and
+ *   `lib/talkPlanLaunch.ts` starts its `codex app-server` and opens the thread with no realtime session
+ *   (`lib/talkTypedSession.ts` says why). It is then a held call like any other: `/api/talk/call/[id]/{events,claim,
+ *   answer,stop}` serve it unchanged, and `/api/talk/call/[id]/say` sends what the owner types.
+ * - **The Claude arm.** The verb seated or reused a Claude card the desktop app hosts in plain view, and
+ *   `lib/claudeTypedLaunch.ts` holds it for this page: say sends into the card, events stream its answer, and the page's
+ *   Stop stops its running turn and lets the card go. The card's tools run in the card, so the page is offered none,
+ *   and the claim and answer routes refuse its id.
  *
  * The mint holds the console's rebuild swap like a call's does, and gives it back once the thread is open: a typed
  * conversation idles between messages for as long as the page is open, and a rebuild held that long is no rebuild.
  * One a rebuild ends is minted again on the owner's next send.
  *
  * The desktop test instance's page marks its body `instance: "e2e"`, as its offer does: its conversation is composed
- * with `--test-instance e2e`, so it reads none of the owner's state (`src/talk/mintContext.ts`), is held as a test call, and opens
- * beside nothing of the owner's (`lib/talkArbiter.ts`), so a test typed open never replaces the owner's conversation.
+ * by `talk offer --typed` with `--test-instance e2e`, never by `talk messenger`, so it seats no card, reads none of the
+ * owner's state (`src/talk/mintContext.ts`), is held as a test call, and opens beside nothing of the owner's
+ * (`lib/talkArbiter.ts`), so a test typed open never replaces the owner's conversation.
  */
 import { NextResponse } from "next/server";
 
 import { isBag } from "../../../../lib/bag";
 import { consoleHoldDir } from "../../../../lib/callLeaseFile";
+import { openClaudeTypedConversation } from "../../../../lib/claudeTypedLaunch";
 import { refuseUnlessConsolePress } from "../../../../lib/consolePress";
 import { heldWhileMinting } from "../../../../lib/mintHold";
 import { startPackKeeper } from "../../../../lib/packKeeper";
@@ -27,14 +34,9 @@ import { mintCarriesStandingData } from "../../../../lib/relayGate";
 import { spawnVerb } from "../../../../lib/spawnVerb";
 import { type ConversationInstance, instanceOfBody, typedWantedOf } from "../../../../lib/talkArbiter";
 import { makeRoomFor } from "../../../../lib/talkCallRegistry";
-import {
-  cutMarked,
-  OFFER_COMPOSE_TIMEOUT_MS,
-  REFUSAL_SHOWN_MAX_CHARS,
-  typedOfferArgvOf,
-} from "../../../../lib/talkOffer";
+import { cutMarked, OFFER_COMPOSE_TIMEOUT_MS, REFUSAL_SHOWN_MAX_CHARS } from "../../../../lib/talkOffer";
 import { openTypedSession } from "../../../../lib/talkPlanLaunch";
-import { planCompositionOf } from "../../../../lib/talkPlanProtocol";
+import { typedArmOf, typedOpenAskOf } from "../../../../lib/talkTypedOpen";
 
 /** Never prerendered: it starts a live thread against a provider. */
 export const dynamic = "force-dynamic";
@@ -60,11 +62,16 @@ export type TalkTypedResult =
       readonly writers: readonly string[];
       /** Whether the thread holds third-party data from its start, so every relay of it is heard-only, as a call's. */
       readonly packed: boolean;
+      /** Which model host answers: the ChatGPT plan's thread, or a Claude card in the desktop app. */
+      readonly modelHost: "chatgpt" | "claude";
     }
   | { readonly ok: false; readonly notOpened: string };
 
+/** What the page is told the Claude arm runs on: a card, whose model the card itself shows. */
+const CLAUDE_BACKEND = "Claude card";
+
 /**
- * Compose with the verb, start the app-server, open the thread.
+ * Ask the verb which arm opens, then open it: the ChatGPT plan's app-server and thread, or the Claude card.
  *
  * @param signal the press's request signal, so a page gone mid-open stops the child
  * @param instance the owner's page, or the desktop test instance's
@@ -77,25 +84,40 @@ async function typedLeg({
   instance: ConversationInstance;
   signal: AbortSignal;
 }): Promise<TalkTypedResult> {
-  const argv = typedOfferArgvOf({ instance });
+  const ask = typedOpenAskOf({ instance });
   const ran = await spawnVerb({
-    argv: [...argv],
+    argv: [...ask.argv],
     timeoutMs: OFFER_COMPOSE_TIMEOUT_MS,
-    title: `slopweaver ${argv.join(" ")}`,
+    title: `slopweaver ${ask.argv.join(" ")}`,
   });
-  if (!ran.ok) {
-    return notOpened({ why: `the conversation was never put to the ChatGPT plan: ${ran.notMeasured}` });
+  const arm = typedArmOf({ ran, via: ask.via });
+  if (arm.kind === "refused") {
+    return notOpened({ why: arm.reason });
   }
-  const read = planCompositionOf({ out: ran.out });
-  if ("refused" in read) {
-    return notOpened({ why: `the conversation was never put to the ChatGPT plan: ${read.refused}` });
-  }
-  const { composition } = read;
   // Again, now: a call may have started while the verb composed. Held by its instance in the same tick as this check.
   const busy = makeRoomFor({ wanted: typedWantedOf({ instance }), why: "a newer typed conversation replaced it" });
   if (busy !== undefined) {
     return notOpened({ why: busy });
   }
+  if (arm.kind === "claude") {
+    const { history, session } = arm.claude;
+    const held = openClaudeTypedConversation({ history, instance, session });
+    if ("notOpened" in held) {
+      return notOpened({ why: held.notOpened });
+    }
+    // The card's tools run in the card, and nothing of the plan's pack reaches it from here.
+    return {
+      backendModel: CLAUDE_BACKEND,
+      callId: held.callId,
+      ok: true,
+      packed: false,
+      modelHost: "claude",
+      threadId: session.sessionId,
+      tools: [],
+      writers: [],
+    };
+  }
+  const { composition } = arm;
   const { callId, outcome } = await openTypedSession({ composition, instance, signal });
   if (outcome.kind !== "open") {
     return notOpened({ why: `the conversation could not start: ${outcome.reason}` });
@@ -105,6 +127,7 @@ async function typedLeg({
     callId,
     ok: true,
     packed: mintCarriesStandingData({ continuity: composition.continuity, pack: composition.pack }),
+    modelHost: "chatgpt",
     threadId: outcome.threadId,
     tools: composition.tools,
     writers: composition.writers,

@@ -57,6 +57,7 @@ import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
+import { helpBeforeSeparator } from "../../verbHelp.js";
 import { sendConversationTurn } from "./conversation.js";
 import { cmuxUsage, parseCmuxArgs, stringFlag, VERB_ARG_OFFSET } from "./core.js";
 
@@ -180,7 +181,8 @@ async function sendThroughHarness({
  */
 export async function runCmuxSend(argv: readonly string[]): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
-  if (rest.includes("--help") || rest.includes("-h")) {
+  // The owner's words ride after `--` (the Messenger page), so a message that is exactly `--help` is sent, not answered.
+  if (helpBeforeSeparator({ args: rest })) {
     logger.out({ line: cmuxUsage({ verb: "send" }) });
     return EXIT_OK;
   }

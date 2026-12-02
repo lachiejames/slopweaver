@@ -166,3 +166,31 @@ describe("appLaunchSpecOf never puts the recorded plan choice on the app's wire"
     expect(Object.keys(built).includes("planChoice")).toBe(false);
   });
 });
+
+describe("appLaunchSpecOf carries a card's purpose only on a Claude card that names one", () => {
+  it("carries `messenger` onto the Messenger card's wire spec, and nothing else changes", () => {
+    const spec: HarnessLaunchSpec = { ...SPEC, purpose: "messenger" };
+    expect(unwrap(specOf({ gated: STORE_ROUTED, spec }))).toEqual({
+      claudeMdExcludes: [],
+      credential: { kind: "store", secureStorageDir: "/home/claude-plan-2" },
+      directory: "/work/tree-7",
+      ledgerKey: "a-doc",
+      model: "opus",
+      purpose: "messenger",
+      title: "a-doc",
+      vendor: "claude",
+    });
+  });
+
+  it("puts no purpose key on an ordinary Claude seat", () => {
+    const built = unwrap(specOf({ gated: STORE_ROUTED, spec: SPEC }));
+    expect(Object.keys(built).includes("purpose")).toBe(false);
+  });
+
+  it("never carries a purpose onto a Codex seat's spec", () => {
+    const spec: HarnessLaunchSpec = { ...CODEX_SPEC, purpose: "messenger" };
+    const built = unwrap(specOf({ spec }));
+    expect(built.vendor).toBe("codex");
+    expect(Object.keys(built).includes("purpose")).toBe(false);
+  });
+});
