@@ -21,10 +21,10 @@
  * exactly what someone diagnosing a re-review wants to read.
  */
 import { randomUUID } from "node:crypto";
-import { existsSync, linkSync, mkdirSync, readFileSync, renameSync, unlinkSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { isAbsentError } from "#lib/presentFile.js";
-import { readReviewVerdict } from "../../admit/reviewVerdictFile.js";
+import { isAbsentError, nonBlockingFileBytes } from "#lib/presentFile.js";
+import { parseReviewVerdictText, readReviewVerdictText } from "../../admit/reviewVerdictFile.js";
 import { writeFileAtomic } from "../../lib/writeAtomic.js";
 import { stateHomePaths } from "../../stateHome.js";
 import type { AskIdentity } from "../ask/identity.js";
@@ -146,11 +146,8 @@ function readReviewedAnswer({
 }): unknown {
   const paths = reviewPaths({ askIdentity, home });
   const path = reviewedAnswerPath({ digest, dir: paths.dir });
-  if (!existsSync(path)) {
-    return undefined;
-  }
   try {
-    return JSON.parse(readFileSync(path, "utf8"));
+    return JSON.parse(nonBlockingFileBytes({ path }).toString("utf8"));
   } catch {
     return undefined;
   }
@@ -453,7 +450,7 @@ export function readReviewRecordState({
 function readRecordStateAt({ path }: { path: string }): ReviewRecordState {
   let text: string;
   try {
-    text = readFileSync(path, "utf8");
+    text = nonBlockingFileBytes({ path }).toString("utf8");
   } catch (error) {
     if (isAbsentError({ error, path })) {
       return { kind: "absent", path };
@@ -494,9 +491,14 @@ export function readReviewRecord({
 }
 
 /**
- * Read the verdict file a review named, classified for `reviewPollTruth`. A file that is not there is
- * `absent`; one that is there but does not parse as a verdict is `invalid` with the parser's own reasons; one
- * that parses but was written by a PREVIOUS round's reviewer is `superseded`, never `present`.
+ * Read the verdict file a review named, classified for `reviewPollTruth`. Only a genuine `ENOENT` is `absent`
+ * (`isAbsentError`); a path that is there but cannot be read — a named pipe, socket or device, a directory, a
+ * permission error — is `invalid` with the read's reason, because reading it as absent would leave the poll
+ * calling a reviewer `working` forever. One that does not parse as a verdict is `invalid` with the parser's
+ * own reasons; one that parses but was written by a PREVIOUS round's reviewer is `superseded`, never `present`.
+ *
+ * ONE non-blocking open, and the parse judges exactly the bytes it read: a probe followed by a second read
+ * would block on a pipe at the first open, and could classify one file and parse another swapped in between.
  *
  * That last classification lives here, in the read, rather than at each use — so a caller cannot obtain a
  * foreign verdict by asking for the file and looking at one field. It is the read half of the same idea
@@ -506,12 +508,14 @@ export function readReviewRecord({
  * @returns how the file read
  */
 export function readVerdictFile({ record }: { record: ReviewRecord }): VerdictFileRead {
-  try {
-    readFileSync(record.verdictPath, "utf8");
-  } catch {
-    return { kind: "absent" };
+  const path = record.verdictPath;
+  const text = readReviewVerdictText({ path });
+  if (text.isErr()) {
+    return isAbsentError({ error: text.error.cause, path })
+      ? { kind: "absent" }
+      : { kind: "invalid", reason: `--verdict ${path}: ${text.error.message}` };
   }
-  const verdict = readReviewVerdict({ path: record.verdictPath });
+  const verdict = parseReviewVerdictText({ path, text: text.value });
   if (verdict.isErr()) {
     return { kind: "invalid", reason: verdict.error.join("; ") };
   }

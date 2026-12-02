@@ -10,8 +10,10 @@
  * fail loudly at the edge instead of arriving at the door as a partially-populated object that happens to
  * satisfy a field access.
  */
-import { readFileSync } from "node:fs";
+
 import { z } from "zod";
+import { nonBlockingFileBytes } from "#lib/presentFile.js";
+import type { IngestError } from "../lib/ingestError.js";
 import { err, ok, type Result } from "../lib/result.js";
 import { safeFs } from "../lib/safeBoundary.js";
 import { isSlackTs } from "../lib/slackTs.js";
@@ -175,6 +177,22 @@ function observationsOf({ data }: { data: ParsedVerdict }): NonNullable<ParsedVe
 }
 
 /**
+ * A verdict file's text, read through ONE non-blocking open, so a named pipe, socket or device at the path is
+ * refused at once instead of blocking the read forever on a writer that never comes.
+ *
+ * The typed boundary error is returned rather than a rendered line because a caller that classifies the read
+ * (`../live/turn/reviewStore.ts`'s `readVerdictFile`) needs the original `cause` to tell genuine absence from
+ * a path that is there and cannot be read.
+ *
+ * @internal
+ * @param path the verdict JSON file the reviewing session wrote
+ * @returns the file's text, or the boundary error that stopped the read
+ */
+export function readReviewVerdictText({ path }: { path: string }): Result<string, IngestError> {
+  return safeFs({ execute: () => nonBlockingFileBytes({ path }).toString("utf8"), operation: "read verdict", path });
+}
+
+/**
  * Read and validate a reviewer's verdict.
  *
  * Deliberately does NOT check the digest against any answer, nor that the two sessions differ. Those are the
@@ -185,13 +203,26 @@ function observationsOf({ data }: { data: ParsedVerdict }): NonNullable<ParsedVe
  * @returns the parsed verdict, or the reason it could not be read
  */
 export function readReviewVerdict({ path }: { path: string }): Result<ReviewVerdict> {
-  const text = safeFs({ execute: () => readFileSync(path, "utf8"), operation: "read verdict", path });
+  const text = readReviewVerdictText({ path });
   if (text.isErr()) {
     return err([`--verdict ${path}: ${text.error.message}`]);
   }
+  return parseReviewVerdictText({ path, text: text.value });
+}
+
+/**
+ * Validate a verdict's text, already read, into a {@link ReviewVerdict} — the pure half of
+ * {@link readReviewVerdict}, so a caller that read the bytes once can judge exactly those bytes.
+ *
+ * @internal
+ * @param path the file the text came from, named in every reason
+ * @param text the verdict JSON as read
+ * @returns the parsed verdict, or every reason it is not one
+ */
+export function parseReviewVerdictText({ path, text }: { path: string; text: string }): Result<ReviewVerdict> {
   let raw: unknown;
   try {
-    raw = JSON.parse(text.value);
+    raw = JSON.parse(text);
   } catch (cause) {
     return err([`--verdict ${path}: not valid JSON (${cause instanceof Error ? cause.message : "unparseable"})`]);
   }
