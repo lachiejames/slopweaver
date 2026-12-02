@@ -268,7 +268,8 @@ export type ConversationFollowItem =
 
 /**
  * Follow a Messenger conversation from a cursor until it closes: every event past `after`, in order, with each loss
- * the app's bounded window declared, read in long polls so nothing is asked of the app between events.
+ * the app's bounded window declared, read in long polls so nothing is asked of the app between events. A cursor
+ * already at the `closed` event is answered with that event again, which is what ends the follow.
  *
  * @param transport the request channel to the app
  * @param sessionId the card's app session id

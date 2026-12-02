@@ -23,7 +23,8 @@ is refused `CONVERSATION_UNSUPPORTED`.
 session is refused before the turn request is sent. That includes the supervisor's own session, a session whose claim
 did not verify, and a Claude Code or Codex session outside cmux and the app (`appConversation.ts`'s
 `conversationCallerRefusal`). A follow only reads, so it asks nothing of its caller. The check reads the environment,
-never an authentication: a process naming no session reads as the owner's terminal.
+never an authentication: a process naming no session reads as the owner's terminal. The check runs in the CLI only;
+the app's socket does not enforce it, so a process that writes the request to the socket itself is not refused.
 
 ## The protocol
 
@@ -37,7 +38,8 @@ that as an app to update rather than starting anything.
     tell a repeat from a conflict.
 - `conversation.events.read {sessionId, after, waitMs}` returns `conversation.events`. It answers at once when
   there are events past `after`. Otherwise it holds the read until the conversation moves or `waitMs` passes, at most
-  25 seconds. Each answer carries at most 128 events.
+  25 seconds. Each answer carries at most 128 events. A closed card answers at once, and a cursor already at its
+  `closed` event gets that event again, so a follow ends instead of asking forever.
 - `conversation.history.read {sessionId}` is a read from the start.
 - `conversation.turn.stop {sessionId, turnId}` interrupts the running turn. A turn still queued, or one the card
   never accepted, is refused `TURN_NOT_CURRENT`.

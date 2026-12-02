@@ -382,7 +382,9 @@ export function conversationOnClosed({
 /**
  * The events past a cursor, at most {@link CONVERSATION_BATCH_MAX_EVENTS}, and what was dropped past it. A cursor
  * past the newest event is from a log this app no longer holds — a resumed session's conversation starts again at
- * 1 — so the read starts over from the oldest event held.
+ * 1 — so the read starts over from the oldest event held. A cursor at a closed log's newest event is answered with
+ * that `closed` event once more: a closed read answers at once, so an empty one would send a follow straight back
+ * to ask again, forever, and the `closed` event is what ends it.
  *
  * @param after the last `seq` the caller has, 0 before any
  * @returns the read
@@ -396,6 +398,10 @@ export function readConversation({
 }): ConversationRead {
   const newest = conversation.nextSeq - 1;
   const from = after > newest ? 0 : after;
+  const closing = conversation.events.at(-1);
+  if (conversation.closed && from === newest && closing !== undefined) {
+    return { cut: null, events: [closing], nextAfter: closing.seq };
+  }
   const past = conversation.events.filter((event) => event.seq > from);
   const events = past.slice(0, CONVERSATION_BATCH_MAX_EVENTS);
   const oldest = conversation.events[0];

@@ -253,6 +253,24 @@ describe("readConversation", () => {
     expect(conversationHasNews({ after: closed.nextSeq - 1, conversation: closed })).toBe(true);
   });
 
+  it("answers a cursor at a closed log's newest event with its closed event, so the read that answers at once is never empty", () => {
+    const closed = conversationOnClosed({ atIso: AT, conversation: twoTurns, failure: undefined, reason: "stopped" });
+    expect(shape({ conversation: closed })).toEqual([
+      "1 turn-started t1 hello",
+      "2 turn-ended t1 end_turn",
+      "3 turn-started t2 hello",
+      "4 turn-ended t2 interrupted",
+      "5 closed stopped",
+    ]);
+    expect(readConversation({ after: 5, conversation: closed })).toEqual({
+      cut: null,
+      events: [{ atIso: AT, kind: "closed", reason: "stopped", seq: 5 }],
+      nextAfter: 5,
+    });
+    expect(readConversation({ after: 4, conversation: closed }).events.map((event) => event.seq)).toEqual([5]);
+    expect(readConversation({ after: 3, conversation: twoTurns })).toEqual({ cut: null, events: [], nextAfter: 3 });
+  });
+
   it("drops the oldest whole events past the event bound, and a read from before them says how many", () => {
     let conversation = started({ conversation: EMPTY_CONVERSATION, turnId: "t1" });
     for (let index = 0; index < CONVERSATION_LOG_MAX_EVENTS + 9; index += 1) {
