@@ -8,6 +8,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { readOutgoingRound } from "../../../../../cli/commands/turn/reviewOpenAdmission.js";
 import { inheritedRound } from "../../../../../cli/commands/turn/reviewPacket.js";
 
 const dirs: string[] = [];
@@ -24,8 +25,10 @@ describe("inheritedRound", () => {
     dirs.push(home);
     expect(
       inheritedRound({
-        askIdentity: { channel: "C1", messageTs: "1785000000.000100", threadTs: "1785000000.000100" },
-        home,
+        outgoing: readOutgoingRound({
+          askIdentity: { channel: "C1", messageTs: "1785000000.000100", threadTs: "1785000000.000100" },
+          home,
+        }),
       }),
     ).toStrictEqual({
       carriedReads: [],

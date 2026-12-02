@@ -26,11 +26,9 @@ worker presses the button; it does not write a word the reviewer reads, and the 
 "${CLAUDE_PLUGIN_ROOT}/bin/slopweaver" turn review --brief <brief path> --poll --wait
 ```
 
-**`--poll` OBSERVES; `--close` CONSUMES. They are two verbs on purpose.** As one, the cost was measured:
-the verdict path is fixed per ask, so a file a PREVIOUS round's reviewer left there made every
-poll classify the review finished and CLOSE the reviewer that was mid-verdict — twelve
-reviewer workspaces died that way in two hours, each matched to the poll that killed it within a second by
-cmux's own closed-item history, while the poll printed only that the digest did not match.
+**`--poll` OBSERVES; `--close` CONSUMES. They are two verbs on purpose.** As one, a file a PREVIOUS round's
+reviewer left at the fixed verdict path made every poll CLOSE the reviewer that was mid-verdict — twelve died
+that way in two hours, each matched to its poll within a second by cmux's own closed-item history.
 
 `--poll` closes nothing; `--wait` re-reads while the reviewer works (exit 4 on timeout). THIS reviewer's own
 verdict for these bytes prints `verdict: <outcome> <path>`, exit 0 — the path `turn answer --verdict` takes.
@@ -58,21 +56,22 @@ archive anything before a re-review — opening a review moves any verdict alrea
 shows up on `turn dispatch --sweep`'s own still-working line, so a forgotten `--close` is visible rather than
 silent.
 
+**Opening a round never puts a second reviewer beside a working one.** `--answer` refuses while the last
+round's reviewer is unreleased without its OWN verdict (`--poll --wait`, or `--close` once it stopped), and a
+`record.json` that will not read; a verdict, CHANGES included, opens the next round. One open per ask at a time.
+
 **And a forgotten `--close` strands nothing, because the ask's TERMINAL path releases the reviewer
 itself.** `turn answer` reaps it once the answer has posted, and `turn dispatch --sweep` reaps it on each of
-its three terminals (worker-failed, lease-expired, phantom) — code, not a step you have to remember. That is
-not a nicety: measured, six reviewer workspaces were left standing on ONE ask, a real share of a
-46-session pile-up, and the reason is structural rather than forgetfulness — `turn answer` closes the
-WORKER'S OWN session as its last act, so a worker that has not released its reviewer by then is gone and can
-never do it. `--close` stays the verb for releasing one mid-ask, where the liveness gate still matters.
+its three terminals (worker-failed, lease-expired, phantom). Measured, six reviewer workspaces were left on ONE
+ask of a 46-session pile-up, structurally: `turn answer` closes the WORKER'S OWN session last, so a worker that
+has not released its reviewer by then never can. `--close` stays the verb for releasing one mid-ask.
 
 **A pickup line that is not confirmed is not yours to hand-deliver, and it is not `turn review`'s to re-send
-either.** It waits for the host to render a prompt and sends ONCE. If nothing witnesses the line arriving it
-says so on stderr and carries on: measured, a prompt QUEUED in a child's input can raise no hook,
-name nothing in cmux's `latest_submitted_message` and show an idle prompt, so an unwitnessed send is far more
-often a landed one than a dropped one — and a second copy runs the whole packet again when the session's
-first turn ends. Poll for the verdict as normal. Only a send cmux itself REFUSED is a failure, and that one
-does refuse the verb; there, read the surface and close and re-open the review rather than typing it in.
+either.** It waits for a rendered prompt and sends ONCE; an unwitnessed send is said on stderr and carried on,
+since a prompt QUEUED in a child's input raises no hook, names nothing in `latest_submitted_message` and shows
+idle (measured), so it is far more often landed than dropped, and a second copy re-runs the whole packet. Poll
+as normal. Only a send cmux REFUSED fails the verb: read the surface, close the session, release its record
+with `turn review --close`, and re-open the review rather than typing it in.
 
 **The reviewer's model is pinned at boot** (`--model`, defaulting to the reviewer default in
 `src/live/turn/workerModel.ts` — the same tier as the default worker, never lower: the small context is what

@@ -5,7 +5,6 @@
  * reads and what the round inherits, while `./reviewOpen.js` decides when a reviewer is booted and in what
  * order the boot, the record and the pickup happen. Neither reading mode imports this file.
  */
-import type { AskIdentity } from "../../../live/ask/identity.js";
 import type { JudgementProfile } from "../../../live/turn/judgementProfile.js";
 import {
   REVIEW_RECORD_SCHEMA_VERSION,
@@ -15,15 +14,10 @@ import {
 } from "../../../live/turn/review.js";
 import type { ReviewPacketImage } from "../../../live/turn/reviewImages.js";
 import { type CarriedForward, carriedForwardOf } from "../../../live/turn/reviewRounds.js";
-import {
-  previousAnswerChanges,
-  readReviewRecord,
-  readVerdictFile,
-  reviewPaths,
-  writeReview,
-} from "../../../live/turn/reviewStore.js";
+import { previousAnswerChanges, reviewPaths, writeReview } from "../../../live/turn/reviewStore.js";
 import type { FreshVisibleSessionRef } from "../../../live/turn/tier.js";
 import type { AnswerFormAnswer } from "../../../outbound/assistant/answerForm.js";
+import type { OutgoingRound } from "./reviewOpenAdmission.js";
 import type { ReviewSubject } from "./reviewSubject.js";
 
 /*
@@ -48,18 +42,20 @@ function voicePrinciplesOf({ profile }: { profile: JudgementProfile | undefined 
  * what `readVerdictFile` classifies. A `superseded` file belongs to a round further back and is not evidence
  * about the round now ending.
  *
- * @param askIdentity which ask's outgoing round to read
- * @param home the state home the review lives under
+ * It reads nothing itself: it takes the one snapshot `./reviewOpenAdmission.ts` already judged, so the round it
+ * inherits is the round that was admitted. Only a READABLE outgoing record is ever passed here — an unreadable
+ * one refused before this — so absence is the one way to be round 1.
+ *
+ * @param outgoing the outgoing round, as `readOutgoingRound` read it
  * @returns the round number and claims the incoming round carries forward
  */
-export function inheritedRound({ askIdentity, home }: { askIdentity: AskIdentity; home: string }): CarriedForward {
-  const outgoing = readReviewRecord({ askIdentity, home });
-  if (outgoing === undefined) {
+export function inheritedRound({ outgoing }: { outgoing: OutgoingRound }): CarriedForward {
+  if (outgoing.kind !== "present") {
     return carriedForwardOf({ outgoing: undefined, previousVerdict: undefined });
   }
-  const read = readVerdictFile({ record: outgoing });
+  const read = outgoing.verdictRead;
   return carriedForwardOf({
-    outgoing,
+    outgoing: outgoing.record,
     previousVerdict: read.kind === "present" ? read.verdict : undefined,
   });
 }

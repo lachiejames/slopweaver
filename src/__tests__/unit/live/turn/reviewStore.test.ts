@@ -2,7 +2,7 @@
  * `reviewStore` — one directory per ask, three files, read back through the same strict parsers the verb
  * uses. Filesystem only for a genuine round-trip in a temp home.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -16,6 +16,7 @@ import {
   linkVerdictArchive,
   markReviewerReleased,
   readReviewRecord,
+  readReviewRecordState,
   readVerdictFile,
   restoreClaimedVerdict,
   reviewPaths,
@@ -128,6 +129,77 @@ describe("writeReview / readReviewRecord", () => {
     expect(existsSync(second.verdictPath)).toBe(false);
     expect(readVerdictFile({ record: second })).toStrictEqual({ kind: "absent" });
     expect(JSON.parse(readFileSync(archived!, "utf8")).reviewerSession).toBe(first.reviewerSession);
+  });
+});
+
+describe("readReviewRecordState", () => {
+  it("is ABSENT when no review directory exists, naming the path it looked at", () => {
+    const home = freshHome();
+    const path = reviewPaths({ askIdentity: ASK, home }).record;
+    expect(readReviewRecordState({ askIdentity: ASK, home })).toStrictEqual({ kind: "absent", path });
+  });
+
+  it("is PRESENT with the parsed record when it reads", () => {
+    const home = freshHome();
+    const record = recordIn({ home });
+    writeReview({ home, packet: "# packet", record });
+    expect(readReviewRecordState({ askIdentity: ASK, home })).toStrictEqual({
+      kind: "present",
+      path: reviewPaths({ askIdentity: ASK, home }).record,
+      record,
+    });
+  });
+
+  it("is UNREADABLE, never absent, for a truncated record — and the tolerant reader still folds it", () => {
+    const home = freshHome();
+    const record = recordIn({ home });
+    writeReview({ home, packet: "# packet", record });
+    const path = reviewPaths({ askIdentity: ASK, home }).record;
+    writeFileSync(path, JSON.stringify(record).slice(0, 40), "utf8");
+
+    expect(readReviewRecordState({ askIdentity: ASK, home })).toStrictEqual({
+      kind: "unreadable",
+      path,
+      reason: expect.stringContaining("not JSON: "),
+    });
+    expect(readReviewRecord({ askIdentity: ASK, home })).toBeUndefined();
+  });
+
+  it("is UNREADABLE for JSON the record schema refuses", () => {
+    const home = freshHome();
+    const record = recordIn({ home });
+    writeReview({ home, packet: "# packet", record });
+    const path = reviewPaths({ askIdentity: ASK, home }).record;
+    writeFileSync(path, JSON.stringify({ ...record, schemaVersion: 1 }), "utf8");
+
+    expect(readReviewRecordState({ askIdentity: ASK, home })).toStrictEqual({
+      kind: "unreadable",
+      path,
+      reason: expect.stringContaining("not a review record: "),
+    });
+    expect(readReviewRecord({ askIdentity: ASK, home })).toBeUndefined();
+  });
+
+  it("is UNREADABLE for a read error that is not absence (a directory where the record belongs)", () => {
+    const home = freshHome();
+    const path = reviewPaths({ askIdentity: ASK, home }).record;
+    mkdirSync(path, { recursive: true });
+
+    expect(readReviewRecordState({ askIdentity: ASK, home })).toStrictEqual({
+      kind: "unreadable",
+      path,
+      reason: expect.stringContaining("EISDIR"),
+    });
+    expect(readReviewRecord({ askIdentity: ASK, home })).toBeUndefined();
+  });
+
+  it("is UNREADABLE, never absent, when the record is a link whose target is gone", () => {
+    const home = freshHome();
+    const paths = reviewPaths({ askIdentity: ASK, home });
+    mkdirSync(paths.dir, { recursive: true });
+    symlinkSync(join(home, "gone.json"), paths.record);
+
+    expect(readReviewRecordState({ askIdentity: ASK, home }).kind).toBe("unreadable");
   });
 });
 

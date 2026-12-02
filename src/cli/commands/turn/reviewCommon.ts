@@ -13,7 +13,7 @@ import { err, ok, type Result } from "../../../lib/result.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import type { ReviewRecord } from "../../../live/turn/review.js";
 import { type ReviewPollTruth, reviewPollTruth } from "../../../live/turn/reviewPoll.js";
-import { readReviewRecord, readVerdictFile } from "../../../live/turn/reviewStore.js";
+import { readReviewRecordState, readVerdictFile } from "../../../live/turn/reviewStore.js";
 import { type TurnCommandError, TurnCommandErrors } from "./errors.js";
 import { readReviewerSurface } from "./reviewSurface.js";
 import { realVisibleSessionTruthCheck } from "./turnSessionHost.js";
@@ -50,7 +50,7 @@ export function refuse({ code, errors }: { code: number; errors: readonly string
  *
  * @param askIdentity which ask's review to read
  * @param home the state home the review lives under
- * @returns the record and its truth, or the reason there is nothing to read
+ * @returns the record and its truth, or why it cannot be read: no review opened, or a record that will not read
  */
 export async function readReviewTruth({
   askIdentity,
@@ -59,10 +59,15 @@ export async function readReviewTruth({
   askIdentity: AskIdentity;
   home: string;
 }): Promise<Result<{ readonly record: ReviewRecord; readonly truth: ReviewPollTruth }, TurnCommandError>> {
-  const record = readReviewRecord({ askIdentity, home });
-  if (record === undefined) {
+  const state = readReviewRecordState({ askIdentity, home });
+  if (state.kind === "absent") {
     return err(TurnCommandErrors.reviewNotOpen({ channel: askIdentity.channel, messageTs: askIdentity.messageTs }));
   }
+  // A record that is there but will not read is NOT "no review was opened": the reviewer it named may be live.
+  if (state.kind === "unreadable") {
+    return err(TurnCommandErrors.reviewRecordUnreadable({ path: state.path, reason: state.reason }));
+  }
+  const { record } = state;
   const verdictRead = readVerdictFile({ record });
   if (verdictRead.kind === "present") {
     const liveness = { kind: "unknown" as const, reason: "not consulted — this reviewer's own verdict spoke" };

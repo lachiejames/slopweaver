@@ -8,25 +8,9 @@
  * `TurnError` — is not re-authored here: it rides in `UPSTREAM_REFUSED` as the lines it came as.
  * A variant carrying `reasons` keeps one line per problem, and {@link turnCommandErrorLines} prints them.
  */
-import { ROUND_CLOCK_HEADING } from "../../../live/turn/reviewThroughput.js";
 import { type FreshVisibleSessionRef, sessionWhere } from "../../../live/turn/tier.js";
-
-/** The command that closes a reviewer by hand, on the harness its record names. */
-function reviewerCloseCommand({ session }: { session: Pick<FreshVisibleSessionRef, "handle" | "harness"> }): string {
-  const harnessFlag = session.harness === "app" ? " --harness app" : "";
-  return `slopweaver cmux close ${session.handle}${harnessFlag}`;
-}
-
-/** A failure whose whole content is its sentence. */
-interface Plain<C extends string> {
-  readonly code: C;
-  readonly message: string;
-}
-
-/** A failure that is a list of same-shaped problems, one line each. */
-interface Listed<C extends string> extends Plain<C> {
-  readonly reasons: readonly string[];
-}
+import { type Listed, listed, type Plain } from "./errorShapes.js";
+import { ReviewCommandErrors } from "./reviewErrors.js";
 
 /** A failure naming the `--dispatch` token it could not use. */
 interface DispatchError<C extends string> extends Plain<C> {
@@ -61,16 +45,14 @@ export type TurnCommandError =
   | (Plain<"REVIEW_TARGET_MISSING"> & { readonly usage: string })
   | Listed<"REVIEW_MODE_REFUSED">
   | Plain<"REVIEW_NOT_OPEN">
+  | (Plain<"REVIEW_RECORD_UNREADABLE"> & { readonly path: string; readonly reason: string })
+  | Listed<"REVIEWER_STILL_OPEN">
+  | Plain<"REVIEW_OPEN_LOCKED">
   | Plain<"ANSWER_PREFLIGHT_REFUSED">
   | Plain<"REVIEWER_BOOT_FAILED">
   | (Plain<"PACKET_WITHOUT_CLOCK"> & { readonly packetPath: string; readonly workspaceRef: string })
   | (Plain<"SUPERVISOR_UNAVAILABLE"> & { readonly verb: string })
   | (Plain<"REACHABILITY_UNCHECKED"> & { readonly origins: readonly string[] });
-
-/** One list-carrying variant, its message the lines joined the way the `string[]` it replaced was. */
-function listed<C extends string>({ code, reasons }: { code: C; reasons: readonly string[] }): Listed<C> {
-  return { code, message: reasons.join("; "), reasons };
-}
 
 /** A thrown value's own text, the way every reason in this directory has always reported one. */
 function causeText({ cause }: { cause: unknown }): string {
@@ -94,8 +76,12 @@ const LIVE_ANSWER_LEADS = {
   unreachable: "the fresh session's workspace could not be read",
 } as const;
 
-/** How to raise one — the factory the real code calls, so a test built the same way catches a drift. */
+/**
+ * How to raise one — the factory the real code calls, so a test built the same way catches a drift. The review
+ * verb's own failures live in `./reviewErrors.ts` and are spread in here, so every caller raises them by one name.
+ */
 export const TurnCommandErrors = {
+  ...ReviewCommandErrors,
   reachabilityUnchecked: ({ origins }: { origins: readonly string[] }): TurnCommandError => ({
     code: "REACHABILITY_UNCHECKED",
     message:
@@ -201,71 +187,6 @@ export const TurnCommandErrors = {
     message: "the fresh session has not confirmed a ready answer yet — its screen shows work still in progress",
     state: "working",
   }),
-  packetWithoutClock: ({
-    packetPath,
-    session,
-  }: {
-    packetPath: string;
-    session: Pick<FreshVisibleSessionRef, "handle" | "harness">;
-  }): TurnCommandError => ({
-    code: "PACKET_WITHOUT_CLOCK",
-    message:
-      `the packet at ${packetPath} carries no clock block (${ROUND_CLOCK_HEADING}) — the pickup was NOT sent; ` +
-      `close the reviewer with ${reviewerCloseCommand({ session })}, since live/turn/review.ts dropped roundClockLines`,
-    packetPath,
-    workspaceRef: session.handle,
-  }),
-  reviewerBootFailed: ({ cause }: { cause: string }): Plain<"REVIEWER_BOOT_FAILED"> => ({
-    code: "REVIEWER_BOOT_FAILED",
-    message: `the reviewer session could not be opened: ${cause}`,
-  }),
-  reviewerPickupUnsent: ({
-    cause,
-    session,
-  }: {
-    cause: string;
-    session: Pick<FreshVisibleSessionRef, "handle" | "harness">;
-  }): Listed<"PICKUP_UNSENT"> => {
-    const look =
-      session.harness === "app"
-        ? `look at app session ${session.handle} in the desktop app before doing anything else`
-        : `read the surface before doing anything else: slopweaver cmux read-screen --workspace ${session.handle}`;
-    const reasons = [
-      `the reviewer booted and its record is saved, but its pickup line was not delivered: ${cause}`,
-      look,
-      `if it is genuinely empty, close it with ${reviewerCloseCommand({ session })} and run turn review again —`,
-      `hand-delivering into a session that failed its own readiness check is not a remedy this verb asks for`,
-    ];
-    return listed({ code: "PICKUP_UNSENT", reasons });
-  },
-  reviewModeRefused: ({
-    pollWithClose,
-    upstream,
-    waitWithoutPoll,
-  }: {
-    pollWithClose: boolean;
-    upstream: readonly string[];
-    waitWithoutPoll: boolean;
-  }): Listed<"REVIEW_MODE_REFUSED"> => {
-    const reasons = [
-      ...upstream,
-      ...(pollWithClose ? ["--poll and --close are separate acts: reading a verdict never closes a session"] : []),
-      ...(waitWithoutPoll ? ["--wait only means something with --poll"] : []),
-    ];
-    return listed({ code: "REVIEW_MODE_REFUSED", reasons });
-  },
-  reviewNotOpen: ({ channel, messageTs }: { channel: string; messageTs: string }): Plain<"REVIEW_NOT_OPEN"> => ({
-    code: "REVIEW_NOT_OPEN",
-    message: `no review has been opened for ${channel}/${messageTs} — run turn review with --answer first`,
-  }),
-  reviewTargetMissing: ({ mode, usage }: { mode: "poll" | "open"; usage: string }): TurnCommandError => ({
-    code: "REVIEW_TARGET_MISSING",
-    message:
-      mode === "poll"
-        ? "--poll and --close need --dispatch <id> or --brief <file> to say which review"
-        : "pass --dispatch <id>, or both --brief <file> and --decision <file>",
-    usage,
-  }),
   slackCredentialMissing: ({ credential }: { credential: "bot" | "read" }): TurnCommandError => ({
     code: "SLACK_CREDENTIAL_MISSING",
     credential,
@@ -332,7 +253,8 @@ export function turnCommandErrorLines({ error }: { error: TurnCommandError }): r
     error.code === "UPSTREAM_REFUSED" ||
     error.code === "INPUTS_MISSING" ||
     error.code === "PICKUP_UNSENT" ||
-    error.code === "REVIEW_MODE_REFUSED"
+    error.code === "REVIEW_MODE_REFUSED" ||
+    error.code === "REVIEWER_STILL_OPEN"
   ) {
     return error.reasons;
   }

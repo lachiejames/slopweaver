@@ -5,6 +5,7 @@
  */
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import { activityWindowStart, nowLine, turnClockLead, type WorkerActivity } from "../../../live/turn/progressCard.js";
+import { reviewRoundInFlight } from "../../../live/turn/reviewRoundInFlight.js";
 import { readReviewRecord, readVerdictFile } from "../../../live/turn/reviewStore.js";
 import { reviewNowLine } from "../../../live/turn/reviewThroughput.js";
 import { latestWorkerActivity } from "../../../live/turn/workerLog.js";
@@ -71,7 +72,7 @@ export function tickNowLine({
     quietAfterMs: ORPHAN_SILENCE_MS,
   });
   const record = readReviewRecord({ askIdentity, home });
-  if (record !== undefined && record.releasedAt === undefined && readVerdictFile({ record }).kind !== "present") {
+  if (record !== undefined && reviewRoundInFlight({ record, verdictRead: readVerdictFile({ record }) })) {
     return reviewNowLine({ nowIso, record, turnClock });
   }
   return nowLine({ callsSoFar: activity.callsSoFar, latest: activity.latest, nowIso, turnClock });

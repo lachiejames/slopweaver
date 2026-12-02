@@ -2,7 +2,7 @@
  * The leaf both reading modes stand on: how a refusal is printed, and what `readReviewTruth` says when there
  * is no review on record at all.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { turnCommandErrorLines } from "../../../../../cli/commands/turn/errors.js";
 import { readReviewTruth, refuse } from "../../../../../cli/commands/turn/reviewCommon.js";
 import { unwrapErr } from "../../../../../lib/result.js";
+import { reviewPaths } from "../../../../../live/turn/reviewStore.js";
 
 const dirs: string[] = [];
 
@@ -46,5 +47,19 @@ describe("readReviewTruth", () => {
     expect(turnCommandErrorLines({ error: unwrapErr(read) })).toEqual([
       "no review has been opened for C1/1785000000.000100 — run turn review with --answer first",
     ]);
+  });
+
+  it("says a record that will not read is unreadable, never that no review was opened", async () => {
+    const askIdentity = { channel: "C1", messageTs: "1785000000.000100", threadTs: "1785000000.000100" };
+    const home = emptyHome();
+    const paths = reviewPaths({ askIdentity, home });
+    mkdirSync(paths.dir, { recursive: true });
+    writeFileSync(paths.record, '{"channel":', "utf8");
+
+    const read = await readReviewTruth({ askIdentity, home });
+
+    expect(read.isErr()).toBe(true);
+    expect(unwrapErr(read).code).toBe("REVIEW_RECORD_UNREADABLE");
+    expect(unwrapErr(read).message).toContain(`the review record at ${paths.record} is there but cannot be read`);
   });
 });

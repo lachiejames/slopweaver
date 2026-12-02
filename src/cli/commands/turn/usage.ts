@@ -213,6 +213,10 @@ export const TURN_REVIEW_USAGE =
   "  --dispatch  the `fresh-visible-session` dispatch whose answer this reviews — the worker's own form.\n" +
   "  --brief, --decision  the loop's own form, for an `inline` answer it composed itself.\n" +
   "  --answer    the answer JSON the reviewer binds its verdict to. Re-validated here before anything opens.\n" +
+  "              Never opens a second reviewer beside one still working: refuses while the last round's\n" +
+  "              reviewer is unreleased and has not written its OWN verdict (--poll --wait, or --close once\n" +
+  "              it stopped), and refuses a review record that is there but will not read rather than\n" +
+  "              reading it as no review. One open per ask at a time.\n" +
   "  --read-through  the newest human message ts in the thread the draft read (the ask's own ts when nothing\n" +
   "              followed it). Before ROUND 1 only, the thread is re-read live and the round refuses to open\n" +
   "              while a human message newer than this is unread; a failed read refuses too. Later rounds\n" +

@@ -23,7 +23,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, linkSync, mkdirSync, readFileSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-
+import { isAbsentError } from "#lib/presentFile.js";
 import { readReviewVerdict } from "../../admit/reviewVerdictFile.js";
 import { writeFileAtomic } from "../../lib/writeAtomic.js";
 import { stateHomePaths } from "../../stateHome.js";
@@ -189,7 +189,8 @@ export function archiveSupersededVerdict({ paths }: { paths: ReviewPaths }): str
   if (!existsSync(paths.verdict)) {
     return undefined;
   }
-  const outgoing = readRecordFile({ path: paths.record });
+  const state = readRecordStateAt({ path: paths.record });
+  const outgoing = state.kind === "present" ? state.record : undefined;
   return archiveVerdictFile({
     paths,
     reviewer: outgoing?.reviewer.sessionId ?? "unknown-reviewer",
@@ -416,8 +417,66 @@ export function markReviewerReleased({
 }
 
 /**
+ * One ask's review record as it reads, with ABSENT kept apart from UNREADABLE. Only the open verb and the
+ * poll/close truth need the difference: a record that is there but will not parse may still name a live
+ * reviewer, so reading it as "no review" would open a second one beside it.
+ */
+export type ReviewRecordState =
+  | { readonly kind: "absent"; readonly path: string }
+  | { readonly kind: "unreadable"; readonly path: string; readonly reason: string }
+  | { readonly kind: "present"; readonly path: string; readonly record: ReviewRecord };
+
+/**
+ * Read one ask's review record back, classified. Only a genuine `ENOENT` is absence — a missing record or a
+ * missing review directory, with no dangling link on the way (`isAbsentError`). Every other read error, a body
+ * that is not JSON (a truncated write) and a body the schema refuses are all `unreadable`, because none of them
+ * proves no reviewer was opened.
+ *
+ * Read straight, never after an `existsSync`: a check first would open a window between the two and fold an
+ * access error into absence.
+ *
+ * @param askIdentity the exact ask
+ * @param home the resolved state home
+ * @returns the record's state, naming the path it was read from
+ */
+export function readReviewRecordState({
+  askIdentity,
+  home,
+}: {
+  askIdentity: AskIdentity;
+  home: string;
+}): ReviewRecordState {
+  return readRecordStateAt({ path: reviewPaths({ askIdentity, home }).record });
+}
+
+/** {@link readReviewRecordState} for a record file named by path. */
+function readRecordStateAt({ path }: { path: string }): ReviewRecordState {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if (isAbsentError({ error, path })) {
+      return { kind: "absent", path };
+    }
+    return { kind: "unreadable", path, reason: error instanceof Error ? error.message : String(error) };
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (error) {
+    return { kind: "unreadable", path, reason: `not JSON: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  const parsed = parseReviewRecord({ value: raw });
+  if (parsed.isErr()) {
+    return { kind: "unreadable", path, reason: `not a review record: ${parsed.error.join("; ")}` };
+  }
+  return { kind: "present", path, record: parsed.value };
+}
+
+/**
  * Read one ask's review record back, validated. Absent, unreadable or malformed all collapse to `undefined` —
- * no record is the ordinary state for an ask nobody has asked to review.
+ * no record is the ordinary state for an ask nobody has asked to review, and every caller of this tolerant
+ * read is a display or a diagnostic. A caller that would ACT on "no review" reads {@link readReviewRecordState}.
  *
  * @param askIdentity the exact ask
  * @param home the resolved state home
@@ -430,19 +489,8 @@ export function readReviewRecord({
   askIdentity: AskIdentity;
   home: string;
 }): ReviewRecord | undefined {
-  return readRecordFile({ path: reviewPaths({ askIdentity, home }).record });
-}
-
-/** Read and validate one record file by path. Absent, unreadable or malformed all collapse to `undefined`. */
-function readRecordFile({ path }: { path: string }): ReviewRecord | undefined {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(readFileSync(path, "utf8"));
-  } catch {
-    return undefined;
-  }
-  const parsed = parseReviewRecord({ value: raw });
-  return parsed.isOk() ? parsed.value : undefined;
+  const state = readReviewRecordState({ askIdentity, home });
+  return state.kind === "present" ? state.record : undefined;
 }
 
 /**
