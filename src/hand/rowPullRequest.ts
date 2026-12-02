@@ -23,7 +23,7 @@
  * Only a `--check-in` is judged. A step the owner must TAKE — a sign-in that unblocks a row mid-work — has an open pull
  * request by design, and refusing it would refuse the very step that lets the row finish.
  *
- * Pure: the read is `../cli/commands/hand/rowPullRequestsRead.ts`.
+ * Pure: the read is `../handover/rowPullRequestsRead.ts`.
  */
 
 /** One pull request whose head is a branch of the row's. */

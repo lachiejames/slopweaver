@@ -20,12 +20,16 @@ export type ParkFailure =
   | { readonly kind: "cmux"; readonly error: CmuxError | SessionHarnessError; readonly journalled: boolean }
   | { readonly kind: "pinned"; readonly workspaceRef: string }
   | { readonly kind: "mid-turn"; readonly workspaceRef: string; readonly shows: string }
-  /** A foreign seat cmux would close only with force, whose re-read screen no longer proved it idle — journalled. */
+  /**
+   * A foreign seat cmux would close only with force, whose re-read screen no longer proved it idle — or one the
+   * open-pull-request tripwire held, which carries its own line — journalled.
+   */
   | {
       readonly kind: "held";
       readonly journalled: true;
       readonly workspaceRef: string;
-      readonly verdict: CloseHeldVerdict;
+      readonly verdict: CloseHeldVerdict | "open-pull-request";
+      readonly detail?: string;
     }
   /** The row carries the owner's standing-session ruling, in force — nothing journalled, nothing closed. */
   | { readonly kind: "standing-session"; readonly why: string }
@@ -66,6 +70,11 @@ export function parkFailureLines({
       }
       return [`handover park: nothing written — ${failure.error.message}`];
     case "held":
+      if (failure.detail !== undefined) {
+        return [
+          `handover park: ${slug} is journalled parked but ${failure.workspaceRef} was held open — ${failure.detail}`,
+        ];
+      }
       return [
         `handover park: ${slug} is journalled parked but ${failure.workspaceRef} was held open — cmux wants force for its running process, and its screen no longer proves Claude idle at a prompt (${failure.verdict}); close it with slopweaver cmux close once it is at rest`,
       ];

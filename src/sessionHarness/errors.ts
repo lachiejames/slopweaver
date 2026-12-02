@@ -79,15 +79,43 @@ export interface SessionLaunchFailedError {
   readonly prepareUnanswered?: true;
 }
 
+/**
+ * A message held before it reached the session, because its arrow is not one the fleet sends along — the second
+ * lifetime tripwire (`./messageArrows.ts`). Nothing was typed anywhere.
+ */
+export interface MessageArrowHeldError {
+  readonly code: "MESSAGE_ARROW_HELD";
+  readonly message: string;
+}
+
+/**
+ * A card Stop press held before it was made, because the session's run has its own pull request open and nothing wakes
+ * on its checks — the first lifetime tripwire (`./openPullRequestGuard.ts`). Nothing was pressed.
+ */
+export interface StopPressHeldError {
+  readonly code: "STOP_PRESS_HELD";
+  readonly message: string;
+}
+
 /** Every way a session-harness operation can fail. */
 export type SessionHarnessError =
   | SessionNotFoundError
   | SessionDeliveryUnsupportedError
   | SessionHarnessUnavailableError
-  | SessionHarnessOperationFailedError;
+  | SessionHarnessOperationFailedError
+  | MessageArrowHeldError
+  | StopPressHeldError;
 
 /** The factory every producer of a {@link SessionHarnessError} constructs through — tests included. */
 export const SessionHarnessErrors = {
+  messageArrowHeld: ({ detail }: { detail: string }): MessageArrowHeldError => ({
+    code: "MESSAGE_ARROW_HELD",
+    message: detail,
+  }),
+  stopPressHeld: ({ detail }: { detail: string }): StopPressHeldError => ({
+    code: "STOP_PRESS_HELD",
+    message: detail,
+  }),
   deliveryUnsupported: ({
     delivery,
     implementation,

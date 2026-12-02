@@ -73,6 +73,7 @@ describe("joinBatch", () => {
       0,
     ]);
     expect(joined.batch.seat).toEqual({
+      harness: null,
       lastProblem: null,
       registeredAtIso: null,
       seatedAtIso: null,
@@ -132,7 +133,13 @@ describe("reseatBatch", () => {
       batch: { ...opened, seat: { ...opened.seat, registeredAtIso: NOW, seatedAtIso: NOW } },
       slug: "fresh",
     });
-    expect(reseated.seat).toEqual({ lastProblem: null, registeredAtIso: null, seatedAtIso: null, slug: "fresh" });
+    expect(reseated.seat).toEqual({
+      harness: null,
+      lastProblem: null,
+      registeredAtIso: null,
+      seatedAtIso: null,
+      slug: "fresh",
+    });
     expect(reseated.covered).toEqual(opened.covered);
   });
 });
@@ -190,6 +197,24 @@ describe("parsing", () => {
     const batch = twoSyncBatch();
     const bad = { ...batch, covered: [{ ...batch.covered[0]!, source: "nowhere" }] };
     expect(unwrapErr(parsePropagationBatch({ value: bad }))[0]).toContain("covered.0.source");
+  });
+
+  it("reads a batch written before seats named a harness as cmux once an attempt began, and as none before", () => {
+    const { harness: _dropped, ...v1Seat } = twoSyncBatch().seat;
+    const v1 = { ...twoSyncBatch(), schemaVersion: 1, seat: v1Seat };
+    const attempted = { ...v1, seat: { ...v1Seat, registeredAtIso: NOW } };
+    expect([
+      unwrap(parsePropagationBatch({ value: v1 })).seat.harness,
+      unwrap(parsePropagationBatch({ value: attempted })).seat.harness,
+      unwrap(parsePropagationBatch({ value: attempted })).schemaVersion,
+    ]).toEqual([null, "cmux", 2]);
+  });
+
+  it("refuses a current batch whose seat names no harness field at all", () => {
+    const { harness: _dropped, ...noHarness } = twoSyncBatch().seat;
+    expect(unwrapErr(parsePropagationBatch({ value: { ...twoSyncBatch(), seat: noHarness } }))[0]).toContain(
+      "seat.harness",
+    );
   });
 
   it("refuses a record carrying a field it does not declare", () => {

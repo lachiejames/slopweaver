@@ -9,6 +9,7 @@ import { closeAbsentAppRow } from "../../../sessionHarness/absentAppClose.js";
 import { cmuxWorkspaceFromSession } from "../../../sessionHarness/cmuxSession.js";
 import type { SessionHarnessError } from "../../../sessionHarness/errors.js";
 import { type HarnessName, parseHarnessFlag, withNamedSessionHarness } from "../../../sessionHarness/harnessChoice.js";
+import { guardedSessionHarness } from "../../../sessionHarness/openPullRequestGuard.js";
 import type { HarnessCloseHold, SessionHarness } from "../../../sessionHarness/sessionHarness.js";
 import { foldSessions, parseSessionLog } from "../../../sessions/session.js";
 import { appendSessionEvent, readSessionLogText } from "../../../sessions/sessionStore.js";
@@ -27,7 +28,20 @@ type CloseAndReap =
       readonly sessionKey: string | undefined;
       readonly residue: ResidueReport;
     }
-  | { readonly kind: "held"; readonly ref: string; readonly reason: HarnessCloseHold };
+  | { readonly kind: "held"; readonly ref: string; readonly reason: HarnessCloseHold; readonly detail?: string };
+
+/**
+ * The line a held close prints: the open-pull-request tripwire's own line, or the screen proof cmux wanted.
+ *
+ * @param held the hold
+ * @returns the error line
+ */
+function closeHeldLine({ held }: { held: Extract<CloseAndReap, { kind: "held" }> }): string {
+  if (held.detail !== undefined) {
+    return `cmux close: held ${held.ref} — ${held.detail}; workspace left open`;
+  }
+  return `cmux close: held ${held.ref} — cmux wants force for its running process, and its screen does not prove Claude Code or Codex idle at a prompt (${held.reason}); workspace left open`;
+}
 
 /** A reap that had no seat to look at: what an app session's close reports. */
 const EMPTY_RESIDUE: ResidueReport = { refusal: null, seats: [] };
@@ -57,7 +71,8 @@ async function closeAndReap({
     return err(shut.error);
   }
   if (shut.value.kind === "held") {
-    return ok({ kind: "held", reason: shut.value.reason, ref: session.handle });
+    const { detail, reason } = shut.value;
+    return ok({ kind: "held", reason, ref: session.handle, ...(detail === undefined ? {} : { detail }) });
   }
   // The residue reap reads cmux's workspaces to tell a closed seat's leftovers from a live one's; an app session's
   // process group is ended by the app itself, so there is nothing of its own left to reap here.
@@ -86,17 +101,22 @@ async function closeAndReap({
 /**
  * `cmux close --via-card`: press the app session's own card Stop, as its owner would, and wait for the card's stop.
  * That stop closes through this verb (`desktop/src/sessionStopRequests.ts`'s `stopFromCard`), which records the
- * ledger's close, so this outer call records nothing itself and has no seat to reap.
+ * ledger's close, so this outer call records nothing itself and has no seat to reap. The press goes through the
+ * guarded harness: a card's Stop ends the session even when its close verb is held, so the open-pull-request hold is
+ * asked before the press, never after.
  *
  * @param harnessName the harness the caller named; only the app draws a card
+ * @param home the state home the guard's reads look in
  * @param workspaceRef the session's handle
  * @returns the process exit code
  */
 async function closeViaCard({
   harnessName,
+  home,
   workspaceRef,
 }: {
   harnessName: HarnessName;
+  home: string;
   workspaceRef: string;
 }): Promise<number> {
   if (harnessName !== "app") {
@@ -106,11 +126,12 @@ async function closeViaCard({
   }
   const pressed = await withNamedSessionHarness({
     body: async ({ harness }) => {
-      const resolved = await harness.resolve({ handle: workspaceRef });
+      const guarded = guardedSessionHarness({ harness, home });
+      const resolved = await guarded.resolve({ handle: workspaceRef });
       if (resolved.isErr()) {
         return err(resolved.error);
       }
-      return (await harness.pressStop({ target: resolved.value })).map(() => resolved.value.session.handle);
+      return (await guarded.pressStop({ target: resolved.value })).map(() => resolved.value.session.handle);
     },
     name: harnessName,
   });
@@ -192,19 +213,23 @@ export async function runCmuxClose(argv: readonly string[]): Promise<number> {
   }
   const home = stringFlag({ name: "home", parsed });
   if (parsed.values["via-card"] === true) {
-    return closeViaCard({ harnessName: harnessName.value, workspaceRef });
+    return closeViaCard({ harnessName: harnessName.value, home: resolveHome({ named: home }), workspaceRef });
   }
   const closed = await withNamedSessionHarness({
-    body: ({ harness }) => closeAndReap({ harness, harnessName: harnessName.value, home, workspaceRef }),
+    body: ({ harness }) =>
+      closeAndReap({
+        harness: guardedSessionHarness({ harness, home: resolveHome({ named: home }) }),
+        harnessName: harnessName.value,
+        home,
+        workspaceRef,
+      }),
     name: harnessName.value,
   });
   if (closed.isErr()) {
     return closeFailed({ error: closed.error, harnessName: harnessName.value, home, workspaceRef });
   }
   if (closed.value.kind === "held") {
-    logger.error({
-      msg: `cmux close: held ${closed.value.ref} — cmux wants force for its running process, and its screen does not prove Claude Code or Codex idle at a prompt (${closed.value.reason}); workspace left open`,
-    });
+    logger.error({ msg: closeHeldLine({ held: closed.value }) });
     return EXIT_ERROR;
   }
   const { ref, residue, sessionKey } = closed.value;

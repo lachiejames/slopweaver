@@ -170,6 +170,13 @@ export const RecipeCommandErrors = {
       message: "--done needs --batch <id>, the batch `automation propagate --status` printed",
       name: "--batch",
     }),
+  propagateHarnessInvalid: ({ got, why }: { got: string; why: string }): RecipeCommandInvalidFlagValueError =>
+    invalidFlagValue({ flag: "--harness", got, message: why }),
+  propagateHarnessWithoutSeat: (): RecipeCommandFlagConflictError =>
+    flagConflict({
+      flags: ["--harness", "--seat"],
+      message: "--harness names where --seat opens the pass's session, so it only means anything beside --seat",
+    }),
   propagateJsonWithoutStatus: (): RecipeCommandFlagConflictError =>
     flagConflict({ flags: ["--json", "--status"], message: "--json only means anything beside --status" }),
   propagateModeMissing: (): RecipeCommandArgumentMissingError =>

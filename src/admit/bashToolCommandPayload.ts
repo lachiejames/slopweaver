@@ -42,15 +42,19 @@ export async function readBashToolCommand({
  * Read and parse stdin as a PreToolUse payload, returning the `Bash` command and the calling Claude session's
  * own id — what a session-scoped guard (matching against a recorded pin) needs instead of `cwd`.
  *
+ * A subagent's payload also carries `agent_id` (`../context/profileDelivery.ts` carries the measurement), and its
+ * `session_id` is its parent's — so `agentId` is the one field that tells a subagent from the main thread it runs
+ * under, and is present only for a subagent.
+ *
  * @param readStdin reads the raw payload
- * @returns the command and session id, or `undefined` on anything malformed, non-`Bash`, or missing either
- *   field
+ * @returns the command, session id and any subagent id, or `undefined` on anything malformed, non-`Bash`, or missing
+ *   the command or session id
  */
 export async function readBashSessionCommand({
   readStdin,
 }: {
   readStdin: () => Promise<string>;
-}): Promise<{ command: string; sessionId: string } | undefined> {
+}): Promise<{ command: string; sessionId: string; agentId?: string } | undefined> {
   let payload: unknown;
   try {
     payload = JSON.parse(await readStdin());
@@ -64,6 +68,10 @@ export async function readBashSessionCommand({
   const sessionId = payload["session_id"];
   if (!isRecord(input) || typeof input["command"] !== "string" || typeof sessionId !== "string") {
     return undefined;
+  }
+  const agentId = payload["agent_id"];
+  if (typeof agentId === "string" && agentId !== "") {
+    return { agentId, command: input["command"], sessionId };
   }
   return { command: input["command"], sessionId };
 }

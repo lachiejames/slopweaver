@@ -5,6 +5,11 @@
 import type { SeatGoneEvent } from "../../../fleet/goneSeats.js";
 import { logger } from "../../../lib/logger.js";
 import {
+  type AppCloseDoneOutcome,
+  appCloseDoneSummary,
+  renderAppCloseDoneOutcome,
+} from "../../../sessions/appCloseDone.js";
+import {
   type CloseDoneOutcome,
   renderCloseDoneOutcome,
   renderCloseDoneSummary,
@@ -22,6 +27,8 @@ import { renderTrash } from "./closeDoneTrash.js";
  */
 export interface CloseDoneSwept {
   readonly outcomes: readonly CloseDoneOutcome[];
+  /** Every open row the desktop app hosts, judged on the app's lifecycle (`./closeDoneApp.ts`). */
+  readonly apps: readonly AppCloseDoneOutcome[];
   /** The `seat-gone` lines journalled, or on a dry run the ones that would be. */
   readonly goneSeats: readonly SeatGoneEvent[];
   readonly shells: readonly CloseDoneShellOutcome[];
@@ -39,7 +46,12 @@ export interface CloseDoneSwept {
  * @returns the one summary line
  */
 export function closeDoneSummary({ dryRun, swept }: { dryRun: boolean; swept: CloseDoneSwept }): string {
-  const summary = renderCloseDoneSummary({ dryRun, outcomes: swept.outcomes });
+  const cmuxSummary = renderCloseDoneSummary({ dryRun, outcomes: swept.outcomes });
+  const apps = appCloseDoneSummary({ dryRun, outcomes: swept.apps });
+  let summary = cmuxSummary;
+  if (apps !== undefined) {
+    summary = `${cmuxSummary}; ${apps}`;
+  }
   if (swept.shells.length === 0) {
     return summary;
   }
@@ -62,6 +74,12 @@ export function closeDoneSummary({ dryRun, swept }: { dryRun: boolean; swept: Cl
 export function printCloseDoneText({ dryRun, swept }: { dryRun: boolean; swept: CloseDoneSwept }): void {
   swept.outcomes.forEach((outcome) => {
     const line = renderCloseDoneOutcome({ dryRun, outcome });
+    if (line !== undefined) {
+      logger.out({ line });
+    }
+  });
+  swept.apps.forEach((outcome) => {
+    const line = renderAppCloseDoneOutcome({ dryRun, outcome });
     if (line !== undefined) {
       logger.out({ line });
     }

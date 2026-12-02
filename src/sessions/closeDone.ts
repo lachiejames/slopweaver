@@ -203,6 +203,15 @@ export type CloseDonePlanItem =
   | { readonly kind: "kept"; readonly row: SessionItem; readonly reason: KeepReason };
 
 /**
+ * Whether the desktop app hosts a row's session, by the harness its `spawned` event recorded.
+ *
+ * @returns true for a row the app harness opened
+ */
+export function isAppRow({ row }: { row: SessionItem }): boolean {
+  return row.harness === "app";
+}
+
+/**
  * Whether two directories name the same worktree — equal, or equal by basename across a symlinked root.
  *
  * @returns true when they do
@@ -446,7 +455,8 @@ function workerWorkspaceLookup({
  * Pure and total — the screen reads that decide a candidate's fate come after, in `./screenVerdict.ts`'s `judgeScreen`, so a
  * dry run can print this plan without reading a single surface.
  *
- * Every OPEN row is placed, as it always was. A CLOSED row is placed only when it is a dispatch child that
+ * Every OPEN row the app does not host is placed, as it always was; an app row is `./appCloseDone.ts`'s. A CLOSED
+ * row is placed only when it is a dispatch child that
  * still pairs to a live workspace — the ledger and cmux contradicting each other, which is the residue of
  * the ref-less closes `../live/turn/sessionLedger.ts` no longer writes. Every other closed row is left out
  * entirely rather than reported, since the ledger and cmux agree about it.
@@ -485,13 +495,16 @@ export function planCloseDone({
   const childrenFor = ({ sessionKey }: { readonly sessionKey: string }): readonly DispatchChild[] | undefined =>
     childrenByKey.get(sessionKey);
   const isDispatchRow = (row: SessionItem): boolean => row.slug === undefined && childrenByKey.has(row.sessionKey);
+  // An app row never pairs to a cmux workspace, not even by worktree: a cmux seat in the same checkout is not it.
   const considered = rows.filter(
-    (row) => row.workspaceRef !== undefined && (row.status === "open" || isDispatchRow(row)),
+    (row) => row.workspaceRef !== undefined && !isAppRow({ row }) && (row.status === "open" || isDispatchRow(row)),
   );
   const paired = pairRowsToWorkspaces({ rows: considered, workspaces });
   const workerWorkspace = workerWorkspaceLookup({ rows: considered, workspaces });
+  // An app row is not this plan's: no cmux workspace ever pairs to one, so it would read as drifted and close the row
+  // of a live app seat. `./appCloseDone.ts` judges it on the app's own lifecycle instead.
   return rows
-    .filter((row) => row.status === "open" || (isDispatchRow(row) && paired.has(row)))
+    .filter((row) => !isAppRow({ row }) && (row.status === "open" || (isDispatchRow(row) && paired.has(row))))
     .map((row): CloseDonePlanItem => {
       if (row.workspaceRef === undefined) {
         return { kind: "kept", reason: "no-workspace", row };

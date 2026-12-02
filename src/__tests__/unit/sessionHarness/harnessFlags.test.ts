@@ -7,6 +7,14 @@ import { describe, expect, it } from "vitest";
 import { unwrap, unwrapErr } from "#lib/result.js";
 import { parseDeliveryFlag } from "../../../sessionHarness/delivery.js";
 import { isAppHandle, parseHarnessFlag } from "../../../sessionHarness/harnessChoice.js";
+import { HARNESS_NAMES } from "../../../sessionHarness/harnessName.js";
+
+describe("HARNESS_NAMES", () => {
+  it("is exactly the names --harness accepts, cmux first", () => {
+    expect(HARNESS_NAMES).toEqual(["cmux", "app"]);
+    expect(HARNESS_NAMES.map((value) => unwrap(parseHarnessFlag({ value })))).toEqual(["cmux", "app"]);
+  });
+});
 
 describe("parseHarnessFlag", () => {
   it("is cmux when none is named, and the harness named otherwise", () => {

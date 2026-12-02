@@ -23,7 +23,7 @@ import { parseRecipeExplainArgs } from "../../../../cli/commands/automation/expl
 import { RECIPE_EXPLAIN_FLAG_NAMES } from "../../../../cli/commands/automation/explainUsage.js";
 import { parseRecipeFreshnessArgs } from "../../../../cli/commands/automation/freshness.js";
 import { RECIPE_FRESHNESS_FLAG_SPEC } from "../../../../cli/commands/automation/freshnessUsage.js";
-import { parseRecipePropagateArgs } from "../../../../cli/commands/automation/propagate.js";
+import { parseRecipePropagateArgs } from "../../../../cli/commands/automation/propagateArgs.js";
 import { parseRegisterResyncsArgs } from "../../../../cli/commands/automation/registerResyncs.js";
 import { parseRegisterStandingArgs } from "../../../../cli/commands/automation/registerStanding.js";
 import { parseRecipeRepairArgs } from "../../../../cli/commands/automation/repair.js";
@@ -188,6 +188,7 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
   "automation propagate": {
     "--batch": ["--done", "--batch", "b", "--through-revision", "2"],
     "--done": ["--done", "--batch", "b", "--through-revision", "2"],
+    "--harness": ["--seat", "--harness", "app"],
     "--home": ["--status", "--home", "/tmp"],
     "--json": ["--status", "--json"],
     "--seat": ["--seat"],
@@ -227,6 +228,7 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
   // Every probe carries both required flags: a seat with no bound and no model is refused by construction.
   "automation seat": {
     "--dry-run": ["--limit", "4", "--model", "sonnet", "--dry-run"],
+    "--harness": ["--limit", "4", "--model", "sonnet", "--harness", "app", "--dry-run"],
     "--home": ["--limit", "4", "--model", "sonnet", "--home", "/tmp"],
     "--limit": ["--limit", "4", "--model", "sonnet"],
     "--model": ["--limit", "4", "--model", "sonnet"],

@@ -116,4 +116,30 @@ describe("blocking", () => {
     const outcome = await run({ payload: bashPayload({ command: "slopweaver cmux send --workspace workspace:1 hi" }) });
     expect(outcome.code).toBe(0);
   });
+
+  it("blocks a subagent of the pinned supervisor typing into the chair's own box, keyed on its agent id", async () => {
+    const payload = JSON.stringify({
+      agent_id: "agent-7",
+      cwd: "/repo",
+      hook_event_name: "PreToolUse",
+      session_id: "sess-super",
+      tool_input: { command: "slopweaver cmux send --workspace workspace:936 hi" },
+      tool_name: "Bash",
+    });
+    const outcome = await run({ payload });
+    expect(outcome.code).toBe(2);
+    expect(outcome.errors.join("")).toContain("SendMessage");
+  });
+
+  it("reads a blank agent id as the main thread", async () => {
+    const payload = JSON.stringify({
+      agent_id: "",
+      cwd: "/repo",
+      hook_event_name: "PreToolUse",
+      session_id: "sess-super",
+      tool_input: { command: "slopweaver cmux send --workspace workspace:936 hi" },
+      tool_name: "Bash",
+    });
+    expect((await run({ payload })).code).toBe(0);
+  });
 });

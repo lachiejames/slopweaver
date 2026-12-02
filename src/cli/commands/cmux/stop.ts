@@ -26,9 +26,11 @@ import { supervisorSendRefusal } from "../../../cmux/supervisorWorkspace.js";
 import { describeSendDisposition } from "../../../cmux/turnBusy.js";
 import { logger } from "../../../lib/logger.js";
 import { parseHarnessFlag, withNamedSessionHarness } from "../../../sessionHarness/harnessChoice.js";
+import { guardedSessionHarness } from "../../../sessionHarness/openPullRequestGuard.js";
 import type { HarnessTarget, SessionHarness } from "../../../sessionHarness/sessionHarness.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
+import { resolveHome } from "../../optionParsers.js";
 import { cmuxUsage, parseCmuxVerb, stringFlag } from "./core.js";
 
 /** The seat a caller named, `--workspace` first, then the positional. */
@@ -107,8 +109,10 @@ export async function runCmuxStop(argv: readonly string[]): Promise<number> {
       if (why === undefined) {
         return interruptOnly({ harness, target });
       }
-      // Delivery `now` IS the interrupt-then-say-why sequence, delay and submit included.
-      const sent = await harness.message({ delivery: "now", target, text: why });
+      // Delivery `now` IS the interrupt-then-say-why sequence, delay and submit included. The reason is a message, so
+      // it travels only along the supervisor-to-session arrows (`sessionHarness/messageArrows.ts`).
+      const guarded = guardedSessionHarness({ harness, home: resolveHome({ named: undefined }) });
+      const sent = await guarded.message({ delivery: "now", target, text: why });
       if (sent.isErr()) {
         logger.error({ msg: `cmux stop: ${sent.error.message}` });
         return EXIT_ERROR;

@@ -6,11 +6,14 @@
  */
 
 import { err, ok, type Result } from "../../../lib/result.js";
+import { type HarnessName, parseHarnessFlag } from "../../../sessionHarness/harnessChoice.js";
 import { parseFlags } from "../../parseFlags.js";
 import { RECIPE_SEAT_FLAG_SPEC, RECIPE_SEAT_USAGE } from "./core.js";
 
 /** The resolved invocation. */
 export interface RecipeSeatOptions {
+  /** Where the seated session opens: a cmux workspace, or a card in the desktop app. Passed to `cmux spawn`. */
+  readonly harness: HarnessName;
   /** How many due rows this seat hands to one session. Required — see {@link RECIPE_SEAT_USAGE}. */
   readonly limit: number;
   /** The model the seated session runs on, named per `AGENTS.md` rule 5. */
@@ -51,6 +54,11 @@ export function parseRecipeSeatArgs({
   const rawModel = parsed.value.values["model"];
   const home = parsed.value.values["home"];
   const problems: string[] = [];
+  const rawHarness = parsed.value.values["harness"];
+  const harness = parseHarnessFlag({ value: typeof rawHarness === "string" ? rawHarness : undefined });
+  if (harness.isErr()) {
+    problems.push(harness.error);
+  }
   const model = typeof rawModel === "string" && rawModel.length > 0 ? rawModel : null;
   if (model === null) {
     problems.push("--model names the model the seated session runs on, and is required (AGENTS.md rule 5)");
@@ -65,7 +73,7 @@ export function parseRecipeSeatArgs({
   // `model === null` has already pushed a problem, so this returns the same list either way. It is spelled
   // as its own branch because a collected-problems list narrows nothing, and the alternative is an
   // assertion that would survive somebody deleting the check above.
-  if (model === null) {
+  if (model === null || harness.isErr()) {
     return err(problems);
   }
   if (problems.length > 0) {
@@ -74,6 +82,7 @@ export function parseRecipeSeatArgs({
   const recipe = parsed.value.values["recipe"];
   return ok({
     dryRun: parsed.value.values["dry-run"] === true,
+    harness: harness.value,
     home: typeof home === "string" ? home : defaultHome,
     limit,
     model,

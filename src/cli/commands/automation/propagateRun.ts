@@ -49,7 +49,13 @@ import { realWaitClock } from "../../../wait/loop.js";
 import { EXIT_OK } from "../../exitCodes.js";
 import { productionGithubLandingDeps } from "../github/landingDeps.js";
 import { runGithubLanding } from "../github/landingRun.js";
-import { type PassSeatEdges, passSessionOf, productionPassSeatEdges, seatIfNeeded } from "./propagateSeat.js";
+import {
+  type PassSeatEdges,
+  passHarnessOf,
+  passSessionOf,
+  productionPassSeatEdges,
+  seatIfNeeded,
+} from "./propagateSeat.js";
 
 /** The operation lock every batch read-modify-write holds. */
 const BATCH_LOCK_KEY = "corpus-propagation-batch";
@@ -357,6 +363,8 @@ async function joinAndMaybeSeat({
     }
     return lines;
   }
-  const seated = await seatIfNeeded({ batch: joined.batch, deps, dir, home, nowIso });
+  // A resync names no harness: a pass reseats where it was seated, and a new one opens on the default.
+  const harness = passHarnessOf({ batch: joined.batch, named: undefined });
+  const seated = await seatIfNeeded({ batch: joined.batch, deps, dir, harness, home, nowIso });
   return [...lines, ...seated.lines];
 }

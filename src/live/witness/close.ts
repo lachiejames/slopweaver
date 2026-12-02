@@ -82,7 +82,7 @@ export function witnessCloseTargetOf({ record }: { record: WitnessDispatchedEven
 export type WitnessCloseObservation =
   | { readonly kind: "resolve-failed"; readonly error: SessionHarnessError }
   | { readonly kind: "park-failed"; readonly error: SessionHarnessError; readonly own: boolean }
-  | { readonly kind: "held"; readonly handle: string; readonly reason: HarnessCloseHold }
+  | { readonly kind: "held"; readonly handle: string; readonly reason: HarnessCloseHold; readonly detail?: string }
   | { readonly kind: "foreign-row"; readonly handle: string; readonly ownerKey: string }
   | { readonly kind: "parked" };
 
@@ -122,6 +122,9 @@ export function witnessCloseDecision({ observation }: { observation: WitnessClos
       return { failure: undefined, reconcileLedger: false };
     }
     case "held": {
+      if (observation.detail !== undefined) {
+        return { failure: `${observation.handle} was held open: ${observation.detail}`, reconcileLedger: false };
+      }
       return {
         failure: `${observation.handle} was held open (${observation.reason}): its screen did not prove it idle at its prompt, so it was not forced`,
         reconcileLedger: false,
@@ -209,7 +212,8 @@ async function observeClose({
     return { error: parked.error, kind: "park-failed", own: mode === "force" };
   }
   if (parked.value.kind === "held") {
-    return { handle: parked.value.session.handle, kind: "held", reason: parked.value.reason };
+    const { detail, reason, session: heldSession } = parked.value;
+    return { handle: heldSession.handle, kind: "held", reason, ...(detail === undefined ? {} : { detail }) };
   }
   return { kind: "parked" };
 }

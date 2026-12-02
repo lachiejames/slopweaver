@@ -1,18 +1,20 @@
 /**
- * The read behind `hand post`'s check on a check-in's row: every pull request whose head is one of the row's branches,
- * from GitHub, through the door's GraphQL read. The verdict is `../../../hand/rowPullRequest.ts`'s.
+ * Every pull request whose head is one of a row's branches, from GitHub, through the door's GraphQL read. The verdict
+ * is the caller's: `../hand/rowPullRequest.ts`'s for `hand post`, `../sessions/parkSeat.ts`'s `ownPullRequestKeep` for
+ * `session close-done` and `handover park`, and `../sessionHarness/openPullRequestGuard.ts`'s for every close and park
+ * the session harness makes. It lives below `cli/` because that guard is product code, which never imports a verb.
  *
- * Asynchronous where `hand post` is not, so `./post.ts`'s command wrapper runs it BEFORE the verb and hands the
- * answer in through a synchronous seam — the verb, and every test driving it, stays synchronous.
+ * Asynchronous where `hand post` is not, so its command wrapper runs it BEFORE the verb and hands the answer in
+ * through a synchronous seam — the verb, and every test driving it, stays synchronous.
  */
-import { originRepositoryOf } from "../../../config.js";
-import { type RowPullRequest, type RowPullRequests, rowBranchCandidates } from "../../../hand/rowPullRequest.js";
-import { runStateOf } from "../../../handover/ledger.js";
-import { readRunJournal } from "../../../handover/runStore.js";
-import { lookupDocBySlug } from "../../../handover/store.js";
-import { isRecord } from "../../../lib/parsers.js";
-import type { GithubReadGraphql } from "../../../live/github/read.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import { originRepositoryOf } from "../config.js";
+import { type RowPullRequest, type RowPullRequests, rowBranchCandidates } from "../hand/rowPullRequest.js";
+import { isRecord } from "../lib/parsers.js";
+import type { GithubReadGraphql } from "../live/github/read.js";
+import { stateHomePaths } from "../stateHome.js";
+import { runStateOf } from "./ledger.js";
+import { readRunJournal } from "./runStore.js";
+import { lookupDocBySlug } from "./store.js";
 
 /** The page size {@link PULLS_ON_HEAD} asks for — GitHub's GraphQL maximum. */
 const PULLS_PER_HEAD = 100;

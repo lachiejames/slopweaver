@@ -1,5 +1,6 @@
 /**
- * `slopweaver handover wake` — reseat every parked seat whose wake is due, by a visible `cmux spawn`.
+ * `slopweaver handover wake` — reseat every parked seat whose wake is due, by a visible `cmux spawn` on the harness
+ * its row recorded (`--harness app` for an app seat).
  *
  * The other half of `handover park --wake-at|--wake-on-checks` (`../../../handover/parkWake.ts` carries the
  * owner's ruling). A seat waiting on a clock or on CI closes itself and journals what it waits on;
@@ -52,6 +53,9 @@ import { productionMachineCapacityDeps } from "../../../live/machine/read.js";
 import { recentBoots } from "../../../live/machine/recentBoots.js";
 import { spawnWindow } from "../../../live/machine/spawnBackoff.js";
 import { readSpawnBackoffState } from "../../../live/machine/spawnBackoffStore.js";
+import { foldSessions, parseSessionLog } from "../../../sessions/session.js";
+import { recordedHarnessForSlug } from "../../../sessions/sessionRow.js";
+import { readSessionLogText } from "../../../sessions/sessionStore.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_DEFERRED, EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
@@ -294,6 +298,37 @@ function finishChildArgv({
 }
 
 /**
+ * The `cmux spawn` a due park reseats with: a seat the app hosted comes back on the app, so a wake never moves a seat
+ * back onto cmux. Any other seat takes the spawn's own default harness, so naming no harness stays the spawn's call.
+ *
+ * @param home the state home the reseat runs under
+ * @param slug the parked run's slug
+ * @param harness where the run's newest ledger row records its seat (`../../../sessions/sessionRow.ts`)
+ * @returns the spawn's argv, after the launcher
+ */
+export function wakeReseatArgvFor({
+  home,
+  slug,
+  harness,
+}: {
+  home: string;
+  slug: string;
+  harness: "app" | "cmux";
+}): readonly string[] {
+  const spawn = ["cmux", "spawn", slug, "--model", "opus", "--home", home];
+  if (harness === "app") {
+    return [...spawn, "--harness", "app"];
+  }
+  return spawn;
+}
+
+/** {@link wakeReseatArgvFor} over the session ledger as it reads now. */
+function wakeReseatArgv({ home, slug }: { home: string; slug: string }): readonly string[] {
+  const items = foldSessions({ events: parseSessionLog({ text: readSessionLogText({ home }) }).events });
+  return wakeReseatArgvFor({ harness: recordedHarnessForSlug({ items, slug }), home, slug });
+}
+
+/**
  * The production effects: the wall clock, the GitHub read, and a bounded child of the installed launcher.
  *
  * @returns the deps `handover wake` runs on outside a test
@@ -305,8 +340,7 @@ export function productionWakeDeps(): HandoverWakeDeps {
     now: () => new Date(),
     readChecks: productionReadChecks,
     rerunAllowed: rerunAllowedBy({ env: process.env }),
-    reseat: ({ home, slug, timeoutMs }) =>
-      runBoundedChild({ argv: ["cmux", "spawn", slug, "--model", "opus", "--home", home], bin, timeoutMs }),
+    reseat: ({ home, slug, timeoutMs }) => runBoundedChild({ argv: wakeReseatArgv({ home, slug }), bin, timeoutMs }),
     finish: (args) =>
       runBoundedChildWithStderr({
         argv: finishChildArgv(args),

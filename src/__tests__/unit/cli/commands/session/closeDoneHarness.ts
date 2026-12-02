@@ -10,6 +10,7 @@ import { join } from "node:path";
 import type { ResidueDeps, ResidueReport } from "../../../../../cli/commands/cmux/worktreeResidue.js";
 import type { MonitorDeps } from "../../../../../cli/commands/monitor/deps.js";
 import type { CloseDoneDeps, closeDoneWithClient } from "../../../../../cli/commands/session/closeDone.js";
+import type { AppCloseDoneDeps } from "../../../../../cli/commands/session/closeDoneApp.js";
 import type { FleetSweepReads } from "../../../../../cli/commands/session/closeDoneFleet.js";
 import type { ParkSeatDeps } from "../../../../../cli/commands/session/closeDoneParkLook.js";
 import type { ReclaimReport } from "../../../../../cli/commands/session/closeDoneReclaim.js";
@@ -201,6 +202,7 @@ export function deps({
   processes = ok([]),
   laterProcesses,
   residue = fakeResidue().residue,
+  app = ABSENT_APP,
 }: {
   client: CmuxClient;
   fixture: { readonly home: string; readonly handoverDir: string; readonly fleet: FleetPort };
@@ -224,8 +226,11 @@ export function deps({
   /** What every read of the process table after the first answers, when it differs — a process reparented between. */
   laterProcesses?: WatchTable;
   residue?: ResidueDeps;
+  /** The app pass's effects: by default every session reads absent, and a case with no app row never asks. */
+  app?: AppCloseDoneDeps;
 }): CloseDoneDeps {
   return {
+    app,
     client: hostOverFake({ client }),
     dryRun,
     fleet: fixture.fleet,
@@ -242,6 +247,13 @@ export function deps({
     residue,
   };
 }
+
+/** An app that runs no session: every look reads absent, and a close is never reached. */
+const ABSENT_APP: AppCloseDoneDeps = {
+  close: async () => ok({ forced: false, kind: "closed" }),
+  look: async () => ok("absent"),
+  pause: async () => {},
+};
 
 /** The process start every fake seat's registry record and `ps` listing agree on — before {@link NOW}. */
 const PROC_START = "Thu Sep  3 08:00:00 2026";

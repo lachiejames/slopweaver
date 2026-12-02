@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import { wakeReseatArgvFor } from "../../../cli/commands/handover/wakeRun.js";
 import { foldSessions, type SessionEvent } from "../../../sessions/session.js";
-import { openAppSessionForSlug } from "../../../sessions/sessionRow.js";
+import {
+  newestAppSessionForSlug,
+  openAppSessionForSlug,
+  recordedHarnessForSlug,
+} from "../../../sessions/sessionRow.js";
 
 describe("openAppSessionForSlug", () => {
   const appRow = ({ n, slug, harness }: { n: number; slug: string; harness: string }): SessionEvent => ({
@@ -84,5 +89,69 @@ describe("openAppSessionForSlug", () => {
   it("names none when the slug holds no open app row", () => {
     const items = foldSessions({ events: [appRow({ harness: "cmux", n: 1, slug: "a-doc" })] });
     expect(openAppSessionForSlug({ items, slug: "a-doc" })).toBeUndefined();
+  });
+});
+
+describe("recordedHarnessForSlug", () => {
+  const row = ({ n, slug, harness }: { n: number; slug: string; harness: string | undefined }): SessionEvent => ({
+    branch: slug,
+    cwd: `/tmp/wt-${String(n)}`,
+    ...(harness === undefined ? {} : { harness }),
+    kind: "spawned",
+    sessionId: `id-${String(n)}`,
+    sessionKey: slug,
+    slug,
+    surfaceRef: `surface:${String(n)}`,
+    tsIso: `2026-11-10T0${String(n)}:00:00.000Z`,
+    workspaceRef: `ref:${String(n)}`,
+  });
+
+  it("reads the newest row for the slug, a parked (closed) app row included", () => {
+    const items = foldSessions({
+      events: [
+        row({ harness: "cmux", n: 1, slug: "a-doc" }),
+        row({ harness: "app", n: 2, slug: "a-doc" }),
+        row({ harness: "cmux", n: 3, slug: "b-doc" }),
+        { kind: "closed", sessionId: "id-2", sessionKey: "a-doc", tsIso: "2026-11-10T04:00:00.000Z" },
+      ],
+    });
+    expect(recordedHarnessForSlug({ items, slug: "a-doc" })).toBe("app");
+    expect(recordedHarnessForSlug({ items, slug: "b-doc" })).toBe("cmux");
+  });
+
+  it("reads cmux for a newest row on cmux, a row no harness wrote, or no row at all", () => {
+    const movedBack = foldSessions({
+      events: [row({ harness: "app", n: 1, slug: "a-doc" }), row({ harness: "cmux", n: 2, slug: "a-doc" })],
+    });
+    expect(recordedHarnessForSlug({ items: movedBack, slug: "a-doc" })).toBe("cmux");
+    const unrecorded = foldSessions({ events: [row({ harness: undefined, n: 1, slug: "a-doc" })] });
+    expect(recordedHarnessForSlug({ items: unrecorded, slug: "a-doc" })).toBe("cmux");
+    expect(recordedHarnessForSlug({ items: [], slug: "a-doc" })).toBe("cmux");
+  });
+
+  it("names the newest app row's session, a parked (closed) one included, and none behind a cmux row", () => {
+    const parked = foldSessions({
+      events: [
+        row({ harness: "app", n: 1, slug: "a-doc" }),
+        row({ harness: "app", n: 2, slug: "a-doc" }),
+        { kind: "closed", sessionId: "id-2", sessionKey: "a-doc", tsIso: "2026-11-10T04:00:00.000Z" },
+      ],
+    });
+    const movedBack = foldSessions({
+      events: [row({ harness: "app", n: 1, slug: "a-doc" }), row({ harness: "cmux", n: 2, slug: "a-doc" })],
+    });
+    expect([
+      newestAppSessionForSlug({ items: parked, slug: "a-doc" }),
+      newestAppSessionForSlug({ items: movedBack, slug: "a-doc" }),
+      newestAppSessionForSlug({ items: [], slug: "a-doc" }),
+    ]).toEqual(["id-2", undefined, undefined]);
+  });
+});
+
+describe("wakeReseatArgvFor", () => {
+  it("reseats an app seat on the app, and leaves any other seat to the spawn's default", () => {
+    const spawn = ["cmux", "spawn", "a-doc", "--model", "opus", "--home", "/h"];
+    expect(wakeReseatArgvFor({ harness: "app", home: "/h", slug: "a-doc" })).toEqual([...spawn, "--harness", "app"]);
+    expect(wakeReseatArgvFor({ harness: "cmux", home: "/h", slug: "a-doc" })).toEqual(spawn);
   });
 });
