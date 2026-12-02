@@ -31,8 +31,9 @@ session can ask before force-pushing it; `--cwd` names the checkout holding it.
 
 **Four limits, stated:**
 
-- It judges a write posting NO inline comments. A write carrying a self-review round binds different outgoing
-  comments, so it can still miss where this says the receipt carries.
+- It judges a write posting NO inline comments. Once a push posted the round a receipt reviewed, it still carries
+  that receipt when the round is on GitHub byte for byte ([history](description-review-history.md)); a write
+  carrying a NEW round binds different outgoing comments, so it can still miss where this says the receipt carries.
 - `origin/<base>` is read as it stands, with no fetch. Fetch first when it may be stale, or the change set is judged
   against an old merge base.
 - A push or an edit after its one read is not seen. Ask again after anything moves.

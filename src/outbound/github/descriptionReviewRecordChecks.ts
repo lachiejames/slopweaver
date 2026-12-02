@@ -9,8 +9,9 @@
  * binds the ledger to THIS packet: a review run over another packet's units, or over a shortened list, is refused
  * as about the wrong packet rather than recorded as a verdict over units it never named.
  *
- * The comments are copied into the receipt (schema 5) so a later write can tell a history-only change in them from
- * a live one without the packet (`./descriptionReviewHistoryCarry.ts`); they are re-hashed against the manifest's
+ * The comments are copied into the receipt (schema 5) so a later write can tell a history-only change in them, or
+ * the reviewed round posted, from a live one without the packet (`./descriptionReviewCommentCarry.ts`); they are
+ * re-hashed against the manifest's
  * digest first, so the receipt carries exactly what the reviewer read. For a schema-8 packet the patch's evidence is
  * read too (schema 7), so a carry survives a rebase that moved only the base under the same edit.
  */

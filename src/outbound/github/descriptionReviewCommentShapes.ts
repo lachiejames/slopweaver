@@ -1,7 +1,7 @@
 /**
  * The existing-comment shape read back off disk: from a packet's `evidence/pull-request-comments.json` when a review
  * is recorded, and from a schema-5 receipt's `reviewedExistingComments` when a write later decides whether that
- * receipt carries over a history-only change (`./descriptionReviewHistoryCarry.ts`). Pure.
+ * receipt carries over a change to the comments alone (`./descriptionReviewCommentCarry.ts`). Pure.
  *
  * Both reads hold the comments to the manifest's `existingCommentsSha256`, so a receipt can never carry comments its
  * reviewer did not read: the digest text is the same one the manifest was built from
@@ -31,13 +31,16 @@ function isExistingComment(value: unknown): value is ExistingPullRequestComment 
     return true;
   }
   const line = value["originalLine"];
+  // Absent on a comment copied before the read selected it; a stored copy never invents one.
+  const review = value["pullRequestReviewId"];
   return (
     value["kind"] === "review-comment" &&
     typeof value["path"] === "string" &&
     (line === null || typeof line === "number") &&
     typeof value["threadId"] === "string" &&
     typeof value["threadResolved"] === "boolean" &&
-    typeof value["supersededByThisWrite"] === "boolean"
+    typeof value["supersededByThisWrite"] === "boolean" &&
+    (!("pullRequestReviewId" in value) || review === null || typeof review === "string")
   );
 }
 
