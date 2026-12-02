@@ -124,7 +124,7 @@ const WEB_URL = /^https?:\/\//iu;
  * A word break: whitespace, or a zero-width separator `\s` does not match (U+200B to U+200D, U+2060, U+FEFF),
  * so two words joined only by one are still prose rather than one path-shaped token.
  */
-const WORD_BREAK = /[\s​-‍⁠﻿]/u;
+const WORD_BREAK = /[\s\u{200B}-\u{200D}\u{2060}\u{FEFF}]/u;
 
 /**
  * Whether a `--description` value is a FILE PATH rather than the body text the flag takes.
