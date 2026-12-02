@@ -27,6 +27,7 @@ import {
   runwayWords,
 } from "../../lib/fleetForecast";
 import { FLEET_SHOWN, foldAt } from "../../lib/fleetViews";
+import type { ReadingRecorder } from "../../lib/readingRecorder";
 import { CitationChip } from "../console/CitationChip";
 import { ReadingIndicator } from "../console/ReadingIndicator";
 import { StaleMark } from "../console/StaleMark";
@@ -188,7 +189,15 @@ function ExpectedLine({ row }: { row: ForecastRow }): ReactElement {
 }
 
 /** The rows the pace reaches, or why they cannot be named. */
-function Expected({ order, pace }: { order: ForecastOrder; pace: ForecastPace }): ReactElement | null {
+function Expected({
+  order,
+  pace,
+  recorder,
+}: {
+  order: ForecastOrder;
+  pace: ForecastPace;
+  recorder: ReadingRecorder;
+}): ReactElement | null {
   if (order.kind === "no-pace") {
     return null;
   }
@@ -199,7 +208,7 @@ function Expected({ order, pace }: { order: ForecastOrder; pace: ForecastPace })
     return <StaleMark facts={[{ subject: "which rows land overnight", why: order.why }]} block />;
   }
   if (order.kind === "not-recorded") {
-    return <NotRecordedNote subject="The board reconcile the overnight rows are read from" />;
+    return <NotRecordedNote recorder={recorder} subject="The board reconcile the overnight rows are read from" />;
   }
   if (order.expected.length === 0) {
     return <p className="sw-tile-note">the pace reaches no row in that time</p>;
@@ -252,16 +261,19 @@ function HeldLine({ row }: { row: HeldRow }): ReactElement {
  * @param boardState the board channel, which the pace and the held rows stand on
  * @param reconcileState the reconcile channel, for the seats and the open order
  * @param nowMs the instant the forecast is drawn at, read by the caller's clock
+ * @param recorder who records the reconcile on the page drawing the tile, which a not-recorded note names
  * @returns the tile
  */
 export function ForecastTile({
   boardState,
   reconcileState,
   nowMs,
+  recorder,
 }: {
   boardState: LiveState<Board>;
   reconcileState: LiveState<RecordedReading<Reconcile>>;
   nowMs: number;
+  recorder: ReadingRecorder;
 }): ReactElement {
   const reconcile = useMemo(() => forecastReconcileOf({ state: reconcileState }), [reconcileState]);
   const forecast = useMemo(() => {
@@ -284,7 +296,7 @@ export function ForecastTile({
           <>
             <Headline forecast={forecast} />
             <Figures forecast={forecast} />
-            <Expected order={forecast.order} pace={forecast.pace} />
+            <Expected order={forecast.order} pace={forecast.pace} recorder={recorder} />
             <FleetMore
               label="Waiting on you. These do not move overnight"
               rows={forecast.held}

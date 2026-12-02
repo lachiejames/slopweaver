@@ -10,6 +10,7 @@
 import { type ReactElement, useMemo } from "react";
 
 import { FLEET_SHOWN, type FleetBoardRead, type NextUpRow, nextUpOf, waitedWords } from "../../lib/fleetViews";
+import { openingRecorderOf } from "../../lib/readingRecorder";
 import { type SteerRow, type SteersView, steerStandingOf, steerStateWords } from "../../lib/steerStanding";
 import { CitationChip } from "../console/CitationChip";
 import { useNow } from "../console/QueueSections";
@@ -26,9 +27,10 @@ import { isReadingNotRecorded, type RecordedReading } from "./reading";
 import type { Reconcile } from "./readWorkstreams";
 import { readRecordedReconcile } from "./recordedReaders";
 import { TILES, Tile } from "./Tile";
+import { useFleetOpeningRefresh } from "./useFleetOpeningRefresh";
 import { type LiveState, useLive } from "./useLive";
 
-/** What both reconcile tiles name when the tick has never recorded one. */
+/** What both reconcile tiles name when nothing has recorded one yet. */
 const RECONCILE_SUBJECT = "The board reconcile";
 
 /**
@@ -275,13 +277,21 @@ function SteerList({ reconcile, board }: { reconcile: Reconcile; board: FleetBoa
  * long the ready work lasts and what is parked on the owner — then what the fleet works on next and in what order, then
  * where each steer of the owner's stands.
  *
+ * @param fixture the capture a `?fixture=` address names: the view still draws live, but takes no reading of its own
  * @returns the view
  */
-export function NextView(): ReactElement {
+export function NextView({ fixture }: { fixture: string | undefined }): ReactElement {
   const reconcile = useLive<RecordedReading<Reconcile>>({
     everyMs: RECONCILE_POLL_MS,
     read: readRecordedReconcile,
     slug: "reconcile-reading",
+  });
+  // Opening the view takes its own reconcile when the one shown is missing or ten minutes old; it joins it to no seats.
+  useFleetOpeningRefresh({
+    fixture,
+    readsSlug: "reconcile-reading",
+    state: reconcile,
+    syncSlug: "handover-reconcile",
   });
   const boardState = useLive<Board>({ read: readBoard, slug: "board" });
   const board = useMemo(() => boardReadOf({ state: boardState }), [boardState]);
@@ -290,15 +300,17 @@ export function NextView(): ReactElement {
   // Next up and the steers join the minute-polled reconcile to the board, which is read once, so each tile's stamp ages
   // the older of the two: a "just now" off the reconcile would vouch for rows and words the board shaped.
   const boardSource = [{ state: boardState, subject: "the board" }];
+  // A fixture page takes nothing, so its words name the tick as the only recorder.
+  const recorder = openingRecorderOf({ fixture });
   return (
     <>
       {boardState.phase === "ready" && <ReadMark state={boardState} subject="The board" row />}
       <div className={TILES}>
-        <ForecastTile boardState={boardState} reconcileState={reconcile} nowMs={nowMs} />
+        <ForecastTile boardState={boardState} reconcileState={reconcile} nowMs={nowMs} recorder={recorder} />
         <Tile title="Next up" state={reconcile} alsoFrom={boardSource}>
           {(reading) => {
             if (isReadingNotRecorded(reading)) {
-              return <NotRecordedNote subject={RECONCILE_SUBJECT} />;
+              return <NotRecordedNote recorder={recorder} subject={RECONCILE_SUBJECT} />;
             }
             return <NextList board={board} reconcile={reading.value} />;
           }}
@@ -306,7 +318,7 @@ export function NextView(): ReactElement {
         <Tile title="Your steers" state={reconcile} alsoFrom={boardSource}>
           {(reading) => {
             if (isReadingNotRecorded(reading)) {
-              return <NotRecordedNote subject={RECONCILE_SUBJECT} />;
+              return <NotRecordedNote recorder={recorder} subject={RECONCILE_SUBJECT} />;
             }
             return <SteerList board={board} reconcile={reading.value} />;
           }}

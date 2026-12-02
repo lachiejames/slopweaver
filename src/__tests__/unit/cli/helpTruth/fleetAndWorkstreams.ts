@@ -71,6 +71,7 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--json": ["--json"],
     "--now": ["--now", "2026-10-04T13:44:00Z"],
     "--publish": ["--publish"],
+    "--record-reading": ["--json", "--record-reading", "sync-now"],
   },
   "fleet configure": {
     "--capacity": ["--capacity", "15"],

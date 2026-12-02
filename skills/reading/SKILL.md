@@ -61,6 +61,10 @@ These producers record without being asked:
   same for the Fleet page, which runs each as `sync-now` once per opening when the reading it shows is ten minutes
   old or missing (`site/lib/fleetOpeningRefresh.ts`). A watch drain commits its fold and cursor before it records,
   so one that lost a race with the tick's exits 1 and records nothing.
+- **`fleet ceiling --json`, `listen status --json` and `handover reconcile --json`**, each with `--record-reading
+<by>`, record for the Fleet page the same way. Each prints first, then appends, and exits 0 once recorded
+  whatever its own verdict, 1 when the ledger refuses the append, and its plain verdict with no flag (`selfRecordedExit`,
+  `src/cli/selfRecordedExit.ts`). `machine capacity`, `handover wake` and `fleet why` stay the tick's alone.
 - **`supervisor tick-capture`** takes a `session watch` reading that exited 0 with nothing on stdout ONCE more
   (`retryWhenEmpty`), keeps only that second attempt, and calls it failed if it is empty again.
 - **`supervisor tick-capture`** records every completed, non-empty JSON reading it took, by `tick-<label>`,

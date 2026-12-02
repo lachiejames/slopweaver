@@ -48,9 +48,11 @@ import { listenerDisarmedEvent } from "../../../live/listen/supervise/streamEven
 import { parseThreadReplyChannels } from "../../../live/listen/threadReply.js";
 import { standingSessionLines } from "../../../live/standing/freshness.js";
 import { productionStandingInspectDeps } from "../../../live/standing/inspect.js";
+import { recordReading } from "../../../readings/store.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK } from "../../exitCodes.js";
 import { booleanFlagsOf, type FlagSpec, type ParsedFlags, parseFlags, stringFlagsOf } from "../../parseFlags.js";
+import { selfRecordedExit } from "../../selfRecordedExit.js";
 import { loopFreshness } from "../session/standingFreshness.js";
 import { planArm } from "./armPlan.js";
 import { printArmPlan } from "./armReport.js";
@@ -63,6 +65,7 @@ import {
   refuse,
   resolveTargets,
 } from "./listenShared.js";
+import { listenStatusJsonOutputOf, listenStatusModeOf, listenStatusVerdictExit } from "./listenStatusReading.js";
 import { LISTEN_ARM_USAGE, LISTEN_DISARM_USAGE, LISTEN_STATUS_USAGE, LISTEN_SUPERVISE_USAGE } from "./listenUsage.js";
 import { printOutcome, superviseTick } from "./superviseTick.js";
 
@@ -79,7 +82,7 @@ const ARM_SPEC: FlagSpec = {
   boolean: ["background", "dm-only", "json"],
   string: ["channels", "home", "queue", "thread-replies"],
 };
-const STATUS_SPEC: FlagSpec = { boolean: ["json"], string: ["home"] };
+const STATUS_SPEC: FlagSpec = { boolean: ["json"], string: ["home", "record-reading"] };
 const SUPERVISE_SPEC: FlagSpec = { boolean: ["json"], string: ["home", "queue"] };
 const DISARM_SPEC: FlagSpec = { boolean: [], string: ["home"] };
 
@@ -200,7 +203,8 @@ export const listenArmCommand = defineCommand({
  * `slopweaver listen status` — report the liveness verdict.
  *
  * Exits {@link EXIT_EXPECTED_EMPTY} when the listener is DOWN: a diagnostic that found a fault ran
- * correctly, and this verb is declared `diagnostic` for exactly that reason.
+ * correctly, and this verb is declared `diagnostic` for exactly that reason. Under `--json --record-reading <by>`
+ * the document prints first and is appended second, and a recorded run exits 0 (`../../selfRecordedExit.ts`).
  *
  * @param argv the full process argv
  * @returns the process exit code
@@ -210,6 +214,10 @@ export const listenStatusCommand = defineCommand({
     const parsed = parseListenStatusArgs({ rest: argv.slice(VERB_ARG_OFFSET) });
     if (parsed.isErr()) {
       return refuse({ errors: parsed.error, usage: LISTEN_STATUS_USAGE });
+    }
+    const mode = listenStatusModeOf({ values: parsed.value.values });
+    if (mode.isErr()) {
+      return refuse({ errors: mode.error, usage: LISTEN_STATUS_USAGE });
     }
     const { home } = resolveTargets({ homeFlag: parsed.value.values["home"], queueFlag: undefined });
     const nowMs = Date.now();
@@ -223,50 +231,55 @@ export const listenStatusCommand = defineCommand({
       pid: "pid" in liveness ? liveness.pid : undefined,
     });
     const allProblems = [...problems, ...fresh.problems];
-    printListenStatus({
-      asJson: parsed.value.values["json"] === true,
-      fresh,
-      home,
-      liveness,
-      nowMs,
-      problems: allProblems,
-    });
     // A STALE loop exits 3 exactly as a DOWN one does, and for the same reason: `listen status || <act>` is the
     // whole idiom, and a loop applying none of today's fixes is not a loop that should read as fine.
-    return isListenerDown({ liveness }) || fresh.freshness?.grade === "stale" ? EXIT_EXPECTED_EMPTY : EXIT_OK;
+    const verdictExit = listenStatusVerdictExit({
+      down: isListenerDown({ liveness }),
+      stale: fresh.freshness?.grade === "stale",
+    });
+    if (!mode.value.asJson) {
+      printListenStatusLines({ fresh, home, liveness, problems: allProblems });
+      return verdictExit;
+    }
+    const output = listenStatusJsonOutputOf({
+      document: listenStatusDocument({ fresh, home, liveness, nowMs, problems: allProblems }),
+      home,
+      nowMs,
+      recordReadingBy: mode.value.recordReadingBy,
+      recordedAtIso: new Date().toISOString(),
+    });
+    logger.out({ line: output.text });
+    return selfRecordedExit({
+      append: output.append,
+      onRefused: (error) => {
+        logger.error({ msg: `listen status: the reading was not recorded — ${error.message}` });
+      },
+      recordReading: (input) => recordReading({ ...input }),
+      verdictExit,
+    });
   },
 });
 
 /**
- * Print `listen status` in whichever shape the caller asked for — split out of the verb so the branchiness of
- * two renderings does not sit inside the one function that decides the exit code.
+ * Print `listen status`'s human rendering — split out of the verb so the branchiness of the rendering does not sit
+ * inside the one function that decides the exit code.
  *
- * @param asJson whether the caller passed `--json`
  * @param fresh the loop's measured tree freshness, and whatever could not be read
- * @param home the resolved state home, for the three record reads the JSON report needs
+ * @param home the resolved state home the arm record lives under
  * @param liveness the already-judged verdict
- * @param nowMs the instant the verdict was taken
  * @param problems every signal problem, from both the liveness read and the freshness measurement
  */
-function printListenStatus({
-  asJson,
+function printListenStatusLines({
   fresh,
   home,
   liveness,
-  nowMs,
   problems,
 }: {
-  asJson: boolean;
   fresh: ReturnType<typeof loopFreshness>;
   home: string;
   liveness: ListenerLiveness;
-  nowMs: number;
   problems: readonly string[];
 }): void {
-  if (asJson) {
-    printListenStatusJson({ fresh, home, liveness, nowMs, problems });
-    return;
-  }
   logger.out({ line: livenessLine({ liveness }) });
   for (const line of threadReplyLines({ home })) {
     logger.out({ line });
@@ -281,15 +294,16 @@ function printListenStatus({
 }
 
 /**
- * The `--json` rendering: the supervisor's whole report, assembled from the three records on disk.
+ * The `--json` document: the supervisor's whole report, assembled from the three records on disk.
  *
  * @param fresh the loop's measured tree freshness, and whatever could not be read
  * @param home the resolved state home, for the three record reads the report needs
  * @param liveness the already-judged verdict
  * @param nowMs the instant the verdict was taken
  * @param problems every signal problem, from both the liveness read and the freshness measurement
+ * @returns the document, printed and recorded as one serialisation
  */
-function printListenStatusJson({
+function listenStatusDocument({
   fresh,
   home,
   liveness,
@@ -301,7 +315,7 @@ function printListenStatusJson({
   liveness: ListenerLiveness;
   nowMs: number;
   problems: readonly string[];
-}): void {
+}): unknown {
   const arm = readListenerArm({ home });
   const heartbeat = readListenerHeartbeat({ home });
   const events = readListenerArmEvents({ home });
@@ -313,7 +327,7 @@ function printListenStatusJson({
     nowMs,
     why: livenessLine({ liveness }),
   });
-  logger.out({ line: JSON.stringify({ ...report, freshness: fresh.freshness, problems }) });
+  return { ...report, freshness: fresh.freshness, problems };
 }
 
 /**

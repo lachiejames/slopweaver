@@ -3,9 +3,9 @@
 import type { SeatCeiling } from "../../lib/fleetGlance";
 /**
  * The readings Fleet's Now view judges the fleet's state from beside the seats: the machine's hold and the plans'
- * ceilings, each host's burn, why the fleet is not running more, and the state's history. Each is the supervisor
- * tick's own recording off the readings ledger (the burn also the page's own opening refresh,
- * `useFleetOpeningRefresh.ts`), so the glance judges the instant the supervisor did.
+ * ceilings, each host's burn, why the fleet is not running more, and the state's history. Each is a recording off the
+ * readings ledger: the burn and the ceiling also the page's own opening refresh (`useFleetOpeningRefresh.ts`), the
+ * capacity and the why the supervisor tick's alone.
  */
 import type { FleetHistory } from "../../lib/fleetHistory";
 import type { FleetBurn } from "../../lib/planMeters";
@@ -21,7 +21,8 @@ import { type LiveState, useLive } from "./useLive";
  * The fast lane's poll interval, the same twenty seconds the console uses.
  *
  * Every reading on Now but one comes off the readings ledger, never the verb: `reading last` is a file read. The
- * documents it carries were taken by the supervisor tick, or — for the seats and the burn — by the page's own
+ * documents it carries were taken by the supervisor tick, or — for the seats, the board, the burn, the ceiling and the
+ * listener — by the page's own
  * opening refresh through the sync route (`useFleetOpeningRefresh.ts`), once per opening and never on this poll
  * (`liveVerbs.ts` says why a drain must not run on a page's timer). Twenty seconds is therefore a cadence for noticing
  * a NEW reading, not a cost the machine pays. The live machine and the `machine series` sample Now keeps asking for

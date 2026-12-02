@@ -20,6 +20,7 @@ import type {
   DoctrineLine,
   DoctrineTone,
 } from "../../lib/fleetDoctrineTypes";
+import { pairedOpeningRecorderOf, recorderClause } from "../../lib/readingRecorder";
 import { cn } from "../../lib/utils";
 import { useNow } from "../console/QueueSections";
 import { PlainWhy } from "../console/RawFold";
@@ -188,18 +189,27 @@ function useNowPast({ everyMs, deadlineMs }: { everyMs: number; deadlineMs: numb
 }
 
 /**
- * The reconcile channel as the doctrine reads it. One the supervisor tick never recorded proves no count, and says so
- * in words rather than as a failed read.
+ * The reconcile channel as the doctrine reads it. One nothing has recorded yet proves no count, and says so in words
+ * rather than as a failed read.
  *
  * @returns the input
  */
-function reconcileInputOf({ state }: { state: LiveState<RecordedReading<Reconcile>> }): DoctrineInput<Reconcile> {
+function reconcileInputOf({
+  state,
+  fixture,
+}: {
+  state: LiveState<RecordedReading<Reconcile>>;
+  fixture: string | undefined;
+}): DoctrineInput<Reconcile> {
   const input = doctrineInputOf({ pick: (value) => value, state, subject: "the board reconcile" });
   if (input.kind === "unread") {
     return input;
   }
   if (isReadingNotRecorded(input.value)) {
-    return { kind: "unread", why: "the board reconcile is not recorded yet, and the supervisor tick records it" };
+    return {
+      kind: "unread",
+      why: `the board reconcile is not recorded yet, and ${recorderClause({ recorder: pairedOpeningRecorderOf({ fixture }) })}`,
+    };
   }
   return { kind: "read", value: input.value.value };
 }
@@ -212,6 +222,7 @@ function reconcileInputOf({ state }: { state: LiveState<RecordedReading<Reconcil
  * @param reconcile the reconcile channel, already marked not measured when the seats are frozen to a fixture
  * @param board the board channel
  * @param frozen whether the seats are frozen to a fixture, which no board or landing capture is committed beside
+ * @param fixture the capture name the page's address carries, which takes no reading of its own
  * @returns the panel
  */
 export function FleetDoctrinePanel({
@@ -220,12 +231,14 @@ export function FleetDoctrinePanel({
   reconcile,
   board,
   frozen,
+  fixture,
 }: {
   glance: DoctrineGlance;
   seats: DoctrineInput<DoctrineSeats>;
   reconcile: LiveState<RecordedReading<Reconcile>>;
   board: LiveState<Board>;
   frozen: boolean;
+  fixture: string | undefined;
 }): ReactElement {
   const landingState = useLive<LandingReading>({
     everyMs: LANDING_POLL_MS,
@@ -254,7 +267,7 @@ export function FleetDoctrinePanel({
     // A recorded reading past the landing cadence is not counted, however cleanly it re-reads.
     landingInput = landingInCadenceOf({ nowMs, reading: landingReading });
   }
-  const reconcileInput = reconcileInputOf({ state: reconcile });
+  const reconcileInput = reconcileInputOf({ fixture, state: reconcile });
   const doctrine = fleetDoctrineOf({
     board: boardInput,
     glance,

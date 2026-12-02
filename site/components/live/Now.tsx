@@ -13,6 +13,7 @@ import { provenNowOf } from "../../lib/pageEmpty";
 import { parkedWaitsOf } from "../../lib/parkedWaits";
 import { fleetUsageOf } from "../../lib/planMeters";
 import { raiseHeldOf } from "../../lib/planUsageLimit";
+import { supervisorProvenanceOf, wakeProvenanceOf } from "../../lib/readingRecorder";
 import { quotesBySlug } from "../../lib/steerStanding";
 import { unreadReadingsOf } from "../../lib/unreadReadings";
 import { workingSessionsOf } from "../../lib/workingSessions";
@@ -37,7 +38,7 @@ import type { WakeCiReading } from "./readWakeReading";
 import type { Reconcile } from "./readWorkstreams";
 import { readRecordedReconcile, readRecordedWake, usageReadOf } from "./recordedReaders";
 import { TILE_LIST, TILES, Tile } from "./Tile";
-import { useFleetOpeningRefresh } from "./useFleetOpeningRefresh";
+import { useFleetOpeningRefresh, useNowPairOpeningRefresh } from "./useFleetOpeningRefresh";
 import { FAST_POLL_MS, useFleetTickReadings } from "./useFleetTickReadings";
 import { type LiveState, readyValueOf, useLive } from "./useLive";
 import { WorkingSessions } from "./WorkingSessions";
@@ -110,7 +111,7 @@ function SeatsTile({
       kind: "ready",
       readAtIso: boardState.observedAtIso,
       value: parkedWaitsOf({ nowMs, rows: boardState.value.rows, wakeCi: wakeReading?.value }),
-      wakeReadAtIso: wakeReading?.value.observedAtIso,
+      wake: wakeProvenanceOf({ reading: wakeReading }),
     };
   }
   const quotes = useMemo((): Words | undefined => {
@@ -124,8 +125,12 @@ function SeatsTile({
   // The plan register the shell already polls for its Settings dot: joined, never read again from this page, so naming
   // the registered plans starts no read and no probe (`../console/shellPlans.tsx`).
   const register = fleetPlanRegisterReadOf({ fixture, state: useShellPlans({ who: "the Fleet page's plan usage" }) });
-  // Opening the page takes its own seat and burn readings when the ones shown are missing or ten minutes old.
-  useFleetOpeningRefresh({ burn: burnState, seats: state });
+  // Opening the page takes its own readings when the ones shown are missing or ten minutes old: the seats and the
+  // board as one pair, since the seats join only a board the same taker recorded after them; the burn and the ceiling
+  // one at a time.
+  useNowPairOpeningRefresh({ board: reconcile, fixture, seats: state });
+  useFleetOpeningRefresh({ fixture, readsSlug: "burn-reading", state: burnState, syncSlug: "fleet-burn" });
+  useFleetOpeningRefresh({ fixture, readsSlug: "ceiling-reading", state: ceilingState, syncSlug: "fleet-ceiling" });
   // A reading the tick never recorded joins the glance as absent, which judges it not measured in words — the same as
   // before the first tick — while only a failed read draws a mark.
   const capacity = recordedValueOf({ state: capacityState });
@@ -242,6 +247,10 @@ function SeatsTile({
                   pressedFrom,
                   readAtIso: capacity?.observedAtIso,
                 }}
+                judgedFrom={{
+                  capacity: supervisorProvenanceOf({ fixture, reading: capacity }),
+                  why: supervisorProvenanceOf({ fixture, reading: whyReading }),
+                }}
                 state={fleetState}
                 usage={fleetUsageOf({
                   burn: usageReadOf({ pick: (burnReading) => burnReading.value, state: burnState }),
@@ -255,7 +264,9 @@ function SeatsTile({
                 usageReadAtIso={capacity?.observedAtIso}
                 why={why}
               />
-              {sessions.joinGap !== undefined && <BoardGap board={reconcile} reason={sessions.joinGap} />}
+              {sessions.joinGap !== undefined && (
+                <BoardGap board={reconcile} fixture={fixture} reason={sessions.joinGap} />
+              )}
               <WorkingSessions
                 onClose={() => {
                   setOpenedId(undefined);
@@ -271,6 +282,7 @@ function SeatsTile({
               {/* Under the sessions, one closed line: how many doctrine lines are red or amber, the five inside it. */}
               <FleetDoctrinePanel
                 board={boardState}
+                fixture={fixture}
                 frozen={seatsFrozen}
                 glance={doctrineGlanceOf({ capacity: capacityState, ceiling: ceilingState, glance })}
                 reconcile={reconcile}

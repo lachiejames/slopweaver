@@ -4,6 +4,7 @@
 import { type ReactElement } from "react";
 
 import { boardGapLine, type NowJoinGap } from "../../lib/nowSeats";
+import { notRecordedSentence, pairedOpeningRecorderOf } from "../../lib/readingRecorder";
 import { ReadingIndicator } from "../console/ReadingIndicator";
 import { StaleMark } from "../console/StaleMark";
 import { holdsNotRecorded, type RecordedReading } from "./reading";
@@ -16,21 +17,24 @@ import { type LiveState } from "./useLive";
  * never recorded one, and the refusal's reason in words only when a reading is held and still refused the join.
  *
  * @param board the reconcile reading's channel, as it stands
+ * @param fixture the capture name the page's address carries, which takes no reading of its own
  * @param reason the join's own refusal
  * @returns the line
  */
 export function BoardGap({
   board,
+  fixture,
   reason,
 }: {
   board: LiveState<RecordedReading<Reconcile>>;
+  fixture: string | undefined;
   reason: NowJoinGap;
 }): ReactElement {
   if (holdsNotRecorded({ state: board })) {
     return (
       <p className="text-[0.8rem] text-muted-foreground">
-        The board reconcile is not recorded yet. The supervisor tick records it, and until then seats read working or
-        stopped only.
+        {notRecordedSentence({ recorder: pairedOpeningRecorderOf({ fixture }), subject: "The board reconcile" })} Until
+        then seats read working or stopped only.
       </p>
     );
   }

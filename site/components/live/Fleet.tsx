@@ -59,7 +59,7 @@ function ViewOf({ view, params }: { view: FleetView; params: URLSearchParams }):
     return <PastView />;
   }
   if (view === "next") {
-    return <NextView />;
+    return <NextView fixture={paramOf({ name: "fixture", params })} />;
   }
   return <NowView fixture={paramOf({ name: "fixture", params })} seat={paramOf({ name: "seat", params })} />;
 }

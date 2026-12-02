@@ -125,7 +125,9 @@ export const listenManifest: Readonly<Record<string, VerbManifestEntry>> = {
       diagnostic: true,
       doorRouted: false,
       dryParseSafe: true,
-      effect: "none",
+      // Reads the listener's records and the loop's checkout; `--record-reading` appends the printed document to
+      // the local readings ledger, which is the only write.
+      effect: "local-state",
       example: "slopweaver listen status --json",
       parseRejectIsIoFree: true,
       summary:

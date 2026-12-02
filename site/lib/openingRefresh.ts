@@ -28,10 +28,16 @@ export interface OpeningReadingIdentity {
   readonly observedAtIso: string;
 }
 
+/**
+ * Where one opening's decision stands, as a page reads it to order a second reading after a first: still deciding,
+ * the reading kept, a frozen fixture that takes nothing, or a run that recorded a reading or did not.
+ */
+export type OpeningRefreshOutcome = "deciding" | "kept" | "frozen" | "taken" | "not-taken";
+
 /** What opening a page does about the reading it shows. */
 export type OpeningRefreshPlan =
   | { readonly kind: "wait" }
-  | { readonly kind: "skip"; readonly why: "settled" | "fixture" | "fresh" | "already-asked" }
+  | { readonly kind: "skip"; readonly why: "settled" | "fixture" | "fresh" | "already-asked" | "pair-lead-decided" }
   | { readonly kind: "ask"; readonly forReading: string };
 
 /**

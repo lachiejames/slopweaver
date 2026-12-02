@@ -25,7 +25,7 @@ steers, in that order.
 Next up is in the board's order, highest first; Past's settled rows are by when their run last moved, newest first.
 
 One tile, **Agents**, and one line of machine health under it. Anything needing the owner stays on the queue; this
-page holds no control that answers it. The tile joins two readings the supervisor tick records under one `by` —
+page holds no control that answers it. The tile joins two readings recorded under one `by`, the tick's or the page's —
 `session watch --json-report` (every open seat and its `signal`) and `handover reconcile --json` (which
 row each seat is placed on, and that row's `standing`) — in the pure `site/lib/nowSeats.ts`, which the state band
 judges by. No seat is "asked you", because a parked session leaves the owner's fleet immediately: `session close-done` closes a parked seat with its checkpoint on the
@@ -70,16 +70,25 @@ its stored cursor and advances it (the `session-watch` row of `cmux_event_state`
 since the last drain, and a page polling it on a timer would draw an empty list most of the time. So the rows come from
 the readings ledger: `supervisor tick-capture` records every gauge as a reading while a tick runs —
 `machine capacity`'s exit-1 document included, so the page never reasons about a diagnostic exit — and opening the
-page records its own `session watch` and `fleet burn` readings through the sync route once per opening, when the one
-shown is missing or ten minutes old (`site/components/live/useFleetOpeningRefresh.ts`). A drain commits its fold and
-cursor under one compare-and-set before it records, so one racing the tick's loses and records nothing. `machine
-capacity` is never taken from the page, since its plan-ceiling read spends a token. The cards' heading reads
+page records its own `session watch`, `fleet burn`, `fleet ceiling`, `listen status` and `handover reconcile`
+readings through the sync route once per opening, when the one shown is missing or ten minutes old
+(`site/components/live/useFleetOpeningRefresh.ts`, `site/lib/syncVerbs.ts`). Each runs under `--record-reading
+sync-now`, which exits 0 once recorded whatever the verb's own verdict, so a diagnostic exit is never a failed take.
+The seats and the board are one pair: the join wants one taker, the board after the seats, so the seats are retaken
+when either is old or the two are different takers', and the board follows once they were (`site/lib/fleetOpeningRefresh.ts`).
+A reading frozen to a fixture is no taker at all, so it never retakes live seats; and since a failed or kept seat run
+leaves the board unasked, the Now view says the opening records the board once the page has recorded the seats.
+A drain commits its fold and cursor under one compare-and-set before it records, so one racing the tick's loses and
+records nothing. Three readings stay the tick's alone: `machine capacity` (its plan-ceiling read spends a token, and
+it publishes capacity alerts), `handover wake` (it reseats parked runs) and `fleet why` (it judges one tick's own
+readings). Where one of them is drawn ten minutes old or more, the page says its age, its `by` and that only the
+supervisor tick records it (`SupervisorReadingNote`, `site/lib/readingRecorder.ts`). The cards' heading reads
 **Working now** only over a seat reading under ten minutes old, and the reading's age otherwise. The
 route's not-JSON reason says what the verb DID print — "nothing at all", or the first 120 characters —
 because "not json" alone hid the runs that printed nothing on exit 0 — the shape of cmux hanging up mid-replay, which the drain now resumes past (`src/cmux/resumingDrain.ts`).
 The board half has a cost of its own: `handover reconcile --json` walks the whole board, every live cmux workspace
 and the owner's transcripts (8.6s wall on this machine, `time slopweaver handover reconcile --json`), so polling
-it would pay the tick's cost a second time and read a different instant than the tick did. `readingOf` and the
+it would pay the tick's cost on every poll; the page takes it once per opening instead. `readingOf` and the
 `Reading<T>` envelope (`components/live/reading.ts`) narrow every recorded document a page reads.
 
 **The state band** sits above the counts and answers whether the fleet is capacity-maxed and on the owner's steers

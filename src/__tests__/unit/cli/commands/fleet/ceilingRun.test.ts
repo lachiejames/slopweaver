@@ -15,6 +15,9 @@ import {
 import { fleetCommandErrorLines } from "../../../../../cli/commands/fleet/errors.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import { err, ok, type Result, unwrap, unwrapErr } from "../../../../../lib/result.js";
+import { type ReadingsError, ReadingsErrors } from "../../../../../readings/errors.js";
+import type { PrintedReadingAppend } from "../../../../../readings/printedReading.js";
+import type { ReadingReceipt } from "../../../../../readings/types.js";
 import { measuredFleetCeilingReport } from "../../../../fleetCeilingReportFixture.js";
 
 /** A small report: one plan, nothing measurable — enough for the run to print and serialise. */
@@ -45,22 +48,46 @@ const REPORT: FleetCeilingReport = {
   unusedPlanWeeksUpperBound: null,
 };
 
-/** Fake seams that record every request and line, and answer the reader with `answer`. */
+/** A receipt for whatever append arrives, as the ledger would answer one it took. */
+function receiptOf({ append }: { append: PrintedReadingAppend }): ReadingReceipt {
+  return {
+    documentPath: "/default/home/readings/fleet-ceiling/doc.json",
+    indexPath: "/default/home/readings/index.jsonl",
+    record: {
+      by: append.by,
+      bytes: append.document.length,
+      file: "fleet-ceiling/doc.json",
+      observedAtIso: append.observedAtIso,
+      producer: append.producer,
+      readingId: `${append.nowIso}-fleet-ceiling`,
+      recordedAtIso: append.nowIso,
+    },
+  };
+}
+
+/**
+ * Fake seams that record every request, append and line, and answer the reader with `answer`; `refuse` makes the
+ * ledger refuse the append.
+ */
 function fakeDeps({
   answer,
   published = ok({ url: "file:///default/home/pages/page/index.html" }),
+  refuse,
 }: {
   answer: Result<FleetCeilingReport>;
   published?: Result<{ readonly url: string }>;
+  refuse?: ReadingsError;
 }): {
   deps: FleetCeilingDeps;
   requests: { home: string; days: number; nowIso: string }[];
   pages: { home: string; slug: string; nowIso: string }[];
+  appends: PrintedReadingAppend[];
   out: string[];
   diagnostics: string[];
 } {
   const requests: { home: string; days: number; nowIso: string }[] = [];
   const pages: { home: string; slug: string; nowIso: string }[] = [];
+  const appends: PrintedReadingAppend[] = [];
   const out: string[] = [];
   const diagnostics: string[] = [];
   const deps: FleetCeilingDeps = {
@@ -75,6 +102,13 @@ function fakeDeps({
       return answer;
     },
     readWhy: () => ({ kind: "read", sentences: ["The supervisor's seat cap binds now."] }),
+    recordReading: (append): Result<ReadingReceipt, ReadingsError> => {
+      appends.push(append);
+      if (refuse !== undefined) {
+        return err(refuse);
+      }
+      return ok(receiptOf({ append }));
+    },
     writeDiagnostic: (line) => {
       diagnostics.push(line);
     },
@@ -82,12 +116,12 @@ function fakeDeps({
       out.push(line);
     },
   };
-  return { deps, diagnostics, out, pages, requests };
+  return { appends, deps, diagnostics, out, pages, requests };
 }
 
 describe("FLEET_CEILING_FLAG_NAMES", () => {
   it("names every flag the parser accepts", () => {
-    expect(FLEET_CEILING_FLAG_NAMES).toEqual(["--days", "--home", "--now", "--json", "--publish"]);
+    expect(FLEET_CEILING_FLAG_NAMES).toEqual(["--days", "--home", "--now", "--record-reading", "--json", "--publish"]);
   });
 });
 
@@ -104,7 +138,26 @@ describe("parseFleetCeilingArgs", () => {
       json: false,
       nowIso: undefined,
       publish: false,
+      recordReadingBy: undefined,
     });
+  });
+
+  it("reads who takes the reading under --record-reading beside --json", () => {
+    expect(unwrap(parseFleetCeilingArgs({ rest: ["--json", "--record-reading", "sync-now"] })).recordReadingBy).toBe(
+      "sync-now",
+    );
+  });
+
+  it("refuses --record-reading without --json, since the document recorded is the --json one", () => {
+    expect(linesOf({ rest: ["--record-reading", "sync-now"] })).toEqual([
+      "--record-reading records the --json document, so it needs --json",
+    ]);
+  });
+
+  it("refuses --record-reading beside --publish, whose page could fail after the reading was recorded", () => {
+    expect(linesOf({ rest: ["--json", "--publish", "--record-reading", "sync-now"] })).toEqual([
+      "--record-reading exits 0 exactly when the reading was recorded, so it is refused beside --publish, whose page can fail after the append",
+    ]);
   });
 
   it("accepts --days at both bounds", () => {
@@ -147,6 +200,7 @@ describe("parseFleetCeilingArgs", () => {
       json: true,
       nowIso: undefined,
       publish: false,
+      recordReadingBy: undefined,
     });
   });
 });
@@ -173,6 +227,39 @@ describe("runFleetCeiling", () => {
     const code = await runFleetCeiling({ deps: fake.deps, rest: ["--json"] });
     expect(code).toBe(EXIT_OK);
     expect(fake.out).toEqual([JSON.stringify(REPORT)]);
+    expect(fake.appends).toEqual([]);
+  });
+
+  it("records exactly the printed text under --record-reading, observed at the span's own end", async () => {
+    const fake = fakeDeps({ answer: ok(REPORT) });
+    const code = await runFleetCeiling({ deps: fake.deps, rest: ["--json", "--record-reading", "sync-now"] });
+    expect(code).toBe(EXIT_OK);
+    expect(fake.appends).toEqual([
+      {
+        by: "sync-now",
+        document: JSON.stringify(REPORT),
+        home: "/default/home",
+        nowIso: "2026-10-05T09:00:00.000Z",
+        observedAtIso: "2026-10-04T13:44:00.000Z",
+        producer: "fleet ceiling",
+      },
+    ]);
+    expect([fake.out, fake.diagnostics, fake.pages]).toEqual([[JSON.stringify(REPORT)], [], []]);
+  });
+
+  it("prints the document, then exits 1 naming the refusal when the ledger will not take it", async () => {
+    const fake = fakeDeps({
+      answer: ok(REPORT),
+      refuse: ReadingsErrors.ledgerBusy({ why: "a fixture holds the lock" }),
+    });
+    const code = await runFleetCeiling({ deps: fake.deps, rest: ["--json", "--record-reading", "sync-now"] });
+    expect(code).toBe(EXIT_ERROR);
+    expect([fake.out, fake.diagnostics]).toEqual([
+      [JSON.stringify(REPORT)],
+      [
+        "fleet ceiling: the reading was not recorded — another session is writing the readings ledger right now (a fixture holds the lock) — nothing was written; try again",
+      ],
+    ]);
   });
 
   it("exits 1 with the reader's error on the diagnostic channel, printing nothing", async () => {

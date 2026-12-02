@@ -74,7 +74,11 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
   },
   "listen disarm": { "--home": ["--home", "/tmp"] },
   "listen reconcile": { "--home": ["--home", "/tmp"], "--json": ["--json"] },
-  "listen status": { "--home": ["--home", "/tmp"], "--json": ["--json"] },
+  "listen status": {
+    "--home": ["--home", "/tmp"],
+    "--json": ["--json"],
+    "--record-reading": ["--json", "--record-reading", "sync-now"],
+  },
   "listen supervise": {
     "--home": ["--home", "/tmp"],
     "--json": ["--json"],
