@@ -67,7 +67,12 @@ export function decidePreparationReap({
   if (receipt === undefined) {
     return { kind: "keep", reason: "no-receipt" };
   }
-  if (receipt.schemaVersion === 4 || receipt.schemaVersion === 5 || receipt.schemaVersion === 6) {
+  if (
+    receipt.schemaVersion === 4 ||
+    receipt.schemaVersion === 5 ||
+    receipt.schemaVersion === 6 ||
+    receipt.schemaVersion === 7
+  ) {
     return { kind: "take", reason: "self-contained-receipt" };
   }
   if (receipt.verdict === "BROKEN") {

@@ -8,15 +8,11 @@ import { unwrap, unwrapErr } from "#lib/result.js";
 
 import { parseReviewEvidenceLedger } from "../../../../codex/reviewEvidenceLedger.js";
 import { changeDigestOf } from "../../../../outbound/github/descriptionChangeDigest.js";
-import {
-  buildDescriptionManifest,
-  descriptionReceiptOf,
-  manifestSha256Of,
-} from "../../../../outbound/github/descriptionReview.js";
+import { descriptionReceiptOf, manifestSha256Of } from "../../../../outbound/github/descriptionReview.js";
 import { isDescriptionReviewReceipt } from "../../../../outbound/github/descriptionReviewShapes.js";
 import type {
   DescriptionReviewManifest,
-  ReviewedDescriptionUnit,
+  DigestBoundUnitLedgerReceipt,
   SelfContainedReceipt,
 } from "../../../../outbound/github/descriptionReviewTypes.js";
 import {
@@ -31,94 +27,23 @@ import {
   unitLedgerReceiptOf,
   unitLedgerSourcesOf,
 } from "../../../../outbound/github/descriptionReviewUnitCarry.js";
-
-/** Checks 2, 3 and 5 read the unit alone; 1, 4 and 6 do not. */
-const UNIT_LOCAL = [2, 3, 5];
-
-const OK6 = ["ok", "ok", "ok", "ok", "ok", "ok"] as const;
-
-/** A manifest over `body`, every evidence field fixed unless overridden. */
-function manifestOf({
-  body = "A body.",
-  title = "fix: a title",
-  changeDigest = "c".repeat(64),
-  rulesSha256 = "r".repeat(64),
-  repository = "acme/widgets",
-}: {
-  body?: string;
-  title?: string;
-  changeDigest?: string;
-  rulesSha256?: string;
-  repository?: string;
-} = {}): DescriptionReviewManifest {
-  return buildDescriptionManifest({
-    baseBranch: "main",
-    body,
-    changeDigest,
-    comments: [],
-    existingComments: [],
-    images: [],
-    repository,
-    rulesSha256,
-    title,
-  });
-}
-
-const CONTEXT: UnitCarryContext = {
-  manifest: manifestOf({ body: "fresh body" }),
-  packetReadmeSha256: "a".repeat(64),
-  preparationSchemaVersion: 8,
-};
-
-/** A fresh unit, all ok unless `broken` names 1-based checks, with a reason exactly when one is broken. */
-function fresh({ id, text, broken = [] }: { id: string; text: string; broken?: readonly number[] }): FreshReviewedUnit {
-  const checks = OK6.map((status, index) => (broken.includes(index + 1) ? "broken" : status));
-  return { checks, id, text, why: broken.length === 0 ? null : `reason for ${id}` };
-}
-
-/** A stored unit, all ok unless `broken` names 1-based checks. */
-function stored({
-  id,
-  text,
-  broken = [],
-}: {
-  id: string;
-  text: string;
-  broken?: readonly number[];
-}): ReviewedDescriptionUnit {
-  return { checks: OK6.map((status, index) => (broken.includes(index + 1) ? "broken" : status)), id, text };
-}
-
-/** A source over the same evidence as {@link CONTEXT} unless overridden. */
-function source({
-  receiptId = "R_1",
-  recordedAtIso = "2026-11-30T01:00:00Z",
-  units,
-  manifest = manifestOf({ body: "older body" }),
-  preparationSchemaVersion = 8,
-  packetReadmeSha256 = "a".repeat(64),
-}: {
-  receiptId?: string;
-  recordedAtIso?: string;
-  units: readonly ReviewedDescriptionUnit[];
-  manifest?: DescriptionReviewManifest;
-  preparationSchemaVersion?: number;
-  packetReadmeSha256?: string;
-}): UnitLedgerSource {
-  return {
-    manifest,
-    packetReadmeSha256,
-    preparationSchemaVersion,
-    receiptId,
-    recordedAtIso,
-    reviewedUnitLedger: units,
-  };
-}
+import {
+  CONTEXT,
+  fresh,
+  manifestOf,
+  PATCH,
+  REBASED_EDIT,
+  REVIEWED_EDIT,
+  source,
+  stored,
+  UNIT_LOCAL,
+} from "../../../descriptionReviewUnitCarryFixture.js";
 
 describe("sameUnitCarryEvidence", () => {
   it("ignores the title and body digests", () => {
     expect(
       sameUnitCarryEvidence({
+        changeComparedElsewhere: false,
         reviewed: manifestOf({ body: "one", title: "fix: one" }),
         want: manifestOf({ body: "two", title: "fix: two" }),
       }),
@@ -127,9 +52,52 @@ describe("sameUnitCarryEvidence", () => {
 
   it("binds the change digest, the rules and the repository", () => {
     const want = manifestOf();
-    expect(sameUnitCarryEvidence({ reviewed: manifestOf({ changeDigest: "d".repeat(64) }), want })).toBe(false);
-    expect(sameUnitCarryEvidence({ reviewed: manifestOf({ rulesSha256: "s".repeat(64) }), want })).toBe(false);
-    expect(sameUnitCarryEvidence({ reviewed: manifestOf({ repository: "acme/gadgets" }), want })).toBe(false);
+    const same = ({ reviewed }: { reviewed: DescriptionReviewManifest }): boolean =>
+      sameUnitCarryEvidence({ changeComparedElsewhere: false, reviewed, want });
+    expect([
+      same({ reviewed: manifestOf({ changeDigest: "d".repeat(64) }) }),
+      same({ reviewed: manifestOf({ rulesSha256: "s".repeat(64) }) }),
+      same({ reviewed: manifestOf({ repository: "acme/gadgets" }) }),
+    ]).toEqual([false, false, false]);
+  });
+
+  it("ignores the change digest only when the edits were compared elsewhere, and still binds the rules", () => {
+    const want = manifestOf();
+    expect([
+      sameUnitCarryEvidence({
+        changeComparedElsewhere: true,
+        reviewed: manifestOf({ changeDigest: "d".repeat(64) }),
+        want,
+      }),
+      sameUnitCarryEvidence({
+        changeComparedElsewhere: true,
+        reviewed: manifestOf({ changeDigest: "d".repeat(64), rulesSha256: "s".repeat(64) }),
+        want,
+      }),
+    ]).toEqual([true, false]);
+  });
+});
+
+describe("newestUnitCarrySource over a rebase", () => {
+  const units = [stored({ id: "body:1", text: "Line." })];
+  const rebased: UnitCarryContext = {
+    ...CONTEXT,
+    change: { entries: [REBASED_EDIT], patch: PATCH },
+    manifest: manifestOf({ body: "fresh body", changeDigest: "d".repeat(64) }),
+  };
+
+  it("takes a schema-7 source whose edit is the same though the base moved both blobs", () => {
+    const patchBound = source({ reviewedChange: { entries: [REVIEWED_EDIT], patch: PATCH }, units });
+    expect(newestUnitCarrySource({ context: rebased, sources: [patchBound] })!.receiptId).toBe("R_1");
+  });
+
+  it("never takes a schema-7 source whose edit differs, nor a schema-6 source over the moved digest", () => {
+    const otherEdit = { ...PATCH, patchIdentitySha256: "f".repeat(64) };
+    const sources = [
+      source({ receiptId: "R_edit", reviewedChange: { entries: [REVIEWED_EDIT], patch: otherEdit }, units }),
+      source({ receiptId: "R_legacy", units }),
+    ];
+    expect(newestUnitCarrySource({ context: rebased, sources })).toBe(undefined);
   });
 });
 
@@ -406,7 +374,7 @@ function selfContained({
   });
 }
 
-describe("unitLedgerReceiptOf and the schema-6 receipt it writes", () => {
+describe("unitLedgerReceiptOf and the schema-7 receipt it writes", () => {
   const manifest = manifestOf({ changeDigest: changeDigestOf({ entries: [] }) });
   const readme = "b".repeat(64);
   const sources = [
@@ -417,7 +385,12 @@ describe("unitLedgerReceiptOf and the schema-6 receipt it writes", () => {
   ];
   const freshUnits = [fresh({ broken: [5], id: "body:1", text: "Kept." }), fresh({ id: "body:2", text: "New." })];
   const decision = decideUnitCarry({
-    context: { manifest, packetReadmeSha256: "a".repeat(64), preparationSchemaVersion: 8 },
+    context: {
+      change: { entries: [], patch: PATCH },
+      manifest,
+      packetReadmeSha256: "a".repeat(64),
+      preparationSchemaVersion: 8,
+    },
     freshUnits,
     sources,
     unitLocalChecks: UNIT_LOCAL,
@@ -426,6 +399,7 @@ describe("unitLedgerReceiptOf and the schema-6 receipt it writes", () => {
     decision,
     packetReadmeSha256: readme,
     receipt: selfContained({ manifest, verdict: "BROKEN" }),
+    reviewedPatch: PATCH,
   });
 
   it("stores the effective ledger and verdict, with the fresh verdict and each override beside them", () => {
@@ -435,21 +409,35 @@ describe("unitLedgerReceiptOf and the schema-6 receipt it writes", () => {
       written.verdict,
       written.freshVerdict,
       written.packetReadmeSha256,
+      written.reviewedPatch,
       written.reviewedUnitLedger,
       written.carriedUnits.map((one) => `${one.unitId} ${one.carriedChecks.join(",")} ${one.fromReceiptId}`),
     ]).toStrictEqual([
-      6,
+      7,
       8,
       "CLEAN",
       "BROKEN",
       readme,
+      PATCH,
       [stored({ id: "body:1", text: "Kept." }), stored({ id: "body:2", text: "New." })],
       ["body:1 5 R_1"],
     ]);
     expect(isDescriptionReviewReceipt(written)).toBe(true);
   });
 
-  it("refuses a schema-6 receipt whose verdicts, overrides or ledger do not agree", () => {
+  it("refuses a schema-7 receipt whose patch evidence is missing or malformed, and a schema-6 one carrying it", () => {
+    const { reviewedPatch: _patch, ...withoutPatch } = written;
+    expect([
+      isDescriptionReviewReceipt(withoutPatch),
+      isDescriptionReviewReceipt({ ...written, reviewedPatch: { ...PATCH, patchIdentitySha256: "not a digest" } }),
+      isDescriptionReviewReceipt({ ...written, reviewedPatch: { ...PATCH, binaryPaths: ["img/not-in-delta.png"] } }),
+      isDescriptionReviewReceipt({ ...written, reviewedPatch: { ...PATCH, extra: true } }),
+      isDescriptionReviewReceipt({ ...written, schemaVersion: 6 }),
+      isDescriptionReviewReceipt({ ...withoutPatch, schemaVersion: 6 }),
+    ]).toStrictEqual([false, false, false, false, false, true]);
+  });
+
+  it("refuses a schema-7 receipt whose verdicts, overrides or ledger do not agree", () => {
     const override = written.carriedUnits[0]!;
     expect([
       isDescriptionReviewReceipt({ ...written, verdict: "BROKEN" }),
@@ -481,17 +469,20 @@ describe("unitLedgerReceiptOf and the schema-6 receipt it writes", () => {
     ]).toStrictEqual([true, true]);
   });
 
-  it("takes a carry source from a schema-6 receipt alone", () => {
+  it("takes a carry source from a schema-7 receipt bound to its edit, and from a schema-6 one bound to its digest", () => {
     const earlier = selfContained({ manifest, receiptId: "R_old", verdict: "CLEAN" });
-    expect(unitLedgerSourcesOf({ receipts: [earlier, written] })).toStrictEqual([
-      {
-        manifest,
-        packetReadmeSha256: readme,
-        preparationSchemaVersion: 8,
-        receiptId: "R_new",
-        recordedAtIso: "2026-11-30T02:01:00Z",
-        reviewedUnitLedger: written.reviewedUnitLedger,
-      },
+    const { reviewedPatch: _patch, ...withoutPatch } = written;
+    const legacy: DigestBoundUnitLedgerReceipt = { ...withoutPatch, receiptId: "R_legacy", schemaVersion: 6 };
+    const fields = {
+      manifest,
+      packetReadmeSha256: readme,
+      preparationSchemaVersion: 8,
+      recordedAtIso: "2026-11-30T02:01:00Z",
+      reviewedUnitLedger: written.reviewedUnitLedger,
+    };
+    expect(unitLedgerSourcesOf({ receipts: [earlier, written, legacy] })).toStrictEqual([
+      { ...fields, kind: "patch-bound", receiptId: "R_new", reviewedChange: { entries: [], patch: PATCH } },
+      { ...fields, kind: "digest-bound", receiptId: "R_legacy" },
     ]);
   });
 });

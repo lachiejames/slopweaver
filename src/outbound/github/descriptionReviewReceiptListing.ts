@@ -183,11 +183,12 @@ export function readEveryReceipt({
 
 /**
  * Every receipt a unit carry could read, strictly. A file whose top-level `schemaVersion` is an integer below 6 is
- * skipped, because a source and a later failure both need the unit ledger only schema 6 stores. Every other file that
- * does not read refuses the whole listing, exactly as {@link readEveryReceipt} does: one that does not parse, is not
- * an object, carries no integer `schemaVersion`, claims a schema above 6, or claims 6 and fails its shape or hash.
+ * skipped, because a source and a later failure both need the unit ledger only schemas 6 and 7 store. Every other
+ * file that does not read refuses the whole listing, exactly as {@link readEveryReceipt} does: one that does not
+ * parse, is not an object, carries no integer `schemaVersion`, claims a schema above 7, or claims 6 or 7 and fails its
+ * shape or hash.
  *
- * @returns every stored schema-6 receipt, or the first file that does not read
+ * @returns every stored schema-6 and schema-7 receipt, or the first file that does not read
  */
 export function readUnitLedgerReceipts({
   home,

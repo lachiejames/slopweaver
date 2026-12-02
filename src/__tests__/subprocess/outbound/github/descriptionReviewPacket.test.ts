@@ -274,7 +274,7 @@ describe("prepareDescriptionPacket", () => {
     expect(readme).toContain("never stop at the first violation");
   });
 
-  it("binds the README line naming the head the rules were read at into the diff", () => {
+  it("binds the README line naming the head the rules were read at into the diff, naming no ref or commit", () => {
     const headSha = "a".repeat(40);
     const contents = {
       ...contentsWith({ images: [] }),
@@ -282,7 +282,12 @@ describe("prepareDescriptionPacket", () => {
     };
     const { preparation, repoRoot } = unwrap(prepare({ contents, preparationId: "p-head-rules" }));
     const diff = reviewDiff({ baseSha: preparation.baseSha, headSha: preparation.headSha, repoRoot });
-    expect(diff).toContain(`+\`rules/\` was read from the head under review, ref "feature" at commit ${headSha}`);
+    expect([
+      diff.includes(
+        "+`rules/` was read from the head under review, so a rule the change set edits is judged as edited.",
+      ),
+      diff.includes(headSha),
+    ]).toEqual([true, false]);
   });
 
   it("binds the closed-upload README into the diff, so a review of one packet never reads as the other's", () => {

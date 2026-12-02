@@ -11,14 +11,16 @@
  * review would publish the very thing the review found.
  *
  * Two exceptions to "the exact bytes", never combined, and the write prints which it rode: a description
- * byte-identical to one reviewed CLEAN is not reviewed again over a change set that moved only in unnamed Markdown
- * outside the judged trees (`./descriptionReviewCarry.ts`, `./descriptionReviewMateriality.ts`), nor over existing
+ * byte-identical to one reviewed CLEAN is not reviewed again over a change set making the same edit over a moved
+ * base, or one that moved only in unnamed Markdown outside the judged trees (`./descriptionReviewCarry.ts`,
+ * `./descriptionReviewMateriality.ts`), nor over existing
  * comments that moved only in threads GitHub reports resolved or this write resolves
  * (`./descriptionReviewHistoryCarry.ts`).
  */
 import { err, ok, type Result } from "#lib/result.js";
 
-import { type ChangeDigestReading, computeChangeDigest } from "./descriptionChangeDigest.js";
+import { type ChangeDigestReading, changePatch, computeChangeDigest } from "./descriptionChangeDigest.js";
+import { type DescriptionPatchEvidence, descriptionPatchEvidenceOf } from "./descriptionPatchEvidence.js";
 import {
   buildDescriptionManifest,
   manifestDifferences,
@@ -80,6 +82,8 @@ export interface DescriptionManifestReading {
   readonly manifest: DescriptionReviewManifest;
   readonly manifestSha256: string;
   readonly change: ChangeDigestReading;
+  /** The change set's patch, read once: the packet stores its text, a carry compares its evidence. */
+  readonly patch: { readonly text: string; readonly evidence: DescriptionPatchEvidence };
   readonly rules: readonly { readonly path: string; readonly contents: string }[];
   /** The tree the rules were read from, which the packet README names. */
   readonly rulesOrigin: DescriptionRulesOrigin;
@@ -103,6 +107,15 @@ export function descriptionManifestFor({
   });
   if (change.isErr()) {
     return err(change.error);
+  }
+  const { entries, headSha, mergeBaseSha } = change.value;
+  const patch = changePatch({ headSha, mergeBaseSha, repoDir: description.repoDir }).andThen((text) =>
+    descriptionPatchEvidenceOf({ entries, patch: text })
+      .map((evidence) => ({ evidence, text }))
+      .mapErr((mismatch) => DescriptionReviewErrors.changeDigestFailed({ detail: mismatch.message })),
+  );
+  if (patch.isErr()) {
+    return err(patch.error);
   }
   // The rules are read at the commit the change digest resolved, never the ref again: a ref that moved in between
   // would pair one commit's change set with another's rules.
@@ -132,6 +145,7 @@ export function descriptionManifestFor({
     change: change.value,
     manifest,
     manifestSha256: manifestSha256Of({ manifest }),
+    patch: patch.value,
     rules: rules.value.files,
     rulesOrigin: rules.value.origin,
   });
@@ -292,7 +306,7 @@ function coverageWithoutExactReceipt({
       imageProofs: description.images.map((image) => image.proves),
       title: description.title,
     },
-    currentEntries: change.entries,
+    current: { entries: change.entries, patch: reading.patch.evidence },
     home,
     want: manifest,
   });

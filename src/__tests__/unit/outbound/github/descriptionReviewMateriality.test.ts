@@ -10,6 +10,7 @@ import {
   type TreeDeltaEntry,
   treeDeltaLines,
 } from "../../../../outbound/github/descriptionChangeDigest.js";
+import type { DescriptionPatchEvidence } from "../../../../outbound/github/descriptionPatchEvidence.js";
 import { buildDescriptionManifest, manifestSha256Of } from "../../../../outbound/github/descriptionReview.js";
 import { carriedCleanReview } from "../../../../outbound/github/descriptionReviewCarry.js";
 import { packetDeltaCommit, parseStoredTreeDelta } from "../../../../outbound/github/descriptionReviewDelta.js";
@@ -18,6 +19,7 @@ import {
   carriedReviewNotice,
   type DescriptionClaimText,
   decideDescriptionMateriality,
+  identicalPatchCarryNotice,
   JUDGED_TREES,
   sameDescriptionInputs,
 } from "../../../../outbound/github/descriptionReviewMateriality.js";
@@ -45,9 +47,15 @@ const CLAIMS: DescriptionClaimText = {
 
 const CODE = modified({ newBlob: BLOB_B, path: "src/count.ts" });
 
+const PATCH: DescriptionPatchEvidence = { binaryPaths: [], patchIdentitySha256: "p".repeat(64) };
+
+/** A receipt that bound no patch, so only the Markdown route can carry it. */
+const NO_PATCH = { currentPatch: PATCH, reviewedPatch: null };
+
 /** The decision when one path moved from BLOB_B to BLOB_C beside an unchanged code path. */
 function afterEdit({ path, claims = CLAIMS }: { path: string; claims?: DescriptionClaimText }) {
   return decideDescriptionMateriality({
+    ...NO_PATCH,
     claims,
     currentEntries: [CODE, modified({ newBlob: BLOB_C, path })],
     reviewedEntries: [CODE, modified({ newBlob: BLOB_B, path })],
@@ -56,7 +64,11 @@ function afterEdit({ path, claims = CLAIMS }: { path: string; claims?: Descripti
 
 describe("decideDescriptionMateriality", () => {
   it("carries a trim to Markdown the description never names, outside the judged trees", () => {
-    expect(afterEdit({ path: "docs/guide.md" })).toStrictEqual({ changedPaths: ["docs/guide.md"], kind: "carry" });
+    expect(afterEdit({ path: "docs/guide.md" })).toStrictEqual({
+      basis: "unnamed-markdown",
+      changedPaths: ["docs/guide.md"],
+      kind: "carry",
+    });
   });
 
   it("KNOWN CARRIED CASE, chosen: a claim about trimmed prose rides when the description never names its file", () => {
@@ -64,6 +76,7 @@ describe("decideDescriptionMateriality", () => {
     // reference documents three retries. No syntactic rule can see that, so this carries, on purpose.
     const claims = { ...CLAIMS, body: "The reference documents three retries.\n" };
     expect(afterEdit({ claims, path: "docs/retries.md" })).toStrictEqual({
+      basis: "unnamed-markdown",
       changedPaths: ["docs/retries.md"],
       kind: "carry",
     });
@@ -111,10 +124,20 @@ describe("decideDescriptionMateriality", () => {
   it("asks again when the path set grows or shrinks", () => {
     const guide = modified({ newBlob: BLOB_B, path: "docs/guide.md" });
     expect(
-      decideDescriptionMateriality({ claims: CLAIMS, currentEntries: [CODE, guide], reviewedEntries: [CODE] }),
+      decideDescriptionMateriality({
+        ...NO_PATCH,
+        claims: CLAIMS,
+        currentEntries: [CODE, guide],
+        reviewedEntries: [CODE],
+      }),
     ).toStrictEqual({ kind: "review", reasons: ["the change set now also touches docs/guide.md"] });
     expect(
-      decideDescriptionMateriality({ claims: CLAIMS, currentEntries: [CODE], reviewedEntries: [CODE, guide] }),
+      decideDescriptionMateriality({
+        ...NO_PATCH,
+        claims: CLAIMS,
+        currentEntries: [CODE],
+        reviewedEntries: [CODE, guide],
+      }),
     ).toStrictEqual({ kind: "review", reasons: ["the change set no longer touches docs/guide.md"] });
   });
 
@@ -127,7 +150,12 @@ describe("decideDescriptionMateriality", () => {
     ];
     expect(
       moved.map((current) =>
-        decideDescriptionMateriality({ claims: CLAIMS, currentEntries: [current], reviewedEntries: [reviewed] }),
+        decideDescriptionMateriality({
+          ...NO_PATCH,
+          claims: CLAIMS,
+          currentEntries: [current],
+          reviewedEntries: [reviewed],
+        }),
       ),
     ).toStrictEqual(
       moved.map(() => ({ kind: "review", reasons: ["docs/guide.md's status, mode or base-side content moved"] })),
@@ -136,13 +164,14 @@ describe("decideDescriptionMateriality", () => {
 
   it("does not carry when no path's content moved at all", () => {
     expect(
-      decideDescriptionMateriality({ claims: CLAIMS, currentEntries: [CODE], reviewedEntries: [CODE] }),
+      decideDescriptionMateriality({ ...NO_PATCH, claims: CLAIMS, currentEntries: [CODE], reviewedEntries: [CODE] }),
     ).toStrictEqual({ kind: "review", reasons: ["no path's content differs from the reviewed change set"] });
   });
 
   it("lists every reason, never the first", () => {
     expect(
       decideDescriptionMateriality({
+        ...NO_PATCH,
         claims: CLAIMS,
         currentEntries: [
           modified({ newBlob: BLOB_C, path: "src/count.ts" }),
@@ -157,6 +186,55 @@ describe("decideDescriptionMateriality", () => {
         "src/count.ts changed and is not Markdown",
       ],
     });
+  });
+});
+
+describe("decideDescriptionMateriality on the identical patch", () => {
+  /** The code path rebased: the base moved both blobs, the edit itself untouched. */
+  const REBASED = { ...CODE, newBlob: BLOB_C, oldBlob: ZERO };
+
+  it("carries a code change whose edit is identical over a base that moved under it, naming the moved path", () => {
+    expect(
+      decideDescriptionMateriality({
+        claims: CLAIMS,
+        currentEntries: [REBASED],
+        currentPatch: PATCH,
+        reviewedEntries: [CODE],
+        reviewedPatch: PATCH,
+      }),
+    ).toStrictEqual({ basis: "identical-patch", kind: "carry", movedPaths: ["src/count.ts"] });
+  });
+
+  it("falls to the Markdown route when the edit differs, which refuses a code path", () => {
+    expect(
+      decideDescriptionMateriality({
+        claims: CLAIMS,
+        currentEntries: [REBASED],
+        currentPatch: { ...PATCH, patchIdentitySha256: "q".repeat(64) },
+        reviewedEntries: [CODE],
+        reviewedPatch: PATCH,
+      }),
+    ).toStrictEqual({ kind: "review", reasons: ["src/count.ts's status, mode or base-side content moved"] });
+  });
+
+  it("never carries a moved base for a receipt that bound no patch", () => {
+    expect(
+      decideDescriptionMateriality({ ...NO_PATCH, claims: CLAIMS, currentEntries: [REBASED], reviewedEntries: [CODE] }),
+    ).toStrictEqual({ kind: "review", reasons: ["src/count.ts's status, mode or base-side content moved"] });
+  });
+});
+
+describe("identicalPatchCarryNotice", () => {
+  it("names the receipt and the moved paths, and states no Markdown blind spot", () => {
+    expect([
+      identicalPatchCarryNotice({ movedPaths: ["src/a.ts", "src/b.ts"], receiptId: "r-1" }),
+      identicalPatchCarryNotice({ movedPaths: [], receiptId: "r-1" }),
+    ]).toEqual([
+      "description review: the description is unchanged and the change set makes the same edit it reviewed, so " +
+        "CLEAN receipt r-1 still covers it. The base moved under src/a.ts, src/b.ts.",
+      "description review: the description is unchanged and the change set makes the same edit it reviewed, so " +
+        "CLEAN receipt r-1 still covers it.",
+    ]);
   });
 });
 
@@ -270,7 +348,13 @@ describe("carriedCleanReview before any read", () => {
   }
 
   const carry = ({ receipts }: { receipts: readonly DescriptionReviewReceipt[] }) =>
-    carriedCleanReview({ claims: CLAIMS, currentEntries: [CODE], home: "/nonexistent-home", receipts, want });
+    carriedCleanReview({
+      claims: CLAIMS,
+      current: { entries: [CODE], patch: PATCH },
+      home: "/nonexistent-home",
+      receipts,
+      want,
+    });
 
   it("finds nothing to carry when no review covers the same description", () => {
     expect(carry({ receipts: [] })).toStrictEqual({ kind: "none", reasons: [] });

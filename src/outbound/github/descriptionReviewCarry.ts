@@ -1,6 +1,7 @@
 /**
  * The effectful half of carrying an earlier CLEAN description review over a change set that moved only
- * immaterially (`./descriptionReviewMateriality.ts` decides; this reads).
+ * immaterially (`./descriptionReviewMateriality.ts` decides; this reads). A schema-7 receipt also carries the
+ * evidence of the patch its reviewer read, so the same edit over a moved base carries from the receipt alone.
  *
  * A schema-4 receipt carries the tree delta its reviewer read, re-hashed to its own change digest when it was decoded,
  * so carrying one reads nothing but the receipt: its packet repository is gone once `review-record` released it. An
@@ -15,12 +16,14 @@ import { join } from "node:path";
 import { err, ok, type Result } from "#lib/result.js";
 
 import type { TreeDeltaEntry } from "./descriptionChangeDigest.js";
+import type { DescriptionPatchReading } from "./descriptionPatchEvidence.js";
 import { readPacketTreeDelta } from "./descriptionReviewDelta.js";
 import { type DescriptionReviewError, DescriptionReviewErrors } from "./descriptionReviewErrors.js";
 import {
   carriedReviewNotice,
   type DescriptionClaimText,
   decideDescriptionMateriality,
+  identicalPatchCarryNotice,
   sameDescriptionInputs,
 } from "./descriptionReviewMateriality.js";
 import { readEveryReceipt, skippedDescriptionReviewReceiptLine } from "./descriptionReviewReceiptListing.js";
@@ -42,7 +45,12 @@ function readReviewedTreeDelta({
   home: string;
   receipt: DescriptionReviewReceipt;
 }): Result<readonly TreeDeltaEntry[], DescriptionReviewError> {
-  if (receipt.schemaVersion === 4 || receipt.schemaVersion === 5 || receipt.schemaVersion === 6) {
+  if (
+    receipt.schemaVersion === 4 ||
+    receipt.schemaVersion === 5 ||
+    receipt.schemaVersion === 6 ||
+    receipt.schemaVersion === 7
+  ) {
     return ok(receipt.reviewedTreeDelta);
   }
   const repoRoot = join(preparationsDirectory({ home }), receipt.preparationId, PACKET_REPO_DIRNAME);
@@ -112,7 +120,7 @@ export function carryOverStore({
  *
  * @param home the state home holding the receipts' preparations
  * @param want the manifest the write would send, which no receipt covers exactly
- * @param currentEntries the tree delta the write would send
+ * @param current the tree delta the write would send, with its patch's evidence
  * @param claims the description's authored text
  * @param receipts every readable receipt in the store
  * @returns the carried receipt with the line the write prints, or why the write needs a fresh review
@@ -120,13 +128,13 @@ export function carryOverStore({
 export function carriedCleanReview({
   home,
   want,
-  currentEntries,
+  current,
   claims,
   receipts,
 }: {
   home: string;
   want: DescriptionReviewManifest;
-  currentEntries: readonly TreeDeltaEntry[];
+  current: DescriptionPatchReading;
   claims: DescriptionClaimText;
   receipts: readonly DescriptionReviewReceipt[];
 }): CarriedReview {
@@ -149,15 +157,22 @@ export function carriedCleanReview({
       reasons: [`the change set ${newest.receiptId} reviewed cannot be read back (${reviewedEntries.error.message})`],
     };
   }
-  const decision = decideDescriptionMateriality({ claims, currentEntries, reviewedEntries: reviewedEntries.value });
+  const decision = decideDescriptionMateriality({
+    claims,
+    currentEntries: current.entries,
+    currentPatch: current.patch,
+    reviewedEntries: reviewedEntries.value,
+    reviewedPatch: newest.schemaVersion === 7 ? newest.reviewedPatch : null,
+  });
   if (decision.kind === "review") {
     return { kind: "none", reasons: decision.reasons };
   }
-  return {
-    kind: "carried",
-    notice: carriedReviewNotice({ changedPaths: decision.changedPaths, receiptId: newest.receiptId }),
-    receipt: newest,
-  };
+  const receiptId = newest.receiptId;
+  const notice =
+    decision.basis === "identical-patch"
+      ? identicalPatchCarryNotice({ movedPaths: decision.movedPaths, receiptId })
+      : carriedReviewNotice({ changedPaths: decision.changedPaths, receiptId });
+  return { kind: "carried", notice, receipt: newest };
 }
 
 /**
@@ -166,7 +181,7 @@ export function carriedCleanReview({
  *
  * @param home the state home holding the receipts and their preparations
  * @param want the manifest the write would send, which no receipt covers exactly
- * @param currentEntries the tree delta the write would send
+ * @param current the tree delta the write would send, with its patch's evidence
  * @param claims the description's authored text
  * @returns the carried receipt with the line the write prints, or why the write needs a fresh review, with a line
  *   per retired file passed over
@@ -174,16 +189,16 @@ export function carriedCleanReview({
 export function carriedFromStore({
   home,
   want,
-  currentEntries,
+  current,
   claims,
 }: {
   home: string;
   want: DescriptionReviewManifest;
-  currentEntries: readonly TreeDeltaEntry[];
+  current: DescriptionPatchReading;
   claims: DescriptionClaimText;
 }): StoreCarriedReview {
   return carryOverStore({
-    decide: (receipts) => carriedCleanReview({ claims, currentEntries, home, receipts, want }),
+    decide: (receipts) => carriedCleanReview({ claims, current, home, receipts, want }),
     home,
   });
 }

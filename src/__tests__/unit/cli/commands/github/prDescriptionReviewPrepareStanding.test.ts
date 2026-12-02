@@ -58,6 +58,7 @@ function reading({ paths }: { paths: readonly string[] }): DescriptionManifestRe
       titleSha256: "t".repeat(64),
     },
     manifestSha256: MANIFEST_SHA,
+    patch: { evidence: { binaryPaths: [], patchIdentitySha256: "p".repeat(64) }, text: "" },
     rules: [],
     rulesOrigin: { kind: "installed" },
   };

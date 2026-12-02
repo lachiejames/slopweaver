@@ -4,9 +4,15 @@
  *
  * A receipt binds the exact change set (`./descriptionChangeDigest.ts`), so any content edit used to ask for a new
  * review even when every byte of the description was the same. A description is not reviewed again when nothing
- * material changed, so an earlier CLEAN receipt is CARRIED when, and only when, all of these hold:
+ * material changed. Every other input the receipt bound (repository, base, title, body, both comment sets, images,
+ * rules) must be byte-identical, and then it is CARRIED on one of two routes.
  *
- * - every other input it bound (repository, base, title, body, both comment sets, images, rules) is byte-identical;
+ * **The identical patch.** A receipt that bound the patch its reviewer read (schema 7) carries when the current change
+ * set makes the same edit (`./descriptionPatchEvidence.ts`): a rebase onto a base that moved a changed file under that
+ * edit. Nothing outside the reviewed edit changed, so no blind spot is stated.
+ *
+ * **Unnamed Markdown**, when the first route does not apply, and only when all of these hold:
+ *
  * - the reviewed and current change sets touch exactly the same paths, each with the same status, both modes and the
  *   same base-side blob, so nothing was added, dropped, renamed, re-moded, or moved under the branch by its base;
  * - every path whose content differs ends in `.md`, sits outside the trees a description could be judged against
@@ -19,10 +25,11 @@
  *
  * No syntactic rule can tell whether trimmed prose was what a claim rested on. A description that says "the
  * reference documents three retries" without naming the file stays CLEAN after the sentence establishing it is
- * trimmed. That one case is accepted, stated in {@link CARRIED_REVIEW_BLIND_SPOT}, printed on every carried write
- * and pinned by name in this module's unit test; nothing else rides.
+ * trimmed. That one case is accepted, stated in {@link CARRIED_REVIEW_BLIND_SPOT}, printed on every write the
+ * Markdown route carries and pinned by name in this module's unit test; nothing else rides.
  */
 import type { TreeDeltaEntry } from "./descriptionChangeDigest.js";
+import { compareDescriptionPatches, type DescriptionPatchEvidence } from "./descriptionPatchEvidence.js";
 import { manifestSha256Of } from "./descriptionReview.js";
 import type { DescriptionReviewManifest } from "./descriptionReviewTypes.js";
 
@@ -47,9 +54,13 @@ export interface DescriptionClaimText {
   readonly imageProofs: readonly string[];
 }
 
-/** Carry the earlier review over these changed paths, or review again for these reasons. */
+/**
+ * Carry the earlier review because the change set makes the same edit over a moved base, or because it moved only in
+ * these unnamed Markdown paths; or review again for these reasons.
+ */
 export type DescriptionMaterialityDecision =
-  | { readonly kind: "carry"; readonly changedPaths: readonly string[] }
+  | { readonly kind: "carry"; readonly basis: "identical-patch"; readonly movedPaths: readonly string[] }
+  | { readonly kind: "carry"; readonly basis: "unnamed-markdown"; readonly changedPaths: readonly string[] }
   | { readonly kind: "review"; readonly reasons: readonly string[] };
 
 /**
@@ -145,14 +156,45 @@ function pathSetReasons({
 }
 
 /**
- * Decide whether a change set that moved since a CLEAN review is material to the unchanged description.
+ * Decide whether a change set that moved since a CLEAN review is material to the unchanged description: the same edit
+ * over a moved base is not, when the earlier receipt bound its patch; failing that, a move only in unnamed Markdown
+ * outside the judged trees is not.
  *
  * @param reviewedEntries the tree delta the earlier review read, recovered from its packet
  * @param currentEntries the tree delta the write would send
+ * @param reviewedPatch the evidence of the patch the earlier review read, or null for a receipt that bound none
+ * @param currentPatch the evidence of the patch the write would send
  * @param claims the description's authored text, which a changed path must not be named in
- * @returns carry, with the changed paths in order; or review, with every reason found
+ * @returns carry, on the identical patch with the paths the base moved, or on unnamed Markdown with the changed
+ *   paths; or review, with every reason the Markdown route found
  */
 export function decideDescriptionMateriality({
+  reviewedEntries,
+  currentEntries,
+  reviewedPatch,
+  currentPatch,
+  claims,
+}: {
+  reviewedEntries: readonly TreeDeltaEntry[];
+  currentEntries: readonly TreeDeltaEntry[];
+  reviewedPatch: DescriptionPatchEvidence | null;
+  currentPatch: DescriptionPatchEvidence;
+  claims: DescriptionClaimText;
+}): DescriptionMaterialityDecision {
+  if (reviewedPatch !== null) {
+    const compared = compareDescriptionPatches({
+      current: { entries: currentEntries, patch: currentPatch },
+      reviewed: { entries: reviewedEntries, patch: reviewedPatch },
+    });
+    if (compared.kind === "same") {
+      return { basis: "identical-patch", kind: "carry", movedPaths: compared.movedPaths };
+    }
+  }
+  return decideMarkdownMateriality({ claims, currentEntries, reviewedEntries });
+}
+
+/** The unnamed-Markdown route: carry over a change set that moved only in Markdown no claim could rest on by name. */
+function decideMarkdownMateriality({
   reviewedEntries,
   currentEntries,
   claims,
@@ -187,7 +229,7 @@ export function decideDescriptionMateriality({
   if (changedPaths.length === 0) {
     return { kind: "review", reasons: ["no path's content differs from the reviewed change set"] };
   }
-  return { changedPaths, kind: "carry" };
+  return { basis: "unnamed-markdown", changedPaths, kind: "carry" };
 }
 
 /**
@@ -207,5 +249,27 @@ export function carriedReviewNotice({
   return (
     `description review: the description is unchanged, so CLEAN receipt ${receiptId} still covers it over a change ` +
     `set that moved only in ${changedPaths.join(", ")}. Blind spot: ${CARRIED_REVIEW_BLIND_SPOT}.`
+  );
+}
+
+/**
+ * The one line a write carried on the identical patch prints, naming the receipt it rode and the paths the base moved
+ * under the edit. It states no Markdown blind spot, because no content outside the reviewed edit changed.
+ *
+ * @param receiptId the earlier CLEAN receipt the write rides
+ * @param movedPaths the paths whose blobs the base moved under the same edit
+ * @returns the line
+ */
+export function identicalPatchCarryNotice({
+  receiptId,
+  movedPaths,
+}: {
+  receiptId: string;
+  movedPaths: readonly string[];
+}): string {
+  const moved = movedPaths.length === 0 ? "" : ` The base moved under ${movedPaths.join(", ")}.`;
+  return (
+    `description review: the description is unchanged and the change set makes the same edit it reviewed, so CLEAN ` +
+    `receipt ${receiptId} still covers it.${moved}`
   );
 }

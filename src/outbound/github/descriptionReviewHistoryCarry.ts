@@ -208,7 +208,7 @@ export function historyCarriedReview({
   if (newest.verdict !== "CLEAN") {
     return { kind: "none", reasons: [`the newest review of this same description, ${newest.receiptId}, is BROKEN`] };
   }
-  if (newest.schemaVersion !== 5 && newest.schemaVersion !== 6) {
+  if (newest.schemaVersion !== 5 && newest.schemaVersion !== 6 && newest.schemaVersion !== 7) {
     return {
       kind: "none",
       reasons: [

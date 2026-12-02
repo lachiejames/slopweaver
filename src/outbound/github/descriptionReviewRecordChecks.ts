@@ -11,7 +11,8 @@
  *
  * The comments are copied into the receipt (schema 5) so a later write can tell a history-only change in them from
  * a live one without the packet (`./descriptionReviewHistoryCarry.ts`); they are re-hashed against the manifest's
- * digest first, so the receipt carries exactly what the reviewer read.
+ * digest first, so the receipt carries exactly what the reviewer read. For a schema-8 packet the patch's evidence is
+ * read too (schema 7), so a carry survives a rebase that moved only the base under the same edit.
  */
 import { errorMessage } from "#lib/errorMessage.js";
 import { parseJson } from "#lib/jsonParse.js";
@@ -20,10 +21,17 @@ import { err, ok, type Result } from "#lib/result.js";
 import { runGitChecked } from "../../codex/gitRun.js";
 import { parseReviewEvidenceLedger, type ReviewEvidenceLedgerShape } from "../../codex/reviewEvidenceLedger.js";
 import type { PageReviewCandidate } from "../../pages/review.js";
+import type { TreeDeltaEntry } from "./descriptionChangeDigest.js";
+import { type DescriptionPatchEvidence, descriptionPatchEvidenceOf } from "./descriptionPatchEvidence.js";
 import { textSha256 } from "./descriptionReview.js";
 import { existingCommentsMatching } from "./descriptionReviewCommentShapes.js";
 import { type DescriptionReviewError, DescriptionReviewErrors } from "./descriptionReviewErrors.js";
-import { PACKET_EXISTING_COMMENTS_PATH, PACKET_README_PATH, PACKET_UNITS_PATH } from "./descriptionReviewStore.js";
+import {
+  PACKET_DIFF_PATH,
+  PACKET_EXISTING_COMMENTS_PATH,
+  PACKET_README_PATH,
+  PACKET_UNITS_PATH,
+} from "./descriptionReviewStore.js";
 import type { ExistingPullRequestComment, ReviewableDescriptionPreparation } from "./descriptionReviewTypes.js";
 import { type FreshReviewedUnit, freshUnitsOf } from "./descriptionReviewUnitCarry.js";
 import { parseDescriptionReviewUnits } from "./descriptionReviewUnits.js";
@@ -135,6 +143,31 @@ export function requirePacketLedger({
           })),
         );
     });
+}
+
+/**
+ * The evidence of the patch the packet showed its reviewer, read at its head commit beside the delta it was prepared
+ * over, so a later carry can tell the same edit over a moved base from a changed edit (`./descriptionPatchEvidence.ts`).
+ *
+ * @param preparation the packet's preparation, whose head commit holds the patch
+ * @param repoRoot the packet repository
+ * @param reviewedTreeDelta the packet's delta, already re-hashed to its manifest's change digest
+ * @returns the patch identity and binary paths, or why the patch cannot be read as that delta's
+ */
+export function readReviewedPatchEvidence({
+  preparation,
+  repoRoot,
+  reviewedTreeDelta,
+}: {
+  preparation: ReviewableDescriptionPreparation;
+  repoRoot: string;
+  reviewedTreeDelta: readonly TreeDeltaEntry[];
+}): Result<DescriptionPatchEvidence, DescriptionReviewError> {
+  return headFile({ path: PACKET_DIFF_PATH, preparation, repoRoot }).andThen((patch) =>
+    descriptionPatchEvidenceOf({ entries: reviewedTreeDelta, patch }).mapErr((mismatch) =>
+      DescriptionReviewErrors.preparationFailed({ detail: `${PACKET_DIFF_PATH}: ${mismatch.message}` }),
+    ),
+  );
 }
 
 /**

@@ -51,7 +51,7 @@ describe("a unit's verdict carried past an edit to another unit", () => {
     const { receipt } = unwrap(
       requireCleanDescriptionReview({ description: world.described({ body: EDITED }), home: world.home }),
     );
-    expect([receipt.reviewId, receipt.verdict, receipt.schemaVersion]).toStrictEqual(["pass-2", "CLEAN", 6]);
+    expect([receipt.reviewId, receipt.verdict, receipt.schemaVersion]).toStrictEqual(["pass-2", "CLEAN", 7]);
   });
 
   // Check 1 reads a claim against the change set and the other units, which the edit can reframe.

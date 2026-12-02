@@ -100,13 +100,23 @@ describe("pullRequestRepositorySection", () => {
 });
 
 describe("rulesProvenanceSection", () => {
-  it("names the head ref JSON-quoted and its full commit, so a backtick in the ref cannot break the markdown", () => {
+  it("names the head under review and binds the bytes by rulesSha256, naming neither its ref nor its commit", () => {
     expect(rulesProvenanceSection({ rulesOrigin: HEAD })).toEqual([
       "## Where `rules/` came from",
       "",
-      `\`rules/\` was read from the head under review, ref "feature/rule\`edit" at commit ${HEAD_SHA}, so a rule the change set edits is judged as edited.`,
+      "`rules/` was read from the head under review, so a rule the change set edits is judged as edited.",
+      "The receipt manifest binds the exact rule bytes as `rulesSha256`.",
       "",
     ]);
+  });
+
+  it("renders the same lines for two heads differing in both ref and commit, so a rebase cannot move the README", () => {
+    const rebased = {
+      headRef: "fedcba9876543210fedcba9876543210fedcba98",
+      headSha: "fedcba9876543210fedcba9876543210fedcba98",
+      kind: "head",
+    } as const;
+    expect(rulesProvenanceSection({ rulesOrigin: rebased })).toEqual(rulesProvenanceSection({ rulesOrigin: HEAD }));
   });
 
   it("names the installed tree without any local path", () => {
@@ -114,6 +124,7 @@ describe("rulesProvenanceSection", () => {
       "## Where `rules/` came from",
       "",
       "`rules/` was read from the installed tree of the CLI that prepared this packet, because the repository under review does not carry them.",
+      "The receipt manifest binds the exact rule bytes as `rulesSha256`.",
       "",
     ]);
   });

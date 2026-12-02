@@ -65,6 +65,9 @@ export const PACKET_EXISTING_COMMENTS_PATH = "evidence/pull-request-comments.jso
  */
 export const PACKET_DELTA_PATH = "change/delta.txt";
 
+/** The reviewed patch, inside the packet repository at its head commit; a schema-7 receipt binds its evidence. */
+export const PACKET_DIFF_PATH = "change/diff.patch";
+
 /**
  * The directory every packet repository is prepared under.
  *
