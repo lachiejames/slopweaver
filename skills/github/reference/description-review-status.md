@@ -15,7 +15,9 @@ here because the write refuses on it too. A live body no C3 form can be recovere
 exits 1 at that step, before the gate: no write sends such a body, so there is no receipt question to answer. It
 names the receipt that decision used: the matched one, or the nearest when none covers it. Each bound field
 (repository and base, title, body, outgoing comments, existing comments, images, rules, change set) gets the
-receipt's value, the live one and `match`, `differs` or `no-receipt`.
+receipt's value, the live one and `match`, `differs` or `no-receipt`. A retired schema-1 receipt file the carries'
+store read passed over is listed among the reasons as `skipped <path>: …`, beside the verdict and never in place of
+one.
 
 | Exit | Meaning                                                                                         |
 | ---- | ----------------------------------------------------------------------------------------------- |

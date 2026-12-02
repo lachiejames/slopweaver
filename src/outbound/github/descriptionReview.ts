@@ -412,7 +412,7 @@ export function decideDescriptionWrite({
   if (receipt === undefined) {
     const nearest = nearestReceipt({ receipts, want });
     const differences = nearest === undefined ? [] : manifestDifferences({ have: nearest.manifest, want });
-    return err(DescriptionReviewErrors.missing({ differences, manifestSha256 }));
+    return err(DescriptionReviewErrors.missing({ differences, manifestSha256, skippedReceipts: [] }));
   }
   if (receipt.verdict !== "CLEAN") {
     return err(DescriptionReviewErrors.broken({ receiptId: receipt.receiptId, summary: receipt.summary }));

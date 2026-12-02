@@ -59,8 +59,8 @@ async function outgoingCreate({
   if (reviewed.kind === "refused") {
     return { kind: "refused", reason: reviewed.lines.join("\n") };
   }
-  if (reviewed.notice !== undefined) {
-    deps.err({ line: reviewed.notice });
+  for (const line of reviewed.notices) {
+    deps.err({ line });
   }
   return { body: rendered.body, boundHead: reviewed.boundHead, form, kind: "send" };
 }

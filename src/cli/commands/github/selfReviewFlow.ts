@@ -178,8 +178,8 @@ async function roundReviewRefusal({
     repoDir: deps.cwd(),
   });
   if (verdict.kind === "clear") {
-    if (verdict.notice !== undefined) {
-      deps.err({ line: verdict.notice });
+    for (const line of verdict.notices) {
+      deps.err({ line });
     }
     return undefined;
   }

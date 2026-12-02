@@ -174,13 +174,14 @@ describe("descriptionReviewStatusReport", () => {
         kind: "carried",
         notice: "carried over a test-only change",
         receipt: receiptOver({ manifest: MANIFEST }),
+        skippedReceipts: ["skipped /home/receipts/old.json: retired"],
       },
     });
     expect([report.verdict, report.carries, report.receipt!.role, report.reasons]).toStrictEqual([
       "carried",
       true,
       "matched",
-      ["carried over a test-only change"],
+      ["carried over a test-only change", "skipped /home/receipts/old.json: retired"],
     ]);
   });
 
@@ -189,6 +190,7 @@ describe("descriptionReviewStatusReport", () => {
       coverage: {
         kind: "history-reactivated",
         receipt: receiptOver({ manifest: MANIFEST }),
+        skippedReceipts: [],
         threadIds: ["T_1", "T_2"],
       },
     });
@@ -218,6 +220,7 @@ describe("renderDescriptionReviewStatusText", () => {
         kind: "missing",
         manifestSha256: READING.manifestSha256,
         nearest: undefined,
+        skippedReceipts: ["skipped /home/receipts/old.json: retired"],
       },
     });
     const lines = renderDescriptionReviewStatusText({ report });
@@ -225,7 +228,7 @@ describe("renderDescriptionReviewStatusText", () => {
       "acme/widgets#7 description review does NOT carry: no CLEAN review covers the description as it stands",
     );
     expect(lines[1]).toBe("  receipt: none recorded for this repository and base");
-    expect(lines.at(-1)).toBe("  - the body changed");
+    expect(lines.slice(-2)).toStrictEqual(["  - skipped /home/receipts/old.json: retired", "  - the body changed"]);
   });
 });
 

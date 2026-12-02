@@ -160,7 +160,9 @@ older one reads it from its packet's `change/delta.txt` (the head of a schema-3 
 The same paths, statuses, modes and base-side blobs are required. A receipt over the exact bytes still decides
 first, a BROKEN newest receipt refuses without reaching behind it, and a stored receipt that does not read, or a
 packet that is gone or does not re-hash, asks for a fresh review. The refusal names each path that forced it
-(`src/outbound/github/descriptionReviewMateriality.ts`, `src/outbound/github/descriptionReviewCarry.ts`).
+(`src/outbound/github/descriptionReviewMateriality.ts`, `src/outbound/github/descriptionReviewCarry.ts`). A
+retired schema-1 receipt is never read as a pass; a write prints ONE `skipped N retired …` line, `review-status` names
+each. A file that does not parse, or claims schema 2+ and does not decode, still refuses (`src/outbound/github/descriptionReviewReceiptListing.ts`).
 
 **The blind spot, chosen:** a claim about prose in a changed Markdown file the description never names can ride
 the earlier review unread. The write prints one line naming the receipt it rode, the paths that moved and that

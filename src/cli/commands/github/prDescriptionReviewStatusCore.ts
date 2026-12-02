@@ -172,7 +172,10 @@ export interface DescriptionReviewStatusReport {
   } | null;
   readonly liveManifestSha256: string;
   readonly fields: readonly DescriptionReviewFieldComparison[];
-  /** The carried notice, a BROKEN summary, reactivated threads, or why nothing carried; empty for an exact match. */
+  /**
+   * The carried notice, a BROKEN summary, reactivated threads, or why nothing carried, with a `skipped <path>` line per
+   * retired receipt file a carry's store read passed over; empty for an exact match.
+   */
   readonly reasons: readonly string[];
   readonly head: { readonly requested: string; readonly resolvedSha: string; readonly githubSha: string };
   readonly base: { readonly branch: string; readonly ref: string; readonly mergeBaseSha: string };
@@ -193,7 +196,8 @@ function judged({ coverage }: { coverage: DescriptionReviewCoverage }): {
       return { reasons: [], receipt: coverage.receipt, role: "matched", verdict: "exact" };
     }
     case "carried": {
-      return { reasons: [coverage.notice], receipt: coverage.receipt, role: "matched", verdict: "carried" };
+      const reasons = [coverage.notice, ...coverage.skippedReceipts];
+      return { reasons, receipt: coverage.receipt, role: "matched", verdict: "carried" };
     }
     case "broken": {
       return { reasons: [coverage.receipt.summary], receipt: coverage.receipt, role: "matched", verdict: "broken" };
@@ -201,12 +205,14 @@ function judged({ coverage }: { coverage: DescriptionReviewCoverage }): {
     case "history-reactivated": {
       // Every row may read `match` here, so the reason is what explains a missing verdict over a matching receipt.
       const reasons = [
+        ...coverage.skippedReceipts,
         `receipt ${coverage.receipt.receiptId} read these threads as history and they are live again: ${coverage.threadIds.join(", ")}`,
       ];
       return { reasons, receipt: coverage.receipt, role: "matched", verdict: "missing" };
     }
     case "missing": {
-      return { reasons: coverage.differences, receipt: coverage.nearest, role: "nearest", verdict: "missing" };
+      const reasons = [...coverage.skippedReceipts, ...coverage.differences];
+      return { reasons, receipt: coverage.nearest, role: "nearest", verdict: "missing" };
     }
     default: {
       const unhandled: never = coverage;
