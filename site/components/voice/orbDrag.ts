@@ -24,6 +24,7 @@ import {
   type OverlayOrigin,
   orbDragCrossed,
 } from "../../lib/messengerPlace";
+import { type OrbDragObservation, type OrbDragRoute, orbDragStep } from "../../lib/orbDragEnd";
 import { roomPx, rootFontPx } from "./useMessengerSize";
 
 /** A point in the window, client CSS pixels. */
@@ -127,6 +128,8 @@ export function beginOrbDrag({
     pointerId: event.pointerId,
     start: undefined,
   };
+  // Where the pointer was last heard relative to the page, which a buttonless move or enter is read against.
+  let route: OrbDragRoute = "inside";
   // One animation frame follows the newest pointer: the orb is measured where it is shown, the place reached from
   // it, and the widget translated there. Until the render that draws the drag's start has landed there is nothing
   // to translate from, so it waits a frame.
@@ -169,9 +172,20 @@ export function beginOrbDrag({
     if (moved.pointerId !== event.pointerId || held === undefined) {
       return;
     }
+    const primaryHeld = (moved.buttons & 1) === 1;
+    if (held.crossed) {
+      observe({
+        observation: {
+          at: { client: { x: moved.clientX, y: moved.clientY }, screen: { x: moved.screenX, y: moved.screenY } },
+          captured: element.hasPointerCapture(event.pointerId),
+          kind: "move",
+          primaryHeld,
+        },
+      });
+    }
     // A move with no button held is never followed: the shell growing the window mid-drag makes the page synthesise
     // one at a stale point (measured by the desktop e2e's orb-drag step), and following it would jump the orb there.
-    if ((moved.buttons & 1) === 0) {
+    if (!primaryHeld) {
       return;
     }
     const pointer = { x: moved.clientX, y: moved.clientY };
@@ -220,17 +234,57 @@ export function beginOrbDrag({
   };
   // A cancelled pointer, or a capture lost because the orb went, is abandoned, never kept: an orb unmounted mid-drag
   // drops its capture before the unmount cleanup runs, and keeping that drag would keep a place nobody chose. A capture
-  // lost while the orb is still on the page ends nothing: the shell growing the window under the held pointer drops it
-  // about 20ms after the drag crosses (measured by the desktop e2e's orb-drag step on the installed shell), and the
-  // window still hears every move and the release while the button is held.
+  // lost while the orb is still on the page ends nothing and the orb asks for it back, because the shell re-fitting its
+  // window under the held pointer can drop the capture mid-drag; a release the page never hears is left to
+  // `orbDragStep`'s buttonless return. Both paths are covered by the unit tests; the desktop e2e's orb-drag step at
+  // this change saw the capture held through every drag and every release heard.
   const onLost = (lost: PointerEvent): void => {
     if (lost.pointerId !== event.pointerId) {
       return;
     }
-    if (lost.type === "lostpointercapture" && element.isConnected) {
+    if (lost.type === "lostpointercapture") {
+      observe({ observation: { connected: element.isConnected, kind: "capture-lost" } });
       return;
     }
     abandon();
+  };
+  // The page's edge, crossed with no capture to hold the pointer: leaving it ends nothing, and neither does coming
+  // back with the button reported up, which the shell's re-fit can make the page hear mid-drag, nor the one stale
+  // buttonless move it synthesises after; a buttonless move after that return read at another point is a release the
+  // page never heard, which abandons the drag rather than leaving it held until the next press. Only once the drag has
+  // crossed, since a press that never did has nothing drawn to undo.
+  const onLeave = (): void => {
+    if (press.current?.crossed === true) {
+      observe({ observation: { kind: "leave" } });
+    }
+  };
+  const onEnter = (entered: MouseEvent): void => {
+    if (press.current?.crossed === true) {
+      observe({ observation: { kind: "enter", primaryHeld: (entered.buttons & 1) === 1 } });
+    }
+  };
+  // One event through `orbDragStep`: the pointer's route moves on, the orb asks for the pointer back when told to, and a
+  // drag let go where the page never heard it is abandoned.
+  const observe = ({ observation }: { observation: OrbDragObservation }): void => {
+    const step = orbDragStep({ observation, route });
+    route = step.route;
+    if (step.action === "abandon") {
+      abandon();
+    } else if (step.action === "recapture") {
+      recapture();
+    }
+  };
+  // Pointer Events throws for a pointer that is no longer active; that pointer has nothing left to take back, and a
+  // held move asks again should it still be down.
+  const recapture = (): void => {
+    if (!element.isConnected || element.hasPointerCapture(event.pointerId)) {
+      return;
+    }
+    try {
+      element.setPointerCapture(event.pointerId);
+    } catch {
+      return;
+    }
   };
   // Any next press anywhere on the page, not only on the orb, abandons a drag whose release never reached it: a press
   // on a blank point of the overlay would otherwise drive the stale drag and its release keep that unrelated point.
@@ -248,6 +302,8 @@ export function beginOrbDrag({
     window.removeEventListener("pointerup", onUp);
     window.removeEventListener("pointercancel", onLost);
     window.removeEventListener("lostpointercapture", onLost);
+    document.removeEventListener("mouseleave", onLeave);
+    document.removeEventListener("mouseenter", onEnter);
     stopFollowing.current = undefined;
   };
   // The press is over: its frame, if one is asked for, is not followed, and a drag's release is never a press.
@@ -321,5 +377,7 @@ export function beginOrbDrag({
   window.addEventListener("pointerup", onUp);
   window.addEventListener("pointercancel", onLost);
   window.addEventListener("lostpointercapture", onLost);
+  document.addEventListener("mouseleave", onLeave);
+  document.addEventListener("mouseenter", onEnter);
   stopFollowing.current = abandon;
 }

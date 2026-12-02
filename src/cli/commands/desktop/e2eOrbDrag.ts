@@ -1,30 +1,31 @@
 /**
  * The `orb-drag` step of `slopweaver desktop e2e`, its effectful half: on the real test instance, open the voice's card,
  * drag its orb to the top left of the work area, hold it there,
- * let go, then drag it back past the bottom-right corner and let go again. Every move is dispatched into the page, so
- * the owner's own cursor never moves; the pointer is aimed in SCREEN points and turned into the window's client pixels
- * at each move, because the shell grows the window under the drag exactly as it would under the owner's hand. What must
- * hold is the pure half's (`../../../desktop/e2eOrbDrag.ts`). Its photographs sit beside the step's: held in the top
- * left, and let go there.
+ * let go, then drag it back past the bottom-right corner and let go again, then take it past the window's edge and
+ * back while held and let it go out there (`./e2eOrbDragEdge.ts`). Every move is dispatched into the page, so the
+ * owner's own cursor never moves (`./e2eOrbPointer.ts`). What must hold is the pure half's
+ * (`../../../desktop/e2eOrbDrag.ts`). Its photographs sit beside the step's: held in the top left, and let go there;
+ * what the page heard on every leg, and its reading, is `-edge.json` beside them.
  */
 import type { ElectronApplication, Page } from "playwright-core";
 
 import { type E2eStepBlock, E2eStepBlocks } from "../../../desktop/e2eErrors.js";
-import { type E2eScreenPoint, orbDragBreaks } from "../../../desktop/e2eOrbDrag.js";
-import { VOICE_MESSAGE, VOICE_ORB_BUTTON, VOICE_PATH } from "../../../desktop/e2ePlan.js";
+import {
+  type E2eOrbEdgeSeen,
+  type E2eScreenPoint,
+  orbDragBreaks,
+  orbEdgeBreaks,
+  orbEdgeReading,
+} from "../../../desktop/e2eOrbDrag.js";
+import { VOICE_MESSAGE, VOICE_PATH } from "../../../desktop/e2ePlan.js";
 import { err, ok, type Result } from "../../../lib/result.js";
-import { writeFileAtomicBytes } from "../../../lib/writeAtomic.js";
+import { writeFileAtomic, writeFileAtomicBytes } from "../../../lib/writeAtomic.js";
 import { captureVoiceContents } from "./e2eCallView.js";
 import { openVoiceCard } from "./e2eControlsCheck.js";
+import { dragPastTheEdge, markEdgeLeg, startEdgeRecord } from "./e2eOrbDragEdge.js";
+import { dragAlong, geometryOf, orbScreenCentre, pressAt, SETTLE_MS, whileHeld } from "./e2eOrbPointer.js";
 import { pause, photograph, SETTLE_CAP_MS, waitForPage } from "./e2ePage.js";
 import { acted, type E2eActed } from "./e2eQueueCard.js";
-
-/** How many moves one leg of the drag takes, and how long the walk leaves between them: about a 60Hz mouse. */
-const MOVES_PER_LEG = 45;
-const MOVE_GAP_MS = 16;
-
-/** How long a held or let-go orb is left before it is read, so the shell's re-fit and its origin word have landed. */
-const SETTLE_MS = 900;
 
 /** How far in from the work area's top-left corner the drag holds the orb, screen points. */
 const TOP_LEFT_INSET = 110;
@@ -35,144 +36,15 @@ const PAST_CORNER = 400;
 /** The page's key for the orb's kept place (`site/lib/messengerPlace.ts` `MESSENGER_PLACE_KEY`). */
 const PLACE_KEY = "slopweaver.messenger-place";
 
-/** The voice window's place on the screen, and the work area it sits over. */
-export interface WindowGeometry {
-  readonly bounds: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
-  readonly zoom: number;
-  readonly workArea: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
-}
-
 /**
- * Where the voice window is now, its zoom, and the work area of the display it is on.
+ * The path of a file the step writes beside its photograph.
  *
- * @param app the instance
- * @param voice the voice window's page
- * @returns the geometry
+ * @param shot the step's photograph, a `.png`
+ * @param suffix what replaces its `.png`, as `-edge.json`
+ * @returns the sibling path
  */
-async function geometryOf({ app, voice }: { app: ElectronApplication; voice: Page }): Promise<WindowGeometry> {
-  const window = await app.browserWindow(voice);
-  const { bounds, zoom } = await window.evaluate((shown) => ({
-    bounds: shown.getBounds(),
-    zoom: shown.webContents.getZoomFactor(),
-  }));
-  const workArea = await app.evaluate(({ screen }, on) => screen.getDisplayMatching(on).workArea, bounds);
-  return { bounds, workArea, zoom };
-}
-
-/**
- * The orb's centre in the window's client pixels.
- *
- * @param voice the voice window's page
- * @returns the centre, or `undefined` when no orb is drawn
- */
-async function orbClientCentre({ voice }: { voice: Page }): Promise<E2eScreenPoint | undefined> {
-  return voice.evaluate((selector) => {
-    const orb = document.querySelector(selector);
-    if (orb === null) {
-      return undefined;
-    }
-    const box = orb.getBoundingClientRect();
-    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-  }, VOICE_ORB_BUTTON);
-}
-
-/**
- * A client point as a screen point, through the window's place and zoom.
- *
- * @param point the client point
- * @param geometry the window
- * @returns the screen point
- */
-export function toScreen({ point, geometry }: { point: E2eScreenPoint; geometry: WindowGeometry }): E2eScreenPoint {
-  return { x: geometry.bounds.x + point.x * geometry.zoom, y: geometry.bounds.y + point.y * geometry.zoom };
-}
-
-/**
- * A screen point as a client point of the window as it is now.
- *
- * @param point the screen point
- * @param geometry the window
- * @returns the client point
- */
-export function toClient({ point, geometry }: { point: E2eScreenPoint; geometry: WindowGeometry }): E2eScreenPoint {
-  return { x: (point.x - geometry.bounds.x) / geometry.zoom, y: (point.y - geometry.bounds.y) / geometry.zoom };
-}
-
-/**
- * The orb's centre on the screen.
- *
- * @param app the instance
- * @param voice the voice window's page
- * @returns the centre, or `undefined` when no orb is drawn
- */
-async function orbScreenCentre({
-  app,
-  voice,
-}: {
-  app: ElectronApplication;
-  voice: Page;
-}): Promise<E2eScreenPoint | undefined> {
-  const geometry = await geometryOf({ app, voice });
-  const client = await orbClientCentre({ voice });
-  if (client === undefined) {
-    return undefined;
-  }
-  return toScreen({ geometry, point: client });
-}
-
-/**
- * Drag the pointer from one screen point to another in even moves, each re-aimed through the window as it is then.
- *
- * @param app the instance
- * @param voice the voice window's page
- * @param from where the press is
- * @param to where the drag ends
- * @returns the window's bounds read at every move, as `<x>,<y>,<width>,<height>`
- */
-async function dragAlong({
-  app,
-  voice,
-  from,
-  to,
-}: {
-  app: ElectronApplication;
-  voice: Page;
-  from: E2eScreenPoint;
-  to: E2eScreenPoint;
-}): Promise<readonly string[]> {
-  const bounds: string[] = [];
-  for (let step = 1; step <= MOVES_PER_LEG; step += 1) {
-    const geometry = await geometryOf({ app, voice });
-    const { x, y, width, height } = geometry.bounds;
-    bounds.push(`${String(x)},${String(y)},${String(width)},${String(height)}`);
-    const along = step / MOVES_PER_LEG;
-    const aim = { x: from.x + (to.x - from.x) * along, y: from.y + (to.y - from.y) * along };
-    const client = toClient({ geometry, point: aim });
-    await voice.mouse.move(client.x, client.y);
-    await pause({ ms: MOVE_GAP_MS });
-  }
-  return bounds;
-}
-
-/**
- * Press the pointer at a screen point on the voice window.
- *
- * @param app the instance
- * @param voice the voice window's page
- * @param at the screen point
- */
-async function pressAt({
-  app,
-  voice,
-  at,
-}: {
-  app: ElectronApplication;
-  voice: Page;
-  at: E2eScreenPoint;
-}): Promise<void> {
-  const client = toClient({ geometry: await geometryOf({ app, voice }), point: at });
-  await voice.mouse.move(client.x, client.y);
-  await voice.mouse.down();
+export function besideShot({ shot, suffix }: { shot: string; suffix: string }): string {
+  return shot.replace(/\.png$/u, suffix);
 }
 
 /**
@@ -250,22 +122,6 @@ async function visibleBesideOrb({ voice }: { voice: Page }): Promise<number> {
 }
 
 /**
- * Run one press-and-drag with the pointer let go however it ends, so a throw mid-hold (a photograph that cannot be
- * written, a page gone) never leaves the instance's pointer held down.
- *
- * @param hold presses the orb and drags it; whatever it answers is answered once the pointer is up
- * @param voice the voice page whose pointer is let go
- * @returns what `hold` answered
- */
-async function whileHeld<T>({ hold, voice }: { hold: () => Promise<T>; voice: Page }): Promise<T> {
-  try {
-    return await hold();
-  } finally {
-    await voice.mouse.up();
-  }
-}
-
-/**
  * Photograph the voice window as the shell draws it. A page screenshot taken while the pointer is held came out blank
  * white on the installed app, so the main process captures the contents instead, as the call leg does;
  * only when that capture finds no one voice contents does the page photograph itself.
@@ -328,7 +184,7 @@ async function dragUpAndHold({
       const frames = await stopFrameRecord({ voice });
       await pause({ ms: SETTLE_MS });
       const visible = await visibleBesideOrb({ voice });
-      await photographFromShell({ app, path: shot.replace(/\.png$/u, "-held-top-left.png"), voice });
+      await photographFromShell({ app, path: besideShot({ shot, suffix: "-held-top-left.png" }), voice });
       const at = await orbScreenCentre({ app, voice });
       return { heldAt: at, recorded: frames, visibleWhileHeld: visible, windowBounds: bounds };
     },
@@ -369,8 +225,47 @@ async function dragBack({
 }
 
 /**
- * Take the step: open the card, drag the orb up to the top left and hold it, let go, drag it back into the corner, and
- * judge all of it.
+ * Open the voice window's card and read where the orb rests before any drag.
+ *
+ * @param app the instance
+ * @returns the voice page and the orb's resting centre in screen points, or why the step cannot start
+ */
+async function openVoiceAtRest({
+  app,
+}: {
+  app: ElectronApplication;
+}): Promise<Result<{ readonly restAt: E2eScreenPoint; readonly voice: Page }, E2eStepBlock>> {
+  const shown = await waitForPage({ app, capMs: SETTLE_CAP_MS, path: VOICE_PATH });
+  if (shown === undefined) {
+    return err(E2eStepBlocks.pageNeverShown({ after: "the app opened its voice window", path: VOICE_PATH }));
+  }
+  const voice = await openVoiceCard({ page: shown });
+  await voice.locator(VOICE_MESSAGE).first().waitFor({ timeout: SETTLE_CAP_MS });
+  await pause({ ms: SETTLE_MS });
+  const restAt = await orbScreenCentre({ app, voice });
+  if (restAt === undefined) {
+    return err(E2eStepBlocks.noOrb());
+  }
+  return ok({ restAt, voice });
+}
+
+/**
+ * Write what the page heard at its edge, with its reading, beside the step's photograph as `-edge.json`.
+ *
+ * @param edge every pointer and page-boundary event the voice page heard across the edge legs
+ * @param shot the step's photograph, beside which the reading goes
+ */
+function writeEdgeReading({ edge, shot }: { edge: E2eOrbEdgeSeen; shot: string }): void {
+  writeFileAtomic({
+    contents: `${JSON.stringify({ reading: orbEdgeReading({ events: edge.events }), seen: edge }, null, 2)}\n`,
+    path: besideShot({ shot, suffix: "-edge.json" }),
+  });
+}
+
+/**
+ * Take the step: open the card, drag the orb up to the top left and hold it, let go, drag it back into the corner, take
+ * it past the window's edge and back, let it go past the edge, and judge all of it. What the page heard on the way is
+ * written beside the step's photograph as `-edge.json`.
  *
  * @param app the instance
  * @param shot the step's photograph, beside which the held and let-go photographs go
@@ -383,19 +278,14 @@ export async function proveOrbDrag({
   app: ElectronApplication;
   shot: string;
 }): Promise<Result<E2eActed, E2eStepBlock>> {
-  const shown = await waitForPage({ app, capMs: SETTLE_CAP_MS, path: VOICE_PATH });
-  if (shown === undefined) {
-    return err(E2eStepBlocks.pageNeverShown({ after: "the app opened its voice window", path: VOICE_PATH }));
+  const opened = await openVoiceAtRest({ app });
+  if (opened.isErr()) {
+    return err(opened.error);
   }
-  const voice = await openVoiceCard({ page: shown });
-  await voice.locator(VOICE_MESSAGE).first().waitFor({ timeout: SETTLE_CAP_MS });
-  await pause({ ms: SETTLE_MS });
-  const restAt = await orbScreenCentre({ app, voice });
-  if (restAt === undefined) {
-    return err(E2eStepBlocks.noOrb());
-  }
+  const { restAt, voice } = opened.value;
   const { workArea } = await geometryOf({ app, voice });
   const topLeft = { x: workArea.x + TOP_LEFT_INSET, y: workArea.y + TOP_LEFT_INSET };
+  await startEdgeRecord({ voice });
   const { heldAt, recorded, visibleWhileHeld, windowBounds } = await dragUpAndHold({
     app,
     from: restAt,
@@ -405,17 +295,23 @@ export async function proveOrbDrag({
   });
   await pause({ ms: SETTLE_MS });
   const releasedAt = await orbScreenCentre({ app, voice });
-  await photographFromShell({ app, path: shot.replace(/\.png$/u, "-let-go-top-left.png"), voice });
+  await photographFromShell({ app, path: besideShot({ shot, suffix: "-let-go-top-left.png" }), voice });
   if (heldAt === undefined || releasedAt === undefined) {
     return err(E2eStepBlocks.noOrb());
   }
   const corner = { x: workArea.x + workArea.width + PAST_CORNER, y: workArea.y + workArea.height + PAST_CORNER };
+  await markEdgeLeg({ leg: "back", voice });
   const backAt = await dragBack({ app, from: releasedAt, to: corner, voice });
   if (backAt === undefined) {
     return err(E2eStepBlocks.noOrb());
   }
   const keptBack = await voice.evaluate((key) => window.localStorage.getItem(key), PLACE_KEY);
-  const breaks = orbDragBreaks({
+  const edge = await dragPastTheEdge({ app, from: backAt, voice });
+  if (edge === undefined) {
+    return err(E2eStepBlocks.noOrb());
+  }
+  writeEdgeReading({ edge, shot });
+  const dragBreaks = orbDragBreaks({
     seen: {
       backAt,
       frameTimes: recorded.frames,
@@ -428,6 +324,7 @@ export async function proveOrbDrag({
       windowBounds,
     },
   });
+  const breaks = [...dragBreaks, ...orbEdgeBreaks({ seen: edge })];
   if (breaks.length > 0) {
     return err(E2eStepBlocks.orbDragBroken({ breaks }));
   }

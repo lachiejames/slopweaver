@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { type E2eOrbDragSeen, orbDragBreaks } from "../../../desktop/e2eOrbDrag.js";
+import {
+  type E2eOrbDragSeen,
+  type E2eOrbEdgeEvent,
+  type E2eOrbEdgeSeen,
+  orbDragBreaks,
+  orbEdgeBreaks,
+  orbEdgeReading,
+} from "../../../desktop/e2eOrbDrag.js";
 
 /**
  * Frame starts every `gap` milliseconds.
@@ -87,6 +94,132 @@ describe("orbDragBreaks", () => {
   it("names a page that kept nothing at all", () => {
     expect(orbDragBreaks({ seen: { ...SMOOTH, keptBack: null } })).toEqual([
       "dragged back into the corner the page kept null, not its default place",
+    ]);
+  });
+});
+
+/**
+ * One event the page heard on a leg.
+ *
+ * @param leg the leg under way
+ * @param type the event's type
+ * @param buttons the buttons the page read on it
+ * @param captured whether the orb held the pointer after it
+ * @returns the event
+ */
+function heard({
+  leg,
+  type,
+  buttons = 1,
+  captured = true,
+}: {
+  leg: string;
+  type: string;
+  buttons?: number;
+  captured?: boolean;
+}): E2eOrbEdgeEvent {
+  return { buttons, captured, leg, type };
+}
+
+/** A leg past the edge as the fix intends it: pressed, the re-fit's loss taken back, out, in held, let go. */
+const OUT_AND_BACK: readonly E2eOrbEdgeEvent[] = [
+  heard({ leg: "out-and-back", type: "pointerdown" }),
+  heard({ leg: "out-and-back", type: "gotpointercapture" }),
+  heard({ leg: "out-and-back", type: "pointermove" }),
+  heard({ captured: false, leg: "out-and-back", type: "lostpointercapture" }),
+  heard({ leg: "out-and-back", type: "gotpointercapture" }),
+  heard({ leg: "out-and-back", type: "mouseleave" }),
+  heard({ leg: "out-and-back", type: "mouseenter" }),
+  heard({ leg: "out-and-back", type: "pointermove" }),
+  heard({ buttons: 0, captured: false, leg: "out-and-back", type: "pointerup" }),
+];
+
+describe("orbEdgeReading", () => {
+  it("reads a recaptured leg with its release heard and nothing buttonless while held", () => {
+    expect(orbEdgeReading({ events: OUT_AND_BACK })).toEqual({
+      buttonlessWhileHeld: [],
+      legs: [{ leg: "out-and-back", lost: 1, regained: 1, upHeard: true }],
+    });
+  });
+
+  it("names a buttonless entry and move heard while the button was still down", () => {
+    const events = [
+      ...OUT_AND_BACK.slice(0, 6),
+      heard({ buttons: 0, leg: "out-and-back", type: "mouseenter" }),
+      heard({ buttons: 0, captured: false, leg: "out-and-back", type: "pointermove" }),
+      ...OUT_AND_BACK.slice(7),
+    ];
+    expect(orbEdgeReading({ events }).buttonlessWhileHeld).toEqual([
+      heard({ buttons: 0, leg: "out-and-back", type: "mouseenter" }),
+      heard({ buttons: 0, captured: false, leg: "out-and-back", type: "pointermove" }),
+    ]);
+  });
+
+  it("never counts the release itself, or what follows it, as buttonless while held", () => {
+    const events = [...OUT_AND_BACK, heard({ buttons: 0, leg: "out-and-back", type: "pointermove" })];
+    expect(orbEdgeReading({ events }).buttonlessWhileHeld).toEqual([]);
+  });
+
+  it("reads a let-go-outside leg whose capture was never taken back and whose release never came", () => {
+    const events = [
+      heard({ leg: "let-go-outside", type: "pointerdown" }),
+      heard({ captured: false, leg: "let-go-outside", type: "lostpointercapture" }),
+      heard({ captured: false, leg: "let-go-outside", type: "mouseleave" }),
+    ];
+    expect(orbEdgeReading({ events }).legs).toEqual([{ leg: "let-go-outside", lost: 1, regained: 0, upHeard: false }]);
+  });
+
+  it("counts a capture got at the press as no recapture", () => {
+    const events = [
+      heard({ leg: "up-and-hold", type: "pointerdown" }),
+      heard({ leg: "up-and-hold", type: "gotpointercapture" }),
+      heard({ leg: "up-and-hold", type: "pointerup" }),
+    ];
+    expect(orbEdgeReading({ events }).legs).toEqual([{ leg: "up-and-hold", lost: 0, regained: 0, upHeard: true }]);
+  });
+
+  it("reads nothing from no events", () => {
+    expect(orbEdgeReading({ events: [] })).toEqual({ buttonlessWhileHeld: [], legs: [] });
+  });
+});
+
+/** Both edge legs ending as the owner's hand would: carried back to the pointer, and let go out there. */
+const EDGE_ENDED: E2eOrbEdgeSeen = {
+  events: OUT_AND_BACK,
+  letGoOutsideCrossed: true,
+  letGoOutsideHeldToRelease: true,
+  letGoOutsideStillFitted: false,
+  outAndBackAimedAt: { x: 756, y: 502 },
+  outAndBackHeldAt: { x: 757, y: 503 },
+};
+
+describe("orbEdgeBreaks", () => {
+  it("finds nothing when the held drag came back to the pointer and the outside release ended the drag", () => {
+    expect(orbEdgeBreaks({ seen: EDGE_ENDED })).toEqual([]);
+  });
+
+  it("names a held drag dropped past the edge, the orb back where it rested", () => {
+    expect(orbEdgeBreaks({ seen: { ...EDGE_ENDED, outAndBackHeldAt: { x: 1464, y: 924 } } })).toEqual([
+      "taken past the window's edge and back while held, the orb was drawn 824.2 points from the pointer before it was let go: the drag was dropped while the button was still down",
+    ]);
+  });
+
+  it("names a drag let go past the edge that stayed held", () => {
+    expect(orbEdgeBreaks({ seen: { ...EDGE_ENDED, letGoOutsideStillFitted: true } })).toEqual([
+      "let go past the window's edge, the drag stayed held: the window kept the drag's bounds",
+    ]);
+  });
+
+  it("names a drag dropped on its way out, never reading it as one the release ended", () => {
+    expect(orbEdgeBreaks({ seen: { ...EDGE_ENDED, letGoOutsideHeldToRelease: false } })).toEqual([
+      "taken past the window's edge to be let go there, the drag was dropped before the button was let go",
+    ]);
+  });
+
+  it("names a let-go leg whose drag never grew the window, so its end was never measured", () => {
+    const seen = { ...EDGE_ENDED, letGoOutsideCrossed: false, letGoOutsideHeldToRelease: false };
+    expect(orbEdgeBreaks({ seen })).toEqual([
+      "taken down to be let go past the window's edge, the drag never grew the window: its end went unmeasured",
     ]);
   });
 });
