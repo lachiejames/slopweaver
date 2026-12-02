@@ -15,7 +15,7 @@ import {
   type AppTransportFailure,
   socketAppTransport,
 } from "../../../sessionHarness/appSocketTransport.js";
-import { parseHarnessFlag } from "../../../sessionHarness/harnessChoice.js";
+import { parseAddressedHarnessFlag } from "../../../sessionHarness/harnessChoice.js";
 import type { AppSessionPicture } from "../../../sessionHarness/pictureWire.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
@@ -43,7 +43,7 @@ export function pictureAskOf({
   if (parsed.isErr()) {
     return { kind: "refused", lines: [...parsed.error, cmuxUsage({ verb: "picture" })] };
   }
-  const harnessName = parseHarnessFlag({ value: stringFlag({ name: "harness", parsed: parsed.value }) });
+  const harnessName = parseAddressedHarnessFlag({ value: stringFlag({ name: "harness", parsed: parsed.value }) });
   if (harnessName.isErr()) {
     return { kind: "refused", lines: [`cmux picture: ${harnessName.error}`] };
   }

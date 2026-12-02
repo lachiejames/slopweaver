@@ -8,7 +8,6 @@
  * optional cleanup callback and no `finally` here for a future edit to hang one on. `--close` reaches
  * `releaseReviewerWorkspace` from its own module and nowhere else.
  */
-import { realWorkspaceLivenessCheck } from "../../../cmux/liveness.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
@@ -17,6 +16,7 @@ import { type ReviewPollTruth, reviewPollTruth } from "../../../live/turn/review
 import { readReviewRecord, readVerdictFile } from "../../../live/turn/reviewStore.js";
 import { type TurnCommandError, TurnCommandErrors } from "./errors.js";
 import { readReviewerSurface } from "./reviewSurface.js";
+import { realVisibleSessionTruthCheck } from "./turnSessionHost.js";
 
 /**
  * Print every reason a call is being refused, then hand back the exit code the caller returns.
@@ -34,7 +34,7 @@ export function refuse({ code, errors }: { code: number; errors: readonly string
 
 /**
  * Read one review's current truth, from its record, its verdict file and — whenever that file is not this
- * reviewer's own verdict — cmux's view of the workspace.
+ * reviewer's own verdict — its recorded harness's view of the session.
  *
  * Shared by `--poll` and `--close` so the two can never disagree about what is true; what they DO with it is
  * the only thing that differs, which is the whole point of their being two verbs.
@@ -65,17 +65,13 @@ export async function readReviewTruth({
   }
   const verdictRead = readVerdictFile({ record });
   if (verdictRead.kind === "present") {
-    const liveness = {
-      kind: "unknown" as const,
-      reason: "not consulted — this reviewer's own verdict spoke",
-      workspaceId: record.reviewer.workspaceId,
-    };
+    const liveness = { kind: "unknown" as const, reason: "not consulted — this reviewer's own verdict spoke" };
     const delivery = { kind: "confirmed" as const, submittedAtIso: undefined };
     const nowIso = new Date().toISOString();
     const truth = reviewPollTruth({ delivery, liveness, nowIso, record, screen: undefined, verdictRead });
     return ok({ record, truth });
   }
-  const liveness = await realWorkspaceLivenessCheck()({ workspaceId: record.reviewer.workspaceId });
+  const liveness = await realVisibleSessionTruthCheck()({ session: record.reviewer });
   const { delivery, screen } = await readReviewerSurface({ record });
   const nowIso = new Date().toISOString();
   const truth = reviewPollTruth({ delivery, liveness, nowIso, record, screen, verdictRead });

@@ -5,7 +5,7 @@
  */
 import { unwrap } from "../../../../../lib/result.js";
 import type { ReviewRecord } from "../../../../../live/turn/review.js";
-import type { RespondDecision } from "../../../../../live/turn/tier.js";
+import type { FreshVisibleSessionRef, RespondDecision } from "../../../../../live/turn/tier.js";
 import { parseAnswerArm } from "../../../../../outbound/assistant/answerForm.js";
 
 /** One parsed answer about the staging pool, citing a single Slack message. */
@@ -52,12 +52,13 @@ export const DECISION: RespondDecision = {
 };
 
 /** The reviewer's cmux session, workspace 9 on a Claude Code host. */
-export const REVIEWER = {
-  host: "claude-code" as const,
-  surfaceId: "id-surface:9",
-  surfaceRef: "surface:9",
-  workspaceId: "id-workspace:9",
-  workspaceRef: "workspace:9",
+export const REVIEWER: FreshVisibleSessionRef = {
+  endpointHandle: "surface:9",
+  endpointId: "id-surface:9",
+  handle: "workspace:9",
+  harness: "cmux",
+  host: "claude-code",
+  sessionId: "id-workspace:9",
 };
 
 /** A round-1 review record for the ask in `C1`, spawned at a fixed midnight. */
@@ -72,7 +73,7 @@ export const RECORD: ReviewRecord = {
   reviewer: REVIEWER,
   reviewerSession: "reviewer workspace workspace:9 (id-workspace:9)",
   round: 1,
-  schemaVersion: 2,
+  schemaVersion: 3,
   spawnedAt: "2026-08-25T00:00:00.000Z",
   threadTs: "1785000000.000100",
   verdictPath: "/tmp/reviews/C1-1785000000.000100/verdict.json",

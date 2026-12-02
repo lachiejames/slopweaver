@@ -201,15 +201,16 @@ function materialiseAtDispatch({ into }: { into: string }): {
 
 /** The reviewer locator a staged round records — a plain address, never a claim about progress. */
 const REVIEWER = {
+  endpointHandle: "surface:143",
+  endpointId: "fixture-reviewer-surface",
+  handle: "workspace:141",
+  harness: "cmux" as const,
   host: "claude-code" as const,
-  surfaceId: "fixture-reviewer-surface",
-  surfaceRef: "surface:143",
-  workspaceId: "fixture-reviewer-workspace",
-  workspaceRef: "workspace:141",
+  sessionId: "fixture-reviewer-workspace",
 };
 
 /** How the packet names the reviewer — what its verdict must carry back as `reviewerSession`. */
-const REVIEWER_SESSION = `reviewer workspace ${REVIEWER.workspaceRef} (${REVIEWER.workspaceId})`;
+const REVIEWER_SESSION = `reviewer workspace ${REVIEWER.handle} (${REVIEWER.sessionId})`;
 
 /** How the packet names the author. */
 const AUTHOR_SESSION = "author claude-code session fixture-worker";
@@ -255,7 +256,7 @@ function stageReviewRound({
     reviewer: REVIEWER,
     reviewerSession: REVIEWER_SESSION,
     round,
-    schemaVersion: 2,
+    schemaVersion: 3,
     spawnedAt: ROUND_SPAWNED_AT,
     verdictPath: paths.verdict,
   };

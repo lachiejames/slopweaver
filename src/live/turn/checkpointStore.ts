@@ -214,7 +214,7 @@ export function readCheckpointRounds({
   }
   const record = readReviewRecord({ askIdentity, home });
   const standing =
-    record === undefined ? undefined : { reviewer: record.reviewer.workspaceId, spawnedAt: record.spawnedAt };
+    record === undefined ? undefined : { reviewer: record.reviewer.sessionId, spawnedAt: record.spawnedAt };
   return checkpointRounds({ entries, standing }).map((round) => {
     const verdict = readReviewVerdict({ path: join(paths.dir, round.file) });
     return { round, verdict: verdict.isOk() ? verdict.value : undefined };

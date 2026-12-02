@@ -154,8 +154,8 @@ slopweaver handover wake --retry <nonce>                                    # on
   may stand beside one. The checkpoint carries the wake (`src/handover/parkWake.ts`); the row reads `parked
 until <iso>` or `parked on CI for <repo>#<n>`. A checks park journalled on a seat's own pull
   request by an older build still wakes as below; the reseated seat is told to keep its seat and does.
-- **`handover wake` reseats a due one by a visible `cmux spawn <slug> --model opus`**, plus `--harness app` when
-  the seat's row recorded the app — the `supervisor tick` reading right after close-done. A checks wake is due once every check is terminal, RED included (a failed
+- **`handover wake` reseats a due one by a visible `cmux spawn <slug> --model opus --harness <recorded>`**, the row's own
+  harness, never the default; an unreadable ledger reseats nothing — the `supervisor tick` reading after close-done. A checks wake is due once every check is terminal, RED included (a failed
   build is what the seat comes back to fix), or the pull request merged or closed. A failed or truncated read (a context
   that did not decode included) is UNKNOWN and never wakes, and so is a read cut at 30 seconds or one the run's
   two-minute judging window closed before it started — reads run six at a time, longest-waiting first (below), so a

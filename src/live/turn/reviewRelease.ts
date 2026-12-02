@@ -91,7 +91,7 @@ export function reviewerReapLine({
   if (reaping.kind === "nothing") {
     return `reviewer reap ${ask}: nothing to release — ${reaping.why}`;
   }
-  const where = reaping.record.reviewer.workspaceRef;
+  const where = reaping.record.reviewer.handle;
   return outcome === undefined
     ? `reviewer reap ${ask}: released ${where} — ${reaping.why}`
     : `reviewer reap ${ask}: ${where} could not be closed (${outcome}) — its ledger row was retired anyway`;

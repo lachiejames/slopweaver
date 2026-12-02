@@ -24,6 +24,7 @@ import {
 import { writeActiveBatch } from "../../../live/resync/propagationStore.js";
 import { listLiveCmuxWorkspaces } from "../../../sessionHarness/cmuxHost.js";
 import { type HarnessName, withNamedSessionHarness } from "../../../sessionHarness/harnessChoice.js";
+import { DEFAULT_HARNESS } from "../../../sessionHarness/harnessName.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { runCmuxSpawn } from "../cmux/run.js";
 import { runHandoverRegister } from "../handover/askRowRun.js";
@@ -111,7 +112,8 @@ export function appPassSessionFrom({
 
 /**
  * The harness a seat attempt opens on: the one the caller named, else the one the pass was last seated on — a lapsed
- * pass reseats where it was — else cmux, the default every seat verb shares until the app becomes it.
+ * pass reseats where it was — else the default every seat verb shares (`DEFAULT_HARNESS`). A batch seated before the
+ * harness was recorded decodes as cmux (`../../../live/resync/propagationBatch.ts`), so no record is never a seat.
  *
  * @param batch the open batch, read BEFORE a lapse resets its seat
  * @param named the harness the caller named, `undefined` for none
@@ -130,7 +132,7 @@ export function passHarnessOf({
   if (batch.seat.harness !== null) {
     return batch.seat.harness;
   }
-  return "cmux";
+  return DEFAULT_HARNESS;
 }
 
 /**

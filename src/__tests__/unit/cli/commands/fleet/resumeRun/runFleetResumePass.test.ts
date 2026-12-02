@@ -16,6 +16,7 @@ import type { FleetPort } from "../../../../../../fleet/port.js";
 import { err, unwrap, unwrapErr } from "../../../../../../lib/result.js";
 import { memoryFleetPort, unavailableFleetPort } from "../../../../../fleetStoreFixture.js";
 import { memoryPlanRegisterPort, unavailablePlanRegisterPort } from "../../../../../planRegisterFixture.js";
+import { noAppDeps } from "../appResumeKit.js";
 import { fakeClient, makeHome } from "../fleetKit.js";
 
 let home = "";
@@ -48,6 +49,7 @@ describe("runFleetResumePass", () => {
     const held = unwrap(acquireFleetLock({ home, nowIso: "2026-10-04T05:00:00.000Z" }));
     const message = unwrapErr(
       await runFleetResumePass({
+        app: noAppDeps(),
         client: fakeClient({}),
         fleet,
         port: memoryPlanRegisterPort(),
@@ -66,6 +68,7 @@ describe("runFleetResumePass", () => {
     mkdirSync(join(home, "fleet", "resume.jsonl"), { recursive: true });
     const message = unwrapErr(
       await runFleetResumePass({
+        app: noAppDeps(),
         client: fakeClient({}),
         fleet: memoryFleetPort(),
         port: memoryPlanRegisterPort(),
@@ -81,6 +84,7 @@ describe("runFleetResumePass", () => {
     const fleet: FleetPort = { ...memoryFleetPort(), appendResumeEvent: () => Promise.resolve(err(outage)) };
     const message = unwrapErr(
       await runFleetResumePass({
+        app: noAppDeps(),
         client: fakeClient({}),
         fleet,
         port: memoryPlanRegisterPort(),
@@ -97,6 +101,7 @@ describe("runFleetResumePass", () => {
     const sent: string[] = [];
     const message = unwrapErr(
       await runFleetResumePass({
+        app: noAppDeps(),
         client: fakeClient({ sent }),
         fleet: unavailableFleetPort(),
         port: memoryPlanRegisterPort(),
@@ -119,6 +124,7 @@ describe("runFleetResumePass", () => {
     const fleet = memoryFleetPort();
     const completion = unwrap(
       await runFleetResumePass({
+        app: noAppDeps(),
         client: fakeClient({ sent }),
         fleet,
         port: unavailablePlanRegisterPort(),

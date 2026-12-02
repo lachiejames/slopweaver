@@ -19,7 +19,7 @@ import { parseRoutingDecision } from "../../../live/turn/judgement.js";
 import { reviewPartyName } from "../../../live/turn/review.js";
 
 import type { FreshVisibleSessionRef, RespondDecision } from "../../../live/turn/tier.js";
-
+import { type HarnessName, parseHarnessFlag } from "../../../sessionHarness/harnessChoice.js";
 import { detectSupervisorSession } from "../../../supervisor/session.js";
 import { type TurnCommandError, TurnCommandErrors } from "./errors.js";
 
@@ -51,6 +51,8 @@ export interface ReviewSubject {
   readonly briefPath: string;
   readonly decision: RespondDecision;
   readonly host: FreshVisibleSessionRef["host"];
+  /** Where the reviewer opens: the worker's own recorded harness, or the default for a direct review. */
+  readonly harness: HarnessName;
 }
 
 /**
@@ -89,6 +91,7 @@ export function dispatchSubject({
     brief: brief.value,
     briefPath: record.briefPath,
     decision: record.decision,
+    harness: record.session.harness,
     host: record.session.host,
   });
 }
@@ -120,6 +123,11 @@ export function briefSubject({
   if (decision.value.response !== "respond") {
     return err(TurnCommandErrors.decisionNotRespondable({ purpose: "review" }));
   }
+  // A direct review has no worker whose harness it could inherit, so it opens where an unnamed `--harness` does.
+  const harness = parseHarnessFlag({ value: undefined });
+  if (harness.isErr()) {
+    return err(TurnCommandErrors.upstreamRefused({ reasons: [harness.error] }));
+  }
   const detection = detectSupervisorSession({ env: process.env });
   const authorSession =
     detection.kind === "active"
@@ -132,6 +140,7 @@ export function briefSubject({
     brief: brief.value,
     briefPath,
     decision: decision.value,
+    harness: harness.value,
     host: brief.value.routingInput.execution.supervisorHost,
   });
 }

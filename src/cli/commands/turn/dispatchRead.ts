@@ -6,14 +6,14 @@
  * dispatched ask's state, and NEITHER has an import edge to the code that admits a responder, records a
  * decision or opens a workspace. In one file that separation was a convention a careful reader kept.
  */
-import { realWorkspaceLivenessCheck } from "../../../cmux/liveness.js";
 import { logger } from "../../../lib/logger.js";
 import { parseAskArgument } from "../../../live/ask/askArgument.js";
 import { capturedAskFor } from "../../../live/ask/store.js";
 import { readProcessSnapshot } from "../../../live/standing/inspect.js";
 import { askIdentityFromDispatchId } from "../../../live/turn/dispatch.js";
 import { currentGenerationDispatchRecord, noDispatchRecordReason } from "../../../live/turn/dispatchStore.js";
-import { withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
+import type { FreshVisibleSessionRef } from "../../../live/turn/tier.js";
+import { withNamedSessionHarness } from "../../../sessionHarness/harnessChoice.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { refuse, str } from "./core.js";
 import { runWitnessWarn } from "./dispatchBudget.js";
@@ -21,24 +21,31 @@ import { freshVisibleSessionScreenRead, sweepDispatchedAsks } from "./dispatchSw
 import { liveScreenRead } from "./liveScreenRead.js";
 import { liveReactionAssertDeps } from "./reactionAssert.js";
 import { realReviewerSweepDeps } from "./reviewSurface.js";
+import { realVisibleSessionTruthCheck } from "./turnSessionHost.js";
 
 /**
- * cmux's own `latest_submitted_message` for one workspace — one client, opened and closed around a single
- * inventory read. An unreachable cmux answers `undefined`, exactly like a workspace with no submitted
- * message: this reconciliation can only ever CONFIRM a pickup, so a broken oracle must leave the ask
- * unwitnessed rather than manufacture either verdict.
+ * The recorded session's harness's own record of the last message it accepted — cmux's
+ * `latest_submitted_message` for a workspace, the app's last submitted text for an app session — one connection,
+ * opened and closed around a single inventory read. An unreachable harness answers `undefined`, exactly like a
+ * session with no submitted message: this reconciliation can only ever CONFIRM a pickup, so a broken oracle must
+ * leave the ask unwitnessed rather than manufacture either verdict.
  *
- * @param workspaceId the recorded workspace to look up
- * @returns the last message cmux accepted for it, or `undefined`
+ * @param session the recorded session to look up, on the harness it names
+ * @returns the last message its harness accepted for it, or `undefined`
  */
-async function realLatestSubmittedMessage({ workspaceId }: { workspaceId: string }): Promise<string | undefined> {
-  return withCmuxSessionHost({
+async function realLatestSubmittedMessage({
+  session,
+}: {
+  session: FreshVisibleSessionRef;
+}): Promise<string | undefined> {
+  return withNamedSessionHarness({
     body: async ({ harness }) => {
       const listed = await harness.list();
       return listed.isOk()
-        ? listed.value.find((session) => session.id === workspaceId)?.latestSubmittedMessage
+        ? listed.value.find((candidate) => candidate.id === session.sessionId)?.latestSubmittedMessage
         : undefined;
     },
+    name: session.harness,
   });
 }
 
@@ -94,7 +101,7 @@ async function runSweep({
       processSnapshot: () => table,
       reaction: liveReactionAssertDeps({ home }),
       reviewer: realReviewerSweepDeps(),
-      workerLiveness: realWorkspaceLivenessCheck(),
+      workerTruth: realVisibleSessionTruthCheck(),
       writeLine: ({ line }) => {
         logger.out({ line });
       },
@@ -162,8 +169,7 @@ export async function runPoll({ dispatchId, home }: { dispatchId: string; home: 
     dispatchId,
     home,
     notBeforeIso: capturedAskFor({ channel: record.channel, home, messageTs: record.messageTs })?.firstAnswer?.tsIso,
-    surfaceId: record.session.surfaceId,
-    workspaceId: record.session.workspaceId,
+    session: record.session,
   });
   logger.out({ line: JSON.stringify(truth) });
   return EXIT_OK;

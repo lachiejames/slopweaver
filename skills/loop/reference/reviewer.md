@@ -11,12 +11,12 @@ composed the answer, and never by this loop either.** That is the whole guarante
 a session can grade its own homework through another session if it wrote that session's instructions. Since the worker owns
 its ask to the terminal outcome — it posts, so it has to be the one that gets the answer reviewed — the rule is
 kept by `slopweaver turn review`: it re-validates the answer, computes its digest, writes a packet that is a
-deterministic function of the answer, the decision and the brief, boots a second visible cmux session pinned
-to a model, records where that session is, and only then sends it one pickup line pointing at the packet. The
+deterministic function of the answer, the decision and the brief, boots a second visible session on the
+worker's own recorded harness (cmux, or the desktop app) pinned to a model, records where that session is, and only then sends it one pickup line pointing at the packet. The
 worker presses the button; it does not write a word the reviewer reads, and the packet tells the reviewer so.
 
 ```bash
-# the worker, from inside its dispatched workspace
+# the worker, from inside its dispatched session
 "${CLAUDE_PLUGIN_ROOT}/bin/slopweaver" turn review --dispatch <id> --answer <absolute answer path> --read-through <newest human ts you read>
 "${CLAUDE_PLUGIN_ROOT}/bin/slopweaver" turn review --dispatch <id> --poll --wait --timeout-seconds 1200   # background it; exit 4 = still working
 "${CLAUDE_PLUGIN_ROOT}/bin/slopweaver" turn review --dispatch <id> --close     # once you are done with the reviewer
@@ -43,15 +43,16 @@ and absence never proved non-delivery (a reviewer read WORKING at 5m22s was call
 Only the middle of three answers says act: `still working` (a turn running or a message queued — leave it
 alone); `reviewer pickup TYPED AND UNSENT` (an IDLE box, so `turn dispatch --sweep` presses Enter on the copy
 already there); and `reviewer delivery UNWITNESSED`, the doubt — **confirm with
-`slopweaver cmux read-screen --workspace <ref>` before re-submitting.**
+`slopweaver cmux read-screen --workspace <ref>` before re-submitting.** A desktop-app reviewer has no screen
+to read: the poll reads its turn state from the app, and an Enter re-submit is held rather than guessed.
 
 **Do NOT type the line in by hand**, on any of the three, and never `mv` a verdict file: `record.json`'s
 `answerDigest` is the authoritative one, the verdict file's only a claim about what that reviewer saw, and a
 REFUSED line about a previous round's file means the poll's own archive failed and says why. Bound the wait
 yourself — see the end of this file for a reviewer that never returns.
 
-`--close` releases the reviewer's workspace, and only when the reviewer is provably not working: its own
-verdict is written, or cmux says the host has exited. It refuses otherwise. You do not have to remember to
+`--close` releases the reviewer's session, and only when the reviewer is provably not working: its own
+verdict is written, or its harness says the host has exited (the app: the session failed). It refuses otherwise. You do not have to remember to
 archive anything before a re-review — opening a review moves any verdict already at the path to
 `verdict-superseded-<reviewer>-<when>.json` itself, before it spawns. A reviewer left open after its verdict
 shows up on `turn dispatch --sweep`'s own still-working line, so a forgotten `--close` is visible rather than
@@ -62,7 +63,7 @@ itself.** `turn answer` reaps it once the answer has posted, and `turn dispatch 
 its three terminals (worker-failed, lease-expired, phantom) — code, not a step you have to remember. That is
 not a nicety: measured, six reviewer workspaces were left standing on ONE ask, a real share of a
 46-session pile-up, and the reason is structural rather than forgetfulness — `turn answer` closes the
-WORKER'S OWN workspace as its last act, so a worker that has not released its reviewer by then is gone and can
+WORKER'S OWN session as its last act, so a worker that has not released its reviewer by then is gone and can
 never do it. `--close` stays the verb for releasing one mid-ask, where the liveness gate still matters.
 
 **A pickup line that is not confirmed is not yours to hand-deliver, and it is not `turn review`'s to re-send

@@ -43,13 +43,14 @@ const RECORD: FreshDispatchRecord = {
   execution: { mode: "continuous-drain", supervisorHost: "claude-code" },
   leaseExpiresAt: "2026-08-12T02:00:00.000Z",
   messageTs: "1785000000.000100",
-  schemaVersion: 3,
+  schemaVersion: 4,
   session: {
+    endpointHandle: "surface:1",
+    endpointId: "id-surface:1",
+    handle: "workspace:1",
+    harness: "cmux",
     host: "claude-code",
-    surfaceId: "id-surface:1",
-    surfaceRef: "surface:1",
-    workspaceId: "id-workspace:1",
-    workspaceRef: "workspace:1",
+    sessionId: "id-workspace:1",
   },
   threadTs: "1785000000.000100",
 };
@@ -101,11 +102,12 @@ describe("writeDispatchRecord / readDispatchRecord", () => {
     const invalidAtCurrentVersion = {
       ...RECORD,
       session: {
+        endpointHandle: "",
+        endpointId: "id-",
+        handle: "",
+        harness: "cmux",
         host: "claude-code",
-        surfaceId: "id-",
-        surfaceRef: "",
-        workspaceId: "id-",
-        workspaceRef: "",
+        sessionId: "id-",
       },
     };
     writeFileSync(dispatchRecordPath({ askIdentity: RECORD, home }), JSON.stringify(invalidAtCurrentVersion));
@@ -140,6 +142,27 @@ describe("unmatchedDispatchRecordVersion", () => {
 
     expect(unmatchedDispatchRecordVersion({ askIdentity: RECORD, home })).toBe(1);
     expect(readDispatchRecord({ askIdentity: RECORD, home })).toBeUndefined();
+  });
+
+  it("reads a V3 record standing from before a harness was recorded as the cmux arm, and names no stale version", () => {
+    const home = mkdtempSync(join(tmpdir(), "slopweaver-dispatch-"));
+    fixtureDirs.push(home);
+    const v3Shape = {
+      ...RECORD,
+      schemaVersion: 3,
+      session: {
+        host: "claude-code",
+        surfaceId: "id-surface:1",
+        surfaceRef: "surface:1",
+        workspaceId: "id-workspace:1",
+        workspaceRef: "workspace:1",
+      },
+    };
+    writeDispatchRecord({ home, record: RECORD });
+    writeFileSync(dispatchRecordPath({ askIdentity: RECORD, home }), JSON.stringify(v3Shape));
+
+    expect(unmatchedDispatchRecordVersion({ askIdentity: RECORD, home })).toBeUndefined();
+    expect(readDispatchRecord({ askIdentity: RECORD, home })).toEqual(RECORD);
   });
 });
 

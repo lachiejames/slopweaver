@@ -32,7 +32,7 @@ slopweaver supervisor tick open --dir <tick-scratch> --home <scratch>
 
 A path resolved from anything other than `SLOPWEAVER_HOME`: `CODEX_HOME`, the Claude config directory, the cmux
 socket and the process table are still the machine's own, and a tick's build-freshness check may write the
-checkout's source-listing cache under its `.git` (build metadata, never state-home state). A plain cmux seat (no `--harness app`) gets the pickup
+checkout's source-listing cache under its `.git` (build metadata, never state-home state). A cmux seat (`--harness cmux`) gets the pickup
 line's `--home` but no exported `SLOPWEAVER_HOME`, so a verb it runs without `--home` reads the ambient home.
 
 ## Proof

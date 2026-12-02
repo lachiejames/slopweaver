@@ -154,15 +154,16 @@ function materialiseAtDispatch(): AskIdentity {
 
 /** The reviewer locator this lane's rebuilt round records — a plain address, never a claim about progress. */
 const REVIEWER = {
+  endpointHandle: "surface:163",
+  endpointId: "fixture-reviewer-surface",
+  handle: "workspace:154",
+  harness: "cmux" as const,
   host: "claude-code" as const,
-  surfaceId: "fixture-reviewer-surface",
-  surfaceRef: "surface:163",
-  workspaceId: "fixture-reviewer-workspace",
-  workspaceRef: "workspace:154",
+  sessionId: "fixture-reviewer-workspace",
 };
 
 /** How the rebuilt packet names the reviewer — what its verdict must carry back as `reviewerSession`. */
-const REVIEWER_SESSION = `reviewer workspace ${REVIEWER.workspaceRef} (${REVIEWER.workspaceId})`;
+const REVIEWER_SESSION = `reviewer workspace ${REVIEWER.handle} (${REVIEWER.sessionId})`;
 
 /** How the rebuilt packet names the author. */
 const AUTHOR_SESSION = "author claude-code session fixture-worker";
@@ -207,7 +208,7 @@ function stageRoundOne({ askIdentity }: { askIdentity: AskIdentity }): ReviewRec
     reviewer: REVIEWER,
     reviewerSession: REVIEWER_SESSION,
     round: 1,
-    schemaVersion: 2,
+    schemaVersion: 3,
     spawnedAt: ROUND_1_SPAWNED_AT,
     verdictPath: paths.verdict,
   };

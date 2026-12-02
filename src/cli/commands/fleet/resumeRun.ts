@@ -17,10 +17,10 @@
  * ## Runs in a tab they can see, and only there
  *
  * cmux refuses every client it did not start (measured), so this pass runs in a cmux terminal tab: the
- * desktop app opens one and types the command, or they do. Every seat it relaunches is relaunched in its own
+ * desktop app opens one and types the command, or they do. Every cmux seat it relaunches is relaunched in its own
  * existing, visible workspace by `cmux reseat`'s own pass (`../cmux/reseatPass.ts`) — the same plan, the same
- * routing gate, the same stop-then-type order — so rule 2 holds by construction: nothing here starts a session they
- * cannot see.
+ * routing gate, the same stop-then-type order — and every app seat in its own card in the app, so rule 2 holds by
+ * construction: nothing here starts a session they cannot see.
  *
  * ## The journal is how the page sees it
  *
@@ -50,6 +50,15 @@
  * names is taken as that row's seat even when the row is stale and the tab was their own; and the worktree-sharing count
  * is taken from the workspace list read at the start of the pass, not re-read at the send.
  *
+ * ## A seat the desktop app hosts is resumed through its own spawn
+ *
+ * An app seat has no tab, so none of the above reaches it. The pin is read STRICTLY and the ledger once, STRICTLY:
+ * each OPEN app row with a session id and a live board doc is a worker, ordered with the cmux ones by the same board
+ * priority, and an app chair is one only when the pin's app arm and exactly one open app row name the same session
+ * on a supervisor doc. The app is asked about each: a live one is left alone, one it no longer runs is resumed by
+ * `cmux spawn <slug> --harness app`, and one it will not answer for is held. A ledger that will not read touches no
+ * app seat. That half is `./resumeApp.ts`, planned in `../../../fleet/appResumePlan.ts`.
+ *
  * ## A seat that keeps falling over is investigated, not relaunched again
  *
  * The journal is read once, under the lock, before this attempt writes anything: a worker recovery has relaunched
@@ -66,17 +75,23 @@ import type { CmuxWorkspaceSummary } from "../../../cmux/client.js";
 import { crashLoopingSeats } from "../../../fleet/crashLoop.js";
 import { acquireFleetLock } from "../../../fleet/locks.js";
 import type { FleetPort } from "../../../fleet/port.js";
+import type { FleetAppResumeTarget } from "../../../fleet/resumePlan.js";
 import type { PlanRegisterPort } from "../../../plans/port.js";
 import type { CmuxHostReach, CmuxHostSurface } from "../../../sessionHarness/cmuxHost.js";
 import { pinnedModelsByWorkspace, type ReseatWall } from "../../../sessions/reseat.js";
-import { foldSessions, parseSessionLog, type SessionItem } from "../../../sessions/session.js";
-import { readSessionLogText } from "../../../sessions/sessionStore.js";
-import { appHeldPin, type ClaudeCmuxSupervisorPin, claudeCmuxHeldPin } from "../../../sessions/supervisorPin.js";
-import { readSupervisorPin } from "../../../sessions/supervisorPinStore.js";
+import type { SessionItem } from "../../../sessions/session.js";
+import { readSupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import { reseatProductionDeps } from "../cmux/reseatEffects.js";
 import type { ReseatDeps } from "../cmux/reseatPass.js";
 import { type FleetCommandError, FleetCommandErrors } from "./errors.js";
-import { awaitChairReorientation, type ChairHalf, chairWorkspaceOf, resumeChair } from "./resumeChair.js";
+import { type AppResumeDeps, resumeAppHalf } from "./resumeApp.js";
+import {
+  awaitChairReorientation,
+  type ChairHalf,
+  chairWorkspaceOf,
+  readPinOrRecord,
+  resumeChair,
+} from "./resumeChair.js";
 import { readColdWorkers } from "./resumeCold.js";
 import { accountNames, accountsOf, guardedDeps } from "./resumeEvidence.js";
 import {
@@ -231,6 +246,8 @@ function walledWorkers({
  * @param client the open cmux client
  * @param port where the plan register is read — `planRegisterPort()` from the verb, a seam in a test
  * @param fleet where the recovery journal lives — `fleetPort()` from the verb, a seam in a test
+ * @param app the desktop app, the spawn and the board an app seat is resumed through — `appResumeProductionDeps`
+ *   from the verb, plain fakes in a test
  * @returns how it ended and whether its finish was journalled, or why it could not start — another live attempt
  *   holding the lock, or a journal that would not read or would not take its start, since a pass the journal
  *   cannot show acts out of everyone's sight
@@ -240,11 +257,13 @@ export async function runFleetResumePass({
   client,
   fleet,
   port,
+  app,
 }: {
   request: FleetResumeRequest;
   client: CmuxHostSurface & CmuxHostReach;
   fleet: FleetPort;
   port: PlanRegisterPort;
+  app: AppResumeDeps;
 }): Promise<Result<FleetResumeCompletion, string>> {
   const opened = await openPass({ fleet, request });
   if (opened.isErr()) {
@@ -258,13 +277,14 @@ export async function runFleetResumePass({
   const accounts = read.value;
   const names = accountNames({ accounts, home: request.home });
   await resumeConsole({ state });
-  const pin = readPinOrRecord({ home: request.home, state });
+  const disposition = readSupervisorPinDisposition({ home: request.home });
+  const pin = readPinOrRecord({ disposition, state });
   const listed = await client.listWorkspaces();
   if (listed.isErr()) {
     refusePass({ refusal: { code: "CMUX_ACCESS_DENIED", message: listed.error.message }, state });
     return ok(await finish({ accounts: names, state }));
   }
-  const rows = foldSessions({ events: parseSessionLog({ text: readSessionLogText({ home: request.home }) }).events });
+  const { rows, targets: appTargets } = await resumeAppHalf({ deps: app, disposition, state });
   const signedOut = new Map<string, string>();
   const deps = passDeps({ accounts, client, port, request, rows, signedOut, workspaces: listed.value });
   const walls = await readWalls({ deps, workspaces: listed.value });
@@ -274,6 +294,7 @@ export async function runFleetResumePass({
       : await resumeChair({ accounts, client, deps, loops, pin, signedOut, state, walls, workspaces: listed.value });
   await recoverWorkers({
     accounts,
+    app: { deps: app, targets: appTargets },
     client,
     deps,
     half,
@@ -294,6 +315,7 @@ export async function runFleetResumePass({
  * not type into, then relaunch the rest by board priority. Nothing here waits on the chair.
  *
  * @param accounts the plan register
+ * @param app the app workers to recover beside the cmux ones, and what they are resumed through
  * @param client the open cmux client
  * @param deps the guarded reseat deps
  * @param half the chair's half of the pass, which says whether a supervisor stands to be asked
@@ -307,6 +329,7 @@ export async function runFleetResumePass({
  */
 async function recoverWorkers({
   accounts,
+  app,
   client,
   deps,
   half,
@@ -319,6 +342,7 @@ async function recoverWorkers({
   workspaces,
 }: {
   accounts: readonly ClaudeAccount[];
+  app: { readonly deps: AppResumeDeps; readonly targets: readonly FleetAppResumeTarget[] };
   client: CmuxHostSurface & CmuxHostReach;
   deps: ReseatDeps;
   half: ChairHalf;
@@ -343,8 +367,14 @@ async function recoverWorkers({
   });
   const standingChair = half.standing === undefined ? undefined : half.workspace;
   await nameUnresumed({ client, standingChair, state, unresumed });
+  const cmuxTargets = targetsOf({
+    home: request.home,
+    rows,
+    workspaces: [...walled, ...cold.map((seat) => seat.workspace)],
+  });
   await resumeWorkers({
     accounts,
+    app: app.deps,
     chair: standingChair,
     client,
     deps,
@@ -352,7 +382,7 @@ async function recoverWorkers({
     loops,
     signedOut,
     state,
-    targets: targetsOf({ home: request.home, rows, workspaces: [...walled, ...cold.map((seat) => seat.workspace)] }),
+    targets: [...cmuxTargets, ...app.targets],
   });
 }
 
@@ -401,40 +431,4 @@ async function awaitStandingChair({
     return;
   }
   await awaitChairReorientation({ chair: half.workspace, client, reorientSeconds, standing: half.standing, state });
-}
-
-/**
- * The supervisor pin, with its absence recorded — never a stop: the workers are recovered without a chair. A Codex
- * chair is recorded the same way: recovery resumes a Claude session by its id, which a Codex thread is not.
- */
-function readPinOrRecord({ home, state }: { home: string; state: PassState }): ClaudeCmuxSupervisorPin | undefined {
-  const pin = readSupervisorPin({ home });
-  if (pin === undefined) {
-    refusePass({ refusal: { code: "NO_CHAIR_PIN", message: "no supervisor pin is recorded under this home" }, state });
-    return undefined;
-  }
-  // An app-hosted chair has no cmux tab to type a resume line into, whichever vendor runs it.
-  const app = appHeldPin({ pin });
-  if (app !== undefined) {
-    refusePass({
-      refusal: {
-        code: "CHAIR_IN_APP",
-        message: `the supervisor pin names app session ${app.appSessionId}, and recovery resumes only a chair in a cmux tab`,
-      },
-      state,
-    });
-    return undefined;
-  }
-  const held = claudeCmuxHeldPin({ pin });
-  if (held === undefined) {
-    refusePass({
-      refusal: {
-        code: "CHAIR_ON_CODEX",
-        message: `the supervisor pin names Codex thread ${pin.session.id}, and recovery resumes only Claude sessions`,
-      },
-      state,
-    });
-    return undefined;
-  }
-  return held;
 }

@@ -8,6 +8,7 @@ import type { FleetAccountNames } from "../../../fleet/refusals.js";
 import {
   attemptOutcome,
   crashLoopAction,
+  type FleetResumeTarget,
   fleetRefusalFromReseat,
   haltsLaterWorkers,
   orderResumeTargets,
@@ -39,10 +40,10 @@ describe("orderResumeTargets", () => {
   it("puts the highest band first and a seat no row names last", () => {
     const ordered = orderResumeTargets({
       targets: [
-        { priority: "unassigned", title: "z", workspace: workspace({ ref: "workspace:9" }) },
-        { priority: "p2", title: "b", workspace: workspace({ ref: "workspace:3" }) },
-        { priority: "p0", title: "a", workspace: workspace({ ref: "workspace:5" }) },
-        { priority: "p2", title: "a", workspace: workspace({ ref: "workspace:4" }) },
+        { kind: "cmux", priority: "unassigned", title: "z", workspace: workspace({ ref: "workspace:9" }) },
+        { kind: "cmux", priority: "p2", title: "b", workspace: workspace({ ref: "workspace:3" }) },
+        { kind: "cmux", priority: "p0", title: "a", workspace: workspace({ ref: "workspace:5" }) },
+        { kind: "cmux", priority: "p2", title: "a", workspace: workspace({ ref: "workspace:4" }) },
       ],
     });
     expect(ordered.map((target) => target.workspace.workspaceRef)).toEqual([
@@ -50,6 +51,32 @@ describe("orderResumeTargets", () => {
       "workspace:4",
       "workspace:3",
       "workspace:9",
+    ]);
+  });
+
+  it("orders app and cmux workers together by the same board priority", () => {
+    const app = ({ slug, priority }: { slug: string; priority: "p0" | "p1" | "p3" }): FleetResumeTarget => ({
+      kind: "app",
+      model: "opus",
+      priority,
+      role: "worker",
+      sessionId: `session-${slug}`,
+      slug,
+      title: slug,
+    });
+    const ordered = orderResumeTargets({
+      targets: [
+        { kind: "cmux", priority: "p2", title: "acme-cmux-low", workspace: workspace({ ref: "workspace:3" }) },
+        app({ priority: "p3", slug: "acme-app-lowest" }),
+        { kind: "cmux", priority: "p0", title: "acme-cmux-top", workspace: workspace({ ref: "workspace:5" }) },
+        app({ priority: "p1", slug: "ABC-1" }),
+      ],
+    });
+    expect(ordered.map((target) => target.title)).toEqual([
+      "acme-cmux-top",
+      "ABC-1",
+      "acme-cmux-low",
+      "acme-app-lowest",
     ]);
   });
 });

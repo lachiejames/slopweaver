@@ -45,7 +45,7 @@ describe("recipe seat", () => {
     });
     expect(code).toBe(EXIT_OK);
     expect(deps.opened).toEqual([
-      ["automations-seat-token-00", "--model", "sonnet", "--home", home, "--harness", "cmux"],
+      ["automations-seat-token-00", "--model", "sonnet", "--home", home, "--harness", "app"],
     ]);
     const held = unwrap(
       readSlotAttempt({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }),

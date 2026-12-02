@@ -1,12 +1,15 @@
 /**
  * The once-per-turn delivery of a registered relay toward the pinned supervisor's chat — the effect `./relayRun.ts`
- * ends on, apart so the verb's own file stays the order of its steps: a spoken console relay is held for the chair's
- * quiet batch (`./courierRun.ts` types it), any other is typed here through {@link typeTurnOnce}.
+ * ends on, apart so the verb's own file stays the order of its steps: a spoken console relay, and every relay for a chair
+ * the desktop app hosts, is held for the chair's quiet batch (`./courierRun.ts` types it), any other is typed here
+ * through {@link typeTurnOnce}.
  */
 import { realReachWaits } from "../../../cmux/reach.js";
 import { logger } from "../../../lib/logger.js";
 import { withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
+import { readSupervisorPinDisposition, type SupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import { relayAnswerAtDelivery } from "../../../talk/answerContextRead.js";
+import { chairHostOf } from "../../../talk/chairHost.js";
 import type { Delivery, DeliveryVia } from "../../../talk/deliveryOutcome.js";
 import { holdForChair } from "../../../talk/relayCourierHandoff.js";
 import { claimDelivery } from "../../../talk/relayDeliveryClaim.js";
@@ -16,20 +19,34 @@ import { deliverRelayToSupervisor, type SupervisorDeliveryHost } from "../../../
 import type { ConsoleOriginArgs } from "./consoleOriginArgs.js";
 
 /**
+ * The seam a relay's line is typed through: it runs `type` over a connected cmux client and turns a connection that
+ * throws into a delivery. Production opens a fresh client per line; a test passes a fake that records each call.
+ */
+export type RelayTypist = (options: {
+  type: (options: { client: SupervisorDeliveryHost }) => Promise<Delivery>;
+}) => Promise<Delivery>;
+
+/**
  * Deliver a registered relay toward the supervisor's chat. A relay of what they said on a console call is held for the
  * chair's next quiet batch (`../../../talk/relayCourierHandoff.ts`), which names it two minutes after their last word,
  * beside anything they said after it; any other — a session's `--typed` relay of what they typed to it, or a hand run — is
  * typed at once, at most once per turn, as it always was.
  *
- * Only a relay a console spawned, one that passed its console-origin gate (`./consoleOrigin.ts`), is held. A hand run
- * cmux refuses is refused as it always was, its delivery `failed (cmux-access-denied)`. The residue, stated: a
- * same-user process can pass the console flags itself, as it can already write their files directly — this closes the
- * accident, never the forgery.
+ * Only a relay a console spawned, one that passed its console-origin gate (`./consoleOrigin.ts`), is held — unless
+ * the strict pin names a chair the desktop app hosts (`../../../talk/chairHost.ts`). Then EVERY relay is held, a
+ * `--typed` one included, because only that chair's own courier reaches it through the session harness: the relay
+ * decides this before it claims a delivery, so no line is ever typed twice. An unreadable pin keeps the cmux path,
+ * which types only into the workspace cmux itself flags pinned. A hand run cmux refuses is refused as it always was,
+ * its delivery `failed (cmux-access-denied)`. The residue, stated: a same-user process can pass the console flags
+ * itself, as it can already write their files directly — this closes the accident, never the forgery.
  *
  * @param args whether this relay is typed into the chair at all, and the console that spawned it, if one did
  * @param home the state home the turn store lives under
  * @param lead what the relay read out of their words for a held draft or the card on screen, opening the line
  * @param record the registered turn
+ * @param readPin reads the strict supervisor pin; a test passes a fixed disposition
+ * @param typist the cmux connection a relay typed at once goes through — a fresh client per line in production; a
+ *   test passes a recording fake, so no unit test ever reaches a real cmux client
  * @returns the turn as it now stands, its delivery recorded
  */
 export async function deliverOnce({
@@ -37,25 +54,31 @@ export async function deliverOnce({
   home,
   lead,
   record,
+  readPin = () => readSupervisorPinDisposition({ home }),
+  typist = overFreshClient({ via: "direct" }),
 }: {
   args: { deliverToSupervisor: boolean; consoleOrigin: ConsoleOriginArgs | undefined };
   home: string;
   lead: string | undefined;
   record: TurnRecord;
+  readPin?: () => SupervisorPinDisposition;
+  typist?: RelayTypist;
 }): Promise<TurnRecord> {
   if (!args.deliverToSupervisor) {
     return record;
   }
   const spokenOnConsole = args.consoleOrigin !== undefined && !record.typed;
-  if (spokenOnConsole) {
-    // A retry finds it `held` and only makes sure its request is queued.
+  const appChair = chairHostOf({ disposition: readPin() }).kind === "app";
+  if (spokenOnConsole || appChair) {
+    // A retry finds it `held` and only makes sure its request is queued; a relay already carrying another delivery
+    // is left exactly as it stands.
     return holdOnce({ home, record });
   }
   if (record.delivery !== null) {
     return record;
   }
   const current = withStoredLead({ home, lead, record });
-  return typeTurnOnce({ deliver: overFreshClient({ via: "direct" }), home, record: current, via: "direct" });
+  return typeTurnOnce({ deliver: typist, home, record: current, via: "direct" });
 }
 
 /**
@@ -79,11 +102,7 @@ function holdOnce({ home, record }: { home: string; record: TurnRecord }): TurnR
  * @param via which process is typing, named on the delivery a thrown connection becomes
  * @returns the seam {@link typeTurnOnce} types through
  */
-function overFreshClient({
-  via,
-}: {
-  via: DeliveryVia;
-}): (options: { type: (options: { client: SupervisorDeliveryHost }) => Promise<Delivery> }) => Promise<Delivery> {
+function overFreshClient({ via }: { via: DeliveryVia }): RelayTypist {
   return async ({ type }) => {
     try {
       return await withCmuxSessionHost({ body: ({ host }) => type({ client: host }) });
@@ -147,7 +166,7 @@ export async function typeTurnOnce({
   record,
   via,
 }: {
-  deliver: (options: { type: (options: { client: SupervisorDeliveryHost }) => Promise<Delivery> }) => Promise<Delivery>;
+  deliver: RelayTypist;
   home: string;
   record: TurnRecord;
   via: DeliveryVia;

@@ -10,8 +10,7 @@
  *
  * Depth 1 — the stores and the lifecycle log, and nothing this verb owns.
  */
-import type { WorkspaceLivenessCheck } from "../../../cmux/liveness.js";
-import type { VisibleSessionPlan } from "../../../cmux/plan.js";
+import { err, ok, type Result } from "../../../lib/result.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import {
   type AskLifecycle,
@@ -24,13 +23,19 @@ import { appendAskLifecycleEvent, readAskLifecycleText } from "../../../live/ask
 import { FRESH_DISPATCH_SCHEMA_VERSION } from "../../../live/turn/dispatch.js";
 import { writeDispatchRecord } from "../../../live/turn/dispatchStore.js";
 import type { RoutingJudgementInput } from "../../../live/turn/judgement.js";
-import { registerDispatchedSession } from "../../../live/turn/sessionLedger.js";
-import { type FreshVisibleSessionRef, type RespondDecision } from "../../../live/turn/tier.js";
+import type { VisibleSessionTruthCheck } from "../../../live/turn/sessionTruth.js";
+import { type FreshVisibleSessionRef, type RespondDecision, sessionWhere } from "../../../live/turn/tier.js";
+import { type TurnCommandError, TurnCommandErrors } from "./errors.js";
 import { recordPhantomDispatch } from "./sweptRecords.js";
 
 /**
- * Record a successful fresh-session dispatch: the supervisor's own session-ledger entry — keyed by the same name
- * `claude --name` gave this worker — then the lifecycle event and the durable locator record.
+ * Record a fresh-session dispatch at the address its harness prepared it at, BEFORE its pickup is delivered: the
+ * lifecycle event and the durable locator record. Its session-ledger row is not written here — the recording
+ * launcher it opened through writes that from what the launch did (`../../../sessionHarness/recordingHarness.ts`).
+ *
+ * A throw is answered as an `err`, so the launcher delivers nothing into a session whose record does not exist.
+ *
+ * @returns nothing, or why the record could not be written
  */
 export function recordFreshDispatch({
   askIdentity,
@@ -40,7 +45,6 @@ export function recordFreshDispatch({
   dispatchId,
   home,
   leaseExpiresAt,
-  plan,
   routingInput,
   session,
 }: {
@@ -51,43 +55,39 @@ export function recordFreshDispatch({
   dispatchId: string;
   home: string;
   leaseExpiresAt: string;
-  plan: VisibleSessionPlan;
   routingInput: RoutingJudgementInput;
   session: FreshVisibleSessionRef;
-}): void {
-  // The ledger row FIRST: the session is already standing, so a write below that throws must not leave it unseen.
-  registerDispatchedSession({
-    home,
-    plan,
-    surfaceRef: session.surfaceRef,
-    workspaceId: session.workspaceId,
-    workspaceRef: session.workspaceRef,
-  });
-  appendAskLifecycleEvent({
-    event: {
-      ...askIdentity,
-      decision,
-      kind: "dispatched",
-      leaseExpiresAt,
-      tier: "fresh-visible-session",
-      tsIso: new Date().toISOString(),
-    },
-    home,
-  });
-  writeDispatchRecord({
-    home,
-    record: {
-      ...askIdentity,
-      askPermalink,
-      briefPath,
-      decision,
-      dispatchId,
-      execution: routingInput.execution,
-      leaseExpiresAt,
-      schemaVersion: FRESH_DISPATCH_SCHEMA_VERSION,
-      session,
-    },
-  });
+}): Result<void, TurnCommandError> {
+  try {
+    appendAskLifecycleEvent({
+      event: {
+        ...askIdentity,
+        decision,
+        kind: "dispatched",
+        leaseExpiresAt,
+        tier: "fresh-visible-session",
+        tsIso: new Date().toISOString(),
+      },
+      home,
+    });
+    writeDispatchRecord({
+      home,
+      record: {
+        ...askIdentity,
+        askPermalink,
+        briefPath,
+        decision,
+        dispatchId,
+        execution: routingInput.execution,
+        leaseExpiresAt,
+        schemaVersion: FRESH_DISPATCH_SCHEMA_VERSION,
+        session,
+      },
+    });
+  } catch (error) {
+    return err(TurnCommandErrors.dispatchRecordUnwritten({ cause: error, session }));
+  }
+  return ok(undefined);
 }
 
 /**
@@ -165,7 +165,7 @@ export async function recordDispatchNeverLanded({
  *
  * @param askIdentity the ask whose pickup went unwitnessed
  * @param home the resolved state home
- * @param session the booted workspace the line was sent into, named in the recorded reason
+ * @param session the prepared session the line was sent into, named in the recorded reason
  */
 export function recordDispatchUnwitnessed({
   askIdentity,
@@ -174,14 +174,14 @@ export function recordDispatchUnwitnessed({
 }: {
   askIdentity: AskIdentity;
   home: string;
-  session: FreshVisibleSessionRef;
+  session: Pick<FreshVisibleSessionRef, "handle" | "harness">;
 }): void {
   appendAskLifecycleEvent({
     event: {
       ...askIdentity,
       kind: "dispatch-unwitnessed",
       reason:
-        `the pickup command was sent into workspace ${session.workspaceRef} and nothing witnessed it ` +
+        `the pickup command was sent into ${sessionWhere({ session })} and nothing witnessed it ` +
         `arriving — it was NOT re-sent, and the worker is treated as running until a sweep proves otherwise`,
       tsIso: new Date().toISOString(),
     },
@@ -190,25 +190,25 @@ export function recordDispatchUnwitnessed({
 }
 
 /**
- * Verify a just-recorded dispatch actually holds a live session, through the workspace id the record itself
- * carries — the dispatch side of the same check `./liveScreenRead.ts` runs on every poll and sweep.
+ * Verify a just-recorded dispatch actually holds a live session, through the id the record itself carries, on
+ * the harness it names — the dispatch side of the same check `./liveScreenRead.ts` runs on every poll and sweep.
  *
  * A `phantom` verdict here is the strongest form of the defect this whole seam exists to remove: the boot
- * witness answered, the pickup command was confirmed, and the workspace is nonetheless empty. `unknown` is
- * NOT a failure — a cmux socket that will not answer is a broken oracle, and refusing a dispatch over one
+ * witness answered, the pickup command was confirmed, and the session is nonetheless empty. `unknown` is
+ * NOT a failure — a harness that will not answer is a broken oracle, and refusing a dispatch over one
  * would trade a rare false green for a common false red.
  *
- * @param checkLiveness the liveness check to run
+ * @param checkTruth the session truth check to run
  * @param session the just-recorded session locator
- * @returns the phantom reason, or `undefined` when the workspace is alive or could not be judged
+ * @returns the phantom reason, or `undefined` when the session is alive or could not be judged
  */
 export async function phantomReasonFor({
-  checkLiveness,
+  checkTruth,
   session,
 }: {
-  checkLiveness: WorkspaceLivenessCheck;
+  checkTruth: VisibleSessionTruthCheck;
   session: FreshVisibleSessionRef;
 }): Promise<string | undefined> {
-  const liveness = await checkLiveness({ workspaceId: session.workspaceId });
-  return liveness.kind === "phantom" ? liveness.reason : undefined;
+  const verdict = await checkTruth({ session });
+  return verdict.kind === "phantom" ? verdict.reason : undefined;
 }

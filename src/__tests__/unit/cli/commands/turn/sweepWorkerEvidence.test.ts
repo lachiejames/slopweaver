@@ -6,9 +6,9 @@
 import { describe, expect, it } from "vitest";
 
 import { readyWorkerAlivePastLease } from "../../../../../cli/commands/turn/sweepWorkerEvidence.js";
-import type { WorkspaceLiveness } from "../../../../../cmux/liveness.js";
 import type { DispatchedEvent } from "../../../../../live/ask/lifecycle.js";
 import { dispatchIdOf, type FreshDispatchRecord } from "../../../../../live/turn/dispatch.js";
+import type { VisibleSessionTruthCheck } from "../../../../../live/turn/sessionTruth.js";
 
 const ASK = { channel: "C1", messageTs: "1785000000.000100", threadTs: "1785000000.000100" };
 
@@ -28,13 +28,14 @@ const RECORD: FreshDispatchRecord = {
   dispatchId: dispatchIdOf({ askIdentity: ASK }),
   execution: { mode: "continuous-drain", supervisorHost: "claude-code" },
   leaseExpiresAt: "2026-08-12T02:00:00.000Z",
-  schemaVersion: 3,
+  schemaVersion: 4,
   session: {
+    endpointHandle: "surface:1",
+    endpointId: "id-surface:1",
+    handle: "workspace:1",
+    harness: "cmux",
     host: "claude-code",
-    surfaceId: "id-surface:1",
-    surfaceRef: "surface:1",
-    workspaceId: "id-workspace:1",
-    workspaceRef: "workspace:1",
+    sessionId: "id-workspace:1",
   },
 };
 
@@ -53,14 +54,14 @@ const READY_READ = {
   truth: { answerPath: "/tmp/answer.json", dispatchId: RECORD.dispatchId, kind: "ready" },
 } as const;
 
-/** A liveness fake answering `kind` and recording every workspace it was asked about. */
-function livenessAnswering({ kind, asked }: { kind: "alive" | "unknown"; asked: string[] }) {
-  return ({ workspaceId }: { workspaceId: string }): Promise<WorkspaceLiveness> => {
-    asked.push(workspaceId);
+/** A truth fake answering `kind` and recording every session id it was asked about. */
+function livenessAnswering({ kind, asked }: { kind: "alive" | "unknown"; asked: string[] }): VisibleSessionTruthCheck {
+  return ({ session }) => {
+    asked.push(session.sessionId);
     if (kind === "alive") {
-      return Promise.resolve({ kind, pid: 42, process: "claude", workspaceId });
+      return Promise.resolve({ kind });
     }
-    return Promise.resolve({ kind, reason: "a unit test's answer", workspaceId });
+    return Promise.resolve({ kind, reason: "a unit test's answer" });
   };
 }
 
@@ -68,7 +69,7 @@ describe("readyWorkerAlivePastLease", () => {
   it("is true for a ready answer past its lease whose worker cmux reports alive", async () => {
     const asked: string[] = [];
     const alive = await readyWorkerAlivePastLease({
-      deps: { workerLiveness: livenessAnswering({ asked, kind: "alive" }) },
+      deps: { workerTruth: livenessAnswering({ asked, kind: "alive" }) },
       dispatched: DISPATCHED,
       nowIso: "2026-08-12T03:00:00.000Z",
       read: READY_READ,
@@ -80,7 +81,7 @@ describe("readyWorkerAlivePastLease", () => {
   it("is false when the liveness check could not tell — unknown is no evidence anyone is left", async () => {
     const asked: string[] = [];
     const alive = await readyWorkerAlivePastLease({
-      deps: { workerLiveness: livenessAnswering({ asked, kind: "unknown" }) },
+      deps: { workerTruth: livenessAnswering({ asked, kind: "unknown" }) },
       dispatched: DISPATCHED,
       nowIso: "2026-08-12T03:00:00.000Z",
       read: READY_READ,
@@ -92,7 +93,7 @@ describe("readyWorkerAlivePastLease", () => {
   it("never asks cmux for a ready answer still inside its lease", async () => {
     const asked: string[] = [];
     const alive = await readyWorkerAlivePastLease({
-      deps: { workerLiveness: livenessAnswering({ asked, kind: "alive" }) },
+      deps: { workerTruth: livenessAnswering({ asked, kind: "alive" }) },
       dispatched: DISPATCHED,
       nowIso: "2026-08-12T01:00:00.000Z",
       read: READY_READ,
@@ -104,7 +105,7 @@ describe("readyWorkerAlivePastLease", () => {
   it("never asks cmux for a working screen, even past the lease", async () => {
     const asked: string[] = [];
     const alive = await readyWorkerAlivePastLease({
-      deps: { workerLiveness: livenessAnswering({ asked, kind: "alive" }) },
+      deps: { workerTruth: livenessAnswering({ asked, kind: "alive" }) },
       dispatched: DISPATCHED,
       nowIso: "2026-08-12T03:00:00.000Z",
       read: { record: RECORD, screen: "still going", truth: { kind: "working" } },

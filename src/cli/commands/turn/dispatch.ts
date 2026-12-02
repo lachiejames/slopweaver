@@ -6,8 +6,9 @@
  *
  * - **Initial** (`--brief --decision`): validates the decision against the brief's own routing input,
  *   records it, and either prints what THIS session must do next (`inline`/`read-only-subagent`) or opens a
- *   real, watched cmux workspace (`fresh-visible-session`) and returns immediately — it never blocks the
- *   caller on that workspace's work finishing. Lives in `dispatchInitial.ts`.
+ *   real, watched session on the `--harness` it names (`fresh-visible-session`) and returns immediately — it
+ *   never blocks the caller on that session's work finishing. Lives in `dispatchInitial.ts`. Every other shape
+ *   refuses `--harness`: each follows the harness the dispatch recorded.
  * - **Subagent report** (`--brief --decision --subagent-report`): the second call for a
  *   `read-only-subagent` tier, after this session ran its own native subagent and captured its evidence.
  *   Lives in `dispatchInitial.ts`, beside the call it answers.
@@ -24,7 +25,14 @@ import { logger } from "../../../lib/logger.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { refuse, str } from "./core.js";
-import { parseTurnDispatchArgs, requiredBriefAndDecisionPaths, resolvedHome } from "./dispatchArgs.js";
+import {
+  harnessOnSessionlessModeRefusal,
+  initialDispatchHarness,
+  parseTurnDispatchArgs,
+  requiredBriefAndDecisionPaths,
+  resolvedHome,
+  type SessionlessDispatchMode,
+} from "./dispatchArgs.js";
 import { recordDispatchNeverLanded } from "./dispatchFreshRecords.js";
 import { runInitial, runSubagentReportMode } from "./dispatchInitial.js";
 import { runPoll, runSweepMode } from "./dispatchRead.js";
@@ -54,7 +62,7 @@ export async function runTurnDispatch(argv: readonly string[]): Promise<number> 
   const values = parsed.value.values;
   const home = resolvedHome({ values });
   if (values["sweep"] === true) {
-    return runSweepMode({ home, values });
+    return sessionlessOrRefused({ mode: "--sweep", run: () => runSweepMode({ home, values }), values });
   }
   if (values["warn"] !== undefined || values["warn-dispatched"] !== undefined) {
     return refuse({
@@ -64,7 +72,7 @@ export async function runTurnDispatch(argv: readonly string[]): Promise<number> 
   }
   const pollId = str({ key: "poll", values });
   if (pollId !== undefined) {
-    return runPoll({ dispatchId: pollId, home });
+    return sessionlessOrRefused({ mode: "--poll", run: () => runPoll({ dispatchId: pollId, home }), values });
   }
   const paths = requiredBriefAndDecisionPaths({ values });
   if ("errors" in paths) {
@@ -72,9 +80,34 @@ export async function runTurnDispatch(argv: readonly string[]): Promise<number> 
   }
   const reportPath = str({ key: "subagent-report", values });
   if (reportPath !== undefined) {
-    return runSubagentReportMode({ ...paths, home, reportPath });
+    return sessionlessOrRefused({
+      mode: "--subagent-report",
+      run: () => runSubagentReportMode({ ...paths, home, reportPath }),
+      values,
+    });
   }
-  return runInitial({ ...paths, home });
+  const harness = initialDispatchHarness({ values });
+  if (harness.isErr()) {
+    return refuse({ code: EXIT_USAGE, errors: harness.error });
+  }
+  return runInitial({ ...paths, harness: harness.value, home });
+}
+
+/** Run a mode that opens no session, or refuse it when `--harness` was passed to it. */
+async function sessionlessOrRefused({
+  mode,
+  run,
+  values,
+}: {
+  mode: SessionlessDispatchMode;
+  run: () => Promise<number>;
+  values: Readonly<Record<string, string | boolean>>;
+}): Promise<number> {
+  const refusal = harnessOnSessionlessModeRefusal({ mode, values });
+  if (refusal !== undefined) {
+    return refuse({ code: EXIT_USAGE, errors: refusal });
+  }
+  return run();
 }
 
 export const turnDispatchCommand = defineCommand({ run: runTurnDispatch });

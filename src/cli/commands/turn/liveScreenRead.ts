@@ -8,10 +8,13 @@
  * A marker says the turn FINISHED and a screen says what it last PRINTED. Neither says a session still
  * exists, and `freshScreenTruth`'s default arm is `working` — so a dispatch whose workspace had been closed
  * read as healthy progress forever. Once the marker and the screen have both declined to report a finish,
- * this module asks the one remaining question through `cmux/liveness.ts`: does the workspace the dispatch
- * record NAMES still hold a running host? A `phantom` answer replaces `working`/`unreachable`; `alive` and
- * `unknown` leave the screen's own verdict exactly as it was, because a broken oracle must never manufacture
- * a phantom.
+ * this module asks the one remaining question of the harness the dispatch record NAMES
+ * (`../../../live/turn/sessionTruth.ts`): does that session still hold a running host? A `phantom` answer replaces
+ * `working`/`unreachable`; `alive` and `unknown` leave the screen's own verdict exactly as it was, because a broken
+ * oracle must never manufacture a phantom.
+ *
+ * Only a cmux worker has a screen to scrape. An app worker is judged by its marker and its lifecycle alone, so one
+ * with no marker reads `working` until the app says its session failed or is gone.
  *
  * ## A ready from before the first answer is not a ready
  *
@@ -21,15 +24,17 @@
  * the liveness question is asked and a builder that vanished after its plan reads `phantom`.
  * `../../../live/turn/turnMarkerStore.ts`'s `markerOutlivesFirstAnswer` carries the measurement.
  */
-import { realWorkspaceLivenessCheck, type WorkspaceLivenessCheck } from "../../../cmux/liveness.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import { type FreshScreenTruth, freshScreenTruth } from "../../../live/turn/dispatch.js";
+import type { VisibleSessionTruthCheck } from "../../../live/turn/sessionTruth.js";
+import type { FreshVisibleSessionRef } from "../../../live/turn/tier.js";
 import {
   markerOutlivesFirstAnswer,
   readCurrentGenerationTurnMarker,
   turnMarkerTruth,
 } from "../../../live/turn/turnMarkerStore.js";
 import { withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
+import { realVisibleSessionTruthCheck } from "./turnSessionHost.js";
 
 /** A fresh workspace's live screen, read once: the raw text AND its classified truth, together. */
 export interface LiveScreenRead {
@@ -99,15 +104,37 @@ function screenTruthOf({
 }
 
 /**
+ * The session's screen, where its harness has one to read: a cmux worker's surface, through the cmux-only reader.
+ * The app exposes no screen, so an app worker with no durable marker reads as still `working`, and only the
+ * liveness question that follows can say otherwise.
+ *
+ * @param session the recorded locator
+ * @param readSurface the cmux surface reader
+ * @returns the read, or `undefined` on a harness with no screen
+ */
+async function harnessScreen({
+  session,
+  readSurface,
+}: {
+  session: FreshVisibleSessionRef;
+  readSurface: SurfaceReader;
+}): Promise<{ readonly screen: string } | { readonly unreachable: string } | undefined> {
+  if (session.harness !== "cmux") {
+    return undefined;
+  }
+  // The cmux adapter: the recorded session is the workspace, its endpoint the surface.
+  return readSurface({ surfaceId: session.endpointId, workspaceId: session.sessionId });
+}
+
+/**
  * Read one dispatch's current truth.
  *
  * @param askIdentity the ask this dispatch is for — resolves the durable marker file
  * @param dispatchId the dispatch being polled — a marker naming a different id is ignored, not accepted
  * @param home the resolved state home
- * @param surfaceId the workspace surface to read when no durable marker is found
- * @param workspaceId the workspace to read when no durable marker is found, and to check liveness against
- * @param readSurface the surface reader, defaulting to a real cmux client
- * @param checkLiveness the workspace liveness check, defaulting to a real cmux client
+ * @param session the recorded locator: its harness decides whether a screen is read, its id what liveness asks about
+ * @param readSurface the cmux surface reader, defaulting to a real cmux client
+ * @param checkTruth the session truth check, defaulting to the real one on the session's own harness
  * @param notBeforeIso when this dispatch's first answer was posted — a ready from before it is the plan's,
  *   not the build's; `undefined` when no first answer stands
  * @returns the live truth, and the raw screen text when a read was actually needed (empty otherwise)
@@ -116,33 +143,34 @@ export async function liveScreenRead({
   askIdentity,
   dispatchId,
   home,
-  surfaceId,
-  workspaceId,
+  session,
   readSurface = realSurfaceReader(),
-  checkLiveness = realWorkspaceLivenessCheck(),
+  checkTruth = realVisibleSessionTruthCheck(),
   notBeforeIso,
 }: {
   askIdentity: AskIdentity;
   dispatchId: string;
   home: string;
-  surfaceId: string;
-  workspaceId: string;
+  session: FreshVisibleSessionRef;
   readSurface?: SurfaceReader;
-  checkLiveness?: WorkspaceLivenessCheck;
+  checkTruth?: VisibleSessionTruthCheck;
   notBeforeIso?: string | undefined;
 }): Promise<LiveScreenRead> {
   const marker = readCurrentGenerationTurnMarker({ askIdentity, home });
   if (marker?.dispatchId === dispatchId && markerOutlivesFirstAnswer({ marker, notBeforeIso })) {
     return { screen: "", truth: turnMarkerTruth({ dispatchId, marker }) };
   }
-  const read = await readSurface({ surfaceId, workspaceId });
-  const screen = "screen" in read ? read.screen : "";
-  const truth: FreshScreenTruth = screenTruthOf({ dispatchId, notBeforeIso, read });
+  const read = await harnessScreen({ readSurface, session });
+  const screen = read !== undefined && "screen" in read ? read.screen : "";
+  let truth: FreshScreenTruth = { kind: "working" };
+  if (read !== undefined) {
+    truth = screenTruthOf({ dispatchId, notBeforeIso, read });
+  }
   if (!needsLivenessCheck({ truth })) {
     return { screen, truth };
   }
-  const liveness = await checkLiveness({ workspaceId });
-  return liveness.kind === "phantom"
-    ? { screen, truth: { kind: "phantom", reason: liveness.reason, workspaceId } }
+  const verdict = await checkTruth({ session });
+  return verdict.kind === "phantom"
+    ? { screen, truth: { kind: "phantom", reason: verdict.reason, sessionId: session.sessionId } }
     : { screen, truth };
 }

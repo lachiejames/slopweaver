@@ -9,6 +9,13 @@
  * A variant carrying `reasons` keeps one line per problem, and {@link turnCommandErrorLines} prints them.
  */
 import { ROUND_CLOCK_HEADING } from "../../../live/turn/reviewThroughput.js";
+import { type FreshVisibleSessionRef, sessionWhere } from "../../../live/turn/tier.js";
+
+/** The command that closes a reviewer by hand, on the harness its record names. */
+function reviewerCloseCommand({ session }: { session: Pick<FreshVisibleSessionRef, "handle" | "harness"> }): string {
+  const harnessFlag = session.harness === "app" ? " --harness app" : "";
+  return `slopweaver cmux close ${session.handle}${harnessFlag}`;
+}
 
 /** A failure whose whole content is its sentence. */
 interface Plain<C extends string> {
@@ -50,6 +57,7 @@ export type TurnCommandError =
   | (Plain<"LIVE_ANSWER_UNAVAILABLE"> & { readonly state: "failed" | "unreachable" | "phantom" | "working" })
   | DispatchError<"DISPATCH_TOKEN_INVALID">
   | DispatchError<"DISPATCH_RECORD_MISSING">
+  | Plain<"DISPATCH_RECORD_UNWRITTEN">
   | (Plain<"REVIEW_TARGET_MISSING"> & { readonly usage: string })
   | Listed<"REVIEW_MODE_REFUSED">
   | Plain<"REVIEW_NOT_OPEN">
@@ -147,6 +155,16 @@ export const TurnCommandErrors = {
     dispatchId,
     message: `${reason} for --dispatch "${dispatchId}"`,
   }),
+  dispatchRecordUnwritten: ({
+    cause,
+    session,
+  }: {
+    cause: unknown;
+    session: Pick<FreshVisibleSessionRef, "handle" | "harness">;
+  }): Plain<"DISPATCH_RECORD_UNWRITTEN"> => ({
+    code: "DISPATCH_RECORD_UNWRITTEN",
+    message: `the dispatch record for ${sessionWhere({ session })} could not be written, so its pickup was not sent: ${causeText({ cause })}`,
+  }),
   dispatchTokenInvalid: ({ dispatchId }: { dispatchId: string }): DispatchError<"DISPATCH_TOKEN_INVALID"> => ({
     code: "DISPATCH_TOKEN_INVALID",
     dispatchId,
@@ -185,27 +203,37 @@ export const TurnCommandErrors = {
   }),
   packetWithoutClock: ({
     packetPath,
-    workspaceRef,
+    session,
   }: {
     packetPath: string;
-    workspaceRef: string;
+    session: Pick<FreshVisibleSessionRef, "handle" | "harness">;
   }): TurnCommandError => ({
     code: "PACKET_WITHOUT_CLOCK",
     message:
       `the packet at ${packetPath} carries no clock block (${ROUND_CLOCK_HEADING}) — the pickup was NOT sent; ` +
-      `close the reviewer with slopweaver cmux close ${workspaceRef}, since live/turn/review.ts dropped roundClockLines`,
+      `close the reviewer with ${reviewerCloseCommand({ session })}, since live/turn/review.ts dropped roundClockLines`,
     packetPath,
-    workspaceRef,
+    workspaceRef: session.handle,
   }),
   reviewerBootFailed: ({ cause }: { cause: string }): Plain<"REVIEWER_BOOT_FAILED"> => ({
     code: "REVIEWER_BOOT_FAILED",
-    message: `the reviewer workspace could not be booted: ${cause}`,
+    message: `the reviewer session could not be opened: ${cause}`,
   }),
-  reviewerPickupUnsent: ({ cause, workspaceRef }: { cause: string; workspaceRef: string }): Listed<"PICKUP_UNSENT"> => {
+  reviewerPickupUnsent: ({
+    cause,
+    session,
+  }: {
+    cause: string;
+    session: Pick<FreshVisibleSessionRef, "handle" | "harness">;
+  }): Listed<"PICKUP_UNSENT"> => {
+    const look =
+      session.harness === "app"
+        ? `look at app session ${session.handle} in the desktop app before doing anything else`
+        : `read the surface before doing anything else: slopweaver cmux read-screen --workspace ${session.handle}`;
     const reasons = [
       `the reviewer booted and its record is saved, but its pickup line was not delivered: ${cause}`,
-      `read the surface before doing anything else: slopweaver cmux read-screen --workspace ${workspaceRef}`,
-      `if it is genuinely empty, close it with slopweaver cmux close ${workspaceRef} and run turn review again —`,
+      look,
+      `if it is genuinely empty, close it with ${reviewerCloseCommand({ session })} and run turn review again —`,
       `hand-delivering into a session that failed its own readiness check is not a remedy this verb asks for`,
     ];
     return listed({ code: "PICKUP_UNSENT", reasons });

@@ -56,9 +56,9 @@ function sessionAddress({ session }: { session: FreshVisibleSessionRef }): strin
   // record predating named workers cannot be addressed by name, and a reader has to be told that rather
   // than handed a parenthetical that reads like the name.
   if (session.sessionName === undefined) {
-    return `(unnamed — this record predates named workers) (${session.workspaceRef})`;
+    return `(unnamed — this record predates named workers) (${session.handle})`;
   }
-  return `${session.sessionName} (${session.workspaceRef})`;
+  return `${session.sessionName} (${session.handle})`;
 }
 
 /**

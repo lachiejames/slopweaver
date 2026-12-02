@@ -192,7 +192,7 @@ export function archiveSupersededVerdict({ paths }: { paths: ReviewPaths }): str
   const outgoing = readRecordFile({ path: paths.record });
   return archiveVerdictFile({
     paths,
-    reviewer: outgoing?.reviewer.workspaceId ?? "unknown-reviewer",
+    reviewer: outgoing?.reviewer.sessionId ?? "unknown-reviewer",
     spawnedAt: outgoing?.spawnedAt ?? "unknown-time",
   });
 }

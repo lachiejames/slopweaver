@@ -8,7 +8,11 @@ import { logger } from "../../../lib/logger.js";
 import { closeAbsentAppRow } from "../../../sessionHarness/absentAppClose.js";
 import { cmuxWorkspaceFromSession } from "../../../sessionHarness/cmuxSession.js";
 import type { SessionHarnessError } from "../../../sessionHarness/errors.js";
-import { type HarnessName, parseHarnessFlag, withNamedSessionHarness } from "../../../sessionHarness/harnessChoice.js";
+import {
+  type HarnessName,
+  parseAddressedHarnessFlag,
+  withNamedSessionHarness,
+} from "../../../sessionHarness/harnessChoice.js";
 import { guardedSessionHarness } from "../../../sessionHarness/openPullRequestGuard.js";
 import type { HarnessCloseHold, SessionHarness } from "../../../sessionHarness/sessionHarness.js";
 import { foldSessions, parseSessionLog } from "../../../sessions/session.js";
@@ -205,7 +209,7 @@ export async function runCmuxClose(argv: readonly string[]): Promise<number> {
     logger.error({ msg: cmuxUsage({ verb: "close" }) });
     return EXIT_USAGE;
   }
-  const harnessName = parseHarnessFlag({ value: stringFlag({ name: "harness", parsed }) });
+  const harnessName = parseAddressedHarnessFlag({ value: stringFlag({ name: "harness", parsed }) });
   if (harnessName.isErr()) {
     logger.error({ msg: `cmux close: ${harnessName.error}` });
     logger.error({ msg: cmuxUsage({ verb: "close" }) });

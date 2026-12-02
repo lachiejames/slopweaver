@@ -129,8 +129,9 @@ one part code can check, an unread human message in the thread, is checked at ro
 ## What the door checks about the answer itself
 
 `grounding.provenance.model` must read exactly what **your own `turn resume --dispatch <id>` printed on its
-`PROVENANCE:` line** — for a dispatched turn that names the worker and its workspace, e.g.
-`"the dispatched worker in workspace:218 (Claude Code, in-turn)"`, never the supervisor. A turn this session
+`PROVENANCE:` line** — for a dispatched turn that names the worker and its session's handle, e.g.
+`"the dispatched worker in workspace:218 (Claude Code, in-turn)"` (an app worker's `app:` handle in its place),
+never the supervisor. A turn this session
 composed inline is `"the supervisor session (Claude Code, in-turn)"` (or its Codex equivalent). Either way
 `--model` overrides it when something else actually produced the answer. Copy the line rather than typing a
 label from memory: the door compares strings, and a mismatch is only caught at `turn answer` — after the
@@ -149,12 +150,12 @@ digit the composer wrote.
 
 ## A `fresh-visible-session` turn posts differently
 
-**The worker posts.** Its workspace runs `turn resume --dispatch <id>` to load the brief and decision,
+**The worker posts.** Its session runs `turn resume --dispatch <id>` to load the brief and decision,
 composes and validates its own answer (`turn resume --dispatch <id> --answer <path>` — the READY marker is its
 validation report, not the end of its work), opens its reviewer with `turn review --dispatch <id> --answer
 <path>`, waits bounded with `--poll --wait`, and then runs `turn answer --dispatch <id> --verdict <path>` itself, from
-inside its own workspace — the same door, the same schema, the same refusals; its workspace closes once the
-answer lands. This loop never carries a worker's answer through the door except in the one stalled case
+inside its own session — the same door, the same schema, the same refusals; that session closes once the
+answer lands, through the harness the dispatch recorded. This loop never carries a worker's answer through the door except in the one stalled case
 `--sweep` names (`ready and unposted for Nm`, a verdict already on disk), and never an unreviewed one.
 
 Screenshots or diagrams go in `images` as absolute file paths, as many as the evidence earns; `slopweaver browser shot` is

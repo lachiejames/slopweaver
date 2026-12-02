@@ -28,7 +28,6 @@
  */
 import { existsSync } from "node:fs";
 
-import { realWorkspaceLivenessCheck } from "../../../cmux/liveness.js";
 import type { SlackApi } from "../../../corpus/slack/fetch.js";
 import { isRecord } from "../../../lib/parsers.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
@@ -50,6 +49,7 @@ import {
 import { fetchCompleteSlackThread } from "../../../live/slack/pagination.js";
 import { dispatchRecordPath, readDispatchRecord } from "../../../live/turn/dispatchStore.js";
 import { reviewPostureOf } from "../../../live/turn/reviewPosture.js";
+import { realVisibleSessionTruthCheck } from "../turn/turnSessionHost.js";
 
 /** One stranded ask that survived classification, with the strand it is being picked up out of. */
 interface StrandedSurvivor {
@@ -83,8 +83,8 @@ export interface StrandedScan {
 export type SightBuilder = (args: { readonly ask: AskIdentity }) => Promise<BuilderSighting>;
 
 /**
- * The real {@link SightBuilder}: the ask's dispatch record names the worker workspace, and the same
- * liveness check the dispatch sweep's phantom reading uses says whether a session still holds it. A record
+ * The real {@link SightBuilder}: the ask's dispatch record names the worker session and its harness, and the same
+ * truth check the dispatch sweep's phantom reading uses says whether that harness still holds it. A record
  * file that exists but will not parse reads `unknown`, never `unrecorded` — a schema bump must hold a live
  * builder, not release a second one beside it.
  *
@@ -92,13 +92,13 @@ export type SightBuilder = (args: { readonly ask: AskIdentity }) => Promise<Buil
  * @returns the sighting seam
  */
 export function realBuilderSighting({ home }: { home: string }): SightBuilder {
-  const checkLiveness = realWorkspaceLivenessCheck();
+  const checkTruth = realVisibleSessionTruthCheck();
   return async ({ ask }) => {
     const record = readDispatchRecord({ askIdentity: ask, home });
     if (record === undefined) {
       return existsSync(dispatchRecordPath({ askIdentity: ask, home })) ? "unknown" : "unrecorded";
     }
-    const liveness = await checkLiveness({ workspaceId: record.session.workspaceId });
+    const liveness = await checkTruth({ session: record.session });
     if (liveness.kind === "phantom") {
       return "gone";
     }

@@ -244,7 +244,10 @@ export function reSeatWithClient({ deps }: { deps: ReSeatDeps }): ResultAsync<Re
   return ResultAsync.fromSafePromise(reSeatPass({ deps })).andThen((result) => result);
 }
 
-/** The argv `cmux spawn` is handed for one seat: the slug, the model, and `--home` only when the caller named one. */
+/**
+ * The argv `cmux spawn` is handed for one seat: the slug, the model, `--harness cmux` because the walled seat this
+ * recovers is a cmux workspace whatever the spawn's default, and `--home` only when the caller named one.
+ */
 function spawnArgv({
   slug,
   model,
@@ -262,6 +265,8 @@ function spawnArgv({
     slug,
     "--model",
     model,
+    "--harness",
+    "cmux",
     ...(home === undefined ? [] : ["--home", home]),
   ];
 }

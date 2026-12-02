@@ -49,6 +49,7 @@ describe("messageArrowVerdict", () => {
     { caller: APP_CHAIR_CALLER, name: "the app chair to a cmux seat", pin: APP_PIN, target: SEAT },
     { caller: SEAT_CALLER, name: "a session to its own box", pin: CMUX_PIN, target: { ...SEAT, id: "ws-other" } },
     { caller: CHAIR_CALLER, name: "the chair to its own box", pin: CMUX_PIN, target: CMUX_CHAIR },
+    { caller: APP_CHAIR_CALLER, name: "the app chair's own courier to its own box", pin: APP_PIN, target: APP_CHAIR },
     { caller: { kind: "none" }, name: "the owner's terminal to a seat", pin: CMUX_PIN, target: SEAT },
   ])("sends $name", ({ caller, target, pin }) => {
     expect(messageArrowVerdict({ caller, pin, target })).toEqual({ kind: "sent" });
@@ -83,6 +84,24 @@ describe("messageArrowVerdict", () => {
         "held a message from a process in no session to app:app-chair: it is the pinned supervisor, the box the owner " +
         `types into, and text typed there reads as the owner's own — ${ALLOWED}`,
       name: "the owner's terminal into the app chair",
+      pin: APP_PIN,
+      target: APP_CHAIR,
+    },
+    {
+      caller: { host: "app", id: "app-seat", kind: "session" },
+      detail:
+        "held a message from app:app-seat to app:app-chair: it is the pinned supervisor, the box the owner " +
+        `types into, and text typed there reads as the owner's own — ${ALLOWED}`,
+      name: "a worker into the app chair",
+      pin: APP_PIN,
+      target: APP_CHAIR,
+    },
+    {
+      caller: SEAT_CALLER,
+      detail:
+        "held a message from cmux workspace ws-other to app:app-chair: it is the pinned supervisor, the box the owner " +
+        `types into, and text typed there reads as the owner's own — ${ALLOWED}`,
+      name: "a cmux worker into the app chair",
       pin: APP_PIN,
       target: APP_CHAIR,
     },

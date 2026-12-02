@@ -7,64 +7,11 @@ import { describe, expect, it } from "vitest";
 import { err, ok, unwrap, unwrapErr } from "#lib/result.js";
 import { CODEX_MODEL } from "../../../codex/profiles.js";
 import { type AppLaunchDeps, appSessionLauncherOver } from "../../../sessionHarness/appLaunch.js";
-import type { AppHarnessRequest, AppHarnessResponse, AppSessionSnapshot } from "../../../sessionHarness/appProtocol.js";
+import type { AppHarnessRequest, AppHarnessResponse } from "../../../sessionHarness/appProtocol.js";
 import type { AppTransport } from "../../../sessionHarness/appSocketTransport.js";
-import type { HarnessLaunchSpec } from "../../../sessionHarness/launch.js";
+import type { HarnessPreparedAddress } from "../../../sessionHarness/launch.js";
+import { CODEX_SPEC, DELIVERED, NO_WORKTREE, PONG, PREPARED, scripted } from "./appLaunchFixtures.js";
 import { SPEC } from "./recordingLedgerFixtures.js";
-
-const CODEX_SPEC: HarnessLaunchSpec = { ...SPEC, codexHome: "/home/codex-plan-1", host: "codex", model: "gpt-5" };
-
-const SNAPSHOT: AppSessionSnapshot = {
-  directory: "/work/tree-7",
-  handle: "app:0b5e",
-  ledgerKey: "a-doc",
-  openedAtIso: "2026-11-09T01:00:00.000Z",
-  sessionId: "0b5e",
-  state: "idle",
-  title: "a-doc",
-  vendor: "codex",
-};
-
-/** The app's answer to a ping, naming the Codex binary its sessions run. */
-const PONG: AppHarnessResponse = {
-  appPid: 4242,
-  codexPath: "/Applications/Slopweaver.app/codex",
-  instanceId: "instance-a",
-  kind: "pong",
-  startedAtIso: "2026-11-09T00:00:00.000Z",
-};
-
-/**
- * A transport answering each request kind from a table, recording the order it was asked in. A ping is answered with
- * {@link PONG} unless the table answers it.
- */
-function scripted({ answers }: { answers: Partial<Record<AppHarnessRequest["kind"], AppHarnessResponse>> }): {
-  transport: AppTransport;
-  asked: AppHarnessRequest[];
-} {
-  const asked: AppHarnessRequest[] = [];
-  const table: Partial<Record<AppHarnessRequest["kind"], AppHarnessResponse>> = { ping: PONG, ...answers };
-  const transport: AppTransport = async ({ request }) => {
-    asked.push(request);
-    const answer = table[request.kind];
-    if (answer === undefined) {
-      return err({ code: "OPERATION_FAILED", kind: "refused", message: `no answer scripted for ${request.kind}` });
-    }
-    return ok(answer);
-  };
-  return { asked, transport };
-}
-
-const PREPARED: AppHarnessResponse = { kind: "prepared", launchToken: "token-1", session: SNAPSHOT };
-const DELIVERED: AppHarnessResponse = { kind: "delivered", session: { ...SNAPSHOT, state: "running" } };
-const NO_WORKTREE: AppLaunchDeps = {
-  codexBrowserDoorAt: () => () => ok(undefined),
-  ensureWorktree: (): never => {
-    throw new Error("the worktree exists");
-  },
-  gateClaudeCredential: async ({ plan }) => ok({ ...plan, credentialStoreDir: "/home/claude-plan-2" }),
-  resolvePluginDir: () => undefined,
-};
 
 /** Spawn effects that record the order they ran in, and the binary the door judged, beside the transport's requests. */
 function loggedDeps({
@@ -129,6 +76,24 @@ describe("appSessionLauncherOver", () => {
     });
     expect(opened.handle).toBe("app:0b5e");
     expect(opened.initialMessage).toBe("slopweaver handover start a-doc");
+  });
+
+  it("hands the resolver the prepared session's address before anything is delivered", async () => {
+    const { asked, transport } = scripted({ answers: { "launch.deliver": DELIVERED, "launch.prepare": PREPARED } });
+    const seen: { address: HarnessPreparedAddress; askedSoFar: readonly string[] }[] = [];
+    await appSessionLauncherOver({ deps: NO_WORKTREE, ledgerHome: undefined, transport }).open({
+      resolveInitialMessage: ({ address }) => {
+        seen.push({ address, askedSoFar: asked.map((request) => request.kind) });
+        return ok({ operation: "open", text: "slopweaver handover start a-doc" });
+      },
+      spec: CODEX_SPEC,
+    });
+    expect(seen).toEqual([
+      {
+        address: { endpointHandle: "app:0b5e", endpointId: "0b5e", handle: "app:0b5e", sessionId: "0b5e" },
+        askedSoFar: ["ping", "launch.prepare"],
+      },
+    ]);
   });
 
   it("aborts the prepared session when the pickup line cannot be resolved", async () => {

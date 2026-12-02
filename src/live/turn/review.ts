@@ -27,7 +27,7 @@
  *
  * ## The record is an address, never a claim
  *
- * `ReviewRecord` holds where the reviewer is (its cmux locator), what it was asked to bind to (the digest)
+ * `ReviewRecord` holds where the reviewer is (its locator on its recorded harness), what it was asked to bind to (the digest)
  * and where it was told to write. It never carries "reviewed" — `--poll` reads the verdict file, fresh, every
  * time, the same discipline `dispatch.ts`'s header explains for the worker's own record.
  *
@@ -38,15 +38,22 @@
 import { z } from "zod";
 
 import { coreDeliverableReviewLines } from "../../admit/requestedDeliverables.js";
+import { isRecord } from "../../lib/parsers.js";
 import { err, ok, type Result } from "../../lib/result.js";
 import type { AnswerFormAnswer } from "../../outbound/assistant/answerForm.js";
 import type { AskIdentity } from "../ask/identity.js";
 import type { AnswerChange } from "./answerChange.js";
+import { packetEvidenceSections } from "./reviewEvidenceSections.js";
 import { reviewImageSectionLines } from "./reviewImageSection.js";
 import type { ReviewPacketImage } from "./reviewImages.js";
 import type { ReReadClaim, SettledClaim } from "./reviewRounds.js";
 import { carriedRoundLines, roundTermsLines } from "./reviewThroughput.js";
 import { packetVerdictSection } from "./reviewVerdictSection.js";
+import {
+  cmuxWorkspaceSessionRefSchema,
+  freshSessionRefFromCmuxWorkspace,
+  freshVisibleSessionRefSchema,
+} from "./sessionRefSchema.js";
 import type { FreshVisibleSessionRef, RespondDecision } from "./tier.js";
 import { reviewImageClauseLines } from "./userFacingImpactGuidance.js";
 
@@ -56,12 +63,16 @@ import { reviewImageClauseLines } from "./userFacingImpactGuidance.js";
  * 2 since `round`/`carriedUnresolved` joined the record: a version-1 record cannot say which round it is, and
  * a round this program cannot count is a round it cannot narrow. Refusing one reads to a caller as "no review
  * has been opened", which re-opens the review from round 1 — the same recovery a missing record already has.
+ *
+ * 3 since the reviewer's locator names its harness (`./sessionRefSchema.ts`). A version-2 record is still READ —
+ * normalised to the cmux arm, field for field — because a review standing when this build lands must be polled,
+ * released and closed exactly as before; nothing writes version 2 any more.
  */
-export const REVIEW_RECORD_SCHEMA_VERSION = 2;
+export const REVIEW_RECORD_SCHEMA_VERSION = 3;
 
 /** One opened review, as durably recorded — locator and binding facts only. */
 export interface ReviewRecord extends AskIdentity {
-  readonly schemaVersion: 2;
+  readonly schemaVersion: 3;
   /** The digest the reviewer was told to bind its verdict to — `answerDigestOf` on the exact bytes. */
   readonly answerDigest: string;
   /** The answer file the packet was composed from, so a re-run can tell a re-review from a repeat. */
@@ -74,7 +85,7 @@ export interface ReviewRecord extends AskIdentity {
   readonly authorSession: string;
   /** How the packet names the reviewer — what its verdict must carry as `reviewerSession`. */
   readonly reviewerSession: string;
-  /** The reviewer's cmux locator — an address to poll and, once the verdict exists, to close. */
+  /** The reviewer's locator on its recorded harness — an address to poll and, once the verdict exists, to close. */
   readonly reviewer: FreshVisibleSessionRef;
   readonly spawnedAt: string;
   /** Which round of review this is for the ask, 1-based — see `reviewRounds.ts` for what a late one changes. */
@@ -94,56 +105,77 @@ export interface ReviewRecord extends AskIdentity {
   readonly releasedAt?: string | undefined;
 }
 
-/** The strict parse-edge schema for a decoded review record. */
+/** Every review-record field but the version and the reviewer's locator, shared by both recorded shapes. */
+const reviewRecordFields = {
+  answerDigest: z.string().min(1),
+  answerPath: z.string().min(1),
+  authorSession: z.string().min(1),
+  carriedUnresolved: z.array(z.string().min(1)).readonly(),
+  channel: z.string().min(1),
+  messageTs: z.string().min(1),
+  packetPath: z.string().min(1),
+  releasedAt: z.string().min(1).optional(),
+  reviewStartedAt: z.string().min(1).optional(),
+  reviewerSession: z.string().min(1),
+  round: z.number().int().min(1),
+  spawnedAt: z.string().min(1),
+  threadTs: z.string().min(1),
+  verdictPath: z.string().min(1),
+};
+
+/** The strict parse-edge schema for a decoded review record at the current version. */
 const reviewRecordSchema = z
   .object({
-    answerDigest: z.string().min(1),
-    answerPath: z.string().min(1),
-    authorSession: z.string().min(1),
-    carriedUnresolved: z.array(z.string().min(1)).readonly(),
-    channel: z.string().min(1),
-    messageTs: z.string().min(1),
-    packetPath: z.string().min(1),
-    reviewer: z
-      .object({
-        cwd: z.string().min(1).optional(),
-        host: z.enum(["claude-code", "codex"]),
-        sessionName: z.string().min(1).optional(),
-        surfaceId: z.string().min(1),
-        surfaceRef: z.string().min(1),
-        workspaceId: z.string().min(1),
-        workspaceRef: z.string().min(1),
-      })
-      .strict(),
-    releasedAt: z.string().min(1).optional(),
-    reviewStartedAt: z.string().min(1).optional(),
-    reviewerSession: z.string().min(1),
-    round: z.number().int().min(1),
+    ...reviewRecordFields,
+    reviewer: freshVisibleSessionRefSchema,
     schemaVersion: z.literal(REVIEW_RECORD_SCHEMA_VERSION),
-    spawnedAt: z.string().min(1),
-    threadTs: z.string().min(1),
-    verdictPath: z.string().min(1),
   })
   .strict() satisfies z.ZodType<ReviewRecord>;
 
+/** A version-2 record, its reviewer a cmux workspace in cmux's own field names, read as the cmux arm. */
+const cmuxWorkspaceReviewRecordSchema = z
+  .object({
+    ...reviewRecordFields,
+    reviewer: cmuxWorkspaceSessionRefSchema,
+    schemaVersion: z.literal(2),
+  })
+  .strict()
+  .transform((record): ReviewRecord => ({
+    ...record,
+    reviewer: freshSessionRefFromCmuxWorkspace({ workspace: record.reviewer }),
+    schemaVersion: REVIEW_RECORD_SCHEMA_VERSION,
+  }));
+
 /**
- * Parse an already-decoded review record.
+ * The schema a decoded record is read through, by the version it declares — selected rather than tried as a union,
+ * so a malformed record still reports its own field's violation, not a union's bare "invalid input".
+ */
+function reviewRecordSchemaFor({ value }: { value: unknown }): z.ZodType<ReviewRecord> {
+  if (isRecord(value) && value["schemaVersion"] === 2) {
+    return cmuxWorkspaceReviewRecordSchema;
+  }
+  return reviewRecordSchema;
+}
+
+/**
+ * Parse an already-decoded review record, a version-2 one normalised to the current shape.
  *
  * @param value the decoded JSON value
  * @returns the validated record, or every schema violation
  */
 export function parseReviewRecord({ value }: { value: unknown }): Result<ReviewRecord> {
-  const parsed = reviewRecordSchema.safeParse(value);
+  const parsed = reviewRecordSchemaFor({ value }).safeParse(value);
   return parsed.success ? ok(parsed.data) : err(parsed.error.issues.map((issue) => issue.message));
 }
 
 /**
- * How a reviewer workspace and its author are named to each other — the two strings the verdict must carry,
- * which the door checks differ. A workspace REF alone is not enough: cmux renumbers refs as workspaces
- * close, so the id is what makes the name still point at the same session an hour later.
+ * How a reviewer session and its author are named to each other — the two strings the verdict must carry,
+ * which the door checks differ. A handle alone is not enough: cmux renumbers refs as workspaces close, so the
+ * id is what makes the name still point at the same session an hour later. A cmux party reads exactly as it
+ * always has (`workspace <ref> (<id>)`); an app party reads `session <handle> (<id>)`.
  *
  * @param role which party this names
- * @param session the party's cmux locator
+ * @param session the party's recorded locator
  * @returns the name the packet and the record both use
  */
 export function reviewPartyName({
@@ -151,9 +183,10 @@ export function reviewPartyName({
   session,
 }: {
   role: "author" | "reviewer";
-  session: Pick<FreshVisibleSessionRef, "workspaceRef" | "workspaceId">;
+  session: Pick<FreshVisibleSessionRef, "handle" | "harness" | "sessionId">;
 }): string {
-  return `${role} workspace ${session.workspaceRef} (${session.workspaceId})`;
+  const noun = session.harness === "app" ? "session" : "workspace";
+  return `${role} ${noun} ${session.handle} (${session.sessionId})`;
 }
 
 /**
@@ -331,120 +364,6 @@ function packetAnswerSections({
     "",
     "Copy it exactly. The door re-computes it from the answer after parsing, so this is the only correct value —",
     "never a `sha256sum` of a file.",
-    "",
-  ];
-}
-
-/** Sections 5–9 of the packet: the plan, the grounding, the citations, the directives, and the voice rules. */
-function packetEvidenceSections({
-  answer,
-  briefPath,
-  decision,
-  ownerDirectiveCount,
-  voicePrinciples,
-}: {
-  answer: AnswerFormAnswer;
-  briefPath: string;
-  decision: RespondDecision;
-  ownerDirectiveCount: number;
-  voicePrinciples: readonly string[];
-}): readonly string[] {
-  const plan =
-    decision.needs.length === 0
-      ? "- none — the decision named no live reads; the answer must rest on context and judgement alone"
-      : decision.needs.map((need) => `- \`${need.capabilityId}\` (${need.requirement}): ${need.reason}`).join("\n");
-  const citations =
-    answer.citations.length === 0
-      ? "- none"
-      : answer.citations.map((citation) => `- ${citation.label} ${citation.url}`).join("\n");
-  const directives =
-    ownerDirectiveCount === 0
-      ? "None loaded — there is no owner correction to apply to these records."
-      : `${String(ownerDirectiveCount)} loaded. Read \`${briefPath}\` at \`routingInput.ownerDirectives\` and apply any ` +
-        "whose described situation matches; never quote one.";
-  return [
-    "## 5. The live-read plan the decision sanctioned",
-    "",
-    plan,
-    "",
-    `The decision's truth mode is \`${decision.truthMode}\`: \`current\` asserts present state and must rest on a`,
-    "current-truth leg; `history` is about what was said or recorded; `none` claims no evidence at all.",
-    "",
-    "## 6. What the answer says it read, found empty, and could not see",
-    "",
-    "```json",
-    JSON.stringify(answer.grounding, null, 2),
-    "```",
-    "",
-    "## 7. Its citations",
-    "",
-    citations,
-    "",
-    "## 8. Applicable owner directives",
-    "",
-    directives,
-    "",
-    ...packetVoiceSection({ voicePrinciples }),
-  ];
-}
-
-/**
- * Section 9: the MINED voice principles, named, and the instruction that makes voice a classified claim.
- *
- * What it names and what it does NOT name is the fix, not a detail. The section once read as though it put
- * "the voice rules" in front of a reviewer, while the door enforced the operator's exact vocabulary list out
- * of `profile.json` — a different, larger set nothing in this packet ever mentioned. A verdict then recorded
- * `rulesChecked: 4, violations: []` over prose the door refused on the fifth word rule, and there was no move
- * out: the verdict binds to these exact bytes, fixing the prose voids it, and posting needs a live one.
- * MEASURED on `C0SYN000001/1790048248.995219`: seven rounds over one adjective.
- * `./answerPreflight.ts` now runs that exact list before this packet is ever composed, so the two halves are
- * split by what each is good at: code matches strings, a reviewer judges register.
- */
-function packetVoiceSection({ voicePrinciples }: { voicePrinciples: readonly string[] }): readonly string[] {
-  const voice =
-    voicePrinciples.length === 0
-      ? "- none loaded — only the standing public voice rules apply."
-      : voicePrinciples.map((principle, index) => `${String(index + 1)}. ${principle}`).join("\n");
-  return [
-    "## 9. The MINED voice principles the answer must obey — named, so each is a claim you classify",
-    "",
-    voice,
-    "",
-    "These are the principles mined from how the owner writes — judgement, register, shape. They are NOT the",
-    "operator's exact vocabulary rules: those are a deterministic list matched by code, run over these exact",
-    "bytes before this round was opened and again at the door, so a word rule is never yours to catch and a",
-    "clean verdict here can no longer be voided by one. Judge the principles; the vocabulary is settled.",
-    "",
-    "Treat voice as one more MATERIAL claim in your verdict: `the answer obeys every voice rule above`, `impact`",
-    "`high`. Mark it `supported` only after checking EACH rule against EVERY string that renders — the lead,",
-    "the index, the body, AND the grounding's evidence labels (`read`, `consultedEmpty`) and `couldNotSee` text,",
-    "which render in the Details fold and are authored prose like everything else (measured: five of eight",
-    "violations in one posted answer were in the evidence trail, none in the lead) — and against the bot's",
-    "earlier messages in the same thread, since two consecutive bot messages in different registers read as",
-    "two authors. A generic politeness pass is not this check.",
-    "",
-    "**A correct answer is NEVER `broken` for what it is ABOUT.** A standing rule: an answer that",
-    "ranks, compares or names colleagues — who has been slowest to close out their assigned tickets, for",
-    "example — is the bot working as intended, and tact is the ASKER's onus rather than the",
-    "answer's. No voice rule above is ever read to mean otherwise, and `subject is unkind`, `this ranks",
-    "people` or `this could put someone down` is not a violation, not an unresolved claim, and not grounds",
-    "for any verdict but the one the evidence earns. Judge whether the ranking is TRUE and cited; never",
-    "whether it should have been asked for.",
-    "",
-    "**Who may SEE a fact is a different question, and it CAN be `broken`**: hinting at",
-    'a confidence (someone resigning, a "keep it to yourself", why they are away), showing a reader access-controlled',
-    "data they could not already reach without the owner's yes on THIS reply, or a partial answer the owner's decision would",
-    "materially change, is a `high`-impact defect; unchecked access is not permission. The owner's own privately made",
-    "decision (they will invite pilot members personally) is fine to share, and what an answer is ABOUT never counts.",
-    "",
-    "Then RECORD what you did, in the verdict's `voice` field: `rulesChecked` is how many MINED PRINCIPLES are",
-    `listed above (${String(voicePrinciples.length)}) and nothing else — it never counts the exact vocabulary`,
-    "rules, which no reviewer checks. `pathsChecked` names the rendered strings you actually read,",
-    "and `violations` carries one `{rule, path}` per rule the answer breaks — the rule copied from this list",
-    "and the field that breaks it, never the offending words, which the door ledger would then hold. The",
-    "field is what makes the claim checkable: a reviewer that read every rule and one that wrote the claim",
-    "without opening a string produce identical verdicts without it, and the door refuses a verdict that says",
-    "nothing here rather than reading silence as a pass.",
     "",
   ];
 }

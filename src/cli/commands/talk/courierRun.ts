@@ -9,18 +9,24 @@
  * It is also the typist a console started outside cmux has (`../../../talk/relayCourierStore.ts` is why): cmux refuses
  * that console's own `talk wake-chair`, and the courier, inside the chair, is never refused that way.
  *
- * It runs only in the pinned chair: `CMUX_WORKSPACE_ID`, which cmux exports into every surface it opens, must be the
- * one pinned supervisor's workspace. `system.identify` is not that check — it answers for the FOCUSED tab, not the
- * caller (`../../../cmux/client.ts`). The hook refuses the verb from every other session as well
- * (`../../../admit/cmuxSendSupervisorGuard.ts`).
+ * It runs only in the pinned chair (`./courierAdmission.ts`). For a chair cmux hosts, `CMUX_WORKSPACE_ID`, which cmux
+ * exports into every surface it opens, must be the one pinned supervisor's workspace; `system.identify` is not that
+ * check — it answers for the FOCUSED tab, not the caller (`../../../cmux/client.ts`). For a chair the desktop app
+ * hosts, this process's app session claim must name the pinned app session and the app must vouch for it — and then it
+ * is the ONLY typist that chair has: every relay for it is held for this batch, and each line reaches it through the
+ * guarded app harness, delivered `later` (`./wakeChairRun.ts`'s `chairDeliverer`). The hook refuses the verb from every
+ * other session as well (`../../../admit/cmuxSendSupervisorGuard.ts`).
  */
 import { drainStdio } from "../../../lib/drainStdio.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { safeJsonStringify } from "../../../lib/safeJson.js";
 import { planRegisterPort } from "../../../plans/port.js";
+import { APP_SOCKET_ROOT, socketAppTransport } from "../../../sessionHarness/appSocketTransport.js";
 import { listLiveCmuxWorkspaces } from "../../../sessionHarness/cmuxHost.js";
+import { readSupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import { bootRefusalWakeReportLine, wakeChairForBootRefusal } from "../../../talk/bootRefusalWakeShell.js";
+import { chairHostOf } from "../../../talk/chairHost.js";
 import { type ChairWakeReport, wakeChair } from "../../../talk/chairWakeShell.js";
 import { recoversAtStart, reexecStampOf } from "../../../talk/courierFreshness.js";
 import { type CourierOutcome, type CourierRecovery, recoverCourier } from "../../../talk/relayCourier.js";
@@ -29,7 +35,7 @@ import { supervisorTargetOf } from "../../../talk/supervisorDelivery.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { talkHomeOf } from "./args.js";
-import { admitCourier, type CourierAdmission } from "./courierAdmission.js";
+import { admitCourier, type CourierAdmission, chairAdmission } from "./courierAdmission.js";
 import { parseCourierArgs } from "./courierArgs.js";
 import { courierFollower, processCourierFollowerDeps } from "./courierReexec.js";
 import { TALK_COURIER_USAGE } from "./usage.js";
@@ -104,7 +110,7 @@ export function courierRecoveryLine({ recovery }: { recovery: CourierRecovery })
 /** One batch pass as the chair's courier. */
 async function batchPass({ home }: { home: string }): Promise<Result<ChairWakeReport, string>> {
   const woke = await wakeChair({
-    deliver: chairDeliverer({ via: "courier" }),
+    deliver: chairDeliverer({ home, via: "courier" }),
     dryRun: false,
     home,
     lock: { pid: process.pid, startOf: (pid) => processStartOf({ pid }) },
@@ -118,7 +124,7 @@ async function batchPass({ home }: { home: string }): Promise<Result<ChairWakeRe
  *
  * @returns admitted, refused, or undecided — cmux unreachable, or naming no pinned chair right now
  */
-async function chairAdmission(): Promise<CourierAdmission> {
+async function cmuxChairAdmission(): Promise<CourierAdmission> {
   const self = process.env["CMUX_WORKSPACE_ID"];
   if (self === undefined || self === "") {
     return {
@@ -159,7 +165,7 @@ async function chairAdmission(): Promise<CourierAdmission> {
  */
 async function bootRefusalPass({ home }: { home: string }): Promise<void> {
   const outcome = await wakeChairForBootRefusal({
-    deliver: chairDeliverer({ via: "courier" }),
+    deliver: chairDeliverer({ home, via: "courier" }),
     home,
     readRegister: () => planRegisterPort().read({ home }),
   });
@@ -258,8 +264,15 @@ export async function runTalkCourier(argv: readonly string[]): Promise<number> {
     logger.error({ msg: TALK_COURIER_USAGE });
     return EXIT_USAGE;
   }
+  const home = talkHomeOf({ home: undefined });
   const refusal = await admitCourier({
-    admit: chairAdmission,
+    admit: () =>
+      chairAdmission({
+        cmux: cmuxChairAdmission,
+        env: process.env,
+        host: chairHostOf({ disposition: readSupervisorPinDisposition({ home }) }),
+        transport: socketAppTransport({ root: APP_SOCKET_ROOT }),
+      }),
     error: ({ line }) => {
       logger.error({ msg: line });
     },
@@ -270,7 +283,6 @@ export async function runTalkCourier(argv: readonly string[]): Promise<number> {
     logger.error({ msg: refusal });
     return EXIT_ERROR;
   }
-  const home = talkHomeOf({ home: undefined });
   if (parsed.value.mode === "follow") {
     return follow({ home });
   }

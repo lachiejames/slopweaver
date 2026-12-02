@@ -47,7 +47,7 @@ import {
 import { describeSendDisposition } from "../../../cmux/turnBusy.js";
 import { logger } from "../../../lib/logger.js";
 import { parseDeliveryFlag } from "../../../sessionHarness/delivery.js";
-import { parseHarnessFlag, withNamedSessionHarness } from "../../../sessionHarness/harnessChoice.js";
+import { parseAddressedHarnessFlag, withNamedSessionHarness } from "../../../sessionHarness/harnessChoice.js";
 import { guardedSessionHarness } from "../../../sessionHarness/openPullRequestGuard.js";
 import type { SessionDelivery, SessionHarness } from "../../../sessionHarness/sessionHarness.js";
 import { stateHomePaths } from "../../../stateHome.js";
@@ -200,7 +200,7 @@ export async function runCmuxSend(argv: readonly string[]): Promise<number> {
     interrupt: parsed.value.values["interrupt"] === true,
     value: stringFlag({ name: "delivery", parsed: parsed.value }),
   });
-  const harnessName = parseHarnessFlag({ value: stringFlag({ name: "harness", parsed: parsed.value }) });
+  const harnessName = parseAddressedHarnessFlag({ value: stringFlag({ name: "harness", parsed: parsed.value }) });
   const flagErrors = [
     ...(delivery.isErr() ? [delivery.error] : []),
     ...(harnessName.isErr() ? [harnessName.error] : []),

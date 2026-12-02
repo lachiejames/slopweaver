@@ -25,7 +25,7 @@
 import { supervisorSendRefusal } from "../../../cmux/supervisorWorkspace.js";
 import { describeSendDisposition } from "../../../cmux/turnBusy.js";
 import { logger } from "../../../lib/logger.js";
-import { parseHarnessFlag, withNamedSessionHarness } from "../../../sessionHarness/harnessChoice.js";
+import { parseAddressedHarnessFlag, withNamedSessionHarness } from "../../../sessionHarness/harnessChoice.js";
 import { guardedSessionHarness } from "../../../sessionHarness/openPullRequestGuard.js";
 import type { HarnessTarget, SessionHarness } from "../../../sessionHarness/sessionHarness.js";
 import { defineCommand } from "../../defineCommand.js";
@@ -77,7 +77,7 @@ export async function runCmuxStop(argv: readonly string[]): Promise<number> {
     logger.error({ msg: cmuxUsage({ verb: "stop" }) });
     return EXIT_USAGE;
   }
-  const harnessName = parseHarnessFlag({ value: stringFlag({ name: "harness", parsed }) });
+  const harnessName = parseAddressedHarnessFlag({ value: stringFlag({ name: "harness", parsed }) });
   if (harnessName.isErr()) {
     logger.error({ msg: `cmux stop: ${harnessName.error}` });
     logger.error({ msg: cmuxUsage({ verb: "stop" }) });

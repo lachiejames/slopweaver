@@ -6,7 +6,7 @@
  * so the journal alone picks `open` — and the app then opened a NEW card beside the session the ledger still held
  * open. The row now selects `resume`, while the pickup line stays the journal's `handover start`.
  */
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -17,15 +17,17 @@ import { launchOperationForRun, resolveSpawnPickupCommand } from "../../../cmux/
 import type { RunEvent } from "../../../handover/ledger.js";
 import {
   appReseatRefusal,
+  continuedAppSession,
   continuingSessionOf,
   inspectRecordedLaunch,
   lastAppSession,
   launchActForSpawn,
+  recordedSpawnHarness,
 } from "../../../sessionHarness/appContinuation.js";
 import type { AppHarnessRequest, AppHarnessResponse, AppLaunchSpec } from "../../../sessionHarness/appProtocol.js";
 import type { AppTransport, AppTransportFailure } from "../../../sessionHarness/appSocketTransport.js";
 import { SessionHarnessErrors } from "../../../sessionHarness/errors.js";
-import { sessionLogPath } from "../../../sessions/sessionStore.js";
+import { appendSessionEvent, sessionLogPath } from "../../../sessions/sessionStore.js";
 import { WAIT_RULE_INSTRUCTION } from "../../../transcripts/spawnPickupLine.js";
 
 /** A journal a spawn dispatched into and whose `handover start` never ran. */
@@ -197,5 +199,153 @@ describe("lastAppSession", () => {
     expect(refusal).toHaveLength(1);
     expect(refusal[0]).toContain("so whether a-doc's last app session still runs is unknown");
     expect(refusal[0]).toContain("EISDIR");
+  });
+});
+
+describe("continuedAppSession", () => {
+  const homes: string[] = [];
+  afterEach(() => {
+    for (const home of homes.splice(0)) {
+      rmSync(home, { force: true, recursive: true });
+    }
+  });
+  const freshHome = (): string => {
+    const home = mkdtempSync(join(tmpdir(), "continued-app-"));
+    homes.push(home);
+    return home;
+  };
+
+  it("names no session when the home has never tracked one", () => {
+    expect(unwrap(continuedAppSession({ home: freshHome(), slug: "a-doc" }))).toBe(undefined);
+  });
+
+  it("names the slug's open app row from a ledger that reads", () => {
+    const home = freshHome();
+    appendSessionEvent({
+      event: {
+        branch: "a-doc",
+        cwd: "/tmp/wt-1",
+        harness: "app",
+        kind: "spawned",
+        sessionId: "id-1",
+        sessionKey: "a-doc",
+        slug: "a-doc",
+        surfaceRef: "surface:1",
+        tsIso: "2026-11-10T01:00:00.000Z",
+        workspaceRef: "app:1",
+      },
+      home,
+    });
+    expect(unwrap(continuedAppSession({ home, slug: "a-doc" }))).toBe("id-1");
+  });
+
+  it("refuses a ledger that exists and will not read, rather than opening a fresh card beside the transcript", () => {
+    const home = freshHome();
+    mkdirSync(sessionLogPath({ home }), { recursive: true });
+    const refusal = unwrapErr(continuedAppSession({ home, slug: "a-doc" }));
+    expect(refusal).toHaveLength(1);
+    expect(refusal[0]).toContain("so whether a-doc has an app session to continue is unknown");
+    expect(refusal[0]).toContain("EISDIR");
+  });
+});
+
+describe("recordedSpawnHarness", () => {
+  const homes: string[] = [];
+  afterEach(() => {
+    for (const home of homes.splice(0)) {
+      rmSync(home, { force: true, recursive: true });
+    }
+  });
+  const freshHome = (): string => {
+    const home = mkdtempSync(join(tmpdir(), "spawn-harness-"));
+    homes.push(home);
+    return home;
+  };
+  const homeWithRow = ({ harness }: { harness: "app" | "cmux" }): string => {
+    const home = freshHome();
+    appendSessionEvent({
+      event: {
+        branch: "a-doc",
+        cwd: "/tmp/wt-1",
+        harness,
+        kind: "spawned",
+        sessionId: "id-1",
+        sessionKey: "a-doc",
+        slug: "a-doc",
+        surfaceRef: "surface:1",
+        tsIso: "2026-11-10T01:00:00.000Z",
+        workspaceRef: "workspace:1",
+      },
+      home,
+    });
+    return home;
+  };
+
+  it("keeps a run already seated on cmux on cmux when --harness is omitted, never the app default", () => {
+    const home = homeWithRow({ harness: "cmux" });
+    expect(unwrap(recordedSpawnHarness({ home, named: undefined, slug: "a-doc" }))).toBe("cmux");
+  });
+
+  it("keeps a run seated on the app on the app", () => {
+    const home = homeWithRow({ harness: "app" });
+    expect(unwrap(recordedSpawnHarness({ home, named: undefined, slug: "a-doc" }))).toBe("app");
+  });
+
+  it("opens a brand-new run, one no row names, in the app", () => {
+    const home = homeWithRow({ harness: "cmux" });
+    expect(unwrap(recordedSpawnHarness({ home, named: undefined, slug: "b-doc" }))).toBe("app");
+  });
+
+  it("takes a named --harness that matches the open row's", () => {
+    const home = homeWithRow({ harness: "cmux" });
+    expect(unwrap(recordedSpawnHarness({ home, named: "cmux", slug: "a-doc" }))).toBe("cmux");
+  });
+
+  it("takes a named --harness for a run no row names, the app default notwithstanding", () => {
+    const home = homeWithRow({ harness: "app" });
+    expect(unwrap(recordedSpawnHarness({ home, named: "cmux", slug: "b-doc" }))).toBe("cmux");
+  });
+
+  it("takes a named --harness over a different harness once the newest row is closed, the move's second step", () => {
+    const home = homeWithRow({ harness: "cmux" });
+    appendSessionEvent({
+      event: { kind: "closed", sessionId: "id-1", sessionKey: "a-doc", tsIso: "2026-11-10T02:00:00.000Z" },
+      home,
+    });
+    expect(unwrap(recordedSpawnHarness({ home, named: "app", slug: "a-doc" }))).toBe("app");
+  });
+
+  it("refuses a named --harness that differs from an open row's, which would seat the run twice", () => {
+    const home = homeWithRow({ harness: "cmux" });
+    expect(unwrapErr(recordedSpawnHarness({ home, named: "app", slug: "a-doc" }))).toEqual([
+      "a-doc's newest session row is open on cmux, so --harness app would seat the run a second time beside it. " +
+        "Close that seat first (`slopweaver cmux close workspace:1 --harness cmux`), then spawn on app. " +
+        "There is no override: moving a run is those two steps",
+    ]);
+  });
+
+  it("refuses a named --harness over a ledger that will not read, as an omitted one does", () => {
+    const home = freshHome();
+    mkdirSync(sessionLogPath({ home }), { recursive: true });
+    const refusal = unwrapErr(recordedSpawnHarness({ home, named: "app", slug: "a-doc" }));
+    expect(refusal).toHaveLength(1);
+    expect(refusal[0]).toContain("so which harness a-doc was seated on is unknown");
+  });
+
+  it("refuses over a row torn before its slug, rather than reading the run as new and opening it in the app", () => {
+    const home = freshHome();
+    mkdirSync(join(sessionLogPath({ home }), ".."), { recursive: true });
+    appendFileSync(sessionLogPath({ home }), '{"branch":"job-1","cwd":"/tmp/wt"\n');
+    const refusal = unwrapErr(recordedSpawnHarness({ home, named: undefined, slug: "job-1" }));
+    expect(refusal).toHaveLength(1);
+    expect(refusal[0]).toContain("so which harness job-1 was seated on is unknown");
+  });
+
+  it("refuses an omitted --harness over a ledger that will not read, rather than guessing either harness", () => {
+    const home = freshHome();
+    mkdirSync(sessionLogPath({ home }), { recursive: true });
+    const refusal = unwrapErr(recordedSpawnHarness({ home, named: undefined, slug: "a-doc" }));
+    expect(refusal).toHaveLength(1);
+    expect(refusal[0]).toContain("so which harness a-doc was seated on is unknown");
   });
 });

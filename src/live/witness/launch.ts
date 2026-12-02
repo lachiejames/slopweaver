@@ -10,12 +10,12 @@
  */
 import type { VisibleSessionPlan } from "../../cmux/plan.js";
 import { registerDispatchedSession } from "../turn/sessionLedger.js";
-import type { VisibleSessionLaunchOutcome } from "../turn/tier.js";
+import type { CmuxWorkspaceLaunchOutcome } from "../turn/tier.js";
 
 /**
  * Boot one witness worker and register the session it opened; a boot that failed writes nothing.
  *
- * @param boot the boot itself — `launchFreshVisibleSession` over `productionSpawnDeps()` for real
+ * @param boot the boot itself — `bootCmuxWorkspaceSession` over `productionSpawnDeps()` for real
  * @param home the state home whose session ledger records the row
  * @param plan the plan the session boots from, whose `sessionName` keys the row
  * @returns the boot's own outcome, unchanged
@@ -25,10 +25,10 @@ export async function launchWitnessSession({
   home,
   plan,
 }: {
-  boot: (options: { plan: VisibleSessionPlan }) => Promise<VisibleSessionLaunchOutcome>;
+  boot: (options: { plan: VisibleSessionPlan }) => Promise<CmuxWorkspaceLaunchOutcome>;
   home: string;
   plan: VisibleSessionPlan;
-}): Promise<VisibleSessionLaunchOutcome> {
+}): Promise<CmuxWorkspaceLaunchOutcome> {
   const launched = await boot({ plan });
   if ("session" in launched) {
     const { session } = launched;

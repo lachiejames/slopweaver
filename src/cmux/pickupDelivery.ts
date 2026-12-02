@@ -5,7 +5,7 @@
  * the measurements behind every step here.
  *
  * `./spawn.ts` keeps the shared types (`SpawnDeps`, `SpawnWorkspace`, `PickupDelivery`, `SpawnFailureDetail`,
- * `PickupCommandResolution`) because about twenty modules already import them from there, so this module imports
+ * `PickupCommandResolver`) because about twenty modules already import them from there, so this module imports
  * them back as TYPES ONLY. That import is erased at runtime, so there is no runtime cycle: the same shape
  * `./spawnPolling.ts` and `./pickupWitnessWindow.ts` already have.
  */
@@ -18,13 +18,7 @@ import { type ComposerReading, describeComposer } from "./composer.js";
 import { confirmPickupLeftComposer } from "./pickupComposerConfirm.js";
 import { sendPickupOnceThenWitness } from "./pickupWitnessWindow.js";
 import type { VisibleSessionPlan } from "./plan.js";
-import type {
-  PickupCommandResolution,
-  PickupDelivery,
-  SpawnDeps,
-  SpawnFailureDetail,
-  SpawnWorkspace,
-} from "./spawn.js";
+import type { PickupCommandResolver, PickupDelivery, SpawnDeps, SpawnFailureDetail, SpawnWorkspace } from "./spawn.js";
 import { readScreenOrUndefined } from "./spawnPolling.js";
 
 /**
@@ -167,8 +161,8 @@ async function pollForBanner<T>({
  * @param plan the plan naming the pickup text to send
  * @param deps the effects to run it through
  * @param workspace the already-booted workspace and surface, by id and by ref
- * @param resolvePickup resolves the latest state-dependent command immediately before send; fixed-command
- *   callers use the plan's command by default
+ * @param resolvePickup resolves the latest state-dependent command immediately before send, handed the workspace it
+ *   goes into; fixed-command callers use the plan's command by default
  * @returns the exact pickup command sent and how its delivery ended — witnessed or merely `unwitnessed`,
  *   which is NOT a failure — or the reason it could not be resolved, SENT, or got out of the composer (with
  *   `quotaKind` set when that reason was a caught Codex exhaustion banner, `strandedInComposer` when the
@@ -184,9 +178,9 @@ export async function deliverPickupCommand({
   plan: VisibleSessionPlan;
   deps: SpawnDeps;
   workspace: SpawnWorkspace;
-  resolvePickup?: () => PickupCommandResolution;
+  resolvePickup?: PickupCommandResolver;
 }): Promise<Result<{ readonly pickupCommand: string; readonly delivery: PickupDelivery }, SpawnFailureDetail>> {
-  const pickup = resolvePickup();
+  const pickup = resolvePickup({ workspace });
   if (pickup.isErr()) {
     return err({ reason: pickup.error });
   }

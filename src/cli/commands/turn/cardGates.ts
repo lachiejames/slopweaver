@@ -293,7 +293,7 @@ export function cardAuthorLabel({
   return answerProvenanceLabel({
     modelOverride,
     supervisor,
-    worker: record === undefined ? undefined : { host: record.session.host, workspaceRef: record.session.workspaceRef },
+    worker: record === undefined ? undefined : { host: record.session.host, session: record.session },
   });
 }
 

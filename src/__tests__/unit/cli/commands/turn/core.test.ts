@@ -6,7 +6,7 @@ import { defaultBriefPath } from "../../../../../live/turn/briefStore.js";
 import type { SupervisorSession } from "../../../../../supervisor/session.js";
 
 const SUPERVISOR: SupervisorSession = { host: "claude-code", id: "a-session-id" };
-const WORKER = { host: "claude-code" as const, workspaceRef: "workspace:218" };
+const WORKER = { host: "claude-code" as const, session: { handle: "workspace:218" } };
 
 describe("answerProvenanceLabel", () => {
   it("labels a direct answer by the visible host that composed it", () => {
@@ -32,7 +32,7 @@ describe("answerProvenanceLabel", () => {
       answerProvenanceLabel({
         modelOverride: undefined,
         supervisor: SUPERVISOR,
-        worker: { host: "codex", workspaceRef: "workspace:219" },
+        worker: { host: "codex", session: { handle: "workspace:219" } },
       }),
     ).toBe("the dispatched worker in workspace:219 (Codex, in-turn)");
   });

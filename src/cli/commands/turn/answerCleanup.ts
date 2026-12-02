@@ -1,6 +1,6 @@
 /**
- * What `turn answer` closes up AFTER the answer is in the thread — the reviewer's workspace, the worker's
- * own, and the session-ledger row that named it.
+ * What `turn answer` closes up AFTER the answer is in the thread — the reviewer's session, the worker's
+ * own, and the session-ledger row that named it, each on the harness its record names (`./sessionClose.ts`).
  *
  * Split out of `./postAnswer.ts` along the seam the verb's own ordering already draws: everything here runs
  * strictly after the durable completion exists, so nothing in it can change whether the turn answered, and
@@ -19,41 +19,43 @@ import { logger } from "../../../lib/logger.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import type { TurnCompletion } from "../../../live/turn/envelope.js";
 import { closeDispatchedSession } from "../../../live/turn/sessionLedger.js";
-import { withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
+import { type FreshVisibleSessionRef, sessionWhere } from "../../../live/turn/tier.js";
 import { EXIT_ERROR } from "../../exitCodes.js";
 import type { DispatchedWorker } from "./loadInputs.js";
 import { reapAskReviewer } from "./reviewReap.js";
+import { type RecordedSessionCloser, recordedSessionCloser } from "./sessionClose.js";
 
 /**
- * Close a dispatched fresh workspace only after the durable completion confirms Slack accepted the answer.
+ * Close a dispatched fresh session only after the durable completion confirms Slack accepted the answer.
  *
- * Direct answers have no workspace. Withheld and failed turns did not post an answer, so their visible
- * workspace remains available for diagnosis. Closing is attempted by the original loop after the turn
+ * Direct answers have no session. Withheld and failed turns did not post an answer, so their visible
+ * session remains available for diagnosis. Closing is attempted by the original loop after the turn
  * returns; the fresh child never closes itself because its live screen is the readiness proof this process
  * must read first.
  *
  * @param completion the durable turn outcome returned after Slack posting and completion persistence
- * @param workspaceId the dispatched cmux workspace's id, absent for direct mode
+ * @param session the dispatched session's recorded locator, absent for direct mode
  * @param close the effectful close seam, returning the failure text or `undefined`
  * @returns undefined on success or no-op; otherwise the close failure text
  */
 export async function closeAnsweredDispatchWorkspace({
   completion,
-  workspaceId,
+  session,
   close,
 }: {
   completion: TurnCompletion;
-  workspaceId: string | undefined;
-  close: (input: { workspaceId: string }) => Promise<string | undefined>;
+  session: FreshVisibleSessionRef | undefined;
+  close: RecordedSessionCloser;
 }): Promise<string | undefined> {
-  if (workspaceId === undefined || completion.primary.kind !== "answered") {
+  if (session === undefined || completion.primary.kind !== "answered") {
     return undefined;
   }
-  return close({ workspaceId });
+  return close({ session });
 }
 
 /**
- * Close both cmux workspaces a posted turn leaves behind — the reviewer's, then the worker's own.
+ * Close both sessions a posted turn leaves behind — the reviewer's, then the worker's own — each on the harness
+ * its record names.
  *
  * A failure here is reported and returns non-zero, but only AFTER the answer went — the answer reaching the
  * thread is the point of the turn, and an orphaned workspace is the recoverable half of this pair.
@@ -94,30 +96,26 @@ export async function closeWorkspaceAfterAnswer({
     return code;
   }
   const closeFailure = await closeAnsweredDispatchWorkspace({
-    close: ({ workspaceId: id }) =>
-      withCmuxSessionHost({
-        body: async ({ host }) => {
-          const closed = await host.closeWorkspace({ workspaceId: id });
-          return closed.isErr() ? closed.error.message : undefined;
-        },
-      }),
+    close: recordedSessionCloser({ home }),
     completion: outcome,
-    workspaceId: worker?.workspaceId,
+    session: worker?.session,
   });
   if (closeFailure !== undefined) {
     logger.error({
-      // `worker!` is honest rather than substituted: a close is only ATTEMPTED when `worker.workspaceId` was
+      // `worker!` is honest rather than substituted: a close is only ATTEMPTED when `worker.session` was
       // there, so a close failure proves the worker is there too.
-      msg: `answer posted, but the dispatched cmux workspace ${worker!.workspaceRef} could not be closed: ${closeFailure}`,
+      msg: `answer posted, but the dispatched ${sessionWhere({ session: worker!.session })} could not be closed: ${closeFailure}`,
     });
     return EXIT_ERROR;
   }
   if (worker !== undefined) {
+    // This locator's own row only: the id rides the close so a later worker under the same key keeps its row.
     closeDispatchedSession({
       home,
+      sessionId: worker.session.sessionId,
       sessionKey: worker.sessionKey,
       tsIso: new Date().toISOString(),
-      workspaceRef: worker.workspaceRef,
+      workspaceRef: worker.session.handle,
     });
   }
   return code;

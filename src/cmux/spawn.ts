@@ -330,7 +330,13 @@ export type SpawnedSession = OpenedWorkspace & { readonly pickupCommand: string;
 export type SpawnOutcome = Result<SpawnedSession, SpawnFailure>;
 
 /** The latest pickup decision, resolved only after the visible session has finished booting. */
-export type PickupCommandResolution = Result<string, string>;
+type PickupCommandResolution = Result<string, string>;
+
+/**
+ * Resolve the pickup command once the workspace has booted, handed the workspace it will be sent into — so a caller
+ * can record that address durably before the line that sends a fast session looking for the record.
+ */
+export type PickupCommandResolver = (options: { readonly workspace: SpawnWorkspace }) => PickupCommandResolution;
 
 /**
  * One workspace's addressing, threaded through every step below.
@@ -618,7 +624,7 @@ export async function spawnCmuxSession({
 }: {
   plan: VisibleSessionPlan;
   deps: SpawnDeps;
-  resolvePickup?: () => PickupCommandResolution;
+  resolvePickup?: PickupCommandResolver;
 }): Promise<SpawnOutcome> {
   const boot = await bootCmuxWorkspace({ deps, plan });
   if (boot.isErr()) {

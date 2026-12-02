@@ -88,12 +88,12 @@ standing card (and the question) from the ledger so you do not have to.
 
 ## What each reading means
 
-- **`still working: … — worker <name> (<ref>); reviewer <name> (<ref>)`** — CHECKED against cmux now, never bare
-  `working`. Both are NAMED as `ListAgents` shows them: address one by name, never by start time, and **never
+- **`still working: … — worker <name> (<ref>); reviewer <name> (<ref>)`** — CHECKED now against the harness the
+  dispatch recorded (cmux, or the desktop app), never bare `working`; an unreadable harness never makes a phantom. Both are NAMED as `ListAgents` shows them: address one by name, never by start time, and **never
   interrupt a reviewer mid-verdict**. The sweep also pushes the worker's screen detail to the checklist.
 - **`ready: … — <answerPath>`** — the worker validated its answer and is between review and send. Normally
   momentary, since the worker posts itself. A trailing `ready and unposted for Nm` means it stalled there, most
-  likely a reviewer that never returned. Look at its workspace; if a verdict exists you MAY carry the answer with
+  likely a reviewer that never returned. Look at its session; if a verdict exists you MAY carry the answer with
   `turn answer --dispatch <id> --verdict <path>`, otherwise surface it per rule 6. Never post an unreviewed one.
   **A permanently ignored ask never reaches this reading**, so every `ready:` line is a real invitation —
   see `ignored (not swept)` below.
@@ -104,24 +104,25 @@ standing card (and the question) from the ledger so you do not have to.
   minutes for six days (measured, `src/live/turn/sweepIgnored.ts`). The whole ask is excluded,
   not just its `ready` reading, because three of the sweep's arms are outbound WRITES. It stays named on
   every tick rather than disappearing, for the one residue: a worker still holding an ask ignored mid-turn
-  is not reaped, so its workspace is yours to close by hand. Counted as `N ignored` in the closing line.
+  is not reaped, so its session is yours to close by hand. Counted as `N ignored` in the closing line.
 - **`worker-failed (finalised, stranded — one re-dispatch pending)`** — the worker reported it could not
   answer, in its own words. The sweep has ALREADY finalised the thread from that report: card marked failed
   with the reason, reaction converged. Nothing to redo here, and **nobody re-tags**: the
   ask is now stranded, and the next scheduled-recovery pass you run picks it up once
   ([reference/scheduled-recovery.md](scheduled-recovery.md)).
-- **`phantom`** — its recorded workspace holds no session, and **never hunt one by DIRECTORY**: no per-ask
-  worktree or run journal ever existed (`src/cmux/liveness.ts`). Like the two above it, the ask is stranded
+- **`phantom`** — its recorded session holds nothing (cmux: no workspace, or an idle shell; the app: the
+  session failed or is absent), and **never hunt one by DIRECTORY**: no per-ask worktree or run journal ever
+  existed (`src/live/turn/sessionTruth.ts`). Like the two above it, the ask is stranded
   and the recovery pass picks it up once — you do not re-dispatch it by hand.
 - **`phantom … after its first answer <ts>`** — the worker posted its plan (`first-answered`, declared by
-  `followThrough`) and its workspace is gone before the build finished. Something RAN, so it is recorded
+  `followThrough`) and its session is gone before the build finished. Something RAN, so it is recorded
   `failed`, never `dispatch-failed`; the card says the plan above stands, and the recovery pass's notice says
   so too. Two readings never reach this ask after a plan: a `ready` marker recorded BEFORE the plan (that was
   the plan's own validation, not the build's), and a `lease-held` from the plan's own clean verdict (spent by
   the post) — either would hide a dead builder.
 - **`lease-expired`** — a re-judgement candidate; the sweep finalised the card as abandoned. Stranded too.
   After a first answer the lease is RE-ARMED at the plan for one more `DEFAULT_LEASE_HOURS`, and a builder
-  cmux reports alive past that reads `still working` for up to `MAX_REVIEW_HOLD_HOURS` more; the line then
+  its harness reports alive past that reads `still working` for up to `MAX_REVIEW_HOLD_HOURS` more; the line then
   reads `lease-expired (re-judgement candidate, first answer posted <ts>)`. The recovery pass still will not
   re-dispatch it while that builder's workspace is alive (its `BUILDING` line, [scheduled-recovery](scheduled-recovery.md)).
 - **`lease-held`** — past its lease and NOT finalised, because ending it would discard work that is done or

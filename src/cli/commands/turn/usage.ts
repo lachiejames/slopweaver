@@ -115,20 +115,26 @@ export const TURN_USAGE =
 
 /** `slopweaver turn dispatch`'s usage line. */
 export const TURN_DISPATCH_USAGE =
-  "usage: slopweaver turn dispatch --brief <file> --decision <file> [--home <dir>]\n" +
+  "usage: slopweaver turn dispatch --brief <file> --decision <file> [--harness cmux|app] [--home <dir>]\n" +
   "   or: slopweaver turn dispatch --brief <file> --decision <file> --subagent-report <file> [--home <dir>]\n" +
   "   or: slopweaver turn dispatch --poll <id> [--home <dir>]\n" +
   "   or: slopweaver turn dispatch --sweep [--ask <channel>/<messageTs>] [--now <iso>] [--home <dir>]\n" +
   '   or: slopweaver turn dispatch --sweep --ask <channel>/<messageTs> --warn "<observation>" --warn-dispatched <iso> [--home <dir>]\n' +
   "  Executes the tier a composed RoutingDecision named. `inline` and `read-only-subagent` return\n" +
   "  instructions for THIS visible session to act on directly; `fresh-visible-session` opens a real, watched\n" +
-  "  cmux workspace and returns immediately — it never blocks the caller on the work finishing.\n" +
+  "  session — a cmux workspace or a desktop-app card — and returns immediately, never blocking the caller on\n" +
+  "  the work finishing.\n" +
   "  --brief             the file `slopweaver turn brief` wrote.\n" +
   "  --decision          the RoutingDecision JSON this session composed.\n" +
+  "  --harness           where a `fresh-visible-session` worker opens: `cmux` or `app` (the desktop app),\n" +
+  "                      defaulting as `cmux spawn` does. Recorded on the dispatch, so --poll, --sweep, its\n" +
+  "                      review and its cleanup all follow the worker's own harness; refused on every mode\n" +
+  "                      that opens no session.\n" +
   "  --subagent-report   the ExecutionEvidence JSON a native read-only subagent returned — the SECOND call\n" +
   "                      for a `read-only-subagent` tier, after the first call's instructions were run.\n" +
-  "  --poll              re-read a `fresh-visible-session` dispatch's live workspace screen and report its\n" +
-  "                      current truth — working, ready, failed, or unreachable. Never posts anything.\n" +
+  "  --poll              re-read a `fresh-visible-session` dispatch's turn marker (and a cmux worker's live\n" +
+  "                      screen) and report its current truth — working, ready, failed, unreachable or\n" +
+  "                      phantom. Never posts anything.\n" +
   "  --sweep             read every currently-`dispatched` ask and report which are ready, still working, or\n" +
   "                      past their lease — a re-judgement candidate. Never relaunches anything.\n" +
   "  --now               the instant to judge every lease against, ISO-8601. Defaults to the real clock, and\n" +

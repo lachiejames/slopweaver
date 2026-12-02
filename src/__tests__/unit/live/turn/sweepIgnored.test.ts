@@ -91,13 +91,14 @@ function dispatchRecord({ askIdentity, home }: { askIdentity: AskIdentity; home:
     dispatchId: dispatchIdOf({ askIdentity }),
     execution: { mode: "continuous-drain", supervisorHost: "claude-code" },
     leaseExpiresAt: LEASE,
-    schemaVersion: 3,
+    schemaVersion: 4,
     session: {
+      endpointHandle: "surface:145",
+      endpointId: SURFACE_ID,
+      handle: "workspace:136",
+      harness: "cmux",
       host: "claude-code",
-      surfaceId: SURFACE_ID,
-      surfaceRef: "surface:145",
-      workspaceId: WORKSPACE_ID,
-      workspaceRef: "workspace:136",
+      sessionId: WORKSPACE_ID,
     },
   };
 }
@@ -141,8 +142,7 @@ function readySweepDeps({ home, lines }: { home: string; lines: string[] }): Dis
     // a reaction assertion is a WRITE, and the point of this suite is that the ignored ask reaches none.
     reaction: undefined,
     reviewer: quietReviewerSweepDeps(),
-    workerLiveness: ({ workspaceId }) =>
-      Promise.resolve({ kind: "unknown", reason: "no cmux in a unit test", workspaceId }),
+    workerTruth: () => Promise.resolve({ kind: "unknown", reason: "no cmux in a unit test" }),
     writeLine: ({ line }) => lines.push(line),
   };
 }

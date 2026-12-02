@@ -39,15 +39,25 @@ import { parseSlackThreadPermalink } from "../slack/permalink.js";
 import { type RoutingExecutionContext, respondDecisionSchema } from "./judgement.js";
 import { leaseState, type ReviewPosture, withinReviewHold } from "./leaseJudgement.js";
 import { CHECKLIST_STALL_AFTER_MS } from "./liveStatus.js";
+import {
+  cmuxWorkspaceSessionRefSchema,
+  freshSessionRefFromCmuxWorkspace,
+  freshVisibleSessionRefSchema,
+} from "./sessionRefSchema.js";
 import { effectiveLeaseExpiresAt, type FreshVisibleSessionRef, type RespondDecision } from "./tier.js";
 
 /**
- * The fresh-dispatch-record schema version. A record at a different version is refused, not reinterpreted —
- * see {@link parseFreshDispatchRecord} for the identity-bound V2 check, and `dispatchStore.ts`'s
- * `unmatchedDispatchRecordVersion` for the loud "re-dispatch this ask" diagnostic an old V1 file gets instead
- * of collapsing into a generic "no dispatch record found."
+ * The fresh-dispatch-record schema version written now. V4 records the harness the worker opened on and its
+ * locator in the harness's own vocabulary; a V3 record — cmux's field names, no harness — is still READ, as the
+ * cmux arm ({@link FRESH_DISPATCH_READABLE_VERSIONS}). Any other version is refused, not reinterpreted — see
+ * {@link parseFreshDispatchRecord} for the identity-bound permalink check, and `dispatchStore.ts`'s
+ * `unmatchedDispatchRecordVersion` for the loud "re-dispatch this ask" diagnostic an older file gets instead of
+ * collapsing into a generic "no dispatch record found."
  */
-export const FRESH_DISPATCH_SCHEMA_VERSION = 3;
+export const FRESH_DISPATCH_SCHEMA_VERSION = 4;
+
+/** Every dispatch-record version this build parses: the one it writes, and the cmux-only one before it. */
+export const FRESH_DISPATCH_READABLE_VERSIONS: readonly number[] = [3, FRESH_DISPATCH_SCHEMA_VERSION];
 
 /**
  * One `fresh-visible-session` dispatch, as durably recorded — request and locator facts only. See this
@@ -71,7 +81,7 @@ export const FRESH_DISPATCH_SCHEMA_VERSION = 3;
  * that address, and the file it names is now the one guarded copy.
  */
 export interface FreshDispatchRecord extends AskIdentity {
-  readonly schemaVersion: 3;
+  readonly schemaVersion: 4;
   readonly askPermalink: string;
   readonly dispatchId: string;
   readonly briefPath: string;
@@ -81,37 +91,57 @@ export interface FreshDispatchRecord extends AskIdentity {
   readonly session: FreshVisibleSessionRef;
 }
 
+/** Every field a fresh-dispatch record carries but its version and its session locator. */
+const freshDispatchRecordFields = {
+  askPermalink: z.string().min(1),
+  briefPath: z.string().min(1),
+  channel: z.string().min(1),
+  decision: respondDecisionSchema,
+  dispatchId: z.string().min(1),
+  execution: z
+    .object({
+      mode: z.enum(["continuous-drain", "single-turn"]),
+      supervisorHost: z.enum(["claude-code", "codex"]),
+    })
+    .strict(),
+  leaseExpiresAt: z.string().min(1),
+  messageTs: z.string().min(1),
+  threadTs: z.string().min(1),
+};
+
 /** The strict parse-edge schema for a decoded fresh-dispatch record — the boundary the store reads through. */
 const freshDispatchRecordSchema = z
   .object({
-    askPermalink: z.string().min(1),
-    briefPath: z.string().min(1),
-    channel: z.string().min(1),
-    decision: respondDecisionSchema,
-    dispatchId: z.string().min(1),
-    execution: z
-      .object({
-        mode: z.enum(["continuous-drain", "single-turn"]),
-        supervisorHost: z.enum(["claude-code", "codex"]),
-      })
-      .strict(),
-    leaseExpiresAt: z.string().min(1),
-    messageTs: z.string().min(1),
+    ...freshDispatchRecordFields,
     schemaVersion: z.literal(FRESH_DISPATCH_SCHEMA_VERSION),
-    session: z
-      .object({
-        cwd: z.string().min(1).optional(),
-        host: z.enum(["claude-code", "codex"]),
-        sessionName: z.string().min(1).optional(),
-        surfaceId: z.string().min(1),
-        surfaceRef: z.string().min(1),
-        workspaceId: z.string().min(1),
-        workspaceRef: z.string().min(1),
-      })
-      .strict(),
-    threadTs: z.string().min(1),
+    session: freshVisibleSessionRefSchema,
   })
   .strict() satisfies z.ZodType<FreshDispatchRecord>;
+
+/** A V3 record, read and normalised to the cmux arm of {@link FreshDispatchRecord}. */
+const cmuxWorkspaceDispatchRecordSchema = z
+  .object({
+    ...freshDispatchRecordFields,
+    schemaVersion: z.literal(3),
+    session: cmuxWorkspaceSessionRefSchema,
+  })
+  .strict()
+  .transform((record): FreshDispatchRecord => ({
+    ...record,
+    schemaVersion: FRESH_DISPATCH_SCHEMA_VERSION,
+    session: freshSessionRefFromCmuxWorkspace({ workspace: record.session }),
+  }));
+
+/**
+ * The schema a decoded record is read through, by the version it declares — selected rather than tried as a union,
+ * so a malformed record still reports its own field's violation, not a union's bare "invalid input".
+ */
+function dispatchRecordSchemaFor({ value }: { value: unknown }): z.ZodType<FreshDispatchRecord> {
+  if (isRecord(value) && value["schemaVersion"] === 3) {
+    return cmuxWorkspaceDispatchRecordSchema;
+  }
+  return freshDispatchRecordSchema;
+}
 
 /**
  * Whether a parsed `askPermalink` genuinely names the SAME ask as the record it rides in — the fix for a
@@ -160,7 +190,7 @@ function permalinkIdentityMismatches({
  *   disagrees with the record's `channel`/`messageTs`/`threadTs`)
  */
 export function parseFreshDispatchRecord({ value }: { value: unknown }): Result<FreshDispatchRecord> {
-  const parsed = freshDispatchRecordSchema.safeParse(value);
+  const parsed = dispatchRecordSchemaFor({ value }).safeParse(value);
   if (!parsed.success) {
     return err(parsed.error.issues.map((issue) => issue.message));
   }
@@ -179,16 +209,17 @@ export const TURN_FAILED_MARKER = "SLOPWEAVER_TURN_FAILED";
  *
  * `working` is the screen's DEFAULT arm — no completion marker rendered — and on its own it is a statement
  * about progress, never about existence. `phantom` is the answer to the other question, and it does not come
- * from the screen at all: it comes from asking cmux about the recorded workspace id (`../../cmux/liveness.ts`).
- * A caller that reads `working` as "a session is alive" is making the exact mistake that cost an hour once
- * — see that module's header.
+ * from the screen at all: it comes from asking the recorded session's harness about its id — cmux about the
+ * workspace (`../../cmux/liveness.ts`), the app about its session's lifecycle (`./sessionTruth.ts`). A caller that
+ * reads `working` as "a session is alive" is making the exact mistake that cost an hour once — see that module's
+ * header.
  */
 export type FreshScreenTruth =
   | { readonly kind: "working" }
   | { readonly kind: "ready"; readonly dispatchId: string; readonly answerPath: string }
   | { readonly kind: "failed"; readonly dispatchId: string; readonly reason: string }
   | { readonly kind: "unreachable"; readonly reason: string }
-  | { readonly kind: "phantom"; readonly reason: string; readonly workspaceId: string };
+  | { readonly kind: "phantom"; readonly reason: string; readonly sessionId: string };
 
 /**
  * The last well-formed marker payload of one tag on a screen, or `undefined` when none parses. Scans from

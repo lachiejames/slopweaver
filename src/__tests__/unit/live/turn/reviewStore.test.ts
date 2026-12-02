@@ -41,15 +41,16 @@ function recordIn({ home }: { home: string }): ReviewRecord {
     carriedUnresolved: [],
     packetPath: paths.packet,
     reviewer: {
+      endpointHandle: "surface:9",
+      endpointId: "id-surface:9",
+      handle: "workspace:9",
+      harness: "cmux",
       host: "claude-code",
-      surfaceId: "id-surface:9",
-      surfaceRef: "surface:9",
-      workspaceId: "id-workspace:9",
-      workspaceRef: "workspace:9",
+      sessionId: "id-workspace:9",
     },
     reviewerSession: "reviewer workspace workspace:9 (id-workspace:9)",
     round: 1,
-    schemaVersion: 2,
+    schemaVersion: 3,
     spawnedAt: "2026-08-25T00:00:00.000Z",
     verdictPath: paths.verdict,
   };
@@ -112,7 +113,7 @@ describe("writeReview / readReviewRecord", () => {
     const second: ReviewRecord = {
       ...first,
       answerDigest: "sha256:" + "b".repeat(64),
-      reviewer: { ...first.reviewer, workspaceId: "id-workspace:12", workspaceRef: "workspace:12" },
+      reviewer: { ...first.reviewer, handle: "workspace:12", sessionId: "id-workspace:12" },
       reviewerSession: "reviewer workspace workspace:12 (id-workspace:12)",
       spawnedAt: "2026-08-25T01:00:00.000Z",
     };

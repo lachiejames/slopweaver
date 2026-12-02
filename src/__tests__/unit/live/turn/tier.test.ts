@@ -9,9 +9,11 @@ import type { ReadOnlySubagentAdapter } from "../../../../live/turn/subagent.js"
 import {
   DEFAULT_LEASE_HOURS,
   executeTier,
+  type FreshVisibleSessionRef,
   isLeaseExpired,
   leaseExpiryFromNow,
   type RespondDecision,
+  sessionWhere,
   type TierDeps,
   type TierRequest,
 } from "../../../../live/turn/tier.js";
@@ -157,7 +159,25 @@ describe("executeTier — read-only-subagent", () => {
   });
 });
 
+describe("sessionWhere", () => {
+  it("names a cmux session as its workspace", () => {
+    expect(sessionWhere({ session: { handle: "workspace:1", harness: "cmux" } })).toBe("workspace workspace:1");
+  });
+
+  it("names an app session as an app session, never as a workspace", () => {
+    expect(sessionWhere({ session: { handle: "app:abc-1", harness: "app" } })).toBe("app session app:abc-1");
+  });
+});
+
 describe("executeTier — fresh-visible-session", () => {
+  const LAUNCHED: FreshVisibleSessionRef = {
+    endpointHandle: "surface:1",
+    endpointId: "id-surface-1",
+    handle: "workspace:1",
+    harness: "cmux",
+    host: "claude-code",
+    sessionId: "id-workspace-1",
+  };
   const request: TierRequest = {
     ask: ASK,
     briefPath: "/tmp/brief.json",
@@ -168,13 +188,7 @@ describe("executeTier — fresh-visible-session", () => {
   it("dispatches through the launcher and returns its session, when the lease is still active", async () => {
     const launchVisibleSession: TierDeps["launchVisibleSession"] = () =>
       Promise.resolve({
-        session: {
-          host: "claude-code",
-          surfaceId: "id-surface-1",
-          surfaceRef: "surface:1",
-          workspaceId: "id-workspace-1",
-          workspaceRef: "workspace:1",
-        },
+        session: LAUNCHED,
       });
 
     const result = await executeTier({
@@ -184,13 +198,7 @@ describe("executeTier — fresh-visible-session", () => {
 
     expect(result).toEqual({
       kind: "dispatched",
-      session: {
-        host: "claude-code",
-        surfaceId: "id-surface-1",
-        surfaceRef: "surface:1",
-        workspaceId: "id-workspace-1",
-        workspaceRef: "workspace:1",
-      },
+      session: LAUNCHED,
       tier: "fresh-visible-session",
     });
   });
@@ -204,13 +212,7 @@ describe("executeTier — fresh-visible-session", () => {
     const launchVisibleSession: TierDeps["launchVisibleSession"] = () => {
       launched = true;
       return Promise.resolve({
-        session: {
-          host: "claude-code",
-          surfaceId: "id-surface-1",
-          surfaceRef: "surface:1",
-          workspaceId: "id-workspace-1",
-          workspaceRef: "workspace:1",
-        },
+        session: LAUNCHED,
       });
     };
 

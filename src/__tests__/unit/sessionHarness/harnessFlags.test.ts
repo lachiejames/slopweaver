@@ -1,12 +1,12 @@
 /*
- * `--harness` and `--delivery`: cmux unless the caller names the app, never a guessed harness; and one way only to
- * say when a message lands.
+ * `--harness` and `--delivery`: a new session opens in the app and an existing one is asked for on cmux unless the
+ * caller names the other, never a guessed harness; and one way only to say when a message lands.
  */
 import { describe, expect, it } from "vitest";
 
 import { unwrap, unwrapErr } from "#lib/result.js";
 import { parseDeliveryFlag } from "../../../sessionHarness/delivery.js";
-import { isAppHandle, parseHarnessFlag } from "../../../sessionHarness/harnessChoice.js";
+import { isAppHandle, parseAddressedHarnessFlag, parseHarnessFlag } from "../../../sessionHarness/harnessChoice.js";
 import { HARNESS_NAMES } from "../../../sessionHarness/harnessName.js";
 
 describe("HARNESS_NAMES", () => {
@@ -17,13 +17,26 @@ describe("HARNESS_NAMES", () => {
 });
 
 describe("parseHarnessFlag", () => {
-  it("is cmux when none is named, and the harness named otherwise", () => {
-    expect(unwrap(parseHarnessFlag({ value: undefined }))).toBe("cmux");
-    expect(unwrap(parseHarnessFlag({ value: "app" }))).toBe("app");
+  it("opens a new session in the app when none is named, and on the harness named otherwise", () => {
+    expect(unwrap(parseHarnessFlag({ value: undefined }))).toBe("app");
+    expect(unwrap(parseHarnessFlag({ value: "cmux" }))).toBe("cmux");
   });
 
   it("refuses an unknown harness rather than falling back", () => {
     expect(unwrapErr(parseHarnessFlag({ value: "tmux" }))).toBe('--harness must be one of cmux, app, not "tmux"');
+  });
+});
+
+describe("parseAddressedHarnessFlag", () => {
+  it("asks cmux, where every earlier seat still runs, when none is named, and the harness named otherwise", () => {
+    expect(unwrap(parseAddressedHarnessFlag({ value: undefined }))).toBe("cmux");
+    expect(unwrap(parseAddressedHarnessFlag({ value: "app" }))).toBe("app");
+  });
+
+  it("refuses an unknown harness rather than falling back", () => {
+    expect(unwrapErr(parseAddressedHarnessFlag({ value: "tmux" }))).toBe(
+      '--harness must be one of cmux, app, not "tmux"',
+    );
   });
 });
 

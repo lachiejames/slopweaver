@@ -80,14 +80,35 @@ describe("mapFleetRefusal", () => {
     expect(reason.handStep).toBeUndefined();
   });
 
-  it("names an app-hosted chair as the app's, never as a Codex thread", () => {
+  it("names an app chair no ledger row matched as the app's, never as a Codex thread, with no button", () => {
     const reason = mapFleetRefusal({
       accounts: ACCOUNTS,
-      refusal: { code: "CHAIR_IN_APP", message: "the supervisor pin names app session a1" },
+      refusal: {
+        code: "APP_CHAIR_UNMATCHED",
+        message: "the supervisor pin names app:a1, and 0 open ledger rows carry its id",
+      },
     });
-    expect(reason.headline).toBe("The supervisor runs in the desktop app, which recovery does not resume.");
-    expect(reason.raw).toBe("the supervisor pin names app session a1");
+    expect(reason.headline).toBe(
+      "The supervisor runs in the desktop app, and recovery could not tell which session to resume.",
+    );
+    expect(reason.raw).toBe("the supervisor pin names app:a1, and 0 open ledger rows carry its id");
     expect(reason.handStep).toBeUndefined();
+  });
+
+  it("names an app seat the app would not answer for, and one whose spawn failed, as the app's", () => {
+    const unreadable = mapFleetRefusal({
+      accounts: ACCOUNTS,
+      refusal: { code: "APP_SEAT_UNREADABLE", message: "app:a1 (ABC-1): the app socket refused" },
+    });
+    expect(unreadable.headline).toBe("Recovery could not tell whether a seat the desktop app hosts is running.");
+    expect(unreadable.handStep).toBeUndefined();
+    const failed = mapFleetRefusal({
+      accounts: ACCOUNTS,
+      refusal: { code: "APP_RESUME_FAILED", message: "app:a1 (ABC-1): cmux spawn --harness app ended exit 1" },
+    });
+    expect(failed.headline).toBe("A seat the desktop app hosts did not come back.");
+    expect(failed.raw).toBe("app:a1 (ABC-1): cmux spawn --harness app ended exit 1");
+    expect(failed.handStep).toBeUndefined();
   });
 
   // A workspace with a second tab open is a shape the owner clears by closing it, never "could not read cmux".

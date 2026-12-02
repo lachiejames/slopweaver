@@ -42,7 +42,8 @@ about a surface `turn brief`
 listed as UNAVAILABLE is the one case where a good-looking answer is the failure: say plainly what you cannot
 see rather than judging a live tier for it.
 
-Write the `RoutingDecision` file now — you hand it to `turn dispatch` in step 4, once you have investigated.
+Write the `RoutingDecision` file now — you hand it to `turn dispatch` in step 4, once you have investigated. Where a
+`fresh-visible-session` worker opens is that call's `--harness cmux|app`, never the decision's.
 
 ### Then investigate, with the whole verb surface
 

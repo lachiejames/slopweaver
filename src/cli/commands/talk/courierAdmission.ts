@@ -1,17 +1,113 @@
 /**
  * Whether this process may run as the chair's courier, and how a follower started by an in-place re-exec
  * (`./courierReexec.ts`) waits for cmux rather than ending the courier the one it replaced would have kept.
+ *
+ * Which chair it must be comes off the strict supervisor pin (`../../../talk/chairHost.ts`). A chair cmux hosts is
+ * proven by `CMUX_WORKSPACE_ID` against cmux's pinned workspace, as it always was. A chair the desktop app hosts is
+ * proven by the app's own origin vouching (`../../../sessionHarness/appSessionOrigin.ts`): this process's app session
+ * claim must name the pinned app session, and the app must vouch that the claim is this process's own. A cmux
+ * workspace id proves nothing about an app chair.
  */
+import {
+  type AppSessionClaim,
+  appSessionClaim,
+  verifyAppSessionOrigin,
+} from "../../../sessionHarness/appSessionOrigin.js";
+import type { AppTransport } from "../../../sessionHarness/appSocketTransport.js";
+import { detectSupervisorSession } from "../../../supervisor/session.js";
+import type { ChairHost } from "../../../talk/chairHost.js";
 
 /**
- * Whether this process is the pinned chair's courier, as one cmux lookup read it: `refused` is definite (no workspace
- * id, or another workspace is the pinned chair), `undecided` is cmux not answering or naming no pinned chair right now
- * — a state a running follower simply waits through, its deliveries failing until a chair is pinned again.
+ * Whether this process is the pinned chair's courier, as one lookup read it: `refused` is definite (no workspace id or
+ * app session, or another session is the pinned chair), `undecided` is cmux or the app not answering, or naming no
+ * pinned chair right now — a state a running follower simply waits through, its deliveries failing until a chair is
+ * pinned again.
  */
 export type CourierAdmission =
   | { readonly kind: "admitted" }
   | { readonly kind: "refused"; readonly why: string }
   | { readonly kind: "undecided"; readonly why: string };
+
+/**
+ * Whether this process is the courier of the chair the pin names: an app chair through {@link appChairAdmission}, any
+ * other (a cmux pin, no pin, or one that will not read — where cmux's live pinned flag decides, as it always has)
+ * through the cmux lookup.
+ *
+ * @param host where the strict pin says the chair is hosted
+ * @param env this process's environment
+ * @param transport the app's control plane, asked only for an app chair
+ * @param cmux the cmux lookup, run only for a chair that is not the app's
+ * @returns admitted, refused, or undecided
+ */
+export async function chairAdmission({
+  host,
+  env,
+  transport,
+  cmux,
+}: {
+  host: ChairHost;
+  env: Readonly<Record<string, string | undefined>>;
+  transport: AppTransport;
+  cmux: () => Promise<CourierAdmission>;
+}): Promise<CourierAdmission> {
+  if (host.kind === "app") {
+    return appChairAdmission({ appSessionId: host.appSessionId, env, transport });
+  }
+  return cmux();
+}
+
+/**
+ * Whether this process runs inside the pinned app chair: its app session claim names that session, and the app vouches
+ * the claim is this process's own. A claim naming another session is refused before the app is asked; the app not
+ * answering is undecided, never admission.
+ *
+ * @param appSessionId the app session the pin names
+ * @param env this process's environment
+ * @param transport the app's control plane
+ * @returns admitted, refused, or undecided
+ */
+export async function appChairAdmission({
+  appSessionId,
+  env,
+  transport,
+}: {
+  appSessionId: string;
+  env: Readonly<Record<string, string | undefined>>;
+  transport: AppTransport;
+}): Promise<CourierAdmission> {
+  const chair = `the pinned supervisor chair (app:${appSessionId})`;
+  const claimed = appSessionClaim({ detection: detectSupervisorSession({ env }), env });
+  if (claimed.isErr()) {
+    return { kind: "refused", why: `talk courier runs only inside ${chair}, and ${claimed.error.message}` };
+  }
+  const claim: AppSessionClaim | undefined = claimed.value;
+  if (claim === undefined) {
+    return {
+      kind: "refused",
+      why: `talk courier runs only inside ${chair}, and this process is not inside a desktop app session`,
+    };
+  }
+  if (claim.appSessionId !== appSessionId) {
+    return {
+      kind: "refused",
+      why: `talk courier runs only inside ${chair}, and this is app:${claim.appSessionId}`,
+    };
+  }
+  const vouched = await verifyAppSessionOrigin({ claim, transport });
+  if (vouched.isOk()) {
+    return { kind: "admitted" };
+  }
+  if (vouched.error.code === "APP_SESSION_ORIGIN_UNAVAILABLE") {
+    return {
+      kind: "undecided",
+      why: `talk courier could not ask the desktop app to vouch for ${chair}: ${vouched.error.message}`,
+    };
+  }
+  return {
+    kind: "refused",
+    why: `talk courier runs only inside ${chair}, and the desktop app would not vouch for this process: ${vouched.error.message}`,
+  };
+}
 
 /** How often a re-executed follower asks cmux again — the follow loop's own pass interval. */
 const REEXEC_ADMISSION_RETRY_MS = 5_000;

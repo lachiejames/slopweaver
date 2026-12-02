@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 
 import { spawnCmuxSession } from "../../../../cmux/spawn.js";
 import { err, ok } from "../../../../lib/result.js";
+import { cmuxSessionLauncherOver, launchSpecFromPlan } from "../../../../sessionHarness/cmuxLaunch.js";
+import type { HarnessPreparedAddress } from "../../../../sessionHarness/launch.js";
 import { CREATED, fakeClient } from "./fakeClient.js";
 import { deps, PLAN } from "./harness.js";
 
@@ -46,6 +48,34 @@ describe("spawnCmuxSession", () => {
     );
     const sends = calls.filter((call) => call.op === "sendLine");
     expect(sends[1]!.text).toBe(latestCommand);
+  });
+
+  it("hands the cmux launcher's resolver the booted workspace's address before the pickup is sent", async () => {
+    const { calls, client } = fakeClient({
+      screens: ["$ ", "Claude Code v2.1.231 booting…", `Claude Code v2.1.231 booting…\n> ${PLAN.pickupCommand}`],
+    });
+    const { deps: spawnDeps } = deps({ client });
+    const seen: { address: HarnessPreparedAddress; sendsSoFar: number }[] = [];
+
+    await cmuxSessionLauncherOver({ deps: spawnDeps }).open({
+      resolveInitialMessage: ({ address }) => {
+        seen.push({ address, sendsSoFar: calls.filter((call) => call.op === "sendLine").length });
+        return ok({ operation: "open", text: PLAN.pickupCommand });
+      },
+      spec: launchSpecFromPlan({ ledgerKey: "a-doc", plan: PLAN }),
+    });
+
+    expect(seen).toEqual([
+      {
+        address: {
+          endpointHandle: "surface:1",
+          endpointId: "id-surface-1",
+          handle: "workspace:1",
+          sessionId: "id-workspace-1",
+        },
+        sendsSoFar: 1,
+      },
+    ]);
   });
 
   it("refuses without sending pickup when the latest command cannot be resolved", async () => {

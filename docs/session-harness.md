@@ -1,8 +1,8 @@
 # The session harness
 
 The seam every verb that reaches a running agent session goes through, so the thing hosting that session
-can change without any verb changing. Two implementations stand behind it: cmux, the default, and the desktop
-app (`--harness app`), which hosts Claude and Codex sessions.
+can change without any verb changing. Two implementations stand behind it: the desktop app, which hosts Claude
+and Codex sessions, and cmux (`--harness cmux`). A NEW session opens in the app when no harness is named, and a `cmux spawn` of a run the ledger already names reopens on that run's recorded harness, and REFUSES a `--harness` that differs from the run's OPEN row, so moving a run is two steps, close then spawn; a verb addressing an existing one (list, send, stop, close) asks cmux, where every older seat still runs, unless `--harness app` is named; a recovery names the harness its seat recorded, never the default (`src/sessionHarness/harnessName.ts`).
 
 ## Why it exists
 
@@ -58,11 +58,8 @@ store, because the store refuses on an outage and a ledger write must never stop
 to the ref only for a row that recorded no id. The `session-harness-lifecycle` gate refuses, outside
 `src/sessionHarness/`, a `spawnCmuxSession` call or the function handed on as a value, a hand-appended `spawned` row, and a cmux client constructed
 (`withCmuxClient`, `realCmuxClient`, `cmuxClientOver`; `src/cmux/client.ts`, which defines them, excepted), as a
-plain rule with no debt list. A session booted in two halves, the turn lane's worker and reviewer and a witness worker,
-writes its row through the same recorder (`recordBootedSession`), since no launcher ran to write it; every
-witness close parks through `recordingSessionHarness` (`src/live/witness/close.ts`), forced for the worker's own
-seat and bounded otherwise, so no witness row is left open by a raw close. Both drawdown investigations open
-through `openRecordedCmuxSession` (`src/sessionHarness/recordedSpawn.ts`).
+plain rule with no debt list. The turn lane's worker and reviewer open through the recording launcher on the harness the dispatch records
+(`src/cli/commands/turn/turnSessionHost.ts`) and close through a guarded harness by the recorded id. A witness worker, still booted in two halves, writes its row through the same recorder (`recordBootedSession`), since no launcher ran to write it; every witness close parks through `recordingSessionHarness` (`src/live/witness/close.ts`), forced for the worker's own seat and bounded otherwise, so no witness row is left open by a raw close. Both drawdown investigations open through `openRecordedCmuxSession` (`src/sessionHarness/recordedSpawn.ts`).
 
 **A delivery the host cannot honour is refused, never degraded.** cmux has no way to hold a line until the
 running turn ends, so `later` answers `DELIVERY_UNSUPPORTED` before anything touches the session, and says
@@ -237,7 +234,8 @@ keeps its error; nothing selects by slug or by newest.
 `starting`, `idle`, `running`, `failed` or `absent`). A bounded park and `session close-done` close one only on two
 `idle` looks (`twoIdleLooks`), through both guards, by the id they looked at. A spawn for the slug on either harness,
 open row or closed, goes ahead only once its session reads `failed` or `absent` (`appReseatRefusal`), and a wake reseats on the
-harness the row recorded (`recordedHarnessForSlug`, `src/sessions/sessionRow.ts`).
+harness the row recorded (`recordedHarnessForSlug`, `src/sessions/sessionRow.ts`). A ledger that exists and will not read stops both: the spawn refuses rather than open a fresh card beside the transcript (`continuedAppSession`), and the wake
+launches no child rather than reseat an app seat on cmux (`wakeReseatArgv`, `src/cli/commands/handover/wakeRun.ts`). `fleet resume` reaches an app seat only through this spawn, `--harness app` named, once it reads `failed` or `absent` ([fleet](../skills/fleet/SKILL.md)).
 
 **A Codex seat's row records the model it boots**, the repository's Codex pin, never the Claude tier passed on
 `--model` (`bootModelForLaunch`, `src/sessionHarness/recordingHarness.ts`); a respawn or reseat reading a pin that

@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { planWitnessSession } from "../../../../cmux/planWitness.js";
-import type { VisibleSessionLaunchOutcome } from "../../../../live/turn/tier.js";
+import type { CmuxWorkspaceLaunchOutcome } from "../../../../live/turn/tier.js";
 import { closeWitnessWorkspace } from "../../../../live/witness/close.js";
 import { launchWitnessSession } from "../../../../live/witness/launch.js";
 import { cmuxSessionHarnessOver } from "../../../../sessionHarness/cmuxHarness.js";
@@ -48,7 +48,7 @@ const PLAN = planWitnessSession({
 });
 
 /** The session the fake boot opens — fakeCmux's row 4, so a close can find it. */
-const BOOTED: VisibleSessionLaunchOutcome = {
+const BOOTED: CmuxWorkspaceLaunchOutcome = {
   session: {
     cwd: PLAN.cwd,
     host: PLAN.host,

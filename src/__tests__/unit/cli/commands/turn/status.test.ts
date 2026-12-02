@@ -444,7 +444,7 @@ describe("the card names whoever actually wrote it", () => {
       answerProvenanceLabel({
         modelOverride: undefined,
         supervisor,
-        worker: { host: "claude-code", workspaceRef: "workspace:556" },
+        worker: { host: "claude-code", session: { handle: "workspace:556" } },
       }),
     ).toBe("the dispatched worker in workspace:556 (Claude Code, in-turn)");
   });
@@ -460,7 +460,7 @@ describe("the card names whoever actually wrote it", () => {
       answerProvenanceLabel({
         modelOverride: "a human, by hand",
         supervisor,
-        worker: { host: "claude-code", workspaceRef: "workspace:556" },
+        worker: { host: "claude-code", session: { handle: "workspace:556" } },
       }),
     ).toBe("a human, by hand");
   });

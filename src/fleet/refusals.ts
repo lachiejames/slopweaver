@@ -23,44 +23,13 @@
 import { reasonOf, signinHeadline, signinStep, storeReason } from "./storeRefusalReason.js";
 import type { FleetReason } from "./types.js";
 
-/** Every refusal code the recovery path records. `UNKNOWN` is a code a newer build wrote that this one cannot name. */
-export type FleetRefusalCode =
+/**
+ * Every refusal code the recovery path records, so a journal line naming any other one decodes to `UNKNOWN` rather
+ * than being dropped. `UNKNOWN` is a code a newer build wrote that this one cannot name. Spelled once: the type is
+ * read off this list, so the two cannot disagree.
+ */
+export const FLEET_REFUSAL_CODES = [
   // `cmux reseat`'s own codes (`../sessions/reseatErrors.ts`), carried through unchanged.
-  | "OWN_WORKSPACE"
-  | "NO_LIVE_SESSION"
-  | "NO_RESUMABLE_SESSION"
-  | "NOT_COLD"
-  | "NOT_AT_PROMPT"
-  | "AMBIGUOUS_SESSION"
-  | "UNSAFE_SESSION_ID"
-  | "NO_MODEL"
-  | "MODEL_REFUSED"
-  | "BUSY"
-  | "CMUX_READ_FAILED"
-  | "SPLIT_SURFACES"
-  | "STORE_REFUSED"
-  | "KILL_TIMEOUT"
-  | "RELAUNCH_FAILED"
-  | "UNCONFIRMED"
-  | "RESEAT_CONTENDED"
-  | "WALL_CLEARED"
-  | "RESEAT_LOCK_FAILED"
-  // The recovery pass's own.
-  | "HELD"
-  | "SEAT_STILL_WALLED"
-  | "SEAT_STILL_LIMITED"
-  | "NO_CHAIR_PIN"
-  | "CHAIR_ON_CODEX"
-  | "CHAIR_IN_APP"
-  | "CHAIR_REORIENTATION_TIMEOUT"
-  | "CONSOLE_FAILED"
-  | "CMUX_ACCESS_DENIED"
-  | "CRASH_LOOP"
-  | "SEAT_NOT_RESUMED"
-  | "UNKNOWN";
-
-/** Every known code, so a journal line naming any other one decodes to `UNKNOWN` rather than being dropped. */
-export const FLEET_REFUSAL_CODES: readonly FleetRefusalCode[] = [
   "OWN_WORKSPACE",
   "NO_LIVE_SESSION",
   "NO_RESUMABLE_SESSION",
@@ -80,19 +49,25 @@ export const FLEET_REFUSAL_CODES: readonly FleetRefusalCode[] = [
   "RESEAT_CONTENDED",
   "WALL_CLEARED",
   "RESEAT_LOCK_FAILED",
+  // The recovery pass's own.
   "HELD",
   "SEAT_STILL_WALLED",
   "SEAT_STILL_LIMITED",
   "NO_CHAIR_PIN",
   "CHAIR_ON_CODEX",
-  "CHAIR_IN_APP",
+  "APP_CHAIR_UNMATCHED",
+  "APP_SEAT_UNREADABLE",
+  "APP_RESUME_FAILED",
   "CHAIR_REORIENTATION_TIMEOUT",
   "CONSOLE_FAILED",
   "CMUX_ACCESS_DENIED",
   "CRASH_LOOP",
   "SEAT_NOT_RESUMED",
   "UNKNOWN",
-];
+] as const;
+
+/** One of {@link FLEET_REFUSAL_CODES}. */
+export type FleetRefusalCode = (typeof FLEET_REFUSAL_CODES)[number];
 
 /**
  * Which routing refusal a `STORE_REFUSED` was, or `token` when the plan's setup-token file refused.
@@ -297,11 +272,25 @@ export function mapFleetRefusal({
         headline: "The supervisor runs on Codex, which recovery does not resume.",
         refusal,
       });
-    case "CHAIR_IN_APP":
+    case "APP_CHAIR_UNMATCHED":
       return reasonOf({
         detail:
-          "The pin names a supervisor the desktop app hosts, and recovery resumes only a chair in a cmux tab, so it was left alone and no other seat waited on it.",
-        headline: "The supervisor runs in the desktop app, which recovery does not resume.",
+          "The pin names a session the desktop app hosts, and recovery resumes it only when exactly one open ledger row records that session under a supervisor doc. None did, so it was left alone and no other seat waited on it.",
+        headline: "The supervisor runs in the desktop app, and recovery could not tell which session to resume.",
+        refusal,
+      });
+    case "APP_SEAT_UNREADABLE":
+      return reasonOf({
+        detail:
+          "Recovery could not read where a seat the desktop app hosts stands — the app gave no answer it could read, or the session ledger that names the app's seats did not read, in which case none of them was looked at — so it was left exactly as it stood. The next attempt asks again; the reason is below.",
+        headline: "Recovery could not tell whether a seat the desktop app hosts is running.",
+        refusal,
+      });
+    case "APP_RESUME_FAILED":
+      return reasonOf({
+        detail:
+          "Recovery asked `cmux spawn` to resume the seat's own session in the desktop app, and the spawn did not succeed. Its ledger row stays open, so the next attempt tries again; the reason is below.",
+        headline: "A seat the desktop app hosts did not come back.",
         refusal,
       });
     case "CHAIR_REORIENTATION_TIMEOUT":
