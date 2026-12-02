@@ -125,7 +125,7 @@ function digestBoundLedgerReceipt(): DigestBoundUnitLedgerReceipt {
     manifest: manifestOf({ body: "Legacy." }),
     receiptId: "R_legacy",
   });
-  return { ...fields, schemaVersion: 6 };
+  return { ...fields, preparationSchemaVersion: 8, schemaVersion: 6 };
 }
 
 describe("readUnitLedgerReceipts", () => {

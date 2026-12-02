@@ -504,7 +504,8 @@ describe("unitLedgerReceiptOf and the schema-7 receipt it writes", () => {
   it("takes a carry source from a schema-7 receipt bound to its edit, and from a schema-6 one bound to its digest", () => {
     const earlier = selfContained({ manifest, receiptId: "R_old", verdict: "CLEAN" });
     const { reviewedPatch: _patch, ...withoutPatch } = written;
-    const legacy: DigestBoundUnitLedgerReceipt = { ...withoutPatch, receiptId: "R_legacy", schemaVersion: 6 };
+    const legacyFields = { preparationSchemaVersion: 8 as const, receiptId: "R_legacy", schemaVersion: 6 as const };
+    const legacy: DigestBoundUnitLedgerReceipt = { ...withoutPatch, ...legacyFields };
     const fields = {
       manifest,
       packetReadmeSha256: readme,

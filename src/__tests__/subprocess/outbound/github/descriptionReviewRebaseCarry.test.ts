@@ -226,7 +226,7 @@ describe("a rebase that moves only the base under the same edit", () => {
 
   it("still asks again for a schema-6 receipt, which bound no patch", () => {
     const { reviewedPatch: _patch, ...fields } = cleanReceiptOver({ reviewed: reading() });
-    const legacy: DigestBoundUnitLedgerReceipt = { ...fields, schemaVersion: 6 };
+    const legacy: DigestBoundUnitLedgerReceipt = { ...fields, preparationSchemaVersion: 8, schemaVersion: 6 };
     rebaseOntoMovedBase();
     expect(carryOver({ current: reading(), receipt: legacy })).toStrictEqual({
       kind: "none",

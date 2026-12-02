@@ -91,7 +91,8 @@ const SIX_OK = "1:ok 2:ok 3:ok 4:ok 5:ok 6:ok";
 
 describe("requirePacketLedger", () => {
   it("hands back every unit of a schema-8 ledger and the README's digest", () => {
-    const { preparation, repoRoot } = packet();
+    const { preparation: written, repoRoot } = packet();
+    const preparation = { ...written, schemaVersion: 8 as const };
     const evidence = `title:1 ${SIX_OK}\nbody:1 1:ok 2:ok 3:ok 4:ok 5:broken 6:ok -- two facts in one sentence`;
     expect(unwrap(requirePacketLedger({ candidate: candidate({ evidence }), preparation, repoRoot }))).toStrictEqual({
       freshUnits: [
@@ -129,10 +130,11 @@ describe("requirePacketLedger", () => {
     const { preparation, repoRoot } = packet();
     const fiveCheck = candidate({ evidence: `title:1 ${FIVE_OK}\nbody:1 ${FIVE_OK}` });
     const legacy = { ...preparation, schemaVersion: 7 as const };
+    const sixCheckPacket = { ...preparation, schemaVersion: 8 as const };
     expect(unwrap(requirePacketLedger({ candidate: fiveCheck, preparation: legacy, repoRoot }))).toStrictEqual({
       kind: "none",
     });
-    expect(unwrapErr(requirePacketLedger({ candidate: fiveCheck, preparation, repoRoot })).code).toBe(
+    expect(unwrapErr(requirePacketLedger({ candidate: fiveCheck, preparation: sixCheckPacket, repoRoot })).code).toBe(
       "REVIEW_WRONG_PACKET",
     );
   });
