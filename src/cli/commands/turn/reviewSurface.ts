@@ -17,6 +17,7 @@ import {
   reviewerPickupResubmission,
   unsubmittedReviewerMinutes,
 } from "../../../live/turn/reviewDelivery.js";
+import { reviewRoundInFlight } from "../../../live/turn/reviewRoundInFlight.js";
 import { readReviewRecord, readVerdictFile } from "../../../live/turn/reviewStore.js";
 import { listCmuxWorkspacesThrough, withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
 import { withNamedSessionHarness } from "../../../sessionHarness/harnessChoice.js";
@@ -191,7 +192,7 @@ export async function reconcileStrandedReviewer({
   writeLine: (input: { line: string }) => void;
 }): Promise<void> {
   const record = readReviewRecord({ askIdentity, home });
-  if (record === undefined || record.releasedAt !== undefined || readVerdictFile({ record }).kind === "present") {
+  if (record === undefined || !reviewRoundInFlight({ record, verdictRead: readVerdictFile({ record }) })) {
     return;
   }
   const read = await deps.reviewerSurface({ record });

@@ -20,6 +20,7 @@
 import type { AskIdentity } from "../ask/identity.js";
 import { verdictIsSendable } from "./answerFreeze.js";
 import type { ReviewPosture } from "./leaseJudgement.js";
+import { reviewRoundInFlight } from "./reviewRoundInFlight.js";
 import { readReviewRecord, readVerdictFile } from "./reviewStore.js";
 import { reviewedBytesStillInHand } from "./turnJournal.js";
 import { readTurnJournal } from "./turnJournalStore.js";
@@ -110,7 +111,7 @@ export function reviewPostureOf({
     reviewedBytesStillInHand({ reviewedDigest: record.answerDigest, rows: readTurnJournal({ askIdentity, home }) });
   return {
     hasUsableVerdict: usable,
-    inFlight: record.releasedAt === undefined && read.kind !== "present",
+    inFlight: reviewRoundInFlight({ record, verdictRead: read }),
     recordOpen: record.releasedAt === undefined,
     spawnedAt: record.spawnedAt,
   };

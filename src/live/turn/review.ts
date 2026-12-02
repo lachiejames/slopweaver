@@ -61,8 +61,9 @@ import { reviewImageClauseLines } from "./userFacingImpactGuidance.js";
  * The review-record schema version. A record at another version is refused, never reinterpreted.
  *
  * 2 since `round`/`carriedUnresolved` joined the record: a version-1 record cannot say which round it is, and
- * a round this program cannot count is a round it cannot narrow. Refusing one reads to a caller as "no review
- * has been opened", which re-opens the review from round 1 — the same recovery a missing record already has.
+ * a round this program cannot count is a round it cannot narrow. Opening a review REFUSES over a record it
+ * cannot parse (`./reviewStore.ts`'s `readReviewRecordState`), rather than reading it as no review and booting
+ * a round-1 reviewer beside one that may still be live there.
  *
  * 3 since the reviewer's locator names its harness (`./sessionRefSchema.ts`). A version-2 record is still READ —
  * normalised to the cmux arm, field for field — because a review standing when this build lands must be polled,
