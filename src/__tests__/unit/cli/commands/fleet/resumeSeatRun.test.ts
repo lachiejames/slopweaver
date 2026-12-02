@@ -240,6 +240,36 @@ describe("resumeNamedSeat over the chair or an app worker", () => {
     expect([journal, await seatEvents({ fleet })]).toEqual([[], []]);
   });
 
+  it("refuses HELD on an app pin that moved to another session since the preview, spawning nothing", async () => {
+    const fleet = memoryFleetPort();
+    const spawned: (readonly string[])[] = [];
+    const app = fakeAppDeps({
+      docs: new Map<string, AppResumeDocRead>([["ABC-9", { kind: "doc", priority: "p1", supervisor: true }]]),
+      looks: new Map<string, ScriptedLook>([[OTHER_APP_ID, "absent"]]),
+      spawned,
+    });
+    const journal: string[] = [];
+    const harness = world({ journal, screens: new Map() });
+    const client = seatClient({ harness, journal, workspaces: [] });
+    const reseat = (): ReseatDeps => ({ ...harness.deps, client });
+    const rows = foldSessions({ events: [spawnedApp({ sessionId: OTHER_APP_ID, slug: "ABC-9" })] });
+    const record = {
+      appSessionId: OTHER_APP_ID,
+      pinnedAtIso: "2026-12-03T00:00:00.000Z",
+      session: { host: "claude-code", id: MOVED_CHAIR_ID },
+    } as const;
+    const pass: SeatPass = {
+      ...appPass({ app, client, fleet, reseat, rows }),
+      disposition: { kind: "pin", record },
+    };
+    await resumeNamedSeat({ key: { kind: "supervisor", sessionId: APP_ID }, pass });
+    expect(pass.state.passRefusal).toEqual({
+      code: "HELD",
+      message: `supervisor was chosen for a one-seat resume, but the supervisor is now session ${OTHER_APP_ID}, not session ${APP_ID} the preview read — nothing was resumed in its place`,
+    });
+    expect([spawned, journal, await seatEvents({ fleet })]).toEqual([[], [], []]);
+  });
+
   it("spawns only the named app worker, and refuses HELD on a slug its session no longer carries", async () => {
     const rows = foldSessions({
       events: [
