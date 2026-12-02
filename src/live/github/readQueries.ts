@@ -104,7 +104,7 @@ export const ISSUE_OR_PULL_REQUEST_QUERY = `query SlopweaverReadIssueOrPullReque
           nodes {
             id isResolved isOutdated path line diffSide
             comments(first: $limit) {
-              nodes { id author { login } body url createdAt updatedAt diffHunk originalLine }
+              nodes { id author { login } body url createdAt updatedAt diffHunk originalLine pullRequestReview { id } }
               pageInfo { hasNextPage endCursor }
               totalCount
             }

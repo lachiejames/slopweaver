@@ -1,17 +1,27 @@
 /**
- * Carrying an earlier CLEAN description review over a change to the pull request's existing comments that GitHub
- * itself reports as history: a thread resolved since the review, or one this write resolves.
+ * Carrying an earlier CLEAN description review over a change to the pull request's comments alone, in one of two
+ * modes, with every other manifest field, the change set included, matching the receipt byte for byte:
  *
- * Why it exists: the existing comments are bound into the manifest, so resolving a self-review round's thread after a
- * CLEAN review used to leave the next write with no receipt, and the fresh review it then needed read the same body
- * bytes and raised a new finding. The digest cannot drop those comments without letting a live refutation through, so
- * the carry is EXACT instead: every other manifest field, the change set included, matches the receipt byte for byte,
- * and every comment that is live now is one the reviewer read, live, with the same bound fields.
+ * - **history only**: the write posts the same comments the review read, and the existing comments moved only in
+ *   threads GitHub reports resolved, or that this write resolves;
+ * - **posted round**: the review read a round of inline comments this write was to post, the push posted it, and a
+ *   write now posting nothing finds that exact round among the existing comments (`./descriptionReviewPostedRound.ts`
+ *   recognises it, then sets it aside so everything else is judged as history only).
  *
- * The decision compares by comment id alone against the comments a schema-5 receipt copied at record time, which its
- * decoder re-hashed to the manifest's own digest (`./descriptionReviewShapes.ts`). What fails closed, each into a
- * fresh review:
+ * Why it exists: both the comments a write posts and the comments already on the pull request are bound into the
+ * manifest. Resolving a self-review round's thread after a CLEAN review used to leave the next write with no receipt,
+ * and so did the push that posted the round the review had read: the same bytes moved from "this write posts" to
+ * "already on the pull request", and `github pr review-status` reported a green pull request as owing a second review
+ * of unchanged text. Neither digest can drop comments without letting a live refutation through, so the carry is
+ * EXACT instead.
  *
+ * The history-only decision compares by comment id alone against the comments a schema-5 receipt copied at record
+ * time, which its decoder re-hashed to the manifest's own digest (`./descriptionReviewShapes.ts`). What fails closed,
+ * each into a fresh review:
+ *
+ * - a write posting comments other than the ones the review read, a different round included;
+ * - no review submitted since the review reproducing the round it read, or more than one doing so;
+ * - an added comment naming no GitHub review, or anchored to no original line, when the review read a round;
  * - a comment id named twice on either side, whatever kind each carries;
  * - a comment the reviewer read whose id now names another kind of comment;
  * - a live comment added, edited, or read as history by the reviewer and live now;
@@ -29,6 +39,12 @@ import { manifestSha256Of, newestFirst } from "./descriptionReview.js";
 import type { CarriedReview } from "./descriptionReviewCarry.js";
 import { existingCommentBoundText } from "./descriptionReviewCommentText.js";
 import { isHistoryComment } from "./descriptionReviewHistory.js";
+import {
+  commentLabelOf,
+  decideOutgoingCommentCarry,
+  NO_OUTGOING_COMMENTS_SHA256,
+  postedRoundCarriedNotice,
+} from "./descriptionReviewPostedRound.js";
 import type {
   DescriptionReviewManifest,
   DescriptionReviewReceipt,
@@ -38,35 +54,36 @@ import type {
 import { writeManifestOf } from "./descriptionReviewWriteMatch.js";
 
 /**
- * Whether two manifests bind the same description in every field but the existing comments' digest, the reviewed
- * one's cited evidence set aside because the write cannot see it.
+ * Whether an earlier review is a candidate for a comment carry: the same description in every field but the two
+ * comment digests, the reviewed one's cited evidence set aside because the write cannot see it, and a write posting
+ * either the comments the review read or none at all.
  *
  * @param want the manifest the write would send
  * @param reviewed a manifest an earlier review covered
- * @returns true when only `existingCommentsSha256` may differ
+ * @returns true when only the comments may differ, and never toward a different outgoing round
  */
-export function sameDescriptionInputsExceptExistingComments({
+export function isDescriptionCommentCarryCandidate({
   want,
   reviewed,
 }: {
   want: DescriptionWriteManifest;
   reviewed: DescriptionReviewManifest;
 }): boolean {
-  // Through the manifest digest with the one field blanked, so a field added later is compared without being named.
+  // Through the manifest digest with the two fields blanked, so a field added later is compared without being named.
+  const sameElsewhere =
+    manifestSha256Of({ manifest: { ...want, commentsSha256: "", existingCommentsSha256: "" } }) ===
+    manifestSha256Of({
+      manifest: { ...writeManifestOf({ manifest: reviewed }), commentsSha256: "", existingCommentsSha256: "" },
+    });
   return (
-    manifestSha256Of({ manifest: { ...want, existingCommentsSha256: "" } }) ===
-    manifestSha256Of({ manifest: { ...writeManifestOf({ manifest: reviewed }), existingCommentsSha256: "" } })
+    sameElsewhere &&
+    (want.commentsSha256 === reviewed.commentsSha256 || want.commentsSha256 === NO_OUTGOING_COMMENTS_SHA256)
   );
 }
 
 /** Whether a CLEAN review still covers the comments as they stand, or the reasons it does not. */
 export type ExistingCommentCarryDecision =
   { readonly kind: "carry" } | { readonly kind: "review"; readonly reasons: readonly string[] };
-
-/** One comment's identity, in the words a reason names it by. */
-function labelOf({ comment }: { comment: ExistingPullRequestComment }): string {
-  return `${comment.kind} ${comment.id}`;
-}
 
 /**
  * The comments by id alone, with every id named more than once. Never by `(kind, id)`: an issue comment and a review
@@ -96,10 +113,10 @@ function reviewedCommentReason({
   current: ExistingPullRequestComment | undefined;
 }): string | undefined {
   if (current === undefined) {
-    return `${labelOf({ comment: reviewed })}, which the review read, is gone from the pull request`;
+    return `${commentLabelOf({ comment: reviewed })}, which the review read, is gone from the pull request`;
   }
   if (current.kind !== reviewed.kind) {
-    return `${labelOf({ comment: reviewed })}, which the review read, is ${labelOf({ comment: current })} now`;
+    return `${commentLabelOf({ comment: reviewed })}, which the review read, is ${commentLabelOf({ comment: current })} now`;
   }
   return undefined;
 }
@@ -112,7 +129,7 @@ function liveCommentReason({
   current: ExistingPullRequestComment;
   reviewed: ExistingPullRequestComment | undefined;
 }): string | undefined {
-  const label = labelOf({ comment: current });
+  const label = commentLabelOf({ comment: current });
   if (reviewed === undefined) {
     return `live ${label} was added since the review`;
   }
@@ -174,7 +191,7 @@ export function decideExistingCommentCarry({
  *
  * @returns the notice naming the receipt
  */
-export function historyCarriedNotice({ receiptId }: { receiptId: string }): string {
+export function historyOnlyCarriedNotice({ receiptId }: { receiptId: string }): string {
   return (
     `description review: the description and change set are unchanged, so CLEAN receipt ${receiptId} still covers ` +
     "them; the pull request's comments moved only in threads GitHub reports resolved or this write resolves."
@@ -190,7 +207,7 @@ export function historyCarriedNotice({ receiptId }: { receiptId: string }): stri
  * @param receipts every readable receipt in the store
  * @returns the carried receipt with the line the write prints, or why the write needs a fresh review
  */
-export function historyCarriedReview({
+export function commentCarriedReview({
   want,
   currentComments,
   receipts,
@@ -200,7 +217,7 @@ export function historyCarriedReview({
   receipts: readonly DescriptionReviewReceipt[];
 }): CarriedReview {
   const newest = newestFirst({
-    receipts: receipts.filter((one) => sameDescriptionInputsExceptExistingComments({ reviewed: one.manifest, want })),
+    receipts: receipts.filter((one) => isDescriptionCommentCarryCandidate({ reviewed: one.manifest, want })),
   })[0];
   if (newest === undefined) {
     return { kind: "none", reasons: [] };
@@ -216,9 +233,26 @@ export function historyCarriedReview({
       ],
     };
   }
-  const decision = decideExistingCommentCarry({ currentComments, reviewedComments: newest.reviewedExistingComments });
+  const outgoing = decideOutgoingCommentCarry({
+    currentComments,
+    reviewedCommentsSha256: newest.manifest.commentsSha256,
+    reviewedExistingComments: newest.reviewedExistingComments,
+    wantCommentsSha256: want.commentsSha256,
+  });
+  if (outgoing.kind === "review") {
+    return { kind: "none", reasons: outgoing.reasons };
+  }
+  const decision = decideExistingCommentCarry({
+    currentComments: outgoing.remainingComments,
+    reviewedComments: newest.reviewedExistingComments,
+  });
   if (decision.kind === "review") {
     return { kind: "none", reasons: decision.reasons };
   }
-  return { kind: "carried", notice: historyCarriedNotice({ receiptId: newest.receiptId }), receipt: newest };
+  const { receiptId } = newest;
+  if (outgoing.mode === "posted-round") {
+    const notice = postedRoundCarriedNotice({ postedReviewId: outgoing.postedReviewId, receiptId });
+    return { kind: "carried", notice, receipt: newest };
+  }
+  return { kind: "carried", notice: historyOnlyCarriedNotice({ receiptId }), receipt: newest };
 }

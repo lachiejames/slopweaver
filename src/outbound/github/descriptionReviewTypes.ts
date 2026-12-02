@@ -82,6 +82,13 @@ export interface ExistingReviewComment {
   readonly threadResolved: boolean;
   /** Whether the write under review resolves this thread: a self-review round replacing the round it owns. */
   readonly supersededByThisWrite: boolean;
+  /**
+   * The node id of the GitHub review this comment was submitted in, or null when GitHub names none. Evidence, never
+   * bound: it is how a later write recognises the whole round a receipt reviewed once that round is posted
+   * (`./descriptionReviewPostedRound.ts`). Absent only on a comment copied before the read selected it, which no
+   * round can then be recognised by.
+   */
+  readonly pullRequestReviewId?: string | null;
 }
 
 /** Any comment already on the pull request that the description answers to. */
@@ -289,7 +296,8 @@ interface DeltaCarryingFields extends DescriptionReviewReceiptFields {
  * A receipt over a packet prepared before schema 8, still written for one: it names the threads its reviewer was told
  * are history, carries the tree delta its reviewer read, so carrying it over an immaterial change reads nothing but
  * the receipt itself, and carries the existing comments its reviewer read, so a later write whose only difference is a
- * provider-resolved thread can be decided from the receipt alone (`./descriptionReviewHistoryCarry.ts`).
+ * provider-resolved thread, or the reviewed round posted, can be decided from the receipt alone
+ * (`./descriptionReviewCommentCarry.ts`).
  */
 export interface SelfContainedReceipt extends DeltaCarryingFields {
   readonly schemaVersion: 5;

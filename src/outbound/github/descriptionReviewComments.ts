@@ -124,15 +124,38 @@ function reviewCommentOf({
       }),
     );
   }
+  const review = pullRequestReviewIdOf({ value: isRecord(node) ? node["pullRequestReview"] : undefined });
+  if (review.isErr()) {
+    return err(review.error);
+  }
   return ok({
     ...common.value,
     kind: "review-comment",
     originalLine,
     path,
+    pullRequestReviewId: review.value,
     supersededByThisWrite: false,
     threadId,
     threadResolved,
   });
+}
+
+/**
+ * The review a comment was submitted in, or the explicit null GitHub reports when it names none. The query selects
+ * it, so an absent or malformed association refuses rather than reading as no review.
+ */
+function pullRequestReviewIdOf({ value }: { value: unknown }): Result<string | null, DescriptionReviewError> {
+  if (value === null) {
+    return ok(null);
+  }
+  if (isRecord(value) && typeof value["id"] === "string" && value["id"].length > 0) {
+    return ok(value["id"]);
+  }
+  return err(
+    DescriptionReviewErrors.commentsReadFailed({
+      detail: "a review comment's pullRequestReview is neither null nor { id }",
+    }),
+  );
 }
 
 /** Every conversation comment on the pull request, read whole. */

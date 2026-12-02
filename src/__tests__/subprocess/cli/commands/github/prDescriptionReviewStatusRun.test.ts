@@ -21,8 +21,13 @@ import {
   requireCleanDescriptionReview,
 } from "../../../../../outbound/github/descriptionReviewGate.js";
 import type { LiveDescription } from "../../../../../outbound/github/descriptionReviewLiveRead.js";
+import { postedRoundCarriedNotice } from "../../../../../outbound/github/descriptionReviewPostedRound.js";
 import { writeReceiptOnce } from "../../../../../outbound/github/descriptionReviewStore.js";
-import { DESCRIPTION_RULE_FILES } from "../../../../../outbound/github/descriptionReviewTypes.js";
+import {
+  DESCRIPTION_RULE_FILES,
+  type DescriptionReviewComment,
+  type ExistingPullRequestComment,
+} from "../../../../../outbound/github/descriptionReviewTypes.js";
 import { EXAMPLE_PR_FORM } from "../../../../../outbound/github/formExample.js";
 import { renderPrBody } from "../../../../../outbound/github/render.js";
 import { gitInTemp } from "../../../../tempGitRepo.js";
@@ -131,6 +136,70 @@ function storeReceipt({ verdict }: { verdict: "CLEAN" | "BROKEN" }): string {
   return receiptId;
 }
 
+/** The walkthrough comment a self-review round posts, exactly as the review read it. */
+const WALKTHROUGH: DescriptionReviewComment = {
+  body: "💡 The guard moved so both boards share one count.",
+  line: 1,
+  path: "src/widget.ts",
+};
+
+/** That walkthrough as GitHub holds it once the push posted it, in review `PRR_9`. */
+const POSTED_WALKTHROUGH: ExistingPullRequestComment = {
+  authorLogin: "quillfeather",
+  body: WALKTHROUGH.body,
+  createdAtIso: "2026-11-17T02:00:00Z",
+  id: "RC_9",
+  kind: "review-comment",
+  originalLine: WALKTHROUGH.line,
+  path: WALKTHROUGH.path,
+  pullRequestReviewId: "PRR_9",
+  supersededByThisWrite: false,
+  threadId: "T_9",
+  threadResolved: false,
+  updatedAtIso: "2026-11-17T02:00:00Z",
+  url: "https://github.com/acme/widgets/pull/7#discussion_r9",
+};
+
+/**
+ * Store a CLEAN schema-5 receipt over the description as it stood BEFORE the push: the walkthrough as the write's own
+ * outgoing comment, and the comments then on the pull request, copied as the reviewer read them.
+ */
+function storeWalkthroughReceipt(): string {
+  const before = world.described({
+    baseRef: "origin/main",
+    body: live.body,
+    comments: [WALKTHROUGH],
+    existingComments: [ON_THE_PR],
+    headRef: live.headSha,
+    title: live.title,
+  });
+  const reading = unwrap(descriptionManifestFor({ description: before }));
+  const receiptId = "receipt-walkthrough";
+  unwrap(
+    writeReceiptOnce({
+      home: world.home,
+      receipt: {
+        historicalReviewThreadIds: [],
+        manifest: reading.manifest,
+        manifestSha256: reading.writeManifestSha256,
+        preparationId: "prep-walkthrough",
+        preparedBy: null,
+        receiptId,
+        recordedAtIso: "2026-11-17T01:30:00.000Z",
+        recordedBy: null,
+        reviewId: "pass-walkthrough",
+        reviewedExistingComments: [ON_THE_PR],
+        reviewedTreeDelta: reading.change.entries,
+        reviewer: "codex",
+        schemaVersion: 5,
+        summary: "Every claim holds.",
+        verdict: "CLEAN",
+      },
+    }),
+  );
+  return receiptId;
+}
+
 /** Run the verb as `--json` over the world's home, and read its report back. */
 async function statusJson(): Promise<{ exit: number; report: DescriptionReviewStatusReport }> {
   const rest = ["--repo", "acme/widgets", "--number", "7", "--json", "--home", world.home];
@@ -200,6 +269,24 @@ describe("github pr review-status — a receipt that still carries", () => {
     expect(report.head.resolvedSha).toBe(rebased);
   });
 
+  it("still carries once the push posted the very walkthrough comments the receipt reviewed", async () => {
+    const receiptId = storeWalkthroughReceipt();
+    live = { ...live, comments: [ON_THE_PR, POSTED_WALKTHROUGH] };
+    const { exit, report } = await statusJson();
+    expect([exit, report.verdict, report.carries, report.receipt!.receiptId]).toStrictEqual([
+      0,
+      "carried",
+      true,
+      receiptId,
+    ]);
+    expect(report.reasons).toStrictEqual([
+      postedRoundCarriedNotice({ postedReviewId: "PRR_9", receiptId: "receipt-walkthrough" }),
+    ]);
+    expect(comparisons({ report })).toStrictEqual({ ...ALL_MATCH, comments: "differs", existingComments: "differs" });
+    const admitted = unwrap(requireCleanDescriptionReview({ description: liveDescription(), home: world.home }));
+    expect([admitted.kind, admitted.receipt.receiptId]).toStrictEqual(["carried", receiptId]);
+  });
+
   it("asks GitHub once and writes nothing to the home", async () => {
     storeReceipt({ verdict: "CLEAN" });
     const before = homeFiles();
@@ -220,6 +307,27 @@ describe("github pr review-status — a receipt that no longer carries", () => {
     expect(comparisons({ report })).toStrictEqual({ ...ALL_MATCH, body: "differs" });
     const refused = requireCleanDescriptionReview({ description: liveDescription(), home: world.home });
     expect(unwrapErr(refused).code).toBe("REVIEW_MISSING");
+  });
+
+  it("does not carry a posted walkthrough when another live comment arrived beside it, naming that comment", async () => {
+    storeWalkthroughReceipt();
+    const question = { ...ON_THE_PR, body: "And a third board?", id: "IC_2", url: `${ON_THE_PR.url}2` };
+    live = { ...live, comments: [ON_THE_PR, POSTED_WALKTHROUGH, question] };
+    const { exit, report } = await statusJson();
+    expect([exit, report.verdict, report.carries]).toStrictEqual([3, "missing", false]);
+    expect(report.reasons).toContain("live issue-comment IC_2 was added since the review");
+    const refused = unwrapErr(requireCleanDescriptionReview({ description: liveDescription(), home: world.home }));
+    expect(refused.code).toBe("REVIEW_MISSING");
+  });
+
+  it("does not carry a walkthrough posted with a body other than the one reviewed", async () => {
+    storeWalkthroughReceipt();
+    live = { ...live, comments: [ON_THE_PR, { ...POSTED_WALKTHROUGH, body: `${WALKTHROUGH.body} Reworded.` }] };
+    const { exit, report } = await statusJson();
+    expect([exit, report.verdict]).toStrictEqual([3, "missing"]);
+    expect(report.reasons).toContain(
+      "the review read inline comments this write was to post, and no GitHub review submitted since reproduces them byte for byte",
+    );
   });
 
   it("names the rules as moved after a written rule changed", async () => {

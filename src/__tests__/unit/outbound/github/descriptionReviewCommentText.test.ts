@@ -130,6 +130,17 @@ describe("the comments a manifest binds", () => {
     );
   });
 
+  it("binds the same digest whatever GitHub review a comment names, and shows that review in the evidence", () => {
+    const named = { ...INLINE, pullRequestReviewId: "PRR_9" };
+    expect(manifest({ existingComments: [named] }).existingCommentsSha256).toBe(
+      manifest({ existingComments: [INLINE] }).existingCommentsSha256,
+    );
+    expect(manifest({ existingComments: [{ ...INLINE, pullRequestReviewId: null }] }).existingCommentsSha256).toBe(
+      manifest({ existingComments: [INLINE] }).existingCommentsSha256,
+    );
+    expect(existingCommentsEvidenceText({ comments: [named] })).toContain('"pullRequestReviewId":"PRR_9"');
+  });
+
   it("shows the reviewer each thread's history in the evidence the digest leaves out", () => {
     const open = existingCommentsEvidenceText({ comments: [INLINE] });
     const resolved = existingCommentsEvidenceText({ comments: [{ ...INLINE, threadResolved: true }] });

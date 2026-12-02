@@ -52,8 +52,8 @@ write verb reads them again immediately before its mutation. A comment that arri
 the digest and the write is refused, naming "the pull request's existing comments changed".
 
 **A thread's history is evidence, never bound**: a resolved thread, or one this write's round resolves, is shown as
-history, kept out of the digest, and recorded on the receipt; a comment moving only inside history carries the CLEAN
-review ([thread history](description-review-history.md)).
+history, kept out of the digest, and recorded on the receipt; a comment moving only inside history, or the reviewed
+round posted byte for byte, carries the CLEAN review ([thread history](description-review-history.md)).
 
 **`stack push` reads the branch's open pull request once, before either of its reviews**, and both describe what it
 found (`src/cli/commands/github/stackPushPullRequest.ts`). None open reviews as `--new` and creates, as before. One

@@ -16,9 +16,9 @@
  * Two exceptions to "the exact bytes", never combined, and the write prints which it rode: a description
  * byte-identical to one reviewed CLEAN is not reviewed again over a change set making the same edit over a moved
  * base, or one that moved only in unnamed Markdown outside the judged trees (`./descriptionReviewCarry.ts`,
- * `./descriptionReviewMateriality.ts`), nor over existing
- * comments that moved only in threads GitHub reports resolved or this write resolves
- * (`./descriptionReviewHistoryCarry.ts`).
+ * `./descriptionReviewMateriality.ts`), nor over comments that moved only in threads GitHub reports resolved or this
+ * write resolves, or because the round of inline comments the review read was posted byte for byte
+ * (`./descriptionReviewCommentCarry.ts`).
  */
 import { err, ok, type Result } from "#lib/result.js";
 
@@ -32,9 +32,9 @@ import {
   rulesSha256Of,
 } from "./descriptionReview.js";
 import { carriedCleanReview } from "./descriptionReviewCarry.js";
+import { commentCarriedReview } from "./descriptionReviewCommentCarry.js";
 import { type DescriptionReviewError, DescriptionReviewErrors } from "./descriptionReviewErrors.js";
 import { reactivatedHistoryThreadIds } from "./descriptionReviewHistory.js";
-import { historyCarriedReview } from "./descriptionReviewHistoryCarry.js";
 import { readEveryReceipt, skippedDescriptionReviewReceiptLine } from "./descriptionReviewReceiptListing.js";
 import { descriptionRulesSourceFor, readDescriptionRules } from "./descriptionReviewRules.js";
 import type {
@@ -161,7 +161,8 @@ export function descriptionManifestFor({
 /**
  * The CLEAN review that opens a write: one over these exact bytes, or an earlier review of the same description
  * carried over a change set that moved only immaterially (`./descriptionReviewMateriality.ts`) or over comments that
- * moved only in history (`./descriptionReviewHistoryCarry.ts`), with the one line the write prints saying so.
+ * moved only in history or by the reviewed round being posted (`./descriptionReviewCommentCarry.ts`), with the one
+ * line the write prints saying so.
  */
 export type DescriptionReviewAdmission =
   | { readonly kind: "exact"; readonly receipt: DescriptionReviewReceipt }
@@ -303,11 +304,11 @@ function coverageWithoutExactReceipt({
 }): DescriptionReviewCoverage {
   const { manifest, writeManifestSha256, change } = reading;
   const currentComments = description.existingComments;
-  // A comment change carries only when it is history alone and nothing else moved; a change set that moved too is never
-  // carried on both grounds at once, because each carry requires the other's field to match exactly.
-  const historyCarried = historyCarriedReview({ currentComments, receipts, want: manifest });
-  if (historyCarried.kind === "carried") {
-    const { notice, receipt } = historyCarried;
+  // A comment change carries only when it is history or the reviewed round posted, and nothing else moved; a change set
+  // that moved too is never carried on both grounds at once, because each carry requires the other's field to match.
+  const commentCarried = commentCarriedReview({ currentComments, receipts, want: manifest });
+  if (commentCarried.kind === "carried") {
+    const { notice, receipt } = commentCarried;
     return coverageAfterHistory({ admission: { kind: "carried", notice, receipt, skippedReceipts }, currentComments });
   }
   const carried = carriedCleanReview({
@@ -329,7 +330,7 @@ function coverageWithoutExactReceipt({
   const nearest = nearestReceipt({ receipts, want: manifest });
   const differences = nearest === undefined ? [] : manifestDifferences({ have: nearest.manifest, want: manifest });
   return {
-    differences: [...differences, ...historyCarried.reasons, ...carried.reasons],
+    differences: [...differences, ...commentCarried.reasons, ...carried.reasons],
     kind: "missing",
     manifestSha256: writeManifestSha256,
     nearest,

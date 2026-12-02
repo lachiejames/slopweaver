@@ -30,6 +30,7 @@ const INLINE = {
   diffHunk: "@@ -1,3 +1,4 @@",
   id: "RC_1",
   originalLine: 12,
+  pullRequestReview: { id: "PRR_1" },
   updatedAt: "2026-11-17T01:00:00Z",
   url: "https://github.com/acme/widgets/pull/7#discussion_r1",
 };
@@ -70,6 +71,7 @@ describe("existingDescriptionCommentsOf", () => {
         kind: "review-comment",
         originalLine: 12,
         path: "src/consent.ts",
+        pullRequestReviewId: "PRR_1",
         supersededByThisWrite: false,
         threadId: "T_1",
         threadResolved: false,
@@ -101,6 +103,7 @@ describe("existingDescriptionCommentsOf", () => {
       kind: "review-comment",
       originalLine: null,
       path: "README.md",
+      pullRequestReviewId: "PRR_1",
       supersededByThisWrite: false,
       threadId: "T_2",
       threadResolved: true,
@@ -173,6 +176,43 @@ describe("existingDescriptionCommentsOf", () => {
       "a review comment's originalLine is neither null nor an integer",
     );
   });
+
+  it("keeps the explicit null GitHub reports for a comment that names no review", () => {
+    const data = pullRequest({
+      reviewThreads: connection({
+        nodes: [
+          {
+            comments: connection({ nodes: [{ ...INLINE, pullRequestReview: null }] }),
+            id: "T_1",
+            isResolved: false,
+            path: "src/consent.ts",
+          },
+        ],
+      }),
+    });
+    const inline = unwrap(existingDescriptionCommentsOf({ data })).comments[1]!;
+    expect(inline).toMatchObject({ id: "RC_1", kind: "review-comment", pullRequestReviewId: null });
+  });
+
+  it.each([
+    ["absent", undefined],
+    ["an object with no id", {}],
+    ["an empty id", { id: "" }],
+  ])(
+    "refuses an inline comment whose review association is %s, rather than reading it as no review",
+    (_label, value) => {
+      const { pullRequestReview: _review, ...bare } = INLINE;
+      const node = value === undefined ? bare : { ...bare, pullRequestReview: value };
+      const data = pullRequest({
+        reviewThreads: connection({
+          nodes: [{ comments: connection({ nodes: [node] }), id: "T_1", isResolved: false, path: "src/consent.ts" }],
+        }),
+      });
+      expect(unwrapErr(existingDescriptionCommentsOf({ data })).message).toContain(
+        "a review comment's pullRequestReview is neither null nor { id }",
+      );
+    },
+  );
 
   it("refuses a thread with no path", () => {
     const data = pullRequest({ reviewThreads: connection({ nodes: [{ comments: connection({ nodes: [] }) }] }) });
