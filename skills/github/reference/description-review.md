@@ -115,8 +115,8 @@ The written rules are `pull-requests.md`, `composing-a-body.md`, `pr-badges.md`,
 repository they are read at the head under review, by the commit the change digest resolved, so a pull request
 that edits a rule is judged against the edited text; any other repository reads the installed build's copies. A
 rule absent at that head (deleted or renamed) refuses as `RULE_ABSENT_AT_HEAD`, never falling back to the installed
-copy, and the packet README names which tree `rules/` came from
-(`src/outbound/github/descriptionReviewRules.ts`). `pr-badges.md` is there because the badges are derived: the README tells the reviewer to read each
+copy, and the packet README names which tree `rules/` came from, without its ref or commit, so a rebase leaves the
+README's bytes alone (`src/outbound/github/descriptionReviewRules.ts`). `pr-badges.md` is there because the badges are derived: the README tells the reviewer to read each
 derived phrase by the meaning that file gives it and judge the typed field behind it. `unrecorded` is honest,
 never an attribution failure, on `problemSeen.by` and on a proof slot's `runBy` alike, so a credit the record
 cannot support is fixed by switching it to `unrecorded`; whether more proof should have been gathered is the
@@ -147,27 +147,10 @@ the branch also touches moves it. Real-git witnesses:
 ## An unchanged description is not reviewed again over an immaterial change
 
 A write with no receipt for its exact manifest may ride the NEWEST receipt over the same description: every input
-but `changeDigest` byte-identical. It does only when that receipt is CLEAN and the change set it reviewed, re-hashed
-to its `changeDigest`, differs from the
-current one in nothing but content, and only in files that:
-
-- end in `.md`;
-- sit outside `skills/` and `.claude/rules/`, the trees a description is judged against;
-- are named, by path or file name in any case, nowhere in the title, body, outgoing comments or proves lines.
-
-A receipt of schema 4 or later stores that change set as `reviewedTreeDelta`, so it carries with its packet gone; an
-older one reads it from its packet's `change/delta.txt` (the head of a schema-3 packet, the base of a schema-2 one).
-The same paths, statuses, modes and base-side blobs are required. A receipt over the exact bytes still decides
-first, a BROKEN newest receipt refuses without reaching behind it, and a stored receipt that does not read, or a
-packet that is gone or does not re-hash, asks for a fresh review. The refusal names each path that forced it
-(`src/outbound/github/descriptionReviewMateriality.ts`, `src/outbound/github/descriptionReviewCarry.ts`). A
-retired schema-1 receipt is never read as a pass; a write prints ONE `skipped N retired …` line, `review-status` names
-each. A file that does not parse, or claims schema 2+ and does not decode, still refuses (`src/outbound/github/descriptionReviewReceiptListing.ts`).
-
-**The blind spot, chosen:** a claim about prose in a changed Markdown file the description never names can ride
-the earlier review unread. The write prints one line naming the receipt it rode, the paths that moved and that
-blind spot. Whether the reviewer holds to its own earlier CLEAN on unchanged text when a review is asked is a
-separate open question.
+but `changeDigest` byte-identical, and that receipt CLEAN. It rides when a schema-7 receipt's reviewed patch is the
+same edit over a base a rebase moved, or failing that, when the change set moved only in Markdown outside the judged
+trees that no claim names, the one route with a stated blind spot. Each route, what it prints and when it refuses:
+[carrying a review](description-review-carry.md).
 
 **The residue: a force-push mid-write.** `pr update` checks the receipt against the head it just re-read, but
 GitHub has no PATCH conditional on the head, so a push landing between that check and the PATCH cannot be

@@ -5,6 +5,7 @@
  */
 import { isRecord } from "#lib/parsers.js";
 
+import { isPatchIdentitySha256 } from "../../codex/patchIdentity.js";
 import type { SupervisorSession } from "../../supervisor/session.js";
 import { changeDigestOf, isTreeDeltaEntry } from "./descriptionChangeDigest.js";
 import { existingCommentsMatching } from "./descriptionReviewCommentShapes.js";
@@ -120,12 +121,17 @@ function deltaFieldFits({ record }: { record: Record<string, unknown> }): boolea
   );
 }
 
+/** Whether a record's schema is one that stores a unit ledger: 6, or 7 with its patch evidence. */
+function storesUnitLedger({ record }: { record: Record<string, unknown> }): boolean {
+  return record["schemaVersion"] === 6 || record["schemaVersion"] === 7;
+}
+
 /**
- * Whether a record's reviewed existing comments match its schema: at schema 5 and 6, the comments shape hashing to
- * the manifest's own `existingCommentsSha256`, and absent before them.
+ * Whether a record's reviewed existing comments match its schema: from schema 5, the comments shape hashing to the
+ * manifest's own `existingCommentsSha256`, and absent before it.
  */
 function commentsFieldFits({ record }: { record: Record<string, unknown> }): boolean {
-  if (record["schemaVersion"] !== 5 && record["schemaVersion"] !== 6) {
+  if (record["schemaVersion"] !== 5 && !storesUnitLedger({ record })) {
     return !("reviewedExistingComments" in record);
   }
   const manifest = record["manifest"];
@@ -231,13 +237,13 @@ function carriedChecksFit({
 }
 
 /**
- * Whether a schema-6 receipt's unit ledger fits: the schema-8 packet it answered, a README digest, six checks for
- * every distinct unit, overrides that each name a unit and a broken-to-ok check, an effective verdict BROKEN exactly
- * when a stored check is broken, and a fresh verdict BROKEN exactly when that or an override is. An earlier receipt is
- * read exactly as before schema 6 existed, never looking at these fields.
+ * Whether a schema-6 or schema-7 receipt's unit ledger fits: the schema-8 packet it answered, a README digest, six
+ * checks for every distinct unit, overrides that each name a unit and a broken-to-ok check, an effective verdict
+ * BROKEN exactly when a stored check is broken, and a fresh verdict BROKEN exactly when that or an override is. An
+ * earlier receipt is read exactly as before schema 6 existed, never looking at these fields.
  */
 function unitLedgerFieldsFit({ record }: { record: Record<string, unknown> }): boolean {
-  if (record["schemaVersion"] !== 6) {
+  if (!storesUnitLedger({ record })) {
     return true;
   }
   const units: unknown = record["reviewedUnitLedger"];
@@ -269,22 +275,49 @@ function unitLedgerFieldsFit({ record }: { record: Record<string, unknown> }): b
 }
 
 /**
- * Whether a parsed value is a receipt shape this domain writes or wrote: schema 6 over a schema-8 packet, carrying its
- * effective unit ledger; schema 5 over an earlier packet, carrying the existing comments its reviewer read; schema 4
+ * Whether a record's reviewed patch matches its schema: at schema 7, exactly a patch identity digest and the sorted,
+ * distinct binary paths, each one the reviewed delta touches; absent before it, which never read the patch.
+ */
+function patchFieldFits({ record }: { record: Record<string, unknown> }): boolean {
+  if (record["schemaVersion"] !== 7) {
+    return !("reviewedPatch" in record);
+  }
+  const patch = record["reviewedPatch"];
+  const delta = record["reviewedTreeDelta"];
+  if (!isRecord(patch) || Object.keys(patch).length !== 2 || !Array.isArray(delta)) {
+    return false;
+  }
+  const binary: unknown = patch["binaryPaths"];
+  const deltaPaths = new Set(delta.map((entry: unknown) => (isRecord(entry) ? entry["path"] : undefined)));
+  return (
+    isPatchIdentitySha256(patch["patchIdentitySha256"]) &&
+    Array.isArray(binary) &&
+    binary.every(
+      (path: unknown, index) =>
+        typeof path === "string" && deltaPaths.has(path) && (index === 0 || String(binary[index - 1]) < path),
+    )
+  );
+}
+
+/**
+ * Whether a parsed value is a receipt shape this domain writes or wrote: schema 7 over a schema-8 packet, carrying its
+ * effective unit ledger and the evidence of the patch its reviewer read; schema 6, the same without the patch
+ * evidence; schema 5 over an earlier packet, carrying the existing comments its reviewer read; schema 4
  * before that, carrying the tree delta; schema 3, naming the threads its reviewer was told are history but not the
  * delta; or schema 2, whose reviewer saw every comment as live. A receipt from before comments were bound (schema 1)
  * is not: it never certified the comments, so it is skipped when listed and refused when read.
  *
- * @returns true for a receipt of schema 2 to 6
+ * @returns true for a receipt of schema 2 to 7
  */
 export function isDescriptionReviewReceipt(value: unknown): value is DescriptionReviewReceipt {
   return (
     isRecord(value) &&
-    knownSchema({ newest: 6, record: value }) &&
+    knownSchema({ newest: 7, record: value }) &&
     historyFieldFits({ carriedFrom: 3, record: value }) &&
     deltaFieldFits({ record: value }) &&
     commentsFieldFits({ record: value }) &&
     unitLedgerFieldsFit({ record: value }) &&
+    patchFieldFits({ record: value }) &&
     ["receiptId", "preparationId", "manifestSha256", "reviewId", "summary", "recordedAtIso"].every(
       (key) => typeof value[key] === "string",
     ) &&

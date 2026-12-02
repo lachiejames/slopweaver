@@ -46,6 +46,7 @@ import {
   PACKET_BODY_PATH,
   PACKET_COMMENTS_PATH,
   PACKET_DELTA_PATH,
+  PACKET_DIFF_PATH,
   PACKET_EXISTING_COMMENTS_PATH,
   PACKET_README_PATH,
   PACKET_REPO_DIRNAME,
@@ -192,7 +193,7 @@ function headTextFiles({ contents }: { contents: PacketContents }): readonly Pac
       contents: rule.contents,
       path: `rules/${numberedName({ index, name: rule.path })}`,
     })),
-    { contents: contents.change.patch, path: "change/diff.patch" },
+    { contents: contents.change.patch, path: PACKET_DIFF_PATH },
     {
       contents: [`changeDigest ${contents.manifest.changeDigest}`, ...contents.change.deltaLines, ""].join("\n"),
       path: PACKET_DELTA_PATH,

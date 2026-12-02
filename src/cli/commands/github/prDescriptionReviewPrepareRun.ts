@@ -15,7 +15,7 @@ import { basename, extname } from "node:path";
 import { errorMessage } from "#lib/errorMessage.js";
 import { err, ok, type Result } from "#lib/result.js";
 
-import { changePatch, treeDeltaLines } from "../../../outbound/github/descriptionChangeDigest.js";
+import { treeDeltaLines } from "../../../outbound/github/descriptionChangeDigest.js";
 import { findingPacketEvidence } from "../../../outbound/github/descriptionFindingEvidence.js";
 import { descriptionReviewBodyInput } from "../../../outbound/github/descriptionReviewBodyInput.js";
 import {
@@ -232,32 +232,26 @@ async function preparePacket({
     images,
     title: args.title,
   };
-  return commitPacket({ contents, deps, home, reading: reading.value, repoDir });
+  return commitPacket({ contents, deps, home, reading: reading.value });
 }
 
-/** The change set's patch read, then the packet repository committed over everything the review binds. */
+/** The packet repository committed over everything the review binds, the patch the manifest reading read included. */
 function commitPacket({
   contents,
   deps,
   home,
   reading,
-  repoDir,
 }: {
   contents: Omit<PacketContents, "change" | "manifest" | "rules" | "rulesOrigin">;
   deps: GithubPrDescriptionReviewDeps;
   home: string;
   reading: DescriptionManifestReading;
-  repoDir: string;
 }): Result<PreparedPacket, DescriptionReviewError> {
-  const { change, manifest, rules, rulesOrigin } = reading;
-  const patch = changePatch({ headSha: change.headSha, mergeBaseSha: change.mergeBaseSha, repoDir });
-  if (patch.isErr()) {
-    return err(patch.error);
-  }
+  const { change, manifest, patch, rules, rulesOrigin } = reading;
   return prepareDescriptionPacket({
     contents: {
       ...contents,
-      change: { deltaLines: treeDeltaLines({ entries: change.entries }), patch: patch.value },
+      change: { deltaLines: treeDeltaLines({ entries: change.entries }), patch: patch.text },
       manifest,
       rules,
       rulesOrigin,

@@ -10,7 +10,9 @@
  * same evidence held that check on a unit of the same kind with byte-identical text. Same evidence means the same
  * packet schema, the same packet README bytes, and a manifest equal in every field but the three description digests
  * (`titleSha256`, `bodySha256`, `commentsSha256`), compared through the manifest digest so a field added later is
- * bound without being named. A unit matches by kind and text, never by id: a body line's number moves when a line
+ * bound without being named. A schema-7 source is bound to the edit its reviewer read rather than to the change digest,
+ * so a rebase that moved only the base under that same edit still matches (`./descriptionPatchEvidence.ts`); a schema-6
+ * source, which stored no patch evidence, still needs the change digest byte for byte. A unit matches by kind and text, never by id: a body line's number moves when a line
  * above it is edited, and an id is a location rather than content.
  *
  * Which checks carry is the caller's to name, because whether a check reads the unit alone is a fact about the
@@ -32,6 +34,11 @@
 import { err, ok, type Result } from "#lib/result.js";
 
 import type { ReviewEvidenceLedger } from "../../codex/reviewEvidenceLedger.js";
+import {
+  compareDescriptionPatches,
+  type DescriptionPatchEvidence,
+  type DescriptionPatchReading,
+} from "./descriptionPatchEvidence.js";
 import { manifestSha256Of } from "./descriptionReview.js";
 import type {
   CarriedDescriptionUnit,
@@ -54,8 +61,8 @@ export interface FreshReviewedUnit {
   readonly why: string | null;
 }
 
-/** What a carry needs from an earlier receipt. */
-export interface UnitLedgerSource {
+/** What a carry needs from an earlier receipt, whichever schema wrote it. */
+interface UnitLedgerSourceFields {
   readonly receiptId: string;
   readonly recordedAtIso: string;
   readonly manifest: DescriptionReviewManifest;
@@ -64,11 +71,21 @@ export interface UnitLedgerSource {
   readonly reviewedUnitLedger: readonly ReviewedDescriptionUnit[];
 }
 
+/**
+ * An earlier receipt a carry may read: a schema-7 one, bound to the edit its reviewer read, so a rebase that moved
+ * only the base under that same edit still matches; or a schema-6 one, bound to its change digest byte for byte.
+ */
+export type UnitLedgerSource =
+  | (UnitLedgerSourceFields & { readonly kind: "patch-bound"; readonly reviewedChange: DescriptionPatchReading })
+  | (UnitLedgerSourceFields & { readonly kind: "digest-bound" });
+
 /** What the fresh review was bound to, which a source must match. */
 export interface UnitCarryContext {
   readonly manifest: DescriptionReviewManifest;
   readonly preparationSchemaVersion: number;
   readonly packetReadmeSha256: string;
+  /** The change set the fresh review read, with its patch evidence. */
+  readonly change: DescriptionPatchReading;
 }
 
 /** The effective ledger after a carry, and every override that made it. */
@@ -109,22 +126,46 @@ export function freshUnitsOf({
 }
 
 /**
- * Whether two manifests bind the same evidence: every field but the title, body and outgoing comments digests.
+ * Whether two manifests bind the same evidence: every field but the title, body and outgoing comments digests, and
+ * the change digest too when the caller has compared the change sets' edits itself.
  *
  * @param want the manifest the fresh review was bound to
  * @param reviewed a manifest an earlier review was bound to
- * @returns true when only the description's own text may differ
+ * @param changeComparedElsewhere true when the change sets were already found to make the same edit
+ * @returns true when only the description's own text, and the change digest when compared elsewhere, may differ
  */
 export function sameUnitCarryEvidence({
   want,
   reviewed,
+  changeComparedElsewhere,
 }: {
   want: DescriptionReviewManifest;
   reviewed: DescriptionReviewManifest;
+  changeComparedElsewhere: boolean;
 }): boolean {
-  const blank = { bodySha256: "", commentsSha256: "", titleSha256: "" };
+  const blank = {
+    bodySha256: "",
+    commentsSha256: "",
+    titleSha256: "",
+    ...(changeComparedElsewhere ? { changeDigest: "" } : {}),
+  };
   return (
     manifestSha256Of({ manifest: { ...want, ...blank } }) === manifestSha256Of({ manifest: { ...reviewed, ...blank } })
+  );
+}
+
+/**
+ * Whether a source read the same evidence as the fresh review: a schema-7 source the same edit
+ * (`./descriptionPatchEvidence.ts`) with every other manifest field equal, a schema-6 source the same manifest bar
+ * the description's own text.
+ */
+function sourceEvidenceHolds({ context, source }: { context: UnitCarryContext; source: UnitLedgerSource }): boolean {
+  if (source.kind === "digest-bound") {
+    return sameUnitCarryEvidence({ changeComparedElsewhere: false, reviewed: source.manifest, want: context.manifest });
+  }
+  return (
+    sameUnitCarryEvidence({ changeComparedElsewhere: true, reviewed: source.manifest, want: context.manifest }) &&
+    compareDescriptionPatches({ current: context.change, reviewed: source.reviewedChange }).kind === "same"
   );
 }
 
@@ -147,7 +188,7 @@ export function newestUnitCarrySource({
       (source) =>
         source.preparationSchemaVersion === context.preparationSchemaVersion &&
         source.packetReadmeSha256 === context.packetReadmeSha256 &&
-        sameUnitCarryEvidence({ reviewed: source.manifest, want: context.manifest }),
+        sourceEvidenceHolds({ context, source }),
     )
     .toSorted(
       (left, right) =>
@@ -302,49 +343,57 @@ export function decideUnitCarry({
 }
 
 /**
- * Every receipt a carry may read: schema 6 alone, named by its number, since no earlier schema stored a unit ledger.
+ * Every receipt a carry may read: schemas 6 and 7, named by number, since no earlier schema stored a unit ledger.
  *
  * @param receipts every receipt the store holds, read strictly
- * @returns one source per schema-6 receipt
+ * @returns one source per schema-6 or schema-7 receipt, a schema-7 one bound to the edit its reviewer read
  */
 export function unitLedgerSourcesOf({
   receipts,
 }: {
   receipts: readonly DescriptionReviewReceipt[];
 }): readonly UnitLedgerSource[] {
-  return receipts.flatMap((receipt): UnitLedgerSource[] =>
-    receipt.schemaVersion === 6
-      ? [
-          {
-            manifest: receipt.manifest,
-            packetReadmeSha256: receipt.packetReadmeSha256,
-            preparationSchemaVersion: receipt.preparationSchemaVersion,
-            receiptId: receipt.receiptId,
-            recordedAtIso: receipt.recordedAtIso,
-            reviewedUnitLedger: receipt.reviewedUnitLedger,
-          },
-        ]
-      : [],
-  );
+  return receipts.flatMap((receipt): UnitLedgerSource[] => {
+    if (receipt.schemaVersion !== 6 && receipt.schemaVersion !== 7) {
+      return [];
+    }
+    const fields = {
+      manifest: receipt.manifest,
+      packetReadmeSha256: receipt.packetReadmeSha256,
+      preparationSchemaVersion: receipt.preparationSchemaVersion,
+      receiptId: receipt.receiptId,
+      recordedAtIso: receipt.recordedAtIso,
+      reviewedUnitLedger: receipt.reviewedUnitLedger,
+    };
+    if (receipt.schemaVersion === 6) {
+      return [{ ...fields, kind: "digest-bound" }];
+    }
+    const reviewedChange = { entries: receipt.reviewedTreeDelta, patch: receipt.reviewedPatch };
+    return [{ ...fields, kind: "patch-bound", reviewedChange }];
+  });
 }
 
 /**
- * The schema-6 receipt a review of a schema-8 packet becomes: the self-contained receipt's fields, the effective
- * verdict and ledger after the carry, and the fresh verdict and every override beside them.
+ * The schema-7 receipt a review of a schema-8 packet becomes: the self-contained receipt's fields, the effective
+ * verdict and ledger after the carry, the fresh verdict and every override beside them, and the evidence of the patch
+ * its reviewer read.
  *
  * @param receipt the self-contained receipt the fresh review alone would have written
  * @param decision the carry's effective ledger, verdict and overrides
  * @param packetReadmeSha256 sha256 of the packet's README.md at its head commit
+ * @param reviewedPatch the identity and binary paths of the packet's patch
  * @returns the receipt to store under its manifest digest
  */
 export function unitLedgerReceiptOf({
   receipt,
   decision,
   packetReadmeSha256,
+  reviewedPatch,
 }: {
   receipt: SelfContainedReceipt;
   decision: UnitCarryDecision;
   packetReadmeSha256: string;
+  reviewedPatch: DescriptionPatchEvidence;
 }): UnitLedgerReceipt {
   return {
     ...receipt,
@@ -352,8 +401,9 @@ export function unitLedgerReceiptOf({
     freshVerdict: receipt.verdict,
     packetReadmeSha256,
     preparationSchemaVersion: 8,
+    reviewedPatch,
     reviewedUnitLedger: decision.units,
-    schemaVersion: 6,
+    schemaVersion: 7,
     verdict: decision.verdict,
   };
 }

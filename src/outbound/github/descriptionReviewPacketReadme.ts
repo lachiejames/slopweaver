@@ -254,7 +254,9 @@ export function pullRequestRepositorySection({ repository }: { repository: strin
 
 /**
  * The README section naming the tree `rules/` was read from, so a reviewer can tell a rule the change set edits is
- * judged as edited. The ref is JSON-quoted because a valid ref can carry a backtick; no local path is named.
+ * judged as edited. It names neither the head's ref nor its commit: the README's digest is part of a unit carry
+ * source's key, so a moving commit here voided every earlier receipt on a rebase of an identical patch, and a caller
+ * may pass a commit as the ref. The receipt manifest's `rulesSha256` binds the exact rule bytes instead.
  *
  * @returns the section's lines, ending on a blank one
  * @internal exported so a unit test can pin the wording
@@ -262,7 +264,13 @@ export function pullRequestRepositorySection({ repository }: { repository: strin
 export function rulesProvenanceSection({ rulesOrigin }: { rulesOrigin: DescriptionRulesOrigin }): readonly string[] {
   const source =
     rulesOrigin.kind === "head"
-      ? `the head under review, ref ${JSON.stringify(rulesOrigin.headRef)} at commit ${rulesOrigin.headSha}, so a rule the change set edits is judged as edited.`
+      ? "the head under review, so a rule the change set edits is judged as edited."
       : "the installed tree of the CLI that prepared this packet, because the repository under review does not carry them.";
-  return ["## Where `rules/` came from", "", `\`rules/\` was read from ${source}`, ""];
+  return [
+    "## Where `rules/` came from",
+    "",
+    `\`rules/\` was read from ${source}`,
+    "The receipt manifest binds the exact rule bytes as `rulesSha256`.",
+    "",
+  ];
 }

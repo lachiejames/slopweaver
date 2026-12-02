@@ -8,8 +8,8 @@
  * body bytes, every image with the line it proves, the written rules it was judged against, and the change set it
  * describes. The change set is bound by `changeDigest` (`./descriptionChangeDigest.ts`), never by a head commit, so
  * a rebase that leaves every changed file's content alone keeps the review, while a content change needs a new one
- * unless the description is byte-identical and the change is one `./descriptionReviewMateriality.ts` carries. The
- * manifest's own digest is the key a receipt is stored under, which is what makes "one pass per distinct
+ * unless the description is byte-identical and the change is one `./descriptionReviewMateriality.ts` carries, or the
+ * same edit over a moved base (`./descriptionPatchEvidence.ts`). The manifest's own digest is the key a receipt is stored under, which is what makes "one pass per distinct
  * description" a file that either exists or does not.
  *
  * ## Why it is its own lane
@@ -21,6 +21,7 @@
  */
 import type { SupervisorSession } from "../../supervisor/session.js";
 import type { TreeDeltaEntry } from "./descriptionChangeDigest.js";
+import type { DescriptionPatchEvidence } from "./descriptionPatchEvidence.js";
 
 /** One image a description shows, as the write verb will publish it. */
 export interface DescriptionImage {
@@ -282,14 +283,13 @@ export interface CarriedDescriptionUnit {
 }
 
 /**
- * A receipt written over a schema-8 packet: {@link SelfContainedReceipt}'s fields, plus the effective per-unit ledger,
- * so a later review of the same evidence can carry an unchanged unit's verdict check by check
- * (`./descriptionReviewUnitCarry.ts`). `verdict` is the effective one, after any carry; `freshVerdict` is what the
- * reviewer itself said, and `carriedUnits` names every check a carry turned from broken to ok, with the reason it
- * replaced.
+ * What a receipt over a schema-8 packet carries, whichever of its two schemas it was written under:
+ * {@link SelfContainedReceipt}'s fields, plus the effective per-unit ledger, so a later review of the same evidence can
+ * carry an unchanged unit's verdict check by check (`./descriptionReviewUnitCarry.ts`). `verdict` is the effective
+ * one, after any carry; `freshVerdict` is what the reviewer itself said, and `carriedUnits` names every check a carry
+ * turned from broken to ok, with the reason it replaced.
  */
-export interface UnitLedgerReceipt extends DeltaCarryingFields {
-  readonly schemaVersion: 6;
+interface UnitLedgerFields extends DeltaCarryingFields {
   /** The packet's existing comments, which hash to `manifest.existingCommentsSha256`; copied at record time. */
   readonly reviewedExistingComments: readonly ExistingPullRequestComment[];
   /** The packet schema the review answered, which a later carry must share. */
@@ -302,6 +302,25 @@ export interface UnitLedgerReceipt extends DeltaCarryingFields {
   readonly reviewedUnitLedger: readonly ReviewedDescriptionUnit[];
   /** Every fresh verdict a carry overrode; empty when nothing carried. */
   readonly carriedUnits: readonly CarriedDescriptionUnit[];
+}
+
+/**
+ * The receipt a review of a schema-8 packet is written as: the unit ledger, plus the evidence of the patch its
+ * reviewer read, so a later carry can tell a rebase that moved only the base under the same edit from a changed edit
+ * (`./descriptionPatchEvidence.ts`).
+ */
+export interface UnitLedgerReceipt extends UnitLedgerFields {
+  readonly schemaVersion: 7;
+  /** The identity and binary paths of the packet's `change/diff.patch`, read at record time. */
+  readonly reviewedPatch: DescriptionPatchEvidence;
+}
+
+/**
+ * A unit-ledger receipt bound to its change digest alone, carrying no patch evidence. Read only: its evidence must
+ * match the fresh review's change digest byte for byte.
+ */
+export interface DigestBoundUnitLedgerReceipt extends UnitLedgerFields {
+  readonly schemaVersion: 6;
 }
 
 /** A schema-4 receipt: schema 5 without the existing comments its reviewer read, so it never carries a history change. */
@@ -325,7 +344,12 @@ interface HistoryFreeReceipt extends DescriptionReviewReceiptFields {
 
 /** The record of one description review. Only a CLEAN one opens a write. */
 export type DescriptionReviewReceipt =
-  UnitLedgerReceipt | SelfContainedReceipt | CommentFreeReceipt | HistoryBoundReceipt | HistoryFreeReceipt;
+  | UnitLedgerReceipt
+  | DigestBoundUnitLedgerReceipt
+  | SelfContainedReceipt
+  | CommentFreeReceipt
+  | HistoryBoundReceipt
+  | HistoryFreeReceipt;
 
 /**
  * The written rules a description is judged against, as paths inside a tree: the reviewed head's for this source

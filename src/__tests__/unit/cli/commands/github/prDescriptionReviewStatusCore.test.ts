@@ -41,6 +41,7 @@ const READING: DescriptionManifestReading = {
   change: { changeDigest: MANIFEST.changeDigest, entries: [], headSha: HEAD, mergeBaseSha: MERGE_BASE },
   manifest: MANIFEST,
   manifestSha256: "m".repeat(64),
+  patch: { evidence: { binaryPaths: [], patchIdentitySha256: "p".repeat(64) }, text: "" },
   rules: [],
   rulesOrigin: { kind: "installed" },
 };

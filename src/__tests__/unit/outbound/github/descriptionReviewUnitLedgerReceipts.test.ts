@@ -27,6 +27,7 @@ import {
 import { receiptsDirectory, writeReceiptOnce } from "../../../../outbound/github/descriptionReviewStore.js";
 import type {
   DescriptionReviewManifest,
+  DigestBoundUnitLedgerReceipt,
   SelfContainedReceipt,
 } from "../../../../outbound/github/descriptionReviewTypes.js";
 import { decideUnitCarry, unitLedgerReceiptOf } from "../../../../outbound/github/descriptionReviewUnitCarry.js";
@@ -91,17 +92,39 @@ function selfContained({
 
 const MANIFEST = manifestOf({ body: "A body." });
 
-/** A schema-6 receipt over {@link MANIFEST}, one unit, every check ok and nothing carried. */
-const LEDGER_RECEIPT = unitLedgerReceiptOf({
-  decision: decideUnitCarry({
-    context: { manifest: MANIFEST, packetReadmeSha256: "a".repeat(64), preparationSchemaVersion: 8 },
-    freshUnits: [{ checks: ["ok", "ok", "ok", "ok", "ok", "ok"], id: "title:1", text: "fix: a title", why: null }],
-    sources: [],
-    unitLocalChecks: [2, 3, 5],
-  }),
-  packetReadmeSha256: "a".repeat(64),
-  receipt: selfContained({ manifest: MANIFEST, receiptId: "R_six" }),
-});
+const PATCH = { binaryPaths: [], patchIdentitySha256: "e".repeat(64) };
+
+/** A schema-7 receipt over `manifest`, one unit, every check ok and nothing carried. */
+function ledgerReceiptOver({ manifest, receiptId }: { manifest: DescriptionReviewManifest; receiptId: string }) {
+  return unitLedgerReceiptOf({
+    decision: decideUnitCarry({
+      context: {
+        change: { entries: [], patch: PATCH },
+        manifest,
+        packetReadmeSha256: "a".repeat(64),
+        preparationSchemaVersion: 8,
+      },
+      freshUnits: [{ checks: ["ok", "ok", "ok", "ok", "ok", "ok"], id: "title:1", text: "fix: a title", why: null }],
+      sources: [],
+      unitLocalChecks: [2, 3, 5],
+    }),
+    packetReadmeSha256: "a".repeat(64),
+    receipt: selfContained({ manifest, receiptId }),
+    reviewedPatch: PATCH,
+  });
+}
+
+/** A schema-7 receipt over {@link MANIFEST}. */
+const LEDGER_RECEIPT = ledgerReceiptOver({ manifest: MANIFEST, receiptId: "R_six" });
+
+/** The schema-6 receipt an earlier `review-record` wrote over another body: the same fields bar the patch. */
+function digestBoundLedgerReceipt(): DigestBoundUnitLedgerReceipt {
+  const { reviewedPatch: _patch, ...fields } = ledgerReceiptOver({
+    manifest: manifestOf({ body: "Legacy." }),
+    receiptId: "R_legacy",
+  });
+  return { ...fields, schemaVersion: 6 };
+}
 
 describe("readUnitLedgerReceipts", () => {
   let home: string;
@@ -128,7 +151,7 @@ describe("readUnitLedgerReceipts", () => {
     rmSync(empty, { force: true, recursive: true });
   });
 
-  it("skips a schema-1 receipt and a valid schema-5 one, and returns the schema-6 receipt", () => {
+  it("skips a schema-1 receipt and a valid schema-5 one, and returns the schema-6 and schema-7 receipts", () => {
     stray({ text: JSON.stringify({ schemaVersion: 1, verdict: "BROKEN" }) });
     unwrap(
       writeReceiptOnce({
@@ -136,9 +159,12 @@ describe("readUnitLedgerReceipts", () => {
         receipt: selfContained({ manifest: manifestOf({ body: "Older." }), receiptId: "R_five" }),
       }),
     );
-    expect(unwrap(readUnitLedgerReceipts({ home })).map((one) => [one.receiptId, one.schemaVersion])).toStrictEqual([
-      ["R_six", 6],
-    ]);
+    unwrap(writeReceiptOnce({ home, receipt: digestBoundLedgerReceipt() }));
+    expect(
+      unwrap(readUnitLedgerReceipts({ home }))
+        .map((one) => `${one.receiptId} ${String(one.schemaVersion)}`)
+        .toSorted((left, right) => left.localeCompare(right)),
+    ).toStrictEqual(["R_legacy 6", "R_six 7"]);
   });
 
   it("refuses the whole listing over any other file that does not read", () => {
@@ -148,9 +174,9 @@ describe("readUnitLedgerReceipts", () => {
       JSON.stringify({ verdict: "BROKEN" }),
       JSON.stringify({ schemaVersion: 1.5 }),
       JSON.stringify({ schemaVersion: "1" }),
-      JSON.stringify({ ...LEDGER_RECEIPT, schemaVersion: 7 }),
+      JSON.stringify({ ...LEDGER_RECEIPT, schemaVersion: 8 }),
       JSON.stringify({ ...LEDGER_RECEIPT, verdict: "BROKEN" }),
-      // A valid schema-6 receipt under a file name its manifest does not hash to.
+      // A valid schema-7 receipt under a file name its manifest does not hash to.
       JSON.stringify(LEDGER_RECEIPT),
     ].map((text) => {
       const path = stray({ text });
@@ -199,7 +225,7 @@ describe("readEveryReceipt", () => {
       "{",
       JSON.stringify({ schemaVersion: "1" }),
       JSON.stringify({ schemaVersion: 1.5 }),
-      JSON.stringify({ ...LEDGER_RECEIPT, schemaVersion: 7 }),
+      JSON.stringify({ ...LEDGER_RECEIPT, schemaVersion: 8 }),
       JSON.stringify({ ...LEDGER_RECEIPT, verdict: "BROKEN" }),
       JSON.stringify({ ...LEDGER_RECEIPT, manifest: { ...LEDGER_RECEIPT.manifest, schemaVersion: 1 } }),
     ].map((text) => {

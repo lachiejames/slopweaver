@@ -7,15 +7,19 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { patchIdentitySha256 } from "../../../../codex/patchIdentity.js";
 import { unwrap, unwrapErr } from "../../../../lib/result.js";
+import type { TreeDeltaEntry } from "../../../../outbound/github/descriptionChangeDigest.js";
 import { textSha256 } from "../../../../outbound/github/descriptionReview.js";
 import { existingCommentsMatching } from "../../../../outbound/github/descriptionReviewCommentShapes.js";
 import { existingCommentsDigestText } from "../../../../outbound/github/descriptionReviewCommentText.js";
 import {
   readReviewedComments,
+  readReviewedPatchEvidence,
   requirePacketLedger,
 } from "../../../../outbound/github/descriptionReviewRecordChecks.js";
 import {
+  PACKET_DIFF_PATH,
   PACKET_EXISTING_COMMENTS_PATH,
   PACKET_README_PATH,
   PACKET_UNITS_PATH,
@@ -159,6 +163,61 @@ describe("requirePacketLedger", () => {
     expect(
       unwrap(requirePacketLedger({ candidate: candidate({ evidence: "" }), preparation: legacy, repoRoot })),
     ).toStrictEqual({ kind: "none" });
+  });
+});
+
+describe("readReviewedPatchEvidence", () => {
+  const DIFF = [
+    "diff --git a/src/a.ts b/src/a.ts",
+    "index 1111111..2222222 100644",
+    "--- a/src/a.ts",
+    "+++ b/src/a.ts",
+    "@@ -1 +1 @@",
+    "-export const a = 1;",
+    "+export const a = 2;",
+    "",
+  ].join("\n");
+  const ENTRY: TreeDeltaEntry = {
+    newBlob: "2".repeat(40),
+    newMode: "100644",
+    oldBlob: "1".repeat(40),
+    oldMode: "100644",
+    path: "src/a.ts",
+    status: "M",
+  };
+
+  /** The packet above with `diff` committed as the patch its reviewer read. */
+  function packetWithDiff({ diff }: { diff: string }): {
+    preparation: DescriptionReviewPreparation;
+    repoRoot: string;
+  } {
+    const { preparation, repoRoot } = packet();
+    mkdirSync(dirname(join(repoRoot, PACKET_DIFF_PATH)), { recursive: true });
+    writeFileSync(join(repoRoot, PACKET_DIFF_PATH), diff);
+    gitInTemp({ args: ["add", "-A"], cwd: repoRoot });
+    gitInTemp({
+      args: ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "diff"],
+      cwd: repoRoot,
+    });
+    const headSha = gitInTemp({ args: ["rev-parse", "HEAD"], cwd: repoRoot }).trim();
+    return { preparation: { ...preparation, headSha }, repoRoot };
+  }
+
+  it("reads the patch the packet committed and binds its identity over the reviewed delta", () => {
+    const { preparation, repoRoot } = packetWithDiff({ diff: DIFF });
+    expect(unwrap(readReviewedPatchEvidence({ preparation, repoRoot, reviewedTreeDelta: [ENTRY] }))).toStrictEqual({
+      binaryPaths: [],
+      patchIdentitySha256: patchIdentitySha256({ diffText: DIFF }),
+    });
+  });
+
+  it("refuses a patch that names no file over a delta that touches one, naming the packet file", () => {
+    const { preparation, repoRoot } = packetWithDiff({ diff: "" });
+    const failure = unwrapErr(readReviewedPatchEvidence({ preparation, repoRoot, reviewedTreeDelta: [ENTRY] }));
+    expect([failure.code, failure.message.includes(`${PACKET_DIFF_PATH}: the patch names no file`)]).toStrictEqual([
+      "PREPARATION_FAILED",
+      true,
+    ]);
   });
 });
 

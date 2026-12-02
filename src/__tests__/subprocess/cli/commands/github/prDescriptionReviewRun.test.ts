@@ -191,7 +191,7 @@ describe("github pr review-prepare and review-record", () => {
     const carried = unwrap(requireCleanDescriptionReview({ description: described(), home }));
     expect([carried.kind, carried.receipt.schemaVersion, carried.receipt.reviewId]).toStrictEqual([
       "carried",
-      6,
+      7,
       "pass-1",
     ]);
   });

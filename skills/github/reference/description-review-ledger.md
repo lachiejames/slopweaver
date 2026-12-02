@@ -85,9 +85,12 @@ A fresh reviewer re-judges every unit, and its recall wobbles over identical byt
 review passed the one reworded sentence and failed two units unchanged since the third review, which had passed
 both. So `review-record` on a schema-8 packet carries a check forward (`src/outbound/github/descriptionReviewUnitCarry.ts`):
 
-- **The source** is the ONE newest earlier schema-6 receipt over the same evidence. Same evidence means the same
-  packet schema, the same `README.md` bytes, and a manifest equal in every field but the title, body and outgoing
-  comments digests. No older source is searched.
+- **The source** is the ONE newest earlier schema-6 or schema-7 receipt over the same evidence. Same evidence means
+  the same packet schema, the same `README.md` bytes, and a manifest equal in every field but the title, body and
+  outgoing comments digests. A schema-7 receipt binds the patch its reviewer read (`reviewedPatch`), so its change
+  digest is compared through that patch instead: the same edit over a base a rebase moved is the same evidence
+  (`src/outbound/github/descriptionPatchEvidence.ts`). A schema-6 one still needs the same change digest. No older
+  source is searched.
 - **A unit matches** by kind and byte-identical text, never by id, since a body line's number moves when a line above
   it changes.
 - **Checks 2, 3 and 5** (`SIX_CHECK_UNIT_LOCAL_CHECKS`) carry whenever the unit is unchanged. They are judged on the
@@ -106,7 +109,7 @@ The carry reads the store through `readUnitLedgerReceipts` (`src/outbound/github
 - **Skipped**: a file that parses as a JSON object whose top-level `schemaVersion` is an integer below 6. It holds
   no unit ledger, so it can be neither a source nor a later failure.
 - **Still blocking**: any other file that does not read. That is one that does not parse, is not an object, carries
-  no integer `schemaVersion`, claims a schema above 6, or claims 6 and fails its shape or hash. Then nothing
+  no integer `schemaVersion`, claims a schema above 7, or claims 6 or 7 and fails its shape or hash. Then nothing
   carries: the fresh verdict stands, and `review-record` says why.
 
 ## Schemas
@@ -123,9 +126,11 @@ session holding it, and each stays reviewable against the property it was prepar
 - schema 4 binds the legacy property with free-form evidence and owes no ledger.
 
 A fallback request frozen before the per-check shape carries no `evidenceLedgerShape` and is held to
-`unit-verdict-v1`. A review of a schema-8 packet writes receipt schema 6, which stores its ledger. A review of any
-older packet writes receipt schema 5, with no ledger, so every receipt on disk reads exactly as before. Receipts 5
-and 6 both carry the [comment history](description-review-history.md) case.
+`unit-verdict-v1`. A review of a schema-8 packet writes receipt schema 7, which stores its ledger and the evidence of
+the patch its reviewer read: the patch identity (`patchIdentitySha256`, its file headers and +/- lines with hunk
+positions and context dropped) and the paths it changes as binaries. A schema-6 receipt, the same shape without that
+evidence, still reads and carries exactly as before. A review of any older packet writes receipt schema 5, with no
+ledger. Receipts 5, 6 and 7 all carry the [comment history](description-review-history.md) case.
 
 ## Residue, stated
 
