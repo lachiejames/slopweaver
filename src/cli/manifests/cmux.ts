@@ -62,6 +62,19 @@ export const cmuxManifest: Readonly<Record<string, VerbManifestEntry>> = {
         "[--since <value>] [--workspace <value>] [--follow] [--json]",
     },
   }),
+  follow: lazy({
+    load: () => import("../commands/cmux/conversation.js").then((m) => m.cmuxFollowCommand),
+    meta: {
+      ...readMeta,
+      // A run asks the app's socket and holds it open, so it acts rather than printing usage.
+      dryParseSafe: false,
+      example: "slopweaver cmux follow app:0b5e --harness app --after 12",
+      summary:
+        "Stream an app Messenger card's conversation as JSON lines — each turn, its streamed answer and any loss the " +
+        "app's bounded window declared — until the card closes; --history prints what is held once",
+      usage: "usage: slopweaver cmux follow <handle> [--after <value>] --harness <value> [--history]",
+    },
+  }),
   list: lazy({
     load: () => import("../commands/cmux/list.js").then((m) => m.cmuxListCommand),
     meta: {
@@ -168,10 +181,10 @@ export const cmuxManifest: Readonly<Record<string, VerbManifestEntry>> = {
       diagnostic: false,
       example: 'slopweaver cmux send --workspace workspace:15 "slopweaver handover resume a-doc"',
       summary:
-        "Type one line into a session's surface and submit it — reporting whether it was accepted or queued behind a running turn; a relay whose paste would pass 800 characters goes as a file read back byte for byte, and the line typed names it",
+        "Type one line into a session's surface and submit it — reporting whether it was accepted or queued behind a running turn; a relay whose paste would pass 800 characters goes as a file read back byte for byte, and the line typed names it. --message-id opens the owner's turn in an app Messenger card instead, refused from inside any session",
       usage:
         "usage: slopweaver cmux send <text> [--delivery <value>] [--harness <value>] [--home <value>] " +
-        "[--surface <value>] [--workspace <value>] [--interrupt]",
+        "[--message-id <value>] [--surface <value>] [--workspace <value>] [--interrupt]",
     },
   }),
   spawn: lazy({
@@ -199,9 +212,10 @@ export const cmuxManifest: Readonly<Record<string, VerbManifestEntry>> = {
       diagnostic: false,
       example: 'slopweaver cmux stop workspace:15 --why "your poll-gate hook has held a tool call 41m"',
       summary:
-        "Stop what a peer seat is doing and say why, without waiting for it — the lever behind `slopweaver perf`'s REACT line",
+        "Stop what a peer seat is doing and say why, without waiting for it — the lever behind `slopweaver perf`'s REACT line; --turn-id stops one app Messenger turn and leaves the card open",
       usage:
-        "usage: slopweaver cmux stop <workspace> [--harness <value>] [--surface <value>] [--why <value>] [--workspace <value>]",
+        "usage: slopweaver cmux stop <workspace> [--harness <value>] [--surface <value>] [--turn-id <value>] " +
+        "[--why <value>] [--workspace <value>]",
     },
   }),
   strands: lazy({

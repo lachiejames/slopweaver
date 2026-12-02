@@ -119,6 +119,15 @@ describe("claudeSdkOptions", () => {
     expect(options.plugins).toEqual([{ path: "/work/acme", type: "local" }]);
   });
 
+  it("asks the SDK for partial messages only when the launch streams its prose", () => {
+    const streamed = claudeSdkOptions({ config: { ...CONFIG, streamProse: true }, spawnClaudeCodeProcess: spawner });
+    const plain = claudeSdkOptions({ config: CONFIG, spawnClaudeCodeProcess: spawner });
+    expect([streamed.includePartialMessages, Object.keys(plain)]).toEqual([
+      true,
+      expect.not.arrayContaining(["includePartialMessages"]),
+    ]);
+  });
+
   it("names a new transcript by its minted id, and a resumed one only through `resume`", () => {
     const fresh = claudeSdkOptions({ config: CONFIG, spawnClaudeCodeProcess: spawner });
     const resumed = claudeSdkOptions({

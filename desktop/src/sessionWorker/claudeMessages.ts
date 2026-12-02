@@ -112,7 +112,32 @@ export function reportsOf({ message, sessionId }: { message: SDKMessage; session
     const stopReason = message.subtype === "success" && !message.is_error ? "end_turn" : message.subtype;
     return [{ kind: "turn-ended", sessionId, stopReason }];
   }
+  if (message.type === "stream_event") {
+    return deltaReportsOf({ message, sessionId });
+  }
   return [];
+}
+
+/**
+ * What a partial message reports: a top-level text delta is the agent's prose as it streams; a subagent's, a
+ * thinking delta and a tool call's streamed input never are.
+ */
+function deltaReportsOf({
+  message,
+  sessionId,
+}: {
+  message: Extract<SDKMessage, { type: "stream_event" }>;
+  sessionId: string;
+}): readonly FromWorker[] {
+  const { event } = message;
+  if (
+    message.parent_tool_use_id !== null ||
+    event.type !== "content_block_delta" ||
+    event.delta.type !== "text_delta"
+  ) {
+    return [];
+  }
+  return [{ kind: "agent-text-delta", sessionId, text: event.delta.text }];
 }
 
 /**

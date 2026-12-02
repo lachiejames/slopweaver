@@ -21,6 +21,8 @@
  * of an interrupt plus a standing instruction would be a state nothing can read back — a seat reporting
  * itself paused while running is the failure class `AGENTS.md` rule 6 exists to prevent. Stopping the turn
  * and saying why is the honest version of the same act.
+ *
+ * `--turn-id` stops one Messenger turn in a desktop app card instead, leaving the card open (`./conversation.ts`).
  */
 import { supervisorSendRefusal } from "../../../cmux/supervisorWorkspace.js";
 import { describeSendDisposition } from "../../../cmux/turnBusy.js";
@@ -31,6 +33,7 @@ import type { HarnessTarget, SessionHarness } from "../../../sessionHarness/sess
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
+import { stopConversationTurn } from "./conversation.js";
 import { cmuxUsage, parseCmuxVerb, stringFlag } from "./core.js";
 
 /** The seat a caller named, `--workspace` first, then the positional. */
@@ -60,6 +63,29 @@ async function interruptOnly({ harness, target }: { harness: SessionHarness; tar
   return EXIT_OK;
 }
 
+/** A stop with a reason: interrupt the running turn and send `why` as the seat's next line. */
+async function interruptWithWhy({
+  harness,
+  target,
+  why,
+}: {
+  harness: SessionHarness;
+  target: HarnessTarget;
+  why: string;
+}): Promise<number> {
+  // Delivery `now` IS the interrupt-then-say-why sequence, delay and submit included. The reason is a message, so
+  // it travels only along the supervisor-to-session arrows (`sessionHarness/messageArrows.ts`).
+  const guarded = guardedSessionHarness({ harness, home: resolveHome({ named: undefined }) });
+  const sent = await guarded.message({ delivery: "now", target, text: why });
+  if (sent.isErr()) {
+    logger.error({ msg: `cmux stop: ${sent.error.message}` });
+    return EXIT_ERROR;
+  }
+  const { disposition, interrupted } = sent.value;
+  logger.out({ line: describeSendDisposition({ disposition, interrupted, workspaceRef: target.session.handle }) });
+  return EXIT_OK;
+}
+
 /**
  * Run `cmux stop`.
  *
@@ -76,6 +102,10 @@ export async function runCmuxStop(argv: readonly string[]): Promise<number> {
     logger.error({ msg: "cmux stop: name the seat — a workspace ref or id, positionally or as --workspace" });
     logger.error({ msg: cmuxUsage({ verb: "stop" }) });
     return EXIT_USAGE;
+  }
+  const turnId = stringFlag({ name: "turn-id", parsed });
+  if (turnId !== undefined) {
+    return stopConversationTurn({ handle: ref, parsed, turnId });
   }
   const harnessName = parseAddressedHarnessFlag({ value: stringFlag({ name: "harness", parsed }) });
   if (harnessName.isErr()) {
@@ -109,17 +139,7 @@ export async function runCmuxStop(argv: readonly string[]): Promise<number> {
       if (why === undefined) {
         return interruptOnly({ harness, target });
       }
-      // Delivery `now` IS the interrupt-then-say-why sequence, delay and submit included. The reason is a message, so
-      // it travels only along the supervisor-to-session arrows (`sessionHarness/messageArrows.ts`).
-      const guarded = guardedSessionHarness({ harness, home: resolveHome({ named: undefined }) });
-      const sent = await guarded.message({ delivery: "now", target, text: why });
-      if (sent.isErr()) {
-        logger.error({ msg: `cmux stop: ${sent.error.message}` });
-        return EXIT_ERROR;
-      }
-      const { disposition, interrupted } = sent.value;
-      logger.out({ line: describeSendDisposition({ disposition, interrupted, workspaceRef: session.handle }) });
-      return EXIT_OK;
+      return interruptWithWhy({ harness, target, why });
     },
   });
 }

@@ -1,8 +1,9 @@
 /*
  * The app session harness's wire is written once and copied: the desktop's canonical
  * `desktop/src/sessionControlProtocol.ts` and the CLI's `src/sessionHarness/appProtocol.ts` must stay byte for byte
- * the same file, because neither tree can import the other — and so must its five siblings, `wireBasics.ts`,
- * `usageWire.ts`, `pictureWire.ts`, `credentialRouteWire.ts` and `launchSpecWire.ts`, which share one name in both trees so the specifier
+ * the same file, because neither tree can import the other — and so must its six siblings, `wireBasics.ts`,
+ * `usageWire.ts`, `pictureWire.ts`, `credentialRouteWire.ts`, `launchSpecWire.ts` and `conversationWire.ts`, which
+ * share one name in both trees so the specifier
  * importing them is the same bytes. This lane reaches both roots, so it holds every pair to one.
  */
 import { readFileSync } from "node:fs";
@@ -10,6 +11,14 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import {
+  boundedConversationNote,
+  CONVERSATION_CLIENT_TURN_ID_MAX_CHARS,
+  CONVERSATION_DELTA_MAX_CHARS,
+  CONVERSATION_NOTE_MAX_CHARS,
+  CONVERSATION_TEXT_MAX_CHARS,
+  CONVERSATION_WAIT_MAX_MS,
+} from "../../src/conversationWire";
 import {
   APP_HARNESS_PROTOCOL_VERSION,
   APP_SESSION_ID_ENV,
@@ -39,6 +48,7 @@ const MIRRORED: readonly { readonly canonical: string; readonly mirror: string }
   { canonical: "pictureWire.ts", mirror: "pictureWire.ts" },
   { canonical: "credentialRouteWire.ts", mirror: "credentialRouteWire.ts" },
   { canonical: "launchSpecWire.ts", mirror: "launchSpecWire.ts" },
+  { canonical: "conversationWire.ts", mirror: "conversationWire.ts" },
 ];
 
 describe("the app harness protocol", () => {
@@ -51,6 +61,7 @@ describe("the app harness protocol", () => {
       "pictureWire.ts",
       "credentialRouteWire.ts",
       "launchSpecWire.ts",
+      "conversationWire.ts",
     ]);
   });
 
@@ -125,6 +136,116 @@ describe("the app harness protocol", () => {
     expect(isAppHarnessRequestEnvelope(prepare({}))).toBe(true);
     expect(isAppHarnessRequestEnvelope(prepare({ credential: { kind: "store" } }))).toBe(false);
     expect(isAppHarnessRequestEnvelope(prepare({ codexHome: "/h/codex-one" }))).toBe(false);
+    expect(
+      [{ purpose: "messenger" }, { purpose: "chair" }].map((over) => isAppHarnessRequestEnvelope(prepare(over))),
+    ).toEqual([true, false]);
+  });
+
+  it("accepts a conversation turn with a caller key and text inside their bounds, and refuses one past either", () => {
+    const turn = { clientTurnId: "turn-1", kind: "conversation.turn.start", sessionId: "0b5e", text: "hello" };
+    const envelope = (request: Record<string, unknown>) => ({
+      protocolVersion: APP_HARNESS_PROTOCOL_VERSION,
+      request,
+      requestId: "r7",
+    });
+    expect(
+      [
+        turn,
+        { ...turn, text: "x".repeat(CONVERSATION_TEXT_MAX_CHARS) },
+        { ...turn, text: "x".repeat(CONVERSATION_TEXT_MAX_CHARS + 1) },
+        { ...turn, text: "   " },
+        { ...turn, clientTurnId: "" },
+        { ...turn, clientTurnId: "k".repeat(CONVERSATION_CLIENT_TURN_ID_MAX_CHARS + 1) },
+      ].map((request) => isAppHarnessRequestEnvelope(envelope(request))),
+    ).toEqual([true, true, false, false, false, false]);
+  });
+
+  it("accepts an events read waiting up to the ceiling from a whole cursor, and refuses a longer wait or a cursor below 0", () => {
+    const read = { after: 0, kind: "conversation.events.read", sessionId: "0b5e", waitMs: 0 };
+    const envelope = (request: Record<string, unknown>) => ({
+      protocolVersion: APP_HARNESS_PROTOCOL_VERSION,
+      request,
+      requestId: "r8",
+    });
+    expect(
+      [
+        read,
+        { ...read, after: 12, waitMs: CONVERSATION_WAIT_MAX_MS },
+        { ...read, waitMs: CONVERSATION_WAIT_MAX_MS + 1 },
+        { ...read, after: -1 },
+        { ...read, after: 1.5 },
+        { kind: "conversation.history.read", sessionId: "0b5e" },
+        { kind: "conversation.turn.stop", sessionId: "0b5e", turnId: "t-1" },
+        { kind: "conversation.turn.stop", sessionId: "0b5e", turnId: "" },
+      ].map((request) => isAppHarnessRequestEnvelope(envelope(request))),
+    ).toEqual([true, true, false, false, false, true, true, false]);
+  });
+
+  it("accepts a read whose events rise to its cursor, and refuses one out of order, past its cursor or malformed", () => {
+    const started = {
+      atIso: "2026-12-02T01:00:00.000Z",
+      clientTurnId: "turn-1",
+      kind: "turn-started",
+      seq: 4,
+      text: "hello",
+      turnId: "t-1",
+    };
+    const delta = { atIso: "2026-12-02T01:00:01.000Z", kind: "agent-text-delta", seq: 5, text: "hi", turnId: "t-1" };
+    const answered = (response: Record<string, unknown>) => ({
+      outcome: "answered",
+      protocolVersion: APP_HARNESS_PROTOCOL_VERSION,
+      requestId: "r9",
+      response: { kind: "conversation.events", ...response },
+    });
+    expect(
+      [
+        { cut: null, events: [started, delta], nextAfter: 5 },
+        { cut: { beforeSeq: 4, droppedEvents: 3 }, events: [started], nextAfter: 4 },
+        { cut: null, events: [], nextAfter: 0 },
+        { cut: null, events: [delta, started], nextAfter: 5 },
+        { cut: null, events: [started, delta], nextAfter: 4 },
+        { cut: null, events: [{ ...delta, text: "x".repeat(CONVERSATION_DELTA_MAX_CHARS + 1) }], nextAfter: 5 },
+        { cut: { beforeSeq: 4, droppedEvents: 0 }, events: [started], nextAfter: 4 },
+        { cut: null, events: [{ ...delta, kind: "tool-activity" }], nextAfter: 5 },
+      ].map((response) => isAppHarnessResponseEnvelope(answered(response))),
+    ).toEqual([true, true, true, false, false, false, false, false]);
+  });
+
+  it("accepts a turn accepted or stopped with a known disposition and the new refusal codes", () => {
+    const answered = (response: Record<string, unknown>) => ({
+      outcome: "answered",
+      protocolVersion: APP_HARNESS_PROTOCOL_VERSION,
+      requestId: "r10",
+      response,
+    });
+    expect(
+      [
+        { clientTurnId: "turn-1", disposition: "queued", kind: "conversation.turn-accepted", turnId: "t-1" },
+        { clientTurnId: "turn-1", disposition: "later", kind: "conversation.turn-accepted", turnId: "t-1" },
+        { disposition: "already-ended", kind: "conversation.turn-stopped", turnId: "t-1" },
+        { disposition: "queued", kind: "conversation.turn-stopped", turnId: "t-1" },
+      ].map((response) => isAppHarnessResponseEnvelope(answered(response))),
+    ).toEqual([true, false, true, false]);
+    expect(
+      ["CONVERSATION_UNSUPPORTED", "CLIENT_TURN_CONFLICT", "TURN_NOT_CURRENT", "CONVERSATION_FULL"].map((code) =>
+        isAppHarnessResponseEnvelope({
+          code,
+          message: "refused",
+          outcome: "refused",
+          protocolVersion: APP_HARNESS_PROTOCOL_VERSION,
+          requestId: "r10",
+        }),
+      ),
+    ).toEqual([true, true, true, true]);
+  });
+
+  it("cuts a long note to the bound ending in an ellipsis, never splitting a surrogate pair", () => {
+    expect(boundedConversationNote({ text: "short" })).toBe("short");
+    const cut = boundedConversationNote({ text: "a".repeat(CONVERSATION_NOTE_MAX_CHARS + 5) });
+    expect(cut.length).toBe(CONVERSATION_NOTE_MAX_CHARS);
+    expect(cut.endsWith("…")).toBe(true);
+    const pair = boundedConversationNote({ text: `${"a".repeat(CONVERSATION_NOTE_MAX_CHARS - 2)}😀😀` });
+    expect(pair).toBe(`${"a".repeat(CONVERSATION_NOTE_MAX_CHARS - 2)}…`);
   });
 
   it("accepts an answered close and a refusal with a known code, and refuses an unknown code", () => {

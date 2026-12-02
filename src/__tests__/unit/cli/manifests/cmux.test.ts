@@ -19,6 +19,7 @@ describe("cmuxManifest", () => {
       "close",
       "dialog",
       "events",
+      "follow",
       "list",
       "picture",
       "pin",
@@ -63,6 +64,14 @@ describe("cmuxManifest", () => {
         doorRouted: false,
         dryParseSafe: false,
         effect: "local-state",
+        parseRejectIsIoFree: true,
+      },
+      follow: {
+        createsWorkItem: false,
+        diagnostic: true,
+        doorRouted: false,
+        dryParseSafe: false,
+        effect: "external-read",
         parseRejectIsIoFree: true,
       },
       list: {

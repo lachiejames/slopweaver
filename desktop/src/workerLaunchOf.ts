@@ -62,6 +62,8 @@ export function workerLaunchOf({
         ...stateHome,
         ...(spec.effort === undefined ? {} : { effort: spec.effort }),
         ...(spec.pluginDir === undefined ? {} : { pluginDir: spec.pluginDir }),
+        // Only a Messenger card's conversation keeps streamed prose, so only its worker asks the SDK for it.
+        ...(spec.purpose === "messenger" ? { streamProse: true as const } : {}),
       },
       kind: "launch",
       workerEntry: paths.claude.workerEntry,

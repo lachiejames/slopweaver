@@ -1,0 +1,78 @@
+# The Messenger conversation
+
+Part of [the session harness](../session-harness.md).
+
+A typed Messenger on Claude talks to a Claude card the desktop app hosts, where the owner can watch and stop it as it
+runs (rule 2). No headless model stands behind it. The card is an ordinary app session launched with
+`purpose: "messenger"` (`launchSpecWire.ts`). That one field gives it a conversation: the owner's turns, and the
+card's answer streamed as it is written. A card launched without it has none, and every conversation request to it
+is refused `CONVERSATION_UNSUPPORTED`.
+
+## The verbs
+
+| Verb                                                                     | What it does                                                                                                                           |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `cmux send <text> --workspace app:<id> --harness app --message-id <key>` | Opens the owner's turn and prints `{clientTurnId, turnId, disposition}`. A retry under the same key returns the turn already accepted. |
+| `cmux follow app:<id> --harness app [--after <seq>]`                     | Prints every event past the cursor as one JSON object per line, holding each read open, until the card closes.                         |
+| `cmux follow app:<id> --harness app --history`                           | Prints everything the card still holds, once.                                                                                          |
+| `cmux stop app:<id> --harness app --turn-id <id>`                        | Stops that turn and leaves the card open. It answers `requested` or `already-ended`.                                                   |
+
+`cmux close` still ends the whole card. The Messenger page's adapter reads this JSON, not a person.
+
+**Only the owner's own terminal may open or stop a turn.** A turn is the owner's words, so a call from inside any
+session is refused before the socket is opened. That includes the supervisor's own session and a session whose claim
+did not verify (`appConversation.ts`'s `conversationCallerRefusal`). A follow only reads, so it asks nothing of its
+caller. The check is the same correlation the message arrows use, never an authentication: a process outside cmux and
+the app reads as the owner's terminal.
+
+## The protocol
+
+Four requests, added without a version bump. An app built before them answers `BAD_REQUEST`, and the verbs report
+that as an app to update rather than starting anything.
+
+- `conversation.turn.start {sessionId, clientTurnId, text}` returns `conversation.turn-accepted`. The disposition is
+  `started` when the card was idle, `queued` behind a running turn, or `already-accepted` for a repeat.
+  - The same key with other text is refused `CLIENT_TURN_CONFLICT`.
+  - Past 1,024 keys the card refuses `CONVERSATION_FULL`. It keeps a digest of each turn's text, never the text, to
+    tell a repeat from a conflict.
+- `conversation.events.read {sessionId, after, waitMs}` returns `conversation.events`. It answers at once when
+  there are events past `after`. Otherwise it holds the read until the conversation moves or `waitMs` passes, at most
+  25 seconds. Each answer carries at most 128 events.
+- `conversation.history.read {sessionId}` is a read from the start.
+- `conversation.turn.stop {sessionId, turnId}` interrupts the running turn. A turn still queued, or one the card
+  never accepted, is refused `TURN_NOT_CURRENT`.
+
+**The events** (`conversationWire.ts`). Each carries a rising `seq` and the instant the app received it.
+
+| Event              | Carries                                                                                     |
+| ------------------ | ------------------------------------------------------------------------------------------- |
+| `turn-started`     | the owner's text                                                                            |
+| `agent-text-delta` | a piece of the answer, at most 2,000 characters                                             |
+| `turn-ended`       | the stop reason: `end_turn`, `interrupted`, or `superseded` for a turn a newer one overtook |
+| `failure`          | the session failed, naming the turn when one was running                                    |
+| `closed`           | always last: the card was stopped or closed, or its session went                            |
+
+## What the conversation keeps, and what it never does
+
+- **Only the owner's turns and the card's own prose.**
+  - The launch's bootstrap message is not a turn, so neither it nor its answer is kept.
+  - Neither is a verb's message typed into the card.
+  - A tool's name, input or output never enters.
+  - A subagent's words never enter either: the worker forwards only text whose `parent_tool_use_id` is null.
+- **Streamed once.** Only a messenger card's worker asks the SDK for partial messages
+  (`includePartialMessages`). When a text block's deltas streamed, the finished block is not appended again. When
+  none streamed, the finished block is kept whole. Blocks are joined with a blank line.
+- **Bounded.** The newest 256 events, within 512 KiB, are kept; whole events are dropped oldest first. A read from a
+  cursor the window has passed carries `cut {beforeSeq, droppedEvents}`, and `follow` prints it as its own line
+  before the events. A reader shows the loss and never treats the window as the whole conversation.
+- **In memory, in this run of the app.** A restarted app starts every conversation again, as it does its usage and
+  picture.
+
+## Limits, stated
+
+- **Nothing uses this in production yet.** No verb launches a card with `purpose: "messenger"`, and nothing in the
+  product calls the conversation requests. `talk messenger`, which opens or reuses the card for the Messenger page,
+  and the page's adapter over these verbs are the next pull request. Until then, every card answers
+  `CONVERSATION_UNSUPPORTED`.
+- **A cursor past the newest event restarts from the oldest one held**, so a reader that outlived an app restart
+  re-reads rather than waiting on a `seq` that will never come.

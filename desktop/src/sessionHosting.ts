@@ -8,6 +8,7 @@ import { err, type Result } from "neverthrow";
 import { type GroupEnded, recordClose, type StopCause, stopCause, type WorkerSettled } from "./launchRecording";
 import { sessionCardFrameUrl, sessionCardUrl } from "./sessionCard";
 import type { AppHarnessRefusalCode, AppSessionSnapshot } from "./sessionControlProtocol";
+import { type ConversationWaiters, makeConversationWaiters } from "./sessionConversationWait";
 import { endGroupsBeforeExit, endProcessGroup, GROUP_GRACE_MS, REAL_GROUP_SIGNALS } from "./sessionProcessGroup";
 import type { SessionRecoveryEvent } from "./sessionRecoveryRecord";
 import { appendRecoveryRow } from "./sessionRecoveryStore";
@@ -152,6 +153,8 @@ function redraw({ sessionId }: { sessionId: string }): void {
  * @returns the registry's step, a refused message's reason included
  */
 export function applySessionEvent({ event }: { event: RegistryEvent }): RegistryStep {
+  const sessionId = "sessionId" in event ? event.sessionId : event.report.sessionId;
+  const before = registry.get(sessionId)?.conversation;
   const step = reduceRegistry({ event, registry });
   registry = step.registry;
   for (const send of step.sends) {
@@ -160,9 +163,23 @@ export function applySessionEvent({ event }: { event: RegistryEvent }): Registry
       worker.send(send.instruction);
     }
   }
-  redraw({ sessionId: "sessionId" in event ? event.sessionId : event.report.sessionId });
+  if (registry.get(sessionId)?.conversation !== before) {
+    conversationWaiters.wake({ sessionId });
+  }
+  // Streamed prose changes no snapshot, so the card has nothing to redraw for it.
+  if (event.kind !== "worker" || event.report.kind !== "agent-text-delta") {
+    redraw({ sessionId });
+  }
   return step;
 }
+
+/** Every Messenger read waiting for its conversation to move, woken by {@link applySessionEvent}. */
+export const conversationWaiters: ConversationWaiters = makeConversationWaiters({
+  clearTimer: (timer) => {
+    clearTimeout(timer);
+  },
+  setTimer: ({ ms, fire }) => setTimeout(fire, ms),
+});
 
 /**
  * One session's snapshot, refused when the registry holds none.
@@ -261,7 +278,7 @@ export async function stopSession({
 }
 
 async function endSession({ sessionId, cause }: { sessionId: string; cause: StopCause }): Promise<SessionEnded> {
-  applySessionEvent({ event: { kind: "stopping", sessionId } });
+  applySessionEvent({ event: { atIso: new Date().toISOString(), kind: "stopping", sessionId } });
   // Read before the first await: the worker's own exit handler forgets the group once its sweep proves it gone, and a
   // stop that began holding one must still be judged as having held it.
   const heldPgid = groupOf.get(sessionId);

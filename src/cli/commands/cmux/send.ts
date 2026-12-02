@@ -30,6 +30,9 @@
  *   written to `$SLOPWEAVER_HOME/cmux-relays/`, read back byte for byte, and the session is sent one short
  *   line naming the file. A paste of 1,418 characters reached a seat with 922 of them gone
  *   from the middle and this verb answering `submitted`; `cmux/relayFile.ts` carries the measurement.
+ *
+ * `--message-id` is another path, not another delivery: it opens the owner's turn in a Messenger card the desktop app
+ * hosts, over the app's conversation requests rather than a typed-in line (`./conversation.ts`).
  */
 import { readFileSync } from "node:fs";
 
@@ -54,6 +57,7 @@ import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
+import { sendConversationTurn } from "./conversation.js";
 import { cmuxUsage, parseCmuxArgs, stringFlag, VERB_ARG_OFFSET } from "./core.js";
 
 /** What is actually pasted: the text itself, or the pointer line to the file that holds it. */
@@ -194,6 +198,10 @@ export async function runCmuxSend(argv: readonly string[]): Promise<number> {
     logger.error({ msg: "cmux send: --workspace and the text to send are both required" });
     logger.error({ msg: cmuxUsage({ verb: "send" }) });
     return EXIT_USAGE;
+  }
+  const clientTurnId = stringFlag({ name: "message-id", parsed: parsed.value });
+  if (clientTurnId !== undefined) {
+    return sendConversationTurn({ clientTurnId, handle: ref, parsed: parsed.value, text });
   }
   const surfaceId = stringFlag({ name: "surface", parsed: parsed.value });
   const delivery = parseDeliveryFlag({

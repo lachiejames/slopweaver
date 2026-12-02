@@ -54,6 +54,26 @@ describe("isWorkerLaunchConfig", () => {
     ];
     expect(configs.map((config) => isWorkerLaunchConfig(config))).toEqual([true, true, false, false]);
   });
+
+  it("reads a Claude launch that streams its prose, and refuses any value for it but true", () => {
+    const configs: readonly unknown[] = [
+      { ...CLAUDE, streamProse: true },
+      { ...CLAUDE, streamProse: false },
+      { ...CLAUDE, streamProse: "yes" },
+    ];
+    expect(configs.map((config) => isWorkerLaunchConfig(config))).toEqual([true, false, false]);
+  });
+});
+
+describe("isFromWorker streamed prose", () => {
+  it("reads a text delta with its text, and refuses one without", () => {
+    expect(
+      [
+        { kind: "agent-text-delta", sessionId: "0b5e", text: "Hel" },
+        { kind: "agent-text-delta", sessionId: "0b5e" },
+      ].map((report) => isFromWorker(report)),
+    ).toEqual([true, false]);
+  });
 });
 
 describe("isFromWorker usage reports", () => {

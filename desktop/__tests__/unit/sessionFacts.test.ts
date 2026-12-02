@@ -194,7 +194,11 @@ describe("the registry and a picture read", () => {
     });
     expect(step.sends).toEqual([]);
     const [before, after] = [asked.get(ID)!, step.registry.get(ID)!];
-    expect([after.snapshot.state, after.pending, after.urgent]).toEqual([before.snapshot.state, ["FIXTURE-PROMPT"], 0]);
+    expect([after.snapshot.state, after.pending, after.urgent]).toEqual([
+      before.snapshot.state,
+      [{ text: "FIXTURE-PROMPT" }],
+      0,
+    ]);
     expect(after.facts.inFlight).toEqual([{ ...START, lastObservedAtIso: T1, startedAtIso: T1 }]);
   });
 
