@@ -37,7 +37,7 @@ export type SelfReviewKind = (typeof SELF_REVIEW_KINDS)[number];
 /**
  * The fixed emoji each kind renders as the comment's first character. `⚠️` and `♻️` are the owner's; the other
  * three are a fixed mapping documented in `skills/github/reference/self-review.md`, never chosen per comment.
- * @internal — {@link renderSelfReviewComment} is its one reader; tests pin it.
+ * @internal — {@link renderSelfReviewComment} writes it and {@link claimsMovedUnchanged} reads it back; tests pin it.
  */
 export const SELF_REVIEW_KIND_PREFIX: Readonly<Record<SelfReviewKind, string>> = {
   "behaviour-change": "⚠️",
@@ -157,6 +157,18 @@ export interface SelfReviewComment {
   readonly body: string;
   readonly line: number;
   readonly path: string;
+}
+
+/**
+ * Whether a comment, as GitHub receives it, claims a block moved without a change: it opens on the
+ * `moved-unchanged` kind's emoji and the space {@link renderSelfReviewComment} puts after it. An authored body
+ * cannot open on a kind's emoji, so the rendered prefix names the kind exactly.
+ *
+ * @param body the rendered comment body
+ * @returns true for a `moved-unchanged` comment
+ */
+export function claimsMovedUnchanged({ body }: { body: string }): boolean {
+  return body.startsWith(`${SELF_REVIEW_KIND_PREFIX["moved-unchanged"]} `);
 }
 
 /**

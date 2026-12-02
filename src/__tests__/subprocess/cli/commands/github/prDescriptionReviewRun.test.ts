@@ -340,6 +340,18 @@ describe("github pr review-prepare and review-record", () => {
     );
   });
 
+  it("refuses a ♻️ comment the change set contradicts before anything is prepared", async () => {
+    // `count = 1` became `count = 2`: the line the comment calls moved unchanged was edited, and nothing moved.
+    const falseMove = { body: "♻️ Moved as is; nothing changed.", line: 1, path: "src/count.ts" };
+    writeFileSync(commentsFile, `${JSON.stringify([falseMove])}\n`);
+    const exit = await runGithubPrReviewPrepare({ deps: depsFor({ session: "writer" }), rest: prepareArgs() });
+    expect([exit, existsSync(preparationsDirectory({ home }))]).toStrictEqual([1, false]);
+    expect(diagnostics.join("\n")).toContain(
+      DescriptionReviewErrors.movedUnchangedFalse({ findings: [{ comment: falseMove, kind: "no-removed-source" }] })
+        .message,
+    );
+  });
+
   it("reads no comment for a pull request not yet opened", async () => {
     world.onThePr = [ON_THE_PR];
     const prepared = await prepare();

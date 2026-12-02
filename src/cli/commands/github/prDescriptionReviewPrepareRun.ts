@@ -28,6 +28,7 @@ import {
   type DescriptionManifestReading,
   descriptionManifestFor,
 } from "../../../outbound/github/descriptionReviewGate.js";
+import { movedUnchangedClaimFindings } from "../../../outbound/github/descriptionReviewMovedUnchanged.js";
 import {
   type PacketContents,
   type PacketEvidence,
@@ -239,6 +240,11 @@ async function preparePacket({
   const reading = manifestReadingFor({ args, deps, existingComments, inputs: inputs.value });
   if (reading.isErr()) {
     return err(reading.error);
+  }
+  // A ♻️ claim the patch settles is settled here, before a reviewer is asked to find it.
+  const falseMoves = movedUnchangedClaimFindings({ comments, patch: reading.value.patch.text });
+  if (falseMoves.length > 0) {
+    return err(DescriptionReviewErrors.movedUnchangedFalse({ findings: falseMoves }));
   }
   const manifest = evidenceBoundManifest({ evidence, writeManifest: reading.value.manifest });
   const refusal = refusalBeforePacket({

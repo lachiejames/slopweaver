@@ -44,6 +44,18 @@ scan a round by it; a body that types one of these emoji itself is refused, whic
 | `test`             | 🧪      | what a test proves, or why a case is the one that matters    |
 | `explanation`      | 💡      | why a surprising line is there, when no other kind fits      |
 
+## A moved-unchanged comment is checked against the patch
+
+`github pr review-prepare` settles a `moved-unchanged` claim before any reviewer runs, because the diff decides it and
+a reviewer misses it: one false ♻️ comment passed four description reviews and failed the fifth. Anchor it on an
+added line of the moved block (any line of a file git reports as renamed holds). The block is aligned with the
+removed run that aligns most of its lines (fewest changes on a tie), each line trimmed at its edges and blank lines ignored; between the first and
+last aligned line, a line on either side that does not align is a change, and the prepare refuses
+`MOVED_UNCHANGED_FALSE`, naming each one, with no override. Lines outside that span are an extraction's new wrapper
+(its signature, its closing brace) and pass. Make the move exact, or say what changed in a `behaviour-change`
+comment. "Unchanged" written as prose inside another kind stays the reviewer's to catch
+(`src/outbound/github/descriptionReviewMovedUnchanged.ts` states the rest of its residue).
+
 ## What the body may not carry
 
 The form refuses each of these, naming the comment and the fix; none has an override:
