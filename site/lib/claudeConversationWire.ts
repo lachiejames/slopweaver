@@ -131,14 +131,14 @@ export const ClaudeWireErrors = {
   }),
 } as const;
 
-/** Whether a value is a whole number at least `floor`. */
-function isCount({ value, floor }: { value: unknown; floor: number }): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= floor;
+/** Whether a value is a whole number. A type predicate stays positional: TS1230 refuses one over a destructured binding. */
+function isWhole(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value);
 }
 
-/** Whether a value is a string no longer than `max`. */
-function isBounded({ value, max }: { value: unknown; max: number }): value is string {
-  return typeof value === "string" && value.length <= max;
+/** Whether a value is a string. */
+function isString(value: unknown): value is string {
+  return typeof value === "string";
 }
 
 /** Whether a value is a non-empty string. */
@@ -177,28 +177,28 @@ export function conversationEventOf({ value }: { value: unknown }): ClaudeConver
     return undefined;
   }
   const { seq, atIso } = value;
-  if (!isCount({ floor: 1, value: seq }) || typeof atIso !== "string") {
+  if (!isWhole(seq) || seq < 1 || typeof atIso !== "string") {
     return undefined;
   }
   const kind = value["kind"];
   const turnId = value["turnId"];
   if (kind === "turn-started") {
     const { clientTurnId, text } = value;
-    if (!isText(turnId) || !isText(clientTurnId) || !isBounded({ max: CLAUDE_TURN_TEXT_MAX_CHARS, value: text })) {
+    if (!isText(turnId) || !isText(clientTurnId) || !isString(text) || text.length > CLAUDE_TURN_TEXT_MAX_CHARS) {
       return undefined;
     }
     return { atIso, clientTurnId, kind, seq, text, turnId };
   }
   if (kind === "agent-text-delta") {
     const { text } = value;
-    if (!isText(turnId) || !isBounded({ max: CLAUDE_DELTA_MAX_CHARS, value: text })) {
+    if (!isText(turnId) || !isString(text) || text.length > CLAUDE_DELTA_MAX_CHARS) {
       return undefined;
     }
     return { atIso, kind, seq, text, turnId };
   }
   if (kind === "turn-ended") {
     const { stopReason } = value;
-    if (!isText(turnId) || !isBounded({ max: CLAUDE_NOTE_MAX_CHARS, value: stopReason })) {
+    if (!isText(turnId) || !isString(stopReason) || stopReason.length > CLAUDE_NOTE_MAX_CHARS) {
       return undefined;
     }
     return { atIso, kind, seq, stopReason, turnId };
@@ -206,14 +206,14 @@ export function conversationEventOf({ value }: { value: unknown }): ClaudeConver
   if (kind === "failure") {
     const { message } = value;
     const named = turnId === undefined || isText(turnId);
-    if (!named || !isBounded({ max: CLAUDE_NOTE_MAX_CHARS, value: message })) {
+    if (!named || !isString(message) || message.length > CLAUDE_NOTE_MAX_CHARS) {
       return undefined;
     }
     return { atIso, kind, message, seq, turnId };
   }
   if (kind === "closed") {
     const { reason } = value;
-    if (!isBounded({ max: CLAUDE_NOTE_MAX_CHARS, value: reason })) {
+    if (!isString(reason) || reason.length > CLAUDE_NOTE_MAX_CHARS) {
       return undefined;
     }
     return { atIso, kind, reason, seq };
@@ -232,7 +232,7 @@ function cutOf({ value }: { value: unknown }): ClaudeConversationCut | undefined
     return undefined;
   }
   const { beforeSeq, droppedEvents } = value;
-  if (!isCount({ floor: 1, value: beforeSeq }) || !isCount({ floor: 1, value: droppedEvents })) {
+  if (!isWhole(beforeSeq) || beforeSeq < 1 || !isWhole(droppedEvents) || droppedEvents < 1) {
     return undefined;
   }
   return { beforeSeq, droppedEvents };
@@ -249,7 +249,7 @@ export function conversationReadOf({ value }: { value: unknown }): ClaudeConvers
     return undefined;
   }
   const { events, nextAfter } = value;
-  if (!isCount({ floor: 0, value: nextAfter }) || !Array.isArray(events) || events.length > CLAUDE_READ_MAX_EVENTS) {
+  if (!isWhole(nextAfter) || nextAfter < 0 || !Array.isArray(events) || events.length > CLAUDE_READ_MAX_EVENTS) {
     return undefined;
   }
   const read: ClaudeConversationEvent[] = [];

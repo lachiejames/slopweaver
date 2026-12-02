@@ -139,7 +139,8 @@ export async function openTypedSession({
   instance: ConversationInstance;
   signal: AbortSignal;
 }): Promise<{ readonly callId: string; readonly outcome: TypedOpenOutcome }> {
-  const session = startPlanChild({
+  // Named, not inferred: `hold` is read before `make`, which would fix the call's type at `PlanCall`.
+  const session = startPlanChild<TypedPlanSession>({
     composition,
     // The ChatGPT arm: its tools reach the page, so the session is its own plan call, and the page's Stop ends it at once.
     hold: ({ call, context, killNow }) => {
