@@ -51,7 +51,10 @@ export interface GithubMergeArgs {
   readonly cwd: string | undefined;
   readonly base: string;
   readonly head: string;
-  /** The pull request's body text, or `-` to read it from stdin — resolved by the shell, not here. */
+  /**
+   * The pull request's body text, or `-` to read it from stdin — resolved by the shell, not here. A value shaped
+   * like a file path is refused ({@link isDescriptionFilePath}), because nothing here reads a file.
+   */
   readonly descriptionSource: string;
   readonly deletionThreshold: number;
   readonly acknowledge: readonly string[];
@@ -106,6 +109,42 @@ function requireString({
     return undefined;
   }
   return value;
+}
+
+/** A local-file prefix: an absolute, relative, home or `file://` path. */
+const FILE_PATH_PREFIX = /^(?:\/|\.\/|\.\.\/|~\/|file:\/\/)/u;
+
+/** A document extension a body file carries. */
+const DOCUMENT_EXTENSION = /\.(?:md|markdown|txt|html)$/iu;
+
+/** A web address, which is body text however it ends. */
+const WEB_URL = /^https?:\/\//iu;
+
+/**
+ * A word break: whitespace, or a zero-width separator `\s` does not match (U+200B to U+200D, U+2060, U+FEFF),
+ * so two words joined only by one are still prose rather than one path-shaped token.
+ */
+const WORD_BREAK = /[\s\u{200B}-\u{200D}\u{2060}\u{FEFF}]/u;
+
+/**
+ * Whether a `--description` value is a FILE PATH rather than the body text the flag takes.
+ *
+ * Passed a path, the verb uses that path string AS the body and the unmentioned-deletion rule matches against
+ * it: a path that never says `talk` refuses a `talk/` removal the real body names, and a path running through a
+ * worktree named `fleet-…` excuses every `fleet/` removal on the worktree's name alone. Either way no verdict
+ * reads the real body. The criterion is one whitespace-free token that is not a web address and
+ * carries a strong local-file signal: a path prefix, or a document extension. `client/server` and
+ * `scratch/body` stay body text; a one-word body of exactly `README.md` is the deliberate false positive.
+ * Pure: no filesystem read, so a path that does not exist is the same caller mistake.
+ *
+ * @param source the raw `--description` value, after the shell resolved it
+ * @returns true when the value should have been piped in with `--description -`
+ */
+export function isDescriptionFilePath({ source }: { source: string }): boolean {
+  if (source === "-" || WORD_BREAK.test(source) || WEB_URL.test(source)) {
+    return false;
+  }
+  return FILE_PATH_PREFIX.test(source) || DOCUMENT_EXTENSION.test(source);
 }
 
 /** `--acknowledge` as a comma-separated list, matching `blockedBy:`'s list spelling elsewhere in this repo. */
@@ -200,6 +239,12 @@ export function parseGithubMergeArgs({ argv }: { argv: readonly string[] }): Res
   const base = requireString({ errors, name: "base", values });
   const head = requireString({ errors, name: "head", values });
   const descriptionSource = requireString({ errors, name: "description", values });
+  if (descriptionSource !== undefined && isDescriptionFilePath({ source: descriptionSource })) {
+    errors.push(
+      `--description takes the pull request's body text, not a file path; "${descriptionSource}" was read as ` +
+        `the body itself. Pipe the file in: --description - < ${descriptionSource}`,
+    );
+  }
   const deletionThreshold = deletionThresholdFrom({ errors, values });
   const acknowledgeAll = values["acknowledge-all"] === true;
   const reason = stringFlag({ name: "reason", values });

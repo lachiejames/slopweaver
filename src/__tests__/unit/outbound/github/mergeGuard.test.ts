@@ -89,6 +89,42 @@ describe("describesPath", () => {
   });
 });
 
+/**
+ * A body-file PATH passed as `github merge --description`, which takes the body TEXT, so the guard matches
+ * against the path string itself. A path that never says `talk` refuses although the body says `talk`
+ * throughout; a path running through a worktree named `fleet-resume-…` passes on the worktree's name rather
+ * than on anything the body said.
+ */
+describe("the description a seat passed as a path", () => {
+  const TALK_PATH = "src/cli/commands/talk/offerRun.ts";
+  const TALK_BODY_FILE = "/Users/owner/.slopweaver/pr-description-reviews/pending/ff76e409e881c16b.md";
+  const TALK_BODY = "A ChatGPT plan that can pay gets exactly the offer `talk offer --typed --json` prints.";
+  const FLEET_PATHS = [
+    "src/cli/commands/fleet/recoveryRun.ts",
+    "src/cli/commands/fleet/resumeCold.ts",
+    "src/cli/commands/fleet/resumeRun.ts",
+  ];
+  const FLEET_BODY_FILE =
+    "/private/tmp/claude-501/-Users-owner-dev-slopweaver--claude-worktrees-noindex-fleet-resume-reseats-every-" +
+    "resumable-session-at-once/6c72bbf3-d3f1-4ad3-9773-66f7609c0aaa/scratchpad/pr-body.md";
+
+  it("refuses a talk removal on a body file's path, which never says `talk`", () => {
+    expect(describesPath({ description: TALK_BODY_FILE, path: TALK_PATH })).toBe(false);
+  });
+
+  it("passes it on the body's own text, which names the `talk` directory", () => {
+    expect(describesPath({ description: TALK_BODY, path: TALK_PATH })).toBe(true);
+  });
+
+  it("passes three fleet removals on a body file's path alone, because the worktree in that path is named `fleet-…`", () => {
+    expect(FLEET_PATHS.map((path) => describesPath({ description: FLEET_BODY_FILE, path }))).toEqual([
+      true,
+      true,
+      true,
+    ]);
+  });
+});
+
 describe("baseMovedFindings", () => {
   /**
    * Measured against this guard's own pull request: base had gained ten files while the branch was in

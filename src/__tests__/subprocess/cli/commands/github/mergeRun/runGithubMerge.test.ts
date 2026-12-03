@@ -72,6 +72,43 @@ describe("runGithubMerge", () => {
     expect(captured.lines.some((line) => line.includes("UNACKNOWLEDGED"))).toBe(true);
   });
 
+  it("refuses a body-file PATH as the description before resolving the repository", async () => {
+    const captured = capturingOut();
+    const resolved: string[] = [];
+    const code = await runGithubMerge({
+      argv: [...VERB_ARGV.slice(0, -1), "/Users/owner/.slopweaver/pr-description-reviews/pending/body.md"],
+      deps: depsWith({
+        out: captured.out,
+        resolveRepoRoot: ({ cwd }) => {
+          resolved.push(cwd);
+          return err({ kind: "io", message: "reached", operation: "x" });
+        },
+      }),
+    });
+    expect(code).toBe(EXIT_USAGE);
+    expect(resolved).toEqual([]);
+    expect(captured.lines.some((line) => line.includes("Pipe the file in: --description - <"))).toBe(true);
+  });
+
+  it("prints the alias that excused a large removal, and still exits OK", async () => {
+    const captured = capturingOut();
+    const code = await runGithubMerge({
+      argv: [...VERB_ARGV.slice(0, -1), "`fleet resume` reseats every session"],
+      deps: depsWith({
+        measureFacts: () => ({
+          baseAhead: [],
+          baseSha: BASE_SHA,
+          diff: [{ deleted: 254, path: "src/cli/commands/fleet/resumeCold.ts", status: "deleted" }],
+          headSha: HEAD_SHA,
+          reverted: [],
+        }),
+        out: captured.out,
+      }),
+    });
+    expect(code).toBe(EXIT_OK);
+    expect(captured.lines).toContain('  named by "fleet": src/cli/commands/fleet/resumeCold.ts (-254)');
+  });
+
   it("exits ERROR and refuses when the proposed content is one the base branch's history once held", async () => {
     const captured = capturingOut();
     const code = await runGithubMerge({

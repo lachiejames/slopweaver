@@ -123,17 +123,78 @@ export function pathAliases({ path }: { path: string }): readonly string[] {
 }
 
 /**
- * Whether a pull-request description names a path in any form a reader would accept.
+ * The first alias of a path a pull-request description contains, in {@link pathAliases} order — whole path,
+ * file name, then holding directory — so the alias reported for a path is the same on every run.
  *
- * Case-insensitive, because a description writes prose rather than paths.
+ * Case-insensitive, because a description writes prose rather than paths. A plain substring test: `talk` is
+ * named by `talk offer` and by `talking` alike, which is what a seat predicting a verdict needs to know.
+ *
+ * @param description the pull request's body text
+ * @param path the repo-relative path
+ * @returns the alias that names the path, or `undefined` when the description names it in no form
+ */
+export function matchedPathAlias({ description, path }: { description: string; path: string }): string | undefined {
+  const haystack = description.toLowerCase();
+  return pathAliases({ path }).find((alias) => haystack.includes(alias.toLowerCase()));
+}
+
+/**
+ * Whether a pull-request description names a path in any form a reader would accept.
  *
  * @param description the pull request's body text
  * @param path the repo-relative path
  * @returns true when the description mentions the path, its file name, or its directory
  */
 export function describesPath({ description, path }: { description: string; path: string }): boolean {
-  const haystack = description.toLowerCase();
-  return pathAliases({ path }).some((alias) => haystack.includes(alias.toLowerCase()));
+  return matchedPathAlias({ description, path }) !== undefined;
+}
+
+/** One large removal the description excused, and the alias in it that did the excusing. */
+export interface DescriptionExcusedDeletion {
+  /** The alias of {@link path} the description contains — the whole reason no finding was raised. */
+  readonly alias: string;
+  readonly deleted: number;
+  readonly path: string;
+}
+
+/** Whether a changed path is large enough that the description has to name it: deleted, or past the threshold. */
+function owesAMention({ entry, deletionThreshold }: { entry: DiffPath; deletionThreshold: number }): boolean {
+  return entry.status === "deleted" || entry.deleted >= deletionThreshold;
+}
+
+/**
+ * Every path {@link unmentionedDeletions} would have reported but the description excused, with the alias that
+ * excused it.
+ *
+ * Report-only evidence, never a finding. It exists so a seat can PREDICT the verdict: a removal excused by a
+ * `fleet` that came from a worktree name in a mis-passed path prints nothing otherwise. Printing the matched
+ * alias beside each excused removal makes an accidental or too-broad excusal visible before the merge.
+ *
+ * @param diff every changed path
+ * @param description the pull request's body text
+ * @param deletionThreshold the removed-line count at which a modified file has to be named
+ * @returns one entry per excused removal, in diff order
+ */
+export function descriptionExcusedDeletions({
+  diff,
+  description,
+  deletionThreshold,
+}: {
+  diff: readonly DiffPath[];
+  description: string;
+  deletionThreshold: number;
+}): readonly DescriptionExcusedDeletion[] {
+  const excused: DescriptionExcusedDeletion[] = [];
+  for (const entry of diff) {
+    if (!owesAMention({ deletionThreshold, entry })) {
+      continue;
+    }
+    const alias = matchedPathAlias({ description, path: entry.path });
+    if (alias !== undefined) {
+      excused.push({ alias, deleted: entry.deleted, path: entry.path });
+    }
+  }
+  return excused;
 }
 
 /** Whether a repo-relative path is a test file this repo would run. */
@@ -255,7 +316,7 @@ export function unmentionedDeletions({
       });
       continue;
     }
-    if (entry.status === "deleted" || entry.deleted >= deletionThreshold) {
+    if (owesAMention({ deletionThreshold, entry })) {
       findings.push({
         detail: `${String(entry.deleted)} line(s) removed from a path the description never names`,
         kind: "unmentioned-deletion",
