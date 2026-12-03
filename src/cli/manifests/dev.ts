@@ -60,7 +60,7 @@ const lintMeta = {
   example: "slopweaver dev lint --only jsdoc-tags",
   parseRejectIsIoFree: true,
   summary:
-    "Run the static-analysis bar (prettier + oxlint + knip + constraints + hygiene + the bespoke ratchets + door-coverage); --lane local runs only what CI cannot see, --lane seat is what a seat runs before handback (its own merge-base, changed-file oxlint, every whole-project gate named as not covered), --only narrows the run to named gates",
+    "Run the static-analysis bar (prettier + oxlint + knip + constraints + hygiene + the bespoke ratchets + door-coverage); --lane local runs only what CI cannot see, --lane seat is what a seat runs before handback (its own merge-base, changed-file oxlint type-checked when every file is in the lint project, changed-file prettier, every whole-project gate and the root typecheck named as not covered), --only narrows the run to named gates",
   usage: "usage: slopweaver dev lint [--lane full|local|seat] [--only <gate>[,<gate>...]]",
 } as const;
 

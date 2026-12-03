@@ -139,16 +139,19 @@ import { lapClose } from "./lintVerdict.js";
 import { lintDeclarationFor } from "./refusal/registry.js";
 import { lintGateRefusal } from "./refusal/render.js";
 import {
-  isSeatCheck,
   prepareSeatLint,
-  projectSeatChecks,
   type SeatLapHolder,
   type SeatLintContext,
   type SeatPreparationError,
-  seatContextLines,
   seatOxlintWithheld,
-  seatUncovered,
 } from "./seatLint.js";
+import {
+  isSeatCheck,
+  projectSeatChecks,
+  seatContextLines,
+  seatEmptySelectionReasons,
+  seatUncovered,
+} from "./seatProjection.js";
 
 /** One static-analysis check: its label plus the exact command to spawn. */
 export interface LintCheck {
@@ -191,7 +194,7 @@ export interface LintCheck {
   readonly exclusive?: true;
   /**
    * Whether this gate runs ALONE and LAST, after the pool has drained. Set by a projection, never a registry
-   * row: the seat lane's changed-file `oxlint` (`./seatLint.ts`), which peaks past the bespoke-gate slot yet is
+   * row: the seat lane's changed-file `oxlint` (`./seatProjection.ts`), which peaks past the bespoke-gate slot yet is
    * not the whole-tree peak, and runs last so the lane can withhold it at the moment it would spawn.
    */
   readonly runsLast?: true;
@@ -442,7 +445,7 @@ export function planLintRun({
   }
   const whole = laneSplit({ checks, lane, seat: seatFor });
   const laneScope = { ran: whole.running.length, total: checks.length };
-  const uncovered = lane === "seat" ? seatUncovered({ checks }) : [];
+  const uncovered = seatFor === undefined ? [] : seatUncovered({ checks, seat: seatFor });
   if (only === undefined) {
     return okResult({ lane, laneScope, partial: false, uncovered, ...whole });
   }
@@ -461,11 +464,9 @@ export function planLintRun({
   const split = laneSplit({ checks: selected, lane, seat: seatFor });
   if (split.running.length === 0) {
     // POLICY, not a bad invocation: every name was real and the lane's own rule excluded them.
-    const reasons = [`dev lint: --only selected nothing the \`${lane}\` lane runs: ${split.skipped.join(", ")}`];
-    if (seatFor !== undefined && split.skipped.includes("oxlint")) {
-      reasons.push("the seat lane narrows oxlint to the changed files, and this branch changed none oxlint lints");
-    }
-    return err(DevLintPlanErrors.emptySelection({ reasons }));
+    const why = seatFor === undefined ? [] : seatEmptySelectionReasons({ skipped: split.skipped });
+    const head = `dev lint: --only selected nothing the \`${lane}\` lane runs: ${split.skipped.join(", ")}`;
+    return err(DevLintPlanErrors.emptySelection({ reasons: [head, ...why] }));
   }
   return okResult({ lane, laneScope, partial: true, uncovered, ...split });
 }
@@ -487,7 +488,7 @@ function refuseInvocation({ reason }: { reason: string }): Result<never, DevLint
  * @param checks the selected checks, in plan order
  * @param lane which machine this run is on
  * @param seat the seat lane's resolved base and changed files, present exactly when `lane` is `seat`; its checks
- *   are projected (`./seatLint.ts`), so membership is judged by NAME rather than by identity
+ *   are projected (`./seatProjection.ts`), so membership is judged by NAME rather than by identity
  * @returns the checks to spawn and the names the lane dropped
  */
 function laneSplit({

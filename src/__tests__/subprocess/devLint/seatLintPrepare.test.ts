@@ -62,6 +62,36 @@ describe("prepareSeatLint", REAL_GIT_SUITE, () => {
     expect(seat.fetch.source).toBe("origin/main reflog");
   });
 
+  it("hands prettier every changed file that still exists, and keeps the deleted one for the whole-tree decision", () => {
+    const seat = unwrap(prepareSeatLint({ cwd: dir, nowMs: Date.now() }));
+    expect(seat.changedExistingFiles).toEqual(["a.ts", "new.mts", "notes.md"]);
+    expect(seat.changedPaths).toEqual(["a.ts", "gone.ts", "new.mts", "notes.md"]);
+  });
+
+  it("lists a renamed file's source path as well as its destination, committed or in the working tree", () => {
+    writeFileSync(join(dir, ".prettierrc"), "{}\n");
+    gitInTemp({ args: ["add", ".prettierrc"], cwd: dir });
+    gitInTemp({ args: ["commit", "-q", "-m", "config"], cwd: dir });
+    gitInTemp({
+      args: ["update-ref", "-m", "fetch origin main: fast-forward", "refs/remotes/origin/main", "HEAD"],
+      cwd: dir,
+    });
+    gitInTemp({ args: ["mv", ".prettierrc", ".prettierrc.bak"], cwd: dir });
+    gitInTemp({ args: ["mv", "notes.md", "moved.md"], cwd: dir });
+    gitInTemp({ args: ["commit", "-q", "-m", "rename"], cwd: dir });
+    gitInTemp({ args: ["mv", "a.ts", "b.ts"], cwd: dir });
+    const seat = unwrap(prepareSeatLint({ cwd: dir, nowMs: Date.now() }));
+    expect(seat.changedPaths).toEqual([
+      ".prettierrc",
+      ".prettierrc.bak",
+      "a.ts",
+      "b.ts",
+      "moved.md",
+      "new.mts",
+      "notes.md",
+    ]);
+  });
+
   it("refuses when origin/main was fetched past the bound", () => {
     const refusal = unwrapErr(prepareSeatLint({ cwd: dir, nowMs: Date.now() + SEAT_FETCH_MAX_AGE_MS + 60_000 }));
     expect(refusal.code).toBe("FETCH_STALE");

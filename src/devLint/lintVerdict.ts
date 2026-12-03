@@ -232,8 +232,10 @@ export function onlyScopeLine({ ran, total }: { ran: readonly string[]; total: n
  * from the plan, so registering a gate or flagging one `offRepoState` updates this by itself, and it names
  * what to do about the gap rather than only that there is one.
  *
- * **The `seat` lane NAMES what it left out**, PASS or FAIL: its gap is a handful of whole-project gates, each
- * one a thing a seat might wrongly assume it just checked, so the names are the sentence.
+ * **The `seat` lane NAMES what it left out**, PASS or FAIL: its gap is a handful of whole-project gates plus
+ * what this change left owed (whole-tree Prettier after a formatter input moved, a skipped type check) and the
+ * root typecheck's untouched-caller residue, each one a thing a seat might wrongly assume it just checked, so
+ * the names are the sentence.
  *
  * **A withheld gate turns a PASS into `INCOMPLETE`** and is named in the same line: every gate that ran passed,
  * and that is all the line may claim.

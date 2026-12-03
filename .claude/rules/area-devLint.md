@@ -79,9 +79,10 @@ local if, and only if, CI cannot see its subject.** Everything else is CI's what
 registry and REFUSES an unknown name, an empty value or a selection the lane runs none of, and a narrow run
 says it is not the whole bar. Re-check one gate with `yarn lint --only <gate>`; before handback a seat runs
 `slopweaver dev lint --lane seat` and no other lane (`AGENTS.md` § Toolchain). That lane is a projection over the
-same registry (`seatLint.ts`): it resolves its own merge-base and refuses past a fifteen-minute-old fetch, narrows
-oxlint to the changed files and runs it last and alone, withholding it (`INCOMPLETE`, exit 4) while a lap holds
-the machine, and NAMES every whole-project gate it leaves out.
+same registry (`seatLint.ts`, `seatProjection.ts`): it resolves its own merge-base and refuses past a fifteen-minute-old fetch, narrows
+oxlint (with `--type-check` when every file is in the lint project) and Prettier to the changed files, runs oxlint
+last and alone, withholding it (`INCOMPLETE`, exit 4) while a lap holds the machine, and NAMES every
+whole-project gate it leaves out, plus the root typecheck an untouched caller still needs.
 
 ## A gate that names an escape hatch must have its row
 
