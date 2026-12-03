@@ -6,8 +6,10 @@ import type { TreeDeltaEntry } from "../outbound/github/descriptionChangeDigest.
 import type { DescriptionPatchEvidence, DescriptionPatchReading } from "../outbound/github/descriptionPatchEvidence.js";
 import { buildDescriptionManifest } from "../outbound/github/descriptionReview.js";
 import type {
+  DescriptionReviewComment,
   DescriptionReviewManifest,
   DescriptionWriteManifest,
+  ExistingPullRequestComment,
   ReviewedDescriptionUnit,
 } from "../outbound/github/descriptionReviewTypes.js";
 import type {
@@ -32,19 +34,23 @@ export function manifestOf({
   changeDigest = "c".repeat(64),
   rulesSha256 = "r".repeat(64),
   repository = "acme/widgets",
+  comments = [],
+  existingComments = [],
 }: {
   body?: string;
   title?: string;
   changeDigest?: string;
   rulesSha256?: string;
   repository?: string;
+  comments?: readonly DescriptionReviewComment[];
+  existingComments?: readonly ExistingPullRequestComment[];
 } = {}): DescriptionWriteManifest {
   return buildDescriptionManifest({
     baseBranch: "main",
     body,
     changeDigest,
-    comments: [],
-    existingComments: [],
+    comments,
+    existingComments,
     images: [],
     repository,
     rulesSha256,
@@ -74,6 +80,7 @@ export const REBASED_EDIT = editOver({ newBlob: "4".repeat(40), oldBlob: "3".rep
 /** The evidence a fresh review reads, unless a case overrides it. */
 export const CONTEXT: UnitCarryContext = {
   change: { entries: [REVIEWED_EDIT], patch: PATCH },
+  existingComments: [],
   manifest: manifestOf({ body: "fresh body" }),
   packetReadmeSha256: "a".repeat(64),
   preparationSchemaVersion: 8,
@@ -128,6 +135,7 @@ export function source({
   preparationSchemaVersion = 8,
   packetReadmeSha256 = "a".repeat(64),
   reviewedChange,
+  reviewedExistingComments = [],
 }: {
   receiptId?: string;
   recordedAtIso?: string;
@@ -136,6 +144,7 @@ export function source({
   preparationSchemaVersion?: number;
   packetReadmeSha256?: string;
   reviewedChange?: DescriptionPatchReading;
+  reviewedExistingComments?: readonly ExistingPullRequestComment[];
 }): UnitLedgerSource {
   const fields = {
     manifest,
@@ -143,6 +152,7 @@ export function source({
     preparationSchemaVersion,
     receiptId,
     recordedAtIso,
+    reviewedExistingComments,
     reviewedUnitLedger: units,
   };
   if (reviewedChange === undefined) {

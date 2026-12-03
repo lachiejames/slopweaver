@@ -12,12 +12,18 @@
  * What fails closed, each into a fresh review: a write posting comments other than the ones the review read; any
  * comment id named twice on the pull request, checked before a round is set aside; no review submitted since
  * reproducing the round, or more than one doing so; and, when none does, each added comment
- * naming no GitHub review or anchored to no original line is named. Everything here is pure.
+ * naming no GitHub review or anchored to no original line is named. A unit carry asks the same recognition whether a
+ * source read the comments standing now (`sameExistingCommentsUpToPostedRound`), holding the rest to exact equality.
+ * Everything here is pure.
  */
 
 import { textSha256 } from "./descriptionReview.js";
-import { descriptionCommentsText } from "./descriptionReviewCommentText.js";
-import type { ExistingPullRequestComment, ExistingReviewComment } from "./descriptionReviewTypes.js";
+import { descriptionCommentsText, existingCommentsDigestText } from "./descriptionReviewCommentText.js";
+import type {
+  DescriptionReviewManifest,
+  ExistingPullRequestComment,
+  ExistingReviewComment,
+} from "./descriptionReviewTypes.js";
 
 /** The digest of a write posting no inline comments. */
 export const NO_OUTGOING_COMMENTS_SHA256 = textSha256({ text: descriptionCommentsText({ comments: [] }) });
@@ -210,6 +216,46 @@ export function decideOutgoingCommentCarry({
       (comment) => !(comment.kind === "review-comment" && posted.has(comment.id)),
     ),
   };
+}
+
+/**
+ * Whether the comments already on the pull request are exactly the ones a review read, up to the round it read as
+ * outgoing having been posted: the same existing-comments digest, or that round posted as one recognised review under
+ * a write posting none, with every other comment hashing to the reviewed digest. Exact equality, never the history-only
+ * leniency, so an edited comment in a resolved thread still differs. A unit carry asks this of its source
+ * (`./descriptionReviewUnitCarry.ts`).
+ *
+ * @param want the manifest the fresh review was bound to
+ * @param reviewed the manifest the earlier review was bound to
+ * @param currentComments the comments as the fresh review read them, superseded marks applied
+ * @param reviewedExistingComments the comments already on the pull request when the earlier review read it
+ * @returns true when the existing comments differ by nothing but that posted round
+ */
+export function sameExistingCommentsUpToPostedRound({
+  want,
+  reviewed,
+  currentComments,
+  reviewedExistingComments,
+}: {
+  want: DescriptionReviewManifest;
+  reviewed: DescriptionReviewManifest;
+  currentComments: readonly ExistingPullRequestComment[];
+  reviewedExistingComments: readonly ExistingPullRequestComment[];
+}): boolean {
+  if (want.existingCommentsSha256 === reviewed.existingCommentsSha256) {
+    return true;
+  }
+  const outgoing = decideOutgoingCommentCarry({
+    currentComments,
+    reviewedCommentsSha256: reviewed.commentsSha256,
+    reviewedExistingComments,
+    wantCommentsSha256: want.commentsSha256,
+  });
+  if (outgoing.kind !== "carry" || outgoing.mode !== "posted-round") {
+    return false;
+  }
+  const remaining = textSha256({ text: existingCommentsDigestText({ comments: outgoing.remainingComments }) });
+  return remaining === reviewed.existingCommentsSha256;
 }
 
 /**

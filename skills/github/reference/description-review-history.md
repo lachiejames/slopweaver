@@ -52,6 +52,11 @@ another kind, or an id named twice on either side whatever its kind, asks for a 
 each. It is tried after the exact match and before the Markdown carry, never combined with it, and the thread check
 above runs after it. A receipt before schema 5 holds no copy, so it never carries this way.
 
+The same posted-round test decides whether a unit carry may read a source once the description changed too
+([unit carry](description-review-ledger.md#a-passed-units-verdict-carries-into-the-next-review)). There the comments
+left after the round is set aside must hash exactly to the source's own existing-comments digest, with no
+history-only leniency.
+
 ## Residue, stated
 
 - A thread unresolved between the write's last read and its mutation is not seen, the same window a newly arriving

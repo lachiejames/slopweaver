@@ -23,9 +23,11 @@ import {
   type UnitCarryContext,
   type UnitLedgerSource,
   unitCarryNoticeLines,
+} from "../../../../outbound/github/descriptionReviewUnitCarry.js";
+import {
   unitLedgerReceiptOf,
   unitLedgerSourcesOf,
-} from "../../../../outbound/github/descriptionReviewUnitCarry.js";
+} from "../../../../outbound/github/descriptionReviewUnitCarryReceipts.js";
 import {
   CONTEXT,
   fresh,
@@ -347,6 +349,7 @@ describe("unitLedgerReceiptOf and the schema-7 receipt it writes", () => {
   const decision = decideUnitCarry({
     context: {
       change: { entries: [], patch: PATCH },
+      existingComments: [],
       manifest,
       packetReadmeSha256: "a".repeat(64),
       preparationSchemaVersion: 8,
@@ -489,6 +492,7 @@ describe("unitLedgerReceiptOf and the schema-7 receipt it writes", () => {
       packetReadmeSha256: readme,
       preparationSchemaVersion: 8,
       recordedAtIso: "2026-11-30T02:01:00Z",
+      reviewedExistingComments: [],
       reviewedUnitLedger: written.reviewedUnitLedger,
     };
     expect(unitLedgerSourcesOf({ receipts: [earlier, written, legacy] })).toStrictEqual([

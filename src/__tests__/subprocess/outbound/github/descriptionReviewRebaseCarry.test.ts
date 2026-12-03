@@ -26,12 +26,11 @@ import {
   type DigestBoundUnitLedgerReceipt,
   type UnitLedgerReceipt,
 } from "../../../../outbound/github/descriptionReviewTypes.js";
+import { decideUnitCarry, newestUnitCarrySource } from "../../../../outbound/github/descriptionReviewUnitCarry.js";
 import {
-  decideUnitCarry,
-  newestUnitCarrySource,
   unitLedgerReceiptOf,
   unitLedgerSourcesOf,
-} from "../../../../outbound/github/descriptionReviewUnitCarry.js";
+} from "../../../../outbound/github/descriptionReviewUnitCarryReceipts.js";
 import { gitInTemp } from "../../../tempGitRepo.js";
 
 /** A fixed identity, no signing and no hooks, for every command that writes a commit. */
@@ -160,7 +159,13 @@ describe("a rebase that moves only the base under the same edit", () => {
     });
     const change = { entries: reviewed.change.entries, patch: reviewed.patch.evidence };
     const decision = decideUnitCarry({
-      context: { change, manifest: reviewed.manifest, packetReadmeSha256: README, preparationSchemaVersion: 8 },
+      context: {
+        change,
+        existingComments: [],
+        manifest: reviewed.manifest,
+        packetReadmeSha256: README,
+        preparationSchemaVersion: 8,
+      },
       freshUnits: [{ checks: ["ok", "ok", "ok", "ok", "ok", "ok"], id: "title:1", text: CLAIMS.title, why: null }],
       sources: [],
       unitLocalChecks: [2, 3, 5],
@@ -207,6 +212,7 @@ describe("a rebase that moves only the base under the same edit", () => {
     const after = reading();
     const context = {
       change: { entries: after.change.entries, patch: after.patch.evidence },
+      existingComments: [],
       manifest: after.manifest,
       packetReadmeSha256: README,
       preparationSchemaVersion: 8,
