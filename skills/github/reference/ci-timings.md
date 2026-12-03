@@ -110,8 +110,12 @@ the archives ALONE; the entry `ci.yml` restores now (pinned by `ci-offload-contr
 archives (`~/.yarn/berry/cache`). The archives are there for the network, not the clock: an entry without them
 made every job on a hit print `YN0013: 953 packages were added to the project (+ 2.02 GiB)`, a registry download
 one `write ECONNRESET` failed (desktop-e2e, job 140394290086). Re-read a job's Fetch step with
-`slopweaver github run-log <run-id> --job lint --from "Fetch step"`; on a hit it prints no `YN0013`. Hardened mode
-on a public pull request still queries registry metadata, and downloads no archive.
+`slopweaver github run-log <run-id> --job lint --from "Fetch step"`; on a hit it prints no `YN0013`. The registry
+metadata hardened mode queries is not in the entry, so the check runs in ONE install: `typecheck`'s, by explicit
+flags on every event, with the root `.yarnrc.yml` turning Yarn's automatic per-install one off
+(`src/devLint/ciHardenedInstall.ts`). Every root job used to run it on a public pull request, and one dropped
+connection failed unit-1 in run 47004186627 (`--from "Resolution step"`: `write ECANCELED Canceled because of SSL
+destruction`), where the check's Resolution step costs 6.4s (run 47012024132's typecheck).
 
 **Gate concurrency was worth the whole gap.** `dev lint` runs four gates at once, each on a worker
 thread blocked on its own `spawnSync`, with the memory-hungry gate alone. Measured on `pull_request`:

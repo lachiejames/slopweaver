@@ -29,14 +29,19 @@ export const verdictStep = (): Record<string, unknown> => ({
 });
 
 /**
- * The cached root install: a restore straight before it, and for the one writer a save straight after.
+ * The cached root install: a restore straight before it, and for the one writer a save straight after. The writer
+ * is the hardened-mode checker, so its install carries the check's explicit flags; written out, not imported.
  *
  * @param writer whether this job is the one that saves the cache on `main`
  * @returns the install's steps
  */
 export const install = ({ writer }: { writer: boolean }): Record<string, unknown>[] => [
   { id: "deps", uses: "actions/cache/restore@v4", with: DEPENDENCY_CACHE_INPUTS },
-  { run: "yarn install --immutable" },
+  {
+    run: writer
+      ? "yarn install --immutable --check-resolutions --refresh-lockfile --mode=skip-build"
+      : "yarn install --immutable",
+  },
   ...(writer ? [{ if: SAVE_CONDITION, uses: "actions/cache/save@v4", with: DEPENDENCY_CACHE_INPUTS }] : []),
 ];
 

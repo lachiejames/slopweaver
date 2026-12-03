@@ -75,7 +75,8 @@ slopweaver github ci-runs --branch ci-perf-experiments --event pull_request --wo
 ## Every job that installs the root project restores it from a cache first
 
 Only `typecheck` writes the `node_modules` cache, on a `push` to `main` that missed; every job but `site` and
-`desktop` restores it before `yarn install --immutable`, `build` after its verdict. Measurements, the key and every pinned shape:
+`desktop` restores it before `yarn install --immutable`, `build` after its verdict. `typecheck`'s own install is
+the one hardened-mode lockfile check, by explicit flags on every event. Measurements, the key and every pinned shape:
 [ci-install-cache.md](../ci-install-cache.md).
 
 ## A CI job runs only on an event that could change its outcome
