@@ -158,14 +158,18 @@ function fixedDeps({
   | "cleanTree"
   | "commitFacts"
   | "doorLedger"
+  | "makeTrainApi"
   | "memberMergeFacts"
   | "now"
   | "out"
   | "pid"
+  | "publishTrain"
+  | "registerTeardown"
   | "release"
   | "simulateSquash"
   | "token"
   | "toolCaches"
+  | "trainWorkflowText"
   | "wait"
   | "writeDiagnostic"
   | "writeReceipt"
@@ -181,13 +185,21 @@ function fixedDeps({
     cleanTree: () => ok(undefined),
     commitFacts: () => err(LapErrors.refused({ reason: "a single lap never reads a landed commit back" })),
     doorLedger: memoryDoorLedger().port,
+    makeTrainApi: () => {
+      throw new Error("a single lap never builds the train's surface");
+    },
     memberMergeFacts: () => err(LapErrors.refused({ reason: "a single lap never measures a batch member" })),
     now: () => new Date("2026-11-10T03:00:00.000Z"),
     out: (line) => observed.out.push(line),
     pid: 4242,
+    publishTrain: () => Promise.resolve(err(LapErrors.refused({ reason: "a single lap never publishes a train" }))),
+    registerTeardown: () => {
+      throw new Error("a single lap never registers a train branch's teardown");
+    },
     release: () => Promise.resolve(void observed.landing.push("release")).then(() => 0),
     simulateSquash: () => err(LapErrors.refused({ reason: "a single lap never simulates a squash" })),
     token: () => "token",
+    trainWorkflowText: () => err(LapErrors.refused({ reason: "a single lap never reads the train workflow" })),
     toolCaches: { YARN_GLOBAL_FOLDER: "/Users/seat/.yarn/berry" },
     wait: ({ ms }) => Promise.resolve(void observed.waits.push(ms)),
     writeDiagnostic: (line) => observed.diagnostic.push(line),

@@ -121,7 +121,7 @@ describe("landBatch", () => {
       home: deps.home(),
       refs: { baseTip: batch.baseTip, headSha: batch.tested },
     };
-    expect(await landBatch({ batch, session })).toBe(0);
+    expect(await landBatch({ batch, invalidateUnlanded: true, session })).toBe(0);
     expect(observed.landing.filter((line) => line.startsWith("merge"))).toEqual([
       "merge #7 acknowledging none",
       "merge #8 acknowledging base-moved",
@@ -134,7 +134,8 @@ describe("runGithubLapBatch", () => {
   it("prints the chain and the plan on a dry run, and posts nothing", async () => {
     const { api, args, deps, observed } = batchCase({ extra: ["--dry-run"] });
     const execution = { kind: "dry-run" as const };
-    expect(await runGithubLapBatch({ api, args, deps, execution, home: deps.home(), numbers: MEMBERS })).toBe(0);
+    const lane = { kind: "local" as const };
+    expect(await runGithubLapBatch({ api, args, deps, execution, home: deps.home(), lane, numbers: MEMBERS })).toBe(0);
     expect(observed.posted).toEqual([]);
     expect(observed.out.at(-1)!.startsWith(`would run ${lapPlan().at(-1)!.id} `)).toBe(true);
   });

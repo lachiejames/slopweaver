@@ -19,7 +19,7 @@ import { hatchRefusal } from "../../../hatch/render.js";
 import { ok } from "../../../lib/result.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
-import { runGithubLapBatch } from "./lapBatchRun.js";
+import { type LapLane, runGithubLapBatch } from "./lapBatchRun.js";
 import { createLapCleanupRegistry } from "./lapCleanup.js";
 import { withLapCleanup } from "./lapCleanupDeps.js";
 import { type GithubLapArgs, lapPlan, parseGithubLapArgs } from "./lapCore.js";
@@ -167,7 +167,8 @@ async function lapUnder({
   }
   const api = deps.makeApi({ home, token });
   if (args.batch !== undefined) {
-    return runGithubLapBatch({ api, args, deps, execution, home, numbers: args.batch });
+    const lane: LapLane = args.train ? { api: deps.makeTrainApi({ home, token }), kind: "train" } : { kind: "local" };
+    return runGithubLapBatch({ api, args, deps, execution, home, lane, numbers: args.batch });
   }
   const ready = await preflight({ api, args, deps });
   if (ready.isErr()) {

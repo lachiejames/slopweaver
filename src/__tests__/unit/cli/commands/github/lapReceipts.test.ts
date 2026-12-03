@@ -15,6 +15,7 @@ const ARGS = {
   number: 7,
   owner: "o",
   repo: "r",
+  train: false,
 };
 
 let homes: string[] = [];

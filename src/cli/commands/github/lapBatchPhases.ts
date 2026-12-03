@@ -2,7 +2,8 @@
  * A batch lap's preflight and its one lap: read every member, fetch every head over ONE base tip, simulate the
  * squash chain (`./lapBatchCore.ts` says why that stands for the batch), refuse on anything that would stop the
  * landing anyway, then run the lanes once over the chain's last commit and post the verdict on every member's head.
- * Landing is `./lapBatchLand.ts`'s.
+ * A `--train` shares the preflight and the chain, and tests that commit on one hosted run instead
+ * (`./lapTrainRun.ts`), so `batchTarget` is never built for one. Landing is `./lapBatchLand.ts`'s.
  */
 
 import { err, ok, type Result } from "../../../lib/result.js";
@@ -21,6 +22,7 @@ import { type LapError, LapErrors } from "./lapErrors.js";
 import type { LapTarget } from "./lapLanes.js";
 import { protectionFacts } from "./lapPhases.js";
 import { post } from "./lapStatusPost.js";
+import { workflowJobNames } from "./lapTrainSplit.js";
 import { lapPreflightVerdict } from "./lapVerdict.js";
 
 /** One member as the batch will land it: its simulated squash, and what its merge will report over that link. */
@@ -40,6 +42,8 @@ export interface LapBatch {
   /** The chain's last commit, the one the lanes run over. */
   readonly tested: string;
   readonly notes: readonly string[];
+  /** For `--train`, every job name the train workflow declares at `tested`; `undefined` for a lap run here. */
+  readonly trainJobs: readonly string[] | undefined;
 }
 
 /** Read every member, in order, or every member that could not be read. */
@@ -221,11 +225,39 @@ export async function preflightBatch({
   if (chain.isErr()) {
     return err(chain.error);
   }
+  return judgeChain({ api, args, baseRef, baseTip, chain, deps });
+}
+
+/**
+ * The preflight's last stage over a simulated chain: the chain's plan sources, the base's protection and, for a train,
+ * the workflow's jobs, read at the chain's last commit, then the same standing refusals a single lap has.
+ *
+ * @param baseRef the base branch every member targets
+ * @param baseTip the read carrying the one base tip every member was fetched over
+ * @param chain the read carrying the simulated squash chain, in landing order
+ * @returns the simulated batch and the notes to print, or every reason it will not run
+ */
+async function judgeChain({
+  api,
+  args,
+  deps,
+  baseRef,
+  baseTip,
+  chain,
+}: {
+  api: GithubLapApi;
+  args: GithubLapArgs;
+  deps: GithubLapDeps;
+  baseRef: string;
+  baseTip: { readonly value: string };
+  chain: { readonly value: readonly BatchMember[] };
+}): Promise<Result<LapBatch, readonly LapError[]>> {
   const tested = chain.value.at(-1)!.link.commit;
   const differing = deps.planSourcesDiffering({ headSha: tested });
   const facts = await protectionFacts({ api, args, baseRef });
-  if (differing.isErr() || facts.isErr()) {
-    return err([differing, facts].flatMap((one) => (one.isErr() ? [one.error].flat() : [])));
+  const trainJobs = args.train ? trainJobsAt({ deps, tested }) : ok(undefined);
+  if (differing.isErr() || facts.isErr() || trainJobs.isErr()) {
+    return err([differing, facts, trainJobs].flatMap((one) => (one.isErr() ? [one.error].flat() : [])));
   }
   const verdict = lapPreflightVerdict({
     facts: {
@@ -236,12 +268,29 @@ export async function preflightBatch({
       headSha: tested,
       planSourcesDiffering: differing.value,
       prState: "open",
+      trainJobs: trainJobs.value,
     },
   });
   if (verdict.refusals.length > 0) {
     return err(verdict.refusals.map((reason) => LapErrors.refused({ reason })));
   }
-  return ok({ baseRef, baseTip: baseTip.value, members: chain.value, notes: verdict.notes, tested });
+  return ok({
+    baseRef,
+    baseTip: baseTip.value,
+    members: chain.value,
+    notes: verdict.notes,
+    tested,
+    trainJobs: trainJobs.value,
+  });
+}
+
+/** Every job name the train workflow declares at the tested commit, or why it could not be read. */
+function trainJobsAt({ deps, tested }: { deps: GithubLapDeps; tested: string }): Result<readonly string[], LapError> {
+  const text = deps.trainWorkflowText({ sha: tested });
+  if (text.isErr()) {
+    return err(text.error);
+  }
+  return workflowJobNames({ text: text.value }).mapErr((error) => LapErrors.refused({ reason: error.message }));
 }
 
 /**

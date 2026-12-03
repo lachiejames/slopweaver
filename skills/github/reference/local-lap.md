@@ -197,4 +197,4 @@ lap does (hold, refetch unmoved, `merge --admin`, release), with three batch-onl
 
 A red lap lands nothing. The next invocation is a shorter list; bisection waits on how often a real batch is
 red. `--land-only` with a batch is refused, since its green was earned in combination. The intermediate trees
-`T_1..T_{n-1}` reach the base checked for shape but never run, which is what any batching merge queue accepts.
+`T_1..T_{n-1}` reach the base checked for shape but never run, which is what any batching merge queue accepts. `--train` tests the chain on one hosted Actions run instead: [hosted-train.md](hosted-train.md).

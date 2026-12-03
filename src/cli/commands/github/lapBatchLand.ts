@@ -8,9 +8,12 @@
  *   own `--codex-loop-incomplete` reason joins THAT member's acknowledgement only, never another's.
  * - After each merge, the new tip is read back: its one parent must be the tip the member landed onto and its tree
  *   the simulated one (`landedCommitFindings`), or the batch stops.
- * - On any stop, every member that did not land gets a FAILURE on both contexts, so a green earned in combination
- *   cannot be landed alone later by `--land-only` or by hand through the disciplined path. It is not a lock: an
- *   administrator can still merge past a red status outside Slopweaver.
+ * - On any stop of a lap run here, every member that did not land gets a FAILURE on both contexts, so a green earned
+ *   in combination cannot be landed alone later by `--land-only` or by hand through the disciplined path. It is not
+ *   a lock: an administrator can still merge past a red status outside Slopweaver. A train posts nothing on a
+ *   member's head, so it has no green there to withdraw and posts nothing on a stop either.
+ * - A caller's `beforeMerge` read runs last before each merge, after every other check: the train passes one that
+ *   re-reads the member's own checks (`./lapTrainMembers.ts`), so any line it answers stops the batch at that member.
  */
 
 import { CODEX_LOOP_SUBJECT } from "../../../codex/landingGate.js";
@@ -26,6 +29,9 @@ import { type BatchMember, type LapBatch, memberSession } from "./lapBatchPhases
 import type { LapSession } from "./lapDeps.js";
 import { diagnose, land } from "./lapPhases.js";
 import { post } from "./lapStatusPost.js";
+
+/** A read of one member immediately before its merge: one line per reason it must not land, empty when it may. */
+export type BeforeMemberMerge = (member: BatchMember) => Promise<readonly string[]>;
 
 /** One member's landing: the tip it now leaves the base at, or why the batch stops (and whether it landed first). */
 type MemberLanding =
@@ -70,11 +76,13 @@ async function landMember({
   batch,
   member,
   tip,
+  beforeMerge,
 }: {
   session: LapSession;
   batch: LapBatch;
   member: BatchMember;
   tip: string;
+  beforeMerge: BeforeMemberMerge | undefined;
 }): Promise<MemberLanding> {
   const { deps } = session;
   const label = `#${String(member.link.number)}`;
@@ -104,6 +112,10 @@ async function landMember({
     tested: batch.tested,
     ...(loop === undefined ? {} : { loop }),
   });
+  const unready = beforeMerge === undefined ? [] : await beforeMerge(member);
+  if (unready.length > 0) {
+    return { kind: "stopped", landed: false, why: unready };
+  }
   const single = memberSession({ member, session, tip });
   const exit = await land({ reportEarnedLap: false, session: { ...single, args: { ...single.args, acknowledge } } });
   return readBack({ batch, exit, label, member, session, tip });
@@ -233,17 +245,32 @@ async function invalidate({
  * Land every member of a green batch in order, stopping at the first that does not land as predicted.
  *
  * @param batch the simulated batch the lap just proved green
+ * @param beforeMerge a read of each member made last before its merge, stopping the batch on any line it answers
+ * @param invalidateUnlanded whether a stop posts a failure on every member that did not land: true for a lap run
+ *   here, which posted its green on every member's head; false for a train, which posted nothing there to withdraw
  * @returns `EXIT_OK` when every member landed as the chain predicted, else `EXIT_ERROR`
  */
-export async function landBatch({ session, batch }: { session: LapSession; batch: LapBatch }): Promise<number> {
+export async function landBatch({
+  session,
+  batch,
+  invalidateUnlanded,
+  beforeMerge,
+}: {
+  session: LapSession;
+  batch: LapBatch;
+  invalidateUnlanded: boolean;
+  beforeMerge?: BeforeMemberMerge | undefined;
+}): Promise<number> {
   const { deps } = session;
   let tip = batch.baseTip;
   for (const [index, member] of batch.members.entries()) {
-    const landing = await landMember({ batch, member, session, tip });
+    const landing = await landMember({ batch, beforeMerge, member, session, tip });
     if (landing.kind === "stopped") {
       const landedCount = index + (landing.landed ? 1 : 0);
       diagnose({ deps, lines: landing.why.map((why) => `github lap: batch stopped — ${why}`) });
-      await invalidate({ batch, members: batch.members.slice(landedCount), session, why: landing.why[0]! });
+      if (invalidateUnlanded) {
+        await invalidate({ batch, members: batch.members.slice(landedCount), session, why: landing.why[0]! });
+      }
       deps.out(`github lap: batch landed ${String(landedCount)} of ${String(batch.members.length)} on one lap`);
       return EXIT_ERROR;
     }

@@ -37,6 +37,7 @@ import { lapRunsDirectory, readLapReceipts } from "./lapReceipts.js";
 import { lapSeatFacts } from "./lapSeatStore.js";
 import { runLapStep } from "./lapStepProcess.js";
 import { startLapStore } from "./lapStore.js";
+import { lapTrainSeams } from "./lapTrainShell.js";
 import { checkoutLapTree } from "./lapTree.js";
 import { runLapVerb } from "./lapVerb.js";
 
@@ -268,6 +269,7 @@ export function productionGithubLapDeps(): GithubLapDeps {
       }),
     ambientEnv: process.env,
     ...lapBatchSeams({ cwd }),
+    ...lapTrainSeams({ cwd }),
     checkout: ({ sha }) => Promise.resolve(checkoutMarkedTree({ cwd, sha })),
     cleanTree,
     doorLedger: doorLedgerPort(),

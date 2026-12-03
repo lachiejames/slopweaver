@@ -125,22 +125,25 @@ export interface MemberLoopAcknowledgement {
  * @param values every value the flag was given, in argv order
  * @param members the batch, in landing order
  * @param land whether the lap lands, the only time a merge reads an acknowledgement
+ * @param batch whether the lap lands through the batch path: more than one member, or a train of any size
  * @returns each member's acknowledgement in the order given, and every problem with them
  */
 export function memberLoopAcknowledgementsFrom({
   values,
   members,
   land,
+  batch,
 }: {
   values: readonly string[];
   members: readonly number[];
   land: boolean;
+  batch: boolean;
 }): { readonly acknowledgements: readonly MemberLoopAcknowledgement[]; readonly errors: readonly string[] } {
   if (values.length === 0) {
     return { acknowledgements: [], errors: [] };
   }
   const errors: string[] = [];
-  if (members.length < 2) {
+  if (!batch) {
     errors.push(`--${MEMBER_LOOP_FLAG} is a batch member's; a single lap names it with --acknowledge and --reason`);
   }
   if (!land) {

@@ -135,11 +135,11 @@ prints as a finding and refuses the write until `--acknowledge <subject,...>` or
 those could not make the write possible. Success is the `mergeQueueEntry` read back, never the write's own word.
 Subjects, the `merge_group` trigger CI needs, refusals and `--dequeue`: [reference/merge-queue.md](reference/merge-queue.md). A **native-stack member** takes GitHub's asynchronous merge REST route: [reference/stack-merge.md](reference/stack-merge.md).
 
-## Hosted Actions off: run CI here with `github lap`
+## Land through `github lap`: lanes here, or one hosted train
 
 `github lap --repo <owner/name> --number <n>[,<n>...] [--dry-run|--land]` runs the whole CI lap locally over a
 head containing its base tip (or ONCE over a batch's simulated squash chain), posts `build` and `integration`
-through the door, and with `--land` checks the landing FIRST, then lands each under a hold: [reference/local-lap.md](reference/local-lap.md). Hosted Actions is switched OFF with `github actions --repo <owner/name> --disable [--apply]` ([reference/actions.md](reference/actions.md)); ON only under a stated policy, on an approved digest, with `github repo --enable-actions` ([reference/repository.md](reference/repository.md)). While a `github lap-seat` stands, only its run laps; any other seat sends its number and head SHA to the chair: [reference/lap-seat.md](reference/lap-seat.md).
+through the door, and with `--land` checks the landing FIRST, then lands each under a hold: [reference/local-lap.md](reference/local-lap.md). Add `--train` and the chain's last commit is tested on ONE dispatched Actions run on `train/<sha>` instead, landing every member only when each required context `ci.yml` declares is a job of that run that passed and each other one passed on every member's own head: [reference/hosted-train.md](reference/hosted-train.md). Hosted Actions is switched OFF with `github actions --repo <owner/name> --disable [--apply]` ([reference/actions.md](reference/actions.md)); ON only under a stated policy, on an approved digest, with `github repo --enable-actions` ([reference/repository.md](reference/repository.md)). While a `github lap-seat` stands, only its run laps; any other seat sends its number and head SHA to the chair: [reference/lap-seat.md](reference/lap-seat.md).
 
 ## Hold slopweaver's own merge lane — where no queue can move
 

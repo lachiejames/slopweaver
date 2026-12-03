@@ -5,7 +5,7 @@
 
 /** `slopweaver github lap`'s usage. */
 export const GITHUB_LAP_USAGE =
-  "usage: slopweaver github lap --repo <owner/name> --number <n>[,<n>...] [--land | --land-only] [--acknowledge <subject,...> --reason <text>] [--codex-loop-incomplete <n>=<reason> ...] [--dry-run] [--home <dir>]\n" +
+  "usage: slopweaver github lap --repo <owner/name> --number <n>[,<n>...] [--land | --land-only] [--train] [--acknowledge <subject,...> --reason <text>] [--codex-loop-incomplete <n>=<reason> ...] [--dry-run] [--home <dir>]\n" +
   "  Run the whole CI lap on THIS machine over one pull request's head, then post the two contexts its base\n" +
   "  requires — `build` and `integration` — on that head through the door. The local stand-in for hosted\n" +
   "  Actions, which is off: the steps are CI's own register (`ci-offload-contract`), never a second list.\n" +
@@ -28,6 +28,10 @@ export const GITHUB_LAP_USAGE =
   "                     both unmoved, land through `github merge`'s administrator bypass, release the hold\n" +
   "  --land-only        land exactly as --land does, running no lane, only when the head's `build` and\n" +
   "                     `integration` already read a lap's green over the base tip as it stands now\n" +
+  "  --train            with --land, or --dry-run: test the simulated chain's last commit on ONE hosted Actions\n" +
+  "                     run dispatched on train/<sha> instead of lanes here, and land only when every context\n" +
+  "                     the base requires that ci.yml declares is a job of that run that passed, and every other\n" +
+  "                     one a check that concluded success on each member's own head; even one member lands as a batch\n" +
   "  --acknowledge <subject,...>  with --land and --reason: the finding subjects that merge accepts, verbatim\n" +
   "  --reason <text>    why, written by `github merge` to the door ledger; one lap only, a batch refuses both\n" +
   "  --codex-loop-incomplete <n>=<reason>  a batch with --land, repeatable: member n's merge alone accepts\n" +

@@ -1,6 +1,7 @@
 /**
  * The lap's deps with every throwaway resource registered in one cleanup registry (`./lapCleanup.ts`) as it comes
- * up: the machine lock, each tree, the lane home and the store. The phases keep disposing what they brought up in
+ * up: the machine lock, each tree, the lane home, the store, and a train's published branch through
+ * `registerTeardown`. The phases keep disposing what they brought up in
  * their own `finally` blocks, unchanged — the handle each now receives is the registry's idempotent one, so a signal
  * that drained it first leaves that `finally` nothing to do twice.
  *
@@ -50,8 +51,9 @@ function registered<T>({
 /**
  * The lap's deps over `cleanup`.
  *
- * Once the registry is stopping, nothing new starts: a tree checked out then is refused, and a step is answered red
- * without being run, so a phase the signal interrupted cannot mint a fresh tree behind the drain.
+ * Once the registry is stopping, nothing new starts: a tree checked out then is refused, a train branch is not
+ * published, and a step is answered red without being run, so a phase the signal interrupted cannot mint a fresh
+ * tree or branch behind the drain.
  *
  * @param deps the lap's own seams
  * @param cleanup the invocation's registry, which a stop signal drains
@@ -74,6 +76,14 @@ export function withLapCleanup({ deps, cleanup }: { deps: GithubLapDeps; cleanup
       return ok(registered({ cleanup, label: `the lap tree ${tree.value.value}`, resource: tree.value }));
     },
     laneHome: () => registered({ cleanup, label: "the lane home", resource: deps.laneHome() }),
+    publishTrain: async (input) => {
+      if (cleanup.stopping()) {
+        return err(stopped);
+      }
+      return deps.publishTrain(input);
+    },
+    registerTeardown: ({ label, dispose }) =>
+      cleanup.register({ dispose: deps.registerTeardown({ dispose, label }), label }).dispose,
     runStep: async (input) => {
       await nextTurn();
       await nextTurn();

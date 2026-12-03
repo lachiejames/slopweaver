@@ -16,6 +16,7 @@ import type { CommitStatus } from "../../../corpus/github/writeStatus.js";
 import { parseMergeHolds } from "../../../outbound/github/mergeHold.js";
 import { type GithubLapArgs, LAP_CONTEXTS, type LapStep } from "./lapCore.js";
 import type { LapStepOutcome } from "./lapStatuses.js";
+import { trainSplitVerdict } from "./lapTrainPreflight.js";
 
 /** Everything the preflight decides from, read before any lane runs. */
 export interface LapPreflightFacts {
@@ -33,6 +34,12 @@ export interface LapPreflightFacts {
   readonly headSha: string;
   /** Every `LAP_PLAN_SOURCES` file that reads differently in this checkout than at the head. */
   readonly planSourcesDiffering: readonly string[];
+  /**
+   * For `--train` only, every job name the train workflow declares at the tested commit; `undefined` for a lap run
+   * here. A train judges a required context its workflow declares on the run and every other one on each member's
+   * own head (`./lapTrainSplit.ts`), so it never refuses a context for being one a lap does not post.
+   */
+  readonly trainJobs: readonly string[] | undefined;
 }
 
 /** The preflight's verdict: refusals stop the lap, notes are printed beside a lap that runs. */
@@ -54,6 +61,9 @@ function standingRefusals({ facts }: { facts: LapPreflightFacts }): readonly str
     refusals.push(
       `${facts.baseRef}'s protection enforces itself on administrators, so the bypass the lap lands through is closed`,
     );
+  }
+  if (facts.trainJobs !== undefined) {
+    return refusals;
   }
   const unpostable = facts.required.filter(({ context }) => !LAP_CONTEXTS.includes(context));
   return [
@@ -101,9 +111,10 @@ export function lapPreflightVerdict({ facts }: { facts: LapPreflightFacts }): La
     facts.protection === "plan-unavailable"
       ? [`${planCannotProtectNote({ branch: facts.baseRef })}: the lap has no required contexts to satisfy`]
       : [];
+  const train = trainSplitVerdict({ facts });
   return {
-    notes: [...planNotes, ...pinnedNotes],
-    refusals: [...standingRefusals({ facts }), ...treeRefusals({ facts })],
+    notes: [...planNotes, ...pinnedNotes, ...train.notes],
+    refusals: [...standingRefusals({ facts }), ...treeRefusals({ facts }), ...train.refusals],
   };
 }
 
