@@ -32,7 +32,8 @@ import type {
   DigestBoundUnitLedgerReceipt,
   SelfContainedReceipt,
 } from "../../../../outbound/github/descriptionReviewTypes.js";
-import { decideUnitCarry, unitLedgerReceiptOf } from "../../../../outbound/github/descriptionReviewUnitCarry.js";
+import { decideUnitCarry } from "../../../../outbound/github/descriptionReviewUnitCarry.js";
+import { unitLedgerReceiptOf } from "../../../../outbound/github/descriptionReviewUnitCarryReceipts.js";
 
 /** A manifest over `body`, its change digest the empty tree delta's, every other field fixed. */
 function manifestOf({ body }: { body: string }): DescriptionWriteManifest {
@@ -102,6 +103,7 @@ function ledgerReceiptOver({ manifest, receiptId }: { manifest: DescriptionRevie
     decision: decideUnitCarry({
       context: {
         change: { entries: [], patch: PATCH },
+        existingComments: [],
         manifest,
         packetReadmeSha256: "a".repeat(64),
         preparationSchemaVersion: 8,

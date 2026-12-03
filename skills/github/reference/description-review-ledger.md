@@ -110,9 +110,13 @@ both. So `review-record` on a schema-8, 9 or 10 packet carries a check forward (
 The receipt stores unit lines only, because each sentence's breaks already sit in its unit's checks 5 and 6:
 
 - **The source** is the ONE newest earlier schema-6 or schema-7 receipt over the same evidence. Same evidence means
-  the same packet schema, the same `README.md` bytes, and a manifest equal in every field but the title, body and
-  outgoing comments digests, its cited evidence (`evidenceSha256`) included, so a review read over other evidence is
-  never a source. A schema-7 receipt binds the patch its reviewer read (`reviewedPatch`), so its change
+  the same packet schema, the same `README.md` bytes, and a manifest equal in every field but the title, body,
+  outgoing comments and existing comments digests, its cited evidence (`evidenceSha256`) included, so a review read
+  over other evidence is never a source. The existing comments match on the same digest, or once the push posted
+  the round the source read as outgoing: exactly one new GitHub review reproduces it
+  ([posted round](description-review-history.md#a-change-only-in-the-comments-carries-the-clean-review)), the fresh
+  write posts none, and every other comment hashes to the source's own digest. That last test is exact equality, never
+  the history-only leniency, so a comment edited and then resolved still refuses. A schema-7 receipt binds the patch its reviewer read (`reviewedPatch`), so its change
   digest is compared through that patch instead: the same edit over a base a rebase moved is the same evidence
   (`src/outbound/github/descriptionPatchEvidence.ts`). A schema-6 one still needs the same change digest. No older
   source is searched.

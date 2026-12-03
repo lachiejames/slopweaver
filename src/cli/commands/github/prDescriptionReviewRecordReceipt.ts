@@ -26,12 +26,11 @@ import {
   SIX_CHECK_UNIT_LOCAL_CHECKS,
   type StoredDescriptionReviewPreparation,
 } from "../../../outbound/github/descriptionReviewTypes.js";
+import { decideUnitCarry, unitCarryNoticeLines } from "../../../outbound/github/descriptionReviewUnitCarry.js";
 import {
-  decideUnitCarry,
-  unitCarryNoticeLines,
   unitLedgerReceiptOf,
   unitLedgerSourcesOf,
-} from "../../../outbound/github/descriptionReviewUnitCarry.js";
+} from "../../../outbound/github/descriptionReviewUnitCarryReceipts.js";
 import type { SupervisorSession } from "../../../supervisor/session.js";
 import type { GithubPrDescriptionReviewDeps } from "./prDescriptionReviewRun.js";
 
@@ -68,6 +67,7 @@ function receiptWithCarry({
   const decision = decideUnitCarry({
     context: {
       change: { entries: receipt.reviewedTreeDelta, patch: reviewedPatch },
+      existingComments: receipt.reviewedExistingComments,
       manifest: preparation.manifest,
       packetReadmeSha256: ledger.packetReadmeSha256,
       preparationSchemaVersion: ledger.preparationSchemaVersion,
