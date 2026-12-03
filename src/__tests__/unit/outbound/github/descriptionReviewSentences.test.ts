@@ -113,6 +113,13 @@ describe("bodyLineSentences", () => {
     expect(bodyLineSentences({ line: "- A bullet point." })).toStrictEqual(["A bullet point."]);
   });
 
+  it("keeps a fold label and a Not-checked item's subject as fragments to audit", () => {
+    expect([
+      bodyLineSentences({ line: "<li>A real dispatch. The workflow is not on the default branch yet.</li>" }),
+      bodyLineSentences({ line: "<summary>Re-run</summary>" }),
+    ]).toStrictEqual([["A real dispatch.", "The workflow is not on the default branch yet."], ["Re-run"]]);
+  });
+
   it("drops a fragment carrying no letter", () => {
     expect(bodyLineSentences({ line: "| --- | --- |" })).toStrictEqual([]);
   });

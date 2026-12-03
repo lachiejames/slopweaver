@@ -145,11 +145,13 @@ describe("the per-sentence rulings section", () => {
     expect(quoted.filter((match) => !flat.includes(match[2]!))).toEqual([]);
   });
 
-  it("states the fact-counting test with a two-fact and a one-fact example", () => {
+  it("states the fact-counting test with a two-fact, a one-fact and a zero-fact example", () => {
     const text = perSentenceRulingsSection().join(" ").replace(/\s+/gu, " ");
     expect(text).toContain('"The verb reports the hold and is never retried" is two facts');
     expect(text).toContain('"it refuses a, b and c" is one, a list under one verb');
-    expect(text).toContain("above 1 is broken");
+    expect(text).toContain(
+      "above 1 is broken. A fragment that claims nothing, such as a label, is `facts:0`, which passes.",
+    );
   });
 });
 

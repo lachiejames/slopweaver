@@ -172,7 +172,7 @@ accepts renders a body CI accepts. Each refusal carries a code and the form path
   implies never rises (`RISK_UNRANKED`); the top one sets the level ([pr-badges](pr-badges.md)).
 - **Check groups** (`checkGroups`): at most 4, each a label of ≤6 words over 1 to 8 checks, written after the base
   `checks`.
-- **The words** of a layout-2 body meet the owner's content rules (`src/outbound/github/descriptionWords.ts`):
+- **The words** of a layout-2 or layout-3 body meet the owner's content rules (`src/outbound/github/descriptionWords.ts`):
   `PROOF_IS_TEST_SENTENCE`, `REASON_REPEATED`, `TEAMMATE_WORDS`, `CI_WORK`, `CODE_UNFORMATTED`,
   `BOLD_NOT_A_FIGURE`, `COMMIT_UNLINKED`, `AUDIENCE_UNNAMED` ([composing a body](composing-a-body.md)).
 - **A problem marked seen** names the day, what was seen and who ran it (`owner`, `agent` or `unrecorded`), and is

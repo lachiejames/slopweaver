@@ -11,7 +11,8 @@ import { type PrBodyError, PrBodyErrors } from "./errors.js";
 import { escapeAttr, imageTag } from "./htmlText.js";
 import { decodeAttr } from "./parseContent.js";
 import { type Cursor, stop, take } from "./parseCursor.js";
-import { readNotSeenHover, readProofActors, readRiskHover, readSeenHover, readsNothingOnScreen } from "./tooltips.js";
+import { readProofActors, readsNothingOnScreen } from "./proofHoverRead.js";
+import { readNotSeenHover, readRiskHover, readSeenHover } from "./tooltips.js";
 import type { BodyLayout, Level, PrBody, ProblemSeen, ProofSlotActor, RiskItem } from "./types.js";
 
 /**

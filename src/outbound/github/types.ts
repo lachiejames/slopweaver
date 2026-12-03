@@ -68,8 +68,10 @@ export interface PrTarget {
  * - `1` — `###` headings, each check its own paragraph, the proof hover's fixed "nothing on screen changes" opening.
  * - `2` — `##` headings, a proof heading reading `: not shown` over a reason, a Checks heading over dot points with
  *   labelled groups nested after them, and every content rule in `./descriptionWords.ts`.
+ * - `3` — layout 2's bytes, except that a proof hover naming a shown side says one claim per sentence: what that
+ *   side's proof is, then who ran it.
  */
-export type BodyLayout = 1 | 2;
+export type BodyLayout = 1 | 2 | 3;
 
 /** How bad a risk is, as its badge shows it. */
 export type Level = "low" | "medium" | "high";

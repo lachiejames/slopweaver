@@ -10,8 +10,8 @@
  * like one asked and passed. Listing each sentence makes skipping one an INCOMPLETE ledger rather than a free `ok`.
  *
  * The split is the packet's, never the reviewer's, so the reviewer judges sentences rather than counting them. It is a
- * reading aid, not a parser: a fragment it produces (a group label, a heading-less line) is still audited, and a facts
- * count of one passes it. A code fence and a Markdown heading carry no authored sentence, and a derived hover's fixed
+ * reading aid, not a parser: a fragment it produces (a group label, a fold's `Re-run` label, a Not-checked item's
+ * subject) is still audited, and its line counts `facts:0` when it claims nothing. A code fence and a Markdown heading carry no authored sentence, and a derived hover's fixed
  * opening (`The problem wasn't captured:`, or `Seen <day>:`) is form text, so its sentence is the author's words
  * alone. Pure.
  */

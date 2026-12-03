@@ -21,8 +21,8 @@
  *
  * `sentence-audit-v4` (its sentence half in `./reviewEvidenceSentenceLine.ts`) adds a line for each sentence the
  * units file lists under a unit, `<unit id>#<n>`, answering the
- * four per-sentence rulings by name after counting the sentence's facts. The lines must agree: `one-fact` is broken
- * exactly when `facts` is above one, a broken `one-fact` breaks its unit's check 5, and a broken `mechanism-last`,
+ * four per-sentence rulings by name after counting the sentence's facts, zero for a fragment that claims nothing. The
+ * lines must agree: `one-fact` is broken exactly when `facts` is above one, a broken `one-fact` breaks its unit's check 5, and a broken `mechanism-last`,
  * `taxonomy` or `arithmetic` (rulings check 6 holds) breaks its unit's check 6. Measured: three walkthrough comments
  * with unchanged bytes were all-ok in three passes and failed "one fact per sentence" in the fourth, because one `5:ok`
  * answered every sentence of the unit at once. A sentence line makes skipping a sentence INCOMPLETE, and a fact count
