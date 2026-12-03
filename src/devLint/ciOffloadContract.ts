@@ -124,15 +124,18 @@ const COVERAGE_BASE_JOBS: readonly string[] = ["lint", OFFLOAD_JOB];
 /**
  * The one expression a coverage-base job may name, pinned rather than merely required to be non-empty.
  *
- * Three events put the base commit in three places, so there is exactly one right answer and no judgement
- * for a reviewer to exercise. Pinning it is also what closes a whole class of counterexample the Codex review
+ * Four events put the base commit in four places, so there is exactly one right answer and no judgement
+ * for a reviewer to exercise: a `workflow_dispatch` is the hosted train's, which passes the tip its chain was
+ * simulated over as the `base_sha` input, because the train's new branch has an all-zero `github.event.before`.
+ * Pinning it is also what closes a whole class of counterexample the Codex review
  * walked up one rung at a time: `coverageRatchet.ts` reads the all-zero sha as "no base" and passes, so any
  * literal a job could carry instead of this expression — on a step, or here — silently skips the comparison
  * while every other shape in the file still reads correct.
  */
 const COVERAGE_BASE_EXPRESSION =
   "${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || " +
-  "github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.before }}";
+  "github.event_name == 'merge_group' && github.event.merge_group.base_sha || " +
+  "github.event_name == 'workflow_dispatch' && inputs.base_sha || github.event.before }}";
 
 /** The fetch line that puts the coverage base into a depth-1 checkout. */
 const FETCH_BASE_LINE = `git fetch --no-tags --depth=1 origin "$${FLOOR_BASE_ENV}"`;

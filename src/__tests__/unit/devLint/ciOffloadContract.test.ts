@@ -26,7 +26,8 @@ import { buildTail, install, VERDICT, verdictStep } from "./ciAggregatorFixtures
 
 const BASE =
   "${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || " +
-  "github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.before }}";
+  "github.event_name == 'merge_group' && github.event.merge_group.base_sha || " +
+  "github.event_name == 'workflow_dispatch' && inputs.base_sha || github.event.before }}";
 const FETCH = FETCH_BASE_RUN;
 
 /** The unit lane's six shard jobs, written out rather than read from `UNIT_SHARD_COUNT`. */

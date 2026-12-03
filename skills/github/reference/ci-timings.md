@@ -33,8 +33,8 @@ carries no dependency edge to tell that apart from contention. `DEPENDENCY_BLOCK
 
 ## Three traps, each of which produced a wrong number first
 
-**A skipped job is not a fast job.** `integration` is declared
-`if: github.event_name == 'pull_request' || github.event_name == 'merge_group'`, so every `push` run of `main`
+**A skipped job is not a fast job.** `integration` runs only on `pull_request`, `merge_group` and the hosted
+train's `workflow_dispatch`, so every `push` run of `main`
 skips it — and GitHub still emits a job record carrying `started_at` and `completed_at` a fraction of a second
 apart, sometimes in the wrong order. Timed naively, it prints (measured):
 
