@@ -91,6 +91,20 @@ function decodeEntities({ text }: { text: string }): string {
   return text.replace(ENTITY, (entity) => ENTITIES.get(entity)!);
 }
 
+/**
+ * Text with every inline tag removed, the strip repeated until the text stops changing, so a tag nested inside
+ * another (`<<b>i>`) leaves none behind for a later step to read as one.
+ */
+function withoutInlineTags({ text }: { text: string }): string {
+  let previous: string;
+  let current = text;
+  do {
+    previous = current;
+    current = current.replace(INLINE_TAG, "");
+  } while (current !== previous);
+  return current;
+}
+
 /** The sentences of plain prose, each trimmed, with fragments carrying no letter dropped. */
 function sentencesOfProse({ text }: { text: string }): readonly string[] {
   return splitSentences({ text: text.replace(/\s+/gu, " ").trim() }).filter((sentence) => LETTER.test(sentence));
@@ -128,7 +142,7 @@ export function bodyLineSentences({ line }: { line: string }): readonly string[]
     .replace(TITLE_ATTRIBUTE, "")
     .split(BLOCK_TAG)
     // An inline tag sits inside a word run (`<b>today</b>.`), so it leaves nothing behind; a block tag split above.
-    .map((block) => decodeEntities({ text: block.replace(INLINE_TAG, "").replace(BULLET, "") }));
+    .map((block) => decodeEntities({ text: withoutInlineTags({ text: block }).replace(BULLET, "") }));
   return [...hovers, ...blocks.flatMap((text) => sentencesOfProse({ text }))];
 }
 

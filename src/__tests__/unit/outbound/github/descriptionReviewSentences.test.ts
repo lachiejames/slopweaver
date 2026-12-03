@@ -116,6 +116,16 @@ describe("bodyLineSentences", () => {
   it("drops a fragment carrying no letter", () => {
     expect(bodyLineSentences({ line: "| --- | --- |" })).toStrictEqual([]);
   });
+
+  it("leaves no tag behind when one is nested inside another", () => {
+    expect(bodyLineSentences({ line: "A <<b>i>nested</i> tag." })).toStrictEqual(["A i>nested tag."]);
+  });
+
+  it("reads ordinary inline tags as before", () => {
+    expect(
+      bodyLineSentences({ line: 'Ships <b>today</b> with <code>yarn</code> <em>and</em> <a href="x">a link</a>.' }),
+    ).toStrictEqual(["Ships today with yarn and a link."]);
+  });
 });
 
 describe("a derived hover's reason opening", () => {
