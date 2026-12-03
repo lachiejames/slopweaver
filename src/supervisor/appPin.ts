@@ -99,7 +99,9 @@ export interface CmuxPinAppRecordedError {
  * Whether the cmux arm of `cmux pin` must refuse because the pin record names an app session. cmux cannot see an
  * app chair, so its own one-pin check passes beside one; this refusal is what keeps the record and cmux's pin from
  * naming two supervisors. It is also what lets `cmux takeover` trust an app record when cmux cannot be read
- * (`./takeoverSeat.ts`): no verb pins cmux beside one.
+ * (`./takeoverSeat.ts`): no verb pins cmux beside one. The one moment both stand is inside `cmux takeover --to`
+ * (`./directedTakeover.ts`), under the pin lock, between writing the app record and unpinning the chair running it —
+ * on purpose, so a crash there leaves two chairs rather than none.
  *
  * @param disposition the pin record, read strictly
  * @returns the refusal naming the recorded app session, or `undefined` to proceed

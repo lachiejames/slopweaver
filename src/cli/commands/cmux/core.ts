@@ -63,7 +63,7 @@ const SPECS = {
   stop: { boolean: [], string: ["harness", "surface", "turn-id", "why", "workspace"] },
   strands: { boolean: ["json", "submit"], string: [] },
   submit: { boolean: ["force"], string: ["surface", "workspace"] },
-  takeover: { boolean: ["dry-run"], string: ["home"] },
+  takeover: { boolean: ["dry-run"], string: ["home", "to"] },
   templates: { boolean: ["json"], string: [] },
   title: { boolean: [], string: ["workspace"] },
   unpin: { boolean: [], string: ["workspace"] },

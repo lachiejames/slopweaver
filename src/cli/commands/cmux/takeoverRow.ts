@@ -13,6 +13,7 @@
  */
 
 import { realpathSync } from "node:fs";
+import { err, ok, type Result } from "#lib/result.js";
 import type { CmuxWorkspaceSummary } from "../../../cmux/client.js";
 import { predecessorRunNotFinishedRefusal } from "../../../cmux/takeover.js";
 import { currentCycle, type RunPhase, runStateOf } from "../../../handover/ledger.js";
@@ -160,8 +161,10 @@ function worktreeIsAmbiguous({
 /**
  * A directory's real path, or the literal path when it cannot be resolved (gone, unreadable): the literal can
  * still match a literal, and an unresolvable path never matches a resolved one by accident.
+ *
+ * @returns the real path, or the path as given
  */
-function realDirOrLiteral({ dir }: { dir: string }): string {
+export function realDirOrLiteral({ dir }: { dir: string }): string {
   try {
     return realpathSync(dir);
   } catch {
@@ -345,26 +348,46 @@ export function recordPredecessorRowClosed({
   predecessorSlug: string;
   successorLabel: string;
 }): void {
+  const closed = closePredecessorBoardRow({ home, predecessorSlug, successorLabel });
+  if (closed.isErr()) {
+    logger.error({ msg: closed.error });
+    return;
+  }
+  logger.out({ line: closed.value });
+}
+
+/**
+ * Step 6's write alone, answering what it came to rather than printing it: the directed takeover
+ * (`./takeoverToApp.ts`) closes its own workspace only once this row has closed, so it needs the outcome.
+ *
+ * @param home the state home holding the run journals
+ * @param predecessorSlug the retiring chair's handover slug
+ * @param successorLabel the seat that now holds the pin, recorded as the witness
+ * @returns the step's line, or the error line carrying the one command that repairs it
+ */
+export function closePredecessorBoardRow({
+  home,
+  predecessorSlug,
+  successorLabel,
+}: {
+  home: string | undefined;
+  predecessorSlug: string;
+  successorLabel: string;
+}): Result<string, string> {
+  const summary = `the supervisor pin moved to ${successorLabel}; this chair retired`;
   const written = applyRowEvent({
-    event: {
-      atIso: new Date().toISOString(),
-      kind: "closed",
-      residue: [],
-      summary: `the supervisor pin moved to ${successorLabel}; this chair retired`,
-    },
+    event: { atIso: new Date().toISOString(), kind: "closed", residue: [], summary },
     runsDir: stateHomePaths(home === undefined ? {} : { home }).runs,
     slug: predecessorSlug,
   });
   if (written.isErr()) {
-    logger.error({
-      msg:
-        `cmux takeover: step 6/6 — the pin moved, but ${predecessorSlug}'s board row was NOT closed: ` +
+    return err(
+      `cmux takeover: step 6/6 — the pin moved, but ${predecessorSlug}'s board row was NOT closed: ` +
         `${written.error.message}. Repair it with \`slopweaver handover close ${predecessorSlug} --summary ` +
-        `"the supervisor pin moved to ${successorLabel}; this chair retired"\``,
-    });
-    return;
+        `"${summary}"\``,
+    );
   }
-  logger.out({
-    line: `cmux takeover: step 6/6 — closed ${predecessorSlug}'s board row (witness: the pin now on ${successorLabel})`,
-  });
+  return ok(
+    `cmux takeover: step 6/6 — closed ${predecessorSlug}'s board row (witness: the pin now on ${successorLabel})`,
+  );
 }

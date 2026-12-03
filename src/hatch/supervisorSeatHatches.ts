@@ -66,7 +66,7 @@ export const SUPERVISOR_SEAT_HATCHES = [
     id: "unread-owner-turns",
     key: { kind: "env", variable: "SLOPWEAVER_ALLOW_UNREAD_OWNER_TURNS" },
     lane: "ambient",
-    reader: "src/cli/commands/cmux/takeover.ts",
+    reader: "src/cli/commands/cmux/takeoverOwnerTurns.ts",
     standing: "proposed",
   },
   {

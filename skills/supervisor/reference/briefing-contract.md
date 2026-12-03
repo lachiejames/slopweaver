@@ -167,7 +167,10 @@ doc (§4) carries the narrative and this artifact the current reactive picture, 
 current, since a transcript is not durable across a restart and a file is. A fresh workspace replacing a
 predecessor also takes over the PIN itself once its own sweep (§7) is armed — `slopweaver cmux takeover` runs
 the whole gated sequence and refuses loudly on any check failing (`docs/cmux-client/verbs-and-events.md` § 3 has the steps) —
-and reads §3b (below) on boot, same as its predecessor should have. **Once the pin is yours and the picture is
+and reads §3b (below) on boot, same as its predecessor should have. **An app-hosted successor over a live cmux chair
+cannot finish that sequence itself**, since cmux refuses the app's process its socket: its own `cmux takeover`
+records its claim and prints `slopweaver cmux takeover --to app:<id>`, and the pinned cmux chair runs that line once
+its own run is finished, closing itself last. **Once the pin is yours and the picture is
 genuinely read, run `slopweaver supervisor reoriented` once, with no `--attempt`.** The desktop's fleet health reads
 a chair green only on a sign it gave itself since it took the seat; with neither that line nor a sweep closed, ten
 minutes past the takeover the app reads the supervisor DOWN and floats a note. Measured: a chair seated by

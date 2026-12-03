@@ -22,7 +22,7 @@ import {
   keepAliveOnlyCloseDecision,
   type WatchTable,
 } from "../../../sessions/keepAliveSeatClose.js";
-import type { SessionItem } from "../../../sessions/session.js";
+import type { SessionEvent, SessionItem } from "../../../sessions/session.js";
 import { appendSessionEvent } from "../../../sessions/sessionStore.js";
 
 /** How step 5 ended for the predecessor's workspace. */
@@ -119,21 +119,38 @@ export async function runTakeoverStep5({
     logger.error({ msg: `cmux takeover: step 5/6 — ${predecessorRef} NOT closed: ${step5Failure({ closed })}` });
     return false;
   }
-  // The ROW's own ref, not the live one: the fold closes the row whose `workspaceRef` the event names, and a
-  // restart may have renumbered the live ref past it (`../session/reSeat.ts`'s `recordLedgerClose`). The row's
-  // `spawnedIso` narrows it further: a re-issued ref can sit on a second open row under the same key.
   appendSessionEvent({
-    event: {
-      kind: "closed",
-      sessionKey: predecessorRow.sessionKey,
-      tsIso: new Date().toISOString(),
-      workspaceRef: predecessorRow.workspaceRef,
-      ...(predecessorRow.spawnedIso === undefined ? {} : { spawnedIso: predecessorRow.spawnedIso }),
-    },
+    event: cmuxRowClosedEvent({ nowIso: new Date().toISOString(), row: predecessorRow }),
     ...(home === undefined ? {} : { home }),
   });
   logger.out({ line: `cmux takeover: step 5/6 — closed ${predecessorRef} (${closed.how})` });
   return true;
+}
+
+/**
+ * The ledger event that closes a retired cmux chair's row, named by the ROW's own ref, not the live one: the fold
+ * closes the row whose `workspaceRef` the event names, and a restart may have renumbered the live ref past it
+ * (`../session/reSeat.ts`'s `recordLedgerClose`). The row's `spawnedIso` narrows it further: a re-issued ref can sit
+ * on a second open row under the same key.
+ *
+ * @param row the predecessor's open ledger row, with its recorded ref
+ * @param nowIso when the row closes
+ * @returns the event to append
+ */
+export function cmuxRowClosedEvent({
+  row,
+  nowIso,
+}: {
+  row: SessionItem & { readonly workspaceRef: string };
+  nowIso: string;
+}): SessionEvent {
+  return {
+    kind: "closed",
+    sessionKey: row.sessionKey,
+    tsIso: nowIso,
+    workspaceRef: row.workspaceRef,
+    ...(row.spawnedIso === undefined ? {} : { spawnedIso: row.spawnedIso }),
+  };
 }
 
 /**

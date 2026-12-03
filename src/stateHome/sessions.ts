@@ -164,6 +164,12 @@ export interface SessionsStateHomePaths {
    * authority and this is only a record of the last move.
    */
   readonly supervisorPinJson: string;
+  /**
+   * `$home/sessions/supervisor-successor-claim.json` — the desktop-app session that last ran `cmux takeover` with the
+   * app vouching for it, and the visible session inside it. A pinned cmux chair hands the seat to that app session
+   * with `cmux takeover --to app:<id>`, because the app's own process cannot read cmux (`supervisor/successorClaim.ts`).
+   */
+  readonly supervisorSuccessorClaimJson: string;
   /** Which sessions have declared they may not spawn a sub-agent — `sessions/agent-tool-bans.json`. */
   readonly agentToolBansJson: string;
   /**
@@ -281,6 +287,7 @@ export function sessionsStateHomePaths({ home }: { home: string }): SessionsStat
     recoveryScratch: join(home, "sessions", "recovery-scratch"),
     agentToolBansJson: join(home, "sessions", "agent-tool-bans.json"),
     supervisorPinJson: join(home, "sessions", "supervisor-pin.json"),
+    supervisorSuccessorClaimJson: join(home, "sessions", "supervisor-successor-claim.json"),
     supervisorChainJsonl: join(home, "sessions", "supervisor-chain.jsonl"),
     hatchGrantsJsonl: join(home, "sessions", "hatch-grants.jsonl"),
     reachGrantsJsonl: join(home, "sessions", "reach-grants.jsonl"),
