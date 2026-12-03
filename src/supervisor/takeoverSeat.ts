@@ -340,26 +340,47 @@ export function appPredecessorLedgerRow({
   directory: string;
   canonicalDir: (input: { dir: string }) => string;
 }): Result<SessionItem & { readonly sessionId: string }, TakeoverResolutionError> {
-  const label = appPinLabel({ appSessionId });
+  const found = appSessionLedgerRow({ appSessionId, canonicalDir, directory, rows });
+  if ("unmatched" in found) {
+    return err(
+      TakeoverResolutionErrors.appRowUnmatched({ label: appPinLabel({ appSessionId }), why: found.unmatched }),
+    );
+  }
+  return ok(found);
+}
+
+/**
+ * The ONE open ledger row an app session answers to, whichever side of a takeover it is on: its exact app session
+ * id, hosted by the app, recorded in the directory the app reports the session in now. It answers the reason rather
+ * than an error, because each side words its own refusal around it.
+ *
+ * @param rows the folded session ledger, any status
+ * @param appSessionId which session the row must carry
+ * @param directory its working directory as the app resolved it live
+ * @param canonicalDir resolves a directory to one spelling, so a symlinked root still matches
+ * @returns the row, or why no single row answers
+ */
+export function appSessionLedgerRow({
+  rows,
+  appSessionId,
+  directory,
+  canonicalDir,
+}: {
+  rows: readonly SessionItem[];
+  appSessionId: string;
+  directory: string;
+  canonicalDir: (input: { dir: string }) => string;
+}): (SessionItem & { readonly sessionId: string }) | { readonly unmatched: string } {
   const open = rows.filter((row) => row.status === "open" && row.sessionId === appSessionId);
   if (open.some((row) => row.harness !== "app")) {
-    return err(
-      TakeoverResolutionErrors.appRowUnmatched({ label, why: "an open row carries its id under another host" }),
-    );
+    return { unmatched: "an open row carries its id under another host" };
   }
   const row = open[0];
   if (row === undefined || open.length > 1) {
-    return err(
-      TakeoverResolutionErrors.appRowUnmatched({ label, why: `${String(open.length)} open rows carry its id` }),
-    );
+    return { unmatched: `${String(open.length)} open rows carry its id` };
   }
   if (row.cwd === undefined || canonicalDir({ dir: row.cwd }) !== canonicalDir({ dir: directory })) {
-    return err(
-      TakeoverResolutionErrors.appRowUnmatched({
-        label,
-        why: `its row was recorded in another directory than the app reports it in now (${directory})`,
-      }),
-    );
+    return { unmatched: `its row was recorded in another directory than the app reports it in now (${directory})` };
   }
-  return ok({ ...row, sessionId: appSessionId });
+  return { ...row, sessionId: appSessionId };
 }

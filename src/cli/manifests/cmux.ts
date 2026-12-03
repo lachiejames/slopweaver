@@ -263,8 +263,9 @@ export const cmuxManifest: Readonly<Record<string, VerbManifestEntry>> = {
       example: "slopweaver cmux takeover --dry-run",
       summary:
         "The successor handoff as one verb — verify this session is sweeping, resolve the predecessor from " +
-        "cmux's own pin, confirm its run finished, then unpin/pin/title/close in order",
-      usage: "usage: slopweaver cmux takeover [--dry-run] [--home <value>]",
+        "cmux's own pin, confirm its run finished, then unpin/pin/title/close in order; with --to app:<id>, the " +
+        "pinned cmux chair hands the seat to that desktop-app session and closes itself last",
+      usage: "usage: slopweaver cmux takeover [--dry-run] [--home <value>] [--to <value>]",
     },
   }),
   title: lazy({

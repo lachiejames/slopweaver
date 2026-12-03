@@ -123,6 +123,7 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
   "cmux takeover": {
     "--dry-run": ["--dry-run"],
     "--home": ["--home", "/tmp"],
+    "--to": ["--to", "app:00000000-0000-4000-8000-000000000000"],
   },
   "cmux templates": {
     "--json": ["--json"],

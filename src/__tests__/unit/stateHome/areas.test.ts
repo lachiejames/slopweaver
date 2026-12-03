@@ -360,6 +360,7 @@ describe("sessionsStateHomePaths", () => {
       "supervisorHandOffs",
       "supervisorPinJson",
       "supervisorScratch",
+      "supervisorSuccessorClaimJson",
       "typedIntakeJsonl",
       "voiceBriefReceipts",
     ]);

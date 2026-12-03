@@ -11,6 +11,10 @@
  * | app | app | remove its exact record, record this app session |
  * | gone, either host | either | remove its exact record, seat this session as above; step 5 ends its ledger row |
  *
+ * The cmux → app row runs only where the app's process can read cmux, and cmux refuses any process it did not start.
+ * So the move off a live cmux chair onto an app session is the CHAIR's to run, as `cmux takeover --to app:<id>`
+ * (`./takeoverToApp.ts`): it records the app session first, then unpins and closes itself last.
+ *
  * No cmux pin, unpin or rename is ever called for an app session, and an app predecessor is closed only through
  * the session harness's own close (`./takeoverClose.ts`): nothing here reads a pid or kills a process. The app owns
  * its sessions' process groups.
@@ -31,6 +35,7 @@ import { appPinLabel } from "../../../supervisor/appPin.js";
 import { goneCmuxConfirmation, gonePredecessorLabel } from "../../../supervisor/gonePredecessor.js";
 import type { VisibleSupervisorSession } from "../../../supervisor/session.js";
 import {
+  type AppSweepGateOutcome,
   type AppSweepLeg,
   appSweepGateOutcome,
   appSweepLeg,
@@ -79,29 +84,59 @@ export async function appCallerSweepGate({
     });
     return EXIT_ERROR;
   }
-  const answered = answeredPictureOf({
-    answered: await transport({
-      request: { handle: appPinLabel({ appSessionId: claim.appSessionId }), kind: "picture.read" },
-      timeoutMs: APP_PICTURE_TIMEOUT_MS,
-    }),
+  const outcome = await appSessionSweepOutcome({
+    appSessionId: claim.appSessionId,
+    env: process.env,
+    session,
+    transport,
   });
-  const picture: AppSweepLeg =
-    answered.kind === "picture"
-      ? appSweepLeg({ appSessionId: claim.appSessionId, picture: answered.picture })
-      : { kind: "unread", why: answered.line };
-  const outcome =
-    picture.kind === "witnessed"
-      ? appSweepGateOutcome({ picture, transcript: undefined })
-      : appSweepGateOutcome({
-          picture,
-          transcript: readTranscriptLeg({ env: process.env, projectsDir: claudeProjectsDir(), session }),
-        });
   if (!outcome.armed) {
     logger.error({ msg: `cmux takeover: refusing — ${outcome.refusal}` });
     return EXIT_ERROR;
   }
   logger.out({ line: `cmux takeover: step 1/6 — sweep armed: yes (${outcome.witness})` });
   return { appSessionId: claim.appSessionId, kind: "app" };
+}
+
+/**
+ * Whether an app session has armed the sweep: its picture as the app reports it, else the transcript of the visible
+ * session inside it. The caller's own gate (a) reads its own; the directed takeover reads its successor's, with an
+ * environment naming that successor's session so the transcript leg looks up exactly that one.
+ *
+ * @param appSessionId the app session whose picture is read
+ * @param env the environment the transcript leg reads the Claude Code session id from
+ * @param session the visible session inside it
+ * @param transport the request channel to the app's control plane
+ * @returns armed with its witness, or the refusal
+ */
+export async function appSessionSweepOutcome({
+  appSessionId,
+  env,
+  session,
+  transport,
+}: {
+  appSessionId: string;
+  env: NodeJS.ProcessEnv;
+  session: VisibleSupervisorSession;
+  transport: AppTransport;
+}): Promise<AppSweepGateOutcome> {
+  const answered = answeredPictureOf({
+    answered: await transport({
+      request: { handle: appPinLabel({ appSessionId }), kind: "picture.read" },
+      timeoutMs: APP_PICTURE_TIMEOUT_MS,
+    }),
+  });
+  const picture: AppSweepLeg =
+    answered.kind === "picture"
+      ? appSweepLeg({ appSessionId, picture: answered.picture })
+      : { kind: "unread", why: answered.line };
+  if (picture.kind === "witnessed") {
+    return appSweepGateOutcome({ picture, transcript: undefined });
+  }
+  return appSweepGateOutcome({
+    picture,
+    transcript: readTranscriptLeg({ env, projectsDir: claudeProjectsDir(), session }),
+  });
 }
 
 /** The predecessor once gates (b) and (c) passed: where it is, and the run and ledger row it answers to. */

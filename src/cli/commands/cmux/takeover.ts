@@ -3,7 +3,9 @@
  * is genuinely sweeping (its own hook events, else its own transcript — `./takeoverTranscript.ts`), resolve the
  * predecessor from cmux's own pin, confirm its run has actually finished, then unpin/pin/title/close in that order.
  * Either side may be a session the desktop app hosts instead of a cmux workspace; `./takeoverHosts.ts` holds those
- * gates and `./takeoverSteps.ts` steps 4–6 for every pairing of hosts, and the name stays `cmux takeover` so every caller keeps working. Refuses loudly (no `--force`) on any check failing — unpinning,
+ * gates and `./takeoverSteps.ts` steps 4–6 for every pairing of hosts, and the name stays `cmux takeover` so every caller keeps working.
+ * The one pairing a successor cannot run, an app session over a live cmux chair, is the chair's: `--to app:<id>`
+ * (`./takeoverToApp.ts`), after the app successor's own run of this verb recorded its claim. Refuses loudly (no `--force`) on any check failing — unpinning,
  * pinning and closing are the same destructive triad `docs/cmux-client/socket-and-measured-facts.md` § 2(e) already warns cmux enforces
  * no safety net over, and the whole point of this verb is that a successor stops skipping the last of those
  * steps (measured twice: `ws:402`, `ws:459`).
@@ -29,32 +31,31 @@ import {
   sweepArmedInEvents,
   sweepGateOutcome,
 } from "../../../cmux/takeover.js";
-import { slopweaverHome } from "../../../config.js";
-import { hatchFor } from "../../../hatch/lookup.js";
-import { hatchOpen } from "../../../hatch/open.js";
-import { hatchRefusalLines } from "../../../hatch/render.js";
 import { logger } from "../../../lib/logger.js";
 import { appSessionHarnessOver } from "../../../sessionHarness/appHarness.js";
 import { type AppSessionClaim, appSessionClaim } from "../../../sessionHarness/appSessionOrigin.js";
 import { APP_SOCKET_ROOT, type AppTransport, socketAppTransport } from "../../../sessionHarness/appSocketTransport.js";
-import { withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
+import { type CmuxHostSurface, withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
 import type { SessionHarness } from "../../../sessionHarness/sessionHarness.js";
+import { appPinLabel } from "../../../supervisor/appPin.js";
 import { acquireSupervisorPinLock } from "../../../supervisor/pinLock.js";
 import {
   detectSupervisorSession,
   supervisorSessionProblem,
   type VisibleSupervisorSession,
 } from "../../../supervisor/session.js";
+import { writeSuccessorClaim } from "../../../supervisor/successorClaimStore.js";
 import type { TakeoverCaller } from "../../../supervisor/takeoverSeat.js";
 import { claudeProjectsDir } from "../../../transcripts/source.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
-import { OWNER_TURN_WINDOW_DAYS, unreadOwnerTurns } from "../supervisor/ownerTurnsRun.js";
 import { parseCmuxVerb, stringFlag } from "./core.js";
 import { targetWorkspaceId } from "./run.js";
 import { appCallerSweepGate, predecessorGates, takeoverDryRunLine } from "./takeoverHosts.js";
 import { runLockedTakeover } from "./takeoverLock.js";
+import { ownerTurnGate, resolvedHome } from "./takeoverOwnerTurns.js";
 import { performTakeover } from "./takeoverSteps.js";
+import { runDirectedTakeover } from "./takeoverToApp.js";
 import { readTranscriptLeg } from "./takeoverTranscript.js";
 
 /** How long with no new frame before gate (a)'s drain decides nothing else is coming. */
@@ -147,69 +148,33 @@ async function ownSweepGate({
 }
 
 /**
- * Gate (a2): refuse unless this chair has READ every owner turn of the last seven days.
- *
- * A chair that fills the fleet off a five-row window, while ready rows under the owner's stated outcomes sit
- * untouched, has not read what the owner expects; reading everything the owner said over the last week is what
- * makes its judgement good. Taking the pin is the
- * moment a chair becomes the thing that decides what the fleet does, so it is the moment the read is owed.
- *
- * It costs one chain walk — measured 12–17 seconds over 119 chair transcripts on the owner's real install — paid
- * once per handover rather than once per tick.
- *
- * @param home the state home, or `undefined` for the resolved one
- * @param session the visible session taking the pin, whose receipts are counted
- * @returns the refusal's lines, or `undefined` when the chair may proceed
+ * After an app caller passed gates (a) and (a2), record its successor claim: the one thing a pinned cmux chair cannot
+ * learn for itself before handing the seat over with `--to` (`../../../supervisor/successorClaim.ts`). A claim that
+ * will not write never stops this takeover, which an app predecessor may still complete through the app alone.
  */
-function ownerTurnGate({
+function recordSuccessorClaim({
+  appSessionId,
   home,
   session,
 }: {
+  appSessionId: string;
   home: string | undefined;
   session: VisibleSupervisorSession;
-}): readonly string[] | undefined {
-  const nowIso = new Date().toISOString();
-  if (hatchOpen({ env: process.env, id: "unread-owner-turns", nowIso })) {
-    return undefined;
-  }
-  const report = unreadOwnerTurns({
-    days: OWNER_TURN_WINDOW_DAYS,
+}): void {
+  const label = appPinLabel({ appSessionId });
+  const written = writeSuccessorClaim({
+    claim: { appSessionId, claimedAtIso: new Date().toISOString(), session },
     home: resolvedHome({ home }),
-    nowIso,
-    session,
   });
-  if (report.unreadable !== undefined) {
-    return [`cmux takeover: refusing — the owner's turns could not be read: ${report.unreadable}`];
+  if (written.isErr()) {
+    logger.error({ msg: `cmux takeover: ${label}'s successor claim was not recorded — ${written.error.message}` });
+    return;
   }
-  if (report.unread === 0) {
-    logger.out({
-      line: `cmux takeover: step 1b/6 — owner turns read: all ${String(report.total)} since ${report.sinceIso}`,
-    });
-    return undefined;
-  }
-  return [
-    ...hatchRefusalLines({
-      detail: `${String(report.unread)} of ${String(report.total)} turn(s) since ${report.sinceIso} carry no receipt for this session (${String(report.unreadBytes)} bytes)`,
-      hatch: hatchFor({ id: "unread-owner-turns" }),
-    }),
-    "Run `slopweaver supervisor owner-turns` until it reports nothing left, then take the pin.",
-  ];
-}
-
-/**
- * The state home this gate reads, named rather than substituted inline.
- *
- * An `if` rather than `??`: `no-silent-fallback` refuses an operator standing in for an absent value, and
- * the absent case here is real — no `--home` means the resolved one.
- *
- * @param home the flag's value, when one was typed
- * @returns the home to read
- */
-function resolvedHome({ home }: { home: string | undefined }): string {
-  if (home === undefined) {
-    return slopweaverHome();
-  }
-  return home;
+  logger.out({
+    line:
+      `cmux takeover: recorded ${label}'s successor claim — when a cmux workspace holds the seat, the pinned ` +
+      `chair hands it over with \`slopweaver cmux takeover --to ${label}\``,
+  });
 }
 
 /**
@@ -246,6 +211,7 @@ export async function runCmuxTakeover(argv: readonly string[]): Promise<number> 
     return parsed;
   }
   const home = stringFlag({ name: "home", parsed });
+  const to = stringFlag({ name: "to", parsed });
   const dryRun = parsed.values["dry-run"] === true;
   // Detected ONCE: the sweep's transcript leg, the owner-turn receipts and the pin record all name this session,
   // and three reads of the environment could name three different ones.
@@ -259,38 +225,80 @@ export async function runCmuxTakeover(argv: readonly string[]): Promise<number> 
     logger.error({ msg: `cmux takeover: refusing — ${claim.error.message}` });
     return EXIT_ERROR;
   }
+  if (to !== undefined && claim.value !== undefined) {
+    logger.error({
+      msg: "cmux takeover: refusing — --to is run by the pinned cmux chair handing the seat over; an app session takes it with plain `slopweaver cmux takeover`",
+    });
+    return EXIT_ERROR;
+  }
   const transport = socketAppTransport({ root: APP_SOCKET_ROOT });
   const appHarness = appSessionHarnessOver({ transport });
   return withCmuxSessionHost({
     body: async ({ harness, host: client }): Promise<number> => {
+      if (to !== undefined) {
+        return runDirectedTakeover({
+          appHarness,
+          callerSession: detection.session,
+          client,
+          dryRun,
+          harness,
+          home,
+          to,
+          transport,
+        });
+      }
       const caller = await callerGate({ claim: claim.value, harness, session: detection.session, transport });
       if (typeof caller === "number") {
         return caller;
       }
-      const unread = ownerTurnGate({ home, session: detection.session });
-      if (unread !== undefined) {
-        for (const line of unread) {
-          logger.error({ msg: line });
-        }
-        return EXIT_ERROR;
-      }
-      if (dryRun) {
-        // A dry run moves nothing, so it reads the seat unlocked and is never refused by a pin in flight.
-        const predecessor = await predecessorGates({ appHarness, caller, client, home });
-        if (typeof predecessor === "number") {
-          return predecessor;
-        }
-        logger.out({ line: takeoverDryRunLine({ caller, predecessor }) });
-        return EXIT_OK;
-      }
-      // From the first read of the seat to step 6, under the supervisor-pin lock (`./takeoverLock.ts`).
-      return runLockedTakeover({
-        act: ({ predecessor }) =>
-          performTakeover({ appHarness, caller, client, home, predecessor, session: detection.session }),
-        gates: () => predecessorGates({ appHarness, caller, client, home }),
-        holdPinLock: () => acquireSupervisorPinLock({ home: resolvedHome({ home }), nowIso: new Date().toISOString() }),
-      });
+      return successorRunTakeover({ appHarness, caller, client, dryRun, home, session: detection.session });
     },
+  });
+}
+
+/**
+ * The successor-run takeover once gate (a) passed: the owner-turn gate, an app caller's successor claim, then the
+ * predecessor gates and steps 4–6 under the supervisor-pin lock — or, on a dry run, the gates alone, unlocked.
+ */
+async function successorRunTakeover({
+  appHarness,
+  caller,
+  client,
+  dryRun,
+  home,
+  session,
+}: {
+  appHarness: Pick<SessionHarness, "close" | "resolve">;
+  caller: TakeoverCaller;
+  client: CmuxHostSurface;
+  dryRun: boolean;
+  home: string | undefined;
+  session: VisibleSupervisorSession;
+}): Promise<number> {
+  const unread = ownerTurnGate({ home, reader: undefined, session });
+  if (unread !== undefined) {
+    for (const line of unread) {
+      logger.error({ msg: line });
+    }
+    return EXIT_ERROR;
+  }
+  if (caller.kind === "app" && !dryRun) {
+    recordSuccessorClaim({ appSessionId: caller.appSessionId, home, session });
+  }
+  if (dryRun) {
+    // A dry run moves nothing, so it reads the seat unlocked and is never refused by a pin in flight.
+    const predecessor = await predecessorGates({ appHarness, caller, client, home });
+    if (typeof predecessor === "number") {
+      return predecessor;
+    }
+    logger.out({ line: takeoverDryRunLine({ caller, predecessor }) });
+    return EXIT_OK;
+  }
+  // From the first read of the seat to step 6, under the supervisor-pin lock (`./takeoverLock.ts`).
+  return runLockedTakeover({
+    act: ({ predecessor }) => performTakeover({ appHarness, caller, client, home, predecessor, session }),
+    gates: () => predecessorGates({ appHarness, caller, client, home }),
+    holdPinLock: () => acquireSupervisorPinLock({ home: resolvedHome({ home }), nowIso: new Date().toISOString() }),
   });
 }
 
