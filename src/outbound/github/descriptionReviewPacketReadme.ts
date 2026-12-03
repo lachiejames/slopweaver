@@ -6,9 +6,10 @@
 import {
   DESCRIPTION_RULE_FILES,
   type DescriptionRulesOrigin,
+  SENTENCE_AUDIT_LEDGER_RULE,
   SIX_CHECK_EVERY_VIOLATION,
-  SIX_CHECK_LEDGER_RULE,
 } from "./descriptionReviewTypes.js";
+import { REASON_HOVER_PREFIXES } from "./tooltips.js";
 
 /** One ruling check 6 holds: the rule file it sits in, and its words, quoted. */
 export interface PlacementRuling {
@@ -106,13 +107,45 @@ export function placementRulingsSection(): readonly string[] {
   ];
 }
 
+/**
+ * The README section giving each per-sentence ruling a sentence line answers its words, the check it breaks, and the
+ * test that decides it, so two passes reading the same sentence count its facts the same way.
+ *
+ * Why it exists: passes over one description read "One fact per sentence" at different strictnesses. Three read "X,
+ * and Y" as one fact and the fourth as two, over byte-identical comments, because the rule named a property and no
+ * test. The test here is the stricter reading, the one the later pass applied, written down so every pass applies it.
+ *
+ * @returns the section's lines, ending on a blank one
+ * @internal exported so a unit test can pin the wording
+ */
+export function perSentenceRulingsSection(): readonly string[] {
+  return [
+    "## The four per-sentence rulings",
+    "",
+    "Every `<unit id>#<n>` line answers these four, each quoted from `composing-a-body.md`:",
+    "",
+    '- `one-fact`, "One fact per sentence", check 5. Count each claim the sentence makes that a reader could check or',
+    "  dispute on its own: every clause with its own verb that asserts something counts once, whether it is joined by",
+    '  and, but, so, while, because, a comma, a semicolon or a colon. "The verb reports the hold and is never retried"',
+    '  is two facts; "it refuses a, b and c" is one, a list under one verb; a clause that only says which thing is',
+    '  meant ("the comment the push posted") adds none. Write the count as `facts:<n>`: above 1 is broken.',
+    '- `mechanism-last`, "A mechanism comes last, if at all", check 6. Broken when the sentence says how something',
+    "  works before its unit, or the section it sits in, has said what changed for the reader.",
+    '- `taxonomy`, "Do not name every item of a taxonomy above the fold", check 6. Broken when a sentence outside a',
+    "  collapsed section lists every member of a category whose members change no verdict.",
+    '- `arithmetic`, "Never make the owner do arithmetic", check 6. Broken when a reader must add, subtract or compare',
+    "  two of the sentence's numbers to get the one that matters.",
+    "",
+  ];
+}
+
 /** The last path segment, so a README names a rule file the way its numbered `rules/` copy ends. */
 function basenameOf({ path }: { path: string }): string {
   return path.slice(path.lastIndexOf("/") + 1);
 }
 
 /**
- * The orientation file a schema-9 packet's HEAD commit adds: what the packet is, the six questions, and what BROKEN
+ * The orientation file a schema-10 packet's HEAD commit adds: what the packet is, the six questions, and what BROKEN
  * owes. It rides the head with every other text file, so the diff a reviewer reads carries it; a packet prepared under
  * an earlier schema keeps the README its own head committed.
  */
@@ -164,7 +197,12 @@ export const DESCRIPTION_REVIEW_PACKET_README = [
   "",
   "`description/units.txt` lists every unit the answer accounts for: the title, each non-blank body line by its",
   "line number, each `comments.json` entry and each `images.json` entry, one `<unit id>`, a tab and its text as a",
-  `JSON string per line. ${SIX_CHECK_LEDGER_RULE}.`,
+  "JSON string per line. Directly under each unit it lists that unit's sentences as `<unit id>#<n>`: the title's,",
+  "each body line's (a badge's hover included, a heading or code fence never) and each comment body's, split by the",
+  "packet so you judge sentences rather than finding them. A fragment the split produces is still a sentence to",
+  "answer. A derived hover's fixed opening before an authored reason is form text, so that sentence is listed as",
+  `the reason alone, and its facts are the reason's: ${REASON_HOVER_PREFIXES.map((prefix) => `\`${prefix.trim()}\``).join(", ")}.`,
+  `${SENTENCE_AUDIT_LEDGER_RULE}.`,
   "",
   "This review is its own lane, separate from the pull request's two code-review passes, and it does not count",
   "toward them. Stay inside this folder.",
@@ -192,7 +230,7 @@ export const ATTACH_UPLOAD_CLOSED_SECTION: readonly string[] = [
 
 /**
  * The packet README for one packet: {@link DESCRIPTION_REVIEW_PACKET_README}, then {@link placementRulingsSection},
- * then {@link pullRequestRepositorySection}, then {@link rulesProvenanceSection}, then {@link ATTACH_UPLOAD_CLOSED_SECTION}
+ * then {@link perSentenceRulingsSection}, then {@link pullRequestRepositorySection}, then {@link rulesProvenanceSection}, then {@link ATTACH_UPLOAD_CLOSED_SECTION}
  * when attach upload is not permitted. The closed section names no ruling, row or anchor: the reviewer needs the fact,
  * not the install's register. No section is in `rulesSha256`, and none needs a place there: all of them sit in the
  * packet's head commit, inside the diff a review is bound to.
@@ -215,6 +253,7 @@ export function descriptionReviewPacketReadme({
   return [
     DESCRIPTION_REVIEW_PACKET_README,
     ...placementRulingsSection(),
+    ...perSentenceRulingsSection(),
     ...pullRequestRepositorySection({ repository }),
     ...rulesProvenanceSection({ rulesOrigin }),
     ...closed,

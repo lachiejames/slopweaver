@@ -1,6 +1,6 @@
 /**
- * The description-review domain's two self-review failures: a round already reserved, and a write owing a walkthrough
- * it does not post. Members of `DescriptionReviewError` and built through `DescriptionReviewErrors`
+ * The description-review domain's three self-review failures: a round already reserved, a write owing a walkthrough
+ * it does not post, and a walkthrough breaking a packing rule. Members of `DescriptionReviewError` and built through `DescriptionReviewErrors`
  * (`./descriptionReviewErrors.ts`), which spreads these builders in; kept beside it because both read the self-review
  * ledger's terms rather than the packet's.
  */
@@ -28,11 +28,30 @@ export interface DescriptionReviewSelfReviewRequiredError {
   readonly paths: readonly string[];
 }
 
+/**
+ * A prepare whose outgoing walkthrough comments break a packing rule the fold owns: the review reads those comments
+ * under "One fact per sentence", so a machine-decided break is named here, before a pass is spent finding it.
+ */
+export interface DescriptionReviewSelfReviewPackedError {
+  readonly code: "SELF_REVIEW_PACKED";
+  readonly message: string;
+  /** Each violation, `comments[<index>].body: <what is wrong and the fix>`, in comment order. */
+  readonly findings: readonly string[];
+}
+
 /** How many changed paths a walkthrough refusal names before it counts the rest. */
 const NAMED_PATHS = 3;
 
-/** Builders for the two self-review failures, spread into `DescriptionReviewErrors`. */
+/** Builders for the three self-review failures, spread into `DescriptionReviewErrors`. */
 export const DescriptionReviewSelfReviewErrors = {
+  selfReviewPacked: ({ findings }: { findings: readonly string[] }): DescriptionReviewSelfReviewPackedError => ({
+    code: "SELF_REVIEW_PACKED",
+    findings,
+    message:
+      `${String(findings.length)} packing violation(s) in the walkthrough comments this write posts: ` +
+      `${findings.join(" ")} Rewrite the --self-review form and run the write verb again. Nothing was prepared and ` +
+      "no review was spent.",
+  }),
   selfReviewReserved: (pullRequest: {
     owner: string;
     repo: string;

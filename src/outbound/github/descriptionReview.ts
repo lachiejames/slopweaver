@@ -35,6 +35,7 @@ import {
   type ExistingPullRequestComment,
   OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
   type ReviewableDescriptionPreparation,
+  SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY,
   type SelfContainedReceipt,
   SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
   type StoredDescriptionReviewPreparation,
@@ -201,7 +202,8 @@ export interface BoundDescriptionReview {
 }
 
 /**
- * The property a review of this packet answers, by the schema it was prepared under: a schema-9 packet owes the
+ * The property a review of this packet answers, by the schema it was prepared under: a schema-10 packet owes the
+ * six-check ledger plus one line per listed sentence answering its per-sentence rulings; a schema-9 packet owes the
  * six-check ledger under a check 3 expecting only the repository's exact address; a schema-8 one the same ledger under
  * a check 3 expecting its owner or name standing alone, its rules check split into a unit's own words and a unit's
  * place; a schema-7 one the five-check
@@ -214,6 +216,8 @@ export interface BoundDescriptionReview {
  */
 function descriptionReviewPropertyFor({ preparation }: { preparation: ReviewableDescriptionPreparation }): string {
   switch (preparation.schemaVersion) {
+    case 10:
+      return SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY;
     case 9:
       return EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY;
     case 8:

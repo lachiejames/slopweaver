@@ -37,6 +37,7 @@ import {
 } from "./descriptionReviewReap.js";
 import { type DescriptionReviewReapError, DescriptionReviewReapErrors } from "./descriptionReviewReapErrors.js";
 import { readRegisteredTrees } from "./descriptionReviewReapTrees.js";
+import { newerPacketSchemaAt } from "./descriptionReviewReceiptListing.js";
 import {
   PACKET_REPO_DIRNAME,
   preparationsDirectory,
@@ -214,8 +215,9 @@ function isSchemaOneRecord({ path }: { path: string }): boolean {
 }
 
 /**
- * Every receipt the plan is decided over, read strictly bar one shape. A schema-1 receipt is skipped: nothing reads
- * one, and leaving a receipt out can only make the preparation it names look unreviewed, which keeps it. Any other
+ * Every receipt the plan is decided over, read strictly bar two shapes. A schema-1 receipt is skipped, since nothing
+ * reads one, and so is a newer checkout's (`newerPacketSchemaAt`). Leaving a receipt out can only make the
+ * preparation it names look unreviewed, which keeps it. Any other
  * file that does not read stops the whole run, since it may be the receipt naming a preparation — a listed name
  * the strict read finds no file at (a dangling link) included.
  */
@@ -232,7 +234,8 @@ function readReapReceipts({
   for (const name of readdirSync(directory).filter((one) => one.endsWith(".json"))) {
     const read = readReceipt({ home, manifestSha256: name.slice(0, -".json".length) });
     if (read.isErr()) {
-      if (!isSchemaOneRecord({ path: join(directory, name) })) {
+      const path = join(directory, name);
+      if (!isSchemaOneRecord({ path }) && newerPacketSchemaAt({ path }) === undefined) {
         return err(DescriptionReviewReapErrors.scanFailed({ detail: read.error.message }));
       }
       continue;

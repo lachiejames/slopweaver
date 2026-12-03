@@ -59,7 +59,7 @@ function preparationOf({
     manifestSha256: manifestSha256Of({ manifest }),
     preparationId,
     preparedBy: null,
-    schemaVersion: 9,
+    schemaVersion: 10,
   };
 }
 

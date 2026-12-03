@@ -395,7 +395,7 @@ export function unitLedgerReceiptOf({
   receipt: SelfContainedReceipt;
   decision: UnitCarryDecision;
   packetReadmeSha256: string;
-  preparationSchemaVersion: 8 | 9;
+  preparationSchemaVersion: 8 | 9 | 10;
   reviewedPatch: DescriptionPatchEvidence;
 }): UnitLedgerReceipt {
   return {

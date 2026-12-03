@@ -21,6 +21,7 @@ import {
   DESCRIPTION_REVIEW_PROPERTY,
   EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY,
   OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,
+  SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY,
   SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
   UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,
 } from "../../../outbound/github/descriptionReviewTypes.js";
@@ -34,7 +35,8 @@ import type { ReviewContractOptions } from "./reviewContractFlags.js";
 
 /**
  * The line shape a ledger review's property asks for. The schema-5 description property was asked with one verdict
- * per unit, so a review a session runs over a packet prepared then is held to exactly that; the schema-8 and schema-9
+ * per unit, so a review a session runs over a packet prepared then is held to exactly that; the schema-10 property asks
+ * six checks of each unit and the per-sentence rulings of each listed sentence; the schema-8 and schema-9
  * properties ask six checks of each unit; every other ledger review, the schema-6 and schema-7 description properties
  * included, answers five checks of each unit.
  *
@@ -44,6 +46,9 @@ import type { ReviewContractOptions } from "./reviewContractFlags.js";
 function ledgerShapeFor({ statement }: { statement: string }): ReviewEvidenceLedgerShape {
   if (statement === UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY) {
     return "unit-verdict-v1";
+  }
+  if (statement === SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY) {
+    return "sentence-audit-v4";
   }
   if (
     statement === EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY ||
@@ -71,6 +76,7 @@ export function readEvidenceContract({
   evidenceUnitsFile: string | undefined;
 }): Result<ReviewEvidenceContract | undefined, CodexCommandError> {
   const owesLedger = [
+    SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY,
     EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY,
     SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
     OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY,

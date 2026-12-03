@@ -12,6 +12,7 @@
 import type { TreeDeltaEntry } from "./descriptionChangeDigest.js";
 import { type DescriptionReviewError, DescriptionReviewErrors } from "./descriptionReviewErrors.js";
 import type { DescriptionReviewComment, ExistingPullRequestComment } from "./descriptionReviewTypes.js";
+import { walkthroughPackingFindings } from "./selfReview.js";
 
 /** What the self-review record says about a walkthrough round already on the pull request. */
 export type WalkthroughStanding =
@@ -96,4 +97,25 @@ export function reviewPrepareSelfReviewError({
       return unhandled;
     }
   }
+}
+
+/**
+ * The refusal a prepare owes when a walkthrough comment breaks the fold's packing rules, else nothing. A packing break
+ * a machine decides is named before the live reads and before a reviewer is asked to find it.
+ *
+ * @param comments the inline comments the write posts
+ * @returns `SELF_REVIEW_PACKED` naming each comment and its break, or undefined when none is packed
+ */
+export function walkthroughPackingRefusal({
+  comments,
+}: {
+  comments: readonly { readonly body: string }[];
+}): DescriptionReviewError | undefined {
+  const packed = walkthroughPackingFindings({ bodies: comments.map((comment) => comment.body) });
+  if (packed.length === 0) {
+    return undefined;
+  }
+  return DescriptionReviewErrors.selfReviewPacked({
+    findings: packed.map((finding) => `${finding.path}: ${finding.message}`),
+  });
 }

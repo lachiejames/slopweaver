@@ -13,27 +13,42 @@ id, a tab, then the text as a JSON string:
 - `title:1`, the title;
 - `body:<n>`, each non-blank body line by its real 1-based line number;
 - `comment:<k>`, the k-th entry of `description/comments.json`;
-- `image:<k>`, the k-th entry of `description/images.json`.
+- `image:<k>`, the k-th entry of `description/images.json`;
+- `<unit id>#<n>`, the n-th sentence of a title, body or comment unit, listed directly under it
+  (`src/outbound/github/descriptionReviewSentences.ts`). A badge's hover counts as a body line's sentence, less
+  a derived opening such as `The problem wasn't captured:` or the seen hover's `Seen <day>:`: the renderer wrote it, so
+  the sentence listed is the author's words alone, still judged in full (`REASON_HOVER_PREFIXES` and
+  `SEEN_HOVER_OPENING`, `src/outbound/github/tooltips.ts`). A heading or
+  code fence has none, and neither does an image.
 
-The three files are built from the same ordered arrays, so an id always names the entry a reviewer opens.
+The three files are built from the same ordered arrays, so an id always names the entry a reviewer opens. The packet
+does the sentence split, so a reviewer judges sentences and never has to find them.
 
 ## The ledger, and what makes an answer INCOMPLETE
 
-The answer's `evidence` is one line per unit, any order, each answering all six checks in order
-(`src/codex/reviewEvidenceLedger.ts`, shape `six-check-v3`):
+The answer's `evidence` has one line per id, in any order (`src/codex/reviewEvidenceLedger.ts`, shape
+`sentence-audit-v4`). A unit's line answers all six checks in order. A sentence's line gives its fact count, then
+answers the four per-sentence rulings:
 
 ```text
 <unit id> 1:ok 2:ok 3:ok 4:ok 5:ok 6:ok
 <unit id> 1:ok 2:ok 3:ok 4:ok 5:broken 6:ok -- <why>
+<unit id>#<n> facts:1 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok
+<unit id>#<n> facts:2 one-fact:broken mechanism-last:ok taxonomy:ok arithmetic:ok -- <why>
 ```
+
+`one-fact` is broken exactly when `facts` is above 1. A broken `one-fact` must break its unit's check 5. A broken
+`mechanism-last`, `taxonomy` or `arithmetic` must break its unit's check 6. The packet's `README.md` quotes each
+ruling and states the fact-counting test (`perSentenceRulingsSection`).
 
 Check 5 is a ruling in `rules/` that a unit's own words break. Check 6 is a ruling about a unit's place in the
 description or its relation to another unit. The packet's `README.md` lists the check-6 rulings word for word
 (`PLACEMENT_RULINGS`, `src/outbound/github/descriptionReviewPacketReadme.ts`), so filing a ruling under 5 or 6 is a lookup.
 
 A line breaking any check ends in ` -- <why>`; an all-ok line carries no reason. The verdict must agree: BROKEN
-exactly when some check on some line is broken. A ledger that leaves a unit out, names one twice, invents one, misses,
-repeats or reorders a check, or disagrees with its verdict is **INCOMPLETE, and is no verdict at all**: every problem
+exactly when some check on some unit line is broken. A ledger is **INCOMPLETE, and is no verdict at all** when it
+leaves out an id, names one twice or invents one. The same holds when it misses, repeats or reorders a check, when a
+sentence line disagrees with its fact count or its unit, or when the ledger disagrees with its verdict. Every problem
 is listed at once, no receipt is written, the packet is kept, and the pass is not spent. `review-prepare` prints both
 the `codex review` and the `review-fallback prepare` with `--evidence-units-file <packet>/description/units.txt`, and
 the description property refuses to run without it, alone and inline, before any spend.
@@ -52,9 +67,17 @@ check of every unit, keep going past the first violation, name every broken unit
 prompt, a fallback session in what `review-fallback prepare` prints. Every other review keeps the counterexample
 frame byte for byte, pinned by `src/__tests__/unit/codex/prompt.test.ts`.
 
-**What stays true**: recall per pass is below 1, and a later pass may still find more. The grammar refuses a check
-left out, unknown or out of order; one written `ok` but never asked still reads `ok`, and only the audit frame guards
-that. It raises recall; it does not make one pass converge.
+The same thing happened one level down. Every pass over one description came back BROKEN. Three walkthrough
+comments that three passes marked all-ok then failed "One fact per sentence" in the fourth, with their bytes unchanged.
+One `5:ok` answered every sentence of the unit at once. The passes also read the rule at different strictnesses:
+three read "X, and Y" as one fact and the fourth read it as two. So a schema-10 packet lists each sentence, and its
+ledger answers each one with a fact count under the test `README.md` writes down. A walkthrough comment is also held to
+the fold's packing rules before any review runs ([self-review](self-review.md)).
+
+**What stays true**: recall per pass is below 1, and a later pass may still find more. The grammar refuses a check or
+sentence left out, unknown or out of order. One written `ok` but never asked still reads `ok`, and only the audit frame
+guards that. A fact count is still the reviewer's judgement, so two passes can still count one sentence differently.
+The written test narrows that gap and does not close it.
 
 ## One retry, over the same packet
 
@@ -83,7 +106,8 @@ the retry flag.
 
 A fresh reviewer re-judges every unit, and its recall wobbles over identical bytes. Measured: one pull request's fourth
 review passed the one reworded sentence and failed two units unchanged since the third review, which had passed
-both. So `review-record` on a schema-8 or schema-9 packet carries a check forward (`src/outbound/github/descriptionReviewUnitCarry.ts`):
+both. So `review-record` on a schema-8, 9 or 10 packet carries a check forward (`src/outbound/github/descriptionReviewUnitCarry.ts`).
+The receipt stores unit lines only, because each sentence's breaks already sit in its unit's checks 5 and 6:
 
 - **The source** is the ONE newest earlier schema-6 or schema-7 receipt over the same evidence. Same evidence means
   the same packet schema, the same `README.md` bytes, and a manifest equal in every field but the title, body and
@@ -115,12 +139,14 @@ The carry reads the store through `readUnitLedgerReceipts` (`src/outbound/github
 
 ## Schemas
 
-`review-prepare` writes preparation schema 9, whose property asks six checks, the rules check split into checks 5 and
-6, under a check 3 expecting only the pull request's own repository's exact address
-(`EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY`, [the packet](description-review-packet.md)). A packet
+`review-prepare` writes preparation schema 10. Its property asks six checks of each unit and the four per-sentence
+rulings of each listed sentence (`SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY`), read as `sentence-audit-v4`. A packet
 already prepared is never rewritten under a session holding it, and each stays reviewable against the property it was
 prepared under:
 
+- schema 9 binds the six checks alone, under a check 3 expecting only the pull request's own repository's exact
+  address (`EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY`, [the packet](description-review-packet.md)),
+  read as `six-check-v3`;
 - schema 8 binds the same six checks under a check 3 expecting the repository's owner or name standing alone as well
   (`SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY`), read as `six-check-v3`;
 - schema 7 binds five checks and a check 3 expecting the pull request's own repository
@@ -131,7 +157,7 @@ prepared under:
 - schema 4 binds the legacy property with free-form evidence and owes no ledger.
 
 A fallback request frozen before the per-check shape carries no `evidenceLedgerShape` and is held to
-`unit-verdict-v1`. A review of a schema-8 or schema-9 packet writes receipt schema 7, naming that packet schema as its
+`unit-verdict-v1`. A review of a schema-8, 9 or 10 packet writes receipt schema 7, naming that packet schema as its
 `preparationSchemaVersion` (a schema-6 receipt only ever names 8), which stores its ledger and the evidence of the
 patch its reviewer read: the patch identity (`patchIdentitySha256`, its file headers and +/- lines with hunk
 positions and context dropped) and the paths it changes as binaries. A schema-6 receipt, the same shape without that
@@ -153,3 +179,6 @@ ledger. Receipts 5, 6 and 7 all carry the [comment history](description-review-h
   strict reader already does.
 - A reviewer filing a cross-unit break under check 2, 3 or 5 makes that break carry. A check-6 ruling filed under 5
   is the named case. The `README.md` list keeps it rare, and nothing at record can see the misfiling.
+- A carried check 5 still overrides a fresh `one-fact` break on an unchanged unit. The carry trades a late finding on
+  unchanged bytes for convergence, and it is kept on purpose. The sentence lines make the fresh break visible in the
+  pass's artifact, and they do not make it stick.

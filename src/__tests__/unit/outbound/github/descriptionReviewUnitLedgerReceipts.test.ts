@@ -1,7 +1,7 @@
 /*
  * The two strict store reads. A unit carry's skips a file holding a receipt from before the unit ledger, since it can
- * be neither a source nor a later failure; the whole-description and history carries' passes over only a retired
- * schema-1 file and names it. Every other file that does not read still refuses the whole listing.
+ * be neither a source nor a later failure; the whole-description and history carries' passes over a retired schema-1
+ * file and a newer checkout's receipt, and names each. Every other file that does not read still refuses the listing.
  * Real files under a throwaway home; synthetic values only.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -24,6 +24,7 @@ import {
   retiredReceiptsSummary,
   skippedDescriptionReviewReceiptLine,
 } from "../../../../outbound/github/descriptionReviewReceiptListing.js";
+import { NEWEST_PREPARATION_SCHEMA } from "../../../../outbound/github/descriptionReviewShapes.js";
 import { receiptsDirectory, writeReceiptOnce } from "../../../../outbound/github/descriptionReviewStore.js";
 import type {
   DescriptionReviewManifest,
@@ -169,6 +170,11 @@ describe("readUnitLedgerReceipts", () => {
     ).toStrictEqual(["R_legacy 6", "R_six 7"]);
   });
 
+  it("skips a receipt answering a packet schema newer than this checkout reads", () => {
+    stray({ text: JSON.stringify({ ...LEDGER_RECEIPT, preparationSchemaVersion: NEWEST_PREPARATION_SCHEMA + 1 }) });
+    expect(unwrap(readUnitLedgerReceipts({ home })).map((one) => one.receiptId)).toStrictEqual(["R_six"]);
+  });
+
   it("refuses the whole listing over any other file that does not read", () => {
     const refusals = [
       "{",
@@ -218,6 +224,38 @@ describe("readEveryReceipt", () => {
     ]);
   });
 
+  it("passes over a receipt a newer checkout wrote and names it, keeping every receipt that reads", () => {
+    const newer = NEWEST_PREPARATION_SCHEMA + 1;
+    const path = stray({ text: JSON.stringify({ ...LEDGER_RECEIPT, preparationSchemaVersion: newer }) });
+    const listing = unwrap(readEveryReceipt({ home }));
+    expect([
+      listing.receipts.map((one) => one.receiptId),
+      listing.skipped.map((skipped) => skippedDescriptionReviewReceiptLine({ skipped })),
+    ]).toStrictEqual([
+      ["R_six"],
+      [
+        `skipped ${path}: it answered a schema-${String(newer)} packet, newer than the schema ` +
+          `${String(NEWEST_PREPARATION_SCHEMA)} this checkout reads, so it is never a carry's source here; pull or ` +
+          "rebase to read it",
+      ],
+    ]);
+  });
+
+  it("still refuses a receipt over the newest packet schema it knows when that receipt fails its shape", () => {
+    const path = stray({
+      text: JSON.stringify({
+        ...LEDGER_RECEIPT,
+        preparationSchemaVersion: NEWEST_PREPARATION_SCHEMA,
+        verdict: "BROKEN",
+      }),
+    });
+    const failure = unwrapErr(readEveryReceipt({ home }));
+    expect([failure.code, failure.message.startsWith(`description review receipt ${path}: `)]).toStrictEqual([
+      "RECEIPT_UNREADABLE",
+      true,
+    ]);
+  });
+
   it("passes over nothing from a store whose every receipt reads", () => {
     expect(unwrap(readEveryReceipt({ home })).skipped).toStrictEqual([]);
   });
@@ -262,8 +300,9 @@ describe("retiredReceiptsSummary", () => {
 
   it("prints one line with the count and directory however many files were passed over", () => {
     expect(retiredReceiptsSummary({ home: "/h", skippedReceipts: ["skipped /a: x", "skipped /b: x"] })).toStrictEqual([
-      `skipped 2 retired description-review receipt(s) under ${receiptsDirectory({ home: "/h" })}: each claims a ` +
-        "top-level schemaVersion below 2, so none is a carry's source; `slopweaver github pr review-status` names each",
+      `skipped 2 description-review receipt(s) under ${receiptsDirectory({ home: "/h" })}: each claims a ` +
+        `top-level schemaVersion below 2 or answered a packet schema above ${String(NEWEST_PREPARATION_SCHEMA)}, so ` +
+        "none is a carry's source here; `slopweaver github pr review-status` names each",
     ]);
   });
 });

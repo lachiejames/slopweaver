@@ -79,6 +79,25 @@ describe("parseSelfReviewForm", () => {
     );
   });
 
+  it("refuses a comment packing a colon list and a semicolon, naming both with the comment they are in", () => {
+    const body = "It reads three files: the plan, the diff and the log; the order matters.";
+    expect(
+      parseSelfReviewForm({ denylist: [], exactVoiceRules: [], privateTerms: [], raw: rawForm({ body }) }),
+    ).toEqual(
+      err(
+        GithubVerbErrors.formInvalid({
+          form: "--self-review",
+          reasons: [
+            "comments[0].body: a colon introducing a list packs several facts into one sentence. Split it into one " +
+              "sentence per fact, and move the taxonomy below the fold where it is already named in full.",
+            "comments[0].body: a semicolon joins two clauses that are two facts. Make them two sentences; nothing " +
+              "above the fold needs a reader to hold both halves at once.",
+          ],
+        }),
+      ),
+    );
+  });
+
   it("refuses unknown keys instead of silently dropping them", () => {
     const raw = JSON.stringify({
       comments: [{ body: "Plain explanation.", kind: "explanation", line: 4, path: "a.ts", position: 9 }],

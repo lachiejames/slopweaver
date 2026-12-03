@@ -20,7 +20,7 @@ import {
   DESCRIPTION_REVIEW_PROPERTY_ID,
   type DescriptionImage,
   type DescriptionReviewPreparation,
-  EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY,
+  SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY,
 } from "../../../outbound/github/descriptionReviewTypes.js";
 import { detectSupervisorSession, type SupervisorSession } from "../../../supervisor/session.js";
 import { type FlagSpec, parseFlags } from "../../parseFlags.js";
@@ -324,7 +324,7 @@ export function descriptionReviewCommands({
     "--property-id",
     DESCRIPTION_REVIEW_PROPERTY_ID,
     "--property",
-    EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY,
+    SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY,
     "--evidence-units-file",
     join(repoRoot, PACKET_UNITS_PATH),
   ];

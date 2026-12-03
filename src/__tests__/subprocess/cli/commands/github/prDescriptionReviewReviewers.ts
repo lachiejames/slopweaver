@@ -6,10 +6,11 @@
 import type { ClaudeFallbackReviewReceipt } from "../../../../../codex/fallbackReview.js";
 import type { CodexArtifactRecord } from "../../../../../codex/types.js";
 import { unwrap } from "../../../../../lib/result.js";
+import { isSentenceUnitId } from "../../../../../outbound/github/descriptionReviewSentences.js";
 import { PACKET_UNITS_PATH, packetCommitFacts } from "../../../../../outbound/github/descriptionReviewStore.js";
 import {
   DESCRIPTION_REVIEW_PROPERTY_ID,
-  EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY,
+  SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY,
   type StoredDescriptionReviewPreparation,
 } from "../../../../../outbound/github/descriptionReviewTypes.js";
 import { parseDescriptionReviewUnits } from "../../../../../outbound/github/descriptionReviewUnits.js";
@@ -19,7 +20,7 @@ import { gitInTemp } from "../../../../tempGitRepo.js";
 /** The property every reviewer here answers. */
 const PROPERTY = {
   id: DESCRIPTION_REVIEW_PROPERTY_ID,
-  statement: EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY,
+  statement: SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY,
 };
 
 /** A packet the writing session prepared, and what it wrote. */
@@ -42,8 +43,14 @@ function scopeOf({ preparation, repoRoot }: PreparedPacket): { baseSha: string; 
   return { baseSha, diffSha256: facts.diffSha256, headSha };
 }
 
-/** One ledger line answering all six checks, `broken` marked broken with a reason. */
+/**
+ * One ledger line: a sentence id answers its fact count and four rulings, all ok, and a unit answers all six checks,
+ * `broken` marked broken with a reason. A broken check 1 needs no sentence ruling broken beside it.
+ */
 function ledgerLine({ id, broken }: { id: string; broken: number | undefined }): string {
+  if (isSentenceUnitId({ id })) {
+    return `${id} facts:1 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok`;
+  }
   const checks = [1, 2, 3, 4, 5, 6].map((check) => `${String(check)}:${check === broken ? "broken" : "ok"}`).join(" ");
   return broken === undefined ? `${id} ${checks}` : `${id} ${checks} -- the claim is not in change/`;
 }
@@ -69,7 +76,9 @@ function ledgerOver({
       if (brokenAt === undefined) {
         return ledgerLine({ broken: index === 0 ? 1 : undefined, id: unit.id });
       }
-      return ledgerLine({ broken: unit.text === brokenAt.text ? brokenAt.check : undefined, id: unit.id });
+      // A sentence can carry its unit's exact text, so only a unit line takes the broken check.
+      const named = unit.text === brokenAt.text && !isSentenceUnitId({ id: unit.id });
+      return ledgerLine({ broken: named ? brokenAt.check : undefined, id: unit.id });
     })
     .join("\n");
 }

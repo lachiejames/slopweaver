@@ -12,6 +12,7 @@ import {
   type SelfReviewVoiceFinding,
   selfReviewFormSchema,
   selfReviewVoiceFindings,
+  walkthroughPackingFindings,
 } from "../../../../outbound/github/selfReview.js";
 import type { ExactVoiceRule } from "../../../../outbound/voice/exactRules.js";
 
@@ -135,6 +136,34 @@ describe("selfReviewFormSchema", () => {
     expect(onForm.success).toBe(false);
     expect(onComment.error!.issues.map((issue) => issue.code)).toEqual(["unrecognized_keys"]);
     expect(onForm.error!.issues.map((issue) => issue.code)).toEqual(["unrecognized_keys"]);
+  });
+});
+
+describe("walkthroughPackingFindings", () => {
+  it("names each packed comment by its index, and passes one fact per sentence", () => {
+    expect(
+      walkthroughPackingFindings({
+        bodies: [
+          "💡 Read this first. It sets the order.",
+          "⚠️ It refuses three shapes: a colon list, a semicolon and an aside.",
+          "🚩 Two asides (one) and (two) in a row.",
+        ],
+      }).map((finding) => [finding.path, finding.code]),
+    ).toStrictEqual([
+      ["comments[1].body", "colon-list"],
+      ["comments[2].body", "parentheticals"],
+    ]);
+  });
+
+  it("refuses a sentence over the fold's word cap that the 50-word comment cap lets through", () => {
+    const sentence = `${Array.from({ length: 31 }, () => "word").join(" ")}.`;
+    expect(walkthroughPackingFindings({ bodies: [sentence] }).map((finding) => finding.code)).toStrictEqual([
+      "long-sentence",
+    ]);
+  });
+
+  it("finds nothing in an empty round", () => {
+    expect(walkthroughPackingFindings({ bodies: [] })).toStrictEqual([]);
   });
 });
 

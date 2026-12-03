@@ -17,6 +17,7 @@ import {
   type DescriptionWriteManifest,
   EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY,
   type ExistingPullRequestComment,
+  type ReviewableDescriptionPreparation,
   type SelfContainedReceipt,
 } from "../outbound/github/descriptionReviewTypes.js";
 import type { PageReviewCandidate } from "../pages/review.js";
@@ -84,7 +85,7 @@ export const OTHER_SESSION = { host: "claude-code" as const, id: "a0000008-0000-
  *
  * @returns a schema-9 preparation, with any field overridden
  */
-export function preparation(over: Partial<DescriptionReviewPreparation> = {}): DescriptionReviewPreparation {
+export function preparation(over: Partial<DescriptionReviewPreparation> = {}): ReviewableDescriptionPreparation {
   const built = manifest();
   return {
     baseSha: "1".repeat(40),
