@@ -91,8 +91,10 @@ restarted so the voice can help you find out what happened.
   backgrounds `--log`, which builds and signs HEAD into `staged/ready` under the app's support folder — compiling a
   `git archive` export of that commit's `desktop/`, never the checkout, so nothing the checkout does meanwhile can
   reach the build. The install
-  the press runs takes that build instead of starting one — when it is exactly a clean HEAD, signed with the app's
-  identity and verifying; anything else it names (`staged: not used — …`) and builds fresh, so a stage can make an
+  the press runs takes that build instead of starting one — when it is a clean HEAD, or a clean commit whose build
+  inputs (the export's own paths) equal HEAD's, signed with the app's identity and verifying. That second case is the
+  common one: most merges touch no `desktop/` file, so the stage of an earlier commit IS this one's app, installed
+  under its own stamp, and `--decide` builds nothing for such a move. Anything else it names (`staged: not used — …`) and builds fresh, so a stage can make an
   update faster and never wrong. A fresh build of a clean HEAD compiles the same export; only a checkout with local
   `desktop/` edits is built in place, stamped dirty. Both share one build lock, so a press mid-prebuild waits for it rather than
   building twice. The rules are `src/desktop/stagedBuild.ts`.

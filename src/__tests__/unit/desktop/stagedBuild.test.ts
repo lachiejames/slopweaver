@@ -27,6 +27,7 @@ const facts = (over: Partial<PrebuildFacts> = {}): PrebuildFacts => ({
   isMain: true,
   keychain: true,
   ready: undefined,
+  readyDiffers: true,
   ...over,
 });
 
@@ -92,6 +93,19 @@ describe("prebuildDecision", () => {
     });
   });
 
+  it("does nothing when an older commit's ready build has HEAD's desktop build inputs", () => {
+    expect(prebuildDecision({ facts: facts({ ready: OLDER, readyDiffers: false }) })).toEqual({
+      due: false,
+      why: "bbbbbbbbb is built and waiting, and its desktop build inputs are aaaaaaaaa's",
+    });
+  });
+
+  it("rebuilds over an older commit's ready build carrying local edits, whatever its inputs read", () => {
+    expect(prebuildDecision({ facts: facts({ ready: { ...OLDER, tree: "dirty" }, readyDiffers: false }) }).due).toBe(
+      true,
+    );
+  });
+
   it("rebuilds over a ready build of HEAD that carried local edits", () => {
     expect(prebuildDecision({ facts: facts({ ready: { ...HEAD, tree: "dirty" } }) }).due).toBe(true);
   });
@@ -112,13 +126,19 @@ describe("prebuildDecision", () => {
 
 /** A ready build of exactly HEAD, signed with the identity and verified. */
 const stage = (over: Partial<StageFacts> = {}): StageFacts => ({
+  buildInputsDiffer: false,
   expected: 'identifier x and certificate leaf = H"ab"',
   head: HEAD,
   requirement: 'identifier x and certificate leaf = H"ab"',
   stamp: HEAD,
+  stampCommittedIso: HEAD.committedIso,
   verified: true,
   ...over,
 });
+
+/** A ready build of an older commit, whose own commit time git reads as its stamp says. */
+const older = (over: Partial<StageFacts> = {}): StageFacts =>
+  stage({ stamp: OLDER, stampCommittedIso: OLDER.committedIso, ...over });
 
 describe("stageVerdict", () => {
   it("installs a clean, signed, verified build of exactly HEAD", () => {
@@ -132,25 +152,42 @@ describe("stageVerdict", () => {
     });
   });
 
-  it("refuses a build of another commit, so a stage never installs anything but HEAD", () => {
-    expect(stageVerdict({ facts: stage({ stamp: OLDER }) })).toEqual({
+  it("installs an older commit's build whose desktop build inputs are HEAD's", () => {
+    expect(stageVerdict({ facts: older() })).toEqual({ usable: true });
+  });
+
+  it("refuses an older commit's build whose desktop build inputs differ from HEAD's", () => {
+    expect(stageVerdict({ facts: older({ buildInputsDiffer: true }) })).toEqual({
+      usable: false,
+      why: "it is bbbbbbbbb, whose desktop build inputs differ from aaaaaaaaa's",
+    });
+  });
+
+  it("refuses a build carrying local edits", () => {
+    expect(stageVerdict({ facts: stage({ stamp: { ...HEAD, tree: "dirty" } }) })).toEqual({
+      usable: false,
+      why: "it is aaaaaaaaa, not a clean aaaaaaaaa",
+    });
+  });
+
+  it("refuses when HEAD itself carries local edits, which only a fresh build includes", () => {
+    expect(stageVerdict({ facts: older({ head: { ...HEAD, tree: "dirty" } }) })).toEqual({
       usable: false,
       why: "it is bbbbbbbbb, not a clean aaaaaaaaa",
     });
   });
 
-  it("refuses a build carrying local edits", () => {
-    expect(stageVerdict({ facts: stage({ stamp: { ...HEAD, tree: "dirty" } }) }).usable).toBe(false);
-  });
-
-  it("refuses when HEAD itself carries local edits, which only a fresh build includes", () => {
-    expect(stageVerdict({ facts: stage({ head: { ...HEAD, tree: "dirty" } }) }).usable).toBe(false);
-  });
-
   it("refuses a stamp naming HEAD's sha with another commit time, which no build of HEAD wrote", () => {
     expect(stageVerdict({ facts: stage({ stamp: { ...HEAD, committedIso: "2000-01-01T00:00:00Z" } }) })).toEqual({
       usable: false,
-      why: "its stamp names 2000-01-01T00:00:00Z, not HEAD's 2026-10-10T18:00:00+11:00",
+      why: "its stamp names 2000-01-01T00:00:00Z, not aaaaaaaaa's 2026-10-10T18:00:00+11:00",
+    });
+  });
+
+  it("refuses an older commit's stamp the checkout cannot read the commit of", () => {
+    expect(stageVerdict({ facts: older({ stampCommittedIso: undefined }) })).toEqual({
+      usable: false,
+      why: "it is bbbbbbbbb, a commit this checkout cannot read",
     });
   });
 

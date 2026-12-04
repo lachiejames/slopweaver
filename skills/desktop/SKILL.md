@@ -54,8 +54,9 @@ desktop update` from the main checkout: it waits up to 75s for a call the app ju
   of that commit's `desktop/` plus every root file its committed `desktop/package.json` scripts name through `..`
   (`scripts/tsc-owner.sh`), never the checkout — into
   `~/Library/Application Support/Slopweaver/staged/ready` in the background and touches nothing installed; the
-  install swaps that in instead of building, but only when it is exactly a clean HEAD signed with the app's identity
-  and verifying (`staged: not used — <why>` otherwise, and it builds). It never mints the keychain — the first
+  install swaps that in instead of building, but only when it is a clean HEAD, or a clean commit whose build inputs
+  (that same export's paths) equal HEAD's, keeping its own stamp, signed with the app's identity and verifying
+  (`staged: not used — <why>` otherwise, and it builds); a move that leaves those inputs alone prebuilds nothing. It never mints the keychain — the first
   install does — and discards its build when HEAD moved under it. Install and prebuild share one build lock, so
   an install waits for a prebuild in flight (`waiting:`). `desktop prebuild` alone restates the last failure from
   `staged/prebuild.log`.

@@ -73,6 +73,11 @@ export interface PrebuildFacts {
   readonly installedDiffers: boolean;
   /** The ready stage's stamp, when there is one. */
   readonly ready: ShellStamp | undefined;
+  /**
+   * Whether the desktop build's inputs (what the export carries) differ between the ready stage's commit and HEAD;
+   * true with no ready stamp, or when git could not say.
+   */
+  readonly readyDiffers: boolean;
 }
 
 /** Whether to build, and why — the line the hook prints either way. */
@@ -80,9 +85,9 @@ export type PrebuildDecision =
   { readonly due: true; readonly why: string } | { readonly due: false; readonly why: string };
 
 /**
- * Whether HEAD's app should be built into the stage now. A ready build of exactly HEAD is enough; an installed app
- * whose source matches HEAD has no update to prepare; a checkout with local `desktop/` edits is never staged, since
- * the owner updates to main, not to a working tree.
+ * Whether HEAD's app should be built into the stage now. A ready build of HEAD, or of a commit whose desktop build
+ * inputs are HEAD's, is enough; an installed app whose source matches HEAD has no update to prepare; a checkout with
+ * local `desktop/` edits is never staged, since the owner updates to main, not to a working tree.
  *
  * @param facts what was read
  * @returns due with why, or not due with why
@@ -98,8 +103,14 @@ export function prebuildDecision({ facts }: { facts: PrebuildFacts }): PrebuildD
   if (facts.head.tree === "dirty") {
     return { due: false, why: `${short} has local desktop/ edits, so it is not a build of main` };
   }
-  if (facts.ready?.sha === facts.head.sha && facts.ready.tree === "clean") {
-    return { due: false, why: `${short} is already built and waiting` };
+  if (facts.ready?.tree === "clean") {
+    if (facts.ready.sha === facts.head.sha) {
+      return { due: false, why: `${short} is already built and waiting` };
+    }
+    if (!facts.readyDiffers) {
+      const built = facts.ready.sha.slice(0, 9);
+      return { due: false, why: `${built} is built and waiting, and its desktop build inputs are ${short}'s` };
+    }
   }
   if (facts.installed?.tree === "clean" && !facts.installedDiffers) {
     return { due: false, why: `the installed app already matches ${short}` };
@@ -119,15 +130,23 @@ export interface StageFacts {
   readonly expected: string;
   /** Whether `codesign --verify --deep --strict` accepted the stage's bundle. */
   readonly verified: boolean;
+  /**
+   * Whether the desktop build's inputs (what the export carries) differ between the stage stamp's commit and HEAD;
+   * true when git could not say. Read only when the two commits differ.
+   */
+  readonly buildInputsDiffer: boolean;
+  /** The commit time git reports for the stage stamp's own commit, `undefined` when the checkout cannot read it. */
+  readonly stampCommittedIso: string | undefined;
 }
 
 /** Whether the ready stage can be installed as it stands, and why not when it cannot. */
 export type StageVerdict = { readonly usable: true } | { readonly usable: false; readonly why: string };
 
 /**
- * Whether the ready build IS what the install would build: exactly HEAD from a clean tree, signed with the app's
- * identity, its signature intact. Anything else is built fresh, so a stage can only ever save time, never install
- * something other than HEAD.
+ * Whether the ready build IS what the install would build: HEAD, or a commit whose desktop build inputs are HEAD's,
+ * from a clean tree, signed with the app's identity, its signature intact. Anything else is built fresh, so a stage
+ * can only ever save time, never install an app HEAD would not build. A stage of an earlier commit keeps that
+ * commit's stamp, so the installed app names the commit it was really built from.
  *
  * @param facts what was read off the stage
  * @returns usable, or the reason it is not
@@ -136,13 +155,24 @@ export function stageVerdict({ facts }: { facts: StageFacts }): StageVerdict {
   if (facts.stamp === undefined) {
     return { usable: false, why: "it carries no stamp" };
   }
-  if (facts.stamp.sha !== facts.head.sha || facts.stamp.tree !== "clean" || facts.head.tree !== "clean") {
-    return { usable: false, why: `it is ${facts.stamp.sha.slice(0, 9)}, not a clean ${facts.head.sha.slice(0, 9)}` };
+  const built = facts.stamp.sha.slice(0, 9);
+  const head = facts.head.sha.slice(0, 9);
+  if (facts.stamp.tree !== "clean" || facts.head.tree !== "clean") {
+    return { usable: false, why: `it is ${built}, not a clean ${head}` };
+  }
+  if (facts.stamp.sha !== facts.head.sha && facts.buildInputsDiffer) {
+    return { usable: false, why: `it is ${built}, whose desktop build inputs differ from ${head}'s` };
   }
   // The whole stamp, its time included: the sha fixes the time, so a disagreement is a stamp not written by a build
-  // of this commit.
-  if (facts.stamp.committedIso !== facts.head.committedIso) {
-    return { usable: false, why: `its stamp names ${facts.stamp.committedIso}, not HEAD's ${facts.head.committedIso}` };
+  // of that commit.
+  if (facts.stampCommittedIso === undefined) {
+    return { usable: false, why: `it is ${built}, a commit this checkout cannot read` };
+  }
+  if (facts.stamp.committedIso !== facts.stampCommittedIso) {
+    return {
+      usable: false,
+      why: `its stamp names ${facts.stamp.committedIso}, not ${built}'s ${facts.stampCommittedIso}`,
+    };
   }
   if (facts.requirement !== facts.expected) {
     return { usable: false, why: "it is not signed with the app's identity" };
