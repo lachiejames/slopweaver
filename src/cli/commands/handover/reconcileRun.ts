@@ -302,7 +302,7 @@ async function reconcileBoard({
   const listed = await listLiveCmuxWorkspaces();
   const workspaces = listed.isOk() ? listed.value : undefined;
   const sessions = ledgerSessions({ home });
-  const holds = boardHolds({ docs, home, models, nowIso, sessions, workspaces });
+  const holds = boardHolds({ docs, home, models, nowIso, sessions });
   const ranked = rankedRows({
     deferred: reconcileDeferred({ home }),
     disconnected: new Set(holds.disconnected.held.keys()),

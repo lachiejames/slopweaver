@@ -120,6 +120,23 @@ export interface ReseatLockFailedError {
   readonly code: "RESEAT_LOCK_FAILED";
   readonly message: string;
 }
+/**
+ * The supervisor pin record is there and will not read, so whether a seat runs the supervisor cannot be told: it is
+ * held rather than reseated as a worker, the reading that would stop the chair on a worker's model.
+ */
+export interface ReseatChairUnresolvedError {
+  readonly code: "CHAIR_UNRESOLVED";
+  readonly message: string;
+}
+/**
+ * The record locates the chair in this workspace, and the live session there is not the one it names: a worker reseat
+ * would stop what may be the chair after a `/clear` on a worker's model, and a chair reseat would hand the chair's model
+ * and template to a session the record does not name. Location alone decides neither, so it is refused.
+ */
+export interface ReseatChairLocationError {
+  readonly code: "CHAIR_LOCATION_UNRECORDED_SESSION";
+  readonly message: string;
+}
 
 /**
  * Where a command about a workspace must run instead of in it. Every tab of one workspace carries the same
@@ -147,7 +164,9 @@ export type ReseatError =
   | ReseatUnconfirmedError
   | ReseatContendedError
   | ReseatWallClearedError
-  | ReseatLockFailedError;
+  | ReseatLockFailedError
+  | ReseatChairUnresolvedError
+  | ReseatChairLocationError;
 
 /**
  * The `NO_LIVE_SESSION` message: the plain refusal before the cold arm ran, else why the tab was not a bare shell
@@ -179,6 +198,22 @@ export const ReseatErrors = {
     code: "AMBIGUOUS_SESSION",
     message: `${String(sessionIds.length)} live Claude sessions run in this workspace (${sessionIds.join(", ")}) — reseat cannot tell which one the surface shows`,
     sessionIds,
+  }),
+  chairUnresolved: ({ workspaceRef, why }: { workspaceRef: string; why: string }): ReseatChairUnresolvedError => ({
+    code: "CHAIR_UNRESOLVED",
+    message: `the supervisor pin record will not read (${why}), so whether ${workspaceRef} runs the supervisor cannot be told and nothing was stopped or typed — repair or remove the record, then reseat again`,
+  }),
+  chairLocation: ({
+    workspaceRef,
+    recordedSessionId,
+    liveSessionId,
+  }: {
+    workspaceRef: string;
+    recordedSessionId: string;
+    liveSessionId: string;
+  }): ReseatChairLocationError => ({
+    code: "CHAIR_LOCATION_UNRECORDED_SESSION",
+    message: `the supervisor pin record locates the chair in ${workspaceRef} as session ${recordedSessionId}, and the live session there is ${liveSessionId}, so it is neither reseated as a worker nor handed the chair's model — nothing was stopped or typed; if ${liveSessionId} is the chair after a /clear or a forked resume, run \`slopweaver cmux pin\` from ${workspaceRef} to re-record it, then reseat again`,
   }),
   busy: ({ sessionId }: { sessionId: string }): ReseatBusyError => ({
     code: "BUSY",

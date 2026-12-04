@@ -16,8 +16,10 @@ import {
   withCmuxSessionHost,
 } from "../../../sessionHarness/cmuxHost.js";
 import { detectSeatWall, type SeatWall, seatRecoveryScreenTargets } from "../../../sessions/seatRecovery.js";
-import { pinnedCmuxWorkspaceId, type SupervisorPinRecord } from "../../../sessions/supervisorPin.js";
+import type { SupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import { type SessionWatchRow, sessionWatchRows, withWalledSeats } from "../../../sessions/watchReport.js";
+import { withSupervisorMarked } from "../../../sessions/watchSupervisorMark.js";
+import { recordedChairWorkspaceId } from "../../../supervisor/authority.js";
 
 /** A target screen the scan could not read — so whether it stands behind a wall is unknown, not "no". */
 export interface SeatScanProblem {
@@ -100,19 +102,20 @@ export async function scanSeatWalls({
  * @param activities the folded hook activity, by workspace id
  * @param idleAfterMs how long a session must have been silent to count as idle
  * @param nowIso the instant the rows are judged at
- * @param pin the supervisor pin record the report already read, so the chair's screen is never read
+ * @param disposition the supervisor pin file the report already read strictly: it marks which row is the supervisor,
+ *   and the chair's screen is never read
  * @returns the rows, whether the inventory was read, and each problem already logged
  */
 export async function watchInventory({
   activities,
   idleAfterMs,
   nowIso,
-  pin,
+  disposition,
 }: {
   activities: Readonly<Record<string, SessionActivity>>;
   idleAfterMs: number;
   nowIso: string;
-  pin: SupervisorPinRecord | undefined;
+  disposition: SupervisorPinDisposition;
 }): Promise<{ rows: readonly SessionWatchRow[]; read: boolean; problems: readonly string[] }> {
   return withCmuxSessionHost({
     body: async ({ host: client }) => {
@@ -123,14 +126,20 @@ export async function watchInventory({
         return {
           problems: [problem],
           read: false,
-          rows: sessionWatchRows({ activities, idleAfterMs, nowIso, workspaces: [] }),
+          rows: withSupervisorMarked({
+            disposition,
+            rows: sessionWatchRows({ activities, idleAfterMs, nowIso, workspaces: [] }),
+          }),
         };
       }
       const workspaces = listed.value;
       const rows = sessionWatchRows({ activities, idleAfterMs, nowIso, workspaces });
+      // A watch only READS screens, so an unreadable record excludes no tab here: the chair's screen is read and
+      // reported, never acted on, and `withSupervisorMarked` reports the record unresolved on its own.
+      const chair = recordedChairWorkspaceId({ disposition });
       const { walls, scanProblems } = await scanSeatWalls({
         client,
-        chairWorkspaceId: pinnedCmuxWorkspaceId({ pin }),
+        chairWorkspaceId: chair.isOk() ? chair.value : undefined,
         ownWorkspaceId: callerWorkspaceId({ env: process.env }),
         workspaces,
       });
@@ -141,7 +150,14 @@ export async function watchInventory({
       problems.forEach((problem) => {
         logger.error({ msg: `session watch: ${problem}` });
       });
-      return { problems, read: true, rows: withWalledSeats({ rows, wallsByWorkspaceId: walls, workspaces }) };
+      return {
+        problems,
+        read: true,
+        rows: withSupervisorMarked({
+          disposition,
+          rows: withWalledSeats({ rows, wallsByWorkspaceId: walls, workspaces }),
+        }),
+      };
     },
   });
 }

@@ -8,7 +8,7 @@ import {
   honestTtyModes,
   memoryReseatLock,
 } from "../../fleet/fleetKit.js";
-import { record, TABLE } from "./fixtures.js";
+import { CHAIR_ID, record, TABLE } from "./fixtures.js";
 import type { WorldState } from "./harnessTypes.js";
 
 /**
@@ -98,7 +98,9 @@ export function worldDeps({ state }: { state: WorldState }): Omit<ReseatDeps, "c
   return {
     ...reseatEffectSeams({ state }),
     callerAncestry: () => ok(new Set([9001, 9000, 1])),
-    chairSessionId: undefined,
+    // One pin record names both: the chair's session, and the workspace that only locates it.
+    chairSessionId: CHAIR_ID,
+    chairUnresolved: undefined,
     chairWorkspaceId: "ws-chair",
     coldShellPolls: 1,
     confirmPolls: 2,

@@ -10,8 +10,6 @@ import type { RecoveryVendor } from "../../../fleet/recoveryCheck.js";
 import type { RecoveryChairDeps } from "../../../fleet/recoveryPassDeps.js";
 import { err, ok } from "../../../lib/result.js";
 import type { AppSessionSnapshot } from "../../../sessionHarness/appProtocol.js";
-import type { SupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
-import type { AppPinCmuxGate } from "../../../supervisor/appPinCmuxGate.js";
 import type { FakeApp } from "./recoveryPassFixture.js";
 
 /**
@@ -52,8 +50,6 @@ const RUN_LOOKS: Readonly<Partial<Record<ChairBehaviour, RecoveryChairRunLook>>>
 /** The scripted chair and what it saw. */
 export interface FakeChair {
   readonly chair: RecoveryChairDeps;
-  /** What each app pin gate the press asked before opening an app chair said, in order. */
-  readonly pinGates: string[];
   /** The plan of every chair opened, in order. */
   readonly opened: string[];
   /** The slug of every doc whose row was closed, with why. */
@@ -241,9 +237,6 @@ function scriptedOpen({
  * @param later what every read after the first says instead, when the supervisor changes during the pass
  * @param opens what a chair opened on each plan does, by alias
  * @param retireFailure the row write's refusal every close answers with, when closing a doc's row fails
- * @param pinGate the app pin's gate over a tokenless read of cmux; letting the pin go on with nothing pinned unless a
- *   case names a read that did not answer
- * @param pinRecord the pin record the gate is judged beside; absent unless a case names one
  * @returns the chair and what it records
  */
 export function fakeChair({
@@ -252,27 +245,18 @@ export function fakeChair({
   later,
   opens = {},
   retireFailure,
-  pinGate = { kind: "may-pin", pinnedWorkspaceRefs: [] },
-  pinRecord = { kind: "absent" },
 }: {
   app: FakeApp;
   reading: RecoveryChairReading;
   later?: RecoveryChairReading;
   opens?: Readonly<Record<string, ChairBehaviour>>;
   retireFailure?: string;
-  pinGate?: AppPinCmuxGate;
-  pinRecord?: SupervisorPinDisposition;
 }): FakeChair {
   const opened: string[] = [];
   const retired: string[] = [];
-  const pinGates: string[] = [];
   let reads = 0;
   const world: ScriptedWorld = { closesAfterFirstRead: new Set(), pin: { kind: "none" }, runs: new Map() };
   const chair: RecoveryChairDeps = {
-    appPinGate: async () => {
-      pinGates.push(pinGate.kind);
-      return { disposition: pinRecord, gate: pinGate };
-    },
     open: scriptedOpen({ app, opened, opens, world }),
     pin: () => world.pin,
     read: async () => {
@@ -288,5 +272,5 @@ export function fakeChair({
     },
     run: ({ slug }) => runOf({ slug, world }),
   };
-  return { chair, opened, pinGates, retired };
+  return { chair, opened, retired };
 }

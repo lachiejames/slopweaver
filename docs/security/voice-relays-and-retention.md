@@ -123,8 +123,9 @@ the retry carries strictly less of the model's than the first attempt did (`site
   chair's own text outside a sidechain (`src/talk/supervisorWindow.ts`). A tool result — where a file's or
   a Slack message's words ride — is never in it, and a relay the voice typed in is marked as the voice's.
 - **A relay is typed into the supervisor chat as your turn, through one narrow sender.** The line types into the supervisor console as if the owner had sent it. After the gate above
-  and after the board row exists, `talk relay --deliver-to-supervisor` types one line into the pinned
-  supervisor's cmux chat (`src/talk/supervisorDelivery.ts`), presenting the `CMUX_SOCKET_CAPABILITY` the
+  and after the board row exists, `talk relay --deliver-to-supervisor` types one line into the chat of
+  the session the supervisor pin record names, once that session is confirmed live in the record's cmux workspace
+  (`src/talk/supervisorDelivery.ts`), presenting the `CMUX_SOCKET_CAPABILITY` the
   console inherited from the cmux surface that started it (`docs/cmux-client/socket-and-measured-facts.md` § 1) — a credential, never
   logged, persisted or sent anywhere but that socket. The guard that refuses every other session's
   `cmux send` to the supervisor is unchanged — a spawned session's report typed into your box would read as
@@ -148,10 +149,10 @@ the retry carries strictly less of the model's than the first attempt did (`site
   outside cmux holds no capability and is refused (`cmux-access-denied`). A relay the console spawned,
   past its console-origin gate, then drops one
   request file naming only the turn id into `talk/courier/pending/` and waits three seconds for
-  `talk courier --follow`, a background task of the pinned chair that cmux did start, to take it
+  `talk courier --follow`, a background task of the recorded chair that cmux did start, to take it
   (`src/talk/relayCourierHandoff.ts`). The courier reads the turn off disk, types it only when it is registered and
   carries no delivery yet, and claims the delivery first, so a courier stopped mid-type never types it twice. It runs
-  only where `CMUX_WORKSPACE_ID` is the pinned chair's, the hook refuses it from every other session, and no token
+  only in the session the supervisor pin record names, inside the record's workspace (`CMUX_WORKSPACE_ID`), the hook refuses it from every other session, and no token
   crosses a file. Untaken, the relay records `failed (courier-unavailable)`; in every case the row is on the board
   and, when the line did not reach the chat, the voice says so only when the owner asks whether it landed. The same
   courier types the chair's wake when the console could not. A hand run of `talk relay` cmux refuses is never handed

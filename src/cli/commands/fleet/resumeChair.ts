@@ -37,6 +37,7 @@ import {
   type SupervisorPinRecord,
 } from "../../../sessions/supervisorPin.js";
 import type { SupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
+import { decideSupervisor } from "../../../supervisor/authority.js";
 import { chairNudgeLine } from "../../../transcripts/fleetNudge.js";
 import type { ReseatDeps } from "../cmux/reseatPass.js";
 import { chairStanding } from "./resumeChairStanding.js";
@@ -83,17 +84,16 @@ export function cmuxPinVerdict({
 }):
   | { readonly kind: "pin"; readonly pin: ClaudeCmuxSupervisorPin | undefined }
   | { readonly kind: "refused"; readonly refusal: FleetRefusal } {
-  if (disposition.kind === "absent") {
-    return {
-      kind: "refused",
-      refusal: { code: "NO_CHAIR_PIN", message: "no supervisor pin is recorded under this home" },
-    };
-  }
-  if (disposition.kind === "unreadable") {
-    const message = `the supervisor pin did not read (${disposition.why}), so no chair was resumed off it`;
+  const authority = decideSupervisor({ candidate: { kind: "not-asked" }, disposition });
+  if (authority.kind === "nobody") {
+    const message = "no supervisor pin is recorded under this home, so there is no chair to resume";
     return { kind: "refused", refusal: { code: "NO_CHAIR_PIN", message } };
   }
-  const pin = disposition.record;
+  if (authority.kind === "unresolved") {
+    const message = `the supervisor pin did not read (${authority.why}), so no chair was resumed off it`;
+    return { kind: "refused", refusal: { code: "NO_CHAIR_PIN", message } };
+  }
+  const pin = authority.record;
   if (appHeldPin({ pin }) !== undefined) {
     return { kind: "pin", pin: undefined };
   }
@@ -108,17 +108,20 @@ export function cmuxPinVerdict({
 /** The refusal for a pin naming no cmux workspace the pass can find, shared by the pass and its preview. */
 export const NO_CHAIR_WORKSPACE_REFUSAL: FleetRefusal = {
   code: "NO_LIVE_SESSION",
-  message: "no cmux workspace is the supervisor's — neither the pinned id nor a pinned supervisor tab",
+  message:
+    "cmux lists no workspace with the id the supervisor pin records, so the recorded chair session has no tab to be resumed in",
   workspaceRef: "supervisor",
 };
 
 /**
- * The workspace the supervisor runs in: the pin's, else cmux's own pinned supervisor tab — the one a pass with no
- * pin still keeps out of the workers, so a chair is never relaunched on worker routing.
+ * The workspace the recorded chair session runs in, located by the cmux pin record's workspace id and nothing else.
+ * The id only LOCATES the session: whether the recorded session really runs there is `./resumeChairStanding.ts`'s
+ * judgement, never assumed from the tab. cmux's pinned flag and supervisor title never stand in for a missing id,
+ * and an app pin names no workspace at all.
  *
  * @param pin the supervisor pin, when one is recorded
  * @param workspaces every workspace cmux lists
- * @returns the chair's workspace, when one is found
+ * @returns the workspace the record names, when cmux lists it
  */
 export function chairWorkspaceOf({
   pin,
@@ -127,13 +130,33 @@ export function chairWorkspaceOf({
   pin: SupervisorPinRecord | undefined;
   workspaces: readonly CmuxWorkspaceSummary[];
 }): CmuxWorkspaceSummary | undefined {
-  // Only a cmux pin names a workspace; an app pin falls through to cmux's own pinned tab, never matched on its id.
   const pinnedWorkspaceId = pinnedCmuxWorkspaceId({ pin });
-  const byPin = workspaces.find(
-    (workspace) => pinnedWorkspaceId !== undefined && workspace.workspaceId === pinnedWorkspaceId,
-  );
-  if (byPin !== undefined) {
-    return byPin;
+  if (pinnedWorkspaceId === undefined) {
+    return undefined;
+  }
+  return workspaces.find((workspace) => workspace.workspaceId === pinnedWorkspaceId);
+}
+
+/**
+ * The tab a recovery pass keeps OUT of its worker reseats: the recorded chair's workspace, else any tab cmux shows
+ * pinned and titled as the supervisor. This is protection, not authority — it decides only which tab is never
+ * relaunched on worker routing, never which session is the supervisor, so a flag-and-title tab with no record behind
+ * it is still left alone rather than resumed as a worker.
+ *
+ * @param pin the supervisor pin, when one is recorded
+ * @param workspaces every workspace cmux lists
+ * @returns the tab to leave alone, when one is found
+ */
+export function workerKeepOutTab({
+  pin,
+  workspaces,
+}: {
+  pin: SupervisorPinRecord | undefined;
+  workspaces: readonly CmuxWorkspaceSummary[];
+}): CmuxWorkspaceSummary | undefined {
+  const recorded = chairWorkspaceOf({ pin, workspaces });
+  if (recorded !== undefined) {
+    return recorded;
   }
   return workspaces.find((workspace) =>
     isPinnedSupervisorWorkspace({ pinned: workspace.pinned, title: workspace.title }),

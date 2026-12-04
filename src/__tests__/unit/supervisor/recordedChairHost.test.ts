@@ -1,10 +1,14 @@
+/**
+ * The recorded chair is the supervisor pin record's session and nothing else: no record is nobody, an unreadable one is
+ * unresolved, and the chain journal — history — never stands in for an absent pin or casts doubt on a present one.
+ */
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { SupervisorPinRecord } from "../../../sessions/supervisorPin.js";
-import { supervisorPinPath } from "../../../sessions/supervisorPinStore.js";
+import { supervisorPinPath, writeSupervisorPin } from "../../../sessions/supervisorPinStore.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import type { SupervisorLink } from "../../../supervisor/chain.js";
 import { appendSupervisorLink } from "../../../supervisor/chainStore.js";
@@ -38,16 +42,6 @@ const MIXED_PIN = {
   workspaceRef: "workspace:1",
 };
 
-const ABSENT = { kind: "absent" } as const;
-const clean = ({
-  links,
-}: {
-  links: readonly SupervisorLink[];
-}): { links: readonly SupervisorLink[]; problems: readonly string[] } => ({
-  links,
-  problems: [],
-});
-
 const scratch: string[] = [];
 
 const freshHome = (): string => {
@@ -63,92 +57,69 @@ afterEach(() => {
 });
 
 describe("recordedChairOf", () => {
-  it("takes the pin's session when there is a pin, whatever the chain's newest link names", () => {
-    const chain = clean({ links: [link({ at: "2026-11-05T03:00:00.000Z", session: CODEX })] });
+  it("takes a cmux pin's session, with the workspace that locates it", () => {
+    expect(recordedChairOf({ pin: { kind: "pin", record: pin({ session: CLAUDE }) } })).toEqual({
+      kind: "session",
+      pinnedAtIso: "2026-11-05T00:00:00.000Z",
+      session: CLAUDE,
+      workspace: { workspaceId: "W", workspaceRef: "workspace:1" },
+    });
+  });
 
-    expect(recordedChairOf({ chain, pin: { kind: "pin", record: pin({ session: CLAUDE }) } })).toEqual({
+  it("takes an app pin's session with no cmux workspace", () => {
+    const record: SupervisorPinRecord = {
+      appSessionId: "app-1",
+      pinnedAtIso: "2026-11-05T00:00:00.000Z",
+      session: CLAUDE,
+    };
+
+    expect(recordedChairOf({ pin: { kind: "pin", record } })).toEqual({
       kind: "session",
       pinnedAtIso: "2026-11-05T00:00:00.000Z",
       session: CLAUDE,
     });
   });
 
-  it("takes the chain's newest link with the pin absent, so a Codex chair is never read through a Claude tab", () => {
-    const chain = clean({
-      links: [
-        link({ at: "2026-11-05T03:00:00.000Z", session: CODEX }),
-        link({ at: "2026-11-05T01:00:00.000Z", session: CLAUDE }),
-      ],
-    });
-
-    expect(recordedChairOf({ chain, pin: ABSENT })).toEqual({
-      kind: "session",
-      pinnedAtIso: "2026-11-05T03:00:00.000Z",
-      session: CODEX,
-    });
+  it("is absent — nobody — with no pin record", () => {
+    expect(recordedChairOf({ pin: { kind: "absent" } })).toEqual({ kind: "absent" });
   });
 
-  it("is unresolved, never the older Claude link, when the pin is there and does not parse", () => {
-    const chain = clean({ links: [link({ at: "2026-11-05T01:00:00.000Z", session: CLAUDE })] });
-
-    expect(recordedChairOf({ chain, pin: { kind: "unreadable", named: [], why: "pin shape" } })).toEqual({
+  it("is unresolved, never absent, when the pin is there and does not parse", () => {
+    expect(recordedChairOf({ pin: { kind: "unreadable", named: [CODEX], why: "pin shape" } })).toEqual({
       kind: "unresolved",
       why: "pin shape",
-    });
-  });
-
-  it("is unresolved beside a valid Claude pin when a chain line was refused, never the pin's Claude chair", () => {
-    const chain = { links: [link({ at: "2026-11-05T01:00:00.000Z", session: CLAUDE })], problems: ["1 line"] };
-
-    expect(recordedChairOf({ chain, pin: { kind: "pin", record: pin({ session: CLAUDE }) } })).toEqual({
-      kind: "unresolved",
-      why: "1 line",
     });
   });
 
   it("is unresolved when the pin's own instant will not parse, never a session with an unusable floor (Codex 4c plan)", () => {
     const record = { ...pin({ session: CODEX }), pinnedAtIso: "not-a-date" };
 
-    expect(recordedChairOf({ chain: clean({ links: [] }), pin: { kind: "pin", record } })).toEqual({
+    expect(recordedChairOf({ pin: { kind: "pin", record } })).toEqual({
       kind: "unresolved",
       why: "the supervisor pin carries an instant that does not parse",
     });
   });
-
-  it("is unresolved when a chain line was refused, since it could be the newest link", () => {
-    const chain = { links: [link({ at: "2026-11-05T01:00:00.000Z", session: CLAUDE })], problems: ["1 line"] };
-
-    expect(recordedChairOf({ chain, pin: ABSENT })).toEqual({ kind: "unresolved", why: "1 line" });
-  });
-
-  it("is unresolved when a link's instant will not parse, rather than letting an older link win", () => {
-    const chain = clean({
-      links: [link({ at: "not-a-date", session: CODEX }), link({ at: "2026-11-05T01:00:00.000Z", session: CLAUDE })],
-    });
-
-    expect(recordedChairOf({ chain, pin: ABSENT }).kind).toBe("unresolved");
-  });
-
-  it("is absent with no pin and an empty chain", () => {
-    expect(recordedChairOf({ chain: clean({ links: [] }), pin: ABSENT })).toEqual({ kind: "absent" });
-  });
 });
 
-describe("readRecordedChairHost", () => {
-  it("reads a Codex chair off a home holding only a chain journal", () => {
+describe("readRecordedChair and readRecordedChairHost", () => {
+  it("names nobody off a home holding only a chain journal: the chain is history, never a fallback holder", () => {
     const home = freshHome();
     appendSupervisorLink({ home, link: link({ at: "2026-11-05T03:00:00.000Z", session: CODEX }) });
 
-    expect(readRecordedChairHost({ home })).toBe("codex");
-    expect(readRecordedChair({ home })).toEqual({
-      kind: "session",
-      pinnedAtIso: "2026-11-05T03:00:00.000Z",
-      session: CODEX,
-    });
+    expect(readRecordedChairHost({ home })).toBe(undefined);
+    expect(readRecordedChair({ home })).toEqual({ kind: "absent" });
   });
 
   it("names no host for an empty home", () => {
     expect(readRecordedChairHost({ home: freshHome() })).toBe(undefined);
+  });
+
+  it("reads a valid pin's host even beside a chain line that will not decode", () => {
+    const home = freshHome();
+    writeSupervisorPin({ home, record: pin({ session: CLAUDE }) });
+    appendFileSync(stateHomePaths({ home }).supervisorChainJsonl, "{not json\n", "utf8");
+
+    expect(readRecordedChairHost({ home })).toBe("claude-code");
   });
 
   it("is unresolved for a mixed Codex pin beside an older Claude chain link, never claude-code", () => {
@@ -161,14 +132,26 @@ describe("readRecordedChairHost", () => {
     expect(readRecordedChairHost({ home })).toBe("unresolved");
   });
 
-  it("is unresolved with no pin when a newer mixed chain line follows an older Claude link", () => {
+  it("takes the pin's session over a NEWER chain link naming another session: the chain never outranks the record", () => {
+    const home = freshHome();
+    writeSupervisorPin({ home, record: pin({ session: CLAUDE }) });
+    appendSupervisorLink({ home, link: link({ at: "2026-11-05T09:00:00.000Z", session: CODEX }) });
+
+    expect(readRecordedChairHost({ home })).toBe("claude-code");
+    expect(readRecordedChair({ home })).toEqual({
+      kind: "session",
+      pinnedAtIso: "2026-11-05T00:00:00.000Z",
+      session: CLAUDE,
+      workspace: { workspaceId: "W", workspaceRef: "workspace:1" },
+    });
+  });
+
+  it("is unresolved for a pin that will not parse, whatever valid link the chain holds", () => {
     const home = freshHome();
     appendSupervisorLink({ home, link: link({ at: "2026-11-05T01:00:00.000Z", session: CLAUDE }) });
-    appendFileSync(
-      stateHomePaths({ home }).supervisorChainJsonl,
-      `${JSON.stringify({ ...MIXED_PIN, source: "pin" })}\n`,
-      "utf8",
-    );
+    const path = supervisorPinPath({ home });
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, "{not json", "utf8");
 
     expect(readRecordedChairHost({ home })).toBe("unresolved");
   });

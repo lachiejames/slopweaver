@@ -71,7 +71,7 @@ and the keep-alive show as seats but neither fill a slot nor count online. An em
 true, and never makes the fleet down.
 
 **`resume` runs in this order**, under one lock, journalling each step to the store's recovery journal: the console
-(`docs-site.sh --serve`), the pinned supervisor reseated if walled, a nudge into it pointing at
+(`docs-site.sh --serve`), the recorded supervisor reseated if walled, a nudge into it pointing at
 [reboot.md § Reoriented](../supervisor/reference/reboot.md#reoriented), every other walled or COLD seat by its board
 row's priority through `cmux reseat`'s own pass, and only then a wait for the chair's `reoriented` line. It never starts
 a fresh session in place of a lost one (`NO_LIVE_SESSION`); a LIVE seat with no transcript, or a `No conversation found` whose tab comes back to a bare prompt, boots fresh once

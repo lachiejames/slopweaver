@@ -13,13 +13,16 @@ import { err, ok, type Result } from "#lib/result.js";
 
 import type { CmuxWorkspaceSummary } from "../../../cmux/client.js";
 import { type ReseatLaunch, reseatLine } from "../../../cmux/reseatLine.js";
-import { isPinnedSupervisorWorkspace } from "../../../cmux/supervisorWorkspace.js";
 import { ttyLineOverflow } from "../../../cmux/ttyLineLimit.js";
 import type { ReseatPlan } from "../../../sessions/reseat.js";
 import { planColdReseat } from "../../../sessions/reseatCold.js";
 import type { ReseatConfirmation } from "../../../sessions/reseatConfirmation.js";
 import { type ReseatError, ReseatErrors } from "../../../sessions/reseatErrors.js";
 import type { ReseatOutcome } from "../../../sessions/reseatOutcome.js";
+import { pinnedCmuxWorkspaceId } from "../../../sessions/supervisorPin.js";
+import type { SupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
+import { decideSupervisor } from "../../../supervisor/authority.js";
+import { claudeSessionIdOf, sameSupervisorSession } from "../../../supervisor/session.js";
 import { coldWhy, judgeWorkspaceAtPrompt, judgeWorkspaceCold } from "./reseatCold.js";
 import type { ReseatDeps } from "./reseatPass.js";
 import { awaitPromptAfterFailedResume, RESEAT_CONFIRM_SECONDS, typeAndConfirm } from "./reseatReadback.js";
@@ -28,17 +31,62 @@ import { awaitPromptAfterFailedResume, RESEAT_CONFIRM_SECONDS, typeAndConfirm } 
 export const RESEAT_STOP_SECONDS = 15;
 
 /**
- * Whether a workspace is the chair, by the recorded pin or by cmux's own pin and title.
+ * The chair a reseat pass protects, from the STRICT pin record through `decideSupervisor`: the recorded Claude session
+ * and the workspace that locates it; nothing for no record; and, for a record that is there and will not read, its
+ * why — never "no chair", since an unreadable record could name any seat this pass would otherwise stop as a worker.
+ *
+ * @param disposition the pin record, read strictly
+ * @returns the three chair fields a pass's deps carry
+ */
+export function reseatChairOf({
+  disposition,
+}: {
+  disposition: SupervisorPinDisposition;
+}): Pick<ReseatDeps, "chairSessionId" | "chairUnresolved" | "chairWorkspaceId"> {
+  const authority = decideSupervisor({ candidate: { kind: "not-asked" }, disposition });
+  if (authority.kind === "unresolved") {
+    return { chairSessionId: undefined, chairUnresolved: authority.why, chairWorkspaceId: undefined };
+  }
+  if (authority.kind === "nobody") {
+    return { chairSessionId: undefined, chairUnresolved: undefined, chairWorkspaceId: undefined };
+  }
+  return {
+    chairSessionId: claudeSessionIdOf({ session: authority.record.session }),
+    chairUnresolved: undefined,
+    // An app-hosted chair sits in no cmux workspace, so no workspace is the chair's to protect here.
+    chairWorkspaceId: pinnedCmuxWorkspaceId({ pin: authority.record }),
+  };
+}
+
+/**
+ * Whether a reseat target's session is the chair: the Claude session the supervisor pin record names, matched on its
+ * id. The tab it runs in never decides it — a fresh session in the recorded workspace is a worker, and cmux's own
+ * pinned flag and supervisor title are display, never read here.
+ *
+ * @param deps the pass's effects, carrying the recorded pin's Claude session
+ * @param sessionId the Claude session the target runs, or would resume
+ * @returns true only for the recorded chair session
+ */
+export function isChair({ deps, sessionId }: { deps: ReseatDeps; sessionId: string }): boolean {
+  if (deps.chairSessionId === undefined || deps.chairSessionId.trim().length === 0) {
+    return false;
+  }
+  return sameSupervisorSession({
+    left: { host: "claude-code", id: deps.chairSessionId },
+    right: { host: "claude-code", id: sessionId },
+  });
+}
+
+/**
+ * Whether a workspace is where the recorded chair session is LOCATED — the pin record's workspace id, which picks the
+ * session a cold tab resumes and never identifies whoever runs there now.
  *
  * @param deps the pass's effects, carrying the recorded pin's workspace
  * @param workspace the workspace to judge
- * @returns true for the supervisor's workspace
+ * @returns true for the workspace the record names
  */
-export function isChair({ deps, workspace }: { deps: ReseatDeps; workspace: CmuxWorkspaceSummary }): boolean {
-  if (workspace.workspaceId === deps.chairWorkspaceId) {
-    return true;
-  }
-  return isPinnedSupervisorWorkspace({ pinned: workspace.pinned, title: workspace.title });
+export function isChairLocation({ deps, workspace }: { deps: ReseatDeps; workspace: CmuxWorkspaceSummary }): boolean {
+  return deps.chairWorkspaceId !== undefined && workspace.workspaceId === deps.chairWorkspaceId;
 }
 
 /**
@@ -301,6 +349,9 @@ export async function planColdWorkspace({
   if (workspace.workspaceId === deps.ownWorkspaceId) {
     return err(ReseatErrors.ownWorkspace({ workspaceRef }));
   }
+  if (deps.chairUnresolved !== undefined) {
+    return err(ReseatErrors.chairUnresolved({ why: deps.chairUnresolved, workspaceRef }));
+  }
   const judged = await judgeWorkspaceCold({ deps, pinnedSessionId, workspace });
   if (judged.isErr()) {
     return err(judged.error);
@@ -314,8 +365,9 @@ export async function planColdWorkspace({
   }
   return planColdReseat({
     argv: verdict.argv,
-    // A pinned id is passed for the chair's tab alone, so it marks the chair even where cmux renumbered the tab.
-    chair: pinnedSessionId !== undefined || isChair({ deps, workspace }),
+    // A pinned id is the record's session, passed for the chair's tab alone: the tab is the chair only when that is
+    // the session it resumes.
+    chair: verdict.sessionId === pinnedSessionId || isChair({ deps, sessionId: verdict.sessionId }),
     cwd: verdict.cwd,
     defaults: deps.spawnDefaults({ cwd: verdict.cwd }),
     env: deps.env,

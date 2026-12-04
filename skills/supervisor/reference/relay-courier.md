@@ -40,9 +40,10 @@ and is not made here. The courier is a process cmux did start — a background t
   Claude seat refuses; the courier re-reads the register and types ONE `[boots refused <card>]` line per card,
   never waiting on the owner's quiet, claimed under `talk/boot-refusals/` before the keystroke
   ([boots refused](boots-refused.md), `src/talk/bootRefusalWakeShell.ts`).
-- It refuses anywhere but the pinned chair (`src/cli/commands/talk/courierAdmission.ts`): a cmux chair's workspace
-  (`CMUX_WORKSPACE_ID`), or an app chair's own session, whose app session claim names the pinned one and which the
-  app vouches for (`session.origin`) — a cmux workspace id proves nothing about an app chair. The hook refuses it from
+- It refuses anywhere but the chair the supervisor pin record names (`src/cli/commands/talk/courierAdmission.ts`),
+  never cmux's pinned flag: a cmux chair's recorded session, inside the record's workspace (`CMUX_WORKSPACE_ID`
+  locates, the session id decides), or an app chair's own session, whose app session claim names the recorded one
+  and which the app vouches for (`session.origin`) — a cmux workspace id proves nothing about an app chair. The hook refuses it from
   every other session. A second courier is harmless: one rename and one delivery claim win.
 
 ## It keeps itself on main's code
@@ -65,9 +66,9 @@ the wake store are on disk, and a batch due mid-restart is typed by the next pas
 A launcher that fails its executable check (a regular file, executable, opening on `#!`), or a MAIN whose launcher would pick a built CLI its own staleness guard
 refuses, is said once on stderr and the courier follows on until a later check finds it fixed. One removed between
 that check and the exec ends the task (Node 24 aborts a failed exec, `src/cli/commands/talk/courierReexec.ts`), and
-so does a MAIN no boot could start, so start it again as at boot once MAIN runs. The new image is admitted afresh: a cmux lookup that fails there, or finds no chair
-pinned, is asked again every 5s until cmux names the chair, as the follower it replaced would have waited; another
-workspace pinned ends it at once.
+so does a MAIN no boot could start, so start it again as at boot once MAIN runs. The new image is admitted afresh: a lookup that finds no pin record, or one that will
+not read, is asked again every 5s until the record names a chair, as the follower it replaced would have waited; a
+record naming another session ends it at once.
 
 ## What the owner sees when there is no courier
 

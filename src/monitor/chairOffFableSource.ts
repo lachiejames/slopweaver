@@ -11,8 +11,8 @@ import { isRecord } from "#lib/parsers.js";
 
 import { readSessionLogText } from "../sessions/sessionStore.js";
 import { cmuxHeldPin, supervisorPinLabel } from "../sessions/supervisorPin.js";
-import { readSupervisorPin } from "../sessions/supervisorPinStore.js";
-import { readRecordedChair } from "../supervisor/recordedChairHost.js";
+import { readSupervisorPinDisposition } from "../sessions/supervisorPinStore.js";
+import { recordedChairOf } from "../supervisor/recordedChairHost.js";
 
 import { type ChairInput, evaluateChairOffFable } from "./evaluate.js";
 import type { MonitorReading } from "./types.js";
@@ -86,27 +86,21 @@ function bootModelInLine({ line, workspaceRef }: { line: string; workspaceRef: s
  *
  * A pin naming a Codex thread is `unmeasurable`, never judged off the ledger: a `spawned` row for that workspace
  * describes a Claude session booted there, not the Codex chair, so a Fable row would read the chair clear. With no
- * pin, a Codex thread the chain's newest link names is `unmeasurable` the same way, never read as
- * an unpinned chair. Records too damaged to name the host are `unmeasurable` too. Fable is not asked of a Codex chair
- * at all (AGENTS.md rule 5).
+ * pin record, nobody holds the chair, whatever the chain journal's history names, and the monitor fires unpinned. A
+ * record too damaged to name the host is `unmeasurable`. Fable is not asked of a Codex chair at all (AGENTS.md
+ * rule 5).
  *
  * @param home the state home the pin and the ledger live under
  * @returns the monitor's reading
  */
 export function readChairOffFable({ home }: { home: string }): MonitorReading {
-  const recorded = readRecordedChair({ home });
+  const disposition = readSupervisorPinDisposition({ home });
+  const recorded = recordedChairOf({ pin: disposition });
   if (recorded.kind === "unresolved") {
     return { because: recorded.why, monitorId: "chair-off-fable", state: "unmeasurable" };
   }
-  const pin = readSupervisorPin({ home });
+  const pin = disposition.kind === "pin" ? disposition.record : undefined;
   if (pin === undefined) {
-    if (recorded.kind === "session" && recorded.session.host === "codex") {
-      return {
-        because: `no supervisor pin is recorded, and the chain's newest link names Codex thread ${recorded.session.id.slice(0, 8)}, which has no Fable requirement and no Claude boot model to read`,
-        monitorId: "chair-off-fable",
-        state: "unmeasurable",
-      };
-    }
     return evaluateChairOffFable({ chair: { bootModel: undefined, workspaceRef: undefined } });
   }
   if (pin.session.host === "codex") {

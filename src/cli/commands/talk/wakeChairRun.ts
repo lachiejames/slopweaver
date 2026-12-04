@@ -22,7 +22,11 @@ import { chairHostOf } from "../../../talk/chairHost.js";
 import { type ChairWakeOutcome, type ChairWakeReport, wakeChair } from "../../../talk/chairWakeShell.js";
 import type { Delivery, DeliveryVia } from "../../../talk/deliveryOutcome.js";
 import { processStartOf } from "../../../talk/relayLease.js";
-import { deliverLineToSupervisor } from "../../../talk/supervisorDelivery.js";
+import {
+  deliverLineToSupervisor,
+  deliveryWithoutCmux,
+  realClaudeSessionsOn,
+} from "../../../talk/supervisorDelivery.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHandoverDir } from "../handover/commandSupport.js";
@@ -38,9 +42,11 @@ const VERB_ARG_OFFSET = 4;
  * What types a wake into the pinned chair — never a throw. `direct` is this verb, run by the console; `courier` is the
  * chair's own courier, which wakes it when cmux refused the console (`./courierRun.ts`).
  *
- * Where the chair is hosted is read off the strict pin at each line (`../../../talk/chairHost.ts`). A chair cmux hosts
- * (or no pin, or one that will not read) is typed into over a live cmux connection, as it always was. A chair the
- * desktop app hosts is reached through the APP harness, named here and never a default, wrapped in the guarded
+ * Where the chair is hosted is read off the strict pin record at each line (`../../../talk/chairHost.ts`), and that
+ * one read decides both the route and the typing. No record, or one that will not read, is a `skipped` delivery with
+ * no connection opened. A chair cmux hosts is typed into over a live cmux connection, into the workspace the record
+ * locates and only once the recorded session is seen running there (`../../../talk/supervisorDelivery.ts`). A chair
+ * the desktop app hosts is reached through the APP harness, named here and never a default, wrapped in the guarded
  * harness and delivered `later` (`../../../talk/appChairDelivery.ts`): the message arrow sends only the chair's own
  * courier through, so this verb's direct wake from a console is held, and the relays it named stay held for the
  * courier's next batch.
@@ -58,13 +64,27 @@ export function chairDeliverer({
 }): (options: { line: string }) => Promise<Delivery> {
   return async ({ line }) => {
     const nowIso = (): string => new Date().toISOString();
-    const chair = chairHostOf({ disposition: readSupervisorPinDisposition({ home }) });
+    const disposition = readSupervisorPinDisposition({ home });
+    const chair = chairHostOf({ disposition });
     if (chair.kind === "app") {
       return appChairDeliverer({ handle: chair.handle, home, line, nowIso, via });
     }
+    const settled = deliveryWithoutCmux({ disposition, nowIso, via });
+    if (settled !== undefined) {
+      return settled;
+    }
     try {
       return await withCmuxSessionHost({
-        body: ({ host }) => deliverLineToSupervisor({ client: host, line, nowIso, via, waits: realReachWaits() }),
+        body: ({ host }) =>
+          deliverLineToSupervisor({
+            claudeSessionsOn: realClaudeSessionsOn(),
+            client: host,
+            disposition,
+            line,
+            nowIso,
+            via,
+            waits: realReachWaits(),
+          }),
       });
     } catch (cause) {
       const why = cause instanceof Error ? cause.message : String(cause);

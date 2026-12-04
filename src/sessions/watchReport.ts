@@ -6,13 +6,13 @@
  * inventory's title and cwd, and (when the ledger knows it) the handover slug the session was dispatched for. A seat
  * the desktop app hosts fires no cmux hook, so its row comes from `./appWatchRows.ts` instead and joins these in the
  * one order {@link compareSessionWatchRows} gives, carrying `toolCallsMeasured`/`activityMeasured` false where
- * this fold would have counted.
+ * this fold would have counted. Which row is the supervisor comes from the pin record alone
+ * (`./watchSupervisorMark.ts`), never from cmux's pin or title.
  */
 import { absentAsNumber } from "#lib/absent.js";
 import { parseStrictIsoInstantMs } from "#lib/date.js";
 import type { CmuxWorkspaceSummary } from "../cmux/client.js";
 import { classifySession, type SessionActivity, type SessionSignal } from "../cmux/sessionActivity.js";
-import { isPinnedSupervisorWorkspace } from "../cmux/supervisorWorkspace.js";
 import type { SeatWall } from "./seatRecovery.js";
 import type { AppQuitReason } from "./session.js";
 
@@ -59,8 +59,10 @@ export interface SessionWatchRow {
   /** When this session last booted (`SessionStart`), or `undefined` when the fold never saw it boot. */
   readonly openedAtIso: string | undefined;
   /**
-   * Whether this is the pinned supervisor ({@link isPinnedSupervisorWorkspace}), or `undefined` for an unmapped row,
-   * whose pin and title the inventory did not return.
+   * Whether this row's session is the supervisor — the session the pin record names, matched on host and id by
+   * `../supervisor/authority.ts` (`./watchSupervisorMark.ts`). `undefined` until that step runs, and when it cannot
+   * say: the record would not read, or a record exists and the row carries no session id to match against it. A
+   * pinned, `/slopweaver:supervisor`-titled workspace is never the supervisor on that alone.
    */
   readonly manager: boolean | undefined;
   /**
@@ -158,10 +160,7 @@ export function sessionWatchRows({
       host: activity.agentSource,
       lastActivityAtIso: canonicalInstant({ iso: activity.lastEventAtIso }),
       lastEventName: activity.lastEventName,
-      manager:
-        workspace === undefined
-          ? undefined
-          : isPinnedSupervisorWorkspace({ pinned: workspace.pinned, title: workspace.title }),
+      manager: undefined,
       mapped: workspace !== undefined,
       openedAtIso: canonicalInstant({ iso: activity.sessionStartedAtIso }),
       quietMinutes: minutesBetween({ fromIso: activity.lastEventAtIso, toIso: nowIso }),
@@ -185,7 +184,7 @@ function unseenWalledRow({ workspace, wall }: { workspace: CmuxWorkspaceSummary;
     host: undefined,
     lastActivityAtIso: undefined,
     lastEventName: "no hook event",
-    manager: isPinnedSupervisorWorkspace({ pinned: workspace.pinned, title: workspace.title }),
+    manager: undefined,
     mapped: true,
     openedAtIso: undefined,
     quietMinutes: 0,

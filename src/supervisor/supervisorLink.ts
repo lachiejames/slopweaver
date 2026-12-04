@@ -17,6 +17,7 @@ import {
 } from "../sessions/supervisorPin.js";
 import {
   isRecordableCodexHome,
+  parseVisibleSession,
   recordedSupervisorSession,
   supervisorSessionKey,
   type VisibleSupervisorSession,
@@ -43,6 +44,11 @@ interface SupervisorLinkCommon {
    * Claude chair, and on a Codex link written before the field existed, which a reader reports as unrecorded.
    */
   readonly codexHome?: string;
+  /**
+   * On a RE-RECORD (`./reRecord.ts`) only: the session the record named at this same location before this one, host
+   * and id, so the journal shows the seat stayed put under a new session id rather than moving by takeover.
+   */
+  readonly rerecordedFrom?: VisibleSupervisorSession;
 }
 
 /* A link for a chair in a cmux workspace — every journal line written before the app could host one. */
@@ -192,7 +198,15 @@ export function parseSupervisorLinkLine({ line }: { line: string }): SupervisorL
   if (home === undefined) {
     return undefined;
   }
-  return { pinnedAtIso, session, source, ...location, ...home };
+  const rerecordedFrom = parseVisibleSession({ value: parsed["rerecordedFrom"] });
+  return {
+    pinnedAtIso,
+    session,
+    source,
+    ...location,
+    ...home,
+    ...(rerecordedFrom === undefined ? {} : { rerecordedFrom }),
+  };
 }
 
 /**
@@ -217,6 +231,7 @@ export function parseSupervisorChainJournal({ text }: { text: string }): readonl
  * @param pinnedAtIso when it took the pin
  * @param source whether the pin verb recorded it or a rescan recovered it
  * @param codexHome a Codex chair's absolute `CODEX_HOME`, when the process that pinned it named one
+ * @param rerecordedFrom on a re-record, the session the record named at this location before
  * @returns the link, or which field refused it
  */
 export function buildSupervisorLink({
@@ -225,12 +240,14 @@ export function buildSupervisorLink({
   pinnedAtIso,
   source,
   codexHome,
+  rerecordedFrom,
 }: {
   session: VisibleSupervisorSession;
   target: SupervisorPinTarget;
   pinnedAtIso: string;
   source: SupervisorLinkSource;
   codexHome?: string;
+  rerecordedFrom?: VisibleSupervisorSession;
 }): Result<SupervisorLink, SupervisorChainError> {
   const id = session.id.trim();
   if (id.length === 0) {
@@ -247,6 +264,7 @@ export function buildSupervisorLink({
     session: { host: session.host, id },
     source,
     ...(codexHome === undefined ? {} : { codexHome }),
+    ...(rerecordedFrom === undefined ? {} : { rerecordedFrom }),
   };
   if (target.kind === "app") {
     if (!isBareSessionId({ sessionId: target.appSessionId })) {

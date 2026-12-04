@@ -3,9 +3,12 @@
  * crash point still leaves a chair: record the app session as the supervisor, THEN unpin this workspace, close this
  * chair's board row and ledger row, print the final line, release the pin lock, and force-close this workspace last.
  *
- * A crash after the record and before the unpin leaves cmux pinning this workspace beside an app record — two chairs,
- * which every takeover refuses loudly as a cross-host collision — never none. Nothing after the record removes it,
- * whatever fails. When the board row or the ledger row will not close, this workspace stays open to repair them from.
+ * The record IS the seat (`../../../supervisor/authority.ts`), so the seat moves at the one atomic record write: before
+ * it, the record names this chair; after it, the app session — never nobody, never both. A crash after the record and
+ * before the unpin leaves only a stale cmux flag on this workspace, which names nobody and blocks nothing; this
+ * workspace is then a legacy predecessor still running, to unpin and close by hand. Nothing after the record removes
+ * it, whatever fails. When the board row or the ledger row will not close, this workspace stays open to repair them
+ * from.
  *
  * The self-close is forced: this process is the live work inside the workspace, so an unforced close is always
  * refused and its screen always reads busy. It runs only once every write has landed and the lock really released: a
@@ -28,8 +31,8 @@ import { closePredecessorBoardRow } from "./takeoverRow.js";
  * failure's consequence are tested with plain fakes.
  */
 export interface DirectedTakeoverEffects {
-  /** Write the pin record naming the app successor; false when it would not write. */
-  readonly recordAppPin: () => boolean;
+  /** Write the pin record naming the app successor, or say why it would not write. */
+  readonly recordAppPin: () => Result<void, string>;
   /** Unpin this workspace in cmux. */
   readonly unpinSelf: () => Promise<Result<void, string>>;
   /** Close this chair's board row: the step's line, or the error line with its repair command. */
@@ -60,15 +63,17 @@ async function writeBeforeSelfClose({
   appLabel: string;
   selfRef: string;
 }): Promise<string | undefined> {
-  if (!effects.recordAppPin()) {
-    return `cmux takeover: ${appLabel}'s supervisor pin record would not write, so nothing moved`;
+  const recorded = effects.recordAppPin();
+  if (recorded.isErr()) {
+    return `cmux takeover: the supervisor pin record would not write (${recorded.error}), so nothing moved — the record still names this session`;
   }
   effects.out({ line: `cmux takeover: step 4/6 — recorded ${appLabel} as the supervisor` });
   const unpinned = await effects.unpinSelf();
   if (unpinned.isErr()) {
     return (
-      `cmux takeover: ${appLabel} holds the seat, but ${selfRef} is still pinned (${unpinned.error}) — two ` +
-      `chairs; unpin this workspace with \`slopweaver cmux unpin\` and close it with \`slopweaver cmux close ${selfRef}\``
+      `cmux takeover: the record names ${appLabel}, which holds the seat, but the unpin failed (${unpinned.error}), ` +
+      `so ${selfRef} is a legacy predecessor workspace still running with a stale pin that names nobody — unpin it ` +
+      `with \`slopweaver cmux unpin\` and close it with \`slopweaver cmux close ${selfRef}\``
     );
   }
   effects.out({ line: `cmux takeover: step 4/6 — unpinned ${selfRef}` });

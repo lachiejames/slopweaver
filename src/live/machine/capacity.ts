@@ -47,7 +47,7 @@ import {
 import { type CpuHogReading, cpuHogReading } from "./cpuHogs.js";
 import { daemonCulprit } from "./daemonCulprit.js";
 import type { DiskReading } from "./diskFootprint.js";
-import { type FleetCulprit, fleetCulprit } from "./fleetCulprit.js";
+import { type CulpritChair, type FleetCulprit, fleetCulprit } from "./fleetCulprit.js";
 import {
   DEFAULT_HOOK_STALL_HOLD_SECONDS,
   DEFAULT_PARALLEL_CALL_ALERT,
@@ -289,7 +289,8 @@ function gaugesOf({
  * @param sessions every live Claude Code session the registry names, so a spawned child is attributed and a
  *   session booted inside the window counts against the boots hold (`./recentBoots.ts`)
  * @param chairSessionId the pinned supervisor's session id, which the culprit never offers a kill
- *   (`./fleetCulprit.ts`); `undefined` when no Claude Code pin is recorded. Required, so no caller can omit it
+ *   (`./fleetCulprit.ts`); `undefined` when no Claude Code pin is recorded; unresolved when the record will not read,
+ *   and then no session is offered a kill. Required, so no caller can omit it
  * @param cpuSampleText the raw `top -l 2 -s 1 -stats pid,cpu` output the unattributed-CPU residual is read
  *   from, or `undefined` when the read failed or was not taken
  * @param statRows the decoded `ps -ax -o pid=,rss=,stat=,comm=` table, for the processes that refused stats
@@ -345,7 +346,7 @@ export function buildMachineCapacityReport({
   processes: readonly ProcessRow[];
   comms: readonly ProcessComm[];
   sessions: readonly ClaudeSession[];
-  chairSessionId: string | undefined;
+  chairSessionId: CulpritChair;
   disk?: DiskReading | undefined;
   cpuSampleText?: string | undefined;
   statRows?: readonly ProcessStatRow[];

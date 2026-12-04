@@ -29,9 +29,8 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { type ClaudeWatchLiveness, type ClaudeWatchLiveSet, watchLivenessLine } from "../../../claude/watchSession.js";
-import { publishSupervisorEvent, readSupervisorEventsTail } from "../../../events/store.js";
 import { logger } from "../../../lib/logger.js";
-import { type StandingFreshnessGrade, standingSessionLines } from "../../../live/standing/freshness.js";
+import type { StandingFreshnessGrade } from "../../../live/standing/freshness.js";
 import {
   type ProcessSnapshot,
   productionStandingInspectDeps,
@@ -40,14 +39,13 @@ import {
 } from "../../../live/standing/inspect.js";
 import { pluginDirAmong } from "../../../live/standing/processes.js";
 import { keepAliveLiveness, loopLiveness } from "../../../live/standing/sessionLiveness.js";
-import { newestStandingKind, standingStreamEvent } from "../../../live/standing/streamEvents.js";
 import { resolveSupervisorBinCheckout, SUPERVISOR_CLI_RELATIVE_PATH } from "../../../live/standing/supervisor.js";
 import { mainCheckoutsFromProfile } from "../../../profileStore.js";
 import { foldSessions, parseSessionLog } from "../../../sessions/session.js";
 import { readSessionLogText } from "../../../sessions/sessionStore.js";
+import { readSupervisorPinDisposition, type SupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import { type ChairRead, chairViolatesRequirement, judgeChair } from "../../../supervisor/chairGate.js";
 import type { ChairRequirement } from "../../../supervisor/chairPolicy.js";
-import { readRecordedChairHost } from "../../../supervisor/recordedChairHost.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
@@ -55,20 +53,19 @@ import { boolFlag, parseSessionArgs, sessionUsage, stringFlag, VERB_ARG_OFFSET }
 import {
   productionStandingChairReader,
   type StandingChairReader,
-  standingChairLines,
   standingChairRead,
   standingChairRequirement,
 } from "./standingChair.js";
 import {
   keepAliveFreshness,
   loopFreshness,
-  mainCheckoutWords,
   reportProblems,
   type StandingFreshnessResult,
   supervisorFreshness,
 } from "./standingFreshness.js";
 import { findAnySession } from "./standingLedger.js";
-import { type StandingWorkspaceRead, standingWorkspaceRead } from "./standingWorkspaces.js";
+import { publishTransitions, renderSnapshot } from "./standingOutput.js";
+import { recordedCmuxWorkspaceId, type StandingWorkspaceRead, standingWorkspaceRead } from "./standingWorkspaces.js";
 
 /** One standing session's half of the answer. */
 export interface StandingHalf {
@@ -165,27 +162,29 @@ export async function buildSessionStandingSnapshot({
   readonly loopSessionKey: string | undefined;
   readonly nowMs: number;
   readonly chairRequirement: ChairRequirement;
-  readonly readWorkspaces?: (options: { readonly loopCwd: string | undefined }) => Promise<StandingWorkspaceRead>;
+  readonly readWorkspaces?: (options: {
+    readonly loopCwd: string | undefined;
+    readonly recordedWorkspaceId: string | undefined;
+  }) => Promise<StandingWorkspaceRead>;
   readonly readKeepAliveProcessSnapshot?: () => ProcessSnapshot;
   readonly inspectDeps?: StandingInspectDeps;
   readonly readChair?: StandingChairReader;
 }): Promise<SessionStandingSnapshot> {
-  const ledger =
-    loopSessionKey === undefined
-      ? undefined
-      : findAnySession({
-          items: foldSessions({ events: parseSessionLog({ text: readSessionLogText({ home }) }).events }),
-          sessionKey: loopSessionKey,
-        });
+  const ledger = loopLedgerRow({ home, loopSessionKey });
   const liveness = loopLiveness({ home, nowMs });
-  const workspaces = await readWorkspaces({ loopCwd: ledger?.cwd });
+  // The pin record, read once, both locates the chair's workspace and names the session judged in it.
+  const disposition = readSupervisorPinDisposition({ home });
+  const workspaces = await readWorkspaces({
+    loopCwd: ledger?.cwd,
+    recordedWorkspaceId: recordedCmuxWorkspaceId({ disposition }),
+  });
   const loop = loopFreshness({
     deps,
     fallbackBin: ledger?.cwd,
     pid: liveness.pid,
     pluginDirPids: workspaces.loopPids,
   });
-  const supervisor = supervisorStanding({ chairRequirement, deps, home, readChair, workspaces });
+  const supervisor = supervisorStanding({ chairRequirement, deps, disposition, home, readChair, workspaces });
   const keepAlive = keepAliveStanding({ deps, home, nowMs, snapshot: readKeepAliveProcessSnapshot() });
   return {
     keepAlive: keepAlive.half,
@@ -207,6 +206,28 @@ export async function buildSessionStandingSnapshot({
     ],
     supervisor: supervisor.half,
   };
+}
+
+/**
+ * The ledger row the caller's `--loop-session-key` names, for attribution — none when no key was passed.
+ *
+ * @param home the resolved state home, holding the session ledger
+ * @param loopSessionKey the ledger key the caller resolved as the Slack loop's own
+ * @returns the matching row, or `undefined`
+ */
+function loopLedgerRow({
+  home,
+  loopSessionKey,
+}: {
+  readonly home: string;
+  readonly loopSessionKey: string | undefined;
+}): ReturnType<typeof findAnySession> {
+  return loopSessionKey === undefined
+    ? undefined
+    : findAnySession({
+        items: foldSessions({ events: parseSessionLog({ text: readSessionLogText({ home }) }).events }),
+        sessionKey: loopSessionKey,
+      });
 }
 
 /**
@@ -261,8 +282,9 @@ function keepAliveStanding({
  * @param deps the git/process read seams
  * @param home the resolved state home, holding the `mainCheckouts` declaration
  * @param workspaces the one cmux listing this report took
- * @param readChair judges the Claude sessions among the pinned workspace's pids
+ * @param readChair judges the Claude sessions among the recorded workspace's pids
  * @param chairRequirement what the chair must be on
+ * @param disposition the strict supervisor pin read, which alone names the chair
  * @returns the half a caller folds into the snapshot, plus every read that could not be taken
  */
 function supervisorStanding({
@@ -271,14 +293,16 @@ function supervisorStanding({
   workspaces,
   readChair,
   chairRequirement,
+  disposition,
 }: {
   readonly deps: StandingInspectDeps;
   readonly home: string;
   readonly workspaces: StandingWorkspaceRead;
   readonly readChair: StandingChairReader;
   readonly chairRequirement: ChairRequirement;
+  readonly disposition: SupervisorPinDisposition;
 }): { readonly half: SupervisorStanding; readonly problems: readonly string[] } {
-  const chair = standingChairRead({ pinHost: readRecordedChairHost({ home }), readChair, workspaces });
+  const chair = standingChairRead({ disposition, readChair, workspaces });
   const chairVerdict = judgeChair({ read: chair, requirement: chairRequirement });
   // No pinned chat is reported by the workspace half already; a chair read that failed is this half's to say.
   const chairWasRead = chair.kind === "resolved" || chair.cause !== "no-chair";
@@ -306,76 +330,6 @@ function supervisorStanding({
     },
     problems: [...binCheckout.problems, ...measured.problems, ...chairProblems],
   };
-}
-
-/**
- * Publish each session's freshness onto the supervisor stream, but only where the answer has CHANGED.
- *
- * Best-effort by the stream's own contract (`events/store.ts`): a failure to publish is narrated and never
- * sinks the reading the caller actually asked for.
- *
- * @param home the resolved state home
- * @param nowMs the current instant, epoch milliseconds
- * @param snapshot the freshly-built snapshot
- */
-function publishTransitions({
-  home,
-  nowMs,
-  snapshot,
-}: {
-  readonly home: string;
-  readonly nowMs: number;
-  readonly snapshot: SessionStandingSnapshot;
-}): void {
-  const tail = readSupervisorEventsTail({ home });
-  const events = tail.isOk() ? tail.value : [];
-  for (const freshness of [snapshot.loop.freshness, snapshot.keepAlive.freshness, snapshot.supervisor.freshness]) {
-    if (freshness === undefined) {
-      continue;
-    }
-    const event = standingStreamEvent({
-      atIso: new Date(nowMs).toISOString(),
-      freshness,
-      previousKind: newestStandingKind({ events, session: freshness.session }),
-    });
-    if (event === undefined) {
-      continue;
-    }
-    const failure = publishSupervisorEvent({ event, home });
-    logger.error({
-      msg:
-        failure === undefined
-          ? `session standing: published ${event.kind} — ${event.why}`
-          : `session standing: ${failure}`,
-    });
-  }
-}
-
-/** Render the snapshot as the lines a human reads — liveness first, then each session's trees. */
-function renderSnapshot({ snapshot }: { readonly snapshot: SessionStandingSnapshot }): void {
-  const { keepAlive, loop, supervisor } = snapshot;
-  logger.out({
-    line:
-      `loop: ${loop.live ? "live" : "NOT live"}` +
-      `${loop.armId === undefined ? " (unarmed)" : ` (arm ${loop.armId})`}` +
-      `${loop.sessionKey === undefined ? "" : ` ${loop.sessionKey}`}`,
-  });
-  logger.out({ line: keepAlive.why });
-  logger.out({
-    line:
-      `supervisor: main checkout ${mainCheckoutWords({ supervisor })}` +
-      `${supervisor.workspaceCwd === undefined ? " — no supervisor chat open, so its plugin-dir is not measured" : ` (chat in ${supervisor.workspaceCwd})`}`,
-  });
-  standingChairLines({ chair: supervisor.chair, requirement: supervisor.chairRequirement }).forEach((line) => {
-    logger.out({ line });
-  });
-  for (const freshness of [loop.freshness, keepAlive.freshness, supervisor.freshness]) {
-    if (freshness !== undefined) {
-      standingSessionLines({ freshness }).forEach((line) => {
-        logger.out({ line });
-      });
-    }
-  }
 }
 
 /**

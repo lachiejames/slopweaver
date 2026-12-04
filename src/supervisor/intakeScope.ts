@@ -6,11 +6,11 @@ import { join } from "node:path";
 
 import { err, ok, type Result } from "../lib/result.js";
 import { scanSessions } from "../sessions/liveSessionStore.js";
-import { readSupervisorPin } from "../sessions/supervisorPinStore.js";
+import { readSupervisorPin, readSupervisorPinDisposition } from "../sessions/supervisorPinStore.js";
 import { findTranscript } from "../transcripts/source.js";
 import { readSupervisorChainEvents } from "./chainStore.js";
 import { type SupervisorCoreError, SupervisorCoreErrors } from "./errors.js";
-import { readRecordedChair } from "./recordedChairHost.js";
+import { recordedChairOf } from "./recordedChairHost.js";
 import { linkFromPin, type SupervisorLink } from "./supervisorLink.js";
 
 /**
@@ -76,13 +76,14 @@ export function resolveIntakeScope({
     }
     return ok({ sessionId, sinceIso, source: "explicit" });
   }
-  // The strict read first: a damaged or mixed pin or chain line could be a newer record naming a Codex chair, so the
-  // pin's Claude session is never read as the chair past one.
-  const recorded = readRecordedChair({ home });
+  // The strict read first: a damaged or mixed pin record could name a Codex chair, so no Claude session is read as
+  // the chair past one. The chain journal is history and decides nothing here.
+  const disposition = readSupervisorPinDisposition({ home });
+  const recorded = recordedChairOf({ pin: disposition });
   if (recorded.kind === "unresolved") {
     return err(SupervisorCoreErrors.chairUnresolved({ why: recorded.why }));
   }
-  const pin = readSupervisorPin({ home });
+  const pin = disposition.kind === "pin" ? disposition.record : undefined;
   if (pin === undefined) {
     return err(SupervisorCoreErrors.pinMissing());
   }

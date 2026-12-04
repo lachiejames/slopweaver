@@ -1,6 +1,7 @@
 /**
- * Where the strict pin says the chair is hosted: an app pin names the app session and its exact `app:<id>` handle,
- * a cmux pin or no pin leaves cmux deciding, and a pin that will not read says why.
+ * Where the strict pin record says the chair is hosted: an app record names the app session and its exact `app:<id>`
+ * handle, a cmux record names the recorded session and the workspace that locates it, no record is nobody, and a
+ * record that will not read says why.
  */
 import { describe, expect, it } from "vitest";
 
@@ -18,14 +19,16 @@ const APP_PIN: SupervisorPinDisposition = {
   },
 };
 
+/** A cmux record's fields, its holder left to each case. */
+const CMUX_LOCATION = {
+  pinnedAtIso: "2026-12-02T00:00:00.000Z",
+  workspaceId: "ws-chair",
+  workspaceRef: "workspace:1",
+} as const;
+
 const CMUX_PIN: SupervisorPinDisposition = {
   kind: "pin",
-  record: {
-    pinnedAtIso: "2026-12-02T00:00:00.000Z",
-    session: { host: "claude-code", id: "c-1" },
-    workspaceId: "ws-chair",
-    workspaceRef: "workspace:1",
-  },
+  record: { ...CMUX_LOCATION, session: { host: "claude-code", id: "c-1" } },
 };
 
 describe("chairHostOf", () => {
@@ -37,15 +40,33 @@ describe("chairHostOf", () => {
     });
   });
 
-  it("leaves a cmux pin to cmux", () => {
-    expect(chairHostOf({ disposition: CMUX_PIN })).toEqual({ kind: "cmux" });
+  it("names a cmux chair by the recorded session and the workspace that locates it", () => {
+    expect(chairHostOf({ disposition: CMUX_PIN })).toEqual({
+      kind: "cmux",
+      session: { host: "claude-code", id: "c-1" },
+      workspaceId: "ws-chair",
+      workspaceRef: "workspace:1",
+    });
   });
 
-  it("leaves no pin at all to cmux's live pinned flag", () => {
-    expect(chairHostOf({ disposition: { kind: "absent" } })).toEqual({ kind: "cmux" });
+  it("keeps a Codex holder's host, so a Claude session with the same id is never taken for it", () => {
+    const disposition: SupervisorPinDisposition = {
+      kind: "pin",
+      record: { ...CMUX_LOCATION, session: { host: "codex", id: "c-1" } },
+    };
+    expect(chairHostOf({ disposition })).toEqual({
+      kind: "cmux",
+      session: { host: "codex", id: "c-1" },
+      workspaceId: "ws-chair",
+      workspaceRef: "workspace:1",
+    });
   });
 
-  it("says why a mixed or torn pin is not trusted, never reading it as an app chair", () => {
+  it("is nobody with no record at all, never a route to whatever cmux flags pinned", () => {
+    expect(chairHostOf({ disposition: { kind: "absent" } })).toEqual({ kind: "nobody" });
+  });
+
+  it("says why a mixed or torn record is not trusted, never reading it as nobody or an app chair", () => {
     const disposition: SupervisorPinDisposition = {
       kind: "unreadable",
       named: [],

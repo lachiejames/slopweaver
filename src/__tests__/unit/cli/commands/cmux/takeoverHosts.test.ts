@@ -1,6 +1,7 @@
 /**
- * `cmux takeover --dry-run`'s one line for every pairing of hosts: it names only the acts that pairing really takes —
- * no unpin or title for an app session, and an app predecessor closed through the desktop app.
+ * `cmux takeover --dry-run`'s one line for every pairing of hosts: it names only the acts that pairing really takes,
+ * in the order it takes them — the successor's record first, then the predecessor's release — with no unpin or title
+ * for an app session, and an app predecessor closed through the desktop app.
  */
 import { describe, expect, it } from "vitest";
 
@@ -67,28 +68,52 @@ const CMUX_CLOSE =
   "close workspace:367 (forced only when its screen proves it idle, or its one background work is a keep-alive another watch covers)";
 const APP_CLOSE = `close app:${APP_PREDECESSOR_ID} through the desktop app, which holds a session it cannot prove finished`;
 
-describe("takeoverDryRunLine", () => {
-  it("unpins, pins and titles, and closes through cmux when both sides are cmux workspaces", () => {
+const GONE_PREDECESSOR: GatedPredecessor = {
+  kind: "gone",
+  run: {
+    label: "workspace:369",
+    row: {
+      lastEventIso: "2026-11-25T01:00:00.000Z",
+      sessionKey: "k-369",
+      status: "open",
+      workspaceRef: "workspace:369",
+    },
+    slug: "abc-3-chair",
+  },
+  target: { kind: "cmux", workspaceId: "ws-369", workspaceRef: "workspace:369" },
+};
+
+const CMUX_SEAT = "pin+title this session and replace the supervisor pin record with it";
+const APP_SEAT = `replace the supervisor pin record with app:${APP_CALLER_ID}`;
+
+describe("takeoverDryRunLine: the successor is seated first, the predecessor released after", () => {
+  it("pins, titles and records this session, then unpins and closes through cmux when both sides are cmux", () => {
     expect(takeoverDryRunLine({ caller: CMUX_CALLER, predecessor: CMUX_PREDECESSOR })).toBe(
-      `cmux takeover: --dry-run — would unpin workspace:367, pin+title this session, ${CMUX_CLOSE}, then close abc-1-chair's board row either way`,
+      `cmux takeover: --dry-run — would ${CMUX_SEAT}, then unpin workspace:367, ${CMUX_CLOSE}, then close abc-1-chair's board row either way`,
     );
   });
 
-  it("records the app caller instead of pinning or titling it, after a cmux predecessor", () => {
+  it("records the app caller instead of pinning or titling it, then unpins a cmux predecessor", () => {
     expect(takeoverDryRunLine({ caller: APP_CALLER, predecessor: CMUX_PREDECESSOR })).toBe(
-      `cmux takeover: --dry-run — would unpin workspace:367, record app:${APP_CALLER_ID} as the supervisor, ${CMUX_CLOSE}, then close abc-1-chair's board row either way`,
+      `cmux takeover: --dry-run — would ${APP_SEAT}, then unpin workspace:367, ${CMUX_CLOSE}, then close abc-1-chair's board row either way`,
     );
   });
 
-  it("removes an app predecessor's record rather than unpinning it, and closes it through the app", () => {
+  it("removes no app predecessor's record and unpins nothing of it, and closes it through the app", () => {
     expect(takeoverDryRunLine({ caller: CMUX_CALLER, predecessor: APP_PREDECESSOR })).toBe(
-      `cmux takeover: --dry-run — would remove app:${APP_PREDECESSOR_ID}'s supervisor pin record, pin+title this session, ${APP_CLOSE}, then close abc-2-chair's board row either way`,
+      `cmux takeover: --dry-run — would ${CMUX_SEAT}, then leave app:${APP_PREDECESSOR_ID} no cmux pin to release, ${APP_CLOSE}, then close abc-2-chair's board row either way`,
     );
   });
 
   it("names no cmux act at all when both sides are app sessions", () => {
     expect(takeoverDryRunLine({ caller: APP_CALLER, predecessor: APP_PREDECESSOR })).toBe(
-      `cmux takeover: --dry-run — would remove app:${APP_PREDECESSOR_ID}'s supervisor pin record, record app:${APP_CALLER_ID} as the supervisor, ${APP_CLOSE}, then close abc-2-chair's board row either way`,
+      `cmux takeover: --dry-run — would ${APP_SEAT}, then leave app:${APP_PREDECESSOR_ID} no cmux pin to release, ${APP_CLOSE}, then close abc-2-chair's board row either way`,
+    );
+  });
+
+  it("releases nothing of a gone predecessor and ends its ledger row", () => {
+    expect(takeoverDryRunLine({ caller: CMUX_CALLER, predecessor: GONE_PREDECESSOR })).toBe(
+      `cmux takeover: --dry-run — would ${CMUX_SEAT}, then leave nothing of workspace:369 to release, end workspace:369's ledger row, since its host no longer holds it, then close abc-3-chair's board row either way`,
     );
   });
 });

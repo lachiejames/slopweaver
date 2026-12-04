@@ -49,6 +49,8 @@ export const FLEET_REFUSAL_CODES = [
   "RESEAT_CONTENDED",
   "WALL_CLEARED",
   "RESEAT_LOCK_FAILED",
+  "CHAIR_UNRESOLVED",
+  "CHAIR_LOCATION_UNRECORDED_SESSION",
   // The recovery pass's own.
   "HELD",
   "SEAT_STILL_WALLED",
@@ -229,6 +231,18 @@ export function mapFleetRefusal({
       return reasonOf({
         detail: `Recovery could not take this seat's reseat lock${at}, so nothing was stopped or typed. The reason is below.`,
         headline: "Recovery could not take this seat's reseat lock.",
+        refusal,
+      });
+    case "CHAIR_UNRESOLVED":
+      return reasonOf({
+        detail: `The supervisor pin record will not read, so recovery cannot tell whether this seat${at} runs the supervisor, and it stopped and typed nothing rather than relaunch it as a worker. The reason is below.`,
+        headline: "Recovery cannot tell which seat is the supervisor.",
+        refusal,
+      });
+    case "CHAIR_LOCATION_UNRECORDED_SESSION":
+      return reasonOf({
+        detail: `The supervisor pin record places the supervisor in this seat${at}, but the session running there is not the one it names, so recovery neither relaunched it as a worker nor gave it the supervisor's model. If it is the supervisor after a /clear, \`slopweaver cmux pin\` from that tab re-records it; then run recovery again.`,
+        headline: "The supervisor's seat runs a session the record does not name.",
         refusal,
       });
     case "HELD":

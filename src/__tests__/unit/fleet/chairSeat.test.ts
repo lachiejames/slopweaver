@@ -121,6 +121,18 @@ describe("chairSeat", () => {
     expect(seat.live).toBeUndefined();
   });
 
+  it("names the running chair's directory from its own process, and none while it is not running", () => {
+    const running = chairSeat({
+      evidence: pinnedChair({
+        reorientedIso: PIN,
+        sessions: [chairProcessIn({ startedAtMs: Date.parse(PIN), workspaceRef: "workspace:pinned" })],
+      }),
+    });
+    expect(running.sessionId).toBe(SEAT);
+    expect(running.directory).toBe("/wt/chair");
+    expect(chairSeat({ evidence: pinnedChair({ reorientedIso: PIN, sessions: [] }) }).directory).toBeUndefined();
+  });
+
   it("is live whose plan could not be read, inside the wait and past it, since no wall was read", () => {
     const unread: FleetLiveSession = {
       ...chairProcessIn({ startedAtMs: Date.parse("2026-10-10T11:55:00.000Z"), workspaceRef: "workspace:pinned" }),

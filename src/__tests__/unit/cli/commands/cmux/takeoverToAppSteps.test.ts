@@ -1,8 +1,8 @@
 /**
  * `cmux takeover --to app:<id>`'s writes once gated: the order they land in, and what each failure leaves. The
- * property under test is the chair's own rule — no failure after the unpin leaves the pin record and cmux both
- * empty — so every case reads the trace for the app record and asks where the lock was released and whether the
- * workspace closed. Plain fakes record each effect; nothing here touches cmux, the app or a home.
+ * property under test is the chair's own rule — the record is the seat and names this chair or the app session after
+ * every failure, never nobody — so every case reads the trace for the app record and asks where the lock was
+ * released and whether the workspace closed. Plain fakes record each effect; nothing here touches cmux, the app or a home.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -17,7 +17,7 @@ const SELF = "workspace:5";
 
 /** Which effect fails, and how. */
 interface Failures {
-  readonly record?: boolean;
+  readonly record?: string;
   readonly unpin?: string;
   readonly board?: string;
   readonly ledger?: string;
@@ -46,10 +46,7 @@ function tracedEffects({ fail }: { fail: Failures }): { effects: DirectedTakeove
       out: ({ line }) => {
         trace.push(`out: ${line}`);
       },
-      recordAppPin: () => {
-        trace.push("record");
-        return fail.record !== true;
-      },
+      recordAppPin: () => outcome({ failure: fail.record, name: "record" }),
       releaseLock: () => {
         trace.push("release");
         return fail.release !== true;
@@ -83,22 +80,25 @@ describe("performDirectedTakeover", () => {
     ]);
   });
 
-  it("moves nothing when the app record will not write: no unpin, no close", async () => {
-    const { effects, trace } = tracedEffects({ fail: { record: true } });
+  it("moves nothing when the app record will not write: no unpin, no close, the record still names this chair", async () => {
+    const { effects, trace } = tracedEffects({ fail: { record: "the disk is full" } });
     const code = await performDirectedTakeover({ appLabel: APP, effects, selfRef: SELF });
     expect(code).toBe(EXIT_ERROR);
     expect(actsOf({ trace })).toEqual(["record", "release"]);
-    expect(trace).toContain(`error: cmux takeover: ${APP}'s supervisor pin record would not write, so nothing moved`);
+    expect(trace).toContain(
+      "error: cmux takeover: the supervisor pin record would not write (the disk is full), so nothing moved — the record still names this session",
+    );
   });
 
-  it("leaves two chairs, never none, when the unpin fails after the record: no row closed, no self-close", async () => {
+  it("leaves a legacy predecessor with a stale pin, never no chair, when the unpin fails after the record", async () => {
     const { effects, trace } = tracedEffects({ fail: { unpin: "socket closed" } });
     const code = await performDirectedTakeover({ appLabel: APP, effects, selfRef: SELF });
     expect(code).toBe(EXIT_ERROR);
     expect(actsOf({ trace })).toEqual(["record", "unpin", "release"]);
     expect(trace.at(-2)).toBe(
-      `error: cmux takeover: ${APP} holds the seat, but ${SELF} is still pinned (socket closed) — two chairs; ` +
-        `unpin this workspace with \`slopweaver cmux unpin\` and close it with \`slopweaver cmux close ${SELF}\``,
+      `error: cmux takeover: the record names ${APP}, which holds the seat, but the unpin failed (socket closed), ` +
+        `so ${SELF} is a legacy predecessor workspace still running with a stale pin that names nobody — unpin it ` +
+        `with \`slopweaver cmux unpin\` and close it with \`slopweaver cmux close ${SELF}\``,
     );
   });
 

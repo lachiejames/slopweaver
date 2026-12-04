@@ -85,8 +85,8 @@ session delivered its report by `cmux send`ing into it, a class of problem the o
 before the process even starts.
 
 Same INERT-by-default shape as the depth guard above: it does nothing unless
-`$SLOPWEAVER_HOME/sessions/supervisor-pin.json` names a workspace (`cmux unpin`, and a `cmux pin` of another
-workspace, remove the record when the pin leaves the workspace it names), and even then only for a command that
+`$SLOPWEAVER_HOME/sessions/supervisor-pin.json` names a workspace (`cmux unpin` removes the record only from its
+own session or once that session is measured gone, and never one it cannot read), and even then only for a command that
 NAMES that workspace's own ref or id on `--workspace`. It fails open on a malformed payload or an unregistered
 pin — a workflow trip-wire, not a security boundary, and a bug here that failed closed would block ordinary
 `cmux send` traffic fleet-wide. The pin names its holder as a host AND an id (a Claude Code session or a Codex

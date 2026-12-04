@@ -3,17 +3,22 @@
  * hosts, as the predecessor and as the successor. `./takeover.ts` keeps the gates that never depended on the host and
  * calls in here for the rest; steps 4–6 are `./takeoverSteps.ts`.
  *
+ * The successor is made durable FIRST and the predecessor released after, so the record names exactly the
+ * predecessor or the successor after every step and every failure — never nobody, never a third session:
+ *
  * | Predecessor | Successor | Step 4 |
  * | ----------- | --------- | ------ |
- * | cmux | cmux | unpin it, forget its record, pin and title this workspace, record it — as before the app arm |
- * | cmux | app | unpin it, forget its record, record this app session; no title, the app titled the card at launch |
- * | app | cmux | remove its exact record, pin and title this workspace, record it |
- * | app | app | remove its exact record, record this app session |
- * | gone, either host | either | remove its exact record, seat this session as above; step 5 ends its ledger row |
+ * | cmux | cmux | pin and title this workspace, replace the record with this session, then unpin it |
+ * | cmux | app | replace the record with this app session, then unpin it; no title, the app titled the card at launch |
+ * | app | cmux | pin and title this workspace, replace the record with this session |
+ * | app | app | replace the record with this app session |
+ * | gone, either host | either | seat this session as above; step 5 ends its ledger row |
  *
- * The cmux → app row runs only where the app's process can read cmux, and cmux refuses any process it did not start.
- * So the move off a live cmux chair onto an app session is the CHAIR's to run, as `cmux takeover --to app:<id>`
- * (`./takeoverToApp.ts`): it records the app session first, then unpins and closes itself last.
+ * A record write that fails takes this workspace's just-set pin back down and leaves the predecessor's record
+ * standing. The cmux → app row runs only where the app's process can read cmux, and cmux refuses any process it did
+ * not start. So the move off a live cmux chair onto an app session is the CHAIR's to run, as
+ * `cmux takeover --to app:<id>` (`./takeoverToApp.ts`): it records the app session first, then unpins and closes
+ * itself last.
  *
  * No cmux pin, unpin or rename is ever called for an app session, and an app predecessor is closed only through
  * the session harness's own close (`./takeoverClose.ts`): nothing here reads a pid or kills a process. The app owns
@@ -152,16 +157,17 @@ export type GatedPredecessor =
   | { readonly kind: "gone"; readonly target: SupervisorPinTarget; readonly run: GonePredecessorRun };
 
 /**
- * Gates (b) and (c): resolve the predecessor from cmux's own pin or the app record
- * (`../../../supervisor/takeoverSeat.ts`), resolve an app one live by its exact id, then confirm its run finished.
- * The cmux inventory is read once and paired against the ledger whole, as before. When it cannot be read, only an
- * app caller over the app session the record names goes on, through the app alone; every other pairing refuses. A record whose host no longer
- * holds the session — cmux no longer lists the workspace, or the app answers `SESSION_NOT_FOUND` — is a GONE
- * predecessor, gated by the same terminal-run test (`./takeoverGone.ts`). A cmux one is called gone only once the
+ * Gates (b) and (c): resolve the predecessor the supervisor pin record names (`../../../supervisor/takeoverSeat.ts`)
+ * — never from cmux's `pinned` flag — locate it, resolve an app one live by its exact id, then confirm its run
+ * finished. The cmux inventory is read once and paired against the ledger whole, as before. When it cannot be read,
+ * only an app caller over an app record goes on, through the app alone; every other pairing refuses. A record whose
+ * host no longer holds the session — cmux no longer lists the workspace, or the app answers `SESSION_NOT_FOUND` — is a
+ * GONE predecessor, gated by the same terminal-run test (`./takeoverGone.ts`). A cmux one is called gone only once the
  * STRICT inventory, which fails where the everyday one drops a row, also lists no workspace with its id.
  *
  * @param appHarness the app session harness, of which only `resolve` is used here
- * @param caller the session taking the seat
+ * @param caller where the session taking the seat runs
+ * @param session the session taking the seat, matched against the record on host and id
  * @param client the takeover's cmux connection
  * @param home the state home the pin record, ledger and journals live under
  * @returns the gated predecessor, or the exit code of the refusal already printed
@@ -169,11 +175,13 @@ export type GatedPredecessor =
 export async function predecessorGates({
   appHarness,
   caller,
+  session,
   client,
   home,
 }: {
   appHarness: Pick<SessionHarness, "resolve">;
   caller: TakeoverCaller;
+  session: VisibleSupervisorSession;
   client: Pick<CmuxHostSurface, "listWorkspaces" | "listWorkspacesStrict">;
   home: string | undefined;
 }): Promise<GatedPredecessor | number> {
@@ -184,6 +192,7 @@ export async function predecessorGates({
       caller,
       cmuxWhy: workspaces.error.message,
       disposition,
+      session,
     });
     if (pastCmux.isErr()) {
       return refused({ line: pastCmux.error.message });
@@ -195,7 +204,7 @@ export async function predecessorGates({
     });
     return appPredecessorGate({ appHarness, home, pin: pastCmux.value.pin });
   }
-  const choice = resolveTakeoverPredecessor({ caller, disposition, workspaces: workspaces.value });
+  const choice = resolveTakeoverPredecessor({ caller, disposition, session, workspaces: workspaces.value });
   if (choice.isErr()) {
     return refused({ line: choice.error.message });
   }
@@ -313,12 +322,12 @@ function releaseAndClose({ predecessor, name }: { predecessor: GatedPredecessor;
   if (predecessor.kind === "gone") {
     return {
       close: `end ${name}'s ledger row, since its host no longer holds it`,
-      release: `remove ${name}'s supervisor pin record`,
+      release: `leave nothing of ${name} to release`,
     };
   }
   return {
     close: `close ${name} through the desktop app, which holds a session it cannot prove finished`,
-    release: `remove ${name}'s supervisor pin record`,
+    release: `leave ${name} no cmux pin to release`,
   };
 }
 
@@ -340,7 +349,7 @@ export function takeoverDryRunLine({
   const { release, close } = releaseAndClose({ name, predecessor });
   const seat =
     caller.kind === "cmux"
-      ? "pin+title this session"
-      : `record ${appPinLabel({ appSessionId: caller.appSessionId })} as the supervisor`;
-  return `cmux takeover: --dry-run — would ${release}, ${seat}, ${close}, then close ${predecessor.run.slug}'s board row either way`;
+      ? "pin+title this session and replace the supervisor pin record with it"
+      : `replace the supervisor pin record with ${appPinLabel({ appSessionId: caller.appSessionId })}`;
+  return `cmux takeover: --dry-run — would ${seat}, then ${release}, ${close}, then close ${predecessor.run.slug}'s board row either way`;
 }

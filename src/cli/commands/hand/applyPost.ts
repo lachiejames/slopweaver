@@ -18,7 +18,7 @@ import { snoozeActive, snoozeWakeLabel } from "../../../hand/snooze.js";
 import { snoozeOf, snoozePending } from "../../../hand/snoozeStore.js";
 import type { HandStep } from "../../../hand/step.js";
 import { kindAnswerOffer } from "../../../monitor/noteAnswers.js";
-import { readSupervisorPin } from "../../../sessions/supervisorPinStore.js";
+import { readSupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
 import { fleetSignInExit, namedDraftExit } from "../handover/namedDraftAdmission.js";
 
@@ -151,7 +151,7 @@ function reportPost({
  * @returns `true` when this seat may not post
  */
 export function handSeatRefused({ deps, home, command }: { deps: HandDeps; home: string; command: string }): boolean {
-  const seat = seatPostVerdict({ command, env: process.env, pin: readSupervisorPin({ home }) });
+  const seat = seatPostVerdict({ command, env: process.env, pin: readSupervisorPinDisposition({ home }) });
   if (seat.kind !== "ok") {
     seat.lines.forEach((line) => {
       deps.writeDiagnostic(line);

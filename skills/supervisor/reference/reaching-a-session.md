@@ -172,9 +172,10 @@ reading inside one report. MEASURED over 17 successive chairs: 19 messages lande
 on a chair after its successor took the pin and got no reply, 4 of them real reports, and `SendMessage`
 returned success for every one. Two rules for the SENDER, and one mechanism for the chair:
 
-- **Resolve the pin immediately before every report** — `slopweaver cmux list --json`, the one `pinned: true`
-  workspace titled `/slopweaver:supervisor`, the session whose name matches its `currentDirectory`. This makes a
-  send to a predecessor's name fail loudly; it cannot close the window, which is variable because it is depth-driven.
+- **Resolve the pin immediately before every report** — `slopweaver fleet health`, whose supervisor seat prints
+  `(session <id> in <dir>)` for the session the pin record names; the sender whose name matches that directory is
+  the chair. A cmux pin or title is display and decides nothing. This makes a send to a predecessor's name fail
+  loudly; it cannot close the window, which is variable because it is depth-driven.
 - **A report with no reply is UNCONFIRMED, never delivered.** Say so wherever the report mattered.
 - **The live chair carries what its predecessors never answered.** `slopweaver supervisor intake` walks every
   chair's transcript and lists each message from another session with no `SendMessage` back to its sender from

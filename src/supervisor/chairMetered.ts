@@ -1,5 +1,5 @@
 /**
- * The chair gate's second question — is any session in the pinned workspace spending a metered (per-token)
+ * The chair gate's second question — is any process of the recorded supervisor session spending a metered (per-token)
  * Console organisation — judged from what `./chairMeteredRead.ts` read out of the telemetry.
  *
  * Built off the live telemetry signal. A chair was ON FABLE while
@@ -23,7 +23,7 @@ export interface ChairMeteredSession {
   readonly verdict: MeteredVerdict | { readonly kind: "unmeasured"; readonly why: string };
 }
 
-/** What the metered read found for the pinned workspace. */
+/** What the metered read found for the recorded supervisor session. */
 export type ChairMeteredReading =
   | {
       readonly kind: "measured";
@@ -127,7 +127,7 @@ export function judgeChairMetered({ reading }: { reading: ChairMeteredReading })
   }
   return {
     detail:
-      `${String(refusedLines.length)} of ${String(reading.sessions.length)} session(s) in the pinned workspace ` +
+      `${String(refusedLines.length)} of ${String(reading.sessions.length)} process(es) of the recorded supervisor session ` +
       "spend on a metered Console organisation — their newest api_request telemetry resolves no claude.ai organisation",
     kind: "refused",
     lines: [...refusedLines, ...notes.map((note) => `  ${note}`)],

@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { relayAskText } from "../../../talk/relayAskText.js";
 import { RELAY_READ_SOURCES } from "../../../talk/relayDraft.js";
 import { droppedReadingWhy, RELAY_STANDING_READS, RELAY_TRANSIENT_READS } from "../../../talk/relayReadSources.js";
-import { relayTurnLine } from "../../../talk/supervisorDelivery.js";
+import { relayTurnLine } from "../../../talk/relayTurnLine.js";
 
 /** Every read id a relay may record, as a whole word in `text`. */
 const idsIn = ({ text }: { text: string }): readonly string[] =>

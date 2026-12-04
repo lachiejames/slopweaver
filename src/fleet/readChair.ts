@@ -4,8 +4,8 @@
  */
 import type { CodexThreadObserver } from "../measurement/codexSessions.js";
 import { supervisorPinLabel } from "../sessions/supervisorPin.js";
-import { readSupervisorPin } from "../sessions/supervisorPinStore.js";
-import { readRecordedChair } from "../supervisor/recordedChairHost.js";
+import { readSupervisorPinDisposition } from "../sessions/supervisorPinStore.js";
+import { recordedChairOf } from "../supervisor/recordedChairHost.js";
 import { claudeSessionIdOf } from "../supervisor/session.js";
 import { parseSupervisorTickRow } from "../supervisor/tickSchema.js";
 import { supervisorTickLedgerPath } from "../supervisor/tickStore.js";
@@ -64,7 +64,9 @@ export function chairEvidenceOf({
   FleetEvidence,
   "chairCodex" | "chairPinnedAtIso" | "chairSessionId" | "chairSweep" | "chairUnresolved" | "chairWorkspaceRef"
 > {
-  const pin = readSupervisorPin({ home });
+  // One strict read serves both the seat label and who holds the chair, so the two can never disagree.
+  const disposition = readSupervisorPinDisposition({ home });
+  const pin = disposition.kind === "pin" ? disposition.record : undefined;
   // The chair names its own seat on each tick (`supervisor tick-draft --workspace`): a cmux ref, or `app:<id>` for a
   // chair the desktop app hosts, so the pin's label is the key either way.
   const seatLabel = pin === undefined ? undefined : supervisorPinLabel({ pin });
@@ -74,12 +76,10 @@ export function chairEvidenceOf({
     problems.push(`the supervisor's sweeps could not be read: ${chairSweep.why}`);
   }
   // A Codex chair's thread id is never matched against the Claude session registry: a Claude session sharing the
-  // string would read as the chair. With no pin, the chain's newest link names it, so a
-  // chain-only Codex chair reads unread rather than as "nothing records which session is the supervisor".
-  // Records too damaged to name the host are said, never read as "no chair recorded".
-  // A refused chain line beside a valid Claude pin names no Claude chair either: it could be a newer Codex link
-  // so the seat reads unresolved rather than judging the pin's Claude session.
-  const recorded = readRecordedChair({ home });
+  // string would read as the chair. The pin record alone names the chair: with no record, nobody holds it.
+  // A record too damaged to name the host is said, never read as "no chair recorded", so the seat reads
+  // unresolved rather than judging any Claude session.
+  const recorded = recordedChairOf({ pin: disposition });
   if (recorded.kind === "unresolved") {
     problems.push(`which session holds the chair could not be read: ${recorded.why}`);
     return {

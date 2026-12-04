@@ -83,9 +83,9 @@ import { type AppResumeDeps, resumeAppHalf } from "./resumeApp.js";
 import {
   awaitChairReorientation,
   type ChairHalf,
-  chairWorkspaceOf,
   readPinOrRecord,
   resumeChair,
+  workerKeepOutTab,
 } from "./resumeChair.js";
 import { readColdWorkers } from "./resumeCold.js";
 import { guardedDeps } from "./resumeEvidence.js";
@@ -210,7 +210,7 @@ export async function runFleetResumePass({
   const walls = await readWalls({ deps, workspaces: listed.value });
   const half =
     pin === undefined
-      ? { standing: undefined, workspace: chairWorkspaceOf({ pin, workspaces: listed.value }) }
+      ? { standing: undefined, workspace: workerKeepOutTab({ pin, workspaces: listed.value }) }
       : await resumeChair({ accounts, client, deps, loops, pin, signedOut, state, walls, workspaces: listed.value });
   await recoverWorkers({
     accounts,

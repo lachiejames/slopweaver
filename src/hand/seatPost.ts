@@ -11,28 +11,28 @@
  *
  * Identity is the caller's ENVIRONMENT, never `--by-session`, which is free text (the register holds "workspace:374",
  * "supervisor" and "unnamed-session" for the same chair). The pin record (`../sessions/supervisorPin.ts`) names the
- * chair's session, by host and id, and its cmux workspace; a caller carrying either identity, matching neither, is a seat. An
- * Agent-tool child inherits both from its parent, so a chair's subagent posts as the chair and a seat's as the seat.
+ * chair's session by host and id, and that session alone is the chair (`../supervisor/authority.ts`); a caller carrying
+ * a session or a cmux workspace that is not it is a seat. An Agent-tool child inherits both from its parent, so a
+ * chair's subagent posts as the chair and a seat's as the seat.
  *
  * - **Inert with no pin recorded**, as every guard on that record is: being unregistered only ever makes it inert.
- * - **Inert with no session identity**: a caller carrying neither variable is not a seat.
+ *   A record that is there and will not read is NOT absence: it refuses a session, the hatch covering it.
+ * - **Inert with no session identity** over a record that reads: a caller carrying neither variable is not a seat.
+ *   Over an unreadable record it is refused like any other, since who may post cannot be said.
  * - **The monitor lane is outside it**: `monitor check --fire` appends through the store, not this verb.
  *
  * The residue, stated: a tripwire, not a boundary (rule 3) — clearing both variables, or `--home` at another home,
  * walks past it. A chair pinned by hand in cmux is not in the record and is refused until `slopweaver cmux pin`
  * records it, a Codex chair's thread included; the hatch covers the gap.
  *
- * Pure: no filesystem. The caller supplies the pin record and the environment.
+ * Pure: no filesystem. The caller supplies the pin file, read strictly, and the environment.
  */
 
 import { hatchFor } from "../hatch/lookup.js";
 import { hatchRefusal } from "../hatch/render.js";
-import {
-  cmuxHeldPin,
-  isRegisteredSupervisor,
-  type SupervisorPinRecord,
-  supervisorPinLabel,
-} from "../sessions/supervisorPin.js";
+import { supervisorPinLabel } from "../sessions/supervisorPin.js";
+import type { SupervisorPinDisposition } from "../sessions/supervisorPinStore.js";
+import { isSupervisorSession } from "../supervisor/authority.js";
 import { detectSupervisorSession } from "../supervisor/session.js";
 
 /**
@@ -71,7 +71,7 @@ function present({ value }: { value: string | undefined }): string | undefined {
 /**
  * The verdict on a session asking to post a hand step, with the hatch applied.
  *
- * @param pin the recorded supervisor pin, or `undefined` when none is recorded
+ * @param pin the pin file read STRICTLY: absent is inert, an unreadable record is unresolved and refuses a session
  * @param env the process environment — the caller's identity and the hatch
  * @param command the door being refused, as the owner would type it
  * @returns `ok`, `hatched` with the line saying so, or the whole refusal to print
@@ -81,36 +81,41 @@ export function seatPostVerdict({
   env,
   command,
 }: {
-  pin: SupervisorPinRecord | undefined;
+  pin: SupervisorPinDisposition;
   env: Readonly<Record<string, string | undefined>>;
   command: string;
 }): SeatPostVerdict {
-  if (pin === undefined) {
+  if (pin.kind === "absent") {
     return { kind: "ok" };
   }
   const detection = detectSupervisorSession({ env });
   const workspace = present({ value: env[CMUX_WORKSPACE_ID_ENV] });
-  if (detection.kind === "missing" && workspace === undefined) {
+  // Not a seat only while the record reads: over an unreadable one, who may post cannot be said for ANY caller.
+  if (pin.kind === "pin" && detection.kind === "missing" && workspace === undefined) {
     return { kind: "ok" };
   }
-  const holdsPin = detection.kind === "active" && isRegisteredSupervisor({ record: pin, session: detection.session });
-  // Only a cmux pin names a workspace to match the caller's; an app-hosted chair is admitted by its session alone.
-  const pinnedWorkspace = cmuxHeldPin({ pin })?.workspaceId;
-  if (holdsPin || (pinnedWorkspace !== undefined && workspace === pinnedWorkspace)) {
+  // The session alone admits: a workspace locates the chair and never identifies it, so a chair whose session id
+  // changed in place is refused until it re-records with `slopweaver cmux pin` from that workspace. A record that
+  // will not read admits nobody: who the chair is cannot be said, which is not the same as there being none.
+  if (detection.kind === "active" && isSupervisorSession({ disposition: pin, session: detection.session })) {
     return { kind: "ok" };
   }
-  const label = supervisorPinLabel({ pin });
+  const detail =
+    pin.kind === "pin"
+      ? `the pinned supervisor is ${supervisorPinLabel({ pin: pin.record })}`
+      : `${pin.why}, so whether this session is the supervisor cannot be said`;
   if (env[SEAT_HAND_POST_HATCH] === "1") {
-    return {
-      kind: "hatched",
-      lines: [`admitted past ${SEAT_HAND_POST_HATCH}=1: this session is not the pinned supervisor ${label}`],
-    };
+    const why =
+      pin.kind === "pin"
+        ? `this session is not the pinned supervisor ${supervisorPinLabel({ pin: pin.record })}`
+        : "the supervisor pin record will not read";
+    return { kind: "hatched", lines: [`admitted past ${SEAT_HAND_POST_HATCH}=1: ${why}`] };
   }
   const hatch = { ...hatchFor({ id: "seat-hand-post" }), command };
   return {
     kind: "refused",
     lines: [
-      hatchRefusal({ detail: `the pinned supervisor is ${label}`, hatch }),
+      hatchRefusal({ detail, hatch }),
       "NOTHING was recorded: send the supervisor one line naming the step with SendMessage (ListAgents resolves its " +
         "name), never cmux send, or record it as a board row with `slopweaver handover ask`. If THIS session is " +
         "the chair, `slopweaver cmux pin` records it and the same command then posts.",

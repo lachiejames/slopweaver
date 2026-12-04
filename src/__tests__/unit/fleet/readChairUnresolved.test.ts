@@ -1,6 +1,7 @@
 /**
- * `fleet health`'s chair evidence when a chain line will not decode beside a valid Claude pin: the refused line could
- * be a newer Codex link, so no Claude session is named as the chair (Codex r13-01).
+ * `fleet health`'s chair evidence comes from the supervisor pin record alone: a pin that will not read names no chair
+ * and says so, while the chain journal is history — a chain line carrying both session shapes beside a valid Claude pin
+ * casts no doubt on the pin's session.
  */
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,6 +23,7 @@ afterEach(() => {
 });
 
 const CLAUDE_ID = "a0000013-0000-4000-8000-000000000014";
+const CODEX_ID = "019a1a98-9b15-7482-8000-000000000001";
 
 /** Every thread Codex was asked about across one test — unresolved records must ask about none. */
 let asked: string[] = [];
@@ -36,53 +38,70 @@ beforeEach(() => {
   asked = [];
 });
 
-/** A throwaway home holding a valid Claude pin. */
-function homeWithClaudePin(): string {
+/**
+ * A throwaway home whose supervisor pin file holds the given record verbatim.
+ *
+ * @param pin the record written to the pin file, valid or not
+ * @returns the home
+ */
+function homeWithPin({ pin }: { pin: Record<string, unknown> }): string {
   const home = mkdtempSync(join(tmpdir(), "fleet-chair-"));
   homes.push(home);
   const path = supervisorPinPath({ home });
   mkdirSync(dirname(path), { recursive: true });
-  const pin = {
-    pinnedAtIso: "2026-11-05T01:00:00.000Z",
-    session: { host: "claude-code", id: CLAUDE_ID },
-    workspaceId: "W",
-    workspaceRef: "workspace:1",
-  };
   writeFileSync(path, JSON.stringify(pin), "utf8");
   return home;
 }
 
+const CLAUDE_PIN = {
+  pinnedAtIso: "2026-11-05T01:00:00.000Z",
+  session: { host: "claude-code", id: CLAUDE_ID },
+  workspaceId: "W",
+  workspaceRef: "workspace:1",
+};
+
+/** A record carrying BOTH the canonical Codex session and a legacy Claude id — the shape no writer produces. */
+const MIXED = {
+  claudeSessionId: CLAUDE_ID,
+  pinnedAtIso: "2026-11-05T04:00:00.000Z",
+  session: { host: "codex", id: CODEX_ID },
+  workspaceId: "W",
+  workspaceRef: "workspace:1",
+};
+
 describe("chairEvidenceOf", () => {
-  it("names no Claude chair beside a valid Claude pin when a chain line carries both session shapes", () => {
-    const home = homeWithClaudePin();
-    const mixed = {
-      claudeSessionId: CLAUDE_ID,
-      pinnedAtIso: "2026-11-05T04:00:00.000Z",
-      session: { host: "codex", id: "019a1a98-9b15-7482-8000-000000000001" },
-      source: "pin",
-      workspaceId: "W",
-      workspaceRef: "workspace:1",
-    };
-    const chainPath = stateHomePaths({ home }).supervisorChainJsonl;
-    mkdirSync(dirname(chainPath), { recursive: true });
-    appendFileSync(chainPath, `${JSON.stringify(mixed)}\n`, "utf8");
+  it("names no chair, and says the record would not read, when the pin itself carries both session shapes", () => {
     const problems: string[] = [];
 
-    const evidence = chairEvidenceOf({ codexThread, home, problems });
+    const evidence = chairEvidenceOf({ codexThread, home: homeWithPin({ pin: MIXED }), problems });
 
     expect(evidence.chairSessionId).toBe(undefined);
     expect(evidence.chairCodex).toBe(undefined);
     expect(asked).toEqual([]);
-    expect(evidence.chairUnresolved).toBe("1 line(s) of the supervisor chain journal do not parse");
+    expect(evidence.chairUnresolved).toBe("the supervisor pin does not parse as one record shape");
     expect(problems).toStrictEqual([
-      "which session holds the chair could not be read: 1 line(s) of the supervisor chain journal do not parse",
+      "which session holds the chair could not be read: the supervisor pin does not parse as one record shape",
     ]);
+  });
+
+  it("names the pin's Claude session beside a chain line carrying both session shapes: the chain is history", () => {
+    const home = homeWithPin({ pin: CLAUDE_PIN });
+    const chainPath = stateHomePaths({ home }).supervisorChainJsonl;
+    mkdirSync(dirname(chainPath), { recursive: true });
+    appendFileSync(chainPath, `${JSON.stringify({ ...MIXED, source: "pin" })}\n`, "utf8");
+    const problems: string[] = [];
+
+    const evidence = chairEvidenceOf({ codexThread, home, problems });
+
+    expect(evidence.chairSessionId).toBe(CLAUDE_ID);
+    expect(evidence.chairUnresolved).toBe(undefined);
+    expect(problems).toStrictEqual([]);
   });
 
   it("names the pin's Claude session when every record reads", () => {
     const problems: string[] = [];
 
-    const evidence = chairEvidenceOf({ codexThread, home: homeWithClaudePin(), problems });
+    const evidence = chairEvidenceOf({ codexThread, home: homeWithPin({ pin: CLAUDE_PIN }), problems });
 
     expect(evidence.chairSessionId).toBe(CLAUDE_ID);
     expect(evidence.chairUnresolved).toBe(undefined);

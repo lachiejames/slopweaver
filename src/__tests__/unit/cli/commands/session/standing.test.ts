@@ -452,7 +452,7 @@ describe("the supervisor half's chair check — which model the pinned chat is r
       }),
     ).toBe(false);
     expect(built.problems).toContain(
-      "supervisor chair: 1 of 1 session(s) in the pinned workspace are off Fable, 0 unread",
+      "supervisor chair: 1 of 1 process(es) of the recorded supervisor session are off Fable, 0 unread",
     );
   });
 

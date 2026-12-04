@@ -1,5 +1,5 @@
 /**
- * The grammar of a relay's delivery line — the turn `./supervisorDelivery.ts`'s `relayTurnLine` types into the
+ * The grammar of a relay's delivery line — the turn `./relayTurnLine.ts`'s `relayTurnLine` types into the
  * chair, opening `[voice relay talk-<12 hex>] ` — read back out of a transcript. Pure, and apart from the delivery
  * module so a reader of transcripts never loads the cmux machinery that types the line.
  */

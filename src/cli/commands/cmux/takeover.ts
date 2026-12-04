@@ -1,7 +1,8 @@
 /**
  * `slopweaver cmux takeover` — `docs/cmux-client/verbs-and-events.md` § 3's successor handoff as one verb: verify this session
  * is genuinely sweeping (its own hook events, else its own transcript — `./takeoverTranscript.ts`), resolve the
- * predecessor from cmux's own pin, confirm its run has actually finished, then unpin/pin/title/close in that order.
+ * predecessor from the supervisor pin record (never cmux's flag), confirm its run has actually finished, then
+ * pin/title/record this session, unpin and close the predecessor, in that order (`./takeoverSteps.ts`).
  * Either side may be a session the desktop app hosts instead of a cmux workspace; `./takeoverHosts.ts` holds those
  * gates and `./takeoverSteps.ts` steps 4–6 for every pairing of hosts, and the name stays `cmux takeover` so every caller keeps working.
  * The one pairing a successor cannot run, an app session over a live cmux chair, is the chair's: `--to app:<id>`
@@ -287,7 +288,7 @@ async function successorRunTakeover({
   }
   if (dryRun) {
     // A dry run moves nothing, so it reads the seat unlocked and is never refused by a pin in flight.
-    const predecessor = await predecessorGates({ appHarness, caller, client, home });
+    const predecessor = await predecessorGates({ appHarness, caller, client, home, session });
     if (typeof predecessor === "number") {
       return predecessor;
     }
@@ -297,7 +298,7 @@ async function successorRunTakeover({
   // From the first read of the seat to step 6, under the supervisor-pin lock (`./takeoverLock.ts`).
   return runLockedTakeover({
     act: ({ predecessor }) => performTakeover({ appHarness, caller, client, home, predecessor, session }),
-    gates: () => predecessorGates({ appHarness, caller, client, home }),
+    gates: () => predecessorGates({ appHarness, caller, client, home, session }),
     holdPinLock: () => acquireSupervisorPinLock({ home: resolvedHome({ home }), nowIso: new Date().toISOString() }),
   });
 }

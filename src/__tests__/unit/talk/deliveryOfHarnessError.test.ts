@@ -156,7 +156,7 @@ describe("deliveryOfHarnessError", () => {
 });
 
 describe("DELIVERY_REFUSALS", () => {
-  it("keeps every class a stored turn already names, and adds the harness classes after them", () => {
+  it("keeps every class a stored turn already names, then the harness classes, then the pin-record classes", () => {
     expect(DELIVERY_REFUSALS).toEqual([
       "cmux-access-denied",
       "cmux-unreachable",
@@ -172,6 +172,9 @@ describe("DELIVERY_REFUSALS", () => {
       "message-arrow-held",
       "harness-send-failed",
       "unclassified",
+      "supervisor-record-unreadable",
+      "supervisor-not-located",
+      "supervisor-session-unconfirmed",
     ]);
   });
 });

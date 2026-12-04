@@ -293,7 +293,10 @@ export async function readChairMetered({
   const prompts = perSession.flatMap((entry) => ("prompts" in entry ? entry.prompts : []));
   const query = promptScopedQuery({ promptIds: prompts.map((prompt) => prompt.promptId) });
   if (query === undefined) {
-    return { kind: "unmeasured", why: "no session in the pinned workspace named a prompt to ask the telemetry about" };
+    return {
+      kind: "unmeasured",
+      why: "no process of the recorded supervisor session named a prompt to ask the telemetry about",
+    };
   }
   const oldestMs = Math.min(...prompts.map((prompt) => Date.parse(prompt.firstIso)));
   const fromMs = Math.max(oldestMs - METERED_WINDOW_MARGIN_MS, nowMs - METERED_LOOKBACK_MAX_MS);

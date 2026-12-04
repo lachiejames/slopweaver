@@ -74,9 +74,9 @@ required to invoke lives somewhere else:
   `$SLOPWEAVER_HOME/profile.json` by which one carries the CLI. Measured **whether or not a supervisor chat is
   open**: it is the tree every session invoking the absolute path reads through. Unresolvable (nothing
   declared, none carrying it, or two that do) is UNMEASURED with the reason printed — never a clean bill.
-- its **plugin-dir** — the skill prose the live supervisor is following, from the pinned workspace whose title
-  is exactly `/slopweaver:supervisor`. Two pinned supervisor workspaces resolve to NOTHING and say so: cmux
-  enforces no single-pin invariant, so picking the first would grade a tree nobody is reading.
+- its **plugin-dir** — the skill prose the live supervisor is following, from the session the supervisor pin
+  record names, located by the record's workspace id. cmux's `pinned` flag and title are display: no record is
+  no chair, and an unreadable record is unresolved and said, never a tree graded.
 
 **Its `stale` list is its own, and broader than the loop's** (`SUPERVISOR_CHAIN_PATHS`, `src/live/standing/supervisor.ts`):
 `src`, `bin`, `skills`, `.claude/rules`, `AGENTS.md` — `docs` excluded, being read on demand rather than

@@ -37,7 +37,7 @@ describe("judgeChairMetered", () => {
       }),
     ).toStrictEqual({
       detail:
-        "1 of 2 session(s) in the pinned workspace spend on a metered Console organisation — their newest " +
+        "1 of 2 process(es) of the recorded supervisor session spend on a metered Console organisation — their newest " +
         "api_request telemetry resolves no claude.ai organisation",
       kind: "refused",
       lines: [

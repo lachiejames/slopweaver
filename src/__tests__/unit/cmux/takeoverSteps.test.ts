@@ -109,8 +109,7 @@ function goneCmuxChair(): GatedPredecessor {
     detection: { kind: "active", session: GONE_SESSION },
     home,
     nowIso: GONE_AT,
-    ownWorkspaceId: GONE_CMUX_TARGET.workspaceId,
-    pinnedWorkspaceId: GONE_CMUX_TARGET.workspaceId,
+    workspaceId: GONE_CMUX_TARGET.workspaceId,
     workspaceRef: GONE_CMUX_TARGET.workspaceRef,
   });
   spawnedCmuxChair({ home });

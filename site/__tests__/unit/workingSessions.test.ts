@@ -221,6 +221,18 @@ describe("workingSessionsOf", () => {
     ]);
   });
 
+  it("draws a /slopweaver:supervisor-titled seat the verb judged not the recorded session as an ordinary card", () => {
+    const restored = workingSessionsOf({
+      boardRows: undefined,
+      reconcileReading: undefined,
+      seatReading: seats({ rows: [CMUX, { ...SUPERVISOR, manager: false }] }),
+    });
+    expect(restored.cards.map((card) => [card.key, card.manager, card.titleSource])).toEqual([
+      ["id-workspace:4", false, "cmux-title"],
+      ["id-workspace:5", false, "not-read"],
+    ]);
+  });
+
   it("draws no card when no seat is working", () => {
     expect(
       workingSessionsOf({

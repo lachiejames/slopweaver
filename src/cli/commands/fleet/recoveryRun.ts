@@ -65,11 +65,19 @@ function episodeIdOf({ named }: { named: string | undefined }): string {
   return named;
 }
 
-/** One seat as a line: colour, band, what it runs, why. */
+/**
+ * One seat as a line: colour, band, what it runs, why — and, on the supervisor's seat, the session the pin record names
+ * and its process's directory, the one read a seat outside cmux needs to say which sender is the supervisor.
+ */
 function seatLine({ seat }: { seat: FleetSeat }): string {
   const colour = seat.flashing ? `${seat.colour}*` : seat.colour;
   const title = seat.rowTitle.length > TITLE_CHARS ? `${seat.rowTitle.slice(0, TITLE_CHARS - 1)}…` : seat.rowTitle;
-  return `  ${colour.padEnd(7)} ${seat.priority.padEnd(10)} ${title} — ${seat.detail}`;
+  const line = `  ${colour.padEnd(7)} ${seat.priority.padEnd(10)} ${title} — ${seat.detail}`;
+  if (seat.role !== "supervisor" || seat.sessionId === undefined) {
+    return line;
+  }
+  const where = seat.directory === undefined ? "" : ` in ${seat.directory}`;
+  return `${line} (session ${seat.sessionId}${where})`;
 }
 
 /** The document as the lines a terminal shows. */

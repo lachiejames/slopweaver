@@ -40,7 +40,7 @@ import type { LaneShapeRead } from "../../../plans/laneShape.js";
 import { readLaneShapes } from "../../../plans/laneShapeRead.js";
 import { planRegisterPort } from "../../../plans/port.js";
 import { withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
-import { readSupervisorPin } from "../../../sessions/supervisorPinStore.js";
+import { readSupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import { type CallerChairReading, type ChairRead, judgeChair } from "../../../supervisor/chairGate.js";
 import {
   type ChairMeteredReading,
@@ -180,17 +180,54 @@ export async function gateChairThenRun({
   }
   const decision = recordedChairDecision({
     caller: detectSupervisorSession({ env: deps.env }),
+    callerWorkspaceId: deps.env["CMUX_WORKSPACE_ID"],
     recorded: deps.readRecordedChair(),
   });
+  if (decision.kind === "hold") {
+    for (const line of decision.lines) {
+      deps.writeDiagnostic(`supervisor ${verb}: ${line}`);
+    }
+    return EXIT_ERROR;
+  }
   if (decision.kind === "step-aside") {
     deps.writeDiagnostic(`supervisor ${verb}: chair gate not applied — ${decision.stderrLine}`);
     return run({ argv, evidence: decision.evidence });
+  }
+  for (const note of decision.notes) {
+    deps.writeDiagnostic(`supervisor ${verb}: ${note}`);
   }
   const read = await deps.readChair();
   const lanes = await deps.readLanes();
   if (lanes.kind === "unreadable") {
     deps.writeDiagnostic(`supervisor ${verb}: plan lanes unread, so the chair is held to Fable — ${lanes.why}`);
   }
+  const refused = await refuseChair({ deps, lanes, read, verb });
+  if (refused !== undefined) {
+    return refused;
+  }
+  return run({ argv, evidence: { chair: read, kind: "read", lanes } });
+}
+
+/**
+ * The two questions a read chair answers, each skipped while its own hatch is open: the model, then the metered one.
+ *
+ * @param deps the injected seams
+ * @param lanes the plan lanes, which set the model the chair must be on
+ * @param read the chair read
+ * @param verb the verb name, as its refusal prints it
+ * @returns `EXIT_ERROR` when either refused, undefined when the verb may run
+ */
+async function refuseChair({
+  deps,
+  lanes,
+  read,
+  verb,
+}: {
+  deps: ChairGateDeps;
+  lanes: LaneShapeRead;
+  read: ChairRead;
+  verb: string;
+}): Promise<number | undefined> {
   if (!deps.offFableHatchIsOpen) {
     const refused = await refuseOffFable({ deps, read, requirement: chairRequirement({ lanes }), verb });
     if (refused !== undefined) {
@@ -198,12 +235,9 @@ export async function gateChairThenRun({
     }
   }
   if (!deps.meteredHatchIsOpen) {
-    const refused = refuseMetered({ deps, metered: await deps.readMetered({ read }), verb });
-    if (refused !== undefined) {
-      return refused;
-    }
+    return refuseMetered({ deps, metered: await deps.readMetered({ read }), verb });
   }
-  return run({ argv, evidence: { chair: read, kind: "read", lanes } });
+  return undefined;
 }
 
 /**
@@ -389,11 +423,12 @@ export function productionChairGateDeps({ argv }: { argv: readonly string[] }): 
       }
       return readCallerChairSession({
         claudeHome: claudeHomeDir(),
-        pin: readSupervisorPin({ home }),
+        disposition: readSupervisorPinDisposition({ home }),
         sessionId: host.session.id,
       });
     },
-    readChair: () => readChairForPin({ claudeHome: claudeHomeDir(), pin: readSupervisorPin({ home }) }),
+    readChair: () =>
+      readChairForPin({ claudeHome: claudeHomeDir(), disposition: readSupervisorPinDisposition({ home }) }),
     readLanes: () => readLaneShapes({ home, nowIso: new Date().toISOString(), read: planRegisterPort().read }),
     readRecordedChair: () => readRecordedChair({ home }),
     readMetered: ({ read }) =>

@@ -134,7 +134,6 @@ describe("a parked seat the owner's standing-session ruling keeps open", () => {
       models,
       nowIso,
       sessions: [],
-      workspaces: [],
     });
     const rows = rankedRows({
       deferred: new Map(),

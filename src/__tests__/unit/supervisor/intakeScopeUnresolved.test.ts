@@ -1,6 +1,6 @@
 /**
- * The pin-following intake scope when a chain line will not decode beside a valid, live Claude pin: the refused line
- * could be a newer Codex link, so the pin's Claude transcript is never read as the chair.
+ * The pin-following intake scope reads the supervisor pin record alone: a pin that will not read is refused as
+ * unresolved, never read as a Claude chair, while a chain line — history — never casts doubt on a valid, live pin.
  */
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { writeSupervisorPin } from "../../../sessions/supervisorPinStore.js";
+import { supervisorPinPath, writeSupervisorPin } from "../../../sessions/supervisorPinStore.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { SupervisorCoreErrors } from "../../../supervisor/errors.js";
 import { resolveIntakeScope } from "../../../supervisor/intakeScope.js";
@@ -60,20 +60,21 @@ function pinnedHome(): string {
   return home;
 }
 
+/** A record carrying BOTH the canonical Codex session and a legacy Claude id — the shape no writer produces. */
+const MIXED = {
+  claudeSessionId: CLAUDE_ID,
+  pinnedAtIso: "2026-11-05T04:00:00.000Z",
+  session: { host: "codex", id: "019a1a98-9b15-7482-8000-000000000001" },
+  workspaceId: "W",
+  workspaceRef: "w:1",
+};
+
 describe("resolveIntakeScope, following the pin", () => {
-  it("refuses CHAIR_UNRESOLVED when a newer chain line carries both session shapes, never the pin's Claude session", () => {
-    const home = pinnedHome();
-    const mixed = {
-      claudeSessionId: CLAUDE_ID,
-      pinnedAtIso: "2026-11-05T04:00:00.000Z",
-      session: { host: "codex", id: "019a1a98-9b15-7482-8000-000000000001" },
-      source: "pin",
-      workspaceId: "W",
-      workspaceRef: "w:1",
-    };
-    const chainPath = stateHomePaths({ home }).supervisorChainJsonl;
-    mkdirSync(dirname(chainPath), { recursive: true });
-    appendFileSync(chainPath, `${JSON.stringify(mixed)}\n`, "utf8");
+  it("refuses CHAIR_UNRESOLVED when the pin itself carries both session shapes, never reading a Claude session", () => {
+    const home = scratchDir({ prefix: "intake-scope-home-" });
+    const path = supervisorPinPath({ home });
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, JSON.stringify(MIXED), "utf8");
 
     const result = resolveIntakeScope({
       claudeHome: liveClaudeHome(),
@@ -83,13 +84,24 @@ describe("resolveIntakeScope, following the pin", () => {
     });
 
     expect(result._unsafeUnwrapErr()).toStrictEqual(
-      SupervisorCoreErrors.chairUnresolved({ why: "1 line(s) of the supervisor chain journal do not parse" }),
+      SupervisorCoreErrors.chairUnresolved({ why: "the supervisor pin does not parse as one record shape" }),
     );
-    expect(result._unsafeUnwrapErr().message).toBe(
-      "which session holds the chair could not be read (1 line(s) of the supervisor chain journal do not parse), so " +
-        "the pin's Claude session is not read as the chair — repair the supervisor pin or chain journal, or name a " +
-        "Claude session with `--session <id>`",
-    );
+  });
+
+  it("follows the live pin past a chain line carrying both session shapes: the chain is history", () => {
+    const home = pinnedHome();
+    const chainPath = stateHomePaths({ home }).supervisorChainJsonl;
+    mkdirSync(dirname(chainPath), { recursive: true });
+    appendFileSync(chainPath, `${JSON.stringify({ ...MIXED, source: "pin" })}\n`, "utf8");
+
+    const result = resolveIntakeScope({
+      claudeHome: liveClaudeHome(),
+      home,
+      sessionId: undefined,
+      sinceIso: undefined,
+    });
+
+    expect(result._unsafeUnwrap()).toStrictEqual({ sessionId: CLAUDE_ID, sinceIso: PINNED_AT, source: "pin" });
   });
 
   it("follows the same live pin when every record reads", () => {

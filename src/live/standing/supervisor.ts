@@ -31,15 +31,14 @@
  *
  * ## Resolution is exact, and a non-resolution is stated
  *
- * The pinned workspace is selected by `pinned` AND an exact title match, the same correlation
- * `.claude/rules/cross-session-messages.md` names — and, as that file says, a correlation is never an
- * authentication. cmux enforces no single-pin invariant of its own (`../../cmux/pin.ts`), so two pinned
- * supervisor workspaces is a shape that really occurs; it resolves to nothing and says so, rather than
- * picking the first and grading a tree nobody is running.
+ * WHICH session is the supervisor is the pin record's answer, never cmux's: the record names the session by host
+ * and id, and its workspace id only locates that session's tab (`recordedSupervisorWorkspace`, in
+ * `../../cli/commands/session/standingWorkspaces.ts`). A workspace cmux shows `pinned` and titled
+ * `/slopweaver:supervisor` with no record behind it is nobody's chair and is not walked; an unreadable record is
+ * unresolved and said, never read as "nobody".
  *
  * Pure: the filesystem question "does this checkout carry the CLI" arrives as an injected predicate.
  */
-import type { CmuxWorkspaceSummary } from "../../cmux/client.js";
 
 /**
  * The third standing session's own name — the label a graded report, a stream event and a remedy sentence all
@@ -47,9 +46,6 @@ import type { CmuxWorkspaceSummary } from "../../cmux/client.js";
  * `./streamEvents.ts` needs it to pick the right remedy and `live/` never imports out of `cli/`.
  */
 export const SUPERVISOR_SESSION = "supervisor";
-
-/** The title cmux shows for the owner's single intake chat — what `/slopweaver:supervisor` names its workspace. */
-export const SUPERVISOR_WORKSPACE_TITLE = "/slopweaver:supervisor";
 
 /**
  * The repo-relative prefixes whose change makes the SUPERVISOR stale rather than merely behind — its own
@@ -78,41 +74,6 @@ export interface SupervisorResolution<T> {
   readonly value: T | undefined;
   /** Why it did not resolve, or what was ambiguous. Empty when `value` is set. */
   readonly problems: readonly string[];
-}
-
-/**
- * The one pinned supervisor workspace, or nothing plus the reason.
- *
- * @param workspaces every cmux workspace, as `workspace.list` reported them
- * @returns the workspace, or `undefined` with the problems that stopped it resolving
- */
-export function resolveSupervisorWorkspace({
-  workspaces,
-}: {
-  readonly workspaces: readonly CmuxWorkspaceSummary[];
-}): SupervisorResolution<CmuxWorkspaceSummary> {
-  const matches = workspaces.filter((workspace) => workspace.pinned && workspace.title === SUPERVISOR_WORKSPACE_TITLE);
-  const [only] = matches;
-  if (matches.length === 1 && only !== undefined) {
-    return { problems: [], value: only };
-  }
-  if (matches.length === 0) {
-    return {
-      problems: [
-        `no workspace is both pinned and titled ${SUPERVISOR_WORKSPACE_TITLE} — the supervisor's plugin-dir is ` +
-          "not measured, which is a fact about what is open rather than a fault",
-      ],
-      value: undefined,
-    };
-  }
-  return {
-    problems: [
-      `${String(matches.length)} workspaces are pinned and titled ${SUPERVISOR_WORKSPACE_TITLE} ` +
-        `(${matches.map((workspace) => workspace.currentDirectory).join(", ")}) — cmux enforces no single-pin ` +
-        "invariant, so which one the owner reads is unknowable here and neither is graded",
-    ],
-    value: undefined,
-  };
 }
 
 /**

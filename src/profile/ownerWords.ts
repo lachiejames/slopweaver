@@ -103,7 +103,7 @@ export interface OwnerWordsReport {
   readonly gaps: readonly OwnerWordsGap[];
 }
 
-/** The opening the console's relay types into the chair (`../talk/supervisorDelivery.ts`'s `relayTurnLine`). */
+/** The opening the console's relay types into the chair (`../talk/relayTurnLine.ts`'s `relayTurnLine`). */
 const VOICE_RELAY_OPENING = "[voice relay ";
 
 /**

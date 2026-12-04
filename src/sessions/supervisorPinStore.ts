@@ -6,6 +6,7 @@
  * owner-only treatment as the session ledger beside it — this file names a live workspace.
  */
 import { mkdirSync, rmSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 
 import { isAbsentError, nonBlockingFileBytes } from "../lib/presentFile.js";
 import { writeFileAtomic } from "../lib/writeAtomic.js";
@@ -108,28 +109,28 @@ export function writeSupervisorPin({ record, home }: { record: SupervisorPinReco
 }
 
 /**
- * Remove the supervisor-pin record when a verb has just moved the pin off the workspace it names.
+ * Remove the supervisor-pin record a caller's own STRICT read, under the supervisor-pin lock, already decided to
+ * forget — and nothing else.
  *
  * A record left naming a session the pin has left would keep answering "yes, the supervisor" for it — to the
  * depth guard, and to the chair gate's caller check while cmux is silent (`../supervisor/chairGate.ts`), where
  * that yes lets a former chair stand in for the real one. No record is the honest state
  * when the new holder's session id is one this process does not have.
  *
+ * It makes no judgement of its own: the file is read strictly again and removed only when it still holds exactly the
+ * decided record. The lenient {@link readSupervisorPin} is never the read here, because it folds an unreadable file
+ * into absence, and a forget deciding from that once removed a live holder's record it could not read.
+ *
  * @param home the state home (defaults to the resolved home)
- * @param when whether the current record is the one the pin just left
- * @returns true when a record was removed
+ * @param decided the record the caller's strict read decided to forget
+ * @returns true when that record was removed; false when the file no longer holds it
  */
-export function forgetSupervisorPin({
-  home,
-  when,
-}: {
-  home?: string;
-  when: (record: SupervisorPinRecord) => boolean;
-}): boolean {
-  const record = readSupervisorPin(home === undefined ? {} : { home });
-  if (record === undefined || !when(record)) {
+export function forgetSupervisorPin({ home, decided }: { home?: string; decided: SupervisorPinRecord }): boolean {
+  const at = home === undefined ? {} : { home };
+  const current = readSupervisorPinDisposition(at);
+  if (current.kind !== "pin" || !isDeepStrictEqual(current.record, decided)) {
     return false;
   }
-  rmSync(supervisorPinPath(home === undefined ? {} : { home }), { force: true });
+  rmSync(supervisorPinPath(at), { force: true });
   return true;
 }

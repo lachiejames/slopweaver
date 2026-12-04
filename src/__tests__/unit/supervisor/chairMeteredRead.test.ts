@@ -262,7 +262,7 @@ describe("readChairMetered", () => {
     expect(asked).toStrictEqual([]);
     expect(reading).toStrictEqual({
       kind: "unmeasured",
-      why: "no session in the pinned workspace named a prompt to ask the telemetry about",
+      why: "no process of the recorded supervisor session named a prompt to ask the telemetry about",
     });
   });
 

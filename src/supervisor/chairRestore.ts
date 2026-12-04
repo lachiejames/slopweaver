@@ -64,7 +64,7 @@ export const MAX_RESTORE_ATTEMPTS = 2;
 
 /** What the chair should do about its own model this tick. */
 export type ChairRestorePlan =
-  /** Send `/model <target>` into `workspaceId` — the process running this IS inside the pinned workspace. */
+  /** Send `/model <target>` into `workspaceId` — the process running this IS inside the recorded supervisor's workspace. */
   | {
       readonly kind: "attempt";
       readonly workspaceId: string;
@@ -76,7 +76,7 @@ export type ChairRestorePlan =
       /** Every off-Fable session this is meant to move, for the line the reader gets. */
       readonly sessionIds: readonly string[];
     }
-  /** This process is not running inside the pinned workspace, so it has no tab of its own to type into. */
+  /** This process is not running inside the recorded supervisor's workspace, so it has no tab of its own to type into. */
   | { readonly kind: "not-self"; readonly why: string }
   /** Nothing is off Fable — the gate refused over an unread or unresolved chair, which a send cannot fix. */
   | { readonly kind: "nothing-to-restore"; readonly why: string }
@@ -197,7 +197,7 @@ export function planChairRestore({
   if (first === undefined || first.verdict.kind === "unreadable") {
     return {
       kind: "nothing-to-restore",
-      why: `no session in the pinned workspace is off ${label} — the gate refused over an unread transcript, which a model switch cannot repair`,
+      why: `no process of the recorded supervisor session is off ${label} — the gate refused over an unread transcript, which a model switch cannot repair`,
     };
   }
   const seat = restoreSeat({ callerWorkspaceId, location: read.location });

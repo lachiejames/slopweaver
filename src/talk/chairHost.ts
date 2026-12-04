@@ -1,39 +1,54 @@
 /**
- * Where the supervisor chair a relay is for is hosted, read off the STRICT supervisor pin — the host-neutral half of
- * relay delivery. A chair the desktop app hosts is reached only by its own courier through the session harness, so a
- * relay for it is held, never typed by the relay itself; a chair cmux hosts keeps its own adapter,
- * `./supervisorDelivery.ts`'s `supervisorTargetOf`, which reads cmux's live pinned flag rather than the file.
+ * Where the supervisor chair a relay is for is hosted — the host-neutral half of relay delivery, decided by the ONE
+ * supervisor decision (`../supervisor/authority.ts`'s `decideSupervisor`) over the STRICT supervisor pin record.
+ *
+ * The record names the chair, so it alone picks the route. A chair the desktop app hosts is reached only by its own
+ * courier through the session harness, so a relay for it is held, never typed by the relay itself. A chair cmux hosts
+ * is reached by `./supervisorDelivery.ts`, which uses the record's workspace id only to LOCATE the workspace and then
+ * looks for the record's own session in it before typing. No record is nobody — whatever cmux flags pinned, there is
+ * no route — and a record that will not read is unreadable, never nobody.
  */
 import { APP_SESSION_HANDLE_PREFIX } from "../sessionHarness/appProtocol.js";
-import { appHeldPin } from "../sessions/supervisorPin.js";
+import { appHeldPin, cmuxHeldPin } from "../sessions/supervisorPin.js";
 import type { SupervisorPinDisposition } from "../sessions/supervisorPinStore.js";
+import { decideSupervisor } from "../supervisor/authority.js";
+import type { VisibleSupervisorSession } from "../supervisor/session.js";
 
 /**
  * Where the chair is hosted. `app` names the desktop app's session and the harness handle that addresses it; `cmux`
- * is a pin on a cmux workspace, or no pin at all, where cmux's live pinned flag decides as it always has; `unreadable`
- * is a pin file there and not trusted.
+ * names the recorded session and the workspace that locates it; `nobody` is no record at all; `unreadable` is a
+ * record there and not trusted.
  */
 export type ChairHost =
   | { readonly kind: "app"; readonly appSessionId: string; readonly handle: string }
-  | { readonly kind: "cmux" }
+  | {
+      readonly kind: "cmux";
+      readonly session: VisibleSupervisorSession;
+      readonly workspaceId: string;
+      readonly workspaceRef: string;
+    }
+  | { readonly kind: "nobody" }
   | { readonly kind: "unreadable"; readonly why: string };
 
 /**
- * The host the strict pin names for the chair.
+ * The host the strict pin record names for the chair.
  *
  * @param disposition what the pin file holds, read strictly
- * @returns the app session and its `app:<id>` handle, cmux, or why the pin is not trusted
+ * @returns the app session and its `app:<id>` handle, the recorded cmux session and its workspace, nobody when no
+ *   record exists, or why the record is not trusted
  */
 export function chairHostOf({ disposition }: { disposition: SupervisorPinDisposition }): ChairHost {
-  if (disposition.kind === "unreadable") {
-    return { kind: "unreadable", why: disposition.why };
+  const authority = decideSupervisor({ candidate: { kind: "not-asked" }, disposition });
+  if (authority.kind === "nobody") {
+    return { kind: "nobody" };
   }
-  if (disposition.kind === "absent") {
-    return { kind: "cmux" };
+  if (authority.kind === "unresolved") {
+    return { kind: "unreadable", why: authority.why };
   }
-  const app = appHeldPin({ pin: disposition.record });
-  if (app === undefined) {
-    return { kind: "cmux" };
+  const app = appHeldPin({ pin: authority.record });
+  if (app !== undefined) {
+    return { appSessionId: app.appSessionId, handle: `${APP_SESSION_HANDLE_PREFIX}${app.appSessionId}`, kind: "app" };
   }
-  return { appSessionId: app.appSessionId, handle: `${APP_SESSION_HANDLE_PREFIX}${app.appSessionId}`, kind: "app" };
+  const cmux = cmuxHeldPin({ pin: authority.record })!;
+  return { kind: "cmux", session: cmux.session, workspaceId: cmux.workspaceId, workspaceRef: cmux.workspaceRef };
 }

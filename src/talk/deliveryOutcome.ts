@@ -33,7 +33,11 @@ export type DeliveryVia = "direct" | "courier";
  * capability token and cmux's `cmuxOnly` layer refuses it. The `harness-*`, `session-not-found`,
  * `delivery-unsupported` and `message-arrow-held` classes are a delivery through the session harness to a chair the
  * desktop app hosts ({@link deliveryOfHarnessError}). `unclassified` is only ever READ, off a stored turn that names
- * no class. A class is only ever ADDED here, so every stored turn still decodes.
+ * no class, and so is `multiple-pinned-supervisors`: the supervisor is the session the pin record names, so two
+ * flagged workspaces no longer stop a delivery. `no-pinned-supervisor` is no record at all; `supervisor-record-unreadable`
+ * a record there that will not read; `supervisor-not-located` a record whose workspace cmux does not list; and
+ * `supervisor-session-unconfirmed` a workspace in which the recorded session is not seen, or cannot be looked for
+ * (`./supervisorDelivery.ts`). A class is only ever ADDED here, so every stored turn still decodes.
  */
 export type DeliveryRefusal =
   | "cmux-access-denied"
@@ -49,7 +53,10 @@ export type DeliveryRefusal =
   | "delivery-unsupported"
   | "message-arrow-held"
   | "harness-send-failed"
-  | "unclassified";
+  | "unclassified"
+  | "supervisor-record-unreadable"
+  | "supervisor-not-located"
+  | "supervisor-session-unconfirmed";
 
 /** Every {@link DeliveryRefusal}, for a reader that validates a stored one. */
 export const DELIVERY_REFUSALS: readonly DeliveryRefusal[] = [
@@ -67,6 +74,9 @@ export const DELIVERY_REFUSALS: readonly DeliveryRefusal[] = [
   "message-arrow-held",
   "harness-send-failed",
   "unclassified",
+  "supervisor-record-unreadable",
+  "supervisor-not-located",
+  "supervisor-session-unconfirmed",
 ];
 
 /**

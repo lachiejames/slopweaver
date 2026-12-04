@@ -112,11 +112,41 @@ describe("recoveryChairVerdictOf", () => {
     });
   });
 
-  it("restarts nothing over a pin record it cannot read", () => {
+  it("restarts nothing over a pin record it cannot read, naming the chair gate's own way back", () => {
     const disposition: SupervisorPinDisposition = { kind: "unreadable", named: [], why: "it holds both shapes" };
     expect(recoveryChairVerdictOf({ cmux: undefined, disposition, sessions: [] })).toEqual({
       kind: "unknown",
-      why: "the supervisor pin record could not be read: it holds both shapes",
+      why:
+        "the supervisor pin record would not read, so no chair opens; the way back: the session that believes it is " +
+        "the chair, from its own tab, repairs or removes the record (`$SLOPWEAVER_HOME/sessions/supervisor-pin.json`) " +
+        "(it holds both shapes)",
+    });
+  });
+
+  it("restarts nothing over a Codex holder, whose liveness no read a press makes can measure", () => {
+    const codex = { host: "codex", id: "019a0000-0000-7000-8000-000000000001" } as const;
+    const disposition: SupervisorPinDisposition = {
+      kind: "pin",
+      record: {
+        pinnedAtIso: "2026-11-25T08:00:00.000Z",
+        session: codex,
+        workspaceId: "AAAA-BBBB",
+        workspaceRef: "workspace:9",
+      },
+    };
+    expect(recoveryChairVerdictOf({ cmux: { kind: "absent" }, disposition, sessions: [] })).toEqual({
+      kind: "unknown",
+      why:
+        "the supervisor pin record names a Codex thread on workspace:9; no read a press makes can tell whether a " +
+        "Codex thread still runs, so no chair opens beside it",
+    });
+  });
+
+  it("reads no record as down even where cmux lists a workspace, since a cmux pin flag names nobody", () => {
+    const disposition: SupervisorPinDisposition = { kind: "absent" };
+    expect(recoveryChairVerdictOf({ cmux: { kind: "listed" }, disposition, sessions: [] })).toEqual({
+      kind: "down",
+      why: "no supervisor is pinned",
     });
   });
 });

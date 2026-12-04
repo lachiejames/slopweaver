@@ -13,8 +13,9 @@ import { dirname } from "node:path";
 import { defaultSessionsDir } from "../../measurement/sessions.js";
 import { mainCheckoutsFromProfile } from "../../profileStore.js";
 import { scanSessions } from "../../sessions/liveSessionStore.js";
-import { claudeCmuxHeldPin } from "../../sessions/supervisorPin.js";
-import { readSupervisorPin } from "../../sessions/supervisorPinStore.js";
+import { readSupervisorPinDisposition } from "../../sessions/supervisorPinStore.js";
+import { decideSupervisor, heldSupervisorSession } from "../../supervisor/authority.js";
+import { claudeSessionIdOf } from "../../supervisor/session.js";
 import { worktreePruneFloorGb } from "../../worktree/pruneFloor.js";
 import { listRepoWorktrees } from "../../worktree/pruneScan.js";
 import { productionPruneTriggerDeps, requestWorktreePrune } from "../../worktree/pruneTriggerLaunch.js";
@@ -27,6 +28,7 @@ import {
   type RepoWorktreeCount,
   type VolumeReading,
 } from "./diskFootprint.js";
+import type { CulpritChair } from "./fleetCulprit.js";
 import { type ProcessElapsed, parseElapsedRows } from "./fleetLoad.js";
 import { type ProcessStatRow, parseProcessStatRows } from "./hiddenCpu.js";
 import type { ClaudeSession } from "./sessionOwner.js";
@@ -73,9 +75,10 @@ export interface MachineCapacityDeps {
   readonly sessions: () => readonly ClaudeSession[];
   /**
    * The pinned supervisor's Claude Code session id, which the culprit never offers a kill (`./fleetCulprit.ts`),
-   * or `undefined` when no pin is recorded or a Codex thread holds it.
+   * wherever it is hosted; `undefined` when no pin is recorded or a Codex thread holds it; unresolved when the record
+   * is there and will not read, so no session is offered one.
    */
-  readonly chairSessionId: () => string | undefined;
+  readonly chairSessionId: () => CulpritChair;
   /** `top -l 2 -s 1 -stats pid,cpu`'s stdout — the unattributed-CPU residual's source — or `undefined` on failure. */
   readonly cpuSample: () => string | undefined;
   /** Every process's resident size and state, decoded — which ones refused their stats; see `./hiddenCpu.ts`. */
@@ -236,11 +239,14 @@ export function productionMachineCapacityDeps({ topN, home }: { topN: number; ho
     ...processTableSeams(),
     ...topSeams({ topN }),
     chairSessionId: () => {
-      const pin = readSupervisorPin({ home });
-      if (pin === undefined) {
-        return undefined;
+      const authority = decideSupervisor({
+        candidate: { kind: "not-asked" },
+        disposition: readSupervisorPinDisposition({ home }),
+      });
+      if (authority.kind === "unresolved") {
+        return { unresolved: authority.why };
       }
-      return claudeCmuxHeldPin({ pin })?.session.id;
+      return claudeSessionIdOf({ session: heldSupervisorSession({ authority }) });
     },
     compressorSysctl: () => sysctlText({ args: COMPRESSOR_OIDS }),
     cpuCount: () => {

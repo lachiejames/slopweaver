@@ -1,6 +1,7 @@
 /**
  * A Codex-held pin reads no Claude chair: the pinned workspace's Claude tabs are not the chair then, so `claude
- * gauge` must never report one's plan as the chair's. Both reads refuse before cmux is asked.
+ * gauge` must never report one's plan as the chair's. Both reads refuse before cmux is asked, and so does a home with
+ * no supervisor pin record at all, which names nobody.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +10,9 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { readChairPlans } from "../../../claude/seatBootRead.js";
 import { writeSupervisorPin } from "../../../sessions/supervisorPinStore.js";
-import { CODEX_PIN_HAS_NO_CLAUDE_CHAIR, readPinnedChairSessionIds } from "../../../supervisor/chairRead.js";
+import { readPinnedChairSessionIds } from "../../../supervisor/chairRead.js";
+import { UNMEASURED_CHAIR_HOST } from "../../../supervisor/recordedChairHost.js";
+import { CODEX_PIN_HAS_NO_CLAUDE_CHAIR } from "../../../supervisor/recordedChairTarget.js";
 
 const scratch: string[] = [];
 
@@ -52,6 +55,18 @@ describe("a Codex-held pin reads no Claude chair", () => {
       lines: [`chair plan UNREAD — ${CODEX_PIN_HAS_NO_CLAUDE_CHAIR}`],
       sessions: [],
       unread: CODEX_PIN_HAS_NO_CLAUDE_CHAIR,
+    });
+  });
+});
+
+describe("no supervisor pin record reads no chair", () => {
+  it("names nobody, never a pinned workspace's Claude tabs, before cmux is asked", async () => {
+    const home = mkdtempSync(join(tmpdir(), "no-pin-"));
+    scratch.push(home);
+
+    await expect(readPinnedChairSessionIds({ claudeHome: home, home })).resolves.toStrictEqual({
+      kind: "unresolved",
+      why: UNMEASURED_CHAIR_HOST,
     });
   });
 });

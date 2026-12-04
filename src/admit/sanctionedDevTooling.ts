@@ -233,6 +233,11 @@ export const DEV_TOOLING_SEAMS = {
   // registers with `afterEach`; it reaches no provider. Test support, the class of `slack/run/harness.ts` above — it
   // moved here when `supervisor/chainRead.test.ts` was split by describe.
   "src/__tests__/unit/supervisor/chainReadHarness.ts": "dev-tooling",
+  // The chair read tests' shared fixture: `claudeHome()` mints one throwaway `mkdtempSync` `~/.claude` per case and
+  // writes registry files and transcripts beneath it, recorded in `mintedClaudeHomes`, which each chair read test
+  // file empties and removes in its `afterEach`; it reaches no provider. Test support, the class of the row above — it
+  // moved here when `supervisor/chairRead.test.ts` was split for the record-located read.
+  "src/__tests__/unit/supervisor/chairReadFixture.ts": "dev-tooling",
   // The `turn dispatch` tests' shared harness: mints throwaway `mkdtempSync` homes, writes a brief, a decision and
   // a responders file into them, and removes them in its own `removeFixtureDirs()`, which each dispatch test file
   // registers with `afterEach`. Test support, the class of `slack/run/harness.ts` above — it moved here when

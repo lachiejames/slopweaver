@@ -1,8 +1,9 @@
 /**
- * A cmux chair the supervisor-pin record names is GONE only on cmux's strict word: the everyday walk answers `no-chair`,
- * the record names a cmux workspace, and the strict inventory reads whole and lists no workspace with its id. Every
- * other path keeps the everyday read, and with no record the strict inventory is never asked. The client is a plain
- * fake object, a seam and not a mock.
+ * A cmux chair the supervisor-pin record names is GONE only on cmux's strict word: the record-located walk answers
+ * `chair-host-unmeasured`, and the strict inventory reads whole and lists no workspace with the record's id. Every
+ * other path keeps the walk's own read, so a recorded session not live in a workspace cmux still lists is never gone.
+ * With no record there is no cmux read at all (`recordedChairTarget`). The client is a plain fake object, a seam and
+ * not a mock.
  */
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,9 +13,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { CmuxWorkspaceSummary } from "../../../cmux/client.js";
 import { type CmuxError, CmuxErrors } from "../../../cmux/errors.js";
 import type { CmuxWorkspaceTop } from "../../../cmux/processTree.js";
+import { SUPERVISOR_WORKSPACE_TITLE } from "../../../cmux/supervisorWorkspace.js";
 import { err, ok, type Result } from "../../../lib/result.js";
-import { SUPERVISOR_WORKSPACE_TITLE } from "../../../live/standing/supervisor.js";
-import type { CmuxSupervisorPinRecord } from "../../../sessions/supervisorPin.js";
+import type { ClaudeCmuxSupervisorPin } from "../../../sessions/supervisorPin.js";
 import type { ChairRead } from "../../../supervisor/chairGate.js";
 import { readCmuxChairForPinThrough } from "../../../supervisor/chairReadForPin.js";
 
@@ -52,8 +53,8 @@ function claudeHome(): string {
   return dir;
 }
 
-/** The predecessor's cmux pin record, naming a workspace the everyday walk no longer finds pinned. */
-const PIN: CmuxSupervisorPinRecord = {
+/** The predecessor's cmux pin record, naming a workspace the everyday list may no longer carry. */
+const PIN: ClaudeCmuxSupervisorPin = {
   pinnedAtIso: "2026-12-03T05:33:12.184Z",
   session: { host: "claude-code", id: "a0000023-0000-4000-8000-000000000026" },
   workspaceId: "9E1CE0D3-0000-4000-8000-000000000177",
@@ -114,7 +115,7 @@ function fakeClient({
 }
 
 describe("readCmuxChairForPinThrough", () => {
-  it("calls a recorded workspace gone when the everyday walk finds no chair and the strict inventory lacks it", async () => {
+  it("calls a recorded workspace gone when the everyday list lacks it and the strict inventory lacks it too", async () => {
     const { client, strictCalls } = fakeClient({
       everyday: ok([workspace({ id: "12", pinned: false })]),
       strict: ok([workspace({ id: "12", pinned: false })]),
@@ -136,7 +137,7 @@ describe("readCmuxChairForPinThrough", () => {
     });
   });
 
-  it("keeps no-chair, never gone, when the strict inventory still lists the recorded workspace", async () => {
+  it("keeps chair-host-unmeasured, never gone, when the strict inventory still lists the recorded workspace", async () => {
     const { client } = fakeClient({
       everyday: ok([workspace({ id: "12", pinned: false })]),
       strict: ok([workspace({ id: PIN.workspaceId, pinned: false })]),
@@ -149,12 +150,30 @@ describe("readCmuxChairForPinThrough", () => {
       readStarts: () => ({ starts: new Map() }),
     });
 
-    expect(read).toMatchObject({ cause: "no-chair", kind: "unresolved" });
+    expect(read).toMatchObject({ cause: "chair-host-unmeasured", kind: "unresolved" });
     expect(unresolvedWhy({ read })).toContain("not called gone");
     expect(unresolvedWhy({ read })).toContain("the strict inventory lists it");
   });
 
-  it("keeps no-chair, never gone, when the strict inventory times out", async () => {
+  it("keeps chair-host-unmeasured, never gone, when the recorded workspace is listed and its session is not live there", async () => {
+    const { client, strictCalls } = fakeClient({
+      everyday: ok([workspace({ id: PIN.workspaceId, pinned: true })]),
+      strict: ok([workspace({ id: PIN.workspaceId, pinned: true })]),
+    });
+
+    const read = await readCmuxChairForPinThrough({
+      claudeHome: claudeHome(),
+      client,
+      pin: PIN,
+      readStarts: () => ({ starts: new Map() }),
+    });
+
+    expect(strictCalls()).toBe(1);
+    expect(read).toMatchObject({ cause: "chair-host-unmeasured", kind: "unresolved" });
+    expect(unresolvedWhy({ read })).toContain("the strict inventory lists it");
+  });
+
+  it("keeps chair-host-unmeasured, never gone, when the strict inventory times out", async () => {
     const { client } = fakeClient({
       everyday: ok([workspace({ id: "12", pinned: false })]),
       strict: err(CmuxErrors.timedOut({ method: "workspace.list", timeoutMs: 15_000 })),
@@ -167,11 +186,11 @@ describe("readCmuxChairForPinThrough", () => {
       readStarts: () => ({ starts: new Map() }),
     });
 
-    expect(read).toMatchObject({ cause: "no-chair", kind: "unresolved" });
+    expect(read).toMatchObject({ cause: "chair-host-unmeasured", kind: "unresolved" });
     expect(unresolvedWhy({ read })).toContain("cmux workspace.list did not answer within 15000ms");
   });
 
-  it("keeps no-chair, never gone, when the strict inventory's socket is unavailable", async () => {
+  it("keeps chair-host-unmeasured, never gone, when the strict inventory's socket is unavailable", async () => {
     const { client } = fakeClient({
       everyday: ok([workspace({ id: "12", pinned: false })]),
       strict: err(CmuxErrors.socketUnavailable({ detail: "ENOENT", socketPath: "/tmp/cmux.sock" })),
@@ -184,25 +203,8 @@ describe("readCmuxChairForPinThrough", () => {
       readStarts: () => ({ starts: new Map() }),
     });
 
-    expect(read).toMatchObject({ cause: "no-chair", kind: "unresolved" });
+    expect(read).toMatchObject({ cause: "chair-host-unmeasured", kind: "unresolved" });
     expect(unresolvedWhy({ read })).toContain("cmux control socket unavailable at /tmp/cmux.sock: ENOENT");
-  });
-
-  it("asks no strict inventory, and keeps no-chair, when no cmux pin is recorded", async () => {
-    const { client, strictCalls } = fakeClient({
-      everyday: ok([workspace({ id: "12", pinned: false })]),
-      strict: ok([]),
-    });
-
-    const read = await readCmuxChairForPinThrough({
-      claudeHome: claudeHome(),
-      client,
-      pin: undefined,
-      readStarts: () => ({ starts: new Map() }),
-    });
-
-    expect(strictCalls()).toBe(0);
-    expect(read).toMatchObject({ cause: "no-chair", kind: "unresolved" });
   });
 
   it("asks no strict inventory when the everyday walk itself timed out: silence is cmux-unanswered, never gone", async () => {

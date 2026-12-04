@@ -11,8 +11,9 @@
  *    the page's glance (`./fleetGlance.ts`), never counted a second time.
  * 2. **Board rows kept from a seat, and why** — `./fleetDoctrineRows.ts`.
  * 3. **The owner's open pull requests with no seat** — `./fleetDoctrinePulls.ts`.
- * 4. **Supervisor workspaces open** — every open seat whose cmux title is `/slopweaver:supervisor`, pinned or not
- *    (`src/cmux/supervisorWorkspace.ts`'s title; the pin alone would miss the second copy). More than one is red.
+ * 4. **Supervisor workspaces open** — every open seat whose cmux title is `/slopweaver:supervisor`, each marked by
+ *    whether it runs the session the supervisor pin record names (`session watch`'s `manager`); the title is display,
+ *    counted so a second copy is seen, never what makes a seat the supervisor. More than one is red.
  * 5. **Plan headroom unused** — the seats the week carries that nobody is in, and the plans behind their week whose
  *    five-hour burst nobody is drawing, off the same glance; the usage lines beside it carry the per-plan figures.
  *
@@ -153,7 +154,7 @@ function supervisorsLineOf({ seats }: { seats: DoctrineSeats }): DoctrineLine {
     return {
       href: undefined,
       key: seat.workspaceId,
-      text: `${ref}, ${seat.manager === true ? "pinned" : "not pinned"}`,
+      text: `${ref}, ${seat.manager === true ? "the supervisor" : "not the supervisor"}`,
     };
   });
   const residue: string[] = [];

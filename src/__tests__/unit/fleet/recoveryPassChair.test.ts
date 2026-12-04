@@ -1,7 +1,11 @@
 /**
  * The chair half of one whole Recovery pass, over the scripted app and a scripted chair: a down supervisor is
  * restarted on the first plan that answers, a chair that never opened or ended first falls back to the next plan and
- * then the next vendor with its reason kept, and a chair running, starting or unreadable is left alone.
+ * then the next vendor with its reason kept, and a chair running, starting or unreadable is left alone. Nothing here
+ * reads cmux: an app chair pins on the record alone, and no record reads down whatever cmux shows pinned
+ * (`recoveryChairReading.test.ts`).
+ *
+ * deleted-with-code: appChairPinBlock
  */
 import { describe, expect, it } from "vitest";
 import type { RecoveryChairReading } from "../../../fleet/recoveryChair.js";
@@ -40,76 +44,9 @@ describe("runRecoveryPass, the chair", () => {
       ],
     });
     expect(chair.opened).toEqual(["claude-1"]);
-    expect(chair.pinGates).toEqual(["may-pin"]);
     expect(chair.retired).toEqual([]);
     expect(app.opened).toEqual(["fleet-recovery:run:claude:claude-1", "fleet-recovery:run:codex:codex-1"]);
     expect(result.status).toBe("passed");
-  });
-
-  it("opens no chair on any vendor while cmux refuses app sessions, and names that refusal", async () => {
-    const app = fakeApp({ behaviours: ALL_ANSWER });
-    const { scratch } = fakeScratch();
-    const pinGate = {
-      kind: "cannot-pin",
-      read: {
-        kind: "access-denied",
-        why: "cmux control socket unavailable at /s.sock: cmux refused the connection: Access denied - only processes started inside cmux can connect",
-      },
-    } as const;
-    const chair = fakeChair({ app, opens: { "claude-1": "takes-pin" }, pinGate, reading: DOWN });
-    const result = await runRecoveryPass({ deps: passDeps({ app, chair: chair.chair, scratch }), runId: "run" });
-    expect(chair.opened).toEqual([]);
-    expect(chair.retired).toEqual([]);
-    expect(chair.pinGates).toEqual(["cannot-pin", "cannot-pin"]);
-    expect(result.chair.restarts.map((attempt) => `${attempt.alias} ${attempt.outcome}: ${attempt.reason}`)).toEqual([
-      "claude-1 spawn-refused: not opened: cmux refuses app sessions while it runs (cmuxOnly), so an app chair could never take the pin",
-      "codex-1 spawn-refused: not opened: cmux refuses app sessions while it runs (cmuxOnly), so an app chair could never take the pin",
-    ]);
-    expect(result.chair.outcome).toBe("not-restarted");
-    expect(result.chair.reason).toBe(
-      "no supervisor is running: the desktop app no longer runs the supervisor on app:old-chair; the last chair tried, on Codex plan codex-1, not opened: cmux refuses app sessions while it runs (cmuxOnly), so an app chair could never take the pin",
-    );
-  });
-
-  it("opens no chair while cmux is not running, since an app chair's pin refuses an unread cmux too", async () => {
-    const app = fakeApp({ behaviours: ALL_ANSWER });
-    const { scratch } = fakeScratch();
-    const pinGate = { kind: "cannot-pin", read: { kind: "unreadable", why: "connect ENOENT /s.sock" } } as const;
-    const chair = fakeChair({ app, opens: { "claude-1": "takes-pin" }, pinGate, reading: DOWN });
-    const result = await runRecoveryPass({ deps: passDeps({ app, chair: chair.chair, scratch }), runId: "run" });
-    expect(chair.opened).toEqual([]);
-    expect(result.chair.restarts[0]).toEqual({
-      alias: "claude-1",
-      outcome: "spawn-refused",
-      reason: "not opened: cmux could not be read (connect ENOENT /s.sock), so an app chair could never take the pin",
-      vendor: "claude",
-    });
-    expect(result.chair.outcome).toBe("not-restarted");
-  });
-
-  it("opens no chair beside a cmux pin when no record exists, since the chair's bare pin would refuse", async () => {
-    const app = fakeApp({ behaviours: ALL_ANSWER });
-    const { scratch } = fakeScratch();
-    const pinGate = { kind: "may-pin", pinnedWorkspaceRefs: ["workspace:7"] } as const;
-    const chair = fakeChair({ app, opens: { "claude-1": "takes-pin" }, pinGate, reading: DOWN });
-    const result = await runRecoveryPass({ deps: passDeps({ app, chair: chair.chair, scratch }), runId: "run" });
-    expect(chair.opened).toEqual([]);
-    expect(result.chair.restarts[0]).toEqual({
-      alias: "claude-1",
-      outcome: "spawn-refused",
-      reason:
-        "not opened: cmux already has workspace:7 pinned as the supervisor, so this app session would be a second one — take over with `slopweaver cmux takeover` instead",
-      vendor: "claude",
-    });
-    expect(result.chair.outcome).toBe("not-restarted");
-  });
-
-  it("asks the app pin gate nothing when the supervisor is running", async () => {
-    const app = fakeApp({ behaviours: ALL_ANSWER });
-    const { scratch } = fakeScratch();
-    const chair = fakeChair({ app, reading: { kind: "live", label: "app:the-chair" } });
-    await runRecoveryPass({ deps: passDeps({ app, chair: chair.chair, scratch }), runId: "run" });
-    expect(chair.pinGates).toEqual([]);
   });
 
   it("opens no chair beside a supervisor that came up while the plans were being checked", async () => {

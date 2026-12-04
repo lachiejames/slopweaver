@@ -35,8 +35,19 @@ const APP_SEAT: MessageTarget = { handle: "app:app-seat", id: "app-seat", pinned
 const CMUX_CHAIR: MessageTarget = { handle: "workspace:1", id: "ws-chair", pinned: false, title: undefined };
 const APP_CHAIR: MessageTarget = { handle: "app:app-chair", id: "app-chair", pinned: false, title: undefined };
 
-const CHAIR_CALLER: MessageCaller = { host: "cmux", id: "ws-chair", kind: "session" };
-const APP_CHAIR_CALLER: MessageCaller = { host: "app", id: "app-chair", kind: "session" };
+const CHAIR_SESSION = { host: "claude-code", id: "sess-chair" } as const;
+const CHAIR_CALLER: MessageCaller = { host: "cmux", id: "ws-chair", kind: "session", vendor: CHAIR_SESSION };
+const APP_CHAIR_CALLER: MessageCaller = { host: "app", id: "app-chair", kind: "session", vendor: CHAIR_SESSION };
+/** A fresh session in the recorded workspace: the record's location, another session's identity. */
+const FRESH_IN_CHAIR_WORKSPACE: MessageCaller = {
+  host: "cmux",
+  id: "ws-chair",
+  kind: "session",
+  vendor: { host: "claude-code", id: "sess-fresh" },
+};
+const NOT_THE_RECORDED_SESSION =
+  "it runs where the pin record locates the supervisor but is not the session the record names — the supervisor " +
+  "re-records with `slopweaver cmux pin` from there";
 const SEAT_CALLER: MessageCaller = { host: "cmux", id: "ws-other", kind: "session" };
 
 const ALLOWED =
@@ -133,6 +144,27 @@ describe("messageArrowVerdict", () => {
       detail: `held a message from app:ws-chair to workspace:7: a session never messages another session — ${ALLOWED}`,
       name: "an app session whose id matches the cmux pin's workspace, since the host differs",
       pin: CMUX_PIN,
+      target: SEAT,
+    },
+    {
+      caller: FRESH_IN_CHAIR_WORKSPACE,
+      detail: `held a message from cmux workspace ws-chair to workspace:7: ${NOT_THE_RECORDED_SESSION} — ${ALLOWED}`,
+      name: "a fresh session in the recorded workspace to a seat, since the record names another session",
+      pin: CMUX_PIN,
+      target: SEAT,
+    },
+    {
+      caller: { host: "cmux", id: "ws-chair", kind: "session" },
+      detail: `held a message from cmux workspace ws-chair to workspace:7: ${NOT_THE_RECORDED_SESSION} — ${ALLOWED}`,
+      name: "a session in the recorded workspace this process cannot name",
+      pin: CMUX_PIN,
+      target: SEAT,
+    },
+    {
+      caller: { ...APP_CHAIR_CALLER, vendor: { host: "codex", id: "sess-chair" } },
+      detail: `held a message from app:app-chair to workspace:7: ${NOT_THE_RECORDED_SESSION} — ${ALLOWED}`,
+      name: "the recorded app session running the same id under another host",
+      pin: APP_PIN,
       target: SEAT,
     },
     {

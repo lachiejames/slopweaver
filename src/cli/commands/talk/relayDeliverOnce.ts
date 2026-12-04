@@ -1,5 +1,5 @@
 /**
- * The once-per-turn delivery of a registered relay toward the pinned supervisor's chat — the effect `./relayRun.ts`
+ * The once-per-turn delivery of a registered relay toward the recorded supervisor's chat — the effect `./relayRun.ts`
  * ends on, apart so the verb's own file stays the order of its steps: a spoken console relay, and every relay for a chair
  * the desktop app hosts, is held for the chair's quiet batch (`./courierRun.ts` types it), any other is typed here
  * through {@link typeTurnOnce}.
@@ -15,7 +15,12 @@ import { holdForChair } from "../../../talk/relayCourierHandoff.js";
 import { claimDelivery } from "../../../talk/relayDeliveryClaim.js";
 import { markDelivered, markDeliveryLead, type TurnRecord } from "../../../talk/relayStore.js";
 import { callContextAtDelivery } from "../../../talk/steerCallContextRead.js";
-import { deliverRelayToSupervisor, type SupervisorDeliveryHost } from "../../../talk/supervisorDelivery.js";
+import {
+  deliverRelayToSupervisor,
+  deliveryWithoutCmux,
+  realClaudeSessionsOn,
+  type SupervisorDeliveryHost,
+} from "../../../talk/supervisorDelivery.js";
 import type { ConsoleOriginArgs } from "./consoleOriginArgs.js";
 
 /**
@@ -33,18 +38,21 @@ export type RelayTypist = (options: {
  * typed at once, at most once per turn, as it always was.
  *
  * Only a relay a console spawned, one that passed its console-origin gate (`./consoleOrigin.ts`), is held — unless
- * the strict pin names a chair the desktop app hosts (`../../../talk/chairHost.ts`). Then EVERY relay is held, a
+ * the strict pin record names a chair the desktop app hosts (`../../../talk/chairHost.ts`). Then EVERY relay is held, a
  * `--typed` one included, because only that chair's own courier reaches it through the session harness: the relay
- * decides this before it claims a delivery, so no line is ever typed twice. An unreadable pin keeps the cmux path,
- * which types only into the workspace cmux itself flags pinned. A hand run cmux refuses is refused as it always was,
- * its delivery `failed (cmux-access-denied)`. The residue, stated: a same-user process can pass the console flags
- * itself, as it can already write their files directly — this closes the accident, never the forgery.
+ * decides this before it claims a delivery, so no line is ever typed twice. The pin record is read ONCE here and the
+ * same disposition decides the route and the typing: no record records `skipped (no-pinned-supervisor)` and a record
+ * that will not read `skipped (supervisor-record-unreadable)`, neither opening cmux, and a cmux record is typed only
+ * into its workspace once the recorded session is seen running there (`../../../talk/supervisorDelivery.ts`). A hand
+ * run cmux refuses is refused as it always was, its delivery `failed (cmux-access-denied)`. The residue, stated: a
+ * same-user process can pass the console flags itself, as it can already write their files directly — this closes the
+ * accident, never the forgery.
  *
  * @param args whether this relay is typed into the chair at all, and the console that spawned it, if one did
  * @param home the state home the turn store lives under
  * @param lead what the relay read out of their words for a held draft or the card on screen, opening the line
  * @param record the registered turn
- * @param readPin reads the strict supervisor pin; a test passes a fixed disposition
+ * @param readPin reads the strict supervisor pin record once; a test passes a fixed disposition
  * @param typist the cmux connection a relay typed at once goes through — a fresh client per line in production; a
  *   test passes a recording fake, so no unit test ever reaches a real cmux client
  * @returns the turn as it now stands, its delivery recorded
@@ -68,7 +76,8 @@ export async function deliverOnce({
     return record;
   }
   const spokenOnConsole = args.consoleOrigin !== undefined && !record.typed;
-  const appChair = chairHostOf({ disposition: readPin() }).kind === "app";
+  const disposition = readPin();
+  const appChair = chairHostOf({ disposition }).kind === "app";
   if (spokenOnConsole || appChair) {
     // A retry finds it `held` and only makes sure its request is queued; a relay already carrying another delivery
     // is left exactly as it stands.
@@ -78,7 +87,7 @@ export async function deliverOnce({
     return record;
   }
   const current = withStoredLead({ home, lead, record });
-  return typeTurnOnce({ deliver: typist, home, record: current, via: "direct" });
+  return typeTurnOnce({ deliver: typist, disposition, home, record: current, via: "direct" });
 }
 
 /**
@@ -152,9 +161,12 @@ function unreachable({ via, why }: { via: DeliveryVia; why: string }): Delivery 
  * Claim a turn's one delivery, record `attempting`, type its line, and record the outcome — the sequence the relay
  * and the chair's courier both run. Any delivery already on the record, or a claim another run holds, types nothing:
  * `attempting` may be a paste that landed before a crash, and a second copy of their words in the chair's chat is worse
- * than a missing one, because the row already carries every word. A store write that fails is logged, never fatal.
+ * than a missing one, because the row already carries every word. A store write that fails is logged, never fatal. A
+ * chair no cmux connection can reach — no record, or one that will not read — is recorded `skipped` without opening
+ * cmux at all.
  *
  * @param deliver runs `type` over a connected cmux client, and turns a connection that throws into a delivery
+ * @param disposition the strict pin record, read once by the caller: it names the supervisor and locates its workspace
  * @param home the state home the turn store lives under
  * @param record the registered turn, its lead already stored
  * @param via which process is typing it
@@ -162,11 +174,13 @@ function unreachable({ via, why }: { via: DeliveryVia; why: string }): Delivery 
  */
 export async function typeTurnOnce({
   deliver,
+  disposition,
   home,
   record,
   via,
 }: {
   deliver: RelayTypist;
+  disposition: SupervisorPinDisposition;
   home: string;
   record: TurnRecord;
   via: DeliveryVia;
@@ -192,10 +206,41 @@ export async function typeTurnOnce({
     logger.error({ msg: `talk relay: not typed into the supervisor — ${staged.error.message}` });
     return record;
   }
-  const delivery = await deliver({
+  const delivery = await deliveryFor({ deliver, disposition, home, nowIso, record, via });
+  const written = markDelivered({ delivery, home, record: staged.value });
+  if (written.isErr()) {
+    logger.error({ msg: `talk relay: ${delivery.detail}, but recording it failed — ${written.error.message}` });
+    return { ...staged.value, delivery };
+  }
+  return written.value;
+}
+
+/** What typing a claimed turn's line came to: settled off the pin record alone, or typed over a cmux connection. */
+async function deliveryFor({
+  deliver,
+  disposition,
+  home,
+  nowIso,
+  record,
+  via,
+}: {
+  deliver: RelayTypist;
+  disposition: SupervisorPinDisposition;
+  home: string;
+  nowIso: () => string;
+  record: TurnRecord;
+  via: DeliveryVia;
+}): Promise<Delivery> {
+  const settled = deliveryWithoutCmux({ disposition, nowIso, via });
+  if (settled !== undefined) {
+    return settled;
+  }
+  return deliver({
     type: ({ client }) =>
       deliverRelayToSupervisor({
+        claudeSessionsOn: realClaudeSessionsOn(),
         client,
+        disposition,
         nowIso,
         turn: {
           ...record,
@@ -207,10 +252,4 @@ export async function typeTurnOnce({
         waits: realReachWaits(),
       }),
   });
-  const written = markDelivered({ delivery, home, record: staged.value });
-  if (written.isErr()) {
-    logger.error({ msg: `talk relay: ${delivery.detail}, but recording it failed — ${written.error.message}` });
-    return { ...staged.value, delivery };
-  }
-  return written.value;
 }

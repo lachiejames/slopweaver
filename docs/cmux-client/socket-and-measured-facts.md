@@ -119,14 +119,14 @@ So a session's OS pid is a `cmux processes` read, never a `ps aux | grep "bin/cl
 path: the tree goes down to the `claude`/`codex` process, cross-checked live against `ps -p <pid>` for an exact
 match including the full command line.
 
-## (e) cmux enforces no single-pin invariant — a caller wanting one must check itself
+## (e) cmux enforces no single-pin invariant — so its flag never names the supervisor
 
 Measured: `workspace.action {action: "pin", …}` on a SECOND workspace left both it and the
 already-pinned one reading `pinned: true` on the next `workspace.list` call — cmux places no bound on how many
-workspaces may be pinned at once. The pin is how a supervised session tells the supervisor from a peer
-(`.claude/rules/cross-session-messages.md`), so a fleet holding two silently downgrades that check for every
-session reading it. `slopweaver cmux pin` refuses in exactly that case (`src/cmux/pin.ts`'s
-`pinCollisionRefusal`) rather than leaving cmux to allow it; `slopweaver cmux unpin` has no such refusal and is
-idempotent, since a caller about to take over a pin cannot know which state it is in without a read it has no
-other reason to make. Two concurrent pins could each pass that check before either pinned, so both verbs run
-under one supervisor-pin lock (`src/supervisor/pinLock.ts`), and the second refuses at once naming the first.
+workspaces may be pinned at once, and a relaunch restores flags nobody set this run. So the flag is display: the
+supervisor is the session the pin record names by host and id (`src/supervisor/authority.ts`), of which there is
+at most one. `slopweaver cmux pin` decides off the record alone (`src/supervisor/pinPlan.ts`), pins only the
+caller's own workspace, and once the record is durable takes down any flag left on another workspace
+(`src/cmux/pin.ts`'s `stalePinnedElsewhere`) rather than refusing over it; `slopweaver cmux unpin` is idempotent.
+Two concurrent pins could each read the record before either wrote, so both verbs run under one supervisor-pin lock
+(`src/supervisor/pinLock.ts`), and the second refuses at once naming the first.
