@@ -85,7 +85,8 @@ export function withPinnedSupervisor({
 
 /**
  * The pin record a watch marks the supervisor off, and the sentence for a pin file it could not trust. An absent pin
- * says nothing: no supervisor holding the pin is a fact the report's rows already show, not a failure to read.
+ * is no diagnostic: it is not a failure to read, and the `--json-report` document names it positively in its top-level
+ * `supervisorPin` (`sessionWatchReportDocument`), which no row's `manager` alone can say.
  *
  * @returns the record, `undefined` when none is usable, and any diagnostic
  */

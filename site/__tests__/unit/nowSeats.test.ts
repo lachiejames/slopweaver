@@ -75,6 +75,7 @@ const seats = ({ rows, by = "tick-1" }: { rows: readonly Seat[]; by?: string }):
       diagnostics: [],
       observedAtIso: "2026-09-24T11:46:29.195Z",
       rows,
+      supervisorPin: undefined,
       suppressed: 0,
       suppressedOldestQuietMinutes: undefined,
     },

@@ -414,57 +414,6 @@ export function renderSessionWatchRow({ row }: { row: SessionWatchRow }): string
  */
 export const STALE_UNMAPPED_AFTER_MS = 60 * 60_000;
 
-/**
- * The document `session watch --json-report` prints: the rows, what was collapsed out of them, and when.
- *
- * A second machine shape beside `--json`'s bare row array rather than a change to it, because callers join
- * that array to `cmux list --json` as it stands. This one exists for a consumer that must RECORD the reading
- * — `supervisor tick-draft` — and so needs the suppressed count, which `--json` sends to stderr, and the
- * instant, which a redirected file does not otherwise carry. `suppressedOldestQuietMinutes` is `null` rather
- * than omitted when nothing was collapsed, so the key is present in every document.
- *
- * `diagnostics` carries what the drain KNOWS it could not see — a cmux inventory that would not read, an
- * event cursor that had aged out of the retained buffer — because both are printed to stderr and a redirected
- * document without them is indistinguishable from a complete read: `{rows: [], suppressed: 0}` reads as a
- * quiet fleet either way. A recorder takes a non-empty list as a partial reading rather than a clean one.
- *
- * @param report the rows to print and what was collapsed out of them
- * @param observedAtIso the instant the rows were judged at
- * @param diagnostics what this drain could not see, each in the words it reported
- * @returns the document to serialise
- */
-export function sessionWatchReportDocument({
-  report,
-  observedAtIso,
-  diagnostics,
-}: {
-  report: SessionWatchReport;
-  observedAtIso: string;
-  diagnostics: readonly string[];
-}): {
-  readonly observedAtIso: string;
-  readonly rows: readonly SessionWatchRow[];
-  readonly suppressed: number;
-  readonly suppressedOldestQuietMinutes: number | null;
-  readonly diagnostics: readonly string[];
-} {
-  return {
-    diagnostics,
-    observedAtIso,
-    rows: report.rows,
-    suppressed: report.suppressed,
-    suppressedOldestQuietMinutes: oldestSuppressedOrNull({ minutes: report.suppressedOldestQuietMinutes }),
-  };
-}
-
-/** The oldest suppressed row's quiet minutes for the document, whose key is present even when nothing collapsed. */
-function oldestSuppressedOrNull({ minutes }: { minutes: number | undefined }): number | null {
-  if (minutes === undefined) {
-    return null;
-  }
-  return minutes;
-}
-
 /** The rows a watch reports, and what it collapsed to get there. */
 export interface SessionWatchReport {
   /** The rows to render, in the order `sessionWatchRows` produced them. */

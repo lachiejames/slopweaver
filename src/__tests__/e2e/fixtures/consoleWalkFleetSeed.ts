@@ -72,6 +72,7 @@ function seatsDocument({ nowIso }: { nowIso: string }): Readonly<Record<string, 
         workspaceRef: "workspace:2",
       },
     ],
+    supervisorPin: "recorded",
     suppressed: 0,
     suppressedOldestQuietMinutes: null,
   };
