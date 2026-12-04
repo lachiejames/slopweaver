@@ -20,9 +20,13 @@ import {
   reportedSessionWatchRows,
   type SessionWatchReport,
   STALE_UNMAPPED_AFTER_MS,
-  sessionWatchReportDocument,
   withSessionTitles,
 } from "../../../sessions/watchReport.js";
+import {
+  type SupervisorPinReading,
+  sessionWatchReportDocument,
+  supervisorPinReadingOf,
+} from "../../../sessions/watchReportDocument.js";
 import { claudeProjectsDir } from "../../../transcripts/source.js";
 import { EXIT_OK } from "../../exitCodes.js";
 import { watchInventory } from "./seatWallScan.js";
@@ -60,6 +64,8 @@ const NO_ROWS_LINE = "session watch: no session rows to report";
  * @param asJsonReport whether the caller asked for the whole report as one document
  * @param observedAtIso the instant the rows were judged at
  * @param diagnostics what this drain could not see — carried in the document, printed either way
+ * @param supervisorPin what the one strict pin read came to, carried in the document so a reader can say why no row
+ *   is the supervisor
  * @param recordReadingBy who takes the `--json-report` document as a reading, `undefined` when nobody does
  * @param home the state home the reading is recorded under
  * @returns the exit the report earns: non-zero only when a requested append was refused
@@ -70,6 +76,7 @@ function emitReport({
   asJsonReport,
   observedAtIso,
   diagnostics,
+  supervisorPin,
   recordReadingBy,
   home,
 }: {
@@ -78,13 +85,14 @@ function emitReport({
   asJsonReport: boolean;
   observedAtIso: string;
   diagnostics: readonly string[];
+  supervisorPin: SupervisorPinReading;
   recordReadingBy: string | undefined;
   home: string;
 }): number {
   if (asJsonReport) {
     return emitWatchReportDocument({
       by: recordReadingBy,
-      document: sessionWatchReportDocument({ diagnostics, observedAtIso, report }),
+      document: sessionWatchReportDocument({ diagnostics, observedAtIso, report, supervisorPin }),
       home,
       recordedAtIso: new Date().toISOString(),
       sinks: {
@@ -214,7 +222,7 @@ export async function reportBatch({
   }
   const judgedAtMs = Date.now();
   const judgedAtIso = new Date(judgedAtMs).toISOString();
-  const { appDiagnostics, appSeats, inventoried } = await readBothHarnessSeats({
+  const { appDiagnostics, appSeats, inventoried, supervisorPin } = await readBothHarnessSeats({
     activities,
     home,
     idleAfterMs,
@@ -235,6 +243,7 @@ export async function reportBatch({
     observedAtIso: judgedAtIso,
     recordReadingBy,
     report,
+    supervisorPin,
   });
 }
 
@@ -246,7 +255,7 @@ export async function reportBatch({
  * @param home the state home whose recorded supervisor pin both halves skip
  * @param idleAfterMs how long a quiet session must have been quiet to count as idle
  * @param judgedAtMs the instant both halves are judged at, epoch milliseconds
- * @returns the cmux inventory, the app seats, and the app half's diagnostics
+ * @returns the cmux inventory, the app seats, the app half's diagnostics, and what the one pin read came to
  */
 async function readBothHarnessSeats({
   activities,
@@ -262,6 +271,7 @@ async function readBothHarnessSeats({
   appDiagnostics: readonly string[];
   appSeats: Awaited<ReturnType<typeof readAppSessionWatchRows>>;
   inventoried: Awaited<ReturnType<typeof watchInventory>>;
+  supervisorPin: SupervisorPinReading;
 }> {
   const disposition = readSupervisorPinDisposition({ home });
   const pinned = watchPinOf({ disposition });
@@ -280,5 +290,5 @@ async function readBothHarnessSeats({
   for (const diagnostic of appDiagnostics) {
     logger.error({ msg: `session watch: ${diagnostic}` });
   }
-  return { appDiagnostics, appSeats, inventoried };
+  return { appDiagnostics, appSeats, inventoried, supervisorPin: supervisorPinReadingOf({ disposition }) };
 }

@@ -26,6 +26,7 @@ import { FleetDoctrinePanel } from "./FleetDoctrinePanel";
 import { FLEET_NOW_OPENING_ORDER } from "./fleetNowOpeningOrder";
 import { StaleReadings } from "./LiveMarks";
 import { MachineHealthLine } from "./MachineHealth";
+import { NoSupervisorBand } from "./NoSupervisorBand";
 import { BoardGap } from "./NowBoardGap";
 import { NowLiveMachine } from "./NowLiveMachine";
 import { type ParkedBandState, StateBand } from "./NowStateBand";
@@ -233,6 +234,7 @@ function SeatsTile({
                 ]}
                 row
               />
+              <NoSupervisorBand seats={seats} />
               <StateBand
                 badgeReadAtIso={badgeReadAtOf({
                   otherReadAtIsos: [capacity?.observedAtIso, ceiling?.observedAtIso, reconcileReading?.observedAtIso],

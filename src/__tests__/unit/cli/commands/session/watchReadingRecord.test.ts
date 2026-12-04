@@ -25,13 +25,14 @@ const DOCUMENT = {
   diagnostics: [],
   observedAtIso: "2026-11-20T08:00:00.000Z",
   rows: [],
+  supervisorPin: "recorded",
   suppressed: 0,
   suppressedOldestQuietMinutes: null,
 };
 
 /** The document's text, as stdout and the ledger both carry it. */
 const TEXT =
-  '{"diagnostics":[],"observedAtIso":"2026-11-20T08:00:00.000Z","rows":[],"suppressed":0,"suppressedOldestQuietMinutes":null}';
+  '{"diagnostics":[],"observedAtIso":"2026-11-20T08:00:00.000Z","rows":[],"supervisorPin":"recorded","suppressed":0,"suppressedOldestQuietMinutes":null}';
 
 /** Sinks that record every line and append; `refuse` makes the ledger refuse. */
 function sinksOf({ refuse }: { refuse?: ReadingsError } = {}): {

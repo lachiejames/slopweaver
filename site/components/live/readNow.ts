@@ -87,6 +87,35 @@ export interface Seats {
   /** Rows the verb suppressed as too old to be a seat, and the oldest of them — its denominator. */
   readonly suppressed: number;
   readonly suppressedOldestQuietMinutes: number | undefined;
+  /**
+   * What the verb's one strict read of the supervisor pin record came to, the read every row's `manager` was marked
+   * from; `undefined` on a reading recorded before the verb carried it, which says nothing either way.
+   */
+  readonly supervisorPin: SupervisorPinReading | undefined;
+}
+
+/** The supervisor pin record as `session watch` names it (`src/sessions/watchReport.ts`'s `SupervisorPinReading`). */
+export type SupervisorPinReading = "recorded" | "absent" | "unreadable";
+
+/** The verb's whole closed set: any other value is a moved shape, refused. */
+const SUPERVISOR_PIN_READINGS: readonly SupervisorPinReading[] = ["recorded", "absent", "unreadable"];
+
+/**
+ * The report's pin reading: `undefined` for a reading from before the field, `false` for one present and not a
+ * member of the verb's set.
+ *
+ * @returns the reading, `undefined`, or `false`
+ */
+function supervisorPinOf({ bag }: { bag: Bag }): SupervisorPinReading | undefined | false {
+  const raw = bag["supervisorPin"];
+  if (raw === undefined) {
+    return undefined;
+  }
+  const member = SUPERVISOR_PIN_READINGS.find((each) => each === raw);
+  if (member === undefined) {
+    return false;
+  }
+  return member;
 }
 
 /**
@@ -182,12 +211,14 @@ export function readSeats(payload: unknown): Seats | undefined {
   const oldestRaw = payload["suppressedOldestQuietMinutes"];
   const suppressedOldestQuietMinutes = count({ bag: payload, key: "suppressedOldestQuietMinutes" });
   const oldestMalformed = oldestRaw !== null && suppressedOldestQuietMinutes === undefined;
+  const supervisorPin = supervisorPinOf({ bag: payload });
   if (
     observedAtIso === undefined ||
     rows === undefined ||
     diagnostics === undefined ||
     suppressed === undefined ||
-    oldestMalformed
+    oldestMalformed ||
+    supervisorPin === false
   ) {
     return undefined;
   }
@@ -203,6 +234,7 @@ export function readSeats(payload: unknown): Seats | undefined {
     diagnostics,
     observedAtIso,
     rows: seats,
+    supervisorPin,
     suppressed,
     suppressedOldestQuietMinutes,
   };
