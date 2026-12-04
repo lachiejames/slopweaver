@@ -60,7 +60,7 @@ export async function closeSeat({
     target: { session: sessionFromCmux({ workspace: seat }) },
   });
   if (parked.isErr()) {
-    return err({ error: parked.error, journalled: true, kind: "cmux" });
+    return err({ error: parked.error, harness: "cmux", journalled: true, kind: "host" });
   }
   if (parked.value.kind === "held") {
     const { detail, reason, session } = parked.value;

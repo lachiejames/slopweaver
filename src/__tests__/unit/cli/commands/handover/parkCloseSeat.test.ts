@@ -89,7 +89,7 @@ describe("closeSeat", () => {
       seat,
     });
     expect(closed.isErr()).toBe(true);
-    expect([unwrapErr(closed).kind, openKeys({ home: fixture.home })]).toEqual(["cmux", []]);
+    expect([unwrapErr(closed).kind, openKeys({ home: fixture.home })]).toEqual(["host", []]);
   });
 
   it("leaves another seat's session open when the close fails", async () => {
@@ -104,6 +104,6 @@ describe("closeSeat", () => {
       seat: workspace(),
     });
     expect(closed.isErr()).toBe(true);
-    expect([unwrapErr(closed).kind, openKeys({ home: fixture.home })]).toEqual(["cmux", ["parked-doc"]]);
+    expect([unwrapErr(closed).kind, openKeys({ home: fixture.home })]).toEqual(["host", ["parked-doc"]]);
   });
 });

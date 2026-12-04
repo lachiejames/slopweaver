@@ -100,7 +100,7 @@ export interface ParkedEvent {
   readonly atIso: string;
   /** The writer whose seat was closed — the session the release clears. */
   readonly sessionId: string;
-  /** The cmux workspace that was closed, as it was named at the moment of closing. */
+  /** The seat that was closed, as its harness named it then: a cmux `workspace:<n>` or a desktop-app `app:<id>`. */
   readonly workspaceRef: string;
   /** The worktree the seat ran in, read off the live workspace — where a reseat reopens. */
   readonly worktree: string;
@@ -112,7 +112,10 @@ export interface ParkedEvent {
   readonly drafts?: readonly ParkedDraft[];
   /** What brings the seat back unasked — a clock or a pull request's CI (`./parkWake.ts`); absent on a park the owner answers. */
   readonly wake?: ParkWake;
-  /** The last lines of the seat's screen before it closed, bounded by {@link parkScreenTail}. */
+  /**
+   * The last lines of the seat's screen before it closed, bounded by {@link parkScreenTail} — for a desktop-app seat,
+   * which has no screen, what the agent last said.
+   */
   readonly screenTail: string;
 }
 

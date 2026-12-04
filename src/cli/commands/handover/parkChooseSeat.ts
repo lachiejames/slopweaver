@@ -48,7 +48,7 @@ export async function chooseSeat({
 }): Promise<Result<ChosenSeat, ParkFailure>> {
   const workspaces = await client.listWorkspaces();
   if (workspaces.isErr()) {
-    return err({ error: workspaces.error, journalled: false, kind: "cmux" });
+    return err({ error: workspaces.error, harness: "cmux", journalled: false, kind: "host" });
   }
   const target = selectParkWorkspace({
     callerWorkspaceId,
@@ -88,7 +88,7 @@ export async function judgeSeat({
     target: { workspaceId: seat.workspaceId },
   });
   if (screen.isErr()) {
-    return err({ error: screen.error, journalled: false, kind: "cmux" });
+    return err({ error: screen.error, harness: "cmux", journalled: false, kind: "host" });
   }
   const refusal = parkSeatRefusal({
     callerWorkspaceId,

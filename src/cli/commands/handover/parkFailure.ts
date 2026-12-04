@@ -8,21 +8,32 @@ import type { ParkSeatError } from "../../../handover/parkPolicy.js";
 import { hatchFor } from "../../../hatch/lookup.js";
 import { hatchRefusalLines } from "../../../hatch/render.js";
 import type { EscapeHatch } from "../../../hatch/types.js";
+import type { AppSessionOriginError } from "../../../sessionHarness/appSessionOrigin.js";
 import type { SessionHarnessError } from "../../../sessionHarness/errors.js";
+import type { HarnessName } from "../../../sessionHarness/harnessName.js";
 import type { CloseHeldVerdict } from "../../../sessions/closeForce.js";
 
 /** The hatch past a standing-session refusal; `./parkRun.ts` reads its variable. */
 const PARK_STANDING_SESSION_HATCH = hatchFor({ id: "park-standing-session" });
 
-/** Why the act stopped before the close — the seat could not be chosen, read or closed, or may not be closed now. */
+/**
+ * Why the act stopped before the close — the seat could not be chosen, read or closed, or may not be closed now. A
+ * `host` failure names the harness it came from (`./parkHarnessChoice.ts`), so an app seat's failure never reads as
+ * cmux's; the app's refusal to vouch for the caller's own session is one, never journalled.
+ */
 export type ParkFailure =
   | { readonly kind: "seat"; readonly error: ParkSeatError }
-  | { readonly kind: "cmux"; readonly error: CmuxError | SessionHarnessError; readonly journalled: boolean }
+  | {
+      readonly kind: "host";
+      readonly harness: HarnessName;
+      readonly error: CmuxError | SessionHarnessError | AppSessionOriginError;
+      readonly journalled: boolean;
+    }
   | { readonly kind: "pinned"; readonly workspaceRef: string }
   | { readonly kind: "mid-turn"; readonly workspaceRef: string; readonly shows: string }
   /**
-   * A foreign seat cmux would close only with force, whose re-read screen no longer proved it idle — or one the
-   * open-pull-request tripwire held, which carries its own line — journalled.
+   * A foreign seat whose close was held: cmux would close it only with force and its re-read screen no longer proved
+   * it idle, the app's two looks did not both read it idle, or the open-pull-request tripwire held it. Journalled.
    */
   | {
       readonly kind: "held";
@@ -62,10 +73,10 @@ export function parkFailureLines({
       return [
         `handover park: ${failure.workspaceRef} is the pinned chair, which is never parked — name the seat with --workspace`,
       ];
-    case "cmux":
+    case "host":
       if (failure.journalled) {
         return [
-          `handover park: ${slug} is journalled parked but the close failed — ${failure.error.message}; close it with slopweaver cmux close`,
+          `handover park: ${slug} is journalled parked but the close failed — ${failure.error.message}; close it with slopweaver cmux close --harness ${failure.harness}`,
         ];
       }
       return [`handover park: nothing written — ${failure.error.message}`];

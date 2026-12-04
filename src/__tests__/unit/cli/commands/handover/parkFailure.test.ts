@@ -15,15 +15,29 @@ const CALL_FAILED = CmuxErrors.callFailed({ cmuxCode: "E", message: "gone", meth
 describe("parkFailureLines", () => {
   it("says nothing was written when the close failed before the append", () => {
     expect(
-      parkFailureLines({ failure: { error: CALL_FAILED, journalled: false, kind: "cmux" }, hatch: HATCH, slug: "s" }),
+      parkFailureLines({
+        failure: { error: CALL_FAILED, harness: "cmux", journalled: false, kind: "host" },
+        hatch: HATCH,
+        slug: "s",
+      }),
     ).toEqual(["handover park: nothing written — cmux workspace.close failed (E): gone"]);
   });
 
-  it("names the run journalled parked when only the close failed", () => {
-    expect(
-      parkFailureLines({ failure: { error: CALL_FAILED, journalled: true, kind: "cmux" }, hatch: HATCH, slug: "s" }),
-    ).toEqual([
-      "handover park: s is journalled parked but the close failed — cmux workspace.close failed (E): gone; close it with slopweaver cmux close",
+  it("names the run journalled parked when only the close failed, and the harness to close it on", () => {
+    const lines = (["cmux", "app"] as const).map((harness) =>
+      parkFailureLines({
+        failure: { error: CALL_FAILED, harness, journalled: true, kind: "host" },
+        hatch: HATCH,
+        slug: "s",
+      }),
+    );
+    expect(lines).toEqual([
+      [
+        "handover park: s is journalled parked but the close failed — cmux workspace.close failed (E): gone; close it with slopweaver cmux close --harness cmux",
+      ],
+      [
+        "handover park: s is journalled parked but the close failed — cmux workspace.close failed (E): gone; close it with slopweaver cmux close --harness app",
+      ],
     ]);
   });
 

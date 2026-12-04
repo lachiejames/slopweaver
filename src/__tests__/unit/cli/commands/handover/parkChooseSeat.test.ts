@@ -27,7 +27,7 @@ describe("chooseSeat", () => {
     expect(unwrap(chosen)).toEqual({ forced: false, screen: RUNNING, seat: SEAT });
   });
 
-  it("is a cmux failure, not journalled, when the workspace list fails", async () => {
+  it("is a cmux host failure, not journalled, when the workspace list fails", async () => {
     const { client } = fakeClient({ listFailsAfter: 1, workspaces: [SEAT] });
     const chosen = await chooseSeat({
       callerWorkspaceId: undefined,
@@ -36,7 +36,7 @@ describe("chooseSeat", () => {
       requested: undefined,
       runningSeatHatchOpen: () => false,
     });
-    expect(unwrapErr(chosen)).toMatchObject({ journalled: false, kind: "cmux" });
+    expect(unwrapErr(chosen)).toMatchObject({ harness: "cmux", journalled: false, kind: "host" });
   });
 });
 

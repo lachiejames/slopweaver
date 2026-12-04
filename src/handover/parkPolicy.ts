@@ -131,7 +131,7 @@ export function selectParkWorkspace({
   return err(
     ParkSeatErrors.notFound({
       detail:
-        "the run's writer recorded no worktree and this command is not running in a cmux workspace — pass --workspace",
+        "the run's writer recorded no worktree and this command is not running in a session of the run's harness — pass --workspace",
     }),
   );
 }
