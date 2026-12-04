@@ -20,6 +20,9 @@ Claude Code ↔ Codex move is two typed journal events: the current writer runs
 `slopweaver handover release <slug> --why "…"`, then the destination runs
 `slopweaver handover claim <slug> --why "…"`. A live or unmeasurable takeover refuses unless the owner explicitly
 authorises the loud `claim --force`; never infer that permission from the destination being able to read the doc.
+A DEAD holder needs no release and no `--force`: for a Codex holder dispatched into a desktop-app session, `claim`
+reads it dead only when the app no longer hosts that session AND the session ledger closed it after the holder
+launched ([stage-2 debt](../../../docs/session-harness/stage-2-debt.md)).
 
 **Each `doneWhen:` entry declares exactly one of `present`/`absent`/`path`/`command` — never two keys on the
 same entry.** `name:` alongside `command:` is the common slip, and it is not tolerated as extra documentation:

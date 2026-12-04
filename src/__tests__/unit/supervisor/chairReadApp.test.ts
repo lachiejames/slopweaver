@@ -13,7 +13,8 @@ import type { AppHarnessRequest, AppHarnessResponse } from "../../../sessionHarn
 import { AppSessionOriginErrors } from "../../../sessionHarness/appSessionOrigin.js";
 import type { AppTransport, AppTransportFailure } from "../../../sessionHarness/appSocketTransport.js";
 import type { AppSupervisorPinRecord } from "../../../sessions/supervisorPin.js";
-import { CODEX_PIN_HAS_NO_CLAUDE_CHAIR, readAppChairThrough } from "../../../supervisor/chairRead.js";
+import { CODEX_PIN_HAS_NO_CLAUDE_CHAIR } from "../../../supervisor/chairRead.js";
+import { readAppChairThrough } from "../../../supervisor/chairReadForPin.js";
 
 const APP_ID = "a0000107-0000-4000-8000-0000000000a1";
 const CLAUDE_ID = "a0000023-0000-4000-8000-000000000026";
@@ -79,6 +80,164 @@ function scripted({ answer }: { answer: Result<AppHarnessResponse, AppTransportF
   return { asked, transport };
 }
 
+/** A transport answering scripted outcomes in order, one per request, and the requests it was handed. */
+function sequenced({ answers }: { answers: readonly Result<AppHarnessResponse, AppTransportFailure>[] }): {
+  transport: AppTransport;
+  asked: AppHarnessRequest[];
+} {
+  const asked: AppHarnessRequest[] = [];
+  const transport: AppTransport = async ({ request }) => {
+    const answer = answers[asked.length];
+    asked.push(request);
+    if (answer === undefined) {
+      throw new Error(`no scripted answer for request ${String(asked.length)}`);
+    }
+    return answer;
+  };
+  return { asked, transport };
+}
+
+/** The app's refusal of an origin claim on a session it no longer hosts, as `desktop/src/sessionOrigin.ts` words it. */
+const ORIGIN_UNREACHABLE = err<AppHarnessResponse, AppTransportFailure>({
+  code: "ORIGIN_REFUSED",
+  kind: "refused",
+  message: `no reachable app session ${APP_ID}`,
+});
+
+/** The origin refusal line the read prints, for {@link ORIGIN_UNREACHABLE}. */
+const UNVOUCHED = `the desktop app did not vouch for the pinned chair app:${APP_ID} (${AppSessionOriginErrors.refused({ message: `no reachable app session ${APP_ID}` }).message})`;
+
+describe("readAppChairThrough — a gone chair is only the app's positive answer", () => {
+  it("reads an origin refusal over an answered list that lacks the session as gone-chair, labelled app:<id>", async () => {
+    const { asked, transport } = sequenced({ answers: [ORIGIN_UNREACHABLE, ok({ kind: "sessions", sessions: [] })] });
+
+    const read = await readAppChairThrough({
+      claudeHome: claudeHome({ withTranscript: true }),
+      pin: CLAUDE_PIN,
+      transport,
+    });
+
+    expect(asked).toStrictEqual([
+      { appSessionId: APP_ID, kind: "session.origin", vendor: "claude", vendorSessionId: CLAUDE_ID },
+      { kind: "list" },
+    ]);
+    expect(read).toStrictEqual({
+      cause: "gone-chair",
+      chairLabel: `app:${APP_ID}`,
+      kind: "unresolved",
+      why: `the desktop app answered that it hosts no live session app:${APP_ID}`,
+    });
+  });
+
+  it("reads a session the answered list carries as closed as gone-chair", async () => {
+    const { transport } = sequenced({
+      answers: [ORIGIN_UNREACHABLE, ok({ kind: "sessions", sessions: [{ ...SNAPSHOT, state: "closed" }] })],
+    });
+
+    const read = await readAppChairThrough({
+      claudeHome: claudeHome({ withTranscript: true }),
+      pin: CLAUDE_PIN,
+      transport,
+    });
+
+    expect(read).toStrictEqual({
+      cause: "gone-chair",
+      chairLabel: `app:${APP_ID}`,
+      kind: "unresolved",
+      why: `the desktop app answered that it hosts no live session app:${APP_ID}`,
+    });
+  });
+
+  it("keeps a refused origin the list still carries as idle as app-chair-unread: a vendor mismatch is not absence", async () => {
+    const { transport } = sequenced({ answers: [ORIGIN_UNREACHABLE, ok({ kind: "sessions", sessions: [SNAPSHOT] })] });
+
+    const read = await readAppChairThrough({
+      claudeHome: claudeHome({ withTranscript: true }),
+      pin: CLAUDE_PIN,
+      transport,
+    });
+
+    expect(read).toStrictEqual({
+      cause: "app-chair-unread",
+      kind: "unresolved",
+      why: `${UNVOUCHED}; the app still lists app:${APP_ID} as idle, so it is not gone`,
+    });
+  });
+
+  it("keeps a session the list carries as failed as app-chair-unread, never gone", async () => {
+    const { transport } = sequenced({
+      answers: [ORIGIN_UNREACHABLE, ok({ kind: "sessions", sessions: [{ ...SNAPSHOT, state: "failed" }] })],
+    });
+
+    const read = await readAppChairThrough({
+      claudeHome: claudeHome({ withTranscript: true }),
+      pin: CLAUDE_PIN,
+      transport,
+    });
+
+    expect(read).toStrictEqual({
+      cause: "app-chair-unread",
+      kind: "unresolved",
+      why: `${UNVOUCHED}; the app still lists app:${APP_ID} as failed, so it is not gone`,
+    });
+  });
+
+  it("keeps a refused origin whose list finds the app unreachable as app-chair-unread, never gone", async () => {
+    const { transport } = sequenced({
+      answers: [ORIGIN_UNREACHABLE, err({ causeCode: "ENOENT", kind: "unreachable", message: "not serving" })],
+    });
+
+    const read = await readAppChairThrough({
+      claudeHome: claudeHome({ withTranscript: true }),
+      pin: CLAUDE_PIN,
+      transport,
+    });
+
+    expect(read).toStrictEqual({
+      cause: "app-chair-unread",
+      kind: "unresolved",
+      why: `${UNVOUCHED}; whether app:${APP_ID} is gone could not be read (not serving)`,
+    });
+  });
+
+  it("keeps a refused origin whose list times out as app-chair-unread, never gone", async () => {
+    const { transport } = sequenced({
+      answers: [ORIGIN_UNREACHABLE, err({ causeCode: "TIMEOUT", kind: "unreachable", message: "timed out" })],
+    });
+
+    const read = await readAppChairThrough({
+      claudeHome: claudeHome({ withTranscript: true }),
+      pin: CLAUDE_PIN,
+      transport,
+    });
+
+    expect(read).toStrictEqual({
+      cause: "app-chair-unread",
+      kind: "unresolved",
+      why: `${UNVOUCHED}; whether app:${APP_ID} is gone could not be read (timed out)`,
+    });
+  });
+
+  it("asks for no list when the origin call itself found the app silent", async () => {
+    const { asked, transport } = sequenced({
+      answers: [err({ causeCode: "TIMEOUT", kind: "unreachable", message: "timed out" })],
+    });
+
+    const read = await readAppChairThrough({
+      claudeHome: claudeHome({ withTranscript: true }),
+      pin: CLAUDE_PIN,
+      transport,
+    });
+
+    expect(asked).toHaveLength(1);
+    expect(read).toStrictEqual({
+      cause: "app-chair-unread",
+      kind: "unresolved",
+      why: `the desktop app did not vouch for the pinned chair app:${APP_ID} (${AppSessionOriginErrors.unavailable({ message: "timed out" }).message})`,
+    });
+  });
+});
+
 describe("readAppChairThrough", () => {
   it("resolves a Claude app chair the app vouches for, judging that one session's transcript", async () => {
     const { asked, transport } = scripted({ answer: ok({ kind: "session-origin", session: SNAPSHOT }) });
@@ -117,7 +276,7 @@ describe("readAppChairThrough", () => {
     });
   });
 
-  it("reads an origin the app refuses as app-chair-unread, naming the app's own line", async () => {
+  it("reads an origin the app refuses, and a list it answers unreadably, as app-chair-unread naming both lines", async () => {
     const { transport } = scripted({ answer: err({ code: "ORIGIN_REFUSED", kind: "refused", message: "no match" }) });
 
     const read = await readAppChairThrough({
@@ -129,7 +288,7 @@ describe("readAppChairThrough", () => {
     expect(read).toStrictEqual({
       cause: "app-chair-unread",
       kind: "unresolved",
-      why: `the desktop app did not vouch for the pinned chair app:${APP_ID} (${AppSessionOriginErrors.refused({ message: "no match" }).message})`,
+      why: `the desktop app did not vouch for the pinned chair app:${APP_ID} (${AppSessionOriginErrors.refused({ message: "no match" }).message}); whether app:${APP_ID} is gone could not be read (no match)`,
     });
   });
 

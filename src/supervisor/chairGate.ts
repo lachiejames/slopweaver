@@ -41,6 +41,27 @@
  * the pinned workspace is the subject. Cmux answering with no pinned chair still refuses, because that is a fact
  * about the chair, not a silent reader.
  *
+ * ## When the recorded chair is gone, the session arming the sweep is judged
+ *
+ * MEASURED on a Recovery boot: the successor has to arm its sweep BEFORE `cmux takeover` moves the pin record to
+ * it (takeover's gate (a) wants `ScheduleWakeup` already called, `../cmux/takeover.ts`), so at that moment the record
+ * still names the predecessor — and after a Recovery the predecessor is dead. Judging it can never pass, so every
+ * recovering chair needed the hatch to arm. The second entrance to a caller judgement is therefore a POSITIVE absence
+ * (`gone-chair`): the desktop app answers that it hosts no such session, or cmux's strict inventory read whole and
+ * lists no such workspace (`./chairReadForPin.ts`). Silence, a timeout, an unreachable socket or a malformed reply is never
+ * gone, and refuses as before. The pin binding is not asked here — the record is expected to name the gone
+ * predecessor — so the residue, stated: while a recorded chair is gone, any session on the required model can render
+ * the sweep prompt or record a tick. Neither is irreversible, and `cmux takeover` still decides who holds the pin.
+ *
+ * The app's list alone is enough here, though `handover claim` wants a ledger close beside it for a Codex writer,
+ * because an app restart ends every session it hosted: a quit signals each hosted process group, SIGTERM then SIGKILL
+ * (`desktop/src/sessionHosting.ts` `endEverySession`), and on a crash each Claude worker reads its IPC
+ * channel's `disconnect` as the app gone, closing its query and exiting
+ * (`desktop/src/sessionWorker/claudeAgentWorker.ts`), the Agent SDK sending its native process SIGTERM as the worker
+ * exits. The residue, stated: on a crash that SIGTERM has no SIGKILL behind it (the SDK's is a timer the exit cuts
+ * off), so a native process trapping SIGTERM, or a worker whose event loop is wedged, outlives the app it ran in,
+ * unlisted after the restart.
+ *
  * Pure: a read in, a verdict and lines out.
  */
 import type { ChairVerdict } from "./chairModel.js";
@@ -90,8 +111,9 @@ export type ChairLocation =
  * session registry could not say which sessions sit on the chair's pids, or the supervisor pin names a Codex thread,
  * so no Claude session in the pinned workspace is the chair, or no pin record or chain link names the chair's host at
  * all, or the pin names a session the desktop app hosts and the app could not vouch for it as a live Claude session
- * with a readable transcript. Only the first lets the gate judge the caller instead: an app that does not answer is
- * `app-chair-unread`, never `cmux-unanswered`, so a silent app opens no caller-only pass.
+ * with a readable transcript. Of these, only the first lets the gate judge the caller instead: an app that does not
+ * answer is `app-chair-unread`, never `cmux-unanswered`, so a silent app opens no caller-only pass. The other entrance
+ * is the separate `gone-chair` arm of {@link ChairRead}, which only a positive absence produces.
  */
 export type ChairUnresolvedCause =
   | "cmux-unanswered"
@@ -113,7 +135,19 @@ export type ChairRead =
       readonly directory: string;
       readonly sessions: readonly ChairSessionReading[];
     }
-  | { readonly kind: "unresolved"; readonly cause: ChairUnresolvedCause; readonly why: string };
+  | { readonly kind: "unresolved"; readonly cause: ChairUnresolvedCause; readonly why: string }
+  | {
+      readonly kind: "unresolved";
+      /**
+       * The chair the supervisor-pin record names is POSITIVELY gone: the desktop app answered that it hosts no such
+       * session, or cmux's strict inventory read whole and lists no such workspace. Never silence — a timeout, an
+       * unreachable socket or a malformed reply stays its own cause and refuses.
+       */
+      readonly cause: "gone-chair";
+      /** The gone chair as its record names it: `workspace:<n>` or `app:<id>`. */
+      readonly chairLabel: string;
+      readonly why: string;
+    };
 
 /**
  * Whether the supervisor-pin record (`../sessions/supervisorPin.ts`) names the caller — the one fact outside cmux
@@ -258,10 +292,58 @@ function judgeCallerOnly({
 }
 
 /**
+ * Judge the session asking, when the chair the pin record names is positively gone — the successor arming its first
+ * sweep before `cmux takeover` has moved the record to it.
+ *
+ * The pin binding `judgeCallerOnly` requires is deliberately NOT asked: at that moment the record is expected to name
+ * the gone predecessor, so no successor could ever be its holder. What stands in for it is the positive absence
+ * itself — there is no chair left for the caller to be impersonating — and the caller still has to be on the required
+ * model by its own transcript.
+ *
+ * @param read the gone-chair read, for the gone chair's label
+ * @param caller the session running the gated verb, read by its own id; absent outside Claude Code
+ * @param required the family the chair must be on
+ * @returns caller-only when the caller is on the required model, else the refusal naming why
+ */
+function judgeGoneChairCaller({
+  read,
+  caller,
+  required,
+}: {
+  read: Extract<ChairRead, { cause: "gone-chair" }>;
+  caller: CallerChairReading | undefined;
+  required: ChairModelFamily;
+}): ChairGateVerdict {
+  const gone = `the pinned chair ${read.chairLabel} is gone (${read.why})`;
+  if (caller === undefined) {
+    return {
+      detail: `${gone}, and no Claude Code session is running this verb to judge in its place`,
+      kind: "refused",
+      lines: [],
+    };
+  }
+  const clause = verdictClause({ required, verdict: caller.verdict });
+  if (verdictAgainst({ model: required, verdict: caller.verdict }) === "meets") {
+    return {
+      kind: "caller-only",
+      note:
+        `chair gate: pinned chair ${read.chairLabel} is gone (${read.why}); judged the session running this verb ` +
+        `in its place — session ${caller.sessionId}: ${clause}.`,
+    };
+  }
+  return {
+    detail: `${gone}, and this session, judged in its place, is not on ${chairModelLabel({ model: required })}`,
+    kind: "refused",
+    lines: [`  this session ${caller.sessionId}: ${clause}`],
+  };
+}
+
+/**
  * Judge the chair against the model the plan lanes require of it (`./chairPolicy.ts`).
  *
  * @param read what the chair read found
- * @param caller the session running the gated verb, judged only when cmux did not answer; absent outside Claude Code
+ * @param caller the session running the gated verb, judged only when cmux did not answer or the pinned chair is
+ *   positively gone; absent outside Claude Code
  * @param requirement what the chair must be on — Fable while more than one Claude plan stands, Opus on one
  * @returns clean, caller-only, or the refusal's detail and one line per session that is off the model or unread
  */
@@ -283,6 +365,9 @@ export function judgeChair({
   }
   const required = requirement.model;
   if (read.kind === "unresolved") {
+    if (read.cause === "gone-chair") {
+      return judgeGoneChairCaller({ caller, read, required });
+    }
     if (read.cause === "cmux-unanswered" && caller !== undefined) {
       return judgeCallerOnly({ caller, read, required });
     }

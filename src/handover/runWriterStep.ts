@@ -64,7 +64,14 @@ function resumedWriter({
   if (event.pid !== undefined) {
     pid = event.pid;
   }
-  const resumed = { atIso: event.atIso, pid, sessionId: event.sessionId, worktree: writer.worktree };
+  const resumed = {
+    atIso: event.atIso,
+    pid,
+    sessionId: event.sessionId,
+    worktree: writer.worktree,
+    // The same session keeps the app dispatch it answered (`./runOwner.ts`); a different session never inherits it.
+    ...(writer.appSessionId === undefined ? {} : { appSessionId: writer.appSessionId }),
+  };
   return writer.host === undefined ? resumed : { ...resumed, host: writer.host };
 }
 

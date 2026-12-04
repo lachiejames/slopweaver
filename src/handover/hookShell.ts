@@ -41,7 +41,7 @@ import type { ProbeResult } from "./probe.js";
 import { planReap, reapCandidateOf } from "./reap.js";
 import { applyRowEvent } from "./rowEvent.js";
 import { runOwnership } from "./runOwner.js";
-import { classifyWriterLiveness } from "./writerLiveness.js";
+import { appWitnessNotRead, classifyWriterLiveness } from "./writerLiveness.js";
 
 /**
  * The most branch lookups one hook invocation will perform.
@@ -370,6 +370,9 @@ function holderLiveness({
     return undefined;
   }
   return classifyWriterLiveness({
+    // A hook answers inside the harness's budget and opens no app socket per foreign run: its Codex verdict stays
+    // `unknown`, and `handover claim` is where the app witness is read.
+    codexApp: appWitnessNotRead({ surface: "the session hook brief" }),
     codexThread: seams.codexThread,
     processAlive: seams.processAlive,
     sessionLive: seams.sessionLive,

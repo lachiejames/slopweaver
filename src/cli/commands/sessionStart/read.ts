@@ -47,7 +47,7 @@ import type { RunEvent } from "../../../handover/ledger.js";
 import type { WriterLiveness } from "../../../handover/runOwner.js";
 import { writerOf } from "../../../handover/runOwner.js";
 import { scanBoard } from "../../../handover/store.js";
-import { classifyWriterLiveness } from "../../../handover/writerLiveness.js";
+import { appWitnessNotRead, classifyWriterLiveness } from "../../../handover/writerLiveness.js";
 import type { Result } from "../../../lib/result.js";
 import { err, ok } from "../../../lib/result.js";
 import { codexThreadObserver } from "../../../measurement/codexOpenFiles.js";
@@ -108,6 +108,7 @@ export function holderLivenessOf({
     return undefined;
   }
   return classifyWriterLiveness({
+    codexApp: appWitnessNotRead({ surface: "session-start" }),
     codexThread,
     processAlive: isAlive,
     sessionLive: ({ sessionId }) => sessionLiveness({ roster, sessionId }),

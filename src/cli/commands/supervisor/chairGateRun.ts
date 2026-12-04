@@ -5,7 +5,8 @@
  * Those two are the verbs every sweep runs LAST (`skills/supervisor/reference/sweep-contract.md`): a tick that
  * cannot be recorded or re-armed is a chair that stops, loudly, on the tick it was found — which is the moment
  * the owner needs, rather than three rulings lost before they notice by hand. The judgement is
- * `../../../supervisor/chairGate.ts`; the read is `../../../supervisor/chairRead.ts`; this file owns the hatch.
+ * `../../../supervisor/chairGate.ts`; the read is `../../../supervisor/chairReadForPin.ts`, routing to the cmux walk in
+ * `../../../supervisor/chairRead.ts` or to the desktop app; this file owns the hatch.
  *
  * ## The refusal fixes itself first
  *
@@ -48,7 +49,8 @@ import {
 } from "../../../supervisor/chairMetered.js";
 import { readChairMeteredLive } from "../../../supervisor/chairMeteredRead.js";
 import { type ChairRequirement, chairRequirement } from "../../../supervisor/chairPolicy.js";
-import { claudeHomeDir, readCallerChairSession, readChairForPin } from "../../../supervisor/chairRead.js";
+import { claudeHomeDir, readCallerChairSession } from "../../../supervisor/chairRead.js";
+import { readChairForPin } from "../../../supervisor/chairReadForPin.js";
 import { type ChairRestoreOutcome, chairRestoreLines, planChairRestore } from "../../../supervisor/chairRestore.js";
 import { countChairRestoreAttempts, recordChairRestoreAttempt } from "../../../supervisor/chairRestoreStore.js";
 import { type RecordedChair, readRecordedChair } from "../../../supervisor/recordedChairHost.js";
@@ -73,8 +75,8 @@ export interface ChairGateDeps {
   readonly readLanes: () => Promise<LaneShapeRead>;
   /**
    * Reads the session running this verb by its own id, with no cmux call — asked only when cmux did not answer
-   * the chair read, with whether the supervisor-pin record names it. Undefined when this process carries no Claude
-   * Code session id.
+   * the chair read or the recorded chair is positively gone, with whether the supervisor-pin record names it.
+   * Undefined when this process carries no Claude Code session id.
    */
   readonly readCaller: () => CallerChairReading | undefined;
   /** The strict recorded chair (`readRecordedChair`): its session and the instant it took the chair. */
@@ -225,7 +227,10 @@ async function refuseOffFable({
   requirement: ChairRequirement;
   verb: string;
 }): Promise<number | undefined> {
-  const caller = read.kind === "unresolved" && read.cause === "cmux-unanswered" ? deps.readCaller() : undefined;
+  // The caller is judged in two cases only: cmux did not answer (and the pin record must name it), or the recorded
+  // chair is positively gone (a successor arming its first sweep before `cmux takeover` moves the record).
+  const callerJudged = read.kind === "unresolved" && (read.cause === "cmux-unanswered" || read.cause === "gone-chair");
+  const caller = callerJudged ? deps.readCaller() : undefined;
   const verdict = judgeChair({ caller, read, requirement });
   if (verdict.kind === "clean") {
     return undefined;

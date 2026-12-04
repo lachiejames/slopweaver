@@ -30,7 +30,14 @@ A cmux record reads exactly as it always did, so no record is migrated.
   Before this a dead chair's record deadlocked the seat: takeover found no predecessor and `cmux pin` refused the
   record.
 - **The chair gate** reads an app chair through the app and judges that one session's transcript. An app that does
-  not answer is `app-chair-unread`, which never opens the cmux-silent caller-only pass.
+  not answer is `app-chair-unread`, which never opens the cmux-silent caller-only pass. A chair the app ANSWERS it no
+  longer hosts (its whole list lacks the session, or lists it `closed`), or a cmux workspace the strict inventory no
+  longer lists, is `gone-chair`: the gate then judges the session running the verb in its place, so a recovering chair
+  arms its sweep before the pin moves (`src/supervisor/chairGate.ts`).
+- **`handover claim`** reads the same app list for a Codex holder dispatched into an app session: the holder is
+  `dead`, claimable with no `--force`, only when the app does not host that session AND the session ledger closed it
+  after the holder launched (`src/handover/writerLiveness.ts`). Every other surface, the reaper included, reads no
+  app witness, so a Codex holder stays `unknown` there.
 
 **Residue, stated.** The origin check shows the caller holds both ids, not that no other process run by the same
 user rewrote both. A same-user process that sets both can claim to be the session.

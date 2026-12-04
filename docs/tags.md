@@ -45,8 +45,8 @@ conventions the tagging seat keeps, not checked rules: the registry validates th
 set a substream with no workstream beside it.
 
 `run=` is the run journal's lifecycle and never a claim that a seat is alive. An open cycle outlives a session that
-died holding it. `handover reap` marks it orphaned only when it can prove that session dead, and it cannot for a Codex
-writer, so such a cycle stays `open`.
+died holding it. `handover reap` marks it orphaned only when it can prove that session dead, and it reads no app
+witness for a Codex writer, so such a cycle stays `open` (only `handover claim` reads that witness).
 
 ## The keys
 

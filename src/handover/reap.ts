@@ -30,6 +30,9 @@
  * is still working in it. The count of skipped cycles is reported rather than dropped, so a reader can see
  * how much the measurement could not reach instead of reading silence as zero.
  *
+ * The app witness that lets `handover claim` call a Codex writer dead is NOT read here: the reaper passes
+ * `appWitnessNotRead`, so every Codex writer stays `unknown` and is skipped. Reading it is a separate row.
+ *
  * Pure: takes decoded journal events, an injected pid probe and an injected registry lookup, and an explicit
  * clock. No filesystem, no process table, no registry read of its own.
  */
@@ -39,7 +42,7 @@ import type { Measured } from "../measurement/status.js";
 import { type RunDisposition, runDisposition } from "./boardTypes.js";
 import { currentCycle, type RunEvent } from "./ledger.js";
 import { type RunWriter, type WriterLiveness, writerOf } from "./runOwner.js";
-import { classifyWriterLiveness } from "./writerLiveness.js";
+import { appWitnessNotRead, classifyWriterLiveness } from "./writerLiveness.js";
 
 /** One open cycle offered to the reaper, with everything the decision needs already derived. */
 export interface ReapCandidate {
@@ -135,14 +138,24 @@ export function reapCandidateOf({
   if (last === undefined) {
     return undefined;
   }
-  const writer = writerOf({ events: cycle });
+  // The whole journal, not the cycle: `writerOf` slices the cycle itself, and the app dispatch a Codex writer answered
+  // sits just before the cycle's `started`.
+  const writer = writerOf({ events });
   let liveness: WriterLiveness;
   if (writer === undefined) {
     liveness = { kind: "unknown", why: "the cycle names no writer" };
   } else if (selfSessionIds.some((id) => id.trim() === writer.sessionId.trim())) {
     liveness = { kind: "live" };
   } else {
-    liveness = classifyWriterLiveness({ codexThread, processAlive, sessionLive, writer });
+    // The reaper reads no app witness — it closes runs unasked, so it is not widened here — and a Codex writer it
+    // judges stays `unknown`, never reaped.
+    liveness = classifyWriterLiveness({
+      codexApp: appWitnessNotRead({ surface: "the reaper" }),
+      codexThread,
+      processAlive,
+      sessionLive,
+      writer,
+    });
   }
   return {
     cycleEvents: cycle.length,
