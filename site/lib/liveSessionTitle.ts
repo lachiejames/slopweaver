@@ -4,11 +4,13 @@
  * drawn as plain text because no card exists to open; else `not-read`. Pure: the reading's seats and cards in.
  *
  * A row once read "title not read" for every seat that was not working at that instant, though the reading named it:
- * only working cards were looked at. A desktop-app seat still reads `not-read` here, and that is a stated gap rather
- * than a miss: the app's id for a session is not its transcript id, so no seat row names the process the tile lists.
+ * only working cards were looked at. A desktop-app seat joins by the transcript it bound at `handover start`
+ * (`seatTranscriptIdOf`): the app's id for a session is not its transcript id and the app's wire never carries the
+ * latter, so the seat writes the pair to the session ledger itself, app-confirmed. An app seat that has not bound one
+ * — it never ran `handover start`, or the reading predates the binding — still reads `not-read`.
  */
 import type { Seat } from "../components/live/readNow";
-import { plainTitle, transcriptIdOf, type WorkingSessionCard } from "./workingSessions";
+import { plainTitle, seatTranscriptIdOf, type WorkingSessionCard } from "./workingSessions";
 
 /** The title the supervisor's seat carries wherever it is drawn. */
 const SUPERVISOR_TITLE = "Supervisor";
@@ -58,7 +60,7 @@ export function liveSessionTitleOf({
     return { card, kind: "card" };
   }
   for (const seat of seats) {
-    if (transcriptIdOf({ host: seat.host, sessionId: seat.sessionId }) !== transcriptId) {
+    if (seatTranscriptIdOf({ seat }) !== transcriptId) {
       continue;
     }
     const title = seatTitleOf({ seat });

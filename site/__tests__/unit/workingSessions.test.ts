@@ -15,6 +15,7 @@ import {
   livenessOf,
   phaseWords,
   plainTitle,
+  seatTranscriptIdOf,
   sessionPropertiesOf,
   transcriptIdOf,
   type WorkingSessionCard,
@@ -378,6 +379,37 @@ describe("transcriptIdOf", () => {
       transcriptIdOf({ host: "claude", sessionId: "codex-thread-1" }),
       transcriptIdOf({ host: "claude", sessionId: undefined }),
     ]).toEqual([UUID, UUID, undefined, undefined, undefined, undefined, undefined]);
+  });
+});
+
+describe("seatTranscriptIdOf", () => {
+  const UUID = "07f92f28-f7e7-4bbc-9845-c9b4ef51d520";
+  const app = { ref: "app:a1", sessionId: undefined, signal: "working" };
+
+  it("opens a Claude app seat by the transcript it bound, never a Codex or malformed one, and an unbound app seat by nothing", () => {
+    expect([
+      seatTranscriptIdOf({ seat: seat({ ...app, host: "claude", transcriptId: UUID }) }),
+      seatTranscriptIdOf({ seat: seat({ ...app, host: "codex", transcriptId: UUID }) }),
+      seatTranscriptIdOf({ seat: seat({ ...app, host: "claude", transcriptId: `claude-${UUID}` }) }),
+      seatTranscriptIdOf({ seat: seat({ ...app, host: "claude" }) }),
+    ]).toEqual([UUID, undefined, undefined, undefined]);
+  });
+
+  it("reads a cmux seat off its session id exactly as transcriptIdOf does", () => {
+    expect(
+      seatTranscriptIdOf({
+        seat: seat({ host: "claude", ref: "workspace:1", sessionId: `claude-${UUID}`, signal: "working" }),
+      }),
+    ).toBe(UUID);
+  });
+
+  it("hands a working app seat's card its bound transcript, so its panel opens", () => {
+    const bound = workingSessionsOf({
+      boardRows: undefined,
+      reconcileReading: undefined,
+      seatReading: seats({ rows: [seat({ ...app, host: "claude", transcriptId: UUID })] }),
+    });
+    expect(bound.cards.map((card) => card.transcriptId)).toEqual([UUID]);
   });
 });
 

@@ -222,7 +222,8 @@ export async function readAppLifecycle({
 /**
  * Every session the app hosts, read now off its own read-only `list`, every state included. `session watch` joins
  * these to the session ledger's open app rows (`src/sessions/appWatchRows.ts`); the vendor's transcript id is not in
- * them, by the wire's design. `cmux spawn`'s reseat reads the raw states {@link readAppLifecycle} folds away
+ * them, by the wire's design — a seat writes its own, app-confirmed, to its ledger row at `handover start`
+ * (`src/cli/commands/handover/appTranscriptBinding.ts`). `cmux spawn`'s reseat reads the raw states {@link readAppLifecycle} folds away
  * (`./appContinuation.ts`'s `appReseatDisposition`).
  *
  * @param transport the request channel to the app

@@ -13,7 +13,9 @@
  * flight, the last call's instant, the call count — and an idle seat with a call in flight or within the idle window
  * reads `working` (`./appSeatActivity.ts`). The app's id for a session is not its vendor transcript id (the two are
  * minted apart, `desktop/src/sessionLaunch.ts`), and the app's wire never carries the latter, so an app row names no
- * `sessionId` and no `sessionTitle`; its title is the one the app holds.
+ * `sessionId`; its title is the one the app holds. What it can carry is `transcriptId`, DISPLAY-ONLY: the vendor
+ * transcript its seat bound to the ledger row at `handover start`, app-confirmed (`./session.ts`'s
+ * `AppTranscriptBinding`), which the title read and the Fleet page open it by and nothing decides on.
  *
  * ## What the join cannot establish is said, never drawn
  *
@@ -227,6 +229,7 @@ function joinedRow({
       title: snapshot.title,
       toolCalls: 0,
       toolCallsMeasured: false,
+      ...(ledgerRow.transcriptId === undefined ? {} : { transcriptId: ledgerRow.transcriptId }),
       workspaceId: handle,
       workspaceRef: handle,
     },

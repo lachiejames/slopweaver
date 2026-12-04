@@ -76,4 +76,25 @@ describe("liveSessionTitleOf", () => {
       liveSessionTitleOf({ cards: [], seats: [seat({ title: "acme-fix" })], transcriptId: TRANSCRIPT }),
     ]).toEqual([{ kind: "not-read" }, { kind: "not-read" }]);
   });
+
+  it("titles a desktop-app seat's process by the transcript it bound, and an unbound or Codex one stays not read", () => {
+    const app = { sessionId: undefined, workspaceId: "app:a1", workspaceRef: "app:a1" };
+    expect([
+      liveSessionTitleOf({
+        cards: [],
+        seats: [seat({ ...app, sessionTitle: "Bind the app seat", transcriptId: TRANSCRIPT })],
+        transcriptId: TRANSCRIPT,
+      }),
+      liveSessionTitleOf({
+        cards: [],
+        seats: [seat({ ...app, sessionTitle: "Bind the app seat" })],
+        transcriptId: TRANSCRIPT,
+      }),
+      liveSessionTitleOf({
+        cards: [],
+        seats: [seat({ ...app, host: "codex", sessionTitle: "Bind the app seat", transcriptId: TRANSCRIPT })],
+        transcriptId: TRANSCRIPT,
+      }),
+    ]).toEqual([{ kind: "seat", title: "Bind the app seat" }, { kind: "not-read" }, { kind: "not-read" }]);
+  });
 });
