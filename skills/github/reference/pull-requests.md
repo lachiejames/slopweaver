@@ -157,9 +157,9 @@ endings read as LF since GitHub's web editor saves CRLF (`src/prformat/prBodyGat
    label after the base checks, then **Not checked, and why**.
 5. **Re-run**, the one fold: only what re-runs it (commands, test lists, short notes).
 
-The headings are `##` (layout 2). A body published before the description ruling reads back in its own layout 1
-(`###` headings, checks as paragraphs) and is never judged by the content rules ([composing a
-body](composing-a-body.md)); editing one re-renders it in layout 2, so its words meet those rules first.
+The headings are `##` (layout 3: layout 2 with [one claim per hover sentence](pr-badges.md)). A layout-1 body (`###`
+headings, checks as paragraphs) is never judged by the content rules ([composing a body](composing-a-body.md)); each
+older layout reads back as itself, and editing one re-renders it in layout 3, so its words meet those rules first.
 
 - **No grade, gold anchor, origin, reviewer table or Codex leftover is published**; each is refused by name.
 - **Media is evidence, so it is never folded**: a screenshot or video is an `image` run, at an optional `width` of

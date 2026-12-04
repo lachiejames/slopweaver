@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   isSentenceLedgerId,
   parseSentenceLine,
+  SENTENCE_GRAMMAR,
   sentenceAgreementProblems,
 } from "../../../codex/reviewEvidenceSentenceLine.js";
 
@@ -60,6 +61,33 @@ describe("parseSentenceLine", () => {
       `ledger line 4 counts 2 fact(s) but marks one-fact ok; one-fact is broken exactly when a sentence states more than one fact: ${JSON.stringify(counted)}`,
       `ledger line 5 marks a ruling broken but gives no " -- <why>": ${JSON.stringify(unexplained)}`,
       `ledger line 6 marks every ruling ok but gives a reason: ${JSON.stringify(`${CLEAN} -- fine`)}`,
+    ]);
+  });
+
+  it("reads a zero-fact fragment as an all-ok line and keeps the zero as written", () => {
+    const zero = "body:31#1 facts:0 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok";
+    expect(parseSentenceLine({ line: zero, number: 1 })).toStrictEqual({
+      facts: 0,
+      kind: "sentence",
+      parentId: "body:31",
+      rulings: { arithmetic: "ok", "mechanism-last": "ok", "one-fact": "ok", taxonomy: "ok" },
+      unitId: "body:31#1",
+      why: null,
+    });
+  });
+
+  it("refuses zero beside a broken one-fact, and a padded or negative zero", () => {
+    const zeroBroken = "body:31#1 facts:0 one-fact:broken mechanism-last:ok taxonomy:ok arithmetic:ok -- no facts";
+    const padded = "body:31#1 facts:00 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok";
+    const negative = "body:31#1 facts:-1 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok";
+    expect([
+      parseSentenceLine({ line: zeroBroken, number: 7 }),
+      parseSentenceLine({ line: padded, number: 8 }),
+      parseSentenceLine({ line: negative, number: 9 }),
+    ]).toStrictEqual([
+      `ledger line 7 counts 0 fact(s) but marks one-fact broken; one-fact is broken exactly when a sentence states more than one fact: ${JSON.stringify(zeroBroken)}`,
+      `ledger line 8 is not ${SENTENCE_GRAMMAR}: ${JSON.stringify(padded)}`,
+      `ledger line 9 is not ${SENTENCE_GRAMMAR}: ${JSON.stringify(negative)}`,
     ]);
   });
 

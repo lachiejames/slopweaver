@@ -302,7 +302,7 @@ function seenDayIssues({ body, today }: { body: PrBody; today: IsoDay | undefine
  * Every rule a C3 body breaks, beyond its shape. Empty means it conforms.
  *
  * A body is judged by the rules of the layout it is in: a layout-1 body, published before the content rules, is held
- * to the rules of its own time, and every write is layout 2 and meets them all (`./descriptionWords.ts`).
+ * to the rules of its own time, and every write is layout 3 and meets them all (`./descriptionWords.ts`).
  *
  * @param today the day of the write when there is one; a problem seen after it is refused. Undefined where no clock
  *   is read (the CI gate judges a body already written)
@@ -322,7 +322,7 @@ export function c3FormErrors({
   layout: BodyLayout;
   title: string | undefined;
 }): readonly FormRuleIssue[] {
-  const words = layout === 2 ? descriptionWordIssues({ body, title }) : [];
+  const words = layout !== 1 ? descriptionWordIssues({ body, title }) : [];
   return withholdingCredentialMessages({
     issues: [
       ...adjacentRunIssues({ body }),

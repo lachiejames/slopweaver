@@ -53,7 +53,7 @@ last, if at all, because a mechanism is what a reader has to translate into a re
 > People exporting widgets lost the last entry when a sheet ended on a blank line, so **1 report in 40** came out
 > short. This keeps that entry and refuses a sheet it cannot read.
 
-Five of the owner's calls on the explainer and title are refused at the door and in CI, in a layout-2 body:
+Five of the owner's calls on the explainer and title are refused at the door and in CI, in a layout-2 or layout-3 body:
 Slopweaver's own words (seat, handoff, chain, seed, register, door, lap, row, relay, projection) outside a code run
 (`TEAMMATE_WORDS`; a table "row" is refused too, a false positive the owner accepted); an opening on "Anyone",
 "Any install" or "Everyone" rather than on the role it hits (`AUDIENCE_UNNAMED`); bold that is not a figure of at most

@@ -34,8 +34,13 @@ answers the four per-sentence rulings:
 <unit id> 1:ok 2:ok 3:ok 4:ok 5:ok 6:ok
 <unit id> 1:ok 2:ok 3:ok 4:ok 5:broken 6:ok -- <why>
 <unit id>#<n> facts:1 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok
+<unit id>#<n> facts:0 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok
 <unit id>#<n> facts:2 one-fact:broken mechanism-last:ok taxonomy:ok arithmetic:ok -- <why>
 ```
+
+`facts:0` is the count for a fragment the split lists but which claims nothing, such as a fold label. It is kept as
+written, so a sentence miscounted as zero stays visible in the ledger. The grammar checks only that the count agrees
+with `one-fact`; whether the count is right stays the reviewer's judgement.
 
 `one-fact` is broken exactly when `facts` is above 1. A broken `one-fact` must break its unit's check 5. A broken
 `mechanism-last`, `taxonomy` or `arithmetic` must break its unit's check 6. The packet's `README.md` quotes each

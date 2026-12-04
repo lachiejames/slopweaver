@@ -229,6 +229,49 @@ describe("parseReviewEvidenceLedger, sentence audit", () => {
     ]);
   });
 
+  it("reads a CLEAN ledger whose listed fragment counts zero facts as complete, the zero kept", () => {
+    const evidence = clean.replace(
+      COMMENT_SENTENCE,
+      "comment:1#1 facts:0 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok",
+    );
+    const ledger = unwrap(
+      parseReviewEvidenceLedger({ evidence, lineShape: V4, units: SENTENCE_UNITS, verdict: "CLEAN" }),
+    );
+    expect([ledger.brokenCount, ledger.lines.length, ledger.lines[3]]).toStrictEqual([
+      0,
+      4,
+      {
+        facts: 0,
+        kind: "sentence",
+        parentId: "comment:1",
+        rulings: { arithmetic: "ok", "mechanism-last": "ok", "one-fact": "ok", taxonomy: "ok" },
+        unitId: "comment:1#1",
+        why: null,
+      },
+    ]);
+  });
+
+  // Verbatim from a recorded description pass that ended NO VERDICT, `incomplete-evidence-ledger`:
+  // its reviewer counted both fragments at zero, and a grammar beginning at one read each line as missing.
+  it("reads the two zero-fact lines a recorded pass answered as a complete ledger", () => {
+    const recorded = [
+      "body:23 1:ok 2:ok 3:ok 4:ok 5:ok 6:ok",
+      "body:23#1 facts:0 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok",
+      "body:23#2 facts:1 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok",
+      "body:26 1:ok 2:ok 3:ok 4:ok 5:ok 6:ok",
+      "body:26#1 facts:0 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok",
+      "body:26#2 facts:1 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok",
+    ];
+    const units = recorded.map((line) => ({ id: line.split(" ")[0]! }));
+    const ledger = unwrap(
+      parseReviewEvidenceLedger({ evidence: recorded.join("\n"), lineShape: V4, units, verdict: "CLEAN" }),
+    );
+    expect([ledger.brokenCount, ledger.lines.map((line) => line.unitId)]).toStrictEqual([
+      0,
+      ["body:23", "body:23#1", "body:23#2", "body:26", "body:26#1", "body:26#2"],
+    ]);
+  });
+
   it("reads a two-fact sentence breaking one-fact, carried by its unit's check 5, counting the unit once", () => {
     const evidence = clean
       .replace(COMMENT, "comment:1 1:ok 2:ok 3:ok 4:ok 5:broken 6:ok -- packs two facts")

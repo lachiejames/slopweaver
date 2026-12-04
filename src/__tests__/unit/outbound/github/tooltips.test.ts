@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 
+import { readProofActors, readsNothingOnScreen } from "../../../../outbound/github/proofHoverRead.js";
 import {
   HOVER_MAX,
   problemHover,
   proofHover,
   readNotSeenHover,
-  readProofActors,
   readRiskHover,
   readSeenHover,
-  readsNothingOnScreen,
   riskHover,
 } from "../../../../outbound/github/tooltips.js";
 import type { RiskItem } from "../../../../outbound/github/types.js";

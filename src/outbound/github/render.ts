@@ -16,7 +16,8 @@
  * headings, no `: not shown`, and each check its own paragraph under the solution. It stays renderable here so
  * `./parse.ts` can prove a read of an older body byte for byte, line endings read as LF, which keeps every open pull
  * request's description readable and its CI check green without rewriting it. Layout 1 has no check groups and no
- * quotes, so a body carrying either is refused there rather than rendered without them.
+ * quotes, so a body carrying either is refused there rather than rendered without them. Layout 3 is layout 2 with
+ * one claim per sentence in a proof hover that names a shown side (`./tooltips.ts`).
  *
  * Nothing here depends on the day of the write, a reviewer, a grade or an anchor: the bytes are a function of the
  * form and the layout alone, which is what lets `./parse.ts` invert them exactly. The one input beside the form is the
@@ -33,7 +34,7 @@ import type { BodyLayout, CheckGroup, PrBody, PrForm, ProofSlot, RerunItem, Unch
 export { renderContent } from "./htmlText.js";
 
 /** The layout every write renders. */
-export const CURRENT_LAYOUT: BodyLayout = 2;
+export const CURRENT_LAYOUT: BodyLayout = 3;
 
 /**
  * A heading's own anchor, written at its start: a pull-request heading gets no id from GitHub.
@@ -107,7 +108,7 @@ export const ALL_LAYOUT_HEADINGS: readonly string[] = [
  * @returns the heading line
  */
 function proofHeadingOf({ heading, slot, layout }: { heading: string; slot: ProofSlot; layout: BodyLayout }): string {
-  return layout === 2 && slot.kind === "reason" ? `${heading}${NOT_SHOWN}` : heading;
+  return layout !== 1 && slot.kind === "reason" ? `${heading}${NOT_SHOWN}` : heading;
 }
 
 /** What opens a quote's source line, read back verbatim by `./parse.ts`. */

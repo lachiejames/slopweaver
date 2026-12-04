@@ -16,15 +16,13 @@ never authored (`src/outbound/github/derive.ts`, `tooltips.ts`); each carries a 
   still `seen` on the day it was observed. A day after the write is refused (`SEEN_DAY`).
 - **`proof`** is computed from the two proof slots, never picked and never red: `problem and solution` and
   `solution only` green, `problem only` and `not run yet` amber, `tests only` grey (nothing on screen changes,
-  `visualProof: nothing-on-screen`). The hover names who ran each screenshot, or quotes the slot's reason; a
-  `tests only` hover is `No screenshots. <reason>`, claiming nothing about the screen the reason does not say.
-  A slot whose `runBy` is `unrecorded` says so instead of naming anyone: one shown side reads `A screenshot of the
-solution from a real run. Who ran it isn't recorded.`, and two shown sides with either unrecorded are labelled
-  per side, `Problem proof: a screenshot from a real run; who ran it isn't recorded. Solution proof: …; an agent
-ran it.`. An owner-or-agent hover keeps the words it was published with.
-  A quote counts as shown, like a screenshot: its hover says `Quoted output of …` for that side, and adds the
-  sentence `Nothing on screen changes.` when `visualProof` is `nothing-on-screen` and neither side is a
-  screenshot, which is how that claim reads back.
+  `visualProof: nothing-on-screen`). The hover gives each shown side two sentences, one claim each: `The <side>
+proof is <a screenshot | quoted output> from a real run.`, then `An agent ran it.`, `The owner ran it.` or, for
+  `runBy: unrecorded`, `Who ran it isn't recorded.`. Two shown sides take four sentences, problem first; one shown
+  side ends on the missing side's reason. A quote adds `Nothing on screen changes.` when `visualProof` is
+  `nothing-on-screen`, which is how that claim reads back. A `tests only` hover is `No screenshots. <reason>`,
+  claiming nothing about the screen the reason does not say. Every combination stays under `HOVER_MAX` before the
+  reason. A body published in layout 2 keeps the hover words it was published with, and reads back as layout 2.
 
 ## What each derived phrase claims
 

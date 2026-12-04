@@ -3,12 +3,19 @@
  * lists under a unit, `<unit id>#<n>`, giving the sentence's fact count and then the four per-sentence rulings by name.
  *
  *     <unit id>#<n> facts:1 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok
+ *     <unit id>#<n> facts:0 one-fact:ok mechanism-last:ok taxonomy:ok arithmetic:ok
  *     <unit id>#<n> facts:2 one-fact:broken mechanism-last:ok taxonomy:ok arithmetic:ok -- <why>
  *
  * A line must agree with itself and with its unit. `one-fact` is broken exactly when `facts` is above one. A broken
  * `one-fact` breaks its unit's check 5, and a broken `mechanism-last`, `taxonomy` or `arithmetic` breaks its unit's
  * check 6. A fact count of two written beside `one-fact:ok` is refused rather than believed. Nothing here can prove a
  * count is right. Pure.
+ *
+ * A count of zero is the honest answer for a fragment the packet's split lists but which claims nothing, such as a fold
+ * label (`Re-run`) or a Not-checked item's subject. Three passes over one description answered such fragments
+ * `facts:0`, and a grammar that began at one read each of those lines as missing, so a pass the reviewer answered
+ * CLEAN recorded no verdict. A zero is kept as written, never read as one, so a sentence miscounted as zero stays
+ * visible in the ledger rather than passing silently.
  */
 
 /** One check's or ruling's status. */
@@ -42,7 +49,7 @@ const SENTENCE_ID = /^(\S+)#[1-9][0-9]*$/u;
 
 /** One sentence line: the id, a fact count, the four rulings in order, then optionally ` -- ` and a reason. */
 const SENTENCE_LINE =
-  /^(\S+#[1-9][0-9]*) facts:([1-9][0-9]*) one-fact:(ok|broken) mechanism-last:(ok|broken) taxonomy:(ok|broken) arithmetic:(ok|broken)(?: -- (\S.*))?$/u;
+  /^(\S+#[1-9][0-9]*) facts:(0|[1-9][0-9]*) one-fact:(ok|broken) mechanism-last:(ok|broken) taxonomy:(ok|broken) arithmetic:(ok|broken)(?: -- (\S.*))?$/u;
 
 /** How a refusal spells the sentence line's grammar. */
 export const SENTENCE_GRAMMAR =
@@ -55,7 +62,7 @@ export interface SentenceLedgerLine {
   readonly unitId: string;
   /** The unit the sentence sits in. */
   readonly parentId: string;
-  /** How many facts the reviewer counted in the sentence, at least one. */
+  /** How many facts the reviewer counted in the sentence: zero for a fragment that claims nothing. */
   readonly facts: number;
   /** Each per-sentence ruling's status, by key. */
   readonly rulings: Readonly<Record<SentenceRulingKey, CheckStatus>>;

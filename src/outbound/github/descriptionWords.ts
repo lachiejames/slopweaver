@@ -1,5 +1,5 @@
 /**
- * The content rules a layout-2 C3 description is held to: what its WORDS may say, where `./formRules.ts` holds what
+ * The content rules a layout-2 or layout-3 C3 description is held to: what its WORDS may say, where `./formRules.ts` holds what
  * its shape may be. Pure, and read by both the write schema and the CI gate through `c3FormErrors`, so a form the
  * door accepts renders a body CI accepts. A body in layout 1 was published before these rules and is never judged by
  * them (`./types.ts`'s `BodyLayout`).
@@ -421,7 +421,7 @@ export function withholdingCredentialWriter({
 }
 
 /**
- * Every content rule a layout-2 body breaks. Empty means its words conform.
+ * Every content rule a layout-2 or layout-3 body breaks. Empty means its words conform.
  *
  * A rule that quotes the author's text keeps its code and path but prints {@link WITHHELD_MESSAGE} when the body or
  * title carries a credential shape. The private denylist is not read here: a denylisted literal a quoting rule

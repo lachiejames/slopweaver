@@ -1,15 +1,18 @@
 /**
  * The badge hovers of a C3 description, and the exact inverse of every one that carries a fact no section shows.
  *
- * Three hovers, each one or two plain sentences:
+ * Three hovers, each in plain sentences:
  *
  * - **risk**: `Worst case <worst>. <check>.` from the TOP risk item, or `… Not checked: <why>.` when nobody checked
  *   it — a risk with no check behind it says so rather than reading low.
  * - **problem**: `Seen <day>: <what>. <who ran it>.`, or the one-line reason it was not seen yet.
- * - **proof**: what kind of proof there is and who ran it, built from the two slots, never a grade.
+ * - **proof**: what kind of proof there is and who ran it, built from the two slots, never a grade. From layout 3 each
+ *   shown side takes two sentences, `The <side> proof is <medium> from a real run. <who ran it>.`, so a description
+ *   review counting one fact per sentence finds one in each.
  *
- * Template and inverse sit side by side so they cannot drift apart; `./parse.ts` still re-renders and compares bytes,
- * so an inverse that read something the template never wrote is caught there.
+ * The risk and problem templates sit beside their inverses so they cannot drift apart; the proof hover's inverse is
+ * `./proofHoverRead.ts`, built from the words exported here. `./parse.ts` still re-renders and compares bytes, so an
+ * inverse that read something the template never wrote is caught there.
  *
  * ## Why a hover is capped, and where the number comes from
  *
@@ -66,7 +69,7 @@ export function readRiskHover({ text }: { text: string }): Pick<RiskItem, "worst
 }
 
 /** The sentence a seen problem's hover ends on, saying who ran it — or that nothing records who did. */
-const SEEN_BY: Readonly<Record<ProofActor | "unrecorded", string>> = {
+export const SEEN_BY: Readonly<Record<ProofActor | "unrecorded", string>> = {
   agent: "An agent ran it.",
   owner: "The owner ran it.",
   unrecorded: "Who ran it isn't recorded.",
@@ -135,13 +138,13 @@ export function readNotSeenHover({ text }: { text: string }): ProblemSeen | unde
 }
 
 /** How a hover names an actor. */
-const ACTOR_WORDS: Readonly<Record<ProofActor, string>> = { agent: "an agent", owner: "the owner" };
+export const ACTOR_WORDS: Readonly<Record<ProofActor, string>> = { agent: "an agent", owner: "the owner" };
 
 /**
  * How a side-labelled hover says who ran one side. A hover naming an unrecorded side is labelled per side, so a
  * recorded actor beside it is said this way too, and every published owner-or-agent hover keeps its old words.
  */
-const ACTOR_CLAUSE: Readonly<Record<ProofSlotActor, string>> = {
+export const ACTOR_CLAUSE: Readonly<Record<ProofSlotActor, string>> = {
   agent: "an agent ran it",
   owner: "the owner ran it",
   unrecorded: "who ran it isn't recorded",
@@ -189,7 +192,7 @@ export type ProofHoverInput =
   | { readonly kind: "tests-only"; readonly solutionReason: string }
   | { readonly kind: "not-run"; readonly solutionReason: string };
 
-/** The sentence a quote's hover adds for `nothing-on-screen`, read back by {@link readsNothingOnScreen}. */
+/** The sentence a quote's hover adds for `nothing-on-screen`, read back by `./proofHoverRead.ts`. */
 const NOTHING_ON_SCREEN = " Nothing on screen changes.";
 
 /** How a hover names one shown side's medium, capitalised when it opens the hover. */
@@ -260,18 +263,45 @@ function bothHover({ input }: { input: Extract<ProofHoverInput, { kind: "both" }
   );
 }
 
+/** Layout 3's two sentences for one shown side: what its proof is, then who ran it. */
+function sideSentences({
+  side,
+  quoted,
+  by,
+}: {
+  side: "problem" | "solution";
+  quoted: boolean;
+  by: ProofSlotActor;
+}): string {
+  return `The ${side} proof is ${mediumWords({ opening: false, quoted })} from a real run. ${SEEN_BY[by]}`;
+}
+
+/** Layout 3's hover of two shown sides: each side's two sentences, then the marker sentence of a quote. */
+function sentencedBothHover({ input }: { input: Extract<ProofHoverInput, { kind: "both" }> }): string {
+  const { problemBy, solutionBy, quoted } = input;
+  const problem = sideSentences({ by: problemBy, quoted: quoted?.problem === true, side: "problem" });
+  const solution = sideSentences({ by: solutionBy, quoted: quoted?.solution === true, side: "solution" });
+  const marker = quoted === undefined ? "" : nothingOnScreenOf(quoted);
+  return `${problem} ${solution}${marker}`;
+}
+
 /** The hover of one shown side, ending on the sentence that says why the other side is missing. */
 function oneSideHover({
   side,
   by,
   quoted,
   missing,
+  layout,
 }: {
   side: "problem" | "solution";
   by: ProofSlotActor;
   quoted: QuotedSideHover | undefined;
   missing: string;
+  layout: BodyLayout;
 }): string {
+  if (layout === 3) {
+    return `${sideSentences({ by, quoted: quoted !== undefined, side })}${sideMarkerOf({ quoted })} ${missing}`;
+  }
   const opening = `${mediumWords({ opening: true, quoted: quoted !== undefined })} of the ${side} from a real run`;
   if (by === "unrecorded") {
     return `${opening}.${UNRECORDED_SENTENCE}${sideMarkerOf({ quoted })} ${missing}`;
@@ -280,10 +310,10 @@ function oneSideHover({
 }
 
 /** The fixed opening the solution-only hover writes before the problem slot's authored reason. */
-const PROBLEM_NOT_CAPTURED_PREFIX = "The problem wasn't captured: ";
+export const PROBLEM_NOT_CAPTURED_PREFIX = "The problem wasn't captured: ";
 
 /** The fixed opening the problem-only hover writes before the solution slot's authored reason. */
-const SOLUTION_NOT_SHOWN_PREFIX = "The solution isn't shown yet: ";
+export const SOLUTION_NOT_SHOWN_PREFIX = "The solution isn't shown yet: ";
 
 /** The fixed opening the not-run hover writes before the solution slot's authored reason. */
 const NOT_RUN_PREFIX = "Not run for real yet: ";
@@ -309,10 +339,11 @@ export const REASON_HOVER_PREFIXES = [PROBLEM_NOT_CAPTURED_PREFIX, SOLUTION_NOT_
 export function proofHover({ input, layout }: { input: ProofHoverInput; layout: BodyLayout }): string {
   switch (input.kind) {
     case "both":
-      return bothHover({ input });
+      return layout === 3 ? sentencedBothHover({ input }) : bothHover({ input });
     case "solution-only":
       return oneSideHover({
         by: input.solutionBy,
+        layout,
         missing: `${PROBLEM_NOT_CAPTURED_PREFIX}${reasonSentence({ text: input.problemReason })}`,
         quoted: input.quoted,
         side: "solution",
@@ -320,6 +351,7 @@ export function proofHover({ input, layout }: { input: ProofHoverInput; layout: 
     case "problem-only":
       return oneSideHover({
         by: input.problemBy,
+        layout,
         missing: `${SOLUTION_NOT_SHOWN_PREFIX}${reasonSentence({ text: input.solutionReason })}`,
         quoted: input.quoted,
         side: "problem",
@@ -332,145 +364,4 @@ export function proofHover({ input, layout }: { input: ProofHoverInput; layout: 
     case "not-run":
       return `${NOT_RUN_PREFIX}${reasonSentence({ text: input.solutionReason })}`;
   }
-}
-
-/** The actor a hover names, read back. */
-const ACTOR = "(the owner|an agent)";
-
-/** The inverses of the three proof hovers that name an actor. */
-const BOTH_SAME = new RegExp(
-  `^Screenshots of the problem before this change and the solution after it, from real runs by ${ACTOR}\\.$`,
-  "u",
-);
-const BOTH_MIXED = new RegExp(
-  `^Screenshots of the problem before this change, run by ${ACTOR}, and the solution after it, run by ${ACTOR}\\.$`,
-  "u",
-);
-const SOLUTION_ONLY = new RegExp(`^A screenshot of the solution from a real run by ${ACTOR}\\. `, "u");
-const PROBLEM_ONLY = new RegExp(`^A screenshot of the problem from a real run by ${ACTOR}\\. `, "u");
-
-/** The marker, as a pattern. */
-const MARKER = "( Nothing on screen changes\\.)?";
-
-/** The inverses of the three hovers a quote takes, each capturing the marker sentence last. */
-const BOTH_QUOTED = new RegExp(
-  `^(?:A screenshot|Quoted output) of the problem before this change, run by ${ACTOR}, and ` +
-    `(?:a screenshot|quoted output) of the solution after it, run by ${ACTOR}\\.${MARKER}$`,
-  "u",
-);
-const SOLUTION_QUOTED = new RegExp(
-  `^Quoted output of the solution from a real run by ${ACTOR}\\.${MARKER} ${PROBLEM_NOT_CAPTURED_PREFIX}`,
-  "u",
-);
-const PROBLEM_QUOTED = new RegExp(
-  `^Quoted output of the problem from a real run by ${ACTOR}\\.${MARKER} ${SOLUTION_NOT_SHOWN_PREFIX}`,
-  "u",
-);
-
-/** One side's clause in the side-labelled hover, read back. */
-const CLAUSE = "(the owner ran it|an agent ran it|who ran it isn't recorded)";
-
-/** A shown side's medium, uncapitalised, read back. */
-const MEDIUM = "(?:a screenshot|quoted output)";
-
-/** The inverse of the side-labelled hover, capturing each side's clause and then the marker sentence. */
-const BOTH_LABELLED = new RegExp(
-  `^Problem proof: ${MEDIUM} from a real run; ${CLAUSE}\\. Solution proof: ${MEDIUM} from a real run; ` +
-    `${CLAUSE}\\.${MARKER}$`,
-  "u",
-);
-
-/** The inverses of the two one-side hovers whose runner is unrecorded, each capturing the marker sentence. */
-const SOLUTION_UNRECORDED = new RegExp(
-  `^(?:A screenshot|Quoted output) of the solution from a real run\\. Who ran it isn't recorded\\.${MARKER} ` +
-    PROBLEM_NOT_CAPTURED_PREFIX,
-  "u",
-);
-const PROBLEM_UNRECORDED = new RegExp(
-  `^(?:A screenshot|Quoted output) of the problem from a real run\\. Who ran it isn't recorded\\.${MARKER} ` +
-    SOLUTION_NOT_SHOWN_PREFIX,
-  "u",
-);
-
-/** The first of `patterns`, in order, that matches `text`: a hover is read by whichever template wrote it. */
-function firstMatch({ patterns, text }: { patterns: readonly RegExp[]; text: string }): RegExpExecArray | null {
-  for (const pattern of patterns) {
-    const match = pattern.exec(text);
-    if (match !== null) {
-      return match;
-    }
-  }
-  return null;
-}
-
-/**
- * Whether a proof hover says nothing on screen changes: a quote's hover carrying the marker sentence, which is how
- * `visualProof: nothing-on-screen` survives a read once a side is shown and the badge no longer says `tests only`.
- *
- * @param text the decoded hover
- * @returns true only for a quote's hover carrying the marker
- */
-export function readsNothingOnScreen({ text }: { text: string }): boolean {
-  const labelled = BOTH_LABELLED.exec(text);
-  if (labelled !== null) {
-    return labelled[3] !== undefined;
-  }
-  const unrecorded = firstMatch({ patterns: [SOLUTION_UNRECORDED, PROBLEM_UNRECORDED], text });
-  if (unrecorded !== null) {
-    return unrecorded[1] !== undefined;
-  }
-  const both = BOTH_QUOTED.exec(text);
-  if (both !== null) {
-    return both[3] !== undefined;
-  }
-  const side = firstMatch({ patterns: [SOLUTION_QUOTED, PROBLEM_QUOTED], text });
-  return side?.[2] !== undefined;
-}
-
-/** A side-labelled hover's clause, read back to the actor it names. */
-function actorOfClause({ words }: { words: string | undefined }): ProofSlotActor | undefined {
-  return (["agent", "owner", "unrecorded"] as const).find((actor) => ACTOR_CLAUSE[actor] === words);
-}
-
-/** An actor's words, read back. */
-function actorOf({ words }: { words: string | undefined }): ProofActor | undefined {
-  return (["agent", "owner"] as const).find((actor) => ACTOR_WORDS[actor] === words);
-}
-
-/**
- * Recover who ran each screenshot or quote from a proof hover. Only the actors are read: the rest is derived from the
- * slots, and the parse's byte comparison checks it.
- *
- * @param text the decoded hover
- * @returns who ran the problem's and the solution's shown proof, each absent when the hover names none for it
- */
-export function readProofActors({ text }: { text: string }): {
-  problemBy: ProofSlotActor | undefined;
-  solutionBy: ProofSlotActor | undefined;
-} {
-  const labelled = BOTH_LABELLED.exec(text);
-  if (labelled !== null) {
-    return { problemBy: actorOfClause({ words: labelled[1] }), solutionBy: actorOfClause({ words: labelled[2] }) };
-  }
-  if (SOLUTION_UNRECORDED.test(text)) {
-    return { problemBy: undefined, solutionBy: "unrecorded" };
-  }
-  if (PROBLEM_UNRECORDED.test(text)) {
-    return { problemBy: "unrecorded", solutionBy: undefined };
-  }
-  const same = BOTH_SAME.exec(text);
-  if (same !== null) {
-    const by = actorOf({ words: same[1] });
-    return { problemBy: by, solutionBy: by };
-  }
-  const mixed = firstMatch({ patterns: [BOTH_MIXED, BOTH_QUOTED], text });
-  if (mixed !== null) {
-    return { problemBy: actorOf({ words: mixed[1] }), solutionBy: actorOf({ words: mixed[2] }) };
-  }
-  const solution = firstMatch({ patterns: [SOLUTION_ONLY, SOLUTION_QUOTED], text });
-  if (solution !== null) {
-    return { problemBy: undefined, solutionBy: actorOf({ words: solution[1] }) };
-  }
-  const problem = firstMatch({ patterns: [PROBLEM_ONLY, PROBLEM_QUOTED], text });
-  return { problemBy: actorOf({ words: problem?.[1] }), solutionBy: undefined };
 }

@@ -22,8 +22,8 @@
  * state and who ran each screenshot. The risk items below the top one are not published, so a read-back carries the
  * top item alone, its kind canonicalised to its level.
  *
- * Both layouts read (`./render.ts`): the problem heading says which one a body is in, and the read is proved against
- * that layout's own render, so an older body reads back exactly as it was published.
+ * Every layout reads (`./render.ts`): the problem heading says which family a body is in, and the read is proved
+ * against that layout's own render, so an older body reads back exactly as it was published.
  *
  * A body in a pre-C3 shape is declined as `PRE_C3_SHAPE`, naming the conversion verb, which reads it with the frozen
  * reading-order parser (`./legacy/parse.ts`) and sends nothing.
@@ -136,7 +136,7 @@ function takeProofHeading({
 }): boolean {
   return (
     takeLiteral({ cursor, literal: heading }) ||
-    (layout === 2 && takeLiteral({ cursor, literal: `${heading}${NOT_SHOWN}` }))
+    (layout !== 1 && takeLiteral({ cursor, literal: `${heading}${NOT_SHOWN}` }))
   );
 }
 
@@ -337,15 +337,17 @@ function parseAt({
 }
 
 /**
- * Which layout a body is in, read off its FIRST problem anchor: layout 2 when a blank line and `## ` open it, else
- * layout 1. Only the badge line and the escaped explainer come before that heading, so neither can carry the anchor,
- * while a Re-run command quoting a heading sits after it and is never read.
+ * Which layouts a body may be in, read off its FIRST problem anchor: layout 3 then layout 2 when a blank line and
+ * `## ` open it, else layout 1. Only the badge line and the escaped explainer come before that heading, so neither can
+ * carry the anchor, while a Re-run command quoting a heading sits after it and is never read. Layouts 2 and 3 differ
+ * only in a proof hover naming a shown side, so each is tried against its own render: the newer first, so a refusal
+ * names layout 3's fault, while a body with no shown side, the same bytes in both, reads back as layout 2.
  */
-function layoutOf({ body }: { body: string }): BodyLayout {
+function layoutsOf({ body }: { body: string }): readonly BodyLayout[] {
   const heading = headingsOf({ layout: 2 }).problemHeading;
   const hashes = heading.slice(0, heading.indexOf("<a "));
   const at = body.indexOf(heading.slice(hashes.length));
-  return at >= 0 && body.slice(0, at).endsWith(`\n\n${hashes}`) ? 2 : 1;
+  return at >= 0 && body.slice(0, at).endsWith(`\n\n${hashes}`) ? [3, 2] : [1];
 }
 
 /**
@@ -382,8 +384,13 @@ export function parsePrBody({ body: raw }: { body: string | undefined }): Result
   if (shape === "reading-order" || shape === "retired-table") {
     return err(PrBodyErrors.preC3Shape({ shape }));
   }
-  const layout = layoutOf({ body });
-  const outcomes = splitCandidates({ body }).map((end) => parseAt({ body, end, layout }));
+  const ends = splitCandidates({ body });
+  const outcomes = layoutsOf({ body }).flatMap((layout) => ends.map((end) => parseAt({ body, end, layout })));
+  // Layout 3 is tried first so a refusal names its fault, but a body both layouts reproduce reads as layout 2.
+  const older = outcomes.find((outcome) => outcome.isOk() && outcome.value.layout === 2);
+  if (older !== undefined) {
+    return older;
+  }
   const parsed = outcomes.find((outcome) => outcome.isOk());
   if (parsed !== undefined) {
     return parsed;

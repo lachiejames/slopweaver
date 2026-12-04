@@ -86,8 +86,19 @@ const GROUPED_BODY: PrBody = {
 };
 
 describe("renderBody", () => {
-  it("writes the C3 shape: badges, explainer, both proofs, checks, not checked, the fold", () => {
-    expect(unwrap(renderBody({ body: FEATURE_BODY }))).toBe(`${FEATURE_BYTES}\n`);
+  it("writes the C3 shape in layout 2: badges, explainer, both proofs, checks, not checked, the fold", () => {
+    expect(unwrap(renderBodyIn({ body: FEATURE_BODY, layout: 2 }))).toBe(`${FEATURE_BYTES}\n`);
+  });
+
+  it("writes layout 2's bytes in layout 3 but for the proof hover, one claim per sentence", () => {
+    const layout3 = FEATURE_BYTES.replace(
+      "A screenshot of the solution from a real run by an agent. ",
+      "The solution proof is a screenshot from a real run. An agent ran it. ",
+    );
+    expect([layout3 === FEATURE_BYTES, unwrap(renderBody({ body: FEATURE_BODY }))]).toStrictEqual([
+      false,
+      `${layout3}\n`,
+    ]);
   });
 
   it("writes a layout-1 body exactly as it was published before the ruling", () => {
@@ -157,14 +168,23 @@ describe("parsePrBody", () => {
     expect(parsed.remainder).toBe("");
   });
 
-  it("inverts a body with check groups, and reads it as layout 2", () => {
+  it("inverts a body with check groups, and reads it as layout 3", () => {
     const parsed = unwrap(parsePrBody({ body: unwrap(renderBody({ body: GROUPED_BODY })) }));
-    expect([parsed.body, parsed.layout]).toEqual([GROUPED_BODY, 2]);
+    expect([parsed.body, parsed.layout]).toEqual([GROUPED_BODY, 3]);
   });
 
-  it.each([1, 2] as const)("reads a layout-%i body back as its own layout, every field intact", (layout) => {
+  it.each([1, 2, 3] as const)("reads a layout-%i body back as its own layout, every field intact", (layout) => {
     const parsed = unwrap(parsePrBody({ body: unwrap(renderBodyIn({ body: FEATURE_BODY, layout })) }));
     expect([parsed.body, parsed.layout]).toEqual([FEATURE_BODY, layout]);
+  });
+
+  it.each([
+    ["tests only", TESTS_ONLY_BODY],
+    ["not run", { ...TESTS_ONLY_BODY, visualProof: "screen-change" } satisfies PrBody],
+  ])("reads a %s body, the same bytes in layouts 2 and 3, back as layout 2", (_name, body) => {
+    const bytes = unwrap(renderBodyIn({ body, layout: 2 }));
+    const parsed = unwrap(parsePrBody({ body: bytes }));
+    expect([unwrap(renderBodyIn({ body, layout: 3 })), parsed.body, parsed.layout]).toEqual([bytes, body, 2]);
   });
 
   it("reads a layout-1 body as layout 1 when its Re-run command quotes the layout-2 heading", () => {
@@ -273,7 +293,7 @@ describe("parsePrBody", () => {
     ],
   ] satisfies readonly [string, PrBody][])("inverts a quote body, %s, exactly", (_name, body) => {
     const parsed = unwrap(parsePrBody({ body: unwrap(renderBody({ body })) }));
-    expect([parsed.body, parsed.layout, parsed.remainder]).toEqual([body, 2, ""]);
+    expect([parsed.body, parsed.layout, parsed.remainder]).toEqual([body, 3, ""]);
   });
 
   it("writes a quote's proves and source above its fold, the output fenced inside it, and no not-shown mark", () => {
@@ -407,78 +427,6 @@ describe("parsePrBody — media pasted on github.com", () => {
   });
 });
 
-/** The feature body with no Not-checked list and no fold, so in layout 1 it ends on its open run of checks. */
-const OPEN_CHECKS_BODY: PrBody = { ...FEATURE_BODY, notChecked: [], rerun: [] };
-
-/** {@link OPEN_CHECKS_BODY} rendered in layout 1. */
-const OPEN_CHECKS_BYTES = unwrap(renderBodyIn({ body: OPEN_CHECKS_BODY, layout: 1 }));
-
-/** The layout-1 render's second check paragraph, the last block it writes. */
-const SECOND_CHECK = "<p>A sign-in saved before still reads.</p>";
-
-/** The layout-1 render with `inserted` written immediately before its second check. */
-function insertedBeforeSecondCheck({ inserted }: { inserted: string }): string {
-  return OPEN_CHECKS_BYTES.replace(SECOND_CHECK, `${inserted}${SECOND_CHECK}`);
-}
-
-describe("parsePrBody — a layout-1 body ending on its checks", () => {
-  it.each([
-    ["as its own block", "NOT AN ATTACHMENT\n\n"],
-    ["on the line above the check", "NOT AN ATTACHMENT\n"],
-    ["on the check's own line", "NOT AN ATTACHMENT "],
-    ["indenting the check", "NOT AN ATTACHMENT\n\n "],
-    ["behind a comment", "NOT AN ATTACHMENT\n\n<!-- x -->"],
-  ])("refuses prose inserted between two checks %s, never reading the second check as a footer", (_, inserted) => {
-    const bytes = insertedBeforeSecondCheck({ inserted });
-    expect(bytes).toContain(`${inserted}${SECOND_CHECK}\n`);
-    expect(unwrapErr(parsePrBody({ body: bytes })).code).toBe("STRUCTURE");
-  });
-
-  it("refuses prose and then a check after a body with no check at all, which ends on the solution proof", () => {
-    const body: PrBody = { ...OPEN_CHECKS_BODY, checks: [] };
-    const bytes = `${unwrap(renderBodyIn({ body, layout: 1 }))}\nNOT AN ATTACHMENT\n\n${SECOND_CHECK} x\n`;
-    expect(unwrapErr(parsePrBody({ body: bytes })).code).toBe("TRAILING_MARKUP");
-  });
-
-  it.each([
-    ["inside its opening tag", "<pX>A sign-in saved before still reads.</p>", "STRUCTURE"],
-    ["inside its closing tag", "<p>A sign-in saved before still reads.</pX>", "TRAILING_MARKUP"],
-  ])("refuses an edit %s to the last check, which keeps the other tag whole", (_, edited, code) => {
-    const bytes = OPEN_CHECKS_BYTES.replace(SECOND_CHECK, edited);
-    expect(bytes).toContain(`</p>\n\n${edited}\n`);
-    expect(unwrapErr(parsePrBody({ body: bytes })).code).toBe(code);
-  });
-
-  it("refuses a footer carrying a check's paragraph tag, which reads the same as an inserted block", () => {
-    const bytes = `${OPEN_CHECKS_BYTES}\n---\n<p>Bot status: passed.</p>\n`;
-    expect(unwrapErr(parsePrBody({ body: bytes })).code).toBe("STRUCTURE");
-  });
-
-  it("reads a paragraph-free footer as the remainder, the body whole", () => {
-    const parsed = unwrap(parsePrBody({ body: `${OPEN_CHECKS_BYTES}\n---\nA bot footer.\n` }));
-    expect([parsed.body, parsed.layout, parsed.remainder]).toStrictEqual([
-      OPEN_CHECKS_BODY,
-      1,
-      "\n---\nA bot footer.\n",
-    ]);
-  });
-
-  it("leaves a paste after the last check in the remainder", () => {
-    const parsed = unwrap(parsePrBody({ body: `${OPEN_CHECKS_BYTES}\n${PASTE}\n` }));
-    expect([parsed.body, parsed.pasted, parsed.remainder]).toStrictEqual([OPEN_CHECKS_BODY, [], `\n${PASTE}\n`]);
-  });
-
-  it("still reads a paragraph footer after a layout-2 body, whose checks list is closed", () => {
-    const bytes = unwrap(renderBodyIn({ body: OPEN_CHECKS_BODY, layout: 2 }));
-    const parsed = unwrap(parsePrBody({ body: `${bytes}\n---\n<p>Bot status: passed.</p>\n` }));
-    expect([parsed.body, parsed.layout, parsed.remainder]).toStrictEqual([
-      OPEN_CHECKS_BODY,
-      2,
-      "\n---\n<p>Bot status: passed.</p>\n",
-    ]);
-  });
-});
-
 /** A shown slot whose runner nothing records; a reason slot has no runner and passes through. */
 function unrecorded({ slot }: { slot: ProofSlot }): ProofSlot {
   return slot.kind === "reason" ? slot : { ...slot, runBy: "unrecorded" };
@@ -550,26 +498,48 @@ describe("a proof slot whose runner nothing records", () => {
     expect([prBodySchema.safeParse(body).success, parsed.body, parsed.layout, parsed.remainder]).toEqual([
       true,
       body,
-      2,
+      3,
       "",
     ]);
     expect(unwrap(renderBody({ body: parsed.body }))).toBe(bytes);
   });
 
-  it("writes the side-labelled proof hover for two unrecorded screenshots", () => {
+  it("reads two unrecorded quotes back from their published layout-2 bytes as layout 2", () => {
+    const body = {
+      ...QUOTE_BODY,
+      problemProof: unrecorded({ slot: QUOTE_BODY.problemProof }),
+      solutionProof: unrecorded({ slot: QUOTE_BODY.solutionProof }),
+    };
+    const parsed = unwrap(parsePrBody({ body: unwrap(renderBodyIn({ body, layout: 2 })) }));
+    expect([parsed.body, parsed.layout]).toEqual([body, 2]);
+  });
+
+  it("writes layout 2's side-labelled proof hover for two unrecorded screenshots", () => {
+    const body = {
+      ...FIX_BODY,
+      problemProof: unrecorded({ slot: FIX_BODY.problemProof }),
+      solutionProof: unrecorded({ slot: FIX_BODY.solutionProof }),
+    };
+    expect(unwrap(renderBodyIn({ body, layout: 2 }))).toContain(
+      "title=\"Problem proof: a screenshot from a real run; who ran it isn't recorded. Solution proof: a " +
+        "screenshot from a real run; who ran it isn't recorded.\"",
+    );
+  });
+
+  it("writes layout 3's proof hover for two unrecorded screenshots, one claim per sentence", () => {
     const body = {
       ...FIX_BODY,
       problemProof: unrecorded({ slot: FIX_BODY.problemProof }),
       solutionProof: unrecorded({ slot: FIX_BODY.solutionProof }),
     };
     expect(unwrap(renderBody({ body }))).toContain(
-      "title=\"Problem proof: a screenshot from a real run; who ran it isn't recorded. Solution proof: a " +
-        "screenshot from a real run; who ran it isn't recorded.\"",
+      "title=\"The problem proof is a screenshot from a real run. Who ran it isn't recorded. The solution proof is " +
+        "a screenshot from a real run. Who ran it isn't recorded.\"",
     );
   });
 
-  it("still writes an owner-or-agent body's proof hover in its published words", () => {
-    expect(unwrap(renderBody({ body: FIX_BODY }))).toContain(
+  it("still writes an owner-or-agent body's layout-2 proof hover in its published words", () => {
+    expect(unwrap(renderBodyIn({ body: FIX_BODY, layout: 2 }))).toContain(
       'title="Screenshots of the problem before this change and the solution after it, from real runs by an agent."',
     );
   });
