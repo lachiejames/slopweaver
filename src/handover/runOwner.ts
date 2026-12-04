@@ -41,6 +41,7 @@ import { isRecord } from "#lib/parsers.js";
 import { detectSupervisorSession, type SupervisorHost } from "../supervisor/session.js";
 import { currentCycle, type RunEvent, type RunPhase } from "./ledger.js";
 import { releaseWhyOf } from "./runRelease.js";
+import { appSessionIdOfTarget, bindDispatchedApp, pendingDispatchedApp } from "./runWriterAppBinding.js";
 import { nextWriter } from "./runWriterStep.js";
 
 /**
@@ -64,6 +65,13 @@ export interface RunWriter {
   readonly pid: number | undefined;
   /** When the claim was made, so a reader can judge how old it is. */
   readonly atIso: string;
+  /**
+   * The desktop app's own id for the session a Codex writer was dispatched into: the `app:<id>` target of the
+   * `dispatched` line the writer's own `launched` or `claimed` line answered. Absent for every other writer, and
+   * for a Codex writer no app dispatch preceded. It is what lets `./writerLiveness.ts` ask the app and the session
+   * ledger whether that dispatch is gone, since a Codex thread has no live registry of its own.
+   */
+  readonly appSessionId?: string;
 }
 
 /**
@@ -179,9 +187,17 @@ interface OwnershipFold {
 function foldOwnership({ events }: { events: readonly RunEvent[] }): OwnershipFold {
   let writer: RunWriter | undefined;
   let release: ReleaseRecord | undefined;
-  for (const event of currentCycle({ events })) {
+  const cycle = currentCycle({ events });
+  // A supervisor writes `dispatched` BEFORE the session it opened writes `started`, so the dispatch a cycle's first
+  // launch answers sits in the journal ahead of the cycle: carry the one still pending in.
+  let dispatchedApp = pendingDispatchedApp({ events: events.slice(0, events.length - cycle.length) });
+  for (const event of cycle) {
+    if (event.kind === "dispatched") {
+      dispatchedApp = appSessionIdOfTarget({ target: event.target });
+    }
     if (event.kind === "launched" || event.kind === "resumed" || event.kind === "claimed") {
-      writer = nextWriter({ event, writer });
+      writer = bindDispatchedApp({ dispatchedApp, event, writer: nextWriter({ event, writer }) });
+      dispatchedApp = undefined;
       release = undefined;
       continue;
     }

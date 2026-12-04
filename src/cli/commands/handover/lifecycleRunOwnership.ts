@@ -21,7 +21,7 @@ import {
   type Resolved,
   resolve,
   stringFlag,
-  writerLivenessNow,
+  writerLivenessWitnessed,
 } from "./lifecycleRunCore.js";
 
 /**
@@ -94,8 +94,12 @@ export async function runHandoverClaim(argv: readonly string[]): Promise<number>
     logger.out({ line: `handover claim: ${resolved.context.doc.slug} is already owned by this session` });
     return EXIT_OK;
   }
+  // The app witness is read here, never by the synchronous surfaces: a Codex holder whose dispatched app session the
+  // app no longer hosts, closed in the ledger after it launched, is claimable with no --force (`writerLiveness.ts`).
   const liveness =
-    ownership.kind === "elsewhere" ? writerLivenessNow({ writer: ownership.writer }) : { kind: "dead" as const };
+    ownership.kind === "elsewhere"
+      ? await writerLivenessWitnessed({ home: resolved.home, writer: ownership.writer })
+      : { kind: "dead" as const };
   const forced = resolved.parsed.values["force"] === true;
   const refusal = claimRefusal({ forced, liveness, ownership });
   if (refusal !== undefined) {

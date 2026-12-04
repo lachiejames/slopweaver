@@ -104,7 +104,9 @@ The purpose is to make the path of least resistance one that cannot repeat this 
   organisation (`src/supervisor/chairMetered.ts`, off the telemetry). When cmux does not answer (a timeout or no socket; an error reply still refuses), the
   pinned workspace cannot be walked, so it judges the CALLING session's own transcript instead and passes an
   on-Fable one the supervisor-pin record names, saying the other tabs went unseen; any other caller still refuses
-  (`src/supervisor/chairGate.ts`, which once hung a handoff for four hours).
+  (`src/supervisor/chairGate.ts`, which once hung a handoff for four hours). When the recorded chair is positively
+  GONE (the app answers it hosts no such session, or cmux's strict inventory lacks the workspace), the calling
+  session is judged in its place with no pin binding asked, so a recovering chair can arm its sweep before the pin moves.
 - **The ledger records the pin.** A `spawned` row carries `pinned`/`inherited`; `slopweaver session list`
   prints `model=…`. An `inherited` row means the tier was UNKNOWN; a spawn cannot write one.
 - **The `Agent` leak.** A call from this chat that omits `model` inherits this chat's — Fable. Pin every

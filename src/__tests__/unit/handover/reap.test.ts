@@ -250,7 +250,34 @@ describe("reapCandidateOf", () => {
 
     const judged = reapCandidateOf({ events: [STARTED, codex], slug: "a-row", unreadableLines: [], ...GONE });
 
-    expect(judged!.liveness).toEqual({ kind: "unknown", why: "no Codex process holds this thread" });
+    expect(judged!.liveness).toEqual({
+      kind: "unknown",
+      why: "no Codex process holds this thread; no desktop-app dispatch is bound to this writer, so nothing can witness it gone",
+    });
+    expect(planReap({ candidates: [judged!] }).reapable.length).toBe(0);
+  });
+
+  it("never reaps a Codex writer bound to an app dispatch either: the reaper reads no app witness", () => {
+    const dispatched: RunEvent = {
+      atIso: "2026-12-04T06:12:33.096Z",
+      by: "supervisor",
+      kind: "dispatched",
+      target: "app:00000000-0000-4000-8000-0000000000c1",
+    };
+    const codex: RunEvent = { ...LAUNCHED, host: "codex", sessionId: "a0000065-0000-4000-8000-000000000071" };
+
+    const judged = reapCandidateOf({
+      events: [dispatched, STARTED, codex],
+      slug: "a-row",
+      unreadableLines: [],
+      ...GONE,
+    });
+
+    expect(judged!.writer!.appSessionId).toBe("00000000-0000-4000-8000-0000000000c1");
+    expect(judged!.liveness).toEqual({
+      kind: "unknown",
+      why: "no Codex process holds this thread; the reaper does not read the desktop app's witness of a Codex writer",
+    });
     expect(planReap({ candidates: [judged!] }).reapable.length).toBe(0);
   });
 

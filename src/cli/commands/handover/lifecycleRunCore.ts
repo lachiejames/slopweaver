@@ -28,7 +28,8 @@ import {
 } from "../../../handover/runOwner.js";
 import { ALLOW_STALE_JOURNAL_ENV, staleJournalHatchOpen, staleJournalRefusal } from "../../../handover/staleReader.js";
 import { scanBoard } from "../../../handover/store.js";
-import { classifyWriterLiveness } from "../../../handover/writerLiveness.js";
+import { appWitnessNotRead, type CodexAppWitness, classifyWriterLiveness } from "../../../handover/writerLiveness.js";
+import { readCodexAppWitness } from "../../../handover/writerLivenessRead.js";
 import { logger } from "../../../lib/logger.js";
 import { codexThreadObserver } from "../../../measurement/codexOpenFiles.js";
 import { isAlive } from "../../../measurement/measure.js";
@@ -352,13 +353,16 @@ export function nowIso(): string {
 }
 
 /**
- * The production adapter over the shared classifier: real pid probe, one fresh registry read per call.
+ * The production adapter over the shared classifier: real pid probe, one fresh registry read per call, and the app
+ * witness its caller passes — {@link writerLivenessWitnessed} reads one first.
  *
  * @param writer the recorded writer to classify
+ * @param codexApp the app witness already read, or {@link appWitnessNotRead} from a surface that reads none
  * @returns the writer's liveness verdict
  */
-export function writerLivenessNow({ writer }: { writer: RunWriter }): WriterLiveness {
+function writerLivenessNow({ writer, codexApp }: { writer: RunWriter; codexApp: CodexAppWitness }): WriterLiveness {
   return classifyWriterLiveness({
+    codexApp,
     codexThread: codexThreadObserver(),
     processAlive: isAlive,
     sessionLive: ({ sessionId }) =>
@@ -368,13 +372,34 @@ export function writerLivenessNow({ writer }: { writer: RunWriter }): WriterLive
 }
 
 /**
+ * {@link writerLivenessNow} with the desktop app's witness read first, so a Codex writer whose dispatched app session
+ * the app no longer hosts AND the ledger closed after launch reads `dead`. The verb `handover claim` uses it.
+ *
+ * @param writer the recorded writer to classify
+ * @param home the state home whose session ledger is read
+ * @returns the writer's liveness verdict
+ */
+export async function writerLivenessWitnessed({
+  writer,
+  home,
+}: {
+  writer: RunWriter;
+  home: string;
+}): Promise<WriterLiveness> {
+  const codexApp = await readCodexAppWitness({ home, writer });
+  return writerLivenessNow({ codexApp, writer });
+}
+
+/**
  * Liveness for the current writer when there is one to ask about — `undefined` otherwise.
  *
  * @param ownership the journal's ownership verdict
  * @returns the writer's liveness, or `undefined` when nobody else holds the run
  */
 export function holderLiveness({ ownership }: { ownership: RunOwnership }): WriterLiveness | undefined {
-  return ownership.kind === "elsewhere" ? writerLivenessNow({ writer: ownership.writer }) : undefined;
+  return ownership.kind === "elsewhere"
+    ? writerLivenessNow({ codexApp: appWitnessNotRead({ surface: "this lifecycle verb" }), writer: ownership.writer })
+    : undefined;
 }
 
 /**
