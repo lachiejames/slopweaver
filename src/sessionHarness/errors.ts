@@ -7,7 +7,8 @@ import type { CodexQuotaKind } from "../codex/quotaTypes.js";
 import type { SessionDelivery } from "./sessionHarness.js";
 
 /** The contract operation a failure came from. */
-export type SessionHarnessOperation = "list" | "resolve" | "message" | "interrupt" | "close" | "park" | "press-stop";
+export type SessionHarnessOperation =
+  "list" | "resolve" | "message" | "interrupt" | "close" | "park" | "press-stop" | "picture";
 
 /** A handle that names no session the harness can reach today. */
 export interface SessionNotFoundError {
@@ -105,6 +106,24 @@ export type SessionHarnessError =
   | SessionHarnessOperationFailedError
   | MessageArrowHeldError
   | StopPressHeldError;
+
+/** A code a report may print: an identifier token, never free text a harness's message could carry. */
+const CODE_TOKEN = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+/**
+ * A failure in words built from its codes alone, for a line that leaves stderr — a recorded reading the fleet page
+ * draws. The error's message is never carried: it is the harness's to word, and names the control socket's absolute
+ * path under the owner's home, or a call or argument the report must not hold.
+ *
+ * @returns the error's code, and its cause code when it has one, a cause that is no identifier token said as such
+ */
+export function harnessFailureWords({ error }: { error: SessionHarnessError }): string {
+  if (error.code !== "HARNESS_UNAVAILABLE" && error.code !== "HARNESS_OPERATION_FAILED") {
+    return error.code;
+  }
+  const cause = CODE_TOKEN.test(error.causeCode) ? error.causeCode : "a code that is no identifier";
+  return `${error.code}, cause ${cause}`;
+}
 
 /** The factory every producer of a {@link SessionHarnessError} constructs through — tests included. */
 export const SessionHarnessErrors = {

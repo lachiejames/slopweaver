@@ -16,7 +16,7 @@ import { type LiveState, readyValueOf, useLive } from "./useLive";
 const SERIES_POLL_MS = 20_000;
 
 /**
- * The Now view's first tile: the machine read live every two seconds, each reading's age in its header, its session rows titled from the working-session cards the Agents tile draws off the same readings.
+ * The Now view's first tile: the machine read live every two seconds, each reading's age in its header, its session rows titled from the working-session cards the Agents tile draws off the same readings, else from any seat in that reading.
  *
  * The machine's last hour, drawn on Past, is sampled by `machine series` only while a page asks for it. Now keeps
  * asking without drawing it, as it did when the charts lived here, so Past opens on the hour rather than on one
@@ -53,12 +53,14 @@ export function NowLiveMachine({
   }
   const recorded = readyValueOf({ state: seats });
   let cards: readonly WorkingSessionCard[] = [];
+  let seatRows: Seats["rows"] = [];
   if (recorded !== undefined && !isReadingNotRecorded(recorded)) {
     cards = workingSessionsOf({
       boardRows,
       reconcileReading: recordedValueOf({ state: reconcile }),
       seatReading: recorded,
     }).cards;
+    seatRows = recorded.value.rows;
   }
-  return <LiveMachine cards={cards} onOpen={onOpen} />;
+  return <LiveMachine cards={cards} onOpen={onOpen} seats={seatRows} />;
 }

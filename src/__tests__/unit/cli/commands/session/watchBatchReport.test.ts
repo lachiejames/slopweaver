@@ -40,4 +40,19 @@ describe("drainDiagnostics", () => {
     expect(diagnostics[1]).toContain("neither an acknowledgement nor an event");
     expect(diagnostics[2]).toContain("closed the subscription before its replay reached the live edge");
   });
+
+  it("names only a drain that failed outright, whatever the empty batch's flags say, and that nothing was committed", () => {
+    const diagnostics = drainDiagnostics({
+      batch: batch({ over: { answered: false, gap: true, truncated: true } }),
+      drainFailure: "cmux socket /tmp/cmux.sock is unavailable: connection refused",
+    });
+
+    expect(diagnostics).toEqual([
+      "the cmux event drain failed (cmux socket /tmp/cmux.sock is unavailable: connection refused), so each cmux seat's activity here is the last committed fold's, not this moment's, and this run committed no cursor",
+    ]);
+  });
+
+  it("reads an undefined drain failure as a drain that ran", () => {
+    expect(drainDiagnostics({ batch: batch({ over: {} }), drainFailure: undefined })).toEqual([]);
+  });
 });

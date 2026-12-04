@@ -130,6 +130,28 @@ export function isWorkspaceCloseConfirmationRequired({ error }: { error: CmuxErr
   );
 }
 
+/** A cmux error code that is a plain identifier, safe to print anywhere; anything else is withheld. */
+const CMUX_CODE_TOKEN = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+/**
+ * A failure named by its code and the field that tells two of one code apart — never its `message`, which carries
+ * the control socket's absolute path under the owner's home and cmux's own prose. For a line that leaves stderr: a
+ * recorded reading the fleet page draws, where the path printed the owner's name on the page.
+ *
+ * @param error the failure to name
+ * @returns e.g. `SOCKET_UNAVAILABLE, access-denied` or `CALL_FAILED on workspace.list, cmux code timeout`
+ */
+export function cmuxFailureWords({ error }: { error: CmuxError }): string {
+  if (error.code === "SOCKET_UNAVAILABLE") {
+    return `${error.code}, ${error.reason}`;
+  }
+  if (error.code === "CALL_FAILED") {
+    const cmuxCode = CMUX_CODE_TOKEN.test(error.cmuxCode) ? error.cmuxCode : "a code that is no identifier";
+    return `${error.code} on ${error.method}, cmux code ${cmuxCode}`;
+  }
+  return `${error.code} on ${error.method}`;
+}
+
 /** The factory every producer of a {@link CmuxError} constructs through — tests included. */
 export const CmuxErrors = {
   /**

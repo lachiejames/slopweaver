@@ -20,6 +20,7 @@
  * ended it silently with exit 0, and `cmux/resumingDrain.ts` carries that measurement.
  */
 
+import { cmuxFailureWords } from "../../../cmux/errors.js";
 import type { CmuxEventStateError } from "../../../cmux/eventState/errors.js";
 import { type CmuxEventStatePort, cmuxEventStatePort, type SessionWatchState } from "../../../cmux/eventState/port.js";
 import { sessionWatchStart } from "../../../cmux/eventState/start.js";
@@ -209,6 +210,51 @@ function committingReporter({
 }
 
 /**
+ * The batch a failed drain hands the report: no events, and flags and a sequence the report never reads, since a
+ * `drainFailure` replaces every diagnostic the batch's flags would have given (`drainDiagnostics`).
+ */
+const NO_DRAINED_BATCH: WatchBatch = { answered: false, events: [], gap: false, highestSeq: 0, truncated: false };
+
+/**
+ * The step a plain drain that failed outright takes: report the fold this run STARTED from, uncommitted, so the seats
+ * the desktop app hosts — read off the session ledger and the app's own socket, neither of which is cmux — are still
+ * reported on a host where cmux cannot be reached. It commits nothing, so the stored cursor stays where it was.
+ *
+ * @param started the stored state the run started from, whose fold is reported as the last committed one
+ * @param parsed the verb's parsed flags, read for the output modes
+ * @param home the Slopweaver home whose readings ledger takes the document
+ * @param idleMinutes how long a quiet session must have been quiet to count as idle
+ * @param recordReadingBy who takes the `--json-report` document as a reading, `undefined` when nobody does
+ * @returns the step `drainOnce` calls with the drain's failure
+ */
+function storedFoldReporter({
+  started,
+  parsed,
+  home,
+  idleMinutes,
+  recordReadingBy,
+}: {
+  started: SessionWatchState;
+  parsed: ParsedFlags;
+  home: string;
+  idleMinutes: number;
+  recordReadingBy: string | undefined;
+}): (options: { why: string }) => Promise<number> {
+  return async ({ why }) =>
+    reportBatch({
+      activities: started.activities,
+      asJson: parsed.values["json"] === true,
+      asJsonReport: parsed.values["json-report"] === true,
+      batch: NO_DRAINED_BATCH,
+      drainFailure: why,
+      home,
+      idleAfterMs: idleMinutes * 60_000,
+      includeStale: parsed.values["include-stale"] === true,
+      recordReadingBy,
+    });
+}
+
+/**
  * Run `session watch` against this install's store.
  *
  * @param argv the full process argv
@@ -273,21 +319,47 @@ export async function runSessionWatchOver({
       },
     });
   }
-  return drainOnce({ afterSeq: started.value.cursorSeq, onBatch: report });
+  const reportStored = storedFoldReporter({
+    home,
+    idleMinutes,
+    parsed: parsed.value,
+    recordReadingBy,
+    started: started.value,
+  });
+  return drainOnce({ afterSeq: started.value.cursorSeq, onBatch: report, onFailed: reportStored });
 }
 
 /**
- * One plain drain, to the live edge or its bound, then exactly one report — or the socket's reason and a
- * non-zero exit. There is no path between the two that prints nothing.
+ * Runs one report step, turning a rejection into its logged reason and a non-zero exit.
+ *
+ * @returns the step's own exit, or non-zero when it rejected
+ */
+async function settledReport({ step }: { step: () => Promise<number> }): Promise<number> {
+  try {
+    return await step();
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : "it rejected with a value that is not an Error";
+    logger.error({ msg: `session watch: ${reason}` });
+    return EXIT_ERROR;
+  }
+}
+
+/**
+ * One plain drain, to the live edge or its bound, then exactly one report. A drain that failed outright still
+ * reports — the fold last committed, uncommitted, beside the desktop app's seats — and then exits non-zero, so the
+ * failure is never read as a quiet fleet. There is no path that prints nothing. The report names the failure by its
+ * code alone: the error's message names the control socket's absolute path, and a recorded reading reaches the page.
  *
  * @returns the process exit code: the report's own, or non-zero when the drain or the report failed
  */
 async function drainOnce({
   afterSeq,
   onBatch,
+  onFailed,
 }: {
   afterSeq: number | undefined;
   onBatch: (options: { batch: WatchBatch }) => Promise<number>;
+  onFailed: (options: { why: string }) => Promise<number>;
 }): Promise<number> {
   const drained = await drainResuming({
     afterSeq,
@@ -298,15 +370,10 @@ async function drainOnce({
   });
   if (drained.kind === "failed") {
     logger.error({ msg: `session watch: ${drained.error.message}` });
+    await settledReport({ step: () => onFailed({ why: cmuxFailureWords({ error: drained.error }) }) });
     return EXIT_ERROR;
   }
-  try {
-    return await onBatch({ batch: drained });
-  } catch (cause) {
-    const reason = cause instanceof Error ? cause.message : "it rejected with a value that is not an Error";
-    logger.error({ msg: `session watch: ${reason}` });
-    return EXIT_ERROR;
-  }
+  return settledReport({ step: () => onBatch({ batch: drained }) });
 }
 
 export const sessionWatchCommand = defineCommand({ run: runSessionWatch });

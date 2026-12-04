@@ -21,11 +21,11 @@
  */
 import type { Result } from "#lib/result.js";
 import { type CmuxClient, type CmuxTarget, type CmuxWorkspaceSummary, withCmuxClient } from "../cmux/client.js";
-import type { CmuxError } from "../cmux/errors.js";
+import { type CmuxError, cmuxFailureWords } from "../cmux/errors.js";
 import { type ReachOutcome, type ReachWaits, reachSession, realReachWaits } from "../cmux/reach.js";
 import { cmuxSessionHarnessOver } from "./cmuxHarness.js";
 import { cmuxWorkspaceFromSession } from "./cmuxSession.js";
-import type { SessionHarnessError } from "./errors.js";
+import { harnessFailureWords, type SessionHarnessError } from "./errors.js";
 import type { SessionHarness } from "./sessionHarness.js";
 
 /**
@@ -64,6 +64,31 @@ export type CmuxHostRawOperations = Pick<
  * handles both, which is what lets a second harness stand behind the same rows.
  */
 export type CmuxHostInventoryError = CmuxError | SessionHarnessError;
+
+/**
+ * An inventory failure in words built from its codes alone — never its message, which names the control socket's
+ * absolute path under the owner's home — for a line a recorded reading carries to the fleet page.
+ *
+ * @returns cmux's code and reason, or the harness's code and cause
+ */
+export function hostInventoryFailureWords({ error }: { error: CmuxHostInventoryError }): string {
+  switch (error.code) {
+    case "SOCKET_UNAVAILABLE":
+    case "CALL_FAILED":
+    case "TERMINAL_TEXT_UNREADABLE":
+    case "RATE_LIMITED":
+    case "TIMEOUT":
+    case "MALFORMED_REPLY":
+      return cmuxFailureWords({ error });
+    case "DELIVERY_UNSUPPORTED":
+    case "HARNESS_OPERATION_FAILED":
+    case "HARNESS_UNAVAILABLE":
+    case "MESSAGE_ARROW_HELD":
+    case "SESSION_NOT_FOUND":
+    case "STOP_PRESS_HELD":
+      return harnessFailureWords({ error });
+  }
+}
 
 /**
  * The one raw delivery a verb may still reach, beside {@link CmuxHostSurface}: kept off the surface itself so a plain test

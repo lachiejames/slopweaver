@@ -161,14 +161,16 @@ export const sessionManifest: Readonly<Record<string, VerbManifestEntry>> = {
     meta: {
       ...sharedMeta,
       // It subscribes to cmux's own hook stream and every run commits its resume cursor and fold, together, to the
-      // local store; every flag is optional, so a bare run does that rather than printing usage. `--record-reading`
-      // appends the `--json-report` document to the local readings ledger.
+      // local store; every flag is optional, so a bare run does that rather than printing usage. Each report also
+      // reads the desktop app's own session list over its socket, read-only, for the seats the app hosts, and says
+      // in words when the app could not be read. `--record-reading` appends the `--json-report` document to the
+      // local readings ledger.
       diagnostic: true,
       dryParseSafe: false,
       effect: "local-state",
       example: "slopweaver session watch --follow --idle-minutes 15",
       summary:
-        "Fold cmux's hook events into per-session signals — needs-input, logged-out, limit-retrying, idle, silent, working",
+        "Fold cmux's hook events and the desktop app's session states into per-session signals — needs-input, logged-out, limit-retrying, idle, silent, working",
       usage:
         "usage: slopweaver session watch [--home <value>] [--idle-minutes <value>] [--record-reading <value>] [--since <value>] [--follow] [--include-stale] [--json] [--json-report] [--reset-state]",
     },

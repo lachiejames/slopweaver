@@ -38,7 +38,7 @@ the reads below is not a briefing, it is a guess wearing one.
 slopweaver session list --json                     # the ledger: spawned sessions, dispatched workers, registered chats
 slopweaver handover list --all                     # the board: planned, blocked, in flight, done, closed-not-shipped
 slopweaver cmux list --json                        # LIVE reality: what cmux itself thinks is actually open right now
-slopweaver session watch --idle-minutes 10         # what each of them has been DOING, from cmux's own hook stream
+slopweaver session watch --idle-minutes 10         # what each is DOING: cmux's hook stream, plus the desktop app's own seat states
 slopweaver session depth --loop-session-key <key>  # how DEEP each of them is, and which are worth respawning
 slopweaver github landing --author @me  # boot: no --if-due
 ```
@@ -47,7 +47,7 @@ slopweaver github landing --author @me  # boot: no --if-due
 
 **`handover reconcile --json` carries the coverage of the owner's outcomes and the whole ready set** — read `uncoveredOutcomes` before you fill (§ 7a).
 
-`session watch` folds cmux's hook events into one signal per session — a pointer to a screen read, never a complete list (§ 7b). Each signal: [ledger-and-gauges.md](reference/ledger-and-gauges.md).
+`session watch` folds cmux's hook events into one signal per session, and reads each seat the desktop app hosts off the app's own state — a pointer to a screen read, never a complete list (§ 7b). Each signal: [ledger-and-gauges.md](reference/ledger-and-gauges.md).
 
 - **Also check for a hand-maintained, personal cross-session state file outside this repo** — read one if you know
   of it, otherwise proceed rather than fail the briefing over it: [reference/state-doc.md](reference/state-doc.md).

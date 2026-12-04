@@ -66,6 +66,13 @@ export interface Seat {
    * recorded before the verb carried it, or when the session has not titled itself.
    */
   readonly sessionTitle: string | undefined;
+  /**
+   * `false` when the verb could not count this seat's tool calls — a desktop-app seat, whose hooks it never sees — so
+   * `toolCalls` is no measurement. A missing key is a reading from before the field, counted as the drain counted it.
+   */
+  readonly toolCallsMeasured?: boolean;
+  /** `false` when the verb could not read when the seat was last active — a desktop-app seat — so `quietMinutes` is no measurement. */
+  readonly activityMeasured?: boolean;
 }
 
 /** Every open seat at one instant, and what the drain could not see. */
@@ -100,6 +107,8 @@ function seatOf({ bag }: { bag: Bag }): Seat | undefined {
   const lastActivityAtIso = optionalInstant({ bag, key: "lastActivityAtIso" });
   const openedAtIso = optionalInstant({ bag, key: "openedAtIso" });
   const manager = optionalBool({ bag, key: "manager" });
+  const toolCallsMeasured = optionalBool({ bag, key: "toolCallsMeasured" });
+  const activityMeasured = optionalBool({ bag, key: "activityMeasured" });
   const workspaceId = str({ bag, key: "workspaceId" });
   const cwd = str({ bag, key: "cwd" });
   const signal = str({ bag, key: "signal" });
@@ -117,6 +126,8 @@ function seatOf({ bag }: { bag: Bag }): Seat | undefined {
     lastActivityAtIso === false ||
     openedAtIso === false ||
     manager === "moved" ||
+    toolCallsMeasured === "moved" ||
+    activityMeasured === "moved" ||
     workspaceId === undefined ||
     cwd === undefined ||
     signal === undefined ||
@@ -128,6 +139,7 @@ function seatOf({ bag }: { bag: Bag }): Seat | undefined {
     return undefined;
   }
   return {
+    ...(activityMeasured === undefined ? {} : { activityMeasured }),
     attentionKind,
     cwd,
     host,
@@ -143,6 +155,7 @@ function seatOf({ bag }: { bag: Bag }): Seat | undefined {
     signal,
     title,
     toolCalls,
+    ...(toolCallsMeasured === undefined ? {} : { toolCallsMeasured }),
     workspaceId,
     workspaceRef,
   };
