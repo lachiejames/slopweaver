@@ -217,24 +217,13 @@ sent `handover start` again. With a row, the launcher sends `launch.resume` nami
 `launch.prepare`; with none, it opens a fresh card as before. An app answering with any other session is sent
 `launch.abort`, and the launch fails.
 
-**A Codex resume keeps the plan it opened on.** Before routing, the CLI asks the app for the session's recorded
-spec (`launch.inspect`, answered `launch-spec` from the recovery journal's `opened` row by
-`desktop/src/sessionRecordedSpec.ts`) and seats on its `codexHome`, never a newly ranked one, saying so. A `--plan`
-naming another plan refuses. When the recorded plan cannot take the seat now (unregistered, paused, signed out, or
-refused by the usage preflight), the spawn names the old home and the reason, routes afresh and opens a FRESH
-session, leaving the old row open: an unavailable plan does not prove the session gone. An unreachable app, a
-refused inspection or a malformed answer fails the spawn; it never falls back to fresh.
-
-**A session the app can never resume opens fresh instead** (`appReseatDisposition`,
-`src/sessionHarness/appContinuation.ts`). The app refuses to resume any session it still hosts, a `closed` or `failed`
-one included (`readyToResume`, `desktop/src/sessionResumeShell.ts`), and its recovery journal refuses one stopped from
-its card or a close. So a session the app's raw list shows `closed` or `failed` continues nothing. One the list does
-not show is asked about with `launch.inspect` on either driver, and only the app's exact `SESSION_NOT_FOUND` reads as
-nothing to resume. In both cases the spawn prints `cmux spawn: app session <id> cannot be resumed (…), so a fresh
-session opens in the kept worktree …`, and the launcher sends `launch.prepare` with the run's own pickup line. The
-older row stays open beneath the newer one, which wins. Without this, the row was resumed and refused the same way on
-every retry, so its run could never be reseated. A launch the app explicitly refused (`hostRefused`) is reported
-without the "retry this exact command" advice, because the same command repeats the refusal.
+**A Codex resume keeps the plan it opened on.** Before routing, the CLI asks the app for the session's recorded spec
+(`launch.inspect`, answered `launch-spec` from the recovery journal's `opened` row by `desktop/src/sessionRecordedSpec.ts`)
+and seats on its `codexHome`, never a newly ranked one, saying so. A `--plan` naming another plan refuses. When the
+recorded plan cannot take the seat now (unregistered, paused, signed out, or refused by the usage preflight), the spawn
+names the old home and the reason, routes afresh and opens a FRESH session, leaving the old row open: an unavailable
+plan does not prove the session gone. **A session the app can never resume opens fresh too** (`appReseatDisposition`):
+listed `closed` or `failed`, or unlisted and `SESSION_NOT_FOUND` to `launch.inspect`; any other failure stops it.
 
 **A dead session's row is closed by `cmux close`.** When the app answers `SESSION_NOT_FOUND` and the operand names
 exactly one open app row, `cmux close app:<id> --harness app` writes its `closed` event and prints `cmux close:
@@ -244,8 +233,7 @@ keeps its error; nothing selects by slug or by newest.
 **An app seat is parked, reseated and swept by its lifecycle** (`appLifecycleOf`, `src/sessionHarness/appLifecycle.ts`:
 `starting`, `idle`, `running`, `failed` or `absent`). A bounded park and `session close-done` close one only on two
 `idle` looks (`twoIdleLooks`), through both guards, by the id they looked at. A spawn for the slug on either harness,
-open row or closed, goes ahead only once the app's raw list shows its session `closed`, `failed` or not at all, and
-refuses one `starting`, `idle`, `running` or `stopping` (`appReseatDisposition`), and a wake reseats on the
+open row or closed, waits until the app lists its session `closed`, `failed` or not at all, and a wake reseats on the
 harness the row recorded (`recordedHarnessForSlug`, `src/sessions/sessionRow.ts`). A ledger that exists and will not read stops both: the spawn refuses rather than open a fresh card beside the transcript (`continuedAppSession`), and the wake
 launches no child rather than reseat an app seat on cmux (`wakeReseatArgv`, `src/cli/commands/handover/wakeRun.ts`). `fleet resume` reaches an app seat only through this spawn, `--harness app` named, once it reads `failed` or `absent` ([fleet](../skills/fleet/SKILL.md)).
 

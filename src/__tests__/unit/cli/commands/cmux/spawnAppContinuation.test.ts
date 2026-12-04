@@ -2,8 +2,8 @@
  * `discoverAppContinuation`: a slug's torn ledger row STOPS a spawn on either harness, before the app is ever asked,
  * rather than reading as "no session" and opening a second one beside it. And a recorded session the app can never
  * resume — listed `closed` or `failed`, or answered `SESSION_NOT_FOUND` by its journal — continues nothing, so the
- * run is reseated on a fresh card rather than refused on every retry (the live case: a closed app session's run,
- * refused twice at 16:17Z 4 Dec with "session … is closed in this run of the app, so it is not resumed").
+ * run is reseated on a fresh card rather than refused on every retry with "session … is closed in this run of the
+ * app, so it is not resumed".
  */
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

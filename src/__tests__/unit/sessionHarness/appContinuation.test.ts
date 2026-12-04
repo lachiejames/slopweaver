@@ -210,23 +210,25 @@ describe("appReseatDisposition", () => {
     "opens fresh past a recorded session the app lists %s, since the app resumes no session it still hosts",
     (state) => {
       const listed = ok([appSnapshot({ sessionId: "0b5e", state }), appSnapshot({ sessionId: "9f00", state: "idle" })]);
-      expect(unwrap(appReseatDisposition({ listed, sessionId: "0b5e", slug: "a-doc" }))).toBe("fresh");
+      expect(appReseatDisposition({ listed, sessionId: "0b5e", slug: "a-doc" })).toEqual({ kind: "fresh" });
     },
   );
 
   it("asks the recovery journal about a recorded session this run of the app does not list", () => {
     const listed = ok([appSnapshot({ sessionId: "9f00", state: "running" })]);
-    expect(unwrap(appReseatDisposition({ listed, sessionId: "0b5e", slug: "a-doc" }))).toBe("inspect");
+    expect(appReseatDisposition({ listed, sessionId: "0b5e", slug: "a-doc" })).toEqual({ kind: "inspect" });
   });
 
   it.each(["starting", "idle", "running", "stopping"] as const)(
     "refuses to reseat a recorded session still %s, naming that exact state",
     (state) => {
       const listed = ok([appSnapshot({ sessionId: "0b5e", state })]);
-      expect(unwrapErr(appReseatDisposition({ listed, sessionId: "0b5e", slug: "a-doc" }))).toBe(
-        `app session 0b5e for a-doc is ${state}, so it is still the seat and is not reseated — ` +
+      expect(appReseatDisposition({ listed, sessionId: "0b5e", slug: "a-doc" })).toEqual({
+        kind: "refused",
+        why:
+          `app session 0b5e for a-doc is ${state}, so it is still the seat and is not reseated — ` +
           "message it (slopweaver cmux send app:0b5e --harness app), or park it before a reseat",
-      );
+      });
     },
   );
 
@@ -236,9 +238,10 @@ describe("appReseatDisposition", () => {
       message: "open the app",
       operation: "list",
     });
-    expect(unwrapErr(appReseatDisposition({ listed: err(failure), sessionId: "0b5e", slug: "a-doc" }))).toBe(
-      `could not read whether app session 0b5e for a-doc is still running (${failure.message}), so it is not reseated`,
-    );
+    expect(appReseatDisposition({ listed: err(failure), sessionId: "0b5e", slug: "a-doc" })).toEqual({
+      kind: "refused",
+      why: `could not read whether app session 0b5e for a-doc is still running (${failure.message}), so it is not reseated`,
+    });
   });
 });
 

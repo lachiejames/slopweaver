@@ -53,14 +53,14 @@ async function reseatDisposition({
   sessionId: string;
   slug: string;
   transport: AppTransport;
-}): Promise<AppReseatDisposition | undefined> {
+}): Promise<Exclude<AppReseatDisposition, { kind: "refused" }> | undefined> {
   const listed = await readAppSessions({ transport });
   const disposition = appReseatDisposition({ listed, sessionId, slug });
-  if (disposition.isErr()) {
-    logger.error({ msg: `cmux spawn: refusing — ${disposition.error}` });
+  if (disposition.kind === "refused") {
+    logger.error({ msg: `cmux spawn: refusing — ${disposition.why}` });
     return undefined;
   }
-  return disposition.value;
+  return disposition;
 }
 
 /**
@@ -158,7 +158,7 @@ export async function discoverAppContinuation({
   if (disposition === undefined) {
     return EXIT_ERROR;
   }
-  if (disposition === "fresh") {
+  if (disposition.kind === "fresh") {
     logger.error({ msg: freshInsteadOfResumeLine({ sessionId, why: "the app lists it closed or failed" }) });
     return { kind: "none" };
   }

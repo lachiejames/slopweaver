@@ -264,9 +264,11 @@ export async function inspectRecordedLaunch({
  * What a spawn does about one recorded app session, read off the app's whole list. `fresh`: the app lists it
  * `closed` or `failed`, and it refuses to resume ANY session it still hosts (`desktop/src/sessionResumeShell.ts`'s
  * `readyToResume`), so nothing can continue it and a new session opens. `inspect`: this run of the app does not list
- * it, so only its recovery journal can say whether the transcript resumes.
+ * it, so only its recovery journal can say whether the transcript resumes. `refused`: the spawn stops, `why` naming
+ * the reason. A policy verdict rather than a failure to read, so it is a value, never an `err`.
  */
-export type AppReseatDisposition = "fresh" | "inspect";
+export type AppReseatDisposition =
+  { readonly kind: "fresh" } | { readonly kind: "inspect" } | { readonly kind: "refused"; readonly why: string };
 
 /**
  * Whether a spawn may go past one recorded app session, and how. A session the app lists `starting`, `idle`,
@@ -278,7 +280,7 @@ export type AppReseatDisposition = "fresh" | "inspect";
  * @param listed the app's whole list, every state, or why it could not be read
  * @param sessionId the app's own id for the session a ledger row records
  * @param slug the handover slug the spawn is for
- * @returns the disposition, or the refusal line
+ * @returns the disposition, a refusal naming why when the spawn must stop
  */
 export function appReseatDisposition({
   listed,
@@ -288,28 +290,31 @@ export function appReseatDisposition({
   listed: Result<readonly AppSessionSnapshot[], SessionHarnessError>;
   sessionId: string;
   slug: string;
-}): Result<AppReseatDisposition, string> {
+}): AppReseatDisposition {
   if (listed.isErr()) {
-    return err(
-      `could not read whether app session ${sessionId} for ${slug} is still running (${listed.error.message}), so it is not reseated`,
-    );
+    return {
+      kind: "refused",
+      why: `could not read whether app session ${sessionId} for ${slug} is still running (${listed.error.message}), so it is not reseated`,
+    };
   }
   const snapshot = listed.value.find((candidate) => candidate.sessionId === sessionId);
   if (snapshot === undefined) {
-    return ok("inspect");
+    return { kind: "inspect" };
   }
   switch (snapshot.state) {
     case "closed":
     case "failed":
-      return ok("fresh");
+      return { kind: "fresh" };
     case "starting":
     case "idle":
     case "running":
     case "stopping":
-      return err(
-        `app session ${sessionId} for ${slug} is ${snapshot.state}, so it is still the seat and is not reseated — ` +
+      return {
+        kind: "refused",
+        why:
+          `app session ${sessionId} for ${slug} is ${snapshot.state}, so it is still the seat and is not reseated — ` +
           `message it (slopweaver cmux send app:${sessionId} --harness app), or park it before a reseat`,
-      );
+      };
     default: {
       const exhaustive: never = snapshot.state;
       return exhaustive;
