@@ -13,8 +13,9 @@ import { sessionManifest } from "../../../../cli/manifests/session.js";
 import { classificationsOf } from "./_classification.js";
 
 describe("sessionManifest", () => {
-  it("declares exactly the fourteen session verbs", () => {
+  it("declares exactly the fifteen session verbs", () => {
     expect(Object.keys(sessionManifest).toSorted()).toEqual([
+      "app-quit",
       "close",
       "close-done",
       "compaction",
@@ -34,6 +35,14 @@ describe("sessionManifest", () => {
 
   it("classifies each verb by what it writes, whether a bare run acts, and whether it files a board row", () => {
     expect(classificationsOf({ manifest: sessionManifest })).toEqual({
+      "app-quit": {
+        createsWorkItem: false,
+        diagnostic: false,
+        doorRouted: false,
+        dryParseSafe: true,
+        effect: "local-state",
+        parseRejectIsIoFree: true,
+      },
       close: {
         createsWorkItem: false,
         diagnostic: false,

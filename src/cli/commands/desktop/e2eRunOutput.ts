@@ -8,12 +8,41 @@ import { logger } from "#lib/logger.js";
 import { writeFileAtomic } from "#lib/writeAtomic.js";
 import { cardFidelityHtml, cardFidelityTable } from "../../../desktop/cardFidelityReport.js";
 import type { E2eCallStep } from "../../../desktop/e2eCallPlan.js";
+import { type E2eClose, e2eCloseLine } from "../../../desktop/e2eClose.js";
 import { e2eRunId } from "../../../desktop/e2ePlan.js";
 import type { E2eReport, E2eStepResult } from "../../../desktop/e2eReport.js";
 import { e2eStepLine } from "../../../desktop/e2eReport.js";
 import type { E2eTranscriptFidelityTrial } from "../../../desktop/e2eTranscriptFidelityReport.js";
 import { transcriptFidelityReport } from "../../../desktop/e2eTranscriptFidelityVerdict.js";
 import { stateHomePaths } from "../../../stateHome.js";
+
+/**
+ * The lines a run not answering in JSON prints once its legs are done: how the walk's instance ended, then what stopped
+ * the run, if anything did.
+ *
+ * @param json whether the run answers in JSON, which prints neither
+ * @param closed how the walk's instance ended, `undefined` when the run walked no steps and launched none
+ * @param fatal what stopped the run, `undefined` when nothing did
+ */
+export function printRunEnd({
+  closed,
+  fatal,
+  json,
+}: {
+  closed: E2eClose | undefined;
+  fatal: string | undefined;
+  json: boolean;
+}): void {
+  if (json) {
+    return;
+  }
+  if (closed !== undefined) {
+    logger.out({ line: e2eCloseLine({ close: closed }) });
+  }
+  if (fatal !== undefined) {
+    logger.out({ line: `STOPPED  ${fatal}` });
+  }
+}
 
 /**
  * Where a run's photographs and report go: `--out`, or a folder named for its start under the state home's proof.

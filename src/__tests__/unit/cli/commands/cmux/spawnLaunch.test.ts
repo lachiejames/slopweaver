@@ -51,7 +51,7 @@ async function spawnUnder({ home }: { home: string }): Promise<{
       harness: event.kind === "spawned" ? event.harness : undefined,
       kind: event.kind,
       openedBy: event.kind === "spawned" ? event.openedBy : undefined,
-      sessionKey: event.sessionKey,
+      sessionKey: "sessionKey" in event ? event.sessionKey : "",
     })),
     workspaceRef: unwrap(outcome).workspaceRef,
   };

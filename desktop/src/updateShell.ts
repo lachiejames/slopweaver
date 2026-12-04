@@ -19,6 +19,8 @@ import { err, ok, type Result } from "neverthrow";
 
 import { childEnv } from "./consoleEndpoint";
 import type { DesktopBootPolicy } from "./e2eMode";
+import { hostedSessions } from "./sessionHosting";
+import { markQuitCause, workingSessionCount } from "./sessionQuit";
 import { showWindow } from "./tabRouting";
 import { activeTabId, everyTabContents, tabContents } from "./tabsShell";
 import { endCallForUpdate, rememberUpdate, resumeIfOwed, startUpdateCall } from "./updateCallShell";
@@ -76,6 +78,7 @@ export function startUpdateShell({
   installAllowed = policy.updateInstall;
   startUpdateCall({ callContext: { host: updateHost, installAllowed, updateRunning: () => waiting !== undefined } });
   installUpdateMessages({ updateHost });
+  watchWorkingCount();
   const saved = updateHost.saved();
   if (saved.update !== undefined) {
     waitFor({ pending: saved.update });
@@ -116,6 +119,7 @@ function installUpdateMessages({ updateHost }: { updateHost: UpdateShellHost }):
   // A relaunch reopens the bundle that is running, so from source there is nothing to reopen onto.
   ipcMain.on("slopweaver:update-relaunch", (event) => {
     if (fromConsole(event) && app.isPackaged) {
+      markQuitCause({ cause: { reason: "relaunch", updateId: undefined } });
       app.relaunch();
       app.quit();
     }
@@ -148,8 +152,31 @@ function updateWire(): UpdateWire {
   if (lastOutcome !== undefined) {
     outcome = lastOutcome;
   }
-  return { outcome, running: waiting !== undefined };
+  return { outcome, running: waiting !== undefined, workingSessions: workingNow() };
 }
+
+/** How many hosted sessions are working now. */
+function workingNow(): number {
+  return workingSessionCount({ nowMs: Date.now(), registry: hostedSessions() });
+}
+
+/**
+ * Tell the pages again whenever the working count moves, so the button's count follows the sessions — read every
+ * {@link WORKING_RECOUNT_MS}, since a session goes quiet by the clock as well as by an event.
+ */
+function watchWorkingCount(): void {
+  let last = workingNow();
+  setInterval(() => {
+    const now = workingNow();
+    if (now !== last) {
+      last = now;
+      changed();
+    }
+  }, WORKING_RECOUNT_MS).unref();
+}
+
+/** How often the working count is read for the button. */
+const WORKING_RECOUNT_MS = 5_000;
 
 /** The update's standing changed: redraw the menu bar and tell every console page. */
 function changed(): void {
@@ -265,7 +292,7 @@ function launchUpdate({ updateHost }: { updateHost: UpdateShellHost }): Result<v
   try {
     const child = spawn(
       join(checkout.value, "bin", "slopweaver"),
-      ["desktop", "update", "--outcome", launch.outcomePath, "--log", launch.logPath],
+      ["desktop", "update", "--outcome", launch.outcomePath, "--log", launch.logPath, "--update-id", id],
       {
         cwd: checkout.value,
         detached: true,
@@ -282,6 +309,8 @@ function launchUpdate({ updateHost }: { updateHost: UpdateShellHost }): Result<v
       check();
     });
     child.unref();
+    // The update quits this app once it has built: its quit record says so, under this update's id.
+    markQuitCause({ cause: { reason: "update", updateId: id } });
   } catch {
     rememberUpdate({ change: { update: null } });
     return err("LAUNCH_FAILED");
@@ -339,6 +368,8 @@ function check(): void {
 /** The update has settled: show its outcome, forget the launch, and restart a call ended for it. */
 function settle({ outcome }: { outcome: UpdateOutcome }): void {
   waiting = undefined;
+  // An update that settled without quitting this app is over, so a later quit is not its.
+  markQuitCause({ cause: undefined });
   lastOutcome = outcome;
   rememberUpdate({ change: { update: null } });
   changed();

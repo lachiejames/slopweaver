@@ -10,6 +10,7 @@ export const VERB_ARG_OFFSET = 4;
 
 /** Flags every `session` verb accepts, plus each verb's own. */
 const SPECS = {
+  "app-quit": { boolean: [], string: ["event", "home"] },
   "reach-grant": { boolean: [], string: ["home", "reason", "tool"] },
   close: { boolean: [], string: ["home", "workspace"] },
   compaction: {
@@ -51,6 +52,7 @@ export const SESSION_FLAG_NAMES: Readonly<Record<string, readonly string[]>> = O
 const WITH_VALUE: ReadonlySet<string> = new Set([
   "--days",
   "--dir",
+  "--event",
   "--home",
   "--idle-minutes",
   "--loop-session-key",

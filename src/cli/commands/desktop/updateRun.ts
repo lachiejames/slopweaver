@@ -21,11 +21,15 @@ import {
   callEndVerdict,
   type DesktopUpdateOutcome,
   desktopUpdateArgs,
+  endedSessionsLine,
+  endedSessionsOf,
   failedOutcome,
 } from "../../../desktop/updateOutcome.js";
 import { slopweaverHome } from "../../../homeDir.js";
 import { logger } from "../../../lib/logger.js";
 import { writeFileAtomic } from "../../../lib/writeAtomic.js";
+import { parseSessionLog } from "../../../sessions/session.js";
+import { readSessionLogText } from "../../../sessions/sessionStore.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { selectCheckouts } from "../checkout/core.js";
@@ -212,6 +216,35 @@ function settledOutcome({
 }
 
 /**
+ * The outcome with how many hosted sessions the app's quit for this update ended, read off the session ledger's
+ * `app-quit` event under the update's id, and the line saying so. An update launched with no id (by hand) prints
+ * nothing about sessions; one whose quit left no record says the count is not known rather than writing a zero.
+ *
+ * @param updateId the id the app launched the update under, `undefined` for one run by hand
+ * @returns the outcome, its count added when the ledger holds one
+ */
+function withEndedSessions({
+  outcome,
+  home,
+  updateId,
+}: {
+  outcome: DesktopUpdateOutcome;
+  home: string;
+  updateId: string | undefined;
+}): DesktopUpdateOutcome {
+  if (updateId === undefined) {
+    return outcome;
+  }
+  const { events } = parseSessionLog({ text: readSessionLogText({ home }) });
+  const endedSessions = endedSessionsOf({ events, updateId });
+  logger.out({ line: endedSessionsLine({ endedSessions }) });
+  if (endedSessions === undefined) {
+    return outcome;
+  }
+  return { ...outcome, endedSessions };
+}
+
+/**
  * `desktop update` — fast-forward the main checkout, reinstall and reopen the app, and record how it went.
  *
  * @param argv the full process argv
@@ -238,7 +271,8 @@ export async function runDesktopUpdate(argv: readonly string[]): Promise<number>
     seams,
     steps: { install, sync: ({ path }) => syncDeclared({ home, path }) },
   });
-  const outcome = settledOutcome({ done, home, logPath: parsed.log, seams, startedIso });
+  const settled = settledOutcome({ done, home, logPath: parsed.log, seams, startedIso });
+  const outcome = withEndedSessions({ home, outcome: settled, updateId: parsed.updateId });
   writeOutcome({ outcome, path: cachePaths().desktopLastUpdateJson });
   if (parsed.outcome !== undefined) {
     writeOutcome({ outcome, path: parsed.outcome });

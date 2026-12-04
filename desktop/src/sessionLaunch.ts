@@ -186,7 +186,7 @@ export async function prepareSession({
     return refuse(lease.error);
   }
   const started = launchSessionWorker({ inherited: host.childEnvironment(), lease: lease.value });
-  holdWorker({ sessionId, worker: started });
+  holdWorker({ ledgerHome: spec.ledgerHome, sessionId, worker: started });
   // A throw is a failure too: it must reach the failed stop below, never leave the worker's group running.
   const failure = await recordLaunch({
     config: worker.config,

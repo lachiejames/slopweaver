@@ -105,6 +105,7 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--home": ["--home", "/tmp"],
     "--log": ["--log", "/tmp/update.log"],
     "--outcome": ["--outcome", "/tmp/outcome.json"],
+    "--update-id": ["--update-id", "2026-12-04t09-58-00-000z-1a2b3c4d"],
   },
   "worktree prune": {
     "--apply": ["--apply"],

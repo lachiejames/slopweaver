@@ -92,7 +92,11 @@ export async function readAppSessionWatchRows({
     : { kind: "unreachable", why: harnessFailureWords({ error: listed.error }) };
   const joined = appSessionWatchRows({ appSeats, ledger: foldSessions({ events: parsed.events }), pin });
   const active = withAppSeatActivity({
-    activity: await seatActivity({ remainingMs, rows: joined.rows, transport }),
+    activity: await seatActivity({
+      remainingMs,
+      rows: joined.rows.filter((row) => row.signal !== "app-ended"),
+      transport,
+    }),
     idleAfterMs,
     nowMs,
     rows: joined.rows,

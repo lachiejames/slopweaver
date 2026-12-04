@@ -43,7 +43,10 @@ desktop update` from the main checkout: it waits up to 75s for a call the app ju
   it cannot), runs this install, and leaves the app running either way — reopening the installed one if nothing
   is. It writes the cache root's `desktop/last-update.json` (`slopweaver doctor` prints the root), which the next call's voice is told for 30 minutes, so
   "what happened?" is answered from the record. On a call the button reads "End call, update & restart call": the
-  app ends the call and restarts it when the update settles, the old app's included. It is the owner's press, never a
+  app ends the call and restarts it when the update settles, the old app's included. **A press that quits the app
+  names the working hosted sessions it ends** ("Update now · ends 11 working sessions"), never refusing; the quit
+  writes one `app-quit` ledger event naming each (`session watch` reads them `app-ended`, `fleet resume` respawns
+  them), and the outcome record carries `endedSessions`, absent when no quit record was found. It is the owner's press, never a
   seat's — a seat still never installs unasked, and never runs `desktop update` for the owner. An app from before the
   button has none until one install; the walk-through is the [desktop README](../../desktop/README.md).
 - **Main's app is already built when the owner presses it.** Every move of the main checkout (`post-merge`'s

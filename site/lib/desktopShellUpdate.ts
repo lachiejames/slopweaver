@@ -31,6 +31,11 @@ export type UpdateOutcomeWire =
 export interface UpdateState {
   readonly running: boolean;
   readonly outcome: UpdateOutcomeWire | undefined;
+  /**
+   * How many hosted sessions are working now — what a press that quits the app would end. `undefined` from an older
+   * shell that does not count them, which the button reads as not known, never as none.
+   */
+  readonly workingSessions: number | undefined;
 }
 
 /** The update half of the bridge, present whole or not at all — bar the swap's deadline, which an older shell lacks. */
@@ -82,25 +87,51 @@ function updateOutcomeOf({ value }: { value: unknown }): UpdateOutcomeWire | und
   return { code, finishedIso, kind, logPath, message, rolledBack };
 }
 
+/** The keys a standing may carry: an older shell sends the first two alone. */
+const STATE_KEYS: ReadonlySet<string> = new Set(["running", "outcome", "workingSessions"]);
+
 /**
- * The update's standing off the wire: exactly `{ running, outcome }`, the outcome `null` before any.
+ * The working-session count off the wire: a whole number, `undefined` from an older shell that sends none, `null`
+ * when the field is there and malformed.
+ */
+function workingSessionsOf({ value }: { value: unknown }): number | undefined | null {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    return null;
+  }
+  return value;
+}
+
+/**
+ * The update's standing off the wire: exactly `{ running, outcome }` and, from a shell that counts them,
+ * `workingSessions` — the outcome `null` before any. An older shell's standing reads with the count unread
+ * (`undefined`), never zero.
  *
  * @param value what the shell sent
  * @returns the standing, or `undefined` when it is not one
  */
 export function updateStateOf({ value }: { value: unknown }): UpdateState | undefined {
-  if (!isRecord(value) || Object.keys(value).length !== 2 || typeof value["running"] !== "boolean") {
+  if (!isRecord(value) || typeof value["running"] !== "boolean" || !("outcome" in value)) {
+    return undefined;
+  }
+  if (!Object.keys(value).every((key) => STATE_KEYS.has(key))) {
+    return undefined;
+  }
+  const workingSessions = workingSessionsOf({ value: value["workingSessions"] });
+  if (workingSessions === null) {
     return undefined;
   }
   const raw = value["outcome"];
   if (raw === null) {
-    return { outcome: undefined, running: value["running"] };
+    return { outcome: undefined, running: value["running"], workingSessions };
   }
   const outcome = updateOutcomeOf({ value: raw });
   if (outcome === undefined) {
     return undefined;
   }
-  return { outcome, running: value["running"] };
+  return { outcome, running: value["running"], workingSessions };
 }
 
 /**

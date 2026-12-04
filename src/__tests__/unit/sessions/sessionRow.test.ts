@@ -15,7 +15,15 @@ import {
 import { appendSessionEvent, sessionLogPath } from "../../../sessions/sessionStore.js";
 
 describe("openAppSessionForSlug", () => {
-  const appRow = ({ n, slug, harness }: { n: number; slug: string; harness: string }): SessionEvent => ({
+  const appRow = ({
+    n,
+    slug,
+    harness,
+  }: {
+    n: number;
+    slug: string;
+    harness: string;
+  }): Extract<SessionEvent, { kind: "spawned" }> => ({
     branch: slug,
     cwd: `/tmp/wt-${String(n)}`,
     harness,

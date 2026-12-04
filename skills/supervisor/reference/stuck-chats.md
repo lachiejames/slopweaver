@@ -51,6 +51,12 @@ in `src/cmux/client.ts` carries none), which is filed as `session-watch-misses-a
   a different workspace (another sidebar entry) once it shows a prompt is the way back. Account
   for every seat either one reports it could not handle. Never `/login`, and never type into a retrying prompt: it
   cannot leave the spent plan.
+- **`app-ended` is a desktop-app seat the app's own quit ended** — an Update press, a relaunch or a plain quit.
+  As it quits, the app writes ONE `app-quit` event to the session ledger naming each hosted session it ended and why
+  (`slopweaver session app-quit`, `desktop/src/sessionQuit.ts`). The row stays open, so `session watch` draws each one
+  as `app-ended` with the quit's reason and instant, where it would otherwise say the app no longer lists it. Run
+  `slopweaver fleet resume`: it respawns every open app row the app reads `absent`, each on its own row's model. A
+  later `resumed` or `closed` row clears the mark.
 - **`silent` outranks `needs-input` for suspicion** — it went quiet WITHOUT ever finishing a turn, which is
   the shape a wedged session takes.
 - **`idle` is in scope too.** Measured: two sessions reading `needs-input` had in fact FINISHED — a PR

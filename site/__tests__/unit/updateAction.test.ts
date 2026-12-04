@@ -18,6 +18,7 @@ import {
   UPDATE_WITH_CALL,
   updateAction,
   updateIntent,
+  updateLabel,
 } from "../../lib/updateAction";
 
 const SHA = "461e873ed0f301ebbd167766265eea51f8db26be";
@@ -48,6 +49,7 @@ const QUIET = {
   canUpdate: true,
   page: page({ kind: "current" }),
   running: false,
+  workingSessions: undefined,
 };
 
 describe("updateAction", () => {
@@ -298,6 +300,58 @@ describe("updateStateOf", () => {
     expect(updateStateOf({ value: { running: false } })).toBe(undefined);
     expect(updateStateOf({ value: { outcome: null, running: "no" } })).toBe(undefined);
     expect(updateStateOf({ value: { outcome: { kind: "updated", sha: SHA }, running: false } })).toBe(undefined);
+  });
+
+  it("reads the working-session count, and an older shell's standing with the count unread rather than zero", () => {
+    expect(updateStateOf({ value: { outcome: null, running: false, workingSessions: 11 } })).toStrictEqual({
+      outcome: undefined,
+      running: false,
+      workingSessions: 11,
+    });
+    expect(updateStateOf({ value: { outcome: null, running: false } })).toStrictEqual({
+      outcome: undefined,
+      running: false,
+      workingSessions: undefined,
+    });
+  });
+
+  it("refuses a working-session count that is not a whole number at or above zero", () => {
+    expect(updateStateOf({ value: { outcome: null, running: false, workingSessions: -1 } })).toBe(undefined);
+    expect(updateStateOf({ value: { outcome: null, running: false, workingSessions: 1.5 } })).toBe(undefined);
+    expect(updateStateOf({ value: { outcome: null, running: false, workingSessions: "3" } })).toBe(undefined);
+  });
+});
+
+describe("updateLabel", () => {
+  it("names how many working sessions a press that quits the app ends, in both menus' words", () => {
+    expect(updateLabel({ endsCall: false, kind: "install", workingSessions: 11 })).toBe(
+      "Update now · ends 11 working sessions",
+    );
+    expect(updateLabel({ endsCall: false, kind: "relaunch", workingSessions: 1 })).toBe(
+      "Update now · ends 1 working session",
+    );
+    expect(updateLabel({ endsCall: true, kind: "install", workingSessions: 11 })).toBe(
+      "End call, update & restart · ends 11 working sessions",
+    );
+  });
+
+  it("names no count for a reload or a swap, which never quit the app, nor for none working or none counted", () => {
+    expect(updateLabel({ endsCall: false, kind: "reload", workingSessions: 11 })).toBe("Update now");
+    expect(updateLabel({ endsCall: true, kind: "swap", workingSessions: 11 })).toBe(UPDATE_WITH_CALL);
+    expect(updateLabel({ endsCall: false, kind: "install", workingSessions: 0 })).toBe("Update now");
+    expect(updateLabel({ endsCall: true, kind: "install", workingSessions: undefined })).toBe(UPDATE_WITH_CALL);
+  });
+
+  it("fits the menu bar's 64 characters at a thousand working sessions", () => {
+    expect(updateLabel({ endsCall: true, kind: "install", workingSessions: 1000 }).length).toBeLessThanOrEqual(64);
+  });
+
+  it("carries the count through the button's action", () => {
+    expect(updateAction({ ...QUIET, app: app({ fix: "install" }), workingSessions: 3 })).toEqual({
+      endsCall: false,
+      kind: "install",
+      label: "Update now · ends 3 working sessions",
+    });
   });
 });
 

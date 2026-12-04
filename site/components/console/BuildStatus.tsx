@@ -151,7 +151,14 @@ function ReadyBuildStatus({
     intent: updateIntent({ app, callLive, page: standing, running }),
   });
   const changes = experienceChanges({ app, mainline: report.mainline.commits, page: standing });
-  const pressable = updateAction({ app, callLive, canUpdate: update.bridge !== undefined, page: standing, running });
+  const pressable = updateAction({
+    app,
+    callLive,
+    canUpdate: update.bridge !== undefined,
+    page: standing,
+    running,
+    workingSessions: update.state.workingSessions,
+  });
   const glance = updateStanding({
     app,
     changes,

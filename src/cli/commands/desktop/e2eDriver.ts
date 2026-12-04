@@ -16,6 +16,7 @@ import { join } from "node:path";
 
 import type { ElectronApplication, Page } from "playwright-core";
 
+import type { E2eClose } from "../../../desktop/e2eClose.js";
 import { type DesktopE2eError, type E2eStepBlock, E2eStepBlocks } from "../../../desktop/e2eErrors.js";
 import type { E2ePageFixture } from "../../../desktop/e2eFixture.js";
 import { type E2eObserved, judgeStep } from "../../../desktop/e2eOutcome.js";
@@ -221,11 +222,13 @@ async function leave({ page, result, step }: { page: Page; result: E2eStepResult
   }
 }
 
-/** A walk that ran: every step it took, and the hold that stopped it part way when the owner picked up a call. */
+/** A walk that ran: every step it took, the hold that stopped it part way when the owner picked up a call, and its end. */
 export interface E2eWalk {
   readonly results: readonly E2eStepResult[];
   /** Kept beside the results, never instead of them, so a step that failed before the call still fails the run. */
   readonly held: OnCallHoldError | undefined;
+  /** How the instance ended after the walk: a kill fails the run (`src/desktop/e2eClose.ts`); none for a walk of no steps. */
+  readonly closed: E2eClose | undefined;
 }
 
 /**
@@ -251,11 +254,12 @@ export async function driveE2e(options: E2eDriveOptions): Promise<Result<E2eWalk
     return err(launched.error);
   }
   const app = launched.value;
-  try {
-    return await walk({ app, options });
-  } finally {
+  const walked = await walk({ app, options }).catch(async (cause: unknown) => {
     await closeE2eApp({ app });
-  }
+    throw cause;
+  });
+  const closed = await closeE2eApp({ app });
+  return walked.map((value) => ({ ...value, closed }));
 }
 
 /**
@@ -271,7 +275,7 @@ async function walk({
 }: {
   app: ElectronApplication;
   options: E2eDriveOptions;
-}): Promise<Result<E2eWalk, DesktopE2eError>> {
+}): Promise<Result<Omit<E2eWalk, "closed">, DesktopE2eError>> {
   let ledger = freshLedger();
   const watched = new WeakSet<Page>();
   const watchAll = (): void => {

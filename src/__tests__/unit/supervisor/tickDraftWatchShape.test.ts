@@ -46,6 +46,14 @@ describe("sessionWatchRowOf", () => {
     });
   });
 
+  it("carries an app-ended seat's quit record, so the draft's line names why and when the app quit", () => {
+    const appQuit = { atIso: "2026-10-08T08:50:00.000Z", reason: "update", updateId: "u-1" };
+    const parsed = watchSlice.parse({ ...REPORT, rows: [{ ...ROW, appQuit, signal: "app-ended" }] });
+    const row = sessionWatchRowOf({ row: parsed.rows[0]! });
+    expect(row.signal).toBe("app-ended");
+    expect(row.appQuit).toEqual(appQuit);
+  });
+
   it("reads a row from before the host field as naming none, and an empty host as none", () => {
     const { host: _dropped, ...older } = ROW;
     const rows = watchSlice.parse({ ...REPORT, rows: [older, { ...ROW, host: "" }] }).rows;

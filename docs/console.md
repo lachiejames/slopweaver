@@ -37,7 +37,7 @@ the row. There is no cache and no background refresh.
 ```bash
 slopweaver session list        # every chat the supervisor is tracking, and its current state
 slopweaver session record      # note a session's status, registering it if this is the first note
-slopweaver session watch       # fold cmux's hook events into needs-input / idle / silent / working, plus a logged-out or limit-retrying screen
+slopweaver session watch       # fold cmux's hook events into needs-input / idle / silent / working, plus a logged-out or limit-retrying screen, or an app-ended seat
 slopweaver session standing    # Slack loop and credential keep-alive live, and the commit each standing session runs
 slopweaver session close       # by hand; `cmux close` does it automatically for a spawned session
 slopweaver session close-done  # the sweep: close every finished/settled/terminal workspace and every ended bot-turn child whose screen is idle, every finished fleet resume tab, and every drifted row

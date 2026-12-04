@@ -27,6 +27,19 @@ export const sessionManifest: Readonly<Record<string, VerbManifestEntry>> = {
       usage: "usage: slopweaver session reach-grant --tool <value> --reason <value> [--home <value>]",
     },
   }),
+  "app-quit": lazy({
+    load: () => import("../commands/session/run.js").then((m) => m.sessionAppQuitCommand),
+    meta: {
+      ...sharedMeta,
+      example:
+        'slopweaver session app-quit --event \'{"kind":"app-quit","tsIso":"2026-12-04T10:00:00.000Z","reason":"quit","sessions":[]}\'',
+      summary:
+        "Record the desktop app's quit in the session ledger — which hosted sessions it ended and why (update, " +
+        "relaunch, quit) — so session watch reports each as app-ended and the chair respawns it; the app runs this " +
+        "itself as it quits",
+      usage: "usage: slopweaver session app-quit [--event <value>] [--home <value>]",
+    },
+  }),
   close: lazy({
     load: () => import("../commands/session/run.js").then((m) => m.sessionCloseCommand),
     meta: {

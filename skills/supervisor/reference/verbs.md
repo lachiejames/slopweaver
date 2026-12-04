@@ -43,7 +43,7 @@ slopweaver cmux send --workspace <ws> [--interrupt] "<text>"  # one line in; say
 slopweaver cmux submit --workspace <ws> [--force]           # Enter only, types nothing — REFUSES a grey suggestion in the box; --force presses anyway
 slopweaver cmux stop <ws> --why "<what it is costing>"      # stop a peer seat and say why; does NOT wait for the interrupt — what a `perf` REACT line hands you
 slopweaver cmux list --json                                 # live ground truth for what is actually open; text rows omit the directory unless --full
-slopweaver session watch --idle-minutes 10 [--include-stale] # who is idle / silent / logged out / limit-retrying / waiting on you; stale unmapped rows collapse to one counted line
+slopweaver session watch --idle-minutes 10 [--include-stale] # who is idle / silent / logged out / limit-retrying / app-ended / waiting on you; stale unmapped rows collapse to one counted line
 slopweaver session watch --idle-minutes 10 --json-report     # the same reading as ONE document — rows, suppressed count, instant, what it could not see — for tick-draft
 slopweaver session watch --json-report --record-reading <by> # the same document, appended to the readings ledger — one plain drain, never with --follow; a failed cmux drain still records the app seats, exit 1
 slopweaver supervisor tick seat --dir <scratch> --workspace <ws> --model <m> --pinned-at <iso> --loop-session-key <key>  # ONCE per seat: the header constants every tick would otherwise retype

@@ -53,9 +53,12 @@ describe("openRecordedCmuxSession", () => {
 
     expect(unwrap(opened)).toEqual({ workspaceRef: "workspace:1" });
     const { events } = parseSessionLog({ text: readSessionLogText({ home }) });
-    expect(events.map((event) => [event.kind, event.sessionKey, "harness" in event ? event.harness : ""])).toEqual([
-      ["spawned", "a-doc", "cmux"],
+    const rows = events.map((event) => [
+      event.kind,
+      "sessionKey" in event ? event.sessionKey : "",
+      "harness" in event ? event.harness : "",
     ]);
+    expect(rows).toEqual([["spawned", "a-doc", "cmux"]]);
   });
 
   it("writes a row the dispatched close retires by workspace ref", async () => {

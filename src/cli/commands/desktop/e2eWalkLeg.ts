@@ -54,7 +54,7 @@ interface WalkSpec {
  */
 export async function walkLeg(spec: WalkSpec): Promise<Result<E2eWalk, DesktopE2eError | OnCallHoldError>> {
   if (spec.steps.length === 0) {
-    return ok({ held: undefined, results: [] });
+    return ok({ closed: undefined, held: undefined, results: [] });
   }
   const published = await publishPageFixture({ steps: spec.steps });
   if (published.isErr()) {

@@ -14,6 +14,7 @@ import type { CmuxWorkspaceSummary } from "../cmux/client.js";
 import { classifySession, type SessionActivity, type SessionSignal } from "../cmux/sessionActivity.js";
 import { isPinnedSupervisorWorkspace } from "../cmux/supervisorWorkspace.js";
 import type { SeatWall } from "./seatRecovery.js";
+import type { AppQuitReason } from "./session.js";
 
 /**
  * What a watch row says about a session: the event fold's own {@link SessionSignal}, or the {@link SeatWall}
@@ -25,8 +26,12 @@ import type { SeatWall } from "./seatRecovery.js";
  * for as long as it retries. So the only witness is its SCREEN, read by
  * {@link withWalledSeats}'s caller. Both rank just under `needs-input`, and both are stuck chats whose remedy
  * is one verb: `slopweaver session re-seat`.
+ *
+ * `app-ended` is a desktop-app seat the app's own quit ended — an update, a relaunch or a plain quit — read off the
+ * `app-quit` event the app wrote to the session ledger as it quit (`./appWatchRows.ts`). It ranks beside the walls:
+ * the seat answers nothing until the chair respawns it with `slopweaver fleet resume`.
  */
-type SessionWatchSignal = SessionSignal | SeatWall["kind"];
+type SessionWatchSignal = SessionSignal | SeatWall["kind"] | "app-ended";
 
 /** One session, as the supervisor sees it. */
 export interface SessionWatchRow {
@@ -76,6 +81,11 @@ export interface SessionWatchRow {
    * row, whose activity the hook fold timed.
    */
   readonly activityMeasured?: boolean;
+  /**
+   * On an `app-ended` row only: why the desktop app quit (`update`, `relaunch`, `quit`) and when, and the update's id
+   * when an update quit it — the record the chair respawns the seat from. Absent on every other row.
+   */
+  readonly appQuit?: { readonly reason: AppQuitReason; readonly atIso: string; readonly updateId?: string | undefined };
 }
 
 /**
@@ -279,6 +289,7 @@ function urgency({ row }: { row: SessionWatchRow }): number {
       return 0;
     case "logged-out":
     case "limit-retrying":
+    case "app-ended":
       return 1;
     case "silent":
       return 2;
@@ -336,6 +347,24 @@ function attentionLabel({ attentionKind }: { attentionKind: SessionWatchRow["att
   return attentionKind;
 }
 
+/** What an app quit was for, as the clause names it. */
+const APP_QUIT_PHRASE: Readonly<Record<AppQuitReason, string>> = {
+  quit: "quit",
+  relaunch: "relaunched",
+  update: "quit for an update",
+};
+
+/**
+ * The clause for a seat an app quit ended: why and when, and the verb that respawns it. A row carrying no quit record
+ * says so rather than inventing a reason.
+ */
+function appEndedDetail({ appQuit }: { appQuit: SessionWatchRow["appQuit"] }): string {
+  if (appQuit === undefined) {
+    return "ended by a desktop app quit that left no record of why; run slopweaver fleet resume";
+  }
+  return `ended when the desktop app ${APP_QUIT_PHRASE[appQuit.reason]} at ${appQuit.atIso}; run slopweaver fleet resume`;
+}
+
 /** The one clause saying what a row's session is doing. */
 function sessionWatchRowDetail({ row }: { row: SessionWatchRow }): string {
   if (row.signal === "needs-input") {
@@ -346,6 +375,9 @@ function sessionWatchRowDetail({ row }: { row: SessionWatchRow }): string {
   }
   if (row.signal === "limit-retrying") {
     return "usage-limit retry banner on screen — it answers nothing until its plan resets; run slopweaver session re-seat";
+  }
+  if (row.signal === "app-ended") {
+    return appEndedDetail({ appQuit: row.appQuit });
   }
   if (row.activityMeasured === false) {
     return `${row.lastEventName}, quiet time not read`;
