@@ -7,7 +7,6 @@ import { join } from "node:path";
 
 import { err, ok, type Result } from "#lib/result.js";
 import { type ShellStamp, stampArgs } from "../../../desktop/buildStamp.js";
-import { desktopScriptArchivePaths } from "../../../desktop/desktopScriptArchivePaths.js";
 import { type DesktopInstallError, DesktopInstallErrors } from "../../../desktop/errors.js";
 import { INSTALLED_BUNDLE } from "../../../desktop/installPlan.js";
 import {
@@ -18,6 +17,7 @@ import {
   stagedBundle,
   trackedSymlinks,
 } from "../../../desktop/stagedBuild.js";
+import { buildInputPaths, buildInputsDiffer, literalPathspecs } from "./buildInputs.js";
 import { attempt, checkBundle, SIGNING_KEYCHAIN } from "./installProcess.js";
 import type { InstallSeams } from "./installSeams.js";
 import { signBundle, signingIdentity } from "./installSigning.js";
@@ -59,6 +59,11 @@ export function decidePrebuild({
   if (installed !== undefined) {
     installedDiffers = appSourceDiffers({ from: installed.sha, root, seams });
   }
+  const ready = bundleStamp({ bundle: stagedBundle({ folder: paths.ready }), seams });
+  let readyDiffers = true;
+  if (ready !== undefined && ready.sha !== head.value.sha) {
+    readyDiffers = buildInputsDiffer({ from: ready.sha, root, seams, to: head.value.sha });
+  }
   const decision = prebuildDecision({
     facts: {
       head: head.value,
@@ -66,7 +71,8 @@ export function decidePrebuild({
       installedDiffers,
       isMain: main.isOk() && main.value === root,
       keychain: seams.exists({ path: SIGNING_KEYCHAIN }),
-      ready: bundleStamp({ bundle: stagedBundle({ folder: paths.ready }), seams }),
+      ready,
+      readyDiffers,
     },
   });
   return ok({ decision, head: head.value, root });
@@ -83,30 +89,6 @@ function clearLeftovers({ seams, paths }: { seams: InstallSeams; paths: StagePat
       seams.remove({ path: join(paths.root, name) });
     }
   }
-}
-
-/**
- * What one commit's export carries: `desktop/`, plus every repository path its committed `desktop/package.json`
- * scripts name through `..` (`desktopScriptArchivePaths`), the compiler owner `scripts/tsc-owner.sh` among them.
- */
-function exportPathspecs({
-  seams,
-  root,
-  sha,
-}: {
-  seams: InstallSeams;
-  root: string;
-  sha: string;
-}): Result<readonly string[], DesktopInstallError> {
-  const manifest = `${sha}:desktop/package.json`;
-  return seams.run({ args: ["show", manifest], command: "git", cwd: root }).andThen((text) => {
-    const extra = desktopScriptArchivePaths({ text });
-    if (extra.isErr()) {
-      const command = `git show ${sha.slice(0, 9)}:desktop/package.json`;
-      return err(DesktopInstallErrors.stepFailed({ command, detail: extra.error.message }));
-    }
-    return ok(["desktop", ...extra.value]);
-  });
 }
 
 /**
@@ -190,12 +172,9 @@ export function exportCommit({
   source: string;
 }): Result<string, DesktopInstallError> {
   const archive = join(source, "desktop.tar");
-  return exportPathspecs({ root, seams, sha }).andThen((paths) => {
-    // Each path is passed as a LITERAL pathspec: a raw `:/foo` is git's top-level magic and selects `foo`, so a script
-    // naming `../:/foo` would export the wrong file to both the symlink scan and the archive. MEASURED in a
-    // throwaway repo tracking `foo` and `:/foo`: `git ls-tree -r HEAD -- ":/foo"` lists `foo`, and
-    // `-- ":(literal):/foo"` lists `:/foo`, for `git archive` too.
-    const pathspecs = paths.map((path) => `:(literal)${path}`);
+  return buildInputPaths({ root, seams, sha }).andThen((paths) => {
+    // Literal, so a script naming `../:/foo` exports that file to both the symlink scan and the archive.
+    const pathspecs = literalPathspecs({ paths });
     return seams
       .run({ args: ["ls-tree", "-r", sha, "--", ...pathspecs], command: "git", cwd: root })
       .andThen((tree) => checkExportTree({ pathspecs, sha, tree }))

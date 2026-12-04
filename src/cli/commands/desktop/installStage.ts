@@ -4,10 +4,11 @@
  * verdict is pure in `../../../desktop/stagedBuild.ts`; the install around it is `installRun.ts`.
  */
 import { err, ok, type Result } from "#lib/result.js";
-import type { ShellStamp } from "../../../desktop/buildStamp.js";
+import { HEAD_STAMP_FORMAT, headStampOf, type ShellStamp } from "../../../desktop/buildStamp.js";
 import type { DesktopInstallError } from "../../../desktop/errors.js";
 import { identityRequirement } from "../../../desktop/signing.js";
 import { type StagePaths, stagedBundle, stageVerdict } from "../../../desktop/stagedBuild.js";
+import { buildInputsDiffer } from "./buildInputs.js";
 import { attempt, checkBundle } from "./installProcess.js";
 import type { InstallSeams } from "./installSeams.js";
 import { bundleRequirement } from "./installSigning.js";
@@ -86,13 +87,15 @@ export function takeStage({
   }
   const bundle = stagedBundle({ folder: paths.claimed });
   const verified = seams.run({ args: ["--verify", "--deep", "--strict", bundle], command: "/usr/bin/codesign" });
+  const stamp = bundleStamp({ bundle, seams });
   const verdict = stageVerdict({
     facts: {
       expected: identityRequirement({ sha1 }),
       head: now.value,
       requirement: bundleRequirement({ bundle, seams }),
-      stamp: bundleStamp({ bundle, seams }),
+      stamp,
       verified: verified.isOk(),
+      ...stageCommitFacts({ head: now.value, root, seams, stamp }),
     },
   });
   if (!verdict.usable) {
@@ -108,6 +111,55 @@ export function takeStage({
     seams.out({ line: `staged: not used — ${shaped.error.message}; building instead` });
     return ok({ claimed: undefined, head: now.value });
   }
-  seams.out({ line: `staged: installing the build prebuilt at ${now.value.sha.slice(0, 9)}, so nothing is built now` });
+  seams.out({ line: stagedLine({ built: stamp!, head: now.value }) });
   return ok({ claimed: paths.claimed, head: now.value });
+}
+
+/** The line an install taking the stage prints: the commit it was built from, and why that is HEAD's app. */
+function stagedLine({ built, head }: { built: ShellStamp; head: ShellStamp }): string {
+  const short = built.sha.slice(0, 9);
+  if (built.sha === head.sha) {
+    return `staged: installing the build prebuilt at ${short}, so nothing is built now`;
+  }
+  return `staged: installing the build prebuilt at ${short}, whose desktop build inputs are ${head.sha.slice(0, 9)}'s, so nothing is built now; the app stays stamped ${short}`;
+}
+
+/**
+ * What the verdict needs to know about the stage stamp's own commit: whether its build inputs differ from HEAD's, and
+ * the commit time git reports for it. Read off HEAD's stamp when the stage is HEAD, so the common case runs no git.
+ *
+ * @param stamp the stage's stamp, `undefined` when it carries none
+ * @param head HEAD as read after the claim
+ * @param root the checkout holding both commits
+ * @returns the two facts
+ */
+function stageCommitFacts({
+  seams,
+  root,
+  stamp,
+  head,
+}: {
+  seams: InstallSeams;
+  root: string;
+  stamp: ShellStamp | undefined;
+  head: ShellStamp;
+}): { buildInputsDiffer: boolean; stampCommittedIso: string | undefined } {
+  if (stamp === undefined) {
+    return { buildInputsDiffer: true, stampCommittedIso: undefined };
+  }
+  if (stamp.sha === head.sha) {
+    return { buildInputsDiffer: false, stampCommittedIso: head.committedIso };
+  }
+  const log = seams.run({ args: ["log", "-1", `--format=${HEAD_STAMP_FORMAT}`, stamp.sha], command: "git", cwd: root });
+  let stampCommittedIso: string | undefined;
+  if (log.isOk()) {
+    const read = headStampOf({ log: log.value, status: "" });
+    if (read?.sha === stamp.sha) {
+      stampCommittedIso = read.committedIso;
+    }
+  }
+  return {
+    buildInputsDiffer: buildInputsDiffer({ from: stamp.sha, root, seams, to: head.sha }),
+    stampCommittedIso,
+  };
 }

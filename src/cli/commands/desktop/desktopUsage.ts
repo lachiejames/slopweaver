@@ -85,8 +85,9 @@ export const DESKTOP_INSTALL_USAGE =
   "  Stamps the build with the commit it was made from, which the console's sidebar compares with\n" +
   "  origin/main. Refuses while a voice call is live, because installing ends it; a clean signed build a call\n" +
   "  refuses at the quit is kept in staged/ready for the next install, never installed without one.\n" +
-  "  Installs the build `desktop prebuild` staged instead of building when it is exactly a clean HEAD,\n" +
-  "  signed and verifying, and waits for a prebuild still running rather than building beside it.\n" +
+  "  Installs the build `desktop prebuild` staged instead of building when it is a clean HEAD, or a clean\n" +
+  "  commit whose desktop build inputs equal HEAD's (kept under its own stamp), signed and verifying, and\n" +
+  "  waits for a prebuild still running rather than building beside it.\n" +
   "  Quits any running copy first, replaces the old install (kept until\n" +
   "  the new one is in place), unregisters every other build LaunchServices knows by the same identifier,\n" +
   "  then opens it once on the declared main checkout so every later launch from Applications serves its\n" +

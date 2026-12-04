@@ -76,6 +76,8 @@ export interface Behaviour {
   readonly editedDuringBuild?: boolean;
   /** The build comes out without its System Audio Recording helper. */
   readonly helperMissing?: boolean;
+  /** `git diff` lists no desktop build input changed between the staged build's commit and HEAD. */
+  readonly sameBuildInputs?: boolean;
 }
 
 /** The one console hold a fake Mac's call leases sit under. */

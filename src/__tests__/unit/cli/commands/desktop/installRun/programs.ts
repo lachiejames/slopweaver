@@ -147,25 +147,37 @@ function gitProgram({
   if (first === "log") {
     return ok(`${call.args.at(-1)!}\u001f${HEAD_ISO}\n`);
   }
+  if (first === "diff") {
+    return ok(behaviour.sameBuildInputs === true ? "" : "desktop/src/main.ts\n");
+  }
   if (first === "archive") {
-    // The export's extraction, modelled at the archive: every literal pathspec lands under the source folder.
-    const source = dirname(EXPORTED);
-    for (const pathspec of call.args.slice(call.args.indexOf("--") + 1)) {
-      mac.folders.set(`${source}/${pathspec.replace(/^:\(literal\)/u, "")}`, { mtimeMs: 1, tag: "exported" });
-    }
-    return ok("");
+    return gitArchive({ call, mac });
   }
   if (first === "status") {
-    const claimed = under({ mac, root: stagePaths({ appSupport: APP_SUPPORT, nonce: NONCE }).claimed }).length > 0;
-    if (behaviour.headMovesAtClaim === true && claimed) {
-      mac.head = MOVED_SHA;
-    }
-    const edited = behaviour.editedDuringBuild === true && mac.folders.has(`${OUTPUT}/mac-arm64/Slopweaver.app`);
-    const dirty = behaviour.dirtyShell === true || edited;
-    const change = dirty ? "1 .M N... 100644 100644 100644 a b desktop/src/main.ts\n" : "";
-    return ok(`# branch.oid ${mac.head}\n# branch.head main\n${change}`);
+    return gitStatus({ behaviour, mac });
   }
   return ok("42\n");
+}
+
+/** The export's extraction, modelled at the archive: every literal pathspec lands under the source folder. */
+function gitArchive({ mac, call }: { mac: FakeMac; call: ProgramCall }): ReturnType<InstallSeams["run"]> {
+  const source = dirname(EXPORTED);
+  for (const pathspec of call.args.slice(call.args.indexOf("--") + 1)) {
+    mac.folders.set(`${source}/${pathspec.replace(/^:\(literal\)/u, "")}`, { mtimeMs: 1, tag: "exported" });
+  }
+  return ok("");
+}
+
+/** The desktop files' status against HEAD, HEAD moved or the shell edited when the case asks for it. */
+function gitStatus({ mac, behaviour }: { mac: FakeMac; behaviour: Behaviour }): ReturnType<InstallSeams["run"]> {
+  const claimed = under({ mac, root: stagePaths({ appSupport: APP_SUPPORT, nonce: NONCE }).claimed }).length > 0;
+  if (behaviour.headMovesAtClaim === true && claimed) {
+    mac.head = MOVED_SHA;
+  }
+  const edited = behaviour.editedDuringBuild === true && mac.folders.has(`${OUTPUT}/mac-arm64/Slopweaver.app`);
+  const dirty = behaviour.dirtyShell === true || edited;
+  const change = dirty ? "1 .M N... 100644 100644 100644 a b desktop/src/main.ts\n" : "";
+  return ok(`# branch.oid ${mac.head}\n# branch.head main\n${change}`);
 }
 
 /** One scripted copy, launch or registration — the programs a case's timing hooks into. */
