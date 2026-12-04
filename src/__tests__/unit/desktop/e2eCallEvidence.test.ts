@@ -77,6 +77,42 @@ describe("parseDesktopEventLog", () => {
     expect(unwrapErr(parseDesktopEventLog({ text: `${noInstance}\n` })).code).toBe("MALFORMED_LINE");
   });
 
+  it("reads the fleet note coming up and going, which the owner's own app writes to the same file", () => {
+    const raised = JSON.stringify({
+      action: "open-cmux",
+      atIso: "2026-12-03T22:15:00.000Z",
+      kind: "fleet-note",
+      label: "Open cmux",
+      outcome: "raised",
+      stepId: "open-cmux",
+      why: null,
+    });
+    const takenDown = JSON.stringify({
+      action: "open-cmux",
+      atIso: "2026-12-03T22:16:30.000Z",
+      kind: "fleet-note",
+      label: "Open cmux",
+      outcome: "taken-down",
+      stepId: "open-cmux",
+      why: "cleared",
+    });
+    const events = unwrap(parseDesktopEventLog({ text: `${raised}\n${takenDown}\n` }));
+    expect(events).toEqual([JSON.parse(raised), JSON.parse(takenDown)]);
+  });
+
+  it("fails a fleet note line naming a reason the shell never writes", () => {
+    const line = JSON.stringify({
+      action: "open-cmux",
+      atIso: "2026-12-03T22:16:30.000Z",
+      kind: "fleet-note",
+      label: "Open cmux",
+      outcome: "taken-down",
+      stepId: "open-cmux",
+      why: "bored",
+    });
+    expect(unwrapErr(parseDesktopEventLog({ text: `${line}\n` })).code).toBe("MALFORMED_LINE");
+  });
+
   it("fails a complete line that is not an entry, naming it", () => {
     const error = unwrapErr(parseDesktopEventLog({ text: `${GONE}\n{"kind":"other"}\n` }));
     expect([error.code, error.lineIndex]).toEqual(["MALFORMED_LINE", 1]);
