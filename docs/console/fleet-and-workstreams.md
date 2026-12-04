@@ -43,9 +43,18 @@ session's own `sessionTitle` (Claude Code's newest `ai-title`, read off the tran
 `withSessionTitles` for the `--json-report` document only), else its cmux title — each with the terminal glyph
 dropped (`plainTitle`, refusing any one-token title as a slug, a slash command, and a second sentence or line) — else the first clause of its trusted placement's `row.label` when 90 characters or fewer
 (`firstClause`), else `outcome not read`. The supervisor is `session watch`'s own `manager` flag,
-`withSupervisorMarked` (`src/sessions/watchReport.ts`): true only on the row whose vendor session the supervisor pin
+`withSupervisorMarked` (`src/sessions/watchSupervisorMark.ts`): true only on the row whose vendor session the supervisor pin
 record names (`decideSupervisor`, `src/supervisor/authority.ts`), never cmux's pin or `/slopweaver:supervisor` title
-and never a title match on the page. A card carries the Queue card's anatomy (`site/components/live/WorkingSessions.tsx`, on
+and never a title match on the page.
+
+**No crown is never read as no supervisor.** The `--json-report` document carries the one strict pin read's word at
+its top level, `supervisorPin: recorded | absent | unreadable` (`sessionWatchReportDocument`), and the band above the
+state (`site/components/live/NoSupervisorBand.tsx`, words in `site/lib/noSupervisorBand.ts`) fires on three arms, the
+arm named on its second line: `absent` reads "No supervisor holds the pin."; `unreadable`, and a `recorded` pin with
+no row marked and every row's `manager` read, read "The supervisor could not be confirmed." A row whose `manager` is
+unread might be the chair, so then nothing is drawn; a reading from before the field draws nothing either. The band
+carries the reading's age and points at Recovery in the menu bar menu or on the desktop Sessions page. It presses
+nothing: the console holds no button, link or handler for it. A card carries the Queue card's anatomy (`site/components/live/WorkingSessions.tsx`, on
 `QUEUE_ROW`): a 3px stripe and glyph — the supervisor a crown on a primary tint — a number badge, then the host, its
 board row's priority (its placement's row, else the ONE board row whose slug its spawn worktree's
 directory is named for — never a bare basename, which a main checkout or reused worktree can match by

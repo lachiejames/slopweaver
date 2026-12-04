@@ -77,6 +77,7 @@ const seats = ({ rows }: { rows: readonly Seat[] }): Reading<Seats> => ({
     diagnostics: [],
     observedAtIso: "2026-10-09T16:00:00.000Z",
     rows,
+    supervisorPin: undefined,
     suppressed: 0,
     suppressedOldestQuietMinutes: undefined,
   },
