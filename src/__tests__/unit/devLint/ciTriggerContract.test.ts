@@ -189,8 +189,12 @@ describe("the real workflow files", () => {
   const read = ({ workflow }: { workflow: string }): string =>
     readFileSync(join(repoRootOf({ importMetaUrl: import.meta.url }), workflow), "utf8");
 
-  it("declares exactly the two workflows that carry a pull_request trigger", () => {
-    expect(WORKFLOW_JOB_ACTIONS.map((entry) => entry.workflow)).toEqual([CI, PR_GATE]);
+  it("declares exactly the three workflows that carry a pull_request trigger", () => {
+    expect(WORKFLOW_JOB_ACTIONS.map((entry) => entry.workflow)).toEqual([
+      CI,
+      PR_GATE,
+      ".github/workflows/codeql-overlay-trial.yml",
+    ]);
   });
 
   it("holds the contract on every declared workflow, as shipped", () => {
@@ -235,6 +239,7 @@ describe("the real workflow files", () => {
       ["integration", "opened+synchronize+reopened"],
       ["ci-timing", "opened+synchronize+reopened"],
       ["dev-gate", "opened+synchronize+reopened+edited+labeled+unlabeled"],
+      ["codeql-overlay-trial", "opened+synchronize+reopened"],
     ]);
   });
 

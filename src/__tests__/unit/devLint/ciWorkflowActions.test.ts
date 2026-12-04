@@ -30,6 +30,46 @@ describe("workflowActionFindings", () => {
     expect(findingsFor({ path: OTHER, text: stepsUsing({ uses: "actions/upload-artifact@v4" }) })).toEqual([]);
   });
 
+  const codeqlInit = ({ inputs, mode }: { inputs: readonly string[]; mode: string | undefined }): string =>
+    [
+      "jobs:",
+      "  a:",
+      `    runs-on: ${RUNNER_SELECTOR}`,
+      "    steps:",
+      "      - uses: github/codeql-action/init@v4.39.5",
+      ...(mode === undefined ? [] : ["        env:", `          CODEQL_OVERLAY_DATABASE_MODE: ${mode}`]),
+      "        with:",
+      "          languages: javascript-typescript",
+      ...inputs.map((input) => `          ${input}`),
+      "      - uses: github/codeql-action/analyze@v4.39.5",
+    ].join("\n");
+  const CACHE_OFF = ["dependency-caching: none", "trap-caching: false"];
+  const INIT_REFUSAL = `\`${OTHER}\` runs \`github/codeql-action/init\` without \`dependency-caching: none\`, \`trap-caching: false\` and a step \`CODEQL_OVERLAY_DATABASE_MODE\`, so CodeQL could write the Actions cache`;
+
+  it("passes CodeQL's init and analyze when init turns every cache off", () => {
+    expect(findingsFor({ path: OTHER, text: codeqlInit({ inputs: CACHE_OFF, mode: "overlay" }) })).toEqual([]);
+    expect(findingsFor({ path: OTHER, text: codeqlInit({ inputs: CACHE_OFF, mode: "none" }) })).toEqual([]);
+  });
+
+  it("refuses a CodeQL init that leaves the dependency or TRAP cache on", () => {
+    expect(
+      findingsFor({
+        path: OTHER,
+        text: codeqlInit({ inputs: ["dependency-caching: store", "trap-caching: false"], mode: "none" }),
+      }),
+    ).toEqual([INIT_REFUSAL]);
+    expect(
+      findingsFor({ path: OTHER, text: codeqlInit({ inputs: ["dependency-caching: none"], mode: "none" }) }),
+    ).toEqual([INIT_REFUSAL]);
+  });
+
+  it("refuses a CodeQL init with no explicit overlay mode, whose base database the action would cache", () => {
+    expect(findingsFor({ path: OTHER, text: codeqlInit({ inputs: CACHE_OFF, mode: undefined }) })).toEqual([
+      INIT_REFUSAL,
+    ]);
+    expect(findingsFor({ path: OTHER, text: codeqlInit({ inputs: CACHE_OFF, mode: "auto" }) })).toEqual([INIT_REFUSAL]);
+  });
+
   it("refuses a cache action in any other workflow, whatever its spelling", () => {
     expect(findingsFor({ path: OTHER, text: stepsUsing({ uses: "Actions/Cache/Save/@v4" }) })).toEqual([
       `\`${OTHER}\` uses \`actions/cache/save\`, and only \`${CI}\` may touch the dependency cache — a save anywhere else shares its key`,

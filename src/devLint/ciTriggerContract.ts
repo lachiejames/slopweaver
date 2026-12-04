@@ -154,6 +154,16 @@ export const WORKFLOW_JOB_ACTIONS: readonly {
     ],
     workflow: ".github/workflows/pr-body-gate.yml",
   },
+  {
+    jobs: [
+      {
+        actions: ["opened", "synchronize", "reopened"],
+        job: "codeql-overlay-trial",
+        why: "times CodeQL over fixed commit pairs plus the checked-out head, and only these three actions change the head it scans; it reads nothing from the body or labels",
+      },
+    ],
+    workflow: ".github/workflows/codeql-overlay-trial.yml",
+  },
 ];
 
 /**
