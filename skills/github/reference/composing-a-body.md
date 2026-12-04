@@ -45,13 +45,15 @@ one-message-per-channel, lowercase, and the `yo`/`hey` openers.
 
 ## The explainer
 
-At most 70 words, and the first thing a reviewer reads after the badges. **Its first sentence names what broke and
-for whom**, and "whom" is the role the change affects ("people exporting widgets"), never an event the evidence does
-not record ("an author waiting on last night's run"). Then what this changes. The one number that sells it goes first, in plain sentences. A mechanism comes
-last, if at all, because a mechanism is what a reader has to translate into a reason to care.
+At most 70 words, and the first thing a reviewer reads after the badges. **Its first two sentences, between them,
+name what broke and for whom, and carry the one number that sells it when there is one.** "Whom" is the role the
+change affects ("people exporting widgets"), never an event the evidence does not record ("an author waiting on last
+night's run"). Each sentence still holds one fact, so the number may sit in the second sentence. Then what this
+changes, in plain sentences. A mechanism comes last, if at all, after those two sentences, because a mechanism is what
+a reader has to translate into a reason to care.
 
-> People exporting widgets lost the last entry when a sheet ended on a blank line, so **1 report in 40** came out
-> short. This keeps that entry and refuses a sheet it cannot read.
+> People exporting widgets got short reports. **1 report in 40** lost its last entry. This keeps that entry when a
+> sheet ends on a blank line.
 
 Five of the owner's calls on the explainer and title are refused at the door and in CI, in a layout-2 or layout-3 body:
 Slopweaver's own words (seat, handoff, chain, seed, register, door, lap, row, relay, projection) outside a code run
@@ -115,7 +117,8 @@ A conventional commit, and the words after the colon say the outcome, never only
 
 ## Composing every cell
 
-- **The fact that most changes a reviewer's verdict goes in the FIRST sentence**, not the chronology or the biggest
+- **The fact that most changes a reviewer's verdict goes in the explainer's opening two sentences**
+  ([the explainer](#the-explainer)), not the chronology or the biggest
   number: "the pin is the only reason this is vulnerable" on one measured pull request, "none of the vulnerable call
   sites exist in this code" on another. Both were once below the fold, one four folds down.
 - **One fact per sentence.** Splitting took the worst measured sentence from 36 words to 14. Length is not the

@@ -24,9 +24,11 @@ import {
 import {
   DESCRIPTION_RULE_FILES,
   type DigestBoundUnitLedgerReceipt,
+  SIX_CHECK_CARRY_DEPENDENCIES,
   type UnitLedgerReceipt,
 } from "../../../../outbound/github/descriptionReviewTypes.js";
-import { decideUnitCarry, newestUnitCarrySource } from "../../../../outbound/github/descriptionReviewUnitCarry.js";
+import { decideUnitCarry } from "../../../../outbound/github/descriptionReviewUnitCarry.js";
+import { newestUnitCarrySource } from "../../../../outbound/github/descriptionReviewUnitCarryEvidence.js";
 import {
   unitLedgerReceiptOf,
   unitLedgerSourcesOf,
@@ -168,7 +170,7 @@ describe("a rebase that moves only the base under the same edit", () => {
       },
       freshUnits: [{ checks: ["ok", "ok", "ok", "ok", "ok", "ok"], id: "title:1", text: CLAIMS.title, why: null }],
       sources: [],
-      unitLocalChecks: [2, 3, 5],
+      dependencies: SIX_CHECK_CARRY_DEPENDENCIES,
     });
     return unitLedgerReceiptOf({
       decision,
@@ -219,14 +221,14 @@ describe("a rebase that moves only the base under the same edit", () => {
     };
     expect([
       carryOver({ current: after, receipt }),
-      newestUnitCarrySource({ context, sources: unitLedgerSourcesOf({ receipts: [receipt] }) })!.receiptId,
+      newestUnitCarrySource({ context, sources: unitLedgerSourcesOf({ receipts: [receipt] }) })!,
     ]).toStrictEqual([
       {
         kind: "carried",
         notice: identicalPatchCarryNotice({ movedPaths: [FILE], receiptId: "R_reviewed" }),
         receipt,
       },
-      "R_reviewed",
+      { evidence: "same-evidence", source: unitLedgerSourcesOf({ receipts: [receipt] })[0]! },
     ]);
   });
 

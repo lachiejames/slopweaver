@@ -7,7 +7,8 @@
  */
 import type { DescriptionPatchEvidence } from "./descriptionPatchEvidence.js";
 import type { DescriptionReviewReceipt, SelfContainedReceipt, UnitLedgerReceipt } from "./descriptionReviewTypes.js";
-import type { UnitCarryDecision, UnitLedgerSource } from "./descriptionReviewUnitCarry.js";
+import type { UnitCarryDecision } from "./descriptionReviewUnitCarry.js";
+import type { UnitLedgerSource } from "./descriptionReviewUnitCarryEvidence.js";
 
 /**
  * Every receipt a carry may read: schemas 6 and 7, named by number, since no earlier schema stored a unit ledger.

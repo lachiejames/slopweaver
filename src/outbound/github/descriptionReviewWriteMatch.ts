@@ -19,8 +19,8 @@ import type {
  * sees the evidence, matches receipts by. Every field is named, so a field added to the evidence-bound manifest is
  * never carried into the projection by accident; a field added to what a write sends is a field of both.
  *
- * Never the comparison a unit carry makes: a carry must read a source over the same evidence, so it compares the
- * whole stored manifest (`./descriptionReviewUnitCarry.ts`).
+ * Never the comparison a unit carry makes: a carry classifies its source by the whole stored manifest, so a check
+ * that reads the evidence carries only from a source over the same evidence (`./descriptionReviewUnitCarryEvidence.ts`).
  *
  * @returns the schema-2 manifest of the same title, body, comments, images, rules and change set
  */

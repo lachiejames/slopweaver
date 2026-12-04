@@ -405,7 +405,7 @@ describe("parseAuthoringFile — declines", () => {
   });
 
   it("declines an unclosed bold run", () => {
-    expect(refusal({ source: EXAMPLE_FILE.replace("so **1 report in 40**", "so **1 report in 40") })).toContain(
+    expect(refusal({ source: EXAMPLE_FILE.replace("**1 report in 40**", "**1 report in 40") })).toContain(
       "## Explainer: an unclosed `**`",
     );
   });
