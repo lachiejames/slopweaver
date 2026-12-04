@@ -80,7 +80,14 @@ export function useUpdateControl({
   const [problem, setProblem] = useState<string | undefined>(undefined);
   // The instant a swap's call ended, while the console's held build is still swapping in.
   const [swapSinceMs, setSwapSinceMs] = useState<number | undefined>(undefined);
-  let action = updateAction({ app, callLive, canUpdate: bridge !== undefined, page, running: state.running });
+  let action = updateAction({
+    app,
+    callLive,
+    canUpdate: bridge !== undefined,
+    page,
+    running: state.running,
+    workingSessions: state.workingSessions,
+  });
   if (swapSinceMs !== undefined) {
     action = { kind: "busy", label: "Updating…" };
   }

@@ -68,6 +68,7 @@ const guarded: NonNullable<HelpTruthSlice["guarded"]> = {
   "machine reap": MACHINE_REAP_FLAG_NAMES,
   "machine free-disk": MACHINE_FREE_DISK_FLAG_NAMES,
   "session no-subagents": SESSION_NO_SUBAGENTS_FLAG_NAMES,
+  "session app-quit": SESSION_FLAG_NAMES["app-quit"]!,
   "session reach-grant": SESSION_FLAG_NAMES["reach-grant"]!,
   "session close": SESSION_FLAG_NAMES["close"]!,
   "session compaction": SESSION_FLAG_NAMES["compaction"]!,
@@ -117,6 +118,10 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--out": ["--out", "/tmp/run.fresh.json"],
     "--probe": ["--probe"],
     "--top": ["--top", "5"],
+  },
+  "session app-quit": {
+    "--event": ["--event", '{"kind":"app-quit"}'],
+    "--home": ["--home", "/tmp"],
   },
   "session close": {
     "--home": ["--home", "/tmp"],
@@ -269,6 +274,7 @@ const parsers: NonNullable<HelpTruthSlice["parsers"]> = {
   "machine unused": ({ fragment }) => parseMachineUnusedArgs({ rest: [...fragment] }),
   "machine watch": ({ fragment }) => parseMachineWatchArgs({ rest: [...fragment] }),
   "session no-subagents": ({ fragment }) => parseSessionNoSubagentsArgs({ rest: [...fragment] }),
+  "session app-quit": ({ fragment }) => parseSessionArgs({ rest: [...fragment], verb: "app-quit" }),
   "session reach-grant": ({ fragment }) => parseSessionArgs({ rest: [...fragment], verb: "reach-grant" }),
   "session close": ({ fragment }) => parseSessionArgs({ rest: ["a-doc", ...fragment], verb: "close" }),
   "session close-done": ({ fragment }) => parseSessionArgs({ rest: [...fragment], verb: "close-done" }),

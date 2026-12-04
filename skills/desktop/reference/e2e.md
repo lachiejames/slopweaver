@@ -56,7 +56,7 @@ then photographs the page. It fails, most serious first, on: a blocked action, a
 `console.error`, a 5xx answer, Next's error overlay, a missing landmark, or a page still loading at the cap
 (`src/desktop/e2eOutcome.ts`); [reading a `still-loading` verdict](e2e-still-loading.md). Photographs and `report.json` land in
 `$SLOPWEAVER_HOME/proof/desktop-e2e/<started instant>/`, or `--out`. A step whose page draws a staleness mark also writes
-`<photograph>.stale-marks.json`: each mark's hover words read off the page, naming which readings did not answer.
+`<photograph>.stale-marks.json`: each mark's hover words read off the page, naming which readings did not answer. **The walk's instance is then QUIT, `will-quit` included, and the quit is judged**: the run prints `closed in <n> ms`, and a close that throws, killed instead, stops the run, exit 1 (`src/desktop/e2eClose.ts`).
 
 **An empty Queue is a state, not a failure.** The card step then reads **not applicable**, printed `N/A`, counted
 apart from `passed` and `failed`, and never a pass: [the empty Queue](e2e-empty-queue.md).

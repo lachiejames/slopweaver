@@ -8,19 +8,29 @@
  * happened. The app runs this verb on the owner's click; the record it writes is what both the restarted app and the restarted call read.
  */
 import { isRecord } from "../lib/parsers.js";
+import type { SessionEvent } from "../sessions/session.js";
 import type { DesktopUpdateError } from "./errors.js";
+
+/**
+ * How many hosted sessions the app's quit for this update ended, read off the `app-quit` event the app wrote to the
+ * session ledger under the update's id. ABSENT when no such event was found — the app never quit, or quit without
+ * recording — which the verb says in words; never a silent zero.
+ */
+interface EndedSessionsField {
+  readonly endedSessions?: number;
+}
 
 /** One whole update, as the record says it ended. */
 export type DesktopUpdateOutcome =
-  | {
+  | ({
       readonly kind: "updated";
       readonly startedIso: string;
       readonly finishedIso: string;
       /** The commit the new app was built from. */
       readonly sha: string;
       readonly logPath: string | undefined;
-    }
-  | {
+    } & EndedSessionsField)
+  | ({
       readonly kind: "failed";
       readonly startedIso: string;
       readonly finishedIso: string;
@@ -30,7 +40,56 @@ export type DesktopUpdateOutcome =
       /** Whether the app was quit and the previous one put back, rather than never quit at all. */
       readonly rolledBack: boolean;
       readonly logPath: string | undefined;
-    };
+    } & EndedSessionsField);
+
+/**
+ * How many hosted sessions the app's quit for one update ended: the LAST `app-quit` event the default ledger holds
+ * under that update's id, its own sessions plus the `elsewhere` count of those whose rows live in another home.
+ *
+ * @param events the session ledger's events, in file order
+ * @param updateId the id the app launched the update under
+ * @returns the count, or `undefined` when the ledger holds no quit for that update
+ */
+export function endedSessionsOf({
+  events,
+  updateId,
+}: {
+  events: readonly SessionEvent[];
+  updateId: string;
+}): number | undefined {
+  const quit = events.findLast((event) => event.kind === "app-quit" && event.updateId === updateId);
+  if (quit?.kind !== "app-quit") {
+    return undefined;
+  }
+  if (quit.elsewhere === undefined) {
+    return quit.sessions.length;
+  }
+  return quit.sessions.length + quit.elsewhere;
+}
+
+/**
+ * The line `desktop update` prints for what its quit did to the app's hosted sessions.
+ *
+ * @param endedSessions the count, `undefined` when the app left no quit record for this update
+ * @returns the line
+ */
+export function endedSessionsLine({ endedSessions }: { endedSessions: number | undefined }): string {
+  if (endedSessions === undefined) {
+    return "sessions: the app wrote no quit record for this update, so how many hosted sessions it ended is not known";
+  }
+  return `sessions: ${String(endedSessions)} hosted session(s) ended by this update's quit`;
+}
+
+/** An outcome's ended-session count off the record: absent, a whole number, or malformed (`null`). */
+function endedSessionsFieldOf({ value }: { value: unknown }): EndedSessionsField | null {
+  if (value === undefined) {
+    return {};
+  }
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    return null;
+  }
+  return { endedSessions: value };
+}
 
 /** What `desktop update` was asked for on its command line. */
 export interface DesktopUpdateArgs {
@@ -40,22 +99,31 @@ export interface DesktopUpdateArgs {
   readonly outcome: string | undefined;
   /** Where the launching app sends this run's output, named in the record so a reader can open it. */
   readonly log: string | undefined;
+  /**
+   * The id the app launched this update under, which its quit record carries (`desktop/src/sessionQuit.ts`), so the
+   * outcome can say how many hosted sessions the quit ended.
+   */
+  readonly updateId: string | undefined;
 }
 
-/** Every flag `desktop update` takes — each a path, each at most once — which `helpTruth` checks its usage against. */
-export const DESKTOP_UPDATE_FLAGS = ["--home", "--outcome", "--log"] as const;
+/** Every flag `desktop update` takes, each at most once, which `helpTruth` checks its usage against. */
+export const DESKTOP_UPDATE_FLAGS = ["--home", "--outcome", "--log", "--update-id"] as const;
+
+/** An update id as the desktop app mints one (`src/sessions/sessionEventDecode.ts` reads the same shape). */
+const UPDATE_ID = /^[0-9a-z-]{1,64}$/u;
 
 /**
  * Parse the verb's arguments strictly, before anything is touched: `--help`/`-h` alone, or any of `--home`,
- * `--outcome` and `--log`, each once, each with a value that is not itself a flag. `--outcome` and `--log` must be
- * absolute, because the app that passes them runs in another directory.
+ * `--outcome`, `--log` and `--update-id`, each once, each with a value that is not itself a flag. `--outcome` and
+ * `--log` must be absolute, because the app that passes them runs in another directory, and `--update-id` must be the
+ * app's own id shape.
  *
  * @param args the arguments after the verb
  * @returns what was asked for, or `undefined` when the arguments are not the verb's
  */
 export function desktopUpdateArgs({ args }: { args: readonly string[] }): DesktopUpdateArgs | undefined {
   if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) {
-    return { help: true, home: undefined, log: undefined, outcome: undefined };
+    return { help: true, home: undefined, log: undefined, outcome: undefined, updateId: undefined };
   }
   const seen = new Map<string, string>();
   for (let at = 0; at < args.length; at += 2) {
@@ -71,7 +139,11 @@ export function desktopUpdateArgs({ args }: { args: readonly string[] }): Deskto
   if ((outcome !== undefined && !outcome.startsWith("/")) || (log !== undefined && !log.startsWith("/"))) {
     return undefined;
   }
-  return { help: false, home: seen.get("--home"), log, outcome };
+  const updateId = seen.get("--update-id");
+  if (updateId !== undefined && !UPDATE_ID.test(updateId)) {
+    return undefined;
+  }
+  return { help: false, home: seen.get("--home"), log, outcome, updateId };
 }
 
 /**
@@ -128,12 +200,16 @@ export function decodeUpdateOutcome({ value }: { value: unknown }): DesktopUpdat
   if (logPath !== undefined && (typeof logPath !== "string" || !logPath.startsWith("/"))) {
     return undefined;
   }
+  const ended = endedSessionsFieldOf({ value: value["endedSessions"] });
+  if (ended === null) {
+    return undefined;
+  }
   if (kind === "updated") {
     const { sha } = value;
     if (typeof sha !== "string" || !SHA.test(sha)) {
       return undefined;
     }
-    return { finishedIso, kind, logPath, sha, startedIso };
+    return { finishedIso, kind, logPath, sha, startedIso, ...ended };
   }
   if (kind !== "failed") {
     return undefined;
@@ -145,7 +221,7 @@ export function decodeUpdateOutcome({ value }: { value: unknown }): DesktopUpdat
   if (typeof message !== "string" || message.length > OUTCOME_MESSAGE_MAX) {
     return undefined;
   }
-  return { code, finishedIso, kind, logPath, message, rolledBack, startedIso };
+  return { code, finishedIso, kind, logPath, message, rolledBack, startedIso, ...ended };
 }
 
 /**

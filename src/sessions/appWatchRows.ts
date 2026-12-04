@@ -24,6 +24,7 @@
  */
 import { parseStrictIsoInstantMs } from "#lib/date.js";
 import { APP_SESSION_HANDLE_PREFIX, type AppSessionSnapshot } from "../sessionHarness/appProtocol.js";
+import { appEndedRow } from "./appEndedRow.js";
 import type { SessionItem } from "./session.js";
 import { appHeldPin, cmuxHeldPin, type SupervisorPinRecord } from "./supervisorPin.js";
 import type { SupervisorPinDisposition } from "./supervisorPinStore.js";
@@ -180,7 +181,10 @@ function listedByHandle({
 }
 
 /** The sentence for an app that could not be read, by how many seats the ledger says it should be hosting. */
-function unreachableSentence({ why, open }: { why: string; open: number }): string {
+function unreachableSentence({ why, open, ended }: { why: string; open: number; ended: number }): string {
+  if (open === 0 && ended > 0) {
+    return `the desktop app could not be read (${why}); every app seat the session ledger holds open was ended by its quit`;
+  }
   if (open === 0) {
     return `the desktop app could not be read (${why}); the session ledger holds no app seat open`;
   }
@@ -270,7 +274,16 @@ export function appSessionWatchRows({
 }): AppSessionWatchReport {
   const open = openAppRows({ ledger });
   if (appSeats.kind === "unreachable") {
-    return { diagnostics: [unreachableSentence({ open: open.size, why: appSeats.why })], rows: [] };
+    const ended = [...open].flatMap(([handle, ledgerRows]) => {
+      const row = appEndedRow({ handle, ledgerRows });
+      return row === undefined ? [] : [row];
+    });
+    return {
+      diagnostics: [unreachableSentence({ ended: ended.length, open: open.size - ended.length, why: appSeats.why })],
+      rows: withPinnedSupervisor({ harness: "app", pin, rows: ended }).toSorted((left, right) =>
+        compareSessionWatchRows({ left, right }),
+      ),
+    };
   }
   const listed = listedByHandle({ snapshots: appSeats.snapshots });
   const rows: SessionWatchRow[] = [];
@@ -307,6 +320,10 @@ function seatForHandle({
   snapshots: readonly AppSessionSnapshot[] | undefined;
 }): { readonly row: SessionWatchRow | undefined; readonly diagnostics: readonly string[] } {
   if (snapshots === undefined) {
+    const ended = appEndedRow({ handle, ledgerRows });
+    if (ended !== undefined) {
+      return { diagnostics: [], row: ended };
+    }
     return {
       diagnostics: [
         `the session ledger holds ${handle} open but the desktop app does not list it, so it is left out of the seats`,

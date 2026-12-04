@@ -199,7 +199,7 @@ export function useShellBuild({ everyMs }: { everyMs: number }): ShellReading {
  */
 export function useUpdateShell(): { readonly bridge: UpdateBridge | undefined; readonly state: UpdateState } {
   const role = useDesktopRole();
-  const [state, setState] = useState<UpdateState>({ outcome: undefined, running: false });
+  const [state, setState] = useState<UpdateState>({ outcome: undefined, running: false, workingSessions: undefined });
   // One object for the page's life, so the effects that hold it subscribe once.
   const bridge = useMemo((): UpdateBridge | undefined => {
     const whole = desktopBridge();

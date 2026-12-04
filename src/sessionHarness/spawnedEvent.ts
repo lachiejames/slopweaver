@@ -56,7 +56,7 @@ export function spawnedEventOf({
   operation: HarnessLaunchOperation;
   implementation: string;
   tsIso: string;
-}): SessionEvent {
+}): Extract<SessionEvent, { kind: "spawned" }> {
   const openedBy: SessionOpenedBy = operation;
   let carried = spec.planChoice;
   if (booted !== undefined) {

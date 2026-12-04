@@ -94,6 +94,10 @@ function activeRow({
   idleAfterMs: number;
 }): { readonly row: SessionWatchRow; readonly diagnostics: readonly string[] } {
   const handle = row.workspaceId;
+  if (row.signal === "app-ended") {
+    // An ended seat has no picture to read: the app that hosted it quit, so its row stands on the quit record.
+    return { diagnostics: [], row };
+  }
   if (activity === undefined || activity.kind === "unread") {
     const why = activity === undefined ? "it was not asked for" : activity.why;
     return {

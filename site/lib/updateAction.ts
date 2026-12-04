@@ -10,7 +10,8 @@
  * button and the page does all the coordination. So every press reads the same two words — "Update now", or on a
  * call "End call, update & restart call" — whichever step it takes underneath: the full update when the app or the
  * checkout is behind, a restart onto an app already installed, a reload onto a page already served, or ending the call
- * a held page build waits for. Which one it is never reaches the button or the menu bar.
+ * a held page build waits for. Which one it is never reaches the button or the menu bar — bar one fact: a step that
+ * quits the app while hosted sessions are working names how many it will end, since quitting ends every one of them.
  *
  * The app's update comes first: it fast-forwards the checkout and rebuilds the console page too
  * (`slopweaver desktop update`), and the app it reopens loads the page fresh.
@@ -53,6 +54,9 @@ export const UPDATE_NOW = "Update now";
 
 /** The one label for a press that ends a call and starts it again after. */
 export const UPDATE_WITH_CALL = "End call, update & restart call";
+
+/** The call variant's words with a session count after them: "restart call" loses its last word to fit 64. */
+const UPDATE_WITH_CALL_SHORT = "End call, update & restart";
 
 /**
  * One step to press, marked for whether a call is up.
@@ -122,6 +126,8 @@ export function updateIntent({
  * @param running whether an update the app launched is still running
  * @param canUpdate whether the shell carries the update's whole bridge — under an older app, or in a browser, the
  *   sidebar names the step in words and draws no button
+ * @param workingSessions how many hosted sessions are working, which a press that quits the app names; `undefined`
+ *   when the shell does not count them
  * @returns what the button does, or `none` for no button
  */
 export function updateAction({
@@ -130,12 +136,14 @@ export function updateAction({
   callLive,
   running,
   canUpdate,
+  workingSessions,
 }: {
   page: BuildStanding | undefined;
   app: ShellStanding | undefined;
   callLive: boolean;
   running: boolean;
   canUpdate: boolean;
+  workingSessions: number | undefined;
 }): UpdateAction {
   if (!canUpdate) {
     return { kind: "none" };
@@ -144,7 +152,38 @@ export function updateAction({
   if (intent.kind === "none" || intent.kind === "busy") {
     return intent;
   }
-  return { ...intent, label: intent.endsCall ? UPDATE_WITH_CALL : UPDATE_NOW };
+  return { ...intent, label: updateLabel({ endsCall: intent.endsCall, kind: intent.kind, workingSessions }) };
+}
+
+/** The steps that quit the app, and so end every session it hosts: a reload or a swap only reloads a page. */
+const QUITS_APP: ReadonlySet<UpdateStep> = new Set(["install", "relaunch"]);
+
+/**
+ * The one label for a press: "Update now", or on a call "End call, update & restart call" — and, when the step quits
+ * the app while hosted sessions are working, the count it will end ("Update now · ends 11 working sessions"). The press
+ * is never refused for it: the count is said, and the owner decides. A count the shell did not send (an older app) is
+ * left unsaid rather than read as none. Every label fits the menu bar's 64 characters.
+ *
+ * @param endsCall whether the press ends the call that is up
+ * @param kind the step underneath
+ * @param workingSessions how many hosted sessions are working, `undefined` when the shell does not count them
+ * @returns the label
+ */
+export function updateLabel({
+  endsCall,
+  kind,
+  workingSessions,
+}: {
+  endsCall: boolean;
+  kind: UpdateStep;
+  workingSessions: number | undefined;
+}): string {
+  const ends = workingSessions !== undefined && workingSessions > 0 && QUITS_APP.has(kind);
+  if (!ends) {
+    return endsCall ? UPDATE_WITH_CALL : UPDATE_NOW;
+  }
+  const count = `ends ${String(workingSessions)} working session${workingSessions === 1 ? "" : "s"}`;
+  return endsCall ? `${UPDATE_WITH_CALL_SHORT} · ${count}` : `${UPDATE_NOW} · ${count}`;
 }
 
 /**

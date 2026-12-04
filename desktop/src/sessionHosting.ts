@@ -10,6 +10,7 @@ import { sessionCardFrameUrl, sessionCardUrl } from "./sessionCard";
 import type { AppHarnessRefusalCode, AppSessionSnapshot } from "./sessionControlProtocol";
 import { type ConversationWaiters, makeConversationWaiters } from "./sessionConversationWait";
 import { endGroupsBeforeExit, endProcessGroup, GROUP_GRACE_MS, REAL_GROUP_SIGNALS } from "./sessionProcessGroup";
+import type { QuitSession } from "./sessionQuit";
 import type { SessionRecoveryEvent } from "./sessionRecoveryRecord";
 import { appendRecoveryRow } from "./sessionRecoveryStore";
 import { reduceRegistry } from "./sessionRegistry";
@@ -41,6 +42,8 @@ const notes = new Map<string, string>();
 const groups = new Set<number>();
 /** Each session's group, kept past its worker's record so a stop after an early exit still waits for the group. */
 const groupOf = new Map<string, number>();
+/** Each session's ledger home, as its spawn named it (`undefined`: the default home), for the quit record. */
+const ledgerHomeOf = new Map<string, string | undefined>();
 /** The recovery journal this run of the app writes, set once at boot (`sessionControlBoot.ts`). */
 let recoveryJournal: string | undefined;
 
@@ -119,8 +122,17 @@ export function hostedSessions(): SessionRegistry {
  * @param sessionId the control plane's id
  * @param worker its process
  */
-export function holdWorker({ sessionId, worker }: { sessionId: string; worker: Worker }): void {
+export function holdWorker({
+  sessionId,
+  worker,
+  ledgerHome,
+}: {
+  sessionId: string;
+  worker: Worker;
+  ledgerHome: string | undefined;
+}): void {
   workers.set(sessionId, worker);
+  ledgerHomeOf.set(sessionId, ledgerHome);
   if (worker.pid !== undefined) {
     groups.add(worker.pid);
     groupOf.set(sessionId, worker.pid);
@@ -420,6 +432,24 @@ export function watchWorker({
 }
 
 /**
+ * The sessions a quit is about to end: each one whose process group this run still holds, with its ledger key and
+ * home — what the quit record names (`sessionQuit.ts`).
+ *
+ * @returns the sessions, by the registry's order
+ */
+export function sessionsToEnd(): readonly QuitSession[] {
+  const ending: QuitSession[] = [];
+  for (const [sessionId, pgid] of groupOf) {
+    const entry = registry.get(sessionId);
+    if (entry === undefined || !groups.has(pgid)) {
+      continue;
+    }
+    ending.push({ ledgerHome: ledgerHomeOf.get(sessionId), ledgerKey: entry.snapshot.ledgerKey, sessionId });
+  }
+  return ending;
+}
+
+/**
  * End every hosted session's process group, for an app that is quitting: nothing it started may outlive it. It
  * blocks, at most for the grace, because `will-quit` does not wait for anything asynchronous.
  */
@@ -428,4 +458,5 @@ export function endEverySession(): void {
   groups.clear();
   groupOf.clear();
   workers.clear();
+  ledgerHomeOf.clear();
 }

@@ -19,6 +19,7 @@ import { walkChecksServingBuild } from "../../../builtCli/servingCheckout.js";
 import { checkServingCheckoutBuild } from "../../../builtCli/servingCheckoutRead.js";
 import { CALL_STEP_IDS, callLegCheckout, type E2eCallStep, pickDesktopE2eSteps } from "../../../desktop/e2eCallPlan.js";
 import { cardReadSteps, type E2eCardStepId, placeCardSteps } from "../../../desktop/e2eCardReadPlan.js";
+import { e2eRunFatal } from "../../../desktop/e2eClose.js";
 import { e2eContextOf } from "../../../desktop/e2eContextFlag.js";
 import { type DesktopE2eError, DesktopE2eErrors } from "../../../desktop/e2eErrors.js";
 import type { E2eStep } from "../../../desktop/e2ePlan.js";
@@ -36,7 +37,7 @@ import { DESKTOP_E2E_USAGE } from "./desktopUsage.js";
 import { checkE2eBundle } from "./e2eBundle.js";
 import { driveCallLeg, type E2eCallLegResult } from "./e2eCallDriver.js";
 import { callCardOf, holdMinutesOf, micCandidateOf, pickRefusal } from "./e2eCallFlagRead.js";
-import { proofDirOf, quietNote, stepProgress, writeRunFiles } from "./e2eRunOutput.js";
+import { printRunEnd, proofDirOf, quietNote, stepProgress, writeRunFiles } from "./e2eRunOutput.js";
 import { walkLeg } from "./e2eWalkLeg.js";
 import { readOnCallHold } from "./onCallRead.js";
 
@@ -293,11 +294,10 @@ async function walkAndReport({ args, home }: { args: DesktopE2eArgs; home: strin
     walkHeld: walked.value.held,
   });
   const steps = [...walked.value.results, ...called.results];
-  const report = e2eReport({ app: args.app, checkout: checkout.value, fatal: called.fatal, out, startedIso, steps });
+  const fatal = e2eRunFatal({ called: called.fatal, close: walked.value.closed });
+  const report = e2eReport({ app: args.app, checkout: checkout.value, fatal, out, startedIso, steps });
   writeRunFiles({ calls: args.calls, out, report, steps, trials: called.fidelityTrials });
-  if (!args.json && called.fatal !== undefined) {
-    logger.out({ line: `STOPPED  ${called.fatal}` });
-  }
+  printRunEnd({ closed: walked.value.closed, fatal, json: args.json });
   logger.out({ line: args.json ? JSON.stringify(report) : e2eReportLines({ report }).at(-1)! });
   return e2eExitCode({ failed: report.failed, fatal: report.fatal, heldOnCall: called.heldOnCall });
 }

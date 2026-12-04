@@ -1,11 +1,13 @@
 /**
- * `slopweaver session record` / `list` / `close` — the supervisor's own ledger of the chats it knows about.
+ * `slopweaver session record` / `list` / `close` / `app-quit` — the supervisor's own ledger of the chats it knows about.
  */
 
 import { logger } from "../../../lib/logger.js";
+import { isRecord } from "../../../lib/parsers.js";
 import { redactPii } from "../../../outbound/slack/piiRedaction.js";
 import { planChoiceLine } from "../../../sessions/planChoice.js";
 import { foldSessions, parseSessionLog, type SessionEvent, type SessionItem } from "../../../sessions/session.js";
+import { appQuitEventOf } from "../../../sessions/sessionEventDecode.js";
 import { appendSessionEvent, readSessionLogText } from "../../../sessions/sessionStore.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
@@ -189,6 +191,56 @@ export async function runSessionClose(argv: readonly string[]): Promise<number> 
   logger.out({ line: `session close: closed ${sessionKey}` });
   return EXIT_OK;
 }
+
+/**
+ * The `--event` text as JSON, or `undefined` when it is not JSON at all.
+ *
+ * @returns the parsed value, or `undefined`
+ */
+function parsedEventText({ text }: { text: string }): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * `session app-quit` — append the ONE `app-quit` event the desktop app writes as it quits, naming each hosted session
+ * its quit ended and why (`update`, `relaunch`, `quit`). The app is a separate project with no access to this
+ * module, so it runs its checkout's own verb; the event is decoded by the same strict reader the ledger's fold uses,
+ * so a malformed one is refused here rather than written and skipped later.
+ *
+ * @param argv the full process argv
+ * @returns the process exit code
+ */
+export async function runSessionAppQuit(argv: readonly string[]): Promise<number> {
+  const parsed = parseVerb({ argv, verb: "app-quit" });
+  if (typeof parsed === "number") {
+    return parsed;
+  }
+  const text = stringFlag({ name: "event", parsed });
+  if (text === undefined) {
+    logger.error({ msg: "session app-quit: --event is required" });
+    logger.error({ msg: sessionUsage({ verb: "app-quit" }) });
+    return EXIT_USAGE;
+  }
+  const value = parsedEventText({ text });
+  const event = isRecord(value) && value["kind"] === "app-quit" ? appQuitEventOf({ parsed: value }) : undefined;
+  if (event === undefined) {
+    logger.error({
+      msg: "session app-quit: --event is not an app-quit event (kind, tsIso, reason, updateId on an update only, sessions of sessionKey and sessionId)",
+    });
+    return EXIT_USAGE;
+  }
+  record({ event, parsed });
+  logger.out({
+    line: `session app-quit: recorded the app's ${event.reason} ending ${String(event.sessions.length)} hosted session(s)`,
+  });
+  return EXIT_OK;
+}
+
+export const sessionAppQuitCommand = defineCommand({ run: runSessionAppQuit });
 
 export const sessionRecordCommand = defineCommand({ run: runSessionRecord });
 

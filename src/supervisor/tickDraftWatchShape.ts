@@ -34,7 +34,15 @@ const watchRowSlice = z.object({
   quietMinutes: z.number().int().nonnegative(),
   sessionId: z.string().optional(),
   sessionTitle: z.string().optional(),
-  signal: z.enum(["needs-input", "logged-out", "limit-retrying", "working", "idle", "silent"]),
+  appQuit: z
+    .object({
+      atIso: z.string().min(1),
+      reason: z.enum(["update", "relaunch", "quit"]),
+      updateId: z.string().min(1).optional(),
+    })
+    .strict()
+    .optional(),
+  signal: z.enum(["needs-input", "logged-out", "limit-retrying", "app-ended", "working", "idle", "silent"]),
   title: z.string().optional(),
   toolCalls: z.number().int().nonnegative(),
   workspaceId: z.string().min(1),
@@ -57,6 +65,7 @@ export const watchSlice = z.object({
  */
 export function sessionWatchRowOf({ row }: { row: z.output<typeof watchRowSlice> }): SessionWatchRow {
   return {
+    ...(row.appQuit === undefined ? {} : { appQuit: row.appQuit }),
     attentionKind: row.attentionKind,
     cwd: present({ value: row.cwd }),
     host: present({ value: row.host }),

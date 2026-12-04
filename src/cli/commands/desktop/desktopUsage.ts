@@ -121,7 +121,7 @@ export const DESKTOP_PREBUILD_USAGE =
 
 /** `slopweaver desktop update`'s usage line. */
 export const DESKTOP_UPDATE_USAGE =
-  "usage: slopweaver desktop update [--outcome <path>] [--log <path>] [--home <dir>]\n" +
+  "usage: slopweaver desktop update [--outcome <path>] [--log <path>] [--update-id <id>] [--home <dir>]\n" +
   "  What the app's Update button runs, from the main checkout: wait up to 75s for a voice call the app has\n" +
   "  just ended to let go of the console, fast-forward the main checkout (`checkout sync`, which also rebuilds\n" +
   "  the console page), then `desktop install`. Whatever happens, the app is left running — the new build, or\n" +
@@ -129,4 +129,6 @@ export const DESKTOP_UPDATE_USAGE =
   "  the next voice call is told, so the owner can ask it what happened.\n" +
   "  --outcome <path>  also write the outcome here (absolute), for the app that launched the update\n" +
   "  --log <path>      the file the launching app sends this run's output to (absolute), named in the outcome\n" +
+  "  --update-id <id>  the id the app launched this update under; the app's quit record carries it, so the\n" +
+  "                    outcome says how many hosted sessions the quit ended (absent: not known, said so)\n" +
   "  --home <dir>      the state home whose profile declares the main checkouts";

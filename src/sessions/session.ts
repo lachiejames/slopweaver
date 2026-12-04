@@ -77,8 +77,50 @@ export function bootModelForSpawn({ model }: { model: string | undefined }): Boo
  */
 export type SessionOpenedBy = "open" | "resume";
 
+/**
+ * Why the desktop app quit with sessions it hosted: its own Update press (`update`), the update's relaunch onto an
+ * app already installed (`relaunch`), or any other quit (`quit`) — the menu's Quit, a SIGTERM, a log-out.
+ */
+export type AppQuitReason = "update" | "relaunch" | "quit";
+
+/** One session an app quit ended: the ledger row's key and the app's own id for it, its handle `app:<id>`. */
+export interface AppQuitSession {
+  readonly sessionKey: string;
+  readonly sessionId: string;
+}
+
+/**
+ * The desktop app quit and ended every session it hosted, in one line naming each of them and why — written as the
+ * app quits (`desktop/src/sessionQuit.ts`, through `slopweaver session app-quit`). It closes no row: the vendor
+ * session each was running is still resumable, so its row stays open, marked ended until a `resumed` reopens it.
+ */
+export interface AppQuitEvent {
+  readonly kind: "app-quit";
+  readonly tsIso: string;
+  readonly reason: AppQuitReason;
+  /** The update whose press quit the app, for `update` only: the id `slopweaver desktop update --update-id` names. */
+  readonly updateId?: string | undefined;
+  readonly sessions: readonly AppQuitSession[];
+  /**
+   * On an update's default-home event only: how many sessions the same quit ended whose rows live in another ledger
+   * home, each named by that home's own event. The update verb reads only the default home, so its count is
+   * `sessions.length` plus this. Absent when it is zero.
+   */
+  readonly elsewhere?: number | undefined;
+}
+
+/** The app quit that ended a row's session, as the fold carries it until a `resumed` or `closed` row clears it. */
+interface AppQuitMark {
+  readonly reason: AppQuitReason;
+  readonly atIso: string;
+  readonly updateId: string | undefined;
+}
+
+/** One appended event: against one session key, or an app quit naming each session it ended. */
+export type SessionEvent = SessionKeyEvent | AppQuitEvent;
+
 /** One appended event against one session key. */
-export type SessionEvent =
+type SessionKeyEvent =
   | {
       readonly kind: "spawned";
       /**
@@ -182,6 +224,11 @@ export interface SessionItem {
   readonly planChoice?: SessionPlanChoice | undefined;
   /** The most recent `noted` text. Absent until something has been recorded. */
   readonly latestNote?: string | undefined;
+  /**
+   * The desktop app quit that ended this row's session, while no later `resumed` or `closed` row has cleared it — the
+   * seat is gone and its vendor session resumable. Absent on every row an app quit never ended.
+   */
+  readonly appQuit?: AppQuitMark | undefined;
   /** The timestamp of whichever event last touched this session. */
   readonly lastEventIso: string;
 }
@@ -352,7 +399,42 @@ function applyResumed({ ledger, event }: { ledger: RowLedger; event: SessionEven
   if (rowIndex === undefined) {
     return;
   }
-  ledger.rows[rowIndex] = { ...ledger.rows[rowIndex]!, lastEventIso: event.tsIso, openedBy: "resume", status: "open" };
+  ledger.rows[rowIndex] = {
+    ...withoutAppQuit({ row: ledger.rows[rowIndex]! }),
+    lastEventIso: event.tsIso,
+    openedBy: "resume",
+    status: "open",
+  };
+}
+
+/** A row with any app-quit mark dropped: a `resumed` or `closed` row has settled what the quit left. */
+function withoutAppQuit({ row }: { row: SessionItem }): SessionItem {
+  if (row.appQuit === undefined) {
+    return row;
+  }
+  const { appQuit, ...rest } = row;
+  return rest;
+}
+
+/**
+ * An `app-quit` event marks, for each session it names, the OPEN rows under that session's key carrying its id: the
+ * seat is gone, its row still open so `fleet resume` reopens it. A session no open row carries changes nothing — the
+ * app quit a session the ledger already closed, or never recorded.
+ */
+function applyAppQuit({ ledger, event }: { ledger: RowLedger; event: AppQuitEvent }): void {
+  const mark: AppQuitMark = { atIso: event.tsIso, reason: event.reason, updateId: event.updateId };
+  for (const session of event.sessions) {
+    const indexes = ledger.rowIndexesByKey.get(session.sessionKey);
+    if (indexes === undefined) {
+      continue;
+    }
+    for (const rowIndex of indexes) {
+      const row = ledger.rows[rowIndex]!;
+      if (row.status === "open" && rowSessionId({ row }) === session.sessionId) {
+        ledger.rows[rowIndex] = { ...row, appQuit: mark, lastEventIso: event.tsIso };
+      }
+    }
+  }
 }
 
 /**
@@ -378,7 +460,11 @@ function applyClosed({ ledger, event }: { ledger: RowLedger; event: SessionEvent
       ? refTargets
       : refTargets.filter((rowIndex) => ledger.rows[rowIndex]!.spawnedIso === event.spawnedIso);
   targets.forEach((rowIndex) => {
-    ledger.rows[rowIndex] = { ...ledger.rows[rowIndex]!, lastEventIso: event.tsIso, status: "closed" };
+    ledger.rows[rowIndex] = {
+      ...withoutAppQuit({ row: ledger.rows[rowIndex]! }),
+      lastEventIso: event.tsIso,
+      status: "closed",
+    };
   });
 }
 
@@ -407,6 +493,8 @@ export function foldSessions({ events }: { events: readonly SessionEvent[] }): r
       applyNoted({ event, ledger });
     } else if (event.kind === "resumed") {
       applyResumed({ event, ledger });
+    } else if (event.kind === "app-quit") {
+      applyAppQuit({ event, ledger });
     } else {
       applyClosed({ event, ledger });
     }

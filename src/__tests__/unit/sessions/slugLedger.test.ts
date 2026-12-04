@@ -58,7 +58,7 @@ describe("slugLedgerEvents", () => {
   it("skips a torn line for another slug and returns every readable event", () => {
     const text = `${TORN_A_DOC}\n${READABLE_OTHER}\n`;
     const events = unwrap(slugLedgerEvents({ question: "whether b-doc has one", slug: "b-doc", text }));
-    expect(events.map((event) => event.sessionKey)).toEqual(["b-doc"]);
+    expect(events.map((event) => ("sessionKey" in event ? event.sessionKey : ""))).toEqual(["b-doc"]);
   });
 
   it("matches the key exactly, so a torn line keyed by a longer slug sharing its prefix does not refuse", () => {

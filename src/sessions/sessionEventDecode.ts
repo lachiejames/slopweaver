@@ -4,9 +4,17 @@
  * absence is ordinary decodes to nothing; one present and malformed makes the whole line unreadable, which the parser
  * reports rather than drops.
  */
+import { parseStrictIsoInstantMs } from "#lib/date.js";
 import { isRecord } from "../lib/parsers.js";
 import { decodePlanChoice, type SessionPlanChoice } from "./planChoice.js";
-import type { BootModel, SessionEvent, SessionOpenedBy } from "./session.js";
+import type {
+  AppQuitEvent,
+  AppQuitReason,
+  AppQuitSession,
+  BootModel,
+  SessionEvent,
+  SessionOpenedBy,
+} from "./session.js";
 
 /** Every {@link SessionOpenedBy}, for the decoder. */
 const OPENED_BY: readonly SessionOpenedBy[] = ["open", "resume"];
@@ -146,6 +154,9 @@ function harnessFieldsOf({
  * @returns the event, or `undefined` when the line is not one
  */
 export function sessionEventOf({ parsed }: { parsed: unknown }): SessionEvent | undefined {
+  if (isRecord(parsed) && parsed["kind"] === "app-quit") {
+    return appQuitEventOf({ parsed });
+  }
   if (!isRecord(parsed) || typeof parsed["sessionKey"] !== "string" || typeof parsed["tsIso"] !== "string") {
     return undefined;
   }
@@ -162,6 +173,103 @@ export function sessionEventOf({ parsed }: { parsed: unknown }): SessionEvent | 
     default:
       return undefined;
   }
+}
+
+/** Every {@link AppQuitReason}, for the decoder. */
+const APP_QUIT_REASONS: readonly AppQuitReason[] = ["update", "relaunch", "quit"];
+
+/** Every key an `app-quit` line may carry beside `schemaVersion`. */
+const APP_QUIT_KEYS: ReadonlySet<string> = new Set(["kind", "tsIso", "reason", "updateId", "sessions", "elsewhere"]);
+
+/** An update id as the desktop app mints one: its own launch's lower-case stamp and a short random tail. */
+const UPDATE_ID = /^[0-9a-z-]{1,64}$/u;
+
+/**
+ * One line as an `app-quit` event, read strictly: exactly its own keys, an instant, a known reason, an update id on
+ * an `update` quit and only there, an `elsewhere` count only on an update and only above zero, and each session a
+ * non-empty key and id. Anything else is no event at all, so a malformed quit never marks a row ended.
+ *
+ * @param parsed the already-JSON-parsed line, known to be a record whose kind is `app-quit`
+ * @returns the event, or `undefined` when any part is malformed
+ */
+export function appQuitEventOf({ parsed }: { parsed: Record<string, unknown> }): AppQuitEvent | undefined {
+  const { tsIso, reason, updateId, sessions, elsewhere } = parsed;
+  const keys = Object.keys(parsed).filter((key) => key !== "schemaVersion");
+  if (!keys.every((key) => APP_QUIT_KEYS.has(key))) {
+    return undefined;
+  }
+  if (typeof tsIso !== "string" || parseStrictIsoInstantMs({ text: tsIso }) === undefined) {
+    return undefined;
+  }
+  const known = APP_QUIT_REASONS.find((candidate) => candidate === reason);
+  if (known === undefined || !Array.isArray(sessions)) {
+    return undefined;
+  }
+  const updateFields = updateFieldsOf({ elsewhere, reason: known, updateId });
+  if (updateFields === undefined) {
+    return undefined;
+  }
+  const read: AppQuitSession[] = [];
+  for (const value of sessions as readonly unknown[]) {
+    const session = appQuitSessionOf({ value });
+    if (session === undefined) {
+      return undefined;
+    }
+    read.push(session);
+  }
+  return {
+    kind: "app-quit",
+    reason: known,
+    sessions: read,
+    tsIso,
+    ...updateFields,
+  };
+}
+
+/**
+ * An `app-quit` line's two update-only fields: an update id required on an `update` quit and refused on any other,
+ * and an `elsewhere` count allowed only on an update and only as a whole number above zero.
+ *
+ * @param reason the quit's already-known reason
+ * @returns the fields present, or `undefined` when either is malformed or misplaced
+ */
+function updateFieldsOf({
+  reason,
+  updateId,
+  elsewhere,
+}: {
+  reason: AppQuitReason;
+  updateId: unknown;
+  elsewhere: unknown;
+}): Pick<AppQuitEvent, "updateId" | "elsewhere"> | undefined {
+  const isUpdate = reason === "update";
+  const updateShaped = typeof updateId === "string" && UPDATE_ID.test(updateId);
+  if (isUpdate !== updateShaped || (!isUpdate && updateId !== undefined)) {
+    return undefined;
+  }
+  if (elsewhere === undefined) {
+    return updateShaped ? { updateId } : {};
+  }
+  const elsewhereShaped = typeof elsewhere === "number" && Number.isSafeInteger(elsewhere) && elsewhere > 0;
+  if (!elsewhereShaped || !updateShaped) {
+    return undefined;
+  }
+  return { elsewhere, updateId };
+}
+
+/** One session an app quit names, exactly a non-empty key and id, or `undefined`. */
+function appQuitSessionOf({ value }: { value: unknown }): AppQuitSession | undefined {
+  if (!isRecord(value) || Object.keys(value).length !== 2) {
+    return undefined;
+  }
+  const { sessionKey, sessionId } = value;
+  if (typeof sessionKey !== "string" || sessionKey.length === 0) {
+    return undefined;
+  }
+  if (typeof sessionId !== "string" || sessionId.length === 0) {
+    return undefined;
+  }
+  return { sessionId, sessionKey };
 }
 
 /** The fields every event's decoder is handed: the parsed line and its already-validated key and timestamp. */

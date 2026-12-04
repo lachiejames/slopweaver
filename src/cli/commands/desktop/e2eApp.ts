@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { _electron, type ElectronApplication } from "playwright-core";
 
 import { err, ok, type Result } from "#lib/result.js";
+import type { E2eClose } from "../../../desktop/e2eClose.js";
 import { type DesktopE2eError, DesktopE2eErrors } from "../../../desktop/e2eErrors.js";
 import { E2E_MENU_BAR_SWITCH_ARG, E2E_SWITCH_ARG } from "../../../desktop/e2ePlan.js";
 
@@ -96,7 +97,16 @@ export async function launchE2eApp({
  * End a test instance: close it, and kill its process if closing throws.
  *
  * @param app the instance
+ * @returns whether it closed or was killed, and how long that took
  */
-export async function closeE2eApp({ app }: { app: ElectronApplication }): Promise<void> {
-  await app.close().catch(() => app.process().kill());
+export async function closeE2eApp({ app }: { app: ElectronApplication }): Promise<E2eClose> {
+  const started = Date.now();
+  const kind = await app.close().then(
+    (): E2eClose["kind"] => "closed",
+    (): E2eClose["kind"] => {
+      app.process().kill();
+      return "killed";
+    },
+  );
+  return { elapsedMs: Date.now() - started, kind };
 }

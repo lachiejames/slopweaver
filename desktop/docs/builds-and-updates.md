@@ -74,6 +74,17 @@ restarted so the voice can help you find out what happened.
 - **Update now** launches `slopweaver desktop update` from the checkout, detached so it outlives the app it quits,
   its output to `userData/updates/<id>.log`. The verb waits for a just-ended call to let go of the console, runs
   `checkout sync` (which rebuilds the console page too), runs the install, and leaves the app running either way.
+- **A press that quits the app says what it ends, and the quit records it.** Quitting ends every hosted session's
+  process group, so while sessions are working an install or a relaunch reads "Update now · ends 11 working
+  sessions" (on a call, "End call, update & restart · ends 11 working sessions"; every label fits the menu bar's 64).
+  The count is the shell's own (`workingSessionCount`, `sessionQuit.ts`), on the update wire as `workingSessions`, by
+  the fleet page's definition of working; a reload or swap never quits, so never names one. The press is never
+  refused. As it quits, `will-quit` runs the checkout's `slopweaver session app-quit` ONCE per ledger home, before the
+  groups end, writing one `app-quit` event naming each session it ended and why (`update` under the update's id,
+  `relaunch`, `quit`); `session watch` reads each such open row `app-ended`, and `fleet resume` respawns it. The verb,
+  launched with `--update-id`, reads that event back from the default home after the install and puts `endedSessions`
+  on its outcome record — that home's sessions plus the `elsewhere` count of those whose rows live in another home —
+  printing the count, or that no quit record was found, never a silent zero.
 - **The build is already waiting.** There must never be a moment where fifty PRs have landed and updating now does
   not deliver them because nobody rebuilt; the coordination is the fleet's, not the owner's. So every move of the main checkout builds its app ahead of the owner:
   `lefthook.yml`'s `desktop-current` asks `slopweaver desktop prebuild --decide` and, only when one is due,

@@ -1,9 +1,10 @@
 /**
  * Start the session control plane at app boot: find the packaged pieces a worker needs, listen on the owner-only
- * socket, and end every hosted session as the app quits. A control plane that cannot listen is a problem the menu bar
+ * socket, and end every hosted session as the app quits — recording in the session ledger which ones it ended, and why.
+ * A control plane that cannot listen is a problem the menu bar
  * shows, never a crash — the app's other work goes on, and a `--harness app` verb gets a refusal naming the socket.
  */
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -15,7 +16,8 @@ import type { CheckoutError } from "./errors";
 import { run } from "./fleetProcess";
 import { handleSessionRequest } from "./sessionControl";
 import { appHarnessSocketPath } from "./sessionControlProtocol";
-import { endEverySession, recordRecoveryTo } from "./sessionHosting";
+import { endEverySession, recordRecoveryTo, sessionsToEnd } from "./sessionHosting";
+import { appQuitBatches, quitCauseNow } from "./sessionQuit";
 import { recoveryJournalPath } from "./sessionRecoveryStore";
 import { listenSessionSocket } from "./sessionSocketServer";
 import type { SessionPaths } from "./workerLaunchOf";
@@ -152,7 +154,52 @@ export async function startSessionControl({ bootHost }: { bootHost: SessionContr
   }
   const server = listening.value;
   app.on("will-quit", () => {
+    recordAppQuit({ bootHost });
     endEverySession();
     server.close();
   });
+}
+
+/** How long one `session app-quit` may take inside `will-quit`, which blocks the quit for all of it. */
+const QUIT_RECORD_TIMEOUT_MS = 10_000;
+
+/**
+ * Write the quit's `app-quit` events to the session ledger before the groups end, so a kill while they end finds the
+ * record already written; a kill during the write itself can still leave none. Synchronous on purpose: `will-quit`
+ * waits for nothing asynchronous. A record that cannot be written is reported, never a reason to keep a session the
+ * owner's quit is ending.
+ *
+ * @param bootHost the checkout the verb runs from, and where a failure is shown
+ */
+function recordAppQuit({ bootHost }: { bootHost: SessionControlBootHost }): void {
+  const batches = appQuitBatches({ atIso: new Date().toISOString(), cause: quitCauseNow(), sessions: sessionsToEnd() });
+  if (batches.length === 0) {
+    return;
+  }
+  const checkout = bootHost.checkout();
+  if (checkout.isErr()) {
+    bootHost.reportProblem({
+      problem: "Sessions: no checkout is chosen, so this quit's ended sessions went unrecorded",
+    });
+    return;
+  }
+  for (const batch of batches) {
+    const homeArgs = batch.ledgerHome === undefined ? [] : ["--home", batch.ledgerHome];
+    const ran = spawnSync(
+      join(checkout.value, "bin", "slopweaver"),
+      ["session", "app-quit", "--event", JSON.stringify(batch.event), ...homeArgs],
+      {
+        cwd: checkout.value,
+        env: childEnv({ home: homedir(), inherited: process.env }),
+        killSignal: "SIGKILL",
+        stdio: "ignore",
+        timeout: QUIT_RECORD_TIMEOUT_MS,
+      },
+    );
+    if (ran.status !== 0) {
+      bootHost.reportProblem({
+        problem: `Sessions: this quit's record of ${String(batch.event.sessions.length)} ended session(s) was not written`,
+      });
+    }
+  }
 }

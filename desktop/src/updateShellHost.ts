@@ -42,6 +42,11 @@ export interface UpdateShellHost {
 export interface UpdateWire {
   readonly running: boolean;
   readonly outcome: UpdateOutcome | null;
+  /**
+   * How many hosted sessions are working now (`sessionQuit.ts` `workingSessionCount`) — what a press that quits the
+   * app would end, which the button and menu item name.
+   */
+  readonly workingSessions: number;
 }
 
 /**
