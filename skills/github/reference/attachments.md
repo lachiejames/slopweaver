@@ -36,7 +36,7 @@ same block (`refusalLines` in `--json`). No hatch, no env override; `refused` cl
 slopweaver handover rule <slug> --anchor <where the owner said it> --words "<the owner's words>" --attach-upload permitted
 ```
 
-While closed, a picture stays local and its proof says so; `github pr review-prepare` tells the reviewer that is honest.
+While closed, a picture stays local (`github pr review-prepare` tells the reviewer that is honest), but a slot saying only that is a reason and never lands: fill it with a [`quote`](quoted-proof.md) of the run's own terminal or journal output, on a scratch home.
 
 ## Only a file a capture verb wrote is sent
 
@@ -47,7 +47,7 @@ the same receipt; a file edited after capture has new bytes and none.
 - **Only `browser console-shot` is admitted** (`src/outbound/github/attachCaptureVerb.ts`): a throwaway store of the
   synthetic `acme` organisation, so no figure from the operator's own accounts. `browser shot`, `terminal-shot`,
   `redact` (even over a console-shot parent) and `proof cassette` hold as `attach.capture-verb` until a figure check
-  exists — the text scan sees private words, never a balance or a total — so their proof stays local; the other checks
+  exists — the text scan sees private words, never a balance or a total — so their picture stays local and the slot takes a `quote` of the run's output; the other checks
   still run beside it. `browser shot --raw`, `slack shot`, `datadog shot`, `atlas vanta shot`, `browser annotate`
   output and a hand-made picture write no version-2 receipt at all.
 - **`--proves "<line>"` is required**: one line, at most 200 characters, saying what the picture proves.

@@ -4,7 +4,7 @@
  * ## The order is the contract
  *
  *   parse → merge hold → token → read the pull request → resolve its LANDING branch → read that branch's
- *   queue and required contexts → verdict → [refused or already stops here] → private-terms sweep of the
+ *   queue and required contexts → landing proof hold (`./landingProofStep.ts`) → verdict → [refused or already stops here] → private-terms sweep of the
  *   prospective tree (`./enqueuePrivateTerms.ts`; a hold or an unwaived unchecked stops here) → [dry run stops
  *   here] → Codex floor re-read → ratchet-bump witness (a hold: no acknowledgement reaches it) → resolve the
  *   author's own walkthrough threads → door → write → confirm → report
@@ -46,7 +46,6 @@ import { DEFAULT_GATES } from "../../../admit/door.js";
 import { notPerformedLines } from "../../../admit/doorRefusal.js";
 import { throughDoor } from "../../../admit/effects.js";
 import type { DoorAcknowledgement } from "../../../admit/types.js";
-import type { CodexLoopInspection } from "../../../codex/landingGate.js";
 import type { MergeQueuePrState } from "../../../live/github/mergeQueue.js";
 import { holdFor, mergeHoldGate } from "../../../outbound/github/mergeHold.js";
 import type { GithubMergeQueueApi } from "../../../outbound/github/mergeQueue.js";
@@ -54,7 +53,7 @@ import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { refuseRunnerOnStandingRuling } from "../../rulingGateDoor.js";
 import { GITHUB_ENQUEUE_USAGE, type GithubEnqueueArgs, parseGithubEnqueueArgs } from "./enqueueArgs.js";
-import { readFloorFor, recheckedFloorWaivers, refusedByBump } from "./enqueueCodexLoop.js";
+import { floorInspection, readFloorFor, recheckedFloorWaivers, refusedByBump } from "./enqueueCodexLoop.js";
 import { enqueueDoorRequest, enqueueJsonDocument, enqueueVerdict, enqueueWitnessOutcome } from "./enqueueCore.js";
 import { type GithubEnqueueDeps, productionGithubEnqueueDeps } from "./enqueueDeps.js";
 import { mutateAndConfirm } from "./enqueueMutate.js";
@@ -62,6 +61,7 @@ import { enqueuePrivateTermsStep } from "./enqueuePrivateTerms.js";
 import { type EnqueueState, readEnqueueState } from "./enqueueRead.js";
 import type { EnqueueTarget } from "./enqueueTarget.js";
 import { noteStaleHolds } from "./holdDeps.js";
+import { landingProofRefusal } from "./landingProofStep.js";
 import { clearWalkthroughsBeforeLanding } from "./walkthroughStep.js";
 
 const VERB_ARG_OFFSET = 4;
@@ -286,6 +286,35 @@ function witnessOutcomeLabel({ dequeue, failed }: { dequeue: boolean; failed: bo
 }
 
 /**
+ * The landing proof hold, on the description read in the same call as the head — before the verdict, so a dry run
+ * refuses exactly as the press would. `--dequeue` is exempt: leaving a queue is not a landing.
+ *
+ * @param pr the pull request as the live read found it, body and author included
+ * @returns true when the hold refused and has already reported its lines
+ */
+async function proofHeld({
+  args,
+  deps,
+  home,
+  pr,
+}: {
+  args: GithubEnqueueArgs;
+  deps: GithubEnqueueDeps;
+  home: string;
+  pr: MergeQueuePrState;
+}): Promise<boolean> {
+  if (args.dequeue) {
+    return false;
+  }
+  const lines = await landingProofRefusal({ command: "github enqueue", deps: deps.landingProof, home, pr });
+  if (lines === undefined) {
+    return false;
+  }
+  report({ args, deps, lines, outcome: "refused", pr });
+  return true;
+}
+
+/**
  * Everything after the two reads: the verdict, the short-circuits, and the door round-trip.
  *
  * Split out of the command so the shell stays a parse-resolve-read sequence and this holds the one decision
@@ -308,17 +337,10 @@ async function judgeAndAct({
   state: EnqueueState;
 }): Promise<number> {
   const { pr, queue, requiredContexts, requiresCodeOwnerReviews, target } = state;
-  // Read the LOCAL checkout only once the remote head is known, so the association is made against the pull
-  // request GitHub actually holds rather than against whatever this session believes it pushed.
-  //
-  // `--dequeue` is exempt and must not even READ the ledger: leaving a queue only ever narrows what happens
-  // next, so there is nothing for the floor to protect. `enqueueVerdict` short-circuits dequeue anyway, so an
-  // unconditional read here would still be harmless to the verdict — and it was written that way first, until
-  // a test that throws from the seam proved the read happened. A guard that runs where it has no business
-  // running is how an exemption quietly stops being one.
-  const inspection: CodexLoopInspection = args.dequeue
-    ? { failures: [], kind: "examined", leftovers: [] }
-    : await readFloorFor({ args, deps, home, pr });
+  if (await proofHeld({ args, deps, home, pr })) {
+    return EXIT_ERROR;
+  }
+  const inspection = await floorInspection({ args, deps, home, pr });
   const verdict = enqueueVerdict({
     args,
     inspection,

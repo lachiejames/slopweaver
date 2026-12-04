@@ -218,8 +218,10 @@ export const ATTACH_UPLOAD_CLOSED_SECTION: readonly string[] = [
   "",
   "`github attach upload` is closed here until the owner's recorded ruling permits it, so no picture or recording can",
   "reach this description. Proof that says its picture stays local is an honest reading and passes checks 1 and 5 on",
-  "that point. Never ask the author to attach, upload or embed a picture, and never name a capture verb as the fix:",
-  "that is asking them to break the owner's rule. Every other claim is still judged on the text and the change set.",
+  "that point, but it does not fill its proof slot: a reason slot never lands. Never ask the author to attach, upload",
+  "or embed a picture, and never name a capture verb as the fix: that is asking them to break the owner's rule. Name",
+  "the privacy-safe fill instead: a `quote` slot of the run's own terminal or journal output, run on a scratch home",
+  "where the owner's data would otherwise show. Every other claim is still judged on the text and the change set.",
   "",
 ];
 

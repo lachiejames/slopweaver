@@ -122,12 +122,12 @@ copy, and the packet README names which tree `rules/` came from, without its ref
 README's bytes alone (`src/outbound/github/descriptionReviewRules.ts`). `pr-badges.md` is there because the badges are derived: the README tells the reviewer to read each
 derived phrase by the meaning that file gives it and judge the typed field behind it. `unrecorded` is honest,
 never an attribution failure, on `problemSeen.by` and on a proof slot's `runBy` alike, so a credit the record
-cannot support is fixed by switching it to `unrecorded`; whether more proof should have been gathered is the
-landing grade's question, never a description violation.
+cannot support is fixed by switching it to `unrecorded`; a slot left a reason is the landing hold's to refuse
+([pull-requests](pull-requests.md)), never a description violation.
 
 **When `github attach upload` is closed on the preparing install** ([attachments](attachments.md#attach-upload-is-closed-until-the-owners-ruling-permits-it)),
 the README adds a section saying no picture can be attached, that proof saying its picture stays local is an honest
-reading, and never to ask the author for one (`ATTACH_UPLOAD_CLOSED_SECTION`,
+reading but no filled slot, that the fix to name is a `quote` of the run's own terminal or journal output on a scratch home, and never to ask the author for a picture (`ATTACH_UPLOAD_CLOSED_SECTION`,
 `src/outbound/github/descriptionReviewPacketReadme.ts`). A reviewer told by `attachments.md` alone to attach a
 terminal-shot picture is how a seat uploaded one against the owner's rule. The README is not in `rulesSha256`; the
 packet's head commit holds it, inside the diff a review is bound to.

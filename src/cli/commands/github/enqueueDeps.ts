@@ -13,6 +13,7 @@ import {
 import { type LocalCodexLoopReader, productionLocalCodexLoopReader } from "../../../codex/landingGateRun.js";
 import { githubToken, slopweaverHome } from "../../../config.js";
 import { logger } from "../../../lib/logger.js";
+import { readOrganisation } from "../../../organisation/read.js";
 import { withholdingCredentialWriter } from "../../../outbound/github/descriptionWords.js";
 import { type GithubMergeQueueApi, makeGithubMergeQueueApi } from "../../../outbound/github/mergeQueue.js";
 import { sweepMergePrivateTerms } from "../../../outbound/github/privateTermsSweep.js";
@@ -20,6 +21,7 @@ import { githubWritePrivacy } from "../../../outbound/github/writePrivacy.js";
 import { measureAvailableBaseFreshness, productionBaseFreshnessRunDeps } from "./baseFreshnessRun.js";
 import type { EnqueuePrivateTermsDeps } from "./enqueuePrivateTerms.js";
 import { type MergeHoldDeps, productionMergeHoldDeps } from "./holdDeps.js";
+import type { LandingProofDeps } from "./landingProofStep.js";
 import { productionGithubPushDeps } from "./pushRun.js";
 import type { WalkthroughStepDeps } from "./walkthroughStep.js";
 import { productionWalkthroughStepDeps } from "./walkthroughStepDeps.js";
@@ -48,6 +50,8 @@ export interface GithubEnqueueDeps extends EnqueuePrivateTermsDeps {
   readonly wait: (args: { ms: number }) => Promise<void>;
   /** The author's own open walkthrough threads, resolved immediately before the mutation (`./walkthroughStep.ts`). */
   readonly walkthrough: WalkthroughStepDeps;
+  /** The landing proof hold's one edge, the organisation record for a configured bump bot (`./landingProofStep.ts`). */
+  readonly landingProof: LandingProofDeps;
   readonly out: (line: string) => void;
   readonly writeDiagnostic: (line: string) => void;
 }
@@ -63,6 +67,7 @@ export function productionGithubEnqueueDeps(): GithubEnqueueDeps {
     cwd: () => process.cwd(),
     doorLedger: doorLedgerPort(),
     home: slopweaverHome,
+    landingProof: { readOrganisation: ({ home }) => readOrganisation({ home }) },
     readCodexLoop: productionLocalCodexLoopReader(),
     readBumpWitness: productionBaselineBumpWitnessReader(),
     makeApi: ({ home, token }) => makeGithubMergeQueueApi({ privacy: githubWritePrivacy({ home }), token }),

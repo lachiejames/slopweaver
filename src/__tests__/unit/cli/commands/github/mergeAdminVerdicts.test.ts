@@ -11,6 +11,7 @@ import type { LocalCodexLoopRead } from "../../../../../codex/landingGateTypes.j
 import { ok, unwrap, unwrapErr } from "../../../../../lib/result.js";
 import type { AdminMergePr, GithubAdminMergeApi } from "../../../../../outbound/github/adminMerge.js";
 import { unreachableDoorLedger } from "../../../../doorLedgerFixture.js";
+import { NO_ORGANISATION } from "../../../../landingProofFixture.js";
 import { UNREACHED_PROTECTION_READ } from "../../../../protectionReadFixture.js";
 import { noWalkthroughs } from "../../../../walkthroughFake.js";
 
@@ -106,6 +107,7 @@ const TYPO_FIX_WAIVER: AdminMergeRequest["acknowledgement"] = {
 function deps({ reading, lines }: { reading: LocalCodexLoopRead; lines: string[] }): GithubAdminMergeDeps {
   return {
     doorLedger: unreachableDoorLedger(),
+    landingProof: NO_ORGANISATION,
     localSha: () => ok(HEAD_SHA),
     makeApi: () => api({ read: () => okAsync(pr()) }),
     measureBaseFreshness: ({ baseBranch }) =>

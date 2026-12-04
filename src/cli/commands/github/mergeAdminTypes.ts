@@ -12,6 +12,7 @@ import type { GithubAdminMergeApi } from "../../../outbound/github/adminMerge.js
 import type { MergeDocsBudgetSweep } from "../../../outbound/github/docsBudgetSweep.js";
 import type { BaseFreshness, BaseFreshnessAcknowledgement } from "./baseFreshnessCore.js";
 import type { GithubVerbResult } from "./errors.js";
+import type { LandingProofDeps } from "./landingProofStep.js";
 import type { WalkthroughStepDeps } from "./walkthroughStep.js";
 
 /** The injectable edges. A test supplies plain functions; nothing here is a mock. */
@@ -60,6 +61,8 @@ export interface GithubAdminMergeDeps {
   readonly releaseOwnHold: (args: { home: string; pr: number; repo: string; sha: string }) => void;
   /** The author's own open walkthrough threads, resolved immediately before the merge (`./walkthroughStep.ts`). */
   readonly walkthrough: WalkthroughStepDeps;
+  /** The landing proof hold's one edge, the organisation record for a configured bump bot (`./landingProofStep.ts`). */
+  readonly landingProof: LandingProofDeps;
   readonly out: (args: { line: string }) => void;
 }
 

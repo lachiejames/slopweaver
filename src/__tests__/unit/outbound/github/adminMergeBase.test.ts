@@ -107,15 +107,17 @@ describe("withStackQueue", () => {
 });
 
 describe("withBaseCommit", () => {
-  it("carries GitHub's base commit and body onto the pull request when both reads saw the same head", () => {
+  it("carries GitHub's base commit, body and author onto the pull request when both reads saw the same head", () => {
+    const author = { login: "renovate", type: "Bot" };
     const paired = withBaseCommit({
       pr: REST_PR,
-      state: { ...state({ headOid: "cafe1234" }), body: "## Codex review leftovers" },
+      state: { ...state({ headOid: "cafe1234" }), author, body: "## Codex review leftovers" },
     });
 
     expect(paired.isOk()).toBe(true);
     expect(unwrap(paired)).toStrictEqual({
       ...REST_PR,
+      author,
       baseSha: "ba5e0000",
       body: "## Codex review leftovers",
       stack: undefined,
@@ -126,7 +128,7 @@ describe("withBaseCommit", () => {
     const stack = { baseRefName: "main", number: 900, position: 2, size: 3 };
     const paired = withBaseCommit({ pr: REST_PR, state: { ...state({ headOid: "cafe1234" }), stack } });
 
-    expect(unwrap(paired)).toStrictEqual({ ...REST_PR, baseSha: "ba5e0000", body: "", stack });
+    expect(unwrap(paired)).toStrictEqual({ ...REST_PR, author: undefined, baseSha: "ba5e0000", body: "", stack });
   });
 
   it("refuses a pair taken across a push, naming both heads", () => {

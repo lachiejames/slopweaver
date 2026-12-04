@@ -156,6 +156,27 @@ describe("parseMergeQueuePr", () => {
     expect(pr.body).toBe("Fixes the widget.");
   });
 
+  /** The fixture pull request with GitHub's GraphQL `author` set to `author`. */
+  function withAuthor({ author }: { author: unknown }): unknown {
+    const shaped = prData({}) as { repository: { pullRequest: Record<string, unknown> } };
+    return { repository: { pullRequest: { ...shaped.repository.pullRequest, author } } };
+  }
+
+  it("carries the author's bare login and GraphQL type, which the landing proof hold's bot exemption reads", () => {
+    const data = withAuthor({ author: { __typename: "Bot", login: "renovate" } });
+    expect(unwrap(parseMergeQueuePr({ data, identity: IDENTITY })).author).toEqual({ login: "renovate", type: "Bot" });
+  });
+
+  it("carries a person of the same login as a User, never a Bot", () => {
+    const data = withAuthor({ author: { __typename: "User", login: "renovate" } });
+    expect(unwrap(parseMergeQueuePr({ data, identity: IDENTITY })).author).toEqual({ login: "renovate", type: "User" });
+  });
+
+  it("reads a deleted author as no author, which no exemption matches", () => {
+    const data = withAuthor({ author: null });
+    expect(unwrap(parseMergeQueuePr({ data, identity: IDENTITY })).author).toBeUndefined();
+  });
+
   it("refuses a pull request GitHub returned without its body, rather than reading no leftovers as named", () => {
     const shaped = prData({}) as { repository: { pullRequest: Record<string, unknown> } };
     const pullRequest = { ...shaped.repository.pullRequest };
@@ -264,6 +285,9 @@ describe("makeGithubMergeQueueReads", () => {
     // on.
     expect(queries[0]).toContain(REVIEW_REQUESTS_SELECTION);
     expect(queries[0]).toContain("reviewDecision");
+    // A query that stopped asking for the author would read every bump as authorless, so the landing proof hold
+    // would refuse every dependency bot's bump rather than exempt it.
+    expect(queries[0]).toContain("author { __typename login }");
   });
 
   it("reads a head past one page of contexts WHOLE, so a failure on page two reaches the guard", async () => {

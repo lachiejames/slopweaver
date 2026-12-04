@@ -184,7 +184,7 @@ const VULN_FORM: VulnerabilityFixForm = {
   ghsaId: "GHSA-1111-2222-3333",
   notValidated: "The signing path is exercised only by an integration suite this branch did not run.",
   packageName: "lodash",
-  resolution: { after: "lodash@npm:4.17.21", before: "lodash@npm:4.17.20", command: "yarn why lodash" },
+  resolution: { after: "lodash@npm:4.17.21", before: "lodash@npm:4.17.20", command: "yarn why lodash", runBy: "agent" },
   risk: "A deep merge that relied on the old behaviour could drop keys.",
   rung: { from: "4.17.20", kind: "direct", to: "4.17.21" },
   seenBy: "agent",

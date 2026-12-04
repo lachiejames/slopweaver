@@ -8,6 +8,7 @@ argument being had a third time.
 
 - [Rule 1 · Land your own work](./doctrine-rationale/rule-1.md)
   - [How this ruling arrived, recorded because the next reader deserves to know](./doctrine-rationale/rule-1.md#how-this-ruling-arrived-recorded-because-the-next-reader-deserves-to-know)
+  - [Both proofs are shown before anything lands](./doctrine-rationale/rule-1.md#both-proofs-are-shown-before-anything-lands)
   - [Merging is an ADMIN merge here, and that is the configuration, not a workaround](./doctrine-rationale/rule-1.md#merging-is-an-admin-merge-here-and-that-is-the-configuration-not-a-workaround)
   - [`--admin` is never a route into a base that requires a review](./doctrine-rationale/rule-1.md#--admin-is-never-a-route-into-a-base-that-requires-a-review)
   - [The press cap that made the owner's word wait](./doctrine-rationale/rule-1.md#the-press-cap-that-made-the-owners-word-wait)

@@ -10,6 +10,7 @@ import type { LocalCodexLoopRead } from "../codex/landingGateTypes.js";
 import { ok } from "../lib/result.js";
 import type { AdminMergePr, GithubAdminMergeApi } from "../outbound/github/adminMerge.js";
 import type { MemoryDoorLedger } from "./doorLedgerFixture.js";
+import { FILLED_PROOF_BODY, NO_ORGANISATION } from "./landingProofFixture.js";
 import { noWalkthroughs } from "./walkthroughFake.js";
 
 export const HEAD_SHA = "a".repeat(40);
@@ -42,7 +43,7 @@ export function adminMergePr(over: Partial<AdminMergePr> = {}): AdminMergePr {
   return {
     baseRef: "main",
     baseSha: BASE_SHA,
-    body: "",
+    body: FILLED_PROOF_BODY,
     draft: false,
     headRef: "feature",
     headSha: HEAD_SHA,
@@ -169,6 +170,7 @@ export function adminMergeHarness({
   const api = fakeAdminMergeApi({ merges, over: over.api });
   const deps: GithubAdminMergeDeps = {
     doorLedger: door.port,
+    landingProof: NO_ORGANISATION,
     localSha: recorded({ name: "localSha", order, value: ok(HEAD_SHA) }),
     readCodexLoop: recorded({ name: "readCodexLoop", order, value: PAIRED_CHECKOUT }),
     readBumpWitness: ({ head }) => {

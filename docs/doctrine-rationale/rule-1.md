@@ -15,8 +15,9 @@ judgement.
 
 **What the rule does NOT loosen, and is the part to hold on to.** It widens who may judge the proof, not how much
 proof the work deserves. Reaching for silver because gold is inconvenient is not gold being infeasible. The
-obligation in place of a hard gate is to SAY, in the pull request, why gold was not reachable — a sentence a
-reviewer can disagree with, which is worth more than a grade nobody reads.
+obligation in place of a hard gate on the GRADE is to SAY, in the pull request, why gold was not reachable — a
+sentence a reviewer can disagree with, which is worth more than a grade nobody reads. Whether both proofs are
+SHOWN is not a judgement at all: it is a hold, [below](#both-proofs-are-shown-before-anything-lands).
 
 ## How this ruling arrived, recorded because the next reader deserves to know
 
@@ -40,6 +41,54 @@ the supervisor relayed, and the owner should correct it.
 The session that landed this also declined to be the change's first beneficiary: it left its own pull request a
 draft rather than self-merging under a permission it had just written. Writing a rule and cashing it in the same
 act is how a widened permission stops being reviewable.
+
+## Both proofs are shown before anything lands
+
+**The owner's ruling**, relayed through the supervisor: no pull request lands without proof of the problem and
+proof of the solution, and an empty, "not seen yet" or "not run yet" proof is never a land word. A paraphrase of
+relayed rows, not a quotation.
+
+**What it closed.** The chair's move from cmux into the desktop app landed with its badges reading `risk: medium,
+unchecked`, `problem: not seen yet` and `proof: not run yet`, and both proof headings `: not shown`. Nothing failed:
+no landing verb read the proof slots, a C3 body accepted a reason in each, and the grade above was a landing
+judgement, so a reason passed as the judgement. No gold was owed for it either. It was the common case, not the
+outlier. MEASURED, 218 of the 239 C3 bodies merged into `main` had at least one slot not shown:
+
+```bash
+git log origin/main --format=%h -E --grep="Proof of the (problem|solution): not shown" | wc -l
+git log origin/main --format=%h -E --grep="Proof of the (problem|solution)" | wc -l
+```
+
+**The mechanism.** `src/outbound/github/landingProof.ts` decides; both landing verbs ask it after their live read
+and before any write: `github merge --admin`, its `--dry-run` included, so `github lap --land`'s preflight, and
+`github enqueue`, its `--dry-run` and `--json` included. `--dequeue` is exempt: leaving a queue lands nothing. A
+slot is shown when it is a screenshot or a `quote`; a reason, an empty body and one that does not parse as C3 are
+held. Drafting is untouched: a reason slot is still valid while the pull request is open, because the proof is
+often taken after the draft is up.
+
+**Why no hatch and no acknowledgement.** The ruling is absolute, so a way past it would be the gate weakened on
+the day it was written; `--acknowledge` and `--acknowledge-all` never reach it. The grade stays a judgement: silver
+or bronze still lands with gold owed, but only with both slots shown.
+
+**The one exemption is a dependency bot's bump, by its author.** `github bump-drive` writes a bump's body with two
+reasons, a version bump shows nothing on screen, the repository's own checks judge it, and rule 1 makes its
+auto-merge the default. The exemption is decided by the author GitHub reports, a `Bot` whose login is a recognised
+bump App or one the organisation record names, never by anything the body, title or branch says. A person's bump is
+held like any other pull request. The organisation record is read only for a `Bot` no generic list names, and a
+failed read keeps the hold. The fleet's own vulnerability fixes are not bot-authored, so their form quotes the
+resolved-tree read it already holds in both slots.
+
+**A privacy limit is never a reason for an empty slot.** `github attach upload` stays closed and admits only
+`browser console-shot`; that gate is unchanged. What was wrong was the wording around it: the description reviewer's
+packet called a stays-local picture an honest pass, and the attach refusal ended "any other proof stays local",
+which read as permission to leave the slot a reason. Both now name the fill a seat can actually use: a `quote` slot
+of the run's own terminal or journal output, which needs no upload and crosses the outbound privacy check on the
+write, taken on a scratch home where the owner's data would otherwise show
+([quoted proof](../../skills/github/reference/quoted-proof.md)).
+
+**Residue, stated.** GitHub pins a merge to the head it read, never to the body, so an edit between the read and
+the merge is not seen. A batch `lap --land` judges each member at its own merge, so a held later member stops the
+batch after earlier ones landed.
 
 ## Merging is an ADMIN merge here, and that is the configuration, not a workaround
 
