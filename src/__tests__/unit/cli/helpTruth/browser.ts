@@ -75,7 +75,7 @@ const FLAG_VALUES: Readonly<Record<string, readonly string[]>> = {
   "--up": [],
   "--url": ["https://example.com/"],
   "--value": ["text"],
-  "--walk": ["automations-context"],
+  "--walk": ["fleet-working-now-card"],
 };
 
 /** The verbs whose `--target` probe names a dashboard widget rather than a page element. */

@@ -34,6 +34,7 @@ slopweaver browser sign-in --provider datadog|github   # signed in? exit 0. A wa
 slopweaver browser annotate --form ./annotate.json   # boxes and notes onto a picture you have; records nothing — look, then image-record
 slopweaver browser terminal-shot --form ./terminal.json   # terminal text drawn to a PNG, with a capture receipt carrying its exact text
 slopweaver browser console-shot --walk automations-context --out $SLOPWEAVER_HOME/proof/<slug>/a.png   # a console click-through over a THROWAWAY fixture store
+slopweaver browser console-shot --walk fleet-supervisor-card --out $SLOPWEAVER_HOME/proof/<slug>/b.png  # one console card alone, nothing else in frame
 slopweaver browser redact --form ./redact.json   # opaque rectangles burned into a captured PNG, written as a NEW file with a child receipt
 ```
 
@@ -159,6 +160,9 @@ avoid.
   console up headless over a fresh database on the selected store's own local server, seeded with the `acme`
   fixture, never this installation's home, store or credentials; it runs one registered walk
   (`src/visualEvidence/consoleWalks.ts`, its steps in `src/__tests__/e2e/capture/consoleWalks.capture.ts`) and photographs
-  the walk's region. A new walk is a row in both. `SLOPWEAVER_CONSOLE_SHOT_DIR` names the throwaway directory the
+  the walk's region. A new walk is a row in both. A `card` walk cuts ONE card and never `main` —
+  `fleet-supervisor-card` and `fleet-working-now-card` photograph a Fleet card alone, so nothing else on that page
+  (its usage line among them) is in frame. `browser shot` on a loopback console address still refuses
+  `unsupported-target` and names these walks. `SLOPWEAVER_CONSOLE_SHOT_DIR` names the throwaway directory the
   spec writes its raw shot and observation into: the verb sets it in the capture child's environment alone and
   removes the directory when the shot ends, so never set it yourself.

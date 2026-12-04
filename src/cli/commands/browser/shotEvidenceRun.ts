@@ -30,11 +30,7 @@ import {
   processEvidenceCapture,
 } from "../../../visualEvidence/capturePipeline.js";
 import { captureIdFor, writeCaptureRecord } from "../../../visualEvidence/captureRecord.js";
-import {
-  EVIDENCE_TARGET_IDS,
-  type EvidenceTarget,
-  evidenceTargetLabel,
-} from "../../../visualEvidence/evidenceTarget.js";
+import { type EvidenceTarget, evidenceTargetLabel } from "../../../visualEvidence/evidenceTarget.js";
 import type { EvidenceCaptureResult } from "../../../visualEvidence/observation.js";
 import { imageRecordOf, mintReceiptId } from "../../../visualEvidence/recordForm.js";
 import { appendImageRecord } from "../../../visualEvidence/store.js";
@@ -56,6 +52,7 @@ import {
   outcomeForProcessing,
   rawPathFor,
 } from "./shotEvidenceReport.js";
+import { unsupportedTargetBecause } from "./shotUnsupportedTarget.js";
 
 /**
  * Write the FAILED image record for final bytes that fail prominence, so no lane can ever attach them —
@@ -336,9 +333,7 @@ export async function takeEvidenceShot({ options, mode, home, profiles }: Eviden
   const target = evidenceShotTarget({ mode, url: options.url });
   if (target === null) {
     return nothingReport({
-      because:
-        `no adapter covers this address, so there is nothing to wait for or crop to. Name one with --target ` +
-        `(${EVIDENCE_TARGET_IDS.join(", ")}), or take a diagnostic whole-page picture with --raw — which no form will attach`,
+      because: unsupportedTargetBecause({ url: options.url }),
       evidence: null,
       options,
       outcome: "unsupported-target",
