@@ -19,6 +19,8 @@ export interface FleetWindowsHost {
   readonly consoleWindowOpen: () => boolean;
   /** Draw everything from the current reading. */
   readonly draw: () => void;
+  /** The note up now closed out from under the shell — the owner's close button, or the app quitting. */
+  readonly noteClosed: () => void;
   /** The menu's fleet line, and the console's note under this one, need redrawing. */
   readonly redrawTray: () => void;
   /** A window's title, naming Slopweaver and, in a dev run, the dev build (`buildIdentity.ts`). */
@@ -175,7 +177,12 @@ export function drawFleetPage({ url }: { readonly url: string }): void {
  */
 export function drawFleetNote({ url }: { readonly url: string | undefined }): void {
   if (url === undefined) {
-    noteWindow?.close();
+    // Let go of the window before closing it: a redraw before its `closed` event arrives makes a fresh window rather
+    // than loading a step into one already on its way out, and that late event reports no close of the note now up.
+    const closing = noteWindow;
+    noteWindow = undefined;
+    noteLoaded = undefined;
+    closing?.close();
     return;
   }
   if (noteWindow === undefined) {
@@ -212,8 +219,13 @@ export function drawFleetNote({ url }: { readonly url: string | undefined }): vo
       hostOf().redrawTray();
     });
     created.on("closed", () => {
-      noteWindow = undefined;
-      noteLoaded = undefined;
+      // Only the note still up closing is news — the owner's close button, or the app quitting; the shell's own
+      // take-down let go of its window first.
+      if (noteWindow === created) {
+        noteWindow = undefined;
+        noteLoaded = undefined;
+        hostOf().noteClosed();
+      }
       hostOf().redrawTray();
     });
     noteWindow = created;

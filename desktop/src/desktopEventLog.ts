@@ -1,6 +1,8 @@
 /**
  * The shell's own event log: one JSON line per thing that happened to a window that nothing else would record — the
- * voice's renderer dying under a call, the reloaded page taking its recovery (`overlayRecovery.ts`). Before it, a crash
+ * voice's renderer dying under a call, the reloaded page taking its recovery (`overlayRecovery.ts`), the console
+ * going quiet (`consoleRestartHold.ts`), a call's restart after an update (`updatePlan.ts`), and the fleet's floating
+ * note coming up and going (`fleetNoteRecord.ts`). Before it, a crash
  * left only a macOS crash report, which names no call, and the transcript, which said nothing at all. It lives in the
  * app's own logs folder, `~/Library/Logs/Slopweaver/desktop-events.jsonl` on a packaged build. Reproduce a reading:
  * `tail -n 5 ~/Library/Logs/Slopweaver/desktop-events.jsonl`.

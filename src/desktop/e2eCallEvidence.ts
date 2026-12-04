@@ -58,6 +58,16 @@ const desktopEventSchema = z.discriminatedUnion("kind", [
     kind: z.literal("update-resume"),
     sinceIso: z.string(),
   }),
+  // The fleet's floating note came up or went, while a scenario ran (`desktop/src/fleetNoteRecord.ts`).
+  z.strictObject({
+    action: z.enum(["claude-signin", "policy-override", "automation-consent", "open-cmux", "resume"]),
+    atIso: z.string(),
+    kind: z.literal("fleet-note"),
+    label: z.string(),
+    outcome: z.enum(["raised", "taken-down"]),
+    stepId: z.string(),
+    why: z.enum(["cleared", "dismissed", "held", "closed", "replaced"]).nullable(),
+  }),
 ]);
 
 /** One entry of the desktop shell's event log. */
