@@ -46,7 +46,7 @@ export const RUNNER_FACTS_STEP = {
  * runner-facts step.
  *
  * It branches on the KIND of account that owns the repository, read off the event payload every trigger here carries
- * (`push`, `pull_request`, `merge_group`): an `Organization` selects its `default` runner group, where the 16 vCPU /
+ * (`push`, `pull_request`, `merge_group`, `workflow_dispatch`): an `Organization` selects its `default` runner group, where the 16 vCPU /
  * 64 GiB larger runner the gates were measured on lives (MEASURED, `slopweaver github run-log
  * 41032024345 --job desktop` prints `Runner group name: 'default'`), and a `User` — a personal account, or a fork
  * under one — selects GitHub's standard `ubuntu-latest`. Any other value, a payload without the field included,

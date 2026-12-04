@@ -45,6 +45,19 @@ on:
   # entry at all: the entry waits for a required check that can never arrive and the queue stalls rather than
   # failing. Adding the trigger is therefore the prerequisite for the queue, not an optimisation of it.
   merge_group:
+  # The hosted train, for a repository that has no merge queue to offer (GitHub gives one only to an
+  # organisation-owned repository). `github lap --train` simulates the squash chain of several green pull
+  # requests over one base tip, publishes its last commit on a `train/<sha>` branch and dispatches THIS workflow
+  # on that branch, so one run tests the exact tree the batch lands. A dispatch runs on the last commit of the
+  # ref it names, and carries the tip the chain was simulated over as `base_sha`: a new branch's
+  # `github.event.before` is all zeroes, which the coverage floor would read as "no base" and skip. Publishing
+  # the branch starts nothing, because `push` above fires on `main` only.
+  workflow_dispatch:
+    inputs:
+      base_sha:
+        description: The base tip the train's chain was simulated over
+        required: true
+        type: string
 
 # THIS FILE IS WHERE THE HEAVY LAPS LIVE. The whole-repo `ts.Program` gate and
 # both test lanes are OFF the developer machine's `pre-push` hook and live here, rather than the heap
@@ -99,12 +112,13 @@ jobs:
       # history half runs: on a `pull_request`, checkout resolves the MERGE commit, so a branch that never
       # touched the floor already carries whatever `main` says — which is what stops a raise on `main` from
       # reading as a lowering here. A local comparison against `origin/main` has no such property.
-      # Three events, three places the base commit lives. On `merge_group` the checked-out ref is the queue's
+      # Four events, four places the base commit lives. On `merge_group` the checked-out ref is the queue's
       # own throwaway branch, so `github.event.before` names nothing on it — `merge_group.base_sha` is the tip
-      # of `main` the entry is being tested against, which is the commit the floor must be compared to.
+      # of `main` the entry is being tested against, which is the commit the floor must be compared to. A
+      # `workflow_dispatch` is the hosted train's, and its `base_sha` input is the tip its chain was built on.
       # It is set on BOTH `lint` and `build`: `yarn lint` runs `coverage-ratchet --summary-only`, which still
       # checks floor INTEGRITY against the base, and `yarn coverage:ratchet` in `build` runs the measured half.
-      SLOPWEAVER_COVERAGE_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.before }}
+      SLOPWEAVER_COVERAGE_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'workflow_dispatch' && inputs.base_sha || github.event.before }}
     steps:
       # The premise of the offload, asserted rather than described. Canon (docs/toolchain/rebaseline-and-lanes.md, AGENTS.md,
       # lefthook.yml) now tells every session that the heavy laps run on a machine this one is not, and a
@@ -695,7 +709,7 @@ jobs:
     timeout-minutes: 10
     env:
       # The same base as `lint` — see that job's comment. Here it feeds the MEASURED half of the floor.
-      SLOPWEAVER_COVERAGE_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.before }}
+      SLOPWEAVER_COVERAGE_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'workflow_dispatch' && inputs.base_sha || github.event.before }}
     steps:
       # FIRST, before any step that could hand it an environment.
       - name: Require every leg to succeed
@@ -736,14 +750,15 @@ jobs:
   # defaults to POLLY_MODE=replay.
   #
   # It runs on `merge_group` too: it runs only committed suites offline and reads nothing from the pull request, so
-  # it is meaningful on the merged result and belongs in the queue's required set beside `build`.
+  # it is meaningful on the merged result and belongs in the queue's required set beside `build`. The same holds for
+  # the hosted train's `workflow_dispatch`, whose verdict has to carry every context `main` requires.
   #
   # This job used to also install the `claude` CLI to replay a distil cassette through it. Under rule 2 (no
   # spawned model, anywhere — AGENTS.md) `distil` no longer calls a model in-process, so that cassette and
   # its install steps are gone rather than merely unused: there is nothing left in this repo that shells out
   # to `claude`.
   integration:
-    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ fromJSON(github.event.repository.owner.type == 'Organization' && '{"group":"default"}' || github.event.repository.owner.type == 'User' && '"ubuntu-latest"' || '') }}
     # p95 3.38 min when this ceiling was set; RE-MEASURED over 49 runs at 4m11s
     # (p50 4m03s, max 4m17s), which the formula still floors to 15. See the file-level comment above. (The

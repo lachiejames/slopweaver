@@ -22,7 +22,7 @@ const DEFAULT_WORKFLOW = "ci.yml";
 /**
  * The events a run may be selected on, and the reason the flag exists rather than being hardcoded.
  *
- * `integration` is declared `if: github.event_name == 'pull_request' || github.event_name == 'merge_group'`,
+ * `integration` runs only on `pull_request`, `merge_group` and the hosted train's `workflow_dispatch`,
  * so a window of `push` runs of `main` carries FIVE of this workflow's six jobs and looks complete. Naming
  * the event at the call site is what makes that visible instead of silent.
  */
