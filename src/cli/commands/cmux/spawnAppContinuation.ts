@@ -19,7 +19,7 @@ import {
   inspectRecordedLaunch,
   lastAppSession,
 } from "../../../sessionHarness/appContinuation.js";
-import { readAppListFor } from "../../../sessionHarness/appHarness.js";
+import { REQUEST_TIMEOUT_MS, readAppSessions } from "../../../sessionHarness/appHarness.js";
 import type { AppTransport } from "../../../sessionHarness/appSocketTransport.js";
 import type { HarnessName } from "../../../sessionHarness/harnessChoice.js";
 import { EXIT_ERROR } from "../../exitCodes.js";
@@ -54,7 +54,8 @@ async function reseatDisposition({
   slug: string;
   transport: AppTransport;
 }): Promise<Exclude<AppReseatDisposition, { kind: "refused" }> | undefined> {
-  const listed = await readAppListFor({ sessionId, transport });
+  // The bound the lifecycle read always had: session watch's shorter one would refuse a slow but answering app.
+  const listed = await readAppSessions({ timeoutMs: REQUEST_TIMEOUT_MS, transport });
   const disposition = appReseatDisposition({ listed, sessionId, slug });
   if (disposition.kind === "refused") {
     logger.error({ msg: `cmux spawn: refusing — ${disposition.why}` });
