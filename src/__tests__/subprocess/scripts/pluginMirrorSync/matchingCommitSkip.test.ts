@@ -4,6 +4,10 @@
 
 import {
   existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   rmSync,
@@ -12,6 +16,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -22,9 +27,11 @@ import {
   currentTree,
   FILES_PER_DIR,
   fixture,
+  fixtureDirs,
   LAST_BOOTED_A_MONTH_AGO,
   MATCH_LINE,
   mirrorRoot,
+  PATCH_BYTES,
   runOnce,
   stampOf,
   useFixtureCleanup,
@@ -93,6 +100,46 @@ describe("a boot whose mirror already matches its commit copies nothing", { time
     writeFileSync(join(root, "src", "sub", "ignored.log"), "noise");
     expect(runOnce({ bin, data, root })).not.toContain(MATCH_LINE);
     expect(readFileSync(join(current, "src", "sub", "ignored.log"), "utf8")).toBe("noise");
+  });
+
+  /**
+   * A mirrored `bin/slopweaver` installs its runtime tree with this slot as the root, and `package.json`
+   * resolves a dependency through `.yarn/patches/`; flat in the slot (`<slot>/patches`) yarn could not open it.
+   */
+  it("mirrors .yarn/patches under its own parent, and an edit to a patch file is copied rather than skipped", () => {
+    const { root, data, bin } = fixture();
+    commitAll({ message: "one", root });
+    runOnce({ bin, data, root });
+    const current = join(mirrorRoot({ data, root }), "current");
+    expect(readFileSync(join(current, ".yarn", "patches", "acme.patch"), "utf8")).toBe(PATCH_BYTES);
+    expect(existsSync(join(current, "patches"))).toBe(false);
+    expect(runOnce({ bin, data, root })).toContain(MATCH_LINE);
+
+    writeFileSync(join(root, ".yarn", "patches", "acme.patch"), "edited");
+
+    expect(runOnce({ bin, data, root })).not.toContain(MATCH_LINE);
+    expect(readFileSync(join(current, ".yarn", "patches", "acme.patch"), "utf8")).toBe("edited");
+  });
+
+  it("replaces a symlinked .yarn in the slot it builds, so nothing outside that slot is deleted or written", () => {
+    const { root, data, bin } = fixture();
+    commitAll({ message: "one", root });
+    runOnce({ bin, data, root });
+    const outside = mkdtempSync(join(tmpdir(), "sw-outside-"));
+    fixtureDirs.push(outside);
+    mkdirSync(join(outside, "patches"));
+    writeFileSync(join(outside, "patches", "keep.txt"), "not the mirror's");
+    mkdirSync(join(mirrorRoot({ data, root }), ".slot-b"), { recursive: true });
+    symlinkSync(outside, join(mirrorRoot({ data, root }), ".slot-b", ".yarn"));
+    writeFileSync(join(root, "src", "sub", "s0.ts"), "edited");
+
+    runOnce({ bin, data, root });
+
+    const current = join(mirrorRoot({ data, root }), "current");
+    expect(readlinkSync(current)).toBe(".slot-b");
+    expect(lstatSync(join(current, ".yarn")).isSymbolicLink()).toBe(false);
+    expect(readFileSync(join(current, ".yarn", "patches", "acme.patch"), "utf8")).toBe(PATCH_BYTES);
+    expect(readdirSync(join(outside, "patches"))).toEqual(["keep.txt"]);
   });
 
   it("rebuilds a slot built before stamps existed, which carries none", () => {

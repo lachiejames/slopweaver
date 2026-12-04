@@ -111,7 +111,25 @@ LOCK="$MIRROR_ROOT/$LOCK_NAME"
 
 # What a slot is built from, spelled once: the copy loop and the source probe below both read it, and a probe
 # that looked at fewer entries than the copy takes is a skip that serves an edit it never saw.
-MIRRORED_ENTRIES=(bin src hooks scripts stubs templates package.json yarn.lock .yarnrc.yml .nvmrc)
+#
+# `.yarn/patches` is here because `package.json` resolves a dependency through a `patch:` file there, and a
+# mirrored `bin/slopweaver` installing its runtime tree hands this slot to `scripts/plugin-install-deps.sh` as
+# the root: without the patch, yarn stops on ENOENT before resolving anything. It is the one NESTED entry, so the
+# copy and the verify below place an entry under its own parent (`entry_parent_in`), never flat in the slot.
+MIRRORED_ENTRIES=(bin src hooks scripts stubs templates package.json yarn.lock .yarnrc.yml .nvmrc .yarn/patches)
+
+# Where a mirrored entry's copy lands: its own parent inside the destination, so `.yarn/patches` arrives at
+# `<slot>/.yarn/patches` rather than `<slot>/patches`. Sets ENTRY_PARENT rather than printing it, because a
+# command substitution is a fork per entry inside a loop the skip path also walks.
+#
+# @param $1 the destination directory (a slot)
+# @param $2 the entry, relative to the plugin root
+entry_parent_in() {
+  case "$2" in
+    */*) ENTRY_PARENT="$1/${2%/*}" ;;
+    *) ENTRY_PARENT="$1" ;;
+  esac
+}
 
 # The commit a slot was built from, written INSIDE the slot so it can only ever describe that slot's bytes.
 STAMP_NAME=".source-commit"
@@ -424,7 +442,11 @@ slot_matches_source() {
   command -v rsync >/dev/null 2>&1 || return 1
   for entry in "${MIRRORED_ENTRIES[@]}"; do
     [ -e "$ROOT/$entry" ] || continue
-    drift="$(rsync -a --delete --dry-run --itemize-changes "$ROOT/$entry" "$TARGET/" 2>/dev/null)" || return 1
+    entry_parent_in "$TARGET" "$entry"
+    # A symlinked parent would carry the copy AND this dry run out of the slot together, agreeing on bytes
+    # that are not in it — so it never matches.
+    [ ! -L "$ENTRY_PARENT" ] || return 1
+    drift="$(rsync -a --delete --dry-run --itemize-changes "$ROOT/$entry" "$ENTRY_PARENT/" 2>/dev/null)" || return 1
     [ -z "$drift" ] || return 1
   done
   return 0
@@ -548,11 +570,17 @@ rm -f "$TARGET/$STAMP_NAME"
 
 for entry in "${MIRRORED_ENTRIES[@]}"; do
   [ -e "$ROOT/$entry" ] || continue
+  entry_parent_in "$TARGET" "$entry"
+  # The parent is made a real directory inside the slot BEFORE anything below touches a path through it: the
+  # `rm -rf`, `mkdir -p` and `rsync` all follow a symlink there, which would delete or place bytes outside the
+  # slot. One level deep, because the one nested entry is.
+  if [ -L "$ENTRY_PARENT" ]; then rm -f "$ENTRY_PARENT"; fi
   rm -rf "${TARGET:?}/$entry"
+  mkdir -p "$ENTRY_PARENT"
   if command -v rsync >/dev/null 2>&1; then
-    rsync -a "$ROOT/$entry" "$TARGET/" >/dev/null 2>&1
+    rsync -a "$ROOT/$entry" "$ENTRY_PARENT/" >/dev/null 2>&1
   else
-    cp -R "$ROOT/$entry" "$TARGET/"
+    cp -R "$ROOT/$entry" "$ENTRY_PARENT/"
   fi
 done
 
