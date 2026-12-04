@@ -30,6 +30,7 @@ import type { MergeQueuePrState, MergeQueueState } from "../../../../../../live/
 import type { MergeHold } from "../../../../../../outbound/github/mergeHold.js";
 import type { GithubMergeQueueApi } from "../../../../../../outbound/github/mergeQueue.js";
 import { memoryDoorLedger } from "../../../../../doorLedgerFixture.js";
+import { NO_ORGANISATION } from "../../../../../landingProofFixture.js";
 import { noWalkthroughs } from "../../../../../walkthroughFake.js";
 import { HOLD_NOW, pairedCheckout, pr } from "./fixtures.js";
 
@@ -294,6 +295,7 @@ export function depsFor({
     wait: () => Promise.resolve(),
     walkthrough,
     home: () => home,
+    landingProof: NO_ORGANISATION,
     readCodexLoop: () => codexLoop,
     readBumpWitness: ({ head, landingBranch }) => {
       bumpHeads.push(head);

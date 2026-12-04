@@ -30,6 +30,11 @@ export const VERB_ARGV: readonly string[] = [
  */
 export const UNREACHABLE_ADMIN_DEPS: GithubMergeDeps["admin"] = {
   doorLedger: memoryDoorLedger().port,
+  landingProof: {
+    readOrganisation: () => {
+      throw new Error("the report path must never merge, so it never reads the organisation record");
+    },
+  },
   localSha: () =>
     err(
       GithubVerbErrors.upstreamRefused({

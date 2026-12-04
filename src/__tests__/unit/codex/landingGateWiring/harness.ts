@@ -26,6 +26,7 @@ import type { GithubLiveError } from "../../../../live/github/errors.js";
 import type { MergeQueuePrState } from "../../../../live/github/mergeQueue.js";
 import type { GithubMergeQueueApi } from "../../../../outbound/github/mergeQueue.js";
 import { type MemoryDoorLedger, memoryDoorLedger } from "../../../doorLedgerFixture.js";
+import { FILLED_PROOF_BODY, NO_ORGANISATION } from "../../../landingProofFixture.js";
 import { REAL_GIT_TIMEOUT_MS } from "../../../tempGitRepo.js";
 import { noWalkthroughs } from "../../../walkthroughFake.js";
 
@@ -112,7 +113,7 @@ function queuePr(): MergeQueuePrState {
     approvedBy: ["reviewer-one"],
     baseRefName: "main",
     baseRefOid: BASE_SHA,
-    body: "",
+    body: FILLED_PROOF_BODY,
     codeownerRequests: [],
     codeownerRequestsTruncated: false,
     githubMergeStatus: { kind: "mergeable", status: "CLEAN" },
@@ -238,6 +239,7 @@ export function enqueueDeps({
     wait: () => Promise.resolve(),
     hold: holdDeps(),
     home: () => home,
+    landingProof: NO_ORGANISATION,
     makeApi: () => queueApi({ enqueued }),
     // The private-terms preflight is not what this suite judges: a clean sweep over a skipped fetch.
     measureBaseFreshness: () => ok({ kind: "skipped", why: "the pairing floor is under test" }),

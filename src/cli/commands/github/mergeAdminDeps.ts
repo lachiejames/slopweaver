@@ -10,6 +10,7 @@ import { productionLocalCodexLoopReader } from "../../../codex/landingGateRun.js
 import { githubToken } from "../../../config.js";
 import { publishSupervisorEvent } from "../../../events/store.js";
 import { logger } from "../../../lib/logger.js";
+import { readOrganisation } from "../../../organisation/read.js";
 import { makeGithubAdminMergeApi } from "../../../outbound/github/adminMerge.js";
 import { sweepMergePrivateTerms } from "../../../outbound/github/privateTermsSweep.js";
 import { githubWritePrivacy } from "../../../outbound/github/writePrivacy.js";
@@ -30,6 +31,7 @@ import { productionWalkthroughStepDeps } from "./walkthroughStepDeps.js";
 export function productionGithubAdminMergeDeps(): GithubAdminMergeDeps {
   return {
     doorLedger: doorLedgerPort(),
+    landingProof: { readOrganisation: ({ home }) => readOrganisation({ home }) },
     localSha: ({ cwd, ref }) => resolveCommitSha({ cwd, ref }),
     makeApi: ({ home, token }) => makeGithubAdminMergeApi({ privacy: githubWritePrivacy({ home }), token }),
     measureBaseFreshness: ({ cwd, remote, baseBranch, headSha }) =>

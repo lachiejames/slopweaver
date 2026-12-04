@@ -55,8 +55,7 @@ Standing rules, not preferences, here rather than in a memory because a rule tha
 Each names what enforces it; the history is in [doctrine rationale](docs/doctrine-rationale.md) — read
 it before proposing a change to a rule.
 
-**1 · Land your own work.** Undraft and land your own pull request once **CI is green** and the proof is **as good as
-was feasible at the time**, then pull the base branch. `gold` is PREFERRED; `silver`/`bronze` merge when gold
+**1 · Land your own work.** Undraft and land your own pull request once **CI is green** and **both proofs are shown**, as good as was feasible, then pull the base branch. `gold` is PREFERRED; `silver`/`bronze` merge when gold
 genuinely was not feasible then, and leave gold OWED. **The witness is yours to take**: a human half is posted
 under the owner's identity TO THE BOT, never a card or hand step. Both repos. **Land with `slopweaver github
 enqueue`** where the base has a merge queue (`main` has none), `github lap --land` where hosted CI is off, else `github merge --admin`, where `BLOCKED` is a

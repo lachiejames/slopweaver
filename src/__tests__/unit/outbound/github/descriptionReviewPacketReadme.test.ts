@@ -56,14 +56,16 @@ describe("descriptionReviewPacketReadme", () => {
     ]);
   });
 
-  it("calls a local picture honest, forbids asking for one, and excuses no other claim", () => {
+  it("calls a local picture honest but not a filled slot, names the quote fill, forbids asking for a picture", () => {
     const section = ATTACH_UPLOAD_CLOSED_SECTION.join(" ");
     expect([
       section.includes("Proof that says its picture stays local is an honest reading"),
+      section.includes("it does not fill its proof slot: a reason slot never lands"),
+      section.includes("a `quote` slot of the run's own terminal or journal output, run on a scratch home"),
       section.includes("Never ask the author to attach, upload or embed a picture"),
       section.includes("Every other claim is still judged on the text and the change set"),
       section.includes("unit tests"),
-    ]).toEqual([true, true, true, false]);
+    ]).toEqual([true, true, true, true, true, false]);
   });
 });
 

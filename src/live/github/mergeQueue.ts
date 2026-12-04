@@ -45,6 +45,7 @@ import { parseRequiredCheckContexts, RULES_PAGE } from "./branchRules.js";
 import { type GithubChecksSnapshot, headCommitOf, parseChecksForCommit } from "./checks.js";
 import { CHECKS_ROLLUP_SELECTION } from "./checksRead.js";
 import { type GithubLiveError, GithubLiveErrors } from "./errors.js";
+import { approvedLoginsOf, authorOf } from "./mergeQueuePeople.js";
 import { parseMergeQueueStack } from "./mergeQueueStack.js";
 import type { GithubReadGraphql, GithubReadRest } from "./read.js";
 import {
@@ -124,6 +125,12 @@ export interface MergeQueuePrState {
    * that head carried — a body edit moves no head commit.
    */
   readonly body: string;
+  /**
+   * Who opened the pull request, as GraphQL reports it: the bare login and the account's `__typename` (`Bot` for a
+   * GitHub App). `undefined` for a deleted account, which GitHub reports as a null author. The landing proof hold
+   * (`../../outbound/github/landingProof.ts`) exempts a dependency bot's bump by this and by nothing in the body.
+   */
+  readonly author?: { readonly login: string; readonly type: string } | undefined;
   /**
    * GitHub's aggregate decision, and `undefined` when it reports none.
    *
@@ -206,6 +213,7 @@ const PR_QUERY = `query SlopweaverMergeQueuePr(
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
       id number title body url state isDraft baseRefName baseRefOid headRefName reviewDecision mergeable mergeStateStatus
+      author { __typename login }
       mergeQueueEntry { position state estimatedTimeToMerge }
       stack { number baseRefName size } stackEntry { position }
       ${REVIEW_REQUESTS_SELECTION}
@@ -220,22 +228,6 @@ const QUEUE_QUERY = `query SlopweaverMergeQueue($owner: String!, $repo: String!,
     mergeQueue(branch: $branch) { url }
   }
 }`;
-
-/** The logins whose latest opinionated review is an approval, in the order GitHub returned them. */
-function approvedLoginsOf({ pullRequest }: { pullRequest: Record<string, unknown> }): readonly string[] {
-  const reviews = pullRequest["latestOpinionatedReviews"];
-  const nodes = isRecord(reviews) ? reviews["nodes"] : undefined;
-  if (!Array.isArray(nodes)) {
-    return [];
-  }
-  return nodes
-    .filter((node): node is Record<string, unknown> => isRecord(node) && node["state"] === "APPROVED")
-    .map((node) => {
-      const author = node["author"];
-      return isRecord(author) ? optStr({ value: author["login"] }) : undefined;
-    })
-    .filter((login): login is string => login !== undefined);
-}
 
 /**
  * The pull request's own merge-queue entry, or `undefined` when GitHub reports none.
@@ -348,6 +340,7 @@ export function parseMergeQueuePr({
   return ok({
     ...required,
     approvedBy: approvedLoginsOf({ pullRequest }),
+    author: authorOf({ pullRequest }),
     // `parseChecksForCommit` sees only the commit node, so it cannot know the pull request's mergeability —
     // and that is the one field telling a required context which NEVER RAN apart from one that ran and
     // failed, since GitHub creates no `pull_request` run at all while it cannot build the merge ref. This

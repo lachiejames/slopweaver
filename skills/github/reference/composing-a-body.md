@@ -81,7 +81,8 @@ characters, plain text.
   anything.
   A result goes in a check and an unrun check under Not checked; a third sentence is refused as
   `PROOF_REASON_SENTENCES` before any review. The reason is judged on whether it is true of the change, never on
-  whether a capture should have been gathered: that is the landing grade's question ([pull requests](pull-requests.md)).
+  whether a capture should have been gathered. A reason is a drafting state only: no landing verb lands a slot
+  left one ([pull requests](pull-requests.md)), so replace it with a screenshot or a quote before landing.
 
 ## The proof slots and checks
 
@@ -92,7 +93,8 @@ characters, plain text.
   it with `slopweaver browser console-shot`, the one capture verb attach admits. A reason that talks about a
   test is refused: its common shapes, "the unit cases below" included, before any review (`PROOF_IS_TEST_SENTENCE`),
   and the rest by the review. One reason in both slots is refused too (`REASON_REPEATED`). The sentence about the
-  test goes under Checks. A slot with a reason renders its heading as `Proof of the problem: not shown`.
+  test goes under Checks. A slot with a reason renders its heading as `Proof of the problem: not shown`, and is held
+  at landing.
 - **Where the evidence is text, quote it.** A failing CI job or a command's output is proved by its own lines, not a
   screenshot of a terminal: a `quote` slot carries them verbatim, folded, under the line they prove and a source
   (the job log's link or the command). Paste the real output, never a retyping; quote only the lines that prove it.

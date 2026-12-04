@@ -5,7 +5,8 @@
  *
  *   [the guard's own verdict, already clean] → resolve the local head → remeasure base freshness against the
  *   REMOTE → private terms over the merged change set, against that fetched base → token → read the pull
- *   request → agree it is the change we measured → admin/protection preflight → Codex floor re-read → ratchet-bump witness → resolve the author's own walkthrough threads → door →
+ *   request → agree it is the change we measured → landing proof hold (`./landingProofStep.ts`, both proof slots
+ *   filled) → admin/protection preflight → Codex floor re-read → ratchet-bump witness → resolve the author's own walkthrough threads → door →
  *   squash merge → [only once merged] probe the freshly-fetched base's own docs budget
  *
  * `--dry-run` walks that same order through the same functions and stops at the door: the walkthrough step names
@@ -66,6 +67,7 @@ import type { AdminMergePr, GithubAdminMergeApi } from "../../../outbound/github
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
 import { printBaseFreshnessPermit } from "./baseFreshnessCore.js";
 import { githubVerbErrorLines } from "./errors.js";
+import { landingProofRefusal } from "./landingProofStep.js";
 import {
   adminMergeDoorRefusalLines,
   adminMergeDoorRequest,
@@ -283,6 +285,17 @@ async function proceedToMerge({
   const pr = await readAndAgree({ api, baseBranch, headSha, owner, repo: repoName, request });
   if (pr.isErr()) {
     return refuse({ deps, lines: pr.error });
+  }
+  // The landing proof hold, on the description GitHub holds at the head this merge is pinned to. `--dry-run` walks
+  // this same order, so `github lap --land`'s preflight refuses here before its first lane.
+  const proofHeld = await landingProofRefusal({
+    command: "github merge --admin",
+    deps: deps.landingProof,
+    home: request.home,
+    pr: pr.value,
+  });
+  if (proofHeld !== undefined) {
+    return refuse({ deps, lines: proofHeld });
   }
   const waiver = await judgeCodexPairingFloor({ deps, pr: pr.value, request });
   if (waiver.kind === "standing") {

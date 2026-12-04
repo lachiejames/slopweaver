@@ -4,6 +4,11 @@ A CI job's failing lines or a command's output is proved by those lines, not by 
 proof slot carries them as its third shape, beside a screenshot and a reason ([pr-forms](pr-forms.md)); when to
 reach for it is in [composing a body](composing-a-body.md#the-proof-slots-and-checks).
 
+A quote is a SHOWN slot, so it lands where a reason is held ([pull-requests](pull-requests.md)), and it is the
+privacy-safe one: it needs no upload, the outbound privacy check reads it on the write, and a run on a scratch
+home shows none of the owner's data. A picture that cannot be attached is a reason to quote, never to leave a slot
+a reason.
+
 ## The shape
 
 ```json

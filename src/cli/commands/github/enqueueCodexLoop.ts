@@ -108,6 +108,40 @@ export async function readFloorFor({
 }
 
 /**
+ * The pairing floor's evidence for the verdict, read from the LOCAL checkout only once the remote head is known, so
+ * the association is made against the pull request GitHub actually holds rather than against whatever this session
+ * believes it pushed.
+ *
+ * `--dequeue` is exempt and must not even READ the ledger: leaving a queue only ever narrows what happens next, so
+ * there is nothing for the floor to protect. `enqueueVerdict` short-circuits dequeue anyway, so an unconditional read
+ * would still be harmless to the verdict — and it was written that way first, until a test that throws from the seam
+ * proved the read happened. A guard that runs where it has no business running is how an exemption quietly stops
+ * being one.
+ *
+ * @param args the parsed invocation: its direction and the repository it names
+ * @param deps the injectable edges: where the verb runs from, and the pairing-floor evidence reader
+ * @param home the state home holding the pass records
+ * @param pr the pull request whose head the floor is read for
+ * @returns what this machine records about that pull request's loop, or an empty examination on `--dequeue`
+ */
+export async function floorInspection({
+  args,
+  deps,
+  home,
+  pr,
+}: {
+  args: GithubEnqueueArgs;
+  deps: { readonly cwd: () => string; readonly readCodexLoop: LocalCodexLoopReader };
+  home: string;
+  pr: MergeQueuePrState;
+}): Promise<CodexLoopInspection> {
+  if (args.dequeue) {
+    return { failures: [], kind: "examined", leftovers: [] };
+  }
+  return readFloorFor({ args, deps, home, pr });
+}
+
+/**
  * The ratchet-bump witness, read immediately before the press — after the pairing floor's re-read, so a review
  * that finished BROKEN during the GitHub reads is seen. A HOLD, not a finding: nothing here reads the
  * invocation's acknowledgements, so neither `--acknowledge` nor `--acknowledge-all` reaches it.

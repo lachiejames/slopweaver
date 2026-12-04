@@ -177,7 +177,8 @@ export function resolveAttachEvidence({ home, bytes }: { home: string; bytes: Ui
   const digest = imageDigestOf({ bytes });
   const recapture =
     "take it through `slopweaver browser console-shot`, the one capture verb attach admits, and attach the file it " +
-    "wrote, unedited; any other proof stays local until a figure check exists";
+    "wrote, unedited; any other picture stays local until a figure check exists, so fill the slot with a `quote` of " +
+    "the run's own terminal or journal output instead (skills/github/reference/quoted-proof.md)";
   const captured = readCaptureRecord({ captureId: captureIdFor({ digest }), home });
   if (captured.isErr()) {
     return {

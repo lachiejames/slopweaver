@@ -104,10 +104,8 @@ name cannot notice one dying. A queue entry belongs to GitHub, so the same death
 hold](merge-hold.md)), or for the one real exception on a queued base: a proof that is an expensive live
 measurement a moved head would invalidate outright.
 
-**Green CI is not negotiable. The grade is a judgement.** `gold` is
-preferred and is what you reach for, and `silver` or `bronze` may be merged when gold genuinely was not
-feasible at that point. A red or missing CI run still means it is not yours to merge, whatever the grade. The
-grade is a landing judgement kept off the description: a C3 body publishes no grade, anchor or origin.
+**Green CI is not negotiable, both proofs shown is not negotiable, and the grade is a judgement.** `gold` is
+preferred, and `silver` or `bronze` may be merged when gold genuinely was not feasible then. A red or missing CI run, or a reason in either proof slot, means it does not land: `merge --admin`, `lap --land` and `enqueue` hold it, dry runs included, with no hatch; only a dependency bot's bump is exempt, by author ([why](../../../docs/doctrine-rationale/rule-1.md#both-proofs-are-shown-before-anything-lands)). A privacy limit never empties a slot: a [`quote`](quoted-proof.md) needs no upload. A C3 body publishes no grade, anchor or origin.
 
 Four things follow, and the third is the one agents get wrong:
 
@@ -118,8 +116,8 @@ Four things follow, and the third is the one agents get wrong:
   silver merge is a deferral you expect to be asked about, not a discount.
 - **Reaching for silver because gold is inconvenient is not the same as gold being infeasible.** If the
   evidence could be gathered with more work, gather it. The ruling widened who may judge, not how much
-  proof the work deserves. This is the grade's judgement at landing, so a description review never refuses a
-  true proof reason for a capture it thinks could have been taken.
+  proof the work deserves. A description review never refuses a true proof reason while the pull request is
+  drafting; the landing hold is what refuses one.
 - **The witness is yours to take, never the owner's to give.** Take the gold proof yourself under graduated
   autonomy, never block work or escalate to the owner for a proof witness.
   When the proof needs a human half — a reply under a bot post, a message as the owner — a session posts it AS THE

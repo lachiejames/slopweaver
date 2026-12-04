@@ -7,6 +7,7 @@ import type { LocalCodexLoopRead } from "../../../../../../codex/landingGateType
 import type { IngestError } from "../../../../../../lib/ingestError.js";
 import type { MergeQueuePrState, MergeQueueStackMembership } from "../../../../../../live/github/mergeQueue.js";
 import type { MergeHold } from "../../../../../../outbound/github/mergeHold.js";
+import { FILLED_PROOF_BODY } from "../../../../../landingProofFixture.js";
 import { walkthroughThread } from "../../../../../walkthroughFake.js";
 
 /**
@@ -54,7 +55,7 @@ export function pr(over: Partial<MergeQueuePrState> = {}): MergeQueuePrState {
     approvedBy: ["reviewer-one"],
     baseRefName: "main",
     baseRefOid: "ba5e0000",
-    body: "",
+    body: FILLED_PROOF_BODY,
     checks: {
       baseRef: undefined,
       checks: [{ kind: "check-run", name: "build", state: "passed", url: undefined }],

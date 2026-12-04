@@ -64,6 +64,11 @@ export interface AdminMergePr {
    */
   readonly body: string;
   /**
+   * Who opened it, from the same GraphQL read as {@link body} — what the landing proof hold
+   * (`./landingProof.ts`) exempts a dependency bot's bump by. `undefined` for a deleted account.
+   */
+  readonly author?: { readonly login: string; readonly type: string } | undefined;
+  /**
    * This pull request's NATIVE stack membership, from the same GraphQL read as {@link baseSha}, or `undefined` when
    * it belongs to no stack. Carried so the preflight can refuse a member whose landing branch has no merge queue
    * BEFORE GitHub's own merge API does, after a whole local lap has been spent.
@@ -104,7 +109,7 @@ export function withBaseCommit({
   pr,
   state,
 }: {
-  pr: Omit<AdminMergePr, "baseSha" | "body" | "stack" | "stackQueue">;
+  pr: Omit<AdminMergePr, "author" | "baseSha" | "body" | "stack" | "stackQueue">;
   state: MergeQueuePrState;
 }): Result<Omit<AdminMergePr, "stackQueue">, IngestError> {
   if (state.headOid !== pr.headSha) {
@@ -123,7 +128,7 @@ export function withBaseCommit({
       provider: "github",
     });
   }
-  return ok({ ...pr, baseSha: state.baseRefOid, body: state.body, stack: state.stack });
+  return ok({ ...pr, author: state.author, baseSha: state.baseRefOid, body: state.body, stack: state.stack });
 }
 
 /**
