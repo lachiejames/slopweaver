@@ -220,6 +220,33 @@ export async function readAppLifecycle({
 }
 
 /**
+ * The app's whole list, unfolded, read for a decision about ONE session: the raw states `cmux spawn`'s reseat turns
+ * on (`./appContinuation.ts`'s `appReseatDisposition`), which {@link readAppLifecycle} folds away. It keeps that read's
+ * handle and its bound, so a slow but answering app is judged exactly as it was — never {@link readAppSessions}'s
+ * shorter watch bound, which would turn a late answer into a refusal.
+ *
+ * @param transport the request channel to the app
+ * @param sessionId the app's own id for the session the decision is about, named in a failure
+ * @returns every session the app lists, every state, or the typed failure when the app could not be read
+ */
+export async function readAppListFor({
+  transport,
+  sessionId,
+}: {
+  transport: AppTransport;
+  sessionId: string;
+}): Promise<Result<readonly AppSessionSnapshot[], SessionHarnessError>> {
+  return sendToApp({
+    handle: `app:${sessionId}`,
+    operation: "list",
+    pick: (response) => (response.kind === "sessions" ? response.sessions : undefined),
+    request: { kind: "list" },
+    timeoutMs: REQUEST_TIMEOUT_MS,
+    transport,
+  });
+}
+
+/**
  * Every session the app hosts, read now off its own read-only `list`, every state included. `session watch` joins
  * these to the session ledger's open app rows (`src/sessions/appWatchRows.ts`); the vendor's transcript id is not in
  * them, by the wire's design.

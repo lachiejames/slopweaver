@@ -224,6 +224,23 @@ describe("discoverAppContinuation", () => {
     expect(asked).toEqual([{ kind: "list" }]);
   });
 
+  it("reads the app's list on the 60s request bound, never session watch's shorter one that would refuse a slow app", async () => {
+    const bounds: { kind: string; timeoutMs: number }[] = [];
+    const transport: AppTransport = async ({ request, timeoutMs }) => {
+      bounds.push({ kind: request.kind, timeoutMs });
+      return ok({ kind: "sessions", sessions: [snapshot({ state: "closed" })] });
+    };
+    const found = await discoverAppContinuation({
+      driver: "claude",
+      harness: "cmux",
+      home: homeWithOpenAppRow(),
+      slug: "a-doc",
+      transport,
+    });
+    expect(found).toEqual({ kind: "none" });
+    expect(bounds).toEqual([{ kind: "list", timeoutMs: 60_000 }]);
+  });
+
   it("refuses when the app's list cannot be read, never inspecting", async () => {
     const { asked, transport } = recordingTransport();
     const found = await discoverAppContinuation({

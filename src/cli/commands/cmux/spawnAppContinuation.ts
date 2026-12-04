@@ -19,7 +19,7 @@ import {
   inspectRecordedLaunch,
   lastAppSession,
 } from "../../../sessionHarness/appContinuation.js";
-import { readAppSessions } from "../../../sessionHarness/appHarness.js";
+import { readAppListFor } from "../../../sessionHarness/appHarness.js";
 import type { AppTransport } from "../../../sessionHarness/appSocketTransport.js";
 import type { HarnessName } from "../../../sessionHarness/harnessChoice.js";
 import { EXIT_ERROR } from "../../exitCodes.js";
@@ -54,7 +54,7 @@ async function reseatDisposition({
   slug: string;
   transport: AppTransport;
 }): Promise<Exclude<AppReseatDisposition, { kind: "refused" }> | undefined> {
-  const listed = await readAppSessions({ transport });
+  const listed = await readAppListFor({ sessionId, transport });
   const disposition = appReseatDisposition({ listed, sessionId, slug });
   if (disposition.kind === "refused") {
     logger.error({ msg: `cmux spawn: refusing — ${disposition.why}` });
