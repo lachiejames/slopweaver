@@ -163,7 +163,7 @@ Any pass over ~500 seconds must be launched in the **background** and never pipe
 capped at 600s by the harness, and a pipe swallows the heartbeat (a pass once sat at zero bytes for 22 minutes
 while working perfectly). Each pass prints a live log path as its first line: poll it on a backoff — 30s, 1m,
 2m, 5m — and kill early if it has gone off course. Watch for the failure the tripwire cannot see: a pass
-**succeeding every command** while drifting away from the question. The snapshot is `--repo`, else your cwd's
+**succeeding every command** while drifting away from the question. `codex replay-tripwire <artifact-id>` replays a recorded pass through this checkout's tripwire, read-only. The snapshot is `--repo`, else your cwd's
 git toplevel, and only the FAILED count shows a pass reading nothing: [which tree](reference/reading-a-pass.md#which-tree-a-pass-reads-and-the-counter-that-says-it-read-nothing).
 
 ## What is refused before any spend

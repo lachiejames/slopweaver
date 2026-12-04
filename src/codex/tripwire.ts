@@ -162,7 +162,7 @@ export function assessPassActivity({
 /**
  * Absolute-path-looking tokens in a raw shell line.
  *
- * The `(?<![^\s'"\`=(\[{,;:<>|&$])` lookbehind is the whole correction. The pattern used to be a bare
+ * The `(?<![^\s'"\`=(\[{,;:<>|&])` lookbehind is the whole correction. The pattern used to be a bare
  * `/\/[A-Za-z0-9._\-/]+/g`, which matches ANY run beginning with a slash — including the tail of a perfectly
  * ordinary RELATIVE path. `rg --files -g 'src/lib/providerCall.ts'` yielded the token
  * `/lib/providerCall.ts`, which starts with a slash, is not under any root, and named a file the pass was
@@ -174,6 +174,15 @@ export function assessPassActivity({
  * pattern and names nothing. A single-segment token like `/w` is deliberately KEPT — `rg --files /w` is a
  * sweep of an entire tree and is exactly the signal this exists to catch.
  *
+ * `$` is deliberately NOT a boundary. In a shell line a `$` directly before `/` never begins an absolute path —
+ * `$/x` is the RELATIVE path under a directory named `$`, `$HOME/x` or `${HOME}/x` put a letter or `}` before the
+ * slash, and `$'/x'` puts a quote there and is still seen (see {@link spellingsOf}). Admitting it yields exactly one class, the regex
+ * end-anchor of a sed address: every review pass cuts its diff out of the packet with
+ * `sed -n '/^<<<UNTRUSTED_DIFF$/,/^>>>END_UNTRUSTED_DIFF$/p' review-packet.md`, whose closing `$/p` would read as
+ * the absolute path `/p`. Counted over the local orchestration records: 16 `off-track` aborts named that tail —
+ * 14 as `/p`, two as `/d` (the same anchor before a delete) — each a reviewer reading its own packet. Reproduce with
+ * `grep -lE 'searched outside the workspace and the repo: (.+ )?/[pd][,;]' "$SLOPWEAVER_HOME"/orchestration/*\/record.json | wc -l`.
+ *
  * The class is `\p{L}\p{N}` rather than `A-Za-z0-9` so a path whose components are not ASCII is SEEN. An
  * unmatched path is a missed sweep, and a missed sweep is the failure direction this module chooses when it has
  * to choose — but choosing it for every non-English path was an accident rather than a decision.
@@ -183,7 +192,7 @@ export function assessPassActivity({
  * the command rather than against the extracted token — see there. Three review passes over this file found
  * that one class from three directions: a `+` in the root, then a space, then a backslash-escaped space.
  */
-const ABSOLUTE_PATH_TOKEN = /(?<![^\s'"`=([{,;:<>|&$])\/(?!\/)[\p{L}\p{N}._\-/]+/gu;
+const ABSOLUTE_PATH_TOKEN = /(?<![^\s'"`=([{,;:<>|&])\/(?!\/)[\p{L}\p{N}._\-/]+/gu;
 
 /**
  * The absolute paths a command reached that lie outside both roots.
@@ -420,9 +429,18 @@ function resolveSegments({ path }: { path: string }): string {
   return `/${out.join("/")}`;
 }
 
+/*
+ * The quote-stripped spelling turns a `$` that OPENS a quote into a space: `$'…'` and `$"…"` are shell quoting,
+ * so `cat $'/outside/file'` reads `/outside/file`. Stripping the quote alone would leave `$/outside/file`, whose
+ * slash `$` is not a boundary for, and deleting the `$` too would leave `${EMPTY}/outside/file` after an expansion,
+ * whose slash `}` is not one either — either way that one spelling would veto a sweep every other spelling names.
+ * A space only ever ADDS a candidate to this spelling, and a token still needs every spelling, so it cannot
+ * manufacture a sweep the raw line does not show.
+ */
 function spellingsOf({ word }: { word: string }): readonly string[] {
   const unescaped = word.replace(/\\(.)/gu, "$1");
-  return [word, unescaped, word.replaceAll(/['"]/gu, "").replace(/\\(.)/gu, "$1")];
+  const unquoted = word.replaceAll(/\$(?=['"])/gu, " ").replaceAll(/['"]/gu, "");
+  return [word, unescaped, unquoted.replace(/\\(.)/gu, "$1")];
 }
 
 /**

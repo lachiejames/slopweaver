@@ -9,6 +9,7 @@
  * planning and reviewing, and those differ in whether a diff exists at all. Making the caller name one is
  * the same discipline as requiring an explicit bound.
  */
+import { CODEX_REPLAY_TRIPWIRE_USAGE } from "../commands/codex/replayTripwireUsage.js";
 import { lazy, type VerbManifestEntry } from "../manifest.js";
 
 const sharedMeta = {
@@ -48,6 +49,17 @@ const statusMeta = {
   example: "slopweaver codex status",
   summary: "Show which Codex passes have run in THIS checkout for a branch, and whether each is still current",
   usage: "usage: slopweaver codex status [--check] [--branch <name>] [--repo <dir>] [--home <dir>]",
+} as const;
+
+const replayTripwireMeta = {
+  ...sharedMeta,
+  diagnostic: true,
+  effect: "none",
+  example: "slopweaver codex replay-tripwire <artifact-id>",
+  summary:
+    "Replay ONE recorded pass through this checkout's off-track tripwire and print its verdict and sweeps, " +
+    "read-only",
+  usage: CODEX_REPLAY_TRIPWIRE_USAGE,
 } as const;
 
 const supersedeMeta = {
@@ -277,6 +289,10 @@ export const codexManifest: Readonly<Record<string, VerbManifestEntry>> = {
   quota: lazy({
     load: () => import("../commands/codex/quotaRun.js").then((m) => m.codexQuotaCommand),
     meta: quotaMeta,
+  }),
+  "replay-tripwire": lazy({
+    load: () => import("../commands/codex/replayTripwireRun.js").then((m) => m.codexReplayTripwireCommand),
+    meta: replayTripwireMeta,
   }),
   reset: lazy({
     load: () => import("../commands/codex/resetRun.js").then((m) => m.codexResetCommand),
