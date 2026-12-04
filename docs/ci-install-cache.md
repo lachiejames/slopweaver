@@ -10,7 +10,7 @@ fourteen jobs that install the root project, about a third of a lap's runner-sec
 pool queued them for about 1:10 behind each other (3s with ten). On a hit it is 0:10-0:13 to restore plus 0:10-0:12 to
 install over. So each such job runs `actions/cache/restore` straight before `yarn install --immutable`, one
 key over `.nvmrc`, `.yarnrc.yml`, `.yarn/plugins/`, `package.json`, `yarn.lock` and the portal stubs'
-manifests behind a `v1` salt, with no `restore-keys`.
+manifests behind a `v2` salt, with no `restore-keys`.
 
 A cache entry is unsigned and holds the tools every later step runs, so **only `typecheck` writes one, and
 only on a `push` to `main` that missed**, straight after the install. With no fallback key a miss restores
@@ -25,6 +25,23 @@ being used. `ci-offload-contract` pins all of it (`src/devLint/ciDependencyCache
 ```bash
 slopweaver github ci-runs --branch any --event pull_request --runs 10 --steps
 ```
+
+## The one hardened install
+
+Yarn's hardened mode (`--check-resolutions --refresh-lockfile`) re-queries registry metadata for every locked
+package, which no cache entry holds, and Yarn turned it on in EVERY install of a public pull request: fourteen
+registry round trips on one lockfile per lap, and one dropped connection a red `build` (run 47004186627, unit-1,
+`write ECANCELED` in the Resolution step). The root `.yarnrc.yml` now sets `enableHardenedMode: false` and
+`enableScripts: false`, and `typecheck` — the writer — runs the check by explicit flags on every event:
+`yarn install --immutable --check-resolutions --refresh-lockfile --mode=skip-build`. Every other root install is
+the ordinary one and runs alongside it rather than after it: the pull request's own code already runs on every
+leg, so ordering would guard nothing there and would put the whole `typecheck` job before every leg.
+
+What holds: `build` needs `typecheck`, so a lockfile failing the check reds the required context; the only cache
+entry is the checked install's tree, because the writer is the checker; `site/` and `desktop/` set
+`enableHardenedMode: true` in their own `.yarnrc.yml`, which overrides the root file Yarn reads there too; and a
+root install in any other workflow, which cannot `needs` the checker, carries the flags itself. Pinned by
+`ci-offload-contract` (`src/devLint/ciHardenedInstall.ts`).
 
 ## What ci-offload-contract pins
 

@@ -23,8 +23,9 @@
  *   `YN0013: 953 packages were added to the project (+ 2.02 GiB)` — a registry download per job, which one
  *   `write ECONNRESET` failed (desktop-e2e, job 140394290086). Re-read it with `slopweaver github run-log
  *   <run-id> --job lint --from "Fetch step"`. The hardlink store (`~/.yarn/berry/store`) stays out: on an
- *   unchanged layout the linker reads `node_modules/.yarn-state.yml` and links nothing. Hardened mode on a public
- *   pull request still queries registry metadata; it downloads no archive.
+ *   unchanged layout the linker reads `node_modules/.yarn-state.yml` and links nothing. The registry metadata
+ *   hardened mode queries is not cacheable this way, so it runs in one install only (`ciHardenedInstall.ts`):
+ *   the writer's, which therefore runs the explicit hardened command rather than the ordinary one.
  * - **The key names every file the install reads**, behind a schema salt a change of this shape bumps:
  *   the Node pin, the Yarn config and plugins, the manifest, the lockfile and the portal stubs' manifests.
  * - **The install still runs** over a restored tree, so a lockfile the tree does not satisfy fails the job.
@@ -47,6 +48,7 @@
 import { isDeepStrictEqual } from "node:util";
 
 import { isRecord } from "../lib/parsers.js";
+import { HARDENED_CHECK_JOB, ROOT_INSTALL, rootInstallForJob } from "./ciHardenedInstall.js";
 import { OFFLOAD_JOB, workerJobs } from "./ciOffloadCommands.js";
 import { RUNNER_FACTS_STEP } from "./ciRunnerFacts.js";
 import { isSetupStep } from "./ciWorkerRuns.js";
@@ -55,14 +57,17 @@ import { actionOf, jobOf, type OffloadFinding, presentKeys, runOf, stepsOf } fro
 /** The two cache actions a worker may use, as `owner/repo/path` with no version. */
 export const DEPENDENCY_CACHE_ACTIONS: readonly string[] = ["actions/cache/restore", "actions/cache/save"];
 
-/** The one worker that saves the cache: it runs on every event, `push` included, and is never sharded. */
-export const CACHE_WRITER_JOB = "typecheck";
+/**
+ * The one worker that saves the cache: it runs on every event, `push` included, and is never sharded. It is the
+ * hardened-mode checker by construction, so the install an entry holds is always the one that checked the lockfile.
+ */
+export const CACHE_WRITER_JOB = HARDENED_CHECK_JOB;
 
 /** The combined action, which saves in its post step whatever the job left in the path — refused everywhere. */
 const COMBINED_CACHE_ACTION = "actions/cache";
 
-/** The install the restore must sit directly before, and the save directly after. */
-const INSTALL = "yarn install --immutable";
+/** The ordinary install, named in the cold-job refusal. */
+const INSTALL = ROOT_INSTALL;
 
 /** What the install step may not carry, each of which could let it pass without installing. */
 const INSTALL_UNSAFE_KEYS: readonly string[] = ["shell", "if", "continue-on-error", "env", "working-directory"];
@@ -258,14 +263,15 @@ function restoreProblems({
   steps: readonly Record<string, unknown>[];
 }): string[] {
   const install = steps[restore + 1];
+  const expected = rootInstallForJob({ job });
   const problems: string[] = [];
-  if (install === undefined || runOf({ step: install }) !== INSTALL) {
-    problems.push(`must run \`${INSTALL}\` straight after restoring the dependency cache`);
+  if (install === undefined || runOf({ step: install }) !== expected) {
+    problems.push(`must run \`${expected}\` straight after restoring the dependency cache`);
   } else {
     const unsafe = presentKeys({ keys: INSTALL_UNSAFE_KEYS, map: install });
     if (unsafe.length > 0) {
       problems.push(
-        `must run \`${INSTALL}\` with no ${unsafe.map((key) => `\`${key}\``).join(" or ")}, which could pass it without installing`,
+        `must run \`${expected}\` with no ${unsafe.map((key) => `\`${key}\``).join(" or ")}, which could pass it without installing`,
       );
     }
   }

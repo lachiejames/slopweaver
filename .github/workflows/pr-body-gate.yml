@@ -117,7 +117,10 @@ jobs:
         with:
           node-version-file: ".nvmrc"
       - run: corepack enable
-      - run: yarn install --immutable
+      # The hardened-mode lockfile check, by explicit flags: the root `.yarnrc.yml` turns Yarn's automatic one off,
+      # and this workflow cannot `needs` the `ci.yml` job that runs it, so its one install checks for itself.
+      # Pinned by `ci-offload-contract` (src/devLint/ciHardenedInstall.ts).
+      - run: yarn install --immutable --check-resolutions --refresh-lockfile --mode=skip-build
       - name: Set state home
         # $RUNNER_TEMP is a step-context env var (the `runner.*` context is not available in job-level env).
         run: echo "SLOPWEAVER_HOME=$RUNNER_TEMP/slopweaver-home" >> "$GITHUB_ENV"

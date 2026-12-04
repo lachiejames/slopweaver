@@ -11,6 +11,8 @@ import { workerJobs } from "../../../devLint/ciOffloadCommands.js";
 
 const RESTORE = { id: "deps", uses: "actions/cache/restore@v4", with: DEPENDENCY_CACHE_INPUTS };
 const INSTALL = { run: "yarn install --immutable" };
+/** The writer's install: it is the hardened-mode checker, so the entry it saves is the checked install's tree. */
+const CHECK = { run: "yarn install --immutable --check-resolutions --refresh-lockfile --mode=skip-build" };
 const SAVE = { if: SAVE_CONDITION, uses: "actions/cache/save@v4", with: DEPENDENCY_CACHE_INPUTS };
 const CHECKOUT = { uses: "actions/checkout@v7" };
 const SETUP_NODE = { uses: "actions/setup-node@v7", with: { "node-version-file": ".nvmrc" } };
@@ -197,7 +199,18 @@ describe("cacheShapeProblems, for a reader", () => {
 
 describe("cacheShapeProblems, for the writer", () => {
   it("accepts restore, install, save as three consecutive steps", () => {
-    expect(cacheShapeProblems({ steps: [CHECKOUT, RESTORE, INSTALL, SAVE, LINT], job: CACHE_WRITER_JOB })).toEqual([]);
+    expect(cacheShapeProblems({ steps: [CHECKOUT, RESTORE, CHECK, SAVE, LINT], job: CACHE_WRITER_JOB })).toEqual([]);
+  });
+
+  // The writer IS the checker, so the cache never holds a tree whose lockfile skipped the check — and no reader
+  // takes the hardened install, which would put the registry back on every leg's path.
+  it("refuses a writer saving after the ordinary install, and a reader running the hardened one", () => {
+    expect(cacheShapeProblems({ steps: [RESTORE, INSTALL, SAVE], job: CACHE_WRITER_JOB })).toEqual([
+      `must run \`${CHECK.run}\` straight after restoring the dependency cache`,
+    ]);
+    expect(cacheShapeProblems({ steps: [RESTORE, CHECK, LINT], job: "lint" })).toEqual([
+      "must run `yarn install --immutable` straight after restoring the dependency cache",
+    ]);
   });
 
   it("refuses a writer with no cache steps, which would leave nothing writing the cache", () => {
@@ -213,7 +226,7 @@ describe("cacheShapeProblems, for the writer", () => {
   });
 
   it("refuses a save after a command, which would cache what the command wrote into node_modules", () => {
-    expect(cacheShapeProblems({ steps: [RESTORE, INSTALL, LINT, SAVE], job: CACHE_WRITER_JOB })).toEqual([
+    expect(cacheShapeProblems({ steps: [RESTORE, CHECK, LINT, SAVE], job: CACHE_WRITER_JOB })).toEqual([
       "must save straight after the install, so an entry is the install's tree and nothing a command wrote",
     ]);
   });
@@ -221,13 +234,13 @@ describe("cacheShapeProblems, for the writer", () => {
   it("refuses a save on any event but a push to main, on a hit, or that may fail quietly", () => {
     const problem = `must save only \`if: ${SAVE_CONDITION}\`, with no \`continue-on-error\``;
     const anyEvent = { ...SAVE, if: "steps.deps.outputs.cache-hit != 'true'" };
-    expect(cacheShapeProblems({ steps: [RESTORE, INSTALL, anyEvent], job: CACHE_WRITER_JOB })).toEqual([problem]);
+    expect(cacheShapeProblems({ steps: [RESTORE, CHECK, anyEvent], job: CACHE_WRITER_JOB })).toEqual([problem]);
     // A push on any branch the workflow is later widened to must not write either.
     const anyBranch = { ...SAVE, if: "github.event_name == 'push' && steps.deps.outputs.cache-hit != 'true'" };
-    expect(cacheShapeProblems({ steps: [RESTORE, INSTALL, anyBranch], job: CACHE_WRITER_JOB })).toEqual([problem]);
+    expect(cacheShapeProblems({ steps: [RESTORE, CHECK, anyBranch], job: CACHE_WRITER_JOB })).toEqual([problem]);
     // A save that may fail quietly would leave the cache empty with CI green.
     const quiet = { ...SAVE, "continue-on-error": true };
-    expect(cacheShapeProblems({ steps: [RESTORE, INSTALL, quiet], job: CACHE_WRITER_JOB })).toEqual([problem]);
+    expect(cacheShapeProblems({ steps: [RESTORE, CHECK, quiet], job: CACHE_WRITER_JOB })).toEqual([problem]);
     expect(SAVE_CONDITION).toBe(
       "github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'",
     );
@@ -235,7 +248,7 @@ describe("cacheShapeProblems, for the writer", () => {
 
   it("refuses a save whose inputs differ from the restore's", () => {
     const other = { ...SAVE, with: { ...DEPENDENCY_CACHE_INPUTS, path: "node_modules\n" } };
-    expect(cacheShapeProblems({ steps: [RESTORE, INSTALL, other], job: CACHE_WRITER_JOB })).toEqual([INPUTS_PROBLEM]);
+    expect(cacheShapeProblems({ steps: [RESTORE, CHECK, other], job: CACHE_WRITER_JOB })).toEqual([INPUTS_PROBLEM]);
   });
 });
 
@@ -262,7 +275,7 @@ describe("dependencyCacheFindings", () => {
       jobs: {
         integration: { steps: [CHECKOUT, RESTORE, INSTALL, rogue, LINT] },
         lint: { steps: [CHECKOUT, RESTORE, INSTALL, LINT] },
-        [CACHE_WRITER_JOB]: { steps: [CHECKOUT, RESTORE, INSTALL, LINT] },
+        [CACHE_WRITER_JOB]: { steps: [CHECKOUT, RESTORE, CHECK, LINT] },
       },
     };
     expect(dependencyCacheFindings({ workflow })).toEqual([
@@ -296,7 +309,7 @@ describe("dependencyCacheFindings", () => {
     const workflow = {
       jobs: {
         "ci-timing": { container: { image: "example/image" }, steps: [CHECKOUT, RESTORE, INSTALL, LINT] },
-        [CACHE_WRITER_JOB]: { steps: [CHECKOUT, RESTORE, INSTALL, SAVE] },
+        [CACHE_WRITER_JOB]: { steps: [CHECKOUT, RESTORE, CHECK, SAVE] },
       },
     };
     expect(dependencyCacheFindings({ workflow })).toEqual([
@@ -310,7 +323,7 @@ describe("dependencyCacheFindings", () => {
       jobs: {
         integration: { "continue-on-error": true, steps: [CHECKOUT, RESTORE, INSTALL, LINT] },
         "ci-timing": { defaults: { run: { shell: "true {0}" } }, steps: [CHECKOUT, RESTORE, INSTALL, LINT] },
-        [CACHE_WRITER_JOB]: { steps: [CHECKOUT, RESTORE, INSTALL, SAVE] },
+        [CACHE_WRITER_JOB]: { steps: [CHECKOUT, RESTORE, CHECK, SAVE] },
       },
     };
     expect(dependencyCacheFindings({ workflow })).toEqual([

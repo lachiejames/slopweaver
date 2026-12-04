@@ -181,7 +181,8 @@ jobs:
       # entry, which held no archives: every job on a hit printed `YN0013: 953 packages were added to the
       # project (+ 2.02 GiB)`, a registry download one network reset failed (desktop-e2e, job 140394290086,
       # `write ECONNRESET`). Re-read it with `slopweaver github run-log <run-id> --job lint --from "Fetch step"`.
-      # Hardened mode on a public pull request still queries registry metadata; it downloads no archive.
+      # The registry metadata hardened mode queries is not in the entry, so only `typecheck`'s install runs that
+      # check (its own comment says why); every install here is the ordinary one.
       - &restore-deps
         name: Restore the installed dependencies
         id: deps
@@ -242,7 +243,16 @@ jobs:
           node-version-file: ".nvmrc"
       - run: corepack enable
       - *restore-deps
-      - run: yarn install --immutable
+      # THE ONE HARDENED INSTALL OF THE ROOT LOCKFILE. Yarn's hardened mode re-queries registry metadata for every
+      # locked package, and it used to switch itself on in all fourteen root installs of a public pull request,
+      # so one dropped connection in any of them turned `build` red. MEASURED: run 47004186627, job unit-1,
+      # restored the cache and died in the Resolution step with `write ECANCELED Canceled because of SSL
+      # destruction`; the Resolution step took 6.4s in green run 47012024132's typecheck. The root `.yarnrc.yml`
+      # now turns the automatic check off and this step runs it by explicit flags, on every event — `push` and
+      # `merge_group` included, where Yarn never turned it on. `build` needs this job, so a lockfile that fails
+      # the check reds the required context. `--mode=skip-build` runs no dependency build step.
+      # Pinned by `ci-offload-contract` (src/devLint/ciHardenedInstall.ts).
+      - run: yarn install --immutable --check-resolutions --refresh-lockfile --mode=skip-build
       # The one cache writer (src/devLint/ciDependencyCache.ts): a `push` to `main` that missed.
       - name: Save the installed dependencies
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'

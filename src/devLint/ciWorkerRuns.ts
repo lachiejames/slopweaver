@@ -6,6 +6,7 @@
  * every key, and a worker's own commands carry no key beyond their name and text.
  */
 import { isDeepStrictEqual } from "node:util";
+import { HARDENED_ROOT_INSTALL, ROOT_INSTALL } from "./ciHardenedInstall.js";
 import { commandJobs, OFFLOAD_JOB, OFFLOADED_COMMANDS } from "./ciOffloadCommands.js";
 import { RUNNER_FACTS_STEP } from "./ciRunnerFacts.js";
 import { actionOf, jobOf, type OffloadFinding, stepsOf } from "./ciWorkflowRead.js";
@@ -65,7 +66,8 @@ export function isSetupStep({ step }: { step: Record<string, unknown> }): boolea
  * @returns one finding per step outside that set, naming its first line
  */
 export function workerRunFindings({ workflow }: { workflow: unknown }): readonly OffloadFinding[] {
-  const plain = new Set(["yarn install --immutable", "yarn slopweaver dev build"]);
+  // Which job may run which install is `ciHardenedInstall.ts`'s to judge; here each is only a plain known step.
+  const plain = new Set([ROOT_INSTALL, HARDENED_ROOT_INSTALL, "yarn slopweaver dev build"]);
   return commandJobs().flatMap((job): OffloadFinding[] => {
     const entry = jobOf({ job, workflow });
     const own = new Set(OFFLOADED_COMMANDS.filter((command) => command.job === job).map((c) => c.command));

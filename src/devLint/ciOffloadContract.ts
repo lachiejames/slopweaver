@@ -104,6 +104,7 @@ import { repoRootOf } from "../lib/gitRepo.js";
 import { isRecord } from "../lib/parsers.js";
 import { ALWAYS, verdictStepFindings } from "./ciAggregatorSteps.js";
 import { saveTriggerFindings } from "./ciDependencyCache.js";
+import { HARDENED_YARNRC_PATHS, hardenedInstallFindings, yarnrcHardenedFindings } from "./ciHardenedInstall.js";
 import { jobCoverageFindings } from "./ciJobCoverage.js";
 import { commandJobs, OFFLOAD_JOB, OFFLOADED_COMMANDS, workerJobs } from "./ciOffloadCommands.js";
 import { runnerFactsFindings, staleSpecialRunnerFindings } from "./ciRunnerFacts.js";
@@ -460,18 +461,26 @@ export function runCiOffloadContract(): number {
   const root = repoRootOf({ importMetaUrl: import.meta.url });
   let text: string;
   let workflows: readonly { path: string; text: string }[];
+  let yarnrcs: Record<string, string>;
   try {
     text = readFileSync(join(root, CI_WORKFLOW_PATH), "utf8");
     workflows = readWorkflowFiles({ root });
+    yarnrcs = Object.fromEntries(
+      HARDENED_YARNRC_PATHS.map((path) => [path, readFileSync(join(root, path), "utf8")] as const),
+    );
   } catch (error: unknown) {
     // devlint: not-a-refusal -- a workflow file could not be read, so the contract could not be evaluated at all
-    process.stderr.write(`ci-offload-contract: cannot read ${WORKFLOWS_DIR}: ${String(error)}\n`);
+    process.stderr.write(
+      `ci-offload-contract: cannot read ${WORKFLOWS_DIR} or ${HARDENED_YARNRC_PATHS.join(", ")}: ${String(error)}\n`,
+    );
     return 1;
   }
   const findings = [
     ...offloadContractFindings({ text }),
     ...workflowActionFindings({ cacheWorkflow: CI_WORKFLOW_PATH, workflows }),
     ...staleSpecialRunnerFindings({ workflows }),
+    ...hardenedInstallFindings({ workflows }),
+    ...yarnrcHardenedFindings({ texts: yarnrcs }),
   ];
   const unevaluated = findings.filter((finding) => finding.unevaluated === true);
   if (unevaluated.length > 0) {
