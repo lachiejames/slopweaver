@@ -285,7 +285,7 @@ Messenger page keeps one bounded conversation, driven by `cmux send --message-id
 
 Every cmux caller. `cmux send`, `cmux stop`, `cmux list` and `cmux close` call the harness; `cmux spawn` (open
 or resume, so every verb that seats through it, `handover wake` included), the drawdown investigation and
-`handover park` are recorded. Every other verb opens cmux through `withCmuxSessionHost`
+`handover park` are recorded, park through its run's recorded harness ([an app seat never reaches cmux](../skills/handover/reference/parking-an-app-seat.md)). Every other verb opens cmux through `withCmuxSessionHost`
 (`src/sessionHarness/cmuxHost.ts`), whose body gets the harness and a `CmuxHostSurface`: its inventory
 (`listWorkspaces`, `resolveWorkspace`) goes through the harness, and an access refusal keeps its own class
 across it (`accessDenied` on `HARNESS_UNAVAILABLE`). A launch's spawn deps come from `productionSpawnDeps`

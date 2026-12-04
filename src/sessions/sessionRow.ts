@@ -116,8 +116,33 @@ export function recordedHarnessForSlug({
   items: readonly SessionItem[];
   slug: string;
 }): "app" | "cmux" {
+  const recorded = recordedHarnessIfAny({ items, slug });
+  if (recorded === "app") {
+    return "app";
+  }
+  return "cmux";
+}
+
+/**
+ * {@link recordedHarnessForSlug}, but telling a run with no row at all apart from one whose newest row is cmux's —
+ * `handover park` asks the caller's own session only in the first case (`../cli/commands/handover/parkHarnessChoice.ts`).
+ *
+ * @param items the folded ledger, newest row first as `foldSessions` returns it
+ * @param slug the handover slug the run is for
+ * @returns `app` or `cmux` for the newest row (a row from before the harness field is cmux's), `undefined` for none
+ */
+export function recordedHarnessIfAny({
+  items,
+  slug,
+}: {
+  items: readonly SessionItem[];
+  slug: string;
+}): "app" | "cmux" | undefined {
   const newest = items.find((row) => row.slug === slug && row.sessionKey === slug);
-  if (newest?.harness === "app") {
+  if (newest === undefined) {
+    return undefined;
+  }
+  if (newest.harness === "app") {
     return "app";
   }
   return "cmux";

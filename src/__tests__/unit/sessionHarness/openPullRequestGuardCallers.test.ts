@@ -26,6 +26,7 @@ const CALLERS: Readonly<Record<string, { readonly guardedIn: string } | { readon
   "src/cli/commands/cmux/takeoverClose.ts": {
     exempt: "a takeover moves the seat to the successor that is taking it, so the run's landing is not dropped",
   },
+  "src/cli/commands/handover/parkAppSeat.ts": { guardedIn: "src/cli/commands/handover/parkAppSeat.ts" },
   "src/cli/commands/handover/parkCloseSeat.ts": { guardedIn: "src/cli/commands/handover/parkCloseSeat.ts" },
   "src/cli/commands/session/closeDoneApp.ts": { guardedIn: "src/cli/commands/session/closeDoneApp.ts" },
   "src/cli/commands/turn/sessionClose.ts": { guardedIn: "src/cli/commands/turn/sessionClose.ts" },

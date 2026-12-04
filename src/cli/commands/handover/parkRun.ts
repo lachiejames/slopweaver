@@ -1,30 +1,35 @@
 /**
  * `handover park <slug>` — park a seat on the owner's open question and close it, as ONE act (a seat that cannot
- * proceed without the owner's steer is parked, its question on the owner's Queue, and closed in cmux with its
- * worktree, branch, last screen read and Queue question named on its board row, so the owner's answer reseats it).
+ * proceed without the owner's steer is parked, its question on the owner's Queue, and closed through the harness it
+ * runs on with its worktree, branch, last screen read and Queue question named on its board row, so the owner's
+ * answer reseats it).
+ *
+ * Which harness is `./parkHarnessChoice.ts`'s — the run's recorded ledger row, never the caller's host by default — and
+ * each harness answers the same three asks (`./parkSeatHost.ts`): cmux off its screen (wired in `./parkDeps.ts`), the
+ * desktop app off its lifecycle (`./parkAppSeat.ts`). An app-hosted seat never reaches cmux's socket, which refuses any
+ * process cmux did not start.
  *
  * `--wake-on-checks <owner/name>#<n>` or `--wake-at <iso>` parks a seat on somebody else's CI or a clock instead,
  * with or without a question. The wake rides the `parked` event, and `handover wake` (`./wakeRun.ts`) reseats the
- * seat by a visible `cmux spawn` once due. A checks wake on the run's OWN open pull request, or a clock wake while the
- * run's own pull request is open, is refused before anything touches cmux (`./parkOwnLanding.ts`): its CI, rebase,
- * red-CI fix and landing are the seat's work.
+ * seat by a visible `cmux spawn --harness <recorded>` once due. A checks wake on the run's OWN open pull request, or a
+ * clock wake while the run's own pull request is open, is refused before any harness is opened (`./parkOwnLanding.ts`):
+ * its CI, rebase, red-CI fix and landing are the seat's work.
  *
  * The order is the design. The journal is written FIRST and the workspace closed after, because a seat parking
  * ITSELF is killed by its own close: whatever was meant to be written after that never is. The `parked` event
  * releases the writer (`../../../handover/runOwner.ts`), which is what keeps `handover reap` from orphaning a
  * run whose seat is gone on purpose, and lets the reseat claim it without `--force`.
  *
- * A row carrying the owner's STANDING-SESSION ruling is refused before anything touches cmux, and again on the last
+ * A row carrying the owner's STANDING-SESSION ruling is refused before any harness is opened, and again on the last
  * journal read before the append: its seat waits for them by design (`../../../handover/standingSession.ts`).
  *
- * Which seat, and whether it may be closed now, are `../../../handover/parkPolicy.ts`'s — pure, and tested
- * there — read off the screen by `./parkChooseSeat.ts`. This file owns the socket, the append and the close.
+ * Which seat is `../../../handover/parkPolicy.ts`'s on either harness; whether it may be closed now is that harness's
+ * own read. This file owns the order — judge, append, print, close — and the hatch reads.
  */
 
 import type { CmuxWorkspaceSummary } from "../../../cmux/client.js";
 import { rowOwnerWordsBeforeReaskRefusal } from "../../../handover/ownerWordsBeforeReaskRead.js";
 import { activeParkedCheckpoint } from "../../../handover/parked.js";
-import type { ParkedEvent } from "../../../handover/parkedEvent.js";
 import { parkHolder, parkRunTree, parkSeatHost } from "../../../handover/parkPolicy.js";
 import { type ParkWake, parseParkWake } from "../../../handover/parkWake.js";
 import { ownershipAmbiguousLines } from "../../../handover/unknownKind.js";
@@ -32,11 +37,8 @@ import { hatchFor } from "../../../hatch/lookup.js";
 import { hatchEnvVar } from "../../../hatch/types.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
-import { type CmuxHostSurface, withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
-import type { SessionHarness } from "../../../sessionHarness/sessionHarness.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
-import { productionMonitorDeps } from "../monitor/deps.js";
 import { readOwnerWordsOf } from "./askLaterOwnerWords.js";
 import {
   lifecycleUsage,
@@ -48,10 +50,11 @@ import {
   stringFlag,
   VERB_ARG_OFFSET,
 } from "./lifecycleRunCore.js";
-import { type ChosenSeat, chooseSeat, judgeSeat } from "./parkChooseSeat.js";
-import { closeSeat } from "./parkCloseSeat.js";
+import type { ChosenSeat } from "./parkChooseSeat.js";
+import { type HandoverParkDeps, productionHandoverParkDeps } from "./parkDeps.js";
 import { type ParkFailure, parkFailureLines } from "./parkFailure.js";
-import { ownLandingRefusal, productionParkOwnLandingDeps } from "./parkOwnLanding.js";
+import { type ParkHarness, readParkHarness } from "./parkHarnessChoice.js";
+import { ownLandingRefusal } from "./parkOwnLanding.js";
 import {
   appendParked,
   type ParkPlan,
@@ -61,6 +64,7 @@ import {
   standingSessionRefusal,
   unmovedDrafts,
 } from "./parkRunJournal.js";
+import type { ParkBody, Parked, ParkSeatHost } from "./parkSeatHost.js";
 import { fireSteerAtRiskIfSteered } from "./steerRiskCard.js";
 
 /**
@@ -70,13 +74,6 @@ import { fireSteerAtRiskIfSteered } from "./steerRiskCard.js";
  */
 const PARK_RUNNING_SEAT_HATCH = hatchFor({ id: "park-running-seat" });
 
-/** What the act did, for the lines printed after it. */
-interface Parked {
-  readonly event: ParkedEvent;
-  readonly forced: boolean;
-  readonly residueLines: readonly string[];
-}
-
 /**
  * Park the run's seat on the owner's open question, or on the clock or CI it names, and close it.
  *
@@ -84,6 +81,23 @@ interface Parked {
  * @returns the process exit code
  */
 export async function runHandoverPark(argv: readonly string[]): Promise<number> {
+  return runHandoverParkWith({ argv, deps: productionHandoverParkDeps() });
+}
+
+/**
+ * {@link runHandoverPark} over the effects it is given, so a test parks a seat on a fake harness in a throwaway home.
+ *
+ * @param argv the full process argv
+ * @param deps the environment, the harness openers and the reads
+ * @returns the process exit code
+ */
+export async function runHandoverParkWith({
+  argv,
+  deps,
+}: {
+  argv: readonly string[];
+  deps: HandoverParkDeps;
+}): Promise<number> {
   const wake = wakeOf({ argv });
   if (typeof wake === "number") {
     return wake;
@@ -97,8 +111,8 @@ export async function runHandoverPark(argv: readonly string[]): Promise<number> 
     return plan;
   }
   const ownLanding = await ownLandingRefusal({
-    deps: productionParkOwnLandingDeps({ home: resolved.home }),
-    env: process.env,
+    deps: deps.ownLandingDeps({ home: resolved.home }),
+    env: deps.env,
     recordedBranch: resolved.context.run.branch,
     runTree: plan.runTree,
     seatTree: process.cwd(),
@@ -111,7 +125,11 @@ export async function runHandoverPark(argv: readonly string[]): Promise<number> 
     });
     return EXIT_ERROR;
   }
-  const outcome = await parkThroughHost({ plan, resolved });
+  const seatHarness = readParkHarness({ env: deps.env, home: resolved.home, slug: resolved.context.doc.slug });
+  if (seatHarness.isErr()) {
+    return refusedWith({ lines: seatHarness.error.map((why) => `handover park: nothing written — ${why}`) });
+  }
+  const outcome = await parkThroughHost({ deps, plan, resolved, seatHarness: seatHarness.value });
   if (outcome.isErr()) {
     const slug = resolved.context.doc.slug;
     for (const msg of parkFailureLines({ failure: outcome.error, hatch: PARK_RUNNING_SEAT_HATCH, slug })) {
@@ -132,34 +150,37 @@ export async function runHandoverPark(argv: readonly string[]): Promise<number> 
 }
 
 /**
- * Choose the seat, journal the park and close it, all over ONE session host. The park hatch is read here, by a
- * reader each judgement asks after its own screen read, so the choice and the pre-append re-read each see it then.
+ * Choose the seat, journal the park and close it, all over ONE opening of the harness the run's seat is on. The park
+ * hatch is read here, by a reader each judgement asks after its own read, so the choice and the pre-append re-read
+ * each see it then.
  */
 async function parkThroughHost({
+  deps,
   plan,
   resolved,
+  seatHarness,
 }: {
+  deps: HandoverParkDeps;
   plan: ParkPlan;
   resolved: Resolved;
+  seatHarness: ParkHarness;
 }): Promise<Result<Parked, ParkFailure>> {
-  const callerWorkspaceId = process.env["CMUX_WORKSPACE_ID"];
   const runningSeatHatchOpen = (): boolean => process.env[hatchEnvVar({ suffix: "PARK_RUNNING_SEAT" })] === "1";
-  return withCmuxSessionHost({
-    body: async ({ harness, host: client }): Promise<Result<Parked, ParkFailure>> => {
-      const chosen = await chooseSeat({
-        callerWorkspaceId,
-        client,
-        plan,
-        requested: stringFlag({ name: "workspace", parsed: resolved.parsed }),
-        runningSeatHatchOpen,
-      });
-      if (chosen.isErr()) {
-        return err(chosen.error);
-      }
-      const seat = { callerWorkspaceId, chosen: chosen.value, client, harness };
-      return journalAndClose({ ...seat, plan, resolved, runningSeatHatchOpen });
-    },
-  });
+  const body: ParkBody = async ({ host }) => {
+    const chosen = await host.choose({
+      plan,
+      requested: stringFlag({ name: "workspace", parsed: resolved.parsed }),
+      runningSeatHatchOpen,
+    });
+    if (chosen.isErr()) {
+      return err(chosen.error);
+    }
+    return journalAndClose({ chosen: chosen.value, deps, host, plan, resolved, runningSeatHatchOpen });
+  };
+  if (seatHarness.harness === "app") {
+    return deps.openAppHost({ body, callerClaim: seatHarness.callerClaim });
+  }
+  return deps.openCmuxHost({ body, callerSessionId: seatHarness.callerSessionId });
 }
 
 /**
@@ -317,18 +338,16 @@ function parkedNow({
 
 /** Journal the park, print it, then close the seat — in that order, because a seat parking itself dies here. */
 async function journalAndClose({
-  callerWorkspaceId,
   chosen,
-  client,
-  harness,
+  deps,
+  host,
   plan,
   resolved,
   runningSeatHatchOpen,
 }: {
-  callerWorkspaceId: string | undefined;
   chosen: ChosenSeat;
-  client: CmuxHostSurface;
-  harness: SessionHarness;
+  deps: HandoverParkDeps;
+  host: ParkSeatHost;
   plan: ParkPlan;
   resolved: Resolved;
   runningSeatHatchOpen: () => boolean;
@@ -336,12 +355,12 @@ async function journalAndClose({
   const { context, home, runsDir } = resolved;
   const { seat } = chosen;
   const slug = context.doc.slug;
-  // Both re-read right before the append: a seat starting a turn after the screen was read
-  // no longer shows it idle, and a writer releasing leaves no host to trust. The screen goes FIRST and the journal
-  // last, with no await from that journal read to the append, so a release cannot land between them in this
-  // process; another process's append there is the filesystem residue rowEvent.ts states. cmux has no atomic
-  // check-and-close, so a turn starting from the screen read to the close is residue too.
-  const fresh = await judgeSeat({ callerWorkspaceId, client, plan, runningSeatHatchOpen, seat });
+  // Both re-read right before the append: a seat starting a turn after its first read no longer reads idle, and a
+  // writer releasing leaves no host to trust. The seat goes FIRST and the journal last, with no await from that
+  // journal read to the append, so a release cannot land between them in this process; another process's append
+  // there is the filesystem residue rowEvent.ts states. Neither harness has an atomic check-and-close, so a turn
+  // starting from the seat's read to the close is residue too.
+  const fresh = await host.judge({ plan, runningSeatHatchOpen, seat });
   if (fresh.isErr()) {
     return err(fresh.error);
   }
@@ -357,7 +376,7 @@ async function journalAndClose({
   // Fired before the close: a clock-park on a row the owner explicitly steered is the moment nobody is working their
   // deliverable, and the note has to land while the seat that knows it is still here — and before the receipt, so
   // an output channel that fails cannot stop it.
-  await fireSteerAtRiskIfSteered({ deps: productionMonitorDeps(), home, slug, verb: "handover park" });
+  await fireSteerAtRiskIfSteered({ deps: deps.monitorDeps(), home, slug, verb: "handover park" });
   // Printed BEFORE the close too: a seat parking itself does not outlive it.
   printParked({ event, journalPath: appended.value.path, slug });
   const late = standingAfterPark({ atIso, hatchOpen: plan.standingHatchOpen, runsDir, slug });
@@ -365,7 +384,7 @@ async function journalAndClose({
     return err(late);
   }
   const forced = chosen.forced || fresh.value.forced;
-  const closed = await closeSeat({ callerWorkspaceId, client, forced, harness, home, seat });
+  const closed = await host.close({ forced, home, seat });
   if (closed.isErr()) {
     return err(closed.error);
   }

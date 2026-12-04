@@ -1,9 +1,10 @@
 # Parking a seat on the owner's steer
 
-**Every running seat is on the highest priority.** A seat that cannot
-proceed without the owner's steer is parked: its question is on the owner's Queue, the seat is closed in cmux with
-its worktree, branch, last screen read and Queue question named on its board row, and the owner's answer reseats
-it. The freed capacity goes to the next ready row that has the owner's steer.
+**Every running seat is on the highest priority.** A seat that cannot proceed without the owner's steer is parked: its
+question is on the owner's Queue, the seat is closed through the harness it runs on with its worktree, branch, last
+screen read and Queue question named on its board row, and the owner's answer reseats it. The freed capacity goes to
+the next ready row that has the owner's steer. The harness is the RUN's, never the caller's; steps 2 to 4 below are
+cmux's, and an app seat parks through the app, never cmux's socket: [parking an app seat](parking-an-app-seat.md).
 
 ```bash
 slopweaver handover ask <slug> --question "…" --problem "…" --options "…" --lean "…"   # first: the Queue card
@@ -140,8 +141,7 @@ close-done's own read (`ownPullRequestKeep`): an OPEN pull request on the run's 
 journal's `start` branch, the slug) or a read that fails refuses it, under the same hatch, so a seat's park and the sweep never disagree about one seat.
 **Every other close is held the same way**, with no hatch: [the lifetime tripwire](../../../docs/session-harness/lifetime-tripwires.md#no-close-over-an-open-pull-request).
 
-What still parks is a wait the seat would sit genuinely idle through (there should never be a session that is not doing work) — a repair seat sleeping to a recipe's next firing, a
-seat waiting on another branch's pull request:
+What still parks is a wait the seat would sit genuinely idle through (there should never be a session that is not doing work) — a repair seat sleeping to a recipe's next firing, a seat waiting on another branch's pull request:
 
 ```bash
 slopweaver handover park <slug> --wake-on-checks acme/acme-admin#<n>    # ANOTHER branch's CI, merge or close
