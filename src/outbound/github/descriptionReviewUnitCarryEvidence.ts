@@ -1,9 +1,10 @@
 /**
  * Which earlier receipt a per-unit carry reads, and how much of the fresh review's input it shares — pure.
  *
- * A carry source is chosen in two steps. It must first share the fresh review's RULES: the same packet schema, the same
- * packet README bytes (which quote check 6's rulings), the same repository and the same `rules/` digest. The newest
- * such receipt is the source, and it is never searched past. Then it is classified: `same-evidence` when it also read
+ * A carry source is chosen in three steps. It must first have been recorded on the fresh review's HEAD BRANCH, compared
+ * as the exact string each preparation recorded. Then it must share the fresh review's RULES: the same packet schema,
+ * the same packet README bytes (which quote check 6's rulings), the same repository and the same `rules/` digest. The
+ * newest such receipt is the source, and it is never searched past. Then it is classified: `same-evidence` when it also read
  * the same evidence (every manifest field bar the description's own digests, the same edit or change digest, and the
  * same existing comments up to its reviewed round being posted), else `same-rules`.
  *
@@ -14,6 +15,12 @@
  * bytes unchanged, after a one-file `.ts` lint fix moved the change set; and an earlier sentence flipped on
  * `mechanism-last` when only a fleet-finding record had been added to `evidence/`. Neither move could have changed a
  * verdict on the sentence's own words.
+ *
+ * Why the branch comes first: nothing else names which pull request a receipt belongs to, so with two branches under
+ * review in one repository the newest receipt of EITHER was each one's source. Measured: a branch's second pass broke a
+ * comment byte-identical to one its own earlier receipt held all ok, because another branch's receipt, recorded ten
+ * seconds before, was newer and held no unit with that text. A renamed branch, and a receipt recorded before branches
+ * were (schemas 6 and 7), is never a source: nothing stored proves the continuity, so a fresh review establishes it.
  */
 import { compareDescriptionPatches, type DescriptionPatchReading } from "./descriptionPatchEvidence.js";
 import { manifestSha256Of } from "./descriptionReview.js";
@@ -28,24 +35,25 @@ import type {
 interface UnitLedgerSourceFields {
   readonly receiptId: string;
   readonly recordedAtIso: string;
+  /** The head branch the receipt's packet was prepared for. */
+  readonly headBranch: string;
   readonly manifest: DescriptionReviewManifest;
   readonly preparationSchemaVersion: number;
   readonly packetReadmeSha256: string;
   /** The comments already on the pull request when its reviewer read it, as the receipt copied them. */
   readonly reviewedExistingComments: readonly ExistingPullRequestComment[];
   readonly reviewedUnitLedger: readonly ReviewedDescriptionUnit[];
+  /** The edit its reviewer read, so a rebase that moved only the base under that same edit still matches. */
+  readonly reviewedChange: DescriptionPatchReading;
 }
 
-/**
- * An earlier receipt a carry may read: a schema-7 one, bound to the edit its reviewer read, so a rebase that moved
- * only the base under that same edit still matches; or a schema-6 one, bound to its change digest byte for byte.
- */
-export type UnitLedgerSource =
-  | (UnitLedgerSourceFields & { readonly kind: "patch-bound"; readonly reviewedChange: DescriptionPatchReading })
-  | (UnitLedgerSourceFields & { readonly kind: "digest-bound" });
+/** An earlier receipt a carry may read: a schema-8 one, which records its branch and the edit its reviewer read. */
+export type UnitLedgerSource = UnitLedgerSourceFields;
 
 /** What the fresh review was bound to, which a source must match. */
 export interface UnitCarryContext {
+  /** The head branch the fresh review's packet was prepared for. */
+  readonly headBranch: string;
   readonly manifest: DescriptionReviewManifest;
   readonly preparationSchemaVersion: number;
   readonly packetReadmeSha256: string;
@@ -98,9 +106,8 @@ export function sameUnitCarryEvidence({
 }
 
 /**
- * Whether a source read the same evidence as the fresh review: a schema-7 source the same edit
- * (`./descriptionPatchEvidence.ts`) with every other manifest field equal, a schema-6 source the same manifest bar
- * the description's own text, and either one the same existing comments up to its reviewed round being posted
+ * Whether a source read the same evidence as the fresh review: the same edit (`./descriptionPatchEvidence.ts`) with
+ * every other manifest field equal, and the same existing comments up to its reviewed round being posted
  * (`./descriptionReviewPostedRound.ts`).
  */
 function sourceEvidenceHolds({ context, source }: { context: UnitCarryContext; source: UnitLedgerSource }): boolean {
@@ -112,9 +119,6 @@ function sourceEvidenceHolds({ context, source }: { context: UnitCarryContext; s
   });
   if (!commentsHold) {
     return false;
-  }
-  if (source.kind === "digest-bound") {
-    return sameUnitCarryEvidence({ changeComparedElsewhere: false, reviewed: source.manifest, want: context.manifest });
   }
   return (
     sameUnitCarryEvidence({ changeComparedElsewhere: true, reviewed: source.manifest, want: context.manifest }) &&
@@ -136,11 +140,31 @@ function sourceRulesHold({ context, source }: { context: UnitCarryContext; sourc
 }
 
 /**
- * The one newest earlier receipt judged under the same rules, and whether it also read the same evidence.
+ * Whether a receipt was recorded on the fresh review's head branch: the exact, case-sensitive string both preparations
+ * recorded. A condition of its own beside {@link sourceRulesHold}, which says nothing about which pull request a
+ * receipt belongs to.
+ *
+ * @param headBranch the fresh review's head branch
+ * @param source an earlier receipt's head branch
+ * @returns true when both name the same branch
+ */
+export function sameHeadBranch({
+  headBranch,
+  source,
+}: {
+  headBranch: string;
+  source: { readonly headBranch: string };
+}): boolean {
+  return source.headBranch === headBranch;
+}
+
+/**
+ * The one newest earlier receipt on the same head branch judged under the same rules, and whether it also read the
+ * same evidence.
  *
  * @param context what the fresh review was bound to
- * @param sources every earlier receipt carrying a unit ledger
- * @returns the newest source under the same rules with its evidence level, or undefined when none is
+ * @param sources every earlier receipt carrying a unit ledger and a head branch
+ * @returns the newest source on the same branch under the same rules with its evidence level, or undefined when none is
  */
 export function newestUnitCarrySource({
   context,
@@ -150,6 +174,7 @@ export function newestUnitCarrySource({
   sources: readonly UnitLedgerSource[];
 }): UnitCarrySourceMatch | undefined {
   const newest = sources
+    .filter((source) => sameHeadBranch({ headBranch: context.headBranch, source }))
     .filter((source) => sourceRulesHold({ context, source }))
     .toSorted(
       (left, right) =>

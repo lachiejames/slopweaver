@@ -6,9 +6,9 @@
  * request's fourth review passed the one reworded sentence and failed two units unchanged since the third review,
  * which had passed both. Each fix bought a fresh finding on old text, so the lane never converged.
  *
- * What carries: a check the fresh pass marked broken on a unit becomes ok when the ONE newest earlier review under the
- * same rules held every check on every unit of the same kind with byte-identical text, and the check's dependency
- * (`UnitCarryDependency`, `./descriptionReviewTypes.ts`) holds. Which source is read, and whether it also read the same
+ * What carries: a check the fresh pass marked broken on a unit becomes ok when the ONE newest earlier review on the same
+ * head branch under the same rules held every check on every unit of the same kind with byte-identical text, and the check's dependency
+ * (`UnitCarryDependency`, `./descriptionReviewCarryDependencies.ts`) holds. Which source is read, and whether it also read the same
  * evidence, is `./descriptionReviewUnitCarryEvidence.ts`. A check judged on the unit's own words against the rules
  * (`same-rules-unit`) carries from a source under the same rules even when the change set or `evidence/` moved, but
  * only for the same unit id and bytes, so a sentence moved into another line never inherits a rules verdict; from a
@@ -19,8 +19,9 @@
  *
  * What never carries: a changed or new unit keeps every fresh status; a source whose effective checks on that text
  * were not all ok carries nothing for it (every occurrence, so a passing duplicate never stands in for a failing
- * one); a source is never searched past the newest one under the same rules; a text that any receipt recorded after
- * the source failed, in the same repository and packet schema, carries nothing whatever evidence that receipt read, so
+ * one); a source is never searched past the newest one on the same branch under the same rules; a text that any receipt
+ * recorded after the source failed, on the same branch in the same repository and packet schema, carries nothing
+ * whatever evidence that receipt read, so
  * a later verdict is never reached behind; and a fresh broken check with no reason fails closed. Every override is
  * returned with the fresh checks and reason it replaced, so an over-carry is findable afterwards.
  *
@@ -31,14 +32,11 @@
 import { err, ok, type Result } from "#lib/result.js";
 
 import type { ReviewEvidenceLedger } from "../../codex/reviewEvidenceLedger.js";
-import type {
-  CarriedDescriptionUnit,
-  ReviewedDescriptionUnit,
-  UnitCarryDependency,
-  UnitCheckStatus,
-} from "./descriptionReviewTypes.js";
+import type { UnitCarryDependency } from "./descriptionReviewCarryDependencies.js";
+import type { CarriedDescriptionUnit, ReviewedDescriptionUnit, UnitCheckStatus } from "./descriptionReviewTypes.js";
 import {
   newestUnitCarrySource,
+  sameHeadBranch,
   type UnitCarryContext,
   type UnitCarrySourceEvidence,
   type UnitLedgerSource,
@@ -124,9 +122,10 @@ function recordedAfter({ later, source }: { later: UnitLedgerSource; source: Uni
 }
 
 /**
- * Every text, keyed as units match, that a receipt recorded after the source failed on any check, in the same
- * repository and packet schema whatever evidence it read. Such a text carries nothing, so a later verdict on it is
- * never reached behind when a newer review read other evidence.
+ * Every text, keyed as units match, that a receipt recorded after the source failed on any check, on the same head
+ * branch in the same repository and packet schema whatever evidence it read. Such a text carries nothing, so a later
+ * verdict on it is never reached behind when a newer review read other evidence. Another branch's later failure is
+ * not later evidence about this branch, so it blocks nothing here.
  */
 function textsFailedLater({
   context,
@@ -139,6 +138,7 @@ function textsFailedLater({
 }): ReadonlySet<string> {
   const later = sources.filter(
     (one) =>
+      sameHeadBranch({ headBranch: context.headBranch, source: one }) &&
       one.preparationSchemaVersion === context.preparationSchemaVersion &&
       one.manifest.repository === context.manifest.repository &&
       recordedAfter({ later: one, source }),

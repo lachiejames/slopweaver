@@ -1,15 +1,18 @@
 /*
  * `github pr review-record` carrying a unit's verdict past an edit to another unit, end to end over a real pull
  * request checkout, a real packet repository and a real receipt store (`./prDescriptionReviewWorld.ts`). A CLEAN
- * review is recorded, the body gains a line, and a second review comes back BROKEN on the unchanged title.
+ * review is recorded, the body gains a line, and a second review comes back BROKEN on the unchanged title. One case
+ * records a second branch's review between the two, the way two branches under review at once did.
  */
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { runGithubPrReviewPrepare } from "../../../../../cli/commands/github/prDescriptionReviewPrepareRun.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
 import { requireCleanDescriptionReview } from "../../../../../outbound/github/descriptionReviewGate.js";
-import { receiptsDirectory } from "../../../../../outbound/github/descriptionReviewStore.js";
+import { preparationsDirectory, receiptsDirectory } from "../../../../../outbound/github/descriptionReviewStore.js";
+import { gitInTemp } from "../../../../tempGitRepo.js";
 import { BODY, type DescriptionReviewWorld, descriptionReviewWorld } from "./prDescriptionReviewWorld.js";
 
 const TITLE_TEXT = "fix(widgets): count every widget once";
@@ -51,7 +54,7 @@ describe("a unit's verdict carried past an edit to another unit", () => {
     const { receipt } = unwrap(
       requireCleanDescriptionReview({ description: world.described({ body: EDITED }), home: world.home }),
     );
-    expect([receipt.reviewId, receipt.verdict, receipt.schemaVersion]).toStrictEqual(["pass-2", "CLEAN", 7]);
+    expect([receipt.reviewId, receipt.verdict, receipt.schemaVersion]).toStrictEqual(["pass-2", "CLEAN", 8]);
   });
 
   // Check 1 reads a claim against the change set and the other units, which the edit can reframe.
@@ -73,6 +76,42 @@ describe("a unit's verdict carried past an edit to another unit", () => {
     expect(await world.record({ reviewId: "pass-2", session: "writer" })).toBe(0);
     expect(world.printed.filter((line) => line.includes("carried")).length).toBe(1);
     expect(world.diagnostics.filter((line) => line.startsWith("review-record: no unit verdict"))).toStrictEqual([]);
+  });
+
+  // Two branches under review at once: B's receipt, recorded between A's two passes, is the newest under the same
+  // rules and holds none of A's units, so a carry ranked across branches finds nothing to carry.
+  it("carries body:1 check 2 from its own branch's receipt id-2, though branch other recorded a newer one", async () => {
+    const first = await world.prepare();
+    world.codexPass({ ...first, artifactId: "pass-1", verdict: "CLEAN" });
+    expect(await world.record({ reviewId: "pass-1", session: "writer" })).toBe(0);
+    gitInTemp({ args: ["branch", "other", "feature"], cwd: world.repo });
+    writeFileSync(world.bodyFile, BODY.replace("widget", "gadget"));
+    const other = await world.prepare({ branch: "other" });
+    world.codexPass({ ...other, artifactId: "pass-2", verdict: "CLEAN" });
+    expect(await world.record({ reviewId: "pass-2", session: "writer" })).toBe(0);
+    writeFileSync(world.bodyFile, EDITED);
+    const second = await world.prepare();
+    const brokenAt = { check: 2, text: "Counts each widget once." };
+    world.codexPass({ ...second, artifactId: "pass-3", brokenAt, verdict: "BROKEN" });
+    expect(await world.record({ reviewId: "pass-3", session: "writer" })).toBe(0);
+    expect(world.printed.filter((line) => line.includes("carried"))).toStrictEqual([
+      "  carried body:1 check(s) 2 from receipt id-2, which held the same text under the same review rules; the fresh review said: the claim is not in change/",
+    ]);
+  });
+
+  // The branch a packet records picks the receipts its carry reads, so a label naming another branch's head would
+  // carry from that branch: `--head feature --branch other`, with `other` at another commit, prepares nothing.
+  it("prepares nothing when --branch names a branch at another commit than --head", async () => {
+    gitInTemp({ args: ["branch", "other", "main"], cwd: world.repo });
+    const rest = world
+      .prepareArgs({ branch: "other" })
+      .map((arg, at, all) => (all[at - 1] === "--head" ? "feature" : arg));
+    const exit = await runGithubPrReviewPrepare({ deps: world.depsFor({ session: "writer" }), rest });
+    expect(exit).toBe(1);
+    expect(
+      world.diagnostics.filter((line) => line.startsWith("--branch other is not the branch under review")),
+    ).toHaveLength(1);
+    expect(existsSync(preparationsDirectory({ home: world.home }))).toBe(false);
   });
 
   it("carries nothing, and says why, when a stored receipt does not read", async () => {

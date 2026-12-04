@@ -5,7 +5,7 @@
  * older one. The first exception is a file that provably claims a schema the reader never takes: it parses as a JSON
  * object whose top-level `schemaVersion` is an integer below the reader's threshold. For a carry that threshold is 2,
  * the first schema whose manifest a write builds, so a retired schema-1 file can neither be the newest review of the
- * same description nor hide one; for a unit carry it is 6, the first schema storing a unit ledger.
+ * same description nor hide one; for a unit carry it is 8, the first schema storing a unit ledger with its head branch.
  *
  * The second is a receipt a NEWER checkout wrote: a JSON object whose top-level `preparationSchemaVersion` is an
  * integer above {@link NEWEST_PREPARATION_SCHEMA}. Measured: the first schema-10 receipt in the shared home refused
@@ -29,8 +29,11 @@ import type { DescriptionReviewReceipt } from "./descriptionReviewTypes.js";
 /** The oldest receipt schema a carry reads; a file claiming an earlier one is retired, never a carry candidate. */
 const OLDEST_CARRIABLE_RECEIPT_SCHEMA = 2;
 
-/** The receipt schema that stores a unit ledger; no earlier one can be a unit carry's source or a later failure. */
-const UNIT_LEDGER_RECEIPT_SCHEMA = 6;
+/**
+ * The receipt schema that stores a unit ledger AND the head branch a source must share; no earlier one can be a unit
+ * carry's source or a later failure, so the unit carry's listing never reads one.
+ */
+const UNIT_LEDGER_RECEIPT_SCHEMA = 8;
 
 /** One stored file parsed as a JSON object, or undefined when it does not parse as one, so the strict read decides. */
 function storedRecordAt({ path }: { path: string }): Record<string, unknown> | undefined {
@@ -205,13 +208,13 @@ export function readEveryReceipt({
 }
 
 /**
- * Every receipt a unit carry could read, strictly. A file whose top-level `schemaVersion` is an integer below 6 is
- * skipped, because a source and a later failure both need the unit ledger only schemas 6 and 7 store; so is a newer
- * checkout's receipt, which {@link readEveryReceipt} names on the same write. Every other file that does not read
- * refuses the whole listing, exactly as {@link readEveryReceipt} does: one that does not parse, is not an object,
- * carries no integer `schemaVersion`, claims a schema above 7, or claims 6 or 7 and fails its shape or hash.
+ * Every receipt a unit carry could read, strictly. A file whose top-level `schemaVersion` is an integer below 8 is
+ * skipped, because a source and a later failure both need the unit ledger and head branch only schema 8 stores; so is
+ * a newer checkout's receipt, which {@link readEveryReceipt} names on the same write. Every other file that does not
+ * read refuses the whole listing, exactly as {@link readEveryReceipt} does: one that does not parse, is not an object,
+ * carries no integer `schemaVersion`, claims a schema above 8, or claims 8 and fails its shape or hash.
  *
- * @returns every stored schema-6 and schema-7 receipt, or the first file that does not read
+ * @returns every stored schema-8 receipt, or the first file that does not read
  */
 export function readUnitLedgerReceipts({
   home,

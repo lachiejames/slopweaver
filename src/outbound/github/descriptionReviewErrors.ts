@@ -8,16 +8,15 @@
  * exact bytes, and every message that refuses a write says there is no way around that. The three self-review
  * failures and their builders live in `./descriptionReviewSelfReviewErrors.ts`, the two live-read failures in
  * `./descriptionReviewReadErrors.ts`, the three input failures in `./descriptionReviewInputErrors.ts`, and a false
- * ♻️ comment beside the check that finds it in `./descriptionReviewMovedUnchanged.ts`, each spread into the factory
- * here.
+ * ♻️ comment beside the check that finds it in `./descriptionReviewMovedUnchanged.ts`, and a `--branch` that is not
+ * at the head beside its check in `./descriptionReviewHeadBranch.ts`, each spread into the factory here.
  */
 
 import {
-  type DescriptionReviewBodyFileIsAuthoringFileError,
-  type DescriptionReviewImageMismatchError,
-  DescriptionReviewInputErrors,
-  type DescriptionReviewInputUnreadableError,
-} from "./descriptionReviewInputErrors.js";
+  type DescriptionReviewHeadBranchError,
+  DescriptionReviewHeadBranchErrors,
+} from "./descriptionReviewHeadBranch.js";
+import { type DescriptionReviewInputError, DescriptionReviewInputErrors } from "./descriptionReviewInputErrors.js";
 import {
   type DescriptionReviewMovedUnchangedError,
   DescriptionReviewMovedUnchangedErrors,
@@ -166,9 +165,7 @@ export interface DescriptionReviewIncompleteError {
 export type DescriptionReviewError =
   | DescriptionReviewIncompleteError
   | DescriptionReviewUsageError
-  | DescriptionReviewInputUnreadableError
-  | DescriptionReviewBodyFileIsAuthoringFileError
-  | DescriptionReviewImageMismatchError
+  | DescriptionReviewInputError
   | DescriptionReviewRulesUnreadableError
   | DescriptionReviewRuleAbsentAtHeadError
   | DescriptionReviewChangeDigestError
@@ -188,7 +185,8 @@ export type DescriptionReviewError =
   | DescriptionReviewSelfReviewReservedError
   | DescriptionReviewSelfReviewRequiredError
   | DescriptionReviewSelfReviewPackedError
-  | DescriptionReviewMovedUnchangedError;
+  | DescriptionReviewMovedUnchangedError
+  | DescriptionReviewHeadBranchError;
 
 /** The sentence every write refusal ends on, so no reader goes looking for a hatch that does not exist. */
 const NO_HATCH =
@@ -348,6 +346,7 @@ export const DescriptionReviewErrors = {
   }),
   ...DescriptionReviewSelfReviewErrors,
   ...DescriptionReviewMovedUnchangedErrors,
+  ...DescriptionReviewHeadBranchErrors,
   ...DescriptionReviewReadErrors,
   ...DescriptionReviewInputErrors,
   usage: ({ problems }: { problems: readonly string[] }): DescriptionReviewUsageError => ({

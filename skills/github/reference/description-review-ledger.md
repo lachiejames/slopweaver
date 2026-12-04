@@ -111,12 +111,19 @@ the retry flag.
 
 A fresh reviewer re-judges every unit, and its recall wobbles over identical bytes. Measured: one pull request's fourth
 review passed the one reworded sentence and failed two units unchanged since the third review, which had passed
-both. So `review-record` on a schema-8, 9 or 10 packet carries a check forward (`src/outbound/github/descriptionReviewUnitCarry.ts`).
+both. So `review-record` on a schema-11 packet carries a check forward (`src/outbound/github/descriptionReviewUnitCarry.ts`).
 The receipt stores unit lines only, because each sentence's breaks already sit in its unit's checks 5 and 6:
 
 - **Record every pass, BROKEN included.** `review-record` stores a BROKEN receipt too (it exits 1), and only a stored
   receipt is ever a source: a pass left unrecorded cannot hold a unit for the next one.
-- **The source** is the ONE newest earlier schema-6 or schema-7 receipt under the same rules: the same packet schema,
+- **The source is on the same head branch first.** Only a schema-8 receipt is a source, because it is the one schema
+  recording the head branch its packet was prepared for (`review-prepare --branch`, required, refused unless that
+  branch is at the head commit, so a label cannot pick another branch's receipts). A source must name the
+  fresh review's branch exactly, case included. Measured: with two branches under review in one repository, a branch's
+  second pass broke a comment byte-identical to one its own earlier receipt held all ok, because another branch's
+  receipt, recorded ten seconds before, was the newest and held no unit with that text. A renamed branch, and a
+  schema-6 or schema-7 receipt, is never a source: nothing stored proves the continuity, so a fresh review establishes it.
+- **Then the same rules**: the ONE newest earlier schema-8 receipt on that branch with the same packet schema,
   the same `README.md` bytes, the same repository and the same `rulesSha256`
   (`src/outbound/github/descriptionReviewUnitCarryEvidence.ts`). No older source is searched. It is then classified
   as **same evidence** or **same rules only**. Same evidence means a manifest equal in every field but the title, body,
@@ -124,11 +131,11 @@ The receipt stores unit lines only, because each sentence's breaks already sit i
   the round the source read as outgoing: exactly one new GitHub review reproduces it
   ([posted round](description-review-history.md#a-change-only-in-the-comments-carries-the-clean-review)), the fresh
   write posts none, and every other comment hashes to the source's own digest. That last test is exact equality, never
-  the history-only leniency, so a comment edited and then resolved still refuses. A schema-7 receipt binds the patch its reviewer read (`reviewedPatch`), so its change
+  the history-only leniency, so a comment edited and then resolved still refuses. The receipt binds the patch its reviewer read (`reviewedPatch`), so its change
   digest is compared through that patch instead: the same edit over a base a rebase moved is the same evidence
-  (`src/outbound/github/descriptionPatchEvidence.ts`). A schema-6 one still needs the same change digest.
+  (`src/outbound/github/descriptionPatchEvidence.ts`).
 - **A unit matches** by kind and byte-identical text, since a body line's number moves when a line above it changes.
-- **Each check names what it depends on** (`SIX_CHECK_CARRY_DEPENDENCIES`, `src/outbound/github/descriptionReviewTypes.ts`):
+- **Each check names what it depends on** (`SIX_CHECK_CARRY_DEPENDENCIES`, `src/outbound/github/descriptionReviewCarryDependencies.ts`):
   - **Check 3, privacy, never carries.** A fresh privacy finding on old text always stands.
   - **Check 5** (a ruling the unit's own words break) carries whenever the unit is unchanged. From a source under the
     same rules only, it also needs the same unit id, so a sentence moved to another line never inherits a rules verdict.
@@ -139,46 +146,29 @@ The receipt stores unit lines only, because each sentence's breaks already sit i
 - **Nothing carries** for a changed or new unit, nor from a source whose checks on that text were not all ok.
 - **The blind spot, stated**: a ruling an earlier CLEAN pass missed on byte-identical text at the same id rides that
   pass, and a reviewer filing an evidence or cross-unit break under check 5 makes it carry.
-- **A later failure blocks the text**: a receipt recorded after the source, in the same repository and packet schema,
-  that failed any check on that text stops it carrying, whatever evidence that receipt read.
+- **A later failure blocks the text**: a receipt recorded after the source, on the same head branch, in the same
+  repository and packet schema, that failed any check on that text stops it carrying, whatever evidence that receipt
+  read. Another branch's failure never blocks it.
+- **The write's carries are not branch-scoped.** The whole-description carry, the comment carry and the materiality
+  carry each match the exact description bytes being written, so another branch's receipt cannot stand in for them
+  the way it stood in as the newest unit source.
 
 The receipt stores the effective ledger and verdict, plus the fresh verdict and every override with the fresh reason
 it replaced. `review-record` prints one `carried` line per override.
 
 The carry reads the store through `readUnitLedgerReceipts` (`src/outbound/github/descriptionReviewReceiptListing.ts`):
 
-- **Skipped**: a file that parses as a JSON object whose top-level `schemaVersion` is an integer below 6. It holds
-  no unit ledger, so it can be neither a source nor a later failure.
+- **Skipped**: a file that parses as a JSON object whose top-level `schemaVersion` is an integer below 8. It records
+  no head branch, so it can be neither a source nor a later failure.
 - **Still blocking**: any other file that does not read. That is one that does not parse, is not an object, carries
-  no integer `schemaVersion`, claims a schema above 7, or claims 6 or 7 and fails its shape or hash. Then nothing
-  carries: the fresh verdict stands, and `review-record` says why.
+  no integer `schemaVersion`, claims a schema above 8, or claims 8 and fails its shape or hash (an empty or missing
+  `headBranch` included). Then nothing carries: the fresh verdict stands, and `review-record` says why.
 
 ## Schemas
 
-`review-prepare` writes preparation schema 10. Its property asks six checks of each unit and the four per-sentence
-rulings of each listed sentence (`SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY`), read as `sentence-audit-v4`. A packet
-already prepared is never rewritten under a session holding it, and each stays reviewable against the property it was
-prepared under:
-
-- schema 9 binds the six checks alone, under a check 3 expecting only the pull request's own repository's exact
-  address (`EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY`, [the packet](description-review-packet.md)),
-  read as `six-check-v3`;
-- schema 8 binds the same six checks under a check 3 expecting the repository's owner or name standing alone as well
-  (`SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY`), read as `six-check-v3`;
-- schema 7 binds five checks and a check 3 expecting the pull request's own repository
-  (`OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY`), read as `per-check-v2`;
-- schema 6 binds the same per-check rule under the unqualified check 3 (`DESCRIPTION_REVIEW_PROPERTY`);
-- schema 5 binds the one-verdict property (`UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY`) and its ledger is read as
-  `unit-verdict-v1`, `<unit id> ok` or `<unit id> broken <check 1-5> <why>`;
-- schema 4 binds the legacy property with free-form evidence and owes no ledger.
-
-A fallback request frozen before the per-check shape carries no `evidenceLedgerShape` and is held to
-`unit-verdict-v1`. A review of a schema-8, 9 or 10 packet writes receipt schema 7, naming that packet schema as its
-`preparationSchemaVersion` (a schema-6 receipt only ever names 8), which stores its ledger and the evidence of the
-patch its reviewer read: the patch identity (`patchIdentitySha256`, its file headers and +/- lines with hunk
-positions and context dropped) and the paths it changes as binaries. A schema-6 receipt, the same shape without that
-evidence, still reads and carries exactly as before. A review of any older packet writes receipt schema 5, with no
-ledger. Receipts 5, 6 and 7 all carry the [comment history](description-review-history.md) case.
+`review-prepare` writes preparation schema 11 (the required `--branch` as `headBranch`), whose review writes receipt
+schema 8. Every older preparation and receipt schema, the property each asks and what each carries:
+[schemas](description-review-schemas.md).
 
 ## Residue, stated
 

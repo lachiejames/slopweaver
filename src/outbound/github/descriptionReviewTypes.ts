@@ -182,9 +182,24 @@ interface HistoryShowingFields extends DescriptionReviewPreparationFields {
  * {@link EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY}, the same six checks with check 3 expecting only the
  * repository's exact address, the one thing the outbound privacy check forgives; schema 10 binds
  * {@link SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY}, the same six checks with each sentence the units file lists
- * answering the per-sentence rulings by name (`./descriptionReviewSentences.ts`).
+ * answering the per-sentence rulings by name (`./descriptionReviewSentences.ts`); schema 11 asks schema 10's property
+ * and records the pull request's head branch, which a per-unit carry binds its source to
+ * (`./descriptionReviewUnitCarryEvidence.ts`).
  */
 export interface DescriptionReviewPreparation extends HistoryShowingFields {
+  readonly schemaVersion: 11;
+  /**
+   * The head branch the pull request merges from, exactly as `review-prepare --branch` named it: never `--head`, which
+   * may be a commit. A unit carry reads only an earlier receipt recorded on this same branch.
+   */
+  readonly headBranch: string;
+}
+
+/**
+ * A schema-10 preparation: schema 11's packet and property without the head branch. Read and still reviewable, never
+ * written: its review records with no carry, since nothing it holds says which branch an earlier receipt must share.
+ */
+interface SentenceAuditPreparation extends HistoryShowingFields {
   readonly schemaVersion: 10;
 }
 
@@ -258,6 +273,7 @@ interface BaseEvidencePreparation extends DescriptionReviewPreparationFields {
 /** Any preparation a store can hold: the layout its schema names decides where each packet file sits. */
 export type StoredDescriptionReviewPreparation =
   | DescriptionReviewPreparation
+  | SentenceAuditPreparation
   | ExactAddressPreparation
   | SixCheckPreparation
   | OwnRepositoryPreparation
@@ -268,11 +284,12 @@ export type StoredDescriptionReviewPreparation =
   | BaseEvidencePreparation;
 
 /**
- * A preparation a new review may still bind to: schema 10, or a schema-9, schema-8, schema-7, schema-6, schema-5 or
- * schema-4 packet answering the property it was prepared under.
+ * A preparation a new review may still bind to: schema 11, or a schema-10, schema-9, schema-8, schema-7, schema-6,
+ * schema-5 or schema-4 packet answering the property it was prepared under.
  */
 export type ReviewableDescriptionPreparation =
   | DescriptionReviewPreparation
+  | SentenceAuditPreparation
   | ExactAddressPreparation
   | SixCheckPreparation
   | OwnRepositoryPreparation
@@ -347,7 +364,7 @@ export interface CarriedDescriptionUnit {
  * one, after any carry; `freshVerdict` is what the reviewer itself said, and `carriedUnits` names every check a carry
  * turned from broken to ok, with the reason it replaced.
  */
-interface UnitLedgerFields<PreparationSchema extends 8 | 9 | 10> extends DeltaCarryingFields {
+interface UnitLedgerFields<PreparationSchema extends 8 | 9 | 10 | 11> extends DeltaCarryingFields {
   /** The packet's existing comments, which hash to `manifest.existingCommentsSha256`; copied at record time. */
   readonly reviewedExistingComments: readonly ExistingPullRequestComment[];
   /**
@@ -366,10 +383,23 @@ interface UnitLedgerFields<PreparationSchema extends 8 | 9 | 10> extends DeltaCa
 }
 
 /**
- * The receipt a review of a schema-8, schema-9 or schema-10 packet is written as: the unit ledger, plus the evidence of
- * the patch its reviewer read, so a later carry can tell a rebase that moved only the base under the same edit from a
- * changed edit (`./descriptionPatchEvidence.ts`). A schema-10 ledger stores its units alone; its sentence lines were
- * held to their units at record and stay in the review's own artifact.
+ * The receipt a review of a schema-11 packet is written as: the unit ledger, the evidence of the patch its reviewer
+ * read, so a later carry can tell a rebase that moved only the base under the same edit from a changed edit
+ * (`./descriptionPatchEvidence.ts`), and the head branch its packet was prepared for, so only a later review on that
+ * same branch carries from it. Its ledger stores units alone; its sentence lines were held to their units at record and
+ * stay in the review's own artifact.
+ */
+export interface BranchBoundUnitLedgerReceipt extends UnitLedgerFields<11> {
+  readonly schemaVersion: 8;
+  /** The identity and binary paths of the packet's `change/diff.patch`, read at record time. */
+  readonly reviewedPatch: DescriptionPatchEvidence;
+  /** The preparation's {@link DescriptionReviewPreparation.headBranch}, copied at record time. */
+  readonly headBranch: string;
+}
+
+/**
+ * The receipt a review of a schema-8, schema-9 or schema-10 packet is written as: {@link BranchBoundUnitLedgerReceipt}
+ * with no head branch, since its packet recorded none. Still read for an exact match, never a carry's source.
  */
 export interface UnitLedgerReceipt extends UnitLedgerFields<8 | 9 | 10> {
   readonly schemaVersion: 7;
@@ -406,6 +436,7 @@ interface HistoryFreeReceipt extends DescriptionReviewReceiptFields {
 
 /** The record of one description review. Only a CLEAN one opens a write. */
 export type DescriptionReviewReceipt =
+  | BranchBoundUnitLedgerReceipt
   | UnitLedgerReceipt
   | DigestBoundUnitLedgerReceipt
   | SelfContainedReceipt
@@ -675,39 +706,6 @@ export const SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY =
   EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY.split(SIX_CHECK_LEDGER_RULE).join(
     SENTENCE_AUDIT_LEDGER_RULE,
   );
-
-/**
- * What an earlier verdict on one check must share with the fresh review before it may carry
- * (`./descriptionReviewUnitCarry.ts`):
- *
- * - `always-fresh`: never carries; the fresh verdict always stands.
- * - `same-rules-unit`: the source was judged under the same rules, and the unit is unchanged — the same id and bytes,
- *   or, from a source that also read the same evidence, the same kind and bytes at any line.
- * - `same-rules-description`: the source was judged under the same rules, and no unit changed at all.
- * - `same-evidence-unit`: the source read the same evidence, and the unit's kind and bytes are unchanged.
- * - `same-evidence-description`: the source read the same evidence, and no unit changed at all.
- */
-export type UnitCarryDependency =
-  "always-fresh" | "same-rules-unit" | "same-rules-description" | "same-evidence-unit" | "same-evidence-description";
-
-/**
- * What each check of {@link SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY} depends on, checks 1 to 6 in order:
- *
- * 1. claims against the change set, images and live comments, which another unit's edit can reframe;
- * 2. an act credited to the owner, which reads `evidence/`;
- * 3. an identifying detail: privacy is ALWAYS judged fresh, so a fresh finding on old text is never overridden;
- * 4. the fold, a unit's place;
- * 5. a ruling the unit's own words break, read against the rules alone, so it survives a moved change set or evidence;
- * 6. a ruling about a unit's place or neighbours, which no other unit's edit may have moved.
- */
-export const SIX_CHECK_CARRY_DEPENDENCIES: readonly UnitCarryDependency[] = [
-  "same-evidence-description",
-  "same-evidence-unit",
-  "always-fresh",
-  "same-evidence-description",
-  "same-rules-unit",
-  "same-rules-description",
-];
 
 /** Where a packet's `rules/` were read from: the reviewed head's commit, or the installed CLI's tree. */
 export type DescriptionRulesOrigin =

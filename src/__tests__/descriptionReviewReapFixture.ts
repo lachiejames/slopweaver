@@ -128,13 +128,14 @@ export function writeReapPreparation({ home, preparationId }: { home: string; pr
   const preparation: DescriptionReviewPreparation = {
     baseSha: "1".repeat(40),
     createdAtIso: "2026-11-28T01:00:00.000Z",
+    headBranch: "fix-the-widget",
     headSha: run("rev-parse", "HEAD").trim(),
     historicalReviewThreadIds: [],
     manifest,
     manifestSha256: manifestSha256Of({ manifest }),
     preparationId,
     preparedBy: SESSION,
-    schemaVersion: 10,
+    schemaVersion: 11,
   };
   writePreparationRecord({ directory: join(preparationsDirectory({ home }), preparationId), preparation });
   return { preparation, repoRoot };

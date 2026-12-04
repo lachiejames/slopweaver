@@ -1,6 +1,6 @@
 /**
  * The effectful half of carrying an earlier CLEAN description review over a change set that moved only
- * immaterially (`./descriptionReviewMateriality.ts` decides; this reads). A schema-7 receipt also carries the
+ * immaterially (`./descriptionReviewMateriality.ts` decides; this reads). A schema-7 or schema-8 receipt also carries the
  * evidence of the patch its reviewer read, so the same edit over a moved base carries from the receipt alone.
  *
  * A schema-4 receipt carries the tree delta its reviewer read, re-hashed to its own change digest when it was decoded,
@@ -49,7 +49,8 @@ function readReviewedTreeDelta({
     receipt.schemaVersion === 4 ||
     receipt.schemaVersion === 5 ||
     receipt.schemaVersion === 6 ||
-    receipt.schemaVersion === 7
+    receipt.schemaVersion === 7 ||
+    receipt.schemaVersion === 8
   ) {
     return ok(receipt.reviewedTreeDelta);
   }
@@ -119,7 +120,7 @@ export function carriedCleanReview({
     currentEntries: current.entries,
     currentPatch: current.patch,
     reviewedEntries: reviewedEntries.value,
-    reviewedPatch: newest.schemaVersion === 7 ? newest.reviewedPatch : null,
+    reviewedPatch: newest.schemaVersion === 7 || newest.schemaVersion === 8 ? newest.reviewedPatch : null,
   });
   if (decision.kind === "review") {
     return { kind: "none", reasons: decision.reasons };

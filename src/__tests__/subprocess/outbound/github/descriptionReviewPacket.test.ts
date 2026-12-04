@@ -104,6 +104,7 @@ describe("prepareDescriptionPacket", () => {
     return prepareDescriptionPacket({
       contents,
       createdAtIso: "2026-11-17T01:00:00.000Z",
+      headBranch: "fix-the-widget",
       home,
       preparationId,
       preparedBy: { host: "claude-code", id: "writer" },
@@ -144,7 +145,7 @@ describe("prepareDescriptionPacket", () => {
       "rules/01-pull-requests.md",
     ]);
     expect(readFileSync(join(repoRoot, "images", `${PNG_SHA}.png`)).equals(PNG)).toBe(true);
-    expect(preparation.schemaVersion).toBe(10);
+    expect([preparation.schemaVersion, preparation.headBranch]).toStrictEqual([11, "fix-the-widget"]);
     expect(preparation.historicalReviewThreadIds).toStrictEqual([]);
     expect(preparation.preparedBy).toStrictEqual({ host: "claude-code", id: "writer" });
     const diff = reviewDiff({ baseSha: preparation.baseSha, headSha: preparation.headSha, repoRoot });

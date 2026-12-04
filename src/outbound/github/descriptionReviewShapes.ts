@@ -111,10 +111,26 @@ function knownSchema({ record, newest }: { record: Record<string, unknown>; newe
  * The newest preparation schema this checkout writes and reads. A receipt answering a newer packet was written by a
  * newer checkout, so a store read passes over it by name (`./descriptionReviewReceiptListing.ts`).
  */
-export const NEWEST_PREPARATION_SCHEMA = 10;
+export const NEWEST_PREPARATION_SCHEMA = 11;
+
+/** The receipt schema that records its packet's head branch, written over a schema-11 packet and nothing else. */
+const BRANCH_BOUND_RECEIPT_SCHEMA = 8;
 
 /**
- * Whether a parsed value is a preparation this domain wrote: schema 10 now, schema 9 before its ledger answered each
+ * Whether a record's head branch matches its schema: a non-empty string exactly at the schema that records one, and
+ * absent at every other, so an older record never gains a branch it was not prepared with.
+ */
+function headBranchFieldFits({ record, recordedAt }: { record: Record<string, unknown>; recordedAt: number }): boolean {
+  if (record["schemaVersion"] !== recordedAt) {
+    return !("headBranch" in record);
+  }
+  const branch = record["headBranch"];
+  return typeof branch === "string" && branch.length > 0;
+}
+
+/**
+ * Whether a parsed value is a preparation this domain wrote: schema 11 now, schema 10 before it recorded the pull
+ * request's head branch, schema 9 before its ledger answered each
  * sentence's per-sentence rulings, schema 8 before its check 3 narrowed to the repository's exact address, schema 7 before its rules check split in two, schema 6 before its check 3 expected
  * the pull request's own repository, schema 5 before its ledger answered each check, schema 4 before the packet
  * carried a units file, schema 3 before it carried thread history, or schema 2 before the layout moved.
@@ -126,6 +142,7 @@ export function isPreparation(value: unknown): value is StoredDescriptionReviewP
     isRecord(value) &&
     knownSchema({ newest: NEWEST_PREPARATION_SCHEMA, record: value }) &&
     historyFieldFits({ carriedFrom: 4, record: value }) &&
+    headBranchFieldFits({ record: value, recordedAt: NEWEST_PREPARATION_SCHEMA }) &&
     ["preparationId", "createdAtIso", "manifestSha256", "baseSha", "headSha"].every(
       (key) => typeof value[key] === "string",
     ) &&
@@ -155,9 +172,14 @@ function deltaFieldFits({ record }: { record: Record<string, unknown> }): boolea
   );
 }
 
-/** Whether a record's schema is one that stores a unit ledger: 6, or 7 with its patch evidence. */
+/** Whether a record's schema is one that stores a unit ledger: 6, 7 with its patch evidence, or 8 with its branch too. */
 function storesUnitLedger({ record }: { record: Record<string, unknown> }): boolean {
-  return record["schemaVersion"] === 6 || record["schemaVersion"] === 7;
+  return record["schemaVersion"] === 6 || storesPatch({ record });
+}
+
+/** Whether a record's schema is one that stores the patch its reviewer read: 7, or 8 with its head branch. */
+function storesPatch({ record }: { record: Record<string, unknown> }): boolean {
+  return record["schemaVersion"] === 7 || record["schemaVersion"] === BRANCH_BOUND_RECEIPT_SCHEMA;
 }
 
 /**
@@ -275,8 +297,30 @@ function carriedChecksFit({
 }
 
 /**
- * Whether a schema-6 or schema-7 receipt's unit ledger fits: the six-check packet it answered (schema 8 for either,
- * schema 9 or 10 only for a schema-7 receipt, the only one written since schema 9 existed), a README digest, six
+ * Whether the packet schema a unit-ledger receipt answered is one its own schema was written over: 8 for schema 6,
+ * 8 to 10 for schema 7, and 11 alone for schema 8, the only one written since packets recorded their branch.
+ */
+function answeredPacketFits({ record }: { record: Record<string, unknown> }): boolean {
+  const preparationSchema = record["preparationSchemaVersion"];
+  switch (record["schemaVersion"]) {
+    case 6: {
+      return preparationSchema === 8;
+    }
+    case 7: {
+      return preparationSchema === 8 || preparationSchema === 9 || preparationSchema === 10;
+    }
+    case BRANCH_BOUND_RECEIPT_SCHEMA: {
+      return preparationSchema === NEWEST_PREPARATION_SCHEMA;
+    }
+    default: {
+      return false;
+    }
+  }
+}
+
+/**
+ * Whether a schema-6, schema-7 or schema-8 receipt's unit ledger fits: the six-check packet it answered
+ * ({@link answeredPacketFits}), a README digest, six
  * checks for every distinct unit, overrides that each name a unit and a broken-to-ok check, an effective verdict
  * BROKEN exactly when a stored check is broken, and a fresh verdict BROKEN exactly when that or an override is. An
  * earlier receipt is read exactly as before schema 6 existed, never looking at these fields.
@@ -288,11 +332,8 @@ function unitLedgerFieldsFit({ record }: { record: Record<string, unknown> }): b
   const units: unknown = record["reviewedUnitLedger"];
   const carried: unknown = record["carriedUnits"];
   const readme = record["packetReadmeSha256"];
-  const preparationSchema = record["preparationSchemaVersion"];
-  const answeredSixCheckPacket =
-    preparationSchema === 8 || ((preparationSchema === 9 || preparationSchema === 10) && record["schemaVersion"] === 7);
   if (
-    !answeredSixCheckPacket ||
+    !answeredPacketFits({ record }) ||
     typeof readme !== "string" ||
     !/^[0-9a-f]{64}$/u.test(readme) ||
     !Array.isArray(units) ||
@@ -317,11 +358,11 @@ function unitLedgerFieldsFit({ record }: { record: Record<string, unknown> }): b
 }
 
 /**
- * Whether a record's reviewed patch matches its schema: at schema 7, exactly a patch identity digest and the sorted,
- * distinct binary paths, each one the reviewed delta touches; absent before it, which never read the patch.
+ * Whether a record's reviewed patch matches its schema: at schema 7 or 8, exactly a patch identity digest and the
+ * sorted, distinct binary paths, each one the reviewed delta touches; absent before it, which never read the patch.
  */
 function patchFieldFits({ record }: { record: Record<string, unknown> }): boolean {
-  if (record["schemaVersion"] !== 7) {
+  if (!storesPatch({ record })) {
     return !("reviewedPatch" in record);
   }
   const patch = record["reviewedPatch"];
@@ -342,20 +383,22 @@ function patchFieldFits({ record }: { record: Record<string, unknown> }): boolea
 }
 
 /**
- * Whether a parsed value is a receipt shape this domain writes or wrote: schema 7 over a schema-8 packet, carrying its
- * effective unit ledger and the evidence of the patch its reviewer read; schema 6, the same without the patch
+ * Whether a parsed value is a receipt shape this domain writes or wrote: schema 8 over a schema-11 packet, carrying its
+ * effective unit ledger, the evidence of the patch its reviewer read and its packet's head branch; schema 7 over a
+ * schema-8 to schema-10 packet, the same without the branch; schema 6, the same without the patch
  * evidence; schema 5 over an earlier packet, carrying the existing comments its reviewer read; schema 4
  * before that, carrying the tree delta; schema 3, naming the threads its reviewer was told are history but not the
  * delta; or schema 2, whose reviewer saw every comment as live. A receipt from before comments were bound (schema 1)
  * is not: it never certified the comments, so it is skipped when listed and refused when read.
  *
- * @returns true for a receipt of schema 2 to 7
+ * @returns true for a receipt of schema 2 to 8
  */
 export function isDescriptionReviewReceipt(value: unknown): value is DescriptionReviewReceipt {
   return (
     isRecord(value) &&
-    knownSchema({ newest: 7, record: value }) &&
+    knownSchema({ newest: BRANCH_BOUND_RECEIPT_SCHEMA, record: value }) &&
     historyFieldFits({ carriedFrom: 3, record: value }) &&
+    headBranchFieldFits({ record: value, recordedAt: BRANCH_BOUND_RECEIPT_SCHEMA }) &&
     deltaFieldFits({ record: value }) &&
     commentsFieldFits({ record: value }) &&
     unitLedgerFieldsFit({ record: value }) &&

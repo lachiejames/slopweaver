@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
-
+import { SIX_CHECK_CARRY_DEPENDENCIES } from "../../../../outbound/github/descriptionReviewCarryDependencies.js";
 import {
   DESCRIPTION_REVIEW_PACKET_README,
   PLACEMENT_RULINGS,
@@ -23,7 +23,6 @@ import {
   PER_CHECK_LEDGER_RULE,
   SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY,
   SENTENCE_AUDIT_LEDGER_RULE,
-  SIX_CHECK_CARRY_DEPENDENCIES,
   SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
   SIX_CHECK_EVERY_VIOLATION,
   SIX_CHECK_LEDGER_RULE,

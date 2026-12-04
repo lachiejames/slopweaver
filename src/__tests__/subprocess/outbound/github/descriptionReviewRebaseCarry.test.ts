@@ -1,8 +1,9 @@
 /*
  * A rebase that moves only the base under the same edit keeps both description-review carries, over real git: the
  * base edits another line of the very file the branch changed, so the change digest moves while the edit does not.
- * A schema-7 receipt carries on the identical patch, whole-description and per unit; a schema-6 receipt, and an edit
- * that itself moved, still ask for a fresh review. Synthetic values only.
+ * A schema-8 receipt carries on the identical patch, whole-description and per unit on its own branch; a schema-7 one
+ * carries whole but is never a unit source, since it recorded no branch; a schema-6 receipt, and an edit that itself
+ * moved, still ask for a fresh review. Synthetic values only.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { unwrap } from "../../../../lib/result.js";
 import { descriptionReceiptOf } from "../../../../outbound/github/descriptionReview.js";
 import { carriedCleanReview } from "../../../../outbound/github/descriptionReviewCarry.js";
+import { SIX_CHECK_CARRY_DEPENDENCIES } from "../../../../outbound/github/descriptionReviewCarryDependencies.js";
 import {
   type DescriptionManifestReading,
   type DescriptionUnderReview,
@@ -22,9 +24,9 @@ import {
   identicalPatchCarryNotice,
 } from "../../../../outbound/github/descriptionReviewMateriality.js";
 import {
+  type BranchBoundUnitLedgerReceipt,
   DESCRIPTION_RULE_FILES,
   type DigestBoundUnitLedgerReceipt,
-  SIX_CHECK_CARRY_DEPENDENCIES,
   type UnitLedgerReceipt,
 } from "../../../../outbound/github/descriptionReviewTypes.js";
 import { decideUnitCarry } from "../../../../outbound/github/descriptionReviewUnitCarry.js";
@@ -124,8 +126,8 @@ describe("a rebase that moves only the base under the same edit", () => {
     gitInTemp({ args: [...IDENTITY, "rebase", "--quiet", "main"], cwd: repo });
   }
 
-  /** The CLEAN schema-7 receipt `review-record` writes over a reading, every unit held ok. */
-  function cleanReceiptOver({ reviewed }: { reviewed: DescriptionManifestReading }): UnitLedgerReceipt {
+  /** The CLEAN schema-8 receipt `review-record` writes over a reading of `feature`, every unit held ok. */
+  function cleanReceiptOver({ reviewed }: { reviewed: DescriptionManifestReading }): BranchBoundUnitLedgerReceipt {
     const session = { host: "claude-code" as const, id: "a0000006-0000-4000-8000-000000000007" };
     const receipt = descriptionReceiptOf({
       candidate: {
@@ -164,9 +166,10 @@ describe("a rebase that moves only the base under the same edit", () => {
       context: {
         change,
         existingComments: [],
+        headBranch: "feature",
         manifest: reviewed.manifest,
         packetReadmeSha256: README,
-        preparationSchemaVersion: 8,
+        preparationSchemaVersion: 11,
       },
       freshUnits: [{ checks: ["ok", "ok", "ok", "ok", "ok", "ok"], id: "title:1", text: CLAIMS.title, why: null }],
       sources: [],
@@ -174,8 +177,8 @@ describe("a rebase that moves only the base under the same edit", () => {
     });
     return unitLedgerReceiptOf({
       decision,
+      headBranch: "feature",
       packetReadmeSha256: README,
-      preparationSchemaVersion: 8,
       receipt,
       reviewedPatch: reviewed.patch.evidence,
     });
@@ -187,7 +190,7 @@ describe("a rebase that moves only the base under the same edit", () => {
     receipt,
   }: {
     current: DescriptionManifestReading;
-    receipt: UnitLedgerReceipt | DigestBoundUnitLedgerReceipt;
+    receipt: BranchBoundUnitLedgerReceipt | UnitLedgerReceipt | DigestBoundUnitLedgerReceipt;
   }): ReturnType<typeof carriedCleanReview> {
     return carriedCleanReview({
       claims: CLAIMS,
@@ -208,32 +211,53 @@ describe("a rebase that moves only the base under the same edit", () => {
     ]);
   });
 
-  it("carries a schema-7 receipt whole, naming the file the base moved under, and as a unit-carry source", () => {
+  it("carries a schema-8 receipt whole, naming the file the base moved under, and as a unit source on its own branch only", () => {
     const receipt = cleanReceiptOver({ reviewed: reading() });
     rebaseOntoMovedBase();
     const after = reading();
     const context = {
       change: { entries: after.change.entries, patch: after.patch.evidence },
       existingComments: [],
+      headBranch: "feature",
       manifest: after.manifest,
       packetReadmeSha256: README,
-      preparationSchemaVersion: 8,
+      preparationSchemaVersion: 11,
     };
+    const sources = unitLedgerSourcesOf({ receipts: [receipt] });
     expect([
       carryOver({ current: after, receipt }),
-      newestUnitCarrySource({ context, sources: unitLedgerSourcesOf({ receipts: [receipt] }) })!,
+      newestUnitCarrySource({ context, sources })!,
+      newestUnitCarrySource({ context: { ...context, headBranch: "another-feature" }, sources }),
     ]).toStrictEqual([
       {
         kind: "carried",
         notice: identicalPatchCarryNotice({ movedPaths: [FILE], receiptId: "R_reviewed" }),
         receipt,
       },
-      { evidence: "same-evidence", source: unitLedgerSourcesOf({ receipts: [receipt] })[0]! },
+      { evidence: "same-evidence", source: sources[0]! },
+      undefined,
+    ]);
+  });
+
+  it("carries a schema-7 receipt whole, which recorded no branch, but never as a unit source", () => {
+    const { headBranch: _branch, ...fields } = cleanReceiptOver({ reviewed: reading() });
+    const branchless: UnitLedgerReceipt = { ...fields, preparationSchemaVersion: 8, schemaVersion: 7 };
+    rebaseOntoMovedBase();
+    expect([
+      carryOver({ current: reading(), receipt: branchless }),
+      unitLedgerSourcesOf({ receipts: [branchless] }),
+    ]).toStrictEqual([
+      {
+        kind: "carried",
+        notice: identicalPatchCarryNotice({ movedPaths: [FILE], receiptId: "R_reviewed" }),
+        receipt: branchless,
+      },
+      [],
     ]);
   });
 
   it("still asks again for a schema-6 receipt, which bound no patch", () => {
-    const { reviewedPatch: _patch, ...fields } = cleanReceiptOver({ reviewed: reading() });
+    const { reviewedPatch: _patch, headBranch: _branch, ...fields } = cleanReceiptOver({ reviewed: reading() });
     const legacy: DigestBoundUnitLedgerReceipt = { ...fields, preparationSchemaVersion: 8, schemaVersion: 6 };
     rebaseOntoMovedBase();
     expect(carryOver({ current: reading(), receipt: legacy })).toStrictEqual({

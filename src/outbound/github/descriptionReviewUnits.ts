@@ -21,7 +21,7 @@ import type { DescriptionImage, DescriptionReviewComment } from "./descriptionRe
 /** One unit a reviewer's ledger accounts for: a stable id and the exact text it names. */
 export interface DescriptionReviewUnit {
   /**
-   * `title:1`, `body:<line>`, `comment:<k>` or `image:<k>`, every number 1-based; on a schema-10 packet also
+   * `title:1`, `body:<line>`, `comment:<k>` or `image:<k>`, every number 1-based; on a schema-10 or schema-11 packet also
    * `<unit id>#<n>`, one sentence of that unit.
    */
   readonly id: string;
