@@ -18,6 +18,7 @@ import {
   withCmuxSessionHost,
 } from "../../../sessionHarness/cmuxHost.js";
 import { readSupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
+import { appPinCmuxListedOf } from "../../../supervisor/appPinCmuxGate.js";
 import { acquireSupervisorPinLock, type HoldSupervisorPinLock } from "../../../supervisor/pinLock.js";
 import { detectSupervisorSession } from "../../../supervisor/session.js";
 import { defineCommand } from "../../defineCommand.js";
@@ -114,12 +115,7 @@ async function runAppPin({ claim }: { claim: AppSessionClaim }): Promise<number>
     deps: {
       holdPinLock,
       nowIso: () => new Date().toISOString(),
-      pinnedWorkspaceRefs: async () =>
-        (await listLiveCmuxWorkspaces())
-          .map((workspaces) =>
-            workspaces.filter((workspace) => workspace.pinned).map((workspace) => workspace.workspaceRef),
-          )
-          .mapErr((error) => ({ message: error.message })),
+      pinnedWorkspaceRefs: async () => appPinCmuxListedOf({ listed: await listLiveCmuxWorkspaces() }),
       readDisposition: () => readSupervisorPinDisposition(),
       record: ({ appSessionId, session, nowIso }) => recordAppSupervisorPin({ appSessionId, nowIso, session }),
       transport: socketAppTransport({ root: APP_SOCKET_ROOT }),

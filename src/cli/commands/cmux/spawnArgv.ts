@@ -6,6 +6,7 @@
  * or be slow. A malformed argv is a usage error whatever the store is doing, so none of these may sit behind it —
  * Codex review r1 (`r1-spawn-order`) and plan p3 each found one that did.
  */
+import type { ChairSuccessorLauncher } from "../../../cmux/chairSuccessorLauncher.js";
 import { logger } from "../../../lib/logger.js";
 import { type HarnessName, parseHarnessFlag } from "../../../sessionHarness/harnessChoice.js";
 import { parseWaitOptions, type WaitOptions } from "../../../wait/flags.js";
@@ -33,9 +34,16 @@ export interface SpawnArgv {
  * Parse a spawn's argv and run every refusal that needs nothing else.
  *
  * @param argv the full process argv
+ * @param launcher the chair-successor launcher's marker when it runs this spawn in-process, else `undefined`
  * @returns what the argv settled, or the exit code to stop on
  */
-export function resolveSpawnArgv({ argv }: { argv: readonly string[] }): SpawnArgv | number {
+export function resolveSpawnArgv({
+  argv,
+  launcher,
+}: {
+  argv: readonly string[];
+  launcher: ChairSuccessorLauncher | undefined;
+}): SpawnArgv | number {
   const parsed = parseCmuxVerb({ argv, verb: "spawn" });
   if (typeof parsed === "number") {
     return parsed;
@@ -46,7 +54,7 @@ export function resolveSpawnArgv({ argv }: { argv: readonly string[] }): SpawnAr
     logger.error({ msg: cmuxUsage({ verb: "spawn" }) });
     return EXIT_USAGE;
   }
-  const argvPins = refuseSpawnArgv({ parsed, slug });
+  const argvPins = refuseSpawnArgv({ launcher, parsed, slug });
   if (typeof argvPins === "number") {
     return argvPins;
   }

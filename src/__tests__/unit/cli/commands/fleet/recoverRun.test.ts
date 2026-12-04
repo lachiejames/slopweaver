@@ -86,10 +86,15 @@ function evidenceOf({ codexPlans }: { codexPlans: boolean }): FleetRecoverDeps["
 /** A chair read as `reading` that is never opened: these cases leave a down chair's restart to the pass's own tests. */
 function chairReadAs({ reading }: { reading: RecoveryChairReading }): FleetRecoverDeps["chair"] {
   return () => ({
+    appPinGate: async () => ({
+      disposition: { kind: "absent" },
+      gate: { kind: "may-pin", pinnedWorkspaceRefs: [] },
+    }),
     open: async () =>
       err(RecoveryChairOpenFailures.mainCheckoutUnavailable({ reasons: ["these cases open no chair"] })),
     pin: () => ({ kind: "none" }),
     read: async () => reading,
+    run: () => ({ kind: "not-started" }),
     retire: () => ok(undefined),
   });
 }

@@ -3,7 +3,11 @@
  * whether the supervisor is
  * down, then open a throwaway session per vendor until one answers, closing each before the next opens. While the
  * supervisor is down, the first plan that answers seats a new chair (`./recoveryRestart.ts`); a chair that never
- * opened, or ended before it took the pin, falls back to the vendor's next plan, then the next vendor's.
+ * opened, or ended before it took the pin, falls back to the vendor's next plan, then the next vendor's. A Codex plan
+ * that answers opens no chair at all, since an app-hosted Codex chair can never take the pin
+ * (`../supervisor/pinnableChairHost.ts`): its check is still reported. No app chair opens at all unless cmux answers
+ * the tokenless read its own `cmux pin` makes (`../supervisor/appPinCmuxGate.ts`), so a cmux that refuses app sessions,
+ * or cannot be read, leaves the chair down with that reason rather than a row of chairs that cannot pin.
  *
  * **Every session is a visible card, and there is one pass.** Each plan is tried at most once, one session at a time, so
  * the fallback is a short row of cards the owner can watch and stop, never a retry running behind them (rule 2).
@@ -15,6 +19,8 @@
  */
 import { errorMessage } from "#lib/errorMessage.js";
 
+import { appChairPinBlock } from "../supervisor/appPinCmuxGate.js";
+import { APP_CODEX_CHAIR_REASON, chairHostCanTakePin } from "../supervisor/pinnableChairHost.js";
 import {
   type RecoveryChairReading,
   type RecoveryRestartAttempt,
@@ -212,6 +218,23 @@ async function afterAttempt({
     return "next-plan";
   }
   if (!chairWanted({ state })) {
+    return undefined;
+  }
+  // A chair here opens as an app card, and its `cmux pin` refuses unless cmux answers a tokenless read: asked first, so
+  // a press never opens a chair the pin would refuse. Without it, two Claude successors opened and abandoned at
+  // `cmux pin` on cmux's `cmuxOnly` refusal (`../supervisor/appPinCmuxGate.ts`). Asked before the vendor's own check,
+  // so a pass under a cmux no app session can read reports that reason for every vendor, never the Codex one instead.
+  const blocked = appChairPinBlock(await state.deps.chair.appPinGate());
+  if (blocked !== undefined) {
+    const { alias, vendor } = candidate;
+    state.restarts.push({ alias, outcome: "spawn-refused", reason: `not opened: ${blocked}`, vendor });
+    return undefined;
+  }
+  // An app-hosted Codex chair can never take the pin either: the vendor's check stands
+  // as passed, the refusal is recorded, and no other plan of that vendor is tried, since each would refuse the same.
+  if (!chairHostCanTakePin({ harness: "app", vendor: candidate.vendor })) {
+    const { alias, vendor } = candidate;
+    state.restarts.push({ alias, outcome: "spawn-refused", reason: `not opened: ${APP_CODEX_CHAIR_REASON}`, vendor });
     return undefined;
   }
   // Read again right before opening: a chair that came up during the checks is reported as read now, never doubled.

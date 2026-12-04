@@ -20,17 +20,19 @@
  * (`../cmux/reseatPass.ts`). An unwaited spawn exits 4 under a capacity hold unless the spawn-backoff hatch is open,
  * and a hold can stand for hours on foreign processes, so before this every plan fell through as `spawn-refused`
  * while the vendor checks, which never take the backoff, passed. So this press hands `launchChairSuccessor`
- * {@link recoveryChairSpawn} rather than the hand-off's gated `realSuccessorSpawn`.
+ * {@link recoveryChairSpawn} rather than the hand-off's gated `realSuccessorSpawn`. Both carry the launcher's marker,
+ * which is what lets a Claude successor boot Fable (`../../../cmux/chairSuccessorLauncher.ts`).
  */
 
 import { type FleetChairRetireFailedError, FleetErrors } from "../../../fleet/errors.js";
-import type { RecoveryChairReading, RecoveryPinLook } from "../../../fleet/recoveryChair.js";
+import type { RecoveryChairReading, RecoveryChairRunLook, RecoveryPinLook } from "../../../fleet/recoveryChair.js";
 import { type RecoveryChairOpenFailure, RecoveryChairOpenFailures } from "../../../fleet/recoveryChairOpenFailure.js";
 import {
   type CmuxChairPresence,
   type RecoveryChairVerdict,
   recoveryChairVerdictOf,
 } from "../../../fleet/recoveryChairReading.js";
+import { recoveryChairRunLookOf } from "../../../fleet/recoveryChairRun.js";
 import { boundedReason, type RecoveryCandidate } from "../../../fleet/recoveryCheck.js";
 import type { RecoveryChairDeps, RecoveryHost } from "../../../fleet/recoveryPassDeps.js";
 import type { RecoveryPredecessor } from "../../../fleet/recoverySuccessor.js";
@@ -42,18 +44,27 @@ import { readRunJournal } from "../../../handover/runStore.js";
 import { collectOutput } from "../../../lib/outputCollect.js";
 import { err, type Result } from "../../../lib/result.js";
 import { checkoutForRunningRepo } from "../../../live/checkout/checkoutForRepo.js";
-import { withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
+import { listCmuxWorkspacesWithoutCapability, withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
 import { foldSessions, parseSessionLog } from "../../../sessions/session.js";
 import { readSessionLogText } from "../../../sessions/sessionStore.js";
 import type { SupervisorPinTarget } from "../../../sessions/supervisorPin.js";
 import { readSupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import {
+  type AppChairPinLook,
+  appPinCmuxGate,
+  appPinCmuxListedOf,
+  appPinCmuxReadOf,
+} from "../../../supervisor/appPinCmuxGate.js";
 import { gonePredecessorLabel, gonePredecessorLedgerRow } from "../../../supervisor/gonePredecessor.js";
-import { runCmuxSpawnPastBackoff } from "../cmux/run.js";
 import { gonePredecessorRunGate } from "../cmux/takeoverGone.js";
 import { appPredecessorRunGate } from "../cmux/takeoverRow.js";
 import { applyReap, reapLivenessSeams } from "../handover/reapRun.js";
-import { launchChairSuccessor } from "../supervisor/chairSuccessorLaunch.js";
+import {
+  launchChairSuccessor,
+  recoverySuccessorSpawn,
+  type SuccessorSpawn,
+} from "../supervisor/chairSuccessorLaunch.js";
 
 export { spawnedChairOf } from "../supervisor/chairSuccessorLaunch.js";
 
@@ -61,7 +72,7 @@ export { spawnedChairOf } from "../supervisor/chairSuccessorLaunch.js";
  * The in-process `cmux spawn` a Recovery chair opens through: past the fleet's spawn backoff, never the gated one a
  * capacity hold defers.
  */
-export const recoveryChairSpawn: (argv: readonly string[]) => Promise<number> = runCmuxSpawnPastBackoff;
+export const recoveryChairSpawn: SuccessorSpawn = recoverySuccessorSpawn;
 
 /** What cmux's strict inventory says of the workspace a cmux record names. */
 async function cmuxPresenceOf({
@@ -240,7 +251,7 @@ async function openRecoveryChair({
   return launchChairSuccessor({
     alias: candidate.alias,
     home,
-    runSpawn: async ({ argv }) => recoveryChairSpawn(["node", "slopweaver", "cmux", "spawn", ...argv]),
+    runSpawn: recoveryChairSpawn,
     slug: written.value.slug,
     vendor: candidate.vendor,
   });
@@ -300,6 +311,21 @@ function retireRecoveryChair({
 }
 
 /**
+ * The app pin's own gate, over cmux read the way an app chair's `cmux pin` will read it: with no capability token, so
+ * a press run from inside cmux sees the `cmuxOnly` refusal the chair it would open meets (`appPinCmuxGate.ts`).
+ *
+ * @param home the state home the pin record lives under
+ * @returns whether an app chair could go on to take the pin, and why not
+ */
+async function recoveryAppPinGate({ home }: { home: string }): Promise<AppChairPinLook> {
+  const read = appPinCmuxReadOf({
+    result: appPinCmuxListedOf({ listed: await listCmuxWorkspacesWithoutCapability() }),
+  });
+  const disposition = readSupervisorPinDisposition({ home });
+  return { disposition, gate: appPinCmuxGate({ disposition, read }) };
+}
+
+/**
  * The real chair, for one pass over one home.
  *
  * @param home the state home
@@ -314,9 +340,26 @@ export function realRecoveryChair({
   host: Pick<RecoveryHost, "list">;
 }): RecoveryChairDeps {
   return {
+    appPinGate: async () => recoveryAppPinGate({ home }),
     open: async ({ candidate, predecessor }) => openRecoveryChair({ candidate, home, predecessor }),
     pin: () => recoveryPinLook({ home }),
     read: async () => readRecoveryChair({ home, host }),
     retire: ({ slug, why }) => retireRecoveryChair({ home, slug, why }),
+    run: ({ slug }) => recoveryRunLook({ home, slug }),
   };
+}
+
+/**
+ * The successor doc's run as it reads now.
+ *
+ * @param home the state home the run journal lives under
+ * @param slug the successor doc
+ * @returns what the run says of the chair, or why its journal could not be read
+ */
+function recoveryRunLook({ home, slug }: { home: string; slug: string }): RecoveryChairRunLook {
+  const read = readRunJournal({ runsDir: stateHomePaths({ home }).runs, slug });
+  if (read.isErr()) {
+    return { kind: "unreadable", why: read.error.message };
+  }
+  return recoveryChairRunLookOf({ events: read.value.events });
 }

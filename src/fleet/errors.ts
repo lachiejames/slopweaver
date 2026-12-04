@@ -88,10 +88,34 @@ export interface FleetChairRetireFailedError {
   readonly detail: string;
 }
 
+/** A Recovery chair that ended its run before it took the pin, whose app card could not be proven closed. */
+export interface FleetChairCloseFailedError {
+  readonly code: "CHAIR_CLOSE_FAILED";
+  readonly message: string;
+  /** The successor doc whose chair may still be running. */
+  readonly slug: string;
+  /** The app's id for that chair. */
+  readonly sessionId: string;
+  /** The close's own failure. */
+  readonly detail: string;
+}
+
+/** A forced close of a Recovery session that a guard held, so the session is still open. */
+export interface FleetCloseHeldError {
+  readonly code: "CLOSE_HELD";
+  readonly message: string;
+  /** The guard's reason for holding the close. */
+  readonly reason: string;
+  /** What the guard named, when it named something. */
+  readonly detail: string | undefined;
+}
+
 /** Why a fleet verb could not answer. */
 export type FleetError =
   | FleetAppAnswerUnexpectedError
+  | FleetChairCloseFailedError
   | FleetChairRetireFailedError
+  | FleetCloseHeldError
   | FleetConfigConflictError
   | FleetConfigInvalidError
   | FleetIoError
@@ -110,11 +134,32 @@ export const FleetErrors = {
     kind,
     message: `the desktop app answered ${request} with ${kind}, so what it holds was not read`,
   }),
+  chairCloseFailed: ({
+    slug,
+    sessionId,
+    detail,
+  }: {
+    slug: string;
+    sessionId: string;
+    detail: string;
+  }): FleetChairCloseFailedError => ({
+    code: "CHAIR_CLOSE_FAILED",
+    detail,
+    message: `${slug}'s chair (app:${sessionId}) ended its run without the pin, and its card could not be proven closed, so no next plan was tried: ${detail}`,
+    sessionId,
+    slug,
+  }),
   chairRetireFailed: ({ slug, detail }: { slug: string; detail: string }): FleetChairRetireFailedError => ({
     code: "CHAIR_RETIRE_FAILED",
     detail,
     message: `${slug}'s board row could not be closed: ${detail}`,
     slug,
+  }),
+  closeHeld: ({ reason, detail }: { reason: string; detail: string | undefined }): FleetCloseHeldError => ({
+    code: "CLOSE_HELD",
+    detail,
+    message: `the close was held and the session is still open (${reason})${detail === undefined ? "" : `: ${detail}`}`,
+    reason,
   }),
   configConflict: ({ expectedRevision }: { expectedRevision: number }): FleetConfigConflictError => ({
     code: "CONFIG_CONFLICT",

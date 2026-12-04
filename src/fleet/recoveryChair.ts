@@ -31,6 +31,8 @@ export interface RecoveryRestartAttempt {
   /**
    * `lost` is a chair a look saw holding the pin that then ended or lost it: its run is a supervisor's own, so its row is never
    * closed as one that never sat, and nothing is opened after it, since a new chair would take over from that run.
+   * `spawn-refused` also covers a plan whose host could never take the pin (`../supervisor/pinnableChairHost.ts`),
+   * refused by the press before any spawn, with no slug or session.
    */
   readonly outcome: "restarted" | "starting" | "spawn-refused" | "ended" | "lost" | "deadline";
   readonly reason: string;
@@ -51,14 +53,43 @@ export type RecoveryPinLook =
   | { readonly kind: "none" }
   | { readonly kind: "unreadable"; readonly why: string };
 
+/**
+ * The successor doc's run as one look reads it. `not-started` is a journal with no cycle yet, which the run fold calls
+ * closed; `ended` is a cycle the seat ended itself (`handover abandon`), its board row still open; `row-closed` is one
+ * a `closed` event already closed, which a second `closed` would be refused over.
+ */
+export type RecoveryChairRunLook =
+  | { readonly kind: "not-started" }
+  | { readonly kind: "open" }
+  | { readonly kind: "asked-owner" }
+  | { readonly kind: "ended" }
+  | { readonly kind: "row-closed" }
+  | { readonly kind: "unreadable"; readonly why: string };
+
 /** What one look at a restarted chair says. */
 export type RecoveryChairLook =
   | { readonly kind: "waiting" }
   | { readonly kind: "restarted" }
-  | { readonly kind: "ended" | "lost" | "starting"; readonly reason: string };
+  | {
+      readonly kind: "ended";
+      readonly reason: string;
+      /** The app still runs the chair, so the press closes its card before trying the next plan. */
+      readonly stillRunning: boolean;
+      /** Its board row still wants closing; false once a `closed` event already closed it. */
+      readonly retire: boolean;
+    }
+  | { readonly kind: "lost" | "starting"; readonly reason: string };
 
 /** How each vendor is named in a reason. */
 const VENDOR_NAMES: Readonly<Record<RecoveryVendor, string>> = { claude: "Claude", codex: "Codex" };
+
+/**
+ * How a press that found the chair down and opened none that took the pin opens its reason: the plain state, ahead of
+ * the evidence, where the app's Recovery result already shows it (`desktop/src/fleetRecoveryChair.ts`). Reason text
+ * rather than a new outcome, because the app reads the outcome strictly and an installed copy that predates a new
+ * value would stop reading every Recovery result.
+ */
+const NO_SUPERVISOR = "no supervisor is running";
 
 /**
  * Whether the app has ended a session, or is ending it: a chair in any of these states holds no seat.
@@ -70,21 +101,50 @@ export function appSessionEnded({ state }: { state: AppSessionSnapshot["state"] 
   return state === "closed" || state === "failed" || state === "stopping";
 }
 
-/** A chair the app no longer runs: lost when the pin already names it, else ended before it took the pin. */
-function goneLook({ pinned, went }: { pinned: boolean; went: string }): RecoveryChairLook {
+/**
+ * A chair the app no longer runs: lost when the pin already names it, else ended before it took the pin, its row
+ * retired unless a `closed` event already closed it.
+ */
+function goneLook({ pinned, went, retire }: { pinned: boolean; went: string; retire: boolean }): RecoveryChairLook {
   if (pinned) {
     return { kind: "lost", reason: `the new chair took the pin, then ${went}` };
   }
-  return { kind: "ended", reason: `the new chair ${went} before it took the pin` };
+  return { kind: "ended", reason: `the new chair ${went} before it took the pin`, retire, stillRunning: false };
+}
+
+/** Why a chair the app still runs has settled its run without the pin, or `undefined` while its run is live. */
+function settledRunReason({ run }: { run: RecoveryChairRunLook }): string | undefined {
+  switch (run.kind) {
+    case "asked-owner":
+      return "the new chair asked the owner a question before it took the pin, which a Recovery chair never does";
+    case "ended":
+    case "row-closed":
+      return "the new chair ended its run before it took the pin";
+    case "not-started":
+    case "open":
+    case "unreadable":
+      return undefined;
+    default: {
+      const unreachable: never = run;
+      return unreachable;
+    }
+  }
 }
 
 /**
  * Judge one look at the chair the press opened. The pin is read BEFORE the app is listed, so a matching pin beside a
  * running snapshot means both held at the moment of the list, never a stale snapshot beside a pin that moved later.
  *
+ * A chair the app still runs whose run asked the owner or ended, while the pin never named it, cannot take the pin
+ * from there: it is `ended`, so the press closes its card and row and tries the next plan in the same pass. Read on
+ * the pin alone, a chair whose takeover refused and which recorded an owner question keeps running, so the press waits
+ * out its whole bound on it and the chair stays down (`recoveryPassChair.test.ts`'s asked-owner case pins the fix). A
+ * run that cannot be read changes nothing.
+ *
  * @param sessionId the app's id for the chair
  * @param snapshot the chair as the app lists it now, or `undefined` when it lists no such session
  * @param pin the supervisor pin, read just before that list
+ * @param run the successor doc's run, read beside the pin
  * @param deadlinePassed whether the press's time is up
  * @returns whether to keep waiting, that it restarted, or why not
  */
@@ -92,22 +152,29 @@ export function judgeRecoveryChair({
   sessionId,
   snapshot,
   pin,
+  run,
   deadlinePassed,
 }: {
   sessionId: string;
   snapshot: Pick<AppSessionSnapshot, "state"> | undefined;
   pin: RecoveryPinLook;
+  run: RecoveryChairRunLook;
   deadlinePassed: boolean;
 }): RecoveryChairLook {
   const pinned = pin.kind === "app" && pin.appSessionId === sessionId;
+  const retire = run.kind !== "row-closed";
   if (snapshot === undefined) {
-    return goneLook({ pinned, went: "left the app's list" });
+    return goneLook({ pinned, retire, went: "left the app's list" });
   }
   if (appSessionEnded({ state: snapshot.state })) {
-    return goneLook({ pinned, went: `was ${snapshot.state}` });
+    return goneLook({ pinned, retire, went: `was ${snapshot.state}` });
   }
   if (pinned) {
     return { kind: "restarted" };
+  }
+  const settled = settledRunReason({ run });
+  if (settled !== undefined) {
+    return { kind: "ended", reason: settled, retire, stillRunning: true };
   }
   if (deadlinePassed) {
     return { kind: "starting", reason: startingReason({ pin }) };
@@ -175,7 +242,9 @@ function downResult({
   if (last === undefined) {
     return {
       outcome: "not-restarted",
-      reason: boundedReason({ text: `${reading.why}, and no plan passed the check, so no chair was opened` }),
+      reason: boundedReason({
+        text: `${NO_SUPERVISOR}: ${reading.why}, and no plan passed the check, so no chair was opened`,
+      }),
     };
   }
   const where = `${VENDOR_NAMES[last.vendor]} plan ${last.alias}`;
@@ -188,9 +257,11 @@ function downResult({
       reason: boundedReason({ text: `a new supervisor is starting on ${where}: ${last.reason}` }),
     };
   }
+  // A lost chair took the pin before it went, so whether another chair holds it now is not this press's to say.
+  const opener = last.outcome === "lost" ? reading.why : `${NO_SUPERVISOR}: ${reading.why}`;
   return {
     outcome: "not-restarted",
-    reason: boundedReason({ text: `${reading.why}; the last chair tried, on ${where}, ${last.reason}` }),
+    reason: boundedReason({ text: `${opener}; the last chair tried, on ${where}, ${last.reason}` }),
   };
 }
 

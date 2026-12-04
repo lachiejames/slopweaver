@@ -8,12 +8,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { appRecoveryHost, recoveryLaunchDeps, recoveryLaunchSpec } from "../../../fleet/recoveryHost.js";
+import { appRecoveryHost, closeOfPark, recoveryLaunchDeps, recoveryLaunchSpec } from "../../../fleet/recoveryHost.js";
 import type { RecoveryHost } from "../../../fleet/recoveryPassDeps.js";
 import { recoveryScratchRoot } from "../../../fleet/recoveryScratch.js";
 import { err, ok, type Result, unwrap, unwrapErr } from "../../../lib/result.js";
 import type { AppHarnessResponse, AppSessionSnapshot } from "../../../sessionHarness/appProtocol.js";
 import type { AppTransportFailure } from "../../../sessionHarness/appSocketTransport.js";
+import type { HarnessSession } from "../../../sessionHarness/sessionHarness.js";
 import { sessionLedgerDeps } from "../../../sessionHarness/sessionLedger.js";
 import type { SessionEvent } from "../../../sessions/session.js";
 import { memoryClaudePlanProbesPort } from "../../claudePlanProbesFixture.js";
@@ -195,6 +196,35 @@ describe("appRecoveryHost close and leftOpen", () => {
     const host = hostAnswering({ answer, asked: [] });
     expect(unwrapErr(await host.close({ session: { handle: "app:s-1", sessionId: "s-1" } }))).toContain(
       "the card would not close",
+    );
+  });
+});
+
+describe("closeOfPark", () => {
+  const session: HarnessSession = {
+    description: undefined,
+    directory: "/repo",
+    groupId: "g-1",
+    handle: "app:s-1",
+    id: "s-1",
+    latestConversationMessage: undefined,
+    latestSubmittedAtIso: undefined,
+    latestSubmittedMessage: undefined,
+    pinned: false,
+    selected: false,
+    title: undefined,
+  };
+
+  it("counts only a parked session closed", () => {
+    expect(closeOfPark({ outcome: { forced: true, kind: "parked", session } }).isOk()).toBe(true);
+  });
+
+  it("counts a park a guard held as a close that could not be proven, naming why", () => {
+    const held = closeOfPark({
+      outcome: { detail: "acme/widgets#7 is open", kind: "held", reason: "open-pull-request", session },
+    });
+    expect(unwrapErr(held)).toBe(
+      "the close was held and the session is still open (open-pull-request): acme/widgets#7 is open",
     );
   });
 });

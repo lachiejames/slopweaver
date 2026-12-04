@@ -56,10 +56,23 @@ resume`'s, so a resume pass never holds a check off. A second check gets exit 4.
   predecessor gate, so a chair the new one could not take over from is reported, not opened.
 - **Seated on the first plan that passes,** through `cmux spawn --harness app --plan <alias>`, from a mechanical doc
   (`src/fleet/recoverySuccessor.ts`): invoke `/slopweaver:supervisor`, arm the sweep, take the pin (`cmux takeover`,
-  or a bare `cmux pin` when none was pinned), then read the predecessor's doc. Claude seats on Fable, Codex on its
-  pinned model. The spawn opens past the fleet's spawn backoff (`recoveryChairSpawn`), since it seats the one
+  or a bare `cmux pin` when none was pinned), then read the predecessor's doc. Only a Claude plan seats a chair, on
+  Fable: the spawn carries the chair-successor launcher's in-process marker, the one thing that lets a supervisor doc
+  boot Fable with no hatch (`src/cmux/chairSuccessorLauncher.ts`); a typed `cmux spawn` keeps the Fable refusal.
+  A Codex plan that passes opens no chair, since an app-hosted Codex chair can never pass takeover
+  (`src/supervisor/pinnableChairHost.ts`): its check still counts, and the restart reads `spawn-refused`, `not
+opened: …`. **No app chair of either vendor opens unless cmux answers the read its own `cmux pin` makes**, asked
+  first with no capability token (`src/supervisor/appPinCmuxGate.ts`, the gate `cmux pin` on an app session applies
+  too): a cmux in `cmuxOnly` mode refuses every app session, and a closed cmux cannot be read, so either way the press
+  opens nothing and the chair reads `not-restarted`, naming that refusal. With no pin record and a workspace cmux
+  has pinned, it opens nothing either, in the bare `cmux pin`'s own `CMUX_PIN_HELD` words. Until
+  `the-supervisor-is-the-session-the-pin-record-names` lands, Recovery seats nobody on a `cmuxOnly` machine. The spawn opens past the fleet's spawn backoff (`recoveryChairSpawn`), since it seats the one
   supervisor the fleet is missing, a down chair's successor or the first when none is pinned: a capacity hold never
   defers the restart.
+- **A Recovery chair never asks the owner.** On a refusal its doc tells it to `handover abandon` and stop; the
+  press reads the successor's run beside the pin, so a chair whose run asked the owner, ended or closed its row before
+  it took the pin is `ended`: its card is closed, its row closed unless its run already did, and the next plan is tried
+  in the same pass. A card the app cannot prove closed stops the pass (`CHAIR_CLOSE_FAILED`).
 - **Restarted means the pin moved** to the new session while the app still runs it (`judgeRecoveryChair`,
   `src/fleet/recoveryChair.ts`); each look reads the pin before it lists the app, so a stale listing never pairs
   with a later pin. A refused spawn, or a chair that ended before it took the pin, has its board row closed and falls
@@ -82,7 +95,9 @@ One JSON line, `schemaVersion` 2: an overall `status` (`passed`, `partial`, `fai
 one entry per vendor naming the plan it answered on or why it did not start, the plans not tried with each reason,
 every attempt in order, the one sign-in command when that is the fix, and `chair`: `live`, `restarted`, `starting`
 or `not-restarted`, its reason, and every chair the press opened or tried to, in order (`FleetRecoveryResult`,
-`src/fleet/recoveryCheck.ts`).
+`src/fleet/recoveryCheck.ts`). A down chair no plan restarted has a reason opening `no supervisor is running`
+(`NO_SUPERVISOR`), the plain state where the app already shows it — reason text, never a new outcome, since an
+installed app reads the outcome strictly.
 
 ## Recovery in the desktop app
 
@@ -106,8 +121,7 @@ or `not-restarted`, its reason, and every chair the press opened or tried to, in
 
 - **It runs no check at launch and on no timer.** The supervisor is restarted on a press, and no seat is reseated.
 - **A cmux chair reads unknown from the app** when cmux refuses the app's child its socket, so the press restarts
-  nothing over it. An absent pin record is not checked against cmux; the successor's `cmux pin` refuses if cmux
-  holds a pin. A successor starting in cmux, rather than the app, is not seen as starting.
+  nothing over it. A successor starting in cmux, rather than the app, is not seen as starting.
 - **A restart over an app chair finishes while cmux cannot be read; any other restart does not.** A successor
   taking over from the app session the pin record names resolves it through the app alone
   (`src/cli/commands/cmux/takeoverHosts.ts`). With no pin record, or one naming a cmux workspace, the card opens

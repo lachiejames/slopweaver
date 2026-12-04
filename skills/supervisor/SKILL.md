@@ -23,7 +23,7 @@ CONFIRMS you did (§ 7), and your successor's doc says so in its first line
 
 **Every dispatch NAMES its model.** The leak is an `Agent` call from here: omit `model` and it inherits this
 chat's tier on every fan-out. `cmux spawn --model` is REQUIRED and `--model fable` refuses without
-`ALLOW_FABLE_OVERRIDE` (an unpinned spawn inherits Fable). Opus to rebase, resolve, land or
+`ALLOW_FABLE_OVERRIDE`, bar the chair-successor launcher's own supervisor seat (an unpinned spawn inherits Fable). Opus to rebase, resolve, land or
 investigate; Sonnet for a leaf; Fable one in twenty. **`/model` never CHANGES a running session's tier**; the ONE
 exception is a chair putting its own seat on its REQUIRED model — Fable, or Opus once one Claude plan stands, with
 no timer sweep — after a safeguard or a lapse: [model-tiering](reference/model-tiering.md).

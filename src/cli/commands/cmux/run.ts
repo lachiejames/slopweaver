@@ -2,6 +2,7 @@
  * `slopweaver cmux spawn` / `slopweaver cmux title` — the reviewed replacement for the remembered recipe.
  * `cmux close` is `./close.ts`.
  */
+import type { ChairSuccessorLauncher } from "../../../cmux/chairSuccessorLauncher.js";
 import { type CmuxError, CmuxErrors } from "../../../cmux/errors.js";
 import { type SpawnFailure, spawnFailureKeepsWorkspaceOpen } from "../../../cmux/spawn.js";
 import type { CodexDestination } from "../../../codex/destinations.js";
@@ -124,7 +125,7 @@ export async function runCmuxSpawn(argv: readonly string[]): Promise<number> {
   if (gated !== undefined) {
     return gated;
   }
-  return spawnThroughAdmission({ argv, pastBackoff: false });
+  return spawnThroughAdmission({ argv, launcher: undefined, pastBackoff: false });
 }
 
 /**
@@ -145,7 +146,34 @@ export async function runCmuxSpawnPastBackoff(argv: readonly string[]): Promise<
   if (gated !== undefined) {
     return gated;
   }
-  return spawnThroughAdmission({ argv, pastBackoff: true });
+  return spawnThroughAdmission({ argv, launcher: undefined, pastBackoff: true });
+}
+
+/**
+ * `cmux spawn` as the chair-successor launcher runs it, carrying its marker into the spawn's resolvers: a
+ * `role: supervisor` doc may pin Fable with no `ALLOW_FABLE_OVERRIDE`, and any other doc is refused
+ * (`../../../cmux/chairSuccessorLauncher.ts`). In-process only, and only `../supervisor/chairSuccessorLaunch.ts`
+ * calls it — `chairSuccessorLauncherOwnership.test.ts` holds that.
+ *
+ * @param argv the full process argv, exactly as {@link runCmuxSpawn} takes it
+ * @param launcher the launcher's marker, named by the one caller that owns it
+ * @param pastBackoff true for a Recovery press, which must never wait on a capacity hold
+ * @returns the process exit code
+ */
+export async function runChairSuccessorSpawn({
+  argv,
+  launcher,
+  pastBackoff,
+}: {
+  argv: readonly string[];
+  launcher: ChairSuccessorLauncher;
+  pastBackoff: boolean;
+}): Promise<number> {
+  const gated = refuseRunnerOnStandingRuling({ noun: "cmux", rest: argv.slice(VERB_ARG_OFFSET), verb: "spawn" });
+  if (gated !== undefined) {
+    return gated;
+  }
+  return spawnThroughAdmission({ argv, launcher, pastBackoff });
 }
 
 /**
@@ -185,12 +213,14 @@ function planRefusal({
  */
 async function spawnThroughAdmission({
   argv,
+  launcher,
   pastBackoff,
 }: {
   argv: readonly string[];
+  launcher: ChairSuccessorLauncher | undefined;
   pastBackoff: boolean;
 }): Promise<number> {
-  const target = await resolveSpawnTarget({ argv });
+  const target = await resolveSpawnTarget({ argv, launcher });
   if (typeof target === "number") {
     return target;
   }

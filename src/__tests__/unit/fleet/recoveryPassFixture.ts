@@ -33,6 +33,8 @@ export interface FakeApp {
   readonly clock: { ms: number };
   /** Whether every list from now on is refused, as an app that stopped answering would. */
   readonly listing: { fails: boolean };
+  /** The ids of sessions whose close the app does not answer. */
+  readonly unclosable: Set<string>;
 }
 
 /** The answer a prompt asks for: its bracketed halves, joined. */
@@ -103,10 +105,12 @@ export function fakeApp({
   const aliases = new Map<string, string>();
   const opened: string[] = [];
   const closed: string[] = [];
+  const unclosable = new Set<string>();
   const host: RecoveryHost = {
     close: async ({ session }) => {
       const alias = aliases.get(session.sessionId);
-      if (alias !== undefined && behaviours[alias] === "close-fails") {
+      const refused = alias !== undefined && behaviours[alias] === "close-fails";
+      if (refused || unclosable.has(session.sessionId)) {
         return err("the app did not answer close");
       }
       closed.push(session.sessionId);
@@ -140,7 +144,7 @@ export function fakeApp({
       return ok({ handle: `app:${sessionId}`, sessionId });
     },
   };
-  return { clock, closed, host, listing, opened, sessions };
+  return { clock, closed, host, listing, opened, sessions, unclosable };
 }
 
 /**

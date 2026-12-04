@@ -7,7 +7,8 @@
  * costs nothing. `./spawnWorktreeOptions.ts` is the sibling leaf with the same shape for the provisioning
  * flags.
  */
-import { modelTierAdvisory, opusSpawnEffort, spawnModelRefusal } from "../../../cmux/modelPin.js";
+import { argvModelRefusal, type ChairSuccessorLauncher } from "../../../cmux/chairSuccessorLauncher.js";
+import { modelTierAdvisory, opusSpawnEffort } from "../../../cmux/modelPin.js";
 import type { CmuxDriver } from "../../../cmux/pickupCommand.js";
 import type { HandoverDoc } from "../../../handover/doc.js";
 import { logger } from "../../../lib/logger.js";
@@ -29,19 +30,25 @@ export interface SpawnPins {
  * names a level `claude` does not accept. Run ahead of the plan register read an omitted `--driver` makes, so a
  * spawn refused on its argv never waits on the store, and an unreadable register never masks one of these.
  *
+ * A Fable pin the chair-successor launcher ran passes here and is settled on the doc's role once it is read
+ * (`../../../cmux/chairSuccessorLauncher.ts`); a typed spawn has no way to name that launcher.
+ *
+ * @param launcher the launcher's marker when the chair-successor launcher runs this spawn, else `undefined`
  * @param parsed the verb's parsed flags
  * @param slug the doc's slug, for the re-run line
  * @returns the pinned model and the passed effort, or the exit code to stop on
  */
 export function refuseSpawnArgv({
+  launcher,
   parsed,
   slug,
 }: {
+  launcher: ChairSuccessorLauncher | undefined;
   parsed: ParsedFlags;
   slug: string;
 }): { readonly effort: string | undefined; readonly model: string } | number {
   const model = stringFlag({ name: "model", parsed });
-  const refusal = spawnModelRefusal({ env: process.env, model, slug });
+  const refusal = argvModelRefusal({ env: process.env, launcher, model, slug });
   if (refusal !== undefined) {
     logger.error({ msg: `cmux spawn: ${refusal}` });
     return EXIT_USAGE;

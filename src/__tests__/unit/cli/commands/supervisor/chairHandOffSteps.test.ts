@@ -94,30 +94,45 @@ describe("successorPlan", () => {
   });
 
   it("carries --now's reason as the plan override's when --reason is absent", () => {
+    const base = watchReport({ nowIso: AT, script: HAND_OFF });
+    const report: ChairWatchReport = {
+      ...base,
+      readings: [
+        { alias: "plan-five", chair: false, reading: "Fable week 12%", state: "measured", vendor: "claude" },
+        ...base.readings,
+      ],
+    };
+    const plan = successorPlan({ options: { ...OPTIONS, now: "switching tonight", plan: "plan-five" }, report });
+    expect(unwrap(plan)).toEqual({
+      alias: "plan-five",
+      override: { alias: "plan-five", reason: "switching tonight", watchAlias: "plan-two" },
+      vendor: "claude",
+    });
+  });
+
+  it("refuses an owner's --plan naming a Codex plan, since its app-hosted chair can never take the pin", () => {
     const plan = successorPlan({
       options: { ...OPTIONS, now: "switching tonight", plan: "plan-four" },
       report: watchReport({ nowIso: AT, script: HAND_OFF }),
     });
-    expect(unwrap(plan)).toEqual({
-      alias: "plan-four",
-      override: { alias: "plan-four", reason: "switching tonight", watchAlias: "plan-two" },
-      vendor: "codex",
+    expect(unwrapErr(plan)).toEqual({
+      exit: 1,
+      line: "refused: plan plan-four is a codex plan, and an app-hosted Codex chair can never take the pin (no witness for its wake-up); nothing was handed off — name a Claude plan with --plan <alias>",
     });
   });
 
-  it("takes a Codex successor's routed plan, its vendor off the watch's target", () => {
+  it("refuses the watch's routed Codex successor before anything is journalled", () => {
     const report: ChairWatchReport = {
       ...watchReport({ nowIso: AT, script: HAND_OFF }),
       successor: { alias: "codex-work", target: { alias: "codex-work", kind: "codex" } },
     };
-    expect(unwrap(successorPlan({ options: OPTIONS, report }))).toEqual({
-      alias: "codex-work",
-      override: undefined,
-      vendor: "codex",
+    expect(unwrapErr(successorPlan({ options: OPTIONS, report }))).toEqual({
+      exit: 1,
+      line: "refused: plan codex-work is a codex plan, and an app-hosted Codex chair can never take the pin (no witness for its wake-up); nothing was handed off — name a Claude plan with --plan <alias>",
     });
   });
 
-  it("takes the routed Codex plan as Codex when a Claude plan of the same name is read first", () => {
+  it("refuses the routed Codex plan as Codex when a Claude plan of the same name is read first", () => {
     const base = watchReport({ nowIso: AT, script: HAND_OFF });
     const report: ChairWatchReport = {
       ...base,
@@ -127,10 +142,9 @@ describe("successorPlan", () => {
       ],
       successor: { alias: "shared", target: { alias: "shared", kind: "codex" } },
     };
-    expect(unwrap(successorPlan({ options: OPTIONS, report }))).toEqual({
-      alias: "shared",
-      override: undefined,
-      vendor: "codex",
+    expect(unwrapErr(successorPlan({ options: OPTIONS, report }))).toEqual({
+      exit: 1,
+      line: "refused: plan shared is a codex plan, and an app-hosted Codex chair can never take the pin (no witness for its wake-up); nothing was handed off — name a Claude plan with --plan <alias>",
     });
   });
 

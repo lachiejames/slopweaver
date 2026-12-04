@@ -11,7 +11,10 @@ import { loopRespawnBootArgv } from "../../../../../cli/commands/session/respawn
 
 /** Resolve the respawn's boot line to the pins `cmux spawn` would boot with on one defaulted host. */
 function pinsFor({ defaultDriver }: { defaultDriver: "claude" | "codex" }): ReturnType<typeof resolveSpawnPins> {
-  const settled = resolveSpawnArgv({ argv: loopRespawnBootArgv({ namedHome: undefined, successor: "loop-next" }) });
+  const settled = resolveSpawnArgv({
+    argv: loopRespawnBootArgv({ namedHome: undefined, successor: "loop-next" }),
+    launcher: undefined,
+  });
   // A refusal is a number, whose destructured fields are undefined, so resolveSpawnPins below reddens on one.
   const { argvPins, parsed } = settled as Exclude<typeof settled, number>;
   return resolveSpawnPins({ argvPins, defaultDriver, parsed });

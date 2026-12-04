@@ -148,4 +148,6 @@ visible Claude Messenger card instead; an unreadable register refuses there too.
 REGISTERED register holding Codex rows and no Claude row, a `cmux spawn` that names no `--driver` boots Codex
 (`src/cmux/driverDefault.ts`); every other register keeps the Claude default, a derived one included, since it
 carries only the Claude plans the user signed in to. Still open: a chair seated on Codex never judges its own hand-off, because the
-cadence reads Claude sessions only.
+cadence reads Claude sessions only. And neither a Recovery press nor the control plane's hand-off SEATS a Codex
+chair today: both open an app card, and an app-hosted Codex chair can never take the pin
+(`src/supervisor/pinnableChairHost.ts`), so the hand-off refuses that successor before anything closes.

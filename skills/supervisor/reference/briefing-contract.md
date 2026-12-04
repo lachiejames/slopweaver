@@ -153,6 +153,9 @@ successor or finish your run. No note by its deadline, the doc tells the success
 invocation, `role: supervisor` and sweep arming, takes the pin (`cmux takeover`, or a bare `cmux pin` when none was
 pinned) before anything else, and points at the predecessor's doc rather than copying it
 (`src/fleet/recoverySuccessor.ts`, [recovery-check.md](../../fleet/reference/recovery-check.md) § The supervisor).
+On a takeover refusal it never asks the owner: it ends its run with `handover abandon`, and the press closes its card
+and tries the next plan. Both a Recovery press and the control plane's hand-off seat a Claude plan only, since an
+app-hosted Codex chair can never take the pin.
 
 **And the successor's own FIRST SWEEP confirms it happened**, because a doc that says "invoke it" is worth
 exactly as much as the last one was. The witness is mechanical: `slopweaver cmux events --name
