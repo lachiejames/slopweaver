@@ -146,11 +146,11 @@ describe("a Codex chair's cadence, as the recorder prints it", () => {
       caller: { kind: "active", session: { host: "codex", id: THREAD } },
       recorded: { kind: "unresolved", why: "the supervisor pin carries an instant that does not parse" },
     });
-    expect(decision.kind).toBe("step-aside");
+    expect(decision.kind).toBe("hold");
 
     await runSupervisorTickRecord({
       deps: run.deps,
-      evidence: (decision as Extract<typeof decision, { kind: "step-aside" }>).evidence,
+      evidence: (decision as Extract<typeof decision, { kind: "hold" }>).evidence,
       rest: ["--draft", "d.json", "--reconcile", "r.json"],
     });
 

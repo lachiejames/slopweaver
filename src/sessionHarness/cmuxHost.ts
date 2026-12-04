@@ -23,7 +23,6 @@ import type { Result } from "#lib/result.js";
 import { type CmuxClient, type CmuxTarget, type CmuxWorkspaceSummary, withCmuxClient } from "../cmux/client.js";
 import { type CmuxError, cmuxFailureWords } from "../cmux/errors.js";
 import { type ReachOutcome, type ReachWaits, reachSession, realReachWaits } from "../cmux/reach.js";
-import { productionSocketPathSources, resolveCmuxSocketPath } from "../cmux/socketPath.js";
 import { cmuxSessionHarnessOver } from "./cmuxHarness.js";
 import { cmuxWorkspaceFromSession } from "./cmuxSession.js";
 import { harnessFailureWords, type SessionHarnessError } from "./errors.js";
@@ -201,22 +200,4 @@ export async function withCmuxSessionHost<T>({
  */
 export async function listLiveCmuxWorkspaces(): Promise<Result<readonly CmuxWorkspaceSummary[], SessionHarnessError>> {
   return withCmuxSessionHost({ body: ({ harness }) => listCmuxWorkspacesThrough({ harness }) });
-}
-
-/**
- * Every live session as cmux workspace rows, read the way a process cmux did not start reads it: the live socket
- * NAMED, which presents no capability token (`../cmux/socketPath.ts`'s `resolveCmuxSocketEndpoint`). A caller inside
- * cmux then sees exactly what a desktop app session sees — `cmuxOnly`'s refusal included — which is what a Recovery
- * press must know before it opens an app chair that has to pin (`../supervisor/appPinCmuxGate.ts`).
- *
- * @returns the rows, or the harness's typed failure, `accessDenied` set on a `cmuxOnly` refusal
- */
-export async function listCmuxWorkspacesWithoutCapability(): Promise<
-  Result<readonly CmuxWorkspaceSummary[], SessionHarnessError>
-> {
-  return withCmuxClient({
-    body: async ({ client }) =>
-      listCmuxWorkspacesThrough({ harness: cmuxSessionHarnessOver({ client, waits: realReachWaits() }) }),
-    socketPath: resolveCmuxSocketPath({ sources: productionSocketPathSources() }),
-  });
 }

@@ -161,7 +161,10 @@ describe("readResumePreview", () => {
     });
     const preview = unwrap(await readResumePreview({ deps: rigged.deps }));
     expect(preview.passRefusals).toEqual([
-      { code: "NO_CHAIR_PIN", message: "no supervisor pin is recorded under this home" },
+      {
+        code: "NO_CHAIR_PIN",
+        message: "no supervisor pin is recorded under this home, so there is no chair to resume",
+      },
     ]);
     expect(preview.chair).toBe(undefined);
     expect(preview.workers.map((seat) => [seat.label, seat.action])).toEqual([

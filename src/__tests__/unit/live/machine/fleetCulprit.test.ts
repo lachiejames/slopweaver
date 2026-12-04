@@ -123,6 +123,15 @@ describe("fleetCulprit — the chair and unmeasured cpu", () => {
     expect(culprit.kill).toBe("kill 200");
   });
 
+  it("offers no session a kill while the pin record will not read, though one names a culprit with a known chair", () => {
+    const live = liveReading({ cpuText: INCIDENT_TOP_CPU_TEXT });
+    const unresolved = { unresolved: "the supervisor pin does not parse as one record shape" };
+    expect([
+      fleetCulprit({ chairSessionId: unresolved, reading: live, searches: [], stallHoldSeconds: 300 }),
+      fleetCulprit({ chairSessionId: WEDGED_SESSION_ID, reading: live, searches: [], stallHoldSeconds: 300 })!.kill,
+    ]).toEqual([undefined, "kill 200"]);
+  });
+
   it("names no session when the chair is the only one with measured cpu", () => {
     const chairOnly = [
       "Processes: 1 total",

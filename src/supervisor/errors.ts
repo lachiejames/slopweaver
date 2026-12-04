@@ -33,7 +33,7 @@ export interface SupervisorPinOnCodexError {
   readonly sessionId: string;
 }
 
-/** The pin or chain journal would not read cleanly, so the pin's Claude session is not trusted as the chair. */
+/** The supervisor pin record would not read cleanly, so no Claude session is trusted as the chair. */
 export interface SupervisorChairUnresolvedError {
   readonly code: "CHAIR_UNRESOLVED";
   readonly message: string;
@@ -299,8 +299,8 @@ export const SupervisorCoreErrors = {
   chairUnresolved: ({ why }: { why: string }): SupervisorChairUnresolvedError => ({
     code: "CHAIR_UNRESOLVED",
     message:
-      `which session holds the chair could not be read (${why}), so the pin's Claude session is not read as ` +
-      "the chair — repair the supervisor pin or chain journal, or name a Claude session with `--session <id>`",
+      `which session holds the chair could not be read (${why}), so no Claude session is read as the chair — ` +
+      "repair the supervisor pin record, which alone names the chair, or name a Claude session with `--session <id>`",
     why,
   }),
   pinMissing: (): SupervisorPinMissingError => ({

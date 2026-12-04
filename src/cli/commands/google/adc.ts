@@ -29,7 +29,7 @@ import { adcFingerprint, probeAdc } from "../../../gcloud/adcProbe.js";
 import { ADC_SIGNIN_ID_PREFIX, adcSigninLine } from "../../../hand/adcSignin.js";
 import { seatPostVerdict } from "../../../hand/seatPost.js";
 import { readOpenHandSteps } from "../../../hand/store.js";
-import { readSupervisorPin } from "../../../sessions/supervisorPinStore.js";
+import { readSupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import {
   LOCAL_WAIT_CEILING_MS,
   LOCAL_WAIT_SCHEDULE_MS,
@@ -292,7 +292,7 @@ export function productionGoogleAdcDeps(): GoogleAdcDeps {
     },
     probe: probeAdc,
     relay: ({ home }) => {
-      const pin = readSupervisorPin(home === undefined ? {} : { home });
+      const pin = readSupervisorPinDisposition(home === undefined ? {} : { home });
       return seatPostVerdict({ command: "slopweaver hand post", env: process.env, pin }).kind === "ok"
         ? "self"
         : "chair";

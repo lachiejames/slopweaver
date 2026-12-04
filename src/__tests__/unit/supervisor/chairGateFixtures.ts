@@ -19,6 +19,7 @@ import type { ChairMeteredReading } from "../../../supervisor/chairMetered.js";
 import { judgeChairTranscript } from "../../../supervisor/chairModel.js";
 import type { ChairRequirement } from "../../../supervisor/chairPolicy.js";
 import type { ChairRestoreOutcome } from "../../../supervisor/chairRestore.js";
+import type { RecordedChair } from "../../../supervisor/recordedChairHost.js";
 import { FILL_LANES } from "../plans/laneFixtures.js";
 
 /** The lean shape: exactly one Claude plan stands, so the chair must be on Opus. */
@@ -148,7 +149,16 @@ interface GateSeams {
   metered?: ChairMeteredReading;
   attempts?: number;
   outcome?: ChairRestoreOutcome;
+  recorded?: RecordedChair;
 }
+
+/** The supervisor pin record every gate case reads unless it names another: the reseated chair, in its workspace. */
+const RECORDED_CLAUDE_CHAIR: RecordedChair = {
+  kind: "session",
+  pinnedAtIso: "2026-09-15T19:00:00.000Z",
+  session: { host: "claude-code", id: "a0000023-0000-4000-8000-000000000026" },
+  workspace: { workspaceId: PINNED_WORKSPACE, workspaceRef: "workspace:936" },
+};
 
 /** What the fake seams saw, counted and appended as the gate calls them. */
 interface SeenBySeams {
@@ -180,6 +190,7 @@ function recordingGateDeps({
   outcome = { detail: "submitted to WS-PINNED", sent: true },
   caller,
   lanes = FILL_LANES,
+  recorded = RECORDED_CLAUDE_CHAIR,
 }: GateSeams): { deps: ChairGateDeps; seen: SeenBySeams } {
   const seen: SeenBySeams = { callerReads: 0, diagnostics: [], meteredReads: 0, reads: 0, recorded: [], sends: [] };
   const deps: ChairGateDeps = {
@@ -191,7 +202,7 @@ function recordingGateDeps({
       seen.callerReads += 1;
       return caller;
     },
-    readRecordedChair: () => ({ kind: "absent" }),
+    readRecordedChair: () => recorded,
     readChair: () => {
       seen.reads += 1;
       return Promise.resolve(read);

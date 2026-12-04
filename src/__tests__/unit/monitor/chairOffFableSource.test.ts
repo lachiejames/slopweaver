@@ -1,7 +1,7 @@
 /**
  * `chair-off-fable`'s source over a real state home: a Codex-held pin is unmeasurable, never cleared off a Fable
  * `spawned` row a Claude session left for the same workspace, while a Claude-held pin is still
- * judged off that row.
+ * judged off that row; and with no pin, a chain link naming a Codex thread names nobody, so the monitor fires unpinned.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -56,7 +56,7 @@ describe("readChairOffFable", () => {
     });
   });
 
-  it("reads a chain-only Codex chair as unmeasurable, never as an unpinned chair", () => {
+  it("fires as unpinned off a chain-only Codex link: no record is nobody, and the chain is history", () => {
     const home = mkdtempSync(join(tmpdir(), "chair-off-fable-"));
     scratch.push(home);
     appendSupervisorLink({
@@ -71,10 +71,9 @@ describe("readChairOffFable", () => {
     });
 
     expect(readChairOffFable({ home })).toStrictEqual({
-      because:
-        "no supervisor pin is recorded, and the chain's newest link names Codex thread 019a1a98, which has no Fable requirement and no Claude boot model to read",
       monitorId: "chair-off-fable",
-      state: "unmeasurable",
+      state: "firing",
+      subjects: [{ id: "chair-unpinned", key: "unpinned", label: "no workspace holds the supervisor pin" }],
     });
   });
 

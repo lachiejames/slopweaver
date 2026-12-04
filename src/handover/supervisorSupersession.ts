@@ -21,12 +21,23 @@
  * `workspace:150` — a second supervisor chair, which the real chair closed 45 seconds later. That is the
  * harm: not a stale row, a duplicate chair.
  *
- * ## Why "older than the PINNED one" rather than "seated and not pinned"
+ * ## Why "older than the CURRENT chair" rather than "seated and not current"
  *
  * The simpler rule needs no ordering at all and is wrong. A chair that dies ten minutes into its shift leaves
- * a doc that is seated and unpinned — and that doc MUST stay runnable, because re-seating it is precisely
- * what has to happen next. Ordering against the chair that currently holds the pin keeps that row available
- * while retiring every genuine predecessor.
+ * a doc that is seated and no longer current — and that doc MUST stay runnable, because re-seating it is
+ * precisely what has to happen next. Ordering against the current chair keeps that row available while
+ * retiring every genuine predecessor.
+ *
+ * ## The current chair is the session the pin RECORD names
+ *
+ * The supervisor is the visible vendor session `../sessions/supervisorPinStore.ts`'s record names, decided by
+ * `../supervisor/authority.ts`'s `decideSupervisor` and nothing else: cmux's `pinned` flag and the
+ * `/slopweaver:supervisor` title are display, and cmux restores both onto a fresh shell with no chair behind it.
+ * The doc that session drives is the basename of the directory it runs in — `slopweaver worktree create <slug>`
+ * put it there — read off Claude Code's own session registry (`~/.claude/sessions/<pid>.json`), which names each
+ * session's id beside its `cwd`, so the directory is the recorded session's own rather than a workspace's. No
+ * record, an unreadable one, a Codex chair (whose directory nothing here reads), or a recorded session the
+ * registry does not name is UNRESOLVED: nothing is superseded and the caller holds every chair doc.
  *
  * ## The seating instant comes from the SESSION ledger, and it is the FIRST spawn
  *
@@ -44,19 +55,22 @@
  *
  * It does not reach `../handover/boardEvidence.ts`, so `handover list` and `cmux spawn` still read a
  * superseded chair's doc the old way. Two reasons: `ownEvidence` is pure over one doc's own status, probes
- * and journal, and this predicate needs the LIVE cmux pin, which that layer has no way to read; and every
+ * and journal, and this predicate needs the pin record and the live session registry, which that layer has no
+ * way to read; and every
  * standing doc is swept with a real `closed` row event in the same change, so the board readers are correct
  * without a second derivation. This is the tripwire for a chair that retires WITHOUT a takeover, not the
  * primary mechanism — see doctrine rule 3 on why one well-placed tripwire beats two half-placed ones.
  *
- * Pure: docs, a slug and instants in, a set out. No filesystem, no socket, no clock.
+ * Pure: a pin disposition, registry rows, docs and instants in, a set out. No filesystem, no socket, no clock.
  */
 
 import { basename } from "node:path";
 
 import type { SessionRole } from "../cmux/role.js";
-import { isPinnedSupervisorWorkspace } from "../cmux/supervisorWorkspace.js";
 import type { SessionItem } from "../sessions/session.js";
+import type { SupervisorPinDisposition } from "../sessions/supervisorPinStore.js";
+import { decideSupervisor, isSupervisorSession } from "../supervisor/authority.js";
+import { supervisorSessionLabel } from "../supervisor/session.js";
 
 /** The two fields of a board doc this decision reads — never the whole {@link ../handover/doc.js} shape. */
 export interface SupervisorDocRow {
@@ -65,16 +79,23 @@ export interface SupervisorDocRow {
   readonly role: SessionRole | undefined;
 }
 
-/** The shape of a cmux workspace this module reads, so a test needs no live socket to build one. */
-export interface PinCandidate {
-  readonly pinned: boolean;
-  readonly title: string | undefined;
-  readonly currentDirectory: string;
-}
+/** Claude Code's session registry as this decision reads it: each session's id and the directory it runs in. */
+export type ChairRegistryRead =
+  | {
+      readonly kind: "read";
+      readonly sessions: readonly { readonly sessionId: string; readonly cwd: string }[];
+      /** The registry files that would not read, any of which could be the recorded chair's. */
+      readonly refused: readonly string[];
+    }
+  | { readonly kind: "unread"; readonly why: string };
+
+/** The doc slug the recorded chair is driving, or why it could not be named. */
+export type RecordedChairSlug =
+  { readonly kind: "resolved"; readonly slug: string } | { readonly kind: "unresolved"; readonly why: string };
 
 /** Which supervisor docs a later chair retired, and — when none could be judged — why not. */
 export interface SupervisorSupersession {
-  /** The slugs a later chair superseded. Never includes the pinned chair's own doc. */
+  /** The slugs a later chair superseded. Never includes the current chair's own doc. */
   readonly superseded: ReadonlySet<string>;
   /**
    * Why nothing was judged, when nothing was.
@@ -87,27 +108,75 @@ export interface SupervisorSupersession {
 }
 
 /**
- * The handover slug of the workspace currently holding the supervisor pin.
+ * The handover slug of the doc the recorded supervisor session is driving.
  *
- * The slug is the basename of the workspace's own working directory — `slopweaver worktree create <slug>` is what
- * put it there. `../cli/commands/handover/reconcileRows.ts`'s `workedFromCmux` uses that directory reading only as
- * its FALLBACK, behind the session ledger's recorded workspace binding (`seatBinding.ts` beside it).
+ * WHO the chair is comes from `decideSupervisor` over the strict pin record; the slug is the basename of that
+ * session's own working directory as the Claude session registry names it — `slopweaver worktree create <slug>`
+ * is what put it there. A registry row counts only when `isSupervisorSession` says the record names it, so a
+ * session in the chair's old workspace, or one sharing its id under another host, never stands in for it.
  *
- * cmux enforces no single-pin invariant of its own (`../cmux/client.ts`'s `CmuxWorkspaceSummary.pinned`
- * carries the measurement), so two chairs answering the pin test is AMBIGUOUS rather than a reason to pick
- * one: it yields `undefined`, and the caller reports that it could not look.
+ * Two registry rows for the recorded session in two DIFFERENT directories are ambiguous rather than a reason to
+ * pick one, and a recorded session no readable row names is unlocated while any file refused to read: either
+ * yields unresolved, and the caller reports that it could not look.
  *
- * @param workspaces every workspace cmux listed
- * @returns the pinned chair's slug, or `undefined` when none or more than one answers
+ * @param disposition the supervisor pin record, read strictly so an unreadable one is never taken for absence
+ * @param registry the Claude session registry's rows, or why it would not read
+ * @returns the recorded chair's slug, or why none could be named
  */
-export function pinnedSupervisorSlug({ workspaces }: { workspaces: readonly PinCandidate[] }): string | undefined {
-  const chairs = workspaces.filter((workspace) =>
-    isPinnedSupervisorWorkspace({ pinned: workspace.pinned, title: workspace.title }),
-  );
-  if (chairs.length !== 1) {
-    return undefined;
+export function recordedChairSlug({
+  disposition,
+  registry,
+}: {
+  disposition: SupervisorPinDisposition;
+  registry: ChairRegistryRead;
+}): RecordedChairSlug {
+  const authority = decideSupervisor({ candidate: { kind: "not-asked" }, disposition });
+  if (authority.kind === "nobody") {
+    return { kind: "unresolved", why: "no supervisor pin record names a chair, so no chair could be ordered against" };
   }
-  return basename(chairs[0]!.currentDirectory);
+  if (authority.kind === "unresolved") {
+    return {
+      kind: "unresolved",
+      why: `the supervisor pin record would not read (${authority.why}), so the current chair is unknown`,
+    };
+  }
+  const label = supervisorSessionLabel({ session: authority.record.session });
+  if (authority.record.session.host !== "claude-code") {
+    return {
+      kind: "unresolved",
+      why: `the recorded chair ${label} is a Codex thread, whose working directory is not read here`,
+    };
+  }
+  if (registry.kind === "unread") {
+    return {
+      kind: "unresolved",
+      why: `the Claude session registry could not be read (${registry.why}), so the recorded chair's doc is unknown`,
+    };
+  }
+  const slugs = new Set(
+    registry.sessions
+      .filter((row) => isSupervisorSession({ disposition, session: { host: "claude-code", id: row.sessionId } }))
+      .map((row) => basename(row.cwd)),
+  );
+  if (slugs.size === 1) {
+    return { kind: "resolved", slug: [...slugs][0]! };
+  }
+  if (slugs.size > 1) {
+    return {
+      kind: "unresolved",
+      why: `the Claude session registry names the recorded chair ${label} in ${String(slugs.size)} directories`,
+    };
+  }
+  if (registry.refused.length > 0) {
+    return {
+      kind: "unresolved",
+      why: `no readable registry file names the recorded chair ${label}, and ${String(registry.refused.length)} would not read`,
+    };
+  }
+  return {
+    kind: "unresolved",
+    why: `the Claude session registry does not name the recorded chair ${label}, so its doc is unknown`,
+  };
 }
 
 /**
@@ -133,49 +202,46 @@ export function firstSeatedInstants({ sessions }: { sessions: readonly SessionIt
 }
 
 /**
- * Decide which `role: supervisor` docs the pinned chair has superseded.
+ * Decide which `role: supervisor` docs the recorded chair has superseded.
  *
- * A doc is superseded when it declares `role: supervisor`, is not the pinned chair's own doc, and was seated
- * STRICTLY before the pinned chair was. A supervisor doc with no recorded seating has never been a chair —
+ * A doc is superseded when it declares `role: supervisor`, is not the recorded chair's own doc, and was seated
+ * STRICTLY before the recorded chair's doc was. A supervisor doc with no recorded seating has never been a chair —
  * that is the successor doc written ahead of a handoff, and it stays runnable.
  *
  * @param docs every live board doc, as slug and declared role
- * @param pinnedSlug the pinned chair's slug, or `undefined` when cmux could not be read or was ambiguous
+ * @param chair the recorded chair's slug, from {@link recordedChairSlug}, or why it could not be named
  * @param seatedIso each slug's first seating, from {@link firstSeatedInstants}
  * @returns the superseded slugs, or an empty set carrying why none could be judged
  */
 export function supersededSupervisorDocs({
   docs,
-  pinnedSlug,
+  chair,
   seatedIso,
 }: {
   docs: readonly SupervisorDocRow[];
-  pinnedSlug: string | undefined;
+  chair: RecordedChairSlug;
   seatedIso: ReadonlyMap<string, string>;
 }): SupervisorSupersession {
-  if (pinnedSlug === undefined) {
-    return {
-      superseded: new Set(),
-      unresolved:
-        "no single pinned /slopweaver:supervisor workspace resolved, so no chair could be ordered against one",
-    };
+  if (chair.kind === "unresolved") {
+    return { superseded: new Set(), unresolved: chair.why };
   }
-  const pinnedSeatedIso = seatedIso.get(pinnedSlug);
-  if (pinnedSeatedIso === undefined) {
+  const chairSlug = chair.slug;
+  const chairSeatedIso = seatedIso.get(chairSlug);
+  if (chairSeatedIso === undefined) {
     return {
       superseded: new Set(),
-      unresolved: `the pinned chair ${pinnedSlug} has no recorded seating, so nothing can be ordered against it`,
+      unresolved: `the recorded chair's doc ${chairSlug} has no recorded seating, so nothing can be ordered against it`,
     };
   }
   const superseded = new Set(
     docs
-      .filter((doc) => doc.role === "supervisor" && doc.slug !== pinnedSlug)
+      .filter((doc) => doc.role === "supervisor" && doc.slug !== chairSlug)
       .filter((doc) => {
         const seated = seatedIso.get(doc.slug);
         if (seated === undefined) {
           return false;
         }
-        return seated < pinnedSeatedIso;
+        return seated < chairSeatedIso;
       })
       .map((doc) => doc.slug),
   );

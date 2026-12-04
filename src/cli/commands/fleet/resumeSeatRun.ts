@@ -32,7 +32,7 @@ import type { ReseatWall } from "../../../sessions/reseat.js";
 import { readSupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import type { ReseatDeps } from "../cmux/reseatPass.js";
 import { type AppResumeDeps, readLedgerRows, resumeAppSeat } from "./resumeApp.js";
-import { chairWorkspaceOf } from "./resumeChair.js";
+import { workerKeepOutTab } from "./resumeChair.js";
 import { type ColdWorker, coldRecorder, inspectColdWorkers } from "./resumeCold.js";
 import { type FleetResumeRequest, openRegisteredPass } from "./resumeOpen.js";
 import { type FleetResumeCompletion, finish, refusePass, refuseSeat } from "./resumePassState.js";
@@ -63,10 +63,10 @@ async function resumeAppWorkerSeat({
   await resumeAppSeat({ deps: pass.app, state: pass.state, target });
 }
 
-/** The pin's chair tab, kept out of a worker's one-seat pass whatever the pin's own state. */
+/** The chair's tab, kept out of a worker's one-seat pass whatever the pin's own state — protection, never authority. */
 function chairTabOf({ pass }: { pass: SeatPass }): CmuxWorkspaceSummary | undefined {
   const pin = pass.disposition.kind === "pin" ? pass.disposition.record : undefined;
-  return chairWorkspaceOf({ pin, workspaces: pass.workspaces });
+  return workerKeepOutTab({ pin, workspaces: pass.workspaces });
 }
 
 /** The named tab, found again by its id AND its ref, never the chair's or this pass's own — else the pass refused. */

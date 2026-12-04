@@ -138,6 +138,6 @@ describe("recoverySuccessorDoc", () => {
     const doc = recoverySuccessorDoc({ ...common, predecessor: undefined });
     expect(doc).toContain("2. Run `slopweaver cmux pin`, with no `--workspace`, so the pin records this app session.");
     expect(doc).not.toContain("cmux takeover`.");
-    expect(doc).toContain("No supervisor was pinned, so there is no predecessor doc");
+    expect(doc).toContain("No supervisor pin record named a chair, so there is no predecessor doc");
   });
 });

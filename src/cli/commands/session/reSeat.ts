@@ -29,7 +29,6 @@
 import { ResultAsync } from "neverthrow";
 
 import { spawnModelRefusal } from "../../../cmux/modelPin.js";
-import { slopweaverHome } from "../../../config.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import {
@@ -46,14 +45,13 @@ import {
 } from "../../../sessions/seatRecovery.js";
 import { foldSessions, parseSessionLog } from "../../../sessions/session.js";
 import { appendSessionEvent, readSessionLogText } from "../../../sessions/sessionStore.js";
-import { pinnedCmuxWorkspaceId } from "../../../sessions/supervisorPin.js";
-import { readSupervisorPin } from "../../../sessions/supervisorPinStore.js";
-import { DEFAULT_WAIT_TIMEOUT_SECONDS } from "../../../wait/loop.js";
+import { readSupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
+import { recordedChairWorkspaceId } from "../../../supervisor/authority.js";
 import { defineCommand } from "../../defineCommand.js";
-import { EXIT_DEFERRED, EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
+import { EXIT_DEFERRED, EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
 import { runCmuxSpawnPastBackoff } from "../cmux/run.js";
 import { productionSpawnAdmissionDeps, waitForSpawnCapacity } from "../cmux/spawnCapacityWait.js";
-import { boolFlag, numberFlag, parseSessionArgs, sessionUsage, stringFlag, VERB_ARG_OFFSET } from "./core.js";
+import { reSeatArgs } from "./reSeatArgs.js";
 import { callerWorkspaceId, type SeatScanProblem, scanSeatWalls } from "./seatWallScan.js";
 
 /** What one pass needs from its environment, so a test can hand it a fake client, a temp home and plain fakes. */
@@ -278,40 +276,26 @@ function spawnArgv({
  * @returns the process exit code
  */
 export async function runSessionReSeat(argv: readonly string[]): Promise<number> {
-  const verb = "re-seat";
-  const rest = argv.slice(VERB_ARG_OFFSET);
-  if (rest.includes("--help") || rest.includes("-h")) {
-    logger.out({ line: sessionUsage({ verb }) });
-    return EXIT_OK;
+  const args = reSeatArgs({ argv });
+  if (args.kind === "exit") {
+    return args.code;
   }
-  const parsed = parseSessionArgs({ rest, verb });
-  if (parsed.isErr()) {
-    parsed.error.forEach((error) => {
-      logger.error({ msg: error });
+  const { dryRun, home, json, namedHome, timeoutSeconds } = args;
+  // An unreadable pin record could locate the chair in any walled tab, and a re-seat CLOSES the tab it picks, so the
+  // pass refuses whole rather than read that record as no chair.
+  const chair = recordedChairWorkspaceId({ disposition: readSupervisorPinDisposition({ home }) });
+  if (chair.isErr()) {
+    logger.error({
+      msg: `session re-seat: the supervisor pin record will not read (${chair.error}), so which tab is the chair cannot be told and nothing was closed or booted — repair or remove the record, then re-seat again`,
     });
-    logger.error({ msg: sessionUsage({ verb }) });
-    return EXIT_USAGE;
+    return EXIT_ERROR;
   }
-  const timeout = numberFlag({ name: "timeout-seconds", parsed: parsed.value });
-  if ("error" in timeout) {
-    logger.error({ msg: `session re-seat: ${timeout.error}` });
-    return EXIT_USAGE;
-  }
-  let timeoutSeconds = DEFAULT_WAIT_TIMEOUT_SECONDS;
-  if (timeout.value !== undefined) {
-    timeoutSeconds = timeout.value;
-  }
-  const namedHome = stringFlag({ name: "home", parsed: parsed.value });
-  let home = slopweaverHome();
-  if (namedHome !== undefined) {
-    home = namedHome;
-  }
-  const dryRun = boolFlag({ name: "dry-run", parsed: parsed.value });
+  const chairWorkspaceId = chair.value;
   const swept = await withCmuxSessionHost({
     body: async ({ host }) =>
       reSeatWithClient({
         deps: {
-          chairWorkspaceId: pinnedCmuxWorkspaceId({ pin: readSupervisorPin({ home }) }),
+          chairWorkspaceId,
           client: host,
           dryRun,
           env: process.env,
@@ -334,7 +318,7 @@ export async function runSessionReSeat(argv: readonly string[]): Promise<number>
     logger.error({ msg: `session re-seat: ${swept.error.message}` });
     return EXIT_ERROR;
   }
-  printPass({ dryRun, json: boolFlag({ name: "json", parsed: parsed.value }), pass: swept.value });
+  printPass({ dryRun, json, pass: swept.value });
   return passExitCode({ pass: swept.value });
 }
 

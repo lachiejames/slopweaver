@@ -5,7 +5,7 @@
  * A chair that hands off writes its successor a rich doc (`skills/supervisor/reference/briefing-contract.md`
  * § Successor handoff). A chair Recovery restarts is down, so nobody can write that doc. This one is mechanical:
  * it carries only what a successor must hold to boot — `role: supervisor`, the `/slopweaver:supervisor` invocation
- * as its first instruction, the sweep, `cmux takeover` (a bare `cmux pin` where no chair was pinned) — and points at the newest predecessor doc rather than
+ * as its first instruction, the sweep, `cmux takeover` (a bare `cmux pin` where no pin record names a chair) — and points at the newest predecessor doc rather than
  * copying any of it, so what the successor reads is whatever that doc, and everything it points to, says now.
  *
  * **The control plane's chair hand-off writes the same doc** (`../cli/commands/supervisor/chairHandOffRun.ts`), with
@@ -70,7 +70,7 @@ function predecessorParagraph({
   handoversDir: string;
 }): string {
   if (predecessor === undefined) {
-    return "No supervisor was pinned, so there is no predecessor doc: build the picture from the board (`slopweaver handover list`).";
+    return "No supervisor pin record named a chair, so there is no predecessor doc: build the picture from the board (`slopweaver handover list`).";
   }
   if (predecessor.slug === undefined) {
     return `The chair before you was ${predecessor.label}, and its ledger row names no handover doc: build the picture from the board (\`slopweaver handover list\`).`;
@@ -119,8 +119,8 @@ function recoveryRefusalSentence({ slug }: { slug: string }): string {
 }
 
 /**
- * How the successor takes the pin: `cmux takeover` from a pinned chair, a bare `cmux pin` where none was pinned,
- * since a takeover with no predecessor refuses.
+ * How the successor takes the pin: `cmux takeover` from the chair the pin record names, a bare `cmux pin` where no
+ * record names one, since a takeover with no recorded predecessor refuses.
  */
 function seatStep({
   predecessor,

@@ -3,34 +3,33 @@
  * supervisor seat, whether an app-hosted successor's sweep is armed, and which ledger row an app predecessor answers
  * to. Pure: the verb (`../cli/commands/cmux/takeover.ts`) reads cmux, the app and the files, and hands them here.
  *
- * ## cmux keeps its authority
+ * ## The record names the predecessor
  *
- * A cmux predecessor still comes from cmux's OWN live pin, never from the record alone, exactly as before the app
- * arm existed. The record is consulted for one new thing: an app session, which cmux cannot pin. So one cmux pin
- * beside an app record is two supervisors on two hosts, and refused rather than settled by precedence; no cmux pin
- * lets only an app record name the predecessor. One cmux pin beside an unreadable record resolves as it always did,
- * because the record never decided a cmux predecessor and the app pin itself refuses while cmux holds a pin
- * (`./appPin.ts`).
+ * The predecessor is the session the supervisor pin record names (`./authority.ts`'s `decideSupervisor`), matched on
+ * host and session id; cmux's `pinned` flag is display and is never read here. The record's location only LOCATES that
+ * session: a cmux record's workspace id finds the workspace in cmux's listing, pinned or not, and an app record's id
+ * is resolved live through the app. So a flag cmux restored on relaunch, or one a hand `cmux pin` set, with no record
+ * behind it, is no predecessor at all; and no record means no predecessor, whatever cmux shows. A record that will not
+ * read refuses, because it could name anyone.
+ *
+ * A record naming the caller's own session is nothing to take over. A record naming ANOTHER session at the caller's
+ * own location — the same workspace or app session, under a new session id — is a re-record, which `cmux pin` does
+ * (`./reRecord.ts`), never a takeover.
  *
  * ## When cmux cannot be read
  *
- * The pin record is the authority for one pairing only: an app caller taking over from the app session the record
- * names. That pairing resolves without cmux, so a chair the desktop app restarts can take over while cmux refuses
- * the app's child its socket. Every other pairing still needs cmux's own pin and refuses. The cmux arm of `cmux pin`
- * refuses over an app record (`./appPin.ts`), and every verb that reads the seat and moves it — both arms of
+ * An app record names a session cmux has nothing to say about, so an app caller over an app record goes ahead without
+ * cmux: a chair the desktop app restarts can take over while cmux refuses the app's child its socket. A cmux record
+ * cannot be located or closed without cmux, so it refuses. Every verb that reads the seat and moves it — both arms of
  * `cmux pin`, `cmux unpin` and the takeover itself — holds the supervisor-pin lock (`./pinLock.ts`) from that read to
- * its last write, so none of them can land beside a record another is rewriting. The residue is the writer that never
- * asks for the lock: a pin set by hand in cmux's own UI beside an app record, or one older than the record, goes unseen
- * while cmux cannot be read, and so does a pin made from another home.
+ * its last write.
  *
  * ## A chair whose host no longer holds it
  *
  * A record naming a cmux workspace cmux no longer lists at all is a GONE predecessor, resolved as such rather than as
- * no predecessor: before, a dead chair's record answered `NO_PREDECESSOR` here while `cmux pin` refused the same
- * record as another supervisor's (`./appPin.ts`), so no successor could take the seat by any verb. Gone is a claim
- * about the host only; the verb still owes gate (c), the chair's own run reaching a terminal phase, before it
- * forgets the record (`./gonePredecessor.ts`). A workspace cmux still lists but no longer pins is not gone, and
- * answers as it always did.
+ * no predecessor, so a dead chair's seat can still be taken. Gone is a claim about the host only; the verb still owes
+ * gate (c), the chair's own run reaching a terminal phase (`./gonePredecessor.ts`). A workspace cmux still lists is
+ * live, pinned or not.
  */
 import { err, ok, type Result } from "#lib/result.js";
 import type { CmuxWorkspaceSummary } from "../cmux/client.js";
@@ -42,29 +41,32 @@ import {
   appHeldPin,
   type CmuxSupervisorPinRecord,
   cmuxHeldPin,
+  type SupervisorPinRecord,
+  supervisorPinLabel,
 } from "../sessions/supervisorPin.js";
 import type { SupervisorPinDisposition } from "../sessions/supervisorPinStore.js";
 import { appPinLabel } from "./appPin.js";
+import { decideSupervisor } from "./authority.js";
+import { supervisorSessionLabel, type VisibleSupervisorSession } from "./session.js";
 
 /** The session taking the seat: a cmux workspace, or an app session the app has vouched for. */
 export type TakeoverCaller =
   { readonly kind: "cmux"; readonly workspaceId: string } | { readonly kind: "app"; readonly appSessionId: string };
 
 /**
- * The predecessor, before an app one is resolved live: cmux's own pinned workspace, the app record, or a cmux record
- * whose workspace cmux no longer lists.
+ * The predecessor the record names, before an app one is resolved live: its cmux workspace as cmux lists it, its app
+ * record, or a cmux record whose workspace cmux no longer lists.
  */
 export type TakeoverPredecessorChoice =
-  | { readonly kind: "cmux"; readonly workspace: CmuxWorkspaceSummary }
+  | { readonly kind: "cmux"; readonly workspace: CmuxWorkspaceSummary; readonly pin: CmuxSupervisorPinRecord }
   | { readonly kind: "app"; readonly pin: AppSupervisorPinRecord }
   | { readonly kind: "gone-cmux"; readonly pin: CmuxSupervisorPinRecord };
 
 /** Why no predecessor can be taken over. */
 export type TakeoverResolutionError =
   | { readonly code: "NO_PREDECESSOR"; readonly message: string }
-  | { readonly code: "MULTIPLE_CMUX_PINS"; readonly message: string }
-  | { readonly code: "CROSS_HOST_COLLISION"; readonly message: string }
   | { readonly code: "PREDECESSOR_IS_CALLER"; readonly message: string }
+  | { readonly code: "PREDECESSOR_AT_CALLER"; readonly message: string }
   | { readonly code: "PIN_RECORD_UNREADABLE"; readonly message: string }
   | { readonly code: "CMUX_UNREADABLE"; readonly message: string }
   | { readonly code: "APP_PREDECESSOR_NOT_LIVE"; readonly message: string }
@@ -82,18 +84,33 @@ export const TakeoverResolutionErrors = {
     code: "APP_PREDECESSOR_ROW_UNMATCHED",
     message: `${label} answers to no single ledger row (${why}), so its run cannot be confirmed finished — confirm by hand before closing it`,
   }),
-  cmuxUnreadable: ({ why }: { why: string }): TakeoverResolutionError => ({
-    code: "CMUX_UNREADABLE",
+  atCaller: ({ label, session }: { label: string; session: VisibleSupervisorSession }): TakeoverResolutionError => ({
+    code: "PREDECESSOR_AT_CALLER",
     message:
-      `cmux could not be read (${why}), so a pinned cmux supervisor cannot be ruled out — only an app session ` +
-      "taking over from the app session the pin record names goes ahead without cmux; nothing moved",
+      `the supervisor pin record names session ${supervisorSessionLabel({ session })} at ${label}, this session's own ` +
+      "location, under another session id — that is a re-record, not a takeover: run `slopweaver cmux pin` here",
   }),
-  crossHost: ({ appLabel, workspaceRef }: { appLabel: string; workspaceRef: string }): TakeoverResolutionError => ({
-    code: "CROSS_HOST_COLLISION",
-    message:
-      `cmux has ${workspaceRef} pinned while the supervisor pin record names ${appLabel} — two supervisors on two ` +
-      "hosts; resolve the collision by hand first",
-  }),
+  cmuxUnreadable: ({
+    label,
+    needs,
+    why,
+  }: {
+    label: string;
+    /** Which side needed cmux: the recorded cmux predecessor, or the cmux caller taking the seat. */
+    needs: "recorded-workspace" | "caller-workspace";
+    why: string;
+  }): TakeoverResolutionError => {
+    const blocked =
+      needs === "recorded-workspace"
+        ? `the supervisor pin record names ${label}, a cmux workspace, which cannot be located or closed without it`
+        : `the supervisor pin record names ${label}, and this cmux session cannot seat itself without it`;
+    return {
+      code: "CMUX_UNREADABLE",
+      message:
+        `cmux could not be read (${why}), and ${blocked} — only an app session taking over from an app record goes ` +
+        "ahead without cmux; nothing moved",
+    };
+  },
   goneRowUnmatched: ({ label, why }: { label: string; why: string }): TakeoverResolutionError => ({
     code: "GONE_PREDECESSOR_ROW_UNMATCHED",
     message: `the supervisor pin record names ${label}, which its host no longer holds, but it answers to no single ledger row (${why}), so its run cannot be confirmed finished — repair the record by hand first`,
@@ -102,129 +119,139 @@ export const TakeoverResolutionErrors = {
     code: "GONE_PREDECESSOR_UNCONFIRMED",
     message: `the supervisor pin record names ${label}, which the everyday inventory does not list, but cmux's strict inventory cannot confirm it gone (${why}) — nothing moved`,
   }),
-  isCaller: ({ label, host }: { label: string; host: TakeoverCaller["kind"] }): TakeoverResolutionError => ({
+  isCaller: ({ label }: { label: string }): TakeoverResolutionError => ({
     code: "PREDECESSOR_IS_CALLER",
-    message: `${label} is already this session's own ${host === "cmux" ? "workspace" : "app session"} — nothing to take over`,
-  }),
-  multiple: ({ workspaceRefs }: { workspaceRefs: readonly string[] }): TakeoverResolutionError => ({
-    code: "MULTIPLE_CMUX_PINS",
-    message:
-      `${String(workspaceRefs.length)} workspaces are pinned (${workspaceRefs.join(", ")}) ` +
-      "— a fleet with two pinned workspaces already breaks the supervisor check; resolve the collision by hand first",
+    message: `the supervisor pin record already names this session, at ${label} — nothing to take over`,
   }),
   none: (): TakeoverResolutionError => ({
     code: "NO_PREDECESSOR",
-    message: "no workspace is currently pinned — there is no predecessor to take over from",
+    message:
+      "no supervisor pin record names a session, so there is no predecessor to take over from — a cmux pin with no " +
+      "record names nobody; record this session with `slopweaver cmux pin`",
   }),
   unreadable: ({ why }: { why: string }): TakeoverResolutionError => ({
     code: "PIN_RECORD_UNREADABLE",
-    message:
-      `no workspace is pinned in cmux and the supervisor pin record is unreadable (${why}), so whether an app ` +
-      "session holds the seat cannot be told — repair or remove the record by hand first",
+    message: `the supervisor pin record is unreadable (${why}), so who holds the seat cannot be told — repair or remove the record by hand first`,
   }),
 } as const;
 
 /**
- * Resolve which predecessor to take over from, keeping cmux's own pin the authority for a cmux one.
+ * Whether the record's location is the caller's own: the same cmux workspace id, or the same app session id.
  *
- * @param workspaces every live cmux workspace, with cmux's own `pinned` flags
+ * @returns true when the record locates its session exactly where the caller is
+ */
+function recordAtCaller({ record, caller }: { record: SupervisorPinRecord; caller: TakeoverCaller }): boolean {
+  if (caller.kind === "cmux") {
+    return cmuxHeldPin({ pin: record })?.workspaceId === caller.workspaceId;
+  }
+  return appHeldPin({ pin: record })?.appSessionId === caller.appSessionId;
+}
+
+/**
+ * The record that names a predecessor other than the caller, or the refusal: no record, an unreadable one, one naming
+ * the caller's own session, or one naming another session at the caller's own location (a re-record).
+ *
+ * @returns the readable record naming another session somewhere else
+ */
+function recordedPredecessor({
+  disposition,
+  caller,
+  session,
+}: {
+  disposition: SupervisorPinDisposition;
+  caller: TakeoverCaller;
+  session: VisibleSupervisorSession;
+}): Result<SupervisorPinRecord, TakeoverResolutionError> {
+  const authority = decideSupervisor({ candidate: { kind: "session", session }, disposition });
+  if (authority.kind === "nobody") {
+    return err(TakeoverResolutionErrors.none());
+  }
+  if (authority.kind === "unresolved") {
+    return err(TakeoverResolutionErrors.unreadable({ why: authority.why }));
+  }
+  const label = supervisorPinLabel({ pin: authority.record });
+  if (authority.relation === "same-session") {
+    return err(TakeoverResolutionErrors.isCaller({ label }));
+  }
+  if (recordAtCaller({ caller, record: authority.record })) {
+    return err(TakeoverResolutionErrors.atCaller({ label, session: authority.record.session }));
+  }
+  return ok(authority.record);
+}
+
+/**
+ * Resolve which predecessor to take over from: the session the record names, located by the record.
+ *
+ * @param workspaces every live cmux workspace; their `pinned` flags are never read
  * @param disposition the supervisor pin record, read strictly
- * @param caller the session taking the seat, so a seat it already holds refuses
+ * @param caller where the session taking the seat runs
+ * @param session the session taking the seat, so a record already naming it refuses
  * @returns the predecessor, or the refusal naming why there is none to take over
  */
 export function resolveTakeoverPredecessor({
   workspaces,
   disposition,
   caller,
+  session,
 }: {
   workspaces: readonly CmuxWorkspaceSummary[];
   disposition: SupervisorPinDisposition;
   caller: TakeoverCaller;
+  session: VisibleSupervisorSession;
 }): Result<TakeoverPredecessorChoice, TakeoverResolutionError> {
-  const pinned = workspaces.filter((workspace) => workspace.pinned);
-  if (pinned.length > 1) {
-    return err(TakeoverResolutionErrors.multiple({ workspaceRefs: pinned.map((workspace) => workspace.workspaceRef) }));
+  const recorded = recordedPredecessor({ caller, disposition, session });
+  if (recorded.isErr()) {
+    return err(recorded.error);
   }
-  const recordedApp = disposition.kind === "pin" ? appHeldPin({ pin: disposition.record }) : undefined;
-  const cmuxPinned = pinned[0];
-  if (cmuxPinned !== undefined) {
-    if (recordedApp !== undefined) {
-      const appLabel = appPinLabel({ appSessionId: recordedApp.appSessionId });
-      return err(TakeoverResolutionErrors.crossHost({ appLabel, workspaceRef: cmuxPinned.workspaceRef }));
-    }
-    if (caller.kind === "cmux" && cmuxPinned.workspaceId === caller.workspaceId) {
-      return err(TakeoverResolutionErrors.isCaller({ host: "cmux", label: cmuxPinned.workspaceRef }));
-    }
-    return ok({ kind: "cmux", workspace: cmuxPinned });
+  const app = appHeldPin({ pin: recorded.value });
+  if (app !== undefined) {
+    return ok({ kind: "app", pin: app });
   }
-  if (disposition.kind === "unreadable") {
-    return err(TakeoverResolutionErrors.unreadable({ why: disposition.why }));
+  const cmux = cmuxHeldPin({ pin: recorded.value });
+  if (cmux === undefined) {
+    return err(TakeoverResolutionErrors.none());
   }
-  if (recordedApp === undefined) {
-    return cmuxRecordChoice({ disposition, workspaces });
-  }
-  if (caller.kind === "app" && recordedApp.appSessionId === caller.appSessionId) {
-    return err(
-      TakeoverResolutionErrors.isCaller({ host: "app", label: appPinLabel({ appSessionId: caller.appSessionId }) }),
-    );
-  }
-  return ok({ kind: "app", pin: recordedApp });
+  const listed = workspaces.find((workspace) => workspace.workspaceId === cmux.workspaceId);
+  return ok(listed === undefined ? { kind: "gone-cmux", pin: cmux } : { kind: "cmux", pin: cmux, workspace: listed });
 }
 
 /**
- * The choice when cmux pins nothing and no app record stands: a cmux record whose workspace cmux no longer lists is a
- * GONE predecessor; anything else (no record, or one naming a workspace cmux still lists unpinned) is no predecessor.
- */
-function cmuxRecordChoice({
-  disposition,
-  workspaces,
-}: {
-  disposition: SupervisorPinDisposition;
-  workspaces: readonly CmuxWorkspaceSummary[];
-}): Result<TakeoverPredecessorChoice, TakeoverResolutionError> {
-  if (disposition.kind !== "pin") {
-    return err(TakeoverResolutionErrors.none());
-  }
-  const recordedCmux = cmuxHeldPin({ pin: disposition.record });
-  if (recordedCmux === undefined) {
-    return err(TakeoverResolutionErrors.none());
-  }
-  if (workspaces.some((workspace) => workspace.workspaceId === recordedCmux.workspaceId)) {
-    return err(TakeoverResolutionErrors.none());
-  }
-  return ok({ kind: "gone-cmux", pin: recordedCmux });
-}
-
-/**
- * The predecessor when cmux could not be read at all: the app record alone names it, for an app caller over an app
- * record, and every other pairing refuses. With no record or a cmux one, cmux's own pin is the only authority there
- * is, so an unread cmux leaves it unknown. A cmux caller cannot pin itself through an unread cmux either. A
- * readable cmux never comes here, so its cross-host collision check still runs whenever it can.
+ * The predecessor when cmux could not be read at all: an app record names a session cmux has nothing to say about,
+ * so an app caller takes over from it through the app alone; a cmux record cannot be located or closed, and a cmux
+ * caller cannot pin itself, so both refuse.
  *
- * @param caller the session taking the seat
+ * @param caller where the session taking the seat runs
+ * @param session the session taking the seat
  * @param disposition the supervisor pin record, read strictly
  * @param cmuxWhy what cmux's failed listing said, carried into the refusal
  * @returns the app predecessor the record names, or the refusal naming why cmux was needed
  */
 export function resolveAppPredecessorPastUnreadableCmux({
   caller,
+  session,
   disposition,
   cmuxWhy,
 }: {
   caller: TakeoverCaller;
+  session: VisibleSupervisorSession;
   disposition: SupervisorPinDisposition;
   cmuxWhy: string;
 }): Result<{ readonly kind: "app"; readonly pin: AppSupervisorPinRecord }, TakeoverResolutionError> {
-  const recordedApp = disposition.kind === "pin" ? appHeldPin({ pin: disposition.record }) : undefined;
-  if (caller.kind !== "app" || recordedApp === undefined) {
-    return err(TakeoverResolutionErrors.cmuxUnreadable({ why: cmuxWhy }));
+  const recorded = recordedPredecessor({ caller, disposition, session });
+  if (recorded.isErr()) {
+    return err(recorded.error);
   }
-  if (recordedApp.appSessionId === caller.appSessionId) {
+  const app = appHeldPin({ pin: recorded.value });
+  if (caller.kind !== "app" || app === undefined) {
     return err(
-      TakeoverResolutionErrors.isCaller({ host: "app", label: appPinLabel({ appSessionId: caller.appSessionId }) }),
+      TakeoverResolutionErrors.cmuxUnreadable({
+        label: supervisorPinLabel({ pin: recorded.value }),
+        needs: app === undefined ? "recorded-workspace" : "caller-workspace",
+        why: cmuxWhy,
+      }),
     );
   }
-  return ok({ kind: "app", pin: recordedApp });
+  return ok({ kind: "app", pin: app });
 }
 
 /** What an app-hosted caller's own picture says about its sweep. */

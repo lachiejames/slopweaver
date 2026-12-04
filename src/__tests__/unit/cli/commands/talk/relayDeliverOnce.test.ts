@@ -22,6 +22,17 @@ import { claimTurn, markDelivered, markRegistered, readTurn, type TurnRecord } f
 const TURN = "a0000017-0000-4000-8000-000000000019";
 const STAGED = "2026-10-12T00:30:00.000Z";
 
+/** A strict pin record naming a Claude session in a cmux workspace. */
+const CMUX_PIN: SupervisorPinDisposition = {
+  kind: "pin",
+  record: {
+    pinnedAtIso: STAGED,
+    session: { host: "claude-code", id: "a0000017-0000-4000-8000-0000000000c1" },
+    workspaceId: "ws-chair",
+    workspaceRef: "workspace:663",
+  },
+};
+
 let home = "";
 
 beforeEach(() => {
@@ -88,13 +99,55 @@ describe("deliverOnce", () => {
       args: { consoleOrigin: undefined, deliverToSupervisor: true },
       home,
       lead: "CHANNEL: x",
-      readPin: () => ({ kind: "absent" }),
+      readPin: () => CMUX_PIN,
       record: claimed(),
       typist,
     });
     expect(calls).toEqual([0]);
     expect(after.delivery!.kind).toBe("typed");
     expect(unwrap(deliveryClaimed({ home, turnId: TURN }))).toBe(true);
+  });
+
+  it("records nobody for a relay with no supervisor record, never opening cmux to look for a flagged chair", async () => {
+    const { calls, typist } = recordingTypist();
+    const after = await deliverOnce({
+      args: { consoleOrigin: undefined, deliverToSupervisor: true },
+      home,
+      lead: undefined,
+      readPin: () => ({ kind: "absent" }),
+      record: claimed(),
+      typist,
+    });
+    expect(calls).toEqual([]);
+    expect(after.delivery!.kind).toBe("skipped");
+    expect(unwrap(readTurn({ home, turnId: TURN })).delivery).toEqual({
+      atIso: after.delivery!.atIso,
+      detail:
+        "not typed: no supervisor is recorded — the supervisor pin record is absent, so no workspace is the supervisor whatever cmux flags pinned",
+      kind: "skipped",
+      refusal: "no-pinned-supervisor",
+      via: "direct",
+    });
+  });
+
+  it("records an unreadable supervisor record as unresolved, never as nobody, opening no cmux", async () => {
+    const { calls, typist } = recordingTypist();
+    const after = await deliverOnce({
+      args: { consoleOrigin: undefined, deliverToSupervisor: true },
+      home,
+      lead: undefined,
+      readPin: () => ({ kind: "unreadable", named: [], why: "torn" }),
+      record: claimed(),
+      typist,
+    });
+    expect(calls).toEqual([]);
+    expect(unwrap(readTurn({ home, turnId: TURN })).delivery).toEqual({
+      atIso: after.delivery!.atIso,
+      detail: "not typed: the supervisor pin record will not read (torn), so who the supervisor is is unresolved",
+      kind: "skipped",
+      refusal: "supervisor-record-unreadable",
+      via: "direct",
+    });
   });
 
   it("types nothing again once a delivery is on the record, an interrupted attempt included", async () => {
@@ -321,7 +374,13 @@ describe("typeTurnOnce", () => {
 
   it("claims the turn, types once and records the outcome under the process that typed it", async () => {
     const seam = answering({ delivery: QUEUED });
-    const after = await typeTurnOnce({ deliver: seam.deliver, home, record: claimed(), via: "courier" });
+    const after = await typeTurnOnce({
+      deliver: seam.deliver,
+      disposition: CMUX_PIN,
+      home,
+      record: claimed(),
+      via: "courier",
+    });
     expect(seam.calls).toEqual([0]);
     expect(after.delivery).toEqual(QUEUED);
     expect(unwrap(readTurn({ home, turnId: TURN })).delivery).toEqual(QUEUED);
@@ -331,7 +390,7 @@ describe("typeTurnOnce", () => {
     const record = claimed();
     unwrap(claimDelivery({ home, turnId: TURN }));
     const seam = answering({ delivery: QUEUED });
-    const after = await typeTurnOnce({ deliver: seam.deliver, home, record, via: "courier" });
+    const after = await typeTurnOnce({ deliver: seam.deliver, disposition: CMUX_PIN, home, record, via: "courier" });
     expect(seam.calls).toEqual([]);
     expect(after).toBe(record);
   });

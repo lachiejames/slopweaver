@@ -9,9 +9,12 @@
  * It is also the typist a console started outside cmux has (`../../../talk/relayCourierStore.ts` is why): cmux refuses
  * that console's own `talk wake-chair`, and the courier, inside the chair, is never refused that way.
  *
- * It runs only in the pinned chair (`./courierAdmission.ts`). For a chair cmux hosts, `CMUX_WORKSPACE_ID`, which cmux
- * exports into every surface it opens, must be the one pinned supervisor's workspace; `system.identify` is not that
- * check — it answers for the FOCUSED tab, not the caller (`../../../cmux/client.ts`). For a chair the desktop app
+ * It runs only in the recorded chair (`./courierAdmission.ts`), the session the supervisor pin record names
+ * (`../../../supervisor/authority.ts`). For a chair cmux hosts, this process's own visible session
+ * (`CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID`) must be the recorded one, and `CMUX_WORKSPACE_ID`, which cmux exports
+ * into every surface it opens, must be the record's workspace, the one its deliveries are typed into; cmux's pin flag
+ * is display and is not asked. `system.identify` is not that check — it answers for the FOCUSED tab, not the caller
+ * (`../../../cmux/client.ts`). No record, or one that will not read, is undecided. For a chair the desktop app
  * hosts, this process's app session claim must name the pinned app session and the app must vouch for it — and then it
  * is the ONLY typist that chair has: every relay for it is held for this batch, and each line reaches it through the
  * guarded app harness, delivered `later` (`./wakeChairRun.ts`'s `chairDeliverer`). The hook refuses the verb from every
@@ -23,15 +26,15 @@ import { err, ok, type Result } from "../../../lib/result.js";
 import { safeJsonStringify } from "../../../lib/safeJson.js";
 import { planRegisterPort } from "../../../plans/port.js";
 import { APP_SOCKET_ROOT, socketAppTransport } from "../../../sessionHarness/appSocketTransport.js";
-import { listLiveCmuxWorkspaces } from "../../../sessionHarness/cmuxHost.js";
-import { readSupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
+import { readSupervisorPinDisposition, type SupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
+import { isSupervisorSession } from "../../../supervisor/authority.js";
+import { detectSupervisorSession, supervisorSessionLabel } from "../../../supervisor/session.js";
 import { bootRefusalWakeReportLine, wakeChairForBootRefusal } from "../../../talk/bootRefusalWakeShell.js";
 import { chairHostOf } from "../../../talk/chairHost.js";
 import { type ChairWakeReport, wakeChair } from "../../../talk/chairWakeShell.js";
 import { recoversAtStart, reexecStampOf } from "../../../talk/courierFreshness.js";
 import { type CourierOutcome, type CourierRecovery, recoverCourier } from "../../../talk/relayCourier.js";
 import { processStartOf } from "../../../talk/relayLease.js";
-import { supervisorTargetOf } from "../../../talk/supervisorDelivery.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { talkHomeOf } from "./args.js";
@@ -120,43 +123,66 @@ async function batchPass({ home }: { home: string }): Promise<Result<ChairWakeRe
 }
 
 /**
- * Whether this process is the pinned chair's courier, by one cmux lookup.
+ * Whether this process is the courier of a chair cmux hosts, off the supervisor pin record and this process's own
+ * environment — no cmux call: the record names the chair, and cmux's pin flag is display.
  *
- * @returns admitted, refused, or undecided — cmux unreachable, or naming no pinned chair right now
+ * @internal
+ * @param disposition the strict pin record, read once per admission attempt
+ * @param env this process's environment: its cmux workspace id and its own visible session
+ * @returns admitted only when this process's session is the recorded one, inside the record's workspace; undecided for
+ *   no record or one that will not read; else refused
  */
-async function cmuxChairAdmission(): Promise<CourierAdmission> {
-  const self = process.env["CMUX_WORKSPACE_ID"];
+export function cmuxCourierAdmission({
+  disposition,
+  env,
+}: {
+  disposition: SupervisorPinDisposition;
+  env: Readonly<Record<string, string | undefined>>;
+}): CourierAdmission {
+  const self = env["CMUX_WORKSPACE_ID"];
   if (self === undefined || self === "") {
     return {
       kind: "refused",
-      why: "talk courier runs only inside the pinned supervisor chair, and this process has no CMUX_WORKSPACE_ID",
+      why: "talk courier runs only inside the recorded supervisor chair, and this process has no CMUX_WORKSPACE_ID",
     };
   }
-  try {
-    const listed = await listLiveCmuxWorkspaces();
-    if (listed.isErr()) {
-      return {
-        kind: "undecided",
-        why: `talk courier could not list cmux workspaces to find the pinned chair: ${listed.error.message}`,
-      };
-    }
-    const target = supervisorTargetOf({ workspaces: listed.value });
-    if (target.kind === "none") {
-      return { kind: "undecided", why: `talk courier types into the pinned chair, and ${target.why}` };
-    }
-    if (target.workspace.workspaceId !== self) {
-      return {
-        kind: "refused",
-        why: `talk courier runs only inside the pinned supervisor chair (${target.workspace.workspaceRef}), and this is not it`,
-      };
-    }
-    return { kind: "admitted" };
-  } catch (cause) {
+  const chair = chairHostOf({ disposition });
+  if (chair.kind === "nobody") {
     return {
       kind: "undecided",
-      why: `talk courier could not reach cmux: ${cause instanceof Error ? cause.message : String(cause)}`,
+      why: "talk courier types into the recorded supervisor chair, and no supervisor is recorded (the supervisor pin record is absent)",
     };
   }
+  if (chair.kind === "unreadable") {
+    return {
+      kind: "undecided",
+      why: `talk courier types into the recorded supervisor chair, and the supervisor pin record will not read (${chair.why})`,
+    };
+  }
+  if (chair.kind === "app") {
+    return {
+      kind: "refused",
+      why: `talk courier runs only inside the recorded supervisor chair (${chair.handle}), which the desktop app hosts, and this is a cmux workspace`,
+    };
+  }
+  const where = `the recorded supervisor chair (${chair.workspaceRef})`;
+  if (self !== chair.workspaceId) {
+    return { kind: "refused", why: `talk courier runs only inside ${where}, and this is not it` };
+  }
+  const detected = detectSupervisorSession({ env });
+  if (detected.kind !== "active") {
+    return {
+      kind: "refused",
+      why: `talk courier runs only inside ${where}, and this process names no single visible session to match the record against`,
+    };
+  }
+  if (!isSupervisorSession({ disposition, session: detected.session })) {
+    return {
+      kind: "refused",
+      why: `talk courier runs only inside ${where}, and this process runs session ${supervisorSessionLabel({ session: detected.session })}, not the recorded one (${supervisorSessionLabel({ session: chair.session })})`,
+    };
+  }
+  return { kind: "admitted" };
 }
 
 /**
@@ -266,13 +292,15 @@ export async function runTalkCourier(argv: readonly string[]): Promise<number> {
   }
   const home = talkHomeOf({ home: undefined });
   const refusal = await admitCourier({
-    admit: () =>
-      chairAdmission({
-        cmux: cmuxChairAdmission,
+    admit: () => {
+      const disposition = readSupervisorPinDisposition({ home });
+      return chairAdmission({
+        cmux: () => Promise.resolve(cmuxCourierAdmission({ disposition, env: process.env })),
         env: process.env,
-        host: chairHostOf({ disposition: readSupervisorPinDisposition({ home }) }),
+        host: chairHostOf({ disposition }),
         transport: socketAppTransport({ root: APP_SOCKET_ROOT }),
-      }),
+      });
+    },
     error: ({ line }) => {
       logger.error({ msg: line });
     },

@@ -13,8 +13,8 @@ import type { AppHarnessRequest, AppHarnessResponse } from "../../../sessionHarn
 import { AppSessionOriginErrors } from "../../../sessionHarness/appSessionOrigin.js";
 import type { AppTransport, AppTransportFailure } from "../../../sessionHarness/appSocketTransport.js";
 import type { AppSupervisorPinRecord } from "../../../sessions/supervisorPin.js";
-import { CODEX_PIN_HAS_NO_CLAUDE_CHAIR } from "../../../supervisor/chairRead.js";
 import { readAppChairThrough } from "../../../supervisor/chairReadForPin.js";
+import { CODEX_PIN_HAS_NO_CLAUDE_CHAIR } from "../../../supervisor/recordedChairTarget.js";
 
 const APP_ID = "a0000107-0000-4000-8000-0000000000a1";
 const CLAUDE_ID = "a0000023-0000-4000-8000-000000000026";

@@ -47,7 +47,7 @@ describe("judgeChair", () => {
     const verdict = judgeChair({ read: BOTH_TABS });
 
     expect(verdict).toStrictEqual({
-      detail: "1 of 2 session(s) in the pinned workspace are off Fable, 0 unread",
+      detail: "1 of 2 process(es) of the recorded supervisor session are off Fable, 0 unread",
       kind: "refused",
       lines: [
         "  session a0000023-0000-4000-8000-000000000026 (pid 111): OFF FABLE — on claude-opus-4-8 as of " +
@@ -82,7 +82,7 @@ describe("judgeChair", () => {
       note:
         "chair gate: cmux did not answer (cmux workspaces could not be listed (window.list did not answer within " +
         "15000ms)), so only this session was judged — session a0000014-0000-4000-8000-000000000015: on " +
-        "claude-fable-5-1 as of 2026-09-15T21:04:22.000Z. Any other tab in the pinned workspace went unseen this tick.",
+        "claude-fable-5-1 as of 2026-09-15T21:04:22.000Z. Any other process of the recorded supervisor session went unseen this tick.",
     });
   });
 
@@ -147,6 +147,19 @@ describe("judgeChair", () => {
     });
   });
 
+  it("refuses an on-Fable caller when the supervisor-pin record will not read, naming why rather than calling it unrecorded", () => {
+    const pin = { kind: "unresolved", why: "the supervisor pin does not parse as one record shape" } as const;
+    const verdict = judgeChair({ caller: { ...FABLE_CALLER, pin }, read: CMUX_SILENT });
+
+    expect(verdict).toMatchObject({
+      detail:
+        "cmux did not answer (cmux workspaces could not be listed (window.list did not answer within 15000ms)), " +
+        "and the supervisor-pin record will not read (the supervisor pin does not parse as one record shape), so " +
+        "whether this session is the chair cannot be told — repair or remove the record",
+      kind: "refused",
+    });
+  });
+
   it("never asks the caller when cmux answered and no chair was pinned, nor with no caller to ask", () => {
     const noChair: ChairRead = { cause: "no-chair", kind: "unresolved", why: "no workspace is pinned" };
 
@@ -184,7 +197,7 @@ describe("judgeChair", () => {
     };
 
     expect(judgeChair({ read })).toStrictEqual({
-      detail: "0 of 1 session(s) in the pinned workspace are off Fable, 1 unread",
+      detail: "0 of 1 process(es) of the recorded supervisor session are off Fable, 1 unread",
       kind: "refused",
       lines: ["  session s9 (pid 9): model UNREAD — no transcript was found"],
     });
@@ -198,7 +211,7 @@ describe("judgeChair — the lean shape, one Claude plan standing", () => {
 
   it("refuses a Fable chair, naming it off Opus — the top model is what lean stops spending", () => {
     expect(judgeChairAgainst({ read: FABLE_ONLY, requirement: OPUS_REQUIRED })).toStrictEqual({
-      detail: "1 of 1 session(s) in the pinned workspace are off Opus, 0 unread",
+      detail: "1 of 1 process(es) of the recorded supervisor session are off Opus, 0 unread",
       kind: "refused",
       lines: [
         "  session a0000078-0000-4000-8000-000000000085 (pid 222): OFF OPUS — on claude-fable-5-1 as of " +
@@ -337,7 +350,9 @@ describe("gateChairThenRun — cmux does not answer", () => {
       },
     ]);
     expect(result.diagnostics[0]!).toContain("supervisor tick-record: chair gate: cmux did not answer");
-    expect(result.diagnostics[0]!).toContain("Any other tab in the pinned workspace went unseen this tick.");
+    expect(result.diagnostics[0]!).toContain(
+      "Any other process of the recorded supervisor session went unseen this tick.",
+    );
     expect(result.sends).toStrictEqual([]);
   });
 
@@ -509,9 +524,9 @@ describe("gateChairThenRun — the restore", () => {
     const result = await gate({ read });
 
     expect(result.sends).toStrictEqual([]);
-    expect(result.diagnostics.some((line) => line.includes("no session in the pinned workspace is off Fable"))).toBe(
-      true,
-    );
+    expect(
+      result.diagnostics.some((line) => line.includes("no process of the recorded supervisor session is off Fable")),
+    ).toBe(true);
   });
 
   it("says so and falls through to the handoff when the send itself failed", async () => {

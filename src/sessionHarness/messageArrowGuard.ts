@@ -4,8 +4,8 @@
  * every verb that messages through the guarded harness meets it, whichever harness hosts the target.
  *
  * Who is sending is read from this process's own environment: an app session claim verified by the app's control
- * plane (`./appSessionOrigin.ts`), else cmux's workspace id, else no session at all. A claim that does not verify is
- * never read as no session.
+ * plane (`./appSessionOrigin.ts`), else cmux's workspace id, else no session at all, each carrying the vendor session
+ * the environment names, which is what a pin is matched by. A claim that does not verify is never read as no session.
  */
 import { err } from "#lib/result.js";
 import { readSupervisorPinDisposition, type SupervisorPinDisposition } from "../sessions/supervisorPinStore.js";
@@ -41,7 +41,9 @@ export async function resolveMessageCaller({
   env: Readonly<Record<string, string | undefined>>;
   transport: AppTransport;
 }): Promise<MessageCaller> {
-  const claim = appSessionClaim({ detection: detectSupervisorSession({ env }), env });
+  const detection = detectSupervisorSession({ env });
+  const vendor = detection.kind === "active" ? detection.session : undefined;
+  const claim = appSessionClaim({ detection, env });
   if (claim.isErr()) {
     return { kind: "unproven", why: claim.error.message };
   }
@@ -50,13 +52,13 @@ export async function resolveMessageCaller({
     if (vouched.isErr()) {
       return { kind: "unproven", why: vouched.error.message };
     }
-    return { host: "app", id: claim.value.appSessionId, kind: "session" };
+    return { host: "app", id: claim.value.appSessionId, kind: "session", vendor };
   }
   const workspace = env[CMUX_WORKSPACE_ID_ENV]?.trim();
   if (workspace === undefined || workspace === "") {
     return { kind: "none" };
   }
-  return { host: "cmux", id: workspace, kind: "session" };
+  return { host: "cmux", id: workspace, kind: "session", vendor };
 }
 
 /**

@@ -305,13 +305,14 @@ export function chairSeat({ evidence }: { evidence: FleetEvidence }): FleetSeat 
     }
     return { ...withId, colour: "red", detail: "The supervisor is not running." };
   }
+  const located = { ...withId, directory: session.cwd };
   const wall = bootWall({ boot: session.boot, signedOutStores: evidence.signedOutStores });
   if (wall !== undefined) {
     const phase = phaseFor({ attempt: evidence.attempt, session });
     if (inFlight({ phase, running: evidence.attemptRunning })) {
-      return { ...withId, colour: "yellow", detail: "Relaunching now.", flashing: true };
+      return { ...located, colour: "yellow", detail: "Relaunching now.", flashing: true };
     }
-    return { ...withId, colour: "red", detail: refusedDetail({ evidence, fallback: wall, phase }) };
+    return { ...located, colour: "red", detail: refusedDetail({ evidence, fallback: wall, phase }) };
   }
-  return liveChairSeat({ evidence, session, withId });
+  return liveChairSeat({ evidence, session, withId: located });
 }

@@ -2,19 +2,20 @@
  * How `handover reconcile` builds the two lists it compares: every live board ROW, and everything the fleet
  * is actually WORKING. `./reconcileRun.ts` is the verb around this — flags, the emit, the exit code.
  *
- * ## A retired supervisor chair is not READY, and that is one cmux read rather than a board rule
+ * ## A retired supervisor chair is not READY, and that is one record-and-registry read rather than a board rule
  *
  * `ready` is what `../../../supervisor/outcomes/coverage.ts` filters `unspawned` on, so anything wrongly
- * called ready becomes work a fill offers to take. A `role: supervisor` doc seated before the chair currently
- * holding the pin is exactly that: nothing ever recorded its ending, so it sits in `RUN NOW` for ever. The
+ * called ready becomes work a fill offers to take. A `role: supervisor` doc seated before the doc the recorded
+ * chair is driving is exactly that: nothing ever recorded its ending, so it sits in `RUN NOW` for ever. The
  * predicate itself lives in `../../../handover/supervisorSupersession.ts` — which carries the measurement and
  * the duplicate-chair incident — and is applied HERE rather than in `../../../handover/boardEvidence.ts`,
- * because it needs the LIVE cmux pin and that layer is pure over one doc's own status, probes and journal.
+ * because it needs the supervisor pin record and Claude Code's live session registry, and that layer is pure
+ * over one doc's own status, probes and journal. That read is `./supersessionRead.ts`.
  *
  * ## Why this is its own module
  *
  * The supersession PREDICATE is pure and belongs in `src/handover/`; the READ around it is not — it opens the
- * session ledger and takes a workspace listing — so it cannot go there, and keeping it in the verb module
+ * session ledger, the pin record and the session registry — so it cannot go there, and keeping it in the verb module
  * pushed that file past the `file-size-ratchet` cap. The seam that answered both is this one: everything that
  * decides what a row IS and whether anyone is on it, with the verb left holding only its own surface.
  */
@@ -33,12 +34,7 @@ import { type WorkedItem } from "../../../handover/reconcile.js";
 import { effectivePriority, priorityIndex } from "../../../handover/rowKind.js";
 import { standingOf } from "../../../handover/rowStanding.js";
 import { isSafeSlug } from "../../../handover/runStore.js";
-import {
-  firstSeatedInstants,
-  pinnedSupervisorSlug,
-  type SupervisorSupersession,
-  supersededSupervisorDocs,
-} from "../../../handover/supervisorSupersession.js";
+import type { SupervisorSupersession } from "../../../handover/supervisorSupersession.js";
 import { trunkMovedLines } from "../../../handover/trunkMoved.js";
 import { activeAsks } from "../../../live/ask/burst.js";
 import { currentlyIgnoredConversations } from "../../../live/ask/ignoredConversationStore.js";
@@ -51,40 +47,8 @@ import { type DisconnectedRead, readDisconnected } from "./disconnectedRead.js";
 import { duplicateRecipeFailureSlugs } from "./recipeFailureSeats.js";
 import { rankedSectionOf } from "./reconcileStanding.js";
 import { seatRowOf } from "./seatBinding.js";
+import { supersededFor, supersessionLine, supersessionOf } from "./supersessionRead.js";
 import { readTrunkMoved, type TrunkMovedRead } from "./trunkMovedRead.js";
-
-/**
- * Which supervisor chairs the pinned one has already replaced.
- *
- * Read ONCE from the same workspace listing the fleet picture comes from, before the board is ranked, because
- * the answer decides a row's `ready`. When cmux could not be read this reports an empty set with a named
- * `unresolved` reason rather than inventing one — a failed read is not evidence, exactly as
- * `./reconcileRun.ts`'s own fleet-source fallback already argues. What that unknown MEANS for a row is
- * {@link supersededFor}'s decision, and it is not "nothing is superseded".
- *
- * @param docs every doc the board scan found
- * @param sessions the folded session ledger, {@link ledgerSessions}
- * @param workspaces the workspace listing, or `undefined` when cmux could not be read
- * @returns the superseded slugs, or an empty set naming why none could be judged
- */
-function supersessionOf({
-  docs,
-  sessions,
-  workspaces,
-}: {
-  docs: readonly HandoverDoc[];
-  sessions: readonly SessionItem[];
-  workspaces: readonly CmuxWorkspaceSummary[] | undefined;
-}): SupervisorSupersession {
-  if (workspaces === undefined) {
-    return { superseded: new Set(), unresolved: "cmux could not be read, so the pinned chair is unknown" };
-  }
-  return supersededSupervisorDocs({
-    docs: docs.map((doc) => ({ role: doc.role, slug: doc.slug })),
-    pinnedSlug: pinnedSupervisorSlug({ workspaces }),
-    seatedIso: firstSeatedInstants({ sessions }),
-  });
-}
 
 /**
  * The session ledger under `home`, folded — read ONCE per reconcile and handed to every step that needs it: the
@@ -95,43 +59,6 @@ function supersessionOf({
  */
 export function ledgerSessions({ home }: { home: string }): readonly SessionItem[] {
   return foldSessions({ events: parseSessionLog({ text: readSessionLogText({ home }) }).events });
-}
-
-/**
- * Whether this doc must be treated as a chair a later one replaced.
- *
- * An UNRESOLVED read is not a no. When cmux could not be read, WHICH chairs are retired is unknown — and a
- * `role: supervisor` doc sits in `RUN NOW` for ever whether it is the current chair or a retired one, so
- * answering "not superseded" offers a possibly-dead chair as the most urgent startable row on the board.
- * Found by an adversarial review pass: a superseded chair reached both `top` and `starving` on a tick where
- * the cmux read failed. Every chair is held for that tick instead, which costs one row's availability and
- * cannot spawn a second chair (`../../../handover/supervisorSupersession.ts` carries that incident).
- *
- * @param doc the row's own doc, read for its `role`
- * @param supersession what {@link supersessionOf} decided
- * @returns true when the row may not be offered as startable
- */
-function supersededFor({ doc, supersession }: { doc: HandoverDoc; supersession: SupervisorSupersession }): boolean {
-  if (supersession.superseded.has(doc.slug)) {
-    return true;
-  }
-  return supersession.unresolved !== undefined && doc.role === "supervisor";
-}
-
-/**
- * The one line that says what the supervisor-supersession read did, so neither of its two zeros is silent.
- *
- * @param supersession what {@link supersessionOf} decided
- * @returns the line to print, or `undefined` when there is nothing to say
- */
-export function supersessionLine({ supersession }: { supersession: SupervisorSupersession }): string | undefined {
-  if (supersession.unresolved !== undefined) {
-    return `(EVERY supervisor chair doc is held rather than ready — ${supersession.unresolved}, so which of them a later chair retired cannot be judged.)`;
-  }
-  if (supersession.superseded.size === 0) {
-    return undefined;
-  }
-  return `(${String(supersession.superseded.size)} retired supervisor chair doc(s) excluded from ready — a later chair holds the pin.)`;
 }
 
 /**
@@ -287,9 +214,8 @@ export interface BoardHolds {
  * Every hold, read once before the board is ranked — each decides a row's `ready`, so it has to.
  *
  * @param docs every doc the board scan found
- * @param home the state home holding the secrets store
+ * @param home the state home holding the secrets store and the supervisor pin record
  * @param sessions the folded session ledger, {@link ledgerSessions}
- * @param workspaces the workspace listing, or `undefined` when cmux could not be read
  * @param models the composed board
  * @param nowIso the instant the board is ranked at, which decides which parked seats rank as `RUN NOW`
  * @returns what the board held, and why
@@ -298,14 +224,12 @@ export function boardHolds({
   docs,
   home,
   sessions,
-  workspaces,
   models,
   nowIso,
 }: {
   docs: readonly HandoverDoc[];
   home: string;
   sessions: readonly SessionItem[];
-  workspaces: readonly CmuxWorkspaceSummary[] | undefined;
   models: readonly BoardModel[];
   nowIso: string;
 }): BoardHolds {
@@ -315,7 +239,7 @@ export function boardHolds({
     repoless: repolessRowIds({ models }),
     repolessUrgent: repolessUrgentRowIds({ models }),
     sharedSlugs: sharedSlugs({ docs }),
-    supersession: supersessionOf({ docs, sessions, workspaces }),
+    supersession: supersessionOf({ docs, home, sessions }),
     trunkMoved: readTrunkMoved({ models }),
   };
 }

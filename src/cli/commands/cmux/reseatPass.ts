@@ -63,7 +63,7 @@ import { detectSeatWall } from "../../../sessions/seatRecovery.js";
 import { coldWhy, judgeWorkspaceCold } from "./reseatCold.js";
 import { liveSessionOf } from "./reseatLiveSession.js";
 import { withReseatLock } from "./reseatOperation.js";
-import { coldResumeWorkspace, isChair, relaunch } from "./reseatRelaunch.js";
+import { coldResumeWorkspace, isChair, isChairLocation, relaunch } from "./reseatRelaunch.js";
 
 /** One pass's effects, injected so the order can be proven against a fake client and plain fakes. */
 export interface ReseatDeps {
@@ -71,13 +71,19 @@ export interface ReseatDeps {
   readonly ownWorkspaceId: string | undefined;
   /** This process's own parent chain, read before each plan: no session on it is ever stopped. */
   readonly callerAncestry: () => Result<ReadonlySet<number>, string>;
-  /** The workspace `cmux pin` recorded as the supervisor's. */
+  /** The workspace the supervisor pin record names: it LOCATES the recorded session, never identifies who runs there. */
   readonly chairWorkspaceId: string | undefined;
   /**
    * The Claude session the same pin recorded: what a cold chair tab resumes, over whatever cmux saved for it. A Codex
    * pin records none here, since its thread id is no Claude session to resume.
    */
   readonly chairSessionId: string | undefined;
+  /**
+   * Why the pin record will not read, when it is there and unreadable: then no seat can be ruled out as the chair, so
+   * every plan refuses `CHAIR_UNRESOLVED` rather than relaunch a seat as a worker (`./reseatRelaunch.ts`'s
+   * `reseatChairOf`).
+   */
+  readonly chairUnresolved: string | undefined;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly dryRun: boolean;
   readonly force: boolean;
@@ -231,6 +237,54 @@ export async function reseatWallOf({
 }
 
 /**
+ * The refusal for a workspace the pin record locates the chair in, running a session the record does not name. The
+ * record's location alone never seats anyone: not as a worker (it may be the chair after a /clear), and not as the
+ * chair (it is not the session the record names). Re-recording from that tab is what decides it.
+ *
+ * @param chair whether the live session is the one the record names
+ * @param deps the pass's effects, for the recorded chair's location and session
+ * @param liveSessionId the session live in the workspace
+ * @param workspace the walled workspace
+ * @returns the refusal, or `undefined` when the workspace is not the recorded chair's or its session is the chair
+ */
+function chairLocationRefusal({
+  chair,
+  deps,
+  liveSessionId,
+  workspace,
+}: {
+  chair: boolean;
+  deps: ReseatDeps;
+  liveSessionId: string;
+  workspace: CmuxWorkspaceSummary;
+}): ReseatError | undefined {
+  if (chair || !isChairLocation({ deps, workspace }) || deps.chairSessionId === undefined) {
+    return undefined;
+  }
+  return ReseatErrors.chairLocation({
+    liveSessionId,
+    recordedSessionId: deps.chairSessionId,
+    workspaceRef: workspace.workspaceRef,
+  });
+}
+
+/**
+ * The live session's argv, or spawn's own defaults (an empty argv) when it cannot be read, said on stderr.
+ *
+ * @param deps the pass's effects, for the argv read
+ * @param pid the live session's process
+ * @returns its argv, or the empty string
+ */
+function seatArgv({ deps, pid }: { deps: ReseatDeps; pid: number }): string {
+  const argv = deps.readArgv({ pid });
+  if (argv !== undefined) {
+    return argv;
+  }
+  logger.error({ msg: `cmux reseat: pid ${String(pid)}'s argv could not be read — using spawn's own defaults` });
+  return "";
+}
+
+/**
  * Read the one live session in a workspace, and its wall again, and plan its relaunch. Reads only: it routes no
  * credential, takes no lock and stops nothing, so `fleet resume --dry-run` plans a walled seat through it too.
  *
@@ -251,6 +305,9 @@ export async function planWalledReseat({
   if (workspace.workspaceId === deps.ownWorkspaceId) {
     return err(ReseatErrors.ownWorkspace({ workspaceRef: workspace.workspaceRef }));
   }
+  if (deps.chairUnresolved !== undefined) {
+    return err(ReseatErrors.chairUnresolved({ why: deps.chairUnresolved, workspaceRef: workspace.workspaceRef }));
+  }
   const reread = await wallUnderLock({ deps, prior, workspace });
   if (reread.isErr()) {
     return err(reread.error);
@@ -260,21 +317,19 @@ export async function planWalledReseat({
   if (session.isErr()) {
     return err(session.error);
   }
+  const chair = isChair({ deps, sessionId: session.value.sessionId });
+  const located = chairLocationRefusal({ chair, deps, liveSessionId: session.value.sessionId, workspace });
+  if (located !== undefined) {
+    return err(located);
+  }
   const ancestry = deps.callerAncestry();
   if (ancestry.isErr()) {
     return err(ReseatErrors.cmuxReadFailed({ cause: ancestry.error, what: "this command's own parent chain" }));
   }
-  let argv = deps.readArgv({ pid: session.value.pid });
-  if (argv === undefined) {
-    logger.error({
-      msg: `cmux reseat: pid ${String(session.value.pid)}'s argv could not be read — using spawn's own defaults`,
-    });
-    argv = "";
-  }
   return planReseat({
-    argv,
+    argv: seatArgv({ deps, pid: session.value.pid }),
     callerAncestry: ancestry.value,
-    chair: isChair({ deps, workspace }),
+    chair,
     defaults: deps.spawnDefaults({ cwd: session.value.cwd }),
     env: deps.env,
     flagModel: deps.flagModel,
@@ -384,7 +439,8 @@ export async function reseatWorkspaceHeld({
   if (planned.error.code !== "NO_LIVE_SESSION") {
     return { error: planned.error, kind: "refused", workspaceRef };
   }
-  const chair = isChair({ deps, workspace });
+  // The record's workspace only LOCATES its session: there a cold tab resumes the recorded session, never another.
+  const chair = isChairLocation({ deps, workspace });
   const pinnedSessionId = chair ? deps.chairSessionId : undefined;
   const judged = await judgeWorkspaceCold({ deps, pinnedSessionId, workspace });
   if (judged.isErr()) {

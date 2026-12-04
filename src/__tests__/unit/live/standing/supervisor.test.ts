@@ -1,92 +1,14 @@
+// The supervisor is the pin record's session, never a pinned and titled cmux workspace, so session standing reads the
+// record (`cli/commands/session/standingChair.ts`) and the workspace resolver left with its cases.
+// deleted-with-code: resolveSupervisorWorkspace
 import { describe, expect, it } from "vitest";
 
-import type { CmuxWorkspaceSummary } from "../../../../cmux/client.js";
 import { gradeStandingTree, STANDING_SENSITIVE_PATHS } from "../../../../live/standing/freshness.js";
 import {
   resolveSupervisorBinCheckout,
-  resolveSupervisorWorkspace,
   SUPERVISOR_CHAIN_PATHS,
   SUPERVISOR_CLI_RELATIVE_PATH,
-  SUPERVISOR_WORKSPACE_TITLE,
 } from "../../../../live/standing/supervisor.js";
-
-/** One `workspace.list` row, overridable per test. */
-function workspace(over: Partial<CmuxWorkspaceSummary> = {}): CmuxWorkspaceSummary {
-  return {
-    currentDirectory: "/wt/ordinary",
-    description: undefined,
-    latestConversationMessage: undefined,
-    latestSubmittedAtIso: undefined,
-    latestSubmittedMessage: undefined,
-    pinned: false,
-    selected: false,
-    title: "some-other-run",
-    windowId: "w1",
-    workspaceId: "ws-1",
-    workspaceRef: "ref-1",
-    ...over,
-  };
-}
-
-/** The pinned supervisor row this repository's own fleet produces. */
-function supervisorWorkspace(over: Partial<CmuxWorkspaceSummary> = {}): CmuxWorkspaceSummary {
-  return workspace({
-    currentDirectory: "/repo/.claude/worktrees.noindex/fresh-supervisor-handoff-9126",
-    pinned: true,
-    title: SUPERVISOR_WORKSPACE_TITLE,
-    workspaceId: "ws-sup",
-    ...over,
-  });
-}
-
-describe("resolveSupervisorWorkspace", () => {
-  it("resolves the one workspace that is both pinned and titled for the supervisor", () => {
-    const result = resolveSupervisorWorkspace({
-      workspaces: [workspace(), supervisorWorkspace(), workspace({ workspaceId: "ws-2" })],
-    });
-
-    expect(result.value?.workspaceId).toBe("ws-sup");
-    expect(result.problems).toEqual([]);
-  });
-
-  it("does NOT resolve a supervisor-titled workspace that is unpinned", () => {
-    const result = resolveSupervisorWorkspace({ workspaces: [supervisorWorkspace({ pinned: false })] });
-
-    expect(result.value).toBeUndefined();
-    expect(result.problems).toHaveLength(1);
-  });
-
-  it("does NOT resolve a pinned workspace whose title merely contains the supervisor's", () => {
-    const result = resolveSupervisorWorkspace({
-      workspaces: [supervisorWorkspace({ title: `${SUPERVISOR_WORKSPACE_TITLE}-respawn` })],
-    });
-
-    expect(result.value).toBeUndefined();
-  });
-
-  it("refuses to pick between TWO pinned supervisor workspaces, and names both", () => {
-    const result = resolveSupervisorWorkspace({
-      workspaces: [
-        supervisorWorkspace({ currentDirectory: "/wt/a", workspaceId: "ws-a" }),
-        supervisorWorkspace({ currentDirectory: "/wt/b", workspaceId: "ws-b" }),
-      ],
-    });
-
-    expect(result.value).toBeUndefined();
-    expect(result.problems[0]).toContain("/wt/a, /wt/b");
-  });
-
-  it("says nothing is open — not that something is wrong — when no workspace matches", () => {
-    const result = resolveSupervisorWorkspace({ workspaces: [workspace()] });
-
-    expect(result.value).toBeUndefined();
-    expect(result.problems[0]).toContain("rather than a fault");
-  });
-
-  it("resolves nothing at all from an empty listing", () => {
-    expect(resolveSupervisorWorkspace({ workspaces: [] }).value).toBeUndefined();
-  });
-});
 
 describe("resolveSupervisorBinCheckout", () => {
   /** A predicate seam standing in for the filesystem — a plain fake, never a mock. */

@@ -148,7 +148,7 @@ export const landingOf = ({
 /**
  * A seat, idle and untitled unless overridden.
  *
- * @returns the seat, not pinned
+ * @returns the seat, not the supervisor
  */
 export const seat = (
   over: Partial<DoctrineSeats["rows"][number]> & { workspaceId: string },

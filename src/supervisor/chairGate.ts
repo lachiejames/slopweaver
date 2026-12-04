@@ -3,30 +3,33 @@
  * re-arm its sweep.
  *
  * `./chairModel.ts` says which model one transcript's seat is on, and `./chairPolicy.ts` which model it must be on:
- * Fable while more than one Claude plan stands, Opus once exactly one does. This folds every Claude session live in
- * the pinned supervisor workspace into one verdict against that requirement, and renders the refusal a chair reads
- * when it is off it. The sections below were written about Fable, today's requirement; each holds for either.
+ * Fable while more than one Claude plan stands, Opus once exactly one does. This judges the session the supervisor
+ * pin record names (`./chairRead.ts`), located in the record's workspace, against that requirement, and renders the
+ * refusal a chair reads when it is off it. The sections below were written about Fable, today's requirement; each
+ * holds for either.
  *
- * ## Why every session in the workspace, not only the caller
+ * ## Why the recorded session, not the workspace or the caller
  *
  * MEASURED: after a fallback to Opus, the owner opened a Fable tab in the SAME
- * pinned workspace while the Opus tab was still live. A cmux workspace is not a session, so the pinned
- * correlation names both, and a gate reading only one would pass whichever tab happened to ask. Refusing while
- * ANY session in the pinned workspace is off Fable is the pressure the owner asked for — close the fake chair — and the
- * remedy line names both cases.
+ * workspace while the Opus tab was still live. A cmux workspace is not a session, so a gate judging whichever tab
+ * asked, or every tab the workspace holds, judges sessions that are not the chair. The record names one session by
+ * host and id; the workspace only locates it, so that session alone is judged, and another tab beside it is not the
+ * chair whatever model it is on.
  *
  * ## A gate that cannot see refuses
  *
- * The sweep gate's precedent (`./outcomes/sweepGate.ts`): no pinned workspace, no Claude session found inside
- * it, or a transcript with no readable assistant turn is reported as what it is, and refused, because a check
- * that reports clean on an input it never saw is the silent-failure class this repository names everywhere.
- * The hatch is the way through when the reader itself is what is broken.
+ * The sweep gate's precedent (`./outcomes/sweepGate.ts`): a recorded session not live in its workspace, a workspace
+ * cmux does not list, or a transcript with no readable assistant turn is reported as what it is, and refused, because
+ * a check that reports clean on an input it never saw is the silent-failure class this repository names everywhere.
+ * The hatch is the way through when the reader itself is what is broken. Two record states are decided before this
+ * judge runs (`../cli/commands/supervisor/chairGateRecorded.ts`): NO record names nobody, so there is no chair to hold
+ * to a model and the gate steps aside; a record that will not read HOLDS the verb with no hatch, naming its repair.
  *
  * ## When cmux does not answer, the session asking is still readable
  *
  * MEASURED: cmux hung for about four hours, every call timing out at 15s,
  * and the Fable chair could neither record a tick nor re-arm its sweep for the whole outage, because the walk to
- * the pinned workspace is two cmux calls. That refused a chair that was on Fable the whole time, in exactly the
+ * the recorded workspace is two cmux calls. That refused a chair that was on Fable the whole time, in exactly the
  * window it most needed to keep working. So when the read is unresolved BECAUSE cmux did not answer, the gate
  * judges the session running the verb instead — its own `CLAUDE_CODE_SESSION_ID`, its own transcript, no cmux
  * call. On Fable passes as `caller-only`, saying the other tabs went unseen; off Fable or unread still refuses.
@@ -35,11 +38,11 @@
  * sits on Opus. So the caller passes only when the supervisor-pin record
  * (`../sessions/supervisorPin.ts`, written by `cmux pin` and `cmux takeover`, read with no cmux call) names its
  * session id; another holder, or no record, refuses. Every Slopweaver verb that moves the pin off a recorded
- * workspace removes the record. The residue, stated: a pin moved BY HAND in cmux leaves the record naming the
- * former holder, which then passes here while cmux is silent and it is still on Fable. "Did not answer" is a timeout or a socket that will not open, nothing else: cmux replying with an
+ * workspace removes the record. A pin moved BY HAND in cmux changes no record, so the recorded session stays the
+ * chair. "Did not answer" is a timeout or a socket that will not open, nothing else: cmux replying with an
  * error frame or a malformed reply has answered, and refuses as before. With cmux up the caller is never asked:
- * the pinned workspace is the subject. Cmux answering with no pinned chair still refuses, because that is a fact
- * about the chair, not a silent reader.
+ * the recorded session is the subject. Cmux answering without the recorded session live in its workspace still
+ * refuses, because that is a fact about the chair, not a silent reader.
  *
  * ## When the recorded chair is gone, the session arming the sweep is judged
  *
@@ -73,7 +76,7 @@ import {
   verdictAgainst,
 } from "./chairPolicy.js";
 
-/** One Claude session live in the pinned supervisor chair, and what its transcript says. */
+/** The Claude session the supervisor pin record names, found live, and what its transcript says. */
 export interface ChairSessionReading {
   readonly sessionId: string;
   /**
@@ -95,25 +98,26 @@ export function chairSessionName({ sessionId, pid }: { sessionId: string; pid: n
   return pid === undefined ? `session ${sessionId} (app-hosted)` : `session ${sessionId} (pid ${String(pid)})`;
 }
 
-/** Where a resolved chair was read: the pinned cmux workspace, or the session the desktop app hosts. */
+/** Where a resolved chair was read: the cmux workspace the record locates it in, or the desktop app's session. */
 export type ChairLocation =
   | {
       readonly kind: "cmux";
-      /** The pinned workspace's own cmux id — what `./chairRestore.ts` compares this process's own against. */
+      /** The recorded workspace's own cmux id — what `./chairRestore.ts` compares this process's own against. */
       readonly workspaceId: string;
     }
   | { readonly kind: "app"; readonly appSessionId: string };
 
 /**
  * Why a chair read is unresolved: cmux did not answer one of the two calls the walk needs (a timeout, or no
- * socket), cmux answered one with an error, cmux answered and no single pinned supervisor workspace was there
- * to read, the process table that binds a registry record to its running process could not be read, or the Claude
- * session registry could not say which sessions sit on the chair's pids, or the supervisor pin names a Codex thread,
- * so no Claude session in the pinned workspace is the chair, or no pin record or chain link names the chair's host at
- * all, or the pin names a session the desktop app hosts and the app could not vouch for it as a live Claude session
- * with a readable transcript. Of these, only the first lets the gate judge the caller instead: an app that does not
- * answer is `app-chair-unread`, never `cmux-unanswered`, so a silent app opens no caller-only pass. The other entrance
- * is the separate `gone-chair` arm of {@link ChairRead}, which only a positive absence produces.
+ * socket), cmux answered one with an error, no supervisor pin record names a chair (`no-chair`: nobody holds it), the
+ * process table that binds a registry record to its running process could not be read, or the Claude session registry
+ * could not say which sessions sit on the chair's pids, or the supervisor pin names a Codex thread, so no Claude
+ * session is the chair, or the pin record is there and will not read (`chair-record-unread`), or the recorded
+ * session could not be located — cmux does not list its workspace, or it is not live there
+ * (`chair-host-unmeasured`) — or the pin names a session the desktop app hosts and the app could not vouch for it as a
+ * live Claude session with a readable transcript. Of these, only the first lets the gate judge the caller instead: an
+ * app that does not answer is `app-chair-unread`, never `cmux-unanswered`, so a silent app opens no caller-only pass.
+ * The other entrance is the separate `gone-chair` arm of {@link ChairRead}, which only a positive absence produces.
  */
 export type ChairUnresolvedCause =
   | "cmux-unanswered"
@@ -131,7 +135,7 @@ export type ChairRead =
   | {
       readonly kind: "resolved";
       readonly location: ChairLocation;
-      /** The directory the chair runs in: the pinned workspace's cwd, or the app session's directory. */
+      /** The directory the chair runs in: the recorded workspace's cwd, or the app session's directory. */
       readonly directory: string;
       readonly sessions: readonly ChairSessionReading[];
     }
@@ -151,7 +155,8 @@ export type ChairRead =
 
 /**
  * Whether the supervisor-pin record (`../sessions/supervisorPin.ts`) names the caller — the one fact outside cmux
- * that binds a session to the chair. It names this session, another one, or nothing (absent or unreadable).
+ * that binds a session to the chair. It names this session, another one, nothing (no record), or cannot be told (a
+ * record that is there and will not read, which is never "nothing": it could name anyone, this session included).
  */
 export type CallerPinBinding =
   | { readonly kind: "holder" }
@@ -161,7 +166,8 @@ export type CallerPinBinding =
       /** Where the recorded holder sits: its workspace ref, or `app:<id>` for an app-hosted one. */
       readonly seatLabel: string;
     }
-  | { readonly kind: "unrecorded" };
+  | { readonly kind: "unrecorded" }
+  | { readonly kind: "unresolved"; readonly why: string };
 
 /** The session RUNNING the gated verb, read by its own id with no cmux call — what the gate judges when cmux is silent. */
 export interface CallerChairReading {
@@ -227,7 +233,7 @@ export function chairSessionLine({
  *
  * @param read the chair read
  * @param requirement what the chair must be on
- * @returns true when at least one pinned session's newest turn is not on the required model
+ * @returns true when the recorded chair session's newest turn is not on the required model
  */
 export function chairViolatesRequirement({
   read,
@@ -248,7 +254,7 @@ export function chairViolatesRequirement({
 }
 
 /**
- * Judge the session asking, when cmux did not answer and the pinned workspace could not be walked.
+ * Judge the session asking, when cmux did not answer and the recorded workspace could not be walked.
  *
  * @param read the unresolved chair read, for its reason
  * @param caller the session running the gated verb, read by its own id
@@ -265,6 +271,15 @@ function judgeCallerOnly({
   required: ChairModelFamily;
 }): ChairGateVerdict {
   const clause = verdictClause({ required, verdict: caller.verdict });
+  if (caller.pin.kind === "unresolved") {
+    return {
+      detail:
+        `cmux did not answer (${read.why}), and the supervisor-pin record will not read (${caller.pin.why}), so ` +
+        "whether this session is the chair cannot be told — repair or remove the record",
+      kind: "refused",
+      lines: [`  this session ${caller.sessionId}: ${clause}`],
+    };
+  }
   if (caller.pin.kind !== "holder") {
     const record =
       caller.pin.kind === "other"
@@ -281,7 +296,7 @@ function judgeCallerOnly({
       kind: "caller-only",
       note:
         `chair gate: cmux did not answer (${read.why}), so only this session was judged — session ` +
-        `${caller.sessionId}: ${clause}. Any other tab in the pinned workspace went unseen this tick.`,
+        `${caller.sessionId}: ${clause}. Any other process of the recorded supervisor session went unseen this tick.`,
     };
   }
   return {
@@ -379,7 +394,7 @@ export function judgeChair({
   }
   if (read.sessions.length === 0) {
     return {
-      detail: `no Claude session was found live in the pinned supervisor workspace (${read.directory}), so which model is in the chair is unknown`,
+      detail: `the recorded supervisor session was not found live in its workspace (${read.directory}), so which model is in the chair is unknown`,
       kind: "refused",
       lines: [],
     };
@@ -394,7 +409,7 @@ export function judgeChair({
     (reading) => verdictAgainst({ model: required, verdict: reading.verdict }) === "violates",
   ).length;
   return {
-    detail: `${String(off)} of ${String(read.sessions.length)} session(s) in the pinned workspace are off ${chairModelLabel({ model: required })}, ${String(flagged.length - off)} unread`,
+    detail: `${String(off)} of ${String(read.sessions.length)} process(es) of the recorded supervisor session are off ${chairModelLabel({ model: required })}, ${String(flagged.length - off)} unread`,
     kind: "refused",
     lines: flagged.map((reading) => `  ${chairSessionLine({ reading, required })}`),
   };
@@ -405,7 +420,7 @@ export function judgeChair({
  *
  * `./chairRestore.ts` runs ahead of this and types the seat back onto the required model itself (an owner ruling);
  * these two lines are what is left when that could not be done or did not take. They remain the WHOLE remedy when
- * the off-model seat is a different TAB, because cmux addresses a workspace rather than a session and nothing here
+ * the off-model seat is a second tab running the recorded session, because cmux addresses a workspace rather than a session and nothing here
  * can pick that tab out.
  *
  * @param required the family the chair must be on, which the fresh chair is spawned with
@@ -417,7 +432,7 @@ export function chairHandoffRemedyLines({ required }: { required: ChairModelFami
     "If THIS session is one of those and the restore above did not take, it takes no further rulings: write the " +
       `handoff now and \`slopweaver cmux spawn <handoff slug> --model ${chairModelAlias({ model: required })}\` a fresh chair this same tick, ` +
       "relaying every owner turn it took verbatim.",
-    `If it is ANOTHER tab in the pinned workspace, close that tab and re-run — a workspace holding an off-${label} ` +
-      `session is not a ${label} chair, whichever tab asks.`,
+    `If it is ANOTHER tab running the recorded supervisor session, close that tab and re-run — a chair with an off-${label} ` +
+      `process is not a ${label} chair, whichever tab asks.`,
   ];
 }

@@ -12,12 +12,8 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import {
-  rankedRows,
-  supersessionLine,
-  workedFromCmux,
-  workedFromOpenRuns,
-} from "../../../cli/commands/handover/reconcileRows.js";
+import { rankedRows, workedFromCmux, workedFromOpenRuns } from "../../../cli/commands/handover/reconcileRows.js";
+import { supersessionLine } from "../../../cli/commands/handover/supersessionRead.js";
 import type { CmuxWorkspaceSummary } from "../../../cmux/client.js";
 import { composeBoardModels } from "../../../handover/boardState.js";
 import type { BoardModel } from "../../../handover/boardTypes.js";
@@ -78,7 +74,7 @@ describe("rankedRows", () => {
     expect(rowFor({ id: "chair-new", rows }).ready).toBe(true);
   });
 
-  // An UNRESOLVED read is not a no. Found by an adversarial review pass: on a tick where cmux failed, a
+  // An UNRESOLVED read is not a no. Found by an adversarial review pass: on a tick where the chair read failed, a
   // chair a later one had already replaced reached BOTH the top band and `starving` — offered as the single
   // most urgent startable row on the board, which is what spawned a second chair once already. Holding every
   // chair costs one row's availability for that tick; the other direction costs a duplicate chair.
@@ -90,7 +86,10 @@ describe("rankedRows", () => {
       priorities: [],
       models: twoChairModels(),
       nowIso,
-      supersession: { superseded: new Set(), unresolved: "cmux could not be read, so the pinned chair is unknown" },
+      supersession: {
+        superseded: new Set(),
+        unresolved: "no supervisor pin record names a chair, so no chair could be ordered against",
+      },
       trunkMoved: new Set(),
     });
     expect(rowFor({ id: "chair-old", rows }).ready).toBe(false);
@@ -111,7 +110,10 @@ describe("rankedRows", () => {
       priorities: [],
       models,
       nowIso,
-      supersession: { superseded: new Set(), unresolved: "cmux could not be read, so the pinned chair is unknown" },
+      supersession: {
+        superseded: new Set(),
+        unresolved: "no supervisor pin record names a chair, so no chair could be ordered against",
+      },
       trunkMoved: new Set(),
     });
 
@@ -126,7 +128,7 @@ describe("supersessionLine", () => {
 
   it("counts the chairs a clean read excluded", () => {
     expect(supersessionLine({ supersession: { superseded: new Set(["a", "b"]), unresolved: undefined } })).toBe(
-      "(2 retired supervisor chair doc(s) excluded from ready — a later chair holds the pin.)",
+      "(2 retired supervisor chair doc(s) excluded from ready — the pin record names a later chair.)",
     );
   });
 

@@ -22,7 +22,7 @@ then each section that has something to say:
 - Each app session's asked-against-ran model and tokens per hour, and each plan's app total beside the model host's
   own reading, never added to it.
 
-**What it reads, and that it writes nothing.** The pin and chain journal, then the pinned chair (cmux's workspaces,
+**What it reads, and that it writes nothing.** The pin record, then the chair it names (cmux's workspaces to locate it,
 `ps`, its transcript, the app's `session.origin`); transcripts for auto-compactions; `git log origin/main` against
 the last fetch for canon (no fetch); `ps`/`lsof` for boot plans; `claude --version`; the plan register; the hold
 journal; the snapshot and spend records; the app's `usage.read`. A **Codex** successor is named as chosen at

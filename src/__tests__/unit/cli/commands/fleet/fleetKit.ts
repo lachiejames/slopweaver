@@ -396,6 +396,7 @@ export function fakeDeps({
     awaitBootSlot: () => Promise.resolve(),
     callerAncestry: () => ok(new Set<number>()),
     chairSessionId: undefined,
+    chairUnresolved: undefined,
     chairWorkspaceId: undefined,
     client,
     coldShellPolls: 1,

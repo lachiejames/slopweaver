@@ -1,7 +1,7 @@
 /**
  * The pure decisions behind `cmux takeover --to app:<id>`: which `--to` values name an app session, when the caller
- * is the one pinned cmux chair with no app record beside it, which claim names the successor, and when the successor
- * is a supervisor seat. Plain values in, plain values out.
+ * is the cmux chair the supervisor pin record names (never whatever cmux's `pinned` flag shows), which claim names
+ * the successor, and when the successor is a supervisor seat. Plain values in, plain values out.
  */
 import { describe, expect, it } from "vitest";
 
@@ -24,6 +24,8 @@ const APP_ID = "5f0c2a1e-7d3b-4c8e-9a6f-1b2c3d4e5f60";
 const OTHER_APP_ID = "5f0c2a1e-7d3b-4c8e-9a6f-1b2c3d4e5f61";
 const SUCCESSOR = { host: "claude-code", id: "a0000013-0000-4000-8000-000000000014" } as const;
 const CALLER_ID = "a0000013-0000-4000-8000-000000000099";
+/** The chair running `--to`: the predecessor, whom the record must name. */
+const CALLER = { host: "claude-code", id: CALLER_ID } as const;
 const AT = "2026-12-03T06:00:00.000Z";
 const ABSENT: SupervisorPinDisposition = { kind: "absent" };
 const CLAIM: SuccessorClaimDisposition = {
@@ -86,80 +88,152 @@ describe("parseDirectedTakeoverTarget", () => {
 
 describe("resolveDirectedCmuxPredecessor", () => {
   const own = workspace({ pinned: true, workspaceId: "own", workspaceRef: "workspace:5" });
+  const OWN_RECORD: SupervisorPinDisposition = {
+    kind: "pin",
+    record: { pinnedAtIso: AT, session: CALLER, workspaceId: "own", workspaceRef: "workspace:5" },
+  };
 
-  it("answers this workspace when cmux pins exactly it and nothing is recorded", () => {
+  it("answers this workspace when the record names this session in it", () => {
     const resolved = resolveDirectedCmuxPredecessor({
+      callerSession: CALLER,
       callerWorkspaceId: "own",
-      disposition: ABSENT,
+      disposition: OWN_RECORD,
       workspaces: [own, workspace({ workspaceId: "peer", workspaceRef: "workspace:6" })],
     });
     expect(unwrap(resolved)).toBe(own);
   });
 
-  it("answers this workspace when the record is this chair's own cmux record", () => {
+  it("answers this workspace when the record names it and cmux lists it UNPINNED: the flag decides nothing", () => {
+    const unpinned = workspace({ workspaceId: "own", workspaceRef: "workspace:5" });
     const resolved = resolveDirectedCmuxPredecessor({
+      callerSession: CALLER,
       callerWorkspaceId: "own",
-      disposition: {
-        kind: "pin",
-        record: { pinnedAtIso: AT, session: SUCCESSOR, workspaceId: "own", workspaceRef: "workspace:5" },
-      },
-      workspaces: [own],
+      disposition: OWN_RECORD,
+      workspaces: [unpinned, workspace({ pinned: true, workspaceId: "peer", workspaceRef: "workspace:6" })],
     });
-    expect(unwrap(resolved)).toBe(own);
+    expect(unwrap(resolved)).toBe(unpinned);
   });
 
-  it("refuses when cmux pins nothing", () => {
+  it("refuses when cmux pins exactly this workspace but nothing is recorded", () => {
     const refused = unwrapErr(
       resolveDirectedCmuxPredecessor({
+        callerSession: CALLER,
         callerWorkspaceId: "own",
         disposition: ABSENT,
-        workspaces: [workspace({ workspaceId: "own", workspaceRef: "workspace:5" })],
-      }),
-    );
-    expect(refused).toEqual(DirectedTakeoverErrors.callerNotPinned({ why: "cmux pins no workspace" }));
-  });
-
-  it("refuses when cmux pins another workspace", () => {
-    const refused = unwrapErr(
-      resolveDirectedCmuxPredecessor({
-        callerWorkspaceId: "own",
-        disposition: ABSENT,
-        workspaces: [
-          workspace({ workspaceId: "own", workspaceRef: "workspace:5" }),
-          workspace({ pinned: true, workspaceId: "peer", workspaceRef: "workspace:6" }),
-        ],
+        workspaces: [own],
       }),
     );
     expect(refused).toEqual(
-      DirectedTakeoverErrors.callerNotPinned({ why: "cmux pins workspace:6, not this workspace" }),
+      DirectedTakeoverErrors.callerNotRecorded({ why: "no supervisor pin record names a session" }),
+    );
+    expect(refused.message).toBe(
+      "only the cmux chair the supervisor pin record names hands the seat over with --to, and no supervisor pin " +
+        "record names a session",
     );
   });
 
-  it("refuses when cmux pins two, naming both", () => {
+  it("refuses a record naming another session in this very workspace, whatever cmux pins", () => {
     const refused = unwrapErr(
       resolveDirectedCmuxPredecessor({
+        callerSession: CALLER,
         callerWorkspaceId: "own",
-        disposition: ABSENT,
-        workspaces: [own, workspace({ pinned: true, workspaceId: "peer", workspaceRef: "workspace:6" })],
+        disposition: {
+          kind: "pin",
+          record: { pinnedAtIso: AT, session: SUCCESSOR, workspaceId: "own", workspaceRef: "workspace:5" },
+        },
+        workspaces: [own],
       }),
     );
-    expect(refused).toEqual(DirectedTakeoverErrors.callerNotPinned({ why: "cmux pins 2 (workspace:5, workspace:6)" }));
+    expect(refused).toEqual(
+      DirectedTakeoverErrors.callerNotRecorded({ why: `the record names session ${SUCCESSOR.id} at workspace:5` }),
+    );
   });
 
-  it("refuses an app record beside this pin as a collision, naming the app session", () => {
+  it("refuses the caller's id recorded under another host: host and id are one identity", () => {
+    const codexSameId = { host: "codex", id: CALLER.id } as const;
     const refused = unwrapErr(
       resolveDirectedCmuxPredecessor({
+        callerSession: CALLER,
+        callerWorkspaceId: "own",
+        disposition: {
+          kind: "pin",
+          record: { pinnedAtIso: AT, session: codexSameId, workspaceId: "own", workspaceRef: "workspace:5" },
+        },
+        workspaces: [own],
+      }),
+    );
+    expect(refused).toEqual(
+      DirectedTakeoverErrors.callerNotRecorded({ why: `the record names session codex:${CALLER.id} at workspace:5` }),
+    );
+  });
+
+  it("refuses a record naming this session in another workspace", () => {
+    const refused = unwrapErr(
+      resolveDirectedCmuxPredecessor({
+        callerSession: CALLER,
+        callerWorkspaceId: "own",
+        disposition: {
+          kind: "pin",
+          record: { pinnedAtIso: AT, session: CALLER, workspaceId: "peer", workspaceRef: "workspace:6" },
+        },
+        workspaces: [own, workspace({ workspaceId: "peer", workspaceRef: "workspace:6" })],
+      }),
+    );
+    expect(refused).toEqual(
+      DirectedTakeoverErrors.callerNotRecorded({
+        why: "the record names this session at workspace:6, not this workspace",
+      }),
+    );
+  });
+
+  it("refuses an app record naming this session, since the chair is not this workspace", () => {
+    const refused = unwrapErr(
+      resolveDirectedCmuxPredecessor({
+        callerSession: CALLER,
+        callerWorkspaceId: "own",
+        disposition: { kind: "pin", record: { appSessionId: OTHER_APP_ID, pinnedAtIso: AT, session: CALLER } },
+        workspaces: [own],
+      }),
+    );
+    expect(refused).toEqual(
+      DirectedTakeoverErrors.callerNotRecorded({
+        why: `the record names this session at app:${OTHER_APP_ID}, not this workspace`,
+      }),
+    );
+  });
+
+  it("refuses an app record naming another session as not recorded, never as a collision", () => {
+    const refused = unwrapErr(
+      resolveDirectedCmuxPredecessor({
+        callerSession: CALLER,
         callerWorkspaceId: "own",
         disposition: { kind: "pin", record: { appSessionId: OTHER_APP_ID, pinnedAtIso: AT, session: SUCCESSOR } },
         workspaces: [own],
       }),
     );
-    expect(refused).toEqual(DirectedTakeoverErrors.collision({ appLabel: `app:${OTHER_APP_ID}` }));
+    expect(refused).toEqual(
+      DirectedTakeoverErrors.callerNotRecorded({
+        why: `the record names session ${SUCCESSOR.id} at app:${OTHER_APP_ID}`,
+      }),
+    );
+  });
+
+  it("refuses when the record names this session here but cmux does not list this workspace", () => {
+    const refused = unwrapErr(
+      resolveDirectedCmuxPredecessor({
+        callerSession: CALLER,
+        callerWorkspaceId: "own",
+        disposition: OWN_RECORD,
+        workspaces: [workspace({ workspaceId: "peer", workspaceRef: "workspace:6" })],
+      }),
+    );
+    expect(refused).toEqual(DirectedTakeoverErrors.callerNotRecorded({ why: "cmux does not list this workspace" }));
   });
 
   it("refuses an unreadable pin record rather than reading it as absent", () => {
     const refused = unwrapErr(
       resolveDirectedCmuxPredecessor({
+        callerSession: CALLER,
         callerWorkspaceId: "own",
         disposition: { kind: "unreadable", named: [], why: "not JSON" },
         workspaces: [own],

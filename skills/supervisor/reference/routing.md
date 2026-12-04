@@ -162,10 +162,10 @@ contract you are relying on here. What it means in practice for you:
 
 What this asks of you in return:
 
-- **Keep this workspace pinned and titled `/slopweaver:supervisor`.** That is how a session establishes the
-  convention applies — `slopweaver cmux list --json`, one `pinned: true` entry, its `currentDirectory`
-  matched against the sender name. It is a correlation, not proof, so a fleet with two pinned workspaces
-  quietly turns every session back into an ordinary peer.
+- **Keep the supervisor pin record naming this session.** That is how a session establishes the convention
+  applies — `slopweaver fleet health`'s supervisor seat, `(session <id> in <dir>)`, its directory matched against
+  the sender name; a cmux pin or `/slopweaver:supervisor` title is display. It is a correlation, not proof, so no
+  record, or one that will not read, quietly turns every session back into an ordinary peer.
 - **One tier per message, and say which it is** — a fact, a process call, or a pointer to an anchor. Bundling a
   fact with a process call lifts the whole message to the higher bar and costs a round trip.
 - **Never ask a session to do what your own permissions would block.** Route that to the owner instead.

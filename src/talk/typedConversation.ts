@@ -56,7 +56,7 @@ export interface TypedConversation {
  * The supervisor's answer to one console steer: its next turn after the line the relay typed in, when that came
  * before the owner's next one.
  *
- * @param slug the steer's row slug, which opens the line the relay typed (`supervisorDelivery.relayTurnLine`)
+ * @param slug the steer's row slug, which opens the line the relay typed (`relayTurnLine.relayTurnLine`)
  * @param window the current supervisor chat, newest first
  * @returns the answer, or `undefined` when the line is not in the window or the chair has not answered it
  */
@@ -87,7 +87,7 @@ function turnEntry({ turn }: { turn: TypedTurn }): string {
   return `${said}\n  you answered in text: "${turn.reply.text}"`;
 }
 
-/** A relay line's slug, read off its opening (`supervisorDelivery.relayTurnLine`). */
+/** A relay line's slug, read off its opening (`relayTurnLine.relayTurnLine`). */
 const RELAY_SLUG = /^\[voice relay ([^\]\s]+)\]/;
 
 /**

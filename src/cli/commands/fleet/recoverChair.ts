@@ -44,18 +44,12 @@ import { readRunJournal } from "../../../handover/runStore.js";
 import { collectOutput } from "../../../lib/outputCollect.js";
 import { err, type Result } from "../../../lib/result.js";
 import { checkoutForRunningRepo } from "../../../live/checkout/checkoutForRepo.js";
-import { listCmuxWorkspacesWithoutCapability, withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
+import { withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
 import { foldSessions, parseSessionLog } from "../../../sessions/session.js";
 import { readSessionLogText } from "../../../sessions/sessionStore.js";
 import type { SupervisorPinTarget } from "../../../sessions/supervisorPin.js";
 import { readSupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import { stateHomePaths } from "../../../stateHome.js";
-import {
-  type AppChairPinLook,
-  appPinCmuxGate,
-  appPinCmuxListedOf,
-  appPinCmuxReadOf,
-} from "../../../supervisor/appPinCmuxGate.js";
 import { gonePredecessorLabel, gonePredecessorLedgerRow } from "../../../supervisor/gonePredecessor.js";
 import { gonePredecessorRunGate } from "../cmux/takeoverGone.js";
 import { appPredecessorRunGate } from "../cmux/takeoverRow.js";
@@ -311,21 +305,6 @@ function retireRecoveryChair({
 }
 
 /**
- * The app pin's own gate, over cmux read the way an app chair's `cmux pin` will read it: with no capability token, so
- * a press run from inside cmux sees the `cmuxOnly` refusal the chair it would open meets (`appPinCmuxGate.ts`).
- *
- * @param home the state home the pin record lives under
- * @returns whether an app chair could go on to take the pin, and why not
- */
-async function recoveryAppPinGate({ home }: { home: string }): Promise<AppChairPinLook> {
-  const read = appPinCmuxReadOf({
-    result: appPinCmuxListedOf({ listed: await listCmuxWorkspacesWithoutCapability() }),
-  });
-  const disposition = readSupervisorPinDisposition({ home });
-  return { disposition, gate: appPinCmuxGate({ disposition, read }) };
-}
-
-/**
  * The real chair, for one pass over one home.
  *
  * @param home the state home
@@ -340,7 +319,6 @@ export function realRecoveryChair({
   host: Pick<RecoveryHost, "list">;
 }): RecoveryChairDeps {
   return {
-    appPinGate: async () => recoveryAppPinGate({ home }),
     open: async ({ candidate, predecessor }) => openRecoveryChair({ candidate, home, predecessor }),
     pin: () => recoveryPinLook({ home }),
     read: async () => readRecoveryChair({ home, host }),

@@ -38,13 +38,14 @@ alone.
 
 **The sessions under the state are the working ones only**, one Queue-style card each: `site/lib/workingSessions.ts` (`workingSessionsOf`) keeps the seats whose `signal` is `working`, in the
 reading's order with the supervisor first. A card is identical to the queue cards except for the
-contents: ONE short plain title — `Supervisor` for the pinned supervisor, else the
+contents: ONE short plain title — `Supervisor` for the recorded supervisor, else the
 session's own `sessionTitle` (Claude Code's newest `ai-title`, read off the transcript tail by `session watch`'s
 `withSessionTitles` for the `--json-report` document only), else its cmux title — each with the terminal glyph
 dropped (`plainTitle`, refusing any one-token title as a slug, a slash command, and a second sentence or line) — else the first clause of its trusted placement's `row.label` when 90 characters or fewer
 (`firstClause`), else `outcome not read`. The supervisor is `session watch`'s own `manager` flag,
-`isPinnedSupervisorWorkspace` (`src/cmux/supervisorWorkspace.ts`): pinned AND titled `/slopweaver:supervisor`, never
-a title match on the page. A card carries the Queue card's anatomy (`site/components/live/WorkingSessions.tsx`, on
+`withSupervisorMarked` (`src/sessions/watchReport.ts`): true only on the row whose vendor session the supervisor pin
+record names (`decideSupervisor`, `src/supervisor/authority.ts`), never cmux's pin or `/slopweaver:supervisor` title
+and never a title match on the page. A card carries the Queue card's anatomy (`site/components/live/WorkingSessions.tsx`, on
 `QUEUE_ROW`): a 3px stripe and glyph — the supervisor a crown on a primary tint — a number badge, then the host, its
 board row's priority (its placement's row, else the ONE board row whose slug its spawn worktree's
 directory is named for — never a bare basename, which a main checkout or reused worktree can match by

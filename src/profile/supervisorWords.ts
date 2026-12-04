@@ -17,12 +17,9 @@
  * A chair whose tenures all fall outside the window is never looked up, so an old chair whose transcript is gone is
  * not a problem on every query; one inside the window whose transcript will not read is.
  */
-import { lstatSync } from "node:fs";
 import { join } from "node:path";
 
-import { isAbsentError } from "#lib/presentFile.js";
-
-import { readSupervisorPin } from "../sessions/supervisorPinStore.js";
+import { readSupervisorPinDisposition } from "../sessions/supervisorPinStore.js";
 import { stateHomePaths } from "../stateHome.js";
 import {
   CHAIN_RESCAN_COMMAND,
@@ -171,26 +168,23 @@ export function insideTenures({ timestamp, tenures }: { timestamp: string; tenur
 }
 
 /**
- * The live pin as a link, so a chair the journal never caught is still read — as `intakeRead.ts` folds it in. Its
- * reader answers nothing for a record that is there and will not read, because it serves a `PreToolUse` hook; here
- * that is a problem, since the chair it names may be the one the owner is typing into now.
+ * The live pin as a link, so a chair the journal never caught is still read — as `intakeRead.ts` folds it in. Read
+ * strictly: a record that is there and will not read is a problem here, since the chair it names may be the one the
+ * owner is typing into now.
  */
 function pinLink({ home }: { home: string }): {
   readonly links: readonly SupervisorLink[];
   readonly problems: readonly string[];
 } {
-  const pin = readSupervisorPin({ home });
-  if (pin === undefined) {
+  const disposition = readSupervisorPinDisposition({ home });
+  if (disposition.kind === "absent") {
+    return { links: [], problems: [] };
+  }
+  if (disposition.kind === "unreadable") {
     const path = stateHomePaths({ home }).supervisorPinJson;
-    try {
-      lstatSync(path);
-    } catch (cause: unknown) {
-      if (isAbsentError({ error: cause, path })) {
-        return { links: [], problems: [] };
-      }
-    }
     return { links: [], problems: [`the supervisor pin record at ${path} would not read`] };
   }
+  const pin = disposition.record;
   // A pin with no readable instant cannot open a tenure, so it fails closed as an unreadable pin does, rather than
   // being dropped later and leaving the journal's last chair open.
   // A Codex chair it names is still named, as unread, so the gap says whose words went unwalked.

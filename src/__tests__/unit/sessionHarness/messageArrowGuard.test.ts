@@ -60,9 +60,12 @@ function recordingFake(): { readonly harness: SessionHarness; readonly reached: 
   return { harness, reached };
 }
 
-/** Deps answering one caller and the pin above. */
+/** Deps answering one caller, running the recorded chair's session, and the pin above. */
 function depsFor({ id }: { id: string }): MessageArrowGuardDeps {
-  return { caller: async () => ({ host: "cmux", id, kind: "session" }), pin: () => PIN };
+  return {
+    caller: async () => ({ host: "cmux", id, kind: "session", vendor: { host: "claude-code", id: "sess-chair" } }),
+    pin: () => PIN,
+  };
 }
 
 /** A transport answering one scripted outcome. */
@@ -107,6 +110,16 @@ describe("resolveMessageCaller", () => {
     expect(NEVER_ASKED.asked).toEqual([]);
   });
 
+  it("carries the vendor session the environment names beside the cmux workspace", async () => {
+    const env = { CLAUDE_CODE_SESSION_ID: CLAUDE_ID, CMUX_WORKSPACE_ID: "ws-7" };
+    expect(await resolveMessageCaller({ env, transport: NEVER_ASKED.transport })).toStrictEqual({
+      host: "cmux",
+      id: "ws-7",
+      kind: "session",
+      vendor: { host: "claude-code", id: CLAUDE_ID },
+    });
+  });
+
   it("reads no session from an environment naming neither host", async () => {
     expect(await resolveMessageCaller({ env: { CMUX_WORKSPACE_ID: "" }, transport: NEVER_ASKED.transport })).toEqual({
       kind: "none",
@@ -126,7 +139,12 @@ describe("resolveMessageCaller", () => {
     } as const;
     const { asked, transport } = scripted({ answer: ok({ kind: "session-origin", session: snapshot }) });
     const env = { [APP_SESSION_ID_ENV]: APP_ID, CLAUDE_CODE_SESSION_ID: CLAUDE_ID };
-    expect(await resolveMessageCaller({ env, transport })).toEqual({ host: "app", id: APP_ID, kind: "session" });
+    expect(await resolveMessageCaller({ env, transport })).toEqual({
+      host: "app",
+      id: APP_ID,
+      kind: "session",
+      vendor: { host: "claude-code", id: CLAUDE_ID },
+    });
     expect(asked).toEqual(["session.origin"]);
   });
 

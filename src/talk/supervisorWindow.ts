@@ -47,7 +47,7 @@ export const SUPERVISOR_WINDOW_MAX_BYTES = 12 * 1024;
 /** Where one turn is cut, in characters. */
 export const TURN_MAX_CHARS = 1500;
 
-/** The opening every relay typed into the chair carries (`supervisorDelivery.relayTurnLine`). */
+/** The opening every relay typed into the chair carries (`relayTurnLine.relayTurnLine`). */
 const VOICE_RELAY_OPENING = "[voice relay ";
 
 /**

@@ -1,5 +1,5 @@
 /**
- * `slopweaver cmux takeover --to app:<id>` — the pinned cmux chair hands the seat to a desktop-app session. The pure
+ * `slopweaver cmux takeover --to app:<id>` — the recorded cmux chair hands the seat to a desktop-app session. The pure
  * decisions are `../../../supervisor/directedTakeover.ts`, the writes `./takeoverToAppSteps.ts`; this file gates.
  *
  * ## Why the chair runs it, not the successor
@@ -192,14 +192,16 @@ async function successorReadGates({
 }
 
 /**
- * Gates (b) and (c) with this chair as the predecessor: cmux pins exactly this workspace, the pin record names no app
- * session beside it, and this chair's own run reads finished.
+ * Gates (b) and (c) with this chair as the predecessor: the pin record names this session in this workspace, and this
+ * chair's own run reads finished.
  */
 async function selfGates({
+  callerSession,
   client,
   home,
   ownWorkspaceId,
 }: {
+  callerSession: VisibleSupervisorSession;
   client: Pick<CmuxHostSurface, "listWorkspaces">;
   home: string;
   ownWorkspaceId: string;
@@ -209,6 +211,7 @@ async function selfGates({
     return refused({ line: `cmux could not be read: ${workspaces.error.message}` });
   }
   const own = resolveDirectedCmuxPredecessor({
+    callerSession,
     callerWorkspaceId: ownWorkspaceId,
     disposition: readSupervisorPinDisposition({ home }),
     workspaces: workspaces.value,
@@ -272,7 +275,7 @@ async function lockedMove({
   }
   const releaseLock = releaseOnce({ lock: lock.value });
   try {
-    const self = await selfGates({ client, home, ownWorkspaceId });
+    const self = await selfGates({ callerSession, client, home, ownWorkspaceId });
     if (typeof self === "number") {
       return self;
     }
@@ -352,7 +355,7 @@ export async function runDirectedTakeover({
     return lockedMove({ ...move, successor });
   }
   // A dry run moves nothing, so it reads the seat unlocked, as the successor-run takeover's does.
-  const self = await selfGates({ client, home: stateHome, ownWorkspaceId: ownTarget.value });
+  const self = await selfGates({ callerSession, client, home: stateHome, ownWorkspaceId: ownTarget.value });
   if (typeof self === "number") {
     return self;
   }

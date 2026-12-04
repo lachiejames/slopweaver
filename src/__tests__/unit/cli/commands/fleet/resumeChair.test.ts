@@ -3,7 +3,7 @@
  * refusal when nothing runs in it — recorded, never a stop for the workers — the bounded wait for its reoriented
  * line, the investigation line that reports its own failure to send, and whether its tab hosts the pin — a
  * workspace holding more than one tab refused as tabs to close. The pure hosting judge is
- * `./resumeChairStanding.test.ts`.
+ * `./resumeChairStanding.test.ts`; which tab is kept out of the workers is `./resumeChairLocate.test.ts`.
  */
 import { rmSync } from "node:fs";
 
@@ -92,7 +92,8 @@ describe("resumeChair", () => {
     expect(state.refusals).toEqual([
       {
         code: "NO_LIVE_SESSION",
-        message: "no cmux workspace is the supervisor's — neither the pinned id nor a pinned supervisor tab",
+        message:
+          "cmux lists no workspace with the id the supervisor pin records, so the recorded chair session has no tab to be resumed in",
         workspaceRef: "supervisor",
       },
     ]);
@@ -124,26 +125,32 @@ describe("resumeChair", () => {
     );
   });
 
-  it("falls back to cmux's own pinned supervisor tab when the pinned id is not listed", async () => {
+  it("never resumes the recorded session in cmux's pinned supervisor tab when the recorded id is not listed", async () => {
+    const sent: string[] = [];
     const tab = { ...workspace({ id: "renumbered", pinned: true }), title: "/slopweaver:supervisor" };
-    const { half, state } = await resumeOver({ workspaces: [workspace({ id: "other" }), tab] });
-    expect([half.workspace!.workspaceId, half.standing]).toStrictEqual(["renumbered", undefined]);
+    const client = fakeClient({ sent, trees: { renumbered: [{ children: [], name: "zsh", pid: 1 }] } });
+    const { half, state } = await resumeOver({ client, workspaces: [workspace({ id: "other" }), tab] });
+    expect([half.workspace, half.standing, sent]).toStrictEqual([undefined, undefined, []]);
     expect(state.refusals.map((refusal) => [refusal.code, refusal.workspaceRef])).toEqual([
-      ["NO_LIVE_SESSION", "workspace:renumbered"],
+      ["NO_LIVE_SESSION", "supervisor"],
     ]);
   });
 });
 
 describe("chairWorkspaceOf", () => {
-  it("still finds cmux's pinned supervisor tab with no pin recorded, so it is never taken for a worker", () => {
+  it("finds no chair in cmux's pinned supervisor tab when no pin is recorded", () => {
     const tab = { ...workspace({ id: "renumbered", pinned: true }), title: "/slopweaver:supervisor" };
-    expect(chairWorkspaceOf({ pin: undefined, workspaces: [workspace({ id: "other" }), tab] })!.workspaceId).toBe(
-      "renumbered",
-    );
+    expect(chairWorkspaceOf({ pin: undefined, workspaces: [workspace({ id: "other" }), tab] })).toBe(undefined);
   });
 
-  it("finds no chair with no pin and no pinned supervisor tab", () => {
-    expect(chairWorkspaceOf({ pin: undefined, workspaces: [workspace({ id: "other" })] })).toBe(undefined);
+  it("finds no chair in cmux's pinned supervisor tab when the recorded workspace is not listed", () => {
+    const tab = { ...workspace({ id: "renumbered", pinned: true }), title: "/slopweaver:supervisor" };
+    expect(chairWorkspaceOf({ pin: PIN, workspaces: [workspace({ id: "other" }), tab] })).toBe(undefined);
+  });
+
+  it("locates the recorded workspace even when cmux shows it neither pinned nor titled", () => {
+    const listed = [workspace({ id: "other" }), workspace({ id: "chair-id" })];
+    expect(chairWorkspaceOf({ pin: PIN, workspaces: listed })!.workspaceId).toBe("chair-id");
   });
 });
 

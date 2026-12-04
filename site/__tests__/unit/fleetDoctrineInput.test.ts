@@ -190,7 +190,10 @@ describe("what session watch could not see", () => {
       [`Plan headroom unused: not read (${why}).`, "unread"],
     ]);
     expect(lines[3].groups).toEqual([
-      { items: [{ href: undefined, key: "old", text: "old, pinned" }], label: "shown by session watch, not checked" },
+      {
+        items: [{ href: undefined, key: "old", text: "old, the supervisor" }],
+        label: "shown by session watch, not checked",
+      },
       {
         items: [
           {

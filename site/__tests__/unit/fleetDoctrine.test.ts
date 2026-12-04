@@ -52,8 +52,8 @@ describe("fleetDoctrineOf", () => {
       groups: [
         {
           items: [
-            { href: undefined, key: "w1", text: "workspace:1, pinned" },
-            { href: undefined, key: "w2", text: "workspace:2, not pinned" },
+            { href: undefined, key: "w1", text: "workspace:1, the supervisor" },
+            { href: undefined, key: "w2", text: "workspace:2, not the supervisor" },
           ],
           label: "supervisor workspaces",
         },

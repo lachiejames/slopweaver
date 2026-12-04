@@ -1,6 +1,6 @@
 # The control plane seats the chair's successor
 
-A child of [the session harness](../session-harness.md). `supervisor hand-off` resolves the pinned app chair
+A child of [the session harness](../session-harness.md). `supervisor hand-off` resolves the app chair the pin record names
 through the harness and sends its note request with `later` delivery, so it lands once the chair's turn ends; then
 it closes the chair's run, writes the successor doc and opens the successor through
 `cmux spawn --harness app --plan <alias>` (`src/cli/commands/supervisor/chairSuccessorLaunch.ts`, the same spawn a

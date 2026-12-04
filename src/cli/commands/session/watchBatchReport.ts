@@ -214,9 +214,59 @@ export async function reportBatch({
   }
   const judgedAtMs = Date.now();
   const judgedAtIso = new Date(judgedAtMs).toISOString();
-  const pinned = watchPinOf({ disposition: readSupervisorPinDisposition({ home }) });
+  const { appDiagnostics, appSeats, inventoried } = await readBothHarnessSeats({
+    activities,
+    home,
+    idleAfterMs,
+    judgedAtMs,
+  });
+  const reported = reportedSessionWatchRows({
+    includeStale,
+    inventoryRead: inventoried.read,
+    rows: bothHarnessRows({ appRows: appSeats.rows, cmuxRows: inventoried.rows }),
+    staleAfterMs: STALE_UNMAPPED_AFTER_MS,
+  });
+  const report = titledWhenReported({ asJsonReport, report: reported });
+  return emitReport({
+    asJson,
+    asJsonReport,
+    diagnostics: [...diagnostics, ...inventoried.problems, ...appDiagnostics],
+    home,
+    observedAtIso: judgedAtIso,
+    recordReadingBy,
+    report,
+  });
+}
+
+/**
+ * Both harnesses' seats at one instant, under the one strict pin read: cmux's inventory and the desktop app's rows,
+ * with the app half's diagnostics already printed.
+ *
+ * @param activities the fold, committed, that the cmux inventory reads
+ * @param home the state home whose recorded supervisor pin both halves skip
+ * @param idleAfterMs how long a quiet session must have been quiet to count as idle
+ * @param judgedAtMs the instant both halves are judged at, epoch milliseconds
+ * @returns the cmux inventory, the app seats, and the app half's diagnostics
+ */
+async function readBothHarnessSeats({
+  activities,
+  home,
+  idleAfterMs,
+  judgedAtMs,
+}: {
+  activities: Readonly<Record<string, SessionActivity>>;
+  home: string;
+  idleAfterMs: number;
+  judgedAtMs: number;
+}): Promise<{
+  appDiagnostics: readonly string[];
+  appSeats: Awaited<ReturnType<typeof readAppSessionWatchRows>>;
+  inventoried: Awaited<ReturnType<typeof watchInventory>>;
+}> {
+  const disposition = readSupervisorPinDisposition({ home });
+  const pinned = watchPinOf({ disposition });
   const [inventoried, appSeats] = await Promise.all([
-    watchInventory({ activities, idleAfterMs, nowIso: judgedAtIso, pin: pinned.pin }),
+    watchInventory({ activities, disposition, idleAfterMs, nowIso: new Date(judgedAtMs).toISOString() }),
     readAppSessionWatchRows({
       clockMs: Date.now,
       home,
@@ -230,20 +280,5 @@ export async function reportBatch({
   for (const diagnostic of appDiagnostics) {
     logger.error({ msg: `session watch: ${diagnostic}` });
   }
-  const reported = reportedSessionWatchRows({
-    includeStale,
-    inventoryRead: inventoried.read,
-    rows: bothHarnessRows({ appRows: appSeats.rows, cmuxRows: inventoried.rows, pin: pinned.pin }),
-    staleAfterMs: STALE_UNMAPPED_AFTER_MS,
-  });
-  const report = titledWhenReported({ asJsonReport, report: reported });
-  return emitReport({
-    asJson,
-    asJsonReport,
-    diagnostics: [...diagnostics, ...inventoried.problems, ...appDiagnostics],
-    home,
-    observedAtIso: judgedAtIso,
-    recordReadingBy,
-    report,
-  });
+  return { appDiagnostics, appSeats, inventoried };
 }

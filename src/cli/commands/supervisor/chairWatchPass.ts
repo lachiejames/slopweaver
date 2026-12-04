@@ -96,7 +96,7 @@ export interface ChairWatchDeps {
  */
 async function readEvidence({ reads }: { reads: ChairWatchGateReads }): Promise<ChairGateEvidence> {
   const decision = recordedChairDecision({ caller: { kind: "missing" }, recorded: reads.readRecordedChair() });
-  if (decision.kind === "step-aside") {
+  if (decision.kind !== "claude-gate") {
     return decision.evidence;
   }
   const chair = await reads.readChair();

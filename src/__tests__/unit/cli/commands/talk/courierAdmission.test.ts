@@ -1,6 +1,6 @@
 /**
  * The courier's admission over scripted cmux lookups: a first start refuses on the first failed one, as it always has,
- * and a follower a re-exec started asks again until cmux names the chair, ending at once only on a definite refusal.
+ * and a follower a re-exec started asks again until the recorded supervisor is confirmed in its workspace, ending at once only on a definite refusal.
  * For a chair the desktop app hosts, only a process whose app session claim names the pinned session, and that the
  * app vouches for over a fake transport, is admitted.
  */
@@ -75,7 +75,7 @@ describe("admitCourier", () => {
     expect(run.asked).toBe(3);
     expect(run.sleeps).toEqual([5_000, 5_000]);
     expect(run.said).toEqual([
-      "talk courier could not reach cmux: ECONNREFUSED — re-executed a moment ago, so asking again every 5s until cmux names the chair",
+      "talk courier could not reach cmux: ECONNREFUSED — re-executed a moment ago, so asking again every 5s until the recorded supervisor is confirmed in its workspace",
     ]);
   });
 
@@ -223,8 +223,17 @@ describe("chairAdmission", () => {
   });
 
   it.each<{ name: string; host: ChairHost }>([
-    { host: { kind: "cmux" }, name: "a cmux pin or no pin" },
-    { host: { kind: "unreadable", why: "torn" }, name: "a pin that will not read" },
+    {
+      host: {
+        kind: "cmux",
+        session: { host: "claude-code", id: CLAUDE_ID },
+        workspaceId: "ws-chair",
+        workspaceRef: "workspace:1",
+      },
+      name: "a cmux record",
+    },
+    { host: { kind: "nobody" }, name: "no record" },
+    { host: { kind: "unreadable", why: "torn" }, name: "a record that will not read" },
   ])("leaves $name to the cmux lookup, asking the app nothing", async ({ host }) => {
     const { asked, transport } = scripted({
       answer: ok({ kind: "session-origin", session: snapshot({ id: APP_ID }) }),

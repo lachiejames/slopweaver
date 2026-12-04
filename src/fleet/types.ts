@@ -50,6 +50,12 @@ export interface FleetSeat {
   /** What it runs, in one line. */
   readonly rowTitle: string;
   readonly sessionId?: string;
+  /**
+   * The working directory of the supervisor's own running process, present only on the supervisor's seat while that
+   * process runs. Read from the process, never from cmux, so a seat outside cmux can match a sender's name to the
+   * chair the pin record names (`.claude/rules/cross-session-messages.md`).
+   */
+  readonly directory?: string;
   /** Why it has this colour, in plain words. */
   readonly detail: string;
   /** Present only on a seat recovery held as a crash loop and handed to the supervisor: no attempt moves it. */

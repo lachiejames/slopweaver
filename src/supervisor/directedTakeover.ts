@@ -1,10 +1,10 @@
 /**
- * The pure decisions behind `cmux takeover --to app:<id>`: the pinned cmux chair handing the seat to a desktop-app
+ * The pure decisions behind `cmux takeover --to app:<id>`: the recorded cmux chair handing the seat to a desktop-app
  * session. The shell is `../cli/commands/cmux/takeoverToApp.ts`.
  *
- * A successor-run takeover cannot make this move. The app's process cannot read cmux, so it cannot rule out a pinned
- * cmux chair, unpin it or close it (`./takeoverSeat.ts`'s `resolveAppPredecessorPastUnreadableCmux`). The pinned
- * chair can do all three, so here the CALLER is the predecessor and the successor is named. Every gate a
+ * A successor-run takeover cannot make this move. The app's process cannot read cmux, so it cannot locate a cmux
+ * chair, unpin it or close it (`./takeoverSeat.ts`'s `resolveAppPredecessorPastUnreadableCmux`). The chair the pin
+ * record names can do all three, so here the CALLER is the predecessor and the successor is named. Every gate a
  * successor-run takeover owes still runs. The successor's own two gates are read about it rather than by it:
  * its sweep from the app's picture of it, and its owner-turn receipts under the session its claim names
  * (`./successorClaim.ts`). The predecessor's run must read terminal exactly as before.
@@ -17,18 +17,19 @@ import type { CmuxWorkspaceSummary } from "../cmux/client.js";
 import { APP_SESSION_HANDLE_PREFIX } from "../sessionHarness/appProtocol.js";
 import { isBareSessionId } from "../sessions/liveSessionStore.js";
 import type { SessionItem } from "../sessions/session.js";
-import { appHeldPin } from "../sessions/supervisorPin.js";
+import { cmuxHeldPin, supervisorPinLabel } from "../sessions/supervisorPin.js";
 import type { SupervisorPinDisposition } from "../sessions/supervisorPinStore.js";
 import { appPinLabel } from "./appPin.js";
+import { decideSupervisor } from "./authority.js";
+import { supervisorSessionLabel, type VisibleSupervisorSession } from "./session.js";
 import type { AppSuccessorClaim } from "./successorClaim.js";
 import type { SuccessorClaimDisposition } from "./successorClaimStore.js";
 import { appSessionLedgerRow } from "./takeoverSeat.js";
 
-/** Why the pinned cmux chair may not hand the seat to the named app session. */
+/** Why the recorded cmux chair may not hand the seat to the named app session. */
 export type DirectedTakeoverError =
   | { readonly code: "INVALID_TARGET"; readonly message: string }
-  | { readonly code: "CALLER_NOT_PINNED"; readonly message: string }
-  | { readonly code: "CROSS_HOST_COLLISION"; readonly message: string }
+  | { readonly code: "CALLER_NOT_RECORDED"; readonly message: string }
   | { readonly code: "PIN_RECORD_UNREADABLE"; readonly message: string }
   | { readonly code: "NO_SUCCESSOR_CLAIM"; readonly message: string }
   | { readonly code: "SUCCESSOR_ROW_UNMATCHED"; readonly message: string }
@@ -36,13 +37,9 @@ export type DirectedTakeoverError =
 
 /** The one constructor per refusal. */
 export const DirectedTakeoverErrors = {
-  callerNotPinned: ({ why }: { why: string }): DirectedTakeoverError => ({
-    code: "CALLER_NOT_PINNED",
-    message: `only the pinned cmux chair hands the seat over with --to, and ${why}`,
-  }),
-  collision: ({ appLabel }: { appLabel: string }): DirectedTakeoverError => ({
-    code: "CROSS_HOST_COLLISION",
-    message: `the supervisor pin record already names ${appLabel} beside this pinned workspace — two supervisors on two hosts; resolve the collision by hand first`,
+  callerNotRecorded: ({ why }: { why: string }): DirectedTakeoverError => ({
+    code: "CALLER_NOT_RECORDED",
+    message: `only the cmux chair the supervisor pin record names hands the seat over with --to, and ${why}`,
   }),
   invalidTarget: ({ text }: { text: string }): DirectedTakeoverError => ({
     code: "INVALID_TARGET",
@@ -58,7 +55,7 @@ export const DirectedTakeoverErrors = {
   }),
   pinRecordUnreadable: ({ why }: { why: string }): DirectedTakeoverError => ({
     code: "PIN_RECORD_UNREADABLE",
-    message: `the supervisor pin record is unreadable (${why}), so whether an app session already holds the seat cannot be told — repair or remove it by hand first`,
+    message: `the supervisor pin record is unreadable (${why}), so whether this session holds the seat cannot be told — repair or remove it by hand first`,
   }),
   rowUnmatched: ({ label, why }: { label: string; why: string }): DirectedTakeoverError => ({
     code: "SUCCESSOR_ROW_UNMATCHED",
@@ -84,41 +81,49 @@ export function parseDirectedTakeoverTarget({ text }: { text: string }): Result<
 }
 
 /**
- * Gate (b) with the caller as the predecessor: cmux pins exactly one workspace, it is the caller's own, and the pin
- * record names no app session beside it.
+ * Gate (b) with the caller as the predecessor: the supervisor pin record names THIS session (host and id) in THIS
+ * workspace. cmux's `pinned` flags are never read: a flag with no record behind it makes no chair, and a stale flag
+ * elsewhere blocks nothing.
  *
  * @param callerWorkspaceId the workspace this process runs inside
+ * @param callerSession the visible session this process runs
  * @param disposition the supervisor pin record, read strictly
- * @param workspaces every live cmux workspace, with cmux's own `pinned` flags
+ * @param workspaces every live cmux workspace, to locate the caller's own listing
  * @returns the caller's workspace as cmux reports it, or the refusal
  */
 export function resolveDirectedCmuxPredecessor({
   callerWorkspaceId,
+  callerSession,
   disposition,
   workspaces,
 }: {
   callerWorkspaceId: string;
+  callerSession: VisibleSupervisorSession;
   disposition: SupervisorPinDisposition;
   workspaces: readonly CmuxWorkspaceSummary[];
 }): Result<CmuxWorkspaceSummary, DirectedTakeoverError> {
-  const pinned = workspaces.filter((workspace) => workspace.pinned);
-  const own = pinned[0];
+  const authority = decideSupervisor({ candidate: { kind: "session", session: callerSession }, disposition });
+  if (authority.kind === "unresolved") {
+    return err(DirectedTakeoverErrors.pinRecordUnreadable({ why: authority.why }));
+  }
+  if (authority.kind === "nobody") {
+    return err(DirectedTakeoverErrors.callerNotRecorded({ why: "no supervisor pin record names a session" }));
+  }
+  const label = supervisorPinLabel({ pin: authority.record });
+  if (authority.relation !== "same-session") {
+    const named = supervisorSessionLabel({ session: authority.record.session });
+    return err(DirectedTakeoverErrors.callerNotRecorded({ why: `the record names session ${named} at ${label}` }));
+  }
+  if (cmuxHeldPin({ pin: authority.record })?.workspaceId !== callerWorkspaceId) {
+    return err(
+      DirectedTakeoverErrors.callerNotRecorded({
+        why: `the record names this session at ${label}, not this workspace`,
+      }),
+    );
+  }
+  const own = workspaces.find((workspace) => workspace.workspaceId === callerWorkspaceId);
   if (own === undefined) {
-    return err(DirectedTakeoverErrors.callerNotPinned({ why: "cmux pins no workspace" }));
-  }
-  if (pinned.length > 1) {
-    const refs = pinned.map((workspace) => workspace.workspaceRef).join(", ");
-    return err(DirectedTakeoverErrors.callerNotPinned({ why: `cmux pins ${String(pinned.length)} (${refs})` }));
-  }
-  if (own.workspaceId !== callerWorkspaceId) {
-    return err(DirectedTakeoverErrors.callerNotPinned({ why: `cmux pins ${own.workspaceRef}, not this workspace` }));
-  }
-  if (disposition.kind === "unreadable") {
-    return err(DirectedTakeoverErrors.pinRecordUnreadable({ why: disposition.why }));
-  }
-  const recordedApp = disposition.kind === "pin" ? appHeldPin({ pin: disposition.record }) : undefined;
-  if (recordedApp !== undefined) {
-    return err(DirectedTakeoverErrors.collision({ appLabel: appPinLabel({ appSessionId: recordedApp.appSessionId }) }));
+    return err(DirectedTakeoverErrors.callerNotRecorded({ why: "cmux does not list this workspace" }));
   }
   return ok(own);
 }

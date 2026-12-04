@@ -15,7 +15,7 @@ owner off the fleet briefing: a live thing is blocked, come sign in; these PRs a
 
 ## Only the supervisor posts, and never to ask for money
 
-**`hand post` refuses all but the pinned supervisor** (`src/hand/seatPost.ts`, hatch
+**`hand post` refuses all but the session the pin record names**, by session id (`src/hand/seatPost.ts`, hatch
 `SLOPWEAVER_ALLOW_SEAT_HAND_POST`): a seat SendMessages the chair or records a `handover ask`. **Every writer is
 refused a step naming a purchase of a plan, subscription, usage, credits or a tier** (`src/hand/purchase.ts`).
 

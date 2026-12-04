@@ -1,16 +1,85 @@
 /**
- * What `talk courier` prints for each batch pass and each request it handles. The verb itself needs the pinned chair's
- * cmux; these are its pure halves.
+ * What `talk courier` prints for each batch pass and each request it handles, and whether a process inside cmux is the
+ * recorded chair's courier. The verb itself needs the recorded chair's cmux; these are its pure halves.
  */
 import { describe, expect, it } from "vitest";
 
 import {
+  cmuxCourierAdmission,
   courierOutcomeLine,
   courierRecoveryLine,
   courierWakeLines,
 } from "../../../../../cli/commands/talk/courierRun.js";
+import type { SupervisorPinDisposition } from "../../../../../sessions/supervisorPinStore.js";
 
 const TURN = "951b9e45-6fc9-45fd-8e25-d04ded7164c9";
+
+describe("cmuxCourierAdmission", () => {
+  const CHAIR_SESSION = "a0000107-0000-4000-8000-0000000000c1";
+  const OTHER_SESSION = "a0000107-0000-4000-8000-0000000000c2";
+  const RECORD: SupervisorPinDisposition = {
+    kind: "pin",
+    record: {
+      pinnedAtIso: "2026-12-04T00:00:00.000Z",
+      session: { host: "claude-code", id: CHAIR_SESSION },
+      workspaceId: "ws-chair",
+      workspaceRef: "workspace:1",
+    },
+  };
+  const WHERE = "talk courier runs only inside the recorded supervisor chair (workspace:1)";
+
+  it("admits the recorded session inside the record's workspace", () => {
+    const env = { CLAUDE_CODE_SESSION_ID: CHAIR_SESSION, CMUX_WORKSPACE_ID: "ws-chair" };
+    expect(cmuxCourierAdmission({ disposition: RECORD, env })).toEqual({ kind: "admitted" });
+  });
+
+  it("refuses another session in the record's workspace — a workspace id outlives its chair", () => {
+    const env = { CLAUDE_CODE_SESSION_ID: OTHER_SESSION, CMUX_WORKSPACE_ID: "ws-chair" };
+    expect(cmuxCourierAdmission({ disposition: RECORD, env })).toEqual({
+      kind: "refused",
+      why: `${WHERE}, and this process runs session ${OTHER_SESSION}, not the recorded one (${CHAIR_SESSION})`,
+    });
+  });
+
+  it("refuses the recorded session's id outside the record's workspace", () => {
+    const env = { CLAUDE_CODE_SESSION_ID: CHAIR_SESSION, CMUX_WORKSPACE_ID: "ws-other" };
+    expect(cmuxCourierAdmission({ disposition: RECORD, env })).toEqual({
+      kind: "refused",
+      why: `${WHERE}, and this is not it`,
+    });
+  });
+
+  it("refuses a process naming no visible session to match", () => {
+    expect(cmuxCourierAdmission({ disposition: RECORD, env: { CMUX_WORKSPACE_ID: "ws-chair" } })).toEqual({
+      kind: "refused",
+      why: `${WHERE}, and this process names no single visible session to match the record against`,
+    });
+  });
+
+  it("is undecided with no record, whatever cmux flags, so a follower waits for a pin", () => {
+    const env = { CLAUDE_CODE_SESSION_ID: CHAIR_SESSION, CMUX_WORKSPACE_ID: "ws-chair" };
+    expect(cmuxCourierAdmission({ disposition: { kind: "absent" }, env })).toEqual({
+      kind: "undecided",
+      why: "talk courier types into the recorded supervisor chair, and no supervisor is recorded (the supervisor pin record is absent)",
+    });
+  });
+
+  it("is undecided, never admitted, for a record that will not read", () => {
+    const env = { CLAUDE_CODE_SESSION_ID: CHAIR_SESSION, CMUX_WORKSPACE_ID: "ws-chair" };
+    const disposition: SupervisorPinDisposition = { kind: "unreadable", named: [], why: "torn" };
+    expect(cmuxCourierAdmission({ disposition, env })).toEqual({
+      kind: "undecided",
+      why: "talk courier types into the recorded supervisor chair, and the supervisor pin record will not read (torn)",
+    });
+  });
+
+  it("refuses a process with no cmux workspace at all", () => {
+    expect(cmuxCourierAdmission({ disposition: RECORD, env: { CLAUDE_CODE_SESSION_ID: CHAIR_SESSION } })).toEqual({
+      kind: "refused",
+      why: "talk courier runs only inside the recorded supervisor chair, and this process has no CMUX_WORKSPACE_ID",
+    });
+  });
+});
 
 describe("courierWakeLines", () => {
   const woke = {

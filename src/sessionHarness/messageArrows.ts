@@ -14,8 +14,10 @@
  * | a session claim that did not verify      | a session         | held: who sent it cannot be said         |
  * | anyone, with the pin unreadable          | anyone            | held: neither role can be said           |
  *
- * Roles come from the STRICT supervisor pin (`../sessions/supervisorPinStore.ts`'s `readSupervisorPinDisposition`),
- * plus cmux's own live pin flag on the target, so a pinned workspace the record lost is still the owner's box.
+ * The supervisor is the session the STRICT pin record names by host and id (`../supervisor/authority.ts`); a caller at
+ * the record's location running any other session is not it. A cmux pin flag never ADMITS or SEATS; it may only hold:
+ * a flag on the TARGET keeps typed text out of a box that reads as the owner's, so a seat cannot type into a flagged
+ * workspace the record lost, and no caller is ever let through, or made the supervisor, by a flag.
  *
  * Residue, stated: a subagent inherits its parent's identity, so a subagent of the supervisor reads as the
  * supervisor here. The hook half (`../admit/cmuxSendSupervisorGuard.ts`) holds a subagent's reach into the
@@ -25,6 +27,8 @@
 import { isPinnedSupervisorWorkspace } from "../cmux/supervisorWorkspace.js";
 import type { SupervisorPinRecord } from "../sessions/supervisorPin.js";
 import type { SupervisorPinDisposition } from "../sessions/supervisorPinStore.js";
+import { isSupervisorSession } from "../supervisor/authority.js";
+import type { VisibleSupervisorSession } from "../supervisor/session.js";
 import { APP_SESSION_HANDLE_PREFIX } from "./appProtocol.js";
 
 /** Which host a session sits in — the half of its identity a pin is matched by. */
@@ -32,8 +36,16 @@ export type ArrowHost = "cmux" | "app";
 
 /** Who is sending, as far as this process can establish. */
 export type MessageCaller =
-  /** A session this process runs inside, by its host's own id: the cmux workspace, or the app session. */
-  | { readonly kind: "session"; readonly host: ArrowHost; readonly id: string }
+  /**
+   * A session this process runs inside, by its host's own id: the cmux workspace, or the app session. `vendor` is the
+   * Claude Code or Codex session running there, when this process can name it — the identity a pin is matched by.
+   */
+  | {
+      readonly kind: "session";
+      readonly host: ArrowHost;
+      readonly id: string;
+      readonly vendor?: VisibleSupervisorSession | undefined;
+    }
   /** No session at all: no cmux workspace, no app session — the owner's own terminal. */
   | { readonly kind: "none" }
   /** A session claim that did not verify, so who is sending cannot be said. */
@@ -146,15 +158,52 @@ export function messageArrowVerdict({
       return { kind: "sent" };
     case "unproven":
       return held({ caller, target, why: `the sending session did not verify (${caller.why})` });
-    case "session": {
-      if (record !== undefined && pinNames({ host: caller.host, id: caller.id, pin: record })) {
-        return { kind: "sent" };
-      }
-      return held({ caller, target, why: "a session never messages another session" });
-    }
+    case "session":
+      return sessionCallerVerdict({ caller, pin, record, target });
     default: {
       const exhaustive: never = caller;
       return exhaustive;
     }
   }
+}
+
+/**
+ * A session caller's arrow to a target that is not the supervisor: sent only when the caller IS the recorded
+ * supervisor session.
+ *
+ * @param caller the sending session, as its own process established it
+ * @param target the session the message is aimed at
+ * @param pin the supervisor pin, read strictly and readable
+ * @param record the pin record, when there is one
+ * @returns sent, or held with its one line
+ */
+function sessionCallerVerdict({
+  caller,
+  target,
+  pin,
+  record,
+}: {
+  caller: Extract<MessageCaller, { kind: "session" }>;
+  target: MessageTarget;
+  pin: SupervisorPinDisposition;
+  record: SupervisorPinRecord | undefined;
+}): MessageArrowVerdict {
+  // The record's location only finds the chair; its host and session id identify it, so a fresh session in the
+  // recorded workspace, or one this process cannot name, is a session like any other.
+  const atRecordedLocation = record !== undefined && pinNames({ host: caller.host, id: caller.id, pin: record });
+  if (
+    atRecordedLocation &&
+    caller.vendor !== undefined &&
+    isSupervisorSession({ disposition: pin, session: caller.vendor })
+  ) {
+    return { kind: "sent" };
+  }
+  if (atRecordedLocation) {
+    return held({
+      caller,
+      target,
+      why: "it runs where the pin record locates the supervisor but is not the session the record names — the supervisor re-records with `slopweaver cmux pin` from there",
+    });
+  }
+  return held({ caller, target, why: "a session never messages another session" });
 }

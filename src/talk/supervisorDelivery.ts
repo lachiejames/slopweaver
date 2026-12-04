@@ -24,10 +24,21 @@
  *
  * ## The logistical nightmares, and the branch that answers each
  *
- * - **Which workspace.** Resolved live by cmux's pin flag AND the fixed title, never a stored ref, because
- *   refs renumber as workspaces close. None, or more than one, and nothing is typed. This is the cmux adapter only:
- *   a chair the desktop app hosts is never typed into from here — its relays are held for its own courier, which
- *   reaches it through the session harness (`./chairHost.ts`, `./appChairDelivery.ts`).
+ * - **Which workspace, and whose session.** The supervisor is the session the pin record names
+ *   (`../supervisor/authority.ts`, read through `./chairHost.ts`); cmux's pin flag and the `/slopweaver:supervisor`
+ *   title are display and never pick a target. No record, and nothing is typed (`no-pinned-supervisor`), whatever
+ *   cmux flags; a record that will not read types nothing either (`supervisor-record-unreadable`). A cmux record's
+ *   workspace id LOCATES the workspace among the live ones (`supervisor-not-located` when cmux lists none), and the
+ *   record's own session must then be seen running in it before a key is pressed, because a workspace id outlives the
+ *   chair that ran in it and a restored workspace carries a fresh shell. A Claude Code record is seen by its pids
+ *   joined to Claude Code's session registry. A Codex record is seen by a `codex` process in the workspace's tree that
+ *   no Claude session started — a Claude session's own Codex review runs `codex` beneath it, and is never a Codex
+ *   chair. The Codex half is weaker, and this is its residue: no registry here names a Codex thread by pid, so it
+ *   proves a Codex session runs where the record says, never WHICH thread; another Codex thread resumed in that
+ *   workspace would be typed into. A different session there, or one that cannot be looked for — a process tree or
+ *   registry that will not read — is `supervisor-session-unconfirmed`. This is the cmux
+ *   adapter only: a chair the desktop app hosts is never typed into from here — its relays are held for its own
+ *   courier, which reaches it through the session harness (`./chairHost.ts`, `./appChairDelivery.ts`).
  * - **The owner's own half-typed words.** A paste into a composer holding the owner's unsent text splices the two together.
  *   The composer is read first; `typed` — or `unreadable`, since not knowing is not "empty" — types nothing.
  * - **A chair mid-turn.** Never interrupted: the line queues behind the running turn, and says so.
@@ -52,17 +63,19 @@
  * - **Why nothing was typed.** A `failed` or `skipped` delivery carries a closed {@link DeliveryRefusal}, so a
  *   reader branches on the class and shows `detail`, cmux's own words.
  */
-import type { CmuxTarget, CmuxWorkspaceSummary } from "../cmux/client.js";
+import type { CmuxProcess, CmuxTarget, CmuxWorkspaceSummary } from "../cmux/client.js";
 import { type ComposerReading, readComposer } from "../cmux/composer.js";
 import type { ReachWaits } from "../cmux/reach.js";
-import { RELAY_INLINE_MAX_CHARS } from "../cmux/relayFile.js";
-import { isPinnedSupervisorWorkspace } from "../cmux/supervisorWorkspace.js";
+import { readProcessStarts } from "../fleet/processStarts.js";
 import type { CmuxHostReach, CmuxHostSurface } from "../sessionHarness/cmuxHost.js";
-
-/** What a supervisor delivery reads and types through: the inventory, the styled grid and the reach. */
-export type SupervisorDeliveryHost = Pick<CmuxHostSurface, "listWorkspaces" | "readScreenGrid"> & CmuxHostReach;
-
-import type { AnswerContext } from "./answerContext.js";
+import { bareName } from "../sessions/coldProcessClass.js";
+import { reportedTabPids } from "../sessions/liveInTab.js";
+import type { SupervisorPinDisposition } from "../sessions/supervisorPinStore.js";
+import { isSupervisorSession } from "../supervisor/authority.js";
+import { claudeHomeDir } from "../supervisor/chairRead.js";
+import { type ChairSessionIds, readBoundChairSessionIds } from "../supervisor/chairRecords.js";
+import { supervisorSessionLabel, type VisibleSupervisorSession } from "../supervisor/session.js";
+import { type ChairHost, chairHostOf } from "./chairHost.js";
 import {
   composerRefusal,
   type Delivery,
@@ -72,280 +85,255 @@ import {
   listRefusalOf,
   sendFailureOf,
 } from "./deliveryOutcome.js";
-import { normaliseTyped } from "./relayAskText.js";
-import { relayLineHead, relayLineVerify } from "./relayLine.js";
-import { answerClause, cutField, LINE_SLUG_CHARS, typeable } from "./relayLineAnswer.js";
-import type { RelayPicture } from "./relayPicture.js";
-import { droppedReadingWhy } from "./relayReadSources.js";
-import type { SteerCallContext } from "./steerCallContext.js";
+import { type RelayLineInput, relayTurnLine } from "./relayTurnLine.js";
 
-/** The part of a relay turn the line is built from. */
-export interface RelayLineInput {
-  readonly slug: string;
-  readonly heard: string;
-  /** Whether {@link heard} was relayed while a stretch of speech was still open; the line says so. */
-  readonly heardTailCut?: boolean;
-  readonly words: string;
-  /** What the voice read after the owner spoke; non-empty means its reading was dropped and the line says so. */
-  readonly readsAfter: readonly string[];
-  /** Whether a first relay of this turn was refused and this one carries the owner's words alone; the line says so. */
-  readonly wordsAlone: boolean;
-  /** Whether the owner typed the steer on the console, where `heard` is their typed words; the line says typed, not said. */
-  readonly typed: boolean;
-  /** The frame of the owner's screen or the image they attached, whose path the line carries so the chair opens it. */
-  readonly picture: RelayPicture;
-  /** For a typed steer, what the owner said on a call that the chair has not read; the line names it. */
-  readonly callContext: SteerCallContext;
-  /**
-   * What the relay read out of the owner's words for a held draft or the card on screen (`./relayChannelSteer.ts`),
-   * placed before them so a cut never takes it: a steer to a channel can be the END of the owner's words, and the
-   * line's cut would drop it.
-   */
-  readonly lead?: string | undefined;
-  /**
-   * What the owner's words answered: the voice's turn before them and the verdict the relay stored
-   * (`./answerContext.ts`). A bare yes read without the "Needs more info here too?" it answered is how the chair could
-   * approve a draft the owner had sent back, so the line always carries the verdict, and the voice's turn in the room
-   * the owner's words leave.
-   */
-  readonly answer: AnswerContext;
+/**
+ * What a supervisor delivery reads and types through: the inventory, the located workspace's process tree (to see
+ * which session runs there), the styled grid and the reach.
+ */
+export type SupervisorDeliveryHost = Pick<CmuxHostSurface, "listWorkspaces" | "readScreenGrid" | "workspaceTop"> &
+  CmuxHostReach;
+
+/**
+ * The registered Claude sessions whose own process runs on one of a workspace's pids — `readBoundChairSessionIds` over
+ * the real registry and process table in production ({@link realClaudeSessionsOn}), a plain fake in a test.
+ */
+export type ClaudeSessionsOn = (options: { pids: readonly number[] }) => ChairSessionIds;
+
+/** Why a chair has no cmux workspace to type into before cmux is asked anything: the class and the sentence. */
+interface ChairRouteRefusal {
+  readonly refusal: Extract<
+    DeliveryRefusal,
+    "no-pinned-supervisor" | "supervisor-record-unreadable" | "supervisor-not-located"
+  >;
+  readonly why: string;
+}
+
+/** Where a relay would be typed — the located workspace and the recorded session it must be running — or why nowhere. */
+export type SupervisorTarget =
+  | {
+      readonly kind: "located";
+      readonly workspace: CmuxWorkspaceSummary;
+      readonly session: VisibleSupervisorSession;
+    }
+  | ({ readonly kind: "none" } & ChairRouteRefusal);
+
+/**
+ * Why a chair cannot be typed into through cmux at all, decided off the pin record alone, so no cmux call is made for
+ * it: no record is nobody, whatever cmux flags; a record that will not read is unresolved; an app chair is reached
+ * only through its own courier.
+ *
+ * @param chair where the pin record says the chair is hosted (`./chairHost.ts`)
+ * @returns the refusal, or `undefined` for a chair cmux hosts
+ */
+function chairRouteRefusal({ chair }: { chair: ChairHost }): ChairRouteRefusal | undefined {
+  switch (chair.kind) {
+    case "nobody":
+      return {
+        refusal: "no-pinned-supervisor",
+        why: "no supervisor is recorded — the supervisor pin record is absent, so no workspace is the supervisor whatever cmux flags pinned",
+      };
+    case "unreadable":
+      return {
+        refusal: "supervisor-record-unreadable",
+        why: `the supervisor pin record will not read (${chair.why}), so who the supervisor is is unresolved`,
+      };
+    case "app":
+      return {
+        refusal: "supervisor-not-located",
+        why: `the recorded supervisor is a desktop app session (${chair.handle}), reached only through its own courier, never typed into through cmux`,
+      };
+    case "cmux":
+      return undefined;
+    default: {
+      const never: never = chair;
+      return never;
+    }
+  }
 }
 
 /**
- * The longest line this module composes: {@link RELAY_INLINE_MAX_CHARS} counts the newline `sendLine` appends, so the
- * line itself is one shorter, and a line of exactly that bound would split on paste (`pastesWhole`).
- */
-const LINE_MAX_CHARS = RELAY_INLINE_MAX_CHARS - 1;
-
-/** The most characters a lead takes on the line, so the owner's words always keep room. */
-const RELAY_LEAD_MAX_CHARS = 240;
-
-/** Where a relay would be typed, or why there is nowhere. */
-export type SupervisorTarget =
-  | { readonly kind: "one"; readonly workspace: CmuxWorkspaceSummary }
-  | {
-      readonly kind: "none";
-      readonly why: string;
-      readonly refusal: Extract<DeliveryRefusal, "no-pinned-supervisor" | "multiple-pinned-supervisors">;
-    };
-
-/**
- * The pinned supervisor among every workspace, when there is exactly one.
+ * The workspace the recorded supervisor sits in, located among every live one by the record's workspace id. The id
+ * only LOCATES: the caller still has to see the record's session running there ({@link recordedSessionRefusal}).
+ * cmux's pin flag and title are never read here.
  *
+ * @param chair where the pin record says the chair is hosted
  * @param workspaces every workspace cmux listed
- * @returns the one pinned supervisor, or why a relay has nowhere to be typed
+ * @returns the located workspace and the session it must be running, or why a relay has nowhere to be typed
  */
-export function supervisorTargetOf({ workspaces }: { workspaces: readonly CmuxWorkspaceSummary[] }): SupervisorTarget {
-  const pinned = workspaces.filter((workspace) =>
-    isPinnedSupervisorWorkspace({ pinned: workspace.pinned, title: workspace.title }),
-  );
-  const [only] = pinned;
-  if (only === undefined) {
-    return { kind: "none", refusal: "no-pinned-supervisor", why: "no workspace is the pinned supervisor" };
+export function supervisorTargetOf({
+  chair,
+  workspaces,
+}: {
+  chair: ChairHost;
+  workspaces: readonly CmuxWorkspaceSummary[];
+}): SupervisorTarget {
+  if (chair.kind !== "cmux") {
+    // Every chair but a cmux one has a refusal, so this is never undefined.
+    return { kind: "none", ...chairRouteRefusal({ chair })! };
   }
-  if (pinned.length > 1) {
+  const located = workspaces.find((workspace) => workspace.workspaceId === chair.workspaceId);
+  if (located === undefined) {
     return {
       kind: "none",
-      refusal: "multiple-pinned-supervisors",
-      why: `${String(pinned.length)} workspaces claim to be the pinned supervisor (${pinned.map((w) => w.workspaceRef).join(", ")})`,
+      refusal: "supervisor-not-located",
+      why: `the recorded supervisor's workspace (${chair.workspaceRef}) is not among cmux's live workspaces`,
     };
   }
-  return { kind: "one", workspace: only };
+  return { kind: "located", session: chair.session, workspace: located };
 }
+
+/** The sessions seen running in a located workspace, or why they could not be looked for. */
+export type ObservedSessions =
+  | { readonly kind: "observed"; readonly sessions: readonly VisibleSupervisorSession[] }
+  | { readonly kind: "unobserved"; readonly why: string };
 
 /**
- * The one line typed into the supervisor's chat for a relay: the slug first, the owner's words next, then — for a typed
- * steer — the call it follows, then the picture to open and where to verify — bounded so it always pastes whole.
- * The picture's path, the verify pointer and what the owner's words answered — the verdict, and where the voice's turn is —
- * always survive, because a path cut short opens nothing and a yes without its question is misread; the owner's words come
- * next, cut at the end and marked; the voice's turn is quoted in the room they leave; the call's quotes take only the room left, cut from the front so the newest
- * words stay, and are dropped whole rather than shown as a fragment.
+ * Why a located workspace must not be typed into because the recorded supervisor's session is not seen in it, decided
+ * by the one supervisor decision on each observed session — or `undefined` when the record names one of them.
  *
- * @param turn the relay's slug, the owner's transcribed or typed words, the voice's reading, the reads after the owner, the
- *   picture and the call a typed steer follows
- * @returns the line, at most {@link LINE_MAX_CHARS} characters
+ * @param disposition the strict pin record the target was located from
+ * @param observed the sessions seen running in the located workspace, or why none could be looked for
+ * @param target the located workspace and the session the record names
+ * @returns the `supervisor-session-unconfirmed` refusal, or `undefined` when the recorded session runs there
  */
-export function relayTurnLine({ turn }: { turn: RelayLineInput }): string {
-  const slug = cutField({ max: LINE_SLUG_CHARS, text: turn.slug });
-  const head = `${relayLineHead({ slug })}${leadClause({ lead: turn.lead })}`;
-  const { dropped, droppedShort } = droppedReading({ turn });
-  const verify = relayLineVerify({ slug });
-  let answer = answerClause({ answer: turn.answer, typed: turn.typed });
-  let tail = `${dropped} — ${linePicture({ picture: turn.picture, typed: turn.typed })}${verify}`;
-  // A picture path or a list of reads that leaves the owner's words no room is named by the row instead, so every part of
-  // the tail is a fixed phrase but the slug, and the line stays bounded. Then, still short of
-  // room, the answer drops its reason: the owner's words outrank why no voice turn was named.
-  if (head.length + answer.fixed.length + tail.length > LINE_MAX_CHARS - MIN_BODY_ROOM) {
-    tail = `${droppedShort} — ${shortPicture({ picture: turn.picture, typed: turn.typed })}${verify}`;
-  }
-  if (head.length + answer.fixed.length + tail.length > LINE_MAX_CHARS - MIN_BODY_ROOM) {
-    answer = { fixed: answer.short, quoted: () => answer.short, short: answer.short };
-  }
-  let body = lineBody({ turn });
-  let context = turn.typed ? callClause({ context: turn.callContext }) : { fixed: "", quotes: "" };
-  // The verdict and where the voice's turn is ride always: a cut of the owner's words is marked and the turn record carries
-  // every one, while a yes with no question beside it is the misreading this clause exists for.
-  // The owner's words outrank the call clause: where the clause would cost them a single character, it is left out.
-  const roomBeside = LINE_MAX_CHARS - head.length - answer.fixed.length - tail.length;
-  if (body.length > roomBeside - context.fixed.length) {
-    context = { fixed: "", quotes: "" };
-  }
-  const room = roomBeside - context.fixed.length;
-  if (body.length > room) {
-    body = `${body.slice(0, Math.max(0, room - 2))} …`;
-  }
-  // The voice's own words take the room the owner's leave before the call's quotes do: they are what the owner's words answered.
-  const answered = answer.quoted({ room: answer.fixed.length + room - body.length });
-  const quotes = fittedQuotes({
-    quotes: context.quotes,
-    room: room - body.length - (answered.length - answer.fixed.length),
-  });
-  return `${head}${body}${answered}${context.fixed}${quotes}${tail}`;
-}
-
-/** The lead as the line opens on it, cut to {@link RELAY_LEAD_MAX_CHARS}, or nothing. */
-function leadClause({ lead }: { lead: string | undefined }): string {
-  if (lead === undefined || lead === "") {
-    return "";
-  }
-  const text = typeable({ text: lead });
-  if (text.length <= RELAY_LEAD_MAX_CHARS) {
-    return `${text} — `;
-  }
-  return `${text.slice(0, RELAY_LEAD_MAX_CHARS - 2)} … — `;
-}
-
-/** Why the voice's reading is not on the line, in full and in the fixed phrase a long tail falls back to. */
-function droppedReading({ turn }: { turn: RelayLineInput }): { dropped: string; droppedShort: string } {
-  if (turn.heard !== "" && turn.wordsAlone) {
-    const dropped =
-      " — voice reading not carried (a first relay was refused): act only if the owner's words are a steer";
-    return { dropped, droppedShort: dropped };
-  }
-  if (turn.heard !== "" && turn.readsAfter.length > 0) {
+export function recordedSessionRefusal({
+  disposition,
+  observed,
+  target,
+}: {
+  disposition: SupervisorPinDisposition;
+  observed: ObservedSessions;
+  target: Extract<SupervisorTarget, { kind: "located" }>;
+}): { readonly refusal: "supervisor-session-unconfirmed"; readonly why: string } | undefined {
+  const recorded = supervisorSessionLabel({ session: target.session });
+  const where = target.workspace.workspaceRef;
+  if (observed.kind === "unobserved") {
     return {
-      dropped: ` — voice reading dropped, only the owner's words here (${droppedReadingWhy({ readsAfter: turn.readsAfter })}): act only if the owner's words are a steer`,
-      droppedShort: " — voice reading dropped, only the owner's words here: act only if the owner's words are a steer",
+      refusal: "supervisor-session-unconfirmed",
+      why: `the recorded supervisor session (${recorded}) could not be looked for in ${where}: ${observed.why}`,
     };
   }
-  return { dropped: "", droppedShort: "" };
-}
-
-/** The owner's words as the line carries them: typed, said, or — with no transcript — the voice's reading. */
-function lineBody({ turn }: { turn: RelayLineInput }): string {
-  if (turn.typed) {
-    return `the owner typed on the console: "${typeable({ text: normaliseTyped({ text: turn.heard }) }).replaceAll('"', "'")}"`;
+  if (observed.sessions.some((session) => isSupervisorSession({ disposition, session }))) {
+    return undefined;
   }
-  if (turn.heard !== "") {
-    // Words relayed while a stretch was still open may stop short of a "no, wait".
-    const cut = turn.heardTailCut === true ? ", still speaking when relayed (never a whole yes)" : "";
-    return `the owner said${cut}: "${typeable({ text: turn.heard }).replaceAll('"', "'")}"`;
+  let seen = observed.sessions.map((session) => supervisorSessionLabel({ session })).join(", ");
+  if (observed.sessions.length === 0) {
+    seen =
+      target.session.host === "codex" ? "no codex process outside a Claude session" : "no registered Claude session";
   }
-  return `the voice's reading of the owner's steer (no transcript attached): ${typeable({ text: turn.words })}`;
-}
-
-/** The call's quotes in the room left: whole, cut from the front so the newest words stay, or left out whole. */
-function fittedQuotes({ quotes, room }: { quotes: string; room: number }): string {
-  if (quotes === "") {
-    return "";
-  }
-  if (`${QUOTES_LEAD}${quotes}`.length <= room) {
-    return `${QUOTES_LEAD}${quotes}`;
-  }
-  if (room < MIN_QUOTE_ROOM) {
-    return "";
-  }
-  const cutLead = `${QUOTES_LEAD}… `;
-  return `${cutLead}${quotes.slice(quotes.length - (room - cutLead.length))}`;
-}
-
-/** The room a picture path must leave the owner's words; a longer path is named by the row rather than overflow the line. */
-const MIN_BODY_ROOM = 64;
-
-/** What opens the call's quotes on the line. */
-const QUOTES_LEAD = "; newest the owner said: ";
-
-/** The fewest characters the call's quotes are shown in, lead included; any less and they are left out whole. */
-const MIN_QUOTE_ROOM = 48;
-
-/**
- * What a typed steer's line says about the call it follows: a fixed clause that always rides, and the owner's newest unread
- * words, which ride only in the room left.
- *
- * @param context the call context read at delivery
- * @returns the clause and the quotes, each empty when there is nothing to say
- */
-function callClause({ context }: { context: SteerCallContext }): { fixed: string; quotes: string } {
-  if (context.kind === "none") {
-    return { fixed: "", quotes: "" };
-  }
-  if (context.kind === "unavailable") {
-    return {
-      fixed: ` — this may follow a call: the owner's call words could not be read (${typeable({ text: context.why }).slice(0, 80)}); check slopweaver talk unread`,
-      quotes: "",
-    };
-  }
-  const quotes = context.newest.map((text) => `'${typeable({ text }).replaceAll("'", "’")}'`).join(" / ");
   return {
-    fixed: ` — this follows the owner's call ${context.callId}, ${String(context.stretches)} stretch(es) of the owner's you have not read (slopweaver talk unread)`,
-    quotes,
+    refusal: "supervisor-session-unconfirmed",
+    why: `${where} is the recorded supervisor's workspace, but it runs ${seen}, not the recorded supervisor session (${recorded})`,
+  };
+}
+
+/** A Codex session's program, by bare name. */
+const CODEX_PROGRAM = "codex";
+
+/** A Claude Code session's program, by bare name: a `codex` beneath it is that session's own tool, never a chair. */
+const CLAUDE_PROGRAM = "claude";
+
+/**
+ * Whether a workspace's process trees hold a `codex` process no Claude session started. MEASURED: a Claude session
+ * running a Codex pass holds `claude` → `zsh` → `node` → `node` → `codex`, so a `codex` anywhere in the tree would
+ * take a Claude tab for a Codex chair; `ps -axo pid,ppid,comm | grep -i codex`, then walk each `ppid`, shows it.
+ *
+ * @param trees the workspace's process trees, as cmux reports them
+ * @returns whether a Codex session runs there outside every Claude session
+ */
+function codexOutsideClaude({ trees }: { trees: readonly CmuxProcess[] }): boolean {
+  return trees.some((node) => {
+    const program = bareName({ name: node.name });
+    if (program === CLAUDE_PROGRAM) {
+      return false;
+    }
+    return program === CODEX_PROGRAM || codexOutsideClaude({ trees: node.children });
+  });
+}
+
+/**
+ * Which sessions run in a located workspace. A Claude Code record: the workspace's pids, as cmux reports them, joined
+ * to Claude Code's session registry. A Codex record: the record's own thread when a `codex` process runs there outside
+ * every Claude session, since no registry these seams read names a Codex thread by pid — the residue the module
+ * header states.
+ *
+ * @param client the cmux host surface's process-tree read
+ * @param claudeSessionsOn the registry join, bound to each pid's running process
+ * @param target the located workspace and the session the record names
+ * @returns the sessions seen, or why none could be looked for
+ */
+async function observedSessionsIn({
+  client,
+  claudeSessionsOn,
+  target,
+}: {
+  client: Pick<SupervisorDeliveryHost, "workspaceTop">;
+  claudeSessionsOn: ClaudeSessionsOn;
+  target: Extract<SupervisorTarget, { kind: "located" }>;
+}): Promise<ObservedSessions> {
+  const top = await client.workspaceTop({ workspaceId: target.workspace.workspaceId });
+  if (top.isErr()) {
+    return { kind: "unobserved", why: `its process tree could not be read (${top.error.message})` };
+  }
+  if (target.session.host === "codex") {
+    const seen = codexOutsideClaude({ trees: top.value.trees }) ? [target.session] : [];
+    return { kind: "observed", sessions: seen };
+  }
+  const ids = claudeSessionsOn({ pids: [...reportedTabPids({ report: top.value })] });
+  if (ids.kind === "unresolved") {
+    return { kind: "unobserved", why: ids.why };
+  }
+  return {
+    kind: "observed",
+    sessions: ids.sessions.map(({ sessionId }): VisibleSupervisorSession => ({ host: "claude-code", id: sessionId })),
   };
 }
 
 /**
- * The picture as a line too full for its path names it: a pointer to the row that carries the path, or why there is
- * no picture.
+ * The registry join production delivery looks for the recorded session through: Claude Code's own session registry
+ * under `claudeHomeDir()`, each record bound to the process running on its pid now (`../supervisor/chairRecords.ts`).
  *
- * @param picture what the relay carried
- * @param typed whether the owner typed the steer, so an attached picture is the owner's image rather than their screen
- * @returns the phrase, of fixed length
+ * @returns the join, reading the registry and the process table on each call
  */
-function shortPicture({ picture, typed }: { picture: RelayPicture; typed: boolean }): string {
-  if (picture.kind === "attached") {
-    return `the owner's ${typed ? "image" : "screen"}'s path is too long for this line, so read it off the row`;
-  }
-  return linePicture({ picture, typed });
+export function realClaudeSessionsOn(): ClaudeSessionsOn {
+  return ({ pids }) => readBoundChairSessionIds({ claudeHome: claudeHomeDir(), pids, readStarts: readProcessStarts });
 }
 
 /**
- * The picture as the line names it: a path the chair opens, or why there is none.
+ * The delivery for a chair no cmux connection can reach — nobody recorded, a record that will not read, or an app
+ * chair — so a caller records it without opening cmux at all.
  *
- * @param picture what the relay carried
- * @param typed whether the owner typed the steer, so an attached picture is the owner's image rather than their screen
- * @returns the phrase
+ * @param disposition the strict pin record
+ * @param nowIso the clock, read once
+ * @param via which process would have typed it
+ * @returns the `skipped` delivery, or `undefined` for a chair cmux hosts
  */
-function linePicture({ picture, typed }: { picture: RelayPicture; typed: boolean }): string {
-  if (picture.kind === "attached" && typed) {
-    return `the owner's image: ${typeable({ text: picture.path })}`;
+export function deliveryWithoutCmux({
+  disposition,
+  nowIso,
+  via,
+}: {
+  disposition: SupervisorPinDisposition;
+  nowIso: () => string;
+  via: DeliveryVia;
+}): Delivery | undefined {
+  const refused = chairRouteRefusal({ chair: chairHostOf({ disposition }) });
+  if (refused === undefined) {
+    return undefined;
   }
-  if (picture.kind === "attached") {
-    return `the owner's screen: ${typeable({ text: picture.path })}`;
-  }
-  if (picture.reason === "not-attached") {
-    return "no image attached";
-  }
-  if (picture.reason === "screen-recording-off") {
-    return "no picture: macOS Screen Recording is off for the desktop app, so it could not look at the owner's screen; grant it to Slopweaver, unless a device policy blocks it";
-  }
-  if (picture.reason === "capture-failed") {
-    return "no picture: the look at the owner's screen gave no frame";
-  }
-  if (picture.reason === "not-taken-this-turn") {
-    return "no picture: no screen frame was taken this turn";
-  }
-  if (picture.reason === "predates-pictures") {
-    return "no picture";
-  }
-  return "no picture: screen not shared";
+  return { atIso: nowIso(), detail: `not typed: ${refused.why}`, kind: "skipped", refusal: refused.refusal, via };
 }
 
 /**
- * Type one relay's line into the pinned supervisor's chat — or say, as a delivery, why nothing was typed.
+ * Type one relay's line into the recorded supervisor's chat — or say, as a delivery, why nothing was typed.
  *
  * Never interrupts a running turn, and never throws: every failure is a `skipped` or `failed` delivery,
  * because the row is already on the board and the caller only has to report what happened.
  *
  * @param client the cmux host surface the line is typed through
+ * @param disposition the strict pin record, which names the supervisor and locates its workspace
+ * @param claudeSessionsOn the registry join that says which sessions run in the located workspace
  * @param turn the relay's slug and words
  * @param waits the reach's injected waits
  * @param nowIso the clock, read once per outcome
@@ -354,26 +342,42 @@ function linePicture({ picture, typed }: { picture: RelayPicture; typed: boolean
  */
 export async function deliverRelayToSupervisor({
   client,
+  disposition,
+  claudeSessionsOn,
   turn,
   waits,
   nowIso,
   via,
 }: {
   client: SupervisorDeliveryHost;
+  disposition: SupervisorPinDisposition;
+  claudeSessionsOn: ClaudeSessionsOn;
   turn: RelayLineInput;
   waits: ReachWaits;
   nowIso: () => string;
   via: DeliveryVia;
 }): Promise<Delivery> {
-  return deliverLineToSupervisor({ client, line: relayTurnLine({ turn }), nowIso, via, waits });
+  return deliverLineToSupervisor({
+    claudeSessionsOn,
+    client,
+    disposition,
+    line: relayTurnLine({ turn }),
+    nowIso,
+    via,
+    waits,
+  });
 }
 
 /**
- * Type one fixed line into the pinned supervisor's chat, under every guard a relay's line gets: the one pinned
- * workspace, a composer the owner is not typing in, never an interrupt, an Enter the paste swallowed pressed once more. The
- * relay's line and the chair's wake (`./chairWakeShell.ts`) are its two senders.
+ * Type one fixed line into the recorded supervisor's chat, under every guard a relay's line gets: the session the pin
+ * record names, seen running in the workspace the record locates; a composer the owner is not typing in; never an
+ * interrupt; an Enter the paste swallowed pressed once more. The relay's line and the chair's wake
+ * (`./chairWakeShell.ts`) are its two senders.
  *
- * @param client the cmux host surface: the inventory through the harness, the screen and the never-interrupting reach
+ * @param client the cmux host surface: the inventory through the harness, the process tree, the screen and the
+ *   never-interrupting reach
+ * @param disposition the strict pin record, which names the supervisor and locates its workspace
+ * @param claudeSessionsOn the registry join that says which sessions run in the located workspace
  * @param line the line, already made typeable and bounded by its sender
  * @param waits the reach's injected waits
  * @param nowIso the clock, read once per outcome
@@ -382,17 +386,25 @@ export async function deliverRelayToSupervisor({
  */
 export async function deliverLineToSupervisor({
   client,
+  disposition,
+  claudeSessionsOn,
   line,
   waits,
   nowIso,
   via,
 }: {
   client: SupervisorDeliveryHost;
+  disposition: SupervisorPinDisposition;
+  claudeSessionsOn: ClaudeSessionsOn;
   line: string;
   waits: ReachWaits;
   nowIso: () => string;
   via: DeliveryVia;
 }): Promise<Delivery> {
+  const settled = deliveryWithoutCmux({ disposition, nowIso, via });
+  if (settled !== undefined) {
+    return settled;
+  }
   const listed = await client.listWorkspaces();
   if (listed.isErr()) {
     return {
@@ -403,9 +415,14 @@ export async function deliverLineToSupervisor({
       via,
     };
   }
-  const found = supervisorTargetOf({ workspaces: listed.value });
+  const found = supervisorTargetOf({ chair: chairHostOf({ disposition }), workspaces: listed.value });
   if (found.kind === "none") {
     return { atIso: nowIso(), detail: `not typed: ${found.why}`, kind: "skipped", refusal: found.refusal, via };
+  }
+  const observed = await observedSessionsIn({ claudeSessionsOn, client, target: found });
+  const elsewhere = recordedSessionRefusal({ disposition, observed, target: found });
+  if (elsewhere !== undefined) {
+    return { atIso: nowIso(), detail: `not typed: ${elsewhere.why}`, kind: "skipped", refusal: elsewhere.refusal, via };
   }
   const target: CmuxTarget = { workspaceId: found.workspace.workspaceId };
   const grid = await client.readScreenGrid({ target });

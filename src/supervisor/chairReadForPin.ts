@@ -2,10 +2,12 @@
  * Read the chair wherever the supervisor-pin record says it is hosted, and call a recorded chair GONE only on a
  * positive answer.
  *
- * The app arm goes through the desktop app: it vouches for the pinned session's origin, and only its answered whole
- * list can call the chair gone. Anything else — a cmux pin, or no record at all — goes through the cmux workspace walk
- * in `./chairRead.ts` exactly as before, and only cmux's strict inventory can call a recorded workspace gone. Every
- * judgement is in `./chairGate.ts`; why gone must be positive is its header's "When the recorded chair is gone".
+ * The record decides who the chair is (`./recordedChairTarget.ts`); no record, an unreadable one or a Codex holder reads
+ * unresolved with no cmux or app call, so a pinned, titled cmux workspace with no record behind it is never judged. The
+ * app arm goes through the desktop app: it vouches for the pinned session's origin, and only its answered whole list
+ * can call the chair gone. A cmux record goes through the record-located walk in `./chairRead.ts`, and only cmux's
+ * strict inventory can call the recorded workspace gone. Every judgement is in `./chairGate.ts`; why gone must be
+ * positive is its header's "When the recorded chair is gone".
  */
 import { readProcessStarts } from "../fleet/processStarts.js";
 import { readAppLifecycle } from "../sessionHarness/appHarness.js";
@@ -14,16 +16,15 @@ import { APP_SOCKET_ROOT, type AppTransport, socketAppTransport } from "../sessi
 import { type CmuxHostSurface, withCmuxSessionHost } from "../sessionHarness/cmuxHost.js";
 import {
   type AppSupervisorPinRecord,
-  appHeldPin,
-  type CmuxSupervisorPinRecord,
-  cmuxHeldPin,
-  type SupervisorPinRecord,
+  type ClaudeCmuxSupervisorPin,
   supervisorPinLabel,
 } from "../sessions/supervisorPin.js";
+import type { SupervisorPinDisposition } from "../sessions/supervisorPinStore.js";
 import type { ChairRead } from "./chairGate.js";
-import { CODEX_PIN_HAS_NO_CLAUDE_CHAIR, readCallerChairSession, readChairThrough } from "./chairRead.js";
+import { readCallerChairSession, readChairThrough } from "./chairRead.js";
 import type { ReadProcessStarts } from "./chairRecords.js";
 import { goneCmuxConfirmation, gonePredecessorLabel } from "./gonePredecessor.js";
+import { CODEX_PIN_HAS_NO_CLAUDE_CHAIR, recordedChairTarget } from "./recordedChairTarget.js";
 
 /**
  * Read a chair the desktop app hosts: the app vouches that the pinned app session is live, is Claude's, and runs
@@ -63,7 +64,11 @@ export async function readAppChairThrough({
     }
     return readRefusedAppChair({ appSessionId: pin.appSessionId, label, transport, unvouched });
   }
-  const caller = readCallerChairSession({ claudeHome, pin, sessionId: pin.session.id });
+  const caller = readCallerChairSession({
+    claudeHome,
+    disposition: { kind: "pin", record: pin },
+    sessionId: pin.session.id,
+  });
   if (caller.verdict.kind === "unreadable") {
     return {
       cause: "app-chair-unread",
@@ -129,40 +134,48 @@ async function readRefusedAppChair({
 }
 
 /**
- * Read the chair wherever the supervisor-pin record says it is hosted: the app arm through the desktop app, anything
- * else — a cmux pin, or no record at all — through the cmux walk exactly as before the app arm existed.
+ * Read the chair wherever the supervisor-pin record says it is hosted: the app arm through the desktop app, a cmux
+ * record through its own workspace and session id. No record, an unreadable one, or a Codex holder reads unresolved
+ * with no cmux or app call.
  *
  * @param claudeHome the resolved `~/.claude`
- * @param pin the supervisor-pin record, `undefined` when none is recorded or it would not read
+ * @param disposition the strict pin read
  * @returns the chair read
  */
 export async function readChairForPin({
   claudeHome,
-  pin,
+  disposition,
 }: {
   claudeHome: string;
-  pin: SupervisorPinRecord | undefined;
+  disposition: SupervisorPinDisposition;
 }): Promise<ChairRead> {
-  const app = pin === undefined ? undefined : appHeldPin({ pin });
-  if (app === undefined) {
-    const cmuxPin = pin === undefined ? undefined : cmuxHeldPin({ pin });
-    return readPinnedChair({ claudeHome, pin: cmuxPin });
+  const target = recordedChairTarget({ disposition });
+  if (target.kind === "unresolved") {
+    return target;
   }
-  return readAppChairThrough({ claudeHome, pin: app, transport: socketAppTransport({ root: APP_SOCKET_ROOT }) });
+  if (target.kind === "app") {
+    return readAppChairThrough({
+      claudeHome,
+      pin: target.pin,
+      transport: socketAppTransport({ root: APP_SOCKET_ROOT }),
+    });
+  }
+  return readRecordedCmuxChair({ claudeHome, pin: target.pin });
 }
 
 /**
- * Read the pinned cmux chair, and call a recorded chair GONE only on cmux's strict word.
+ * Read the recorded cmux chair, and call it GONE only on cmux's strict word.
  *
- * The everyday walk runs exactly as before. Only when it answers `no-chair` and the supervisor-pin record names a cmux
- * workspace is the STRICT inventory asked (`goneCmuxConfirmation`, the same confirmation `cmux takeover` reads for a
- * gone predecessor): the everyday list drops a malformed row, so its silence about a workspace is never absence. A
- * strict inventory that lists the workspace, or that cannot be read, leaves the read `no-chair`, its reason
- * appended. With no cmux pin record there is no recorded chair to call gone, and no strict call is made.
+ * The record-located walk runs first (`readChairThrough`). Only when it answers `chair-host-unmeasured` — the recorded
+ * workspace unlisted, or the recorded session not live in it — is the STRICT inventory asked (`goneCmuxConfirmation`,
+ * the same confirmation `cmux takeover` reads for a gone predecessor): the everyday list drops a malformed row, so its
+ * silence about a workspace is never absence. A strict inventory that lists the workspace, or that cannot be read,
+ * leaves the read as it was, its reason appended; a recorded session not live in a workspace cmux still lists is
+ * therefore never gone.
  *
  * @param claudeHome the resolved `~/.claude`
  * @param client the cmux workspace listings and workspace-top call
- * @param pin the cmux arm of the supervisor-pin record, `undefined` when none is recorded
+ * @param pin the cmux record naming the chair's session and the workspace that locates it
  * @param readStarts the process table's start stamp per pid
  * @returns the chair read, `gone-chair` when the strict inventory confirms the recorded workspace absent
  */
@@ -174,11 +187,11 @@ export async function readCmuxChairForPinThrough({
 }: {
   claudeHome: string;
   client: Pick<CmuxHostSurface, "listWorkspaces" | "listWorkspacesStrict" | "workspaceTop">;
-  pin: CmuxSupervisorPinRecord | undefined;
+  pin: ClaudeCmuxSupervisorPin;
   readStarts: ReadProcessStarts;
 }): Promise<ChairRead> {
-  const read = await readChairThrough({ claudeHome, client, readStarts });
-  if (pin === undefined || read.kind !== "unresolved" || read.cause !== "no-chair") {
+  const read = await readChairThrough({ claudeHome, client, pin, readStarts });
+  if (read.kind !== "unresolved" || read.cause !== "chair-host-unmeasured") {
     return read;
   }
   const target = { kind: "cmux" as const, workspaceId: pin.workspaceId, workspaceRef: pin.workspaceRef };
@@ -195,18 +208,18 @@ export async function readCmuxChairForPinThrough({
 }
 
 /**
- * Read the pinned supervisor chair over one cmux connection.
+ * Read the recorded cmux chair over one cmux connection.
  *
  * @param claudeHome the resolved `~/.claude`
- * @param pin the cmux arm of the supervisor-pin record, `undefined` when none is recorded
- * @returns the pinned workspace's sessions and their verdicts, or why there was no workspace to read
+ * @param pin the cmux record naming the chair's session and the workspace that locates it
+ * @returns the recorded session and its verdict, or why it could not be read
  */
-async function readPinnedChair({
+async function readRecordedCmuxChair({
   claudeHome,
   pin,
 }: {
   claudeHome: string;
-  pin: CmuxSupervisorPinRecord | undefined;
+  pin: ClaudeCmuxSupervisorPin;
 }): Promise<ChairRead> {
   try {
     return await withCmuxSessionHost<ChairRead>({

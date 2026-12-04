@@ -207,7 +207,11 @@ function watchDeps(watch: WatchCase): ChairWatchDeps {
     chairReads: () => ({
       readChair: () => Promise.resolve(chair),
       readLanes: () => Promise.resolve(FILL_LANES),
-      readRecordedChair: () => ({ kind: "absent" }),
+      readRecordedChair: () => ({
+        kind: "session",
+        pinnedAtIso: "2026-11-21T00:00:00.000Z",
+        session: { host: "claude-code", id: SESSION },
+      }),
       ...watch.gate,
     }),
     nowIso: () => NOW,

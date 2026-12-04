@@ -96,10 +96,17 @@ function searchCulprit({ searches }: { searches: readonly RunawaySearch[] }): Fl
 }
 
 /**
- * The sessions a kill may be offered to: never the chair, and, outside a stall, only one whose CPU was measured
- * above zero. Order is kept, so the first is still the heaviest.
+ * The chair a culprit never offers a kill to: the recorded Claude session's id, `undefined` when no record names one,
+ * or `unresolved` when the record is there and will not read — when any session could be the chair, so none is
+ * offered a kill.
+ */
+export type CulpritChair = string | undefined | { readonly unresolved: string };
+
+/**
+ * The sessions a kill may be offered to: never the chair, none at all while the chair is unresolved, and, outside a
+ * stall, only one whose CPU was measured above zero. Order is kept, so the first is still the heaviest.
  *
- * @param chairSessionId the pinned supervisor's session id, or `undefined` when no pin is recorded
+ * @param chairSessionId the pinned supervisor's session id, `undefined` when no pin is recorded, or unresolved
  * @param stall whether these are stalled sessions, whose stall stands in for a CPU measurement
  * @returns the candidates, heaviest first
  */
@@ -111,9 +118,12 @@ function killableSessions({
 }: {
   sessions: readonly SessionLoad[];
   reading: FleetLoadReading;
-  chairSessionId: string | undefined;
+  chairSessionId: CulpritChair;
   stall: boolean;
 }): readonly SessionLoad[] {
+  if (typeof chairSessionId === "object") {
+    return [];
+  }
   const notChair = sessions.filter((session) => session.sessionId !== chairSessionId);
   if (stall) {
     return notChair;
@@ -129,7 +139,8 @@ function killableSessions({
  *
  * @param reading the fleet attribution
  * @param searches the runaway searches the same snapshot holds
- * @param chairSessionId the pinned supervisor's session id, never offered a kill; `undefined` when unpinned
+ * @param chairSessionId the pinned supervisor's session id, never offered a kill; `undefined` when unpinned; unresolved
+ *   when the pin record will not read, and then no session is offered one
  * @param stallHoldSeconds the hook-stall line (defaults to {@link DEFAULT_HOOK_STALL_HOLD_SECONDS})
  * @param parallelCallAlert the in-flight-call line (defaults to {@link DEFAULT_PARALLEL_CALL_ALERT})
  * @returns the subject, the measurement that selected it and the command that ends it
@@ -143,7 +154,7 @@ export function fleetCulprit({
 }: {
   reading: FleetLoadReading;
   searches: readonly RunawaySearch[];
-  chairSessionId: string | undefined;
+  chairSessionId: CulpritChair;
   stallHoldSeconds?: number;
   parallelCallAlert?: number;
 }): FleetCulprit | undefined {

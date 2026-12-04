@@ -1,7 +1,16 @@
 /**
- * `cmux takeover`'s steps 4–6, once `./takeoverHosts.ts` has gated the predecessor: release it, seat this session,
- * close it, and record its board row closed — for every pairing of hosts that file's table names.
+ * `cmux takeover`'s steps 4–6, once `./takeoverHosts.ts` has gated the predecessor: seat this session, release the
+ * predecessor, close it, and record its board row closed — for every pairing of hosts that file's table names.
+ *
+ * The successor is made durable BEFORE anything of the predecessor's is touched. The record is the seat
+ * (`../../../supervisor/authority.ts`) and its write is atomic, so the seat moves at that one write: before it the
+ * record names the predecessor, after it the successor. Nothing here removes a record — the successor's write
+ * replaces it — so no failure, at any step, leaves the record naming nobody or a third session. A cmux successor's
+ * pin and title come first, for display, and come back down if the record will not write.
+ *
+ * Every effect is a seam ({@link TakeoverMoveEffects}), so that ordering is tested with plain fakes.
  */
+import { err, ok, type Result } from "#lib/result.js";
 import { SUPERVISOR_WORKSPACE_TITLE } from "../../../cmux/supervisorWorkspace.js";
 import { logger } from "../../../lib/logger.js";
 import { readProcessTableWhole } from "../../../live/standing/inspect.js";
@@ -11,77 +20,112 @@ import { appPinLabel } from "../../../supervisor/appPin.js";
 import type { VisibleSupervisorSession } from "../../../supervisor/session.js";
 import type { TakeoverCaller } from "../../../supervisor/takeoverSeat.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
-import {
-  forgetAppSupervisor,
-  forgetUnpinnedSupervisor,
-  recordAppSupervisorPin,
-  recordSupervisorPin,
-  type StaleRecordOutcome,
-} from "./recordPin.js";
+import { recordAppSupervisorPin, recordSupervisorPin } from "./recordPin.js";
 import { runAppTakeoverStep5, runTakeoverStep5 } from "./takeoverClose.js";
 import { endGonePredecessorRow } from "./takeoverGone.js";
 import { type GatedPredecessor, predecessorLabel } from "./takeoverHosts.js";
 import { recordPredecessorRowClosed } from "./takeoverRow.js";
 
-/**
- * Step 4's first half: take the seat off the predecessor. A cmux workspace is unpinned and its record forgotten; an
- * app or gone predecessor's exact record is removed, which is the only pin it still has.
- *
- * @returns true when the seat is free, false when the step printed why it stopped
- */
-async function releasePredecessor({
-  client,
-  home,
-  predecessor,
-}: {
-  client: CmuxHostSurface;
-  home: string | undefined;
-  predecessor: GatedPredecessor;
-}): Promise<boolean> {
-  if (predecessor.kind === "cmux") {
-    const unpinned = await client.unpinWorkspace({ workspaceId: predecessor.workspace.workspaceId });
-    if (unpinned.isErr()) {
-      logger.error({ msg: `cmux takeover: ${unpinned.error.message}` });
-      return false;
-    }
-    forgetUnpinnedSupervisor({
-      unpinnedWorkspaceId: predecessor.workspace.workspaceId,
-      ...(home === undefined ? {} : { home }),
-    });
-    logger.out({ line: `cmux takeover: step 4/6 — unpinned ${predecessor.workspace.workspaceRef}` });
-    return true;
-  }
-  const label = predecessorLabel({ predecessor });
-  if (forgetPredecessorRecord({ home, predecessor }) === "failed") {
-    logger.error({ msg: `cmux takeover: ${label}'s supervisor pin record would not go, so nothing moved` });
-    return false;
-  }
-  logger.out({ line: `cmux takeover: step 4/6 — removed ${label}'s supervisor pin record` });
-  return true;
+/** Every effect steps 4–6 take, in the order they take them. */
+export interface TakeoverMoveEffects {
+  /** A cmux successor's own pin and title, for display; `undefined` for an app successor, which has none. */
+  readonly seatFlag: (() => Promise<Result<void, string>>) | undefined;
+  /** Take a cmux successor's just-set pin back down after a failed record write. */
+  readonly unseatFlag: () => Promise<Result<void, string>>;
+  /** Replace the record with the successor, atomically: the one write that moves the seat. */
+  readonly writeRecord: () => Result<void, string>;
+  /** Unpin a cmux predecessor's workspace; `undefined` for an app or gone one, which has no pin to release. */
+  readonly releasePredecessorFlag: (() => Promise<Result<void, string>>) | undefined;
+  /** Close the predecessor, or end a gone one's ledger row; true when it closed. */
+  readonly closePredecessor: () => Promise<boolean>;
+  /** Record the predecessor's board row closed. */
+  readonly closeBoardRow: () => void;
+  readonly out: (options: { line: string }) => void;
+  readonly error: (options: { line: string }) => void;
 }
 
 /**
- * Remove the exact record an app or gone predecessor holds the seat by: the app arm by its session id, a gone cmux
- * chair's by its workspace id, which cmux no longer lists to unpin.
+ * Steps 4–6 over their effects: seat the successor durably, then release, close and retire the predecessor. Step 6
+ * runs whatever step 5 did: the seat has moved and gate (c) read the run finished, so the chair is retired whether or
+ * not it closed (`./takeoverRow.ts`).
  *
- * @returns what removing it came to
+ * @param effects the effects, in production cmux, the record, the app and the board
+ * @param successor the successor's label, as every line names it
+ * @param predecessor the predecessor's label, as every line names it
+ * @returns the process exit code
  */
-function forgetPredecessorRecord({
-  home,
+export async function runTakeoverMoves({
+  effects,
+  successor,
   predecessor,
 }: {
-  home: string | undefined;
-  predecessor: Exclude<GatedPredecessor, { readonly kind: "cmux" }>;
-}): StaleRecordOutcome {
-  const homeOption = home === undefined ? {} : { home };
-  if (predecessor.kind === "app") {
-    return forgetAppSupervisor({ appSessionId: predecessor.appSessionId, ...homeOption });
+  effects: TakeoverMoveEffects;
+  successor: string;
+  predecessor: string;
+}): Promise<number> {
+  if (effects.seatFlag !== undefined) {
+    const flagged = await effects.seatFlag();
+    if (flagged.isErr()) {
+      effects.error({
+        line: `cmux takeover: ${flagged.error} — nothing recorded; the record still names ${predecessor}`,
+      });
+      return EXIT_ERROR;
+    }
+    effects.out({ line: `cmux takeover: step 4/6 — pinned and titled this session (${SUPERVISOR_WORKSPACE_TITLE})` });
   }
-  const { target } = predecessor;
-  if (target.kind === "app") {
-    return forgetAppSupervisor({ appSessionId: target.appSessionId, ...homeOption });
+  const recorded = effects.writeRecord();
+  if (recorded.isErr()) {
+    effects.error({ line: `cmux takeover: ${await failedRecordLine({ effects, predecessor, why: recorded.error })}` });
+    return EXIT_ERROR;
   }
-  return forgetUnpinnedSupervisor({ unpinnedWorkspaceId: target.workspaceId, ...homeOption });
+  effects.out({ line: `cmux takeover: step 4/6 — recorded ${successor} as the supervisor` });
+  let released = true;
+  if (effects.releasePredecessorFlag !== undefined) {
+    const unpinned = await effects.releasePredecessorFlag();
+    released = unpinned.isOk();
+    if (unpinned.isErr()) {
+      effects.error({
+        line:
+          `cmux takeover: the record names ${successor}, but unpinning ${predecessor} failed (${unpinned.error}), so ` +
+          `${predecessor} is a legacy predecessor workspace still running with a stale pin that names nobody — ` +
+          `unpin it with \`slopweaver cmux unpin --workspace ${predecessor}\``,
+      });
+    } else {
+      effects.out({ line: `cmux takeover: step 4/6 — unpinned ${predecessor}` });
+    }
+  }
+  const closed = await effects.closePredecessor();
+  effects.closeBoardRow();
+  return closed && released ? EXIT_OK : EXIT_ERROR;
+}
+
+/**
+ * What a failed record write says, after taking a cmux successor's just-set pin back down.
+ *
+ * @returns the line naming the failure, the rollback, and that the predecessor's record stands
+ */
+async function failedRecordLine({
+  effects,
+  predecessor,
+  why,
+}: {
+  effects: TakeoverMoveEffects;
+  predecessor: string;
+  why: string;
+}): Promise<string> {
+  const failed = `the supervisor pin record would not write (${why})`;
+  const kept = `the record still names ${predecessor}, which keeps the seat`;
+  if (effects.seatFlag === undefined) {
+    return `${failed}; ${kept}`;
+  }
+  const down = await effects.unseatFlag();
+  if (down.isErr()) {
+    return (
+      `${failed}; ${kept}, and taking this workspace's pin back down failed too (${down.error}), so that pin is stale ` +
+      "and names nobody — clear it with `slopweaver cmux unpin`"
+    );
+  }
+  return `${failed}; this workspace's pin was taken back down, and ${kept}`;
 }
 
 /**
@@ -124,81 +168,87 @@ async function closePredecessor({
 }
 
 /**
- * Step 4's second half for a cmux successor: pin and title THIS workspace, then scope the supervisor depth guard to
- * it. It answers with the ref the successor is really known by, for step 6's witness; `resolveWorkspace` failing
- * is not a reason to stop a handoff whose pin has already moved, since the id names the same workspace.
+ * Raise the successor's cmux flag and title it the supervisor. A failed title takes the flag it had just raised back
+ * down, so no tab shows pinned for a move that failed; a flag that will not come down is said on stderr with the
+ * command that takes it down, and the move still fails on the title's own error.
  *
- * @returns this session's label, or the message that stops the takeover
+ * @param client the cmux calls the seat makes
+ * @param workspaceId the successor's own workspace
+ * @returns ok once flagged and titled, or why not
  */
-async function seatCmuxSession({
+export async function seatCmuxFlag({
+  client,
+  workspaceId,
+}: {
+  client: Pick<CmuxHostSurface, "pinWorkspace" | "renameWorkspace" | "unpinWorkspace">;
+  workspaceId: string;
+}): Promise<Result<void, string>> {
+  const pinned = await client.pinWorkspace({ workspaceId });
+  if (pinned.isErr()) {
+    return err(pinned.error.message);
+  }
+  const renamed = await client.renameWorkspace({ title: SUPERVISOR_WORKSPACE_TITLE, workspaceId });
+  if (renamed.isOk()) {
+    return ok(undefined);
+  }
+  const unpinned = await client.unpinWorkspace({ workspaceId });
+  if (unpinned.isErr()) {
+    logger.error({
+      msg: `cmux takeover: the pinned flag on ${workspaceId} could not be taken back down after the failed title (${unpinned.error.message}); it names nobody, and \`slopweaver cmux unpin --workspace ${workspaceId}\` takes it down`,
+    });
+  }
+  return err(renamed.error.message);
+}
+
+/**
+ * The successor's own seat effects: a cmux workspace's pin, title and record, or an app session's record.
+ *
+ * @returns the label it is known by and its seat effects
+ */
+async function successorSeat({
+  caller,
   client,
   home,
-  ownWorkspaceId,
   session,
 }: {
+  caller: TakeoverCaller;
   client: CmuxHostSurface;
   home: string | undefined;
-  ownWorkspaceId: string;
   session: VisibleSupervisorSession;
-}): Promise<{ readonly failure: string } | { readonly label: string }> {
-  const pinned = await client.pinWorkspace({ workspaceId: ownWorkspaceId });
-  if (pinned.isErr()) {
-    return { failure: pinned.error.message };
+}): Promise<{ readonly label: string } & Pick<TakeoverMoveEffects, "seatFlag" | "unseatFlag" | "writeRecord">> {
+  const homeOption = home === undefined ? {} : { home };
+  if (caller.kind === "app") {
+    const { appSessionId } = caller;
+    return {
+      label: appPinLabel({ appSessionId }),
+      seatFlag: undefined,
+      unseatFlag: async () => ok(undefined),
+      writeRecord: () =>
+        recordAppSupervisorPin({ appSessionId, nowIso: new Date().toISOString(), session, ...homeOption }),
+    };
   }
-  const renamed = await client.renameWorkspace({ title: SUPERVISOR_WORKSPACE_TITLE, workspaceId: ownWorkspaceId });
-  if (renamed.isErr()) {
-    return { failure: renamed.error.message };
-  }
-  logger.out({ line: `cmux takeover: step 4/6 — pinned and titled this session (${SUPERVISOR_WORKSPACE_TITLE})` });
-  const resolved = await client.resolveWorkspace({ ref: ownWorkspaceId });
-  const ownRef = resolved.isOk() ? resolved.value.workspaceRef : ownWorkspaceId;
-  const recorded = recordSupervisorPin({
-    detection: { kind: "active", session },
-    nowIso: new Date().toISOString(),
-    ownWorkspaceId,
-    ...(home === undefined ? {} : { home }),
-    pinnedWorkspaceId: ownWorkspaceId,
-    workspaceRef: ownRef,
-  });
-  logger.out({
-    line: `cmux takeover: step 4/6 — supervisor depth guard ${recorded ? "now scoped to this session" : "NOT recorded (the write failed, see above) — this session is unguarded"}`,
-  });
-  return { label: ownRef };
+  const { workspaceId } = caller;
+  // The ref the successor is really known by, for the record and step 6's witness; an unresolved one is no reason
+  // to stop, since the id names the same workspace.
+  const resolved = await client.resolveWorkspace({ ref: workspaceId });
+  const label = resolved.isOk() ? resolved.value.workspaceRef : workspaceId;
+  return {
+    label,
+    seatFlag: () => seatCmuxFlag({ client, workspaceId }),
+    unseatFlag: async () => (await client.unpinWorkspace({ workspaceId })).mapErr((e) => e.message),
+    writeRecord: () =>
+      recordSupervisorPin({
+        detection: { kind: "active", session },
+        nowIso: new Date().toISOString(),
+        workspaceId,
+        workspaceRef: label,
+        ...homeOption,
+      }),
+  };
 }
 
 /**
- * Step 4's second half for an app successor: write its pin record. That record IS the seat, since cmux cannot pin
- * an app session, so a write that fails stops the takeover before the predecessor is closed.
- *
- * @returns this session's label, or the message that stops the takeover
- */
-function seatAppSession({
-  appSessionId,
-  home,
-  session,
-}: {
-  appSessionId: string;
-  home: string | undefined;
-  session: VisibleSupervisorSession;
-}): { readonly failure: string } | { readonly label: string } {
-  const label = appPinLabel({ appSessionId });
-  const recorded = recordAppSupervisorPin({
-    appSessionId,
-    nowIso: new Date().toISOString(),
-    session,
-    ...(home === undefined ? {} : { home }),
-  });
-  if (!recorded) {
-    return { failure: `${label}'s supervisor pin record would not write, so no session holds the seat now` };
-  }
-  logger.out({ line: `cmux takeover: step 4/6 — recorded ${label} as the supervisor` });
-  return { label };
-}
-
-/**
- * Steps 4–6 for any pairing of hosts: release the predecessor, seat this session, close the predecessor, and record
- * its board row closed. Step 6 runs whatever step 5 did: the seat has moved and gate (c) read the run finished, so the
- * chair is retired whether or not it closed (`./takeoverRow.ts`).
+ * Steps 4–6 for any pairing of hosts, over the production effects.
  *
  * @param appHarness the app session harness, of which only `close` is used here
  * @param caller the session taking the seat
@@ -223,18 +273,29 @@ export async function performTakeover({
   predecessor: GatedPredecessor;
   session: VisibleSupervisorSession;
 }): Promise<number> {
-  if (!(await releasePredecessor({ client, home, predecessor }))) {
-    return EXIT_ERROR;
-  }
-  const seated =
-    caller.kind === "cmux"
-      ? await seatCmuxSession({ client, home, ownWorkspaceId: caller.workspaceId, session })
-      : seatAppSession({ appSessionId: caller.appSessionId, home, session });
-  if ("failure" in seated) {
-    logger.error({ msg: `cmux takeover: ${seated.failure}` });
-    return EXIT_ERROR;
-  }
-  const closed = await closePredecessor({ appHarness, client, home, predecessor });
-  recordPredecessorRowClosed({ home, predecessorSlug: predecessor.run.slug, successorLabel: seated.label });
-  return closed ? EXIT_OK : EXIT_ERROR;
+  const seat = await successorSeat({ caller, client, home, session });
+  const cmuxPredecessor = predecessor.kind === "cmux" ? predecessor.workspace.workspaceId : undefined;
+  return runTakeoverMoves({
+    effects: {
+      closeBoardRow: () => {
+        recordPredecessorRowClosed({ home, predecessorSlug: predecessor.run.slug, successorLabel: seat.label });
+      },
+      closePredecessor: () => closePredecessor({ appHarness, client, home, predecessor }),
+      error: ({ line }) => {
+        logger.error({ msg: line });
+      },
+      out: ({ line }) => {
+        logger.out({ line });
+      },
+      releasePredecessorFlag:
+        cmuxPredecessor === undefined
+          ? undefined
+          : async () => (await client.unpinWorkspace({ workspaceId: cmuxPredecessor })).mapErr((e) => e.message),
+      seatFlag: seat.seatFlag,
+      unseatFlag: seat.unseatFlag,
+      writeRecord: seat.writeRecord,
+    },
+    predecessor: predecessorLabel({ predecessor }),
+    successor: seat.label,
+  });
 }

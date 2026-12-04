@@ -59,7 +59,10 @@ export interface Seat {
   readonly lastActivityAtIso: string | undefined;
   /** When the seat last booted. */
   readonly openedAtIso: string | undefined;
-  /** Whether the seat is the pinned supervisor — the verb's own `isPinnedSupervisorWorkspace`, never a title match here. */
+  /**
+   * Whether the seat runs the session the supervisor pin record names — `session watch`'s own judgement through
+   * `decideSupervisor`, never a cmux pin flag or title match here; absent when it could not be told.
+   */
   readonly manager: boolean | undefined;
   /**
    * The title the session gave itself — Claude Code's newest `ai-title`, off its own transcript — absent on a reading

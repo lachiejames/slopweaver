@@ -1,7 +1,7 @@
 /*
- * Which `session watch` row is the supervisor, read off the supervisor pin record for both kinds of chair: a cmux
- * workspace the record names, and an app session it names. The cmux inventory's own pinned-title check still marks a
- * chair the record never registered, so a hand-pinned workspace keeps reading as the supervisor.
+ * Which `session watch` row is the supervisor once both harnesses' rows meet. A cmux row arrives already marked by the
+ * record's SESSION (`withSupervisorMarked`), so nothing here re-marks it by workspace. An app row carries no vendor
+ * session id, so the `app:` session an app-held record locates is the mark it takes.
  */
 import { describe, expect, it } from "vitest";
 
@@ -11,15 +11,14 @@ import type { SessionWatchRow } from "../../../../sessions/watchReport.js";
 import { UNMAPPED_ROW } from "./harness.js";
 
 const CHAIR_WORKSPACE = "6A75087E-6C77-4544-AB82-F1972F300B6F";
-const SEAT_WORKSPACE = "C5742499-3259-42FD-B1A4-779464E5CC99";
 const APP_ID = "0b7f3a52-8d1e-4c2a-9f6b-3e5d7c9a1b24";
 
 /**
- * A mapped cmux row the inventory did not mark pinned.
+ * A mapped row not marked as the supervisor.
  *
  * @returns the row
  */
-function cmuxRow({ workspaceId }: { workspaceId: string }): SessionWatchRow {
+function row({ workspaceId }: { workspaceId: string }): SessionWatchRow {
   return { ...UNMAPPED_ROW, manager: false, mapped: true, workspaceId, workspaceRef: "workspace:1000050527" };
 }
 
@@ -37,67 +36,42 @@ const APP_PIN: SupervisorPinRecord = {
 };
 
 describe("withPinnedSupervisor", () => {
-  it("marks the cmux workspace a cmux-held pin names, and no other", () => {
-    const rows = withPinnedSupervisor({
-      harness: "cmux",
-      pin: CMUX_PIN,
-      rows: [cmuxRow({ workspaceId: SEAT_WORKSPACE }), cmuxRow({ workspaceId: CHAIR_WORKSPACE })],
-    });
-    expect(rows.map((row) => [row.workspaceId, row.manager])).toEqual([
-      [SEAT_WORKSPACE, false],
-      [CHAIR_WORKSPACE, true],
-    ]);
-  });
-
-  it("marks no cmux row when the pin is held by an app session", () => {
-    const rows = withPinnedSupervisor({
-      harness: "cmux",
-      pin: APP_PIN,
-      rows: [cmuxRow({ workspaceId: CHAIR_WORKSPACE })],
-    });
-    expect(rows.map((row) => row.manager)).toEqual([false]);
-  });
-
-  it("marks no cmux row whose workspace id spells the app pin's handle: the harness is said, not read off the id", () => {
-    const rows = withPinnedSupervisor({
-      harness: "cmux",
-      pin: APP_PIN,
-      rows: [cmuxRow({ workspaceId: `app:${APP_ID}` })],
-    });
-    expect(rows.map((row) => row.manager)).toEqual([false]);
-  });
-
   it("marks the app row an app-held pin names", () => {
-    const rows = withPinnedSupervisor({
-      harness: "app",
-      pin: APP_PIN,
-      rows: [cmuxRow({ workspaceId: `app:${APP_ID}` })],
-    });
-    expect(rows.map((row) => row.manager)).toEqual([true]);
+    const rows = withPinnedSupervisor({ pin: APP_PIN, rows: [row({ workspaceId: `app:${APP_ID}` })] });
+    expect(rows.map((marked) => marked.manager)).toEqual([true]);
   });
 
   it("marks no app row when the pin is held by a cmux workspace whose id the app row shares", () => {
-    const rows = withPinnedSupervisor({
-      harness: "app",
-      pin: CMUX_PIN,
-      rows: [cmuxRow({ workspaceId: CHAIR_WORKSPACE })],
-    });
-    expect(rows.map((row) => row.manager)).toEqual([false]);
+    const rows = withPinnedSupervisor({ pin: CMUX_PIN, rows: [row({ workspaceId: CHAIR_WORKSPACE })] });
+    expect(rows.map((marked) => marked.manager)).toEqual([false]);
   });
 
-  it("keeps a row the cmux inventory already marked pinned, with no pin recorded", () => {
-    const handPinned: SessionWatchRow = { ...cmuxRow({ workspaceId: CHAIR_WORKSPACE }), manager: true };
-    const rows = withPinnedSupervisor({ harness: "cmux", pin: undefined, rows: [handPinned] });
-    expect(rows.map((row) => row.manager)).toEqual([true]);
+  it("marks no app row with no usable pin record", () => {
+    const rows = withPinnedSupervisor({ pin: undefined, rows: [row({ workspaceId: `app:${APP_ID}` })] });
+    expect(rows.map((marked) => marked.manager)).toEqual([false]);
   });
 
-  it("leaves an unmapped row's manager unread even when the pin names it: the workspace is no longer there", () => {
+  it("marks only the app session the pin names, never a second app session beside it", () => {
+    const other = `app:${APP_ID.replace(/4$/u, "5")}`;
     const rows = withPinnedSupervisor({
-      harness: "cmux",
-      pin: CMUX_PIN,
-      rows: [{ ...UNMAPPED_ROW, workspaceId: CHAIR_WORKSPACE }],
+      pin: APP_PIN,
+      rows: [row({ workspaceId: other }), row({ workspaceId: `app:${APP_ID}` })],
     });
-    expect(rows.map((row) => row.manager)).toEqual([undefined]);
+    expect(rows.map((marked) => [marked.workspaceId, marked.manager])).toEqual([
+      [other, false],
+      [`app:${APP_ID}`, true],
+    ]);
+  });
+
+  it("clears a mark an app row carried in, when the pin names another session", () => {
+    const stale: SessionWatchRow = { ...row({ workspaceId: `app:${APP_ID}` }), manager: true };
+    const rows = withPinnedSupervisor({ pin: CMUX_PIN, rows: [stale] });
+    expect(rows.map((marked) => marked.manager)).toEqual([false]);
+  });
+
+  it("hands back the very row when its mark is already right", () => {
+    const chair: SessionWatchRow = { ...row({ workspaceId: `app:${APP_ID}` }), manager: true };
+    expect(withPinnedSupervisor({ pin: APP_PIN, rows: [chair] })[0]).toBe(chair);
   });
 });
 
@@ -116,39 +90,39 @@ describe("watchPinOf", () => {
         disposition: { kind: "unreadable", named: [], why: "the supervisor pin does not parse as one record shape" },
       }),
     ).toEqual({
-      diagnostics: [
-        "the supervisor pin does not parse as one record shape, so which seat is the supervisor is read only off a pinned cmux title",
-      ],
+      diagnostics: ["the supervisor pin does not parse as one record shape, so no seat is marked as the supervisor"],
       pin: undefined,
     });
   });
 });
 
 describe("bothHarnessRows", () => {
-  it("marks today's cmux chair off the pin beside an app seat, in the one watch order", () => {
+  it("keeps the cmux chair its session marked beside an app seat, in the one watch order", () => {
     const appSeat: SessionWatchRow = {
-      ...cmuxRow({ workspaceId: `app:${APP_ID}` }),
+      ...row({ workspaceId: `app:${APP_ID}` }),
       quietMinutes: 0,
       signal: "working",
       workspaceRef: `app:${APP_ID}`,
     };
-    const chair: SessionWatchRow = { ...cmuxRow({ workspaceId: CHAIR_WORKSPACE }), signal: "working" };
-    const rows = bothHarnessRows({ appRows: [appSeat], cmuxRows: [chair], pin: CMUX_PIN });
-    expect(rows.map((row) => [row.workspaceId, row.manager])).toEqual([
+    const chair: SessionWatchRow = { ...row({ workspaceId: CHAIR_WORKSPACE }), manager: true, signal: "working" };
+    const rows = bothHarnessRows({ appRows: [appSeat], cmuxRows: [chair] });
+    expect(rows.map((merged) => [merged.workspaceId, merged.manager])).toEqual([
       [CHAIR_WORKSPACE, true],
       [`app:${APP_ID}`, false],
     ]);
   });
 
-  it("leaves a cmux row spelling the app pin's handle unmarked beside the app chair the pin names", () => {
-    const appChair: SessionWatchRow = {
-      ...cmuxRow({ workspaceId: `app:${APP_ID}` }),
-      manager: true,
-      signal: "working",
-    };
-    const lookalike: SessionWatchRow = { ...cmuxRow({ workspaceId: `app:${APP_ID}` }), signal: "idle" };
-    const rows = bothHarnessRows({ appRows: [appChair], cmuxRows: [lookalike], pin: APP_PIN });
-    expect(rows.map((row) => [row.signal, row.manager])).toEqual([
+  it("never re-marks a cmux row in the chair's workspace that its session left unmarked", () => {
+    const fresh: SessionWatchRow = { ...row({ workspaceId: CHAIR_WORKSPACE }), signal: "working" };
+    const rows = bothHarnessRows({ appRows: [], cmuxRows: [fresh] });
+    expect(rows.map((merged) => merged.manager)).toEqual([false]);
+  });
+
+  it("leaves a cmux row spelling the app pin's handle unmarked beside the app chair", () => {
+    const appChair: SessionWatchRow = { ...row({ workspaceId: `app:${APP_ID}` }), manager: true, signal: "working" };
+    const lookalike: SessionWatchRow = { ...row({ workspaceId: `app:${APP_ID}` }), signal: "idle" };
+    const rows = bothHarnessRows({ appRows: [appChair], cmuxRows: [lookalike] });
+    expect(rows.map((merged) => [merged.signal, merged.manager])).toEqual([
       ["idle", false],
       ["working", true],
     ]);

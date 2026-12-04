@@ -1,76 +1,39 @@
 /**
  * The chair read's filesystem half — Claude Code's session registry joined by pid, then each transcript's tail
- * judged — as a real round trip over a throwaway `~/.claude`, carrying the frozen chair transcript.
+ * judged — as a real round trip over a throwaway `~/.claude`, carrying the frozen chair transcript. The record
+ * decision ahead of it is `chairReadRecorded.test.ts`'s. The case for a read with no record, walking whatever cmux
+ * showed pinned, went with that walk: a read with no record is nobody, before cmux is asked.
+ * deleted-with-code: readPinnedPidsThrough, readPinnedChair
  */
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { CmuxWorkspaceSummary } from "../../../cmux/client.js";
 import { CmuxErrors } from "../../../cmux/errors.js";
 import type { CmuxWorkspaceTop } from "../../../cmux/processTree.js";
 import { err, ok } from "../../../lib/result.js";
-import { SUPERVISOR_WORKSPACE_TITLE } from "../../../live/standing/supervisor.js";
 import { type ChairSessionReading, judgeChair } from "../../../supervisor/chairGate.js";
 import { FABLE_CHAIR_REQUIREMENT } from "../../../supervisor/chairPolicy.js";
 import { readCallerChairSession, readChairThrough } from "../../../supervisor/chairRead.js";
 import { type ChairSessionReadings, chairSessionIdsOf, readChairSessions } from "../../../supervisor/chairRecords.js";
-
-/** Every temp `~/.claude` this file minted, removed after each test. */
-const minted: string[] = [];
+import {
+  CHAIR_ID,
+  CHAIR_PIN,
+  claudeHome,
+  FIXTURE,
+  mintedClaudeHomes,
+  PIN,
+  STAMP,
+  startsOf,
+  workspace,
+} from "./chairReadFixture.js";
 
 afterEach(() => {
-  for (const dir of minted.splice(0)) {
+  for (const dir of mintedClaudeHomes.splice(0)) {
     rmSync(dir, { force: true, recursive: true });
   }
 });
-
-/**
- * A throwaway `~/.claude` with the registry files and transcripts the caller names.
- *
- * @param sessions each registered session: its pid, id, and the transcript to copy in when it has one
- * @returns the directory
- */
-function claudeHome({
-  sessions,
-}: {
-  sessions: readonly { pid: number; sessionId: string; transcript?: string; procStart?: string }[];
-}): string {
-  const dir = mkdtempSync(join(tmpdir(), "chair-read-"));
-  minted.push(dir);
-  mkdirSync(join(dir, "sessions"));
-  mkdirSync(join(dir, "projects", "-wt-fresh-supervisor-handoff-9271"), { recursive: true });
-  for (const session of sessions) {
-    writeFileSync(
-      join(dir, "sessions", `${String(session.pid)}.json`),
-      JSON.stringify({ pid: session.pid, procStart: session.procStart, sessionId: session.sessionId }),
-    );
-    if (session.transcript !== undefined) {
-      copyFileSync(
-        session.transcript,
-        join(dir, "projects", "-wt-fresh-supervisor-handoff-9271", `${session.sessionId}.jsonl`),
-      );
-    }
-  }
-  return dir;
-}
-
-/** The frozen, field-trimmed transcript of the chair a safeguard fallback reseated on Opus. */
-const FIXTURE = join(import.meta.dirname, "../../fixtures/supervisor/chair-fallback-a0000023.jsonl");
-
-/** A process start stamp as `TZ=UTC LC_ALL=C ps -o lstart=` prints it and Claude Code records it as `procStart`. */
-const STAMP = "Wed Nov  4 10:00:00 2026";
-
-/**
- * A process table in which each named pid runs the process that started at {@link STAMP}.
- *
- * @param pids the running pids
- * @returns the start stamp per pid
- */
-function startsOf(...pids: number[]): ReadonlyMap<number, string> {
-  return new Map(pids.map((pid) => [pid, STAMP]));
-}
 
 describe("readChairSessions", () => {
   it("judges only the registered sessions among the workspace's pids, off Fable for the reseated chair", () => {
@@ -182,28 +145,11 @@ function sessionsOf(read: ChairSessionReadings): readonly ChairSessionReading[] 
   return read.sessions;
 }
 
-/** One cmux workspace, pinned and titled as the supervisor's when the caller says so. */
-function workspace({ id, pinned }: { id: string; pinned: boolean }): CmuxWorkspaceSummary {
-  return {
-    currentDirectory: `/wt/${id}`,
-    description: undefined,
-    latestConversationMessage: undefined,
-    latestSubmittedAtIso: undefined,
-    latestSubmittedMessage: undefined,
-    pinned,
-    selected: false,
-    title: SUPERVISOR_WORKSPACE_TITLE,
-    windowId: "w1",
-    workspaceId: id,
-    workspaceRef: `workspace:${id}`,
-  };
-}
-
 /** A `system.top` reply reporting nothing for the tab: no attributed tree and no listed tty pid. */
 const EMPTY_TOP = { surfaces: 1, trees: [], ttys: [], unattributedTtyPids: [] } satisfies CmuxWorkspaceTop;
 
 describe("readChairThrough", () => {
-  it("walks the pinned workspace's process tree to the reseated chair's transcript", async () => {
+  it("walks the recorded workspace's process tree to the reseated chair's transcript", async () => {
     const home = claudeHome({
       sessions: [
         { pid: 72755, procStart: STAMP, sessionId: "a0000023-0000-4000-8000-000000000026", transcript: FIXTURE },
@@ -213,6 +159,7 @@ describe("readChairThrough", () => {
 
     const read = await readChairThrough({
       claudeHome: home,
+      pin: CHAIR_PIN,
       readStarts: () => ({ starts: startsOf(72700, 72755) }),
       client: {
         // eslint-disable-next-line @typescript-eslint/require-await -- the seam's contract is async; this fake has nothing to await
@@ -247,6 +194,7 @@ describe("readChairThrough", () => {
 
     const read = await readChairThrough({
       claudeHome: home,
+      pin: CHAIR_PIN,
       readStarts: () => ({ starts: startsOf(18527, 18588, 19205, 19207, 20704) }),
       client: {
         // eslint-disable-next-line @typescript-eslint/require-await -- the seam's contract is async; this fake has nothing to await
@@ -267,6 +215,7 @@ describe("readChairThrough", () => {
   it("is unresolved, naming the process table, when the table that binds a session to its pid will not read", async () => {
     const read = await readChairThrough({
       claudeHome: claudeHome({ sessions: [] }),
+      pin: CHAIR_PIN,
       client: {
         // eslint-disable-next-line @typescript-eslint/require-await -- the seam's contract is async; this fake has nothing to await
         listWorkspaces: async () => ok([workspace({ id: "177", pinned: true })]),
@@ -284,28 +233,34 @@ describe("readChairThrough", () => {
     expect(judgeChair({ read, requirement: FABLE_CHAIR_REQUIREMENT }).kind).toBe("refused");
   });
 
-  it("is unresolved, naming why, when no workspace is pinned", async () => {
+  it("is unresolved, naming why, when cmux does not list the record's workspace, however much else is pinned", async () => {
     const read = await readChairThrough({
       claudeHome: claudeHome({ sessions: [] }),
+      pin: CHAIR_PIN,
       readStarts: () => ({ starts: startsOf() }),
       client: {
         // eslint-disable-next-line @typescript-eslint/require-await -- the seam's contract is async; this fake has nothing to await
-        listWorkspaces: async () => ok([workspace({ id: "12", pinned: false })]),
+        listWorkspaces: async () => ok([workspace({ id: "12", pinned: true })]),
         // eslint-disable-next-line @typescript-eslint/require-await -- the seam's contract is async; this fake has nothing to await
         workspaceTop: async () => ok(EMPTY_TOP),
       },
     });
 
-    expect(read.kind).toBe("unresolved");
+    expect(read).toStrictEqual({
+      cause: "chair-host-unmeasured",
+      kind: "unresolved",
+      why: `the supervisor pin record names workspace workspace:177 (177), which cmux does not list, so the recorded chair session ${CHAIR_ID} could not be located`,
+    });
     expect(judgeChair({ read, requirement: FABLE_CHAIR_REQUIREMENT })).toMatchObject({ kind: "refused" });
   });
 
-  it("is unresolved when cmux cannot list its workspaces or read the pinned tree", async () => {
+  it("is unresolved when cmux cannot list its workspaces or read the recorded workspace's tree", async () => {
     const failure = CmuxErrors.malformedReply({ detail: "not json", method: "workspace.list" });
     const home = claudeHome({ sessions: [] });
 
     const unlisted = await readChairThrough({
       claudeHome: home,
+      pin: CHAIR_PIN,
       readStarts: () => ({ starts: startsOf() }),
       client: {
         // eslint-disable-next-line @typescript-eslint/require-await -- the seam's contract is async; this fake has nothing to await
@@ -316,6 +271,7 @@ describe("readChairThrough", () => {
     });
     const untreed = await readChairThrough({
       claudeHome: home,
+      pin: CHAIR_PIN,
       readStarts: () => ({ starts: startsOf() }),
       client: {
         // eslint-disable-next-line @typescript-eslint/require-await -- the seam's contract is async; this fake has nothing to await
@@ -333,7 +289,7 @@ describe("readChairThrough", () => {
     expect(untreed).toStrictEqual({
       cause: "cmux-error",
       kind: "unresolved",
-      why: `the pinned workspace's process tree could not be read (${failure.message})`,
+      why: `the recorded chair's workspace process tree could not be read (${failure.message})`,
     });
   });
 
@@ -352,6 +308,7 @@ describe("readChairThrough", () => {
       [...silences, ...answers].map(async (failure) => {
         const read = await readChairThrough({
           claudeHome: home,
+          pin: CHAIR_PIN,
           readStarts: () => ({ starts: startsOf() }),
           client: {
             // eslint-disable-next-line @typescript-eslint/require-await -- the seam's contract is async; this fake has nothing to await
@@ -366,30 +323,7 @@ describe("readChairThrough", () => {
 
     expect(causes).toStrictEqual(["cmux-unanswered", "cmux-unanswered", "cmux-error", "cmux-error"]);
   });
-
-  it("names no-chair, never cmux, when cmux answered and nothing was pinned", async () => {
-    const read = await readChairThrough({
-      claudeHome: claudeHome({ sessions: [] }),
-      readStarts: () => ({ starts: startsOf() }),
-      client: {
-        // eslint-disable-next-line @typescript-eslint/require-await -- the seam's contract is async; this fake has nothing to await
-        listWorkspaces: async () => ok([workspace({ id: "12", pinned: false })]),
-        // eslint-disable-next-line @typescript-eslint/require-await -- the seam's contract is async; this fake has nothing to await
-        workspaceTop: async () => ok(EMPTY_TOP),
-      },
-    });
-
-    expect(read).toMatchObject({ cause: "no-chair", kind: "unresolved" });
-  });
 });
-
-/** A supervisor-pin record as `cmux pin` writes it. */
-const PIN = {
-  session: { host: "claude-code", id: "a0000014-0000-4000-8000-000000000015" } as const,
-  pinnedAtIso: "2026-10-11T03:00:00.000Z",
-  workspaceId: "ws-uuid-936",
-  workspaceRef: "workspace:936",
-};
 
 describe("readCallerChairSession", () => {
   it("judges the caller's own transcript by its id, with no registry file and no cmux", () => {
@@ -401,7 +335,10 @@ describe("readCallerChairSession", () => {
 
     const reading = readCallerChairSession({
       claudeHome: home,
-      pin: { ...PIN, session: { host: "claude-code", id: "a0000023-0000-4000-8000-000000000026" } as const },
+      disposition: {
+        kind: "pin",
+        record: { ...PIN, session: { host: "claude-code", id: "a0000023-0000-4000-8000-000000000026" } as const },
+      },
       sessionId: "a0000023-0000-4000-8000-000000000026",
     });
 
@@ -416,7 +353,11 @@ describe("readCallerChairSession", () => {
 
   it("reads a caller with no transcript as unread, never as Fable", () => {
     expect(
-      readCallerChairSession({ claudeHome: claudeHome({ sessions: [] }), pin: undefined, sessionId: "nowhere" }),
+      readCallerChairSession({
+        claudeHome: claudeHome({ sessions: [] }),
+        disposition: { kind: "absent" },
+        sessionId: "nowhere",
+      }),
     ).toStrictEqual({
       pin: { kind: "unrecorded" },
       sessionId: "nowhere",
@@ -427,7 +368,7 @@ describe("readCallerChairSession", () => {
   it("names the recorded holder when the supervisor-pin record names another session", () => {
     const reading = readCallerChairSession({
       claudeHome: claudeHome({ sessions: [] }),
-      pin: PIN,
+      disposition: { kind: "pin", record: PIN },
       sessionId: "a-fable-worker",
     });
 
@@ -498,7 +439,7 @@ describe("chairSessionIdsOf", () => {
 
   it("says an unreadable session registry, never reading it as an empty chair", () => {
     const home = mkdtempSync(join(tmpdir(), "chair-read-"));
-    minted.push(home);
+    mintedClaudeHomes.push(home);
 
     const read = chairSessionIdsOf({ claudeHome: home, pids: [38858], starts: startsOf(38858) });
 

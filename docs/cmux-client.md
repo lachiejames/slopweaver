@@ -12,7 +12,7 @@ is built on it, and what was measured while building it. The verbs reach this cl
   - [(b) `workspace.list` is scoped to the CALLER'S window, not global](./cmux-client/socket-and-measured-facts.md#b-workspacelist-is-scoped-to-the-callers-window-not-global)
   - [(c) The sidebar family has NO socket method — none](./cmux-client/socket-and-measured-facts.md#c-the-sidebar-family-has-no-socket-method--none)
   - [(d) `system.top`'s process trees hang off SURFACES](./cmux-client/socket-and-measured-facts.md#d-systemtops-process-trees-hang-off-surfaces)
-  - [(e) cmux enforces no single-pin invariant — a caller wanting one must check itself](./cmux-client/socket-and-measured-facts.md#e-cmux-enforces-no-single-pin-invariant--a-caller-wanting-one-must-check-itself)
+  - [(e) cmux enforces no single-pin invariant — so its flag never names the supervisor](./cmux-client/socket-and-measured-facts.md#e-cmux-enforces-no-single-pin-invariant--so-its-flag-never-names-the-supervisor)
 - [3. The verb surface](./cmux-client/verbs-and-events.md)
   - [Taking over the pin — the exact order, and why each step is where it is](./cmux-client/verbs-and-events.md#taking-over-the-pin--the-exact-order-and-why-each-step-is-where-it-is)
   - [4. The event model](./cmux-client/verbs-and-events.md#4-the-event-model)

@@ -1,8 +1,11 @@
-/** The pin collision rule — cmux itself enforces none, so this is the whole safety property. */
+/**
+ * The workspace a pin is aimed at, and the stale flags it clears. cmux's `pinned` flag is display, so a flag elsewhere
+ * never refuses a pin — it is only listed for the pin verb to take down once the record is durable.
+ */
 import { describe, expect, it } from "vitest";
 
 import type { CmuxWorkspaceSummary } from "../../../cmux/client.js";
-import { listedPinTarget, PinRefusals, pinCollisionRefusal } from "../../../cmux/pin.js";
+import { listedPinTarget, PinRefusals, stalePinnedElsewhere } from "../../../cmux/pin.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
 
 /** One workspace row with just the fields this decision reads. */
@@ -23,41 +26,41 @@ function workspace(
   };
 }
 
-describe("pinCollisionRefusal", () => {
-  it("proceeds when nothing is pinned", () => {
+describe("stalePinnedElsewhere", () => {
+  it("lists nothing when nothing is pinned", () => {
     const workspaces = [workspace({ workspaceId: "A", workspaceRef: "workspace:1" })];
 
-    expect(pinCollisionRefusal({ targetWorkspaceId: "A", workspaces })).toBeUndefined();
+    expect(stalePinnedElsewhere({ targetWorkspaceId: "A", workspaces })).toEqual([]);
   });
 
-  it("proceeds when the target itself is the only one pinned", () => {
+  it("lists nothing when the target itself is the only one pinned", () => {
     const workspaces = [workspace({ pinned: true, workspaceId: "A", workspaceRef: "workspace:1" })];
 
-    expect(pinCollisionRefusal({ targetWorkspaceId: "A", workspaces })).toBeUndefined();
+    expect(stalePinnedElsewhere({ targetWorkspaceId: "A", workspaces })).toEqual([]);
   });
 
-  it("refuses, naming the other workspace, when a DIFFERENT one is already pinned", () => {
+  it("lists a DIFFERENT pinned workspace as stale rather than refusing the pin", () => {
     const workspaces = [
       workspace({ pinned: true, workspaceId: "A", workspaceRef: "workspace:1" }),
       workspace({ pinned: false, workspaceId: "B", workspaceRef: "workspace:2" }),
     ];
 
-    const refusal = pinCollisionRefusal({ targetWorkspaceId: "B", workspaces });
-
-    expect(refusal?.message).toBe(
-      "workspace:1 is already pinned — a fleet with two pinned workspaces breaks the supervisor check, " +
-        "so unpin it first: slopweaver cmux unpin --workspace workspace:1",
-    );
+    expect(
+      stalePinnedElsewhere({ targetWorkspaceId: "B", workspaces }).map((stale) => stale.workspaceRef),
+    ).toStrictEqual(["workspace:1"]);
   });
 
-  it("is unaffected by a THIRD unpinned workspace in the inventory", () => {
+  it("lists every other pinned workspace in listing order, and no unpinned one", () => {
     const workspaces = [
       workspace({ pinned: true, workspaceId: "A", workspaceRef: "workspace:1" }),
-      workspace({ pinned: false, workspaceId: "B", workspaceRef: "workspace:2" }),
+      workspace({ pinned: true, workspaceId: "B", workspaceRef: "workspace:2" }),
       workspace({ pinned: false, workspaceId: "C", workspaceRef: "workspace:3" }),
+      workspace({ pinned: true, workspaceId: "D", workspaceRef: "workspace:4" }),
     ];
 
-    expect(pinCollisionRefusal({ targetWorkspaceId: "B", workspaces })?.message).toContain("workspace:1");
+    expect(
+      stalePinnedElsewhere({ targetWorkspaceId: "B", workspaces }).map((stale) => stale.workspaceRef),
+    ).toStrictEqual(["workspace:1", "workspace:4"]);
   });
 });
 

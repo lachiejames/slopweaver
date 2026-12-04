@@ -164,7 +164,7 @@ describe("readFleetEvidence", () => {
     expect(codex.asked).toEqual(["thread-1"]);
   });
 
-  it("names a chain-only Codex chair as its thread, never reading the registry for it, when no pin is recorded", () => {
+  it("names no chair off a chain-only Codex link when no pin is recorded: the chain is history, never a holder", () => {
     appendSupervisorLink({
       home,
       link: {
@@ -175,14 +175,14 @@ describe("readFleetEvidence", () => {
         workspaceRef: "workspace:1",
       },
     });
-    const notObserved: CodexThreadObservation = { kind: "not-observed", why: "no Codex process holds it" };
-    expect(chairEvidenceOf({ codexThread: () => notObserved, home, problems: [] })).toEqual({
-      chairCodex: { observation: notObserved, threadId: "thread-1" },
+    const codex = recordingObserver();
+    expect(chairEvidenceOf({ codexThread: codex.observe, home, problems: [] })).toStrictEqual({
       chairPinnedAtIso: undefined,
       chairSessionId: undefined,
       chairSweep: { kind: "none" },
       chairWorkspaceRef: undefined,
     });
+    expect(codex.asked).toEqual([]);
   });
 
   it("reads cmux as unmeasured when the revive journal holds nothing", async () => {

@@ -1,7 +1,7 @@
 /** `cmux reseat`'s cold arm over a fake client: a reopened bare tab is typed into only when it is provably cold. */
 import { describe, expect, it } from "vitest";
 
-import { coldResumeWorkspace } from "../../../../../../cli/commands/cmux/reseatRelaunch.js";
+import { coldResumeWorkspace, isChair, isChairLocation } from "../../../../../../cli/commands/cmux/reseatRelaunch.js";
 import type { CmuxClient, CmuxProcess } from "../../../../../../cmux/client.js";
 import { err, ok } from "../../../../../../lib/result.js";
 import type { TtyProcessRow } from "../../../../../../live/standing/processes.js";
@@ -309,5 +309,62 @@ describe("coldResumeWorkspace", () => {
     expect(outcome).toEqual(
       expect.objectContaining({ error: expect.objectContaining({ code: "NO_RESUMABLE_SESSION" }), kind: "refused" }),
     );
+  });
+
+  // cmux's pin and title are display: with no record behind them the tab is a worker, never seated on Fable.
+  it("seats a pinned /slopweaver:supervisor tab as a worker with no record, and as the chair only when the record names its session", async () => {
+    const tab = { ...workspace({ id: "ws-chair", ref: "workspace:1" }), pinned: true, title: "/slopweaver:supervisor" };
+    const fable = async ({ chairSessionId }: { chairSessionId: string | undefined }): Promise<boolean> => {
+      const journal: string[] = [];
+      const { client, deps } = coldWorld({ journal, trees: [BARE, BARE] });
+      await coldResumeWorkspace({
+        deps: { ...deps, chairSessionId, chairWorkspaceId: undefined, client },
+        pinnedSessionId: undefined,
+        workspace: tab,
+      });
+      return journal.some((line) => line.startsWith("send ws-chair:") && line.includes("--model fable"));
+    };
+    expect([await fable({ chairSessionId: undefined }), await fable({ chairSessionId: CHAIR_ID })]).toEqual([
+      false,
+      true,
+    ]);
+  });
+});
+
+describe("isChair and isChairLocation", () => {
+  const OTHER_ID = "a0000501-0000-4000-8000-0000000000c2";
+  const chairTab = workspace({ id: "ws-chair", ref: "workspace:1" });
+
+  it("is the chair only for the recorded session, wherever it runs", () => {
+    const { client, deps } = coldWorld({ journal: [], trees: [] });
+    const recorded = { ...deps, chairSessionId: CHAIR_ID, chairWorkspaceId: "ws-chair", client };
+    expect([
+      isChair({ deps: recorded, sessionId: CHAIR_ID }),
+      isChair({ deps: recorded, sessionId: OTHER_ID }),
+    ]).toEqual([true, false]);
+  });
+
+  it("locates the recorded workspace but never takes the fresh session running there for the chair", () => {
+    const { client, deps } = coldWorld({ journal: [], trees: [] });
+    const recorded = { ...deps, chairSessionId: CHAIR_ID, chairWorkspaceId: "ws-chair", client };
+    expect([
+      isChairLocation({ deps: recorded, workspace: chairTab }),
+      isChair({ deps: recorded, sessionId: OTHER_ID }),
+    ]).toEqual([true, false]);
+  });
+
+  it("names no chair and no location with no record, even on a pinned /slopweaver:supervisor tab", () => {
+    const { client, deps } = coldWorld({ journal: [], trees: [] });
+    const none = { ...deps, chairSessionId: undefined, chairWorkspaceId: undefined, client };
+    const tab = { ...chairTab, pinned: true, title: "/slopweaver:supervisor" };
+    expect([isChairLocation({ deps: none, workspace: tab }), isChair({ deps: none, sessionId: CHAIR_ID })]).toEqual([
+      false,
+      false,
+    ]);
+  });
+
+  it("never matches a blank recorded id against a blank session id", () => {
+    const { client, deps } = coldWorld({ journal: [], trees: [] });
+    expect(isChair({ deps: { ...deps, chairSessionId: "", client }, sessionId: "" })).toBe(false);
   });
 });

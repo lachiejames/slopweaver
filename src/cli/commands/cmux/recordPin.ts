@@ -1,27 +1,26 @@
 /**
- * Record, after a successful pin, that THIS session now holds the supervisor pin — the write half of
- * `sessions/supervisorPin.ts`, shared by `cmux pin` and `cmux takeover`.
+ * Write the supervisor pin record naming THIS session — the write half of `sessions/supervisorPin.ts`, shared by
+ * `cmux pin` and `cmux takeover`.
  *
- * It only ever records a pin of the CALLER'S OWN workspace. `cmux pin --workspace <other>` moves the pin onto
- * a workspace this process is not inside, so the session id to hand the depth guard is one this process does
- * not have — recording its own would scope the guard onto the wrong session, which is worse than recording
- * nothing. That pin, and `cmux unpin`, REMOVE a record naming the workspace the pin left, rather than leaving
- * it naming a former holder. `cmux takeover` always pins itself, so it always records.
- *
- * Recording never fails the pin. The pin is the real act and cmux has already accepted it; this is a
- * convenience the guard reads, and a write failure here must not make a successful takeover report an error.
+ * The record is what makes a session the supervisor (`../../../supervisor/authority.ts`); cmux's `pinned` flag is
+ * display. So a write that fails is a FAILED PIN, never a logged aside: it returns an error, and the cmux arm of the
+ * caller rolls its own flag back rather than leaving a pinned workspace the record does not name
+ * (`./pinWorkspace.ts`, `./takeoverSteps.ts`). It only ever records the CALLER'S own session, located at the caller's
+ * own workspace or vouched app session; `cmux pin --workspace <other>` is refused before it reaches here, because this
+ * process cannot prove which vendor session runs in another workspace.
  *
  * Two records come out of one pin, for two different questions. `sessions/supervisor-pin.json` is REPLACED
- * and answers "is this session the supervisor" for the depth guard. `sessions/supervisor-chain.jsonl` is
- * APPENDED and answers "which sessions have been", which is what `supervisor intake` walks to audit a week
- * (`../../../supervisor/chain.ts` carries the measurement that forced it).
+ * atomically and answers "is this session the supervisor". `sessions/supervisor-chain.jsonl` is APPENDED and answers
+ * "which sessions have been", which is what `supervisor intake` walks to audit a week
+ * (`../../../supervisor/chain.ts` carries the measurement that forced it). A re-record's link names the session it
+ * replaced (`rerecordedFrom`), so the chain shows the seat stayed put rather than moving by takeover.
  */
+import { ok, type Result } from "#lib/result.js";
+import { safeFs } from "#lib/safeBoundary.js";
 import { logger } from "../../../lib/logger.js";
 import {
   type AppSupervisorPinRecord,
-  appHeldPin,
   type CmuxSupervisorPinRecord,
-  cmuxHeldPin,
   type SupervisorPinRecord,
   type SupervisorPinTarget,
 } from "../../../sessions/supervisorPin.js";
@@ -30,63 +29,52 @@ import { appendSupervisorLink } from "../../../supervisor/chainStore.js";
 import type { SupervisorSessionDetection, VisibleSupervisorSession } from "../../../supervisor/session.js";
 import { buildSupervisorLink } from "../../../supervisor/supervisorLink.js";
 
+/** A detection that named exactly one visible session — the only kind a record is written for. */
+export type ActiveSupervisorDetection = Extract<SupervisorSessionDetection, { kind: "active" }>;
+
 /**
- * Write the supervisor-pin record when the workspace just pinned is the caller's own.
+ * Write the supervisor pin record naming the caller's own session in the caller's own cmux workspace.
  *
- * The holder is whichever visible host this process runs in — a Claude Code session or a Codex thread — as the
- * caller DETECTED it once. A process carrying neither host's variable, or both, names no session, so it records
- * nothing, exactly as a pin of someone else's workspace does.
- *
- * @param ownWorkspaceId the workspace this process is running inside, or `undefined` when it could not be resolved
- * @param workspaceRef the pinned workspace's addressable ref, for a human reading the file
+ * @param workspaceId cmux's id for the caller's own workspace, which the record locates the session by
+ * @param workspaceRef the workspace's addressable ref, for a human reading the file
  * @param detection the visible session this process runs in, detected once at the verb's boundary
  * @param nowIso the instant to stamp the record with
+ * @param rerecordedFrom on a re-record, the session the record named at this workspace before
  * @param home the state home (defaults to the resolved home)
- * @returns true when a record was written
+ * @returns ok once the record is durable, or why it would not write
  */
 export function recordSupervisorPin({
-  ownWorkspaceId,
-  pinnedWorkspaceId,
+  workspaceId,
   workspaceRef,
   detection,
   nowIso,
+  rerecordedFrom,
   home,
 }: {
-  ownWorkspaceId: string | undefined;
-  pinnedWorkspaceId: string;
+  workspaceId: string;
   workspaceRef: string;
-  detection: SupervisorSessionDetection;
+  detection: ActiveSupervisorDetection;
   nowIso: string;
+  rerecordedFrom?: VisibleSupervisorSession;
   home?: string;
-}): boolean {
-  if (detection.kind !== "active" || ownWorkspaceId !== pinnedWorkspaceId) {
-    // The pin moved to a workspace whose session this process cannot name, so a record naming any OTHER
-    // workspace now names a session the pin has left.
-    // Only a cmux record can name a workspace; an app record is never read as one.
-    forgetLoudly({ home, when: (record) => cmuxRecordNames({ record, workspaceId: pinnedWorkspaceId }) === false });
-    return false;
-  }
+}): Result<void, string> {
   const { session } = detection;
   // A Codex holder's home rides on both records, so its rollout is read from the home it was written to.
   const codexHome = detection.codexHome === undefined ? {} : { codexHome: detection.codexHome };
-  const record: CmuxSupervisorPinRecord = {
-    pinnedAtIso: nowIso,
-    session,
-    workspaceId: pinnedWorkspaceId,
-    workspaceRef,
-    ...codexHome,
-  };
-  if (!writeLoudly({ home, record })) {
-    return false;
+  const record: CmuxSupervisorPinRecord = { pinnedAtIso: nowIso, session, workspaceId, workspaceRef, ...codexHome };
+  const wrote = writeRecord({ home, record });
+  if (wrote.isErr()) {
+    return wrote;
   }
   appendChainLink({
     ...codexHome,
     home,
     nowIso,
+    rerecordedFrom,
     session,
-    target: { kind: "cmux", workspaceId: pinnedWorkspaceId, workspaceRef },
+    target: { kind: "cmux", workspaceId, workspaceRef },
   });
-  return true;
+  return ok(undefined);
 }
 
 /**
@@ -100,117 +88,77 @@ export function recordSupervisorPin({
  * @param appSessionId the desktop control plane's id for the caller's own hosted session, origin-verified
  * @param session the vendor session inside it, as detected at the verb's boundary
  * @param nowIso the instant to stamp the record with
+ * @param rerecordedFrom on a re-record, the session the record named at this app session before
  * @param home the state home (defaults to the resolved home)
- * @returns true when a record was written
+ * @returns ok once the record is durable, or why it would not write
  */
 export function recordAppSupervisorPin({
   appSessionId,
   session,
   nowIso,
+  rerecordedFrom,
   home,
 }: {
   appSessionId: string;
   session: VisibleSupervisorSession;
   nowIso: string;
+  rerecordedFrom?: VisibleSupervisorSession;
   home?: string;
-}): boolean {
+}): Result<void, string> {
   const record: AppSupervisorPinRecord = { appSessionId, pinnedAtIso: nowIso, session };
-  if (!writeLoudly({ home, record })) {
-    return false;
+  const wrote = writeRecord({ home, record });
+  if (wrote.isErr()) {
+    return wrote;
   }
-  appendChainLink({ home, nowIso, session, target: { appSessionId, kind: "app" } });
-  return true;
+  appendChainLink({ home, nowIso, rerecordedFrom, session, target: { appSessionId, kind: "app" } });
+  return ok(undefined);
 }
 
-/** Whether a record is the cmux arm naming this workspace; `undefined` for an app record, which names none. */
-function cmuxRecordNames({
+/** Replace the pin record atomically, turning a throw into the error the caller rolls back on. */
+function writeRecord({
+  home,
   record,
-  workspaceId,
 }: {
+  home: string | undefined;
   record: SupervisorPinRecord;
-  workspaceId: string;
-}): boolean | undefined {
-  const cmux = cmuxHeldPin({ pin: record });
-  return cmux === undefined ? undefined : cmux.workspaceId === workspaceId;
-}
-
-/** Replace the pin record, logging rather than throwing: the pin move it records cannot be rolled back. */
-function writeLoudly({ home, record }: { home: string | undefined; record: SupervisorPinRecord }): boolean {
-  try {
-    writeSupervisorPin({ record, ...(home === undefined ? {} : { home }) });
-    return true;
-  } catch (error: unknown) {
-    logger.error({
-      msg: `cmux pin: the pin succeeded, but recording it for the supervisor depth guard failed — ${String(error)}`,
-    });
-    return false;
-  }
-}
-
-/**
- * After a successful unpin, remove the supervisor-pin record when it names the workspace just unpinned.
- *
- * @param unpinnedWorkspaceId cmux's id for the workspace the pin was taken off
- * @param home the state home (defaults to the resolved home)
- * @returns removed, absent when no record named that workspace, or failed when one did and would not go
- */
-export function forgetUnpinnedSupervisor({
-  unpinnedWorkspaceId,
-  home,
-}: {
-  unpinnedWorkspaceId: string;
-  home?: string;
-}): StaleRecordOutcome {
-  return forgetLoudly({
-    home,
-    when: (record) => cmuxRecordNames({ record, workspaceId: unpinnedWorkspaceId }) === true,
-  });
-}
-
-/**
- * Take the supervisor seat off an app session: remove the pin record when, and only when, it is the app arm naming
- * exactly that session. The app session's counterpart of a cmux unpin, which cmux cannot do for a session it never
- * hosted.
- *
- * @param appSessionId the app session the seat is being taken from
- * @param home the state home (defaults to the resolved home)
- * @returns removed, absent when no record named that session, or failed when one did and would not go
- */
-export function forgetAppSupervisor({
-  appSessionId,
-  home,
-}: {
-  appSessionId: string;
-  home?: string;
-}): StaleRecordOutcome {
-  return forgetLoudly({ home, when: (record) => appHeldPin({ pin: record })?.appSessionId === appSessionId });
+}): Result<void, string> {
+  const at = home === undefined ? {} : { home };
+  // The boundary authors the message (operation, path, cause), so this module forwards it rather than minting a shape.
+  return safeFs({
+    execute: () => {
+      writeSupervisorPin({ record, ...at });
+    },
+    operation: "write the supervisor pin record",
+    path: supervisorPinPath(at),
+  }).mapErr((error) => error.message);
 }
 
 /** What removing a stale supervisor-pin record came to. */
 export type StaleRecordOutcome = "removed" | "absent" | "failed";
 
 /**
- * Remove a stale supervisor-pin record, saying so on stderr when it would not go. The pin has already moved, so
- * this never undoes it; `cmux unpin` turns `failed` into its exit code, because a stale record is what lets a
- * former chair pass the chair gate while cmux is silent.
+ * After a successful unpin, remove the supervisor-pin record the unpin's own strict read, under the lock, decided to
+ * forget (`./unpinWorkspace.ts`), saying so on stderr when it would not go. It judges nothing itself: a file no longer
+ * holding exactly that record is left alone. `cmux unpin` turns `failed` into its exit code, because a stale record
+ * is what lets a former chair pass the chair gate.
  *
+ * @param decided the record the unpin decided to forget
  * @param home the state home (defaults to the resolved home)
- * @param when whether the current record is the one the pin just left
- * @returns removed, absent, or failed
+ * @returns removed, absent when the file no longer holds that record, or failed when it does and would not go
  */
-function forgetLoudly({
+export function forgetUnpinnedSupervisor({
+  decided,
   home,
-  when,
 }: {
-  home: string | undefined;
-  when: (record: SupervisorPinRecord) => boolean;
+  decided: SupervisorPinRecord;
+  home?: string;
 }): StaleRecordOutcome {
   try {
-    return forgetSupervisorPin({ when, ...(home === undefined ? {} : { home }) }) ? "removed" : "absent";
+    return forgetSupervisorPin({ decided, ...(home === undefined ? {} : { home }) }) ? "removed" : "absent";
   } catch (error: unknown) {
     logger.error({
       msg:
-        `cmux pin: the pin moved, but the supervisor-pin record it left stale could not be removed — ` +
+        `cmux unpin: the supervisor-pin record the unpin left stale could not be removed — ` +
         `${String(error)}; remove ${supervisorPinPath(home === undefined ? {} : { home })} by hand`,
     });
     return "failed";
@@ -221,16 +169,16 @@ function forgetLoudly({
  * Append this pin to the supervisor-chain journal, so a later audit can read the session after it has been
  * replaced in the pin record.
  *
- * Separate from the pin write and never able to fail it: the pin record is what the depth guard reads on
- * every tool call, and a successful takeover must not report an error because an audit journal would not
- * take a line. A missed link shows up as a chain gap, which `../../../supervisor/chain.ts`'s coverage states
- * out loud — and `slopweaver supervisor chain --rescan` recovers it from the transcript.
+ * Separate from the pin write and never able to fail it: the record is already durable, and the chain is history,
+ * never a holder. A missed link shows up as a chain gap, which `../../../supervisor/chain.ts`'s coverage states out
+ * loud — and `slopweaver supervisor chain --rescan` recovers it from the transcript.
  *
  * @param session the visible session that just took the pin
  * @param target where it is hosted: its cmux workspace or its desktop-app session
  * @param nowIso the instant the pin moved
  * @param home the state home (defaults to the resolved home)
  * @param codexHome a Codex holder's absolute `CODEX_HOME`, when its process named one
+ * @param rerecordedFrom on a re-record, the session the record named at this location before
  */
 function appendChainLink({
   session,
@@ -238,12 +186,14 @@ function appendChainLink({
   nowIso,
   home,
   codexHome,
+  rerecordedFrom,
 }: {
   session: VisibleSupervisorSession;
   target: SupervisorPinTarget;
   nowIso: string;
   home: string | undefined;
   codexHome?: string;
+  rerecordedFrom: VisibleSupervisorSession | undefined;
 }): void {
   const built = buildSupervisorLink({
     pinnedAtIso: nowIso,
@@ -251,6 +201,7 @@ function appendChainLink({
     source: "pin",
     target,
     ...(codexHome === undefined ? {} : { codexHome }),
+    ...(rerecordedFrom === undefined ? {} : { rerecordedFrom }),
   });
   if (built.isErr()) {
     logger.error({ msg: `cmux pin: the supervisor chain was not extended — ${built.error.message}` });
@@ -260,7 +211,7 @@ function appendChainLink({
     appendSupervisorLink({ link: built.value, ...(home === undefined ? {} : { home }) });
   } catch (error: unknown) {
     logger.error({
-      msg: `cmux pin: the pin succeeded, but extending the supervisor chain failed — ${String(error)}`,
+      msg: `cmux pin: the record was written, but extending the supervisor chain failed — ${String(error)}`,
     });
   }
 }

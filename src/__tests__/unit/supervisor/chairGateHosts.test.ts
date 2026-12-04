@@ -39,7 +39,7 @@ describe("judgeChair — a cmux chair and an app chair", () => {
         note:
           "chair gate: cmux did not answer (cmux workspaces could not be listed (window.list did not answer within " +
           "15000ms)), so only this session was judged — session a0000014-0000-4000-8000-000000000015: on " +
-          "claude-fable-5-1 as of 2026-09-15T21:04:22.000Z. Any other tab in the pinned workspace went unseen this tick.",
+          "claude-fable-5-1 as of 2026-09-15T21:04:22.000Z. Any other process of the recorded supervisor session went unseen this tick.",
       },
       { detail: "the chair could not be read: the app is not serving", kind: "refused", lines: [] },
     ]);
@@ -55,12 +55,12 @@ describe("judgeChair — a cmux chair and an app chair", () => {
 
     expect(verdicts).toStrictEqual([
       {
-        detail: "1 of 1 session(s) in the pinned workspace are off Fable, 0 unread",
+        detail: "1 of 1 process(es) of the recorded supervisor session are off Fable, 0 unread",
         kind: "refused",
         lines: [`  session a0000023-0000-4000-8000-000000000026 (pid 111): ${clause}`],
       },
       {
-        detail: "1 of 1 session(s) in the pinned workspace are off Fable, 0 unread",
+        detail: "1 of 1 process(es) of the recorded supervisor session are off Fable, 0 unread",
         kind: "refused",
         lines: [`  session a0000023-0000-4000-8000-000000000026 (app-hosted): ${clause}`],
       },

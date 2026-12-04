@@ -6,7 +6,6 @@
 import type { Result } from "#lib/result.js";
 
 import type { AppSessionSnapshot } from "../sessionHarness/appProtocol.js";
-import type { AppChairPinLook } from "../supervisor/appPinCmuxGate.js";
 import type { FleetChairRetireFailedError, FleetError } from "./errors.js";
 import type { RecoveryChairReading, RecoveryChairRunLook, RecoveryPinLook } from "./recoveryChair.js";
 import type { RecoveryChairOpenFailure } from "./recoveryChairOpenFailure.js";
@@ -125,14 +124,6 @@ export interface RecoveryChairDeps {
    * @returns nothing, or why the row could not be closed
    */
   readonly retire: (options: { slug: string; why: string }) => Result<void, FleetChairRetireFailedError>;
-  /**
-   * The app pin's own gate over cmux read as an app chair's `cmux pin` will read it — with no capability token —
-   * asked before any app chair opens, so the press never opens one the pin would refuse
-   * (`../supervisor/appPinCmuxGate.ts`).
-   *
-   * @returns whether an app chair could go on to take the pin, and why not, beside the pin record judged with it
-   */
-  readonly appPinGate: () => Promise<AppChairPinLook>;
 }
 
 /** Everything a pass does to the world. */

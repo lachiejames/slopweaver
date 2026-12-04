@@ -35,17 +35,15 @@ import {
   type ReseatStoreRefusalKind,
   type ReseatStoreRefusedError,
 } from "../../../sessions/reseatErrors.js";
-import { pinnedCmuxWorkspaceId } from "../../../sessions/supervisorPin.js";
-import { readSupervisorPin } from "../../../sessions/supervisorPinStore.js";
+import { readSupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import { claudeHomeDir } from "../../../supervisor/chairRead.js";
-import { claudeSessionIdOf } from "../../../supervisor/session.js";
 import { mainCheckoutRoot as checkoutRootOf } from "../../../worktree/shell.js";
 import { callerWorkspaceId } from "../session/seatWallScan.js";
 import { COLD_SHELL_WAIT_SECONDS } from "./reseatCold.js";
 import { reseatLockKey } from "./reseatOperation.js";
 import { BOOT_PACE_POLL_SECONDS, paceOnBoots, type ReseatDeps } from "./reseatPass.js";
 import { RESEAT_CONFIRM_SECONDS } from "./reseatReadback.js";
-import { RESEAT_STOP_SECONDS } from "./reseatRelaunch.js";
+import { RESEAT_STOP_SECONDS, reseatChairOf } from "./reseatRelaunch.js";
 import { readBootFor, seatLineFor } from "./reseatSeatReads.js";
 import { pinnedStoreDir } from "./spawnPlanBuild.js";
 
@@ -312,16 +310,13 @@ export function reseatProductionDeps({
 }): ReseatDeps {
   const sessionsDir = `${claudeHomeDir()}/sessions`;
   const pollMs = 1000;
-  const pin = readSupervisorPin({ home });
   const probesPort = claudePlanProbesPort();
   return {
     ...processReads(),
+    ...reseatChairOf({ disposition: readSupervisorPinDisposition({ home }) }),
     acquireReseatLock: ({ workspaceId }) => acquireReseatLockFor({ home, workspaceId }),
     awaitBootSlot: () => awaitBootSlotFor({ home, seconds: timeoutSeconds }),
     callerAncestry: readCallerAncestry,
-    chairSessionId: claudeSessionIdOf({ session: pin?.session }),
-    // An app-hosted chair sits in no cmux workspace, so no workspace is the chair's to protect here.
-    chairWorkspaceId: pinnedCmuxWorkspaceId({ pin }),
     client,
     coldShellPolls: COLD_SHELL_WAIT_SECONDS,
     confirmPolls: RESEAT_CONFIRM_SECONDS,

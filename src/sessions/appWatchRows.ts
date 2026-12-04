@@ -26,7 +26,7 @@ import { parseStrictIsoInstantMs } from "#lib/date.js";
 import { APP_SESSION_HANDLE_PREFIX, type AppSessionSnapshot } from "../sessionHarness/appProtocol.js";
 import { appEndedRow } from "./appEndedRow.js";
 import type { SessionItem } from "./session.js";
-import { appHeldPin, cmuxHeldPin, type SupervisorPinRecord } from "./supervisorPin.js";
+import { appHeldPin, type SupervisorPinRecord } from "./supervisorPin.js";
 import type { SupervisorPinDisposition } from "./supervisorPinStore.js";
 import { compareSessionWatchRows, type SessionWatchRow } from "./watchReport.js";
 
@@ -49,52 +49,36 @@ const SEAT_SIGNAL: Readonly<Partial<Record<AppSessionSnapshot["state"], "working
 };
 
 /**
- * Whether a row is the supervisor: kept as the inventory read it when it already said so or could not say (an
- * unmapped row's `undefined`), otherwise true when the pin record names this very seat.
+ * Whether an app row is the supervisor: true when an app-held pin record names this very `app:` row. A cmux-held pin
+ * marks no app row, and with no usable record no row is marked.
  *
  * @returns the row's `manager`
  */
-function pinnedManager({
-  row,
-  pin,
-  harness,
-}: {
-  row: SessionWatchRow;
-  pin: SupervisorPinRecord | undefined;
-  harness: "cmux" | "app";
-}): boolean | undefined {
-  if (row.manager !== false || pin === undefined) {
-    return row.manager;
-  }
-  const app = appHeldPin({ pin });
-  if (app !== undefined) {
-    return harness === "app" && row.workspaceId === `${APP_SESSION_HANDLE_PREFIX}${app.appSessionId}`;
-  }
-  return harness === "cmux" && cmuxHeldPin({ pin })?.workspaceId === row.workspaceId;
+function pinnedManager({ row, pin }: { row: SessionWatchRow; pin: SupervisorPinRecord | undefined }): boolean {
+  const app = pin === undefined ? undefined : appHeldPin({ pin });
+  return app !== undefined && row.workspaceId === `${APP_SESSION_HANDLE_PREFIX}${app.appSessionId}`;
 }
 
 /**
- * Each row with the supervisor marked off the pin record, for BOTH kinds of chair: a cmux-held pin marks the mapped
- * workspace it names, an app-held pin marks the `app:` row it names, and neither marks a row of the other kind. A row
- * the cmux inventory already marked pinned stays marked — a hand-pinned workspace the record never registered — and
- * an unmapped row's `manager` stays unread, since the workspace the pin names is no longer there. Which harness the
- * rows came from is said, never read off the id: a cmux workspace id is any string, and one could spell `app:<id>`.
+ * The desktop app's rows with the supervisor marked off the pin record. A cmux row is never marked here: the cmux
+ * inventory's rows were already marked by the record's SESSION (`./watchSupervisorMark.ts`'s `withSupervisorMarked`), and a
+ * workspace id only locates. An app row carries no vendor session id, since the app's wire names none, so the `app:`
+ * session the record locates is the only mark an app row can take, and it is display: who the supervisor IS stays the
+ * record's session (`../supervisor/authority.ts`). These rows are always the app's, never read off the id, since a
+ * cmux workspace id is any string and one could spell `app:<id>`.
  *
  * @param pin the recorded pin, `undefined` when none is recorded or it could not be read
- * @param harness which harness every one of these rows came from; a pin marks only a row of its own chair's kind
  * @returns the rows, the supervisor's marked
  */
 export function withPinnedSupervisor({
   rows,
   pin,
-  harness,
 }: {
   rows: readonly SessionWatchRow[];
   pin: SupervisorPinRecord | undefined;
-  harness: "cmux" | "app";
 }): readonly SessionWatchRow[] {
   return rows.map((row): SessionWatchRow => {
-    const manager = pinnedManager({ harness, pin, row });
+    const manager = pinnedManager({ pin, row });
     return manager === row.manager ? row : { ...row, manager };
   });
 }
@@ -116,32 +100,28 @@ export function watchPinOf({ disposition }: { disposition: SupervisorPinDisposit
     return { diagnostics: [], pin: undefined };
   }
   return {
-    diagnostics: [`${disposition.why}, so which seat is the supervisor is read only off a pinned cmux title`],
+    diagnostics: [`${disposition.why}, so no seat is marked as the supervisor`],
     pin: undefined,
   };
 }
 
 /**
- * One watch list out of both harnesses: the cmux rows with the supervisor marked off the pin, the app seats beside
- * them, in the one order every watch list takes.
+ * One watch list out of both harnesses, in the one order every watch list takes. Each side arrives already marked,
+ * and neither is re-marked here: re-marking a cmux row by its workspace would make a fresh session in the chair's
+ * workspace read as the supervisor.
  *
- * @param cmuxRows the cmux inventory's rows, walls already marked
+ * @param cmuxRows the cmux inventory's rows, walls and the supervisor already marked
  * @param appRows the app seats' rows, already marked
- * @param pin the recorded supervisor pin, `undefined` when none is usable
  * @returns every row, sorted
  */
 export function bothHarnessRows({
   cmuxRows,
   appRows,
-  pin,
 }: {
   cmuxRows: readonly SessionWatchRow[];
   appRows: readonly SessionWatchRow[];
-  pin: SupervisorPinRecord | undefined;
 }): readonly SessionWatchRow[] {
-  return [...withPinnedSupervisor({ harness: "cmux", pin, rows: cmuxRows }), ...appRows].toSorted((left, right) =>
-    compareSessionWatchRows({ left, right }),
-  );
+  return [...cmuxRows, ...appRows].toSorted((left, right) => compareSessionWatchRows({ left, right }));
 }
 
 /** Adds one value to the list a key already holds, starting the list when the key holds none. */
@@ -280,7 +260,7 @@ export function appSessionWatchRows({
     });
     return {
       diagnostics: [unreachableSentence({ ended: ended.length, open: open.size - ended.length, why: appSeats.why })],
-      rows: withPinnedSupervisor({ harness: "app", pin, rows: ended }).toSorted((left, right) =>
+      rows: withPinnedSupervisor({ pin, rows: ended }).toSorted((left, right) =>
         compareSessionWatchRows({ left, right }),
       ),
     };
@@ -298,9 +278,7 @@ export function appSessionWatchRows({
   diagnostics.push(...unledgeredSeats({ listed, open }));
   return {
     diagnostics,
-    rows: withPinnedSupervisor({ harness: "app", pin, rows }).toSorted((left, right) =>
-      compareSessionWatchRows({ left, right }),
-    ),
+    rows: withPinnedSupervisor({ pin, rows }).toSorted((left, right) => compareSessionWatchRows({ left, right })),
   };
 }
 

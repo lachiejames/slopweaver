@@ -31,7 +31,7 @@ import type { ClaudeCmuxSupervisorPin } from "../../../sessions/supervisorPin.js
 import type { SupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import type { ReseatDeps } from "../cmux/reseatPass.js";
 import { type FleetCommandError, FleetCommandErrors } from "./errors.js";
-import { chairWorkspaceOf, cmuxPinVerdict } from "./resumeChair.js";
+import { chairWorkspaceOf, cmuxPinVerdict, workerKeepOutTab } from "./resumeChair.js";
 import { accountsOf } from "./resumeEvidence.js";
 import { unreadableRegisterRefusal } from "./resumeOpen.js";
 import {
@@ -166,7 +166,8 @@ export async function readResumePreview({
   const cmux = pin === undefined ? undefined : await cmuxChairHalf({ chairTab, deps, loops, pin, read, walls });
   const chair = cmux === undefined ? app.chair : cmux.chair;
   const chairStands = cmux !== undefined && chairWouldStand({ chair });
-  const chairWorkspaceId = chairTab?.workspaceId;
+  const record = disposition.kind === "pin" ? disposition.record : undefined;
+  const chairWorkspaceId = workerKeepOutTab({ pin: record, workspaces })?.workspaceId;
   const appTargets = app.targets;
   const workers = await workerSeats({
     appTargets,

@@ -1,31 +1,34 @@
 /**
- * `session standing`'s chair read: which Claude sessions sit in the pinned supervisor chat, judged off their
- * transcripts, given the pids the report's one cmux listing found for it.
+ * `session standing`'s chair read: the session the supervisor pin record names, judged off its transcript, given the
+ * pids the report's one cmux listing found for the record's own workspace.
  *
  * The pids are every one cmux REPORTED for the tab, attributed or listed (`./standingWorkspaces.ts` § `workspacePids`), and the
  * sessions are bound to them through the same registry and process-table filter the chair gate takes
- * (`../../../supervisor/chairRecords.ts`), so the two never disagree about who is in the chair.
+ * (`../../../supervisor/chairRecords.ts`), then narrowed to the recorded session by the same rule
+ * (`../../../supervisor/chairRead.ts`), so the two never disagree about who is in the chair.
  */
 import { readProcessStarts } from "../../../fleet/processStarts.js";
 import { readLaneShapes } from "../../../plans/laneShapeRead.js";
 import { planRegisterPort } from "../../../plans/port.js";
+import { supervisorPinLabel } from "../../../sessions/supervisorPin.js";
+import type { SupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import { type ChairRead, chairSessionLine } from "../../../supervisor/chairGate.js";
 import { type ChairRequirement, chairRequirement } from "../../../supervisor/chairPolicy.js";
-import { CODEX_PIN_HAS_NO_CLAUDE_CHAIR, claudeHomeDir } from "../../../supervisor/chairRead.js";
+import { claudeHomeDir } from "../../../supervisor/chairRead.js";
 import { type BoundChairSessions, readBoundChairSessions } from "../../../supervisor/chairRecords.js";
 import {
-  type RecordedChairHost,
-  UNMEASURED_CHAIR_HOST,
-  UNRESOLVED_CHAIR_RECORD,
-} from "../../../supervisor/recordedChairHost.js";
+  recordedChairNotLive,
+  recordedChairSessions,
+  recordedChairTarget,
+} from "../../../supervisor/recordedChairTarget.js";
 
-/** Judges the Claude sessions among the pinned workspace's pids — a seam, so a test reads a frozen transcript. */
+/** Judges the Claude sessions among the recorded workspace's pids — a seam, so a test reads a frozen transcript. */
 export type StandingChairReader = (options: { readonly pids: readonly number[] }) => BoundChairSessions;
 
 /**
  * The production reader: the operator's own `~/.claude` registry, bound by the live process table.
  *
- * @param pids every pid cmux reported for the pinned workspace
+ * @param pids every pid cmux reported for the recorded workspace
  * @returns the judged sessions, or why the table or the registry would not read
  */
 export function productionStandingChairReader({ pids }: { readonly pids: readonly number[] }): BoundChairSessions {
@@ -33,22 +36,24 @@ export function productionStandingChairReader({ pids }: { readonly pids: readonl
 }
 
 /**
- * The chair read `session standing` judges: no pinned chat, the pinned chat's sessions, or why the process table
- * or the session registry would not say which sessions those are.
+ * The chair read `session standing` judges: nobody recorded, the recorded session judged, or why it could not be.
  *
- * A pin naming a Codex thread reads unresolved, never judged: a Claude tab in that workspace is not the chair, and
- * judging one would report a Codex chair's model off a session beside it. Records too damaged to
- * name the host read unresolved the same way, never as a Claude chair.
+ * The supervisor pin record decides who the chair is (`recordedChairTarget`, through `decideSupervisor`). No record is
+ * nobody, whatever cmux shows pinned or titled; a record naming a Codex thread reads unresolved, never judged, since a
+ * Claude tab in that workspace is not the chair; a record too damaged to name the host reads unresolved the same way.
+ * The record's own workspace (`./standingWorkspaces.ts`) supplies the pids, and only the session whose id the record
+ * names is judged: another session in that workspace — the chair after a `/clear`, a forked resume, a restored shell
+ * — is never the chair.
  *
- * @param workspaces the pinned chat's directory, cmux id and pids, off the one listing this report took
- * @param readChair judges the Claude sessions among the pinned workspace's pids
- * @param pinHost the recorded chair's host (`readRecordedChairHost`), undefined when none is recorded
+ * @param workspaces the recorded workspace's directory, cmux id and pids, off the one listing this report took
+ * @param readChair judges the Claude sessions among the recorded workspace's pids
+ * @param disposition the strict supervisor pin read
  * @returns the chair read
  */
 export function standingChairRead({
   workspaces,
   readChair,
-  pinHost,
+  disposition,
 }: {
   readonly workspaces: {
     readonly supervisorCwd: string | undefined;
@@ -56,25 +61,40 @@ export function standingChairRead({
     readonly supervisorPids: readonly number[];
   };
   readonly readChair: StandingChairReader;
-  readonly pinHost: RecordedChairHost | undefined;
+  readonly disposition: SupervisorPinDisposition;
 }): ChairRead {
+  const target = recordedChairTarget({ disposition });
+  if (target.kind === "unresolved") {
+    return target;
+  }
+  if (target.kind === "app") {
+    return {
+      cause: "app-chair-unread",
+      kind: "unresolved",
+      why: `the recorded chair ${supervisorPinLabel({ pin: target.pin })} is a session the desktop app hosts, and session standing reads cmux workspaces only`,
+    };
+  }
   if (workspaces.supervisorCwd === undefined) {
-    return { cause: "no-chair", kind: "unresolved", why: "no pinned supervisor chat is open" };
-  }
-  if (pinHost === "codex") {
-    return { cause: "codex-chair", kind: "unresolved", why: CODEX_PIN_HAS_NO_CLAUDE_CHAIR };
-  }
-  if (pinHost === "unresolved") {
-    return { cause: "chair-record-unread", kind: "unresolved", why: UNRESOLVED_CHAIR_RECORD };
-  }
-  // With no pin record and no chain link, nothing measured says which session holds the chair: a screen, a process
-  // tree or an open Codex rollout proves a session exists, never that it owns the chair.
-  if (pinHost === undefined) {
-    return { cause: "chair-host-unmeasured", kind: "unresolved", why: UNMEASURED_CHAIR_HOST };
+    return {
+      cause: "chair-host-unmeasured",
+      kind: "unresolved",
+      why: `the supervisor pin record names workspace ${target.pin.workspaceRef}, which this report could not locate in cmux (its listing failed, or does not hold it)`,
+    };
   }
   const judged = readChair({ pids: workspaces.supervisorPids });
   if (judged.kind === "unresolved") {
     return judged;
+  }
+  const chair = recordedChairSessions({ pin: target.pin, sessions: judged.sessions });
+  if (chair.length === 0) {
+    return {
+      cause: "chair-host-unmeasured",
+      kind: "unresolved",
+      why: recordedChairNotLive({
+        liveSessionIds: judged.sessions.map((reading) => reading.sessionId),
+        pin: target.pin,
+      }),
+    };
   }
   // `session standing` never restores anything, so an id the listing did not carry is reported as the empty
   // string rather than guessed at — `chairRestore.ts` compares it and an empty one can never equal a caller's.
@@ -86,7 +106,7 @@ export function standingChairRead({
     directory: workspaces.supervisorCwd,
     kind: "resolved",
     location: { kind: "cmux", workspaceId },
-    sessions: judged.sessions,
+    sessions: chair,
   };
 }
 

@@ -1,7 +1,12 @@
 /**
  * The Fleet page's session list — only the seats `session watch` judged `working`, one Queue-style card each, the
- * pinned supervisor first — and the properties a card's panel shows beside its transcript. Pure: the page passes the
+ * supervisor first — and the properties a card's panel shows beside its transcript. Pure: the page passes the
  * readings and its clock in.
+ *
+ * Which card is the supervisor is the reading's own `manager` flag and nothing else: `session watch` sets it true only
+ * on the row whose vendor session the supervisor pin record names (`src/sessions/watchReport.ts`'s
+ * `withSupervisorMarked`). This page never reads cmux's pin or the `/slopweaver:supervisor` title to decide it, so a
+ * restored, pinned workspace running some other session is an ordinary card.
  *
  * The page shows working sessions only, with no groupings and no counts row (the state sentence keeps the working
  * count); a card's title is the outcome it is on; the supervisor is pinned; opening one shows its transcript with the
@@ -204,7 +209,8 @@ export function firstClause({ label }: { label: string }): string | undefined {
 }
 
 /**
- * A card's title, by precedence: the supervisor is `Supervisor`; else the title the session gave itself; else its cmux
+ * A card's title, by precedence: the supervisor (the reading's `manager: true`, never an unjudged `undefined`) is
+ * `Supervisor`; else the title the session gave itself; else its cmux
  * title made plain; else its board row's first clause; else `outcome not read` — never an id, slug, slash command or
  * a paragraph drawn as though it were a title.
  *

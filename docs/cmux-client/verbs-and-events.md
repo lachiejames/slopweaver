@@ -27,9 +27,9 @@ exit codes are unchanged. The rest still hold one, until every caller goes throu
 | `slopweaver cmux revive [--bound-seconds <n>] [--dry-run] [--json]`                                            | From OUTSIDE cmux only: knock on the socket, read a reply by the seats' own last calls, and once cmux has been hung for the bound while the app lives, quit and reopen the app — the desktop app's, every minute ([fleet](../../skills/fleet/SKILL.md#a-hung-cmux-is-restarted-never-the-owners-hand))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | socket knock + inside-call stamps + `ps` + `kill` + `open -a` |
 | `slopweaver cmux events [--since <seq>] [--follow] [--name …] [--category …] [--workspace <id>] [--limit <n>]` | The hook stream, drained or followed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | socket                                                        |
 | `slopweaver cmux title "<text>" [--workspace <w>]`                                                             | Set the title a workspace's sidebar row shows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | socket (`workspace.action`)                                   |
-| `slopweaver cmux pin [--workspace <w>]`                                                                        | Pin a workspace — refuses while a DIFFERENT one is already pinned, or the pin record names an app session                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | socket (`workspace.action`)                                   |
+| `slopweaver cmux pin [--workspace <w>]`                                                                        | Pin THIS session's own workspace and record its session — refuses `--workspace` naming another, or a record naming another session elsewhere; a flag on another workspace names nobody and is taken down; in an app session it records that session and touches no cmux                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | socket (`workspace.action`)                                   |
 | `slopweaver cmux unpin [--workspace <w>]`                                                                      | Unpin a workspace — idempotent                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | socket (`workspace.action`)                                   |
-| `slopweaver cmux takeover [--dry-run] [--home <h>] [--to app:<id>]`                                            | The whole "Taking over the pin" sequence below, as one verb — gated, ordered, refuses loudly, no `--force`; `--to` is the pinned cmux chair handing the seat to an app session that recorded its claim                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | socket + a live event drain + this session's own transcript   |
+| `slopweaver cmux takeover [--dry-run] [--home <h>] [--to app:<id>]`                                            | The whole "Taking over the pin" sequence below, as one verb — gated, ordered, refuses loudly, no `--force`; `--to` is the cmux chair the pin record names handing the seat to an app session that recorded its claim                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | socket + a live event drain + this session's own transcript   |
 | `slopweaver session watch [--follow] [--since <seq>] [--idle-minutes <n>] [--include-stale]`                   | Events folded into per-session signals                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | socket                                                        |
 | `slopweaver session close-done [--dry-run] [--json]`                                                           | Close every spawned workspace whose run finished / ask settled / doc terminal, plus every ask worker or answer reviewer whose bot turn ENDED, each on an idle screen, and every finished `fleet resume` tab on a bare shell, forcing past cmux's running-process confirmation only after that proof; close drifted ledger rows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | socket                                                        |
 
@@ -60,8 +60,10 @@ every time:
    wakeup's own 1200s interval could have elapsed, so "fired" means the tool was called, not that a re-entry
    has already happened. Do not take the pin from a predecessor that might still be the one actually watching
    the fleet.
-2. Resolve the predecessor's workspace ref from the `pinned: true` row in `slopweaver cmux list --json` —
-   refusing if none is pinned, more than one is, or the one pinned workspace is this session's own.
+2. Resolve the predecessor from the supervisor pin record (`src/supervisor/takeoverSeat.ts`), never from cmux's
+   `pinned: true` flag, which is display: refusing when no record names a session, when it will not read, when it
+   names this session, or when it names another session at this session's own location (that is a re-record,
+   `cmux pin`'s). A recorded cmux workspace is then located in `slopweaver cmux list --json` by its id.
 3. Confirm the predecessor's own run has actually finished: resolve the handover slug the session ledger
    recorded when the predecessor was spawned (`cmux spawn <slug>` — a predecessor supervisor is itself booted
    from a one-time `fresh-supervisor-handoff-N` doc), and require that slug's run journal to carry a
@@ -76,10 +78,14 @@ every time:
    written by anything else never carries one, so the worktree is the identity every row keeps across a
    restart. A predecessor with no such slug on record cannot be confirmed this way, and this
    refuses rather than guessing.
-4. `slopweaver cmux unpin --workspace <predecessor-ref>` then `slopweaver cmux pin` (no `--workspace`, so it
-   pins THIS session's own workspace, `CMUX_WORKSPACE_ID`, never the focused tab) and
-   `slopweaver cmux title "/slopweaver:supervisor"` — `cmux pin` refuses while a DIFFERENT workspace is still
-   pinned ([§ 2(e)](socket-and-measured-facts.md#e-cmux-enforces-no-single-pin-invariant--a-caller-wanting-one-must-check-itself)), so the predecessor comes down before you go up.
+4. Seat the successor DURABLY before releasing the predecessor (`runTakeoverMoves`,
+   `src/cli/commands/cmux/takeoverSteps.ts`): pin and title THIS session's own workspace (`CMUX_WORKSPACE_ID`, never
+   the focused tab), then rewrite the pin record to name this session — the one write that moves the seat. A record
+   write that fails unpins the successor again and says the record still names the predecessor. Only then is the
+   predecessor's flag taken down; one that will not come down leaves a legacy predecessor workspace still running
+   with a stale pin that names nobody, named with the command to clear it, and the verb exits non-zero. At every
+   instant the record names exactly one of the two
+   ([§ 2(e)](socket-and-measured-facts.md#e-cmux-enforces-no-single-pin-invariant--so-its-flag-never-names-the-supervisor)).
 5. `slopweaver cmux close <predecessor-ref>`, then the ledger row step 3 paired is closed under its OWN recorded
    ref and its `spawnedIso`, never the live ref a restart may have renumbered, nor a sibling row a re-issued ref
    also sits on — cmux refuses to close a still-pinned workspace ("Pinned workspaces can't be closed while pinned. Unpin the workspace
@@ -102,25 +108,21 @@ every time:
 `takeoverSteps.ts`; the pure
 resolution and witnesses in `src/supervisor/takeoverSeat.ts`). An app caller is vouched for by the app first
 (`session.origin`), and its step 1 witness is the app's picture of this session, a `ScheduleWakeup` call in flight or
-among the last ended ones, else its transcript. Step 2 takes the predecessor from cmux's `pinned: true` row when one
-stands, else from the supervisor pin record's app arm, and refuses a cmux pin and an app record standing at once.
-Step 3 pairs an app predecessor to the one open ledger row carrying its id under the app host, in the directory the
-app reports for it now. Step 4 removes an app predecessor's record instead of unpinning, and records an app
-successor in the pin record instead of pinning. Step 5 closes an app predecessor through the harness alone
-(`SessionHarness.close`), never through cmux and never by a kill.
+among the last ended ones, else its transcript. Step 2 reads the predecessor from the record either way. Step 3
+pairs an app predecessor to the one open ledger row carrying its id under the app host, in the directory the app
+reports for it now. Step 4 seats an app successor by the record write alone, with no flag, and an app predecessor
+has no flag to release. Step 5 closes an app predecessor through the harness alone (`SessionHarness.close`), never
+through cmux and never by a kill.
 
 **When cmux cannot be read, one pairing still goes ahead**: an app caller over the app session the pin record
 names, resolved through the app alone (`resolveAppPredecessorPastUnreadableCmux`). That is the case of a chair the
-desktop app restarted while cmux refuses the app's child its socket. With no record, a cmux record or a cmux
-caller, step 2 refuses, because cmux's own pin is the only authority there. A cmux that can be read still runs the
-cross-host collision check. The record can stand in for cmux because the cmux arm of `cmux pin` refuses while it
-names an app session (`cmuxPinOverAppRecordRefusal`, `src/supervisor/appPin.ts`), and no verb can race it
-there: both arms of `cmux pin`, `cmux unpin` and `cmux takeover` hold one supervisor-pin lock from their first read
-of the seat to their last write (`src/supervisor/pinLock.ts`), and a held lock refuses at once, naming its holder.
+desktop app restarted while cmux refuses the app's child its socket. Over a cmux record, or for a cmux caller, step 2
+refuses, since that workspace can be neither located, pinned nor closed without cmux. No verb can race the record:
+both arms of `cmux pin`, `cmux unpin` and `cmux takeover` hold one supervisor-pin lock from their first read of the
+seat to their last write (`src/supervisor/pinLock.ts`), and a held lock refuses at once, naming its holder.
 Takeover takes it after gate (a)'s sweep drain, so a pin is never held off for those seconds, and `--dry-run`, which
-moves nothing, never takes it. The residue is a
-writer that never asks for the lock: a pin set by hand in cmux's own UI beside an app record, or one older than
-the record, goes unseen while cmux cannot be read, and so does a pin made from another home.
+moves nothing, never takes it. A pin set by hand in cmux's own UI, or one cmux restored on relaunch, names nobody
+and blocks nothing; the residue is a record written from another home, which never asks for this home's lock.
 
 **A predecessor its host no longer holds is taken over too** (`src/supervisor/gonePredecessor.ts`,
 `src/cli/commands/cmux/takeoverGone.ts`): a cmux record whose workspace cmux no longer lists, or an app record the
@@ -138,17 +140,19 @@ before the append; the append is not locked, so the second check narrows that wi
 its socket to any process it did not start, so an app successor's own takeover stops at `CMUX_UNREADABLE` over a cmux
 predecessor. The successor still runs plain `cmux takeover` first: once the app vouches for it and its sweep and
 owner-turn gates pass, it records a SUCCESSOR CLAIM (`sessions/supervisor-successor-claim.json`, its app id and the
-visible session inside it) and prints the `--to` line. The pinned chair then runs that line. It reads every gate again
+visible session inside it) and prints the `--to` line. The chair the pin record names then runs that line. It reads every gate again
 about the successor: the claim names that app id and not the caller, the app resolves it live, exactly one open app
 ledger row carries it in the directory the app reports, and that row's doc is live with `role: supervisor`. It also
 reads the successor's sweep (its app picture, else its transcript) and its owner-turn receipts, then, under the pin
-lock, that cmux pins exactly the caller with no app record beside it, the caller's own run reads terminal, and the
-successor's seat gates pass again on the same claim — a claim is written only under that same lock, so it cannot
-change after; the app session's own life is not under it, so that re-check narrows the window to the write. The
-writes go COLLISION FIRST: record the app session, unpin, close the chair's board row and ledger row, print, release
-the lock, and force-close its own workspace last. A crash between any two leaves two chairs, which every takeover
-refuses as a cross-host collision, never none; a failed row write, or a lock release that only warned, leaves the
-workspace open to repair from. A claim
+lock, that the record names the caller's own session in its own workspace (`CALLER_NOT_RECORDED` otherwise, whatever
+cmux pins), the caller's own run reads terminal, and the successor's seat gates pass again on the same claim — a
+claim is written only under that same lock, so it cannot change after; the app session's own life is not under it,
+so that re-check narrows the window to the write. The record write goes FIRST and moves the seat: record the app
+session, unpin, close the chair's board row and ledger row, print, release the lock, and force-close its own
+workspace last. A crash between any two leaves the record naming the app session and, at worst, this workspace a
+legacy predecessor still running with a stale pin that names nobody — one supervisor, never two or none; a failed
+unpin names that workspace and how to clear it, and a failed row write, or a lock release that only warned, leaves
+the workspace open to repair from. A claim
 is not the seat and widens nothing: another process under the home could write one, and it could name only a
 session that passes all of those checks.
 

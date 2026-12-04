@@ -2,8 +2,9 @@
  * Whether this process may run as the chair's courier, and how a follower started by an in-place re-exec
  * (`./courierReexec.ts`) waits for cmux rather than ending the courier the one it replaced would have kept.
  *
- * Which chair it must be comes off the strict supervisor pin (`../../../talk/chairHost.ts`). A chair cmux hosts is
- * proven by `CMUX_WORKSPACE_ID` against cmux's pinned workspace, as it always was. A chair the desktop app hosts is
+ * Which chair it must be comes off the strict supervisor pin record (`../../../talk/chairHost.ts`), never cmux's pinned
+ * flag or title. A chair cmux hosts is proven by this process's own visible session matching the recorded one, inside
+ * the record's workspace (`CMUX_WORKSPACE_ID` locates, the session id identifies). A chair the desktop app hosts is
  * proven by the app's own origin vouching (`../../../sessionHarness/appSessionOrigin.ts`): this process's app session
  * claim must name the pinned app session, and the app must vouch that the claim is this process's own. A cmux
  * workspace id proves nothing about an app chair.
@@ -18,10 +19,10 @@ import { detectSupervisorSession } from "../../../supervisor/session.js";
 import type { ChairHost } from "../../../talk/chairHost.js";
 
 /**
- * Whether this process is the pinned chair's courier, as one lookup read it: `refused` is definite (no workspace id or
- * app session, or another session is the pinned chair), `undecided` is cmux or the app not answering, or naming no
- * pinned chair right now — a state a running follower simply waits through, its deliveries failing until a chair is
- * pinned again.
+ * Whether this process is the recorded chair's courier, as one lookup read it: `refused` is definite (no workspace id or
+ * app session, or another session is the recorded chair), `undecided` is the app not answering, or no pin record or
+ * one that will not read right now — a state a running follower simply waits through, its deliveries failing until a
+ * chair is recorded again.
  */
 export type CourierAdmission =
   | { readonly kind: "admitted" }
@@ -29,9 +30,9 @@ export type CourierAdmission =
   | { readonly kind: "undecided"; readonly why: string };
 
 /**
- * Whether this process is the courier of the chair the pin names: an app chair through {@link appChairAdmission}, any
- * other (a cmux pin, no pin, or one that will not read — where cmux's live pinned flag decides, as it always has)
- * through the cmux lookup.
+ * Whether this process is the courier of the chair the pin record names: an app chair through
+ * {@link appChairAdmission}, any other (a cmux record, no record, or one that will not read) through the cmux lookup,
+ * which matches this process's session against the record and never reads cmux's pinned flag.
  *
  * @param host where the strict pin says the chair is hosted
  * @param env this process's environment
@@ -118,12 +119,12 @@ const REEXEC_ADMISSION_RETRY_MS = 5_000;
  * — exactly what the follower it replaced would have done with its failed batch passes — rather than ending a courier a
  * continuing one would have kept. A definite refusal still ends it at once: that is the one
  * place a re-executed follower is STRICTER than the one it replaced, which never asked again and would have typed on
- * into whichever workspace cmux pinned next. Any other start refuses on the first undecided lookup, as before. The
- * stamp is an environment variable anybody can set, so it buys only the wait, never admission: nothing is typed until
- * cmux names this workspace the pinned chair.
+ * into whichever chair was recorded next. Any other start refuses on the first undecided lookup. The stamp is an
+ * environment variable anybody can set, so it buys only the wait, never admission: nothing is typed until the pin
+ * record names this process's session as the chair.
  *
  * @param reexecAtIso the stamp a re-exec left in this process's environment, if one started it
- * @param admit one cmux lookup
+ * @param admit one admission lookup against the pin record
  * @param sleep waits between lookups
  * @param error says, once, that a lookup failed and is being retried
  * @returns `undefined` once admitted, or why this process is not the courier
@@ -149,7 +150,7 @@ export async function admitCourier({
     }
     if (attempt === 1) {
       error({
-        line: `${admission.why} — re-executed a moment ago, so asking again every 5s until cmux names the chair`,
+        line: `${admission.why} — re-executed a moment ago, so asking again every 5s until the recorded supervisor is confirmed in its workspace`,
       });
     }
     await sleep({ ms: REEXEC_ADMISSION_RETRY_MS });

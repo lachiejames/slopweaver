@@ -355,10 +355,6 @@
       "path": "src/__tests__/unit/talk/relayStore.test.ts"
     },
     {
-      "codeLines": 574,
-      "path": "src/__tests__/unit/talk/supervisorDelivery.test.ts"
-    },
-    {
       "codeLines": 563,
       "path": "src/__tests__/unit/talk/unreadRead.test.ts"
     },

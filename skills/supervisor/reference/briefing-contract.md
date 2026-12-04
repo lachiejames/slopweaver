@@ -150,8 +150,8 @@ successor or finish your run. No note by its deadline, the doc tells the success
 (skills/pickup). Overrides: `hand-off hold|release --reason`, `--now --reason` (never a cmux chair), `--plan <alias>`.
 
 **A chair that went down writes no doc, so a Recovery press writes a mechanical one.** It carries the same
-invocation, `role: supervisor` and sweep arming, takes the pin (`cmux takeover`, or a bare `cmux pin` when none was
-pinned) before anything else, and points at the predecessor's doc rather than copying it
+invocation, `role: supervisor` and sweep arming, takes the pin (`cmux takeover`, or a bare `cmux pin` when no pin
+record names a chair) before anything else, and points at the predecessor's doc rather than copying it
 (`src/fleet/recoverySuccessor.ts`, [recovery-check.md](../../fleet/reference/recovery-check.md) § The supervisor).
 On a takeover refusal it never asks the owner: it ends its run with `handover abandon`, and the press closes its card
 and tries the next plan. Both a Recovery press and the control plane's hand-off seat a Claude plan only, since an
@@ -172,8 +172,8 @@ predecessor also takes over the PIN itself once its own sweep (§7) is armed —
 the whole gated sequence and refuses loudly on any check failing (`docs/cmux-client/verbs-and-events.md` § 3 has the steps) —
 and reads §3b (below) on boot, same as its predecessor should have. **An app-hosted successor over a live cmux chair
 cannot finish that sequence itself**, since cmux refuses the app's process its socket: its own `cmux takeover`
-records its claim and prints `slopweaver cmux takeover --to app:<id>`, and the pinned cmux chair runs that line once
-its own run is finished, closing itself last. **Once the pin is yours and the picture is
+records its claim and prints `slopweaver cmux takeover --to app:<id>`, and the cmux chair the pin record names runs
+that line once its own run is finished, closing itself last. The record decides both ends; cmux's pin flag is display. **Once the pin is yours and the picture is
 genuinely read, run `slopweaver supervisor reoriented` once, with no `--attempt`.** The desktop's fleet health reads
 a chair green only on a sign it gave itself since it took the seat; with neither that line nor a sweep closed, ten
 minutes past the takeover the app reads the supervisor DOWN and floats a note. Measured: a chair seated by
