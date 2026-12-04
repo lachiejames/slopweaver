@@ -51,9 +51,10 @@ import {
   memberLoopAcknowledgementsFrom,
 } from "./lapBatchArgs.js";
 import { lapDryRunProblems } from "./lapDryRunArgs.js";
+import { lapTrainProblems } from "./lapTrainCore.js";
 
 const GITHUB_LAP_FLAGS: FlagSpec = {
-  boolean: ["dry-run", "land", "land-only"],
+  boolean: ["dry-run", "land", "land-only", "train"],
   repeatable: [MEMBER_LOOP_FLAG],
   string: ["repo", "number", "home", "acknowledge", "reason", MEMBER_LOOP_FLAG],
 };
@@ -143,6 +144,8 @@ export interface GithubLapArgs {
   /** Land on the lap the head already earned, running no lane: `landOnlyFindings` says when it has. */
   readonly landOnly: boolean;
   readonly dryRun: boolean;
+  /** Test the chain on one hosted Actions run dispatched on a train branch, instead of running lanes on this machine. */
+  readonly train: boolean;
   readonly home: string | undefined;
   /** Finding subjects `--land`'s `github merge` accepts, and why — handed to it verbatim, never read here. */
   readonly acknowledge: { readonly subjects: string; readonly reason: string } | undefined;
@@ -173,7 +176,12 @@ export function parseGithubLapArgs({ rest }: { rest: readonly string[] }): Resul
   const number = members.length > 0 ? members[0]! : Number.NaN;
   const land = parsed.value.values["land"] === true || landOnly;
   const dryRun = parsed.value.values["dry-run"] === true;
+  const train = parsed.value.values["train"] === true;
+  const batch = train || members.length > 1;
   errors.push(...lapDryRunProblems({ dryRun, land, landOnly, memberCount: members.length }));
+  const acknowledged =
+    typeof parsed.value.values["acknowledge"] === "string" || typeof parsed.value.values["reason"] === "string";
+  errors.push(...lapTrainProblems({ acknowledged, dryRun, land, landOnly, memberCount: members.length, train }));
   const acknowledgement = lapAcknowledgementFrom({
     land,
     members,
@@ -182,6 +190,7 @@ export function parseGithubLapArgs({ rest }: { rest: readonly string[] }): Resul
   });
   errors.push(...acknowledgement.errors);
   const memberLoop = memberLoopAcknowledgementsFrom({
+    batch,
     land,
     members,
     values: repeatedFlagValues({ name: MEMBER_LOOP_FLAG, rest }),
@@ -200,8 +209,10 @@ export function parseGithubLapArgs({ rest }: { rest: readonly string[] }): Resul
     number,
     owner: repo.owner,
     repo: repo.repo,
+    train,
   };
-  return ok(members.length < 2 ? resolved : { ...resolved, batch: members, memberLoop: memberLoop.acknowledgements });
+  // A train of one still lands through the batch path, so bisecting a red train down to one member keeps its shape.
+  return ok(batch ? { ...resolved, batch: members, memberLoop: memberLoop.acknowledgements } : resolved);
 }
 
 /** One step of a lap: a command run without a shell, in a directory of the lap's tree, under one context. */

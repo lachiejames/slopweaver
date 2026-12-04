@@ -408,6 +408,7 @@ describe("runGithubLap", () => {
       number: 7,
       owner: "o",
       repo: "r",
+      train: false,
     };
     const session = {
       api: deps.makeApi({ home: deps.home(), token: "token" }),
@@ -434,6 +435,7 @@ describe("runGithubLap", () => {
       number: 7,
       owner: "o",
       repo: "r",
+      train: false,
     };
     const session = {
       api: deps.makeApi({ home: deps.home(), token: "token" }),
@@ -465,6 +467,7 @@ describe("runGithubLap", () => {
       number: 7,
       owner: "o",
       repo: "r",
+      train: false,
     };
     const session = {
       api: deps.makeApi({ home: deps.home(), token: "token" }),

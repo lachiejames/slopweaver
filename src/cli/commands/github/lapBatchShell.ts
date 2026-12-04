@@ -14,9 +14,10 @@ import { type LapError, LapErrors } from "./lapErrors.js";
 import { lapOwnEnv, runLapCommand } from "./lapProcess.js";
 
 /**
- * The identity a simulated squash commit is written under. The commit never leaves this machine — it is checked
- * out and lapped, never pushed — so it carries a fixed name rather than the seat's, which `lapOwnEnv` keeps out.
- * Its sha is a handle for the chain, never a prediction of the squash GitHub will write.
+ * The identity a simulated squash commit is written under: a fixed name rather than the seat's, which `lapOwnEnv`
+ * keeps out. A lap run here checks the chain's last commit out and never pushes it; a `--train` publishes it on a
+ * `train/<sha>` branch for one hosted run and deletes that branch again (`./lapTrainRun.ts`), so the fixed name is
+ * what GitHub shows there. Its sha is a handle for the chain, never a prediction of the squash GitHub will write.
  */
 const SIMULATED_COMMIT_IDENTITY: readonly string[] = [
   "-c",

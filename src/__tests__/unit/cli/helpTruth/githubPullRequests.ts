@@ -227,6 +227,7 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--number": ["--repo", "owner/name", "--number", "1"],
     "--reason": ["--repo", "owner/name", "--number", "1", "--land", "--acknowledge", "a", "--reason", "b"],
     "--repo": ["--repo", "owner/name", "--number", "1"],
+    "--train": ["--repo", "owner/name", "--number", "1", "--land", "--train"],
   },
   "github lap-seat": {
     "--home": ["show", "--home", "/tmp"],

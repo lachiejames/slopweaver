@@ -31,6 +31,7 @@ describe("--codex-loop-incomplete", () => {
       number: 7,
       owner: "o",
       repo: "r",
+      train: false,
     });
   });
 
@@ -44,7 +45,12 @@ describe("--codex-loop-incomplete", () => {
 
   it("refuses it without --land, a member outside the batch, a member named twice and a malformed value", () => {
     expect(
-      memberLoopAcknowledgementsFrom({ land: false, members: [7, 8], values: ["9=a", "7=b", "7=c", "8=", "x"] }),
+      memberLoopAcknowledgementsFrom({
+        batch: true,
+        land: false,
+        members: [7, 8],
+        values: ["9=a", "7=b", "7=c", "8=", "x"],
+      }),
     ).toEqual({
       acknowledgements: [],
       errors: [
@@ -58,7 +64,7 @@ describe("--codex-loop-incomplete", () => {
   });
 
   it("keeps a reason that itself holds an equals sign and a comma whole", () => {
-    expect(memberLoopAcknowledgementsFrom({ land: true, members: [7, 8], values: ["8=a=b, c"] })).toEqual({
+    expect(memberLoopAcknowledgementsFrom({ batch: true, land: true, members: [7, 8], values: ["8=a=b, c"] })).toEqual({
       acknowledgements: [{ number: 8, reason: "a=b, c" }],
       errors: [],
     });

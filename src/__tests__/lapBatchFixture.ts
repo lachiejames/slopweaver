@@ -7,10 +7,12 @@
 import { ResultAsync } from "neverthrow";
 
 import type { GithubLapDeps } from "../cli/commands/github/lapDeps.js";
+import type { LapError } from "../cli/commands/github/lapErrors.js";
 import type { LapReceipt } from "../cli/commands/github/lapVerdict.js";
 import type { CommitStatus } from "../corpus/github/writeStatus.js";
-import { errAsync, ok, okAsync } from "../lib/result.js";
+import { errAsync, ok, okAsync, type Result } from "../lib/result.js";
 import type { GithubLapApi } from "../outbound/github/lapApi.js";
+import type { GithubTrainApi } from "../outbound/github/lapTrainApi.js";
 import type { RevertedPath } from "../outbound/github/mergeGuard.js";
 import { memoryDoorLedger } from "./doorLedgerFixture.js";
 import { ACTIONS_PINNED_SOURCES, ADVANCING_LOCK } from "./lapRunFixture.js";
@@ -33,6 +35,9 @@ export const HEADS: Readonly<Record<number, string>> = {
   9: sha({ tag: "h9" }),
 };
 export const ARGS = ["--repo", "o/r", "--number", "7,8,9"];
+
+/** A train workflow declaring one job, `build`, which the train fakes' default required set names. */
+const TRAIN_WORKFLOW_BUILD_ONLY = "jobs:\n  build:\n    runs-on: ubuntu-latest\n";
 
 /** What one fake batch observed, for the assertions. */
 export interface Observed {
@@ -179,8 +184,18 @@ export function batchDeps({
   pairedReadDown = false,
   recordDownAt,
   reverts = {},
+  train,
 }: {
   home: string;
+  /**
+   * A train's GitHub surface, what publishing its branch answers, and the workflow text at the tested commit (default
+   * {@link TRAIN_WORKFLOW_BUILD_ONLY}); absent, a lap that builds, publishes or reads any of them throws.
+   */
+  train?: {
+    readonly api: GithubTrainApi;
+    readonly publish: Result<void, LapError>;
+    readonly workflow?: Result<string, LapError>;
+  };
   reverts?: Readonly<Record<number, readonly RevertedPath[]>>;
   recordDownAt?: number;
   observed: Observed;
@@ -224,6 +239,12 @@ export function batchDeps({
     lapSeatFacts: () => ok({ callerRun: undefined, seat: undefined, seatRunClosed: false }),
     logDir: () => home,
     makeApi: () => batchApi({ bases, closed, merged, observed, pairedReadDown, recordDownAt, retargetAt }),
+    makeTrainApi: () => {
+      if (train === undefined) {
+        throw new Error("a lap run here never builds the train's surface");
+      }
+      return train.api;
+    },
     memberMergeFacts: ({ base, head }) => {
       const number = numberOf({ head });
       const real = base.startsWith("m");
@@ -259,7 +280,15 @@ export function batchDeps({
     out: (line) => observed.out.push(line),
     pid: 4242,
     planSourcesDiffering: () => ok([]),
+    publishTrain: ({ branch, sha: at }) => {
+      if (train === undefined) {
+        throw new Error("a lap run here never publishes a train");
+      }
+      observed.landing.push(`publish ${branch} at ${at}`);
+      return Promise.resolve(train.publish);
+    },
     readReceipts: () => [],
+    registerTeardown: ({ dispose }) => dispose,
     release: ({ args }) => Promise.resolve(void observed.landing.push(`release #${String(args.number)}`)).then(() => 0),
     simulateSquash: ({ head }) => {
       const number = numberOf({ head });
@@ -286,6 +315,15 @@ export function batchDeps({
     startStore: () => Promise.resolve(ok({ dispose: disposer({ name: "store" }), value: {} })),
     token: () => "token",
     toolCaches: {},
+    trainWorkflowText: () => {
+      if (train === undefined) {
+        throw new Error("a lap run here never reads the train workflow");
+      }
+      if (train.workflow === undefined) {
+        return ok(TRAIN_WORKFLOW_BUILD_ONLY);
+      }
+      return train.workflow;
+    },
     wait: () => Promise.resolve(),
     writeDiagnostic: (line) => observed.diagnostic.push(line),
     writeReceipt: ({ receipt }) => observed.receipts.push(receipt),

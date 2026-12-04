@@ -45,6 +45,7 @@ function facts(over: Partial<LapPreflightFacts> = {}): LapPreflightFacts {
       { appId: undefined, context: "build" },
       { appId: undefined, context: "integration" },
     ],
+    trainJobs: undefined,
     ...over,
   };
 }
@@ -60,6 +61,7 @@ describe("parseGithubLapArgs", () => {
       number: 7,
       owner: "o",
       repo: "r",
+      train: false,
     });
   });
 
@@ -541,6 +543,7 @@ describe("lapDoorRequest", () => {
           number: 7,
           owner: "o",
           repo: "r",
+          train: false,
         },
         headSha: HEAD,
         home: "/h",

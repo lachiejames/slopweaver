@@ -169,6 +169,7 @@ export async function preflight({
       headSha: refs.value.headSha,
       planSourcesDiffering: differing.value,
       prState: pr.value.state,
+      trainJobs: undefined,
     },
   });
   if (verdict.refusals.length > 0) {

@@ -7,6 +7,7 @@
 import type { DoorLedgerPort } from "../../../admit/doorLedgerPort.js";
 import type { Result } from "../../../lib/result.js";
 import type { GithubLapApi } from "../../../outbound/github/lapApi.js";
+import type { GithubTrainApi } from "../../../outbound/github/lapTrainApi.js";
 import type { LandedCommit, MemberMergeFacts } from "./lapBatchCore.js";
 import type { GithubLapArgs, LapStep } from "./lapCore.js";
 import type { LapError } from "./lapErrors.js";
@@ -65,6 +66,21 @@ export interface GithubLapDeps {
    * acknowledgement a batch member's merge is handed is exactly what it will raise.
    */
   readonly memberMergeFacts: (args: { base: string; head: string }) => Result<MemberMergeFacts, LapError>;
+  /** The GitHub surface a `--train` lap dispatches and reads through, built only when the lap is a train. */
+  readonly makeTrainApi: (args: { home: string; token: string }) => GithubTrainApi;
+  /**
+   * Publish a train's commit on its branch and read the remote back: a branch already there is reused only at
+   * exactly `sha`, and a new one is pushed with an exact absent-ref lease, so this never moves a branch.
+   */
+  readonly publishTrain: (args: { branch: string; sha: string }) => Promise<Result<void, LapError>>;
+  /** The train workflow's text at `sha`, read from the commit git fetched, never from any working tree. */
+  readonly trainWorkflowText: (args: { sha: string }) => Result<string, LapError>;
+  /**
+   * Hand a teardown that is not a local resource — the train branch's delete, published remotely — to whatever a stop
+   * signal drains, answering the dispose the caller runs from then on. Disposing runs the teardown once, whoever
+   * calls first; a teardown that throws is how a drain names what it could not remove.
+   */
+  readonly registerTeardown: (held: { label: string; dispose: () => Promise<void> }) => () => Promise<void>;
   /** A commit's parents and tree, read back after a batch member lands. */
   readonly commitFacts: (args: { sha: string }) => Result<LandedCommit, LapError>;
   /**

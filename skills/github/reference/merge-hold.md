@@ -8,7 +8,8 @@ them. On a queued base [`github enqueue`](merge-queue.md) serialises the landing
 instead, and the last bullet below is why the hand-run lane could not. The exceptions on a queued base are
 a proof that is an expensive live measurement a moved head would invalidate outright, and a repository whose
 hosted Actions is off, where the queue waits on contexts nothing posts and `github lap --land` takes this hold
-([local-lap.md](local-lap.md)).
+([local-lap.md](local-lap.md)). A `github lap --train --land` takes it the same way, one member at a time, once
+its one hosted run is green ([hosted-train.md](hosted-train.md)).
 
 `slopweaver github hold --pr <n> --repo <owner/name> --why "…"` gives ONE pull request slopweaver's own
 advisory lane. **`slopweaver github merge` AND `slopweaver github enqueue` then refuse every other pull
