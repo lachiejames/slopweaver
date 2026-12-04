@@ -375,6 +375,10 @@ function quietMinutesOf({ seat, nowMs }: { seat: Seat; nowMs: number }): number 
  * @returns the badge's kind and words
  */
 export function livenessOf({ seat, nowMs }: { seat: Seat; nowMs: number }): SessionLiveness {
+  if (seat.activityMeasured === false) {
+    // A desktop-app seat: the app says a turn is running, but no record says when it last moved.
+    return { kind: "active", words: "activity not read" };
+  }
   const minutes = quietMinutesOf({ nowMs, seat });
   if (minutes >= QUIET_AFTER_MINUTES) {
     return { kind: "quiet", words: `quiet ${spanWords({ ms: minutes * 60_000 })}` };
@@ -442,7 +446,8 @@ export interface SessionProperty {
 /**
  * The properties a session panel shows beside its transcript, in order — worktree, open for, phase, review rounds,
  * tool calls and quiet for, after the two a Queue card's column leads with, status and priority. Workspace, id,
- * title-as-property, attention, mapped-to-cmux and how it was read are not shown.
+ * title-as-property, attention, mapped-to-cmux and how it was read are not shown. Tool calls and quiet for read
+ * `not read` on a seat the verb could not measure them for — a desktop-app seat, whose hooks it never sees.
  *
  * @param nowMs the page's clock, which ages the last activity, the quiet time and the open duration
  * @returns the label and value of each property
@@ -471,6 +476,14 @@ export function sessionPropertiesOf({
   if (named !== undefined) {
     worktree = named;
   }
+  let toolCalls = String(seat.toolCalls);
+  if (seat.toolCallsMeasured === false) {
+    toolCalls = "not read";
+  }
+  let quietFor = spanWords({ ms: quietMinutesOf({ nowMs, seat }) * 60_000 });
+  if (seat.activityMeasured === false) {
+    quietFor = "not read";
+  }
   return [
     { label: "Status", value: seat.signal },
     { label: "Priority", value: priority },
@@ -478,8 +491,8 @@ export function sessionPropertiesOf({
     { label: "Open for", value: openFor },
     { label: "Phase", value: phaseWords({ phase: card.phase }) },
     { label: "Review rounds", value: "not read" },
-    { label: "Tool calls", value: String(seat.toolCalls) },
-    { label: "Quiet for", value: spanWords({ ms: quietMinutesOf({ nowMs, seat }) * 60_000 }) },
+    { label: "Tool calls", value: toolCalls },
+    { label: "Quiet for", value: quietFor },
     { label: "Last activity", value: whenWords({ iso: seat.lastActivityAtIso, nowMs }) },
   ];
 }

@@ -100,6 +100,21 @@ describe("scanSeatWalls", () => {
       scanned.scanProblems.map((problem) => [problem.kind, problem.workspace.workspaceId, problem.message]),
     ).toEqual([["screen-unreadable", "gone", "cmux terminal.text replied with an unusable shape: settling"]]);
   });
+
+  it("names an unread screen for the report by code alone, never the socket path cmux's words carry", async () => {
+    const socketPath = "/Users/acme-owner/.local/state/cmux/cmux.sock";
+    const scanned = await scanSeatWalls({
+      client: {
+        readScreen: () => Promise.resolve(err(CmuxErrors.socketUnavailable({ detail: "connect ENOENT", socketPath }))),
+      },
+      chairWorkspaceId: undefined,
+      ownWorkspaceId: undefined,
+      workspaces: [workspace({ id: "gone" })],
+    });
+    expect(scanned.scanProblems.map((problem) => [problem.message, problem.failure])).toEqual([
+      [`cmux control socket unavailable at ${socketPath}: connect ENOENT`, "SOCKET_UNAVAILABLE, transport-unavailable"],
+    ]);
+  });
 });
 
 describe("callerWorkspaceId", () => {

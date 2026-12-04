@@ -384,6 +384,13 @@ describe("livenessOf", () => {
       { kind: "quiet", words: "quiet 2.5h" },
     ]);
   });
+
+  it("says activity was not read for a desktop-app seat, never that it is quiet or just active", () => {
+    expect(livenessOf({ nowMs: NOW_MS, seat: { ...TITLED, activityMeasured: false, quietMinutes: 0 } })).toEqual({
+      kind: "active",
+      words: "activity not read",
+    });
+  });
 });
 
 describe("sessionPropertiesOf", () => {
@@ -435,6 +442,17 @@ describe("sessionPropertiesOf", () => {
       values(card({ row: { kind: "doc", priority: undefined, slug: "s" } }))[1],
       values(card({})).at(-1),
     ]).toEqual([["no board row", "workspace:1", "not read"], "none declared", "not read"]);
+  });
+
+  it("says tool calls and quiet time were not read for a seat the verb could not measure them on", () => {
+    const properties = sessionPropertiesOf({
+      card: card({ over: { activityMeasured: false, quietMinutes: 0, toolCalls: 0, toolCallsMeasured: false } }),
+      nowMs: NOW_MS,
+    });
+    expect(properties.slice(6, 8)).toEqual([
+      { label: "Tool calls", value: "not read" },
+      { label: "Quiet for", value: "not read" },
+    ]);
   });
 });
 

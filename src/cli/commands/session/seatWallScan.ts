@@ -7,19 +7,26 @@
  * connection it lists the workspaces on, sits here beside it.
  */
 import type { CmuxWorkspaceSummary } from "../../../cmux/client.js";
+import { cmuxFailureWords } from "../../../cmux/errors.js";
 import type { SessionActivity } from "../../../cmux/sessionActivity.js";
 import { logger } from "../../../lib/logger.js";
-import { type CmuxHostSurface, withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
+import {
+  type CmuxHostSurface,
+  hostInventoryFailureWords,
+  withCmuxSessionHost,
+} from "../../../sessionHarness/cmuxHost.js";
 import { detectSeatWall, type SeatWall, seatRecoveryScreenTargets } from "../../../sessions/seatRecovery.js";
-import { pinnedCmuxWorkspaceId } from "../../../sessions/supervisorPin.js";
-import { readSupervisorPin } from "../../../sessions/supervisorPinStore.js";
+import { pinnedCmuxWorkspaceId, type SupervisorPinRecord } from "../../../sessions/supervisorPin.js";
 import { type SessionWatchRow, sessionWatchRows, withWalledSeats } from "../../../sessions/watchReport.js";
 
 /** A target screen the scan could not read — so whether it stands behind a wall is unknown, not "no". */
 export interface SeatScanProblem {
   readonly kind: "screen-unreadable";
   readonly workspace: CmuxWorkspaceSummary;
+  /** cmux's own words — for stderr only: they name the control socket's absolute path under the owner's home. */
   readonly message: string;
+  /** The failure by its code alone (`cmuxFailureWords`), for a line a recorded reading carries to the fleet page. */
+  readonly failure: string;
 }
 
 /**
@@ -61,7 +68,12 @@ export async function scanSeatWalls({
   for (const workspace of seatRecoveryScreenTargets({ chairWorkspaceId, ownWorkspaceId, workspaces })) {
     const screen = await client.readScreen({ target: { workspaceId: workspace.workspaceId } });
     if (screen.isErr()) {
-      scanProblems.push({ kind: "screen-unreadable", message: screen.error.message, workspace });
+      scanProblems.push({
+        failure: cmuxFailureWords({ error: screen.error }),
+        kind: "screen-unreadable",
+        message: screen.error.message,
+        workspace,
+      });
       continue;
     }
     const wall = detectSeatWall({ screen: screen.value });
@@ -88,26 +100,26 @@ export async function scanSeatWalls({
  * @param activities the folded hook activity, by workspace id
  * @param idleAfterMs how long a session must have been silent to count as idle
  * @param nowIso the instant the rows are judged at
- * @param home where the supervisor pin is read from, so the chair's screen is never read
+ * @param pin the supervisor pin record the report already read, so the chair's screen is never read
  * @returns the rows, whether the inventory was read, and each problem already logged
  */
 export async function watchInventory({
   activities,
   idleAfterMs,
   nowIso,
-  home,
+  pin,
 }: {
   activities: Readonly<Record<string, SessionActivity>>;
   idleAfterMs: number;
   nowIso: string;
-  home: string;
+  pin: SupervisorPinRecord | undefined;
 }): Promise<{ rows: readonly SessionWatchRow[]; read: boolean; problems: readonly string[] }> {
   return withCmuxSessionHost({
     body: async ({ host: client }) => {
       const listed = await client.listWorkspaces();
       if (listed.isErr()) {
-        const problem = `the cmux inventory could not be read (${listed.error.message}) — reporting workspace ids without titles, and reporting every stale row rather than collapsing any`;
-        logger.error({ msg: `session watch: ${problem}` });
+        logger.error({ msg: `session watch: the cmux inventory could not be read: ${listed.error.message}` });
+        const problem = `the cmux inventory could not be read (${hostInventoryFailureWords({ error: listed.error })}) — reporting workspace ids without titles, and reporting every stale row rather than collapsing any`;
         return {
           problems: [problem],
           read: false,
@@ -118,13 +130,13 @@ export async function watchInventory({
       const rows = sessionWatchRows({ activities, idleAfterMs, nowIso, workspaces });
       const { walls, scanProblems } = await scanSeatWalls({
         client,
-        chairWorkspaceId: pinnedCmuxWorkspaceId({ pin: readSupervisorPin({ home }) }),
+        chairWorkspaceId: pinnedCmuxWorkspaceId({ pin }),
         ownWorkspaceId: callerWorkspaceId({ env: process.env }),
         workspaces,
       });
       const problems = scanProblems.map(
         (problem) =>
-          `the screen of ${problem.workspace.workspaceRef} could not be read (${problem.message}), so whether it is logged out or limit-retrying is unknown`,
+          `the screen of ${problem.workspace.workspaceRef} could not be read (${problem.failure}), so whether it is logged out or limit-retrying is unknown`,
       );
       problems.forEach((problem) => {
         logger.error({ msg: `session watch: ${problem}` });

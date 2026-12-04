@@ -99,7 +99,7 @@ journal that moved during a capacity wait or the boot cannot leave the row and t
 `--harness app` on `cmux spawn`, `list`, `send`, `stop`, `close`, `usage`, `picture` and `follow` (`--delivery now|turn|later` on `send`), and on `automation seat` and `automation propagate --seat`, which hand it to their spawn (a propagation batch records it, so its liveness check asks that harness),
 points the verb at the desktop app's control plane, never at cmux as a fallback: an app that is not serving
 is `HARNESS_UNAVAILABLE` naming the app (`src/sessionHarness/harnessChoice.ts`). `picture` reads what one session has
-DONE, never its words or a tool's input, output or title: [the facts picture](session-harness/facts-picture.md).
+DONE, never its words or a tool's input, output or title: [the facts picture](session-harness/facts-picture.md). `session watch` takes no `--harness`: every report also reads the app's `list`, read-only, joining each open `app:` ledger row by handle (`src/sessions/appWatchRows.ts`) and reading each joined seat's `picture.read` for a call in flight, the last call's instant and the count (`src/sessions/appSeatActivity.ts`), since `state` reads `idle` through a turn the app did not submit; an app not serving is a diagnostic in words, never zero seats, and a cmux drain that fails still reports them beside the last committed fold, committing nothing and exiting non-zero.
 
 - **The wire.** One owner-only Unix socket, `/tmp/slopweaver-<uid>/session-harness-v3.sock` (directory `0700`,
   socket `0600`, the directory checked as a real one however its path is spelled, and nothing served until the

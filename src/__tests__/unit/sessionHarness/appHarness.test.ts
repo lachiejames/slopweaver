@@ -10,6 +10,7 @@ import {
   harnessErrorFromApp,
   messageOutcomeOf,
   readAppLifecycle,
+  readAppSessions,
   sessionFromApp,
 } from "../../../sessionHarness/appHarness.js";
 import {
@@ -218,6 +219,23 @@ describe("appSessionHarnessOver", () => {
     });
     expect(unwrap(await readAppLifecycle({ sessionId: "0b5e", transport }))).toBe("failed");
     expect(unwrap(await readAppLifecycle({ sessionId: "1c6f", transport }))).toBe("absent");
+  });
+
+  it("reads every session the app hosts with one list request, the closed ones included", async () => {
+    const closed: AppSessionSnapshot = { ...SNAPSHOT, handle: "app:dead", sessionId: "dead", state: "closed" };
+    const { asked, transport } = scripted({ answer: { kind: "sessions", sessions: [SNAPSHOT, closed] } });
+    expect(unwrap(await readAppSessions({ transport }))).toEqual([SNAPSHOT, closed]);
+    expect(asked).toEqual([{ kind: "list" }]);
+  });
+
+  it("names an app that is not listening as unavailable when its sessions are read", async () => {
+    const transport = failing({ failure: { causeCode: "ENOENT", kind: "unreachable", message: "open the app" } });
+    expect(unwrapErr(await readAppSessions({ transport })).code).toBe("HARNESS_UNAVAILABLE");
+  });
+
+  it("refuses an answer that is not a session list when the sessions are read", async () => {
+    const { transport } = scripted({ answer: { interrupted: false, kind: "messaged", queued: false } });
+    expect(unwrapErr(await readAppSessions({ transport })).message).toBe("the desktop app answered list with messaged");
   });
 
   it("carries the delivery a refused message asked for into the seam's error", async () => {

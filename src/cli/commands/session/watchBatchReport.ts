@@ -1,6 +1,8 @@
 /**
- * Reporting one `session watch` batch whose fold and cursor are already committed: the drain's own diagnostics, the
- * screen inventory, and the three output modes — the row lines, the `--json` row array, and the `--json-report`
+ * Reporting one `session watch` batch whose fold and cursor are already committed — or, when the drain failed outright,
+ * the fold last committed, with nothing committed and the failure named: the drain's own diagnostics, the
+ * screen inventory, the seats the desktop app hosts (`./watchAppSeats.ts`, read beside the cmux inventory and marked
+ * off the same pin record), and the three output modes — the row lines, the `--json` row array, and the `--json-report`
  * document `--record-reading` appends (`./watchReadingRecord.ts`). Kept beside `./watch.ts`, which owns the argument
  * handling, the starting state and the drain's wiring; this file is the only part that grows when an output mode is
  * added.
@@ -8,7 +10,10 @@
 import type { SessionActivity } from "../../../cmux/sessionActivity.js";
 import { logger } from "../../../lib/logger.js";
 import { recordReading } from "../../../readings/store.js";
+import { APP_SOCKET_ROOT, socketAppTransport } from "../../../sessionHarness/appSocketTransport.js";
+import { bothHarnessRows, watchPinOf } from "../../../sessions/appWatchRows.js";
 import { activityFor } from "../../../sessions/liveSessionStore.js";
+import { readSupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import {
   renderSessionWatchRow,
   renderSuppressedSessionWatchRows,
@@ -21,6 +26,7 @@ import {
 import { claudeProjectsDir } from "../../../transcripts/source.js";
 import { EXIT_OK } from "../../exitCodes.js";
 import { watchInventory } from "./seatWallScan.js";
+import { readAppSessionWatchRows } from "./watchAppSeats.js";
 import type { WatchBatch } from "./watchFollow.js";
 import { emitWatchReportDocument } from "./watchReadingRecord.js";
 
@@ -143,9 +149,22 @@ function titledWhenReported({
  *
  * @internal exported so a unit test can pin which diagnostic each drain outcome carries, and their order; the rest
  * of this file reads the screen and the transcripts, which a unit test cannot.
+ * @param drainFailure why the drain failed outright, when it did: then the batch is empty by construction and its
+ * flags say nothing, so the one sentence naming the failure is all the drain contributes
  * @returns the drain's own diagnostics, before the inventory's
  */
-export function drainDiagnostics({ batch }: { batch: WatchBatch }): readonly string[] {
+export function drainDiagnostics({
+  batch,
+  drainFailure,
+}: {
+  batch: WatchBatch;
+  drainFailure?: string | undefined;
+}): readonly string[] {
+  if (drainFailure !== undefined) {
+    return [
+      `the cmux event drain failed (${drainFailure}), so each cmux seat's activity here is the last committed fold's, not this moment's, and this run committed no cursor`,
+    ];
+  }
   return [
     ...(batch.gap ? [MISSED_EVENTS_DIAGNOSTIC] : []),
     ...(batch.answered ? [] : [UNANSWERED_DIAGNOSTIC]),
@@ -154,9 +173,11 @@ export function drainDiagnostics({ batch }: { batch: WatchBatch }): readonly str
 }
 
 /**
- * Report one batch's already-committed fold.
+ * Report one batch's already-committed fold — or, when the drain failed outright, the fold last committed, so the
+ * seats the desktop app hosts are still reported on a host where cmux cannot be reached.
  *
  * @param batch the events just drained and what the drain could not see
+ * @param drainFailure why the drain failed outright, when it did; nothing was committed then
  * @param activities the fold, committed, that the report reads
  * @param idleAfterMs how long a quiet session must have been quiet to count as idle
  * @param includeStale whether the caller asked to see the collapsed rows anyway
@@ -168,6 +189,7 @@ export function drainDiagnostics({ batch }: { batch: WatchBatch }): readonly str
  */
 export async function reportBatch({
   batch,
+  drainFailure,
   activities,
   idleAfterMs,
   includeStale,
@@ -177,6 +199,7 @@ export async function reportBatch({
   recordReadingBy,
 }: {
   batch: WatchBatch;
+  drainFailure?: string | undefined;
   activities: Readonly<Record<string, SessionActivity>>;
   idleAfterMs: number;
   includeStale: boolean;
@@ -185,23 +208,39 @@ export async function reportBatch({
   home: string;
   recordReadingBy: string | undefined;
 }): Promise<number> {
-  const diagnostics = drainDiagnostics({ batch });
+  const diagnostics = drainDiagnostics({ batch, drainFailure });
   for (const diagnostic of diagnostics) {
     logger.error({ msg: `session watch: ${diagnostic}` });
   }
-  const judgedAtIso = new Date().toISOString();
-  const inventoried = await watchInventory({ activities, home, idleAfterMs, nowIso: judgedAtIso });
+  const judgedAtMs = Date.now();
+  const judgedAtIso = new Date(judgedAtMs).toISOString();
+  const pinned = watchPinOf({ disposition: readSupervisorPinDisposition({ home }) });
+  const [inventoried, appSeats] = await Promise.all([
+    watchInventory({ activities, idleAfterMs, nowIso: judgedAtIso, pin: pinned.pin }),
+    readAppSessionWatchRows({
+      clockMs: Date.now,
+      home,
+      idleAfterMs,
+      nowMs: judgedAtMs,
+      pin: pinned.pin,
+      transport: socketAppTransport({ root: APP_SOCKET_ROOT }),
+    }),
+  ]);
+  const appDiagnostics = [...pinned.diagnostics, ...appSeats.diagnostics];
+  for (const diagnostic of appDiagnostics) {
+    logger.error({ msg: `session watch: ${diagnostic}` });
+  }
   const reported = reportedSessionWatchRows({
     includeStale,
     inventoryRead: inventoried.read,
-    rows: inventoried.rows,
+    rows: bothHarnessRows({ appRows: appSeats.rows, cmuxRows: inventoried.rows, pin: pinned.pin }),
     staleAfterMs: STALE_UNMAPPED_AFTER_MS,
   });
   const report = titledWhenReported({ asJsonReport, report: reported });
   return emitReport({
     asJson,
     asJsonReport,
-    diagnostics: [...diagnostics, ...inventoried.problems],
+    diagnostics: [...diagnostics, ...inventoried.problems, ...appDiagnostics],
     home,
     observedAtIso: judgedAtIso,
     recordReadingBy,

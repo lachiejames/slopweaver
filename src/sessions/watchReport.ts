@@ -3,7 +3,10 @@
  *
  * The fold in `cmux/sessionActivity.ts` knows a WORKSPACE finished a turn; the supervisor needs to know which
  * SESSION that is, and a workspace id means nothing to a human. This joins the two: the fold's state, the cmux
- * inventory's title and cwd, and (when the ledger knows it) the handover slug the session was dispatched for.
+ * inventory's title and cwd, and (when the ledger knows it) the handover slug the session was dispatched for. A seat
+ * the desktop app hosts fires no cmux hook, so its row comes from `./appWatchRows.ts` instead and joins these in the
+ * one order {@link compareSessionWatchRows} gives, carrying `toolCallsMeasured`/`activityMeasured` false where
+ * this fold would have counted.
  */
 import { absentAsNumber } from "#lib/absent.js";
 import { parseStrictIsoInstantMs } from "#lib/date.js";
@@ -61,6 +64,31 @@ export interface SessionWatchRow {
    * has not titled itself, no transcript was found, or the host writes none: the Fleet page's card title.
    */
   readonly sessionTitle: string | undefined;
+  /**
+   * `false` on a row whose `toolCalls` nothing counted — a desktop-app seat, whose app reports no tool calls — so its
+   * `0` is never read as none made. Absent on a cmux row, whose count the hook fold took, and on every row recorded
+   * before the field existed.
+   */
+  readonly toolCallsMeasured?: boolean;
+  /**
+   * `false` on a row whose `quietMinutes` and `lastActivityAtIso` nothing measured — a desktop-app seat, whose app
+   * reports its state but not when it last moved — so its `0` is never read as active just now. Absent on a cmux
+   * row, whose activity the hook fold timed.
+   */
+  readonly activityMeasured?: boolean;
+}
+
+/**
+ * The one order every list of rows takes, whichever harness each came from: the most urgent signal first, then the
+ * longest quiet. `sessionWatchRows`, `withWalledSeats` and the merged cmux-and-app list all sort by it, so they cannot
+ * drift apart.
+ *
+ * @param left one row
+ * @param right the other
+ * @returns negative when `left` sorts first, positive when `right` does, zero when neither
+ */
+export function compareSessionWatchRows({ left, right }: { left: SessionWatchRow; right: SessionWatchRow }): number {
+  return urgency({ row: left }) - urgency({ row: right }) || right.quietMinutes - left.quietMinutes;
 }
 
 /**
@@ -136,9 +164,7 @@ export function sessionWatchRows({
       workspaceRef: workspace?.workspaceRef,
     };
   });
-  return rows.toSorted(
-    (left, right) => urgency({ row: left }) - urgency({ row: right }) || right.quietMinutes - left.quietMinutes,
-  );
+  return rows.toSorted((left, right) => compareSessionWatchRows({ left, right }));
 }
 
 /** The row a walled workspace the fold never saw gets: no hook event, just its inventory entry and its wall. */
@@ -194,9 +220,7 @@ export function withWalledSeats({
     const wall = wallsByWorkspaceId.get(workspace.workspaceId);
     return wall === undefined || known.has(workspace.workspaceId) ? [] : [unseenWalledRow({ wall, workspace })];
   });
-  return [...marked, ...unseen].toSorted(
-    (left, right) => urgency({ row: left }) - urgency({ row: right }) || right.quietMinutes - left.quietMinutes,
-  );
+  return [...marked, ...unseen].toSorted((left, right) => compareSessionWatchRows({ left, right }));
 }
 
 /** A Claude Code session id as cmux's hook payload names it: `claude-<uuid>`, or the bare uuid an older frame carried. */
@@ -323,6 +347,9 @@ function sessionWatchRowDetail({ row }: { row: SessionWatchRow }): string {
   if (row.signal === "limit-retrying") {
     return "usage-limit retry banner on screen — it answers nothing until its plan resets; run slopweaver session re-seat";
   }
+  if (row.activityMeasured === false) {
+    return `${row.lastEventName}, quiet time not read`;
+  }
   return `quiet ${String(row.quietMinutes)}m after ${row.lastEventName}`;
 }
 
@@ -335,7 +362,11 @@ function sessionWatchRowDetail({ row }: { row: SessionWatchRow }): string {
  */
 export function renderSessionWatchRow({ row }: { row: SessionWatchRow }): string {
   const { name, detail } = sessionWatchRowParts({ row });
-  return `${row.signal}\t${name}\t${detail}\t${String(row.toolCalls)} tool call(s)`;
+  let tools = `${String(row.toolCalls)} tool call(s)`;
+  if (row.toolCallsMeasured === false) {
+    tools = "tool calls not read";
+  }
+  return `${row.signal}\t${name}\t${detail}\t${tools}`;
 }
 
 /**

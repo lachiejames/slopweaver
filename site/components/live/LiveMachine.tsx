@@ -4,6 +4,7 @@ import type { ReactElement } from "react";
 
 import type { LiveMachineHeld } from "../../lib/liveMachineClient";
 import { type LiveMachineView, liveMachineViewOf, type MeterView } from "../../lib/liveMachineView";
+import { liveSessionTitleOf } from "../../lib/liveSessionTitle";
 import { cn } from "../../lib/utils";
 import type { WorkingSessionCard } from "../../lib/workingSessions";
 import { useNow } from "../console/QueueSections";
@@ -11,6 +12,7 @@ import { ReadingIndicator } from "../console/ReadingIndicator";
 import { StaleMark } from "../console/StaleMark";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { FLEET_SWATCH, OTHER_SWATCH } from "./MachineChartsFrame";
+import type { Seat } from "./readNow";
 import { useLiveMachine } from "./useLiveMachine";
 
 /** The stamp re-ages every second, so "read 2s ago" counts up between reads rather than jumping. */
@@ -59,18 +61,21 @@ function Meter({ meter }: { meter: MeterView }): ReactElement {
 }
 
 /**
- * The live sessions, heaviest first: each titled from the working session card whose transcript it is, and opening
- * that card's panel; a session no card names says its title was not read, never a guess.
+ * The live sessions, heaviest first: each titled from the working session card whose transcript it is, opening that
+ * card's panel; else from any seat in the reading whose transcript it is, as plain text; a session no seat names says
+ * its title was not read, never a guess (`liveSessionTitleOf`).
  *
  * @returns the table
  */
 function SessionTable({
   view,
   cards,
+  seats,
   onOpen,
 }: {
   view: LiveMachineView;
   cards: readonly WorkingSessionCard[];
+  seats: readonly Seat[];
   onOpen: (card: WorkingSessionCard) => void;
 }): ReactElement | null {
   if (view.rows.length === 0) {
@@ -88,20 +93,21 @@ function SessionTable({
         </thead>
         <tbody>
           {view.rows.map((row) => {
-            const card = cards.find((each) => each.transcriptId === row.sessionId);
+            const named = liveSessionTitleOf({ cards, seats, transcriptId: row.sessionId });
             return (
               <tr key={row.sessionId} className="border-t border-border/60" data-live-session={row.sessionId}>
                 <td className="py-1">
-                  {card === undefined && <span className="text-muted-foreground">title not read</span>}
-                  {card !== undefined && (
+                  {named.kind === "not-read" && <span className="text-muted-foreground">title not read</span>}
+                  {named.kind === "seat" && <span className="text-foreground">{named.title}</span>}
+                  {named.kind === "card" && (
                     <button
                       type="button"
                       className="cursor-pointer bg-transparent p-0 text-left text-foreground hover:underline"
                       onClick={() => {
-                        onOpen(card);
+                        onOpen(named.card);
                       }}
                     >
-                      {card.title}
+                      {named.card.title}
                     </button>
                   )}
                 </td>
@@ -126,11 +132,13 @@ function LiveMachineBody({
   held,
   view,
   cards,
+  seats,
   onOpen,
 }: {
   held: LiveMachineHeld;
   view: LiveMachineView | undefined;
   cards: readonly WorkingSessionCard[];
+  seats: readonly Seat[];
   onOpen: (card: WorkingSessionCard) => void;
 }): ReactElement {
   if (view === undefined && held.why !== undefined) {
@@ -156,7 +164,7 @@ function LiveMachineBody({
           <Meter key={meter.label} meter={meter} />
         ))}
       </div>
-      <SessionTable cards={cards} onOpen={onOpen} view={view} />
+      <SessionTable cards={cards} onOpen={onOpen} seats={seats} view={view} />
     </section>
   );
 }
@@ -166,15 +174,18 @@ function LiveMachineBody({
  * CPU, memory, load and live sessions each out of their total, and the live sessions heaviest first. Read every two
  * seconds by this console's own server (`site/lib/liveMachineRead.ts`) while the tile is mounted and the tab visible.
  *
- * @param cards the working session cards, which title a live session by its transcript id
+ * @param cards the working session cards, which title a live session by its transcript id and open its panel
+ * @param seats every seat in the same reading, every signal, which titles a live session no card names
  * @param onOpen opens a card's session panel
  * @returns the tile
  */
 export function LiveMachine({
   cards,
+  seats,
   onOpen,
 }: {
   cards: readonly WorkingSessionCard[];
+  seats: readonly Seat[];
   onOpen: (card: WorkingSessionCard) => void;
 }): ReactElement {
   const held = useLiveMachine();
@@ -202,7 +213,7 @@ export function LiveMachine({
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 px-0">
-        <LiveMachineBody cards={cards} held={held} onOpen={onOpen} view={view} />
+        <LiveMachineBody cards={cards} held={held} onOpen={onOpen} seats={seats} view={view} />
       </CardContent>
     </Card>
   );

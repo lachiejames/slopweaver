@@ -176,6 +176,19 @@ describe("readSeats, a seat's host", () => {
     ]).toEqual(["Board ready set read failure", undefined, undefined, undefined]);
   });
 
+  it("carries a desktop-app seat's unmeasured tool calls and activity, reads a row from before the flags as measured, and refuses one that moved", () => {
+    const app = readSeats(report({ activityMeasured: false, toolCallsMeasured: false }))!.rows[0];
+    const older = readSeats(report({}))!.rows[0];
+    expect([
+      app.toolCallsMeasured,
+      app.activityMeasured,
+      Object.hasOwn(older, "toolCallsMeasured"),
+      Object.hasOwn(older, "activityMeasured"),
+      readSeats(report({ toolCallsMeasured: "no" })),
+      readSeats(report({ activityMeasured: 0 })),
+    ]).toEqual([false, false, false, false, undefined, undefined]);
+  });
+
   it("refuses a row whose session id, activity instant or manager flag is present but malformed", () => {
     expect([
       readSeats(report({ sessionId: 7 })),

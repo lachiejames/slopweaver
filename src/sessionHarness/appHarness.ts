@@ -17,6 +17,7 @@ import {
   socketAppTransport,
 } from "./appSocketTransport.js";
 import { type SessionHarnessError, SessionHarnessErrors, type SessionHarnessOperation } from "./errors.js";
+import type { AppSessionPicture } from "./pictureWire.js";
 import type {
   HarnessCloseHold,
   HarnessMessageOutcome,
@@ -41,6 +42,15 @@ const REQUEST_TIMEOUT_MS = 60_000;
  * (`desktop/src/sessionProcessGroup.ts`). This leaves 20s over that for the socket and the event loop.
  */
 const PRESS_STOP_TIMEOUT_MS = 120_000;
+
+/**
+ * How long `session watch`'s read of every hosted session waits on the app. The app answers a `list` from the map it
+ * already holds, starting nothing, so the only wait is its event loop. A report would rather say the app could not be
+ * read than hold every seat's row back for the minute an ordinary request is allowed. It is the WHOLE wait: each seat's
+ * picture read gets only what the list left of it (`src/cli/commands/session/watchAppSeats.ts`), so the cmux rows are
+ * never held past it.
+ */
+export const WATCH_LIST_TIMEOUT_MS = 10_000;
 
 /** The group every app session is listed under: the app has no windows-of-sessions the way cmux does. */
 const APP_GROUP_ID = "app";
@@ -205,6 +215,58 @@ export async function readAppLifecycle({
       response.kind === "sessions" ? appLifecycleOf({ sessionId, snapshots: response.sessions }) : undefined,
     request: { kind: "list" },
     timeoutMs: REQUEST_TIMEOUT_MS,
+    transport,
+  });
+}
+
+/**
+ * Every session the app hosts, read now off its own read-only `list`, every state included. `session watch` joins
+ * these to the session ledger's open app rows (`src/sessions/appWatchRows.ts`); the vendor's transcript id is not in
+ * them, by the wire's design.
+ *
+ * @param transport the request channel to the app
+ * @returns the app's whole list, or the typed failure when the app could not be read
+ */
+export async function readAppSessions({
+  transport,
+}: {
+  transport: AppTransport;
+}): Promise<Result<readonly AppSessionSnapshot[], SessionHarnessError>> {
+  return sendToApp({
+    handle: "app:*",
+    operation: "list",
+    pick: (response) => (response.kind === "sessions" ? response.sessions : undefined),
+    request: { kind: "list" },
+    timeoutMs: WATCH_LIST_TIMEOUT_MS,
+    transport,
+  });
+}
+
+/**
+ * One hosted session's picture, read now off the app's read-only `picture.read`: what it has done in this run of the
+ * app. `session watch` reads one per seat it joined, because the app's `state` moves only on a turn the app itself
+ * submitted, so a seat woken any other way runs its tool calls while its state still reads `idle`.
+ *
+ * @param transport the request channel to the app
+ * @param handle the `app:` handle of the one seat to read
+ * @param timeoutMs what is left of `session watch`'s one wait on the app once its list answered
+ * @returns the picture, or the typed failure when it could not be read
+ */
+export async function readAppSessionPicture({
+  transport,
+  handle,
+  timeoutMs,
+}: {
+  transport: AppTransport;
+  handle: string;
+  timeoutMs: number;
+}): Promise<Result<AppSessionPicture, SessionHarnessError>> {
+  return sendToApp({
+    handle,
+    operation: "picture",
+    pick: (response) => (response.kind === "picture" ? response.picture : undefined),
+    request: { handle, kind: "picture.read" },
+    timeoutMs,
     transport,
   });
 }
