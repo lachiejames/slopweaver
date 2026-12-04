@@ -71,7 +71,8 @@ export const BROWSER_USAGE =
   "                 the screenshot route for every session — never the Claude-in-Chrome extension. By\n" +
   "                 default it WAITS for a closed, source-owned target to render, crops to it and its\n" +
   "                 query and time range, frames it, captions it and measures it; no click, no typing,\n" +
-  "                 no caller-supplied selector. The result is readback-pending until image-record\n" +
+  "                 no caller-supplied selector. The result is readback-pending until image-record.\n" +
+  "                 A loopback console address is unsupported-target, and the refusal names console-shot's walks\n" +
   "  image-record   write down what you SAW in an image, so it may be attached to an outbound message.\n" +
   "                 An image with no such record cannot be sent, and one recorded unfit can never be —\n" +
   "                 A failed record is still written; the exit code is what refuses\n" +
@@ -88,7 +89,8 @@ export const BROWSER_USAGE =
   "                 receipt: --walk <name> --out <file.png>. Builds the CLI and the console, then runs the\n" +
   "                 console lane's own fixtures — a throwaway store and home holding the synthetic organisation,\n" +
   "                 a headless test browser — so it never reads or shows this installation's state. The one\n" +
-  "                 value read here is which local Postgres server to create the throwaway database on\n" +
+  "                 value read here is which local Postgres server to create the throwaway database on. A page\n" +
+  "                 walk cuts the page's main; a card walk cuts one card alone and never main\n" +
   "  redact         burn opaque solid rectangles into a captured PNG and write a NEW file with its own\n" +
   "                 receipt, pointing at the parent; frame text a rectangle wholly covers is dropped. Never a\n" +
   "                 blur or an overlay. --form names the source, the out path and the rects. A source with no\n" +
@@ -152,8 +154,9 @@ export const BROWSER_USAGE =
   "  --pages <n>    scroll only: how many screens to move (default 1). The walk stops early if the page\n" +
   "                 does not move, which is the end of the document or a scroller that ate the wheel\n" +
   "  --up           scroll only: walk up the page instead of down\n" +
-  "  --walk <name>  console-shot only: the registered click-through to photograph (automations-context);\n" +
-  "                 console-shot takes --out <file.png> too\n" +
+  "  --walk <name>  console-shot only: the registered click-through to photograph (automations-context, or\n" +
+  "                 a card alone: fleet-supervisor-card, fleet-working-now-card); console-shot takes\n" +
+  "                 --out <file.png> too\n" +
   "  --json         machine-readable output\n" +
   "  --home <dir>   the state home whose store holds the recorded choice\n" +
   "  `pin` WRITES the launcher a browser leg uses, so that leg cannot land in a profile you did not\n" +

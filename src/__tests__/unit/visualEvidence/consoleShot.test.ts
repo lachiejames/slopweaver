@@ -12,7 +12,7 @@ import {
   consoleShotReceipt,
   parseConsoleObservation,
 } from "../../../visualEvidence/consoleShot.js";
-import { CONSOLE_WALKS, consoleWalkNamed } from "../../../visualEvidence/consoleWalks.js";
+import { CONSOLE_WALKS, consoleWalkNamed, consoleWalkProblems } from "../../../visualEvidence/consoleWalks.js";
 
 /** The registered walk every case runs. */
 const WALK = consoleWalkNamed({ name: "automations-context" })!;
@@ -148,6 +148,60 @@ describe("CONSOLE_WALKS", () => {
     expect(CONSOLE_WALKS.length).toBeGreaterThan(0);
     const names = CONSOLE_WALKS.map((walk) => walk.name);
     expect(new Set(names).size).toBe(names.length);
-    expect(CONSOLE_WALKS.filter((walk) => !walk.initialPath.startsWith("/") || walk.region.length === 0)).toEqual([]);
+    expect(consoleWalkProblems({ walks: CONSOLE_WALKS })).toEqual([]);
+  });
+
+  it("registers the two Fleet card walks, each cutting one card and never main", () => {
+    const cards = CONSOLE_WALKS.filter((walk) => walk.scope === "card");
+    expect(cards.map((walk) => [walk.name, walk.region])).toEqual([
+      ["fleet-supervisor-card", ['button[data-session-card][data-manager="true"]']],
+      ["fleet-working-now-card", ["div[data-working-sessions]"]],
+    ]);
+  });
+});
+
+describe("consoleWalkProblems", () => {
+  /** A card walk built to be checked, whose region each case sets. */
+  const card = { initialPath: "/fleet", name: "a-card", scope: "card", summary: "a card", witnesses: ["x"] } as const;
+
+  it("refuses a card walk whose region names main", () => {
+    expect(consoleWalkProblems({ walks: [{ ...card, region: ["div[data-x]", " main "] }] })).toEqual([
+      "card walk a-card names main in its region, so it would cut the whole page, not one card",
+    ]);
+  });
+
+  it.each([
+    ["main, div[data-x]"],
+    ["body > main"],
+    ["MAIN:first-of-type"],
+    ["div[data-x],main.wide"],
+    ['main[data-label="wide card"]'],
+  ])("refuses a card walk whose selector %s can match main itself", (selector) => {
+    expect(consoleWalkProblems({ walks: [{ ...card, region: [selector] }] })).toEqual([
+      "card walk a-card names main in its region, so it would cut the whole page, not one card",
+    ]);
+  });
+
+  it.each([["main > div[data-x]"], ["main div[data-x]"], ["div[data-main]"], ['div[data-label="a, main"]']])(
+    "accepts a card walk whose selector %s cuts inside main",
+    (selector) => {
+      expect(consoleWalkProblems({ walks: [{ ...card, region: [selector] }] })).toEqual([]);
+    },
+  );
+
+  it("accepts a page walk whose region is main", () => {
+    expect(consoleWalkProblems({ walks: [{ ...card, region: ["main"], scope: "page" }] })).toEqual([]);
+  });
+
+  it("names a duplicate, a relative path and an empty region", () => {
+    const walks = [
+      { ...card, region: ["div[data-x]"] },
+      { ...card, initialPath: "fleet", region: [] },
+    ];
+    expect(consoleWalkProblems({ walks })).toEqual([
+      "walk a-card is registered twice",
+      "walk a-card opens fleet, which is not an absolute path",
+      "walk a-card cuts no region",
+    ]);
   });
 });

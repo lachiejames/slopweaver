@@ -20,8 +20,9 @@ import {
   CONSOLE_SHOT_DIR_ENV,
   type ConsoleObservation,
 } from "../../../visualEvidence/consoleShot.js";
-import { CONSOLE_WALKS, type ConsoleWalk } from "../../../visualEvidence/consoleWalks.js";
+import { CONSOLE_WALKS, type ConsoleWalk, consoleWalkProblems } from "../../../visualEvidence/consoleWalks.js";
 import { RUN_STORE_URL_ENV } from "../fixtures/consoleSeed.js";
+import { seedFleetCardWalk } from "../fixtures/consoleWalkFleetSeed.js";
 import { seedPullRequestsWalk } from "../fixtures/consoleWalkLandingSeed.js";
 import { seedAutomationsWalk, type WalkSeedTarget } from "../fixtures/consoleWalkSeeds.js";
 import { expect, LIVE_READ_TIMEOUT_MS, test } from "../fixtures/test.js";
@@ -59,6 +60,13 @@ const STEPS: Readonly<Record<string, ({ page }: { page: Page }) => Promise<void>
   "automations-page-end": async ({ page }) => scrollToEnd({ page }),
   "pull-requests-page": async () => {},
   "workstreams-page": async () => {},
+  // The two Fleet cards: no click. The seed's seats are fresh, so the heading is the page's own "Working now".
+  "fleet-supervisor-card": async () => {},
+  "fleet-working-now-card": async ({ page }) => {
+    await expect(page.locator("div[data-working-sessions] h3")).toContainText("Working now", {
+      timeout: LIVE_READ_TIMEOUT_MS,
+    });
+  },
 };
 
 /**
@@ -68,6 +76,8 @@ const STEPS: Readonly<Record<string, ({ page }: { page: Page }) => Promise<void>
 const SEEDS: Readonly<Record<string, ({ target }: { target: WalkSeedTarget }) => void>> = {
   "automations-page": seedAutomationsWalk,
   "automations-page-end": seedAutomationsWalk,
+  "fleet-supervisor-card": seedFleetCardWalk,
+  "fleet-working-now-card": seedFleetCardWalk,
   "pull-requests-page": seedPullRequestsWalk,
 };
 
@@ -125,6 +135,7 @@ test("every registered walk has steps here, and every step a registered walk", (
   expect(CONSOLE_WALKS.length).toBeGreaterThan(0);
   expect(Object.keys(STEPS).toSorted()).toEqual(CONSOLE_WALKS.map((walk) => walk.name).toSorted());
   expect(Object.keys(SEEDS).filter((name) => !Object.hasOwn(STEPS, name))).toEqual([]);
+  expect(consoleWalkProblems({ walks: CONSOLE_WALKS })).toEqual([]);
 });
 
 for (const walk of CONSOLE_WALKS) {
