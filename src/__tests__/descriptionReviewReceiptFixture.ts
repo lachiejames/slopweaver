@@ -85,7 +85,9 @@ export const OTHER_SESSION = { host: "claude-code" as const, id: "a0000008-0000-
  *
  * @returns a schema-9 preparation, with any field overridden
  */
-export function preparation(over: Partial<DescriptionReviewPreparation> = {}): ReviewableDescriptionPreparation {
+export function preparation(
+  over: Partial<Omit<DescriptionReviewPreparation, "headBranch" | "schemaVersion">> = {},
+): ReviewableDescriptionPreparation {
   const built = manifest();
   return {
     baseSha: "1".repeat(40),

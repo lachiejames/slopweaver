@@ -71,7 +71,8 @@ export function decidePreparationReap({
     receipt.schemaVersion === 4 ||
     receipt.schemaVersion === 5 ||
     receipt.schemaVersion === 6 ||
-    receipt.schemaVersion === 7
+    receipt.schemaVersion === 7 ||
+    receipt.schemaVersion === 8
   ) {
     return { kind: "take", reason: "self-contained-receipt" };
   }

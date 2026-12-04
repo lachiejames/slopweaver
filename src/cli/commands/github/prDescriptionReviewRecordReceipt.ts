@@ -1,15 +1,17 @@
 /**
  * The receipt `github pr review-record` stores once a review is bound to its packet, and what follows storing it.
  *
- * A schema-8 packet's review becomes a schema-7 unit-ledger receipt carrying each eligible check from the newest receipt
- * under the same review rules (`../../../outbound/github/descriptionReviewUnitCarry.ts`) and binding the patch its reviewer
- * read, so a later carry survives a rebase that moved only the base under that edit; an earlier packet's review stays the
- * self-contained receipt it always was. Once stored, the packet's preparation is released, since the receipt now
+ * A schema-11 packet's review becomes a schema-8 unit-ledger receipt carrying each eligible check from the newest receipt
+ * on the same head branch under the same review rules (`../../../outbound/github/descriptionReviewUnitCarry.ts`) and
+ * binding the patch its reviewer read, so a later carry survives a rebase that moved only the base under that edit, and
+ * that branch. A schema-8 to schema-10 packet, prepared before packets recorded their branch, becomes a schema-7 receipt
+ * with nothing carried; an earlier packet's review stays the self-contained receipt it always was. Once stored, the packet's preparation is released, since the receipt now
  * carries the delta its reviewer read. The shell that resolves and binds the review is `./prDescriptionReviewRun.ts`.
  */
 import { ok, type Result } from "#lib/result.js";
 import type { DescriptionPatchEvidence } from "../../../outbound/github/descriptionPatchEvidence.js";
 import { type BoundDescriptionReview, descriptionReceiptOf } from "../../../outbound/github/descriptionReview.js";
+import { SIX_CHECK_CARRY_DEPENDENCIES } from "../../../outbound/github/descriptionReviewCarryDependencies.js";
 import { readPacketTreeDelta } from "../../../outbound/github/descriptionReviewDelta.js";
 import type { DescriptionReviewError } from "../../../outbound/github/descriptionReviewErrors.js";
 import { readUnitLedgerReceipts } from "../../../outbound/github/descriptionReviewReceiptListing.js";
@@ -19,15 +21,20 @@ import {
   readReviewedPatchEvidence,
   requirePacketLedger,
 } from "../../../outbound/github/descriptionReviewRecordChecks.js";
-import {
-  type DescriptionReviewReceipt,
-  type ReviewableDescriptionPreparation,
-  type SelfContainedReceipt,
-  SIX_CHECK_CARRY_DEPENDENCIES,
-  type StoredDescriptionReviewPreparation,
+import type {
+  DescriptionReviewPreparation,
+  DescriptionReviewReceipt,
+  ReviewableDescriptionPreparation,
+  SelfContainedReceipt,
+  StoredDescriptionReviewPreparation,
 } from "../../../outbound/github/descriptionReviewTypes.js";
-import { decideUnitCarry, unitCarryNoticeLines } from "../../../outbound/github/descriptionReviewUnitCarry.js";
 import {
+  decideUnitCarry,
+  type UnitCarryDecision,
+  unitCarryNoticeLines,
+} from "../../../outbound/github/descriptionReviewUnitCarry.js";
+import {
+  branchlessUnitLedgerReceiptOf,
   unitLedgerReceiptOf,
   unitLedgerSourcesOf,
 } from "../../../outbound/github/descriptionReviewUnitCarryReceipts.js";
@@ -44,10 +51,10 @@ export interface RecordedReview {
 }
 
 /**
- * The unit-ledger receipt a schema-8 or schema-9 packet's review becomes, carrying each eligible check from the newest receipt
- * under the same review rules, and binding the patch its reviewer read. A stored file whose `schemaVersion` is an integer
- * below 6 is skipped, since it holds no unit ledger; any other file that does not read carries nothing, so the fresh
- * verdict stands.
+ * The unit-ledger receipt a schema-11 packet's review becomes, carrying each eligible check from the newest receipt on
+ * the same head branch under the same review rules, and binding the patch its reviewer read and that branch. A stored
+ * file whose `schemaVersion` is an integer below 6 is skipped, since it holds no unit ledger; any other file that does
+ * not read carries nothing, so the fresh verdict stands.
  */
 function receiptWithCarry({
   home,
@@ -58,7 +65,7 @@ function receiptWithCarry({
 }: {
   home: string;
   ledger: Extract<PacketLedger, { kind: "six-check" }>;
-  preparation: ReviewableDescriptionPreparation;
+  preparation: DescriptionReviewPreparation;
   receipt: SelfContainedReceipt;
   reviewedPatch: DescriptionPatchEvidence;
 }): RecordedReview {
@@ -68,6 +75,7 @@ function receiptWithCarry({
     context: {
       change: { entries: receipt.reviewedTreeDelta, patch: reviewedPatch },
       existingComments: receipt.reviewedExistingComments,
+      headBranch: preparation.headBranch,
       manifest: preparation.manifest,
       packetReadmeSha256: ledger.packetReadmeSha256,
       preparationSchemaVersion: ledger.preparationSchemaVersion,
@@ -83,12 +91,73 @@ function receiptWithCarry({
       : `review-record: no unit verdict was carried, because a stored receipt does not read: ${stored.error.message}`,
     receipt: unitLedgerReceiptOf({
       decision,
+      headBranch: preparation.headBranch,
       packetReadmeSha256: ledger.packetReadmeSha256,
-      preparationSchemaVersion: ledger.preparationSchemaVersion,
       receipt,
       reviewedPatch,
     }),
   };
+}
+
+/**
+ * The unit-ledger receipt a schema-8, schema-9 or schema-10 packet's review becomes: its fresh ledger and verdict, with
+ * nothing carried, because its packet recorded no head branch for a source to share.
+ */
+function receiptWithoutCarry({
+  ledger,
+  preparationSchemaVersion,
+  receipt,
+  reviewedPatch,
+}: {
+  ledger: Extract<PacketLedger, { kind: "six-check" }>;
+  preparationSchemaVersion: 8 | 9 | 10;
+  receipt: SelfContainedReceipt;
+  reviewedPatch: DescriptionPatchEvidence;
+}): RecordedReview {
+  const units = ledger.freshUnits.map((unit) => ({ checks: unit.checks, id: unit.id, text: unit.text }));
+  const decision: UnitCarryDecision = {
+    carried: [],
+    sourceReceiptId: null,
+    units,
+    verdict: units.some((unit) => unit.checks.includes("broken")) ? "BROKEN" : "CLEAN",
+  };
+  return {
+    carryLines: [],
+    carryRefusal: `review-record: no unit verdict was carried, because packet schema ${String(preparationSchemaVersion)} records no head branch; prepare it again to carry`,
+    receipt: branchlessUnitLedgerReceiptOf({
+      decision,
+      packetReadmeSha256: ledger.packetReadmeSha256,
+      preparationSchemaVersion,
+      receipt,
+      reviewedPatch,
+    }),
+  };
+}
+
+/** The receipt a six-check packet's review becomes once the patch its reviewer read is bound, by its packet schema. */
+function sixCheckReceipt({
+  home,
+  ledger,
+  preparation,
+  receipt,
+  reviewedPatch,
+}: {
+  home: string;
+  ledger: Extract<PacketLedger, { kind: "six-check" }>;
+  preparation: ReviewableDescriptionPreparation;
+  receipt: SelfContainedReceipt;
+  reviewedPatch: DescriptionPatchEvidence;
+}): RecordedReview {
+  const schema = preparation.schemaVersion;
+  if (schema === 11) {
+    return receiptWithCarry({ home, ledger, preparation, receipt, reviewedPatch });
+  }
+  if (schema === 8 || schema === 9 || schema === 10) {
+    return receiptWithoutCarry({ ledger, preparationSchemaVersion: schema, receipt, reviewedPatch });
+  }
+  // `requirePacketLedger` reads a six-check ledger for a schema 8 to 11 packet alone, so an earlier one stays the
+  // self-contained receipt it always was, exactly as a ledger of kind "none" does.
+  return { carryLines: [], carryRefusal: null, receipt };
 }
 
 /**
@@ -112,7 +181,7 @@ function receiptForLedger({
     return ok({ carryLines: [], carryRefusal: null, receipt });
   }
   return readReviewedPatchEvidence({ preparation, repoRoot, reviewedTreeDelta: receipt.reviewedTreeDelta }).map(
-    (reviewedPatch) => receiptWithCarry({ home, ledger, preparation, receipt, reviewedPatch }),
+    (reviewedPatch) => sixCheckReceipt({ home, ledger, preparation, receipt, reviewedPatch }),
   );
 }
 

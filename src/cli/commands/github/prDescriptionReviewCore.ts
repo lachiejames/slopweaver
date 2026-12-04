@@ -111,10 +111,11 @@ export interface GithubPrReviewPrepareArgs {
   /** The commit described; `HEAD` unless named. */
   readonly headRef: string;
   /**
-   * The pull request's head branch, exactly, which a fleet finding's row is matched on; undefined when not named,
-   * so no fleet-finding record is looked for. The write verb's printed command always names it.
+   * The pull request's head branch, exactly: the preparation records it, so a later unit carry reads only this
+   * branch's receipts, and a fleet finding's row is matched on it. Required, never derived from `--head`, which may
+   * name a commit. The write verb's printed command always names it.
    */
-  readonly branch: string | undefined;
+  readonly branch: string;
   /** The checkout to read the change set from, or undefined for the working directory. */
   readonly cwd: string | undefined;
   readonly title: string;
@@ -211,6 +212,7 @@ export function parseGithubPrReviewPrepareArgs({
   const title = required({ name: "title" });
   const bodyFile = required({ name: "body-file" });
   const commentsFile = required({ name: "comments" });
+  const branch = required({ name: "branch" });
   const pullRequest = pullRequestOf({
     isNew: values["new"] === true,
     numberText: stringValue({ name: "number", values }),
@@ -229,7 +231,7 @@ export function parseGithubPrReviewPrepareArgs({
     baseBranch,
     baseRef: typeof baseRef === "string" ? baseRef : `origin/${baseBranch}`,
     bodyFile,
-    branch: stringValue({ name: "branch", values }),
+    branch,
     commentsFile,
     cwd: stringValue({ name: "cwd", values }),
     evidenceFiles: evidence === undefined ? [] : evidence.split(",").filter((path) => path !== ""),

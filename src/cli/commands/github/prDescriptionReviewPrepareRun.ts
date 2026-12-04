@@ -7,18 +7,12 @@
  *
  * The shared edges and `review-record` live in `./prDescriptionReviewRun.ts`; the pure half in
  * `./prDescriptionReviewCore.ts`; what already stands on the pull request, and the refusals it decides, in
- * `./prDescriptionReviewPrepareStanding.ts`.
+ * `./prDescriptionReviewPrepareStanding.ts`; what it reads from disk in `./prDescriptionReviewPrepareInputs.ts`.
  */
-import { readFileSync } from "node:fs";
-import { basename, extname } from "node:path";
-
-import { errorMessage } from "#lib/errorMessage.js";
-import { err, ok, type Result } from "#lib/result.js";
+import { err, type Result } from "#lib/result.js";
 
 import { treeDeltaLines } from "../../../outbound/github/descriptionChangeDigest.js";
-import { findingPacketEvidence } from "../../../outbound/github/descriptionFindingEvidence.js";
 import { manifestSha256Of } from "../../../outbound/github/descriptionReview.js";
-import { descriptionReviewBodyInput } from "../../../outbound/github/descriptionReviewBodyInput.js";
 import {
   type DescriptionReviewError,
   DescriptionReviewErrors,
@@ -28,15 +22,10 @@ import {
   type DescriptionManifestReading,
   descriptionManifestFor,
 } from "../../../outbound/github/descriptionReviewGate.js";
+import { checkHeadBranchAtHead } from "../../../outbound/github/descriptionReviewHeadBranch.js";
 import { movedUnchangedClaimFindings } from "../../../outbound/github/descriptionReviewMovedUnchanged.js";
-import {
-  type PacketContents,
-  type PacketEvidence,
-  type PacketImage,
-  prepareDescriptionPacket,
-} from "../../../outbound/github/descriptionReviewPacket.js";
+import { type PacketContents, prepareDescriptionPacket } from "../../../outbound/github/descriptionReviewPacket.js";
 import type {
-  DescriptionReviewComment,
   DescriptionReviewPreparation,
   EvidenceBoundManifest,
   ExistingPullRequestComment,
@@ -45,9 +34,7 @@ import { readUnrecordedReviewNotice } from "../../../outbound/github/description
 import { walkthroughPackingRefusal } from "../../../outbound/github/descriptionReviewWalkthrough.js";
 import { EXIT_OK } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
-import { readFindingBoard } from "./findingRulingGate.js";
 import {
-  type DescriptionImageInput,
   DIFF_HEADROOM_BYTES,
   descriptionReviewCommands,
   type GithubPrReviewPrepareArgs,
@@ -55,125 +42,10 @@ import {
   preparedPacketLines,
   visibleSessionOf,
 } from "./prDescriptionReviewCore.js";
-import { parseDescriptionComments, parseDescriptionImages } from "./prDescriptionReviewFiles.js";
+import { type PrepareInputs, readPrepareInputs } from "./prDescriptionReviewPrepareInputs.js";
 import { priorPullRequestState, refusalBeforePacket } from "./prDescriptionReviewPrepareStanding.js";
 import { failDescriptionReviewVerb, type GithubPrDescriptionReviewDeps } from "./prDescriptionReviewRun.js";
 import { GITHUB_PR_REVIEW_PREPARE_USAGE } from "./prDescriptionReviewUsage.js";
-
-/** Read one file as UTF-8 text, or name it. */
-function readText({ path }: { path: string }): Result<string, DescriptionReviewError> {
-  try {
-    return ok(readFileSync(path, "utf8"));
-  } catch (error: unknown) {
-    return err(DescriptionReviewErrors.inputUnreadable({ detail: errorMessage({ error }), path }));
-  }
-}
-
-/** Read every image entry's bytes, or the first file that could not be read. */
-function readImages({
-  inputs,
-}: {
-  inputs: readonly DescriptionImageInput[];
-}): Result<PacketImage[], DescriptionReviewError> {
-  const images: PacketImage[] = [];
-  for (const input of inputs) {
-    const extension = extname(input.file).replace(/^\./, "");
-    try {
-      images.push({
-        bytes: readFileSync(input.file),
-        extension: extension === "" ? "bin" : extension,
-        image: input.image,
-      });
-    } catch (error: unknown) {
-      return err(DescriptionReviewErrors.inputUnreadable({ detail: errorMessage({ error }), path: input.file }));
-    }
-  }
-  return ok(images);
-}
-
-/** Read the `--images` file, then every image it names. */
-function imagesFrom({ imagesFile }: { imagesFile: string | undefined }): Result<PacketImage[], DescriptionReviewError> {
-  if (imagesFile === undefined) {
-    return ok([]);
-  }
-  return readText({ path: imagesFile })
-    .andThen((text) => parseDescriptionImages({ source: imagesFile, text }))
-    .andThen((inputs) => readImages({ inputs }));
-}
-
-/** Read every `--evidence` file. */
-function evidenceFrom({ paths }: { paths: readonly string[] }): Result<PacketEvidence[], DescriptionReviewError> {
-  const evidence: PacketEvidence[] = [];
-  for (const path of paths) {
-    const text = readText({ path });
-    if (text.isErr()) {
-      return err(text.error);
-    }
-    evidence.push({ contents: text.value, name: basename(path) });
-  }
-  return ok(evidence);
-}
-
-/** What a prepare reads from disk. */
-interface PrepareInputs {
-  readonly body: string;
-  readonly comments: readonly DescriptionReviewComment[];
-  readonly evidence: PacketEvidence[];
-  readonly images: PacketImage[];
-}
-
-/**
- * The body, outgoing comments, images and evidence a prepare names, each read from disk, with the fleet-finding
- * record for `--branch` placed first among the evidence.
- */
-function readPrepareInputs({
-  args,
-  home,
-}: {
-  args: GithubPrReviewPrepareArgs;
-  home: string;
-}): Result<PrepareInputs, DescriptionReviewError> {
-  const bodyRead = readText({ path: args.bodyFile }).andThen((source) =>
-    descriptionReviewBodyInput({ path: args.bodyFile, source }),
-  );
-  return bodyRead.andThen((body) =>
-    readText({ path: args.commentsFile })
-      .andThen((text) => parseDescriptionComments({ source: args.commentsFile, text }))
-      .andThen((comments) =>
-        imagesFrom({ imagesFile: args.imagesFile }).andThen((images) =>
-          evidenceFrom({ paths: args.evidenceFiles })
-            .andThen((cited) => withFindingEvidence({ branch: args.branch, cited, home }))
-            .map((evidence) => ({ body, comments, evidence, images })),
-        ),
-      ),
-  );
-}
-
-/**
- * The fleet-finding record for `--branch`, first, then every `--evidence` file in the order named. No `--branch`, or
- * a branch no finding row claims, leaves the cited files alone.
- */
-function withFindingEvidence({
-  branch,
-  cited,
-  home,
-}: {
-  branch: string | undefined;
-  cited: readonly PacketEvidence[];
-  home: string;
-}): Result<PacketEvidence[], DescriptionReviewError> {
-  if (branch === undefined) {
-    return ok([...cited]);
-  }
-  const board = readFindingBoard({ home });
-  if (board.isErr()) {
-    const { handovers, why } = board.error;
-    return err(DescriptionReviewErrors.inputUnreadable({ detail: why, path: handovers }));
-  }
-  return findingPacketEvidence({ branch, ...board.value }).map((record) =>
-    record === undefined ? [...cited] : [record, ...cited],
-  );
-}
 
 /** What a prepared packet hands the shell to print. */
 interface PreparedPacket {
@@ -184,7 +56,11 @@ interface PreparedPacket {
   readonly repoRoot: string;
 }
 
-/** The manifest a write of these inputs would send, read over the checkout's change set and rules. */
+/**
+ * The manifest a write of these inputs would send, read over the checkout's change set and rules, once `--branch` is
+ * known to be at the head commit that change set was read at: the branch the packet records decides which receipts a
+ * unit carry reads, so a label naming another branch would carry from that branch's receipts.
+ */
 function manifestReadingFor({
   args,
   deps,
@@ -196,6 +72,7 @@ function manifestReadingFor({
   existingComments: readonly ExistingPullRequestComment[];
   inputs: PrepareInputs;
 }): Result<DescriptionManifestReading, DescriptionReviewError> {
+  const repoDir = typeof args.cwd === "string" ? args.cwd : deps.cwd;
   return descriptionManifestFor({
     description: {
       baseBranch: args.baseBranch,
@@ -206,11 +83,13 @@ function manifestReadingFor({
       headRef: args.headRef,
       images: inputs.images.map((one) => one.image),
       installedRulesRoot: deps.installedRulesRoot,
-      repoDir: typeof args.cwd === "string" ? args.cwd : deps.cwd,
+      repoDir,
       repository: args.repository,
       title: args.title,
     },
-  });
+  }).andThen((reading) =>
+    checkHeadBranchAtHead({ branch: args.branch, headSha: reading.change.headSha, repoDir }).map(() => reading),
+  );
 }
 
 /**
@@ -232,7 +111,7 @@ async function preparePacket({
   if (inputs.isErr()) {
     return err(inputs.error);
   }
-  const { body, comments, evidence, images } = inputs.value;
+  const { comments, evidence } = inputs.value;
   const packed = walkthroughPackingRefusal({ comments });
   if (packed !== undefined) {
     return err(packed);
@@ -262,18 +141,47 @@ async function preparePacket({
   if (refusal !== undefined) {
     return err(refusal);
   }
+  return commitPreparedPacket({
+    args,
+    deps,
+    existingComments,
+    home,
+    inputs: inputs.value,
+    manifest,
+    reading: reading.value,
+  });
+}
+
+/** The packet committed for inputs that passed every refusal, with what the store says about an unrecorded review. */
+function commitPreparedPacket({
+  args,
+  deps,
+  existingComments,
+  home,
+  inputs,
+  manifest,
+  reading,
+}: {
+  args: GithubPrReviewPrepareArgs;
+  deps: GithubPrDescriptionReviewDeps;
+  existingComments: readonly ExistingPullRequestComment[];
+  home: string;
+  inputs: PrepareInputs;
+  manifest: EvidenceBoundManifest;
+  reading: DescriptionManifestReading;
+}): Result<PreparedPacket, DescriptionReviewError> {
   // Read before the packet is written, so the packet being prepared never counts as an unrecorded earlier review.
   const notices = readUnrecordedReviewNotice({ home, want: manifest });
   const contents = {
     attachUploadPermitted: deps.attachUploadStanding({ home }).kind === "permitted",
-    body,
-    comments,
-    evidence,
+    body: inputs.body,
+    comments: inputs.comments,
+    evidence: inputs.evidence,
     existingComments,
-    images,
+    images: inputs.images,
     title: args.title,
   };
-  return commitPacket({ contents, deps, home, manifest, reading: reading.value }).map((packet) => ({
+  return commitPacket({ contents, deps, headBranch: args.branch, home, manifest, reading }).map((packet) => ({
     ...packet,
     notices,
   }));
@@ -283,12 +191,14 @@ async function preparePacket({
 function commitPacket({
   contents,
   deps,
+  headBranch,
   home,
   manifest,
   reading,
 }: {
   contents: Omit<PacketContents, "change" | "manifest" | "rules" | "rulesOrigin">;
   deps: GithubPrDescriptionReviewDeps;
+  headBranch: string;
   home: string;
   manifest: EvidenceBoundManifest;
   reading: DescriptionManifestReading;
@@ -303,6 +213,7 @@ function commitPacket({
       rulesOrigin,
     },
     createdAtIso: deps.nowIso(),
+    headBranch,
     home,
     preparationId: deps.newId(),
     preparedBy: visibleSessionOf({ env: deps.env }),

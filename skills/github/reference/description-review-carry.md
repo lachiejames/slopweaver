@@ -8,7 +8,7 @@ The parent page is [description review](description-review.md).
 
 ## The identical patch
 
-A schema-7 receipt binds the patch its reviewer read. When the current change set makes the same edit, the same paths
+A schema-7 or schema-8 receipt binds the patch its reviewer read. When the current change set makes the same edit, the same paths
 with the same statuses and modes, it carries however far a rebase moved the base under that edit
 (`src/outbound/github/descriptionPatchEvidence.ts`). A path the patch cannot carry whole (a binary, a submodule, an
 added file or a mode change) must keep its exact head-side blob too, as must a text edit whose base-side blob did not

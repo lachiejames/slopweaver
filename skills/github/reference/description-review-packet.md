@@ -24,7 +24,7 @@ same way. `.gitattributes` reads `* -text -filter diff`, so a global attributes 
 every file is staged with `--force`, so a global excludes file cannot drop one, and the repository is initialised
 with no template, so an init template cannot install a `.git/info/attributes` that outranks the packet's own; and a
 text file holding a NUL byte refuses as `FILE_NOT_TEXT` before anything is written. A new review binds only to a
-packet prepared this way (schema 10, or a schema-9, schema-8, schema-7, schema-6, schema-5 or schema-4 one already prepared, each
+packet prepared this way (schema 11, or a schema-10, schema-9, schema-8, schema-7, schema-6, schema-5 or schema-4 one already prepared, each
 against the property it was prepared under): a schema-2 packet, whose evidence sits at its base, and a schema-3 one, which showed no thread's
 history, refuse `review-record` naming `review-prepare`, while their recorded receipts still carry; a schema-2
 receipt names no thread as history. The nested patch costs its own size plus a byte a line in the review diff;
@@ -53,9 +53,10 @@ The property agrees: from schema 9, check 3 expects only the exact address READM
 (`EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY`, and from schema 10 the same check inside
 `SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY`, [the ledger](description-review-ledger.md)). A schema-8 packet still records against
 `SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY` and a schema-7 one against `OWN_REPOSITORY_DESCRIPTION_REVIEW_PROPERTY`, whose
-check 3 expects the owner or name as well; a schema-6 packet records against the unqualified one. A review of a
-schema-9 or schema-10 packet writes a schema-7 receipt whose `preparationSchemaVersion` is 9 or 10, so it never carries a unit's verdict
-from a review that was asked the wider question.
+check 3 expects the owner or name as well; a schema-6 packet records against the unqualified one. Only a review of a
+schema-11 packet carries a unit's verdict, and only from a receipt answering schema 11 on the same head branch, so it
+never carries one from a review that was asked the wider question; a review of a schema-8, 9 or 10 packet writes a
+schema-7 receipt and carries nothing.
 
 **A receipt over a packet schema newer than the checkout reads is passed over by name, never refused.** Every write
 reads every stored receipt, and the first schema-10 receipt in the shared home refused every description write

@@ -6,13 +6,15 @@ import type { TreeDeltaEntry } from "../outbound/github/descriptionChangeDigest.
 import type { DescriptionPatchEvidence, DescriptionPatchReading } from "../outbound/github/descriptionPatchEvidence.js";
 import { buildDescriptionManifest } from "../outbound/github/descriptionReview.js";
 import {
-  type DescriptionReviewComment,
-  type DescriptionReviewManifest,
-  type DescriptionWriteManifest,
-  type ExistingPullRequestComment,
-  type ReviewedDescriptionUnit,
   SIX_CHECK_CARRY_DEPENDENCIES,
   type UnitCarryDependency,
+} from "../outbound/github/descriptionReviewCarryDependencies.js";
+import type {
+  DescriptionReviewComment,
+  DescriptionReviewManifest,
+  DescriptionWriteManifest,
+  ExistingPullRequestComment,
+  ReviewedDescriptionUnit,
 } from "../outbound/github/descriptionReviewTypes.js";
 import type { FreshReviewedUnit } from "../outbound/github/descriptionReviewUnitCarry.js";
 import type { UnitCarryContext, UnitLedgerSource } from "../outbound/github/descriptionReviewUnitCarryEvidence.js";
@@ -79,13 +81,17 @@ export const REVIEWED_EDIT = editOver({ newBlob: "2".repeat(40), oldBlob: "1".re
 /** The same edit after a rebase moved both of its blobs. */
 export const REBASED_EDIT = editOver({ newBlob: "4".repeat(40), oldBlob: "3".repeat(40) });
 
+/** The head branch a fresh review and every source share, unless a case names another. */
+export const BRANCH = "fix-the-widget";
+
 /** The evidence a fresh review reads, unless a case overrides it. */
 export const CONTEXT: UnitCarryContext = {
   change: { entries: [REVIEWED_EDIT], patch: PATCH },
   existingComments: [],
+  headBranch: BRANCH,
   manifest: manifestOf({ body: "fresh body" }),
   packetReadmeSha256: "a".repeat(64),
-  preparationSchemaVersion: 8,
+  preparationSchemaVersion: 11,
 };
 
 /**
@@ -124,23 +130,24 @@ export function stored({
 }
 
 /**
- * A schema-6 source over the same evidence as {@link CONTEXT} unless overridden; a schema-7 one, bound to the edit it
- * read, when `reviewedChange` is given.
+ * A schema-8 source on {@link BRANCH} over the same evidence and edit as {@link CONTEXT} unless overridden.
  *
  * @returns the source
  */
 export function source({
   receiptId = "R_1",
   recordedAtIso = "2026-11-30T01:00:00Z",
+  headBranch = BRANCH,
   units,
   manifest = manifestOf({ body: "older body" }),
-  preparationSchemaVersion = 8,
+  preparationSchemaVersion = 11,
   packetReadmeSha256 = "a".repeat(64),
-  reviewedChange,
+  reviewedChange = CONTEXT.change,
   reviewedExistingComments = [],
 }: {
   receiptId?: string;
   recordedAtIso?: string;
+  headBranch?: string;
   units: readonly ReviewedDescriptionUnit[];
   manifest?: DescriptionReviewManifest;
   preparationSchemaVersion?: number;
@@ -148,17 +155,15 @@ export function source({
   reviewedChange?: DescriptionPatchReading;
   reviewedExistingComments?: readonly ExistingPullRequestComment[];
 }): UnitLedgerSource {
-  const fields = {
+  return {
+    headBranch,
     manifest,
     packetReadmeSha256,
     preparationSchemaVersion,
     receiptId,
     recordedAtIso,
+    reviewedChange,
     reviewedExistingComments,
     reviewedUnitLedger: units,
   };
-  if (reviewedChange === undefined) {
-    return { ...fields, kind: "digest-bound" };
-  }
-  return { ...fields, kind: "patch-bound", reviewedChange };
 }

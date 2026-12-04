@@ -11,8 +11,8 @@
 /** `slopweaver github pr review-prepare`'s usage line. */
 export const GITHUB_PR_REVIEW_PREPARE_USAGE =
   "usage: slopweaver github pr review-prepare --repo <owner/name> --base <branch> --title <text> --body-file <path>\n" +
-  "                     --comments <path> (--new | --number <n>)\n" +
-  "                     [--base-ref <ref>] [--head <ref>] [--branch <name>] [--cwd <dir>] [--images <path>]\n" +
+  "                     --comments <path> --branch <name> (--new | --number <n>)\n" +
+  "                     [--base-ref <ref>] [--head <ref>] [--cwd <dir>] [--images <path>]\n" +
   "                     [--evidence <file,...>] [--json] [--home <dir>]\n" +
   "  review-prepare     build the packet a FRESH reviewer reads before a description reaches GitHub: the exact\n" +
   "                     title and body, the inline comments the same write posts, every comment already on the\n" +
@@ -28,8 +28,10 @@ export const GITHUB_PR_REVIEW_PREPARE_USAGE =
   "                     an authoring file passed to --file is refused, since a write never sends those bytes\n" +
   "  --base-ref <ref>   the git ref the merge base is taken against (default origin/<base>)\n" +
   "  --head <ref>       the commit the description describes (default HEAD)\n" +
-  "  --branch <name>    the pull request's head branch; when a fleet-finding row claims it, the packet's evidence/\n" +
-  "                     opens with that finding's record (an agent observed it, the day it was registered)\n" +
+  "  --branch <name>    the pull request's head branch, exactly; the packet records it, so a later review carries\n" +
+  "                     a unit's verdict only from a receipt on this same branch, and when a fleet-finding row\n" +
+  "                     claims it, the packet's evidence/ opens with that finding's record. Refused unless\n" +
+  "                     refs/heads/<name> or refs/remotes/origin/<name> is at --head's commit\n" +
   "  --cwd <dir>        the checkout holding the branch (default the working directory)\n" +
   "  --images <path>    a JSON array of {url, sha256, proves, receiptId, file}, one per image the body shows;\n" +
   "                     each file must hold exactly the bytes its sha256 names\n" +

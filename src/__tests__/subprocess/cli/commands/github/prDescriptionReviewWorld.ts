@@ -106,10 +106,10 @@ export interface DescriptionReviewWorld {
   attachUpload: AttachUploadStanding;
   /** The deps one session runs the verbs with. */
   readonly depsFor: (options: { session: string }) => GithubPrDescriptionReviewDeps;
-  /** The full prepare argv over the checkout, for a new pull request unless one is named. */
-  readonly prepareArgs: (options?: { number?: number }) => string[];
-  /** Prepare the packet as the writing session, and read back what it wrote. */
-  readonly prepare: (options?: { number?: number }) => Promise<PreparedPacket>;
+  /** The full prepare argv over the checkout, for a new pull request unless one is named, at `feature` unless named. */
+  readonly prepareArgs: (options?: { number?: number; branch?: string }) => string[];
+  /** Prepare the packet as the writing session at `feature` unless another branch is named, and read it back. */
+  readonly prepare: (options?: { number?: number; branch?: string }) => Promise<PreparedPacket>;
   /** Record one review id as the named session. */
   readonly record: (options: { reviewId: string; session: string }) => Promise<number>;
   /** Store a Codex pass over the packet, under its artifact id, a BROKEN one breaking `brokenAt` when named. */
@@ -183,11 +183,32 @@ function scanOf({ receipts }: { receipts: ClaudeFallbackReviewReceipt[] }): Fall
   };
 }
 
-/** The full prepare argv over the world's checkout, for a new pull request unless one is named. */
-function prepareArgv({ paths, number }: { paths: WorldPaths; number?: number | undefined }): string[] {
+/** The full prepare argv over the world's checkout at `branch`, for a new pull request unless one is named. */
+function prepareArgv({
+  branch,
+  paths,
+  number,
+}: {
+  branch: string;
+  paths: WorldPaths;
+  number?: number | undefined;
+}): string[] {
   const which = number === undefined ? ["--new"] : ["--number", String(number)];
   const { bodyFile, commentsFile, home, repo } = paths;
-  const where = ["--repo", "acme/widgets", "--base", "main", "--base-ref", "main", "--head", "feature", "--cwd", repo];
+  const where = [
+    "--repo",
+    "acme/widgets",
+    "--base",
+    "main",
+    "--base-ref",
+    "main",
+    "--head",
+    branch,
+    "--branch",
+    branch,
+    "--cwd",
+    repo,
+  ];
   return [...which, "--comments", commentsFile, ...where, "--title", TITLE, "--body-file", bodyFile, "--home", home];
 }
 
@@ -307,13 +328,14 @@ export function descriptionReviewWorld(): DescriptionReviewWorld {
     poolParent: paths.poolParent,
     passes: new Map(),
     releaseOnRecord: true,
-    prepare: async ({ number }: { number?: number } = {}) => {
-      const rest = prepareArgv({ number, paths });
+    prepare: async ({ branch = "feature", number }: { number?: number; branch?: string } = {}) => {
+      const rest = prepareArgv({ branch, number, paths });
       const exit = await runGithubPrReviewPrepare({ deps: world.depsFor({ session: "writer" }), rest });
       const repoRoot = join(preparationsDirectory({ home }), `id-${String(counter.ids)}`, "repo");
       return { exit, preparation: unwrap(readPreparationAtRoot({ home, repoRoot }))!, repoRoot };
     },
-    prepareArgs: ({ number }: { number?: number } = {}) => prepareArgv({ number, paths }),
+    prepareArgs: ({ branch = "feature", number }: { number?: number; branch?: string } = {}) =>
+      prepareArgv({ branch, number, paths }),
     printed: [],
     record: ({ reviewId, session }) =>
       runGithubPrReviewRecord({ deps: world.depsFor({ session }), rest: ["--review", reviewId, "--home", home] }),

@@ -40,7 +40,7 @@ function manifestOf({ body, evidence }: { body: string; evidence: string }): Des
   });
 }
 
-/** A schema-9 preparation over `manifest`, prepared at `createdAtIso`. */
+/** A schema-11 preparation over `manifest` on branch `feature`, prepared at `createdAtIso`. */
 function preparationOf({
   manifest,
   preparationId,
@@ -53,13 +53,14 @@ function preparationOf({
   return {
     baseSha: "1".repeat(40),
     createdAtIso,
+    headBranch: "feature",
     headSha: "2".repeat(40),
     historicalReviewThreadIds: [],
     manifest,
     manifestSha256: manifestSha256Of({ manifest }),
     preparationId,
     preparedBy: null,
-    schemaVersion: 10,
+    schemaVersion: 11,
   };
 }
 

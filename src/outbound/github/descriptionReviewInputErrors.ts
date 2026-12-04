@@ -34,6 +34,12 @@ export interface DescriptionReviewBodyFileIsAuthoringFileError {
   readonly path: string;
 }
 
+/** The three input failures, one arm of `DescriptionReviewError`. */
+export type DescriptionReviewInputError =
+  | DescriptionReviewInputUnreadableError
+  | DescriptionReviewBodyFileIsAuthoringFileError
+  | DescriptionReviewImageMismatchError;
+
 /** Builders for the three input failures, spread into `DescriptionReviewErrors`. */
 export const DescriptionReviewInputErrors = {
   bodyFileIsAuthoringFile: ({ path }: { path: string }): DescriptionReviewBodyFileIsAuthoringFileError => ({

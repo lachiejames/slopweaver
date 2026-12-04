@@ -280,6 +280,7 @@ function commitPacket({
  * @param createdAtIso when it was prepared
  * @param preparedBy the visible session preparing it, or null when none can be named
  * @param contents everything the packet commits
+ * @param headBranch the pull request's head branch, recorded so a later unit carry reads only this branch's receipts
  * @returns the preparation, the repository root a reviewer is pointed at, and the size of the diff it will read
  */
 export function prepareDescriptionPacket({
@@ -288,12 +289,14 @@ export function prepareDescriptionPacket({
   createdAtIso,
   preparedBy,
   contents,
+  headBranch,
 }: {
   home: string;
   preparationId: string;
   createdAtIso: string;
   preparedBy: SupervisorSession | null;
   contents: PacketContents;
+  headBranch: string;
 }): Result<
   { readonly preparation: DescriptionReviewPreparation; readonly repoRoot: string; readonly diffBytes: number },
   DescriptionReviewError
@@ -318,13 +321,14 @@ export function prepareDescriptionPacket({
     const preparation: DescriptionReviewPreparation = {
       baseSha,
       createdAtIso,
+      headBranch,
       headSha,
       historicalReviewThreadIds: historicalReviewThreadIds({ comments: contents.existingComments }),
       manifest: contents.manifest,
       manifestSha256: manifestSha256Of({ manifest: contents.manifest }),
       preparationId,
       preparedBy,
-      schemaVersion: 10,
+      schemaVersion: 11,
     };
     writePreparationRecord({ directory, preparation });
     return ok({ diffBytes, preparation, repoRoot: realpathSync(repo) });

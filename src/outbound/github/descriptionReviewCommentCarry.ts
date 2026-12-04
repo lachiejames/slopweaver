@@ -225,7 +225,12 @@ export function commentCarriedReview({
   if (newest.verdict !== "CLEAN") {
     return { kind: "none", reasons: [`the newest review of this same description, ${newest.receiptId}, is BROKEN`] };
   }
-  if (newest.schemaVersion !== 5 && newest.schemaVersion !== 6 && newest.schemaVersion !== 7) {
+  if (
+    newest.schemaVersion !== 5 &&
+    newest.schemaVersion !== 6 &&
+    newest.schemaVersion !== 7 &&
+    newest.schemaVersion !== 8
+  ) {
     return {
       kind: "none",
       reasons: [

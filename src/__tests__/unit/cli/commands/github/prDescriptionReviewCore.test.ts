@@ -22,13 +22,25 @@ import {
   type DescriptionReviewPreparation,
 } from "../../../../../outbound/github/descriptionReviewTypes.js";
 
-const IDENTITY = ["--repo", "acme/widgets", "--base", "main", "--title", "fix: a title", "--body-file", "/tmp/b.md"];
+const IDENTITY = [
+  "--repo",
+  "acme/widgets",
+  "--base",
+  "main",
+  "--branch",
+  "fix-the-widget",
+  "--title",
+  "fix: a title",
+  "--body-file",
+  "/tmp/b.md",
+];
 const REQUIRED = [...IDENTITY, "--comments", "/tmp/c.json", "--new"];
 
 describe("parseGithubPrReviewPrepareArgs", () => {
   it("defaults the base ref to the remote branch and the head to HEAD", () => {
     const args = unwrap(parseGithubPrReviewPrepareArgs({ rest: REQUIRED }));
     expect(args.baseRef).toBe("origin/main");
+    expect(args.branch).toBe("fix-the-widget");
     expect(args.headRef).toBe("HEAD");
     expect(args.cwd).toBe(undefined);
     expect(args.evidenceFiles).toStrictEqual([]);
@@ -60,6 +72,12 @@ describe("parseGithubPrReviewPrepareArgs", () => {
     );
   });
 
+  it("requires the pull request head branch, which --head does not stand in for", () => {
+    const rest = [...REQUIRED.filter((one) => one !== "--branch" && one !== "fix-the-widget"), "--head", "feature"];
+    expect(rest).not.toContain("--branch");
+    expect(unwrapErr(parseGithubPrReviewPrepareArgs({ rest })).message).toBe("--branch is required");
+  });
+
   it("takes every optional flag as given", () => {
     const rest = [
       ...REQUIRED,
@@ -67,8 +85,6 @@ describe("parseGithubPrReviewPrepareArgs", () => {
       "upstream/main",
       "--head",
       "feature",
-      "--branch",
-      "a-branch",
       "--cwd",
       "/tmp/checkout",
       "--images",
@@ -82,7 +98,6 @@ describe("parseGithubPrReviewPrepareArgs", () => {
     const args = unwrap(parseGithubPrReviewPrepareArgs({ rest }));
     expect(args.baseRef).toBe("upstream/main");
     expect(args.headRef).toBe("feature");
-    expect(args.branch).toBe("a-branch");
     expect(args.cwd).toBe("/tmp/checkout");
     expect(args.imagesFile).toBe("/tmp/images.json");
     expect(args.evidenceFiles).toStrictEqual(["/tmp/a.md", "/tmp/b.md"]);
@@ -95,7 +110,7 @@ describe("parseGithubPrReviewPrepareArgs", () => {
     expect(failure.code).toBe("USAGE");
     expect(failure.message).toBe(
       "--base is required; --title is required; --body-file is required; --comments is required; " +
-        "name exactly one of --new (a pull request not yet opened) or --number <n> (an open one)",
+        "--branch is required; name exactly one of --new (a pull request not yet opened) or --number <n> (an open one)",
     );
   });
 
@@ -223,6 +238,7 @@ describe("descriptionReviewCommands", () => {
   const preparation: DescriptionReviewPreparation = {
     baseSha: "1".repeat(40),
     createdAtIso: "2026-11-17T01:00:00.000Z",
+    headBranch: "fix-the-widget",
     headSha: "2".repeat(40),
     historicalReviewThreadIds: [],
     manifest: {
@@ -240,7 +256,7 @@ describe("descriptionReviewCommands", () => {
     manifestSha256: "m".repeat(64),
     preparationId: "prep-1",
     preparedBy: null,
-    schemaVersion: 10,
+    schemaVersion: 11,
   };
   const repoRoot = "/tmp/home/pr-description-reviews/preparations/prep-1/repo";
   const commands = descriptionReviewCommands({ home: "/tmp/home", maxDiffBytes: 5000, preparation, repoRoot });

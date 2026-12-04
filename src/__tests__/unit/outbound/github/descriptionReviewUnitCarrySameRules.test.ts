@@ -17,13 +17,16 @@ import {
   stored,
 } from "../../../descriptionReviewUnitCarryFixture.js";
 
+/** The edit a source read before a one-file fix moved the change set: other evidence than {@link CONTEXT}'s. */
+const MOVED_CHANGE = { entries: [REVIEWED_EDIT], patch: MOVED_PATCH };
+
 describe("decideUnitCarry from a source under the same rules over other evidence", () => {
   it("carries check 5 on a unit's own id and text past a moved change set and a changed line", () => {
     // The shape of the measured pass: a lint fix moved the edit, another line was rewritten, and the explainer
     // sentence a recorded pass held all ok came back broken with its bytes unchanged.
     const sources = [
       source({
-        reviewedChange: { entries: [REVIEWED_EDIT], patch: MOVED_PATCH },
+        reviewedChange: MOVED_CHANGE,
         units: [
           stored({ id: "title:1", text: "fix: a title" }),
           stored({ id: "body:1", text: "Old sentence." }),
@@ -47,6 +50,7 @@ describe("decideUnitCarry from a source under the same rules over other evidence
     const sources = [
       source({
         manifest: manifestOf({ body: "older body", changeDigest: "d".repeat(64) }),
+        reviewedChange: MOVED_CHANGE,
         units: [stored({ id: "body:3", text: "Kept." })],
       }),
     ];
@@ -66,7 +70,7 @@ describe("decideUnitCarry from a source under the same rules over other evidence
       decideUnitCarry({
         context: CONTEXT,
         freshUnits,
-        sources: [source({ manifest: moved, units })],
+        sources: [source({ manifest: moved, reviewedChange: MOVED_CHANGE, units })],
         dependencies: DEPENDENCIES,
       }).carried.map((one) => one.carriedChecks);
     expect([
@@ -89,6 +93,7 @@ describe("decideUnitCarry from a source under the same rules over other evidence
     const sources = [
       source({
         manifest: manifestOf({ body: "older body", changeDigest: "d".repeat(64) }),
+        reviewedChange: MOVED_CHANGE,
         units: [stored({ id: "body:1", text: "Kept." })],
       }),
     ];

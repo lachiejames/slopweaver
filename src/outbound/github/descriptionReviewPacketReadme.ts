@@ -140,7 +140,7 @@ function basenameOf({ path }: { path: string }): string {
 }
 
 /**
- * The orientation file a schema-10 packet's HEAD commit adds: what the packet is, the six questions, and what BROKEN
+ * The orientation file a schema-11 packet's HEAD commit adds, as a schema-10 one's did: what the packet is, the six questions, and what BROKEN
  * owes. It rides the head with every other text file, so the diff a reviewer reads carries it; a packet prepared under
  * an earlier schema keeps the README its own head committed.
  */
