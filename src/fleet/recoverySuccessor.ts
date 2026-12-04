@@ -11,7 +11,8 @@
  * **The control plane's chair hand-off writes the same doc** (`../cli/commands/supervisor/chairHandOffRun.ts`), with
  * the reasons its watch named and the outgoing chair's note verbatim under its own heading — or, when no note arrived
  * in time, the one paragraph telling the successor to rebuild the picture from files. Without that option the doc is
- * Recovery's, byte for byte.
+ * Recovery's, byte for byte. The two differ on a takeover refusal: a hand-off's chair says why in its card, while a
+ * Recovery chair ends its run typed so the watching press can try its next plan.
  *
  * **The slug is the chain's next number, counted over everything the home holds.** A doc and a run journal each
  * occupy a number, so a number whose doc was deleted is still never reused. The store creates the file exclusively,
@@ -93,10 +94,29 @@ export interface SuccessorHandOff {
   readonly noteWaitSeconds: number;
 }
 
-/** The sentence after the seat command: what a refusal means, and what never to do about one. */
+/** The sentence after the seat command in a hand-off's doc: what a refusal means, and what never to do about one. */
 const REFUSAL_SENTENCE =
   "If it refuses, read its reason: run what it names when that is a read it wants first, and otherwise say why in " +
   "this card and stop. Never move the pin around a refusal, and never close another session to clear one.";
+
+/**
+ * The same sentence in a Recovery press's doc, which ends the run typed rather than asking anyone. The press that
+ * seated this chair is still watching it: a run it sees ended before the pin moved is closed, its card with it, and the
+ * next plan tried in the same pass (`./recoveryRestart.ts`). A Recovery chair told to "say why in this card and stop"
+ * records an owner question instead, and the chair stays down until the owner reads it — so this sentence names the
+ * typed ending, and the hand-off's own sentence above keeps the card-local one.
+ *
+ * @param slug the successor's own slug, which the abandon line names
+ * @returns the sentence
+ */
+function recoveryRefusalSentence({ slug }: { slug: string }): string {
+  return (
+    "If it refuses, read its reason: run what it names when that is a read it wants first, and otherwise end this " +
+    `run with \`slopweaver handover abandon ${slug} --why "<the refusal, verbatim>"\` and stop. The Recovery press ` +
+    "that seated you closes this card and tries its next plan, so never ask the owner about a refusal. Never move the " +
+    "pin around a refusal, and never close another session to clear one."
+  );
+}
 
 /**
  * How the successor takes the pin: `cmux takeover` from a pinned chair, a bare `cmux pin` where none was pinned,
@@ -105,11 +125,15 @@ const REFUSAL_SENTENCE =
 function seatStep({
   predecessor,
   handOff,
+  slug,
 }: {
   predecessor: RecoveryPredecessor | undefined;
   handOff: SuccessorHandOff | undefined;
+  slug: string;
 }): string {
-  let after = `Do this before reading anything else: the press reads the pin moving to you as the chair restarted. ${REFUSAL_SENTENCE}`;
+  let after =
+    "Do this before reading anything else: the press reads the pin moving to you as the chair restarted. " +
+    recoveryRefusalSentence({ slug });
   if (handOff !== undefined) {
     after =
       "Do this before reading anything else: the control plane already closed the outgoing chair's run, so " +
@@ -223,7 +247,7 @@ export function recoverySuccessorDoc({
     ...opening.why,
     "",
     "1. Arm the sweep, as `skills/supervisor/reference/briefing-contract.md` § 7 says.",
-    `2. ${seatStep({ handOff, predecessor })}`,
+    `2. ${seatStep({ handOff, predecessor, slug })}`,
     `3. ${predecessorParagraph({ handoversDir, predecessor })}`,
     "4. Once the picture is read, run `slopweaver supervisor reoriented` once, with no `--attempt`.",
     "",

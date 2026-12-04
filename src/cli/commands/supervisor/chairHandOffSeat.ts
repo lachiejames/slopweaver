@@ -4,7 +4,8 @@
  * journal `successor-opening` and spawn, then record `successor-opened`. A run resumed after `successor-opening` with
  * no `successor-opened` RECONCILES FIRST, and spawns again only when neither the ledger nor the app names a session
  * for the slug; an app that cannot be asked spawns nothing (exit 4). A spawn that reports a failure is checked against
- * the app the same way before it is journalled as one.
+ * the app the same way before it is journalled as one. {@link endedOnUnpinnableHost} ends, unresumable, an episode
+ * whose plan seats a chair that can never take the pin, however it was journalled.
  */
 
 import { parseIsoMs } from "#lib/date.js";
@@ -19,6 +20,7 @@ import { appPinLabel } from "../../../supervisor/appPin.js";
 import type { ChairHandOffStarted } from "../../../supervisor/chairHandOff.js";
 import { readEpisode } from "../../../supervisor/chairHandOffStore.js";
 import { withoutAddresses } from "../../../supervisor/chairWatch.js";
+import { APP_CODEX_CHAIR_REASON, chairHostCanTakePin } from "../../../supervisor/pinnableChairHost.js";
 import { EXIT_DEFERRED, EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
 import { type Ctx, journal, recheck, say, stop, VERB } from "./chairHandOffContext.js";
 import { launchChairSuccessor } from "./chairSuccessorLaunch.js";
@@ -172,6 +174,31 @@ function seatedFromApp({ ctx, slug, sessionId, before }: SeatStep & { sessionId:
     line: `reconciled: ${before}, but the app runs the successor app:${sessionId} from ${slug}; nothing more spawned`,
   });
   return EXIT_OK;
+}
+
+/**
+ * End, unresumable, an episode whose plan seats a chair that can never take the pin: `./chairHandOffBegin.ts` refuses
+ * such a plan before journalling `started`, but an episode journalled before that refusal existed resumes past it.
+ * Nothing is spawned; a fresh hand-off naming a Claude plan seats the successor. `./chairHandOffRun.ts` asks it
+ * before every step of an open episode, so the note is not asked and the run not closed either.
+ *
+ * @param started the episode's opening event, whose plan and vendor decide
+ * @returns the exit code the episode ended with, or undefined when its chair can take the pin
+ */
+export function endedOnUnpinnableHost({
+  ctx,
+  started,
+}: {
+  ctx: Ctx;
+  started: ChairHandOffStarted;
+}): number | undefined {
+  if (chairHostCanTakePin({ harness: "app", vendor: started.vendor })) {
+    return undefined;
+  }
+  const why = `plan ${started.alias} is a ${started.vendor} plan, and ${APP_CODEX_CHAIR_REASON}; nothing was spawned and this hand-off is ended — re-run \`slopweaver ${VERB} --plan <alias>\` naming a Claude plan`;
+  journal({ ctx, event: { atIso: ctx.deps.nowIso(), kind: "failed", resumable: false, why } });
+  say({ ctx, line: `refused: ${why}` });
+  return EXIT_ERROR;
 }
 
 /** Spawn the successor and record what it opened. */

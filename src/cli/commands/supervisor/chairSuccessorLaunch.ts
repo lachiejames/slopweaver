@@ -7,8 +7,12 @@
  * Codex model on a Codex one. No model is asked whether to seat it, and the card is the owner's to watch (rule 2).
  *
  * The spawn is a seam so a test counts calls and writes the ledger row itself; production runs `cmux spawn`
- * in-process, its output collected so the caller's own lines stay the only ones printed.
+ * in-process, its output collected so the caller's own lines stay the only ones printed. The seam's input carries
+ * {@link CHAIR_SUCCESSOR_LAUNCHER}, which is what lets a `role: supervisor` doc boot Fable with no
+ * `ALLOW_FABLE_OVERRIDE` (`../../../cmux/chairSuccessorLauncher.ts`): MEASURED, before it did, every Claude
+ * successor a Recovery press opened exited 2 on the Fable refusal, and a test of this seam alone never saw it.
  */
+import { CHAIR_SUCCESSOR_LAUNCHER, type ChairSuccessorLauncher } from "../../../cmux/chairSuccessorLauncher.js";
 import { CODEX_MODEL } from "../../../codex/profiles.js";
 import { type RecoveryChairOpenFailure, RecoveryChairOpenFailures } from "../../../fleet/recoveryChairOpenFailure.js";
 import { collectOutput } from "../../../lib/outputCollect.js";
@@ -16,7 +20,7 @@ import { err, ok, type Result } from "../../../lib/result.js";
 import { foldSessions, parseSessionLog, type SessionItem } from "../../../sessions/session.js";
 import { readSessionLogText } from "../../../sessions/sessionStore.js";
 import { EXIT_DEFERRED } from "../../exitCodes.js";
-import { runCmuxSpawn, spawnExitWhy } from "../cmux/run.js";
+import { runChairSuccessorSpawn, spawnExitWhy } from "../cmux/run.js";
 
 /** How much of a nested verb's stderr a reason keeps. */
 const KEPT_ERR_CHARS = 2_000;
@@ -24,8 +28,14 @@ const KEPT_ERR_CHARS = 2_000;
 /** The vendor a successor boots on. */
 export type SuccessorVendor = "claude" | "codex";
 
-/** Runs `cmux spawn` with the successor's arguments (everything after `spawn`), answering its exit code. */
-export type SuccessorSpawn = (input: { argv: readonly string[] }) => Promise<number>;
+/**
+ * Runs `cmux spawn` with the successor's arguments (everything after `spawn`) and the launcher's marker, answering its
+ * exit code.
+ */
+export type SuccessorSpawn = (input: {
+  readonly argv: readonly string[];
+  readonly launcher: ChairSuccessorLauncher;
+}) => Promise<number>;
 
 /**
  * The model a successor on a vendor boots on: Fable on Claude, the fleet's Codex pin on Codex.
@@ -160,7 +170,10 @@ export async function launchChairSuccessor({
   runSpawn: SuccessorSpawn;
 }): Promise<Result<{ readonly slug: string; readonly sessionId: string }, RecoveryChairOpenFailure>> {
   const argv = chairSuccessorSpawnArgv({ alias, home, slug, vendor });
-  const ran = await collectOutput({ keepErrChars: KEPT_ERR_CHARS, run: async () => runSpawn({ argv }) });
+  const ran = await collectOutput({
+    keepErrChars: KEPT_ERR_CHARS,
+    run: async () => runSpawn({ argv, launcher: CHAIR_SUCCESSOR_LAUNCHER }),
+  });
   return spawnedChairOf({
     exitCode: ran.value,
     failure: `${spawnExitWhy({ exitCode: ran.value })}: ${lastLine({ text: ran.err })}`,
@@ -170,11 +183,42 @@ export async function launchChairSuccessor({
 }
 
 /**
- * The real spawn: `cmux spawn`, run in-process.
+ * The hand-off's real spawn: `cmux spawn`, run in-process with the launcher's marker, behind the spawn backoff.
  *
  * @param argv everything after `cmux spawn`
+ * @param launcher the marker {@link launchChairSuccessor} hands over
  * @returns the spawn's exit code
  */
-export async function realSuccessorSpawn({ argv }: { argv: readonly string[] }): Promise<number> {
-  return runCmuxSpawn(["node", "slopweaver", "cmux", "spawn", ...argv]);
+export async function realSuccessorSpawn({
+  argv,
+  launcher,
+}: {
+  argv: readonly string[];
+  launcher: ChairSuccessorLauncher;
+}): Promise<number> {
+  return runChairSuccessorSpawn({ argv: spawnProcessArgv({ argv }), launcher, pastBackoff: false });
+}
+
+/**
+ * A Recovery press's real spawn: as {@link realSuccessorSpawn}, but past the spawn backoff. The press seats the one
+ * supervisor the fleet is missing, and capacity must never block recovery (`../fleet/recoverChair.ts`'s header says
+ * what a gated spawn did to every passing plan).
+ *
+ * @param argv everything after `cmux spawn`
+ * @param launcher the marker {@link launchChairSuccessor} hands over
+ * @returns the spawn's exit code
+ */
+export async function recoverySuccessorSpawn({
+  argv,
+  launcher,
+}: {
+  argv: readonly string[];
+  launcher: ChairSuccessorLauncher;
+}): Promise<number> {
+  return runChairSuccessorSpawn({ argv: spawnProcessArgv({ argv }), launcher, pastBackoff: true });
+}
+
+/** The full process argv `cmux spawn`'s runners take, from everything after `spawn`. */
+function spawnProcessArgv({ argv }: { argv: readonly string[] }): readonly string[] {
+  return ["node", "slopweaver", "cmux", "spawn", ...argv];
 }

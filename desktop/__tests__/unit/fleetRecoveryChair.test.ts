@@ -4,6 +4,8 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { recoveryChairResultOf } from "../../../src/fleet/recoveryChair.js";
+import { APP_CODEX_CHAIR_REASON } from "../../../src/supervisor/pinnableChairHost.js";
 import { parseRecoveryChair, recoveryChairLines } from "../../src/fleetRecoveryChair";
 
 const CHAIR = {
@@ -60,6 +62,36 @@ describe("recoveryChairLines", () => {
     expect(recoveryChairLines({ chair: parseRecoveryChair({ value: CHAIR })! })).toEqual([
       "Supervisor: restarted. The supervisor restarted on Codex plan codex-1",
       "Tried Claude plan claude-1 first: the spawn refused claude-1",
+    ]);
+  });
+
+  it("reads and draws the verb's own 'no supervisor is running' result with the parser it already ships", () => {
+    // The verb's real builder, not a hand-written copy: an exhausted press is reason text over values this parser
+    // already accepts, so an app installed before the change reads it (the parser is untouched by it).
+    const chair = recoveryChairResultOf({
+      reading: { kind: "down", why: "the desktop app no longer runs the supervisor on app:old-chair" },
+      restarts: [
+        {
+          alias: "claude-1",
+          outcome: "ended",
+          reason: "the new chair asked the owner a question before it took the pin, which a Recovery chair never does",
+          sessionId: "chair-1",
+          slug: "fresh-supervisor-handoff-9041",
+          vendor: "claude",
+        },
+        {
+          alias: "codex-1",
+          outcome: "spawn-refused",
+          reason: `not opened: ${APP_CODEX_CHAIR_REASON}`,
+          vendor: "codex",
+        },
+      ],
+    });
+    const parsed = parseRecoveryChair({ value: chair });
+    expect(parsed).toEqual(chair);
+    expect(recoveryChairLines({ chair: parsed! })).toEqual([
+      "Supervisor: not restarted. No supervisor is running: the desktop app no longer runs the supervisor on app:old-chair; the last chair tried, on Codex plan codex-1, not opened: an app-hosted Codex chair can never take the pin (no witness for its wake-up)",
+      "Tried Claude plan claude-1 first: the new chair asked the owner a question before it took the pin, which a Recovery chair never does",
     ]);
   });
 

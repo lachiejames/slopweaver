@@ -8,6 +8,7 @@
  */
 import { readFileSync } from "node:fs";
 
+import { type ChairSuccessorLauncher, launcherDocRefusal } from "../../../cmux/chairSuccessorLauncher.js";
 import type { LaunchTemplate } from "../../../cmux/launchTemplate.js";
 import type { CmuxDriver } from "../../../cmux/pickupCommand.js";
 import type { CodexSeatRoute } from "../../../cmux/seatRoute.js";
@@ -22,7 +23,7 @@ import { APP_SOCKET_ROOT, socketAppTransport } from "../../../sessionHarness/app
 import type { HarnessName } from "../../../sessionHarness/harnessChoice.js";
 import { type HarnessSpawnDeps, productionHarnessSpawnDeps } from "../../../sessionHarness/recordedSpawn.js";
 import type { WaitOptions } from "../../../wait/flags.js";
-import { EXIT_ERROR } from "../../exitCodes.js";
+import { EXIT_ERROR, EXIT_USAGE } from "../../exitCodes.js";
 import type { ParsedFlags } from "../../parseFlags.js";
 import { claudeSeatNamedStore } from "./claudePlanFlag.js";
 import { resolveCodexSeat, resolveContinuingCodexSeat } from "./codexSeat.js";
@@ -202,11 +203,24 @@ export function spawnDepsFor({ target }: { target: SpawnTarget }): HarnessSpawnD
  * Ahead of the Codex seat route on purpose: a refused `--template` must stop before its live read starts an
  * app-server.
  *
+ * A spawn the chair-successor launcher runs is refused right after the doc is found when that doc is not
+ * `role: supervisor` (`../../../cmux/chairSuccessorLauncher.ts`): before its preflight, so the refusal touches no
+ * run, register, worktree or app.
+ *
  * @param argv the full process argv
+ * @param launcher the chair-successor launcher's marker when it runs this spawn in-process, else `undefined`
  * @param port where the plan register is read when `--driver` is omitted — the spawn's own port
  * @returns what the argv settled, with the doc, pins and template they resolved to, or the exit code to stop on
  */
-async function resolveSpawnInputs({ argv, port }: { argv: readonly string[]; port: PlanRegisterPort }): Promise<
+async function resolveSpawnInputs({
+  argv,
+  launcher,
+  port,
+}: {
+  argv: readonly string[];
+  launcher: ChairSuccessorLauncher | undefined;
+  port: PlanRegisterPort;
+}): Promise<
   | (SpawnArgv & {
       doc: HandoverDoc;
       pins: SpawnPins;
@@ -215,7 +229,7 @@ async function resolveSpawnInputs({ argv, port }: { argv: readonly string[]; por
     })
   | number
 > {
-  const settled = resolveSpawnArgv({ argv });
+  const settled = resolveSpawnArgv({ argv, launcher });
   if (typeof settled === "number") {
     return settled;
   }
@@ -223,6 +237,11 @@ async function resolveSpawnInputs({ argv, port }: { argv: readonly string[]; por
   const doc = findDoc({ parsed, slug });
   if (typeof doc === "number") {
     return doc;
+  }
+  const notSupervisor = launcherDocRefusal({ launcher, role: doc.role, slug: doc.slug });
+  if (notSupervisor !== undefined) {
+    logger.error({ msg: `cmux spawn: refusing — ${notSupervisor}` });
+    return EXIT_USAGE;
   }
   const preflight = spawnPreflight({ doc, home: stringFlag({ name: "home", parsed }), slug });
   if (typeof preflight === "number") {
@@ -257,13 +276,19 @@ async function resolveSpawnInputs({ argv, port }: { argv: readonly string[]; por
  * return here is one `runCmuxSpawn` used to have inline.
  *
  * @param argv the full process argv
+ * @param launcher the chair-successor launcher's marker when it runs this spawn in-process, else `undefined`
  * @returns the resolved {@link SpawnTarget}, or the exit code to stop on
  */
-export async function resolveSpawnTarget({ argv }: { argv: readonly string[] }): Promise<SpawnTarget | number> {
-  // One port for every register read this spawn makes before launch — the omitted-driver default included; the
-  // credential gate in `productionHarnessSpawnDeps` names its own, as the production deps factory it is.
+export async function resolveSpawnTarget({
+  argv,
+  launcher,
+}: {
+  argv: readonly string[];
+  launcher: ChairSuccessorLauncher | undefined;
+}): Promise<SpawnTarget | number> {
+  // One port for every pre-launch register read; the credential gate in `productionHarnessSpawnDeps` names its own.
   const ports = { fleetCap: codexFleetCapPort(), port: planRegisterPort(), signInPort: codexSignInPort() };
-  const inputs = await resolveSpawnInputs({ argv, port: ports.port });
+  const inputs = await resolveSpawnInputs({ argv, launcher, port: ports.port });
   if (typeof inputs === "number") {
     return inputs;
   }

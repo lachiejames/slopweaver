@@ -16,6 +16,7 @@ import { type AppSessionClaim, verifyAppSessionOrigin } from "../../../sessionHa
 import type { AppTransport } from "../../../sessionHarness/appSocketTransport.js";
 import type { SupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import { type AppPinPlan, appPinLabel, appPinPlan } from "../../../supervisor/appPin.js";
+import { type AppPinCmuxReadFailure, appPinCmuxGate, appPinCmuxReadOf } from "../../../supervisor/appPinCmuxGate.js";
 import type { HoldSupervisorPinLock } from "../../../supervisor/pinLock.js";
 
 /** The effects an app pin takes, each injected. */
@@ -23,7 +24,7 @@ export interface AppPinDeps {
   /** Takes the supervisor-pin lock, before anything else. */
   readonly holdPinLock: HoldSupervisorPinLock;
   /** The refs of every cmux workspace cmux reports pinned, or why cmux could not be read. */
-  readonly pinnedWorkspaceRefs: () => Promise<Result<readonly string[], { readonly message: string }>>;
+  readonly pinnedWorkspaceRefs: () => Promise<Result<readonly string[], AppPinCmuxReadFailure>>;
   /** The request channel to the app's control plane. */
   readonly transport: AppTransport;
   /** The pin record, read strictly. */
@@ -85,16 +86,19 @@ async function pinAppSessionHeld({
   if (vouched.isErr()) {
     return err({ message: `the desktop app did not vouch for this session: ${vouched.error.message}` });
   }
-  const pinned = await deps.pinnedWorkspaceRefs();
-  if (pinned.isErr()) {
+  // The one gate a Recovery press applies too (`appPinCmuxGate.ts`): only a read that answered may pin.
+  const read = appPinCmuxReadOf({ result: await deps.pinnedWorkspaceRefs() });
+  const disposition = deps.readDisposition();
+  const gate = appPinCmuxGate({ disposition, read });
+  if (gate.kind === "cannot-pin") {
     return err({
-      message: `cmux could not be read, so a pinned cmux supervisor cannot be ruled out: ${pinned.error.message}`,
+      message: `cmux could not be read, so a pinned cmux supervisor cannot be ruled out: ${gate.read.why}`,
     });
   }
   const plan = appPinPlan({
     appSessionId: claim.appSessionId,
-    disposition: deps.readDisposition(),
-    pinnedWorkspaceRefs: pinned.value,
+    disposition,
+    pinnedWorkspaceRefs: gate.pinnedWorkspaceRefs,
   });
   if (plan.isErr()) {
     return err({ message: plan.error.message });

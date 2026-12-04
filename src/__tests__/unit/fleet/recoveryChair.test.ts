@@ -15,53 +15,138 @@ const DOWN = { kind: "down", why: "no supervisor is pinned" } as const;
 
 describe("judgeRecoveryChair", () => {
   const mine = { appSessionId: "chair-1", kind: "app" } as const;
+  const none = { kind: "none" } as const;
+  const open = { kind: "open" } as const;
+  const running = { state: "running" } as const;
 
   it("calls the chair restarted only once the pin names it and the app still runs it", () => {
     expect(
-      judgeRecoveryChair({ deadlinePassed: false, pin: mine, sessionId: "chair-1", snapshot: { state: "running" } }),
+      judgeRecoveryChair({ deadlinePassed: false, pin: mine, run: open, sessionId: "chair-1", snapshot: running }),
     ).toEqual({ kind: "restarted" });
     expect(
       judgeRecoveryChair({
         deadlinePassed: false,
         pin: { appSessionId: "someone-else", kind: "app" },
+        run: open,
         sessionId: "chair-1",
-        snapshot: { state: "running" },
+        snapshot: running,
       }),
     ).toEqual({ kind: "waiting" });
   });
 
   it("calls a chair that ended, or that the app no longer lists, ended when it never took the pin", () => {
-    const none = { kind: "none" } as const;
     expect(
-      judgeRecoveryChair({ deadlinePassed: false, pin: none, sessionId: "chair-1", snapshot: { state: "stopping" } }),
-    ).toEqual({ kind: "ended", reason: "the new chair was stopping before it took the pin" });
-    expect(judgeRecoveryChair({ deadlinePassed: false, pin: none, sessionId: "chair-1", snapshot: undefined })).toEqual(
-      { kind: "ended", reason: "the new chair left the app's list before it took the pin" },
-    );
+      judgeRecoveryChair({
+        deadlinePassed: false,
+        pin: none,
+        run: open,
+        sessionId: "chair-1",
+        snapshot: { state: "stopping" },
+      }),
+    ).toEqual({
+      kind: "ended",
+      reason: "the new chair was stopping before it took the pin",
+      retire: true,
+      stillRunning: false,
+    });
+    expect(
+      judgeRecoveryChair({ deadlinePassed: false, pin: none, run: open, sessionId: "chair-1", snapshot: undefined }),
+    ).toEqual({
+      kind: "ended",
+      reason: "the new chair left the app's list before it took the pin",
+      retire: true,
+      stillRunning: false,
+    });
   });
 
   it("calls a chair that took the pin and then ended lost, never restarted and never ended", () => {
     expect(
-      judgeRecoveryChair({ deadlinePassed: false, pin: mine, sessionId: "chair-1", snapshot: { state: "stopping" } }),
+      judgeRecoveryChair({
+        deadlinePassed: false,
+        pin: mine,
+        run: open,
+        sessionId: "chair-1",
+        snapshot: { state: "stopping" },
+      }),
     ).toEqual({ kind: "lost", reason: "the new chair took the pin, then was stopping" });
-    expect(judgeRecoveryChair({ deadlinePassed: false, pin: mine, sessionId: "chair-1", snapshot: undefined })).toEqual(
-      { kind: "lost", reason: "the new chair took the pin, then left the app's list" },
-    );
+    expect(
+      judgeRecoveryChair({ deadlinePassed: false, pin: mine, run: open, sessionId: "chair-1", snapshot: undefined }),
+    ).toEqual({ kind: "lost", reason: "the new chair took the pin, then left the app's list" });
   });
 
   it("calls a chair still running at the deadline starting, saying when the pin could not be read", () => {
-    const running = { state: "running" } as const;
     expect(
-      judgeRecoveryChair({ deadlinePassed: true, pin: { kind: "none" }, sessionId: "chair-1", snapshot: running }),
+      judgeRecoveryChair({ deadlinePassed: true, pin: none, run: open, sessionId: "chair-1", snapshot: running }),
     ).toEqual({ kind: "starting", reason: "the new chair is running and has not taken the pin yet" });
     expect(
       judgeRecoveryChair({
         deadlinePassed: true,
         pin: { kind: "unreadable", why: "not JSON" },
+        run: open,
         sessionId: "chair-1",
         snapshot: running,
       }),
     ).toEqual({ kind: "starting", reason: "the new chair is running, and the pin could not be read: not JSON" });
+  });
+
+  it("calls a running chair whose run asked the owner ended before the deadline, its card still to close", () => {
+    expect(
+      judgeRecoveryChair({
+        deadlinePassed: false,
+        pin: none,
+        run: { kind: "asked-owner" },
+        sessionId: "chair-1",
+        snapshot: running,
+      }),
+    ).toEqual({
+      kind: "ended",
+      reason: "the new chair asked the owner a question before it took the pin, which a Recovery chair never does",
+      retire: true,
+      stillRunning: true,
+    });
+  });
+
+  it("calls a running chair whose run ended ended, and leaves a row its run already closed unretired", () => {
+    const reason = "the new chair ended its run before it took the pin";
+    expect(
+      judgeRecoveryChair({
+        deadlinePassed: false,
+        pin: none,
+        run: { kind: "ended" },
+        sessionId: "c",
+        snapshot: running,
+      }),
+    ).toEqual({ kind: "ended", reason, retire: true, stillRunning: true });
+    expect(
+      judgeRecoveryChair({
+        deadlinePassed: false,
+        pin: none,
+        run: { kind: "row-closed" },
+        sessionId: "c",
+        snapshot: running,
+      }),
+    ).toEqual({ kind: "ended", reason, retire: false, stillRunning: true });
+  });
+
+  it("keeps waiting on a chair whose run has not started, is open, or cannot be read", () => {
+    const runs = [{ kind: "not-started" }, open, { kind: "unreadable", why: "EACCES" }] as const;
+    expect(
+      runs.map((run) =>
+        judgeRecoveryChair({ deadlinePassed: false, pin: none, run, sessionId: "chair-1", snapshot: running }),
+      ),
+    ).toEqual([{ kind: "waiting" }, { kind: "waiting" }, { kind: "waiting" }]);
+  });
+
+  it("calls a chair that took the pin restarted even when its run later asked the owner", () => {
+    expect(
+      judgeRecoveryChair({
+        deadlinePassed: false,
+        pin: mine,
+        run: { kind: "asked-owner" },
+        sessionId: "chair-1",
+        snapshot: running,
+      }),
+    ).toEqual({ kind: "restarted" });
   });
 });
 
@@ -76,7 +161,8 @@ describe("recoveryChairResultOf", () => {
   it("says why a down chair stayed down, naming the last plan tried", () => {
     expect(recoveryChairResultOf({ reading: DOWN, restarts: [refused] })).toEqual({
       outcome: "not-restarted",
-      reason: "no supervisor is pinned; the last chair tried, on Claude plan claude-1, the spawn refused claude-1",
+      reason:
+        "no supervisor is running: no supervisor is pinned; the last chair tried, on Claude plan claude-1, the spawn refused claude-1",
       restarts: [refused],
     });
   });

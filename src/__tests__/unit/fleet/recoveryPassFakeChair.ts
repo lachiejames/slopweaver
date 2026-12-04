@@ -4,19 +4,25 @@
  * effect is a function that records what it was asked.
  */
 import { FleetErrors } from "../../../fleet/errors.js";
-import type { RecoveryChairReading, RecoveryPinLook } from "../../../fleet/recoveryChair.js";
+import type { RecoveryChairReading, RecoveryChairRunLook, RecoveryPinLook } from "../../../fleet/recoveryChair.js";
 import { type RecoveryChairOpenFailure, RecoveryChairOpenFailures } from "../../../fleet/recoveryChairOpenFailure.js";
 import type { RecoveryVendor } from "../../../fleet/recoveryCheck.js";
 import type { RecoveryChairDeps } from "../../../fleet/recoveryPassDeps.js";
 import { err, ok } from "../../../lib/result.js";
 import type { AppSessionSnapshot } from "../../../sessionHarness/appProtocol.js";
+import type { SupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
+import type { AppPinCmuxGate } from "../../../supervisor/appPinCmuxGate.js";
 import type { FakeApp } from "./recoveryPassFixture.js";
 
 /**
  * What a chair the press opens on one plan does: `takes-pin-then-ends` takes the pin and is already failed;
  * `unrecorded` runs and takes the pin while the spawn exits 0 reporting no chair, its ledger row lost, and
  * `unrecorded-nonzero` the same with a non-zero exit; `unrecorded-app-gone` reports no chair and the app stops
- * answering; `deferred-app-gone` is a spawn the backoff deferred, after which the app stops answering.
+ * answering; `deferred-app-gone` is a spawn the backoff deferred, after which the app stops answering. Four keep
+ * their card running while their RUN says they stopped trying: `asks-owner` recorded a question (a refused takeover's
+ * shape), `abandons` ended its cycle, `closes-row` already wrote its own `closed`, and `asks-owner-unclosable` asked
+ * and the app will not answer a close of its card. `asks-owner-then-closes-row` asked, then wrote its own `closed`
+ * once its run had been read the first time, so while its card was being closed.
  */
 export type ChairBehaviour =
   | "takes-pin"
@@ -27,11 +33,27 @@ export type ChairBehaviour =
   | "unrecorded"
   | "unrecorded-nonzero"
   | "unrecorded-app-gone"
-  | "deferred-app-gone";
+  | "deferred-app-gone"
+  | "asks-owner"
+  | "abandons"
+  | "closes-row"
+  | "asks-owner-unclosable"
+  | "asks-owner-then-closes-row";
+
+/** What each run-reporting behaviour's run says once its chair opens. */
+const RUN_LOOKS: Readonly<Partial<Record<ChairBehaviour, RecoveryChairRunLook>>> = {
+  abandons: { kind: "ended" },
+  "asks-owner": { kind: "asked-owner" },
+  "asks-owner-then-closes-row": { kind: "asked-owner" },
+  "asks-owner-unclosable": { kind: "asked-owner" },
+  "closes-row": { kind: "row-closed" },
+};
 
 /** The scripted chair and what it saw. */
 export interface FakeChair {
   readonly chair: RecoveryChairDeps;
+  /** What each app pin gate the press asked before opening an app chair said, in order. */
+  readonly pinGates: string[];
   /** The plan of every chair opened, in order. */
   readonly opened: string[];
   /** The slug of every doc whose row was closed, with why. */
@@ -112,6 +134,11 @@ function scriptedFailure({
       return { failure: failures.spawnExitedZeroUnrecorded({ slug }), opensFirst: true };
     case "unrecorded-nonzero":
       return { failure: failures.spawnExitedNonzero({ exitCode: 1, reason: NONZERO_REASON, slug }), opensFirst: true };
+    case "abandons":
+    case "asks-owner":
+    case "asks-owner-then-closes-row":
+    case "asks-owner-unclosable":
+    case "closes-row":
     case "ends":
     case "silent":
     case "takes-pin":
@@ -124,6 +151,88 @@ function scriptedFailure({
   }
 }
 
+/** What one fake chair's opens change: the pin, each successor's run, and which run closes itself on its next read. */
+interface ScriptedWorld {
+  pin: RecoveryPinLook;
+  readonly runs: Map<string, RecoveryChairRunLook>;
+  readonly closesAfterFirstRead: Set<string>;
+}
+
+/** What a chair whose card is now listed does to the world, as its behaviour names. */
+function scriptOpened({
+  app,
+  behaviour,
+  sessionId,
+  slug,
+  world,
+}: {
+  app: FakeApp;
+  behaviour: ChairBehaviour;
+  sessionId: string;
+  slug: string;
+  world: ScriptedWorld;
+}): void {
+  if (TAKES_PIN.has(behaviour)) {
+    world.pin = { appSessionId: sessionId, kind: "app" };
+  }
+  const runLook = RUN_LOOKS[behaviour];
+  if (runLook !== undefined) {
+    world.runs.set(slug, runLook);
+  }
+  if (behaviour === "asks-owner-unclosable") {
+    app.unclosable.add(sessionId);
+  }
+  if (behaviour === "asks-owner-then-closes-row") {
+    world.closesAfterFirstRead.add(slug);
+  }
+}
+
+/** A successor's run as the press reads it; one that closes itself does so once it has been read the first time. */
+function runOf({ slug, world }: { slug: string; world: ScriptedWorld }): RecoveryChairRunLook {
+  const look = world.runs.get(slug);
+  if (look === undefined) {
+    return { kind: "open" };
+  }
+  if (world.closesAfterFirstRead.delete(slug)) {
+    world.runs.set(slug, { kind: "row-closed" });
+  }
+  return look;
+}
+
+/** The chair's open, behaving as `opens` scripts each plan, recording each alias it was asked to open. */
+function scriptedOpen({
+  app,
+  opened,
+  opens,
+  world,
+}: {
+  app: FakeApp;
+  opened: string[];
+  opens: Readonly<Record<string, ChairBehaviour>>;
+  world: ScriptedWorld;
+}): RecoveryChairDeps["open"] {
+  return async ({ candidate }) => {
+    opened.push(candidate.alias);
+    const slug = `fresh-supervisor-handoff-${String(opened.length + 9040)}`;
+    const behaviour = opens[candidate.alias]!;
+    const scripted = scriptedFailure({ alias: candidate.alias, behaviour, slug });
+    if (APP_GOES.has(behaviour)) {
+      app.listing.fails = true;
+    }
+    if (scripted?.opensFirst === false) {
+      return err(scripted.failure);
+    }
+    const sessionId = `chair-${String(opened.length)}`;
+    const ends = behaviour === "ends" || behaviour === "takes-pin-then-ends";
+    app.sessions.push(chairSession({ ends, sessionId, slug, vendor: candidate.vendor }));
+    scriptOpened({ app, behaviour, sessionId, slug, world });
+    if (scripted !== undefined) {
+      return err(scripted.failure);
+    }
+    return ok({ sessionId, slug });
+  };
+}
+
 /**
  * A chair read as `reading`, whose opens behave as scripted per plan, over the fake app's own session list.
  *
@@ -132,6 +241,9 @@ function scriptedFailure({
  * @param later what every read after the first says instead, when the supervisor changes during the pass
  * @param opens what a chair opened on each plan does, by alias
  * @param retireFailure the row write's refusal every close answers with, when closing a doc's row fails
+ * @param pinGate the app pin's gate over a tokenless read of cmux; letting the pin go on with nothing pinned unless a
+ *   case names a read that did not answer
+ * @param pinRecord the pin record the gate is judged beside; absent unless a case names one
  * @returns the chair and what it records
  */
 export function fakeChair({
@@ -140,47 +252,32 @@ export function fakeChair({
   later,
   opens = {},
   retireFailure,
+  pinGate = { kind: "may-pin", pinnedWorkspaceRefs: [] },
+  pinRecord = { kind: "absent" },
 }: {
   app: FakeApp;
   reading: RecoveryChairReading;
   later?: RecoveryChairReading;
   opens?: Readonly<Record<string, ChairBehaviour>>;
   retireFailure?: string;
+  pinGate?: AppPinCmuxGate;
+  pinRecord?: SupervisorPinDisposition;
 }): FakeChair {
   const opened: string[] = [];
   const retired: string[] = [];
-  let pin: RecoveryPinLook = { kind: "none" };
+  const pinGates: string[] = [];
   let reads = 0;
+  const world: ScriptedWorld = { closesAfterFirstRead: new Set(), pin: { kind: "none" }, runs: new Map() };
   const chair: RecoveryChairDeps = {
-    open: async ({ candidate }) => {
-      opened.push(candidate.alias);
-      const slug = `fresh-supervisor-handoff-${String(opened.length + 9040)}`;
-      const behaviour = opens[candidate.alias]!;
-      const scripted = scriptedFailure({ alias: candidate.alias, behaviour, slug });
-      if (APP_GOES.has(behaviour)) {
-        app.listing.fails = true;
-      }
-      if (scripted?.opensFirst === false) {
-        return err(scripted.failure);
-      }
-      const sessionId = `chair-${String(opened.length)}`;
-      const ends = behaviour === "ends" || behaviour === "takes-pin-then-ends";
-      app.sessions.push(chairSession({ ends, sessionId, slug, vendor: candidate.vendor }));
-      if (TAKES_PIN.has(behaviour)) {
-        pin = { appSessionId: sessionId, kind: "app" };
-      }
-      if (scripted !== undefined) {
-        return err(scripted.failure);
-      }
-      return ok({ sessionId, slug });
+    appPinGate: async () => {
+      pinGates.push(pinGate.kind);
+      return { disposition: pinRecord, gate: pinGate };
     },
-    pin: () => pin,
+    open: scriptedOpen({ app, opened, opens, world }),
+    pin: () => world.pin,
     read: async () => {
       reads += 1;
-      if (reads > 1 && later !== undefined) {
-        return later;
-      }
-      return reading;
+      return reads > 1 && later !== undefined ? later : reading;
     },
     retire: ({ slug, why }) => {
       retired.push(`${slug}: ${why}`);
@@ -189,6 +286,7 @@ export function fakeChair({
       }
       return ok(undefined);
     },
+    run: ({ slug }) => runOf({ slug, world }),
   };
-  return { chair, opened, retired };
+  return { chair, opened, pinGates, retired };
 }

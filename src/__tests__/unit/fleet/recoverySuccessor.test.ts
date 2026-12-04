@@ -89,7 +89,7 @@ describe("recoverySuccessorDoc", () => {
         "The owner pressed Recovery in the desktop app because the supervisor was down. Nobody wrote you a hand-off: this doc was written mechanically, and it is waiting for you to take the pin.",
         "",
         "1. Arm the sweep, as `skills/supervisor/reference/briefing-contract.md` § 7 says.",
-        "2. Run `slopweaver supervisor owner-turns` until it reports nothing left, then `slopweaver cmux takeover`. Do this before reading anything else: the press reads the pin moving to you as the chair restarted. If it refuses, read its reason: run what it names when that is a read it wants first, and otherwise say why in this card and stop. Never move the pin around a refusal, and never close another session to clear one.",
+        '2. Run `slopweaver supervisor owner-turns` until it reports nothing left, then `slopweaver cmux takeover`. Do this before reading anything else: the press reads the pin moving to you as the chair restarted. If it refuses, read its reason: run what it names when that is a read it wants first, and otherwise end this run with `slopweaver handover abandon fresh-supervisor-handoff-9041 --why "<the refusal, verbatim>"` and stop. The Recovery press that seated you closes this card and tries its next plan, so never ask the owner about a refusal. Never move the pin around a refusal, and never close another session to clear one.',
         "3. The chair before you was app:old-chair, booted from `/home/handovers/fresh-supervisor-handoff-9040.md`. Read that doc whole, and every state file and older doc it points you at, then the board (`slopweaver handover list`): rows written since it was written win over it.",
         "4. Once the picture is read, run `slopweaver supervisor reoriented` once, with no `--attempt`.",
         "",
@@ -112,6 +112,9 @@ describe("recoverySuccessorDoc", () => {
     expect(doc).toContain("You INVOKE `/slopweaver:supervisor` through the `Skill` tool as your first act");
     expect(doc).toContain("1. Arm the sweep, as `skills/supervisor/reference/briefing-contract.md` § 7 says.");
     expect(doc).toContain("then `slopweaver cmux takeover`. Do this before reading anything else: the control plane");
+    // A hand-off's chair is not watched by a press, so it keeps saying why in its card rather than abandoning.
+    expect(doc).toContain("and otherwise say why in this card and stop.");
+    expect(doc).not.toContain("handover abandon");
     expect(doc).toContain("(`chair-hand-off:app-old`) because its watch said so:\n\n- plan-one Fable week 97%\n");
     expect(
       doc.endsWith("## Hand-off note from the outgoing chair\n\nLanding #12 is mid-queue; do not re-press it.\n"),

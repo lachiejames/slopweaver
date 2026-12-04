@@ -27,7 +27,7 @@ import {
   recordingSessionLauncher,
   type SessionLedgerDeps,
 } from "../sessionHarness/recordingHarness.js";
-import type { HarnessSession } from "../sessionHarness/sessionHarness.js";
+import type { HarnessParkOutcome, HarnessSession } from "../sessionHarness/sessionHarness.js";
 import { foldSessions, parseSessionLog, type SessionItem } from "../sessions/session.js";
 import { readSessionLogTextStrict } from "../sessions/sessionStore.js";
 import { FleetErrors } from "./errors.js";
@@ -276,6 +276,21 @@ function openFailure({
 }
 
 /**
+ * A park that did not fail, read as a close: only a parked session is closed. A guard can hold even a forced park
+ * (an open pull request on the session's work), and the session is then still running, so a held park is a close
+ * that could not be proven.
+ *
+ * @param outcome how the park ended
+ * @returns nothing when the session is closed, else why it is still open
+ */
+export function closeOfPark({ outcome }: { outcome: HarnessParkOutcome }): Result<void, string> {
+  if (outcome.kind === "parked") {
+    return ok(undefined);
+  }
+  return err(FleetErrors.closeHeld({ detail: outcome.detail, reason: outcome.reason }).message);
+}
+
+/**
  * The desktop app as a Recovery pass reaches it.
  *
  * @param deps the state home, its scratch, the launch effects, the ledger, the serving checkout and the app's transport
@@ -298,7 +313,9 @@ export function appRecoveryHost({ deps }: { deps: RecoveryHostDeps }): RecoveryH
   return {
     close: async ({ session }) => {
       const parked = await harness.park({ mode: "force", target: { session: parkTarget({ session }) } });
-      return parked.isOk() ? ok(undefined) : closeAbsent({ deps, error: parked.error, session });
+      return parked.isOk()
+        ? closeOfPark({ outcome: parked.value })
+        : closeAbsent({ deps, error: parked.error, session });
     },
     leftOpen: () =>
       ledgerRows({ home: deps.home }).map((rows) =>

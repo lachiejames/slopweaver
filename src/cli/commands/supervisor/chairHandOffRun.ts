@@ -44,7 +44,7 @@ import { closeRow } from "./chairHandOffClose.js";
 import { type ChairHandOffDeps, type Ctx, say, VERB } from "./chairHandOffContext.js";
 import { productionChairHandOffHoldDeps, runChairHandOffHold, runChairHandOffRelease } from "./chairHandOffHoldRun.js";
 import { askNote, awaitNote } from "./chairHandOffNoteSteps.js";
-import { openSuccessor, reconcile, reserveSlug, writeDoc } from "./chairHandOffSeat.js";
+import { endedOnUnpinnableHost, openSuccessor, reconcile, reserveSlug, writeDoc } from "./chairHandOffSeat.js";
 import { CHAIR_HAND_OFF_USAGE } from "./chairHandOffUsage.js";
 import { realSuccessorSpawn } from "./chairSuccessorLaunch.js";
 import { readChairWatch } from "./chairWatchPass.js";
@@ -104,6 +104,29 @@ function foreignEpisode({ ctx, events }: { ctx: Ctx; events: readonly ChairHandO
   return undefined;
 }
 
+/**
+ * End an open episode started on a plan whose chair can never take the pin, before its next step: one journalled
+ * before `./chairHandOffBegin.ts` refused such a plan would otherwise ask the note and close the run first.
+ */
+function unpinnableEpisode({
+  ctx,
+  events,
+  step,
+}: {
+  ctx: Ctx;
+  events: readonly ChairHandOffEvent[];
+  step: ChairHandOffStep;
+}): number | undefined {
+  if (step.kind === "done" || step.kind === "abandoned") {
+    return undefined;
+  }
+  const started = events.find((event): event is ChairHandOffStarted => event.kind === "started");
+  if (started === undefined) {
+    return undefined;
+  }
+  return endedOnUnpinnableHost({ ctx, started });
+}
+
 /** Walk the episode from wherever its journal stands to its end, or to the first stop. */
 async function walk({ ctx }: { ctx: Ctx }): Promise<number> {
   for (let taken = 0; taken < MAX_STEPS; taken += 1) {
@@ -120,7 +143,12 @@ async function walk({ ctx }: { ctx: Ctx }): Promise<number> {
       });
       return EXIT_ERROR;
     }
-    const stopped = await takeStep({ ctx, step: nextStep({ events: events.value }) });
+    const step = nextStep({ events: events.value });
+    const unpinnable = unpinnableEpisode({ ctx, events: events.value, step });
+    if (unpinnable !== undefined) {
+      return unpinnable;
+    }
+    const stopped = await takeStep({ ctx, step });
     if (stopped !== undefined) {
       return stopped;
     }

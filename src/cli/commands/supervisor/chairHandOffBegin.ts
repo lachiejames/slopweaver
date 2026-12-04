@@ -11,6 +11,7 @@ import { readSessionLogText } from "../../../sessions/sessionStore.js";
 import { appPinLabel } from "../../../supervisor/appPin.js";
 import type { ChairHandOffBasis, ChairHandOffStarted, ChairHandOffVendor } from "../../../supervisor/chairHandOff.js";
 import { type ChairWatchReport, withoutAddresses } from "../../../supervisor/chairWatch.js";
+import { APP_CODEX_CHAIR_REASON, chairHostCanTakePin } from "../../../supervisor/pinnableChairHost.js";
 import { appPredecessorLedgerRow } from "../../../supervisor/takeoverSeat.js";
 import { EXIT_DEFERRED, EXIT_ERROR, EXIT_EXPECTED_EMPTY } from "../../exitCodes.js";
 import type { ChairHandOffOptions } from "./chairHandOffArgs.js";
@@ -140,6 +141,14 @@ export function successorPlan({
     return err({
       exit: EXIT_ERROR,
       line: `refused: plan ${alias} is not one the watch read, so its vendor is unknown; name a registered plan with --plan <alias>`,
+    });
+  }
+  // The successor always opens as an app card, so a plan whose app-hosted chair can never take the pin is refused
+  // here, before anything is journalled or closed: seating it would leave the fleet with no supervisor.
+  if (!chairHostCanTakePin({ harness: "app", vendor })) {
+    return err({
+      exit: EXIT_ERROR,
+      line: `refused: plan ${alias} is a ${vendor} plan, and ${APP_CODEX_CHAIR_REASON}; nothing was handed off — name a Claude plan with --plan <alias>`,
     });
   }
   return ok({ alias, override, vendor });

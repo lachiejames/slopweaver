@@ -66,6 +66,34 @@ describe("FleetErrors", () => {
     });
   });
 
+  it("names the chair whose card could not be proven closed, and says no next plan was tried", () => {
+    expect(
+      FleetErrors.chairCloseFailed({ detail: "the app timed out", sessionId: "chair-7", slug: "acme-successor-doc" }),
+    ).toEqual({
+      code: "CHAIR_CLOSE_FAILED",
+      detail: "the app timed out",
+      message:
+        "acme-successor-doc's chair (app:chair-7) ended its run without the pin, and its card could not be proven closed, so no next plan was tried: the app timed out",
+      sessionId: "chair-7",
+      slug: "acme-successor-doc",
+    });
+  });
+
+  it("names the guard's reason and what it named when a forced close is held", () => {
+    expect(FleetErrors.closeHeld({ detail: "acme/widgets#7 is open", reason: "open-pull-request" })).toEqual({
+      code: "CLOSE_HELD",
+      detail: "acme/widgets#7 is open",
+      message: "the close was held and the session is still open (open-pull-request): acme/widgets#7 is open",
+      reason: "open-pull-request",
+    });
+  });
+
+  it("names only the guard's reason when a held close names nothing", () => {
+    expect(FleetErrors.closeHeld({ detail: undefined, reason: "open-pull-request" }).message).toBe(
+      "the close was held and the session is still open (open-pull-request)",
+    );
+  });
+
   it("prefixes a refused reorientation with the verb that was refused", () => {
     const error = FleetErrors.reorientationRefused({ why: "not the awaited chair" });
     expect(error).toEqual({

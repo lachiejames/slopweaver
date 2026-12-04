@@ -3,8 +3,8 @@
  * IT. The real `runChairHandOff` runs over a real home (pin, ledger row, run journal, hand-off journal, successor
  * doc) with plain fake seams for the watch, the hold, the app's harness and the spawn.
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { LAUNCH_SETTLED_AFTER_MS } from "../../../../../sessionHarness/appLaunch.js";
@@ -179,14 +179,24 @@ describe("supervisor hand-off — the chair is replaced by the control plane", (
   it("(d) --plan overrides the watch's plan, the vendor read off its reading, journalled as an override", async () => {
     const world = handOffWorld({ pin: "app" });
     const deps = handOffDeps({ note: undefined, script: HAND_OFF, world });
-    expect(await handOff({ args: ["--plan", "plan-four", "--note-wait", "0"], deps, world })).toBe(0);
+    expect(await handOff({ args: ["--plan", "plan-one", "--note-wait", "0"], deps, world })).toBe(0);
     const argv = world.spawns[0]!;
-    expect([argv[3], argv[4], argv[7], argv[8]]).toEqual(["--driver", "codex", "--plan", "plan-four"]);
+    expect([argv[3], argv[4], argv[7], argv[8]]).toEqual(["--driver", "claude", "--plan", "plan-one"]);
     expect(startedOf({ world }).planOverride).toEqual({
-      alias: "plan-four",
-      reason: "the owner named --plan plan-four",
+      alias: "plan-one",
+      reason: "the owner named --plan plan-one",
       watchAlias: "plan-two",
     });
+  });
+
+  it("(d2) a --plan naming a Codex plan is refused before anything is journalled, messaged or seated", async () => {
+    const world = handOffWorld({ pin: "app" });
+    const deps = handOffDeps({ note: undefined, script: HAND_OFF, world });
+    expect(await handOff({ args: ["--plan", "plan-four", "--note-wait", "0"], deps, world })).toBe(1);
+    expect(world.spawns).toEqual([]);
+    expect(world.messages).toEqual([]);
+    expect(successorDocs({ world })).toEqual([]);
+    expect(world.lines.join("\n")).toContain("refused: plan plan-four is a codex plan");
   });
 
   it("(e) a second invocation after success seats nothing", async () => {
@@ -264,6 +274,55 @@ describe("supervisor hand-off — the chair is replaced by the control plane", (
     );
   });
 
+  it("(g2) a resumed episode journalled on a Codex plan before the refusal existed ends unresumable, spawning nothing", async () => {
+    const world = handOffWorld({ pin: "app" });
+    const deps = handOffDeps({ note: undefined, script: HAND_OFF, world });
+    expect(await handOff({ args: ["--note-wait", "0"], deps, world })).toBe(0);
+    const journal = episodeJournalPath({ episodeId: EPISODE, home: world.home });
+    const events = readFileSync(journal, "utf8")
+      .trimEnd()
+      .split("\n")
+      .map((line) => JSON.parse(line) as ChairHandOffEvent);
+    const throughDoc = events.slice(0, events.findIndex((event) => event.kind === "doc-written") + 1);
+    const legacy = throughDoc.map((event) =>
+      event.kind === "started" ? { ...event, alias: "plan-four", vendor: "codex" as const } : event,
+    );
+    writeFileSync(journal, `${legacy.map((event) => JSON.stringify(event)).join("\n")}\n`);
+    expect(await handOff({ args: ["--note-wait", "0"], deps, world })).toBe(1);
+    expect(world.spawns.length).toBe(1);
+    expect(episode({ world }).at(-1)).toMatchObject({ kind: "failed", resumable: false });
+    expect(world.lines.at(-1)).toBe(
+      "supervisor hand-off: refused: plan plan-four is a codex plan, and an app-hosted Codex chair can never take the pin (no witness for its wake-up); nothing was spawned and this hand-off is ended — re-run `slopweaver supervisor hand-off --plan <alias>` naming a Claude plan",
+    );
+  });
+
+  it("(g3) a Codex episode journalled as only its start ends before the note is asked or the run closed", async () => {
+    const first = handOffWorld({ pin: "app" });
+    expect(
+      await handOff({
+        args: ["--note-wait", "0"],
+        deps: handOffDeps({ note: undefined, script: HAND_OFF, world: first }),
+        world: first,
+      }),
+    ).toBe(0);
+    const legacy = { ...startedOf({ world: first }), alias: "plan-four", vendor: "codex" as const };
+    const world = handOffWorld({ pin: "app" });
+    const journal = episodeJournalPath({ episodeId: EPISODE, home: world.home });
+    mkdirSync(dirname(journal), { recursive: true });
+    writeFileSync(journal, `${JSON.stringify(legacy)}\n`);
+    expect(
+      await handOff({
+        args: ["--note-wait", "0"],
+        deps: handOffDeps({ note: undefined, script: HAND_OFF, world }),
+        world,
+      }),
+    ).toBe(1);
+    expect(world.messages).toEqual([]);
+    expect(world.spawns).toEqual([]);
+    expect(predecessorPhase({ world })).toBe("open");
+    expect(episode({ world }).map((event) => event.kind)).toEqual(["started", "failed"]);
+  });
+
   it("(h) a late note is refused, naming why", async () => {
     const world = handOffWorld({ pin: "app" });
     const deps = handOffDeps({ note: undefined, script: HAND_OFF, world });
@@ -303,7 +362,7 @@ describe("supervisor hand-off — the chair is replaced by the control plane", (
   it("(j) an address the owner typed in --now --reason, or the outgoing chair wrote in its note, is scrubbed too", async () => {
     const world = handOffWorld({ pin: "app" });
     const deps = handOffDeps({ note: "ask seat-1@example.test about #12\n", script: HAND_OFF, world });
-    const args = ["--now", "--reason", "pause seat-1@example.test", "--plan", "plan-four"];
+    const args = ["--now", "--reason", "pause seat-1@example.test", "--plan", "plan-one"];
     expect(await handOff({ args, deps, world })).toBe(0);
     const journal = readFileSync(episodeJournalPath({ episodeId: EPISODE, home: world.home }), "utf8");
     const doc = readFileSync(join(stateHomePaths({ home: world.home }).handovers, `${NEXT_SLUG}.md`), "utf8");

@@ -72,7 +72,11 @@ any worktree or workspace effect):
 - `slopweaver cmux spawn <slug>` with no `--model` REFUSES. There is no default to fall back to.
 - `--model fable` REFUSES, saying to use the right tool for the job and, where Fable is the right one, to re-run with
   `ALLOW_FABLE_OVERRIDE=1 slopweaver cmux spawn <slug> --model fable`. The variable is read from the spawning
-  process's own environment.
+  process's own environment. **One caller is admitted without it**: the chair-successor launcher (a Recovery press
+  and the control plane's `supervisor hand-off`) passes an in-process marker no shell argv can name, and only for a
+  `role: supervisor` doc — both, never either (`src/cmux/chairSuccessorLauncher.ts`). Without it a desktop-app
+  child has no hatch, so every Recovery Claude chair exited 2 and the press fell to a Codex chair that could
+  never take the pin.
 - A doc whose `statusSummary:` names a tier the spawn did not pin gets an ADVISORY, not a refusal — prose is
   advice the supervisor may overrule today.
 

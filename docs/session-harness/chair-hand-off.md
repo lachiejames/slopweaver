@@ -18,8 +18,12 @@ Recovery press runs).
   a session or the owner, never by the app. A file that will not read or save pauses every press. The journal stays
   the authority. The menu bar shows the watch's first reason, the chair's plan, the successor's plan, a hold, the
   newest attempt and a pause.
-- **The plan comes from the watch's fresh pass**: a Claude successor's off the Fable route, a Codex successor's off
-  the live seat decision that pass makes (`decideCodexSeat`, the one `cmux spawn --driver codex` routes by).
+- **The plan comes from the watch's fresh pass**, a Claude successor's off the Fable route, and **only a Claude plan
+  is handed to**: a Codex plan, the watch's or a `--plan`, is refused before anything is journalled or closed, since
+  the successor opens as an app card and an app-hosted Codex chair can never take the pin
+  (`src/supervisor/pinnableChairHost.ts`); an episode already journalled on a Codex plan is ended unresumable before
+  it spawns. The successor boots Fable through the chair-successor launcher's
+  in-process marker, never a hatch (`src/cmux/chairSuccessorLauncher.ts`).
 - **Overrides**: `hand-off hold|release`, `--now --reason`, `--plan`. A cmux chair is refused, `--now` or not,
   because cmux cannot hold a `later` line.
 
