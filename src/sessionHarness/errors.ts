@@ -78,6 +78,11 @@ export interface SessionLaunchFailedError {
   readonly resumed?: true;
   /** The app was asked to open a card and never answered, so a card may still open after this failure. */
   readonly prepareUnanswered?: true;
+  /**
+   * The host answered the launch with an explicit refusal, so the same launch asked again unchanged is refused again:
+   * a retry needs what the refusal names to change first.
+   */
+  readonly hostRefused?: true;
 }
 
 /**
@@ -158,6 +163,7 @@ export const SessionHarnessErrors = {
     initialMessageUnproven,
     resumed,
     prepareUnanswered,
+    hostRefused,
   }: {
     operation: HarnessLaunchOperation;
     message: string;
@@ -167,6 +173,7 @@ export const SessionHarnessErrors = {
     initialMessageUnproven?: true | undefined;
     resumed?: true | undefined;
     prepareUnanswered?: true | undefined;
+    hostRefused?: true | undefined;
   }): SessionLaunchFailedError => ({
     code: "SESSION_LAUNCH_FAILED",
     message,
@@ -177,6 +184,7 @@ export const SessionHarnessErrors = {
     ...(initialMessageUnproven === undefined ? {} : { initialMessageUnproven }),
     ...(resumed === undefined ? {} : { resumed }),
     ...(prepareUnanswered === undefined ? {} : { prepareUnanswered }),
+    ...(hostRefused === undefined ? {} : { hostRefused }),
   }),
   operationFailed: ({
     operation,

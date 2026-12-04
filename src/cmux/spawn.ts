@@ -299,6 +299,11 @@ export type SpawnFailureDetail = {
    * and holds whatever happened, so a caller leaves it standing and never sends the line again on its own.
    */
   readonly pickupSubmissionUnproven?: true;
+  /**
+   * Set only when the host answered the launch with an explicit refusal (the desktop app's `refused` envelope), so
+   * running the same spawn again unchanged is refused again — a caller must not advise a blind retry.
+   */
+  readonly hostRefused?: true;
 };
 
 /**

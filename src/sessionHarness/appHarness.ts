@@ -32,7 +32,7 @@ import type {
 const APP_HARNESS_NAME = "app";
 
 /** How long an ordinary request waits on the app — a close ends a process group, bounded well inside this. */
-const REQUEST_TIMEOUT_MS = 60_000;
+export const REQUEST_TIMEOUT_MS = 60_000;
 
 /**
  * How long a press of a card's Stop waits on the app. Its worst case inside the app is 100s: the 5s the card has to
@@ -222,22 +222,27 @@ export async function readAppLifecycle({
 /**
  * Every session the app hosts, read now off its own read-only `list`, every state included. `session watch` joins
  * these to the session ledger's open app rows (`src/sessions/appWatchRows.ts`); the vendor's transcript id is not in
- * them, by the wire's design.
+ * them, by the wire's design. `cmux spawn`'s reseat reads the raw states {@link readAppLifecycle} folds away
+ * (`./appContinuation.ts`'s `appReseatDisposition`).
  *
  * @param transport the request channel to the app
+ * @param timeoutMs the caller's whole wait: {@link WATCH_LIST_TIMEOUT_MS} for a report, {@link REQUEST_TIMEOUT_MS}
+ *   for a spawn's reseat, the bound its lifecycle read always had, so a slow but answering app is not refused
  * @returns the app's whole list, or the typed failure when the app could not be read
  */
 export async function readAppSessions({
   transport,
+  timeoutMs,
 }: {
   transport: AppTransport;
+  timeoutMs: number;
 }): Promise<Result<readonly AppSessionSnapshot[], SessionHarnessError>> {
   return sendToApp({
     handle: "app:*",
     operation: "list",
     pick: (response) => (response.kind === "sessions" ? response.sessions : undefined),
     request: { kind: "list" },
-    timeoutMs: WATCH_LIST_TIMEOUT_MS,
+    timeoutMs,
     transport,
   });
 }

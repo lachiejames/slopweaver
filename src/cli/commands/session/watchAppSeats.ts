@@ -85,7 +85,7 @@ export async function readAppSessionWatchRows({
   }
   const parsed = parseSessionLog({ text: text.value });
   const askedAtMs = clockMs();
-  const listed = await readAppSessions({ transport });
+  const listed = await readAppSessions({ timeoutMs: WATCH_LIST_TIMEOUT_MS, transport });
   const remainingMs = WATCH_LIST_TIMEOUT_MS - (clockMs() - askedAtMs);
   const appSeats: AppSeatsRead = listed.isOk()
     ? { kind: "read", snapshots: listed.value }

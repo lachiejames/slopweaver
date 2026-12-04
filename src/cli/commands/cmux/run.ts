@@ -22,7 +22,7 @@ import { cmuxUsage, parseCmuxVerb, stringFlag, VERB_ARG_OFFSET } from "./core.js
 import { reportSpawnPreflight } from "./spawnBase.js";
 import { productionSpawnAdmissionDeps, waitForSpawnCapacity } from "./spawnCapacityWait.js";
 import { launchSpawnThroughSeam } from "./spawnLaunch.js";
-import { spawnSuccessLines, spawnWorktreeLine } from "./spawnOutput.js";
+import { spawnFailureAdvice, spawnSuccessLines, spawnWorktreeLine } from "./spawnOutput.js";
 import { recordSeatLeftOpen, recordSpawn } from "./spawnRecord.js";
 import { resolveSpawnTarget, spawnDepsFor } from "./spawnTarget.js";
 import { foreignTreeRefusal } from "./spawnTreeGate.js";
@@ -65,7 +65,9 @@ async function closeExhaustedWorkspace({
  * (`cmux/socket.ts`'s `withSocketRetry`) already absorbs a transient `write EPIPE`, so whatever reaches here
  * is either that retry exhausted or a different failure entirely — and either way, `worktree/provision.ts`
  * already makes `cwd` idempotent to reopen (`plan.worktreeExists` reuses it), so the honest instruction is
- * always "retry this exact command", never a diagnosis this function cannot make. Two shapes, not one:
+ * "retry this exact command", never a diagnosis this function cannot make — EXCEPT a launch the host explicitly
+ * refused (`outcome.hostRefused`), which the same command repeats every time, so it never says retry
+ * (`./spawnOutput.ts`'s `spawnFailureAdvice`). Two shapes, not one:
  * `outcome.workspaceRef` EMPTY means nothing opened at all (measured live: the empty-placeholder line this
  * used to print, `cmux spawn: opened  but …` plus a blank `--workspace  --surface `, named nothing a reader
  * could act on) — that shape gets no read-screen hint, because there is no surface to read.
@@ -96,7 +98,7 @@ async function reportSpawnFailure({
     logger.error({ msg: await closeExhaustedWorkspace({ harnessDeps, outcome }) });
     return EXIT_ERROR;
   }
-  const retried = `the worktree at ${cwd} is kept — retry this exact command, it reuses the worktree`;
+  const retried = spawnFailureAdvice({ cwd, hostRefused: outcome.hostRefused === true });
   if (outcome.workspaceRef.length === 0) {
     logger.error({ msg: `cmux spawn: no workspace was opened — ${outcome.reason}; ${retried}` });
     return EXIT_ERROR;

@@ -52,13 +52,16 @@ function failed({
   message,
   opened,
   prepareUnanswered,
+  hostRefused,
 }: {
   operation: HarnessLaunchOperation;
   message: string;
   opened?: { handle: string; sessionId: string };
   prepareUnanswered?: true;
+  hostRefused?: true;
 }): SessionLaunchFailedError {
   return SessionHarnessErrors.launchFailed({
+    hostRefused,
     message: `app harness: ${message}`,
     opened:
       opened === undefined
@@ -222,7 +225,7 @@ async function prepareSession({
     const which = continuing === undefined ? "" : ` (resuming app session ${continuing})`;
     const message = `${prepared.error.message}${which}${stateHomeRefusalClause({ appSpec, error: prepared.error })}`;
     if (prepared.error.kind === "refused") {
-      return err(failed({ message, operation }));
+      return err(failed({ hostRefused: true, message, operation }));
     }
     return err(failed({ message, operation, prepareUnanswered: true }));
   }

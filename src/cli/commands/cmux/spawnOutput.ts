@@ -35,6 +35,41 @@ export function appContinuationLine({ continuation }: { continuation: AppContinu
 }
 
 /**
+ * The line a spawn prints when the app session its run's ledger row records can never be continued — the app lists
+ * it closed or failed, or its recovery journal holds nothing to resume: a fresh session opens in the kept worktree and
+ * is still sent the run's own pickup line, so the RUN is resumed even though that transcript is not.
+ *
+ * @param sessionId the app's own id for the session that is not continued
+ * @param why what the app said about it
+ * @returns the line
+ */
+export function freshInsteadOfResumeLine({ sessionId, why }: { sessionId: string; why: string }): string {
+  return (
+    `cmux spawn: app session ${sessionId} cannot be resumed (${why}), so a fresh session opens in the kept worktree ` +
+    "and is sent the run's own pickup line"
+  );
+}
+
+/**
+ * What a failed spawn tells its reader to do next, after the worktree it kept. A failure the host explicitly refused
+ * is refused again by the same command unchanged, so it never says retry: it says what has to change first. Every
+ * other failure may be transient, and the kept worktree makes the same command safe to run again.
+ *
+ * @param cwd the worktree the spawn was opening, kept whichever way it failed
+ * @param hostRefused whether the host answered the launch with an explicit refusal
+ * @returns the advice clause
+ */
+export function spawnFailureAdvice({ cwd, hostRefused }: { cwd: string; hostRefused: boolean }): string {
+  if (hostRefused) {
+    return (
+      `the worktree at ${cwd} is kept — the app refused this launch, so running this exact command again repeats ` +
+      "the refusal until what it names changes"
+    );
+  }
+  return `the worktree at ${cwd} is kept — retry this exact command, it reuses the worktree`;
+}
+
+/**
  * The line printed before a spawn opens its workspace, naming the worktree it creates or reuses.
  *
  * @param plan what the spawn was planned to do

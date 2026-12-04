@@ -112,6 +112,7 @@ describe("launchFailureFromSpawn / spawnFailureFromLaunch", () => {
       workspaceId: "id-10",
       workspaceRef: "workspace:10",
     },
+    { hostRefused: true, reason: "the app refused the resume", surfaceRef: "", workspaceRef: "" },
   ];
 
   it("round-trips every spawn failure shape", () => {
@@ -130,8 +131,31 @@ describe("launchFailureFromSpawn / spawnFailureFromLaunch", () => {
       { endpointHandle: "surface:9", handle: "workspace:9", sessionId: "id-9" },
       { endpointHandle: "surface:9", handle: "workspace:9" },
       { endpointHandle: "surface:10", handle: "workspace:10", sessionId: "id-10" },
+      undefined,
     ]);
-    expect(launched.map((failure) => launchLeftSessionOpen({ failure }))).toEqual([false, false, true, true, false]);
-    expect(launched.map((failure) => failure.operation)).toEqual(["resume", "resume", "resume", "resume", "resume"]);
+    expect(launched.map((failure) => launchLeftSessionOpen({ failure }))).toEqual([
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+    ]);
+    expect(launched.map((failure) => failure.operation)).toEqual([
+      "resume",
+      "resume",
+      "resume",
+      "resume",
+      "resume",
+      "resume",
+    ]);
+    expect(launched.map((failure) => failure.hostRefused)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    ]);
   });
 });

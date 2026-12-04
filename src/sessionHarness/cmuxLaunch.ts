@@ -167,6 +167,7 @@ export function launchFailureFromSpawn({
     };
   }
   return SessionHarnessErrors.launchFailed({
+    hostRefused: failure.hostRefused,
     initialMessageStranded: failure.strandedInComposer,
     initialMessageUnproven: failure.pickupSubmissionUnproven,
     message: failure.reason,
@@ -202,6 +203,7 @@ export function spawnFailureFromLaunch({ failure }: { failure: SessionLaunchFail
     ...(failure.initialMessageUnproven === undefined
       ? {}
       : { pickupSubmissionUnproven: failure.initialMessageUnproven }),
+    ...(failure.hostRefused === undefined ? {} : { hostRefused: failure.hostRefused }),
   };
 }
 
