@@ -129,6 +129,83 @@ describe("passes the tripwire used to kill for reading their own repository", ()
     ).toEqual(["/elsewhere/deep", "/other/place"]);
   });
 
+  /**
+   * `r2`, killed at 36 seconds. It cut the diff out of its own packet with a sed range whose closing address ends
+   * `$/p` — a regex end-anchor, the sed delimiter and the print command — and that tail was read as the absolute
+   * path `/p`. With the `/tmp` copy it then wrote, that made two sweeps, and one failed command made it a kill.
+   * The record keeps the failure COUNT, not which command failed, so the second command carries it here.
+   */
+  it("does not abort the r2 pass whose first sweep was the `$/p` closing its sed range", () => {
+    const assessment = replay({
+      commands: [
+        {
+          command: `/bin/zsh -lc 'wc -c -l review-packet.md && shasum -a 256 review-packet.md && rg -n "UNTRUSTED_DIFF_JSON|END_UNTRUSTED_DIFF_JSON|PROPERTY ID|PROPERTY:" review-packet.md'`,
+          exitCode: 0,
+        },
+        {
+          command: String.raw`/bin/zsh -lc "sed -n '1,180p' review-packet.md; rg '"'^diff --git|''^'"\\+\\+\\+ b/' review-packet.md"`,
+          exitCode: 1,
+        },
+        { command: `/bin/zsh -lc "sed -n '180,1100p' review-packet.md"`, exitCode: 0 },
+        { command: `/bin/zsh -lc 'git status --short && git log -1 --oneline && git diff --stat'`, exitCode: 0 },
+        {
+          command: `/bin/zsh -lc "sed -n '/"'^<<<UNTRUSTED_DIFF$/,/''^>>>END_UNTRUSTED_DIFF$/p'"' review-packet.md | sed '1d;"'$d'"' > /tmp/r2-diff.txt\nwc -c -l /tmp/r2-diff.txt\nshasum -a 256 /tmp/r2-diff.txt\ntail -30 review-packet.md"`,
+          exitCode: 0,
+        },
+        {
+          command: `/bin/zsh -lc "awk '/"'^diff --git/{f=$4; sub("b/","",f)} /''^@@/{print f ":" $0}'"' /tmp/r2-diff.txt"`,
+          exitCode: 0,
+        },
+      ],
+      repoRoot: `${HOME}/dev/slopweaver-wt/other-corpus-writers`,
+      workspaceRoot: "/scratch/pass-3.scratch",
+    });
+
+    expect(assessment.verdict).toBe("suspect");
+    expect(assessment.reasons).toEqual([
+      "1 of 6 commands failed in the first 58s",
+      "1 command(s) searched outside the workspace and the repo: /tmp/r2-diff.txt",
+    ]);
+  });
+
+  it("reads neither a sed print range nor a sed delete range closed by `$/` as a path", () => {
+    expect(
+      outsideSweeps({
+        commands: [
+          `/bin/zsh -lc "sed -n '/"'^<<<UNTRUSTED_DIFF$/,/''^>>>END_UNTRUSTED_DIFF$/p'"' review-packet.md"`,
+          `/bin/zsh -lc "sed '1,/"'^<<<UNTRUSTED_DIFF$/d;/''^>>>END_UNTRUSTED_DIFF$/,$d'"' review-packet.md"`,
+          `sed -n '/^start$/p' notes.md`,
+        ],
+        repoRoot: "/repo",
+        workspaceRoot: "/scratch",
+      }),
+    ).toEqual([]);
+  });
+
+  /** The signal survives beside it: the outside write on the same line is still the token named. */
+  it("still names the outside path written on the same line as a `$/`-closed sed range", () => {
+    expect(
+      outsideSweeps({
+        commands: [
+          `/bin/zsh -lc "sed '1,/"'^<<<UNTRUSTED_DIFF$/d;/''^>>>END_UNTRUSTED_DIFF$/,$d'"' review-packet.md > /tmp/r1-diff"`,
+        ],
+        repoRoot: "/repo",
+        workspaceRoot: "/scratch",
+      }),
+    ).toEqual(["/tmp/r1-diff"]);
+  });
+
+  /** `$'…'` and `$"…"` are shell quoting, so a path inside one is still a path once the quotes come off. */
+  it("still names an outside path written inside `$'…'` or `$\"…\"` quoting", () => {
+    expect(
+      outsideSweeps({
+        commands: [`cat $'/outside/file'`, `cat $"/elsewhere/file"`, "cat ${EMPTY}$'/third/file'"],
+        repoRoot: "/repo",
+        workspaceRoot: "/scratch",
+      }),
+    ).toEqual(["/outside/file", "/elsewhere/file", "/third/file"]);
+  });
+
   /** And a bare top-level sweep is the strongest signal of all — depth is not a requirement. */
   it("still names a bare top-level directory sweep", () => {
     expect(outsideSweeps({ commands: [`rg --files /w`], repoRoot: "/repo", workspaceRoot: "/scratch" })).toEqual([

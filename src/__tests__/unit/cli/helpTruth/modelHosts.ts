@@ -37,6 +37,10 @@ import {
   parseCodexPluginSyncArgs,
 } from "../../../../cli/commands/codex/pluginSyncRun.js";
 import { CODEX_QUOTA_FLAG_NAMES, parseCodexQuotaArgs } from "../../../../cli/commands/codex/quotaRun.js";
+import {
+  CODEX_REPLAY_TRIPWIRE_FLAG_NAMES,
+  parseCodexReplayTripwireArgs,
+} from "../../../../cli/commands/codex/replayTripwireRun.js";
 import { CODEX_RESET_FLAG_NAMES, parseCodexResetArgs } from "../../../../cli/commands/codex/resetRun.js";
 import { CODEX_ROUTE_FLAG_NAMES, parseCodexRouteArgs } from "../../../../cli/commands/codex/routeRun.js";
 import { CODEX_STATUS_FLAG_NAMES, parseCodexStatusArgs } from "../../../../cli/commands/codex/statusRun.js";
@@ -133,6 +137,7 @@ const guarded: NonNullable<HelpTruthSlice["guarded"]> = {
   "codex plugin-sync": CODEX_PLUGIN_SYNC_FLAG_NAMES,
   "codex route": CODEX_ROUTE_FLAG_NAMES,
   "codex status": CODEX_STATUS_FLAG_NAMES,
+  "codex replay-tripwire": CODEX_REPLAY_TRIPWIRE_FLAG_NAMES,
   "codex supersede": CODEX_SUPERSEDE_FLAG_NAMES,
   "codex usage": CODEX_USAGE_FLAG_NAMES,
   "codex watch": CODEX_WATCH_FLAG_NAMES,
@@ -237,6 +242,9 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--home": ["--home", "/tmp"],
     "--repo": ["--repo", "/tmp"],
   },
+  "codex replay-tripwire": {
+    "--home": ["--home", "/tmp"],
+  },
   "codex supersede": {
     "--artifact": ["--artifact", "some-artifact-id"],
     "--branch": ["--branch", "main"],
@@ -292,6 +300,7 @@ const parsers: NonNullable<HelpTruthSlice["parsers"]> = {
   "codex extend": ({ fragment }) => parseCodexExtendArgs({ rest: [...fragment] }),
   "codex status": ({ fragment }) => parseCodexStatusArgs({ rest: [...fragment] }),
   "codex plugin-sync": ({ fragment }) => parseCodexPluginSyncArgs({ rest: [...fragment] }),
+  "codex replay-tripwire": ({ fragment }) => parseCodexReplayTripwireArgs({ rest: ["artifact-1", ...fragment] }),
   "codex supersede": ({ fragment }) => parseCodexSupersedeArgs({ rest: [...fragment] }),
   "codex usage": ({ fragment }) => parseCodexUsageArgs({ rest: [...fragment] }),
   "codex watch": ({ fragment }) => parseCodexWatchArgs({ rest: [...fragment] }),
