@@ -6,48 +6,43 @@
  * request's fourth review passed the one reworded sentence and failed two units unchanged since the third review,
  * which had passed both. Each fix bought a fresh finding on old text, so the lane never converged.
  *
- * What carries: a check the fresh pass marked broken on a unit becomes ok when the ONE newest earlier review over the
- * same evidence held that check on a unit of the same kind with byte-identical text. Same evidence means the same
- * packet schema, the same packet README bytes, and a manifest equal in every field but the three description digests
- * (`titleSha256`, `bodySha256`, `commentsSha256`), compared through the manifest digest so a field added later is
- * bound without being named. The comments already on the pull request are compared on their own: the same digest, or
- * the round the source read as outgoing posted byte for byte as exactly one new GitHub review
- * (`./descriptionReviewPostedRound.ts`), the fresh write posting none, and every other comment hashing to the source's
- * own digest. That is the first write after a push opened the pull request with its walkthrough, whose reviewed round
- * moved from outgoing to existing and used to cost every unit a fresh judgement. A schema-7 source is bound to the edit its reviewer read rather than to the change digest,
- * so a rebase that moved only the base under that same edit still matches (`./descriptionPatchEvidence.ts`); a schema-6
- * source, which stored no patch evidence, still needs the change digest byte for byte. A unit matches by kind and text, never by id: a body line's number moves when a line
- * above it is edited, and an id is a location rather than content.
- *
- * Which checks carry is the caller's to name, because whether a check reads the unit alone is a fact about the
- * property's wording, not about this module. A check judged on the unit's own words against bound evidence
- * (`unitLocalChecks`) carries whenever the unit is unchanged. Any other check — one comparing the unit with other
- * units, its place in the body, or a referent on another line — carries only when no unit changed at all, so a
- * changed neighbour can never be judged by an old verdict.
+ * What carries: a check the fresh pass marked broken on a unit becomes ok when the ONE newest earlier review under the
+ * same rules held every check on every unit of the same kind with byte-identical text, and the check's dependency
+ * (`UnitCarryDependency`, `./descriptionReviewTypes.ts`) holds. Which source is read, and whether it also read the same
+ * evidence, is `./descriptionReviewUnitCarryEvidence.ts`. A check judged on the unit's own words against the rules
+ * (`same-rules-unit`) carries from a source under the same rules even when the change set or `evidence/` moved, but
+ * only for the same unit id and bytes, so a sentence moved into another line never inherits a rules verdict; from a
+ * source that also read the same evidence it matches by kind and text, since a body line's number moves when a line
+ * above it is edited. A check reading the change set, images, comments or `evidence/` carries only from a source over
+ * the same evidence. A check comparing the unit with other units carries only when no unit changed at all, so a changed
+ * neighbour can never be judged by an old verdict. An `always-fresh` check (privacy) never carries.
  *
  * What never carries: a changed or new unit keeps every fresh status; a source whose effective checks on that text
  * were not all ok carries nothing for it (every occurrence, so a passing duplicate never stands in for a failing
- * one); a source is never searched past the newest eligible one; a text that any receipt recorded after the source
- * failed, in the same repository and packet schema, carries nothing whatever evidence that receipt read, so a later
- * verdict is never reached behind; and a fresh broken check with no reason fails closed. Every override is returned with the fresh checks and reason it
- * replaced, so an over-carry is findable afterwards.
+ * one); a source is never searched past the newest one under the same rules; a text that any receipt recorded after
+ * the source failed, in the same repository and packet schema, carries nothing whatever evidence that receipt read, so
+ * a later verdict is never reached behind; and a fresh broken check with no reason fails closed. Every override is
+ * returned with the fresh checks and reason it replaced, so an over-carry is findable afterwards.
  *
- * The residue, stated: a reviewer filing a cross-unit break under a unit-local check makes that break carry. The
- * check split in the property is what keeps that rare; nothing here can see a misfiling.
+ * The residue, stated: a rules violation an earlier CLEAN pass missed on byte-identical text at the same id rides
+ * that pass, and a reviewer filing an evidence or cross-unit break under check 5 makes that break carry. The check
+ * split in the property is what keeps the second rare; nothing here can see a misfiling.
  */
 import { err, ok, type Result } from "#lib/result.js";
 
 import type { ReviewEvidenceLedger } from "../../codex/reviewEvidenceLedger.js";
-import { compareDescriptionPatches, type DescriptionPatchReading } from "./descriptionPatchEvidence.js";
-import { manifestSha256Of } from "./descriptionReview.js";
-import { sameExistingCommentsUpToPostedRound } from "./descriptionReviewPostedRound.js";
 import type {
   CarriedDescriptionUnit,
-  DescriptionReviewManifest,
-  ExistingPullRequestComment,
   ReviewedDescriptionUnit,
+  UnitCarryDependency,
   UnitCheckStatus,
 } from "./descriptionReviewTypes.js";
+import {
+  newestUnitCarrySource,
+  type UnitCarryContext,
+  type UnitCarrySourceEvidence,
+  type UnitLedgerSource,
+} from "./descriptionReviewUnitCarryEvidence.js";
 import type { DescriptionReviewUnit } from "./descriptionReviewUnits.js";
 
 /** One unit as a fresh per-check ledger answered it. */
@@ -58,37 +53,6 @@ export interface FreshReviewedUnit {
   readonly checks: readonly UnitCheckStatus[];
   /** The fresh reason; null exactly when every check is ok. */
   readonly why: string | null;
-}
-
-/** What a carry needs from an earlier receipt, whichever schema wrote it. */
-interface UnitLedgerSourceFields {
-  readonly receiptId: string;
-  readonly recordedAtIso: string;
-  readonly manifest: DescriptionReviewManifest;
-  readonly preparationSchemaVersion: number;
-  readonly packetReadmeSha256: string;
-  /** The comments already on the pull request when its reviewer read it, as the receipt copied them. */
-  readonly reviewedExistingComments: readonly ExistingPullRequestComment[];
-  readonly reviewedUnitLedger: readonly ReviewedDescriptionUnit[];
-}
-
-/**
- * An earlier receipt a carry may read: a schema-7 one, bound to the edit its reviewer read, so a rebase that moved
- * only the base under that same edit still matches; or a schema-6 one, bound to its change digest byte for byte.
- */
-export type UnitLedgerSource =
-  | (UnitLedgerSourceFields & { readonly kind: "patch-bound"; readonly reviewedChange: DescriptionPatchReading })
-  | (UnitLedgerSourceFields & { readonly kind: "digest-bound" });
-
-/** What the fresh review was bound to, which a source must match. */
-export interface UnitCarryContext {
-  readonly manifest: DescriptionReviewManifest;
-  readonly preparationSchemaVersion: number;
-  readonly packetReadmeSha256: string;
-  /** The change set the fresh review read, with its patch evidence. */
-  readonly change: DescriptionPatchReading;
-  /** The comments already on the pull request as the fresh review read them, superseded marks applied. */
-  readonly existingComments: readonly ExistingPullRequestComment[];
 }
 
 /** The effective ledger after a carry, and every override that made it. */
@@ -128,91 +92,6 @@ export function freshUnitsOf({
   return problems.length === 0 ? ok(fresh) : err(problems);
 }
 
-/**
- * Whether two manifests bind the same evidence outside the comments: every field but the title, body, outgoing
- * comments and existing comments digests, and the change digest too when the caller has compared the change sets'
- * edits itself. The existing comments are the caller's to compare, since the round a source read as outgoing moves
- * into them once the push posts it.
- *
- * @param want the manifest the fresh review was bound to
- * @param reviewed a manifest an earlier review was bound to
- * @param changeComparedElsewhere true when the change sets were already found to make the same edit
- * @returns true when only the description's own text, the comments, and the change digest when compared elsewhere,
- *   may differ
- */
-export function sameUnitCarryEvidence({
-  want,
-  reviewed,
-  changeComparedElsewhere,
-}: {
-  want: DescriptionReviewManifest;
-  reviewed: DescriptionReviewManifest;
-  changeComparedElsewhere: boolean;
-}): boolean {
-  const blank = {
-    bodySha256: "",
-    commentsSha256: "",
-    existingCommentsSha256: "",
-    titleSha256: "",
-    ...(changeComparedElsewhere ? { changeDigest: "" } : {}),
-  };
-  return (
-    manifestSha256Of({ manifest: { ...want, ...blank } }) === manifestSha256Of({ manifest: { ...reviewed, ...blank } })
-  );
-}
-
-/**
- * Whether a source read the same evidence as the fresh review: a schema-7 source the same edit
- * (`./descriptionPatchEvidence.ts`) with every other manifest field equal, a schema-6 source the same manifest bar
- * the description's own text, and either one the same existing comments up to its reviewed round being posted
- * (`./descriptionReviewPostedRound.ts`).
- */
-function sourceEvidenceHolds({ context, source }: { context: UnitCarryContext; source: UnitLedgerSource }): boolean {
-  const commentsHold = sameExistingCommentsUpToPostedRound({
-    currentComments: context.existingComments,
-    reviewed: source.manifest,
-    reviewedExistingComments: source.reviewedExistingComments,
-    want: context.manifest,
-  });
-  if (!commentsHold) {
-    return false;
-  }
-  if (source.kind === "digest-bound") {
-    return sameUnitCarryEvidence({ changeComparedElsewhere: false, reviewed: source.manifest, want: context.manifest });
-  }
-  return (
-    sameUnitCarryEvidence({ changeComparedElsewhere: true, reviewed: source.manifest, want: context.manifest }) &&
-    compareDescriptionPatches({ current: context.change, reviewed: source.reviewedChange }).kind === "same"
-  );
-}
-
-/**
- * The one newest earlier receipt a carry may read: same packet schema, same README bytes, same evidence.
- *
- * @param context what the fresh review was bound to
- * @param sources every earlier receipt carrying a unit ledger
- * @returns the newest eligible source, or undefined
- */
-export function newestUnitCarrySource({
-  context,
-  sources,
-}: {
-  context: UnitCarryContext;
-  sources: readonly UnitLedgerSource[];
-}): UnitLedgerSource | undefined {
-  return sources
-    .filter(
-      (source) =>
-        source.preparationSchemaVersion === context.preparationSchemaVersion &&
-        source.packetReadmeSha256 === context.packetReadmeSha256 &&
-        sourceEvidenceHolds({ context, source }),
-    )
-    .toSorted(
-      (left, right) =>
-        right.recordedAtIso.localeCompare(left.recordedAtIso) || right.receiptId.localeCompare(left.receiptId),
-    )[0];
-}
-
 /** The kind a unit id names: `title`, `body`, `comment` or `image`. */
 function kindOf({ id }: { id: string }): string {
   return id.slice(0, id.indexOf(":"));
@@ -237,7 +116,7 @@ function sameUnitSequence({
   );
 }
 
-/** Whether `later` was recorded after `source`, in the order {@link newestUnitCarrySource} ranks receipts. */
+/** Whether `later` was recorded after `source`, in the order the newest source is ranked. */
 function recordedAfter({ later, source }: { later: UnitLedgerSource; source: UnitLedgerSource }): boolean {
   return (
     (later.recordedAtIso.localeCompare(source.recordedAtIso) || later.receiptId.localeCompare(source.receiptId)) > 0
@@ -271,73 +150,154 @@ function textsFailedLater({
   );
 }
 
-/** The 1-based checks a fresh unit may carry from its matches, empty when none. */
-function carriableChecks({
-  unit,
-  matches,
-  unitLocalChecks,
-  nothingChanged,
-}: {
-  unit: FreshReviewedUnit;
-  matches: readonly ReviewedDescriptionUnit[];
-  unitLocalChecks: readonly number[];
-  nothingChanged: boolean;
-}): readonly number[] {
-  const heldEverywhere = matches.every(
-    (match) => match.checks.length === unit.checks.length && match.checks.every((status) => status === "ok"),
-  );
-  if (matches.length === 0 || !heldEverywhere || unit.why === null) {
-    return [];
+/** What one fresh unit shares with the source, for deciding which of its checks may carry. */
+interface UnitMatch {
+  /** How much of the fresh review's input the source shares. */
+  readonly evidence: UnitCarrySourceEvidence;
+  /** Every source unit of the same kind and text held every check, and there is at least one. */
+  readonly heldByText: boolean;
+  /** The source holds a unit with this unit's own id and text. */
+  readonly sameId: boolean;
+  /** No unit changed at all between the source and the fresh review. */
+  readonly nothingChanged: boolean;
+}
+
+/** Whether one check's dependency holds for a unit, given what it shares with the source. */
+function dependencyHolds({ dependency, match }: { dependency: UnitCarryDependency; match: UnitMatch }): boolean {
+  const sameEvidence = match.evidence === "same-evidence";
+  switch (dependency) {
+    case "always-fresh": {
+      return false;
+    }
+    case "same-rules-unit": {
+      return match.heldByText && (sameEvidence || match.sameId);
+    }
+    case "same-rules-description": {
+      return match.heldByText && match.nothingChanged;
+    }
+    case "same-evidence-unit": {
+      return match.heldByText && sameEvidence;
+    }
+    case "same-evidence-description": {
+      return match.heldByText && sameEvidence && match.nothingChanged;
+    }
+    default: {
+      const unknown: never = dependency;
+      return unknown;
+    }
   }
-  return unit.checks.flatMap((status, index) => {
-    const check = index + 1;
-    return status === "broken" && (nothingChanged || unitLocalChecks.includes(check)) ? [check] : [];
-  });
+}
+
+/** The source's units keyed as units match, every duplicate of one key kept together. */
+function unitsByMatchKey({
+  ledger,
+}: {
+  ledger: readonly ReviewedDescriptionUnit[];
+}): ReadonlyMap<string, readonly ReviewedDescriptionUnit[]> {
+  const byText = new Map<string, ReviewedDescriptionUnit[]>();
+  for (const unit of ledger) {
+    const key = matchKey({ unit });
+    const existing = byText.get(key);
+    if (existing === undefined) {
+      byText.set(key, [unit]);
+    } else {
+      existing.push(unit);
+    }
+  }
+  return byText;
 }
 
 /**
- * Carry each eligible check of each unchanged unit from the newest eligible receipt.
+ * What one fresh unit shares with the source, or undefined when it may carry nothing at all: the source holds no unit
+ * of its kind and text, a later receipt failed that text, or the fresh review gave no reason for its break.
+ */
+function unitMatchOf({
+  unit,
+  byText,
+  failedLater,
+  evidence,
+  nothingChanged,
+}: {
+  unit: FreshReviewedUnit;
+  byText: ReadonlyMap<string, readonly ReviewedDescriptionUnit[]>;
+  failedLater: ReadonlySet<string>;
+  evidence: UnitCarrySourceEvidence;
+  nothingChanged: boolean;
+}): UnitMatch | undefined {
+  const key = matchKey({ unit });
+  const matches = byText.get(key);
+  if (matches === undefined || failedLater.has(key) || unit.why === null) {
+    return undefined;
+  }
+  return {
+    evidence,
+    heldByText: matches.every(
+      (one) => one.checks.length === unit.checks.length && one.checks.every((status) => status === "ok"),
+    ),
+    nothingChanged,
+    sameId: matches.some((one) => one.id === unit.id),
+  };
+}
+
+/** The 1-based checks a fresh unit may carry, empty when none. */
+function carriableChecks({
+  unit,
+  match,
+  dependencies,
+}: {
+  unit: FreshReviewedUnit;
+  match: UnitMatch;
+  dependencies: readonly UnitCarryDependency[];
+}): readonly number[] {
+  if (unit.why === null || dependencies.length !== unit.checks.length) {
+    return [];
+  }
+  return unit.checks.flatMap((status, index) =>
+    status === "broken" && dependencyHolds({ dependency: dependencies[index]!, match }) ? [index + 1] : [],
+  );
+}
+
+/**
+ * Carry each eligible check of each unchanged unit from the newest receipt under the same rules.
  *
  * @param context what the fresh review was bound to
  * @param freshUnits the fresh ledger, one unit per packet unit
  * @param sources every earlier receipt carrying a unit ledger
- * @param unitLocalChecks the 1-based checks the property judges on the unit's own words and bound evidence alone
+ * @param dependencies what each check, 1 to n in order, must share with the source before it carries
  * @returns the effective ledger, its verdict and every override
  */
 export function decideUnitCarry({
   context,
   freshUnits,
   sources,
-  unitLocalChecks,
+  dependencies,
 }: {
   context: UnitCarryContext;
   freshUnits: readonly FreshReviewedUnit[];
   sources: readonly UnitLedgerSource[];
-  unitLocalChecks: readonly number[];
+  dependencies: readonly UnitCarryDependency[];
 }): UnitCarryDecision {
-  const source = newestUnitCarrySource({ context, sources });
-  const index = new Map<string, ReviewedDescriptionUnit[]>();
-  for (const unit of source === undefined ? [] : source.reviewedUnitLedger) {
-    const key = matchKey({ unit });
-    const existing = index.get(key);
-    if (existing === undefined) {
-      index.set(key, [unit]);
-    } else {
-      existing.push(unit);
-    }
+  const chosen = newestUnitCarrySource({ context, sources });
+  if (chosen === undefined) {
+    return {
+      carried: [],
+      sourceReceiptId: null,
+      units: freshUnits.map((unit) => ({ checks: unit.checks, id: unit.id, text: unit.text })),
+      verdict: freshUnits.some((unit) => unit.checks.includes("broken")) ? "BROKEN" : "CLEAN",
+    };
   }
-  const nothingChanged =
-    source !== undefined && sameUnitSequence({ fresh: freshUnits, source: source.reviewedUnitLedger });
-  const failedLater = source === undefined ? new Set<string>() : textsFailedLater({ context, source, sources });
+  const { source, evidence } = chosen;
+  const byText = unitsByMatchKey({ ledger: source.reviewedUnitLedger });
+  const nothingChanged = sameUnitSequence({ fresh: freshUnits, source: source.reviewedUnitLedger });
+  const failedLater = textsFailedLater({ context, source, sources });
   const carried: CarriedDescriptionUnit[] = [];
   const units = freshUnits.map((unit): ReviewedDescriptionUnit => {
-    const key = matchKey({ unit });
-    const matches = index.get(key);
-    const checks =
-      source === undefined || matches === undefined || failedLater.has(key)
-        ? []
-        : carriableChecks({ matches, nothingChanged, unit, unitLocalChecks });
-    if (source === undefined || checks.length === 0 || unit.why === null) {
+    const match = unitMatchOf({ byText, evidence, failedLater, nothingChanged, unit });
+    if (match === undefined) {
+      return { checks: unit.checks, id: unit.id, text: unit.text };
+    }
+    const checks = carriableChecks({ dependencies, match, unit });
+    if (checks.length === 0 || unit.why === null) {
       return { checks: unit.checks, id: unit.id, text: unit.text };
     }
     carried.push({
@@ -350,12 +310,11 @@ export function decideUnitCarry({
     const effective = unit.checks.map((status, position) => (checks.includes(position + 1) ? "ok" : status));
     return { checks: effective, id: unit.id, text: unit.text };
   });
-  const broken = units.some((unit) => unit.checks.includes("broken"));
   return {
     carried,
-    sourceReceiptId: source === undefined ? null : source.receiptId,
+    sourceReceiptId: source.receiptId,
     units,
-    verdict: broken ? "BROKEN" : "CLEAN",
+    verdict: units.some((unit) => unit.checks.includes("broken")) ? "BROKEN" : "CLEAN",
   };
 }
 
@@ -367,6 +326,6 @@ export function decideUnitCarry({
 export function unitCarryNoticeLines({ carried }: { carried: readonly CarriedDescriptionUnit[] }): readonly string[] {
   return carried.map(
     (one) =>
-      `  carried ${one.unitId} check(s) ${one.carriedChecks.join(", ")} from receipt ${one.fromReceiptId}, which held the same text over the same evidence; the fresh review said: ${one.freshReason}`,
+      `  carried ${one.unitId} check(s) ${one.carriedChecks.join(", ")} from receipt ${one.fromReceiptId}, which held the same text under the same review rules; the fresh review said: ${one.freshReason}`,
   );
 }

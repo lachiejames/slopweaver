@@ -26,11 +26,12 @@ import {
 } from "../../../../outbound/github/descriptionReviewReceiptListing.js";
 import { NEWEST_PREPARATION_SCHEMA } from "../../../../outbound/github/descriptionReviewShapes.js";
 import { receiptsDirectory, writeReceiptOnce } from "../../../../outbound/github/descriptionReviewStore.js";
-import type {
-  DescriptionReviewManifest,
-  DescriptionWriteManifest,
-  DigestBoundUnitLedgerReceipt,
-  SelfContainedReceipt,
+import {
+  type DescriptionReviewManifest,
+  type DescriptionWriteManifest,
+  type DigestBoundUnitLedgerReceipt,
+  type SelfContainedReceipt,
+  SIX_CHECK_CARRY_DEPENDENCIES,
 } from "../../../../outbound/github/descriptionReviewTypes.js";
 import { decideUnitCarry } from "../../../../outbound/github/descriptionReviewUnitCarry.js";
 import { unitLedgerReceiptOf } from "../../../../outbound/github/descriptionReviewUnitCarryReceipts.js";
@@ -110,7 +111,7 @@ function ledgerReceiptOver({ manifest, receiptId }: { manifest: DescriptionRevie
       },
       freshUnits: [{ checks: ["ok", "ok", "ok", "ok", "ok", "ok"], id: "title:1", text: "fix: a title", why: null }],
       sources: [],
-      unitLocalChecks: [2, 3, 5],
+      dependencies: SIX_CHECK_CARRY_DEPENDENCIES,
     }),
     packetReadmeSha256: "a".repeat(64),
     preparationSchemaVersion: 8,

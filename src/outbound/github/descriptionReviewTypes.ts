@@ -129,7 +129,7 @@ export interface DescriptionWriteManifest extends DescriptionManifestFields {
 /**
  * Everything one review is bound to: what the write sends, plus every evidence file the packet committed under
  * `evidence/` for the author (`evidenceSha256`). Its digest keys the receipt, so a packet whose only change is its
- * evidence is a new packet, and a unit carry reads a source only over the same evidence.
+ * evidence is a new packet, and a unit carry carries a check that reads `evidence/` only from a source over it.
  */
 export interface EvidenceBoundManifest extends DescriptionManifestFields {
   readonly schemaVersion: 3;
@@ -677,14 +677,37 @@ export const SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY =
   );
 
 /**
- * The checks of {@link SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY} judged on a unit's own words and the evidence its
- * manifest binds, so an unchanged unit's verdict on them carries past an edit to another unit: check 2 (an act
- * credited to the owner, first person), check 3 (an identifying detail) and check 5 (a ruling the unit's own words
- * break). Check 1 reads claims against the change set, images and live comments, which another unit's edit can
- * reframe; check 4 is the fold, a unit's place; check 6 is a unit's place or neighbours by definition. Those three
- * carry only when no unit changed at all.
+ * What an earlier verdict on one check must share with the fresh review before it may carry
+ * (`./descriptionReviewUnitCarry.ts`):
+ *
+ * - `always-fresh`: never carries; the fresh verdict always stands.
+ * - `same-rules-unit`: the source was judged under the same rules, and the unit is unchanged — the same id and bytes,
+ *   or, from a source that also read the same evidence, the same kind and bytes at any line.
+ * - `same-rules-description`: the source was judged under the same rules, and no unit changed at all.
+ * - `same-evidence-unit`: the source read the same evidence, and the unit's kind and bytes are unchanged.
+ * - `same-evidence-description`: the source read the same evidence, and no unit changed at all.
  */
-export const SIX_CHECK_UNIT_LOCAL_CHECKS: readonly number[] = [2, 3, 5];
+export type UnitCarryDependency =
+  "always-fresh" | "same-rules-unit" | "same-rules-description" | "same-evidence-unit" | "same-evidence-description";
+
+/**
+ * What each check of {@link SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY} depends on, checks 1 to 6 in order:
+ *
+ * 1. claims against the change set, images and live comments, which another unit's edit can reframe;
+ * 2. an act credited to the owner, which reads `evidence/`;
+ * 3. an identifying detail: privacy is ALWAYS judged fresh, so a fresh finding on old text is never overridden;
+ * 4. the fold, a unit's place;
+ * 5. a ruling the unit's own words break, read against the rules alone, so it survives a moved change set or evidence;
+ * 6. a ruling about a unit's place or neighbours, which no other unit's edit may have moved.
+ */
+export const SIX_CHECK_CARRY_DEPENDENCIES: readonly UnitCarryDependency[] = [
+  "same-evidence-description",
+  "same-evidence-unit",
+  "always-fresh",
+  "same-evidence-description",
+  "same-rules-unit",
+  "same-rules-description",
+];
 
 /** Where a packet's `rules/` were read from: the reviewed head's commit, or the installed CLI's tree. */
 export type DescriptionRulesOrigin =

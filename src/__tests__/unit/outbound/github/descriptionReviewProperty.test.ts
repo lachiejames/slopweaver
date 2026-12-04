@@ -23,10 +23,10 @@ import {
   PER_CHECK_LEDGER_RULE,
   SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY,
   SENTENCE_AUDIT_LEDGER_RULE,
+  SIX_CHECK_CARRY_DEPENDENCIES,
   SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY,
   SIX_CHECK_EVERY_VIOLATION,
   SIX_CHECK_LEDGER_RULE,
-  SIX_CHECK_UNIT_LOCAL_CHECKS,
   UNIT_FREE_DESCRIPTION_REVIEW_PROPERTY,
   UNIT_VERDICT_DESCRIPTION_REVIEW_PROPERTY,
   UNIT_VERDICT_LEDGER_RULE,
@@ -182,8 +182,15 @@ describe("the six-check property a schema-8 packet binds", () => {
     ]).toEqual([true, true, true]);
   });
 
-  it("carries only checks 2, 3 and 5 past a changed unit", () => {
-    expect(SIX_CHECK_UNIT_LOCAL_CHECKS).toEqual([2, 3, 5]);
+  it("names what each check must share with a source before it carries, check 3 never carrying", () => {
+    expect(SIX_CHECK_CARRY_DEPENDENCIES).toStrictEqual([
+      "same-evidence-description",
+      "same-evidence-unit",
+      "always-fresh",
+      "same-evidence-description",
+      "same-rules-unit",
+      "same-rules-description",
+    ]);
   });
 });
 
@@ -234,6 +241,17 @@ describe("the rulings check 6 holds", () => {
     expect(section).toContain("- `composing-a-body.md`");
     expect(section).toContain('  - "Never make the owner do arithmetic"');
     expect(section.join(" ")).toContain("A unit that breaks any other ruling in `rules/` breaks check 5");
+  });
+
+  it("leaves the explainer's opening ruling, judged on a unit's own words, to check 5", () => {
+    const words = new Set(PLACEMENT_RULINGS.map((ruling) => ruling.words));
+    expect([
+      words.has("Its first sentence names what broke and for whom"),
+      words.has("The one number that sells it goes first"),
+      words.has("The fact that most changes a reviewer's verdict goes in the FIRST sentence"),
+      words.has("At most 70 words, and the first thing a reviewer reads after the badges"),
+      words.has("A mechanism comes last, if at all"),
+    ]).toStrictEqual([false, false, false, true, true]);
   });
 
   it("carries the badge rule file, so a derived phrase is read by its meaning and its field is still judged", () => {

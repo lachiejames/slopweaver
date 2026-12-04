@@ -114,24 +114,31 @@ review passed the one reworded sentence and failed two units unchanged since the
 both. So `review-record` on a schema-8, 9 or 10 packet carries a check forward (`src/outbound/github/descriptionReviewUnitCarry.ts`).
 The receipt stores unit lines only, because each sentence's breaks already sit in its unit's checks 5 and 6:
 
-- **The source** is the ONE newest earlier schema-6 or schema-7 receipt over the same evidence. Same evidence means
-  the same packet schema, the same `README.md` bytes, and a manifest equal in every field but the title, body,
-  outgoing comments and existing comments digests, its cited evidence (`evidenceSha256`) included, so a review read
-  over other evidence is never a source. The existing comments match on the same digest, or once the push posted
+- **Record every pass, BROKEN included.** `review-record` stores a BROKEN receipt too (it exits 1), and only a stored
+  receipt is ever a source: a pass left unrecorded cannot hold a unit for the next one.
+- **The source** is the ONE newest earlier schema-6 or schema-7 receipt under the same rules: the same packet schema,
+  the same `README.md` bytes, the same repository and the same `rulesSha256`
+  (`src/outbound/github/descriptionReviewUnitCarryEvidence.ts`). No older source is searched. It is then classified
+  as **same evidence** or **same rules only**. Same evidence means a manifest equal in every field but the title, body,
+  outgoing comments and existing comments digests, its cited evidence (`evidenceSha256`) included. The existing comments match on the same digest, or once the push posted
   the round the source read as outgoing: exactly one new GitHub review reproduces it
   ([posted round](description-review-history.md#a-change-only-in-the-comments-carries-the-clean-review)), the fresh
   write posts none, and every other comment hashes to the source's own digest. That last test is exact equality, never
   the history-only leniency, so a comment edited and then resolved still refuses. A schema-7 receipt binds the patch its reviewer read (`reviewedPatch`), so its change
   digest is compared through that patch instead: the same edit over a base a rebase moved is the same evidence
-  (`src/outbound/github/descriptionPatchEvidence.ts`). A schema-6 one still needs the same change digest. No older
-  source is searched.
-- **A unit matches** by kind and byte-identical text, never by id, since a body line's number moves when a line above
-  it changes.
-- **Checks 2, 3 and 5** (`SIX_CHECK_UNIT_LOCAL_CHECKS`) carry whenever the unit is unchanged. They are judged on the
-  unit's own words.
-- **Checks 1, 4 and 6** carry only when no unit changed at all. Check 1 reads claims against the change set, check 4
-  is the fold, and check 6 is a unit's place or relation.
+  (`src/outbound/github/descriptionPatchEvidence.ts`). A schema-6 one still needs the same change digest.
+- **A unit matches** by kind and byte-identical text, since a body line's number moves when a line above it changes.
+- **Each check names what it depends on** (`SIX_CHECK_CARRY_DEPENDENCIES`, `src/outbound/github/descriptionReviewTypes.ts`):
+  - **Check 3, privacy, never carries.** A fresh privacy finding on old text always stands.
+  - **Check 5** (a ruling the unit's own words break) carries whenever the unit is unchanged. From a source under the
+    same rules only, it also needs the same unit id, so a sentence moved to another line never inherits a rules verdict.
+  - **Check 2** (an act credited to the owner) carries for an unchanged unit, from a source over the same evidence only.
+  - **Checks 1 and 4** carry only from a source over the same evidence and only when no unit changed at all. Check 1
+    reads claims against the change set, check 4 is the fold.
+  - **Check 6** (a unit's place or relation) carries only when no unit changed at all, from either kind of source.
 - **Nothing carries** for a changed or new unit, nor from a source whose checks on that text were not all ok.
+- **The blind spot, stated**: a ruling an earlier CLEAN pass missed on byte-identical text at the same id rides that
+  pass, and a reviewer filing an evidence or cross-unit break under check 5 makes it carry.
 - **A later failure blocks the text**: a receipt recorded after the source, in the same repository and packet schema,
   that failed any check on that text stops it carrying, whatever evidence that receipt read.
 
@@ -186,8 +193,8 @@ ledger. Receipts 5, 6 and 7 all carry the [comment history](description-review-h
   those words carrying.
 - A listed receipt file the carry cannot open at read time, a dangling link included, is treated as absent, as the
   strict reader already does.
-- A reviewer filing a cross-unit break under check 2, 3 or 5 makes that break carry. A check-6 ruling filed under 5
-  is the named case. The `README.md` list keeps it rare, and nothing at record can see the misfiling.
+- A reviewer filing a cross-unit break under check 2 or 5 makes that break carry; under check 3 it never does, since
+  check 3 never carries. A check-6 ruling filed under 5 is the named case. The `README.md` list keeps it rare, and nothing at record can see the misfiling.
 - A carried check 5 still overrides a fresh `one-fact` break on an unchanged unit. The carry trades a late finding on
   unchanged bytes for convergence, and it is kept on purpose. The sentence lines make the fresh break visible in the
   pass's artifact, and they do not make it stick.

@@ -46,7 +46,7 @@ describe("a unit's verdict carried past an edit to another unit", () => {
   it("carries a check judged on the unit's own words, and opens the write over the edited body", async () => {
     expect(await brokenOnTitle({ check: 2 })).toBe(0);
     expect(world.printed.filter((line) => line.includes("carried"))).toStrictEqual([
-      "  carried title:1 check(s) 2 from receipt id-2, which held the same text over the same evidence; the fresh review said: the claim is not in change/",
+      "  carried title:1 check(s) 2 from receipt id-2, which held the same text under the same review rules; the fresh review said: the claim is not in change/",
     ]);
     const { receipt } = unwrap(
       requireCleanDescriptionReview({ description: world.described({ body: EDITED }), home: world.home }),

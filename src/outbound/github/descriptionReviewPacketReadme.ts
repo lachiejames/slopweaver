@@ -37,12 +37,10 @@ export const PLACEMENT_RULINGS: readonly PlacementRuling[] = [
   },
   { file: "skills/github/reference/pull-requests.md", words: "Media is evidence, so it is never folded" },
   { file: "skills/github/reference/pull-requests.md", words: "a long narrative moved out of the description" },
-  { file: "skills/github/reference/composing-a-body.md", words: "Its first sentence names what broke and for whom" },
   {
     file: "skills/github/reference/composing-a-body.md",
     words: "At most 70 words, and the first thing a reviewer reads after the badges",
   },
-  { file: "skills/github/reference/composing-a-body.md", words: "The one number that sells it goes first" },
   { file: "skills/github/reference/composing-a-body.md", words: "A mechanism comes last, if at all" },
   { file: "skills/github/reference/composing-a-body.md", words: "a proof slot's reason is at most two sentences" },
   { file: "skills/github/reference/composing-a-body.md", words: "A screenshot sits under the one line it proves" },
@@ -61,10 +59,6 @@ export const PLACEMENT_RULINGS: readonly PlacementRuling[] = [
   {
     file: "skills/github/reference/composing-a-body.md",
     words: "Nothing a reviewer must read to judge the change belongs in the fold",
-  },
-  {
-    file: "skills/github/reference/composing-a-body.md",
-    words: "The fact that most changes a reviewer's verdict goes in the FIRST sentence",
   },
   { file: "skills/github/reference/composing-a-body.md", words: "Do not name every item of a taxonomy above the fold" },
   { file: "skills/github/reference/composing-a-body.md", words: "Never make the owner do arithmetic" },

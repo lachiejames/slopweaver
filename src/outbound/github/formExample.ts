@@ -20,9 +20,12 @@ export const EXAMPLE_PR_FORM: PrFormDraft = {
   checks: [[{ kind: "text", text: "A description written before this change still reads back to its form." }]],
   draft: true,
   explainer: [
-    { kind: "text", text: "People exporting widgets lost the last entry when a sheet ended on a blank line, so " },
+    { kind: "text", text: "People exporting widgets got short reports. " },
     { kind: "strong", text: "1 report in 40" },
-    { kind: "text", text: " came out short. This keeps that entry and refuses a sheet it cannot read. See " },
+    {
+      kind: "text",
+      text: " lost its last entry. This keeps that entry when a sheet ends on a blank line. It refuses a sheet it cannot read. See ",
+    },
     { kind: "link", text: "the export issue", url: "https://github.com/acme/widgets/issues?q=export" },
     { kind: "text", text: "." },
   ],

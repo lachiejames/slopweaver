@@ -5,21 +5,20 @@
 import type { TreeDeltaEntry } from "../outbound/github/descriptionChangeDigest.js";
 import type { DescriptionPatchEvidence, DescriptionPatchReading } from "../outbound/github/descriptionPatchEvidence.js";
 import { buildDescriptionManifest } from "../outbound/github/descriptionReview.js";
-import type {
-  DescriptionReviewComment,
-  DescriptionReviewManifest,
-  DescriptionWriteManifest,
-  ExistingPullRequestComment,
-  ReviewedDescriptionUnit,
+import {
+  type DescriptionReviewComment,
+  type DescriptionReviewManifest,
+  type DescriptionWriteManifest,
+  type ExistingPullRequestComment,
+  type ReviewedDescriptionUnit,
+  SIX_CHECK_CARRY_DEPENDENCIES,
+  type UnitCarryDependency,
 } from "../outbound/github/descriptionReviewTypes.js";
-import type {
-  FreshReviewedUnit,
-  UnitCarryContext,
-  UnitLedgerSource,
-} from "../outbound/github/descriptionReviewUnitCarry.js";
+import type { FreshReviewedUnit } from "../outbound/github/descriptionReviewUnitCarry.js";
+import type { UnitCarryContext, UnitLedgerSource } from "../outbound/github/descriptionReviewUnitCarryEvidence.js";
 
-/** Checks 2, 3 and 5 read the unit alone; 1, 4 and 6 do not. */
-export const UNIT_LOCAL = [2, 3, 5];
+/** What each of the six checks must share with a source before it carries, as `review-record` passes it. */
+export const DEPENDENCIES: readonly UnitCarryDependency[] = SIX_CHECK_CARRY_DEPENDENCIES;
 
 const OK6 = ["ok", "ok", "ok", "ok", "ok", "ok"] as const;
 
@@ -60,6 +59,9 @@ export function manifestOf({
 
 /** The patch evidence every reading shares unless overridden. */
 export const PATCH: DescriptionPatchEvidence = { binaryPaths: [], patchIdentitySha256: "e".repeat(64) };
+
+/** The edit a fresh review read after a one-file fix moved the change set under an unchanged description. */
+export const MOVED_PATCH: DescriptionPatchEvidence = { ...PATCH, patchIdentitySha256: "f".repeat(64) };
 
 /** One text edit to `src/a.ts`, its base side as given: a rebase moves both blobs and keeps the edit. */
 const editOver = ({ oldBlob, newBlob }: { oldBlob: string; newBlob: string }): TreeDeltaEntry => ({

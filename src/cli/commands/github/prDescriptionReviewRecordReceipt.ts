@@ -2,7 +2,7 @@
  * The receipt `github pr review-record` stores once a review is bound to its packet, and what follows storing it.
  *
  * A schema-8 packet's review becomes a schema-7 unit-ledger receipt carrying each eligible check from the newest receipt
- * over the same evidence (`../../../outbound/github/descriptionReviewUnitCarry.ts`) and binding the patch its reviewer
+ * under the same review rules (`../../../outbound/github/descriptionReviewUnitCarry.ts`) and binding the patch its reviewer
  * read, so a later carry survives a rebase that moved only the base under that edit; an earlier packet's review stays the
  * self-contained receipt it always was. Once stored, the packet's preparation is released, since the receipt now
  * carries the delta its reviewer read. The shell that resolves and binds the review is `./prDescriptionReviewRun.ts`.
@@ -23,7 +23,7 @@ import {
   type DescriptionReviewReceipt,
   type ReviewableDescriptionPreparation,
   type SelfContainedReceipt,
-  SIX_CHECK_UNIT_LOCAL_CHECKS,
+  SIX_CHECK_CARRY_DEPENDENCIES,
   type StoredDescriptionReviewPreparation,
 } from "../../../outbound/github/descriptionReviewTypes.js";
 import { decideUnitCarry, unitCarryNoticeLines } from "../../../outbound/github/descriptionReviewUnitCarry.js";
@@ -45,7 +45,7 @@ export interface RecordedReview {
 
 /**
  * The unit-ledger receipt a schema-8 or schema-9 packet's review becomes, carrying each eligible check from the newest receipt
- * over the same evidence, and binding the patch its reviewer read. A stored file whose `schemaVersion` is an integer
+ * under the same review rules, and binding the patch its reviewer read. A stored file whose `schemaVersion` is an integer
  * below 6 is skipped, since it holds no unit ledger; any other file that does not read carries nothing, so the fresh
  * verdict stands.
  */
@@ -74,7 +74,7 @@ function receiptWithCarry({
     },
     freshUnits: ledger.freshUnits,
     sources,
-    unitLocalChecks: SIX_CHECK_UNIT_LOCAL_CHECKS,
+    dependencies: SIX_CHECK_CARRY_DEPENDENCIES,
   });
   return {
     carryLines: unitCarryNoticeLines({ carried: decision.carried }),
