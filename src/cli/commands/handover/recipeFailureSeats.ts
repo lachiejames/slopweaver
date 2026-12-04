@@ -114,9 +114,10 @@ export function withProvenRecipeFailureSeats({
 }
 
 /**
- * The pids of the interactive Claude Code sessions running NOW — each record's own process, never one that inherited
- * its pid from a session that died and left its file behind (`../../../fleet/liveSeat.ts`). A refused registry file
- * fails the whole read, since it may be the very session a tree holds.
+ * The pids of the interactive Claude Code TERMINAL sessions running NOW — each record's own process, never one that
+ * inherited its pid from a session that died and left its file behind (`../../../fleet/liveSeat.ts`). A refused
+ * registry file fails the whole read, since it may be the very session a tree holds. Only an `entrypoint: "cli"`
+ * record is a host here: this proves a session inside a cmux tree, and a live app seat (`sdk-cli`) is in none.
  *
  * @param scan what the registry scan found, the files it refused included
  * @param starts each running pid's start stamp
@@ -130,7 +131,12 @@ export function hostPidsFrom({
   starts: ReadonlyMap<number, string>;
 }): Result<ReadonlySet<number>, string> {
   return liveSeatsFromScan({ scan, starts }).map(
-    (records) => new Set(records.filter((record) => isLiveSeat({ record, starts })).map((record) => record.pid)),
+    (records) =>
+      new Set(
+        records
+          .filter((record) => record.entrypoint === "cli" && isLiveSeat({ record, starts }))
+          .map((record) => record.pid),
+      ),
   );
 }
 

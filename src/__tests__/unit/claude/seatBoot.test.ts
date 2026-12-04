@@ -34,6 +34,13 @@ describe("parseBootEnv", () => {
     expect(parseBootEnv({ commandLine: `${CHAIR}\n`, psLine })).toStrictEqual({ storeDir: UNBOUND, tokenFd: "3" });
   });
 
+  it("reads a desktop-app seat's environment, which opens on a mixed-case name", () => {
+    // MEASURED: every app seat's `ps eww` environment opens on `OSLogRateLimit=…`, then its upper-case variables.
+    const psLine = `${CHAIR} OSLogRateLimit=64 GHOSTTY_SURFACE_ID=1 CLAUDE_SECURESTORAGE_CONFIG_DIR=${HOME}/plan-five\n`;
+
+    expect(parseBootEnv({ commandLine: `${CHAIR}\n`, psLine })).toStrictEqual({ storeDir: `${HOME}/plan-five` });
+  });
+
   it("keeps a store path holding a space whole, as ps prints it unquoted", () => {
     // MEASURED: `env 'CLAUDE_SECURESTORAGE_CONFIG_DIR=/tmp/a b/store' … node -e …` then `ps eww`.
     const commandLine = "/usr/local/bin/node -e setTimeout(()=>{},4000)";

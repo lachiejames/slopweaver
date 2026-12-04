@@ -196,15 +196,27 @@ describe("identifyParkSeat", () => {
     });
   });
 
-  it("names nobody for a record with no process start, or a headless one", () => {
+  it("names nobody for a record with no process start", () => {
     const { procStart: _dropped, ...bare } = record();
     expect(identifyParkSeat({ records: [bare], refused: [], starts: STARTS, treePids: [4242] }).kind).toBe(
       "unidentified",
     );
-    const headless = record({ entrypoint: "sdk-cli" });
-    expect(identifyParkSeat({ records: [headless], refused: [], starts: STARTS, treePids: [4242] }).kind).toBe(
-      "unidentified",
-    );
+  });
+
+  it("names nobody for a headless record, which publishes no status", () => {
+    const headless = record({ entrypoint: "sdk-cli", status: "" });
+    expect(identifyParkSeat({ records: [headless], refused: [], starts: STARTS, treePids: [4242] })).toEqual({
+      kind: "unidentified",
+      why: "pid 4242 is not the interactive process its registry record names",
+    });
+  });
+
+  it("names nobody for a live app seat, which parks through the app rather than cmux", () => {
+    const app = record({ entrypoint: "sdk-cli", status: "busy" });
+    expect(identifyParkSeat({ records: [app], refused: [], starts: STARTS, treePids: [4242] })).toEqual({
+      kind: "unidentified",
+      why: "pid 4242 is not the interactive process its registry record names",
+    });
   });
 });
 

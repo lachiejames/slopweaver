@@ -84,9 +84,24 @@ describe("isLiveSeat", () => {
     expect(isLiveSeat({ record: unstamped, starts })).toBe(false);
   });
 
-  it("reads a non-interactive or non-terminal record as no seat", () => {
+  it("reads a non-interactive record, or one on another entrypoint, as no seat", () => {
     expect(isLiveSeat({ record: record({ kind: "sdk" }), starts })).toBe(false);
     expect(isLiveSeat({ record: record({ entrypoint: "sdk-ts" }), starts })).toBe(false);
+  });
+
+  it("reads a desktop-app seat live, busy or idle: the app hosts every card on the sdk-cli entrypoint", () => {
+    expect(isLiveSeat({ record: record({ entrypoint: "sdk-cli", status: "busy" }), starts })).toBe(true);
+    expect(isLiveSeat({ record: record({ entrypoint: "sdk-cli", status: "idle" }), starts })).toBe(true);
+  });
+
+  it("reads a headless sdk-cli turn, which publishes no status, as no seat", () => {
+    expect(isLiveSeat({ record: record({ entrypoint: "sdk-cli", status: "" }), starts })).toBe(false);
+    expect(isLiveSeat({ record: record({ entrypoint: "sdk-cli", status: "  " }), starts })).toBe(false);
+  });
+
+  it("reads an app seat dead once its pid runs a process that started at another time", () => {
+    const recycled = record({ entrypoint: "sdk-cli", procStart: "Fri Oct  3 01:00:00 2026", status: "busy" });
+    expect(isLiveSeat({ record: recycled, starts })).toBe(false);
   });
 });
 

@@ -44,7 +44,7 @@ function fakeRead({ answers }: { answers: Readonly<Record<string, { text: string
 }
 
 describe("readSeatBoot", () => {
-  it("names the plan whose token is on descriptor 3, from ps twice and lsof once", () => {
+  it("names the plan whose token is on descriptor 3, from ps three times and lsof once", () => {
     const { asked, read } = fakeRead({
       answers: {
         "lsof -a": { text: `p38858\nf3\nD0x100000f\ni500\nn${HOME}/plan-five/setup-token\n` },
@@ -59,7 +59,7 @@ describe("readSeatBoot", () => {
       alias: "plan-five",
       kind: "token",
     });
-    expect(asked).toStrictEqual(["ps eww", "ps ww", "lsof -a"]);
+    expect(asked).toStrictEqual(["ps eww", "ps ww", "ps eww", "lsof -a"]);
   });
 
   it("never lists descriptor 3 for a seat that declared no token, and names its store", () => {
@@ -74,7 +74,37 @@ describe("readSeatBoot", () => {
       alias: "plan-three",
       kind: "store",
     });
-    expect(asked).toStrictEqual(["ps eww", "ps ww"]);
+    expect(asked).toStrictEqual(["ps eww", "ps ww", "ps eww"]);
+  });
+
+  it("refuses to name a plan when the process changed between its two environment reads", () => {
+    // An exec keeps the pid and its start: the old argv's `foo=bar CLAUDE_SECURESTORAGE_CONFIG_DIR=…` arguments must
+    // never be split off against the new, shorter command line as if they were its environment.
+    const eww = [
+      { text: `${CHAIR} foo=bar CLAUDE_SECURESTORAGE_CONFIG_DIR=${HOME}/plan-five PATH=/bin\n` },
+      { text: `${CHAIR} PATH=/bin\n` },
+    ];
+    const asked: string[] = [];
+    const read: ProcessRead = ({ binary, args }) => {
+      asked.push(`${binary} ${args[0]!}`);
+      return args[0] === "eww" ? eww.shift()! : { text: `${CHAIR}\n` };
+    };
+
+    expect(readSeatBoot({ accounts: ACCOUNTS, pid: 1, planTokens: PLAN_TOKENS, read })).toStrictEqual({
+      kind: "unresolved",
+      why: "its command line or environment changed between two reads, so which part is its environment cannot be told",
+    });
+    expect(asked).toStrictEqual(["ps eww", "ps ww", "ps eww"]);
+  });
+
+  it("says the environment was not read a second time when the third ps fails", () => {
+    const eww = [{ text: `${CHAIR} PATH=/bin\n` }, { why: "`ps` could not read it (exit 1)" }];
+    const read: ProcessRead = ({ args }) => (args[0] === "eww" ? eww.shift()! : { text: `${CHAIR}\n` });
+
+    expect(readSeatBoot({ accounts: ACCOUNTS, pid: 1, planTokens: PLAN_TOKENS, read })).toStrictEqual({
+      kind: "unresolved",
+      why: "its environment was not read a second time: `ps` could not read it (exit 1)",
+    });
   });
 
   it("says the environment was not read when ps fails, and asks nothing further", () => {
@@ -232,6 +262,7 @@ describe("readChairPlansForSessions", () => {
     expect(asked.filter((line) => line.startsWith("61965 "))).toStrictEqual([
       "61965 ps eww",
       "61965 ps ww",
+      "61965 ps eww",
       "61965 lsof -a",
       "61965 ps -o",
     ]);

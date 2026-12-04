@@ -29,15 +29,18 @@ export interface SessionRecord {
   readonly cwd: string;
   /** `interactive` or `background`. */
   readonly kind: string;
-  /** `cli` for a terminal session, `sdk-cli` for a headless `-p` turn. */
+  /**
+   * `cli` for a terminal session; `sdk-cli` for any Agent SDK child — a desktop-app seat and a headless `-p` turn
+   * alike, told apart by {@link SessionRecord.status} (`../fleet/liveSeat.ts`).
+   */
   readonly entrypoint: string;
   /** Claude Code's own short name for the session, e.g. a repo-derived label. */
   readonly name: string;
   /**
    * `busy` / `idle` / `shell`, or the empty string.
    *
-   * Empty for every headless session: measured, an `sdk-cli` entrypoint publishes `status: null`
-   * for its whole life, so an absent status never means idle.
+   * Empty for every headless session: measured, a headless `-p` turn publishes `status: null`
+   * for its whole life, so an absent status never means idle. A desktop-app seat, `sdk-cli` too, publishes one.
    */
   readonly status: string;
   readonly startedAtMs: number;

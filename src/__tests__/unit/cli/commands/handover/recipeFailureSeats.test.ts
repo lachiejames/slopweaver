@@ -196,10 +196,12 @@ describe("hostPidsFrom", () => {
     entrypoint = "cli",
     pid,
     procStart = STARTED,
+    status = "busy",
   }: {
     entrypoint?: string;
     pid: number;
     procStart?: string;
+    status?: string;
   }): SessionRecord {
     return {
       cwd: "/repo",
@@ -210,7 +212,7 @@ describe("hostPidsFrom", () => {
       procStart,
       sessionId: `session-${String(pid)}`,
       startedAtMs: 0,
-      status: "busy",
+      status,
     };
   }
 
@@ -225,6 +227,15 @@ describe("hostPidsFrom", () => {
   });
 
   it("does not name a headless session, which is no seat", () => {
+    const scan = {
+      records: [record({ entrypoint: "sdk-cli", pid: 3, status: "" })],
+      refused: [],
+      unreadable: undefined,
+    };
+    expect(unwrap(hostPidsFrom({ scan, starts: new Map([[3, STARTED]]) }))).toEqual(new Set());
+  });
+
+  it("does not name a live app seat, which sits in no cmux tree", () => {
     const scan = { records: [record({ entrypoint: "sdk-cli", pid: 3 })], refused: [], unreadable: undefined };
     expect(unwrap(hostPidsFrom({ scan, starts: new Map([[3, STARTED]]) }))).toEqual(new Set());
   });

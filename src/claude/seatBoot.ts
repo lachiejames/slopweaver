@@ -48,8 +48,13 @@ export type SeatBootPlan =
   /** What it booted on could not be read, or could not be pinned to one plan; `why` says what was found instead. */
   | { readonly kind: "unresolved"; readonly why: string };
 
-/** Where one environment assignment starts in a `ps eww` line: whitespace, an upper-case name, `=`. */
-const ASSIGNMENT_START = /\s(?=[A-Z_][A-Z0-9_]*=)/g;
+/**
+ * Where one environment assignment starts in a `ps eww` line: whitespace, a name of either case, `=`. Not upper-case
+ * alone: every desktop-app seat's environment opens on `OSLogRateLimit=…`, and an upper-case-only split read that
+ * whole environment as no environment at all, so every app seat's plan read as unreadable. MEASURED on the owner's
+ * machine against a live app seat's pid: `ps eww -o command= -p <pid>`, the first name after the command line.
+ */
+const ASSIGNMENT_START = /\s(?=[A-Za-z_][A-Za-z0-9_]*=)/g;
 
 /**
  * Pull the two boot variables out of what `ps eww -o command=` appends to a process's command line.
