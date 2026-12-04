@@ -163,6 +163,7 @@ describe("appSessionLauncherOver", () => {
     expect(asked.map((request) => request.kind)).toEqual(["ping", "launch.prepare"]);
     expect(failed).toEqual({
       code: "SESSION_LAUNCH_FAILED",
+      hostRefused: true,
       message: "app harness: no answer scripted for launch.prepare",
       operation: "open",
     });
@@ -191,7 +192,7 @@ describe("appSessionLauncherOver", () => {
     );
   });
 
-  it("leaves a BAD_REQUEST on an unconfined launch as the app said it", async () => {
+  it("leaves a BAD_REQUEST on an unconfined launch as the app said it, marked as the host's own refusal", async () => {
     const transport: AppTransport = async ({ request }) => {
       if (request.kind === "ping") {
         return ok(PONG);
@@ -201,7 +202,12 @@ describe("appSessionLauncherOver", () => {
     const failed = unwrapErr(
       await appSessionLauncherOver({ deps: NO_WORKTREE, ledgerHome: undefined, transport }).open({ spec: CODEX_SPEC }),
     );
-    expect(failed.message).toBe("app harness: the request is not one this app reads");
+    expect(failed).toEqual({
+      code: "SESSION_LAUNCH_FAILED",
+      hostRefused: true,
+      message: "app harness: the request is not one this app reads",
+      operation: "open",
+    });
   });
 
   it("says the prepare went unanswered when the app never answered it, so a card may still open", async () => {
@@ -314,7 +320,7 @@ describe("appSessionLauncherOver", () => {
     expect(opened.resumed).toBeUndefined();
   });
 
-  it("names the session it tried to continue when the app refuses the resume", async () => {
+  it("names the session it tried to continue when the app refuses the resume, marked as the host's own refusal", async () => {
     const { transport } = scripted({ answers: {} });
     const failed = unwrapErr(
       await appSessionLauncherOver({
@@ -326,6 +332,7 @@ describe("appSessionLauncherOver", () => {
     );
     expect(failed).toEqual({
       code: "SESSION_LAUNCH_FAILED",
+      hostRefused: true,
       message: "app harness: no answer scripted for launch.resume (resuming app session app-session-7)",
       operation: "resume",
     });

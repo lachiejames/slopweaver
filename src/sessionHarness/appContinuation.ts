@@ -16,8 +16,7 @@ import { foldSessions, type SessionItem } from "../sessions/session.js";
 import { newestAppSessionForSlug, openAppSessionForSlug, recordedHarnessForSlug } from "../sessions/sessionRow.js";
 import { readSessionLogTextChecked } from "../sessions/sessionStore.js";
 import { slugLedgerEvents } from "../sessions/slugLedger.js";
-import type { AppLifecycle } from "./appLifecycle.js";
-import type { AppLaunchSpec } from "./appProtocol.js";
+import type { AppLaunchSpec, AppSessionSnapshot } from "./appProtocol.js";
 import type { AppTransport } from "./appSocketTransport.js";
 import {
   type HarnessLaunchOperation,
@@ -212,14 +211,23 @@ export function continuingSessionOf({ continuation }: { continuation: AppContinu
 }
 
 /**
- * The launch the app's recovery journal recorded for an exact session, asked BEFORE routing. Every failure here — the
- * app unreachable, its refusal (no such session, stopped, hosted, a torn journal), or an answer of the wrong shape —
- * is a launch failure the spawn stops on, never a reason to open fresh: only a recorded plan that cannot take the
- * seat now takes the announced fresh branch.
+ * What the app's recovery journal holds for an exact session: the launch it was opened with, or nothing to resume —
+ * the app's own `SESSION_NOT_FOUND`, which it answers for a session the journal records stopped from its card or a
+ * close, or never recorded coming up (`desktop/src/sessionRecordedSpec.ts`). A resume of either would be refused
+ * for the same reason, every time.
+ */
+export type RecordedLaunchInspection =
+  { readonly kind: "found"; readonly spec: AppLaunchSpec } | { readonly kind: "not-found"; readonly why: string };
+
+/**
+ * The launch the app's recovery journal recorded for an exact session, asked BEFORE routing. Only the app's exact
+ * `SESSION_NOT_FOUND` refusal reads as nothing to resume. Every other failure — the app unreachable, any other
+ * refusal (a session it still hosts, a torn journal), or an answer of the wrong shape — is a launch failure the spawn
+ * stops on, never a reason to open fresh.
  *
  * @param transport the request channel to the app
  * @param sessionId the app's own id for the session the open ledger row records
- * @returns the recorded launch spec, or the launch failure naming why it could not be read
+ * @returns the recorded launch spec or nothing to resume, or the launch failure naming why it could not be read
  */
 export async function inspectRecordedLaunch({
   transport,
@@ -227,7 +235,7 @@ export async function inspectRecordedLaunch({
 }: {
   transport: AppTransport;
   sessionId: string;
-}): Promise<Result<AppLaunchSpec, SessionLaunchFailedError>> {
+}): Promise<Result<RecordedLaunchInspection, SessionLaunchFailedError>> {
   const failed = ({ why }: { why: string }): SessionLaunchFailedError =>
     SessionHarnessErrors.launchFailed({
       message: `app harness: could not read the launch app session ${sessionId} was opened with, so it is not resumed — ${why}`,
@@ -236,7 +244,11 @@ export async function inspectRecordedLaunch({
     });
   const answered = await transport({ request: { kind: "launch.inspect", sessionId }, timeoutMs: INSPECT_TIMEOUT_MS });
   if (answered.isErr()) {
-    return err(failed({ why: answered.error.message }));
+    const { error } = answered;
+    if (error.kind === "refused" && error.code === "SESSION_NOT_FOUND") {
+      return ok({ kind: "not-found", why: error.message });
+    }
+    return err(failed({ why: error.message }));
   }
   const response = answered.value;
   if (response.kind !== "launch-spec") {
@@ -245,37 +257,62 @@ export async function inspectRecordedLaunch({
   if (response.sessionId !== sessionId) {
     return err(failed({ why: `the app answered launch.inspect with session ${response.sessionId}` }));
   }
-  return ok(response.spec);
+  return ok({ kind: "found", spec: response.spec });
 }
 
 /**
- * Why a spawn must not reseat a slug's open app row, or undefined when it may. A reseat resumes the recorded session
- * only when the app reads it `failed` or `absent`: one `starting`, `idle` or `running` is still the seat, and a second
- * launch beside it would put two sessions on one row. An app that could not be read refuses too, since nothing then
- * says the recorded session is gone.
- *
- * @param lifecycle the app's read of the recorded session, or why it could not be read
- * @param sessionId the app's own id for the session the open ledger row records
- * @param slug the handover slug the spawn is for
- * @returns the refusal line, or undefined when the reseat may go ahead
+ * What a spawn does about one recorded app session, read off the app's whole list. `fresh`: the app lists it
+ * `closed` or `failed`, and it refuses to resume ANY session it still hosts (`desktop/src/sessionResumeShell.ts`'s
+ * `readyToResume`), so nothing can continue it and a new session opens. `inspect`: this run of the app does not list
+ * it, so only its recovery journal can say whether the transcript resumes.
  */
-export function appReseatRefusal({
-  lifecycle,
+export type AppReseatDisposition = "fresh" | "inspect";
+
+/**
+ * Whether a spawn may go past one recorded app session, and how. A session the app lists `starting`, `idle`,
+ * `running` or `stopping` is still the seat, or still ending, and a second launch beside it would put two sessions on
+ * one row, so it is refused; an app whose list could not be read refuses too, since nothing then says the session is
+ * gone. Read off the raw states rather than `./appLifecycle.ts`'s `AppLifecycle`, which folds `closed` into `absent`
+ * and `stopping` into `running` — the very difference this decision turns on.
+ *
+ * @param listed the app's whole list, every state, or why it could not be read
+ * @param sessionId the app's own id for the session a ledger row records
+ * @param slug the handover slug the spawn is for
+ * @returns the disposition, or the refusal line
+ */
+export function appReseatDisposition({
+  listed,
   sessionId,
   slug,
 }: {
-  lifecycle: Result<AppLifecycle, SessionHarnessError>;
+  listed: Result<readonly AppSessionSnapshot[], SessionHarnessError>;
   sessionId: string;
   slug: string;
-}): string | undefined {
-  if (lifecycle.isErr()) {
-    return `could not read whether app session ${sessionId} for ${slug} is still running (${lifecycle.error.message}), so it is not reseated`;
+}): Result<AppReseatDisposition, string> {
+  if (listed.isErr()) {
+    return err(
+      `could not read whether app session ${sessionId} for ${slug} is still running (${listed.error.message}), so it is not reseated`,
+    );
   }
-  if (lifecycle.value === "failed" || lifecycle.value === "absent") {
-    return undefined;
+  const snapshot = listed.value.find((candidate) => candidate.sessionId === sessionId);
+  if (snapshot === undefined) {
+    return ok("inspect");
   }
-  return (
-    `app session ${sessionId} for ${slug} is ${lifecycle.value}, so it is still the seat and is not reseated — ` +
-    `message it (slopweaver cmux send app:${sessionId} --harness app), or park it before a reseat`
-  );
+  switch (snapshot.state) {
+    case "closed":
+    case "failed":
+      return ok("fresh");
+    case "starting":
+    case "idle":
+    case "running":
+    case "stopping":
+      return err(
+        `app session ${sessionId} for ${slug} is ${snapshot.state}, so it is still the seat and is not reseated — ` +
+          `message it (slopweaver cmux send app:${sessionId} --harness app), or park it before a reseat`,
+      );
+    default: {
+      const exhaustive: never = snapshot.state;
+      return exhaustive;
+    }
+  }
 }

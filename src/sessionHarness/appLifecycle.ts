@@ -4,9 +4,10 @@
  * so its `readAppLifecycle` (`./appHarness.ts`) reads the raw answer, where a failed session is still there to be told
  * apart from one that never was. This file is the pure half.
  *
- * Three acts judge a session by it, each on the app's word rather than a screen: a bounded park and `session
- * close-done` close a session only on {@link twoIdleLooks}, and a spawn reseats an app row only when its session reads
- * `failed` or `absent` (`../cli/commands/cmux/spawnTarget.ts`). A bot turn's worker liveness reads it too.
+ * Acts judge a session by it, each on the app's word rather than a screen: a bounded park and `session close-done`
+ * close a session only on {@link twoIdleLooks}, and a bot turn's worker liveness reads it too. A spawn's reseat does
+ * NOT: it turns on the `closed` and `stopping` this folding hides, so it reads the raw list
+ * (`./appContinuation.ts`'s `appReseatDisposition`).
  */
 import type { Result } from "#lib/result.js";
 import type { AppSessionSnapshot } from "./appProtocol.js";

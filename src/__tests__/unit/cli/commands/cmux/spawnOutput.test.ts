@@ -4,7 +4,12 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { spawnSuccessLines, spawnWorktreeLine } from "../../../../../cli/commands/cmux/spawnOutput.js";
+import {
+  freshInsteadOfResumeLine,
+  spawnFailureAdvice,
+  spawnSuccessLines,
+  spawnWorktreeLine,
+} from "../../../../../cli/commands/cmux/spawnOutput.js";
 import type { SpawnPlan } from "../../../../../cmux/plan.js";
 import type { PickupDelivery, SpawnedSession } from "../../../../../cmux/spawn.js";
 
@@ -85,6 +90,32 @@ describe("spawnWorktreeLine", () => {
   it("names a worktree it creates", () => {
     expect(spawnWorktreeLine({ plan: { ...PLAN, worktreeExists: false } })).toBe(
       "cmux spawn: creating worktree at /tmp/repo/.claude/worktrees.noindex/a-doc",
+    );
+  });
+});
+
+describe("freshInsteadOfResumeLine", () => {
+  it("names the session not continued, the app's reason, and that the run is still resumed on a fresh session", () => {
+    expect(freshInsteadOfResumeLine({ sessionId: "0b5e", why: "the app lists it closed or failed" })).toBe(
+      "cmux spawn: app session 0b5e cannot be resumed (the app lists it closed or failed), so a fresh session opens " +
+        "in the kept worktree and is sent the run's own pickup line",
+    );
+  });
+});
+
+describe("spawnFailureAdvice", () => {
+  it("never says retry for a launch the app explicitly refused, since the same command repeats the refusal", () => {
+    const advice = spawnFailureAdvice({ cwd: PLAN.cwd, hostRefused: true });
+    expect(advice).toBe(
+      "the worktree at /tmp/repo/.claude/worktrees.noindex/a-doc is kept — the app refused this launch, so running " +
+        "this exact command again repeats the refusal until what it names changes",
+    );
+    expect(advice).not.toContain("retry this exact command");
+  });
+
+  it("keeps the retry advice for a failure that may be transient", () => {
+    expect(spawnFailureAdvice({ cwd: PLAN.cwd, hostRefused: false })).toBe(
+      "the worktree at /tmp/repo/.claude/worktrees.noindex/a-doc is kept — retry this exact command, it reuses the worktree",
     );
   });
 });

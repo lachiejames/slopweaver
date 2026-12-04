@@ -16,7 +16,7 @@ import { err, ok, type Result, unwrap, unwrapErr } from "#lib/result.js";
 import { launchOperationForRun, resolveSpawnPickupCommand } from "../../../cmux/pickupCommand.js";
 import type { RunEvent } from "../../../handover/ledger.js";
 import {
-  appReseatRefusal,
+  appReseatDisposition,
   continuedAppSession,
   continuingSessionOf,
   inspectRecordedLaunch,
@@ -24,7 +24,12 @@ import {
   launchActForSpawn,
   recordedSpawnHarness,
 } from "../../../sessionHarness/appContinuation.js";
-import type { AppHarnessRequest, AppHarnessResponse, AppLaunchSpec } from "../../../sessionHarness/appProtocol.js";
+import type {
+  AppHarnessRequest,
+  AppHarnessResponse,
+  AppLaunchSpec,
+  AppSessionSnapshot,
+} from "../../../sessionHarness/appProtocol.js";
 import type { AppTransport, AppTransportFailure } from "../../../sessionHarness/appSocketTransport.js";
 import { SessionHarnessErrors } from "../../../sessionHarness/errors.js";
 import { appendSessionEvent, sessionLogPath } from "../../../sessions/sessionStore.js";
@@ -43,6 +48,26 @@ const RECORDED: AppLaunchSpec = {
   title: "a-doc",
   vendor: "codex",
 };
+
+/** One session as the app's list shows it, in the state a case names. */
+function appSnapshot({
+  sessionId,
+  state,
+}: {
+  sessionId: string;
+  state: AppSessionSnapshot["state"];
+}): AppSessionSnapshot {
+  return {
+    directory: "/work/tree-7",
+    handle: `app:${sessionId}`,
+    ledgerKey: "a-doc",
+    openedAtIso: "2026-12-04T16:00:00.000Z",
+    sessionId,
+    state,
+    title: "a-doc",
+    vendor: "claude",
+  };
+}
 
 /** A transport answering every request with one scripted result, recording what it was asked. */
 function answering({ answer }: { answer: Result<AppHarnessResponse, AppTransportFailure> }): {
@@ -118,17 +143,46 @@ describe("inspectRecordedLaunch", () => {
     const { asked, transport } = answering({ answer: ok(answer) });
     const read = await inspectRecordedLaunch({ sessionId: "0b5e", transport });
     expect(asked).toEqual([{ kind: "launch.inspect", sessionId: "0b5e" }]);
-    expect(unwrap(read)).toEqual(RECORDED);
+    expect(unwrap(read)).toEqual({ kind: "found", spec: RECORDED });
   });
 
-  it("fails, never opening fresh, when the app refuses the inspection", async () => {
+  it("reads the app's exact SESSION_NOT_FOUND as nothing to resume, carrying the app's words", async () => {
     const { transport } = answering({
-      answer: err({ code: "SESSION_NOT_FOUND", kind: "refused", message: "no session 0b5e that came up" }),
+      answer: err({
+        code: "SESSION_NOT_FOUND",
+        kind: "refused",
+        message: "session 0b5e was stopped from its card or a close, so its launch is not offered for a resume",
+      }),
+    });
+    const read = await inspectRecordedLaunch({ sessionId: "0b5e", transport });
+    expect(unwrap(read)).toEqual({
+      kind: "not-found",
+      why: "session 0b5e was stopped from its card or a close, so its launch is not offered for a resume",
+    });
+  });
+
+  it("fails, never opening fresh, when the app refuses the inspection for any other reason", async () => {
+    const { transport } = answering({
+      answer: err({
+        code: "OPERATION_FAILED",
+        kind: "refused",
+        message: "the recovery journal has lines no row decodes from (3)",
+      }),
     });
     const failure = unwrapErr(await inspectRecordedLaunch({ sessionId: "0b5e", transport }));
     expect(failure.code).toBe("SESSION_LAUNCH_FAILED");
     expect(failure.message).toBe(
-      "app harness: could not read the launch app session 0b5e was opened with, so it is not resumed — no session 0b5e that came up",
+      "app harness: could not read the launch app session 0b5e was opened with, so it is not resumed — the recovery journal has lines no row decodes from (3)",
+    );
+  });
+
+  it("fails, never opening fresh, when the app cannot be reached", async () => {
+    const { transport } = answering({
+      answer: err({ causeCode: "ECONNREFUSED", kind: "unreachable", message: "open the app" }),
+    });
+    const failure = unwrapErr(await inspectRecordedLaunch({ sessionId: "0b5e", transport }));
+    expect(failure.message).toBe(
+      "app harness: could not read the launch app session 0b5e was opened with, so it is not resumed — open the app",
     );
   });
 
@@ -151,25 +205,38 @@ describe("inspectRecordedLaunch", () => {
   });
 });
 
-describe("appReseatRefusal", () => {
-  it.each(["failed", "absent"] as const)("lets a reseat resume a recorded session the app reads %s", (state) => {
-    expect(appReseatRefusal({ lifecycle: ok(state), sessionId: "0b5e", slug: "a-doc" })).toBe(undefined);
+describe("appReseatDisposition", () => {
+  it.each(["closed", "failed"] as const)(
+    "opens fresh past a recorded session the app lists %s, since the app resumes no session it still hosts",
+    (state) => {
+      const listed = ok([appSnapshot({ sessionId: "0b5e", state }), appSnapshot({ sessionId: "9f00", state: "idle" })]);
+      expect(unwrap(appReseatDisposition({ listed, sessionId: "0b5e", slug: "a-doc" }))).toBe("fresh");
+    },
+  );
+
+  it("asks the recovery journal about a recorded session this run of the app does not list", () => {
+    const listed = ok([appSnapshot({ sessionId: "9f00", state: "running" })]);
+    expect(unwrap(appReseatDisposition({ listed, sessionId: "0b5e", slug: "a-doc" }))).toBe("inspect");
   });
 
-  it.each(["starting", "idle", "running"] as const)("refuses to reseat a recorded session still %s", (state) => {
-    expect(appReseatRefusal({ lifecycle: ok(state), sessionId: "0b5e", slug: "a-doc" })).toBe(
-      `app session 0b5e for a-doc is ${state}, so it is still the seat and is not reseated — ` +
-        "message it (slopweaver cmux send app:0b5e --harness app), or park it before a reseat",
-    );
-  });
+  it.each(["starting", "idle", "running", "stopping"] as const)(
+    "refuses to reseat a recorded session still %s, naming that exact state",
+    (state) => {
+      const listed = ok([appSnapshot({ sessionId: "0b5e", state })]);
+      expect(unwrapErr(appReseatDisposition({ listed, sessionId: "0b5e", slug: "a-doc" }))).toBe(
+        `app session 0b5e for a-doc is ${state}, so it is still the seat and is not reseated — ` +
+          "message it (slopweaver cmux send app:0b5e --harness app), or park it before a reseat",
+      );
+    },
+  );
 
-  it("refuses when the app could not be read, since nothing says the session is gone", () => {
+  it("refuses when the app's list could not be read, since nothing says the session is gone", () => {
     const failure = SessionHarnessErrors.unavailable({
       causeCode: "ENOENT",
       message: "open the app",
       operation: "list",
     });
-    expect(appReseatRefusal({ lifecycle: err(failure), sessionId: "0b5e", slug: "a-doc" })).toBe(
+    expect(unwrapErr(appReseatDisposition({ listed: err(failure), sessionId: "0b5e", slug: "a-doc" }))).toBe(
       `could not read whether app session 0b5e for a-doc is still running (${failure.message}), so it is not reseated`,
     );
   });
