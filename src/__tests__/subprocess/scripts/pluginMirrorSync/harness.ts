@@ -33,6 +33,9 @@ export const SCRIPT = new URL("../../../../../scripts/plugin-mirror-sync.sh", im
  */
 export const FILES_PER_DIR = 400;
 
+/** What the fixture's `.yarn/patches/acme.patch` holds. */
+export const PATCH_BYTES = "--- a/index.js\n+++ b/index.js\n";
+
 /** An mtime no live holder could have — the fixed clock both the real and the shimmed stale cases use. */
 export const LONG_DEAD = new Date("2026-09-16T00:00:00Z");
 
@@ -82,6 +85,9 @@ export function fixture({ under }: { under?: string } = {}): { root: string; dat
   // carried, and would go on passing after the seed stopped working.
   writeFileSync(join(root, "scripts", "hook.sh"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   writeFileSync(join(root, "package.json"), "{}\n");
+  // The one NESTED mirrored entry: a `patch:` file a mirrored install has to find at `.yarn/patches/`.
+  mkdirSync(join(root, ".yarn", "patches"), { recursive: true });
+  writeFileSync(join(root, ".yarn", "patches", "acme.patch"), PATCH_BYTES);
   for (let i = 0; i < FILES_PER_DIR; i += 1) {
     writeFileSync(join(root, "src", "sub", `s${String(i)}.ts`), "x".repeat(200));
     writeFileSync(join(root, "templates", `t${String(i)}.json`), "y".repeat(200));

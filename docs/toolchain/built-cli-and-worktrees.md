@@ -143,7 +143,10 @@ two different artifacts: `--build` is tsc into `dist/` for diagnostics and nothi
 built CLI (`dist-cli/`) is what every verb run in the worktree afterwards actually executes. `--deps shared`
 stays available for a throwaway read-only worktree and **refuses** when that worktree's `yarn.lock` differs
 from the shared tree's. The shared tree is the plugin's RUNTIME install (`scripts/plugin-install-deps.sh`,
-`dependencies` only), so it runs verbs and carries no lint, test or format tooling. The
+`dependencies` only), so it runs verbs and carries no lint, test or format tooling. That install and the plugin
+mirror both carry `.yarn/patches`, since `package.json` resolves a dependency through a `patch:` file there;
+`package.json` and `yarn.lock` stay the freshness markers, because yarn records each patch's hash in the lockfile.
+The
 **runtime-dependencies** lint gate (`src/devLint/runtimeDependencies.ts`) keeps that install whole: every
 package `src/cli/index.ts` or `hooks/pretooluse.ts` reaches must be in `dependencies`. esbuild's metafile lists
 each external import, static or literal-dynamic, and `RUNTIME_TOOLS` adds the five reached by a spawn, a package
