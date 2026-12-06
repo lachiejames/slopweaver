@@ -310,10 +310,19 @@ export const FleetErrors = {
 export type FleetRecoveryError =
   | { readonly code: "RECOVERY_TIMEOUT"; readonly message: string; readonly seconds: number }
   | { readonly code: "RECOVERY_DID_NOT_RUN"; readonly message: string }
+  | { readonly code: "RECOVERY_DEFERRED"; readonly message: string }
   | { readonly code: "RECOVERY_UNREADABLE"; readonly message: string; readonly field: string };
 
 /** Build a {@link FleetRecoveryError}. */
 export const FleetRecoveryErrors = {
+  deferred: ({ detail }: { detail: string }): FleetRecoveryError => ({
+    code: "RECOVERY_DEFERRED",
+    message: `another Recovery pass was already running, so this one started nothing: ${lastLine({ text: detail })}`,
+  }),
+  notReserved: (): FleetRecoveryError => ({
+    code: "RECOVERY_DID_NOT_RUN",
+    message: "the app could not save its automatic attempt, so it started nothing; a Recovery press still works",
+  }),
   didNotRun: ({ detail }: { detail: string }): FleetRecoveryError => ({
     code: "RECOVERY_DID_NOT_RUN",
     message: `fleet recover gave no result, so no success was recorded: ${lastLine({ text: detail })}`,

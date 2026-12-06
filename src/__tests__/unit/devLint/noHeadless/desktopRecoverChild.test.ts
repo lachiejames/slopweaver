@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { scanNoHeadless } from "../../../../devLint/noHeadless.js";
 
 /**
- * The owner's Recovery press, `fleet recover`: a desktop child that causes model sessions, each a visible app
- * card. It is recognised by exactly one call shape, in `desktop/` alone, so every near miss still fails.
+ * Recovery, `fleet recover` — pressed by the owner, or started once per outage by the app's chair-recovery timer
+ * under the owner's ruling: a desktop child that causes model sessions, each a visible app card. It is
+ * recognised by exactly one call shape, in `desktop/` alone, so every near miss still fails — a variable argv
+ * included, which is what keeps the timer from reaching any other verb through it.
  */
 describe("NH008 — the desktop shell's one fleet recover call", () => {
   const EXEC_FILE = 'import { execFile } from "node:child_process";\n';
@@ -19,8 +21,14 @@ describe("NH008 — the desktop shell's one fleet recover call", () => {
   });
 
   it("refuses another verb, another argument and a variable argv", () => {
-    const misses = ['["fleet", "resume"]', '["fleet", "recover", "--x"]', "argv", '[...["fleet", "recover"]]'];
-    expect(misses.length).toBe(4);
+    const misses = [
+      '["fleet", "resume"]',
+      '["fleet", "recover", "--x"]',
+      "argv",
+      '[...["fleet", "recover"]]',
+      '["fleet", "chair"]',
+    ];
+    expect(misses.length).toBe(5);
     expect(
       misses.map((argv) =>
         scanNoHeadless({ content: call({ argv }), path: "desktop/src/x.ts" }).map((hit) => hit.kind),

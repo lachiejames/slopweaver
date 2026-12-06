@@ -2,8 +2,8 @@
 
 The owner's spec is "never locked out": when the fleet is down, the owner can find out in plain words which vendor can
 still start a session, and what the one step is when neither can. `slopweaver fleet recover` is that check, and when
-the supervisor is down it seats a new one on the first plan that passes. It runs from the command line, or when the
-owner presses Recovery in the desktop app.
+the supervisor is down it seats a new one on the first plan that passes. It runs from the command line, when the
+owner presses Recovery in the desktop app, or once per outage when the app reads the supervisor down.
 
 ```bash
 slopweaver fleet recover [--home <dir>]   # one JSON line; exit 0 both vendors and the supervisor up or starting, 3 one or none, or a down supervisor not restarted, 1 the check itself failed, 4 another check runs
@@ -102,12 +102,27 @@ installed app reads the outcome strictly.
 
 ## Recovery in the desktop app
 
-- **Pressed, never scheduled.** The menu bar's Recovery item and the Sessions page's Recovery button run this verb
-  as the app's child (`recoverFleet`, `desktop/src/fleetProcess.ts`), bounded at fourteen minutes. Nothing else
-  starts it: not the app's launch, not a timer, not a calendar.
-- **One pass at a time.** Both presses go through one press step (`stepFleetRecovery`,
-  `desktop/src/fleetRecoveryCheck.ts`), so a press on either while a check runs starts nothing; the item is
-  disabled and the button absent until it ends.
+- **Pressed, or once per outage.** The menu bar's Recovery item and the Sessions page's Recovery button run this verb
+  as the app's child (`recoverFleet`, `desktop/src/fleetProcess.ts`), bounded at fourteen minutes. The owner's
+  ruling — an Update had ended the app-hosted chair and nothing brought it back for 27 hours — is that
+  recovery is automatic: so the app also starts it itself, below. Nothing else does: not the app's launch, not a
+  calendar.
+- **Automatic, once per outage** (`desktop/src/chairRecoveryShell.ts`, decisions in `chairRecoveryAutomation.ts`).
+  Every half minute the app runs `fleet chair --json` (`src/cli/commands/fleet/chairRun.ts`): the same verdict this
+  pass reads first, with no reap, takeover gate or lock, keyed on the host and the pin rather than `fleet health`'s
+  colours, which read the Slack loop and keep-alive too. A down reading carries an outage key — `app:<session>`,
+  `cmux:<workspace id>` or `no-pin`. Two down readings in a row with the same key reserve ONE attempt for that key, saved to
+  `userData/chair-recovery.json` before the pass starts, so a hand-off in flight (which reads `booting`) is not raced
+  and neither a restart nor a successor that never takes the pin starts a second. Every key's attempt is kept until a live reading, so keys that
+  alternate never start a second pass for one. A cmux read run from inside a cmux seat stamps its call and, on a timeout, declines the
+  dialog like any seat's; the app runs it from outside. A pass already running counts as the outage's attempt; one another process holds the lock for (exit 4)
+  re-arms it. An attempt reserved when the app stopped reads failed and is not retried. The menu bar's chair lines
+  show the reading and what the attempt came to; after that, Recovery is the owner's press. `supervisor hand-off
+hold` does not stop it: that holds a live chair's hand-off, and a down chair has none. A Codex pin reads unknown,
+  so nothing starts over it. A test instance runs none of it (`desktop/src/e2eMode.ts`).
+- **One pass at a time.** Both presses and the automatic start go through one press step (`stepFleetRecovery`,
+  `desktop/src/fleetRecoveryCheck.ts`), so any start while a check runs starts nothing; the item is disabled and the
+  button absent until it ends.
 - **The one app child that causes model sessions.** Every one is a visible card in the app: the throwaway checks,
   and a restarted chair, which the owner can watch and stop like any other. The no-headless gate recognises exactly
   this call, from `desktop/` alone, by the owner's ruling (rule 2).
@@ -120,7 +135,8 @@ installed app reads the outcome strictly.
 
 ## What it does not do, stated
 
-- **It runs no check at launch and on no timer.** The supervisor is restarted on a press, and no seat is reseated.
+- **It runs no check at launch, and starts itself only for a down supervisor, once per outage.** No seat is
+  reseated, and a supervisor the one automatic pass left down waits for a press.
 - **A cmux chair reads unknown from the app** when cmux refuses the app's child its socket, so the press restarts
   nothing over it. A successor starting in cmux, rather than the app, is not seen as starting.
 - **Only a restart over a recorded cmux chair needs cmux.** The pin record alone names the supervisor; cmux's pin

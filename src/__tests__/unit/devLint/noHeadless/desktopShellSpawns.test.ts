@@ -48,8 +48,9 @@ describe("NH008 — the desktop shell and tools/ are inside the scan", () => {
     const front = `${EXEC_FILE}execFile(\n  "/usr/bin/osascript",\n  ["-l", "JavaScript", "-e", FRONT_WINDOW_PROGRAM],\n  { timeout },\n  cb,\n);\n`;
     const exported = `${EXEC_FILE}execFile(\n  join(checkout, "bin", "slopweaver"),\n  ["page", "export", slug, "--out", file, "--json"],\n  options,\n  done,\n);\n`;
     const recover = `${EXEC_FILE}execFile(join(checkout, "bin", "slopweaver"), ["fleet", "recover"], options, done);\n`;
-    const fixtures = [docs, update, health, revive, recover, exported, open, osascript, helper, front];
-    expect(fixtures.length).toBe(10);
+    const chair = `${EXEC_FILE}execFile(join(checkout, "bin", "slopweaver"), ["fleet", "chair", "--json"], options, done);\n`;
+    const fixtures = [docs, update, health, revive, recover, chair, exported, open, osascript, helper, front];
+    expect(fixtures.length).toBe(11);
     expect(fixtures.map((content) => scanNoHeadless({ content, path: "desktop/src/x.ts" }))).toEqual(
       fixtures.map(() => []),
     );

@@ -13,6 +13,12 @@ Claude Code or Codex session key of the seat running the verb, nor its routed pl
 so the sessions it hosts never inherit that seat's session or plan; the owner's own configuration (`CLAUDE_CONFIG_DIR`)
 still does (`src/cmux/outsideEnv.ts`). Report each line it printed.
 
+**From a seat the app hosts, the install hands itself off.** The app ends a hosted seat's process group when it
+quits, which the swap asks of it, so with `SLOPWEAVER_APP_SESSION_ID` set the verb refuses a live call in the seat,
+starts the install detached and returns at once with a `detached:` line naming its log under
+`~/Library/Application Support/Slopweaver/updates/`. That line is not the install: your seat ends with the app, and the
+install is done only when its log reaches `installed:` and `opened:`. [Reading the log](reference/install.md).
+
 **To OPEN the installed app, run `slopweaver desktop open`, never an install.** It launches
 `/Applications/Slopweaver.app` in the background on the checkout its last install saved, and installs, builds, updates,
 quits and re-checks-out nothing. A copy already running is left alone and pinged once; a `desktop e2e` test instance

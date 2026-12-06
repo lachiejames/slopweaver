@@ -92,6 +92,9 @@ export const DESKTOP_INSTALL_USAGE =
   "  the new one is in place), unregisters every other build LaunchServices knows by the same identifier,\n" +
   "  then opens it once on the declared main checkout so every later launch from Applications serves its\n" +
   "  console. Local only; asks for nothing.\n" +
+  "  From a session the app hosts (SLOPWEAVER_APP_SESSION_ID set), whose process group the app ends when it\n" +
+  "  quits, it refuses a live call there, hands the whole install to a detached process and returns at once,\n" +
+  "  printing that process's log: ~/Library/Application Support/Slopweaver/updates/desktop-install-*.log.\n" +
   "  --home <dir>  the state home whose profile declares the main checkouts";
 
 /** `slopweaver desktop open`'s usage line. */

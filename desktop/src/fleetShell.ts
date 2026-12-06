@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import { shell } from "electron";
 import type { Result } from "neverthrow";
 
+import { chairRecoveryTray, startChairRecovery } from "./chairRecoveryShell";
 import { chairTray, startChairWatch } from "./chairWatchShell";
 import { type CheckoutError, type FleetError, FleetErrors } from "./errors";
 import { nextDownSince, withStalledRecovery } from "./fleetAutomation";
@@ -129,7 +130,12 @@ function fleetTrayLine(): string {
  */
 export function fleetTray(): TrayFleet {
   const recoveryRunning = fleetRecoveryState().kind === "running";
-  return { chair: chairTray(), line: fleetTrayLine(), recover: pressFleetRecovery, recoveryRunning };
+  return {
+    chair: [...chairTray(), ...chairRecoveryTray()],
+    line: fleetTrayLine(),
+    recover: pressFleetRecovery,
+    recoveryRunning,
+  };
 }
 
 /**
@@ -379,7 +385,7 @@ function fleetReadSucceeded({ health }: { readonly health: FleetHealth }): void 
  */
 export async function startFleetShell({ shellHost }: { shellHost: FleetShellHost }): Promise<void> {
   host = shellHost;
-  // Starts no check: one runs only when the owner presses Recovery.
+  // Starts no check: one runs on the owner's press, or once per outage when the chair recovery reads the chair down.
   startFleetRecoveryShell({ recoveryHost: { changed: draw, checkout: () => shellHost.checkout() } });
   startFleetWindows({
     windowsHost: {
@@ -416,6 +422,8 @@ export async function startFleetShell({ shellHost }: { shellHost: FleetShellHost
       },
     },
   });
-  // The chair rides the fleet's start for the same reason the control plane does: the owner's app only.
+  // The chair rides the fleet's start for the same reason the control plane does: the owner's app only. The watch
+  // hands a LIVE chair off at its bar; the recovery brings a DOWN one back, once per outage.
   startChairWatch({ watchHost: shellHost });
+  startChairRecovery({ recoveryHost: shellHost });
 }

@@ -44,6 +44,7 @@ import { BUILD_LOCK_KEY, holdBuildLock } from "./buildLock.js";
 import { DESKTOP_INSTALL_USAGE } from "./desktopUsage.js";
 import { afterSwap, settle } from "./installAfterSwap.js";
 import { type BuiltAndSwapped, type KeepOnCall, type Swapped, swapThenDelete } from "./installBuildFolder.js";
+import { detachedInstallLine, detachOnThisMachine, executeDesktopInstall } from "./installDetach.js";
 import { APP_SUPPORT, attempt, checkBundle, GRANTED_REQUIREMENT, SIGNING_KEYCHAIN } from "./installProcess.js";
 import { type InstallSeams, machineSeams } from "./installSeams.js";
 import { bundleRequirement, grantedRequirement, signBundle, signingIdentity } from "./installSigning.js";
@@ -362,10 +363,17 @@ export async function runDesktopInstall(argv: readonly string[]): Promise<number
   if (parsed.home !== undefined) {
     home = parsed.home;
   }
-  const done = await install({ home });
+  const done = await executeDesktopInstall({
+    actions: { detach: detachOnThisMachine, install },
+    env: process.env,
+    home,
+  });
   if (done.isErr()) {
     logger.error({ msg: `desktop install: ${done.error.message}` });
     return EXIT_ERROR;
+  }
+  if (done.value.kind === "detached") {
+    logger.out({ line: detachedInstallLine({ logPath: done.value.logPath }) });
   }
   return EXIT_OK;
 }

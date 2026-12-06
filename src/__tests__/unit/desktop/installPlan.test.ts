@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 import {
   BUNDLE_ID,
   desktopInstallArgs,
+  desktopInstallExecution,
+  desktopInstallLogPath,
   hostSupported,
   INSTALLED_BUNDLE,
   leftoverPlan,
@@ -154,6 +156,34 @@ describe("desktopInstallArgs", () => {
       desktopInstallArgs({ args: ["now"] }),
       desktopInstallArgs({ args: ["--home", "/a", "--home", "/b"] }),
     ]).toEqual([undefined, undefined, undefined, undefined]);
+  });
+});
+
+describe("desktopInstallExecution", () => {
+  it("runs here when no app-hosted session is the caller", () => {
+    expect(desktopInstallExecution({ env: { SLOPWEAVER_HOME: "/h" } })).toBe("run-here");
+  });
+
+  it("detaches when the app's session key is set, so the app's quit cannot kill the install", () => {
+    expect(desktopInstallExecution({ env: { SLOPWEAVER_APP_SESSION_ID: "3a049964" } })).toBe("detach");
+  });
+
+  it("detaches on a blank key too, so no truthiness check can miss an app-owned one", () => {
+    expect(desktopInstallExecution({ env: { SLOPWEAVER_APP_SESSION_ID: "" } })).toBe("detach");
+  });
+});
+
+describe("desktopInstallLogPath", () => {
+  it("names a log beside the app's update logs, safe for a file name and unique by nonce", () => {
+    expect(
+      desktopInstallLogPath({
+        appSupport: "/Users/acme/Library/Application Support/Slopweaver",
+        nonce: "4242",
+        startedIso: "2026-12-07T02:30:15.123Z",
+      }),
+    ).toBe(
+      "/Users/acme/Library/Application Support/Slopweaver/updates/desktop-install-2026-12-07t02-30-15-123z-4242.log",
+    );
   });
 });
 

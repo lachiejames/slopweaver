@@ -53,7 +53,11 @@ export interface DesktopBootPolicy {
    * inbox. The owner's app only.
    */
   readonly triage: boolean;
-  /** Reading the fleet, launching its recovery into cmux, and knocking on cmux to revive it. */
+  /**
+   * Reading the fleet, launching its recovery into cmux, knocking on cmux to revive it, and the chair watch and chair
+   * recovery, which hand a live supervisor off and bring a down one back. A second copy doing either would race the
+   * owner's app into a second chair.
+   */
   readonly fleet: boolean;
   /**
    * The update's coordination over this process's OWN windows and saved state: ending a call for an update, reloading
