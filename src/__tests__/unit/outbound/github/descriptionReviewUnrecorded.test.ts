@@ -144,7 +144,7 @@ describe("readUnrecordedReviewNotice", () => {
 });
 
 describe("unrecordedBranchPreparations", () => {
-  const ids = (list: readonly DescriptionReviewPreparation[]): readonly string[] =>
+  const ids = ({ list }: { list: readonly DescriptionReviewPreparation[] }): readonly string[] =>
     list.map((one) => one.preparationId);
   const receiptAt = ({
     recordedAtIso,
@@ -182,7 +182,7 @@ describe("unrecordedBranchPreparations", () => {
       receipts: [],
       repository: "acme/widgets",
     });
-    expect([ids(selected.toRecord), ids(selected.superseded)]).toStrictEqual([
+    expect([ids({ list: selected.toRecord }), ids({ list: selected.superseded })]).toStrictEqual([
       [EARLIER.preparationId, LATER.preparationId],
       [],
     ]);
@@ -195,7 +195,10 @@ describe("unrecordedBranchPreparations", () => {
       receipts: [receiptAt({ manifestSha256: EARLIER.manifestSha256, recordedAtIso: "2026-11-01T00:00:00.000Z" })],
       repository: "acme/widgets",
     });
-    expect([ids(selected.toRecord), ids(selected.superseded)]).toStrictEqual([[LATER.preparationId], []]);
+    expect([ids({ list: selected.toRecord }), ids({ list: selected.superseded })]).toStrictEqual([
+      [LATER.preparationId],
+      [],
+    ]);
   });
 
   it("names a preparation prepared before the newest receipt on the branch superseded, and only on that branch", () => {
@@ -207,7 +210,7 @@ describe("unrecordedBranchPreparations", () => {
         receipts: [receipt],
         repository: "acme/widgets",
       });
-      return [ids(selected.toRecord), ids(selected.superseded)];
+      return [ids({ list: selected.toRecord }), ids({ list: selected.superseded })];
     };
     expect([
       split(receiptAt({ headBranch: "feature", recordedAtIso: between })),
