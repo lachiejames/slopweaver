@@ -57,8 +57,7 @@ can run it from Finder every half minute with the console and the supervisor bot
 
 **A seat is green on its OWN signal.** Live means the process at a registry record's pid started when the record
 says its own did (`src/fleet/liveSeat.ts`), so a dead session's file whose pid a stranger inherited is no seat —
-and `resume` finds the chair by the same rule. A
-worker: live, and booted on a plan credential that can answer — a restore can leave a seat live AND walled, so
+and `resume` finds the chair by the same rule; an app seat's `sdk-cli` record counts only with a status. A worker: live, and booted on a plan credential that can answer — a restore can leave a seat live AND walled, so
 liveness alone would paint a locked-out fleet green. The supervisor: booted on a credential bound to its process,
 and only once it gave a sign of working — `supervisor reoriented` after that process started, or a sweep its pinned
 workspace started and closed after it took the seat (the tick ledger's tail) — yellow until then, and red once ten

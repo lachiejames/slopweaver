@@ -1,8 +1,8 @@
 /**
  * The effectful edge of `./seatBoot.ts`: read what each live session in the pinned chair was booted on.
  *
- * Local and read-only, and nothing else: `ps eww` and `ps ww` per session, whose difference is the environment
- * carrying the two boot variables; `lsof` for descriptor 3, only when those declare it; `ps -o lstart=` once those
+ * Local and read-only, and nothing else: `ps eww`, `ps ww` and `ps eww` again per session, whose difference is the
+ * environment carrying the two boot variables, the two `eww` reads agreeing; `lsof` for descriptor 3, only when those declare it; `ps -o lstart=` once those
  * finish, binding the read to the session's own process; and one `stat` per plan token, so a descriptor matches a
  * plan by device and inode. None reaches a provider and none writes. The chair's
  * sessions come from `../supervisor/chairRead.ts`, the same pinned-workspace walk the chair gate takes, without
@@ -125,6 +125,19 @@ export function readSeatBoot({
   const command = read({ args: ["ww", "-o", "command=", "-p", String(pid)], binary: "ps" });
   if ("why" in command) {
     return { kind: "unresolved", why: `its command line was not read: ${command.why}` };
+  }
+  // The command line is read between two environment reads that must agree: an `exec` between separate `ps` reads
+  // keeps the pid and its start, so without this an argument-shaped `NAME=value` from the old argv could be split off
+  // as the environment of the new one. Equal reads on either side of the command line leave no such window.
+  const again = read({ args: ["eww", "-o", "command=", "-p", String(pid)], binary: "ps" });
+  if ("why" in again) {
+    return { kind: "unresolved", why: `its environment was not read a second time: ${again.why}` };
+  }
+  if (again.text !== ps.text) {
+    return {
+      kind: "unresolved",
+      why: "its command line or environment changed between two reads, so which part is its environment cannot be told",
+    };
   }
   const env = parseBootEnv({ commandLine: command.text, psLine: ps.text });
   if (env === undefined) {

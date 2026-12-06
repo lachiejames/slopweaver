@@ -45,13 +45,21 @@ export function parseProcessStarts({ text }: { text: string }): Result<ReadonlyM
 }
 
 /**
- * Whether a registry record is a live, interactive terminal session: its pid runs, and runs the process it recorded.
+ * Whether a registry record is a VISIBLE seat — a terminal session (`entrypoint: "cli"`) or a desktop-app card — a
+ * headless `-p` turn never.
+ *
+ * The app starts every model child it hosts through the Agent SDK, so its records read `entrypoint: "sdk-cli"`
+ * exactly as a headless turn's do. What tells them apart is `status`: an app seat publishes `busy` or `idle`, and a
+ * headless turn `null` for its whole life, which the decoder reads as `""` (`../sessions/liveSessions.ts`). That is a
+ * MEASURED discriminator, not provenance: 9 of 9 `sdk-cli` records on the owner's machine were app seats and every
+ * one carried `busy` or `idle`: `grep -ho '"entrypoint":"[^"]*"\|"status":[^,]*' ~/.claude/sessions/*.json`.
+ * Should Claude Code ever publish a status for a headless turn, or none for an app seat, this reads it wrong.
  *
  * A record with no start stamp cannot be told apart from a stranger on its pid, so it is not live.
  *
  * @param record the registry record
  * @param starts each running pid's start stamp
- * @returns true only when the process at the pid started when the record says its own did
+ * @returns true only for a visible interactive seat whose pid runs the process that started when the record says
  */
 export function isLiveSeat({
   record,
@@ -60,7 +68,8 @@ export function isLiveSeat({
   record: SessionRecord;
   starts: ReadonlyMap<number, string>;
 }): boolean {
-  if (record.kind !== "interactive" || record.entrypoint !== "cli" || record.procStart === undefined) {
+  const visible = record.entrypoint === "cli" || (record.entrypoint === "sdk-cli" && record.status.trim() !== "");
+  if (record.kind !== "interactive" || !visible || record.procStart === undefined) {
     return false;
   }
   return starts.get(record.pid) === record.procStart.trim();

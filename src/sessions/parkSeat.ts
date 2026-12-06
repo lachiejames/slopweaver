@@ -94,7 +94,8 @@ export function identifyParkSeat({
       why: `${String(inTree.length)} Claude Code sessions run in its process tree (${inTree.map((record) => record.sessionId).join(", ")})`,
     };
   }
-  if (!isLiveSeat({ record: only, starts })) {
+  // A cmux tree holds terminal sessions: an app seat (`sdk-cli`) parks through the app (`../cli/commands/handover/parkAppSeat.ts`).
+  if (only.entrypoint !== "cli" || !isLiveSeat({ record: only, starts })) {
     return {
       kind: "unidentified",
       why: `pid ${String(only.pid)} is not the interactive process its registry record names`,
