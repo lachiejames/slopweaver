@@ -139,11 +139,11 @@ export function unrecordedBranchPreparations({
       (left, right) =>
         left.createdAtIso.localeCompare(right.createdAtIso) || left.preparationId.localeCompare(right.preparationId),
     );
-  const isSuperseded = (one: DescriptionReviewPreparation): boolean =>
+  const isSuperseded = ({ one }: { one: DescriptionReviewPreparation }): boolean =>
     newestOnBranch !== undefined && one.createdAtIso.localeCompare(newestOnBranch) <= 0;
   return {
-    superseded: unrecorded.filter((one) => isSuperseded(one)),
-    toRecord: unrecorded.filter((one) => !isSuperseded(one)),
+    superseded: unrecorded.filter((one) => isSuperseded({ one })),
+    toRecord: unrecorded.filter((one) => !isSuperseded({ one })),
   };
 }
 

@@ -203,7 +203,7 @@ describe("unrecordedBranchPreparations", () => {
 
   it("names a preparation prepared before the newest receipt on the branch superseded, and only on that branch", () => {
     const between = "2026-12-01T01:30:00.000Z";
-    const split = (receipt: ReceiptPlacement): readonly (readonly string[])[] => {
+    const split = ({ receipt }: { receipt: ReceiptPlacement }): readonly (readonly string[])[] => {
       const selected = unrecordedBranchPreparations({
         headBranch: "feature",
         preparations: [EARLIER, LATER],
@@ -213,10 +213,10 @@ describe("unrecordedBranchPreparations", () => {
       return [ids({ list: selected.toRecord }), ids({ list: selected.superseded })];
     };
     expect([
-      split(receiptAt({ headBranch: "feature", recordedAtIso: between })),
-      split(receiptAt({ headBranch: "another-fix", recordedAtIso: between })),
-      split(receiptAt({ headBranch: "feature", recordedAtIso: between, repository: "acme/gadgets" })),
-      split(receiptAt({ recordedAtIso: between })),
+      split({ receipt: receiptAt({ headBranch: "feature", recordedAtIso: between }) }),
+      split({ receipt: receiptAt({ headBranch: "another-fix", recordedAtIso: between }) }),
+      split({ receipt: receiptAt({ headBranch: "feature", recordedAtIso: between, repository: "acme/gadgets" }) }),
+      split({ receipt: receiptAt({ recordedAtIso: between }) }),
     ]).toStrictEqual([
       [[LATER.preparationId], [EARLIER.preparationId]],
       [[EARLIER.preparationId, LATER.preparationId], []],

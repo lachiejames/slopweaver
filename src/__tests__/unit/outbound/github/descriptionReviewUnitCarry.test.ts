@@ -156,14 +156,17 @@ describe("decideUnitCarry", () => {
         units: [stored({ broken, id: "body:1", text: "Kept." })],
       });
     const freshUnits = [fresh({ broken: [5], id: "body:1", text: "Kept." }), fresh({ id: "body:2", text: "New." })];
-    const carriedChecks = (newer: UnitLedgerSource): readonly (readonly number[])[] =>
+    const carriedChecks = ({ newer }: { newer: UnitLedgerSource }): readonly (readonly number[])[] =>
       decideUnitCarry({
         context: CONTEXT,
         freshUnits,
         sources: [older, newer],
         dependencies: DEPENDENCIES,
       }).carried.map((one) => one.carriedChecks);
-    expect([carriedChecks(later({ broken: [3] })), carriedChecks(later({ broken: [5] }))]).toStrictEqual([[[5]], []]);
+    expect([
+      carriedChecks({ newer: later({ broken: [3] }) }),
+      carriedChecks({ newer: later({ broken: [5] }) }),
+    ]).toStrictEqual([[[5]], []]);
   });
 
   it("carries each interleaved branch from its own newest receipt, as two branches under review at once recorded them", () => {
