@@ -151,10 +151,30 @@ export async function recordConcludedBranchReviews({
     kind: "superseded",
     preparationId: one.preparationId,
   }));
+  const ordered = { ...deps, nowIso: strictlyLaterClock({ nowIso: deps.nowIso }) };
   for (const preparation of selected.toRecord) {
-    outcomes.push(await recordOnePreparation({ deps, home, preparation }));
+    outcomes.push(await recordOnePreparation({ deps: ordered, home, preparation }));
   }
   return outcomes;
+}
+
+/**
+ * A clock that never answers the same instant twice or goes back. The unit carry ranks sources by `recordedAtIso`
+ * and breaks a tie on the random receipt id, so two passes recorded in the same millisecond could rank the older one
+ * newest; one millisecond past the last answer keeps the recording order the ranking order.
+ *
+ * @param nowIso the wall clock it reads
+ * @returns the clock, each answer strictly later than the one before
+ */
+export function strictlyLaterClock({ nowIso }: { nowIso: () => string }): () => string {
+  let last: string | undefined;
+  return () => {
+    const read = nowIso();
+    const answer =
+      last !== undefined && Date.parse(read) <= Date.parse(last) ? new Date(Date.parse(last) + 1).toISOString() : read;
+    last = answer;
+    return answer;
+  };
 }
 
 /**

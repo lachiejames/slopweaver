@@ -6,7 +6,26 @@ import { describe, expect, it } from "vitest";
 import {
   fallbackHeldFor,
   priorReviewRecordingLines,
+  strictlyLaterClock,
 } from "../../../../../cli/commands/github/prDescriptionReviewAutoRecord.js";
+
+describe("strictlyLaterClock", () => {
+  it("answers one millisecond past the last answer when the wall clock repeats or goes back, else the wall clock", () => {
+    const reads = [
+      "2026-12-06T10:00:00.000Z",
+      "2026-12-06T10:00:00.000Z",
+      "2026-12-06T09:59:59.000Z",
+      "2026-12-06T10:00:05.000Z",
+    ];
+    const clock = strictlyLaterClock({ nowIso: () => reads.shift()! });
+    expect([clock(), clock(), clock(), clock()]).toStrictEqual([
+      "2026-12-06T10:00:00.000Z",
+      "2026-12-06T10:00:00.001Z",
+      "2026-12-06T10:00:00.002Z",
+      "2026-12-06T10:00:05.000Z",
+    ]);
+  });
+});
 
 describe("fallbackHeldFor", () => {
   it("holds a Claude fallback review for the session that took it, and leaves a Codex one to record", () => {
