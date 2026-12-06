@@ -211,7 +211,7 @@ resume` into a new cmux tab, once per episode, remembered across a restart of th
   reaches you, as the page's one button and a floating note: an Anthropic sign-in naming the account, an override,
   Automation consent, opening cmux — or "Start recovery again" once recovery has stalled on something it can
   move, never while the supervisor is live (its own process running with no login wall read, whatever its colour
-  and however the episode's attempts ended), whose note waits until the fleet has read down for two minutes, names what it READS as down and when it first read the fleet down, says only what the journal shows recovery did, and folds why. A seat that keeps falling over after being brought back is held and handed to
+  and however the episode's attempts ended), whose note waits until the fleet has read down for two minutes, names what it READS as down and when it first read the fleet down, says only what the journal shows recovery did, and folds why. Each note the shell raises and takes down, and why it went (cleared, dismissed, held, closed or replaced), is a `fleet-note` line in `desktop-events.jsonl` naming its step and button but never its body or an email, so "what was that window" has an answer afterwards. A `raised` line is the shell's decision, written as the window is made: a step replaced inside the window's first load can leave a line for a note never painted. A seat that keeps falling over after being brought back is held and handed to
   the supervisor to investigate, never respawned again. No priority control and no reseat button: those go to the
   supervisor. The first launch asks macOS to let it control cmux. The verbs: [skills/fleet](../skills/fleet/SKILL.md).
 - **Recovery, on your press only.** The menu bar's Recovery item and the Sessions page's Recovery button run
@@ -262,6 +262,7 @@ Pure decisions are tested in `__tests__/unit/` (the unit lane collects them, the
 | `fleetHealth.ts`           | the fleet's health off `fleet health --json`, an alias refused unless a plain name      |
 | `fleetAutomation*.ts`      | one automatic recovery per down episode, a deferral continued, every line it types      |
 | `fleetPage.ts`             | the sessions page and the floating note, as script-free HTML                            |
+| `fleetNoteRecord.ts`       | the floating note's `raised` and `taken-down` lines in `desktop-events.jsonl`, and why  |
 | `fleetRecoveryCheck.ts`    | the Recovery check's one stdout line read strictly, one press at a time, and its words  |
 | `fleetRecoveryChair.ts`    | the supervisor's half of that line, and why each restart fell back                      |
 | `buildIdentity.ts`         | which Slopweaver this is — packaged or a dev build of which checkout — and every title  |
@@ -276,7 +277,7 @@ Pure decisions are tested in `__tests__/unit/` (the unit lane collects them, the
 | `voiceQueueWire.ts`        | the voice's ask for the console tab's Queue: the reply, its bound, when to ask again    |
 
 `fleetProcess.ts` runs `fleet health`, `open [-g] -a cmux` and the AppleScript that types into a new cmux tab;
-`fleetShell.ts` applies the fleet's half to Electron — the timer, both windows, and the one button.
+`fleetShell.ts` applies the fleet's half to Electron — the timer, both windows, and the one button; `fleetNoteShell.ts` decides whether the floating note is up and records each time it comes up and goes.
 `nativeCaptureShell.ts` takes the voice's native look through Electron, under the lease `main.ts` holds.
 `navigationShell.ts` asks the showing tab's page to move in place and loads the asked page whole only when the move
 will not land. `tabsShell.ts` applies `tabStrip.ts` to Electron — one page per tab under the strip, created the first
@@ -292,7 +293,7 @@ Accessibility trust with no prompt and carries out the optional mouse and keyboa
 `systemAudioPermissionShell.ts` runs the System Audio Recording helper, and `makeSystemAudioPermission.ts` builds it.
 `trayImage.ts` reads the logo asset once and turns each `trayIcon.ts` variant into the menu bar's template image.
 `updateShell.ts` applies `updatePlan.ts` (launch, record wait, reload, swap deadline); `updateCallShell.ts` the hang-up and restart.
-`consoleRecoveryShell.ts` runs the console's check, its one `--serve` and a held restart's reads; `eventLogShell.ts` appends to `desktop-events.jsonl`.
+`consoleRecoveryShell.ts` runs the console's check, its one `--serve` and a held restart's reads; `eventLogShell.ts` is the one edge every shell module appends to `desktop-events.jsonl` through.
 `startupReads.ts` holds the two reads `main.ts` makes as it starts: the checkout to serve, and a bundle's `Info.plist`; `checkoutSelectionShell.ts` owns that checkout (`servedCheckout`) and opens the note's clone picker, whose answer the pure `checkoutSelection.ts` reads.
 
 `main.ts` applies them to Electron and `preload.ts` is the only thing either page can reach. The console's half

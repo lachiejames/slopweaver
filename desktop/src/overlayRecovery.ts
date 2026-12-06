@@ -11,6 +11,7 @@
  * call but does not reconnect, so a page that dies on every call cannot loop the owner through new ones. Pure.
  */
 import type { OverlayCall } from "./desktopBridge";
+import type { FleetNoteEntry } from "./fleetNoteRecord";
 import type { UpdateResumeEntry } from "./updatePlan";
 
 /** Why a renderer went, as Electron's `render-process-gone` details carry it. */
@@ -56,6 +57,7 @@ export type DesktopEventEntry =
       readonly ageMs: number;
     }
   | ConsoleOutageEntry
+  | FleetNoteEntry
   | UpdateResumeEntry;
 
 /**

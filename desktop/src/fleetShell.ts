@@ -2,7 +2,8 @@
  * The fleet's half of the shell, applied to Electron: apply each reading of the fleet, decide what the sessions page
  * and the floating note show, launch the episode's one automatic recovery, and act on the page's buttons. The
  * decisions are `fleetAutomation.ts`, `fleetHealth.ts` and `fleetPage.ts`; the processes are `fleetProcess.ts`. The
- * windows are `fleetWindows.ts`, the saved memory `fleetMemoryShell.ts`, and the timers `fleetPollingShell.ts`.
+ * windows are `fleetWindows.ts`, the floating note's decision and record `fleetNoteShell.ts`, the saved memory
+ * `fleetMemoryShell.ts`, and the timers `fleetPollingShell.ts`.
  *
  * Both fleet windows run with JavaScript OFF and no preload: their only way to ask for anything is a
  * `slopweaver-fleet:` link, checked here against the hand step standing at that moment.
@@ -14,7 +15,7 @@ import type { Result } from "neverthrow";
 
 import { chairTray, startChairWatch } from "./chairWatchShell";
 import { type CheckoutError, type FleetError, FleetErrors } from "./errors";
-import { nextDownSince, stallNoteHeld, withStalledRecovery } from "./fleetAutomation";
+import { nextDownSince, withStalledRecovery } from "./fleetAutomation";
 import {
   type FleetAutomation,
   launchDidNotHappen,
@@ -27,11 +28,12 @@ import {
 import { type FleetLaunch, fleetLaunchLine, launchForAction, withBridgeFailure } from "./fleetAutomationLaunch";
 import type { FleetHandStep, FleetHealth } from "./fleetHealth";
 import { readFleetMemory, saveFleetMemory, startFleetMemory } from "./fleetMemoryShell";
-import { type FleetLink, fleetNoteUrl, fleetPageUrl, fleetUnreadableUrl } from "./fleetPage";
+import { drawNoteFrom, fleetNoteClosed } from "./fleetNoteShell";
+import { type FleetLink, fleetPageUrl, fleetUnreadableUrl } from "./fleetPage";
 import { checkFleet, fleetPollingBlocksLaunch, startFleetPolling } from "./fleetPollingShell";
 import { launchInCmux, openCmux, readFleetHealth } from "./fleetProcess";
 import { fleetRecoveryState, pressFleetRecovery, startFleetRecoveryShell } from "./fleetRecoveryShell";
-import { drawFleetNote, drawFleetPage, startFleetWindows } from "./fleetWindows";
+import { drawFleetPage, startFleetWindows } from "./fleetWindows";
 import { startSessionControl } from "./sessionControlBoot";
 import type { TrayFleet } from "./trayMenu";
 
@@ -180,24 +182,9 @@ function rememberThenLaunch({
   })();
 }
 
-/**
- * Show the floating note for the one hand step, or take it down when there is none the owner has not closed — or while it
- * is the shell's own "Start recovery again" and the fleet has not yet stood down past the hold.
- */
+/** Show, record or take down the floating note from the current reading (`fleetNoteShell.ts`). */
 function drawNote(): void {
-  const health = shownHealth();
-  const step = health?.reason.handStep;
-  const url = health === undefined ? undefined : fleetNoteUrl({ health, timeZone: undefined });
-  const hidden =
-    step === undefined ||
-    url === undefined ||
-    step.id === fleetAutomation.dismissedStep ||
-    stallNoteHeld({ downSinceMs, nowMs: Date.now(), step });
-  if (hidden) {
-    drawFleetNote({ url: undefined });
-    return;
-  }
-  drawFleetNote({ url });
+  drawNoteFrom({ dismissedStep: fleetAutomation.dismissedStep, downSinceMs, health: shownHealth() });
 }
 
 /** Draw the sessions page, the note and the menu line from the current reading; an unchanged one reloads nothing. */
@@ -399,6 +386,7 @@ export async function startFleetShell({ shellHost }: { shellHost: FleetShellHost
       actOnLink,
       consoleWindowOpen: () => shellHost.consoleWindowOpen(),
       draw,
+      noteClosed: fleetNoteClosed,
       redrawTray: () => {
         shellHost.redrawTray();
       },
