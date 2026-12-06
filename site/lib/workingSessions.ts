@@ -4,9 +4,10 @@
  * readings and its clock in.
  *
  * Which card is the supervisor is the reading's own `manager` flag and nothing else: `session watch` sets it true only
- * on the row whose vendor session the supervisor pin record names (`src/sessions/watchReport.ts`'s
+ * on the row whose vendor session the supervisor pin record names (`src/sessions/watchSupervisorMark.ts`'s
  * `withSupervisorMarked`). This page never reads cmux's pin or the `/slopweaver:supervisor` title to decide it, so a
- * restored, pinned workspace running some other session is an ordinary card.
+ * restored, pinned workspace running some other session is an ordinary card. No card being the supervisor is not read
+ * as no supervisor: that is the reading's top-level `supervisorPin`, which `./noSupervisorBand.ts` words.
  *
  * The page shows working sessions only, with no groupings and no counts row (the state sentence keeps the working
  * count); a card's title is the outcome it is on; the supervisor is pinned; opening one shows its transcript with the

@@ -10,8 +10,8 @@ import {
   reportedSessionWatchRows,
   type SessionWatchRow,
   STALE_UNMAPPED_AFTER_MS,
-  sessionWatchReportDocument,
 } from "../../../sessions/watchReport.js";
+import { sessionWatchReportDocument } from "../../../sessions/watchReportDocument.js";
 import { type CapturedDocument, draftTickSources } from "../../../supervisor/tickDraftSources.js";
 import { CAPTURED, redirected, STARTED } from "./tickDraftSourcesFixture.js";
 
@@ -191,5 +191,6 @@ export function watchDocument({
     diagnostics,
     observedAtIso: "2026-09-12T21:24:00.000Z",
     report: reportedSessionWatchRows({ inventoryRead: true, rows, staleAfterMs: STALE_UNMAPPED_AFTER_MS }),
+    supervisorPin: "recorded",
   });
 }

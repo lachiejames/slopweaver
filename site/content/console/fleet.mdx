@@ -109,8 +109,17 @@ Under the state sit the **working sessions** only — the seats `session watch` 
 way a Queue card collapses, and looking identical to the Queue cards except for the contents. There are no groupings and no counts row: the state sentence
 already opens on the working count. A card is one short plain title and the Queue card's chips:
 
-- **The supervisor** is pinned first, titled `Supervisor`, marked with a crown and a tinted stripe. It is the pinned
-  workspace titled `/slopweaver:supervisor` — `session watch`'s own `manager` flag, never a title match on this page.
+- **The supervisor** is pinned first, titled `Supervisor`, marked with a crown and a tinted stripe. It is the session
+  the supervisor pin record names — `session watch`'s own `manager` flag, never cmux's pin, a
+  `/slopweaver:supervisor` title or a title match on this page.
+
+**When no supervisor can be confirmed, a band says so above the state.** No crown alone never means no supervisor, so
+the band reads the reading's own `supervisorPin` word. With no pin record it says **No supervisor holds the pin.**;
+with a record that will not read, or a recorded chair that is not among the sessions the reading saw while every row
+could be told apart, it says **The supervisor could not be confirmed.** Its second line names which, and the third
+points at **Recovery** in the menu bar menu or on the desktop app's Sessions page. The band never presses it, and
+carries the reading's own age. `site/lib/noSupervisorBand.ts` is the projection.
+
 - **Every other card** is titled by the title the session gave itself, else its cmux title without the terminal's
   glyph, else the first clause of the summary of the board row the same tick placed it on, else `outcome not read` —
   never an id, a slug or any other one-word token, a slash command or a paragraph. When the board could not be joined, one line above the
