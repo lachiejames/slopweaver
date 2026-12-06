@@ -183,7 +183,7 @@ describe("the six-check property a schema-8 packet binds", () => {
 
   it("names what each check must share with a source before it carries, check 3 never carrying", () => {
     expect(SIX_CHECK_CARRY_DEPENDENCIES).toStrictEqual([
-      "same-evidence-description",
+      "same-evidence-unit",
       "same-evidence-unit",
       "always-fresh",
       "same-evidence-description",
