@@ -37,6 +37,7 @@ import { type HelpTruthSlice } from "./mergeSlices.js";
 const guarded: NonNullable<HelpTruthSlice["guarded"]> = {
   "fleet burn": FLEET_BURN_FLAG_NAMES,
   "fleet ceiling": FLEET_CEILING_FLAG_NAMES,
+  "fleet chair": FLEET_FLAG_NAMES["chair"]!,
   "fleet configure": FLEET_FLAG_NAMES["configure"]!,
   "fleet health": FLEET_FLAG_NAMES["health"]!,
   "fleet history": FLEET_HISTORY_FLAG_NAMES,
@@ -72,6 +73,10 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--now": ["--now", "2026-10-04T13:44:00Z"],
     "--publish": ["--publish"],
     "--record-reading": ["--json", "--record-reading", "sync-now"],
+  },
+  "fleet chair": {
+    "--home": ["--home", "/tmp"],
+    "--json": ["--json"],
   },
   "fleet configure": {
     "--capacity": ["--capacity", "15"],
@@ -215,6 +220,7 @@ const parsers: NonNullable<HelpTruthSlice["parsers"]> = {
     parseFleetBurnArgs({ rest: [...fragment] }).mapErr((error) => fleetCommandErrorLines({ error })),
   "fleet ceiling": ({ fragment }) =>
     parseFleetCeilingArgs({ rest: [...fragment] }).mapErr((error) => fleetCommandErrorLines({ error })),
+  "fleet chair": ({ fragment }) => parseFleetArgs({ rest: [...fragment], verb: "chair" }),
   "fleet configure": ({ fragment }) => parseFleetArgs({ rest: [...fragment], verb: "configure" }),
   "fleet health": ({ fragment }) => parseFleetArgs({ rest: [...fragment], verb: "health" }),
   "fleet history": ({ fragment }) => parseFleetHistoryArgs({ rest: [...fragment] }),

@@ -215,8 +215,13 @@ export interface RecoveryHostDeps {
   readonly transport: AppTransport;
 }
 
-/** Every session the app knows, straight off its control plane: the harness's own list leaves the ended ones out. */
-async function listApp({
+/**
+ * Every session the app knows, straight off its control plane: the harness's own list leaves the ended ones out.
+ *
+ * @param transport the app's control socket
+ * @returns every session, ended ones included, or why the app did not answer with them
+ */
+export async function listApp({
   transport,
 }: {
   transport: AppTransport;

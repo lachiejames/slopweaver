@@ -7,6 +7,7 @@ owner presses Recovery in the desktop app.
 
 ```bash
 slopweaver fleet recover [--home <dir>]   # one JSON line; exit 0 both vendors and the supervisor up or starting, 3 one or none, or a down supervisor not restarted, 1 the check itself failed, 4 another check runs
+slopweaver fleet chair [--json] [--home <dir>]   # the supervisor as a pass reads it first: no reap, takeover gate or Recovery lock; inside a cmux seat its cmux read stamps and, on a timeout, declines the dialog like any seat's; exit 0 on every reading
 ```
 
 ## What one pass does
@@ -46,7 +47,7 @@ resume`'s, so a resume pass never holds a check off. A second check gets exit 4.
 
 ## The supervisor
 
-- **Read once, after the leftovers are closed** (`readRecoveryChair`, `src/cli/commands/fleet/recoverChair.ts`;
+- **Read once, after the leftovers are closed** (`readRecoveryChair` over `readRecoveryChairVerdict`, `src/cli/commands/fleet/recoverChair.ts`;
   the pure verdict is `src/fleet/recoveryChairReading.ts`). Live is what the host says, never how recently the chair
   spoke: a pinned app session the app still runs, or a pinned workspace cmux's strict inventory still lists. That
   inventory measures the workspace, not the recorded session in it, so a listed workspace reads live whoever runs

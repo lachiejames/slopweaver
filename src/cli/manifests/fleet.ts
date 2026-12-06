@@ -55,6 +55,28 @@ export const fleetManifest: Readonly<Record<string, VerbManifestEntry>> = {
         "usage: slopweaver fleet ceiling [--days <value>] [--home <value>] [--now <value>] [--record-reading <value>] [--json] [--publish]",
     },
   }),
+  chair: lazy({
+    load: () => import("../commands/fleet/chairRun.js").then((m) => m.fleetChairCommand),
+    meta: {
+      createsWorkItem: false,
+      // Every reading exits 0; a down chair is the document's news, not an exit code.
+      diagnostic: false,
+      doorRouted: false,
+      // A bare run asks the app and reads the pin, so it acts rather than printing usage.
+      dryParseSafe: false,
+      // Reads the desktop app's session list over its socket, the home's pin record, and cmux's inventory for a
+      // cmux pin. No reap, no takeover gate, neither the fleet's nor the Recovery pass's lock, so a poller can run it
+      // freely. Run from inside a cmux seat, its cmux read is that seat's like any other: an outcome stamp under the
+      // home, and on a timeout the allowlisted dialog decline under its own lock. Run from outside cmux, its reads
+      // write nothing.
+      effect: "local-state",
+      example: "slopweaver fleet chair --json",
+      parseRejectIsIoFree: true,
+      summary:
+        "Whether the supervisor is live, starting, down or cannot be told, read as a Recovery press reads it first, with the outage key a down chair carries",
+      usage: "usage: slopweaver fleet chair [--home <value>] [--json]",
+    },
+  }),
   configure: lazy({
     load: () => import("../commands/fleet/recoveryRun.js").then((m) => m.fleetConfigureCommand),
     meta: {
