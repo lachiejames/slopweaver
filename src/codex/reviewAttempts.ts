@@ -193,3 +193,40 @@ export function attemptOutcomeOf({
   }
   return "release";
 }
+
+/** The attempt that gave one diff and property its verdict, as the register settled it. */
+export interface ConcludedReviewAttempt {
+  /** The settled attempt's id: a Codex pass's artifact id, or a fallback request's id. */
+  readonly attemptId: string;
+  readonly reviewer: ReviewAttemptClaim["reviewer"];
+}
+
+/** The concluded attempt a slot holds, or undefined unless it settled with a verdict. */
+function conclusiveClaimOf({ state }: { state: ReviewAttemptSlotState }): ConcludedReviewAttempt | undefined {
+  if (state.kind !== "settled" || state.claim.settled?.outcome !== "conclusive") {
+    return undefined;
+  }
+  return { attemptId: state.claim.settled.attemptId, reviewer: state.claim.reviewer };
+}
+
+/**
+ * The attempt that concluded one diff and property: the retry when it concluded, else the initial when it did. A
+ * running, abandoned, empty or INCOMPLETE-only register has no verdict, so it concludes nothing.
+ *
+ * @param initial the initial slot as it stands
+ * @param retry the retry slot as it stands
+ * @returns the concluded attempt, or undefined when there is no verdict
+ */
+export function concludedReviewAttemptOf({
+  initial,
+  retry,
+}: {
+  initial: ReviewAttemptSlotState;
+  retry: ReviewAttemptSlotState;
+}): ConcludedReviewAttempt | undefined {
+  const retried = conclusiveClaimOf({ state: retry });
+  if (retried !== undefined) {
+    return retried;
+  }
+  return conclusiveClaimOf({ state: initial });
+}

@@ -8,7 +8,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { claimReviewAttempt, settleClaimedReviewAttempt } from "../../../codex/reviewAttemptStore.js";
+import {
+  claimReviewAttempt,
+  readConcludedReviewAttempt,
+  settleClaimedReviewAttempt,
+} from "../../../codex/reviewAttemptStore.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
 
 const KEY = { diffSha256: "d".repeat(64), propertyId: "description-review" };
@@ -111,5 +115,28 @@ describe("claimReviewAttempt", () => {
       "the initial slot holds no pending fallback claim to settle",
     );
     expect(unwrapErr(claim()).code).toBe("RETRY_NOT_NAMED");
+  });
+
+  it("reads back the attempt that concluded, through an incomplete initial to its retry", () => {
+    const concluded = (): ReturnType<typeof readConcludedReviewAttempt> =>
+      readConcludedReviewAttempt({ identityOf: DEAD, key: KEY, orchestrationRoot: root });
+    const before = unwrap(concluded());
+    unwrap(claim()).settle({ atIso: NOW, attemptId: "A_1", outcome: "incomplete" });
+    const afterIncomplete = unwrap(concluded());
+    unwrap(claim({ requestedRetryOf: "A_1" })).settle({ atIso: NOW, attemptId: "A_2", outcome: "conclusive" });
+    expect([before, afterIncomplete, unwrap(concluded())]).toStrictEqual([
+      undefined,
+      undefined,
+      { attemptId: "A_2", reviewer: "codex" },
+    ]);
+  });
+
+  it("refuses a slot file it cannot read rather than answering nothing concluded", () => {
+    unwrap(claim()).settle({ atIso: NOW, attemptId: "A_1", outcome: "conclusive" });
+    const [directory] = readdirSync(join(root, "review-attempts"));
+    writeFileSync(join(root, "review-attempts", directory!, "initial.0.json"), "{ not json");
+    expect(unwrapErr(readConcludedReviewAttempt({ key: KEY, orchestrationRoot: root })).code).toBe(
+      "ATTEMPT_STATE_UNREADABLE",
+    );
   });
 });

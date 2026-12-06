@@ -11,6 +11,7 @@ import {
   CONTEXT,
   DEPENDENCIES,
   fresh,
+  MOVED_PATCH,
   manifestOf,
   source,
   stored,
@@ -51,7 +52,7 @@ describe("decideUnitCarry", () => {
     ]);
   });
 
-  it("never carries checks 1, 3, 4 or 6 when another unit changed, and carries 2 and 5 beside them", () => {
+  it("never carries checks 3, 4 or 6 when another unit changed, and carries 1, 2 and 5 beside them", () => {
     const sources = [
       source({ units: [stored({ id: "body:1", text: "Old sentence." }), stored({ id: "body:3", text: "Kept." })] }),
     ];
@@ -60,9 +61,25 @@ describe("decideUnitCarry", () => {
       fresh({ broken: [1, 2, 3, 4, 5, 6], id: "body:3", text: "Kept." }),
     ];
     const decision = decideUnitCarry({ context: CONTEXT, freshUnits, sources, dependencies: DEPENDENCIES });
-    expect(decision.units[1]!.checks).toEqual(["broken", "ok", "broken", "broken", "ok", "broken"]);
-    expect(decision.carried[0]!.carriedChecks).toEqual([2, 5]);
+    expect(decision.units[1]!.checks).toEqual(["ok", "ok", "broken", "broken", "ok", "broken"]);
+    expect(decision.carried[0]!.carriedChecks).toEqual([1, 2, 5]);
     expect(decision.verdict).toBe("BROKEN");
+  });
+
+  it("never carries check 1 for an unchanged unit when the source read other evidence", () => {
+    const sources = [
+      source({
+        reviewedChange: { ...CONTEXT.change, patch: MOVED_PATCH },
+        units: [stored({ id: "body:1", text: "Old sentence." }), stored({ id: "body:3", text: "Kept." })],
+      }),
+    ];
+    const freshUnits = [
+      fresh({ id: "body:1", text: "New sentence." }),
+      fresh({ broken: [1, 5], id: "body:3", text: "Kept." }),
+    ];
+    const decision = decideUnitCarry({ context: CONTEXT, freshUnits, sources, dependencies: DEPENDENCIES });
+    expect(decision.carried[0]!.carriedChecks).toEqual([5]);
+    expect(decision.units[1]!.checks).toEqual(["broken", "ok", "ok", "ok", "ok", "ok"]);
   });
 
   it("never carries check 3, even over the same evidence with no unit changed", () => {
@@ -116,11 +133,12 @@ describe("decideUnitCarry", () => {
     expect(decision.verdict).toBe("BROKEN");
   });
 
-  it("never carries a unit the source itself held broken on any check", () => {
-    const sources = [source({ units: [stored({ broken: [3], id: "body:1", text: "Kept." })] })];
-    const freshUnits = [fresh({ broken: [5], id: "body:1", text: "Kept." }), fresh({ id: "body:2", text: "New." })];
+  it("carries a check the source held on a unit it broke on another check, and never the check it broke", () => {
+    const sources = [source({ units: [stored({ broken: [5], id: "body:1", text: "Kept." })] })];
+    const freshUnits = [fresh({ broken: [2, 5], id: "body:1", text: "Kept." }), fresh({ id: "body:2", text: "New." })];
     const decision = decideUnitCarry({ context: CONTEXT, freshUnits, sources, dependencies: DEPENDENCIES });
-    expect(decision.carried).toEqual([]);
+    expect(decision.carried.map((one) => one.carriedChecks)).toEqual([[2]]);
+    expect(decision.units[0]!.checks).toEqual(["ok", "ok", "ok", "ok", "broken", "ok"]);
   });
 
   it("never lets a passing duplicate stand in for a failing one", () => {
@@ -156,7 +174,7 @@ describe("decideUnitCarry", () => {
     expect(decision.carried).toEqual([]);
   });
 
-  it("never carries a text a later review over other evidence in the same repository failed", () => {
+  it("never carries a check the newest review over other evidence in the same repository failed on that text", () => {
     const older = source({ receiptId: "R_old", units: [stored({ id: "body:1", text: "Kept." })] });
     const later = ({ broken, repository }: { broken: number[]; repository: string }): UnitLedgerSource =>
       source({
@@ -174,9 +192,10 @@ describe("decideUnitCarry", () => {
         dependencies: DEPENDENCIES,
       }).carried.map((one) => one.fromReceiptId);
     expect([
+      carriedFrom(later({ broken: [5], repository: "acme/widgets" })),
       carriedFrom(later({ broken: [3], repository: "acme/widgets" })),
       carriedFrom(later({ broken: [], repository: "acme/widgets" })),
-      carriedFrom(later({ broken: [3], repository: "acme/gadgets" })),
-    ]).toStrictEqual([[], ["R_new"], ["R_old"]]);
+      carriedFrom(later({ broken: [5], repository: "acme/gadgets" })),
+    ]).toStrictEqual([[], ["R_new"], ["R_new"], ["R_old"]]);
   });
 });

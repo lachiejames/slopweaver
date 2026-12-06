@@ -371,7 +371,7 @@ export function preparedPacketLines({
     "  Codex capped or unregistered? A separate visible Claude session prepares, reviews and records instead:",
     `    ${commands.fallbackPrepare}`,
     `    ${commands.fallbackRecord}`,
-    "  then the reviewer's verdict becomes the receipt the write verb reads (for the fallback, run by the reviewing session):",
+    "  then record the verdict, CLEAN or BROKEN (for the fallback, run by the reviewing session): a CLEAN receipt opens the write, and a BROKEN one carries every check it passed into the next review:",
     `    ${commands.record}`,
     "  This lane is separate from the code's two review passes: one pass per distinct description and image set.",
   ];

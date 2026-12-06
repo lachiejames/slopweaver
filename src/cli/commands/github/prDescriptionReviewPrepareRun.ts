@@ -34,6 +34,7 @@ import { readUnrecordedReviewNotice } from "../../../outbound/github/description
 import { walkthroughPackingRefusal } from "../../../outbound/github/descriptionReviewWalkthrough.js";
 import { EXIT_OK } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
+import { priorReviewRecordingLines, recordConcludedBranchReviews } from "./prDescriptionReviewAutoRecord.js";
 import {
   DIFF_HEADROOM_BYTES,
   descriptionReviewCommands,
@@ -241,18 +242,29 @@ export async function runGithubPrReviewPrepare({
   }
   const args = parsed.value;
   const home = resolveHome({ named: args.home });
+  // Before the new packet, so the review it gets carries from every concluded pass on this branch, BROKEN included.
+  const priorRecordings = await recordConcludedBranchReviews({
+    deps,
+    headBranch: args.branch,
+    home,
+    repository: args.repository,
+  });
+  const recordingLines = priorReviewRecordingLines({ outcomes: priorRecordings });
   const prepared = await preparePacket({ args, deps, home });
   if (prepared.isErr()) {
+    for (const line of recordingLines) {
+      deps.writeDiagnostic({ line });
+    }
     return failDescriptionReviewVerb({ deps, error: prepared.error, usage });
   }
   const { diffBytes, notices, preparation, repoRoot } = prepared.value;
   const maxDiffBytes = diffBytes + DIFF_HEADROOM_BYTES;
   const commands = descriptionReviewCommands({ home, maxDiffBytes, preparation, repoRoot });
   if (args.json) {
-    deps.out({ line: JSON.stringify({ commands, notices, preparation, repoRoot }) });
+    deps.out({ line: JSON.stringify({ commands, notices, preparation, priorRecordings, repoRoot }) });
     return EXIT_OK;
   }
-  for (const line of [...notices, ...preparedPacketLines({ commands, preparation, repoRoot })]) {
+  for (const line of [...recordingLines, ...notices, ...preparedPacketLines({ commands, preparation, repoRoot })]) {
     deps.out({ line });
   }
   return EXIT_OK;

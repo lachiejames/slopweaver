@@ -57,9 +57,17 @@ describe("a unit's verdict carried past an edit to another unit", () => {
     expect([receipt.reviewId, receipt.verdict, receipt.schemaVersion]).toStrictEqual(["pass-2", "CLEAN", 8]);
   });
 
-  // Check 1 reads a claim against the change set and the other units, which the edit can reframe.
-  it("carries no check that reads the unit's place or the change set once another unit moved", async () => {
-    expect(await brokenOnTitle({ check: 1 })).toBe(1);
+  // Check 1 reads the unit's claim against the change set: another unit's edit leaves both alone, so it carries.
+  it("carries check 1 on the unchanged title when only another unit changed over the same change set", async () => {
+    expect(await brokenOnTitle({ check: 1 })).toBe(0);
+    expect(world.printed.filter((line) => line.includes("carried"))).toStrictEqual([
+      "  carried title:1 check(s) 1 from receipt id-2, which held the same text under the same review rules; the fresh review said: the claim is not in change/",
+    ]);
+  });
+
+  // Check 4 reads the whole description against the evidence, which another unit's edit changes.
+  it("carries no check that reads the whole description once another unit moved", async () => {
+    expect(await brokenOnTitle({ check: 4 })).toBe(1);
     expect(world.printed.filter((line) => line.includes("carried"))).toStrictEqual([]);
     const failure = unwrapErr(
       requireCleanDescriptionReview({ description: world.described({ body: EDITED }), home: world.home }),

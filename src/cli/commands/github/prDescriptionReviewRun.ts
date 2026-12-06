@@ -174,8 +174,16 @@ function releasedReceipt({ home, repoRoot }: { home: string; repoRoot: string })
   return listReadableReceipts({ home }).find((receipt) => receipt.preparationId === preparationId);
 }
 
-/** Resolve, bind, judge freshness and store one review as its packet's receipt. */
-async function recordReview({
+/**
+ * Resolve, bind, judge freshness and store one review as its packet's receipt: the one path `review-record` and
+ * `review-prepare`'s recording of an earlier branch pass both take.
+ *
+ * @param deps the injected edges
+ * @param home the state home holding the packet and the receipts
+ * @param reviewId the Codex artifact id, or the Claude fallback receipt or request id
+ * @returns the stored receipt with its carry lines, or why it was not stored
+ */
+export async function recordDescriptionReview({
   deps,
   home,
   reviewId,
@@ -242,7 +250,7 @@ export async function runGithubPrReviewRecord({
     return failDescriptionReviewVerb({ deps, error: parsed.error, usage });
   }
   const { home: named, json, reviewId } = parsed.value;
-  const recorded = await recordReview({ deps, home: resolveHome({ named }), reviewId });
+  const recorded = await recordDescriptionReview({ deps, home: resolveHome({ named }), reviewId });
   if (recorded.isErr()) {
     return failDescriptionReviewVerb({ deps, error: recorded.error, usage });
   }

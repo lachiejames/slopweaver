@@ -21,7 +21,10 @@ export type UnitCarryDependency =
  * What each check of `SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY` (`./descriptionReviewTypes.ts`) depends on, checks 1 to 6
  * in order:
  *
- * 1. claims against the change set, images and live comments, which another unit's edit can reframe;
+ * 1. claims against the change set, images and live comments: with those and the unit's own bytes unchanged, its
+ *    grounding has not moved because a different unit was edited. Measured: a pass re-broke a byte-identical check line
+ *    on check 1 over the same evidence and change set because another unit had changed. The stated residue is a
+ *    neighbour's edit giving an unchanged word such as "this" a new referent;
  * 2. an act credited to the owner, which reads `evidence/`;
  * 3. an identifying detail: privacy is ALWAYS judged fresh, so a fresh finding on old text is never overridden;
  * 4. the fold, a unit's place;
@@ -29,7 +32,7 @@ export type UnitCarryDependency =
  * 6. a ruling about a unit's place or neighbours, which no other unit's edit may have moved.
  */
 export const SIX_CHECK_CARRY_DEPENDENCIES: readonly UnitCarryDependency[] = [
-  "same-evidence-description",
+  "same-evidence-unit",
   "same-evidence-unit",
   "always-fresh",
   "same-evidence-description",

@@ -114,8 +114,10 @@ review passed the one reworded sentence and failed two units unchanged since the
 both. So `review-record` on a schema-11 packet carries a check forward (`src/outbound/github/descriptionReviewUnitCarry.ts`).
 The receipt stores unit lines only, because each sentence's breaks already sit in its unit's checks 5 and 6:
 
-- **Record every pass, BROKEN included.** `review-record` stores a BROKEN receipt too (it exits 1), and only a stored
-  receipt is ever a source: a pass left unrecorded cannot hold a unit for the next one.
+- **Every pass is recorded, BROKEN included**, and only a stored receipt is a source. Measured over one day: all 18
+  BROKEN passes went unrecorded, so no pass had a source. So `review-prepare` first records each concluded earlier pass
+  on the branch, oldest first, via the attempt register (`prDescriptionReviewAutoRecord.ts`); one older than a receipt
+  already there is left alone as superseded, since recording it would rank it newest.
 - **The source is on the same head branch first.** Only a schema-8 receipt is a source, because it is the one schema
   recording the head branch its packet was prepared for (`review-prepare --branch`, required, refused unless that
   branch is at the head commit, so a label cannot pick another branch's receipts). A source must name the
@@ -139,16 +141,19 @@ The receipt stores unit lines only, because each sentence's breaks already sit i
   - **Check 3, privacy, never carries.** A fresh privacy finding on old text always stands.
   - **Check 5** (a ruling the unit's own words break) carries whenever the unit is unchanged. From a source under the
     same rules only, it also needs the same unit id, so a sentence moved to another line never inherits a rules verdict.
-  - **Check 2** (an act credited to the owner) carries for an unchanged unit, from a source over the same evidence only.
-  - **Checks 1 and 4** carry only from a source over the same evidence and only when no unit changed at all. Check 1
-    reads claims against the change set, check 4 is the fold.
+  - **Checks 1 and 2** (a claim against the change set, an act credited to the owner) carry for an unchanged unit,
+    from a source over the same evidence only. Check 1 once also needed no unit changed at all, and measured on one
+    branch's eight passes that left every one BROKEN: each pass reworded the unit it was fixing, and check 1 on the
+    units it left alone was re-judged and flipped.
+  - **Check 4** (the fold) carries only from a source over the same evidence and only when no unit changed at all.
   - **Check 6** (a unit's place or relation) carries only when no unit changed at all, from either kind of source.
-- **Nothing carries** for a changed or new unit, nor from a source whose checks on that text were not all ok.
+- **Each check is held on its own.** A source holds a check on a text when every unit with that text answered it ok,
+  so a unit the source broke on check 5 still carries its check 2. Nothing carries for a changed or new unit.
 - **The blind spot, stated**: a ruling an earlier CLEAN pass missed on byte-identical text at the same id rides that
   pass, and a reviewer filing an evidence or cross-unit break under check 5 makes it carry.
-- **A later failure blocks the text**: a receipt recorded after the source, on the same head branch, in the same
-  repository and packet schema, that failed any check on that text stops it carrying, whatever evidence that receipt
-  read. Another branch's failure never blocks it.
+- **A later failure blocks that check**: a receipt recorded after the source, on the same head branch, in the same
+  repository and packet schema, that failed a check on that text stops that check carrying, whatever evidence that
+  receipt read. Another branch's failure never blocks it.
 - **The write's carries are not branch-scoped.** The whole-description carry, the comment carry and the materiality
   carry each match the exact description bytes being written, so another branch's receipt cannot stand in for them
   the way it stood in as the newest unit source.
@@ -185,6 +190,11 @@ schema 8. Every older preparation and receipt schema, the property each asks and
   strict reader already does.
 - A reviewer filing a cross-unit break under check 2 or 5 makes that break carry; under check 3 it never does, since
   check 3 never carries. A check-6 ruling filed under 5 is the named case. The `README.md` list keeps it rare, and nothing at record can see the misfiling.
+- Check 1 carries on an unchanged unit after a neighbour changed, so a neighbour's edit giving its "this" a new
+  referent is not re-read. Check 3 never carries, so a reviewer re-sampling privacy on the same bytes can still flip
+  a verdict: one pull request's last flip was exactly that, a bare product name.
+- Auto-record runs only at `review-prepare`: a pass concluding after that scan waits for the next one, and a Claude
+  fallback pass stays the reviewing session's to record.
 - A carried check 5 still overrides a fresh `one-fact` break on an unchanged unit. The carry trades a late finding on
   unchanged bytes for convergence, and it is kept on purpose. The sentence lines make the fresh break visible in the
   pass's artifact, and they do not make it stick.

@@ -25,6 +25,8 @@ import { stableStringify } from "#lib/stableStringify.js";
 import { writeFileAtomic } from "#lib/writeAtomic.js";
 
 import {
+  type ConcludedReviewAttempt,
+  concludedReviewAttemptOf,
   decideReviewAttemptAdmission,
   type ReviewAttemptAdmission,
   type ReviewAttemptClaim,
@@ -156,6 +158,33 @@ function admittedClaimPath({
         decision,
         path: decision.slot === "initial" ? first.nextPath : second.nextPath,
       })),
+    ),
+  );
+}
+
+/**
+ * The attempt that concluded this diff and property, read without claiming anything: the description review's
+ * `review-prepare` uses it to find an earlier packet's verdict so it can be recorded. An unreadable claim is an error,
+ * never "no verdict".
+ *
+ * @param orchestrationRoot `$SLOPWEAVER_HOME/orchestration`
+ * @param key the diff and property the attempt answered
+ * @param identityOf how a claimant's pid is judged now; a test passes a fixture
+ * @returns the concluded attempt, undefined when the register holds no verdict, or why it cannot be read
+ */
+export function readConcludedReviewAttempt({
+  orchestrationRoot,
+  key,
+  identityOf = (pid) => processIdentityOf({ pid }),
+}: {
+  orchestrationRoot: string;
+  key: ReviewAttemptKey;
+  identityOf?: IdentityOf;
+}): Result<ConcludedReviewAttempt | undefined, ReviewAttemptError> {
+  const directory = keyDirectory({ key, orchestrationRoot });
+  return readSlot({ directory, identityOf, key, slot: "initial" }).andThen((first) =>
+    readSlot({ directory, identityOf, key, slot: "incomplete-retry" }).map((second) =>
+      concludedReviewAttemptOf({ initial: first.state, retry: second.state }),
     ),
   );
 }
