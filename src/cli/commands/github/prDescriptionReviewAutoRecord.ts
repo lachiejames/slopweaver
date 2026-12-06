@@ -14,12 +14,13 @@
  *
  * Residue, stated: a pass concluding after this scan waits for the next prepare; a preparation older than a receipt
  * already recorded on the branch is named superseded and left unrecorded, since recording it now would rank it as the
- * newest review; a Claude fallback review is the reviewing session's to record, so this session's attempt is refused
- * by the freshness check and named; a preparation before schema 11 records no branch and is never selected.
+ * newest review; a Claude fallback review is the reviewing session's to record, so it is named and left for that
+ * session; a preparation before schema 11 records no branch and is never selected.
  */
 import { join } from "node:path";
 
 import { readConcludedReviewAttempt } from "../../../codex/reviewAttemptStore.js";
+import type { ConcludedReviewAttempt } from "../../../codex/reviewAttempts.js";
 import { readEveryReceipt } from "../../../outbound/github/descriptionReviewReceiptListing.js";
 import {
   PACKET_REPO_DIRNAME,
@@ -49,7 +50,30 @@ export type PriorReviewRecording =
     }
   | { readonly kind: "no-verdict"; readonly preparationId: string }
   | { readonly kind: "superseded"; readonly preparationId: string }
+  | { readonly kind: "fallback"; readonly preparationId: string; readonly reviewId: string }
   | { readonly kind: "unrecordable"; readonly preparationId: string; readonly reason: string };
+
+/**
+ * A concluded Claude fallback review left for the session that took it. `review-record`'s freshness check compares the
+ * recording session with the packet's preparer only, so a third session recording it would pass that check while
+ * crediting itself with another session's review: the attempt's own reviewer kind is what decides it here.
+ *
+ * @param attempt the attempt the register says concluded
+ * @param preparationId the preparation the attempt reviewed
+ * @returns the `fallback` outcome for a Claude fallback attempt, or undefined for a Codex one, which any session records
+ */
+export function fallbackHeldFor({
+  attempt,
+  preparationId,
+}: {
+  attempt: ConcludedReviewAttempt;
+  preparationId: string;
+}): PriorReviewRecording | undefined {
+  if (attempt.reviewer !== "claude-fallback") {
+    return undefined;
+  }
+  return { kind: "fallback", preparationId, reviewId: attempt.attemptId };
+}
 
 /** Record one preparation's concluded review, or say why it was not recorded. */
 async function recordOnePreparation({
@@ -76,6 +100,10 @@ async function recordOnePreparation({
   }
   if (attempt.value === undefined) {
     return { kind: "no-verdict", preparationId };
+  }
+  const held = fallbackHeldFor({ attempt: attempt.value, preparationId });
+  if (held !== undefined) {
+    return held;
   }
   const reviewId = attempt.value.attemptId;
   const recorded = await recordDescriptionReview({ deps, home, reviewId });
@@ -133,7 +161,7 @@ export async function recordConcludedBranchReviews({
  * The lines `review-prepare` prints for what it recorded first: none when nothing on the branch was unrecorded, and
  * nothing for a preparation whose review has not concluded, since there is nothing to record there yet.
  *
- * @returns one line per recorded, superseded or unrecordable preparation
+ * @returns one line per recorded, superseded, fallback-held or unrecordable preparation
  */
 export function priorReviewRecordingLines({
   outcomes,
@@ -155,6 +183,12 @@ export function priorReviewRecordingLines({
         return [
           `description review: left preparation ${one.preparationId} unrecorded: a receipt recorded later on this branch ` +
             "supersedes it, and recording it now would rank it as the newest review",
+        ];
+      }
+      case "fallback": {
+        return [
+          `description review: left Claude fallback review ${one.reviewId} (preparation ${one.preparationId}) for the ` +
+            `session that took it to record: \`github pr review-record --review ${one.reviewId}\` there`,
         ];
       }
       case "unrecordable": {
