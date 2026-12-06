@@ -171,19 +171,23 @@ async function downOverPredecessor({
 }
 
 /**
- * What the supervisor is doing now, read before any card opens.
+ * The supervisor as the pin record, the desktop app and cmux say it is, and nothing more: no run is reaped and no
+ * takeover gate runs and the pass's lock is not taken, so a reader that only wants to know whether the chair is down
+ * (`fleet chair`) changes no run. Inside a cmux seat its cmux read is that seat's like any other: an outcome stamp,
+ * and on a timeout the dialog decline (`../../../cmux/insideCalls.ts`).
+ * A Recovery press reads exactly this first, then reads a down chair's predecessor itself.
  *
- * @param home the state home the pin record, ledger and journals live under
+ * @param home the state home the pin record lives under
  * @param host the desktop app, as the pass reaches it
- * @returns live, starting, down with the chair it replaces, or why it cannot be told
+ * @returns live, starting, down with the chair it would replace, or why it cannot be told
  */
-async function readRecoveryChair({
+export async function readRecoveryChairVerdict({
   home,
   host,
 }: {
   home: string;
   host: Pick<RecoveryHost, "list">;
-}): Promise<RecoveryChairReading> {
+}): Promise<RecoveryChairVerdict> {
   const listed = await host.list();
   if (listed.isErr()) {
     return {
@@ -202,7 +206,24 @@ async function readRecoveryChair({
       },
     });
   }
-  const verdict = recoveryChairVerdictOf({ cmux, disposition, sessions: listed.value });
+  return recoveryChairVerdictOf({ cmux, disposition, sessions: listed.value });
+}
+
+/**
+ * What the supervisor is doing now, read before any card opens.
+ *
+ * @param home the state home the pin record, ledger and journals live under
+ * @param host the desktop app, as the pass reaches it
+ * @returns live, starting, down with the chair it replaces, or why it cannot be told
+ */
+async function readRecoveryChair({
+  home,
+  host,
+}: {
+  home: string;
+  host: Pick<RecoveryHost, "list">;
+}): Promise<RecoveryChairReading> {
+  const verdict = await readRecoveryChairVerdict({ home, host });
   if (verdict.kind !== "down") {
     return verdict;
   }

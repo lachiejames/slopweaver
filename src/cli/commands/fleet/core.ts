@@ -10,6 +10,7 @@
  * drives (`../../../fleet/`), and `resume` only ever relaunches seats in their own visible cmux workspaces.
  * `restore-policy` reads, and with `--apply` turns off, cmux's own relaunch of those seats, so `resume` is the one
  * path that brings them back. `recover` proves one turn on each vendor in a throwaway app session the owner can see.
+ * `chair` reads whether the supervisor is down the way `recover` reads it first, and changes no run.
  */
 
 import { stateHomePaths } from "../../../stateHome.js";
@@ -24,6 +25,7 @@ const COMMON: readonly string[] = ["dir", "home"];
 
 /** Per-verb flag specs. */
 const SPECS = {
+  chair: { boolean: ["json"], string: ["home"] },
   configure: { boolean: ["json"], string: ["capacity", "home"] },
   health: { boolean: ["json"], string: ["home"] },
   recover: { string: ["home"] },

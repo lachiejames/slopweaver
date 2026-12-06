@@ -3,7 +3,8 @@
  * `status` alone reaches a remote (external-read), `health` is a local-state diagnostic because its console line
  * files a fetch claim under the home, `burn` is a local-state diagnostic because `--record-reading` appends to the
  * readings ledger, `recover` is a local-state diagnostic because its throwaway sessions write ledger rows and it exits
- * 3 when a vendor did not answer, `configure` and `resume` write local state, and `restore-policy`
+ * 3 when a vendor did not answer, `chair` is local-state because a cmux read from inside a cmux seat files its call
+ * stamp and exits 0 on every reading, `configure` and `resume` write local state, and `restore-policy`
  * is a local-state diagnostic (its read mode exits 3 on a finding). Every verb but `configure` acts on a bare run
  * (a read of the home, a ledger or a remote), so only `configure` is dry-parse safe. That the manifest imports nothing
  * heavier is `../manifestBarrelClosure.test.ts`'s job.
@@ -15,10 +16,11 @@ import { fleetManifest } from "../../../../cli/manifests/fleet.js";
 import { classificationsOf } from "./_classification.js";
 
 describe("fleetManifest", () => {
-  it("declares exactly the eleven fleet verbs", () => {
+  it("declares exactly the twelve fleet verbs", () => {
     expect(Object.keys(fleetManifest).toSorted()).toEqual([
       "burn",
       "ceiling",
+      "chair",
       "configure",
       "health",
       "history",
@@ -44,6 +46,14 @@ describe("fleetManifest", () => {
       ceiling: {
         createsWorkItem: false,
         diagnostic: true,
+        doorRouted: false,
+        dryParseSafe: false,
+        effect: "local-state",
+        parseRejectIsIoFree: true,
+      },
+      chair: {
+        createsWorkItem: false,
+        diagnostic: false,
         doorRouted: false,
         dryParseSafe: false,
         effect: "local-state",
