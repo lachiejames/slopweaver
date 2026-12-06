@@ -153,12 +153,13 @@ export function appSessionClaim({
 }
 
 /**
- * The app's vendor name for a visible session's host.
+ * The app's vendor name for a visible session's host: the one mapping the origin check and an app seat's transcript
+ * binding both use.
  *
  * @param session the claimed vendor session
  * @returns `claude` for a Claude Code session, `codex` for a Codex one
  */
-function appVendorOf({ session }: { session: VisibleSupervisorSession }): AppHarnessVendor {
+export function appVendorOf({ session }: { session: VisibleSupervisorSession }): AppHarnessVendor {
   return APP_VENDOR_OF_HOST[session.host];
 }
 

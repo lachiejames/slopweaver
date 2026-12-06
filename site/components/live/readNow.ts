@@ -55,6 +55,12 @@ export interface Seat {
    * it, or when no hook payload named one. The four fields below read the same way: a missing key is not read.
    */
   readonly sessionId: string | undefined;
+  /**
+   * DISPLAY-ONLY: the vendor transcript a desktop-app seat bound at `handover start`, app-confirmed — the transcript id
+   * an app seat is titled and opened by, since its {@link sessionId} is always absent. Absent on a cmux seat, an
+   * unbound app seat, and a reading from before the field.
+   */
+  readonly transcriptId?: string;
   /** When anything last happened in the seat. */
   readonly lastActivityAtIso: string | undefined;
   /** When the seat last booted. */
@@ -136,6 +142,7 @@ function seatOf({ bag }: { bag: Bag }): Seat | undefined {
   const host = optionalStr({ bag, key: "host" });
   const sessionId = optionalStr({ bag, key: "sessionId" });
   const sessionTitle = optionalStr({ bag, key: "sessionTitle" });
+  const transcriptId = optionalStr({ bag, key: "transcriptId" });
   const lastActivityAtIso = optionalInstant({ bag, key: "lastActivityAtIso" });
   const openedAtIso = optionalInstant({ bag, key: "openedAtIso" });
   const manager = optionalBool({ bag, key: "manager" });
@@ -155,6 +162,7 @@ function seatOf({ bag }: { bag: Bag }): Seat | undefined {
     host === false ||
     sessionId === false ||
     sessionTitle === false ||
+    transcriptId === false ||
     lastActivityAtIso === false ||
     openedAtIso === false ||
     manager === "moved" ||
@@ -188,6 +196,7 @@ function seatOf({ bag }: { bag: Bag }): Seat | undefined {
     title,
     toolCalls,
     ...(toolCallsMeasured === undefined ? {} : { toolCallsMeasured }),
+    ...(transcriptId === undefined || transcriptId === "" ? {} : { transcriptId }),
     workspaceId,
     workspaceRef,
   };

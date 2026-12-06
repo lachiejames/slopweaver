@@ -233,4 +233,26 @@ describe("appSessionWatchRows", () => {
       [`app:${OTHER_APP_ID}`, false],
     ]);
   });
+
+  it("carries the transcript a seat bound as transcriptId, display-only, and never as its session id", () => {
+    const transcriptId = "a0000107-0000-4000-8000-0000000000c1";
+    const report = appSessionWatchRows({
+      appSeats: listed({
+        sessions: [
+          snapshot({ sessionId: APP_ID, state: "running" }),
+          snapshot({ sessionId: OTHER_APP_ID, state: "idle" }),
+        ],
+      }),
+      ledger: [
+        { ...ledgerRow({ sessionId: APP_ID }), transcriptId, transcriptVendor: "claude" },
+        ledgerRow({ sessionId: OTHER_APP_ID }),
+      ],
+      pin: undefined,
+    });
+    expect(report.diagnostics).toEqual([]);
+    expect(report.rows.map((row) => [row.workspaceId, row.sessionId, row.transcriptId])).toEqual([
+      [`app:${OTHER_APP_ID}`, undefined, undefined],
+      [`app:${APP_ID}`, undefined, transcriptId],
+    ]);
+  });
 });

@@ -23,6 +23,7 @@ import { detectSupervisorSession, type SupervisorSession } from "../../../superv
 import { parseStateDoc, stateDocOffences, stateDocRefusalLines } from "../../../supervisor/stateDoc.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { type ParsedFlags, stringFlagOr } from "../../parseFlags.js";
+import { bindAppTranscriptAfterStart } from "./appTranscriptBinding.js";
 import { rerunAllowedBy } from "./finishedCycleGate.js";
 import { ALLOW_UNREVIEWED } from "./finishRefusals.js";
 import { finishRun, forcedBy, resumeRun, startRun, structuralAllowedBy } from "./lifecycle.js";
@@ -100,6 +101,7 @@ export async function runHandoverStart(argv: readonly string[]): Promise<number>
  * @param resolved the run `start` just opened
  */
 async function afterStarted({ resolved }: { resolved: Exclude<ReturnType<typeof resolve>, number> }): Promise<void> {
+  await bindAppTranscriptAfterStart({ home: resolved.home });
   publishRunWorkspaceRef({ cli: realCmuxCli(), verb: "handover start" });
   await settleRelaysForWork({
     dir: resolved.handoverDir,

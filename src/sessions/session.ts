@@ -42,6 +42,7 @@
  * that session's own transcript.
  */
 import { pushInto } from "#lib/collections.js";
+import type { AppHarnessVendor } from "../sessionHarness/wireBasics.js";
 import type { SessionPlanChoice } from "./planChoice.js";
 import { sessionEventOf } from "./sessionEventDecode.js";
 import { rowSessionId } from "./sessionRow.js";
@@ -109,6 +110,22 @@ export interface AppQuitEvent {
   readonly elsewhere?: number | undefined;
 }
 
+/**
+ * A desktop-app seat's own word, confirmed by the app's `session.origin` check, that the app session it runs in
+ * (`sessionId`, the harness id its `spawned` row carries) runs the vendor session `transcriptId`. The app mints the two
+ * apart and its wire never carries the vendor id, so this is the one place the pair is written down.
+ *
+ * DISPLAY-ONLY: it names a transcript for the Fleet page to title and open, and no liveness, recovery, close, park,
+ * pin or resume decision reads it. It rides a `noted` line rather than a kind of its own because every checkout on
+ * the machine reads one ledger, and an older checkout reads an unknown kind as an unreadable line, which can refuse
+ * that slug's spawn or resume decision (`./slugLedger.ts`); a `noted` line it reads as a plain note.
+ */
+export interface AppTranscriptBinding {
+  readonly sessionId: string;
+  readonly vendor: AppHarnessVendor;
+  readonly transcriptId: string;
+}
+
 /** The app quit that ended a row's session, as the fold carries it until a `resumed` or `closed` row clears it. */
 interface AppQuitMark {
   readonly reason: AppQuitReason;
@@ -160,7 +177,17 @@ type SessionKeyEvent =
        */
       readonly planChoice?: SessionPlanChoice | undefined;
     }
-  | { readonly kind: "noted"; readonly sessionKey: string; readonly tsIso: string; readonly note: string }
+  | {
+      readonly kind: "noted";
+      readonly sessionKey: string;
+      readonly tsIso: string;
+      readonly note: string;
+      /**
+       * Present only on the line an app seat writes to bind its transcript ({@link AppTranscriptBinding}); such a line
+       * sets the row's transcript and leaves its `latestNote` alone.
+       */
+      readonly appTranscriptBinding?: AppTranscriptBinding | undefined;
+    }
   /**
    * A session harness reopened the session a `spawned` row recorded, under that row's own id and on its own vendor
    * transcript, rather than opening a new one: the row stays the one row for it, still open, opened by `resume`.
@@ -229,6 +256,14 @@ export interface SessionItem {
    * seat is gone and its vendor session resumable. Absent on every row an app quit never ended.
    */
   readonly appQuit?: AppQuitMark | undefined;
+  /**
+   * The vendor transcript an app seat bound to this row ({@link AppTranscriptBinding}), first binding wins. DISPLAY-ONLY:
+   * what the Fleet page titles and opens the seat by, never a liveness or authority input. Absent on every row no app
+   * seat bound — a cmux row, an app row from before the binding, or one whose seat never ran `handover start`.
+   */
+  readonly transcriptId?: string | undefined;
+  /** Whose transcript {@link transcriptId} names, present exactly when it is. */
+  readonly transcriptVendor?: AppHarnessVendor | undefined;
   /** The timestamp of whichever event last touched this session. */
   readonly lastEventIso: string;
 }
@@ -369,6 +404,10 @@ function closedTargets({
  * seen before registers a brand-new open row, exactly as a bare `noted` always has.
  */
 function applyNoted({ ledger, event }: { ledger: RowLedger; event: SessionEvent & { kind: "noted" } }): void {
+  if (event.appTranscriptBinding !== undefined) {
+    applyAppTranscriptBinding({ binding: event.appTranscriptBinding, ledger });
+    return;
+  }
   const indexes = ledger.rowIndexesByKey.get(event.sessionKey);
   if (indexes === undefined) {
     pushRow({
@@ -380,6 +419,29 @@ function applyNoted({ ledger, event }: { ledger: RowLedger; event: SessionEvent 
   }
   const rowIndex = indexes[indexes.length - 1]!;
   ledger.rows[rowIndex] = { ...ledger.rows[rowIndex]!, lastEventIso: event.tsIso, latestNote: event.note };
+}
+
+/**
+ * An app transcript binding lands on ONE row: the most recently spawned OPEN app row, under ANY key, whose own harness
+ * id is the bound app session id — never the legacy `workspaceId` fallback, because the id claimed is the app's. The
+ * search ignores the line's own key, the same row `appTranscriptBindingPlan` picks, so a row spawned under another key
+ * after the plan read the ledger still takes the binding rather than an older one. The first binding wins: an
+ * identical repeat changes nothing, and a different one is ignored, so a replayed or hand-written duplicate cannot
+ * move a row's transcript. One naming no such row changes nothing and makes no row. Neither `latestNote` nor
+ * `lastEventIso` moves: the line is bookkeeping, not something that happened in the session.
+ */
+function applyAppTranscriptBinding({ ledger, binding }: { ledger: RowLedger; binding: AppTranscriptBinding }): void {
+  const rowIndex = ledger.rows.findLastIndex(
+    (row) => row.status === "open" && row.harness === "app" && row.sessionId === binding.sessionId,
+  );
+  if (rowIndex === -1 || ledger.rows[rowIndex]!.transcriptId !== undefined) {
+    return;
+  }
+  ledger.rows[rowIndex] = {
+    ...ledger.rows[rowIndex]!,
+    transcriptId: binding.transcriptId,
+    transcriptVendor: binding.vendor,
+  };
 }
 
 /**

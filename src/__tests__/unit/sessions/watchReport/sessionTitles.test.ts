@@ -72,3 +72,28 @@ describe("claudeTranscriptId", () => {
     ]).toEqual(["07f92f28-f7e7-4bbc-9845-c9b4ef51d520", undefined, undefined]);
   });
 });
+
+describe("withSessionTitles over an app seat's bound transcript", () => {
+  const UUID = "07f92f28-f7e7-4bbc-9845-c9b4ef51d520";
+  const titleOf: Parameters<typeof withSessionTitles>[0]["titleOf"] = (transcriptId) =>
+    ({ [UUID]: "Bind the app seat" })[transcriptId];
+
+  it("titles a Claude app row by the transcript it bound, and never a Codex or malformed one", () => {
+    const app = { ...UNMAPPED_ROW, sessionId: undefined, workspaceId: "app:x", workspaceRef: "app:x" };
+    const rows = withSessionTitles({
+      rows: [
+        { ...app, host: "claude", transcriptId: UUID },
+        { ...app, host: "codex", transcriptId: UUID },
+        { ...app, host: "claude", transcriptId: "not-a-uuid" },
+        { ...app, host: "claude" },
+      ],
+      titleOf,
+    });
+    expect(rows.map((row) => [row.sessionId, row.sessionTitle])).toEqual([
+      [undefined, "Bind the app seat"],
+      [undefined, undefined],
+      [undefined, undefined],
+      [undefined, undefined],
+    ]);
+  });
+});

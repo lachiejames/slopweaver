@@ -54,6 +54,14 @@ export interface SessionWatchRow {
   readonly host: string | undefined;
   /** The agent CLI's own session id, when a hook payload named one — what the Fleet page opens a transcript by. */
   readonly sessionId: string | undefined;
+  /**
+   * DISPLAY-ONLY: the vendor transcript an app seat bound to its ledger row at `handover start`, app-confirmed
+   * (`./session.ts`'s `AppTranscriptBinding`) — what the Fleet page titles and opens an app seat by, where an app row's
+   * {@link sessionId} stays `undefined` because the app's wire never carries the vendor id. Never read as a session's
+   * identity: the supervisor mark (`./watchSupervisorMark.ts`) and every liveness reader ignore it. Absent on a cmux row
+   * and on an app row no seat bound.
+   */
+  readonly transcriptId?: string | undefined;
   /** When anything last happened here, or `undefined` when no hook event was seen. */
   readonly lastActivityAtIso: string | undefined;
   /** When this session last booted (`SessionStart`), or `undefined` when the fold never saw it boot. */
@@ -267,9 +275,14 @@ export function withSessionTitles({
   return rows.map((row): SessionWatchRow => {
     // A uuid alone does not make a session Claude Code's — a Codex thread id is one too — so the row's host must say
     // claude, or, when no hook named a host, the id must carry cmux's own `claude-` prefix.
+    // An app row names no session id; the transcript its seat bound stands in, for the title read alone.
     const claudeRow =
       row.host === "claude" || (row.host === undefined && row.sessionId?.startsWith("claude-") === true);
-    const transcriptId = claudeTranscriptId({ sessionId: row.sessionId });
+    let readId = row.sessionId;
+    if (row.transcriptId !== undefined) {
+      readId = row.transcriptId;
+    }
+    const transcriptId = claudeTranscriptId({ sessionId: readId });
     if (!claudeRow || transcriptId === undefined) {
       return row;
     }

@@ -324,6 +324,24 @@ export function transcriptIdOf({
   return CLAUDE_SESSION_ID.exec(sessionId)?.[1];
 }
 
+/** A bare Claude Code transcript uuid, the one shape a bound transcript id is opened by. */
+const BARE_TRANSCRIPT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The uuid one seat's transcript opens by: for a desktop-app seat, the transcript it bound at `handover start` (an app
+ * row never names a session id), else what {@link transcriptIdOf} reads off its session id. A bound id opens only for a
+ * `claude` host and only as a bare uuid, so a Codex thread is never handed to the Claude transcript reader.
+ *
+ * @param seat the seat as the reading carried it
+ * @returns the uuid, or `undefined` when the seat names no Claude Code transcript
+ */
+export function seatTranscriptIdOf({ seat }: { seat: Seat }): string | undefined {
+  if (seat.transcriptId !== undefined) {
+    return seat.host === "claude" && BARE_TRANSCRIPT_ID.test(seat.transcriptId) ? seat.transcriptId : undefined;
+  }
+  return transcriptIdOf({ host: seat.host, sessionId: seat.sessionId });
+}
+
 /**
  * Every seat `session watch` judged `working`, as a card, in the reading's own order with the supervisor first.
  *
@@ -353,7 +371,7 @@ export function workingSessionsOf({
         placement,
         row: rowOf({ boardRows, placement, seat }),
         seat,
-        transcriptId: transcriptIdOf({ host: seat.host, sessionId: seat.sessionId }),
+        transcriptId: seatTranscriptIdOf({ seat }),
         ...titleOf({ placement, seat }),
       };
     });

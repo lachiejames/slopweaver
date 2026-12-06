@@ -166,7 +166,13 @@ cores)` only under 20% idle, compressor segments at 40%, twelve swapfiles), then
 total: CPU busy split fleet and everything else, memory in use split the same way, load against its hold, and live
 sessions counted from the processes rather than cmux. A meter names the heaviest outside process only where it
 outweighs the whole fleet. Then the live sessions, heaviest cpu first, five and "and N more", each titled from the
-working-session card with its transcript id and opening that card's panel. The read is the console server's own
+working-session card with its transcript id and opening that card's panel, else from any seat in the reading with
+that transcript id, else "title not read" (`liveSessionTitleOf`). A desktop-app seat joins by the transcript it bound
+at `handover start` (`seatTranscriptIdOf`), since the app's wire never carries the vendor id; one that has not bound
+reads "title not read". The bind (`src/cli/commands/handover/appTranscriptBinding.ts`) writes once the app vouches
+for the pair through `session.origin`. It rides a `noted` ledger line, which an older checkout reads as a plain note
+rather than an unknown kind. It is display-only: `session watch` carries it as `transcriptId`, never `sessionId`, so
+no lifecycle decision reads it, and a failed bind prints one line. The read is the console server's own
 (`site/lib/liveMachineRead.ts` behind `/api/live-machine`): `ps` twice, `vm_stat` and `sysctl`, about a third of a
 second at load 20, coalesced to one read a second however many tabs ask, and outside `useLive`'s read slots so the
 slower `slopweaver` children never starve it. CPU is the difference between two `os.cpus()` snapshots, never against

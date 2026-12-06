@@ -176,6 +176,16 @@ describe("readSeats, a seat's host", () => {
     ]).toEqual(["Board ready set read failure", undefined, undefined, undefined]);
   });
 
+  it("carries an app seat's bound transcript, reads a row from before the field or an empty one as none, and refuses one that moved", () => {
+    const UUID = "07f92f28-f7e7-4bbc-9845-c9b4ef51d520";
+    expect([
+      readSeats(report({ transcriptId: UUID }))!.rows[0].transcriptId,
+      readSeats(report({}))!.rows[0].transcriptId,
+      readSeats(report({ transcriptId: "" }))!.rows[0].transcriptId,
+      readSeats(report({ transcriptId: 7 })),
+    ]).toEqual([UUID, undefined, undefined, undefined]);
+  });
+
   it("carries a desktop-app seat's unmeasured tool calls and activity, reads a row from before the flags as measured, and refuses one that moved", () => {
     const app = readSeats(report({ activityMeasured: false, toolCallsMeasured: false }))!.rows[0];
     const older = readSeats(report({}))!.rows[0];

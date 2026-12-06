@@ -249,8 +249,8 @@ function SessionPanel({
     body = (
       <div className={SLIDE_BODY_SESSION}>
         <p className="sw-tile-note m-0">
-          <strong>NOT MEASURED</strong>: this seat reading did not carry a Claude Code session id, so there is no
-          transcript to open
+          <strong>NOT MEASURED</strong>: this seat reading did not carry a Claude Code transcript id, so there is no
+          transcript to open. A desktop-app seat that has not bound one at <code>handover start</code> carries none.
         </p>
         <aside className={SLIDE_ASIDE_STICKY} aria-label="session properties">
           <SessionProperties card={card} nowMs={nowMs} state={undefined} />

@@ -6,11 +6,13 @@
  */
 import { parseStrictIsoInstantMs } from "#lib/date.js";
 import { isRecord } from "../lib/parsers.js";
+import type { AppHarnessVendor } from "../sessionHarness/wireBasics.js";
 import { decodePlanChoice, type SessionPlanChoice } from "./planChoice.js";
 import type {
   AppQuitEvent,
   AppQuitReason,
   AppQuitSession,
+  AppTranscriptBinding,
   BootModel,
   SessionEvent,
   SessionOpenedBy,
@@ -281,8 +283,48 @@ interface DecodedLine {
 
 /** One line as a `noted` event, or `undefined` when its note is not a string. */
 function notedEventOf({ parsed, sessionKey, tsIso }: DecodedLine): SessionEvent | undefined {
-  const { note } = parsed;
-  return typeof note === "string" ? { kind: "noted", note, sessionKey, tsIso } : undefined;
+  const { note, appTranscriptBinding: rawBinding } = parsed;
+  if (typeof note !== "string") {
+    return undefined;
+  }
+  if (rawBinding === undefined) {
+    return { kind: "noted", note, sessionKey, tsIso };
+  }
+  const appTranscriptBinding = appTranscriptBindingOf({ value: rawBinding });
+  return appTranscriptBinding === undefined
+    ? undefined
+    : { appTranscriptBinding, kind: "noted", note, sessionKey, tsIso };
+}
+
+/** Every key an {@link AppTranscriptBinding} carries, and no other. */
+const BINDING_KEYS: ReadonlySet<string> = new Set(["sessionId", "vendor", "transcriptId"]);
+
+/** Every vendor a binding may name. */
+const BINDING_VENDORS: readonly AppHarnessVendor[] = ["claude", "codex"];
+
+/**
+ * A `noted` line's `appTranscriptBinding`, read strictly: exactly its three keys, two non-blank ids and a known
+ * vendor. Anything else is no binding, so the whole line is unreadable rather than a binding read half-way.
+ *
+ * @param value the field as the line carried it
+ * @returns the binding, or `undefined` when it is malformed
+ */
+function appTranscriptBindingOf({ value }: { value: unknown }): AppTranscriptBinding | undefined {
+  if (!isRecord(value) || Object.keys(value).some((key) => !BINDING_KEYS.has(key))) {
+    return undefined;
+  }
+  const { sessionId, vendor, transcriptId } = value;
+  const vendorKnown = BINDING_VENDORS.find((each) => each === vendor);
+  if (
+    typeof sessionId !== "string" ||
+    sessionId.trim() === "" ||
+    typeof transcriptId !== "string" ||
+    transcriptId.trim() === "" ||
+    vendorKnown === undefined
+  ) {
+    return undefined;
+  }
+  return { sessionId, transcriptId, vendor: vendorKnown };
 }
 
 /** One line as a `resumed` event, or `undefined` when it names no session. */
