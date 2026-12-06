@@ -7,7 +7,7 @@
  * which had passed both. Each fix bought a fresh finding on old text, so the lane never converged.
  *
  * What carries: a check the fresh pass marked broken on a unit becomes ok when the ONE newest earlier review on the same
- * head branch under the same rules held every check on every unit of the same kind with byte-identical text, and the check's dependency
+ * head branch under the same rules held THAT check on every unit of the same kind with byte-identical text, and the check's dependency
  * (`UnitCarryDependency`, `./descriptionReviewCarryDependencies.ts`) holds. Which source is read, and whether it also read the same
  * evidence, is `./descriptionReviewUnitCarryEvidence.ts`. A check judged on the unit's own words against the rules
  * (`same-rules-unit`) carries from a source under the same rules even when the change set or `evidence/` moved, but
@@ -17,13 +17,17 @@
  * the same evidence. A check comparing the unit with other units carries only when no unit changed at all, so a changed
  * neighbour can never be judged by an old verdict. An `always-fresh` check (privacy) never carries.
  *
- * What never carries: a changed or new unit keeps every fresh status; a source whose effective checks on that text
- * were not all ok carries nothing for it (every occurrence, so a passing duplicate never stands in for a failing
- * one); a source is never searched past the newest one on the same branch under the same rules; a text that any receipt
- * recorded after the source failed, on the same branch in the same repository and packet schema, carries nothing
- * whatever evidence that receipt read, so
- * a later verdict is never reached behind; and a fresh broken check with no reason fails closed. Every override is
- * returned with the fresh checks and reason it replaced, so an over-carry is findable afterwards.
+ * Why per check: measured over one branch's seven real passes replayed through `review-record`, the whole-unit test
+ * (a source carried nothing for a text unless all six of its checks were ok) left every pass BROKEN, because a pass that
+ * failed a unit on one check gave up the five it passed, and the next pass re-judged them.
+ *
+ * What never carries: a changed or new unit keeps every fresh status; a check the source did not hold on that text
+ * carries nothing (every occurrence, so a passing duplicate never stands in for a failing one); a source is never
+ * searched past the newest one on the same branch under the same rules; a check that any receipt recorded after the
+ * source failed on that text, on the same branch in the same repository and packet schema, carries nothing whatever
+ * evidence that receipt read, so a later verdict is never reached behind; and a fresh broken check with no reason fails
+ * closed. Every override is returned with the fresh checks and reason it replaced, so an over-carry is findable
+ * afterwards.
  *
  * The residue, stated: a rules violation an earlier CLEAN pass missed on byte-identical text at the same id rides
  * that pass, and a reviewer filing an evidence or cross-unit break under check 5 makes that break carry. The check
@@ -122,12 +126,13 @@ function recordedAfter({ later, source }: { later: UnitLedgerSource; source: Uni
 }
 
 /**
- * Every text, keyed as units match, that a receipt recorded after the source failed on any check, on the same head
- * branch in the same repository and packet schema whatever evidence it read. Such a text carries nothing, so a later
- * verdict on it is never reached behind when a newer review read other evidence. Another branch's later failure is
- * not later evidence about this branch, so it blocks nothing here.
+ * For every text, keyed as units match, the 1-based checks a receipt recorded after the source failed it on, on the
+ * same head branch in the same repository and packet schema whatever evidence it read. Such a check carries nothing
+ * for that text, so a later verdict on it is never reached behind when a newer review read other evidence; a later
+ * failure of another check blocks nothing. Another branch's later failure is not later evidence about this branch, so
+ * it blocks nothing here.
  */
-function textsFailedLater({
+function checksFailedLater({
   context,
   source,
   sources,
@@ -135,7 +140,7 @@ function textsFailedLater({
   context: UnitCarryContext;
   source: UnitLedgerSource;
   sources: readonly UnitLedgerSource[];
-}): ReadonlySet<string> {
+}): ReadonlyMap<string, ReadonlySet<number>> {
   const later = sources.filter(
     (one) =>
       sameHeadBranch({ headBranch: context.headBranch, source: one }) &&
@@ -143,43 +148,65 @@ function textsFailedLater({
       one.manifest.repository === context.manifest.repository &&
       recordedAfter({ later: one, source }),
   );
-  return new Set(
-    later.flatMap((one) =>
-      one.reviewedUnitLedger.filter((unit) => unit.checks.includes("broken")).map((unit) => matchKey({ unit })),
-    ),
-  );
+  const failed = new Map<string, Set<number>>();
+  for (const unit of later.flatMap((one) => one.reviewedUnitLedger)) {
+    const key = matchKey({ unit });
+    unit.checks.forEach((status, index) => {
+      if (status !== "broken") {
+        return;
+      }
+      const checks = failed.get(key);
+      if (checks === undefined) {
+        failed.set(key, new Set([index + 1]));
+      } else {
+        checks.add(index + 1);
+      }
+    });
+  }
+  return failed;
 }
 
 /** What one fresh unit shares with the source, for deciding which of its checks may carry. */
 interface UnitMatch {
   /** How much of the fresh review's input the source shares. */
   readonly evidence: UnitCarrySourceEvidence;
-  /** Every source unit of the same kind and text held every check, and there is at least one. */
-  readonly heldByText: boolean;
+  /**
+   * Per check, 1 to n at index 0 to n-1: every source unit of the same kind and text held that check, there is at
+   * least one, and no later receipt on the branch failed that check on that text.
+   */
+  readonly heldChecks: readonly boolean[];
   /** The source holds a unit with this unit's own id and text. */
   readonly sameId: boolean;
   /** No unit changed at all between the source and the fresh review. */
   readonly nothingChanged: boolean;
 }
 
-/** Whether one check's dependency holds for a unit, given what it shares with the source. */
-function dependencyHolds({ dependency, match }: { dependency: UnitCarryDependency; match: UnitMatch }): boolean {
+/** Whether one check's dependency holds for a unit, given whether the source held that check and what it shares. */
+function dependencyHolds({
+  dependency,
+  held,
+  match,
+}: {
+  dependency: UnitCarryDependency;
+  held: boolean;
+  match: UnitMatch;
+}): boolean {
   const sameEvidence = match.evidence === "same-evidence";
   switch (dependency) {
     case "always-fresh": {
       return false;
     }
     case "same-rules-unit": {
-      return match.heldByText && (sameEvidence || match.sameId);
+      return held && (sameEvidence || match.sameId);
     }
     case "same-rules-description": {
-      return match.heldByText && match.nothingChanged;
+      return held && match.nothingChanged;
     }
     case "same-evidence-unit": {
-      return match.heldByText && sameEvidence;
+      return held && sameEvidence;
     }
     case "same-evidence-description": {
-      return match.heldByText && sameEvidence && match.nothingChanged;
+      return held && sameEvidence && match.nothingChanged;
     }
     default: {
       const unknown: never = dependency;
@@ -209,7 +236,8 @@ function unitsByMatchKey({
 
 /**
  * What one fresh unit shares with the source, or undefined when it may carry nothing at all: the source holds no unit
- * of its kind and text, a later receipt failed that text, or the fresh review gave no reason for its break.
+ * of its kind and text, or the fresh review gave no reason for its break. Which checks the source held is judged one
+ * check at a time, so a source that failed a unit on one check still carries the checks it passed.
  */
 function unitMatchOf({
   unit,
@@ -220,19 +248,22 @@ function unitMatchOf({
 }: {
   unit: FreshReviewedUnit;
   byText: ReadonlyMap<string, readonly ReviewedDescriptionUnit[]>;
-  failedLater: ReadonlySet<string>;
+  failedLater: ReadonlyMap<string, ReadonlySet<number>>;
   evidence: UnitCarrySourceEvidence;
   nothingChanged: boolean;
 }): UnitMatch | undefined {
   const key = matchKey({ unit });
   const matches = byText.get(key);
-  if (matches === undefined || failedLater.has(key) || unit.why === null) {
+  if (matches === undefined || unit.why === null) {
     return undefined;
   }
+  const blocked = failedLater.get(key);
+  const sameShape = matches.every((one) => one.checks.length === unit.checks.length);
   return {
     evidence,
-    heldByText: matches.every(
-      (one) => one.checks.length === unit.checks.length && one.checks.every((status) => status === "ok"),
+    heldChecks: unit.checks.map(
+      (_status, index) =>
+        sameShape && matches.every((one) => one.checks[index] === "ok") && blocked?.has(index + 1) !== true,
     ),
     nothingChanged,
     sameId: matches.some((one) => one.id === unit.id),
@@ -253,7 +284,10 @@ function carriableChecks({
     return [];
   }
   return unit.checks.flatMap((status, index) =>
-    status === "broken" && dependencyHolds({ dependency: dependencies[index]!, match }) ? [index + 1] : [],
+    status === "broken" &&
+    dependencyHolds({ dependency: dependencies[index]!, held: match.heldChecks[index] === true, match })
+      ? [index + 1]
+      : [],
   );
 }
 
@@ -289,7 +323,7 @@ export function decideUnitCarry({
   const { source, evidence } = chosen;
   const byText = unitsByMatchKey({ ledger: source.reviewedUnitLedger });
   const nothingChanged = sameUnitSequence({ fresh: freshUnits, source: source.reviewedUnitLedger });
-  const failedLater = textsFailedLater({ context, source, sources });
+  const failedLater = checksFailedLater({ context, source, sources });
   const carried: CarriedDescriptionUnit[] = [];
   const units = freshUnits.map((unit): ReviewedDescriptionUnit => {
     const match = unitMatchOf({ byText, evidence, failedLater, nothingChanged, unit });

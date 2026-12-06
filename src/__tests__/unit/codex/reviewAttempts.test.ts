@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   attemptOutcomeOf,
+  concludedReviewAttemptOf,
   decideReviewAttemptAdmission,
   type ReviewAttemptClaim,
   type ReviewAttemptOutcome,
@@ -122,5 +123,33 @@ describe("attemptOutcomeOf", () => {
     );
     expect(attemptOutcomeOf({ outcome: { kind: "no-verdict", reason: "no-conclusion-in-bound" } })).toBe("release");
     expect(attemptOutcomeOf({ outcome: { kind: "fatal" } })).toBe("release");
+  });
+});
+
+describe("concludedReviewAttemptOf", () => {
+  it("answers the retry's conclusive attempt over the initial's, and the initial's when no retry concluded", () => {
+    const retried = settled({ attemptId: "A_2", outcome: "conclusive", slot: "incomplete-retry" });
+    const first = settled({ attemptId: "A_1", outcome: "conclusive", slot: "initial" });
+    expect([
+      concludedReviewAttemptOf({ initial: INCOMPLETE, retry: retried }),
+      concludedReviewAttemptOf({ initial: first, retry: EMPTY }),
+    ]).toStrictEqual([
+      { attemptId: "A_2", reviewer: "codex" },
+      { attemptId: "A_1", reviewer: "codex" },
+    ]);
+  });
+
+  it("answers nothing while no slot settled conclusive", () => {
+    const running = { claim: claim({ attemptId: "A_1", slot: "initial" }), kind: "running" } as const;
+    const abandoned = { ...running, kind: "abandoned" } as const;
+    expect([
+      concludedReviewAttemptOf({ initial: EMPTY, retry: EMPTY }),
+      concludedReviewAttemptOf({ initial: running, retry: EMPTY }),
+      concludedReviewAttemptOf({ initial: abandoned, retry: EMPTY }),
+      concludedReviewAttemptOf({
+        initial: INCOMPLETE,
+        retry: settled({ attemptId: "A_2", outcome: "incomplete", slot: "incomplete-retry" }),
+      }),
+    ]).toStrictEqual([undefined, undefined, undefined, undefined]);
   });
 });

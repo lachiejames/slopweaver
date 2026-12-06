@@ -123,13 +123,13 @@ describe("decideUnitCarry", () => {
   it("a later failure blocks only its own head branch", () => {
     const older = source({ receiptId: "R_old", units: [stored({ id: "body:1", text: "Kept." })] });
     // Under another rules digest, so the later receipt is never the source and only its failure is in play.
-    const later = ({ headBranch }: { headBranch: string }): UnitLedgerSource =>
+    const later = ({ headBranch, broken }: { headBranch: string; broken: number[] }): UnitLedgerSource =>
       source({
         headBranch,
         manifest: manifestOf({ rulesSha256: "s".repeat(64) }),
         receiptId: "R_new",
         recordedAtIso: "2026-11-30T02:00:00Z",
-        units: [stored({ broken: [3], id: "body:1", text: "Kept." })],
+        units: [stored({ broken, id: "body:1", text: "Kept." })],
       });
     const freshUnits = [fresh({ broken: [5], id: "body:1", text: "Kept." }), fresh({ id: "body:2", text: "New." })];
     const carriedFrom = (newer: UnitLedgerSource): readonly string[] =>
@@ -140,9 +140,30 @@ describe("decideUnitCarry", () => {
         dependencies: DEPENDENCIES,
       }).carried.map((one) => one.fromReceiptId);
     expect([
-      carriedFrom(later({ headBranch: BRANCH })),
-      carriedFrom(later({ headBranch: "another-fix" })),
+      carriedFrom(later({ broken: [5], headBranch: BRANCH })),
+      carriedFrom(later({ broken: [5], headBranch: "another-fix" })),
     ]).toStrictEqual([[], ["R_old"]]);
+  });
+
+  it("a later failure blocks only the check it failed, so a later privacy break leaves check 5 carrying", () => {
+    const older = source({ receiptId: "R_old", units: [stored({ id: "body:1", text: "Kept." })] });
+    // Under another rules digest, so the later receipt is never the source and only its failure is in play.
+    const later = ({ broken }: { broken: number[] }): UnitLedgerSource =>
+      source({
+        manifest: manifestOf({ rulesSha256: "s".repeat(64) }),
+        receiptId: "R_new",
+        recordedAtIso: "2026-11-30T02:00:00Z",
+        units: [stored({ broken, id: "body:1", text: "Kept." })],
+      });
+    const freshUnits = [fresh({ broken: [5], id: "body:1", text: "Kept." }), fresh({ id: "body:2", text: "New." })];
+    const carriedChecks = (newer: UnitLedgerSource): readonly (readonly number[])[] =>
+      decideUnitCarry({
+        context: CONTEXT,
+        freshUnits,
+        sources: [older, newer],
+        dependencies: DEPENDENCIES,
+      }).carried.map((one) => one.carriedChecks);
+    expect([carriedChecks(later({ broken: [3] })), carriedChecks(later({ broken: [5] }))]).toStrictEqual([[[5]], []]);
   });
 
   it("carries each interleaved branch from its own newest receipt, as two branches under review at once recorded them", () => {

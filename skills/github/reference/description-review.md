@@ -150,10 +150,9 @@ any stored receipt that does not read refuses every write until it is moved asid
 not at all (staged, then hard-linked into place); a receipt from before evidence was bound still opens the write it
 covers.
 
-`review-prepare` also prints one line when an earlier review of the same description (same repository, title, body
-and outgoing comments) was prepared and never recorded, naming the newest: a unit carry reads only a recorded review,
-so an abandoned one is no source (`src/outbound/github/descriptionReviewUnrecorded.ts`; `--json` carries it as
-`notices`). Preparation records that do not read are counted on a second line naming the first three.
+`review-prepare` first records every concluded earlier pass on the branch, BROKEN included, a line each (`--json`:
+`priorRecordings`; [the ledger](description-review-ledger.md#a-passed-units-verdict-carries-into-the-next-review)).
+It names one of this description left unrecorded (`descriptionReviewUnrecorded.ts`, `notices`), and unreadable ones.
 
 `changeDigest` is the sha256 of the ordered tree delta between the merge base and the head
 (`src/outbound/github/descriptionChangeDigest.ts`): status, both modes, both blob ids and the path of every

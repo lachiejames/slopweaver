@@ -16,9 +16,11 @@ import type {
   DescriptionReviewPreparation,
 } from "../../../../outbound/github/descriptionReviewTypes.js";
 import {
+  type ReceiptPlacement,
   readUnrecordedReviewNotice,
   UNREADABLE_PREPARATIONS_NAMED,
   unreadablePreparationsNotice,
+  unrecordedBranchPreparations,
   unrecordedReviewNotice,
 } from "../../../../outbound/github/descriptionReviewUnrecorded.js";
 
@@ -137,6 +139,86 @@ describe("readUnrecordedReviewNotice", () => {
         "unit carry reads only a review `github pr review-record` recorded",
       `description review: 1 preparation record(s) under ${preparationsDirectory({ home })} do not read ` +
         "(a0000009-0000-4000-8000-000000000009), so an unrecorded earlier review of this description may go unnamed",
+    ]);
+  });
+});
+
+describe("unrecordedBranchPreparations", () => {
+  const ids = (list: readonly DescriptionReviewPreparation[]): readonly string[] =>
+    list.map((one) => one.preparationId);
+  const receiptAt = ({
+    recordedAtIso,
+    headBranch,
+    repository = "acme/widgets",
+    manifestSha256 = "m".repeat(64),
+  }: {
+    recordedAtIso: string;
+    headBranch?: string;
+    repository?: string;
+    manifestSha256?: string;
+  }): ReceiptPlacement => ({
+    manifest: { repository },
+    manifestSha256,
+    recordedAtIso,
+    ...(headBranch === undefined ? {} : { headBranch }),
+  });
+
+  it("selects the unrecorded schema-11 preparations on the exact repository and branch, oldest first", () => {
+    const { headBranch: _branch, ...branchless } = LATER;
+    const schemaTen = {
+      ...branchless,
+      preparationId: "a0000004-0000-4000-8000-000000000004",
+      schemaVersion: 10 as const,
+    };
+    const otherBranch = { ...LATER, headBranch: "Feature", preparationId: "a0000005-0000-4000-8000-000000000005" };
+    const otherRepository = {
+      ...LATER,
+      manifest: { ...LATER.manifest, repository: "acme/gadgets" },
+      preparationId: "a0000006-0000-4000-8000-000000000006",
+    };
+    const selected = unrecordedBranchPreparations({
+      headBranch: "feature",
+      preparations: [LATER, schemaTen, otherBranch, otherRepository, EARLIER],
+      receipts: [],
+      repository: "acme/widgets",
+    });
+    expect([ids(selected.toRecord), ids(selected.superseded)]).toStrictEqual([
+      [EARLIER.preparationId, LATER.preparationId],
+      [],
+    ]);
+  });
+
+  it("leaves out a preparation a receipt already records", () => {
+    const selected = unrecordedBranchPreparations({
+      headBranch: "feature",
+      preparations: [EARLIER, LATER],
+      receipts: [receiptAt({ manifestSha256: EARLIER.manifestSha256, recordedAtIso: "2026-11-01T00:00:00.000Z" })],
+      repository: "acme/widgets",
+    });
+    expect([ids(selected.toRecord), ids(selected.superseded)]).toStrictEqual([[LATER.preparationId], []]);
+  });
+
+  it("names a preparation prepared before the newest receipt on the branch superseded, and only on that branch", () => {
+    const between = "2026-12-01T01:30:00.000Z";
+    const split = (receipt: ReceiptPlacement): readonly (readonly string[])[] => {
+      const selected = unrecordedBranchPreparations({
+        headBranch: "feature",
+        preparations: [EARLIER, LATER],
+        receipts: [receipt],
+        repository: "acme/widgets",
+      });
+      return [ids(selected.toRecord), ids(selected.superseded)];
+    };
+    expect([
+      split(receiptAt({ headBranch: "feature", recordedAtIso: between })),
+      split(receiptAt({ headBranch: "another-fix", recordedAtIso: between })),
+      split(receiptAt({ headBranch: "feature", recordedAtIso: between, repository: "acme/gadgets" })),
+      split(receiptAt({ recordedAtIso: between })),
+    ]).toStrictEqual([
+      [[LATER.preparationId], [EARLIER.preparationId]],
+      [[EARLIER.preparationId, LATER.preparationId], []],
+      [[EARLIER.preparationId, LATER.preparationId], []],
+      [[EARLIER.preparationId, LATER.preparationId], []],
     ]);
   });
 });
