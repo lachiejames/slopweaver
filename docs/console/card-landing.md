@@ -102,6 +102,9 @@ page path the desktop shell carries back has headroom over any card address it l
 before the load), so a voice-opened address is never dropped for the page before it. The residue: a desktop shell built before this refuses a card
 address carrying `by`, so the app must be rebuilt (`yarn app`) for the voice to open a card there at all.
 
+**A card's briefing is still that card:** the in-app viewer (`/view?src=…&back=<card address>`) registers the card its `back` names (`viewedFromOpen`, `site/lib/inAppView.ts`),
+its opener read off that address (`cardPagePathOf`); registering none, the owner's answers over a briefing landed on no card.
+
 **A relayed steer over a voice-opened card lands from the chair's intake mark**, because a Queue still showing cards
 the owner steered on a while ago reads as stale. MEASURED, 98 cards: 22 drawn after the owner steered on them. The
 one ranked first: the owner rejected a card `open_card` had opened, the relay named no card (`about: ""`), so neither the transcript nor `talk relay`

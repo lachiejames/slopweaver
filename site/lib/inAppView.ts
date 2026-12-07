@@ -194,32 +194,81 @@ export interface ViewBack {
 }
 
 /**
+ * The console page the viewer was opened from, off its `back`: the one page its back control returns to, and the page
+ * whose open card the owner's words over the viewer are said over (`./pageVoice.ts` `cardPagePathOf`). An address naming
+ * no console page — absent, another origin, a bare document, another viewer, the voice overlay's own page, or any path
+ * that is not one of {@link CONSOLE_PAGES} — names none.
+ *
+ * @param back the address's `back`, as received
+ * @returns the page's normalised path, query and hash, or `undefined`
+ */
+export function viewedFromPath({ back }: { back: string | undefined }): string | undefined {
+  return consolePageOf({ back })?.path;
+}
+
+/**
+ * {@link viewedFromPath}'s page beside its decoded pathname, which the back control's words are judged on.
+ *
+ * @param back the address's `back`, as received
+ * @returns the page, or `undefined`
+ */
+function consolePageOf({ back }: { back: string | undefined }): { path: string; pathname: string } | undefined {
+  if (back === undefined) {
+    return undefined;
+  }
+  const read = onConsole({ path: back });
+  if (
+    read === undefined ||
+    isBareDocument({ pathname: read.pathname }) ||
+    !isConsolePage({ pathname: read.pathname })
+  ) {
+    return undefined;
+  }
+  return read;
+}
+
+/**
+ * The card the viewer was opened from: the one non-blank `open` of the page {@link viewedFromPath} accepts. The viewer
+ * shows that card's own material — its briefing, a file it links — so the owner reading it is still on that card.
+ * Measured: with the viewer registering no card, a call's `read_page` answered a `/view` path whose `back` named the
+ * card with no `open`, and every word the owner said over that briefing after, their answer to the card included, was
+ * stamped over no card. The raw value is returned; `./pageVoice.ts` `openKeyOf` judges its shape.
+ *
+ * @param back the address's `back`, as received
+ * @returns the card's raw key, or `undefined` when the page names no single card
+ */
+export function viewedFromOpen({ back }: { back: string | undefined }): string | undefined {
+  const page = viewedFromPath({ back });
+  if (page === undefined) {
+    return undefined;
+  }
+  const opens = new URL(page, LOCAL).searchParams.getAll("open");
+  const only = opens.at(0);
+  if (opens.length !== 1 || only === undefined || only.trim() === "") {
+    return undefined;
+  }
+  return only;
+}
+
+/**
  * The page the back control returns to, and its words: the card when the page holds one open, the Queue for the
- * Queue, and "Back" for any other console page. An address naming no console page — absent, another origin, a bare
- * document, another viewer, the voice overlay's own page, or any path that is not one of {@link CONSOLE_PAGES} — goes
- * back to the Queue.
+ * Queue, and "Back" for any other console page. An address naming no console page ({@link viewedFromPath}) goes back
+ * to the Queue.
  *
  * @param back the address's `back`, as received
  * @returns where the control goes and what it says
  */
 export function viewBack({ back }: { back: string | undefined }): ViewBack {
-  const toQueue: ViewBack = { href: QUEUE_PATH, words: "Back to the Queue" };
-  if (back === undefined) {
-    return toQueue;
+  const page = consolePageOf({ back });
+  if (page === undefined) {
+    return { href: QUEUE_PATH, words: "Back to the Queue" };
   }
-  const read = onConsole({ path: back });
-  if (read === undefined || isBareDocument({ pathname: read.pathname })) {
-    return toQueue;
-  }
-  if (!isConsolePage({ pathname: read.pathname })) {
-    return toQueue;
-  }
-  const opens = new URL(read.path, LOCAL).searchParams.get("open");
+  const opens = new URL(page.path, LOCAL).searchParams.get("open");
   if (opens !== null && opens.trim() !== "") {
-    return { href: read.path, words: "Back to the card" };
+    return { href: page.path, words: "Back to the card" };
   }
-  if (read.pathname === QUEUE_PATH) {
-    return { href: read.path, words: "Back to the Queue" };
+  if (page.pathname === QUEUE_PATH) {
+    return { href: page.path, words: "Back to the Queue" };
   }
-  return { href: read.path, words: "Back" };
+  return { href: page.path, words: "Back" };
 }
