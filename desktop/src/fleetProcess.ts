@@ -21,7 +21,7 @@ import { err, ok, ResultAsync } from "neverthrow";
 
 import { type FleetChairReading, parseFleetChair } from "./chairRecoveryAutomation";
 import { type CmuxReviveReading, parseCmuxRevive } from "./cmuxRevive";
-import { childEnv } from "./consoleEndpoint";
+import { checkoutChildEnv, childEnv } from "./consoleEndpoint";
 import {
   type FleetError,
   FleetErrors,
@@ -125,27 +125,32 @@ type ExecFileDone = (error: ExecFileFailure | null, stdout: string, stderr: stri
  * a call rule 2's `no-headless` gate recognises by what it runs. A `run({ file, args })` that took any program would
  * leave one recognised call that a later caller could hand a model runner without touching it.
  *
- * @param cwd where it runs
+ * @param checkout the checkout whose CLI the program is, run in that checkout with its code pinned
+ *   (`checkoutChildEnv`); `undefined` for a program that is no checkout's, such as `open`
  * @param label what to call the program in a timeout message
  * @param launch the caller's `execFile` call, given the options and callback to pass it
  * @param timeoutMs how long it may run
  * @returns what it printed and its exit code, or why it could not run at all
  */
 export function run({
-  cwd,
+  checkout,
   label,
   launch,
   timeoutMs,
 }: {
-  cwd: string | undefined;
+  checkout: string | undefined;
   label: string;
   launch: (execFileArgs: { options: ExecFileOptionsWithStringEncoding; done: ExecFileDone }) => void;
   timeoutMs: number;
 }): ResultAsync<Ran, string> {
+  let env = childEnv({ home: homedir(), inherited: process.env });
+  if (checkout !== undefined) {
+    env = checkoutChildEnv({ checkout, home: homedir(), inherited: process.env });
+  }
   const options: ExecFileOptionsWithStringEncoding = {
-    cwd,
+    cwd: checkout,
     encoding: "utf8",
-    env: childEnv({ home: homedir(), inherited: process.env }),
+    env,
     maxBuffer: 8 * 1024 * 1024,
     timeout: timeoutMs,
   };
@@ -181,7 +186,7 @@ export function run({
  */
 export function readFleetHealth({ checkout }: { checkout: string }): ResultAsync<FleetHealth, FleetError> {
   return run({
-    cwd: checkout,
+    checkout,
     label: join(checkout, "bin", "slopweaver"),
     launch: ({ done, options }) =>
       execFile(join(checkout, "bin", "slopweaver"), ["fleet", "health", "--json"], options, done),
@@ -207,7 +212,7 @@ export function readFleetHealth({ checkout }: { checkout: string }): ResultAsync
  */
 export function readFleetChair({ checkout }: { checkout: string }): ResultAsync<FleetChairReading, string> {
   return run({
-    cwd: checkout,
+    checkout,
     label: join(checkout, "bin", "slopweaver"),
     launch: ({ done, options }) =>
       execFile(join(checkout, "bin", "slopweaver"), ["fleet", "chair", "--json"], options, done),
@@ -234,7 +239,7 @@ export function readFleetChair({ checkout }: { checkout: string }): ResultAsync<
 export function recoverFleet({ checkout }: { checkout: string }): ResultAsync<FleetRecoveryResult, FleetRecoveryError> {
   const label = join(checkout, "bin", "slopweaver");
   return run({
-    cwd: checkout,
+    checkout,
     label,
     launch: ({ done, options }) => execFile(join(checkout, "bin", "slopweaver"), ["fleet", "recover"], options, done),
     timeoutMs: RECOVERY_TIMEOUT_MS,
@@ -268,7 +273,7 @@ export function recoverFleet({ checkout }: { checkout: string }): ResultAsync<Fl
  */
 export function reviveCmux({ checkout }: { checkout: string }): ResultAsync<CmuxReviveReading, string> {
   return run({
-    cwd: checkout,
+    checkout,
     label: join(checkout, "bin", "slopweaver"),
     launch: ({ done, options }) =>
       execFile(join(checkout, "bin", "slopweaver"), ["cmux", "revive", "--json"], options, done),
@@ -290,7 +295,7 @@ export function reviveCmux({ checkout }: { checkout: string }): ResultAsync<Cmux
  */
 export function openCmux({ raise }: { raise: boolean }): ResultAsync<void, FleetError> {
   return run({
-    cwd: undefined,
+    checkout: undefined,
     label: "open",
     launch: ({ done, options }) => execFile("open", [...openCmuxArgs({ raise })], options, done),
     timeoutMs: BRIDGE_TIMEOUT_MS,
@@ -312,7 +317,7 @@ export function launchInCmux({ line, raise }: { line: string; raise: boolean }):
   // Opened in the background either way: the script's own `activate`, once the line is typed, is the one raise.
   return openCmux({ raise: false }).andThen(() =>
     run({
-      cwd: undefined,
+      checkout: undefined,
       label: "osascript",
       launch: ({ done, options }) => execFile("osascript", args, options, done),
       timeoutMs: BRIDGE_TIMEOUT_MS,

@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { app, type IpcMainEvent, type IpcMainInvokeEvent, ipcMain, type MenuItemConstructorOptions } from "electron";
 import { err, ok, type Result } from "neverthrow";
 
-import { childEnv } from "./consoleEndpoint";
+import { checkoutChildEnv } from "./consoleEndpoint";
 import type { DesktopBootPolicy } from "./e2eMode";
 import { hostedSessions } from "./sessionHosting";
 import { markQuitCause, workingSessionCount } from "./sessionQuit";
@@ -296,7 +296,7 @@ function launchUpdate({ updateHost }: { updateHost: UpdateShellHost }): Result<v
       {
         cwd: checkout.value,
         detached: true,
-        env: childEnv({ home: homedir(), inherited: process.env }),
+        env: checkoutChildEnv({ checkout: checkout.value, home: homedir(), inherited: process.env }),
         stdio: ["ignore", log, log],
       },
     );

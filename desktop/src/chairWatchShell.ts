@@ -172,7 +172,7 @@ async function pressHandOff({ checkout, episode }: { checkout: string; episode: 
   pressed = before;
   hostOf().redrawTray();
   const ran = await run({
-    cwd: checkout,
+    checkout,
     label: join(checkout, "bin", "slopweaver"),
     launch: ({ done, options }) =>
       execFile(join(checkout, "bin", "slopweaver"), ["supervisor", "hand-off"], options, done),
@@ -206,7 +206,7 @@ async function pressHandOff({ checkout, episode }: { checkout: string; episode: 
  */
 async function readChair({ checkout }: { checkout: string }): Promise<void> {
   const ran = await run({
-    cwd: checkout,
+    checkout,
     label: join(checkout, "bin", "slopweaver"),
     launch: ({ done, options }) =>
       execFile(join(checkout, "bin", "slopweaver"), ["supervisor", "chair-watch", "--json"], options, done),

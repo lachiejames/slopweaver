@@ -77,11 +77,18 @@ export function childPathEnv({ home, inherited }: { home: string; inherited: str
   return [...lead, ...rest, ...system].join(":");
 }
 
+/** The variable `bin/slopweaver` reads to run one checkout's code ahead of any plugin root it inherited. */
+const CLI_DIR_ENV = "SLOPWEAVER_CLI_DIR";
+
 /**
- * The whole environment a child of this shell runs under: {@link childPathEnv}'s PATH, and no `CMUX_*` key. The
- * shell is outside cmux by construction, but `/usr/bin/open` hands the app its caller's environment, so an app
- * reopened by `desktop update` from a seat carried that seat's `CMUX_WORKSPACE_ID` — and every `cmux revive` it ran
- * refused as inside cmux, every minute (measured: the journal was never written).
+ * The whole environment a child of this shell runs under: {@link childPathEnv}'s PATH, no `CMUX_*` key and no
+ * `SLOPWEAVER_CLI_DIR`. `/usr/bin/open` hands the app its caller's environment, so an app reopened from a seat
+ * carries that seat's. A seat's `CMUX_WORKSPACE_ID` made every `cmux revive` the app ran refuse as inside cmux,
+ * every minute (measured: the journal was never written). A seat's `SLOPWEAVER_CLI_DIR` names the worktree that
+ * seat ran from, which is removed when its run closes. MEASURED: an app a seat's `desktop install`
+ * reopened carried its worktree, and once it was gone every `slopweaver` the app and its hosted sessions ran was
+ * refused `node-contract` on that worktree's missing package.json. Repro: `ps -E -p <app pid>` shows the variable.
+ * A child that runs a checkout's own CLI pins it back to that checkout ({@link checkoutChildEnv}).
  *
  * @param home the user's home directory
  * @param inherited the environment this process was given
@@ -94,8 +101,33 @@ export function childEnv({
   home: string;
   inherited: Readonly<Record<string, string | undefined>>;
 }): Record<string, string | undefined> {
-  const kept = Object.entries(inherited).filter(([key]) => !key.startsWith("CMUX_"));
+  const kept = Object.entries(inherited).filter(([key]) => !key.startsWith("CMUX_") && key !== CLI_DIR_ENV);
   return { ...Object.fromEntries(kept), PATH: childPathEnv({ home, inherited: inherited["PATH"] }) };
+}
+
+/**
+ * The environment a child that runs one checkout's `bin/slopweaver` (or a script of that checkout's) runs under:
+ * {@link childEnv}'s, with `SLOPWEAVER_CLI_DIR` pinned to that checkout. `bin/slopweaver` runs
+ * `SLOPWEAVER_CLI_DIR`'s code, else the plugin root it inherited, so without the pin `<checkout>/bin/slopweaver`
+ * could run another tree's code; with it, the checkout a call names is the code it runs, a `desktop e2e`
+ * worktree's included. `PLUGIN_ROOT` is left as it came, as the console's own children leave it
+ * (`site/lib/launcherQuiet.ts`).
+ *
+ * @param checkout the checkout whose CLI the child runs
+ * @param home the user's home directory
+ * @param inherited the environment this process was given
+ * @returns the environment to run that checkout's CLI under
+ */
+export function checkoutChildEnv({
+  checkout,
+  home,
+  inherited,
+}: {
+  checkout: string;
+  home: string;
+  inherited: Readonly<Record<string, string | undefined>>;
+}): Record<string, string | undefined> {
+  return { ...childEnv({ home, inherited }), [CLI_DIR_ENV]: checkout };
 }
 
 /**
