@@ -161,7 +161,7 @@ function docsSite({
  * The environment the proof console's script and server run with: this process's, its home moved to the proof home,
  * the owner's store selection carried when starting, and the plan home named.
  *
- * @param proofHome the proof home
+ * @param proofHome where the console records every call
  * @param ownerHome the owner's live home, whose register pays
  * @param base the environment it is built over, this process's in production
  * @param store the owner's store connection string, only when starting — a stop reaches no store, so one the base

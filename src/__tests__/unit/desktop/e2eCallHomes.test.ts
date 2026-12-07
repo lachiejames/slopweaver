@@ -153,6 +153,19 @@ describe("sameConsoleRecord", () => {
       sameConsoleRecord({ now: undefined, proved: RECORD }),
     ]).toEqual([false, false, false, false]);
   });
+
+  // Codex review pass 2 (proof-console-pid-reuse): every other field matching once let a rewritten record pass.
+  it("refuses a record rewritten as a production server, or onto another build", () => {
+    const built = { sha: "a".repeat(40), slot: ".next-serve-a" };
+    expect([
+      sameConsoleRecord({ now: { ...RECORD, production: built }, proved: RECORD }),
+      sameConsoleRecord({
+        now: { ...RECORD, production: { ...built, slot: ".next-serve-b" } },
+        proved: { ...RECORD, production: built },
+      }),
+      sameConsoleRecord({ now: { ...RECORD, production: { ...built } }, proved: { ...RECORD, production: built } }),
+    ]).toEqual([false, false, true]);
+  });
 });
 
 describe("proofProcessStands", () => {

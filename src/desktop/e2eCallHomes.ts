@@ -133,7 +133,9 @@ export function sameConsoleRecord({
     now.port === proved.port &&
     now.startedIso === proved.startedIso &&
     now.home === proved.home &&
-    now.worktree === proved.worktree
+    now.worktree === proved.worktree &&
+    now.production?.sha === proved.production?.sha &&
+    now.production?.slot === proved.production?.slot
   );
 }
 
