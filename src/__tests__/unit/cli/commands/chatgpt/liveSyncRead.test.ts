@@ -11,7 +11,8 @@ import { describe, expect, it } from "vitest";
 import { type ChatgptError, ChatgptErrors } from "../../../../../cli/commands/chatgpt/errors.js";
 import { bodyBehindListing, readPlannedConversations } from "../../../../../cli/commands/chatgpt/liveSyncRead.js";
 import type { OwnerProtectionResolver } from "../../../../../corpus/bronzeProtection.js";
-import { conversationDir, heldLiveManifests } from "../../../../../corpus/chatgpt/liveSnapshotStore.js";
+import { heldLiveManifests } from "../../../../../corpus/chatgpt/liveSnapshotHeld.js";
+import { conversationDir } from "../../../../../corpus/chatgpt/liveSnapshotStore.js";
 import { err, ok, type Result, unwrap } from "../../../../../lib/result.js";
 import { chatId } from "../../../../chatgptFixture.js";
 import { UNPROTECTED } from "../../../../noProtection.js";
@@ -43,7 +44,7 @@ describe("readPlannedConversations", () => {
     });
     expect(outcome).toEqual({ behind: 0, gone: [], read: 2, stoppedBy: undefined });
     expect(table.asked).toEqual([`/backend-api/conversation/${Z}`, `/backend-api/conversation/${Y}`]);
-    const held = unwrap(heldLiveManifests({ root }));
+    const held = unwrap(heldLiveManifests({ ...UNPROTECTED, root })).manifests;
     expect(held.get(Z)!.listedUpdatedIso).toBe("2026-11-02T00:00:00.000Z");
     expect(held.get(Y)!.bodyUpdatedIso).toBe("2026-11-06T21:20:00.000Z");
   });
@@ -65,7 +66,9 @@ describe("readPlannedConversations", () => {
       toRead: [listed({ id: Y, updatedIso: "2026-11-01T00:00:00.000Z" })],
     });
     expect(outcome).toEqual({ behind: 1, gone: [], read: 1, stoppedBy: undefined });
-    expect(unwrap(heldLiveManifests({ root })).get(Y)!.listedUpdatedIso).toBe("2026-09-22T18:00:00.000Z");
+    expect(unwrap(heldLiveManifests({ ...UNPROTECTED, root })).manifests.get(Y)!.listedUpdatedIso).toBe(
+      "2026-09-22T18:00:00.000Z",
+    );
   });
 
   it("stops at the first refusal, keeping what it held and asking for nothing after", async () => {
@@ -96,7 +99,7 @@ describe("readPlannedConversations", () => {
     expect(outcome.read).toBe(1);
     expect(outcome.stoppedBy!.code).toBe("HTTP_REFUSED");
     expect(table.asked).toEqual([`/backend-api/conversation/${Z}`, `/backend-api/conversation/${Y}`]);
-    expect([...unwrap(heldLiveManifests({ root })).keys()]).toEqual([Z]);
+    expect([...unwrap(heldLiveManifests({ ...UNPROTECTED, root })).manifests.keys()]).toEqual([Z]);
   });
 
   it("skips a chat ChatGPT no longer has, naming it, and still reads every chat after it", async () => {
@@ -123,7 +126,7 @@ describe("readPlannedConversations", () => {
       ],
     });
     expect(outcome).toEqual({ behind: 0, gone: [Z], read: 1, stoppedBy: undefined });
-    expect([...unwrap(heldLiveManifests({ root })).keys()]).toEqual([Y]);
+    expect([...unwrap(heldLiveManifests({ ...UNPROTECTED, root })).manifests.keys()]).toEqual([Y]);
   });
 
   it("stops on a body that does not read, holding nothing for it", async () => {
@@ -144,7 +147,7 @@ describe("readPlannedConversations", () => {
     });
     expect(outcome.read).toBe(0);
     expect(outcome.stoppedBy!.code).toBe("PAGE_MALFORMED");
-    expect(unwrap(heldLiveManifests({ root })).size).toBe(0);
+    expect(unwrap(heldLiveManifests({ ...UNPROTECTED, root })).manifests.size).toBe(0);
   });
 
   it("stops on a live copy the owner's list marks read-only, writing nothing of the chat it read", async () => {
@@ -170,7 +173,7 @@ describe("readPlannedConversations", () => {
     expect(outcome.read).toBe(0);
     expect(outcome.stoppedBy!.message).toBe(
       `chatgpt: refusing to hold the live snapshot in ${directory}: it would write to ${directory}, which the ` +
-        `owner's protect list marks read-only at ${root} (kept as it is) — nothing was written`,
+        `owner's protect list marks read-only at ${root} (kept as it is) — refused before the live copy was touched`,
     );
     expect(existsSync(root)).toBe(false);
   });

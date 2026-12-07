@@ -22,7 +22,7 @@ import {
   readListingCarry,
   writeListingCarry,
 } from "./liveSyncCarry.js";
-import { planLiveSync } from "./liveSyncPlan.js";
+import { planUnprotected } from "./liveSyncProtected.js";
 import { readPlannedConversations } from "./liveSyncRead.js";
 import type { ChatgptPacer } from "./pacer.js";
 
@@ -58,6 +58,8 @@ export interface FetchLegOutcome {
   readonly listingStoppedAt: ListingPage | undefined;
   readonly planned: number;
   readonly current: number;
+  /** Listed chats the owner's protect list covers in the live copy: never read, and the run certifies nothing. */
+  readonly protected: number;
   /** Planned chats ChatGPT answered "not found" for: deleted on the account, so dropped from the carry. */
   readonly gone: number;
   readonly read: number;
@@ -268,11 +270,27 @@ function firstStop({
   return dropFailed;
 }
 
+/** What the listing did, with every reading count at zero: a run that stopped before reading, or the base a read fills. */
+function nothingReadOutcome({
+  inventory,
+  listing,
+  stoppedBy,
+}: {
+  inventory: ChatgptInventory | undefined;
+  listing: ListingLegOutcome;
+  stoppedBy: ChatgptError | ChatgptSnapshotError | undefined;
+}): FetchLegOutcome {
+  const { listedSinceIso, listingRequests, listingStoppedAt } = listing;
+  const nothingRead = { behind: 0, current: 0, gone: 0, planned: 0, protected: 0, read: 0 };
+  return { ...nothingRead, inventory, listedSinceIso, listingRequests, listingStoppedAt, stoppedBy };
+}
+
 /**
  * The listing and reading legs, run under the verb's lock.
  *
  * @param fetchText one GET of a chatgpt.com path with the stored session already applied
- * @param held the live copy's manifests as the run found them
+ * @param held the live copy's readable manifests as the run found them
+ * @param protectedConversationIds the conversations the protect list kept unopened in the live copy, never fetched
  * @param root the live copy's root, `CorpusPaths.chatgptLive`
  * @param listStartedIso the instant the listing began, the only one the run can certify
  * @returns what both legs did, with the refusal that stopped them when one did
@@ -281,6 +299,7 @@ export async function fetchLeg({
   deps,
   fetchText,
   held,
+  protectedConversationIds,
   home,
   options,
   root,
@@ -289,6 +308,7 @@ export async function fetchLeg({
   deps: LiveSyncFetchDeps;
   fetchText: (args: { path: string }) => Promise<Result<string, ChatgptError>>;
   held: ReadonlyMap<string, LiveSnapshotManifest>;
+  protectedConversationIds: ReadonlySet<string>;
   home: string;
   options: LiveSyncFetchOptions;
   root: string;
@@ -296,13 +316,16 @@ export async function fetchLeg({
 }): Promise<FetchLegOutcome> {
   const { protection } = deps;
   const listing = await listingLeg({ deps, fetchText, home, listStartedIso, options, root });
-  const { listedSinceIso, listingRequests, listingStoppedAt } = listing;
   if (listing.result.isErr()) {
-    const nothingRead = { behind: 0, current: 0, gone: 0, inventory: undefined, planned: 0, read: 0 };
-    return { ...nothingRead, listedSinceIso, listingRequests, listingStoppedAt, stoppedBy: listing.result.error };
+    return nothingReadOutcome({ inventory: undefined, listing, stoppedBy: listing.result.error });
   }
   const inventory = listing.result;
-  const plan = planLiveSync({ held, listed: inventory.value.conversations });
+  const listed = inventory.value.conversations;
+  const planned = planUnprotected({ held, home, listed, protectedConversationIds, protection, root });
+  if (planned.isErr()) {
+    return nothingReadOutcome({ inventory: inventory.value, listing, stoppedBy: planned.error });
+  }
+  const plan = planned.value;
   const bound = options.maxConversations;
   const toRead = bound === undefined ? plan.toFetch : plan.toFetch.slice(0, bound);
   const outcome = await readPlannedConversations({
@@ -321,15 +344,12 @@ export async function fetchLeg({
   const dropFailed = dropGoneFromCarry({ carry: listing.written, gone: outcome.gone, home, protection, root });
   const stoppedBy = firstStop({ dropFailed, readingStop: outcome.stoppedBy });
   return {
+    ...nothingReadOutcome({ inventory: inventory.value, listing, stoppedBy }),
     behind: outcome.behind,
     current: plan.current,
     gone: outcome.gone.length,
-    inventory: inventory.value,
-    listedSinceIso,
-    listingRequests,
-    listingStoppedAt,
     planned: plan.toFetch.length,
+    protected: plan.protected,
     read: outcome.read,
-    stoppedBy,
   };
 }

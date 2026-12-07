@@ -8,13 +8,13 @@ import { describe, expect, it } from "vitest";
 import type { OwnerProtectionResolver } from "../../../../../corpus/bronzeProtection.js";
 import { exportConversationInput, liveConversationInput } from "../../../../../corpus/chatgpt/conversationInput.js";
 import { indexVersions } from "../../../../../corpus/chatgpt/conversationMerge.js";
-import { heldLiveSnapshots } from "../../../../../corpus/chatgpt/liveSnapshotStore.js";
+import { heldLiveSnapshots } from "../../../../../corpus/chatgpt/liveSnapshotHeld.js";
 import { writeLiveSnapshot } from "../../../../../corpus/chatgpt/liveSnapshotWrite.js";
 import { readCorpusDir } from "../../../../../corpus/corpusDirRead.js";
 import { bronzeSourceDir } from "../../../../../corpus/corpusPaths.js";
 import { ok, unwrap, unwrapErr } from "../../../../../lib/result.js";
 import { chatId } from "../../../../chatgptFixture.js";
-import { UNPROTECTED } from "../../../../noProtection.js";
+import { protectingOnly, UNPROTECTED } from "../../../../noProtection.js";
 import { bronzeTexts, conversation, liveBody, liveRootOf, refreshOf, takeAt, tempDir, useTempDirs } from "./harness.js";
 
 /** An owner protect list with no entries, so no test reads the owner's own registry. */
@@ -93,10 +93,32 @@ describe("the live copy beside a held export", () => {
   it("refuses the whole refresh when a held snapshot no longer holds the bytes its manifest names", async () => {
     const home = tempDir();
     const file = holdLive({ chat: conversation({ id: "conv-y", updateTime: 1790100000 }), home });
-    expect(unwrap(heldLiveSnapshots({ root: liveRootOf({ home }) })).length).toBe(1);
+    expect(unwrap(heldLiveSnapshots({ ...UNPROTECTED, root: liveRootOf({ home }) })).snapshots.length).toBe(1);
     writeFileSync(file, "[]\n");
     const refused = unwrapErr(await refreshOf({ home, root: join(home, "exports") }).run());
     expect(refused[0]).toContain("no longer holds the bytes its manifest names");
     expect(refused[0]).toContain("does not stand as written");
+  });
+
+  it("refuses the refresh, opening no snapshot, when the owner's list covers the live copy", async () => {
+    const home = tempDir();
+    holdLive({ chat: conversation({ id: "conv-y", text: "said in private", updateTime: 1790100000 }), home });
+    const protection = protectingOnly({ mode: "no-access", path: liveRootOf({ home }) });
+    const refused = unwrapErr(await refreshOf({ home, protection, root: join(home, "exports") }).run());
+    expect(refused).toEqual([unwrapErr(heldLiveSnapshots({ home, protection, root: liveRootOf({ home }) })).message]);
+    expect(refused[0]).toContain("refusing to read the ChatGPT live snapshots");
+  });
+
+  it("refreshes the chats it may read and warns of the one the owner's list covers", async () => {
+    const home = tempDir();
+    holdLive({ chat: conversation({ id: "conv-y", text: "readable", updateTime: 1790100000 }), home });
+    holdLive({ chat: conversation({ id: "conv-z", text: "said in private", updateTime: 1790100000 }), home });
+    const covered = join(liveRootOf({ home }), "snapshots", chatId({ name: "conv-z" }));
+    const protection = protectingOnly({ mode: "no-access", path: covered });
+    const run = unwrap(await refreshOf({ home, protection, root: join(home, "exports") }).run());
+    expect(run.warnings).toEqual([
+      `NOT READ, protected by the owner's list: ChatGPT live conversation ${chatId({ name: "conv-z" })} at ${covered} [no-access]`,
+    ]);
+    expect(bronzeTexts({ home })).toEqual(["readable"]);
   });
 });

@@ -32,6 +32,7 @@ describe("planLiveSync", () => {
         listed({ id: "c", updatedIso: "2026-11-01T00:00:00.000Z" }),
         listed({ id: "a", updatedIso: "2026-10-01T00:00:00.000Z" }),
       ],
+      protectedConversationIds: new Set(),
     });
     expect(plan.toFetch.map((one) => one.id)).toEqual(["c", "a", "b"]);
     expect(plan.current).toBe(0);
@@ -47,6 +48,7 @@ describe("planLiveSync", () => {
         listed({ id: "a", updatedIso: "2026-10-01T00:00:00.000Z" }),
         listed({ id: "b", updatedIso: "2026-11-02T00:00:00.000Z" }),
       ],
+      protectedConversationIds: new Set(),
     });
     expect(plan.toFetch.map((one) => one.id)).toEqual(["b"]);
     expect(plan.current).toBe(1);
@@ -56,7 +58,23 @@ describe("planLiveSync", () => {
     const plan = planLiveSync({
       held: new Map([["gone", manifest({ id: "gone", listedUpdatedIso: "2026-10-01T00:00:00.000Z" })]]),
       listed: [],
+      protectedConversationIds: new Set(),
     });
-    expect(plan).toEqual({ current: 0, toFetch: [] });
+    expect(plan).toEqual({ current: 0, protected: 0, toFetch: [] });
+  });
+
+  it("never fetches nor counts current a chat the protect list covers, though no manifest of it is readable", () => {
+    const plan = planLiveSync({
+      held: new Map([["held", manifest({ id: "held", listedUpdatedIso: "2026-10-01T00:00:00.000Z" })]]),
+      listed: [
+        listed({ id: "covered", updatedIso: "2026-11-03T00:00:00.000Z" }),
+        listed({ id: "held", updatedIso: "2026-10-01T00:00:00.000Z" }),
+        listed({ id: "fresh", updatedIso: "2026-11-01T00:00:00.000Z" }),
+      ],
+      protectedConversationIds: new Set(["covered"]),
+    });
+    expect(plan.toFetch.map((one) => one.id)).toEqual(["fresh"]);
+    expect(plan.current).toBe(1);
+    expect(plan.protected).toBe(1);
   });
 });

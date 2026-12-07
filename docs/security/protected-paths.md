@@ -130,6 +130,18 @@ code can enforce, it does, in these places:
   write's random temp sibling is not judged, and needs no judging: it is never at or under the final path
   (`isAtOrUnder`, `src/protectedPaths/decide.ts`), and no entry can name a name that is minted at write time.
 
+- **The ChatGPT live snapshot readers** (`heldLiveSnapshots`, `heldLiveManifests`,
+  `src/corpus/chatgpt/liveSnapshotHeld.ts`, over the same preflight): the snapshots directory is judged as a list
+  and a read before it is stat'ed, so an entry on it, the live root or any parent refuses both as
+  `LIVE_SNAPSHOT_PROTECTED`, never as an empty live copy. Below it, each conversation's directory, its manifest and
+  the body that manifest names are judged before each is stat'ed or opened; a covered one is skipped unopened and
+  named. What each caller does with that: the refresh fails on a covered root and warns `NOT READ` per skipped chat;
+  `live-sync` reads its manifests before any request, so a covered root stops it before the listing, any
+  conversation read and its refresh, and a covered chat is never fetched, counted current or certified (one not held
+  yet is judged on the directory it would be held in, as a tree-write, before any conversation request); the resync
+  roster seats no live row on a covered root (the source falls through to its export row) and keeps it beside a
+  covered chat, reporting each as a problem.
+
 **The account's own default home is not movable from a command line.** It comes from the password database
 (`accountDefaultHome`, `src/homeDir.ts`), and no flag or environment variable relocates it, so a verb pointed at a
 throwaway `--home` still reads the owner's live registry. Under test, `src/__tests__/setup-ambient-home.ts` puts a
