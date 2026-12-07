@@ -151,7 +151,7 @@ caught it. A LANE excluding every gate you named IS policy. Gated by `escape-hat
 catches it, a NON-EMPTY list of legitimate exceptions, the key (an env variable, a door token, or a named flag
 such as `--acknowledge <path>`), and the module that reads it — and emit with `hatchRefusal`. A door refusal
 goes through `doorRefusalLines` (`src/admit/doorRefusal.ts`), the ONE renderer, which always prints the
-token. The fourth line is a constant the renderer owns: one a gate could word itself would eventually read
+token. The last line is a constant the renderer owns: one a gate could word itself would eventually read
 "do not override", and judgement is first class.
 
 **A `hold` has no hatch, and says so** — silence reads as a forgotten one, so it names the absence and the
@@ -178,10 +178,9 @@ by subject and printed `--acknowledge <subject,...>`. The `command` key exists s
 mechanism that is really there; before proposing a hatch, read the VERB that renders the refusal, not only
 the gate that computes it.
 
-**An OUTBOUND hatch is journalled, not ambient**, and only an outbound one is. Outbound rows (`JOURNALLED_IDS`) open with `slopweaver hatch open <id> --reason "<why>"`, recording a
-grant naming this session and expiring 30 minutes later, rather than by exporting a variable that leaves no
-trace. Ask `hatchOpen` (`src/hatch/open.ts`), never the environment directly; the
-`escape-hatch` gate fails a row whose lane disagrees with that rule in either direction. A journalled row's
-variable opens NOTHING. The grant keys on the visible session, a Claude Code session or a Codex thread
-(`src/hatch/grantSession.ts`), and a test appends a real one under its own home
-(`src/__tests__/hatchGrantFixture.ts`).
+**An OUTBOUND hatch is journalled, not ambient**, and only an outbound one is. Outbound rows (`JOURNALLED_IDS`) open with `slopweaver hatch open <id> --reason "<why>"`, a grant naming this
+session that expires in 30 minutes, never an exported variable that leaves no trace. Ask `hatchOpen`
+(`src/hatch/open.ts`), never the environment; the `escape-hatch` gate fails a row whose lane disagrees with
+that rule either way. A journalled row's variable opens NOTHING. The grant keys on the visible session
+(`src/hatch/grantSession.ts`); a test appends a real one under its own home (`src/__tests__/hatchGrantFixture.ts`).
+An outbound row also names its near-misses (`notExceptions`, `src/hatch/types.ts`).

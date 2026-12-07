@@ -38,7 +38,7 @@ describe("threadRepeatRefusal", () => {
     expect(reads).toEqual(["T"]);
   });
 
-  it("names the earlier reply's URL and time in the four-line refusal", async () => {
+  it("names the earlier reply's URL and time in the five-line outbound refusal", async () => {
     const thread: ReviewThreadComments = {
       comments: [
         { author: "quinn", createdAt: "2026-09-28T03:00:00Z", url: "https://github.com/o/r/pull/7#r1" },
@@ -52,7 +52,8 @@ describe("threadRepeatRefusal", () => {
       threadId: "T",
     });
 
-    expect(refusal!.split("\n")).toHaveLength(4);
+    expect(refusal!.split("\n")).toHaveLength(5);
+    expect(refusal).toContain("edit that reply instead");
     expect(refusal).toContain(
       "(@octocat already replied in thread T at 2026-09-28T05:31:00Z, and nobody has commented since: " +
         "https://github.com/o/r/pull/7#r2).",

@@ -73,6 +73,7 @@ import { LISTEN_CONNECTION_HATCHES } from "./listenConnectionHatches.js";
 import { LOCAL_TOOL_HATCHES } from "./localToolHatches.js";
 import { OUTBOUND_DELIVERY_HATCHES } from "./outboundDeliveryHatches.js";
 import { OUTBOUND_MESSAGE_HATCHES } from "./outboundMessageHatches.js";
+import { OUTBOUND_REPEAT_HATCHES } from "./outboundRepeatHatches.js";
 import { PROOF_CAPTURE_HATCHES } from "./proofCaptureHatches.js";
 import { PROOF_PATH_HATCHES } from "./proofPathHatches.js";
 import { REPOSITORY_CONTEXT_HATCHES } from "./repositoryContextHatches.js";
@@ -99,6 +100,7 @@ import { WORKFLOW_SEQUENCE_HATCHES } from "./workflowSequenceHatches.js";
 export const ESCAPE_HATCHES = [
   ...HANDOVER_REGISTER_HATCHES,
   ...ANSWER_DOOR_HATCHES,
+  ...OUTBOUND_REPEAT_HATCHES,
   ...RESPONDER_HATCHES,
   ...SLACK_POST_HATCHES,
   ...DELIVERY_WORKFLOW_HATCHES,

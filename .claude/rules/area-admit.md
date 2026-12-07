@@ -44,7 +44,8 @@ a unit test passes a plain port value (`src/__tests__/doorLedgerFixture.ts`), ne
 **`doorRefusalLines` (`doorRefusal.ts`) is the ONE renderer of a door refusal**, and it always prints the
 override token; a `hold` prints why it has none and the route instead. `escape-hatch` refuses a door finding
 rendered as text anywhere else. A warn finding is the [error handling](error-handling.md) refusal shape with a
-`To satisfy it instead:` correction line after the head, five lines in all; a `hold` is four.
+`To satisfy it instead:` correction line after the head, then its row's `Not an exception` near-misses under the
+exceptions, six lines in all; a `hold` is four, and a token no row declares (invalid configuration) five.
 
 ## A sanctioned seam is one row, with its class and its reason
 

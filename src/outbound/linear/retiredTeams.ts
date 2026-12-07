@@ -160,7 +160,7 @@ export function readRetiredTeams({ home }: { home: string }): Result<readonly Re
  * @param retired the install's retired teams
  * @param teamIds every team the write would file into
  * @param command the verb as the refusal names it
- * @returns one four-line refusal per retired team named, empty when none is
+ * @returns one outbound hatch refusal per retired team named, empty when none is
  */
 export function retiredTeamRefusals({
   retired,

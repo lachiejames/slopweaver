@@ -2,9 +2,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { runHatch } from "../../../../../cli/commands/hatch/run.js";
+import { hatchOpenConfirmationLines, runHatch } from "../../../../../cli/commands/hatch/run.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
+import { buildHatchGrant } from "../../../../../hatch/grant.js";
 import { readHatchGrants } from "../../../../../hatch/grantStore.js";
+import { SLACK_POST_HATCHES } from "../../../../../hatch/slackPostHatches.js";
 
 const homes: string[] = [];
 
@@ -38,6 +40,22 @@ describe("slopweaver hatch", () => {
     expect(grants[0]!.hatchId).toBe("wall");
     expect(grants[0]!.claudeSessionId).toBe("session-under-test");
     expect(grants[0]!.reason).toBe("they asked for this sequence");
+  });
+
+  it("echoes the row's near-misses under the reason it recorded, and journals only the reason", () => {
+    const hatch = SLACK_POST_HATCHES[0];
+    const grant = buildHatchGrant({
+      claudeSessionId: "session-under-test",
+      hatchId: hatch.id,
+      issuedAtIso: "2026-12-08T00:00:00.000Z",
+      reason: "they asked for this sequence",
+    });
+    expect(hatchOpenConfirmationLines({ grant, hatch })).toEqual([
+      'opened "wall" for this session until 2026-12-08T00:30:00.000Z (30 minutes). Re-run what was refused.',
+      "recorded: they asked for this sequence",
+      "Not an exception — this is what the owner does not want: each message is short or a separate point, but they are still the sixth in a row from this identity in one place.",
+    ]);
+    expect(Object.keys(grant)).not.toContain("notExceptions");
   });
 
   it("refuses an ambient row, and names how to open that one instead", () => {

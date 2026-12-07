@@ -31,7 +31,7 @@ import type { EscapeHatch } from "../hatch/types.js";
 const STALE_SNAPSHOT_HATCH: EscapeHatch = ESCAPE_HATCHES.find((hatch) => hatch.id === "stale-snapshot")!;
 
 /**
- * Why this run will not publish, and how to publish anyway — the register's own four lines.
+ * Why this run will not publish, and how to publish anyway — the register's own outbound refusal.
  *
  * The detail names the FLAG and the path rather than the page's words, because the reader is an operator in
  * a terminal who has to go and fix a publish chain, not the owner reading the artifact.

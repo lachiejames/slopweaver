@@ -459,17 +459,18 @@ describe("earnsItsPlaceRefusal", () => {
     expect(earnsItsPlaceRefusal({ artifact: STRIPPED, enabled: false })).toEqual([]);
   });
 
-  it("names each broken rule, then the four-line refusal with its hatch", () => {
+  it("names each broken rule, then the five-line outbound refusal with its near-miss and hatch", () => {
     const lines = earnsItsPlaceRefusal({ artifact: FOUR_SHORT_LINES, enabled: true });
     expect(lines[0]).toBe(
       "paragraphs: 4 paragraphs, past 3: open on the one-sentence finding and its number, ask the one question, and cut every paragraph that is detail a colleague can pull for",
     );
     expect(lines[1]).toContain("slopweaver slack draft record blocked because");
     expect(lines[1]).toContain("(broke paragraphs).");
-    expect(lines[3]).toBe(
+    expect(lines[3]).toContain("the extra detail is useful context");
+    expect(lines[4]).toBe(
       'To override use the designated escape hatch slopweaver hatch open earns-its-place --reason "<why this one is a legitimate exception>", then re-run slopweaver slack draft record.',
     );
-    expect(lines).toHaveLength(5);
+    expect(lines).toHaveLength(6);
   });
 });
 

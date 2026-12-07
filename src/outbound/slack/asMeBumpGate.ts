@@ -111,7 +111,7 @@ function chasedNameHint({ text }: { text: string }): string | undefined {
  *
  * @param text the rendered message text a caller is about to send
  * @param allowUntagged whether the `untagged-bump` hatch is open for this invocation
- * @returns the refusal in the house four-line shape, naming the person it thinks is being chased when it
+ * @returns the refusal in the house outbound hatch shape, naming the person it thinks is being chased when it
  *   can tell, or empty when the text is not a chase, already carries a real mention, or the hatch is open
  */
 export function bumpRefusalFor({

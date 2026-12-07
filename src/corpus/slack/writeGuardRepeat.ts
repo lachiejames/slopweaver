@@ -98,7 +98,7 @@ interface Outgoing {
   readonly surface: string;
 }
 
-/** Throw the four-line refusal. */
+/** Throw the outbound hatch refusal. */
 function refuse({ detail, permalink }: { detail: string; permalink?: string }): never {
   const text = hatchRefusal({ detail, hatch: { ...hatchFor({ id: HATCH_ID }), command: "the slack post or reply" } });
   throw new RepeatSendRefusedError({ message: text, permalink });

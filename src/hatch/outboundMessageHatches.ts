@@ -22,6 +22,9 @@ export const OUTBOUND_MESSAGE_HATCHES = [
     id: "voice-rules",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "you think your rewording reads better than the rule allows, or the rule feels too strict for this one message",
+    ],
     reader: "src/outbound/voice/exactRules.ts",
     standing: "ruled",
   },
@@ -37,6 +40,9 @@ export const OUTBOUND_MESSAGE_HATCHES = [
     id: "voice-briefing",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "the draft is short, or you remember the voice rules from an earlier session — this session never read the current brief",
+    ],
     reader: "src/outbound/voice/briefingAdmission.ts",
     standing: "ruled",
   },
@@ -52,6 +58,9 @@ export const OUTBOUND_MESSAGE_HATCHES = [
     id: "earns-its-place",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "the extra detail is useful context, or the extra question is related enough to bundle — it is the excess the owner trims by hand",
+    ],
     reader: "src/outbound/slack/draftEarnsItsPlace.ts",
     standing: "proposed",
   },
@@ -66,6 +75,9 @@ export const OUTBOUND_MESSAGE_HATCHES = [
     id: "redundant-quote",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "quoting the whole message shows you read it or feels polite, but it made one point and the reply should open on the answer",
+    ],
     reader: "src/cli/commands/gmail/composeDeps.ts",
     standing: "proposed",
   },
@@ -82,6 +94,9 @@ export const OUTBOUND_MESSAGE_HATCHES = [
     id: "digest-before-topup",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "most of the batch has opened, or you want it posted before the day ends, but the roster is still changing under the post",
+    ],
     reader: "src/cli/commands/vulnerabilityFix/deps.ts",
     standing: "proposed",
   },
@@ -96,6 +111,9 @@ export const OUTBOUND_MESSAGE_HATCHES = [
     id: "public-drip",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "the second message is a follow-up thought on the same topic, or splitting makes each one shorter to read — it is still a public drip",
+    ],
     reader: "src/outbound/slack/publicCardGate.ts",
     standing: "ruled",
   },
@@ -110,6 +128,9 @@ export const OUTBOUND_MESSAGE_HATCHES = [
     id: "unproven-render",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "the blocks look right in the composed JSON, or the same form rendered fine on an earlier send, but nothing rendered this one",
+    ],
     reader: "src/outbound/slack/renderProof.ts",
     standing: "ruled",
   },
@@ -123,6 +144,9 @@ export const OUTBOUND_MESSAGE_HATCHES = [
     id: "truncated-send",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "the dropped blocks seem less important, or the reader can ask for the rest — the cut was not a deliberate, linked fold",
+    ],
     reader: "src/outbound/artifact/truncatedSendHatch.ts",
     standing: "ruled",
   },
@@ -137,6 +161,9 @@ export const OUTBOUND_MESSAGE_HATCHES = [
     id: "bare-refs",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "everyone in the channel knows which pull request or ticket the number means, or a link felt cluttered — the reader still cannot click it",
+    ],
     reader: "src/outbound/linkify/bareRefsHatch.ts",
     standing: "ruled",
   },

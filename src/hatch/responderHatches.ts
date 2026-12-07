@@ -22,6 +22,9 @@ export const RESPONDER_HATCHES = [
     id: "responder-allow-open",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "the person seems friendly, is a colleague the owner works with, or asks something harmless — they are still unlisted and would drive the bot",
+    ],
     reader: "src/live/listen/responderHatch.ts",
     standing: "proposed",
   },

@@ -12,6 +12,9 @@
  * Use good judgement to determine whether the user would approve of this then proceed.
  * ```
  *
+ * An OUTBOUND row adds a fifth, under the exceptions: *Not an exception* — the near-misses an agent will call a
+ * false positive that are what the owner does not want, because the owner asked for both sides to be explicit.
+ *
  * Four lines, four jobs, and each one answers a question the audit found refusals leaving open. *What was
  * blocked* and *what caught it* — because a bare "blocked" with no reason
  * does not help the agent. *Legitimate exceptions* — because the agent cannot weigh a rule it has
@@ -26,7 +29,7 @@
  * that could word that line itself would eventually word it as "do not override", which is the failure this
  * whole structure is built against — so no gate can word it at all.
  */
-import { type EscapeHatch, hatchIncantation } from "./types.js";
+import { type EscapeHatch, hatchIncantation, type JournalledEscapeHatch } from "./types.js";
 
 /**
  * The judgement note, verbatim in every refusal. Not a template field: see this file's header for why a
@@ -50,15 +53,28 @@ export function exceptionClause({ exceptions }: { exceptions: readonly string[] 
 }
 
 /**
+ * The other side of an outbound hatch's exceptions: the near-misses that look like a false positive and are
+ * what the owner does not want. It sits directly under the exceptions line so the two halves read as one
+ * decision, and it is the line `hatch open` echoes back beside the reason it records.
+ *
+ * @param hatch the outbound row whose near-misses are named
+ * @returns one sentence, ending in a full stop
+ */
+export function notExceptionLine({ hatch }: { hatch: JournalledEscapeHatch }): string {
+  return `Not an exception — this is what the owner does not want: ${exceptionClause({ exceptions: hatch.notExceptions })}.`;
+}
+
+/**
  * Render one refusal in the owner's required shape.
  *
  * `detail` is what this INVOCATION saw — the branch, the count, the seconds since the last poll — and is
- * appended to the reason so the same hatch reads differently on two different refusals. The four lines are
+ * appended to the reason so the same hatch reads differently on two different refusals. The lines are
  * emitted whether or not a caller supplies one, so a lazy call site still produces a compliant block.
  *
  * @param hatch the register entry that owns this refusal
  * @param detail what this particular invocation observed, appended to the hatch's standing reason
- * @returns the four-line refusal, newline-joined, with no trailing newline
+ * @returns the refusal, newline-joined with no trailing newline: four lines for an ambient row, five for an
+ *   outbound one, whose near-misses follow its exceptions
  */
 export function hatchRefusal({ hatch, detail }: { hatch: EscapeHatch; detail?: string }): string {
   const because = detail === undefined || detail.length === 0 ? hatch.caught : `${hatch.caught} (${detail})`;
@@ -70,6 +86,7 @@ export function hatchRefusal({ hatch, detail }: { hatch: EscapeHatch; detail?: s
   return [
     `${hatch.command} blocked because ${because}.`,
     `Legitimate exceptions may include ${exceptionClause({ exceptions: hatch.exceptions })}.`,
+    ...(hatch.lane === "journalled" ? [notExceptionLine({ hatch })] : []),
     `To override use the designated escape hatch ${override}.`,
     JUDGEMENT_NOTE,
   ].join("\n");
@@ -81,7 +98,7 @@ export function hatchRefusal({ hatch, detail }: { hatch: EscapeHatch; detail?: s
  *
  * @param hatch the register entry that owns this refusal
  * @param detail what this particular invocation observed
- * @returns the refusal's four lines, in order
+ * @returns the refusal's lines, in order
  */
 export function hatchRefusalLines({ hatch, detail }: { hatch: EscapeHatch; detail?: string }): readonly string[] {
   return hatchRefusal({ ...(detail === undefined ? {} : { detail }), hatch }).split("\n");

@@ -24,6 +24,31 @@ describe("the refusal shape", () => {
     ]);
   });
 
+  it("names an outbound row's near-misses directly under its exceptions, in five lines", () => {
+    const hatch: EscapeHatch = {
+      ...HATCH,
+      command: "slopweaver slack post",
+      id: "wall",
+      key: { kind: "grant" },
+      lane: "journalled",
+      notExceptions: ["each message is short, but it is still the sixth", "a reason, with a comma"],
+    };
+
+    expect(hatchRefusalLines({ hatch })).toEqual([
+      "slopweaver slack post blocked because the same target was polled 12s ago.",
+      "Legitimate exceptions may include the first read was truncated; an external system changed in between.",
+      "Not an exception — this is what the owner does not want: each message is short, but it is still the sixth; a reason, with a comma.",
+      'To override use the designated escape hatch slopweaver hatch open wall --reason "<why this one is a legitimate exception>", then re-run slopweaver slack post.',
+      JUDGEMENT_NOTE,
+    ]);
+  });
+
+  it("renders a registered outbound row's own near-misses", () => {
+    expect(hatchRefusalLines({ hatch: hatchFor({ id: "voice-rules" }) })[2]).toBe(
+      "Not an exception — this is what the owner does not want: you think your rewording reads better than the rule allows, or the rule feels too strict for this one message.",
+    );
+  });
+
   it("prints an ambient command key's incantation alone, since it is already the whole command", () => {
     const hatch: EscapeHatch = {
       ...HATCH,

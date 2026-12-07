@@ -19,7 +19,7 @@ const REPEAT_HATCH_ID = "repeat-thread-reply";
  * @param api the thread read
  * @param threadId the review thread about to be replied into
  * @param hatchIsOpen whether the journalled `repeat-thread-reply` hatch is open for this session
- * @returns the four-line refusal, or `undefined` when the reply may go
+ * @returns the outbound hatch refusal, or `undefined` when the reply may go
  */
 export async function threadRepeatRefusal({
   api,

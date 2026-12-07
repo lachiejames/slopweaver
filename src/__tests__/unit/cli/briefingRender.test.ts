@@ -891,7 +891,7 @@ describe("briefing render refuses a snapshot past the ceiling", () => {
     expect(result.written).toEqual([]);
     expect(result.diagnostics[0]).toContain("--your-list run.json was taken 2026-09-01T10:37:00.000Z");
     expect(result.diagnostics[0]).toContain("your list 15h 3m old");
-    expect(result.diagnostics[2]).toBe(
+    expect(result.diagnostics[3]).toBe(
       "To override use the designated escape hatch slopweaver hatch open stale-snapshot " +
         '--reason "<why this one is a legitimate exception>", then re-run slopweaver briefing render.',
     );

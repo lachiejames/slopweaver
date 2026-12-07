@@ -72,7 +72,8 @@ describe("undefendedPostRefusal", () => {
     expect(lines[0]).toContain("this is an as-me post to #defects");
     expect(lines.join(" ")).toContain('{"kind":"finding"}');
     expect(lines.join(" ")).toContain("slopweaver hatch open high-stakes-undefended");
-    expect(lines.length).toBe(4);
+    expect(lines[2]).toContain("Not an exception — this is what the owner does not want: the post is a quick heads-up");
+    expect(lines.length).toBe(5);
   });
 
   it("refuses any other bot form, naming it", () => {

@@ -65,7 +65,7 @@ describe("report", () => {
     const { code, lines } = reportOf({ routed: DOOR_REFUSED });
     expect(code).toBe(EXIT_ERROR);
     expect(lines).toEqual(doorRefusalLines({ command: "slopweaver github pr update", decision: REFUSING_DECISION }));
-    expect(lines).toHaveLength(6);
+    expect(lines).toHaveLength(7);
     expect(lines[0]).toBe("the door did not admit this (warn). Nothing was changed.");
     expect(lines[1]).toBe(
       "slopweaver github pr update blocked because no skill was loaded for an ask a skill covers [answer.skill-load].",

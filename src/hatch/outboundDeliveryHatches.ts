@@ -21,6 +21,9 @@ export const OUTBOUND_DELIVERY_HATCHES = [
     id: "retired-linear-team",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "the old team has the right labels or holds the earlier ticket on this, but nobody asked for the new work to land there",
+    ],
     reader: "src/outbound/linear/retiredTeams.ts",
     standing: "proposed",
   },
@@ -34,6 +37,9 @@ export const OUTBOUND_DELIVERY_HATCHES = [
     id: "uncited-controls",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "the control sounds standard, or you know the citation exists but did not attach it — it is neither this run's observation nor cited",
+    ],
     reader: "src/outbound/assistant/citedAndShown.ts",
     standing: "ruled",
   },
@@ -48,6 +54,9 @@ export const OUTBOUND_DELIVERY_HATCHES = [
     id: "unmeasured-figures",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "the figure is a close-enough estimate, or you measured it earlier without recording the command — nothing reproduces it",
+    ],
     reader: "src/outbound/assistant/measuredFigures.ts",
     // The rule stands as doctrine, off a recorded question that carried the composer cost
     // (a median of 2 entries over 180 real reviewed answers, 39 of them owing nothing, worst 23) against the

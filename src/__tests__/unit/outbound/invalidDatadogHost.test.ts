@@ -150,17 +150,18 @@ describe("invalidDatadogHostsInPayload", () => {
 });
 
 describe("invalidDatadogHostRefusal", () => {
-  it("renders the four-line refusal, naming ap1.datadoghq.com and the hatch", () => {
+  it("renders the five-line outbound refusal, naming ap1.datadoghq.com, the near-miss and the hatch", () => {
     const refusal = invalidDatadogHostRefusal({
       command: "slack chat.postMessage",
       hatchIsOpen: closed,
       payload: { text: OFFENDING_URL },
     })!;
     const lines = refusal.split("\n");
-    expect(lines).toHaveLength(4);
+    expect(lines).toHaveLength(5);
     expect(lines[0]).toContain("slack chat.postMessage blocked because");
     expect(lines[0]).toContain("app.ap1.datadoghq.com is not a Datadog console; use ap1.datadoghq.com — found at text");
-    expect(lines[2]).toContain("slopweaver hatch open invalid-datadog-console-host");
+    expect(lines[2]).toContain("passing it on as it was");
+    expect(lines[3]).toContain("slopweaver hatch open invalid-datadog-console-host");
   });
 
   it("names each dead host once however often it appears", () => {

@@ -23,6 +23,8 @@ describe("refusalDetail", () => {
       "To satisfy it instead: have a different visible session review the answer and supply its verdict",
       "Legitimate exceptions may include the ask genuinely has a one-line answer and the gate is counting" +
         " shape rather than substance; the evidence is a screenshot or a link the gate cannot read as prose.",
+      "Not an exception — this is what the owner does not want: you prefer a shorter answer and the asker can" +
+        " follow up, but a question they asked is still unanswered or a claim still has no evidence in the reply.",
       'To override use the designated escape hatch slopweaver hatch open answer-quality --reason "<why this' +
         " one is a legitimate exception>\", then re-run posting this turn's answer.",
       "Use good judgement to determine whether the owner would approve of this, then proceed or correct your approach.",
