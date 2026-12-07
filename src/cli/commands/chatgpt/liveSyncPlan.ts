@@ -21,25 +21,34 @@ export interface LiveSyncPlan {
   readonly toFetch: readonly ListedChatgptConversation[];
   /** Listed conversations the live copy already holds at the update the listing gives. */
   readonly current: number;
+  /** Listed conversations the owner's protect list covers in the live copy: never read, never counted current. */
+  readonly protected: number;
 }
 
 /**
- * The run's plan. Pure.
+ * The run's plan. Pure. A conversation the protect list covers is neither fetched nor counted current: fetching it
+ * would read from ChatGPT a chat whose write the same list then refuses, and counting it would let the run certify a
+ * listing it did not hold.
  *
  * @param listed every distinct conversation the listing named
- * @param held each held conversation's manifest, by id
- * @returns the conversations to read, newest first, and how many are already current
+ * @param held each readable held conversation's manifest, by id
+ * @param protectedConversationIds the conversations the protect list kept unopened in the live copy
+ * @returns the conversations to read, newest first, how many are already current, and how many are protected
  */
 export function planLiveSync({
   listed,
   held,
+  protectedConversationIds,
 }: {
   listed: readonly ListedChatgptConversation[];
   held: ReadonlyMap<string, LiveSnapshotManifest>;
+  protectedConversationIds: ReadonlySet<string>;
 }): LiveSyncPlan {
-  const toFetch = listed.filter((one) => held.get(one.id)?.listedUpdatedIso !== one.updatedIso);
+  const readable = listed.filter((one) => !protectedConversationIds.has(one.id));
+  const toFetch = readable.filter((one) => held.get(one.id)?.listedUpdatedIso !== one.updatedIso);
   return {
-    current: listed.length - toFetch.length,
+    current: readable.length - toFetch.length,
+    protected: listed.length - readable.length,
     toFetch: toFetch.toSorted((a, b) => b.updatedIso.localeCompare(a.updatedIso) || a.id.localeCompare(b.id)),
   };
 }

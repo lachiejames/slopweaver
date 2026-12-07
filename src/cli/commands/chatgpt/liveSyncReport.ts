@@ -35,6 +35,7 @@ export function listingStopLine({ stoppedAt }: { stoppedAt: ListingPage }): stri
  * @param listingRequests how many GETs the listing made this run, retries included
  * @param listedSinceIso the instant a carried listing let the walk stop at; `undefined` when the whole account was listed
  * @param gone how many planned chats ChatGPT answered not found for, deleted on the account
+ * @param protectedCount how many listed chats the owner's protect list covers in the live copy, never read
  * @returns the lines to print, caveats last
  *
  * @internal
@@ -49,12 +50,14 @@ export function liveSyncSummaryLines({
   listingRequests,
   listedSinceIso,
   gone,
+  protectedCount,
 }: {
   listed: number;
   current: number;
   planned: number;
   read: number;
   gone: number;
+  protectedCount: number;
   behind: number;
   bearerExpiresIso: string | null;
   listingRequests: number;
@@ -70,6 +73,11 @@ export function liveSyncSummaryLines({
   if (behind > 0) {
     lines.push(
       `  ${String(behind)} answered older than the listing said; held as answered, read again next run, nothing certified`,
+    );
+  }
+  if (protectedCount > 0) {
+    lines.push(
+      `  ${String(protectedCount)} covered by the owner's protect list in the live copy; never read, nothing certified`,
     );
   }
   if (gone > 0) {
@@ -114,6 +122,7 @@ export function reportFetchLeg({
       listedSinceIso: outcome.listedSinceIso,
       listingRequests: outcome.listingRequests,
       planned: outcome.planned,
+      protectedCount: outcome.protected,
       read: outcome.read,
     })) {
       logger.out({ line });

@@ -12,11 +12,11 @@ import type { ChatgptInventory } from "../../../../../cli/commands/chatgpt/listi
 import { readListingCarry } from "../../../../../cli/commands/chatgpt/liveSyncCarry.js";
 import { fetchLeg, type LiveSyncFetchDeps } from "../../../../../cli/commands/chatgpt/liveSyncFetch.js";
 import type { OwnerProtectionResolver } from "../../../../../corpus/bronzeProtection.js";
-import { heldLiveManifests } from "../../../../../corpus/chatgpt/liveSnapshotStore.js";
+import { heldLiveManifests } from "../../../../../corpus/chatgpt/liveSnapshotHeld.js";
 import { err, ok, type Result, unwrap } from "../../../../../lib/result.js";
 import { NO_PROTECTION, protectingOnly, UNPROTECTED } from "../../../../noProtection.js";
 import { tempDir, useTempDirs } from "../../../corpus/chatgpt/ingest/harness.js";
-import { bodyOf, listed, NO_PACE, tableFetch, Y } from "./liveSyncFakes.js";
+import { bodyOf, listed, NO_PACE, tableFetch, Y, Z } from "./liveSyncFakes.js";
 
 useTempDirs();
 
@@ -65,6 +65,7 @@ describe("fetchLeg", () => {
       home: tempDir(),
       listStartedIso: LISTED_AT,
       options: OPTIONS,
+      protectedConversationIds: new Set(),
       root,
     });
     expect(outcome.stoppedBy!.message).toBe(refusal.message);
@@ -88,6 +89,7 @@ describe("fetchLeg", () => {
       home,
       listStartedIso: LISTED_AT,
       options: OPTIONS,
+      protectedConversationIds: new Set(),
       root,
     });
     expect(outcome.stoppedBy!.code).toBe("CHATGPT_PROTECTED");
@@ -112,6 +114,7 @@ describe("fetchLeg", () => {
       home,
       listStartedIso: LISTED_AT,
       options: OPTIONS,
+      protectedConversationIds: new Set(),
       root,
     });
     expect(outcome.stoppedBy!.message).toContain(`it would write to ${path}`);
@@ -135,6 +138,7 @@ describe("fetchLeg", () => {
       home: tempDir(),
       listStartedIso: LISTED_AT,
       options: OPTIONS,
+      protectedConversationIds: new Set(),
       root,
     });
     expect(outcome.stoppedBy).toBe(undefined);
@@ -142,11 +146,68 @@ describe("fetchLeg", () => {
     expect(outcome.listedSinceIso).toBe(undefined);
     expect(outcome.listingRequests).toBe(2);
     expect(outcome.read).toBe(1);
-    expect([...unwrap(heldLiveManifests({ root })).keys()]).toEqual([Y]);
+    expect([...unwrap(heldLiveManifests({ ...UNPROTECTED, root })).manifests.keys()]).toEqual([Y]);
     expect(unwrap(readListingCarry({ ...UNPROTECTED, root }))).toEqual({
       conversations,
       walkStartedIso: LISTED_AT,
       wholeWalkStartedIso: LISTED_AT,
     });
+  });
+
+  it("never asks ChatGPT for a listed chat the protect list covers, and counts it protected", async () => {
+    const root = join(tempDir(), "live");
+    const table = tableFetch({
+      answers: new Map<string, Result<string, ChatgptError>>([
+        [`/backend-api/conversation/${Z}`, ok(bodyOf({ name: "conv-z", text: "zed" }))],
+      ]),
+    });
+    const conversations = [
+      listed({ id: Y, updatedIso: "2026-11-03T00:00:00.000Z" }),
+      listed({ id: Z, updatedIso: "2026-11-01T00:00:00.000Z" }),
+    ];
+    const outcome = await fetchLeg({
+      deps: depsOver({ walk: ok({ conversations, projects: [], repeats: 0, requests: 2 }) }),
+      fetchText: table.fetchText,
+      held: new Map(),
+      home: tempDir(),
+      listStartedIso: LISTED_AT,
+      options: OPTIONS,
+      protectedConversationIds: new Set([Y]),
+      root,
+    });
+    expect(table.asked).toEqual([`/backend-api/conversation/${Z}`]);
+    expect(outcome.protected).toBe(1);
+    expect(outcome.planned).toBe(1);
+    expect(outcome.read).toBe(1);
+  });
+
+  it("never asks for a chat not held yet whose snapshot directory the protect list covers", async () => {
+    const home = tempDir();
+    const root = join(home, "live");
+    const table = tableFetch({
+      answers: new Map<string, Result<string, ChatgptError>>([
+        [`/backend-api/conversation/${Y}`, ok(bodyOf({ name: "conv-y", text: "why" }))],
+        [`/backend-api/conversation/${Z}`, ok(bodyOf({ name: "conv-z", text: "zed" }))],
+      ]),
+    });
+    const conversations = [
+      listed({ id: Y, updatedIso: "2026-11-03T00:00:00.000Z" }),
+      listed({ id: Z, updatedIso: "2026-11-01T00:00:00.000Z" }),
+    ];
+    const protection = protectingOnly({ mode: "no-access", path: join(root, "snapshots", Y) });
+    const outcome = await fetchLeg({
+      deps: depsOver({ protection, walk: ok({ conversations, projects: [], repeats: 0, requests: 2 }) }),
+      fetchText: table.fetchText,
+      held: new Map(),
+      home,
+      listStartedIso: LISTED_AT,
+      options: OPTIONS,
+      protectedConversationIds: new Set(),
+      root,
+    });
+    expect(table.asked).toEqual([`/backend-api/conversation/${Z}`]);
+    expect(outcome.stoppedBy).toBe(undefined);
+    expect(outcome.protected).toBe(1);
+    expect(existsSync(join(root, "snapshots", Y))).toBe(false);
   });
 });

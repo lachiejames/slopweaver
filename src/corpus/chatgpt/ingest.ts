@@ -66,7 +66,7 @@ import { parseExportConversation } from "./exportConversation.js";
 import { elementIds, readExportElement } from "./exportElement.js";
 import { EXPORT_ID_CHARS } from "./exportMessage.js";
 import { type StoredExport, verifiedHeldExports } from "./exportStore.js";
-import { heldLiveSnapshots } from "./liveSnapshotStore.js";
+import { heldLiveSnapshots, liveSnapshotSkipWarnings } from "./liveSnapshotHeld.js";
 import {
   closeTally,
   emptyTally,
@@ -345,11 +345,13 @@ function runChatgptIngest({ deps, home }: { deps: ChatgptIngestDeps; home: strin
   if (exports.isErr()) {
     return err([exports.error.message]);
   }
-  const live = heldLiveSnapshots({ root: deps.liveRoot });
-  if (live.isErr()) {
-    return err([live.error.message]);
+  const liveRead = heldLiveSnapshots({ home, protection: deps.protection, root: deps.liveRoot });
+  if (liveRead.isErr()) {
+    return err([liveRead.error.message]);
   }
-  if (exports.value.length === 0 && live.value.length === 0) {
+  const { snapshots, protectedSkipped } = liveRead.value;
+  // A protected chat proves a live copy exists, so a home holding only those is never told it imported nothing.
+  if (exports.value.length === 0 && snapshots.length === 0 && protectedSkipped.length === 0) {
     return err([ChatgptExportErrors.noImportedExport().message]);
   }
   const reads: { input: StoredConversationInput; note: (args: { tally: PassTally }) => string }[] = exports.value.map(
@@ -358,9 +360,9 @@ function runChatgptIngest({ deps, home }: { deps: ChatgptIngestDeps; home: strin
       note: ({ tally }: { tally: PassTally }) => exportNote({ stored, tally }),
     }),
   );
-  if (live.value.length > 0) {
-    const input = liveConversationInput({ files: live.value.map((snapshot) => snapshot.file) });
-    reads.push({ input, note: ({ tally }) => liveNote({ snapshots: live.value.length, tally }) });
+  if (snapshots.length > 0) {
+    const input = liveConversationInput({ files: snapshots.map((snapshot) => snapshot.file) });
+    reads.push({ input, note: ({ tally }) => liveNote({ snapshots: snapshots.length, tally }) });
   }
   const plan = planMerge(indexVersions({ inputs: reads.map((read) => read.input) }));
   const notes: string[] = [];
@@ -380,6 +382,6 @@ function runChatgptIngest({ deps, home }: { deps: ChatgptIngestDeps; home: strin
     notes,
     projectedPerContainer: offered,
     records: [],
-    warnings: [],
+    warnings: liveSnapshotSkipWarnings({ protectedSkipped }),
   });
 }

@@ -20,7 +20,7 @@ import {
 import { resyncTargetLabel } from "../../../../live/resync/target.js";
 import { stateHomePaths } from "../../../../stateHome.js";
 import { chatId, FUTURE, syntheticExportAt } from "../../../chatgptFixture.js";
-import { UNPROTECTED } from "../../../noProtection.js";
+import { protectingOnly, UNPROTECTED } from "../../../noProtection.js";
 import { gitInTemp } from "../../../tempGitRepo.js";
 
 const CHATGPT_FIXTURE = syntheticExportAt({ modifiedIso: FUTURE });
@@ -168,7 +168,7 @@ describe("corpusResyncInputs", () => {
       "utf8",
     );
 
-    const read = corpusResyncInputs({ home });
+    const read = corpusResyncInputs({ home, protection: UNPROTECTED.protection });
     expect(read.problems).toEqual([]);
     expect(read.inputs.find((input) => input.source === "github")!.subject).toEqual({
       kind: "org",
@@ -196,7 +196,7 @@ describe("corpusResyncInputs", () => {
       "utf8",
     );
 
-    const read = corpusResyncInputs({ home });
+    const read = corpusResyncInputs({ home, protection: UNPROTECTED.protection });
     expect(read.inputs.filter((input) => input.source === "github")).toEqual([]);
     expect(read.inputs.find((input) => input.source === "slack")!.subject).toEqual({ kind: "none" });
     expect(read.problems.length).toBe(1);
@@ -206,7 +206,7 @@ describe("corpusResyncInputs", () => {
   it("seats no chatgpt row, and reports no problem, on a home that has never taken an export in", () => {
     const home = mkdtempSync(join(tmpdir(), "roster-"));
     dirs.push(home);
-    const read = corpusResyncInputs({ home });
+    const read = corpusResyncInputs({ home, protection: UNPROTECTED.protection });
     expect(read.inputs.filter((input) => input.source === "chatgpt")).toEqual([]);
     expect(read.problems.filter((problem) => problem.includes("chatgpt"))).toEqual([]);
   });
@@ -224,7 +224,7 @@ describe("corpusResyncInputs", () => {
       }),
     );
     expect(imported.fresh).toBe(true);
-    const read = corpusResyncInputs({ home });
+    const read = corpusResyncInputs({ home, protection: UNPROTECTED.protection });
     expect(read.inputs.filter((input) => input.subject.kind === "export").map((input) => input.source)).toEqual([
       "chatgpt",
     ]);
@@ -253,7 +253,7 @@ describe("corpusResyncInputs", () => {
         root: stateHomePaths({ home }).corpus.chatgptLive,
       }),
     );
-    const read = corpusResyncInputs({ home });
+    const read = corpusResyncInputs({ home, protection: UNPROTECTED.protection });
     expect(read.inputs.filter((input) => input.source === "chatgpt").map((input) => input.subject)).toEqual([
       { kind: "live" },
     ]);
@@ -281,11 +281,59 @@ describe("corpusResyncInputs", () => {
       }),
     );
     writeFileSync(join(root, "snapshots", id, "manifest.json"), "{");
-    const read = corpusResyncInputs({ home });
+    const read = corpusResyncInputs({ home, protection: UNPROTECTED.protection });
     expect(read.inputs.filter((input) => input.source === "chatgpt").map((input) => input.subject)).toEqual([
       { kind: "live" },
     ]);
     expect(read.problems.filter((problem) => problem.startsWith("chatgpt live copy: ")).length).toBe(1);
+  });
+
+  it("keeps the chatgpt row on live-sync, naming the one chat the owner's list covers", () => {
+    const home = mkdtempSync(join(tmpdir(), "roster-"));
+    dirs.push(home);
+    const root = stateHomePaths({ home }).corpus.chatgptLive;
+    const id = chatId({ name: "conv-y" });
+    unwrap(
+      writeLiveSnapshot({
+        ...UNPROTECTED,
+        bodyUpdatedIso: null,
+        conversationId: id,
+        elementText: "{}",
+        fetchedAtIso: "2026-11-18T00:00:00.000Z",
+        listedUpdatedIso: "2026-11-17T00:00:00.000Z",
+        root,
+      }),
+    );
+    const covered = join(root, "snapshots", id);
+    const read = corpusResyncInputs({ home, protection: protectingOnly({ mode: "no-access", path: covered }) });
+    expect(read.inputs.filter((input) => input.source === "chatgpt").map((input) => input.subject)).toEqual([
+      { kind: "live" },
+    ]);
+    expect(read.problems.filter((problem) => problem.startsWith("chatgpt live copy: "))).toEqual([
+      `chatgpt live copy: NOT READ, protected by the owner's list: ChatGPT live conversation ${id} at ${covered} [no-access]`,
+    ]);
+  });
+
+  it("seats no live row on a live root the owner's list covers, falling through to the export, and says why", () => {
+    const home = mkdtempSync(join(tmpdir(), "roster-"));
+    dirs.push(home);
+    unwrap(
+      importChatgptExport({
+        ...UNPROTECTED,
+        archive: NO_ZIP,
+        from: CHATGPT_FIXTURE,
+        nowIso: "2026-10-17T01:00:00.000Z",
+        root: stateHomePaths({ home }).corpus.chatgptExports,
+      }),
+    );
+    const root = stateHomePaths({ home }).corpus.chatgptLive;
+    const read = corpusResyncInputs({ home, protection: protectingOnly({ mode: "no-access", path: root }) });
+    expect(read.inputs.filter((input) => input.source === "chatgpt").map((input) => input.subject)).toEqual([
+      { kind: "export" },
+    ]);
+    const live = read.problems.filter((problem) => problem.startsWith("chatgpt live copy: "));
+    expect(live.length).toBe(1);
+    expect(live[0]!).toContain("refusing to read the ChatGPT live snapshots");
   });
 
   it("keeps the chatgpt policy, and reports the damage, once its sole held export will not read", async () => {
@@ -304,7 +352,7 @@ describe("corpusResyncInputs", () => {
       }),
     );
     writeFileSync(join(stored.directory, "manifest.json"), "{");
-    const roster = await readResyncRoster({ home });
+    const roster = await readResyncRoster({ home, protection: UNPROTECTED.protection });
     expect(
       roster.policies
         .map((policy) => resyncTargetLabel({ target: policy.target }))

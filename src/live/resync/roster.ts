@@ -32,8 +32,9 @@ import { hasScheduledResync, isCompileOnlyDescriptor } from "../../atlas/kit/con
 import { atlasFreshnessWindowMs } from "../../atlas/kit/freshnessWindow.js";
 import { atlasPlatforms, findAtlasPlatform } from "../../atlas/registry.js";
 import { originRepositoryOf } from "../../config.js";
+import type { OwnerProtectionResolver } from "../../corpus/bronzeProtection.js";
 import { heldExports } from "../../corpus/chatgpt/exportStore.js";
-import { heldLiveManifests } from "../../corpus/chatgpt/liveSnapshotStore.js";
+import { heldLiveManifests, liveSnapshotSkipWarnings } from "../../corpus/chatgpt/liveSnapshotHeld.js";
 import { corpusFreshnessWindowMs } from "../../corpus/freshnessPolicy.js";
 import { type CorpusSource } from "../../corpus/types.js";
 import { FETCHABLE_SOURCES } from "../../integrations/corpusSources.js";
@@ -77,28 +78,42 @@ const LIVE_SUBJECT_ROOTS: ReadonlyMap<CorpusSource, (args: { home: string }) => 
 ]);
 
 /**
- * The source's live-sync row, when its live copy holds a chat or will not read; `undefined` when it has no live copy
- * or that copy holds nothing yet, so the source falls through to its export row.
+ * The source's live-sync row and what to report: the row when its live copy holds a chat, holds one the owner's
+ * protect list covers, or will not read; no row when it has no live copy or that copy holds nothing yet, so the source
+ * falls through to its export row.
+ *
+ * A covered CHAT proves the copy exists, so it keeps the row and is reported. A covered ROOT is different: whether it
+ * holds anything is exactly what the owner's list forbids reading, and a live-sync row there would fail on every run,
+ * so it seats no live row and is reported, and the source falls through to its export row as a home that never ran
+ * the live sync does.
  */
 function liveResyncInput({
   home,
   source,
   windowMs,
+  protection,
 }: {
   home: string;
   source: CorpusSource;
   windowMs: number;
-}): { input: CorpusResyncInput; problems: readonly string[] } | undefined {
+  protection: OwnerProtectionResolver | undefined;
+}): { input: CorpusResyncInput | undefined; problems: readonly string[] } {
   const liveRoot = LIVE_SUBJECT_ROOTS.get(source);
   if (liveRoot === undefined) {
-    return undefined;
+    return { input: undefined, problems: [] };
   }
   const input: CorpusResyncInput = { source, subject: { kind: "live" }, windowMs };
-  const live = heldLiveManifests({ root: liveRoot({ home }) });
+  const live = heldLiveManifests({ home, protection, root: liveRoot({ home }) });
   if (live.isErr()) {
-    return { input, problems: [`${source} live copy: ${live.error.message}`] };
+    const problems = [`${source} live copy: ${live.error.message}`];
+    return { input: live.error.code === "LIVE_SNAPSHOT_PROTECTED" ? undefined : input, problems };
   }
-  return live.value.size > 0 ? { input, problems: [] } : undefined;
+  const { manifests, protectedSkipped } = live.value;
+  if (manifests.size === 0 && protectedSkipped.length === 0) {
+    return { input: undefined, problems: [] };
+  }
+  const problems = liveSnapshotSkipWarnings({ protectedSkipped }).map((line) => `${source} live copy: ${line}`);
+  return { input, problems };
 }
 
 /** What one roster read resolved, alongside every declaration it could not turn into a subject. */
@@ -128,21 +143,29 @@ export interface OrgRead {
  *
  * @param home the state home whose `profile.json` declares the main checkouts, and whose held exports seat an
  *   export-fed source
+ * @param protection the owner's protect list a live copy is read under: `undefined` reads the home's registry beside
+ *   the account's own; required, so a test cannot forget it and read the owner's
  * @returns one input per schedulable source, in the order the refresh parser declares them, plus one problem
  *   per declaration that could not name an organisation and per held export that will not read
  *
  * @internal — {@link readResyncRoster} is the whole roster; this half is exported for its own unit test.
  */
-export function corpusResyncInputs({ home }: { readonly home: string }): CorpusResyncInputRead {
+export function corpusResyncInputs({
+  home,
+  protection,
+}: {
+  readonly home: string;
+  readonly protection: OwnerProtectionResolver | undefined;
+}): CorpusResyncInputRead {
   const declared = declaredOrg({ home });
   const problems = [...declared.problems];
   const inputs: CorpusResyncInput[] = [];
   for (const source of FETCHABLE_SOURCES) {
     const windowMs = corpusFreshnessWindowMs({ source });
-    const live = liveResyncInput({ home, source, windowMs });
-    if (live !== undefined) {
+    const live = liveResyncInput({ home, protection, source, windowMs });
+    problems.push(...live.problems);
+    if (live.input !== undefined) {
       inputs.push(live.input);
-      problems.push(...live.problems);
       continue;
     }
     const exportRoot = EXPORT_SUBJECT_ROOTS.get(source);
@@ -299,10 +322,17 @@ export async function tickResyncRecipeIds(): Promise<readonly string[]> {
  * @param home the state home whose `profile.json` names the organisation a github corpus resync crawls —
  *   every caller already holds the one its own verb was given, so a roster and the pass it schedules cannot
  *   read two different profiles
+ * @param protection an injected protect list, which a test supplies so it never reads the owner's own registry
  * @returns one policy per atlas and per corpus source, plus one problem per target that could not get one
  */
-export async function readResyncRoster({ home }: { readonly home: string }): Promise<ResyncPolicyRoster> {
-  const corpus = corpusResyncInputs({ home });
+export async function readResyncRoster({
+  home,
+  protection,
+}: {
+  readonly home: string;
+  readonly protection?: OwnerProtectionResolver | undefined;
+}): Promise<ResyncPolicyRoster> {
+  const corpus = corpusResyncInputs({ home, protection });
   const built = buildResyncPolicies({ atlases: await atlasResyncInputs(), corpus: corpus.inputs });
   return { policies: built.policies, problems: [...corpus.problems, ...built.problems] };
 }

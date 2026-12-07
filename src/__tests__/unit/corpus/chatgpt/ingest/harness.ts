@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach } from "vitest";
 
+import type { OwnerProtectionResolver } from "../../../../../corpus/bronzeProtection.js";
 import type { ChatgptArchiveDeps } from "../../../../../corpus/chatgpt/archive.js";
 import { ChatgptExportErrors } from "../../../../../corpus/chatgpt/errors.js";
 import { importChatgptExport, type StoredExport } from "../../../../../corpus/chatgpt/exportStore.js";
@@ -200,15 +201,24 @@ export function liveRootOf({ home }: { home: string }): string {
 /**
  * The refresh job over one export root and the live copy at {@link liveRootOf}, writing real bronze under `home`.
  *
+ * @param protection the protect list the held copies are read under; the bronze committer always protects nothing
  * @returns the job, not yet run
  */
-export function refreshOf({ home, root }: { home: string; root: string }): ReturnType<typeof chatgptIngestJob> {
+export function refreshOf({
+  home,
+  root,
+  protection = NO_PROTECTION,
+}: {
+  home: string;
+  root: string;
+  protection?: OwnerProtectionResolver;
+}): ReturnType<typeof chatgptIngestJob> {
   return chatgptIngestJob({
     deps: {
       committer: createBronzeCommitter({ home, protection: NO_PROTECTION, window: WINDOW }),
       exportsRoot: root,
       liveRoot: liveRootOf({ home }),
-      protection: NO_PROTECTION,
+      protection,
     },
     home,
     window: WINDOW,

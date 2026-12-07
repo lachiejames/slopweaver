@@ -34,7 +34,7 @@ import { err, ok, type Result } from "#lib/result.js";
 import { acquireOperationLockDetailed } from "../../../admit/operationLock.js";
 import type { OwnerProtectionResolver } from "../../../corpus/bronzeProtection.js";
 import { writeLiveAsOf } from "../../../corpus/chatgpt/liveAsOf.js";
-import { heldLiveManifests } from "../../../corpus/chatgpt/liveSnapshotStore.js";
+import { heldLiveManifests, liveSnapshotSkipWarnings } from "../../../corpus/chatgpt/liveSnapshotHeld.js";
 import { slopweaverHome } from "../../../homeDir.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
@@ -216,7 +216,7 @@ function certifyWholeRun({
   home: string;
   protection: OwnerProtectionResolver | undefined;
 }): boolean {
-  if (outcome.read + outcome.gone !== outcome.planned || outcome.behind !== 0) {
+  if (outcome.read + outcome.gone !== outcome.planned || outcome.behind !== 0 || outcome.protected !== 0) {
     return true;
   }
   const certified = writeLiveAsOf({ asOfIso: listStartedIso, home, protection, root });
@@ -240,18 +240,34 @@ async function lockedRun({
   session: { readonly bearerExpiresIso: string | null; readonly headers: ChatgptSessionHeaders };
 }): Promise<number> {
   const root = stateHomePaths({ home }).corpus.chatgptLive;
-  const held = heldLiveManifests({ root });
+  // Read before any request: a live copy the protect list covers stops the run here, before the listing, any
+  // conversation read and the refresh leg.
+  const held = heldLiveManifests({ home, protection: deps.protection, root });
   if (held.isErr()) {
-    logger.error({ msg: held.error.message });
+    logger.error({ msg: `chatgpt live-sync: stopped, sending no request: ${held.error.message}` });
     return EXIT_ERROR;
   }
+  const { manifests, protectedSkipped } = held.value;
+  for (const line of liveSnapshotSkipWarnings({ protectedSkipped })) {
+    logger.warn({ msg: `chatgpt live-sync: ${line}` });
+  }
+  const protectedConversationIds = new Set(protectedSkipped.map((skip) => skip.conversationId));
   const fetchText = ({ path }: { path: string }): Promise<Result<string, ChatgptError>> =>
     deps.web.fetchText({ headers: session.headers, path });
   // The only instant this run can certify: every chat the listing names existed by then (`corpus/chatgpt/liveAsOf.ts`).
   const listStartedIso = deps.nowIso();
-  const outcome = await fetchLeg({ deps, fetchText, held: held.value, home, listStartedIso, options, root });
+  const outcome = await fetchLeg({
+    deps,
+    fetchText,
+    held: manifests,
+    home,
+    listStartedIso,
+    options,
+    protectedConversationIds,
+    root,
+  });
   reportFetchLeg({ bearerExpiresIso: session.bearerExpiresIso, outcome });
-  if (held.value.size + outcome.read === 0) {
+  if (manifests.size + outcome.read === 0) {
     return outcome.stoppedBy === undefined ? EXIT_EXPECTED_EMPTY : EXIT_ERROR;
   }
   const refreshed = await refreshLeg({ deps, home });

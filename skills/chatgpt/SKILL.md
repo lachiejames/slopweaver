@@ -99,7 +99,9 @@ content removal by hand.
    job. Each later run reads only what changed. The first refusal stops every further request, and the next run
    picks up exactly where it stopped, since the snapshots are its only state. Whenever the live copy holds
    anything it then runs the chatgpt refresh into the store, in process. Exit 3 when nothing is held or new, 4
-   while another run holds the lock. `--max-conversations` bounds one run.
+   while another run holds the lock. `--max-conversations` bounds one run. An entry on the owner's protect list
+   covering the live copy stops the run before any request (exit 1); one covering a single chat leaves it unread
+   and unfetched, named, and the run certifies nothing ([protected paths](../../docs/security/protected-paths.md)).
    - **The listing is carried.** A completed listing is held beside the snapshots (`listing-carry.json`), so the
      next run lists only what moved since it began (the chats of a stopped backfill that were never read are
      still in the carry) instead of paying for the whole listing again. It is trusted for three days, then the whole

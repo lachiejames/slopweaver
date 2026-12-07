@@ -22,7 +22,10 @@ export interface LiveSnapshotWriteFailedError {
   readonly path: string;
 }
 
-/** The owner's protect list covers the conversation's directory, so nothing of it was written. */
+/**
+ * The owner's protect list covers what the access would touch (a conversation's directory, the snapshots directory, a
+ * sidecar), so it was refused before any of it was read or written.
+ */
 export interface LiveSnapshotProtectedError {
   readonly code: "LIVE_SNAPSHOT_PROTECTED";
   readonly message: string;
@@ -36,7 +39,7 @@ export type ChatgptSnapshotError =
 export const ChatgptSnapshotErrors = {
   protectedPath: ({ lines }: { lines: readonly string[] }): LiveSnapshotProtectedError => ({
     code: "LIVE_SNAPSHOT_PROTECTED",
-    message: `chatgpt: ${lines.join("; ")} — nothing was written`,
+    message: `chatgpt: ${lines.join("; ")} — refused before the live copy was touched`,
   }),
   unreadable: ({ root, problems }: { root: string; problems: readonly string[] }): LiveSnapshotUnreadableError => ({
     code: "LIVE_SNAPSHOT_UNREADABLE",

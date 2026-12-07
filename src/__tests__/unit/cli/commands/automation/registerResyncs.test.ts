@@ -12,6 +12,7 @@ import { unwrap, unwrapErr } from "../../../../../lib/result.js";
 import { writeAutomationRetirements } from "../../../../../live/automation/retirementStore.js";
 import { readResyncRoster } from "../../../../../live/resync/roster.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { NO_PROTECTION } from "../../../../noProtection.js";
 
 const HOME = "/tmp/home";
 
@@ -152,7 +153,9 @@ describe("runRegisterResyncs", () => {
       });
 
       // The witness that the input carries the retired target: this build's roster derives a row for it.
-      const derived = (await readResyncRoster({ home })).policies.map((policy) => policy.recipeId);
+      const derived = (await readResyncRoster({ home, protection: NO_PROTECTION })).policies.map(
+        (policy) => policy.recipeId,
+      );
       expect(derived).toContain("resync-atlas-airtable");
       expect(out.filter((line) => line.startsWith("resync-atlas-airtable"))).toEqual([]);
       expect(out.at(-1)).toContain("· 1 retired on this install · DRY RUN, nothing written");
