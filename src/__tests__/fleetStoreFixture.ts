@@ -4,8 +4,8 @@
  * reads. A seam, not a mock (`.claude/rules/testing.md`): nothing is stubbed out of a module, a plain object of
  * functions is passed where the production one would be.
  *
- * Because the legacy reads are the real file edge, a test that seeds `fleet/config.json` or `fleet/resume.jsonl`
- * under its throwaway home sees exactly what an install with an empty store sees: the first read imports it once.
+ * Because the legacy journal reads are the real file edge, a test that seeds `fleet/resume.jsonl` under its throwaway
+ * home sees exactly what an install with an empty store sees: the first read imports it once.
  * What this cannot prove is anything Postgres decides — the opt-in `integration/fleetStore.test.ts` covers that.
  */
 import type { CmuxReviveEvent } from "../cmux/reviveJournal.js";
@@ -13,7 +13,7 @@ import { FleetErrors } from "../fleet/errors.js";
 import type { FleetJournalEvent } from "../fleet/journal.js";
 import type { FleetPort } from "../fleet/port.js";
 import { type FleetRows, type FleetStoreSeams, type StoredFleetConfig, storeFleetPort } from "../fleet/storePort.js";
-import { readFleetConfigFile, readFleetJournalFile } from "../fleet/storeRows.js";
+import { readFleetJournalFile } from "../fleet/storeRows.js";
 import { err, ok } from "../lib/result.js";
 import type { FleetJournalName } from "../store/schema/fleet.js";
 
@@ -65,6 +65,49 @@ function slotOf({ home, store }: { home: string; store: MemoryFleetStore }): Mem
 }
 
 /**
+ * The capacity setting's four operations over one home's slot, with the insert-if-absent and compare-and-set
+ * semantics the Postgres statements have: a write marks the row the owner's, a clear unmarks it and keeps it.
+ *
+ * @param slot the home's rows
+ * @returns the operations
+ */
+function memoryConfigRows({
+  slot,
+}: {
+  slot: MemoryFleetHome;
+}): Pick<FleetRows, "clearConfig" | "insertConfig" | "readConfig" | "updateConfig"> {
+  return {
+    clearConfig: ({ expectedRevision }) => {
+      if (slot.config?.revision !== expectedRevision) {
+        return Promise.resolve(ok(false));
+      }
+      slot.config = { ...slot.config, ownerSet: false, revision: expectedRevision + 1 };
+      return Promise.resolve(ok(true));
+    },
+    insertConfig: ({ config }) => {
+      if (slot.config !== undefined) {
+        return Promise.resolve(ok(undefined));
+      }
+      slot.config = { capacity: config.capacity, ownerSet: true, revision: 1, schemaVersion: config.schemaVersion };
+      return Promise.resolve(ok(slot.config));
+    },
+    readConfig: () => Promise.resolve(ok(slot.config)),
+    updateConfig: ({ config, expectedRevision }) => {
+      if (slot.config?.revision !== expectedRevision) {
+        return Promise.resolve(ok(undefined));
+      }
+      slot.config = {
+        capacity: config.capacity,
+        ownerSet: true,
+        revision: expectedRevision + 1,
+        schemaVersion: config.schemaVersion,
+      };
+      return Promise.resolve(ok(slot.config));
+    },
+  };
+}
+
+/**
  * The row operations over one home's slot, with the same insert-if-absent, compare-and-set and head-counter
  * semantics the Postgres statements have.
  *
@@ -75,6 +118,7 @@ function slotOf({ home, store }: { home: string; store: MemoryFleetStore }): Mem
 function memoryRows({ home, store }: { home: string; store: MemoryFleetStore }): FleetRows {
   const slot = slotOf({ home, store });
   return {
+    ...memoryConfigRows({ slot }),
     append: ({ event, journal }) => {
       const rows = slot.journals.get(journal);
       if (rows === undefined) {
@@ -95,15 +139,7 @@ function memoryRows({ home, store }: { home: string; store: MemoryFleetStore }):
       }
       return Promise.resolve(ok(undefined));
     },
-    insertConfig: ({ config }) => {
-      if (slot.config !== undefined) {
-        return Promise.resolve(ok(undefined));
-      }
-      slot.config = { capacity: config.capacity, revision: 1, schemaVersion: config.schemaVersion };
-      return Promise.resolve(ok(slot.config));
-    },
     journalHead: ({ journal }) => Promise.resolve(ok(slot.journals.get(journal)?.head)),
-    readConfig: () => Promise.resolve(ok(slot.config)),
     tail: ({ journal, keptKinds, keptLimit, limit }) => {
       const events = slot.journals.get(journal)!.events;
       const before = events.slice(0, Math.max(0, events.length - limit));
@@ -114,13 +150,6 @@ function memoryRows({ home, store }: { home: string; store: MemoryFleetStore }):
       );
       const kept = before.filter((_event, at) => newestOfKind.has(at));
       return Promise.resolve(ok(structuredClone([...kept, ...events.slice(-limit)])));
-    },
-    updateConfig: ({ config, expectedRevision }) => {
-      if (slot.config?.revision !== expectedRevision) {
-        return Promise.resolve(ok(undefined));
-      }
-      slot.config = { capacity: config.capacity, revision: expectedRevision + 1, schemaVersion: config.schemaVersion };
-      return Promise.resolve(ok(slot.config));
     },
   };
 }
@@ -137,7 +166,6 @@ export function memoryFleetSeams({ store }: { store: MemoryFleetStore }): FleetS
       store.opened += 1;
       return Promise.resolve(ok(memoryRows({ home, store })));
     },
-    readConfigFile: readFleetConfigFile,
     readJournalFile: readFleetJournalFile,
   };
 }
@@ -165,6 +193,7 @@ export function unavailableFleetPort(): FleetPort {
   return {
     appendCmuxReviveEvent: () => Promise.resolve(err(outage)),
     appendResumeEvent: () => Promise.resolve(err(outage)),
+    clearConfig: () => Promise.resolve(err(outage)),
     newestCmuxReviveSequence: () => Promise.resolve(err(outage)),
     readCmuxReviveJournal: () => Promise.resolve(err(outage)),
     readConfig: () => Promise.resolve(err(outage)),

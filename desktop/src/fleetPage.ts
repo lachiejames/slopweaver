@@ -14,6 +14,7 @@
  */
 import { clockTime } from "./fleetAutomation";
 import { RESUME_COMMAND } from "./fleetAutomationLaunch";
+import { fleetCapacityText } from "./fleetCapacity";
 import type { FleetHealth, FleetReason, FleetSeat } from "./fleetHealth";
 import { type FleetRecoveryState, fleetRecoveryPresentation } from "./fleetRecoveryCheck";
 
@@ -346,12 +347,9 @@ function recoveryBlock({ recovery }: { recovery: FleetRecoveryState }): string {
   ].join("");
 }
 
-/** The capacity line: online over configured, the console, and the attempt underway. */
+/** The capacity line: online (over the configured capacity, when there is one), the console, and the attempt underway. */
 function capacityLine({ health }: { health: FleetHealth }): string {
-  const parts = [
-    `${String(health.capacity.online)} of ${String(health.capacity.configured)} online`,
-    `console ${health.console}`,
-  ];
+  const parts = [fleetCapacityText({ capacity: health.capacity }), `console ${health.console}`];
   if (health.recoveryPhase !== undefined) {
     parts.push(`recovery: ${health.recoveryPhase}`);
   }

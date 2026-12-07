@@ -112,6 +112,7 @@ export function inertFleetSeams({ base, tripped }: { base: FleetStoreSeams; trip
       (await base.connect({ home })).map((rows): FleetRows => ({
         ...rows,
         append: ({ journal }) => refuse({ doing: `append to the ${journal} journal` }),
+        clearConfig: () => refuse({ doing: "clear the configuration" }),
         importJournal: ({ journal }) => refuse({ doing: `import the ${journal} journal` }),
         insertConfig: () => refuse({ doing: "insert the configuration" }),
         updateConfig: () => refuse({ doing: "update the configuration" }),

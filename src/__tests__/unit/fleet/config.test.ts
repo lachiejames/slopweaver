@@ -1,12 +1,13 @@
 /**
- * The fleet configuration reader: the default only when no file exists, and a typed error for a file that is
- * present and wrong, so the capacity line never reads a number the file did not say.
+ * The fleet configuration reader: exactly what a present value says, and a typed error for one that is wrong, so the
+ * capacity line never reads a number nobody wrote. There is no default to fall back to.
  */
 import { describe, expect, it } from "vitest";
 
 import { unwrap, unwrapErr } from "#lib/result.js";
 
 import { isFleetCapacity, MAX_FLEET_CAPACITY, parseFleetConfig } from "../../../fleet/config.js";
+import { FleetErrors } from "../../../fleet/errors.js";
 
 const PATH = "/home/fleet/config.json";
 
@@ -22,10 +23,10 @@ describe("isFleetCapacity", () => {
 });
 
 describe("parseFleetConfig", () => {
-  it("reads no file as the default capacity", () => {
-    const result = parseFleetConfig({ path: PATH, value: undefined });
-    expect(result.isOk()).toBe(true);
-    expect(unwrap(result)).toEqual({ capacity: 15, schemaVersion: 1 });
+  it("refuses an absent value rather than inventing a capacity for it", () => {
+    const error = unwrapErr(parseFleetConfig({ path: PATH, value: undefined }));
+    expect(error.code).toBe("CONFIG_INVALID");
+    expect(error).toEqual(FleetErrors.configInvalid({ path: PATH, why: "not an object" }));
   });
 
   it("reads a valid file as exactly what it says", () => {

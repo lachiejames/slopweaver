@@ -2,8 +2,9 @@
  * `slopweaver fleet health | resume | configure` — the restart recovery the desktop app drives.
  *
  * `health` is the sessions page's contract, read offline from outside cmux every poll; `resume` is the visible
- * recovery pass, run inside a cmux tab; `configure` sets the one number the page's capacity line is measured
- * against. What each decides lives in `../../../fleet/`; this file is flags, effects and exit codes.
+ * recovery pass, run inside a cmux tab; `configure` sets, or clears, the one number the page's capacity line is
+ * measured against — there is none until an owner sets one. What each decides lives in `../../../fleet/`; this file is
+ * flags, effects and exit codes.
  */
 import { randomUUID } from "node:crypto";
 
@@ -80,6 +81,19 @@ function seatLine({ seat }: { seat: FleetSeat }): string {
   return `${line} (session ${seat.sessionId}${where})`;
 }
 
+/**
+ * The capacity line's count: online over the configured capacity, or online alone when nobody configured one.
+ *
+ * @param capacity the document's capacity field
+ * @returns the words the line shows, e.g. `12 of 15 online` or `12 online`
+ */
+export function capacityText({ capacity }: { capacity: FleetHealthDocument["capacity"] }): string {
+  if (capacity.configured === null) {
+    return `${String(capacity.online)} online`;
+  }
+  return `${String(capacity.online)} of ${String(capacity.configured)} online`;
+}
+
 /** The document as the lines a terminal shows. */
 function healthLines({ document }: { document: FleetHealthDocument }): readonly string[] {
   const consoleText =
@@ -87,7 +101,7 @@ function healthLines({ document }: { document: FleetHealthDocument }): readonly 
   const lines = [
     `fleet: ${document.state} — ${document.reason.headline}`,
     `  ${document.reason.detail}`,
-    `capacity: ${String(document.capacity.online)} of ${String(document.capacity.configured)} online · console ${consoleText}`,
+    `capacity: ${capacityText({ capacity: document.capacity })} · console ${consoleText}`,
     ...document.seats.filter((seat) => seat.role !== "empty").map((seat) => seatLine({ seat })),
   ];
   const step = document.reason.handStep;
@@ -164,10 +178,40 @@ export async function runFleetHealth(argv: readonly string[]): Promise<number> {
 }
 
 /**
+ * `fleet configure --clear` — remove the capacity setting, so the page counts what is online with no denominator.
+ *
+ * @param fleet where the setting is removed, by compare-and-set
+ * @param home the state home
+ * @param json whether to print the result as JSON
+ * @returns the process exit code
+ */
+async function clearFleetCapacity({
+  fleet,
+  home,
+  json,
+}: {
+  fleet: FleetPort;
+  home: string;
+  json: boolean;
+}): Promise<number> {
+  const cleared = await fleet.clearConfig({ home });
+  if (cleared.isErr()) {
+    logger.error({ msg: `fleet configure: ${cleared.error.message}` });
+    return EXIT_ERROR;
+  }
+  if (json) {
+    logger.out({ line: JSON.stringify({ capacity: cleared.value }) });
+  } else {
+    logger.out({ line: "fleet configure: capacity cleared — the page counts sessions online, with no denominator" });
+  }
+  return EXIT_OK;
+}
+
+/**
  * `fleet configure` over the port it writes — the verb's whole body.
  *
  * @param argv the full process argv
- * @param fleet where the capacity is written, by compare-and-set
+ * @param fleet where the capacity is written or cleared, by compare-and-set
  * @returns the process exit code
  */
 export async function fleetConfigure({ argv, fleet }: { argv: readonly string[]; fleet: FleetPort }): Promise<number> {
@@ -176,20 +220,30 @@ export async function fleetConfigure({ argv, fleet }: { argv: readonly string[];
     return parsed;
   }
   const raw = stringFlag({ name: "capacity", parsed });
-  const capacity = Number(raw);
-  if (raw === undefined || !isFleetCapacity({ value: capacity })) {
-    logger.error({ msg: `fleet configure: --capacity must be a whole number from 1 to ${String(MAX_FLEET_CAPACITY)}` });
+  const clear = boolFlag({ name: "clear", parsed });
+  if (clear === (raw !== undefined)) {
+    logger.error({ msg: "fleet configure: pass exactly one of --capacity <n> and --clear" });
     logger.error({ msg: fleetUsage({ verb: "configure" }) });
     return EXIT_USAGE;
   }
   const home = resolveHome({ named: stringFlag({ name: "home", parsed }) });
+  const json = boolFlag({ name: "json", parsed });
+  if (clear) {
+    return clearFleetCapacity({ fleet, home, json });
+  }
+  const capacity = Number(raw);
+  if (!isFleetCapacity({ value: capacity })) {
+    logger.error({ msg: `fleet configure: --capacity must be a whole number from 1 to ${String(MAX_FLEET_CAPACITY)}` });
+    logger.error({ msg: fleetUsage({ verb: "configure" }) });
+    return EXIT_USAGE;
+  }
   const config: FleetConfig = { capacity, schemaVersion: 1 };
   const written = await fleet.writeConfig({ config, home });
   if (written.isErr()) {
     logger.error({ msg: `fleet configure: ${written.error.message}` });
     return EXIT_ERROR;
   }
-  if (boolFlag({ name: "json", parsed })) {
+  if (json) {
     logger.out({ line: JSON.stringify(written.value) });
   } else {
     logger.out({ line: `fleet configure: capacity is ${String(written.value.capacity)}` });
@@ -198,7 +252,7 @@ export async function fleetConfigure({ argv, fleet }: { argv: readonly string[];
 }
 
 /**
- * `fleet configure` — set the capacity the page measures against.
+ * `fleet configure` — set, or clear, the capacity the page measures against.
  *
  * @param argv the full process argv
  * @returns the process exit code

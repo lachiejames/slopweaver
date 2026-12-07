@@ -85,10 +85,11 @@ export const fleetManifest: Readonly<Record<string, VerbManifestEntry>> = {
       doorRouted: false,
       dryParseSafe: true,
       effect: "local-state",
-      example: "slopweaver fleet configure --capacity 15",
+      example: "slopweaver fleet configure --clear",
       parseRejectIsIoFree: true,
-      summary: "Set how many seats the fleet runs — the denominator of the sessions page's capacity line",
-      usage: "usage: slopweaver fleet configure [--capacity <value>] [--home <value>] [--json]",
+      summary:
+        "Set, or with --clear remove, the owner's seat count — the denominator of the sessions page's capacity line, which has none until set",
+      usage: "usage: slopweaver fleet configure [--capacity <value>] [--clear] [--home <value>] [--json]",
     },
   }),
   history: lazy({

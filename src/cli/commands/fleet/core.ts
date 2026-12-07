@@ -26,7 +26,7 @@ const COMMON: readonly string[] = ["dir", "home"];
 /** Per-verb flag specs. */
 const SPECS = {
   chair: { boolean: ["json"], string: ["home"] },
-  configure: { boolean: ["json"], string: ["capacity", "home"] },
+  configure: { boolean: ["clear", "json"], string: ["capacity", "home"] },
   health: { boolean: ["json"], string: ["home"] },
   recover: { string: ["home"] },
   "restore-policy": { boolean: ["apply", "json"], string: ["config"] },

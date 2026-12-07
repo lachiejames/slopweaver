@@ -58,7 +58,8 @@ export type FleetChairSweep =
 
 /** Everything `fleet health` read, already decoded. */
 export interface FleetEvidence {
-  readonly config: FleetConfig;
+  /** The owner's capacity setting, `null` when none was set. */
+  readonly config: FleetConfig | null;
   readonly nowIso: string;
   readonly console: FleetHealthDocument["console"];
   /**

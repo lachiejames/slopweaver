@@ -83,8 +83,9 @@ export const RUNTIME_REGISTERS: readonly HomeRegister[] = [
     unmirroredBecause: undefined,
   },
   {
-    // The three fleet registers are IMPORT-ONLY files: the store rows are the authority from the first read on, and
-    // nothing projects back (`src/fleet/port.ts`). Still measured, because a home that predates the store holds them.
+    // The three fleet registers are pre-store files: the store rows are the authority, the two journals imported once
+    // and the capacity file never read, and nothing projects back (`src/fleet/port.ts`). Still measured, because a
+    // home that predates the store holds them.
     kind: "fleet capacity",
     measure: "walk",
     pathKey: "fleetConfigJson",

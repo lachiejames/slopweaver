@@ -1,6 +1,6 @@
 /**
  * Where each seat sits on the sessions page: workers in the board's order of urgency, then the empty slots that pad
- * the page to its configured capacity.
+ * the page to its configured capacity, when the owner configured one.
  *
  * Pure: values in, values out.
  */

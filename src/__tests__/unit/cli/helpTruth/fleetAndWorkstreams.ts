@@ -80,6 +80,7 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
   },
   "fleet configure": {
     "--capacity": ["--capacity", "15"],
+    "--clear": ["--clear"],
     "--home": ["--home", "/tmp"],
     "--json": ["--json"],
   },

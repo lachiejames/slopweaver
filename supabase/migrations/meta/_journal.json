@@ -351,6 +351,13 @@
       "when": 1796005059959,
       "tag": "0049_dusty_gertrude_yorkes",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796644414956,
+      "tag": "0050_mysterious_beast",
+      "breakpoints": true
     }
   ]
 }

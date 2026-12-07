@@ -11,6 +11,7 @@ import { err, ok, type Result } from "neverthrow";
 
 import { isRecord } from "./desktopBridge";
 import { type FleetError, FleetErrors } from "./errors";
+import { type FleetCapacity, parseFleetCapacity } from "./fleetCapacity";
 
 /** One seat's colour. */
 export type SeatColour = "red" | "yellow" | "green";
@@ -86,7 +87,7 @@ export interface FleetHealth {
   readonly observedAtIso: string;
   /** `degraded`: the only red seats are crash loops recovery held, or cmux hung again within the hour after a restart. */
   readonly state: "healthy" | "recovering" | "degraded" | "down";
-  readonly capacity: { readonly online: number; readonly configured: number };
+  readonly capacity: FleetCapacity;
   readonly console: "serving" | "down" | "unmeasured";
   readonly seats: readonly FleetSeat[];
   readonly reason: FleetReason;
@@ -126,11 +127,6 @@ const HATCHES: readonly FleetResumeHatch[] = ["ALLOW_FABLE_OVERRIDE", "SLOPWEAVE
  */
 function oneOf<T extends string>({ value, allowed }: { value: unknown; allowed: readonly T[] }): T | undefined {
   return allowed.find((member) => member === value);
-}
-
-/** A whole, non-negative count, or `undefined` when it is not one. */
-function countOf({ value }: { value: unknown }): number | undefined {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
 }
 
 /** A seat's last sign of working: `undefined` when absent, `null` when present and malformed. */
@@ -335,9 +331,8 @@ export function parseFleetHealth({ text }: { text: string }): Result<FleetHealth
   if (typeof observedAtIso !== "string" || Number.isNaN(Date.parse(observedAtIso))) {
     return err(FleetErrors.malformed({ field: "observedAtIso" }));
   }
-  const online = isRecord(capacity) ? countOf({ value: capacity["online"] }) : undefined;
-  const configured = isRecord(capacity) ? countOf({ value: capacity["configured"] }) : undefined;
-  if (online === undefined || configured === undefined) {
+  const parsedCapacity = parseFleetCapacity({ value: capacity });
+  if (parsedCapacity === undefined) {
     return err(FleetErrors.malformed({ field: "capacity" }));
   }
   const consoleState = isRecord(consoleField)
@@ -374,7 +369,7 @@ export function parseFleetHealth({ text }: { text: string }): Result<FleetHealth
     return err(FleetErrors.malformed({ field: "newestAttempt" }));
   }
   return ok({
-    capacity: { configured, online },
+    capacity: parsedCapacity,
     console: consoleState,
     lastAttempt,
     newestAttempt,

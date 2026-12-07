@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import { unwrap, unwrapErr } from "../../../src/lib/result";
+import { fleetCapacityText } from "../../src/fleetCapacity";
 import { parseFleetHealth } from "../../src/fleetHealth";
 
 /** A document as the CLI prints it, with any field replaced. */
@@ -50,6 +51,15 @@ function reasonWith({ action }: { action: Record<string, unknown> }): Record<str
   return { code: "X", detail: "d", handStep: { action, id: "i", label: "l", note: "n" }, headline: "h" };
 }
 
+describe("fleetCapacityText", () => {
+  it("reads online over the configured capacity, and online alone when none was configured", () => {
+    expect([
+      fleetCapacityText({ capacity: { configured: 15, online: 12 } }),
+      fleetCapacityText({ capacity: { configured: null, online: 12 } }),
+    ]).toEqual(["12 of 15 online", "12 online"]);
+  });
+});
+
 describe("parseFleetHealth", () => {
   it("reads the document off the last JSON line, past any advisory printed before it", () => {
     const health = unwrap(parseFleetHealth({ text: `stale seat advisory\n${documentText({ over: {} })}\n` }));
@@ -61,6 +71,20 @@ describe("parseFleetHealth", () => {
     });
     expect(health.capacity).toEqual({ configured: 15, online: 2 });
     expect(health.seats[0]!.rowTitle).toBe("The desktop app resumes the fleet");
+  });
+
+  it("reads an unconfigured capacity as null, never as a number nobody chose", () => {
+    const text = documentText({ over: { capacity: { configured: null, online: 12 } } });
+    expect(unwrap(parseFleetHealth({ text })).capacity).toEqual({ configured: null, online: 12 });
+  });
+
+  it("refuses a capacity whose configured count is neither a count nor null", () => {
+    const texts = [{ online: 2 }, { configured: "15", online: 2 }, { configured: null }].map((capacity) =>
+      documentText({ over: { capacity } }),
+    );
+    expect(texts.map((text) => unwrapErr(parseFleetHealth({ text })).message)).toEqual(
+      Array.from({ length: 3 }, () => "fleet health printed a document malformed at capacity"),
+    );
   });
 
   it("refuses a sign-in alias that is not a plain name, so nothing a refusal printed is ever typed", () => {
