@@ -106,12 +106,13 @@ re-asserted after every macOS upgrade by the `com.slopweaver.mds-guard` LaunchDa
 and `slopweaver worktree prune` for worktrees nothing is using.
 
 **A hold also CAUSES work.** `slopweaver machine watch` samples the machine between supervisor ticks and seats a
-visible investigation on four triggers — a capacity hold, one process at 3 cores or more for 120s, one
-session tree of 40 or more non-hook processes, or `fseventsd` over 1 GB — unless an open investigation already covers it, its backoff
+visible investigation on five triggers — a capacity hold, one process at 3 cores or more for 120s, one
+session tree of 40 or more non-hook processes, `fseventsd` over 1 GB, or a disk still under the 100 GB reclaim
+floor after a whole prune pass — unless an open investigation already covers it, its backoff
 holds, or the spawn fails. Each finding is a row in the dispatch register (`slopweaver machine dispatches`), open until
 `machine dispatches settle <id> --witness` closes it. `slopweaver supervisor tick-record` refuses a tick that read
-a hold with neither a covering investigation nor a recorded reason (`src/supervisor/loadDispatchGate.ts`), short of
-the escape hatch its refusal names.
+a hold, or an unrelieved disk, with neither a covering investigation nor a recorded reason
+(`src/supervisor/loadDispatchGate.ts`), short of the escape hatch its refusal names.
 
 **A `died` does not always have a `re-armed` or an `escalated` after it.** `slopweaver listen reconcile`
 back-writes deaths nothing was alive to witness and then stops — it neither re-arms nor escalates, because a

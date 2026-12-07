@@ -41,10 +41,16 @@ const capacitySlice = z.object({
     .object({
       backoffSeconds: z.number().nonnegative(),
       covering: z.number().int().nonnegative(),
+      // Optional here and required by the mapper, for the block's own reason: a capture from before the disk
+      // half existed is `unavailable` naming it, never a parse failure and never a zero.
+      diskUnrelievedCovering: z.number().int().nonnegative().optional(),
       open: z.number().int().nonnegative(),
       subject: z.string(),
     })
     .optional(),
+  /** Under the reclaim floor after the prune had its chance. Required by the mapper, like the dispatch block. */
+  diskUnrelieved: z.boolean().optional(),
+  diskReclaimFloorGb: z.number().optional(),
   hold: z.boolean(),
   holdSubjects: z.array(z.enum(["memory", "cpu", "boots", "disk"])),
   load: z.object({ load1: z.number() }).optional(),
@@ -91,21 +97,83 @@ function optionalFacts({
     readonly ceilings?: CeilingsReading | undefined;
     readonly diskFreeGb?: number | undefined;
     readonly diskHoldFreeGb?: number | undefined;
+    readonly diskReclaimFloorGb?: number | undefined;
     readonly diskUsedPct?: number | undefined;
     readonly loadHold?: number | undefined;
     readonly registeredWorktrees?: number | undefined;
   };
 }): Pick<
   CapacityFacts,
-  "ceilings" | "diskFreeGb" | "diskHoldFreeGb" | "diskUsedPct" | "loadHold" | "registeredWorktrees"
+  | "ceilings"
+  | "diskFreeGb"
+  | "diskHoldFreeGb"
+  | "diskReclaimFloorGb"
+  | "diskUsedPct"
+  | "loadHold"
+  | "registeredWorktrees"
 > {
   return {
     ...(report.ceilings === undefined ? {} : { ceilings: report.ceilings }),
     ...(report.diskFreeGb === undefined ? {} : { diskFreeGb: report.diskFreeGb }),
     ...(report.diskHoldFreeGb === undefined ? {} : { diskHoldFreeGb: report.diskHoldFreeGb }),
+    ...(report.diskReclaimFloorGb === undefined ? {} : { diskReclaimFloorGb: report.diskReclaimFloorGb }),
     ...(report.diskUsedPct === undefined ? {} : { diskUsedPct: report.diskUsedPct }),
     ...(report.loadHold === undefined ? {} : { loadHold: report.loadHold }),
     ...(report.registeredWorktrees === undefined ? {} : { registeredWorktrees: report.registeredWorktrees }),
+  };
+}
+
+/** The capacity slice as parsed. */
+type CapacitySlice = z.output<typeof capacitySlice>;
+
+/** The readings the facts demand, all present — or the names of the ones a document lacks. */
+type RequiredReadings =
+  | {
+      readonly kind: "complete";
+      readonly load: NonNullable<CapacitySlice["load"]>;
+      readonly segmentsPct: number;
+      readonly swapfileCount: number;
+      readonly topForeign: NonNullable<CapacitySlice["topForeign"]>;
+      readonly dispatch: NonNullable<CapacitySlice["dispatch"]>;
+      readonly diskUnrelieved: boolean;
+      readonly diskUnrelievedCovering: number;
+    }
+  | { readonly kind: "missing"; readonly missing: readonly string[] };
+
+/** Every reading the facts demand, or the names of those absent — an older capture names each it predates. */
+function requiredReadings({ report }: { report: CapacitySlice }): RequiredReadings {
+  const { load, segmentsPct, swapfileCount, topForeign, dispatch, diskUnrelieved } = report;
+  const diskUnrelievedCovering = dispatch?.diskUnrelievedCovering;
+  const named: readonly [string, boolean][] = [
+    ["1-minute load", load === undefined],
+    ["compressor segments", segmentsPct === undefined],
+    ["swapfile count", swapfileCount === undefined],
+    ["top foreign process", topForeign === undefined],
+    ["anomalous-load dispatch register", dispatch === undefined],
+    ["disk-unrelieved", diskUnrelieved === undefined],
+    ["disk-unrelieved dispatch coverage", dispatch !== undefined && diskUnrelievedCovering === undefined],
+  ];
+  const missing = named.filter(([, absent]) => absent).map(([name]) => name);
+  const allPresent =
+    load !== undefined &&
+    segmentsPct !== undefined &&
+    swapfileCount !== undefined &&
+    topForeign !== undefined &&
+    dispatch !== undefined &&
+    diskUnrelieved !== undefined &&
+    diskUnrelievedCovering !== undefined;
+  if (!allPresent) {
+    return { kind: "missing", missing };
+  }
+  return {
+    diskUnrelieved,
+    diskUnrelievedCovering,
+    dispatch,
+    kind: "complete",
+    load,
+    segmentsPct,
+    swapfileCount,
+    topForeign,
   };
 }
 
@@ -117,27 +185,15 @@ function optionalFacts({
 export const capacityObservation: SourceMapper<CapacityFacts> = ({ capture, frame }) =>
   parseDocument({ capture, kind: "capacity", schema: capacitySlice }).map((report) => {
     const witness = documentWitness({ dated: false, kind: "capacity", path: capture.path });
-    const { load, segmentsPct, swapfileCount, topForeign, dispatch } = report;
-    if (
-      load === undefined ||
-      segmentsPct === undefined ||
-      swapfileCount === undefined ||
-      topForeign === undefined ||
-      dispatch === undefined
-    ) {
-      const missing = [
-        load === undefined ? ["1-minute load"] : [],
-        segmentsPct === undefined ? ["compressor segments"] : [],
-        swapfileCount === undefined ? ["swapfile count"] : [],
-        topForeign === undefined ? ["top foreign process"] : [],
-        dispatch === undefined ? ["anomalous-load dispatch register"] : [],
-      ].flat();
+    const readings = requiredReadings({ report });
+    if (readings.kind === "missing") {
       return unavailableObservation({
-        diagnostic: `the report carries no ${missing.join(", ")} reading, so its facts are incomplete: ${report.verdict}`,
+        diagnostic: `the report carries no ${readings.missing.join(", ")} reading, so its facts are incomplete: ${report.verdict}`,
         observedAtIso: frame.capturedIso,
         witness,
       });
     }
+    const { load, segmentsPct, swapfileCount, topForeign, dispatch, diskUnrelieved, diskUnrelievedCovering } = readings;
     return observationOf({
       facts: {
         ...optionalFacts({ report }),
@@ -145,6 +201,8 @@ export const capacityObservation: SourceMapper<CapacityFacts> = ({ capture, fram
         dispatchCovering: dispatch.covering,
         dispatchOpen: dispatch.open,
         dispatchSubject: dispatch.subject,
+        diskUnrelieved,
+        diskUnrelievedCovering,
         hold: report.hold,
         holdSubjects: report.holdSubjects,
         load1: load.load1,

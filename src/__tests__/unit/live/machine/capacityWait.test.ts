@@ -42,6 +42,7 @@ const COMMS = [
 
 /** 39.9 GB free, under the owner's 40 GB floor (room for the boots burst's trees and the next). */
 const LOW_DISK: DiskReading = {
+  pruneChance: { gap: "no-threshold-launch", kind: "not-witnessed" },
   registeredTotal: undefined,
   repos: [],
   volume: { availableKib: 38_964_843, totalKib: 971_298_980, usedPct: 85 },

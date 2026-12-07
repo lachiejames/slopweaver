@@ -35,6 +35,7 @@ const HIS_150_GB_KIB = 146_484_375;
 
 /** A disk reading whose volume has the stated free blocks. */
 const diskWith = ({ availableKib }: { availableKib: number }): DiskReading => ({
+  pruneChance: { gap: "no-threshold-launch", kind: "not-witnessed" },
   registeredTotal: 12,
   repos: [],
   volume: { availableKib, totalKib: 971_298_980, usedPct: 85 },
@@ -116,7 +117,12 @@ describe("holdReasons — the disk floor", () => {
   });
 
   it("does not hold when the disk or its volume was not read", () => {
-    const unreadVolume: DiskReading = { registeredTotal: undefined, repos: [], volume: undefined };
+    const unreadVolume: DiskReading = {
+      pruneChance: { gap: "no-threshold-launch", kind: "not-witnessed" },
+      registeredTotal: undefined,
+      repos: [],
+      volume: undefined,
+    };
 
     expect(holdReasons({ ...QUIET, disk: undefined, load: undefined })).toStrictEqual([]);
     expect(holdReasons({ ...QUIET, disk: unreadVolume, load: undefined })).toStrictEqual([]);

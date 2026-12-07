@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { unwrap } from "../../../../lib/result.js";
+import { DISK_UNRELIEVED_LABEL, DISK_UNRELIEVED_SIGNATURE } from "../../../../live/machine/anomaly.js";
 import { dispatchBlockFor } from "../../../../live/machine/dispatchBlock.js";
 import type { DispatchRow } from "../../../../live/machine/dispatchRow.js";
 import {
@@ -173,6 +174,7 @@ describe("dispatchBlockFor", () => {
     expect(dispatchBlockFor({ home, nowIso: "2026-09-19T09:00:00.000Z" })).toStrictEqual({
       backoffSeconds: 0,
       covering: 0,
+      diskUnrelievedCovering: 0,
       investigations: [],
       investigationsOmitted: 0,
       open: 0,
@@ -186,6 +188,7 @@ describe("dispatchBlockFor", () => {
     expect(dispatchBlockFor({ home, nowIso: "2026-09-19T09:01:00.000Z" })).toStrictEqual({
       backoffSeconds: 240,
       covering: 1,
+      diskUnrelievedCovering: 0,
       investigations: [INVESTIGATION],
       investigationsOmitted: 0,
       open: 1,
@@ -199,6 +202,7 @@ describe("dispatchBlockFor", () => {
     expect(dispatchBlockFor({ home, nowIso: "2026-09-19T09:30:00.000Z" })).toStrictEqual({
       backoffSeconds: 0,
       covering: 1,
+      diskUnrelievedCovering: 0,
       investigations: [INVESTIGATION],
       investigationsOmitted: 0,
       open: 1,
@@ -240,11 +244,53 @@ describe("dispatchBlockFor", () => {
     expect(dispatchBlockFor({ home, nowIso: "2026-09-19T09:30:00.000Z" })).toStrictEqual({
       backoffSeconds: 0,
       covering: 0,
+      diskUnrelievedCovering: 0,
       investigations: [],
       investigationsOmitted: 0,
       open: 1,
       subject: "bfs",
     });
+  });
+
+  it("counts a seated row on the disk-unrelieved signature as disk coverage, and a CPU seat or an unseated disk row as none", () => {
+    const diskSubject = { kill: undefined, label: DISK_UNRELIEVED_LABEL, sessionId: undefined, tree: [], why: "disk" };
+    appendDispatchRow({ home, row: row() });
+    appendDispatchRow({
+      home,
+      row: row({
+        id: "disk-seated",
+        signature: DISK_UNRELIEVED_SIGNATURE,
+        subject: diskSubject,
+        triggers: ["disk-unrelieved"],
+      }),
+    });
+    appendDispatchRow({
+      home,
+      row: row({
+        id: "disk-backed-off",
+        seated: { kind: "none", why: "backoff" },
+        signature: DISK_UNRELIEVED_SIGNATURE,
+        subject: diskSubject,
+        triggers: ["disk-unrelieved"],
+      }),
+    });
+
+    const block = dispatchBlockFor({ home, nowIso: "2026-09-19T09:30:00.000Z" });
+
+    expect(block.covering).toBe(2);
+    expect(block.diskUnrelievedCovering).toBe(1);
+  });
+
+  it("never counts a row whose signature says disk while its triggers say CPU — the third review's counterexample", () => {
+    appendDispatchRow({
+      home,
+      row: row({ id: "forged", signature: DISK_UNRELIEVED_SIGNATURE, triggers: ["single-process"] }),
+    });
+
+    const block = dispatchBlockFor({ home, nowIso: "2026-09-19T09:30:00.000Z" });
+
+    expect(block.covering).toBe(1);
+    expect(block.diskUnrelievedCovering).toBe(0);
   });
 
   it("stops counting a row once it is settled", () => {
@@ -254,6 +300,7 @@ describe("dispatchBlockFor", () => {
     expect(dispatchBlockFor({ home, nowIso: "2026-09-19T09:06:00.000Z" })).toStrictEqual({
       backoffSeconds: 0,
       covering: 0,
+      diskUnrelievedCovering: 0,
       investigations: [],
       investigationsOmitted: 0,
       open: 0,

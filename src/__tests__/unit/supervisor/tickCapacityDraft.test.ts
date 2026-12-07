@@ -27,7 +27,9 @@ describe("capacityObservation", () => {
           document: {
             diskFreeGb: 24,
             diskHoldFreeGb: 40,
-            dispatch: { backoffSeconds: 0, covering: 0, open: 0, subject: "" },
+            diskReclaimFloorGb: 100,
+            diskUnrelieved: false,
+            dispatch: { backoffSeconds: 0, covering: 0, diskUnrelievedCovering: 0, open: 0, subject: "" },
             hold: true,
             holdSubjects: ["disk"],
             load: { load1: 4 },
@@ -45,8 +47,73 @@ describe("capacityObservation", () => {
     );
 
     expect(capacity).toMatchObject({
-      facts: { diskFreeGb: 24, diskHoldFreeGb: 40, hold: true, holdSubjects: ["disk"] },
+      facts: {
+        diskFreeGb: 24,
+        diskHoldFreeGb: 40,
+        diskReclaimFloorGb: 100,
+        diskUnrelieved: false,
+        diskUnrelievedCovering: 0,
+        hold: true,
+        holdSubjects: ["disk"],
+      },
       status: "read",
+    });
+  });
+
+  it("maps an unrelieved disk and its disk-covering seat count into the facts", () => {
+    const capacity = unwrap(
+      capacityObservation({
+        capture: {
+          document: {
+            diskFreeGb: 69.6,
+            diskReclaimFloorGb: 100,
+            diskUnrelieved: true,
+            dispatch: { backoffSeconds: 0, covering: 2, diskUnrelievedCovering: 1, open: 2, subject: "disk" },
+            hold: false,
+            holdSubjects: [],
+            load: { load1: 14 },
+            segmentsPct: 12,
+            swapfileCount: 5,
+            topForeign: { footprintGb: 3, label: "com.apple.Virtualization.VirtualMachine" },
+            verdict: "machine capacity: ok on memory and cpu",
+          },
+          path: "capacity.json",
+        },
+        frame: FRAME,
+      }),
+    );
+
+    expect(capacity).toMatchObject({
+      facts: { diskUnrelieved: true, diskUnrelievedCovering: 1, dispatchCovering: 2, hold: false },
+      status: "read",
+    });
+  });
+
+  it("reads a capture from before the disk half existed as unavailable naming it, never as a clear disk", () => {
+    const capacity = unwrap(
+      capacityObservation({
+        capture: {
+          document: {
+            dispatch: { backoffSeconds: 0, covering: 0, open: 0, subject: "" },
+            hold: false,
+            holdSubjects: [],
+            load: { load1: 4 },
+            segmentsPct: 10,
+            swapfileCount: 1,
+            topForeign: { footprintGb: 1.5, label: "mds" },
+            verdict: "machine capacity: ok on memory and cpu",
+          },
+          path: "capacity.json",
+        },
+        frame: FRAME,
+      }),
+    );
+
+    expect(capacity).toMatchObject({
+      diagnostic:
+        "the report carries no disk-unrelieved, disk-unrelieved dispatch coverage reading, so its facts are " +
+        "incomplete: machine capacity: ok on memory and cpu",
+      status: "unavailable",
     });
   });
 });

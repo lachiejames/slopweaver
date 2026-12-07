@@ -16,6 +16,8 @@ import { scanSessions } from "../../sessions/liveSessionStore.js";
 import { readSupervisorPinDisposition } from "../../sessions/supervisorPinStore.js";
 import { decideSupervisor, heldSupervisorSession } from "../../supervisor/authority.js";
 import { claudeSessionIdOf } from "../../supervisor/session.js";
+import type { PruneChanceReading } from "../../worktree/pruneChance.js";
+import { readPruneChance } from "../../worktree/pruneChanceRead.js";
 import { worktreePruneFloorGb } from "../../worktree/pruneFloor.js";
 import { listRepoWorktrees } from "../../worktree/pruneScan.js";
 import { productionPruneTriggerDeps, requestWorktreePrune } from "../../worktree/pruneTriggerLaunch.js";
@@ -158,6 +160,8 @@ function dfText({ path }: { path: string }): string | undefined {
 export interface DiskReadSeams {
   /** Every declared main checkout's root. */
   readonly checkouts: readonly string[];
+  /** Whether the prune has had its chance, off the prune log — `../../worktree/pruneChanceRead.ts`. */
+  readonly readPruneChance: () => PruneChanceReading;
   /** `df -k` over the state home's volume, parsed, or `undefined` when it could not be read. */
   readonly readVolume: () => VolumeReading | undefined;
   /** Hand a fresh reading to the unasked prune (`../../worktree/pruneTrigger.ts`), which decides whether it is owed. */
@@ -179,17 +183,22 @@ export interface DiskReadSeams {
  * Whether a prune is owed — the floor, the window already launched, a home with nothing to reclaim — is the
  * trigger's to decide, never this read's.
  *
+ * **The prune log is read FIRST**, before the trigger can append a fresh launch heading: the witness of whether
+ * the prune has had its chance (`../../worktree/pruneChance.ts`) must be the evidence that stood before this
+ * reading acted, never a launch this reading just made.
+ *
  * @param seams the reads and the trigger, in call order
  * @returns the reading the report carries
  */
 export function readDiskInOrder({ seams }: { seams: DiskReadSeams }): DiskReading {
+  const pruneChance = seams.readPruneChance();
   const repos = seams.checkouts.map((repoRoot): RepoWorktreeCount => ({
     registered: seams.countRepo({ repoRoot }),
     repoRoot,
   }));
   const volume = seams.readVolume();
   seams.requestPrune({ availableKib: volume?.availableKib });
-  return diskReadingOf({ repos, volume });
+  return diskReadingOf({ pruneChance, repos, volume });
 }
 
 /** The production disk reading under `home`, launching the threshold prune through the real trigger. */
@@ -201,6 +210,7 @@ function readDisk({ home }: { home: string }): DiskReading {
         const listed = listRepoWorktrees({ repoRoot });
         return listed === null ? null : listed.length;
       },
+      readPruneChance: () => readPruneChance({ home }),
       readVolume: () => parseDfKib({ text: dfText({ path: home }) }),
       requestPrune: ({ availableKib }) => {
         // Best effort by construction: a capacity read never fails, or blocks, for maintenance.

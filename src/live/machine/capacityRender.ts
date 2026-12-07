@@ -4,8 +4,10 @@
  * grade, so the grading file stays one a reviewer can hold in their head.
  */
 import type { CeilingsReading } from "../../capacity/ceilings.js";
+import type { PruneChanceReading } from "../../worktree/pruneChance.js";
 import type { MachineCapacityReport } from "./capacity.js";
 import { diskLine, type RepoWorktreeCount, volumeFreeGb } from "./diskFootprint.js";
+import { diskUnrelievedFields } from "./diskUnrelieved.js";
 import { fleetLoadLines } from "./fleetLoad.js";
 import { hiddenCpuLines } from "./hiddenCpu.js";
 import type { RunawaySearch } from "./runawaySearch.js";
@@ -28,6 +30,12 @@ export interface DispatchBlock {
    * whose seat was suppressed by the backoff or lost to a failed spawn is open and covers nothing.
    */
   readonly covering: number;
+  /**
+   * The subset of {@link covering} on the disk-unrelieved signature (`./anomaly.ts`'s `DISK_UNRELIEVED_SIGNATURE`)
+   * — the only number that answers an unrelieved disk. A seated CPU investigation is not looking at the disk, so
+   * counting it would let an unrelated seat silence the disk half of the gate.
+   */
+  readonly diskUnrelievedCovering: number;
   /** The newest open finding's subject, "" when none is open. */
   readonly subject: string;
   /** Seconds until another investigation may be seated on that signature; 0 when one may be seated now. */
@@ -91,6 +99,15 @@ interface MachineCapacityJson {
   readonly diskFreeGb: number | undefined;
   /** The `df`-available GB the volume holds below, so a reader can say the floor beside the free figure. */
   readonly diskHoldFreeGb: number;
+  /** The reclaim floor the prune launches under — `../../worktree/pruneFloor.ts`, 100 GB today. */
+  readonly diskReclaimFloorGb: number;
+  /**
+   * Under the reclaim floor AND the prune has had its chance (`./anomaly.ts#diskUnrelievedWitness`): the disk
+   * half of the load-dispatch gate. Never a hold — `holdSubjects` is unchanged by it.
+   */
+  readonly diskUnrelieved: boolean;
+  /** What the prune log said, or `undefined` when no disk reading was taken. An `unreadable` log is carried, never a clear. */
+  readonly pruneChance: PruneChanceReading | undefined;
   /** Worktree REGISTRATIONS across every declared main checkout that answered — `./diskFootprint.ts`. */
   readonly registeredWorktrees: number | undefined;
   /** One entry per declared main checkout, so a reader can see which repository holds them. */
@@ -123,6 +140,32 @@ interface MachineCapacityJson {
   readonly alert: boolean;
   readonly hold: boolean;
   readonly verdict: string;
+}
+
+/**
+ * The second-layer disk line: printed only when the disk is UNRELIEVED or the prune log could not be read, so a
+ * healthy reading stays one line shorter and neither case can pass unseen. Never a HOLD clause.
+ */
+function diskChanceLine({ disk }: { disk: NonNullable<MachineCapacityReport["disk"]> }): string | undefined {
+  const fields = diskUnrelievedFields({ disk });
+  if (fields.diskUnrelieved) {
+    return (
+      `disk UNRELIEVED: under the ${String(fields.diskReclaimFloorGb)} GB reclaim floor after a whole prune pass — ` +
+      "not a hold; `slopweaver machine watch --once` seats an investigation"
+    );
+  }
+  if (disk.pruneChance.kind === "unreadable") {
+    return `disk: the prune log could not be read, so whether the prune relieved the disk is unknown — ${disk.pruneChance.message}`;
+  }
+  return undefined;
+}
+
+/** The volume's line and, when it says something, the second-layer line beneath it; none for an untaken reading. */
+function diskLines({ disk }: { disk: MachineCapacityReport["disk"] }): readonly string[] {
+  if (disk === undefined) {
+    return [];
+  }
+  return [diskLine({ reading: disk }), diskChanceLine({ disk })].filter((line): line is string => line !== undefined);
 }
 
 /** One runaway search as `--json` carries it — its argv dropped, because a pattern can carry anything. */
@@ -168,6 +211,7 @@ export function machineCapacityJson({
     culprit: report.culprit,
     diskFreeGb: volumeFreeGb({ volume: report.disk?.volume }),
     diskHoldFreeGb: report.diskHoldFreeGb,
+    ...diskUnrelievedFields({ disk: report.disk }),
     diskUsedPct: report.disk?.volume?.usedPct,
     fleet: report.fleet,
     fleetChildAlert: report.fleetChildAlert,
@@ -248,14 +292,9 @@ export function renderMachineCapacityLines({
   if (report.swapfileCount !== undefined) {
     lines.push(`swapfiles: ${String(report.swapfileCount)} (hold at ${String(report.swapfileHoldCount)})`);
   }
-  if (report.disk !== undefined) {
-    // Directly under the swapfile line, because both are about the same volume and a reader who has just
-    // been told there are twelve swapfiles is already asking how much room is left for them.
-    const disk = diskLine({ reading: report.disk });
-    if (disk !== undefined) {
-      lines.push(disk);
-    }
-  }
+  // Directly under the swapfile line, because both are about the same volume and a reader who has just
+  // been told there are twelve swapfiles is already asking how much room is left for them.
+  lines.push(...diskLines({ disk: report.disk }));
   lines.push(...hiddenCpuLines({ reading: report.hiddenCpu }));
   if (!full) {
     lines.push(

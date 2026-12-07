@@ -193,6 +193,15 @@ hundreds of trees still remaining means something is wrong. So the property is a
 falls, and reaches 0 on a run whose `scanComplete` is true. `grep "^prune-progress" auto-prune.log` reads it; an
 incomplete scan's zero proves nothing.
 
+**When the series stops relieving the disk, a session goes and looks — the second layer.** The two triggers are
+layer one; nothing in them can notice their own failure, or a disk eaten by something that is not a worktree.
+So every capacity reading reads this log's tail FIRST, before it can launch another prune, and when it holds a
+threshold launch, a complete pass, and a later threshold launch while `df` is still under the reclaim floor,
+`machine capacity --json` reads `diskUnrelieved: true` and `machine watch --once` seats one visible investigation
+on the disk from any cause ([the second layer](../../skills/supervisor/reference/disk-floor.md#the-second-layer--a-disk-the-prune-has-not-relieved-seats-an-investigation),
+`src/worktree/pruneChance.ts`). The two interface lines are therefore read by code: changing a heading's
+`cause=threshold free=<GB>GB launching:` shape or the `prune-progress` document is a change to that witness too.
+
 **A slot that stops firing is still read off `automation due`.** `automation due` reports every row and how
 late it is against its own cadence, plus `live/recipe/resync-state/<recipeId>.json` for whether the last
 attempt actually achieved anything; a held row or a machine nobody is using shows there.

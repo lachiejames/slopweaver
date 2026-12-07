@@ -120,6 +120,7 @@ export const INCIDENT_TOP_TEXT = "Load Avg: 9.0, 9.0, 9.0 \nPID    MEM  \n98575 
 export const NO_DISPATCH: DispatchBlock = {
   backoffSeconds: 0,
   covering: 0,
+  diskUnrelievedCovering: 0,
   investigations: [],
   investigationsOmitted: 0,
   open: 0,

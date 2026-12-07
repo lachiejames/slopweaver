@@ -55,6 +55,7 @@ const CEILINGS = buildCeilingsReading({
 const DISPATCH: DispatchBlock = {
   backoffSeconds: 120,
   covering: 2,
+  diskUnrelievedCovering: 0,
   investigations: [
     {
       id: "anomaly-1",
@@ -91,6 +92,8 @@ describe("briefCapacityJson", () => {
       "culprit",
       "diskFreeGb",
       "diskHoldFreeGb",
+      "diskReclaimFloorGb",
+      "diskUnrelieved",
       "dispatch",
       "hold",
       "holdSubjects",
@@ -114,6 +117,8 @@ describe("briefCapacityJson", () => {
     expect(brief.swapUsedGb).toBe(6.2);
     expect(brief.load).toStrictEqual({ load1: 8.38, load15: 10.23, load5: 8.76 });
     expect(brief.diskHoldFreeGb).toBe(full.diskHoldFreeGb);
+    expect(brief.diskUnrelieved).toBe(full.diskUnrelieved);
+    expect(brief.diskReclaimFloorGb).toBe(100);
   });
 
   it("names the top foreign hog by label and size only", () => {
@@ -124,6 +129,7 @@ describe("briefCapacityJson", () => {
     expect(brief.dispatch).toStrictEqual({
       backoffSeconds: 120,
       covering: 2,
+      diskUnrelievedCovering: 0,
       investigationsOmitted: 1,
       open: 3,
       subject: "node",

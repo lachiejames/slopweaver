@@ -80,9 +80,9 @@ hook and NOTHING acted on it; the owner found load 45.9, a `bfs` at three cores 
 daemons by hand. A louder verdict would have changed nothing, so the reading causes work by itself:
 `slopweaver machine watch` writes a finding row and seats a visible investigation, `supervisor tick-record`
 REFUSES a tick that saw a hold with neither a SEATED dispatch nor a `hold-rationale` on the `machine`
-subject, and `--json` carries `dispatch: { open, covering, subject, backoffSeconds }` off that register —
-`covering` is the subset that seated a session, and a failed or backed-off seat answers nothing. The whole
-mechanism, its four triggers and why the backoff gates the SEAT and never the ROW:
+subject, and `--json` carries `dispatch: { open, covering, diskUnrelievedCovering, subject, backoffSeconds }` off
+that register — `covering` is the subset that seated a session, and a failed or backed-off seat answers nothing.
+The whole mechanism, its five triggers and why the backoff gates the SEAT and never the ROW:
 **[load-dispatch.md](load-dispatch.md)**.
 The five nx daemons are closed at the source: worktree seats boot with `NX_DAEMON=false`, and both close verbs
 SIGTERM an orphaned node process working in an unheld closed worktree (`src/live/machine/worktreeResidue.ts`).

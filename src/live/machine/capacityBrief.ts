@@ -17,6 +17,7 @@ import { unusedNowClause } from "../../capacity/ceilingsRender.js";
 import type { MachineCapacityReport } from "./capacity.js";
 import type { DispatchBlock } from "./capacityRender.js";
 import { volumeFreeGb } from "./diskFootprint.js";
+import { diskUnrelievedFields } from "./diskUnrelieved.js";
 import { type SpawnBackoffReport, spawnBackoffLine } from "./spawnBackoff.js";
 
 /** The `--json --brief` document: the fields step 8 folds, holds on, or offers a kill from. */
@@ -35,6 +36,10 @@ export interface BriefMachineCapacityJson {
   readonly load: MachineCapacityReport["load"];
   readonly diskFreeGb: number | undefined;
   readonly diskHoldFreeGb: number;
+  /** The reclaim floor the prune launches under — `./diskUnrelieved.ts`. */
+  readonly diskReclaimFloorGb: number;
+  /** Under the reclaim floor after the prune had its chance: step 8 runs `machine watch --once` on it. */
+  readonly diskUnrelieved: boolean;
   /** The dispatch register's standing without its investigation list; `covering` is what answers a hold. */
   readonly dispatch: Omit<DispatchBlock, "investigations">;
   readonly spawnBackoff: SpawnBackoffReport;
@@ -68,6 +73,7 @@ export function briefCapacityJson({
   readonly spawnBackoff: SpawnBackoffReport;
 }): BriefMachineCapacityJson {
   const { investigations: _investigations, ...standing } = dispatch;
+  const { diskReclaimFloorGb, diskUnrelieved } = diskUnrelievedFields({ disk: report.disk });
   let topForeign: BriefMachineCapacityJson["topForeign"];
   if (report.topForeign !== undefined) {
     topForeign = { footprintGb: report.topForeign.footprintGb, label: report.topForeign.label };
@@ -83,6 +89,8 @@ export function briefCapacityJson({
     culprit: report.culprit,
     diskFreeGb: volumeFreeGb({ volume: report.disk?.volume }),
     diskHoldFreeGb: report.diskHoldFreeGb,
+    diskReclaimFloorGb,
+    diskUnrelieved,
     dispatch: standing,
     hold: report.hold,
     holdSubjects: report.holdSubjects,

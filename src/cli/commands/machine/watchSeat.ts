@@ -90,7 +90,7 @@ export function seatRegisterArgv({
 }): readonly string[] {
   return [
     "--ask",
-    `anomalous machine load: ${row.subject.why}`,
+    `${row.triggers.includes("disk-unrelieved") ? "disk the prune has not relieved" : "anomalous machine load"}: ${row.subject.why}`,
     "--finding",
     "--evidence",
     `${dispatchRegisterPath({ home })}#${row.id}`,

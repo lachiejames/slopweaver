@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import type { VolumeReading } from "../../../../live/machine/diskFootprint.js";
 import { readDiskInOrder } from "../../../../live/machine/read.js";
+import type { PruneChanceReading } from "../../../../worktree/pruneChance.js";
 
 const VOLUME: VolumeReading = { availableKib: 54_854_000, totalKib: 971_298_980, usedPct: 95 };
 
+const NOT_WITNESSED: PruneChanceReading = { gap: "no-complete-pass", kind: "not-witnessed" };
+
 describe("readDiskInOrder", () => {
-  it("counts, then reads df as it always did, and only then hands the volume to the prune trigger", () => {
+  it("reads the prune log first, counts, reads df, and only then hands the volume to the prune trigger", () => {
     const calls: string[] = [];
     const reading = readDiskInOrder({
       seams: {
@@ -14,6 +17,10 @@ describe("readDiskInOrder", () => {
         countRepo: ({ repoRoot }) => {
           calls.push(`count ${repoRoot}`);
           return repoRoot === "/repo/a" ? 12 : null;
+        },
+        readPruneChance: () => {
+          calls.push("prune log");
+          return NOT_WITNESSED;
         },
         readVolume: () => {
           calls.push("df");
@@ -24,7 +31,8 @@ describe("readDiskInOrder", () => {
         },
       },
     });
-    expect(calls).toEqual(["count /repo/a", "count /repo/b", "df", "prune? 54854000"]);
+    expect(calls).toEqual(["prune log", "count /repo/a", "count /repo/b", "df", "prune? 54854000"]);
+    expect(reading.pruneChance).toEqual(NOT_WITNESSED);
     expect(reading.volume).toEqual(VOLUME);
     expect(reading.repos).toEqual([
       { registered: 12, repoRoot: "/repo/a" },
@@ -39,6 +47,7 @@ describe("readDiskInOrder", () => {
       seams: {
         checkouts: ["/repo/a"],
         countRepo: () => 3,
+        readPruneChance: () => NOT_WITNESSED,
         readVolume: () => undefined,
         requestPrune: ({ availableKib }) => {
           calls.push(`prune? ${String(availableKib)}`);

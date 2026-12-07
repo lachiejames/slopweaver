@@ -31,7 +31,8 @@ export function capacityDocument(over: Record<string, unknown> = {}): CapturedDo
     path: "capacity.json",
     value: {
       alert: false,
-      dispatch: { backoffSeconds: 0, covering: 0, open: 0, subject: "" },
+      diskUnrelieved: false,
+      dispatch: { backoffSeconds: 0, covering: 0, diskUnrelievedCovering: 0, open: 0, subject: "" },
       hold: true,
       holdSubjects: ["cpu"],
       load: { load1: 30.93, load15: 24.54, load5: 30.8 },

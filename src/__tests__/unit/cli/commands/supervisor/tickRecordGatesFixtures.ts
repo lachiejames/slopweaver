@@ -15,7 +15,19 @@ export const FREE_DRAFT: SupervisorTickDraft = {
   actions: [],
   handoff: "handoff-9291",
   judgements: [],
-  sources: { capacity: { facts: { dispatchCovering: 0, hold: false, holdSubjects: [], load1: 3.77 }, status: "read" } },
+  sources: {
+    capacity: {
+      facts: {
+        diskUnrelieved: false,
+        diskUnrelievedCovering: 0,
+        dispatchCovering: 0,
+        hold: false,
+        holdSubjects: [],
+        load1: 3.77,
+      },
+      status: "read",
+    },
+  },
   startedIso: "2026-09-21T00:20:00.000Z",
   tickId: "handoff-9291-tick-288",
   workspace: "workspace:1",

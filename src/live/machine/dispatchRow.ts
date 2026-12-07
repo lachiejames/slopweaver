@@ -24,7 +24,13 @@ import type { AnomalySubject, AnomalyTrigger } from "./anomaly.js";
 import type { TreeProcess } from "./fleetLoad.js";
 
 /** Every trigger kind a row may carry, for the parser to validate against. */
-const TRIGGERS: readonly AnomalyTrigger[] = ["hold", "single-process", "process-count", "daemon-footprint"];
+const TRIGGERS: readonly AnomalyTrigger[] = [
+  "hold",
+  "single-process",
+  "process-count",
+  "daemon-footprint",
+  "disk-unrelieved",
+];
 
 /** What the dispatch did about the anomaly: opened a visible seat, or deliberately did not. */
 export type DispatchSeat =

@@ -29,6 +29,12 @@ export const capacityFactsSchema = z
     /** The free GB the disk holds below. Optional: every row journalled before this field existed has none. */
     diskHoldFreeGb: z.number().optional(),
     diskUsedPct: z.number().optional(),
+    /** The reclaim floor the prune launches under. Optional: every row journalled before this field existed has none. */
+    diskReclaimFloorGb: z.number().optional(),
+    /** Under the reclaim floor after the prune had its chance. Optional for the same reason. */
+    diskUnrelieved: z.boolean().optional(),
+    /** The covering dispatches on the disk-unrelieved signature. Optional for the same reason. */
+    diskUnrelievedCovering: z.number().int().nonnegative().optional(),
     // The four dispatch readings are optional for the disk readings' reason: every row journalled by an
     // older build carries none, and requiring them refused the first 647 rows of the real ledger, which
     // stopped every reader that walks its whole history. They arrive together or not at all — see the refine.
