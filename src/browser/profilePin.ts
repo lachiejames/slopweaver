@@ -64,6 +64,13 @@
  * over the agent's in Chrome's own order, unless the run chose to be shown (`SLOPWEAVER_BROWSER_FOREGROUND=1`). Its
  * header carries the measurements, the rule, and the off-screen and minimised placements measured and rejected.
  *
+ * ## A recorded profile Chrome no longer lists is refused, not pinned
+ *
+ * `resolveChromePin` reads Chrome's own index on every attach and refuses `PROFILE_UNKNOWN` before writing a
+ * pin, because Chromium's startup path creates a profile it is handed and does not have — the wrong profile
+ * coming up, silently. That is Chromium's behaviour, not measured here (the browser door refuses the launch
+ * that would measure it). See `resolveChromePin`.
+ *
  * ## Nothing here names a browser path, and that is the gate rather than a style
  *
  * Chrome's executable is resolved through `playwright-core`'s own registry — the same source the relay uses
@@ -77,7 +84,9 @@ import { dirname } from "node:path";
 
 import { err, ok, type Result } from "../lib/result.js";
 
+import { listChromeProfiles } from "./cookieJar.js";
 import { type RealChromeError, RealChromeErrors } from "./errors.js";
+import { type ChromeProfile, resolveRecordedProfile } from "./profileIndex.js";
 import { type RecordedProfilePort, readRecordedProfile } from "./recordedProfile.js";
 
 /**
@@ -225,27 +234,47 @@ export function writeChromePin({
 /**
  * Resolve the pin every browser leg launches Chrome through, refreshing it from what is recorded now.
  *
+ * The recorded directory must still be one Chrome's own index lists, checked HERE rather than only at
+ * `browser profile --set`, because every launch passes through this function and the index can change after
+ * the record was made. Chromium creates a `--profile-directory` it does not have (see the file header), so a
+ * pin written for a deleted profile would put the walk in a fresh, signed-out profile rather than fail. A
+ * refusal writes no pin.
+ *
  * @param home the state home whose store records the work profile
  * @param path where the script belongs
  * @param profiles the door the recorded work profile is read through
+ * @param knownProfiles reads Chrome's profile index; Chrome's own `Local State` in production, a plain
+ *   function in a test
+ * @param resolveExecutable finds Chrome's binary; Playwright's registry in production, a synthetic path in a
+ *   test, so no unit test depends on Chrome being installed
  * @returns the pin script's path, or why there is no pin to use
  */
 export async function resolveChromePin({
   home,
   path,
   profiles,
+  knownProfiles = () => listChromeProfiles({ platform: process.platform }),
+  resolveExecutable = chromeExecutablePath,
 }: {
   home: string;
   path: string;
   profiles: RecordedProfilePort;
+  knownProfiles?: () => Result<readonly ChromeProfile[], RealChromeError>;
+  resolveExecutable?: () => Result<string, RealChromeError>;
 }): Promise<Result<string, RealChromeError>> {
   const directory = await readRecordedProfile({ home, profiles });
   if (directory.isErr()) {
     return err(directory.error);
   }
-  const executablePath = chromeExecutablePath();
+  const listed = knownProfiles().andThen((index) =>
+    resolveRecordedProfile({ directory: directory.value, profiles: index }),
+  );
+  if (listed.isErr()) {
+    return err(listed.error);
+  }
+  const executablePath = resolveExecutable();
   if (executablePath.isErr()) {
     return err(executablePath.error);
   }
-  return writeChromePin({ directory: directory.value, executablePath: executablePath.value, path });
+  return writeChromePin({ directory: listed.value.directory, executablePath: executablePath.value, path });
 }
