@@ -52,7 +52,10 @@ import { resolveHome } from "../../optionParsers.js";
 import { boolFlag, parseSessionArgs, sessionUsage, stringFlag, VERB_ARG_OFFSET } from "./core.js";
 import {
   productionStandingChairReader,
+  productionStandingHostChairReader,
   type StandingChairReader,
+  type StandingHostChairReader,
+  standingChairNeedsHostRead,
   standingChairRead,
   standingChairRequirement,
 } from "./standingChair.js";
@@ -145,6 +148,8 @@ export interface SupervisorStanding {
  * @param inspectDeps the git/process seams every tree measurement reads, injected so a test runs no git
  * @param readChair judges the Claude sessions among the pinned workspace's pids, injected so a test reads a
  *   frozen transcript rather than the operator's live registry
+ * @param readHostChair reads the recorded chair through its own host — an app chair, or a cmux chair this report's
+ *   listing did not locate — injected so a test opens neither the app's socket nor cmux's
  * @param chairRequirement what the chair must be on, from the plan lanes the shell read once
  * @returns the folded snapshot, carrying every read that could not be taken
  */
@@ -156,6 +161,7 @@ export async function buildSessionStandingSnapshot({
   readKeepAliveProcessSnapshot = readProcessSnapshot,
   inspectDeps: deps = productionStandingInspectDeps(),
   readChair = productionStandingChairReader,
+  readHostChair = productionStandingHostChairReader,
   chairRequirement,
 }: {
   readonly home: string;
@@ -169,6 +175,7 @@ export async function buildSessionStandingSnapshot({
   readonly readKeepAliveProcessSnapshot?: () => ProcessSnapshot;
   readonly inspectDeps?: StandingInspectDeps;
   readonly readChair?: StandingChairReader;
+  readonly readHostChair?: StandingHostChairReader;
 }): Promise<SessionStandingSnapshot> {
   const ledger = loopLedgerRow({ home, loopSessionKey });
   const liveness = loopLiveness({ home, nowMs });
@@ -178,34 +185,86 @@ export async function buildSessionStandingSnapshot({
     loopCwd: ledger?.cwd,
     recordedWorkspaceId: recordedCmuxWorkspaceId({ disposition }),
   });
-  const loop = loopFreshness({
+  const loop = loopStanding({ deps, ledgerCwd: ledger?.cwd, liveness, loopSessionKey, workspaces });
+  const hostChair = await hostChairWhenNeeded({ disposition, readHostChair, workspaces });
+  const supervisor = supervisorStanding({
+    chairRequirement,
     deps,
-    fallbackBin: ledger?.cwd,
-    pid: liveness.pid,
-    pluginDirPids: workspaces.loopPids,
+    disposition,
+    home,
+    hostChair,
+    readChair,
+    workspaces,
   });
-  const supervisor = supervisorStanding({ chairRequirement, deps, disposition, home, readChair, workspaces });
   const keepAlive = keepAliveStanding({ deps, home, nowMs, snapshot: readKeepAliveProcessSnapshot() });
   return {
     keepAlive: keepAlive.half,
-    loop: {
+    loop: loop.half,
+    problems: [...loop.problems, ...workspaces.problems, ...keepAlive.problems, ...supervisor.problems],
+    supervisor: supervisor.half,
+  };
+}
+
+/**
+ * The Slack loop's half: whether its listener is armed, and how far the checkout it runs has drifted.
+ *
+ * @param deps the git/process read seams for the freshness measurement
+ * @param ledgerCwd the directory the caller's loop ledger row recorded, when a key named one
+ * @param liveness the loop's own arm record, read once
+ * @param loopSessionKey the ledger key the caller resolved as the loop's own, echoed as attribution
+ * @param workspaces the one cmux listing this report took, for the loop's plugin-dir pids
+ * @returns the half a caller folds into the snapshot, plus every read that could not be taken
+ */
+function loopStanding({
+  deps,
+  ledgerCwd,
+  liveness,
+  loopSessionKey,
+  workspaces,
+}: {
+  readonly deps: StandingInspectDeps;
+  readonly ledgerCwd: string | undefined;
+  readonly liveness: ReturnType<typeof loopLiveness>;
+  readonly loopSessionKey: string | undefined;
+  readonly workspaces: StandingWorkspaceRead;
+}): { readonly half: SessionStandingSnapshot["loop"]; readonly problems: readonly string[] } {
+  const loop = loopFreshness({ deps, fallbackBin: ledgerCwd, pid: liveness.pid, pluginDirPids: workspaces.loopPids });
+  return {
+    half: {
       armId: liveness.armId,
-      cwd: ledger?.cwd,
+      cwd: ledgerCwd,
       freshness: loop.freshness,
       grade: loop.freshness?.grade,
       live: liveness.live,
       // `findAnySession` matched the ledger row ON this key, so the row can never name a different one.
       sessionKey: loopSessionKey,
     },
-    problems: [
-      ...liveness.problems,
-      ...loop.problems,
-      ...workspaces.problems,
-      ...keepAlive.problems,
-      ...supervisor.problems,
-    ],
-    supervisor: supervisor.half,
+    problems: [...liveness.problems, ...loop.problems],
   };
+}
+
+/**
+ * The chair read through its own host, taken only when this report's cmux listing cannot decide it
+ * (`standingChairNeedsHostRead`), so a report whose listing located the chair opens no second socket.
+ *
+ * @param disposition the strict supervisor pin read
+ * @param readHostChair reads the recorded chair through its own host
+ * @param workspaces the one cmux listing this report took
+ * @returns the host's read, or `undefined` when the listing decides the chair
+ */
+async function hostChairWhenNeeded({
+  disposition,
+  readHostChair,
+  workspaces,
+}: {
+  readonly disposition: SupervisorPinDisposition;
+  readonly readHostChair: StandingHostChairReader;
+  readonly workspaces: StandingWorkspaceRead;
+}): Promise<ChairRead | undefined> {
+  if (!standingChairNeedsHostRead({ disposition, supervisorCwd: workspaces.supervisorCwd })) {
+    return undefined;
+  }
+  return readHostChair({ disposition });
 }
 
 /**
@@ -285,6 +344,7 @@ function keepAliveStanding({
  * @param readChair judges the Claude sessions among the recorded workspace's pids
  * @param chairRequirement what the chair must be on
  * @param disposition the strict supervisor pin read, which alone names the chair
+ * @param hostChair the chair read through its own host, when the listing could not decide it
  * @returns the half a caller folds into the snapshot, plus every read that could not be taken
  */
 function supervisorStanding({
@@ -294,6 +354,7 @@ function supervisorStanding({
   readChair,
   chairRequirement,
   disposition,
+  hostChair,
 }: {
   readonly deps: StandingInspectDeps;
   readonly home: string;
@@ -301,8 +362,9 @@ function supervisorStanding({
   readonly readChair: StandingChairReader;
   readonly chairRequirement: ChairRequirement;
   readonly disposition: SupervisorPinDisposition;
+  readonly hostChair: ChairRead | undefined;
 }): { readonly half: SupervisorStanding; readonly problems: readonly string[] } {
-  const chair = standingChairRead({ disposition, readChair, workspaces });
+  const chair = standingChairRead({ disposition, hostChair, readChair, workspaces });
   const chairVerdict = judgeChair({ read: chair, requirement: chairRequirement });
   // No pinned chat is reported by the workspace half already; a chair read that failed is this half's to say.
   const chairWasRead = chair.kind === "resolved" || chair.cause !== "no-chair";

@@ -159,15 +159,23 @@ function titledWhenReported({
  * of this file reads the screen and the transcripts, which a unit test cannot.
  * @param drainFailure why the drain failed outright, when it did: then the batch is empty by construction and its
  * flags say nothing, so the one sentence naming the failure is all the drain contributes
+ * @param cmuxNotRunning whether that failure proved no cmux is running, so there was nothing to drain
  * @returns the drain's own diagnostics, before the inventory's
  */
 export function drainDiagnostics({
   batch,
   drainFailure,
+  cmuxNotRunning = false,
 }: {
   batch: WatchBatch;
   drainFailure?: string | undefined;
+  cmuxNotRunning?: boolean;
 }): readonly string[] {
+  if (drainFailure !== undefined && cmuxNotRunning) {
+    return [
+      `no cmux is running (${drainFailure}), so cmux hosts no live seat and there was nothing to drain; each cmux row here is the last committed fold's, and this run committed no cursor`,
+    ];
+  }
   if (drainFailure !== undefined) {
     return [
       `the cmux event drain failed (${drainFailure}), so each cmux seat's activity here is the last committed fold's, not this moment's, and this run committed no cursor`,
@@ -186,6 +194,7 @@ export function drainDiagnostics({
  *
  * @param batch the events just drained and what the drain could not see
  * @param drainFailure why the drain failed outright, when it did; nothing was committed then
+ * @param cmuxNotRunning whether that failure proved no cmux is running
  * @param activities the fold, committed, that the report reads
  * @param idleAfterMs how long a quiet session must have been quiet to count as idle
  * @param includeStale whether the caller asked to see the collapsed rows anyway
@@ -198,6 +207,7 @@ export function drainDiagnostics({
 export async function reportBatch({
   batch,
   drainFailure,
+  cmuxNotRunning,
   activities,
   idleAfterMs,
   includeStale,
@@ -208,6 +218,7 @@ export async function reportBatch({
 }: {
   batch: WatchBatch;
   drainFailure?: string | undefined;
+  cmuxNotRunning?: boolean;
   activities: Readonly<Record<string, SessionActivity>>;
   idleAfterMs: number;
   includeStale: boolean;
@@ -216,7 +227,11 @@ export async function reportBatch({
   home: string;
   recordReadingBy: string | undefined;
 }): Promise<number> {
-  const diagnostics = drainDiagnostics({ batch, drainFailure });
+  const diagnostics = drainDiagnostics({
+    batch,
+    drainFailure,
+    ...(cmuxNotRunning === undefined ? {} : { cmuxNotRunning }),
+  });
   for (const diagnostic of diagnostics) {
     logger.error({ msg: `session watch: ${diagnostic}` });
   }

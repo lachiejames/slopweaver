@@ -108,10 +108,40 @@ export function resolveCmuxSocketPath({ sources }: { sources: SocketPathSources 
   return first;
 }
 
+/**
+ * Whether a candidate socket other than `chosen` exists on disk: a live cmux could be serving there, so a refused
+ * connect at `chosen` does not prove cmux is not running. With nothing to check existence against, it answers `true`,
+ * the reading that claims nothing.
+ *
+ * @param sources the environment, home directory and file reader to resolve through
+ * @param chosen the path a connection was made to
+ * @returns `true` when another candidate exists, or existence cannot be checked
+ */
+export function otherCmuxSocketCandidateExists({
+  sources,
+  chosen,
+}: {
+  sources: SocketPathSources;
+  chosen: string;
+}): boolean {
+  const exists = sources.exists;
+  if (exists === undefined) {
+    return true;
+  }
+  const paths = cmuxStatePaths({ userHome: sources.userHome });
+  const candidates = [...namedSocketCandidates({ pointerFile: paths.pointerFile, sources }), paths.defaultSocket];
+  return candidates.some((path) => path !== chosen && exists({ path }));
+}
+
 /** Where to connect, and the capability token to present there (`undefined` presents none). */
 export interface CmuxSocketEndpoint {
   readonly socketPath: string;
   readonly capability: string | undefined;
+  /**
+   * Whether another candidate socket exists beside `socketPath` ({@link otherCmuxSocketCandidateExists}). Checked for a
+   * socket the caller named too: a live cmux elsewhere means a refused connect there proves nothing about it.
+   */
+  readonly otherCandidateExists: boolean;
 }
 
 /**
@@ -138,14 +168,23 @@ export function resolveCmuxSocketEndpoint({
   sources: SocketPathSources;
 }): CmuxSocketEndpoint {
   if (socketPath !== undefined) {
-    return { capability, socketPath };
+    return {
+      capability,
+      otherCandidateExists: otherCmuxSocketCandidateExists({ chosen: socketPath, sources }),
+      socketPath,
+    };
   }
   const token = sources.env["CMUX_SOCKET_CAPABILITY"];
   let live: string | undefined;
   if (token !== undefined && token.trim().length > 0) {
     live = token.trim();
   }
-  return { capability: live, socketPath: resolveCmuxSocketPath({ sources }) };
+  const chosen = resolveCmuxSocketPath({ sources });
+  return {
+    capability: live,
+    otherCandidateExists: otherCmuxSocketCandidateExists({ chosen, sources }),
+    socketPath: chosen,
+  };
 }
 
 /**

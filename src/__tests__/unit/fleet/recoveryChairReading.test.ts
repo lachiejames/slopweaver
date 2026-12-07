@@ -4,7 +4,9 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { recoveryChairVerdictOf } from "../../../fleet/recoveryChairReading.js";
+import { CmuxErrors } from "../../../cmux/errors.js";
+import { recoveryChairVerdictOf, recoveryCmuxChairPresence } from "../../../fleet/recoveryChairReading.js";
+import { err } from "../../../lib/result.js";
 import type { AppSessionSnapshot } from "../../../sessionHarness/appProtocol.js";
 import type { SupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 
@@ -109,6 +111,43 @@ describe("recoveryChairVerdictOf", () => {
     expect(recoveryChairVerdictOf({ cmux: undefined, disposition: CMUX_PIN, sessions: [] })).toEqual({
       kind: "unknown",
       why: "cmux was not asked whether the supervisor's workspace workspace:9 still runs",
+    });
+  });
+
+  it("reads a cmux chair down when cmux is proven not running, so a quit cmux still recovers its chair", () => {
+    const notRunning = CmuxErrors.connectFailed({
+      cause: Object.assign(new Error("connect ENOENT /tmp/cmux.sock"), { code: "ENOENT" }),
+      connected: false,
+      otherCandidateExists: false,
+      socketPath: "/tmp/cmux.sock",
+    });
+    const asked: string[] = [];
+    const cmux = recoveryCmuxChairPresence({
+      presence: () => {
+        asked.push("presence");
+        return { kind: "unreadable", why: "never asked" };
+      },
+      strict: err(notRunning),
+    });
+
+    expect(asked).toEqual([]);
+    expect(recoveryChairVerdictOf({ cmux, disposition: CMUX_PIN, sessions: [] })).toEqual({
+      kind: "down",
+      target: { kind: "cmux", workspaceId: "AAAA-BBBB", workspaceRef: "workspace:9" },
+      why: "cmux no longer lists the supervisor's workspace workspace:9",
+    });
+  });
+
+  it("leaves every other cmux failure to the shared read, so an unreachable socket still restarts nothing", () => {
+    const unreachable = CmuxErrors.socketUnavailable({ detail: "write EPIPE", socketPath: "/tmp/cmux.sock" });
+    const cmux = recoveryCmuxChairPresence({
+      presence: () => ({ kind: "unreadable", why: unreachable.message }),
+      strict: err(unreachable),
+    });
+
+    expect(recoveryChairVerdictOf({ cmux, disposition: CMUX_PIN, sessions: [] })).toEqual({
+      kind: "unknown",
+      why: "cmux could not confirm whether the supervisor's workspace workspace:9 still runs: cmux control socket unavailable at /tmp/cmux.sock: write EPIPE",
     });
   });
 

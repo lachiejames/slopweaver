@@ -7,7 +7,9 @@
  * anything addressing a workspace must actually use. The checkout directory column rides `--full`. It reads
  * through the session harness (`../../../sessionHarness/sessionHarness.ts`), cmux behind it.
  */
+import type { CmuxWorkspaceSummary } from "../../../cmux/client.js";
 import { logger } from "../../../lib/logger.js";
+import { inventoryProvesCmuxNotRunning } from "../../../sessionHarness/cmuxNotRunning.js";
 import { cmuxWorkspaceFromSession } from "../../../sessionHarness/cmuxSession.js";
 import { parseAddressedHarnessFlag, withNamedSessionHarness } from "../../../sessionHarness/harnessChoice.js";
 import { defineCommand } from "../../defineCommand.js";
@@ -42,12 +44,18 @@ export async function runCmuxList(argv: readonly string[]): Promise<number> {
     return EXIT_USAGE;
   }
   const listed = await withNamedSessionHarness({ body: ({ harness }) => harness.list(), name: harnessName.value });
+  let workspaces: readonly CmuxWorkspaceSummary[] = [];
   if (listed.isErr()) {
-    logger.error({ msg: `cmux list: ${listed.error.message}` });
-    return EXIT_ERROR;
+    // A report, never an act: with no cmux running it truthfully lists nothing and says why on stderr.
+    if (!inventoryProvesCmuxNotRunning({ error: listed.error })) {
+      logger.error({ msg: `cmux list: ${listed.error.message}` });
+      return EXIT_ERROR;
+    }
+    logger.error({ msg: `cmux list: no cmux is running, so it lists no workspace (${listed.error.message})` });
+  } else {
+    // Readers of `--json` key on cmux's own field names, so the rows go back to that shape, key order included.
+    workspaces = listed.value.map((session) => cmuxWorkspaceFromSession({ session }));
   }
-  // Readers of `--json` key on cmux's own field names, so the rows go back to that shape, key order included.
-  const workspaces = listed.value.map((session) => cmuxWorkspaceFromSession({ session }));
   if (parsed.value.values["json"] === true) {
     logger.out({ line: JSON.stringify(workspaces) });
     return EXIT_OK;

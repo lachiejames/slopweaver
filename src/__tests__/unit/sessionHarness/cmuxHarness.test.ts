@@ -9,7 +9,8 @@ import { describeComposer, readComposer } from "../../../cmux/composer.js";
 import { CmuxErrors } from "../../../cmux/errors.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
 import { cmuxSessionHarnessOver } from "../../../sessionHarness/cmuxHarness.js";
-import { sessionFromCmux } from "../../../sessionHarness/cmuxSession.js";
+import { inventoryProvesCmuxNotRunning } from "../../../sessionHarness/cmuxNotRunning.js";
+import { harnessErrorFromCmux, sessionFromCmux } from "../../../sessionHarness/cmuxSession.js";
 import type { HarnessTarget } from "../../../sessionHarness/sessionHarness.js";
 import {
   CONFIRMATION_REQUIRED,
@@ -20,6 +21,14 @@ import {
   RUNNING_SCREEN,
   workspaceRow,
 } from "./fakeCmux.js";
+
+/** A connect nobody listened to, with no other candidate socket: cmux is not running. */
+const NOT_RUNNING = CmuxErrors.connectFailed({
+  cause: Object.assign(new Error("connect ENOENT /tmp/cmux.sock"), { code: "ENOENT" }),
+  connected: false,
+  otherCandidateExists: false,
+  socketPath: "/tmp/cmux.sock",
+});
 
 const TARGET: HarnessTarget = { session: sessionFromCmux({ workspace: workspaceRow({ n: 2 }) }) };
 
@@ -58,6 +67,23 @@ describe("cmux harness list and resolve", () => {
     const failure = unwrapErr(await cmuxSessionHarnessOver({ client, waits: INSTANT_WAITS }).list());
     expect(failure.code).toBe("HARNESS_UNAVAILABLE");
     expect(failure.message).toBe(listFailure.message);
+  });
+
+  it("keeps a list made with no cmux running HARNESS_UNAVAILABLE flagged notRunning, never an empty list", async () => {
+    const { client } = fakeCmux({ listFailure: NOT_RUNNING });
+    const failure = unwrapErr(await cmuxSessionHarnessOver({ client, waits: INSTANT_WAITS }).list());
+    expect(failure.code).toBe("HARNESS_UNAVAILABLE");
+    expect(inventoryProvesCmuxNotRunning({ error: failure })).toBe(true);
+  });
+
+  it("keeps a resolve made while no cmux is running HARNESS_UNAVAILABLE, never the not-found liveness reads as a dead worker", () => {
+    const failure = harnessErrorFromCmux({ error: NOT_RUNNING, handle: "workspace:2", operation: "resolve" });
+    expect(failure.code).toBe("HARNESS_UNAVAILABLE");
+    expect(failure.message).toBe("cmux control socket unavailable at /tmp/cmux.sock: connect ENOENT /tmp/cmux.sock");
+  });
+
+  it("keeps a not-running failure of an act on no named session HARNESS_UNAVAILABLE — nothing is reported done", () => {
+    expect(harnessErrorFromCmux({ error: NOT_RUNNING, operation: "message" }).code).toBe("HARNESS_UNAVAILABLE");
   });
 });
 

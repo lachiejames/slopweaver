@@ -15,6 +15,7 @@ import type { SupervisorPinDisposition } from "../../../sessions/supervisorPinSt
 import { type ChairRead, chairSessionLine } from "../../../supervisor/chairGate.js";
 import { type ChairRequirement, chairRequirement } from "../../../supervisor/chairPolicy.js";
 import { claudeHomeDir } from "../../../supervisor/chairRead.js";
+import { readChairForPin } from "../../../supervisor/chairReadForPin.js";
 import { type BoundChairSessions, readBoundChairSessions } from "../../../supervisor/chairRecords.js";
 import {
   recordedChairNotLive,
@@ -36,6 +37,81 @@ export function productionStandingChairReader({ pids }: { readonly pids: readonl
 }
 
 /**
+ * Reads the recorded chair on whichever host its record names — the desktop app's own answer for an app chair, cmux's
+ * strict inventory for a cmux chair this report could not locate (`readChairForPin`, the chair gate's own read) — a
+ * seam, so a test reads a frozen answer.
+ */
+export type StandingHostChairReader = (options: {
+  readonly disposition: SupervisorPinDisposition;
+}) => Promise<ChairRead>;
+
+/**
+ * The production host-neutral reader: the chair gate's own read of the recorded chair.
+ *
+ * @param disposition the strict supervisor pin read
+ * @returns the chair read, the app's answer for an app chair and `gone-chair` for a cmux one cmux no longer lists
+ */
+export async function productionStandingHostChairReader({
+  disposition,
+}: {
+  readonly disposition: SupervisorPinDisposition;
+}): Promise<ChairRead> {
+  return readChairForPin({ claudeHome: claudeHomeDir(), disposition });
+}
+
+/**
+ * Whether `session standing` must read the chair through its host ({@link StandingHostChairReader}) rather than off
+ * its own cmux listing: the record names an app chair, which no cmux listing holds, or a cmux chair the listing did
+ * not locate, where only cmux's strict word tells a gone chair from an unread one.
+ *
+ * @param disposition the strict supervisor pin read
+ * @param supervisorCwd the recorded workspace's directory off this report's listing, `undefined` when it was not found
+ * @returns `true` when the host-neutral read decides the chair
+ */
+export function standingChairNeedsHostRead({
+  disposition,
+  supervisorCwd,
+}: {
+  readonly disposition: SupervisorPinDisposition;
+  readonly supervisorCwd: string | undefined;
+}): boolean {
+  const target = recordedChairTarget({ disposition });
+  return target.kind === "app" || (target.kind === "cmux" && supervisorCwd === undefined);
+}
+
+/**
+ * The read of a chair this report's own cmux listing cannot judge — an app chair, or a cmux chair the listing did not
+ * locate: the host's read when it was taken, else why the chair stays unread.
+ *
+ * @param hostChair the host-neutral read, when it was taken
+ * @param target the recorded chair
+ * @returns the chair read
+ */
+function unlocatedChairRead({
+  hostChair,
+  target,
+}: {
+  readonly hostChair: ChairRead | undefined;
+  readonly target: Exclude<ReturnType<typeof recordedChairTarget>, { kind: "unresolved" }>;
+}): ChairRead {
+  if (hostChair !== undefined) {
+    return hostChair;
+  }
+  if (target.kind === "app") {
+    return {
+      cause: "app-chair-unread",
+      kind: "unresolved",
+      why: `the recorded chair ${supervisorPinLabel({ pin: target.pin })} is a session the desktop app hosts, and its read was not taken`,
+    };
+  }
+  return {
+    cause: "chair-host-unmeasured",
+    kind: "unresolved",
+    why: `the supervisor pin record names workspace ${target.pin.workspaceRef}, which this report could not locate in cmux (its listing failed, or does not hold it)`,
+  };
+}
+
+/**
  * The chair read `session standing` judges: nobody recorded, the recorded session judged, or why it could not be.
  *
  * The supervisor pin record decides who the chair is (`recordedChairTarget`, through `decideSupervisor`). No record is
@@ -43,16 +119,20 @@ export function productionStandingChairReader({ pids }: { readonly pids: readonl
  * Claude tab in that workspace is not the chair; a record too damaged to name the host reads unresolved the same way.
  * The record's own workspace (`./standingWorkspaces.ts`) supplies the pids, and only the session whose id the record
  * names is judged: another session in that workspace — the chair after a `/clear`, a forked resume, a restored shell
- * — is never the chair.
+ * — is never the chair. An app chair, and a cmux chair the listing did not locate, take the host's own read
+ * ({@link standingChairNeedsHostRead}), so a workspace cmux's strict inventory no longer lists reads gone rather than
+ * unread, and a cmux that did not answer reads as that refusal, never as gone.
  *
  * @param workspaces the recorded workspace's directory, cmux id and pids, off the one listing this report took
  * @param readChair judges the Claude sessions among the recorded workspace's pids
+ * @param hostChair the host-neutral read, taken when {@link standingChairNeedsHostRead} said so
  * @param disposition the strict supervisor pin read
  * @returns the chair read
  */
 export function standingChairRead({
   workspaces,
   readChair,
+  hostChair,
   disposition,
 }: {
   readonly workspaces: {
@@ -61,25 +141,15 @@ export function standingChairRead({
     readonly supervisorPids: readonly number[];
   };
   readonly readChair: StandingChairReader;
+  readonly hostChair?: ChairRead | undefined;
   readonly disposition: SupervisorPinDisposition;
 }): ChairRead {
   const target = recordedChairTarget({ disposition });
   if (target.kind === "unresolved") {
     return target;
   }
-  if (target.kind === "app") {
-    return {
-      cause: "app-chair-unread",
-      kind: "unresolved",
-      why: `the recorded chair ${supervisorPinLabel({ pin: target.pin })} is a session the desktop app hosts, and session standing reads cmux workspaces only`,
-    };
-  }
-  if (workspaces.supervisorCwd === undefined) {
-    return {
-      cause: "chair-host-unmeasured",
-      kind: "unresolved",
-      why: `the supervisor pin record names workspace ${target.pin.workspaceRef}, which this report could not locate in cmux (its listing failed, or does not hold it)`,
-    };
+  if (target.kind === "app" || workspaces.supervisorCwd === undefined) {
+    return unlocatedChairRead({ hostChair, target });
   }
   const judged = readChair({ pids: workspaces.supervisorPids });
   if (judged.kind === "unresolved") {

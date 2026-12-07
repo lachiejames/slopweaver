@@ -36,6 +36,7 @@ import {
   type CmuxChairPresence,
   type RecoveryChairVerdict,
   recoveryChairVerdictOf,
+  recoveryCmuxChairPresence,
 } from "../../../fleet/recoveryChairReading.js";
 import { recoveryChairRunLookOf } from "../../../fleet/recoveryChairRun.js";
 import { boundedReason, type RecoveryCandidate } from "../../../fleet/recoveryCheck.js";
@@ -88,11 +89,15 @@ async function cmuxPresenceOf({
   session: { readonly host: string; readonly id: string };
 }): Promise<CmuxChairPresence> {
   const strict = await withCmuxSessionHost({ body: async ({ host }) => host.listWorkspacesStrict() });
-  return cmuxWorkspacePresence({
-    readAppleScript: readRealCmuxAppleScriptInventory,
-    recordedSessionLive: () => realRecordedSessionLiveness({ home, session }),
+  return recoveryCmuxChairPresence({
+    presence: () =>
+      cmuxWorkspacePresence({
+        readAppleScript: readRealCmuxAppleScriptInventory,
+        recordedSessionLive: () => realRecordedSessionLiveness({ home, session }),
+        strict,
+        workspaceId: target.workspaceId,
+      }),
     strict,
-    workspaceId: target.workspaceId,
   });
 }
 

@@ -14,6 +14,13 @@ import { type CmuxSocket, withSocketRetry } from "../../../cmux/socket.js";
 import { err, ok, type Result, unwrapErr } from "../../../lib/result.js";
 
 const SOCKET_DOWN = CmuxErrors.socketUnavailable({ detail: "write EPIPE", socketPath: "/tmp/cmux.sock" });
+/** A connect to a socket file nobody listens on, with no other candidate: cmux is not running. */
+const NOT_RUNNING = CmuxErrors.connectFailed({
+  cause: Object.assign(new Error("connect ECONNREFUSED /tmp/cmux.sock"), { code: "ECONNREFUSED" }),
+  connected: false,
+  otherCandidateExists: false,
+  socketPath: "/tmp/cmux.sock",
+});
 const CALL_REJECTED = CmuxErrors.callFailed({ cmuxCode: "invalid_params", message: "bad params", method: "x" });
 
 /**
@@ -92,6 +99,30 @@ describe("withSocketRetry", () => {
       expect(waits).toEqual([]);
     },
   );
+
+  it.each(["surface.send_text", "surface.send_key", "workspace.create"])(
+    "sends %s again after a connect nobody listened to — it was never written, so a restarting cmux gets it once",
+    async (method) => {
+      const { opensCount, socket, waits } = scriptedSocket({ results: [err(NOT_RUNNING), ok("applied once")] });
+
+      const result = await socket.call({ method, params: {} });
+
+      expect(result.isOk()).toBe(true);
+      expect(opensCount()).toBe(2);
+      expect(waits).toEqual([250]);
+    },
+  );
+
+  it("returns not-running as it came once the attempts run out, the reason kept for an inventory to read as empty", async () => {
+    const { opensCount, socket } = scriptedSocket({
+      results: [err(NOT_RUNNING), err(NOT_RUNNING), err(NOT_RUNNING)],
+    });
+
+    const result = await socket.call({ method: "workspace.list", params: {} });
+
+    expect(unwrapErr(result)).toEqual(NOT_RUNNING);
+    expect(opensCount()).toBe(3);
+  });
 
   it("starts the call after a failed create on a FRESH connection, with its whole retry budget", async () => {
     const { closed, opensCount, socket } = scriptedSocket({

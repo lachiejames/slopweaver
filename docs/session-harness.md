@@ -82,7 +82,7 @@ both; the rules, their order and their residue are [the lifetime tripwires](sess
 `reachSession` for delivery and the composer read-back ([§ 5b](cmux-client/spawn-witness-chain.md)),
 `closeWorkspaceWithBoundedForce` for the close and a bounded park. A cmux failure keeps its message verbatim;
 its `code` becomes `SESSION_NOT_FOUND`, `HARNESS_UNAVAILABLE` or `HARNESS_OPERATION_FAILED`, with the cmux code
-kept as `causeCode`.
+kept as `causeCode`; a cmux proven not running fails its listing flagged `notRunning`, never an empty list ([with cmux quit](session-harness/stage-2-debt.md#with-cmux-quit)).
 
 `cmuxSessionLauncherOver` (`src/sessionHarness/cmuxLaunch.ts`) runs the existing `spawnCmuxSession` unchanged
 for both launch acts — credential gate, worktree, browser door, boot witness, pickup delivery — and translates

@@ -18,7 +18,10 @@
  * **Starting is a successor already running.** An app session running on a `fresh-supervisor-handoff-<n>` doc that
  * does not hold the pin is a chair on its way to taking it, so a second press opens no second one beside it.
  */
+import type { Result } from "#lib/result.js";
 import type { CmuxWorkspacePresence } from "../cmux/appleScriptInventory.js";
+import type { CmuxWorkspaceSummary } from "../cmux/client.js";
+import { type CmuxError, isCmuxNotRunning } from "../cmux/errors.js";
 import type { AppSessionSnapshot } from "../sessionHarness/appProtocol.js";
 import { type SupervisorPinTarget, supervisorPinTarget } from "../sessions/supervisorPin.js";
 import type { SupervisorPinDisposition } from "../sessions/supervisorPinStore.js";
@@ -37,6 +40,31 @@ const CODEX_HOLDER_UNMEASURED =
  * one when cmux refused that socket to a process it did not start (`../cmux/appleScriptInventory.ts`).
  */
 export type CmuxChairPresence = CmuxWorkspacePresence;
+
+/**
+ * What a Recovery press reads of a cmux chair: a cmux PROVEN not running (`not-running`, `../cmux/errors.ts`) hosts
+ * no workspace, so its chair is absent and a successor starts; every other read goes to `presence`. This reader alone
+ * takes not-running as absence. A chair read as unknown here starts nothing, which is the outage a quit cmux would
+ * otherwise cause. The cost is the proof's residue: a cmux crashed and not yet relaunched reads not-running too, and
+ * its terminals, the chair's among them, died with it. Every other reader keeps not-running a failure
+ * (`../sessionHarness/cmuxNotRunning.ts`).
+ *
+ * @param strict what cmux's strict inventory answered
+ * @param presence the shared presence read, asked only when cmux is not proven not running
+ * @returns `absent` for a cmux proven not running, else what `presence` answers
+ */
+export function recoveryCmuxChairPresence({
+  strict,
+  presence,
+}: {
+  strict: Result<readonly CmuxWorkspaceSummary[], CmuxError>;
+  presence: () => CmuxChairPresence;
+}): CmuxChairPresence {
+  if (strict.isErr() && strict.error.code === "SOCKET_UNAVAILABLE" && isCmuxNotRunning({ error: strict.error })) {
+    return { kind: "absent" };
+  }
+  return presence();
+}
 
 /** The press's verdict before the predecessor's run is read: a down one carries the chair it would replace. */
 export type RecoveryChairVerdict =

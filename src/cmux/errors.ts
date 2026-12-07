@@ -13,9 +13,54 @@
 /**
  * Why the socket would not serve: cmux's `cmuxOnly` access layer turned this process away
  * (`access-denied` — a process cmux did not start and that holds no capability token, which no reconnect
- * changes), or the transport itself failed (no socket, a refused connect, a reset, a close, any other refusal).
+ * changes), no cmux is serving at all (`not-running` — see {@link cmuxConnectFailureReason}), or the transport
+ * itself failed in a way that says nothing about whether cmux runs (a reset, a close after connecting, a permission
+ * or path fault, a refused connect while another candidate socket exists).
  */
-type CmuxSocketUnavailableReason = "access-denied" | "transport-unavailable";
+type CmuxSocketUnavailableReason = "access-denied" | "not-running" | "transport-unavailable";
+
+/** The connect errors that say nobody listens at the path: no socket file, or a file nothing accepts on. */
+const NOBODY_LISTENING_CODES: ReadonlySet<string> = new Set(["ECONNREFUSED", "ENOENT"]);
+
+/**
+ * Which reason a socket failure carries. `not-running` is POSITIVE absence, so it needs all three: the connection
+ * never opened, the kernel said nobody listens there (`ENOENT`, `ECONNREFUSED` — never `EACCES`, `ENOTSOCK` or
+ * `EINVAL`, which are path or permission faults with cmux possibly running), and no other candidate socket exists
+ * that a live cmux could be serving instead (`./socketPath.ts` takes the first existing candidate, and a stale
+ * inode can win it). Anything else is `transport-unavailable`, which says nothing either way.
+ *
+ * @param cause what the socket emitted
+ * @param connected whether the socket had connected before it failed
+ * @param otherCandidateExists whether another candidate socket path exists on disk
+ * @returns the reason to type the failure with
+ */
+export function cmuxConnectFailureReason({
+  cause,
+  connected,
+  otherCandidateExists,
+}: {
+  cause: unknown;
+  connected: boolean;
+  otherCandidateExists: boolean;
+}): "not-running" | "transport-unavailable" {
+  if (connected || otherCandidateExists || !(cause instanceof Error) || !("code" in cause)) {
+    return "transport-unavailable";
+  }
+  return typeof cause.code === "string" && NOBODY_LISTENING_CODES.has(cause.code)
+    ? "not-running"
+    : "transport-unavailable";
+}
+
+/**
+ * Whether a failure proves no cmux is serving, so cmux hosts no live session: the one failure an inventory may read
+ * as empty rather than unknown.
+ *
+ * @param error the failure a call returned
+ * @returns `true` only for the `not-running` reason
+ */
+export function isCmuxNotRunning({ error }: { error: CmuxError }): boolean {
+  return error.code === "SOCKET_UNAVAILABLE" && error.reason === "not-running";
+}
 
 /** cmux is not reachable at all: no socket path resolved, or the connection was refused. */
 export interface CmuxSocketUnavailableError {
@@ -168,6 +213,27 @@ export const CmuxErrors = {
     code: "SOCKET_UNAVAILABLE",
     message: `cmux control socket unavailable${socketPath === undefined ? "" : ` at ${socketPath}`}: cmux refused the connection: ${refusal}`,
     reason: "access-denied",
+    socketPath,
+  }),
+  /**
+   * A transport failure typed by {@link cmuxConnectFailureReason}: the one factory that may mint `not-running`, called
+   * only where the socket knows whether it ever connected.
+   */
+  connectFailed: ({
+    socketPath,
+    cause,
+    connected,
+    otherCandidateExists,
+  }: {
+    socketPath: string;
+    cause: Error;
+    connected: boolean;
+    otherCandidateExists: boolean;
+  }): CmuxSocketUnavailableError => ({
+    cause,
+    code: "SOCKET_UNAVAILABLE",
+    message: `cmux control socket unavailable at ${socketPath}: ${cause.message}`,
+    reason: cmuxConnectFailureReason({ cause, connected, otherCandidateExists }),
     socketPath,
   }),
   callFailed: ({

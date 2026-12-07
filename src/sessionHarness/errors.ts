@@ -36,6 +36,11 @@ export interface SessionHarnessUnavailableError {
    * process it did not start. A sender reports the two differently, so the distinction survives the seam.
    */
   readonly accessDenied?: true;
+  /**
+   * Nothing listens at any known cmux socket, so no cmux is running (`../cmux/errors.ts`'s `isCmuxNotRunning`). A
+   * listing that reads this as "no cmux session" may say so; nothing may act on it as a session found gone.
+   */
+  readonly notRunning?: true;
 }
 
 /** The harness was reached and the operation failed. */
@@ -205,13 +210,16 @@ export const SessionHarnessErrors = {
     causeCode,
     message,
     accessDenied,
+    notRunning,
   }: {
     operation: SessionHarnessOperation;
     causeCode: string;
     message: string;
     accessDenied?: true | undefined;
+    notRunning?: true | undefined;
   }): SessionHarnessUnavailableError => ({
     ...(accessDenied === undefined ? {} : { accessDenied }),
+    ...(notRunning === undefined ? {} : { notRunning }),
     causeCode,
     code: "HARNESS_UNAVAILABLE",
     message,

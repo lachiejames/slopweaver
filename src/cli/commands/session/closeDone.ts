@@ -48,6 +48,8 @@ import { readProcessTableWhole } from "../../../live/standing/inspect.js";
 import { reviewPostureOf } from "../../../live/turn/reviewPosture.js";
 import { codexThreadObserver } from "../../../measurement/codexOpenFiles.js";
 import { type CmuxHostSurface, withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
+import { inventoryProvesCmuxNotRunning } from "../../../sessionHarness/cmuxNotRunning.js";
+import type { AppCloseDoneOutcome } from "../../../sessions/appCloseDone.js";
 import { planCloseDone } from "../../../sessions/closeDone.js";
 import type { OpenRunsAtWorktree } from "../../../sessions/closeDoneCandidateHold.js";
 import { type CloseDoneOutcome, countCloseDone } from "../../../sessions/closeDoneOutcome.js";
@@ -241,7 +243,7 @@ export async function closeDoneWithClient({
   deps: CloseDoneDeps;
 }): Promise<CloseDoneSwept | { readonly error: string }> {
   const workspaces = await deps.client.listWorkspaces();
-  if (workspaces.isErr()) {
+  if (workspaces.isErr() && !inventoryProvesCmuxNotRunning({ error: workspaces.error })) {
     return { error: `the live cmux inventory could not be read — ${workspaces.error.message}` };
   }
   const board = scanBoard({ handoverDir: deps.handoverDir });
@@ -250,6 +252,13 @@ export async function closeDoneWithClient({
   }
   const { asks, rows } = readCloseDoneLedgers({ home: deps.home });
   const { evidenceFor, openRunsIn, standingFor } = journalReaders({ docs: board.value.docs, home: deps.home });
+  const appSweep = { deps: deps.app, dryRun: deps.dryRun, evidenceFor, home: deps.home, nowIso: deps.nowIso };
+  if (workspaces.isErr()) {
+    return cmuxRowsKept({
+      apps: await sweepAppRows({ ...appSweep, openRunsIn, rows, standingFor }),
+      why: workspaces.error.message,
+    });
+  }
   const plan = planCloseDone({
     askEvents: asks.events,
     evidenceFor,
@@ -271,16 +280,7 @@ export async function closeDoneWithClient({
   for (const item of plan) {
     outcomes.push(await sweepItem({ deps, item, sweep }));
   }
-  const apps = await sweepAppRows({
-    deps: deps.app,
-    dryRun: deps.dryRun,
-    evidenceFor,
-    home: deps.home,
-    nowIso: deps.nowIso,
-    openRunsIn,
-    rows,
-    standingFor,
-  });
+  const apps = await sweepAppRows({ ...appSweep, openRunsIn, rows, standingFor });
   const fleet = await sweepFleetUnderLock({
     client: deps.client,
     dryRun: deps.dryRun,
@@ -293,6 +293,29 @@ export async function closeDoneWithClient({
     workspaces: workspaces.value,
   });
   return { ...(await reapThenReclaim({ deps, outcomes })), apps, goneSeats: fleet.gone, shells: fleet.shells };
+}
+
+/**
+ * The sweep with no cmux running: the app's rows judged as ever, and every cmux row KEPT as it was. A failure that
+ * proves no cmux is running is still a failure, not an empty inventory, so no cmux row is drift-closed, no seat is
+ * judged gone and no tree is reclaimed on it: a socket that failed to answer while cmux was up would otherwise close
+ * live seats, and the chair's fill would seat duplicates on rows that read as holding nobody.
+ *
+ * @param apps the app rows' outcomes, swept as on any other run
+ * @param why the failure that proved no cmux is running, carried into the refusals the report prints
+ * @returns the swept report, holding no cmux outcome
+ */
+function cmuxRowsKept({ apps, why }: { apps: readonly AppCloseDoneOutcome[]; why: string }): CloseDoneSwept {
+  const refusal = `no cmux is running, so every cmux row is kept as it was (${why})`;
+  return {
+    apps,
+    goneSeats: [],
+    outcomes: [],
+    reclaimed: { outcomes: [], refusal },
+    residue: { refusal, seats: [] },
+    shells: [],
+    trash: null,
+  };
 }
 
 /**
