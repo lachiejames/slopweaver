@@ -30,6 +30,7 @@ function transcript({
   return {
     contextFloor: floor,
     cwd: "/w/acme",
+    openedIso: null,
     path: `/p/${seat}-${model}-${String(floor)}.jsonl`,
     refusals: { ...zeroRefusals(), python },
     seat,

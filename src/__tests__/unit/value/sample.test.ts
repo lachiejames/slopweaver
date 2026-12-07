@@ -45,6 +45,7 @@ const ask = (over: Partial<SettledAsk> = {}): SettledAsk => ({
 const transcript = ({ cwd }: { cwd: string }): TranscriptSpend => ({
   contextFloor: null,
   cwd,
+  openedIso: null,
   path: `${cwd}/t.jsonl`,
   refusals: { other: 0, "poll-gate": 0, python: 0, "raw-side-effect": 0, "shell-script": 0, "whole-tree": 0 },
   seat: "handover-seat",

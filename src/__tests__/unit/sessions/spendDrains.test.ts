@@ -41,6 +41,7 @@ describe("pricedDrains", () => {
   const fableSeat = ({ seat }: { seat: SeatKind }): TranscriptSpend => ({
     contextFloor: null,
     cwd: "/w/acme",
+    openedIso: null,
     path: `/p/${seat}.jsonl`,
     refusals: zeroRefusals(),
     seat,

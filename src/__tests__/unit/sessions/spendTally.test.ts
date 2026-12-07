@@ -24,6 +24,7 @@ function transcript({
   return {
     contextFloor: floor,
     cwd: "/w/acme",
+    openedIso: null,
     path: `/p/${seat}.jsonl`,
     refusals: { ...zeroRefusals(), "poll-gate": 1 },
     seat,

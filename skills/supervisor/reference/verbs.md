@@ -58,6 +58,7 @@ slopweaver supervisor tick-draft --tick-id <id> ... --out draft.json  # the lowe
 slopweaver supervisor tick-reseal [--json]                  # the tick ledger refuses every read on a row whose stats disagree (a carried home): preview, count the stale rows, print its sha256; --apply --source-sha256 <hex> --reason "<why>" backs it up, rewrites them under the append's lock, reads back clean, journals a receipt
 slopweaver session depth [--threshold <tokens>] [--json]   # context depth per live session, and the respawn candidates
 slopweaver session compaction [--days 7] [--check|--alert] [--windows 100000,...] [--record-reading <by>] [--json]  # what compaction and every call's context cost the fleet, what another window would have, and whether quality or context slipped since the last reading
+slopweaver session attribute --by worktree|row|plan [--days 7|--since <UTC midnight>] [--json]  # read-only: Claude transcript draw and Codex passes by worktree, board row or plan, what no join placed counted as unattributed with its reason
 slopweaver session spend [--days 7] [--repos o/r,...] [--finding] [--record-reading <by>] [--json]  # the token pass: draw by seat kind, model and gate refusal, units per landed change against the last reading, every priced drain with its fix; --finding posts one board row only on a win to show
 slopweaver reflect grade <id> keep|adjust|drop [--why "<text>"] [--closed-by <pr|slug>]  # the OWNER's word on a self-improvement finding, the same tick the owner gives it; the only grade writer, so a drop stops re-surfacing ([reflect](../../reflect/SKILL.md))
 slopweaver cmux pin [--workspace <ws>]                      # take the pin on your OWN workspace only (`--workspace` naming another refuses) and register for the depth block; the record decides, a cmux flag names nobody; re-records in place once the recorded session is gone; inside a desktop-app session it records that session once the app vouches for it, touching no cmux
@@ -103,6 +104,10 @@ phrase split across two runs, which `recut` reads one string at a time and canno
 `tick<n>.py`, `fold210.py`, `recut.py` and `cards<n>-<m>.py` scratch scripts — and the `jq` and heredoc edits of
 `open-pages.json` that followed the Python gate; a mechanic this surface does not cover is a verb to
 build, never a script to write.
+
+`session attribute` answers which worktree, row or plan the window's spend bought, read-only, with what no join
+could place counted as unattributed: how each join works and what it cannot see is
+[session-attribute.md](session-attribute.md).
 
 Two streams, two jobs, not interchangeable. `cmux events` carries cmux's own agent-hook firings — who is
 idle, who submitted a prompt. `events tail` carries what SLOPWEAVER's own long-running surfaces say about

@@ -68,6 +68,11 @@ export interface TranscriptSpend {
    * is joined back to the board row whose seat ran there (`../value/sample.ts`).
    */
   readonly cwd: string;
+  /**
+   * The first `timestamp` any of its lines carried, `null` when none did — when it opened, which is how
+   * `./attribution.ts` picks the spawn that seated it when one directory was spawned into more than once.
+   */
+  readonly openedIso: string | null;
   readonly seat: SeatKind;
   readonly usage: readonly DayModelUsage[];
   readonly refusals: Readonly<Record<RefusalClass, number>>;
@@ -194,6 +199,7 @@ function promptText({ content }: { content: unknown }): string {
 /** The mutable state one transcript's fold accumulates. */
 export interface SpendFold {
   cwd: string;
+  openedIso: string | null;
   firstPrompt: string;
   readonly counted: Set<string>;
   readonly usage: Map<string, DayModelUsage>;
@@ -213,6 +219,7 @@ export function emptySpendFold(): SpendFold {
     cwd: "",
     firstPrompt: "",
     floor: null,
+    openedIso: null,
     refusals: zeroRefusals(),
     unreadable: 0,
     usage: new Map(),
@@ -242,6 +249,17 @@ function readOpening({ fold, line }: { fold: SpendFold; line: string }): void {
   }
 }
 
+/** Record when the transcript opened: the first full `timestamp` any line carries. */
+function readOpenedIso({ fold, line }: { fold: SpendFold; line: string }): void {
+  if (fold.openedIso !== null) {
+    return;
+  }
+  const opened = /"timestamp":"(\d{4}-\d{2}-\d{2}T[^"]+)"/.exec(line)?.[1];
+  if (opened !== undefined) {
+    fold.openedIso = opened;
+  }
+}
+
 /**
  * Fold one transcript line.
  *
@@ -250,6 +268,7 @@ function readOpening({ fold, line }: { fold: SpendFold; line: string }): void {
  */
 export function advanceSpendFold({ fold, line }: { fold: SpendFold; line: string }): void {
   readOpening({ fold, line });
+  readOpenedIso({ fold, line });
   const read = readUsageLine({ line });
   if (read.kind === "unreadable") {
     fold.unreadable += 1;
@@ -304,6 +323,7 @@ export function finishSpendFold({
   return {
     contextFloor: fold.floor,
     cwd: fold.cwd,
+    openedIso: fold.openedIso,
     path,
     refusals: { ...fold.refusals },
     seat: classifySeat({ botHandles, cwd: fold.cwd, firstPrompt: fold.firstPrompt, path }),

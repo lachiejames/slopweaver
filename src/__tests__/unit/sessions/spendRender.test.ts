@@ -17,6 +17,7 @@ const report = spendReport({
     {
       contextFloor: 1_000,
       cwd: "/w/acme",
+      openedIso: null,
       path: "/p/a.jsonl",
       refusals: zeroRefusals(),
       seat: "handover-seat",
@@ -32,6 +33,7 @@ const report = spendReport({
     {
       contextFloor: 1_000,
       cwd: "/w/acme",
+      openedIso: null,
       path: "/p/b.jsonl",
       refusals: { ...zeroRefusals(), python: 2 },
       seat: "chair",

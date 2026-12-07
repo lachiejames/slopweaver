@@ -26,6 +26,7 @@
 import { createHash } from "node:crypto";
 
 import { type Measured, measured, unmeasurable } from "../measurement/status.js";
+import { cwdIsWithin } from "../sessions/cwdAttribution.js";
 import { modelWeightedUsage } from "../sessions/modelWeight.js";
 import type { TranscriptSpend } from "../sessions/spendFold.js";
 
@@ -165,11 +166,6 @@ export function drawSample({ asks, week }: { asks: readonly SettledAsk[]; week: 
     .map((entry) => entry.ask);
 }
 
-/** Whether a transcript ran in `cwd` or a directory beneath it. */
-function ranIn({ cwd, transcript }: { cwd: string; transcript: TranscriptSpend }): boolean {
-  return transcript.cwd === cwd || transcript.cwd.startsWith(`${cwd}/`);
-}
-
 /**
  * What one ask cost: every transcript run in a directory a seat for it, or for the doc it was filed as, was spawned
  * in, weighted by model.
@@ -198,7 +194,9 @@ export function askCostOf({
   if (cwds.length === 0) {
     return unmeasurable({ why: "no seat was spawned for it, so no transcript is joined to it" });
   }
-  const matched = transcripts.filter((transcript) => cwds.some((cwd) => ranIn({ cwd, transcript })));
+  const matched = transcripts.filter((transcript) =>
+    cwds.some((cwd) => cwdIsWithin({ ancestor: cwd, cwd: transcript.cwd })),
+  );
   if (matched.length === 0) {
     return unmeasurable({ why: "its seat's transcripts were not among those read for the window" });
   }

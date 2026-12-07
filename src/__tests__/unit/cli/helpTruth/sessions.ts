@@ -70,6 +70,7 @@ const guarded: NonNullable<HelpTruthSlice["guarded"]> = {
   "session no-subagents": SESSION_NO_SUBAGENTS_FLAG_NAMES,
   "session app-quit": SESSION_FLAG_NAMES["app-quit"]!,
   "session reach-grant": SESSION_FLAG_NAMES["reach-grant"]!,
+  "session attribute": SESSION_FLAG_NAMES["attribute"]!,
   "session close": SESSION_FLAG_NAMES["close"]!,
   "session compaction": SESSION_FLAG_NAMES["compaction"]!,
   "session spend": SESSION_FLAG_NAMES["spend"]!,
@@ -122,6 +123,15 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
   "session app-quit": {
     "--event": ["--event", '{"kind":"app-quit"}'],
     "--home": ["--home", "/tmp"],
+  },
+  "session attribute": {
+    "--by": ["--by", "row"],
+    "--days": ["--days", "7"],
+    "--home": ["--home", "/tmp"],
+    "--json": ["--json"],
+    "--limit": ["--limit", "10"],
+    "--projects-dir": ["--projects-dir", "/tmp"],
+    "--since": ["--since", "2026-12-01T00:00:00Z"],
   },
   "session close": {
     "--home": ["--home", "/tmp"],
@@ -278,6 +288,7 @@ const parsers: NonNullable<HelpTruthSlice["parsers"]> = {
   "session reach-grant": ({ fragment }) => parseSessionArgs({ rest: [...fragment], verb: "reach-grant" }),
   "session close": ({ fragment }) => parseSessionArgs({ rest: ["a-doc", ...fragment], verb: "close" }),
   "session close-done": ({ fragment }) => parseSessionArgs({ rest: [...fragment], verb: "close-done" }),
+  "session attribute": ({ fragment }) => parseSessionArgs({ rest: [...fragment], verb: "attribute" }),
   "session compaction": ({ fragment }) => parseSessionArgs({ rest: [...fragment], verb: "compaction" }),
   "session spend": ({ fragment }) => parseSessionArgs({ rest: [...fragment], verb: "spend" }),
   "session depth": ({ fragment }) => parseSessionArgs({ rest: [...fragment], verb: "depth" }),

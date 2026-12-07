@@ -12,6 +12,7 @@ export const VERB_ARG_OFFSET = 4;
 const SPECS = {
   "app-quit": { boolean: [], string: ["event", "home"] },
   "reach-grant": { boolean: [], string: ["home", "reason", "tool"] },
+  attribute: { boolean: ["json"], string: ["by", "days", "home", "limit", "projects-dir", "since"] },
   close: { boolean: [], string: ["home", "workspace"] },
   compaction: {
     boolean: ["alert", "check", "json"],
@@ -50,11 +51,13 @@ export const SESSION_FLAG_NAMES: Readonly<Record<string, readonly string[]>> = O
 
 /** The flags that take a value, so a usage line can render `[--x <value>]` for exactly those. */
 const WITH_VALUE: ReadonlySet<string> = new Set([
+  "--by",
   "--days",
   "--dir",
   "--event",
   "--home",
   "--idle-minutes",
+  "--limit",
   "--loop-session-key",
   "--min-share",
   "--note",

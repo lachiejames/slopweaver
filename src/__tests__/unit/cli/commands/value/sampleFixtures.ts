@@ -52,6 +52,7 @@ const SEAT: SeatSpawn = { cwd: "/work/acme-ask", slug: "acme-ask" };
 const TRANSCRIPT: TranscriptSpend = {
   contextFloor: null,
   cwd: "/work/acme-ask",
+  openedIso: null,
   path: "/work/acme-ask/t.jsonl",
   refusals: { other: 0, "poll-gate": 0, python: 0, "raw-side-effect": 0, "shell-script": 0, "whole-tree": 0 },
   seat: "handover-seat",
