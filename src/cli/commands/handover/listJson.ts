@@ -64,13 +64,7 @@ import {
   summaryAnchorOf,
 } from "./listJsonRowText.js";
 import { type PublishedSettlement, publishedSettlementOf } from "./listJsonSettlement.js";
-import {
-  type PublishedParked,
-  publishedParkedOf,
-  publishedWaitingReasonOf,
-  publishedWaitOf,
-  ruledSinceQuestionIsoOf,
-} from "./listJsonWait.js";
+import { type PublishedSeat, publishedSeatOf, publishedWaitOf, ruledSinceQuestionIsoOf } from "./listJsonWait.js";
 import { referenceContextOf } from "./referenceContext.js";
 
 /**
@@ -101,7 +95,7 @@ export const NO_BOARD_REFERENCES: BoardReferences = {
  * It is the element type of {@link BoardJsonDocument}'s `rows`, and the whole of what `handover row --json`
  * prints for one slug (`boardRowJsonText`, `./rowJson.ts`) — there with that one row's summary left whole.
  */
-export interface BoardJsonRow extends PublishedSettlement {
+export interface BoardJsonRow extends PublishedSettlement, PublishedSeat {
   readonly slug: string;
   readonly kind: string;
   readonly section: string;
@@ -206,10 +200,6 @@ export interface BoardJsonRow extends PublishedSettlement {
   readonly ownerWait: OwnerWaitKind;
   /** On an `already-ruled` row, when the owner decided — so a reader can check the ruling came after the question. */
   readonly ruledSinceQuestionIso: string | undefined;
-  /** The seat parked on this row and closed ({@link PublishedParked}); absent unless one is now. */
-  readonly parked: PublishedParked | undefined;
-  /** The reason's waiting sentence with no closed seat's address before it ({@link publishedWaitingReasonOf}). */
-  readonly waitingReason: string | undefined;
   /**
    * `problem` — one line saying what is actually wrong or undecided, on a row that carries the SHAPE.
    *
@@ -459,7 +449,6 @@ export function boardJsonRow({
     movedIso: model.movedIso,
     options: optionsFor({ model, shape: recorded?.shape }),
     ownerWait: wait.kind,
-    parked: publishedParkedOf({ model }),
     problem: recorded?.shape.problem,
     path: model.doc.path,
     pausedOn: publishedPausedOn({ model, ownerNames }),
@@ -473,6 +462,7 @@ export function boardJsonRow({
     ruledSinceQuestionIso: ruledSinceQuestionIsoOf({ wait }),
     run: model.run.kind,
     section: model.section,
+    ...publishedSeatOf({ model }),
     ...publishedSettlementOf({ model }),
     shot: model.run.kind === "waiting-on-owner" ? model.run.shot : model.doc.shot,
     slug: model.doc.slug,
@@ -484,7 +474,6 @@ export function boardJsonRow({
     tags: model.tags.tags,
     tagsIncomplete: model.tagsIncomplete,
     unrecognisedTags: model.tags.unrecognised.map(({ key, value }) => ({ key, value })),
-    waitingReason: publishedWaitingReasonOf({ model }),
     workspace: model.doc.workspace,
     workspaceUnread: model.doc.workspaceUnread,
   };

@@ -130,3 +130,22 @@ export function publishedParkedOf({ model }: { model: BoardModel }): PublishedPa
     worktree,
   };
 }
+
+/** The two fields a row publishes about a closed seat: the seat itself, and the reason with the seat left off. */
+export interface PublishedSeat {
+  /** The seat parked on this row and closed ({@link PublishedParked}); absent unless one is now. */
+  readonly parked: PublishedParked | undefined;
+  /** The reason's waiting sentence with no closed seat's address before it ({@link publishedWaitingReasonOf}). */
+  readonly waitingReason: string | undefined;
+}
+
+/**
+ * The closed seat a row publishes, and its waiting reason without it — kept together because the second exists only
+ * because the first is spliced into the row's `reason`.
+ *
+ * @param model the composed row
+ * @returns both fields, each absent on its own terms
+ */
+export function publishedSeatOf({ model }: { model: BoardModel }): PublishedSeat {
+  return { parked: publishedParkedOf({ model }), waitingReason: publishedWaitingReasonOf({ model }) };
+}

@@ -67,13 +67,13 @@ describe("the ask card of a run parked on an app seat", () => {
 
   it("is drawn, its what naming the wait and never the seat", () => {
     const [row] = rowsFor({ asks: [PARKED_ASK] });
-    expect(row!.record.form).toEqual({ kind: "drawn" });
-    expect(row!.card.what!.whole).toBe("The run is parked: waiting on the owner.");
+    expect(row.record.form).toEqual({ kind: "drawn" });
+    expect(row.card.what!.whole).toBe("The run is parked: waiting on the owner.");
   });
 
   it("falls back to the board reason on a board cut before the field — and that card is still refused", () => {
     const { waitingReason: _absent, ...older } = PARKED_ASK;
     const [row] = rowsFor({ asks: [older] });
-    expect(row!.record.form.kind).toBe("refused");
+    expect(row.record.form.kind).toBe("refused");
   });
 });
