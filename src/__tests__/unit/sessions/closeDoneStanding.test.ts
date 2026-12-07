@@ -1,14 +1,14 @@
 /**
  * The done-chat sweep's plan over a seat whose row carries the owner's standing-session ruling
- * (`../../../sessions/closeDone.ts`): kept between the owner's turns, parked from its bound on, and still closed once its
- * run is done. Pure — every input built inline.
+ * (`../../../sessions/closeDone.ts`): kept between the owner's turns whatever its run says, and parked or closed only
+ * from its bound on. Pure — every input built inline.
  */
 import { describe, expect, it } from "vitest";
 
 import type { StandingSessionRuling } from "../../../handover/standingSession.js";
 import { type CloseDonePlanItem, planCloseDone } from "../../../sessions/closeDone.js";
 import { workspace } from "../cli/commands/session/closeDoneHarness.js";
-import { always, never, row } from "./closeDonePlanFixtures.js";
+import { always, never, noOpenRuns, RUN_CLOSED, row } from "./closeDonePlanFixtures.js";
 import { NO_REVIEW, NOW } from "./dispatchFixtures.js";
 
 /** A live standing-session ruling, bounded when `untilIso` is given. */
@@ -27,6 +27,7 @@ describe("planCloseDone over a standing seat", () => {
   it("keeps an open run's seat whose row carries the owner's standing-session ruling, never parking it", () => {
     const plan = planCloseDone({
       askEvents: [],
+      openRunsIn: noOpenRuns,
       evidenceFor: never,
       nowIso: NOW,
       ownWorkspaceId: undefined,
@@ -42,6 +43,7 @@ describe("planCloseDone over a standing seat", () => {
     const plan = ({ untilIso }: { untilIso: string }): readonly CloseDonePlanItem[] =>
       planCloseDone({
         askEvents: [],
+        openRunsIn: noOpenRuns,
         evidenceFor: never,
         nowIso: NOW,
         ownWorkspaceId: undefined,
@@ -56,10 +58,11 @@ describe("planCloseDone over a standing seat", () => {
     expect(plan({ untilIso: NOW })).toEqual([{ kind: "park-candidate", row: row(), workspace: workspace() }]);
   });
 
-  it("still closes a standing seat whose run is done — a finished run is not between the owner's turns", () => {
+  it("keeps a standing seat whose run finished before the ruling — the owner rules a seat standing to keep talking to it", () => {
     const plan = planCloseDone({
       askEvents: [],
-      evidenceFor: always({ kind: "run-closed" }),
+      openRunsIn: noOpenRuns,
+      evidenceFor: always(RUN_CLOSED),
       nowIso: NOW,
       ownWorkspaceId: undefined,
       reviewPostureFor: () => NO_REVIEW,
@@ -67,6 +70,21 @@ describe("planCloseDone over a standing seat", () => {
       standingFor: () => standing({}),
       workspaces: [workspace()],
     });
-    expect(plan).toEqual([{ evidence: { kind: "run-closed" }, kind: "candidate", row: row(), workspace: workspace() }]);
+    expect(plan).toEqual([{ kind: "kept", reason: "standing-session", row: row() }]);
+  });
+
+  it("closes a done seat once its standing ruling's bound has passed", () => {
+    const plan = planCloseDone({
+      askEvents: [],
+      openRunsIn: noOpenRuns,
+      evidenceFor: always(RUN_CLOSED),
+      nowIso: NOW,
+      ownWorkspaceId: undefined,
+      reviewPostureFor: () => NO_REVIEW,
+      rows: [row()],
+      standingFor: () => standing({ untilIso: NOW }),
+      workspaces: [workspace()],
+    });
+    expect(plan).toEqual([{ evidence: RUN_CLOSED, kind: "candidate", row: row(), workspace: workspace() }]);
   });
 });

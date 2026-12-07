@@ -11,7 +11,7 @@ import type { AskLifecycleEvent } from "../../../../live/ask/lifecycle.js";
 import { planCloseDone } from "../../../../sessions/closeDone.js";
 import type { SessionItem } from "../../../../sessions/session.js";
 import { workspace } from "../../cli/commands/session/closeDoneHarness.js";
-import { always, never } from "../closeDonePlanFixtures.js";
+import { always, never, noOpenRuns, RUN_CLOSED } from "../closeDonePlanFixtures.js";
 import { ASK, captured, dispatched, NO_REVIEW, NOW, REVIEW_KEY, WORKER_KEY, WORKER_NAME } from "../dispatchFixtures.js";
 import { childRow, childWorkspace, noStanding, planChildren } from "./children.js";
 
@@ -35,6 +35,7 @@ describe("planCloseDone pairing latitude", () => {
     };
     const plan = planCloseDone({
       askEvents: [captured(), answered],
+      openRunsIn: noOpenRuns,
       evidenceFor: never,
       nowIso: NOW,
       ownWorkspaceId: undefined,
@@ -57,7 +58,8 @@ describe("planCloseDone pairing latitude", () => {
     };
     const plan = planCloseDone({
       askEvents: [],
-      evidenceFor: always({ kind: "run-closed" }),
+      openRunsIn: noOpenRuns,
+      evidenceFor: always(RUN_CLOSED),
       nowIso: NOW,
       ownWorkspaceId: undefined,
       reviewPostureFor: () => NO_REVIEW,
@@ -65,9 +67,7 @@ describe("planCloseDone pairing latitude", () => {
       rows: [rootless],
       workspaces: [workspace()],
     });
-    expect(plan).toEqual([
-      { evidence: { kind: "run-closed" }, kind: "candidate", row: rootless, workspace: workspace() },
-    ]);
+    expect(plan).toEqual([{ evidence: RUN_CLOSED, kind: "candidate", row: rootless, workspace: workspace() }]);
   });
 });
 
@@ -129,6 +129,7 @@ describe("planCloseDone worker identity", () => {
     };
     const plan = planCloseDone({
       askEvents,
+      openRunsIn: noOpenRuns,
       evidenceFor: never,
       nowIso: NOW,
       ownWorkspaceId: undefined,

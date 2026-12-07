@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseHandoverDoc } from "../../../../handover/doc.js";
 import { type RunEvent, runStateOf } from "../../../../handover/ledger.js";
-import { doneEvidenceOf } from "../../../../sessions/closeDone.js";
+import { doneEvidenceOf } from "../../../../sessions/doneEvidence.js";
 import { NOW } from "../dispatchFixtures.js";
 
 /** A doc with the given front-matter lines after `slug`/`summary`. */
@@ -18,16 +18,41 @@ function doc({ lines }: { lines: readonly string[] }): ReturnType<typeof parseHa
 const STARTED: RunEvent = { atIso: "2026-09-03T08:00:00.000Z", branch: "a-doc", docHash: "h", kind: "started" };
 
 describe("doneEvidenceOf", () => {
-  it("reads a finished run as run-closed", () => {
-    const run = runStateOf({
-      events: [STARTED, { atIso: "2026-09-03T09:00:00.000Z", kind: "finished", residue: [] }],
+  it("reads a finished run as run-closed, carrying the instant it ended", () => {
+    const events: RunEvent[] = [STARTED, { atIso: "2026-09-03T09:00:00.000Z", kind: "finished", residue: [] }];
+    expect(doneEvidenceOf({ doc: undefined, events, run: runStateOf({ events }) })).toEqual({
+      endedAtIso: "2026-09-03T09:00:00.000Z",
+      kind: "run-closed",
     });
-    expect(doneEvidenceOf({ doc: undefined, events: [], run })).toEqual({ kind: "run-closed" });
   });
 
-  it("reads an abandoned run as run-closed", () => {
-    const run = runStateOf({ events: [STARTED, { atIso: "2026-09-03T09:00:00.000Z", kind: "abandoned", why: "no" }] });
-    expect(doneEvidenceOf({ doc: undefined, events: [], run })).toEqual({ kind: "run-closed" });
+  it("reads an abandoned run as run-closed, carrying the instant it ended", () => {
+    const events: RunEvent[] = [STARTED, { atIso: "2026-09-03T09:00:00.000Z", kind: "abandoned", why: "no" }];
+    expect(doneEvidenceOf({ doc: undefined, events, run: runStateOf({ events }) })).toEqual({
+      endedAtIso: "2026-09-03T09:00:00.000Z",
+      kind: "run-closed",
+    });
+  });
+
+  it("dates the end by the finish, never by an inert line written after it", () => {
+    const events: RunEvent[] = [
+      STARTED,
+      { atIso: "2026-09-03T09:00:00.000Z", kind: "finished", residue: [] },
+      {
+        anchor: "talk:later",
+        atIso: "2026-09-03T09:30:00.000Z",
+        decidedIso: "2026-09-03T09:30:00.000Z",
+        kind: "ruling",
+        ruling: "noted",
+      },
+    ];
+    const run = runStateOf({ events });
+    expect(run.phase).toBe("closed");
+    expect(run.lastIso).toBe("2026-09-03T09:30:00.000Z");
+    expect(doneEvidenceOf({ doc: undefined, events, run })).toEqual({
+      endedAtIso: "2026-09-03T09:00:00.000Z",
+      kind: "run-closed",
+    });
   });
 
   it("does NOT read a never-started journal as done, even though its phase is closed", () => {
@@ -90,7 +115,10 @@ describe("doneEvidenceOf", () => {
 
   it("prefers the run journal's own ending over the doc's settlement", () => {
     const settled = doc({ lines: ["kind: ask", "settlement: filed", "settlementWitness: other-doc"] });
-    const run = runStateOf({ events: [STARTED, { atIso: NOW, kind: "finished", residue: [] }] });
-    expect(doneEvidenceOf({ doc: settled, events: [], run })).toEqual({ kind: "run-closed" });
+    const events: RunEvent[] = [STARTED, { atIso: NOW, kind: "finished", residue: [] }];
+    expect(doneEvidenceOf({ doc: settled, events, run: runStateOf({ events }) })).toEqual({
+      endedAtIso: NOW,
+      kind: "run-closed",
+    });
   });
 });

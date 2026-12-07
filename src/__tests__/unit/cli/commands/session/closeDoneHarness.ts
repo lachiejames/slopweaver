@@ -251,7 +251,7 @@ export function deps({
 /** An app that runs no session: every look reads absent, and a close is never reached. */
 const ABSENT_APP: AppCloseDoneDeps = {
   close: async () => ok({ forced: false, kind: "closed" }),
-  look: async () => ok("absent"),
+  look: async () => ok({ kind: "absent" }),
   pause: async () => {},
 };
 

@@ -14,13 +14,13 @@ import {
 import type { DoneEvidence } from "../../../../sessions/dispatchDoneEvidence.js";
 import type { SessionItem } from "../../../../sessions/session.js";
 import { workspace } from "../../cli/commands/session/closeDoneHarness.js";
-import { row } from "../closeDonePlanFixtures.js";
+import { RUN_CLOSED, row } from "../closeDonePlanFixtures.js";
 import { REVIEW_KEY } from "../dispatchFixtures.js";
 import { childRow, childWorkspace } from "./children.js";
 
 describe("rendering", () => {
   const candidate = {
-    evidence: { kind: "run-closed" } as const,
+    evidence: RUN_CLOSED,
     kind: "candidate" as const,
     row: row(),
     workspace: workspace(),
@@ -149,13 +149,45 @@ describe("renderCloseDoneSummary over reaped dispatch children", () => {
 
   it("renders a doc-backed close exactly as it always did — no reap clause", () => {
     const docBacked: CloseDonePlanItem & { readonly kind: "candidate" } = {
-      evidence: { kind: "run-closed" },
+      evidence: RUN_CLOSED,
       kind: "candidate",
       row: row(),
       workspace: workspace(),
     };
     expect(renderCloseDoneSummary({ dryRun: false, outcomes: [{ item: docBacked, kind: "closed" }] })).toBe(
       "session close-done: closed 1 done chat(s), parked 0 at-rest seat(s), 0 drifted ledger row(s), held 0 done-but-busy, kept 0 row(s)",
+    );
+  });
+
+  it("names every run a kept seat's worktree still holds, and counts it as kept", () => {
+    const held: CloseDoneOutcome = {
+      item: {
+        heldSlugs: ["acme-run-a", "acme-run-d"],
+        kind: "kept",
+        reason: "holds-open-run",
+        row: row(),
+      },
+      kind: "kept",
+    };
+    expect(renderCloseDoneOutcome({ dryRun: false, outcome: held })).toBe(
+      "kept a-doc — run done, but holds-open-run: its worktree still holds acme-run-a, acme-run-d",
+    );
+    expect(countCloseDone({ outcomes: [held] }).kept).toBe(1);
+  });
+
+  it("names the submission that keeps a seat whose run ended", () => {
+    const outcome: CloseDoneOutcome = {
+      item: {
+        endedAtIso: "2026-11-29T05:00:00.000Z",
+        kind: "kept",
+        latestSubmittedAtIso: "2026-12-07T01:46:29.000Z",
+        reason: "worked-past-run-end",
+        row: row(),
+      },
+      kind: "kept",
+    };
+    expect(renderCloseDoneOutcome({ dryRun: false, outcome })).toBe(
+      "kept a-doc — run done, but worked-past-run-end: submitted to at 2026-12-07T01:46:29.000Z, after its run ended at 2026-11-29T05:00:00.000Z",
     );
   });
 });

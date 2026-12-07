@@ -7,28 +7,31 @@
  * pull request is still open, with nothing waking on its checks, is held exactly as every other close is.
  */
 import { err, type Result } from "#lib/result.js";
-import { readAppLifecycle, withAppSessionHarness } from "../../../sessionHarness/appHarness.js";
-import {
-  type AppLifecycle,
-  pauseBetweenLooks,
-  twoIdleLooks,
-  twoLooksDetail,
-} from "../../../sessionHarness/appLifecycle.js";
+import type { StandingSessionRuling } from "../../../handover/standingSession.js";
+import { REQUEST_TIMEOUT_MS, readAppSessions, withAppSessionHarness } from "../../../sessionHarness/appHarness.js";
+import { pauseBetweenLooks, twoIdleLooks, twoLooksDetail } from "../../../sessionHarness/appLifecycle.js";
 import { APP_SESSION_HANDLE_PREFIX } from "../../../sessionHarness/appProtocol.js";
 import { APP_SOCKET_ROOT, socketAppTransport } from "../../../sessionHarness/appSocketTransport.js";
 import type { SessionHarnessError } from "../../../sessionHarness/errors.js";
 import { guardedSessionHarness } from "../../../sessionHarness/openPullRequestGuard.js";
 import type { HarnessCloseOutcome } from "../../../sessionHarness/sessionHarness.js";
-import { type AppCloseDoneOutcome, decideAppRow } from "../../../sessions/appCloseDone.js";
+import {
+  type AppCloseDoneLook,
+  type AppCloseDoneOutcome,
+  appCloseDoneLookOf,
+  decideAppRow,
+  lifecycleOfLook,
+} from "../../../sessions/appCloseDone.js";
 import { isAppRow } from "../../../sessions/closeDone.js";
+import type { OpenRunsAtWorktree } from "../../../sessions/closeDoneCandidateHold.js";
 import type { DoneEvidence } from "../../../sessions/dispatchDoneEvidence.js";
 import type { SessionItem } from "../../../sessions/session.js";
 import { appendSessionEvent } from "../../../sessions/sessionStore.js";
 
 /** The app effects the pass runs through — a plain fake in every test. */
 export interface AppCloseDoneDeps {
-  /** One look at one session's lifecycle. */
-  readonly look: (args: { sessionId: string }) => Promise<Result<AppLifecycle, SessionHarnessError>>;
+  /** One look at one session: its lifecycle, and its directory and last submission when the app lists it. */
+  readonly look: (args: { sessionId: string }) => Promise<Result<AppCloseDoneLook, SessionHarnessError>>;
   /** The wait between a candidate's two looks. */
   readonly pause: () => Promise<void>;
   /** Close one session through the guarded harness. */
@@ -61,7 +64,10 @@ async function closeCandidate({
   row: SessionItem;
   sessionId: string;
 }): Promise<AppCloseDoneOutcome> {
-  const looks = await twoIdleLooks({ look: async () => deps.look({ sessionId }), pause: deps.pause });
+  const looks = await twoIdleLooks({
+    look: async () => (await deps.look({ sessionId })).map((look) => lifecycleOfLook({ look })),
+    pause: deps.pause,
+  });
   if (looks.kind !== "idle") {
     return { detail: twoLooksDetail({ handle, looks }), handle, kind: "held", row };
   }
@@ -92,14 +98,18 @@ async function sweepAppRow({
   evidenceFor,
   home,
   nowIso,
+  openRunsIn,
   row,
+  standingFor,
 }: {
   deps: AppCloseDoneDeps;
   dryRun: boolean;
   evidenceFor: (args: { readonly slug: string }) => DoneEvidence | undefined;
   home: string;
   nowIso: string;
+  openRunsIn: (args: { readonly worktree: string }) => OpenRunsAtWorktree;
   row: SessionItem;
+  standingFor: (args: { readonly slug: string }) => StandingSessionRuling | undefined;
 }): Promise<AppCloseDoneOutcome> {
   const sessionId = row.sessionId;
   if (sessionId === undefined || sessionId === "") {
@@ -110,7 +120,7 @@ async function sweepAppRow({
   if (first.isErr()) {
     return { detail: first.error.message, kind: "kept", reason: "unreadable", row };
   }
-  const decision = decideAppRow({ evidenceFor, lifecycle: first.value, row });
+  const decision = decideAppRow({ evidenceFor, look: first.value, nowIso, openRunsIn, row, standingFor });
   switch (decision.kind) {
     case "drift":
       if (!dryRun) {
@@ -128,6 +138,8 @@ async function sweepAppRow({
       return { handle, kind: "drift-closed", lifecycle: decision.lifecycle, row };
     case "kept":
       return { kind: "kept", reason: decision.reason, row };
+    case "candidate-held":
+      return { hold: decision.hold, kind: "candidate-held", row };
     case "candidate":
       return closeCandidate({ deps, dryRun, handle, home, nowIso, row, sessionId });
     default: {
@@ -144,8 +156,10 @@ async function sweepAppRow({
  * @param dryRun whether to report only, closing nothing and writing nothing
  * @param evidenceFor reads one slug's done evidence
  * @param home the state home the ledger lives under
- * @param nowIso the instant a written close carries
+ * @param nowIso the instant a written close carries, and the submission hold is judged at
+ * @param openRunsIn reads which other open runs a worktree holds — the sweep's one lazy index
  * @param rows the folded session ledger, every status
+ * @param standingFor reads one slug's latest standing-session ruling, which keeps its seat whatever its run says
  * @returns every open app row's outcome
  */
 export async function sweepAppRows({
@@ -154,18 +168,22 @@ export async function sweepAppRows({
   evidenceFor,
   home,
   nowIso,
+  openRunsIn,
   rows,
+  standingFor,
 }: {
   deps: AppCloseDoneDeps;
   dryRun: boolean;
   evidenceFor: (args: { readonly slug: string }) => DoneEvidence | undefined;
   home: string;
   nowIso: string;
+  openRunsIn: (args: { readonly worktree: string }) => OpenRunsAtWorktree;
   rows: readonly SessionItem[];
+  standingFor: (args: { readonly slug: string }) => StandingSessionRuling | undefined;
 }): Promise<readonly AppCloseDoneOutcome[]> {
   const outcomes: AppCloseDoneOutcome[] = [];
   for (const row of rows.filter((candidate) => candidate.status === "open" && isAppRow({ row: candidate }))) {
-    outcomes.push(await sweepAppRow({ deps, dryRun, evidenceFor, home, nowIso, row }));
+    outcomes.push(await sweepAppRow({ deps, dryRun, evidenceFor, home, nowIso, openRunsIn, row, standingFor }));
   }
   return outcomes;
 }
@@ -190,7 +208,12 @@ export function productionAppCloseDoneDeps({ home }: { home: string }): AppClose
           return guarded.close({ target: target.value });
         },
       }),
-    look: async ({ sessionId }) => readAppLifecycle({ sessionId, transport }),
+    // The same list `readAppLifecycle` reads, within its same bound, folded here to keep the snapshot's directory and
+    // last submission beside the lifecycle.
+    look: async ({ sessionId }) =>
+      (await readAppSessions({ timeoutMs: REQUEST_TIMEOUT_MS, transport })).map((snapshots) =>
+        appCloseDoneLookOf({ sessionId, snapshots }),
+      ),
     pause: pauseBetweenLooks,
   };
 }

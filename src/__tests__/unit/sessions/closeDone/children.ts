@@ -10,7 +10,7 @@ import type { ReviewPosture } from "../../../../live/turn/leaseJudgement.js";
 import { type CloseDonePlanItem, planCloseDone } from "../../../../sessions/closeDone.js";
 import type { SessionItem } from "../../../../sessions/session.js";
 import { workspace } from "../../cli/commands/session/closeDoneHarness.js";
-import { never } from "../closeDonePlanFixtures.js";
+import { never, noOpenRuns } from "../closeDonePlanFixtures.js";
 import { NO_REVIEW, NOW, REVIEW_KEY, REVIEW_NAME } from "../dispatchFixtures.js";
 
 /**
@@ -78,6 +78,7 @@ export function planChildren({
     askEvents,
     evidenceFor: never,
     nowIso: NOW,
+    openRunsIn: noOpenRuns,
     ownWorkspaceId: undefined,
     reviewPostureFor: () => review,
     standingFor: noStanding,

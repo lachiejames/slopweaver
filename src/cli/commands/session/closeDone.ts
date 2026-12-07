@@ -25,6 +25,10 @@
  * design (`../../../handover/standingSession.ts`) — and the park half reads that ruling again on its own fresh
  * journal read, so one recorded while the sweep runs still keeps the seat.
  *
+ * A seat whose own run is done is asked one more question before its screen: does another open run still name its
+ * worktree, or was it submitted to since its run ended (`../../../sessions/closeDoneCandidateHold.ts`). Answering the
+ * first reads every board doc's journal once, lazily, through the sweep's one cached reader (`./closeDoneOpenRuns.ts`).
+ *
  * One connection for the whole sweep: the inventory, every candidate's screen, and every close go over the
  * same client, so a fleet of fifty rows costs one socket rather than fifty.
  */
@@ -34,7 +38,6 @@ import { readProcessStarts } from "../../../fleet/processStarts.js";
 import type { HandoverDoc } from "../../../handover/doc.js";
 import { runStateOf } from "../../../handover/ledger.js";
 import { readRowPullRequests } from "../../../handover/rowPullRequestsRead.js";
-import { readRunJournal } from "../../../handover/runStore.js";
 import { type StandingSessionRuling, standingSessionRuling } from "../../../handover/standingSession.js";
 import { scanBoard } from "../../../handover/store.js";
 import { logger } from "../../../lib/logger.js";
@@ -45,9 +48,11 @@ import { readProcessTableWhole } from "../../../live/standing/inspect.js";
 import { reviewPostureOf } from "../../../live/turn/reviewPosture.js";
 import { codexThreadObserver } from "../../../measurement/codexOpenFiles.js";
 import { type CmuxHostSurface, withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
-import { doneEvidenceOf, planCloseDone } from "../../../sessions/closeDone.js";
+import { planCloseDone } from "../../../sessions/closeDone.js";
+import type { OpenRunsAtWorktree } from "../../../sessions/closeDoneCandidateHold.js";
 import { type CloseDoneOutcome, countCloseDone } from "../../../sessions/closeDoneOutcome.js";
 import type { DoneEvidence } from "../../../sessions/dispatchDoneEvidence.js";
+import { doneEvidenceOf } from "../../../sessions/doneEvidence.js";
 import type { WatchTable } from "../../../sessions/keepAliveSeatClose.js";
 import { scanSessions } from "../../../sessions/liveSessionStore.js";
 import { foldSessions, parseSessionLog } from "../../../sessions/session.js";
@@ -66,6 +71,7 @@ import { type AppCloseDoneDeps, productionAppCloseDoneDeps, sweepAppRows } from 
 import { sweepItem } from "./closeDoneCandidate.js";
 import { type FleetSweepReads, liveClaudeSessions, runningCmuxApp, sweepFleetUnderLock } from "./closeDoneFleet.js";
 import type { KeepAliveSweep } from "./closeDoneKeepAlive.js";
+import { cachedJournalReader, type JournalRead, openRunsReader } from "./closeDoneOpenRuns.js";
 import type { ParkSeatDeps } from "./closeDoneParkLook.js";
 import { type CloseDoneSwept, printCloseDoneText } from "./closeDonePrint.js";
 import { closedSeats, parkedSeats, type ReclaimReport, reclaimClosedSeats } from "./closeDoneReclaim.js";
@@ -137,14 +143,14 @@ export interface CloseDoneDeps {
  * because a read failure that silently kept a row every tick would be a done chat this verb never closes.
  */
 function evidenceReader({
-  runsDir,
+  readJournal,
   docsBySlug,
 }: {
-  runsDir: string;
+  readJournal: JournalRead;
   docsBySlug: ReadonlyMap<string, HandoverDoc>;
 }): (args: { readonly slug: string }) => DoneEvidence | undefined {
   return ({ slug }) => {
-    const journal = readRunJournal({ runsDir, slug });
+    const journal = readJournal({ slug });
     if (journal.isErr()) {
       logger.error({ msg: `session close-done: could not read ${slug}'s run journal — ${journal.error.message}` });
       return doneEvidenceOf({ doc: docsBySlug.get(slug), events: [], run: undefined });
@@ -163,16 +169,33 @@ function evidenceReader({
  * unreadable journal, so the unread direction never parks a standing seat.
  */
 function standingReader({
-  runsDir,
+  readJournal,
 }: {
-  runsDir: string;
+  readJournal: JournalRead;
 }): (args: { readonly slug: string }) => StandingSessionRuling | undefined {
   return ({ slug }) => {
-    const journal = readRunJournal({ runsDir, slug });
+    const journal = readJournal({ slug });
     if (journal.isErr()) {
       return undefined;
     }
     return standingSessionRuling({ events: journal.value.events });
+  };
+}
+
+/**
+ * Every journal-backed reader the sweep judges by, over ONE cached snapshot per slug for the whole sweep, cmux and app
+ * rows alike: the done evidence, the open-run index and the standing ruling.
+ */
+function journalReaders({ docs, home }: { docs: readonly HandoverDoc[]; home: string }): {
+  readonly evidenceFor: (args: { readonly slug: string }) => DoneEvidence | undefined;
+  readonly openRunsIn: (args: { readonly worktree: string }) => OpenRunsAtWorktree;
+  readonly standingFor: (args: { readonly slug: string }) => StandingSessionRuling | undefined;
+} {
+  const readJournal = cachedJournalReader({ runsDir: stateHomePaths({ home }).runs });
+  return {
+    evidenceFor: evidenceReader({ docsBySlug: new Map(docs.map((doc) => [doc.slug, doc] as const)), readJournal }),
+    openRunsIn: openRunsReader({ docs, readJournal }),
+    standingFor: standingReader({ readJournal }),
   };
 }
 
@@ -225,13 +248,13 @@ export async function closeDoneWithClient({
   if (board.isErr()) {
     return { error: `the board at ${deps.handoverDir} could not be read — ${board.error.message}` };
   }
-  const docsBySlug = new Map(board.value.docs.map((doc) => [doc.slug, doc] as const));
   const { asks, rows } = readCloseDoneLedgers({ home: deps.home });
-  const evidenceFor = evidenceReader({ docsBySlug, runsDir: stateHomePaths({ home: deps.home }).runs });
+  const { evidenceFor, openRunsIn, standingFor } = journalReaders({ docs: board.value.docs, home: deps.home });
   const plan = planCloseDone({
     askEvents: asks.events,
     evidenceFor,
     nowIso: deps.nowIso,
+    openRunsIn,
     ownWorkspaceId: deps.ownWorkspaceId,
     reviewPostureFor: ({ child }) =>
       reviewPostureOf({
@@ -240,7 +263,7 @@ export async function closeDoneWithClient({
         postedDigest: child.lifecycle.firstAnswer?.answerDigest,
       }),
     rows,
-    standingFor: standingReader({ runsDir: stateHomePaths({ home: deps.home }).runs }),
+    standingFor,
     workspaces: workspaces.value,
   });
   const outcomes: CloseDoneOutcome[] = [];
@@ -254,7 +277,9 @@ export async function closeDoneWithClient({
     evidenceFor,
     home: deps.home,
     nowIso: deps.nowIso,
+    openRunsIn,
     rows,
+    standingFor,
   });
   const fleet = await sweepFleetUnderLock({
     client: deps.client,

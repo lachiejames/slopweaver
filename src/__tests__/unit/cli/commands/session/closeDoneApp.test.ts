@@ -12,13 +12,14 @@ import { err, ok, type Result } from "../../../../../lib/result.js";
 import type { AppLifecycle } from "../../../../../sessionHarness/appLifecycle.js";
 import { type SessionHarnessError, SessionHarnessErrors } from "../../../../../sessionHarness/errors.js";
 import type { HarnessCloseOutcome } from "../../../../../sessionHarness/sessionHarness.js";
-import type { AppCloseDoneOutcome } from "../../../../../sessions/appCloseDone.js";
+import type { AppCloseDoneLook, AppCloseDoneOutcome } from "../../../../../sessions/appCloseDone.js";
 import type { DoneEvidence } from "../../../../../sessions/dispatchDoneEvidence.js";
 import { foldSessions, parseSessionLog, type SessionItem } from "../../../../../sessions/session.js";
 import { appendSessionEvent, readSessionLogText } from "../../../../../sessions/sessionStore.js";
+import { noOpenRuns } from "../../../sessions/closeDonePlanFixtures.js";
 
 const NOW = "2026-12-02T03:00:00.000Z";
-const DONE: DoneEvidence = { kind: "run-closed" };
+const DONE: DoneEvidence = { endedAtIso: "2026-12-02T02:00:00.000Z", kind: "run-closed" };
 
 let home: string;
 
@@ -95,15 +96,29 @@ function namedOutcomes({ outcomes }: { outcomes: readonly AppCloseDoneOutcome[] 
     .toSorted();
 }
 
+/** A look reading one lifecycle, in the session's own directory, submitted to when `latestSubmittedAtIso` says. */
+function lookAt({
+  lifecycle,
+  latestSubmittedAtIso,
+}: {
+  lifecycle: AppLifecycle;
+  latestSubmittedAtIso?: string;
+}): AppCloseDoneLook {
+  if (lifecycle === "absent") {
+    return { kind: "absent" };
+  }
+  return { directory: "/wt/app-dir", kind: "present", latestSubmittedAtIso, lifecycle };
+}
+
 /**
  * A fake app whose looks at each session answer that session's list in order, recording every look, pause and close.
- * Keyed by session id, because the ledger fold does not keep append order.
+ * Keyed by session id, because the ledger fold does not keep append order. A bare lifecycle is a look never submitted to.
  */
 function fakeApp({
   looks,
   close = ok({ forced: false, kind: "closed" }),
 }: {
-  looks: Readonly<Record<string, readonly Result<AppLifecycle, SessionHarnessError>[]>>;
+  looks: Readonly<Record<string, readonly Result<AppLifecycle | AppCloseDoneLook, SessionHarnessError>[]>>;
   close?: Result<HarnessCloseOutcome, SessionHarnessError>;
 }): { deps: AppCloseDoneDeps; calls: string[] } {
   const calls: string[] = [];
@@ -117,7 +132,7 @@ function fakeApp({
       look: async ({ sessionId }) => {
         calls.push(`look ${sessionId}`);
         const index = calls.filter((call) => call === `look ${sessionId}`).length - 1;
-        return looks[sessionId]![index]!;
+        return looks[sessionId]![index]!.map((look) => (typeof look === "string" ? lookAt({ lifecycle: look }) : look));
       },
       pause: async () => {
         calls.push("pause");
@@ -136,6 +151,8 @@ describe("sweepAppRows", () => {
       evidenceFor: () => undefined,
       home,
       nowIso: NOW,
+      openRunsIn: noOpenRuns,
+      standingFor: () => undefined,
       rows: rows(),
     });
     expect(outcomes.map((outcome) => outcome.kind)).toEqual(["drift-closed"]);
@@ -152,6 +169,8 @@ describe("sweepAppRows", () => {
       evidenceFor: () => DONE,
       home,
       nowIso: NOW,
+      openRunsIn: noOpenRuns,
+      standingFor: () => undefined,
       rows: rows(),
     });
     expect(outcomes.map((outcome) => outcome.kind)).toEqual(["closed"]);
@@ -159,10 +178,66 @@ describe("sweepAppRows", () => {
     expect(openKeys()).toEqual([]);
   });
 
+  it("keeps a done run's seat the owner submitted to since, taking no second look and closing nothing", async () => {
+    seedAppRow({ sessionId: "s-1", slug: "acme-done" });
+    const submitted = "2026-12-02T02:40:00.000Z";
+    const app = fakeApp({ looks: { "s-1": [ok(lookAt({ latestSubmittedAtIso: submitted, lifecycle: "idle" }))] } });
+    const outcomes = await sweepAppRows({
+      deps: app.deps,
+      dryRun: false,
+      evidenceFor: () => DONE,
+      home,
+      nowIso: NOW,
+      openRunsIn: noOpenRuns,
+      standingFor: () => undefined,
+      rows: rows(),
+    });
+    expect(outcomes).toEqual([
+      {
+        hold: { endedAtIso: DONE.endedAtIso, latestSubmittedAtIso: submitted, reason: "worked-past-run-end" },
+        kind: "candidate-held",
+        row: rows()[0],
+      },
+    ]);
+    expect(app.calls).toEqual(["look s-1"]);
+    expect(openKeys()).toEqual(["acme-done"]);
+  });
+
+  it("keeps a done run's seat whose recorded cwd another open run names", async () => {
+    seedAppRow({ sessionId: "s-1", slug: "acme-done" });
+    const asked: string[] = [];
+    const app = fakeApp({ looks: { "s-1": [ok("idle")] } });
+    const outcomes = await sweepAppRows({
+      deps: app.deps,
+      dryRun: false,
+      evidenceFor: () => DONE,
+      home,
+      nowIso: NOW,
+      openRunsIn: ({ worktree }) => {
+        asked.push(worktree);
+        return { kind: "known", slugs: ["acme-other"] };
+      },
+      rows: rows(),
+      standingFor: () => undefined,
+    });
+    expect(namedOutcomes({ outcomes })).toEqual(["acme-done candidate-held"]);
+    expect(asked).toEqual(["/wt/acme-done"]);
+    expect(app.calls).toEqual(["look s-1"]);
+  });
+
   it("closes the session it looked at, never another session a torn row's ref names", async () => {
     seed({ harness: "app", recordedRef: "app:s-other", sessionId: "s-1", slug: "acme-done" });
     const app = fakeApp({ looks: { "s-1": [ok("idle"), ok("idle"), ok("idle")] } });
-    await sweepAppRows({ deps: app.deps, dryRun: false, evidenceFor: () => DONE, home, nowIso: NOW, rows: rows() });
+    await sweepAppRows({
+      deps: app.deps,
+      dryRun: false,
+      evidenceFor: () => DONE,
+      home,
+      nowIso: NOW,
+      openRunsIn: noOpenRuns,
+      standingFor: () => undefined,
+      rows: rows(),
+    });
     expect(app.calls).toEqual(["look s-1", "look s-1", "pause", "look s-1", "close app:s-1"]);
   });
 
@@ -175,6 +250,8 @@ describe("sweepAppRows", () => {
       evidenceFor: () => DONE,
       home,
       nowIso: NOW,
+      openRunsIn: noOpenRuns,
+      standingFor: () => undefined,
       rows: rows(),
     });
     expect(outcomes).toEqual([
@@ -205,6 +282,8 @@ describe("sweepAppRows", () => {
       evidenceFor: () => DONE,
       home,
       nowIso: NOW,
+      openRunsIn: noOpenRuns,
+      standingFor: () => undefined,
       rows: rows(),
     });
     expect(outcomes.map((outcome) => [outcome.kind, "detail" in outcome ? outcome.detail : ""])).toEqual([
@@ -231,6 +310,8 @@ describe("sweepAppRows", () => {
       evidenceFor: () => DONE,
       home,
       nowIso: NOW,
+      openRunsIn: noOpenRuns,
+      standingFor: () => undefined,
       rows: rows(),
     });
     expect(outcomes.map((outcome) => outcome.kind)).toEqual(["close-failed"]);
@@ -247,6 +328,8 @@ describe("sweepAppRows", () => {
       evidenceFor: () => DONE,
       home,
       nowIso: NOW,
+      openRunsIn: noOpenRuns,
+      standingFor: () => undefined,
       rows: rows(),
     });
     expect(namedOutcomes({ outcomes })).toEqual(["acme-done closed", "acme-gone drift-closed"]);
@@ -273,6 +356,8 @@ describe("sweepAppRows", () => {
       evidenceFor: () => undefined,
       home,
       nowIso: NOW,
+      openRunsIn: noOpenRuns,
+      standingFor: () => undefined,
       rows: rows(),
     });
     expect(namedOutcomes({ outcomes })).toEqual([

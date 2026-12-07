@@ -79,4 +79,29 @@ describe("digestFleet", () => {
       "kept: k0, k1, k2, k3, k4, k5, k6, k7 and 1 more",
     ]);
   });
+
+  it("says what holds a done seat open, so a kept seat never reads as a bare slug", () => {
+    const outcomes = [
+      {
+        item: {
+          heldSlugs: ["acme-run-a", "acme-run-d"],
+          reason: "holds-open-run",
+          row: { slug: "a" },
+        },
+        kind: "kept",
+      },
+      {
+        item: { reason: "open-run-evidence-unreadable", row: { slug: "b" }, unreadableSlugs: ["garbled"] },
+        kind: "kept",
+      },
+      {
+        item: { latestSubmittedAtIso: "2026-12-07T01:46:29Z", reason: "worked-past-run-end", row: { slug: "c" } },
+        kind: "kept",
+      },
+      { item: { reason: "no-workspace", row: { slug: "d" } }, kind: "kept" },
+    ];
+    expect(closeDoneLines({ outcomes })).toEqual([
+      "kept: a (holds-open-run: acme-run-a, acme-run-d), b (open-run-evidence-unreadable: garbled), c (worked-past-run-end: submitted 2026-12-07T01:46:29Z), d",
+    ]);
+  });
 });
