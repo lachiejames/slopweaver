@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   answerHalfSeen,
+  answerOwedFromHere,
   owedTakenBy,
   phaseAfterSend,
   sendTaken,
@@ -38,6 +39,20 @@ describe("answerHalfSeen", () => {
     answerHalfSeen({ outstanding, part: "completed", seen, turnId: "t-2" });
     expect(outstanding.current).toBe(true);
     answerHalfSeen({ outstanding, part: "completed", seen, turnId: "t-1" });
+    expect(outstanding.current).toBe(false);
+  });
+});
+
+describe("answerOwedFromHere", () => {
+  it("never lets the turn before's late answer settle the newest message", () => {
+    const outstanding = { current: true };
+    const seen = { completed: new Set<string>(), written: new Set<string>() };
+    answerHalfSeen({ outstanding, part: "completed", seen, turnId: "t-a" });
+    answerOwedFromHere({ outstanding, seen });
+    answerHalfSeen({ outstanding, part: "written", seen, turnId: "t-a" });
+    expect(outstanding.current).toBe(true);
+    answerHalfSeen({ outstanding, part: "completed", seen, turnId: "t-b" });
+    answerHalfSeen({ outstanding, part: "written", seen, turnId: "t-b" });
     expect(outstanding.current).toBe(false);
   });
 });

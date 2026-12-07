@@ -204,6 +204,25 @@ export function answerHalfSeen({
   }
 }
 
+/**
+ * A send goes out: the owner's newest message is owed an answer, and only halves seen from now on can settle it — an
+ * earlier turn's answer landing late is that turn's, never this message's.
+ *
+ * @param outstanding set: the newest message is owed an answer
+ * @param seen emptied of every earlier turn's halves
+ */
+export function answerOwedFromHere({
+  outstanding,
+  seen,
+}: {
+  outstanding: { current: boolean };
+  seen: AnswerSeen;
+}): void {
+  outstanding.current = true;
+  seen.completed.clear();
+  seen.written.clear();
+}
+
 /** The turns of one conversation the page has seen start and not end, and seen end. */
 export interface TurnsSeen {
   readonly running: ReadonlySet<string>;

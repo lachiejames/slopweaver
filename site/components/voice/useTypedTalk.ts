@@ -27,6 +27,7 @@ import { claimOnHeld, failOnHeld, type HeldPlanCall, releasePlanCall, speechShow
 import {
   type AnswerSeen,
   answerHalfSeen,
+  answerOwedFromHere,
   type OwedSend,
   openTypedTalk,
   phaseAfterSend,
@@ -280,7 +281,7 @@ export function useTypedTalk({
       turnHeard.current = false;
       heardDuring.current = new Set();
       awaiting.current = true;
-      answerOutstanding.current = true;
+      answerOwedFromHere({ outstanding: answerOutstanding, seen: answerSeen.current });
       const setAside = owed.current !== undefined;
       owed.current = undefined;
       // Armed before the send goes, so a thread that answers faster than this returns still finds it.
