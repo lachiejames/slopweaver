@@ -82,10 +82,14 @@ export const REFUSAL_SHOWN_MAX_CHARS = 2000;
  * A successor that will be handed a turn carried from the call it replaces (`./talkCarrySlot.ts`) carries `--carried`,
  * so its voice is told the console is resuming that request and not to answer it itself.
  *
+ * A console started by `desktop e2e --proof-home` carries the home its test calls are paid from
+ * (`consoleTalkPlanHome`), and only the test instance's call passes it on as `--plan-home`.
+ *
  * @param voice the plan voice, already checked against the picker's list
  * @param mode why the page is opening this call
  * @param wanted the owner's voice call, or the desktop test instance's
  * @param carried whether a turn carried from the call it replaces will be started on it
+ * @param planHome the home a proof console's test calls route their paying plan from, `undefined` on every other console
  * @returns the argv after `slopweaver`
  */
 export function offerArgvOf({
@@ -93,11 +97,13 @@ export function offerArgvOf({
   mode,
   wanted,
   carried,
+  planHome,
 }: {
   voice: string;
   mode: CallOpenMode;
   wanted: "voice" | "e2e-voice";
   carried: boolean;
+  planHome: string | undefined;
 }): readonly string[] {
   const argv = ["talk", "offer", "--voice", voice, "--json"];
   if (mode !== "fresh") {
@@ -107,24 +113,39 @@ export function offerArgvOf({
     argv.push("--carried");
   }
   if (wanted === "e2e-voice") {
-    argv.push("--test-instance", "e2e");
+    argv.push("--test-instance", "e2e", ...planHomeArgv({ planHome }));
   }
   return argv;
 }
 
 /**
  * The `slopweaver talk offer --typed` argv a typed open runs. The desktop test instance's carries `--test-instance e2e`,
- * so its composition reads none of the owner's state (`src/talk/mintContext.ts`).
+ * so its composition reads none of the owner's state (`src/talk/mintContext.ts`), and on a proof console `--plan-home`.
  *
  * @param instance the owner's page, or the desktop test instance's
+ * @param planHome the home a proof console's test calls route their paying plan from, `undefined` on every other console
  * @returns the argv after `slopweaver`
  */
-export function typedOfferArgvOf({ instance }: { instance: "owner" | "e2e" }): readonly string[] {
+export function typedOfferArgvOf({
+  instance,
+  planHome,
+}: {
+  instance: "owner" | "e2e";
+  planHome: string | undefined;
+}): readonly string[] {
   const argv = ["talk", "offer", "--typed", "--json"];
   if (instance === "e2e") {
-    argv.push("--test-instance", "e2e");
+    argv.push("--test-instance", "e2e", ...planHomeArgv({ planHome }));
   }
   return argv;
+}
+
+/** `--plan-home <dir>` when a proof console names one, else nothing. */
+function planHomeArgv({ planHome }: { planHome: string | undefined }): readonly string[] {
+  if (planHome === undefined) {
+    return [];
+  }
+  return ["--plan-home", planHome];
 }
 
 /**

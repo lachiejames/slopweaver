@@ -220,6 +220,7 @@ describe("the leg", () => {
     const leg = await driveCallLeg({
       app: "/nowhere/Slopweaver.app",
       checkout: "/c",
+      consoleProblem: () => undefined,
       consoles: ["/c"],
       context: undefined,
       firstIndex: 0,
@@ -227,12 +228,76 @@ describe("the leg", () => {
       menuBar: false,
       nonce: "n",
       out: dir,
+      ownerHome: dir,
       inventorySurfaces: [],
       note: () => undefined,
       progress: () => undefined,
       steps: [],
     });
     expect(leg).toEqual({ fatal: undefined, fidelityTrials: [], heldOnCall: false, results: [] });
+  });
+
+  // A proof run takes the owner's lock, never one under its proof home, and a proof console swapped out or gone stops
+  // the leg before any scenario launches — releasing that lock.
+  it("stops before any call when the proof console no longer stands, on the owner's lock", async () => {
+    const proof = mkdtempSync(join(tmpdir(), "e2e-proof-"));
+    try {
+      const leg = await driveCallLeg({
+        app: "/nowhere/Slopweaver.app",
+        checkout: "/c",
+        consoleProblem: () => "the proof console is gone",
+        consoles: ["/c"],
+        context: undefined,
+        firstIndex: 0,
+        home: proof,
+        menuBar: false,
+        inventorySurfaces: [],
+        nonce: "n",
+        note: () => undefined,
+        out: dir,
+        ownerHome: dir,
+        progress: () => undefined,
+        steps: e2eCallSteps({ holdMinutes: 5 }).filter((step) => step.id === "call-live"),
+      });
+      const after = acquireOperationLock({ home: dir, key: "desktop-e2e-call", nowIso: new Date().toISOString() });
+      expect([leg.fatal, leg.results, leg.heldOnCall, after.isOk()]).toEqual([
+        "the proof console is gone",
+        [],
+        false,
+        true,
+      ]);
+      unwrap(after).release();
+    } finally {
+      rmSync(proof, { force: true, recursive: true });
+    }
+  });
+
+  it("holds a proof run off the owner's lock while another leg holds it", async () => {
+    const proof = mkdtempSync(join(tmpdir(), "e2e-proof-"));
+    const held = acquireOperationLock({ home: dir, key: "desktop-e2e-call", nowIso: new Date().toISOString() });
+    try {
+      const leg = await driveCallLeg({
+        app: "/nowhere/Slopweaver.app",
+        checkout: "/c",
+        consoleProblem: () => undefined,
+        consoles: ["/c"],
+        context: undefined,
+        firstIndex: 0,
+        home: proof,
+        menuBar: false,
+        inventorySurfaces: [],
+        nonce: "n",
+        note: () => undefined,
+        out: dir,
+        ownerHome: dir,
+        progress: () => undefined,
+        steps: e2eCallSteps({ holdMinutes: 5 }).filter((step) => step.id === "call-live"),
+      });
+      expect(leg.fatal!).toContain("holds the call leg's lock");
+    } finally {
+      unwrap(held).release();
+      rmSync(proof, { force: true, recursive: true });
+    }
   });
 
   // A leg removes a leftover reopen arm file only once it holds the leg's lock, so a
@@ -249,6 +314,7 @@ describe("the leg", () => {
     const leg = await driveCallLeg({
       app: "/nowhere/Slopweaver.app",
       checkout: "/c",
+      consoleProblem: () => undefined,
       consoles: ["/c"],
       context: undefined,
       firstIndex: 0,
@@ -258,6 +324,7 @@ describe("the leg", () => {
       nonce: "n",
       note: () => undefined,
       out: dir,
+      ownerHome: dir,
       progress: () => undefined,
       steps: e2eCallSteps({ holdMinutes: 5 }).filter((step) => step.id === "call-live"),
     });
@@ -283,6 +350,7 @@ describe("the leg", () => {
     const leg = await driveCallLeg({
       app: "/nowhere/Slopweaver.app",
       checkout: "/c",
+      consoleProblem: () => undefined,
       consoles: ["/c"],
       context: undefined,
       firstIndex: 0,
@@ -292,6 +360,7 @@ describe("the leg", () => {
       nonce: "n",
       note: () => undefined,
       out: dir,
+      ownerHome: dir,
       progress: () => undefined,
       steps: e2eCallSteps({ holdMinutes: 5 }).filter((step) => step.id === "call-live"),
     });
@@ -378,6 +447,7 @@ describe("the card scenarios' judgement", () => {
       home: dir,
       inventorySurfaces: [],
       note: () => undefined,
+      ownerHome: dir,
       steps,
     };
     expect(unwrap(await plannedSteps({ options, waitMs: 0 }))).toBe(steps);

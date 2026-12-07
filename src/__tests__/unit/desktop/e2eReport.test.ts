@@ -31,6 +31,7 @@ const NOT_APPLICABLE: E2eStepResult = {
 
 const report = e2eReport({
   app: "/Applications/Slopweaver.app",
+  callStore: { home: "/Users/acme/.slopweaver", proofConsole: undefined },
   checkout: "/c",
   out: "/out",
   fatal: undefined,
@@ -58,6 +59,12 @@ const CALL: E2eStepResult = {
 describe("e2eReport", () => {
   it("counts passed and failed steps", () => {
     expect([report.passed, report.failed, report.notApplicable]).toEqual([1, 1, 0]);
+  });
+
+  it("names the proof home and the proved console a worktree's calls were recorded by", () => {
+    const proofConsole = { home: "/tmp/proof", pid: 4242, port: 3001, startedIso: "2026-12-07T12:00:00Z" };
+    const proved = e2eReport({ ...report, callStore: { home: "/tmp/proof", proofConsole } });
+    expect(proved.callStore).toEqual({ home: "/tmp/proof", proofConsole });
   });
 
   it("counts a not-applicable step apart from both a pass and a failure", () => {

@@ -10,34 +10,39 @@
  * and `./e2eDriver.ts` for the walk and `./e2eCallDriver.ts` for the calls.
  */
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { logger } from "#lib/logger.js";
 import { err, ok, type Result } from "#lib/result.js";
-import { walkChecksServingBuild } from "../../../builtCli/servingCheckout.js";
-import { checkServingCheckoutBuild } from "../../../builtCli/servingCheckoutRead.js";
-import { CALL_STEP_IDS, callLegCheckout, type E2eCallStep, pickDesktopE2eSteps } from "../../../desktop/e2eCallPlan.js";
+import type { E2eCallRunHomes } from "../../../desktop/e2eCallHomes.js";
+import { CALL_STEP_IDS, type E2eCallStep, pickDesktopE2eSteps } from "../../../desktop/e2eCallPlan.js";
 import { cardReadSteps, type E2eCardStepId, placeCardSteps } from "../../../desktop/e2eCardReadPlan.js";
 import { e2eRunFatal } from "../../../desktop/e2eClose.js";
 import { e2eContextOf } from "../../../desktop/e2eContextFlag.js";
-import { type DesktopE2eError, DesktopE2eErrors } from "../../../desktop/e2eErrors.js";
 import type { E2eStep } from "../../../desktop/e2ePlan.js";
 import { type E2eStepResult, e2eReport, e2eReportLines } from "../../../desktop/e2eReport.js";
 import { e2eSettleCapOf } from "../../../desktop/e2eSettleCap.js";
 import type { E2eWorkContext } from "../../../desktop/e2eWorkContext.js";
 import { heldOnCall, isOnCallHold, type OnCallHoldError } from "../../../desktop/onCallHold.js";
-import { checkoutForRunningRepo } from "../../../live/checkout/checkoutForRepo.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_DEFERRED, EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
 import { booleanFlagsOf, type FlagSpec, parseFlags, stringFlagsOf } from "../../parseFlags.js";
-import { gitConfirmsMainWorktree, ownerDeclaredCheckouts } from "../talk/consoleOrigin.js";
+import { ownerDeclaredCheckouts } from "../talk/consoleOrigin.js";
 import { DESKTOP_E2E_USAGE } from "./desktopUsage.js";
 import { checkE2eBundle } from "./e2eBundle.js";
 import { driveCallLeg, type E2eCallLegResult } from "./e2eCallDriver.js";
 import { callCardOf, holdMinutesOf, micCandidateOf, pickRefusal } from "./e2eCallFlagRead.js";
+import {
+  type E2eProofConsole,
+  proofConsoleFor,
+  proofConsoleProblem,
+  proofConsoleReceipt,
+  stopProofConsole,
+} from "./e2eProofConsole.js";
 import { printRunEnd, proofDirOf, quietNote, stepProgress, writeRunFiles } from "./e2eRunOutput.js";
+import { type E2eRunTarget, e2eRunTargetOf } from "./e2eRunTarget.js";
 import { walkLeg } from "./e2eWalkLeg.js";
 import { readOnCallHold } from "./onCallRead.js";
 
@@ -60,6 +65,7 @@ const E2E_FLAGS: FlagSpec = {
     "home",
     "only",
     "out",
+    "proof-home",
     "settle-cap",
   ],
 };
@@ -77,6 +83,11 @@ export interface DesktopE2eArgs {
   readonly app: string;
   readonly checkout: string | undefined;
   readonly home: string | undefined;
+  /**
+   * With `--proof-home <dir>`, the fresh home a worktree's console is started on so its calls are recorded there rather
+   * than in the owner's live talk store (`../../../desktop/e2eCallHomes.ts`); required for `--call` on a worktree.
+   */
+  readonly proofHome: string | undefined;
   readonly out: string | undefined;
   readonly steps: readonly E2eStep[];
   /** The call leg's scenarios, none without `--call`, a named card's already placed. */
@@ -108,54 +119,60 @@ export function parseDesktopE2eArgs({ rest }: { rest: readonly string[] }): Resu
     const value = values[key];
     return typeof value === "string" ? value : undefined;
   };
-  const call = values["call"] === true;
-  const holdMinutes = holdMinutesOf({ call, hold: text({ key: "call-hold-minutes" }) });
-  if (holdMinutes.isErr()) {
-    return err(holdMinutes.error);
-  }
-  const card = callCardOf({ call, card: text({ key: "call-card" }) });
-  if (card.isErr()) {
-    return err(card.error);
-  }
-  const only = text({ key: "only" });
-  const ids = only === undefined ? [] : only.split(",").filter((id) => id !== "");
-  const carded = card.value.kind !== "none";
-  const candidate = micCandidateOf({ ids, text: text({ key: "call-mic-candidate" }) });
-  if (candidate.isErr()) {
-    return err(candidate.error);
+  const chosen = callPickOf({ call: values["call"] === true, text });
+  if (chosen.isErr()) {
+    return err(chosen.error);
   }
   const instance = instanceFlagsOf({ text });
   if (instance.isErr()) {
     return err(instance.error);
   }
-  const picked = pickDesktopE2eSteps({
-    call,
-    carded,
-    holdMinutes: holdMinutes.value,
-    micCandidate: candidate.value,
-    only: ids,
-  });
-  const refused = pickRefusal({ picked });
-  if (refused !== undefined) {
-    return err([refused]);
-  }
-  const app = text({ key: "app" });
-  const checkout = text({ key: "checkout" });
-  const out = text({ key: "out" });
-  const named = card.value.kind === "named" ? card.value.keys : [];
+  const { card, picked } = chosen.value;
+  const named = card.kind === "named" ? card.keys : [];
   const cards = cardReadSteps({ cardKeys: named, surfaces: picked.cardSurfaces });
+  const resolved = ({ key }: { key: string }): string | undefined => {
+    const value = text({ key });
+    return value === undefined ? undefined : resolve(value);
+  };
+  const app = text({ key: "app" });
   return ok({
     app: app !== undefined ? resolve(app) : INSTALLED_APP,
     calls: placeCardSteps({ calls: picked.calls, cards, order: CALL_STEP_IDS }),
-    inventorySurfaces: card.value.kind === "inventory" ? picked.cardSurfaces : [],
-    checkout: checkout === undefined ? undefined : resolve(checkout),
+    inventorySurfaces: card.kind === "inventory" ? picked.cardSurfaces : [],
+    checkout: resolved({ key: "checkout" }),
     ...instance.value,
     home: text({ key: "home" }),
     json: values["json"] === true,
     menuBar: values["menu-bar"] === true,
-    out: out === undefined ? undefined : resolve(out),
+    out: resolved({ key: "out" }),
+    proofHome: resolved({ key: "proof-home" }),
     steps: picked.walk,
   });
+}
+
+/**
+ * The flags that choose the steps: `--call`'s hold and cards, `--only`, the microphone candidate — picked, or refused.
+ *
+ * @param call whether `--call` was passed
+ * @param text a string flag's value by key, `undefined` when not passed
+ * @returns the card targets and the picked steps, or the first refusal
+ */
+function callPickOf({ call, text }: { call: boolean; text: ({ key }: { key: string }) => string | undefined }) {
+  const holdMinutes = holdMinutesOf({ call, hold: text({ key: "call-hold-minutes" }) });
+  const card = callCardOf({ call, card: text({ key: "call-card" }) });
+  const only = text({ key: "only" });
+  const ids = only === undefined ? [] : only.split(",").filter((id) => id !== "");
+  const candidate = micCandidateOf({ ids, text: text({ key: "call-mic-candidate" }) });
+  return holdMinutes.andThen((hold) =>
+    card.andThen((targets) =>
+      candidate.andThen((micCandidate) => {
+        const carded = targets.kind !== "none";
+        const picked = pickDesktopE2eSteps({ call, carded, holdMinutes: hold, micCandidate, only: ids });
+        const refused = pickRefusal({ picked });
+        return refused === undefined ? ok({ card: targets, picked }) : err([refused]);
+      }),
+    ),
+  );
 }
 
 /**
@@ -177,68 +194,6 @@ function instanceFlagsOf({
 }
 
 /**
- * The checkout the instance reads its console from: the named one, or the declared main checkout of this repository.
- * The call leg runs on the main one only (`callLegCheckout`).
- *
- * @param args what the run was asked for
- * @param home the state home whose profile declares the main checkouts
- * @returns the checkout, or why none resolved
- */
-function checkoutOf({ args, home }: { args: DesktopE2eArgs; home: string }): Result<string, DesktopE2eError> {
-  if (args.checkout === undefined) {
-    return checkoutForRunningRepo({ home, verb: "desktop e2e" }).mapErr((problems) =>
-      DesktopE2eErrors.checkoutUnresolved({ detail: problems.join("; ") }),
-    );
-  }
-  const calling = args.calls.length > 0 || args.inventorySurfaces.length > 0;
-  if (!calling) {
-    return ok(args.checkout);
-  }
-  // Compared, and then launched, as the real path, so a symlink to the owner's checkout is the owner's checkout and one retargeted
-  // after the check moves nothing; the list is the console gate's own, read from the owner's account's home whatever `--home`
-  // names, and already canonical.
-  return callLegCheckout({
-    calling,
-    checkout: realOf({ path: args.checkout }),
-    // The gate also needs git to confirm a main worktree, so a declared linked worktree is not the owner's either.
-    declared: ownerDeclaredCheckouts().filter((root) => gitConfirmsMainWorktree({ root })),
-  });
-}
-
-/**
- * The checkout, once its built CLI has been judged fit to serve the walk's console — when the walk checks it at all
- * (`walkChecksServingBuild`).
- *
- * @param args what the run was asked for, whose `--checkout` decides whether the check applies
- * @param dir the checkout the instance reads its console from
- * @returns the same checkout, or the stale-build refusal naming `slopweaver dev build`
- */
-function servingBuildChecked({ args, dir }: { args: DesktopE2eArgs; dir: string }): Result<string, DesktopE2eError> {
-  const checks = walkChecksServingBuild({
-    checkoutWasNamed: args.checkout !== undefined,
-    mainWorktree: gitConfirmsMainWorktree({ root: dir }),
-  });
-  if (!checks) {
-    return ok(dir);
-  }
-  return checkServingCheckoutBuild({ checkout: dir }).map(() => dir);
-}
-
-/**
- * A path with its symlinks resolved, or the path as given when nothing is there to resolve — the launch then fails on
- * it by name.
- *
- * @param path the checkout as named
- * @returns the real path
- */
-function realOf({ path }: { path: string }): string {
-  if (!existsSync(path)) {
-    return path;
-  }
-  return realpathSync(path);
-}
-
-/**
  * Walk the bundle and write the report, the instance's own saved state removed whatever happens.
  *
  * @param args what the run was asked for
@@ -254,22 +209,57 @@ async function walkAndReport({ args, home }: { args: DesktopE2eArgs; home: strin
     return e2eExitCode({ failed: 0, fatal: held.message, heldOnCall: heldOnCall({ code: held.code }) });
   }
   const startedIso = new Date().toISOString();
-  // The checkout first, so a call leg aimed at a worktree is refused for that whatever the bundle; then its built CLI,
-  // so a stale worktree is refused before anything is inspected or launched.
-  const checkout = checkoutOf({ args, home })
-    .andThen((dir) => servingBuildChecked({ args, dir }))
-    .andThen((dir) => checkE2eBundle({ app: args.app, menuBar: args.menuBar }).map(() => dir));
-  if (checkout.isErr()) {
-    logger.error({ msg: `desktop e2e: ${checkout.error.message}` });
+  // The checkout and its homes first, so a call leg aimed at a worktree with no fit proof home is refused for that
+  // whatever the bundle; then its built CLI, so a stale worktree is refused before anything is inspected or launched.
+  const calling = args.calls.length > 0 || args.inventorySurfaces.length > 0;
+  const target = e2eRunTargetOf({ calling, checkout: args.checkout, home, proofHome: args.proofHome })
+    .andThen((planned) => checkE2eBundle({ app: args.app, menuBar: args.menuBar }).map(() => planned))
+    .andThen((planned) => proofConsoleFor({ target: planned }).map((proofConsole) => ({ planned, proofConsole })));
+  if (target.isErr()) {
+    logger.error({ msg: `desktop e2e: ${target.error.message}` });
     return EXIT_ERROR;
   }
+  const { planned, proofConsole } = target.value;
+  try {
+    return await walkOn({ args, home, proofConsole, startedIso, target: planned });
+  } finally {
+    if (proofConsole !== undefined) {
+      logger.error({ msg: stopProofConsole({ console: proofConsole, ownerHome: home }) });
+    }
+  }
+}
+
+/**
+ * The walk, then the call leg, then the report — once the checkout, its homes and any proof console stand.
+ *
+ * @param args what the run was asked for
+ * @param home the owner's state home, where the photographs default and the on-call hold is read
+ * @param target the checkout and its homes
+ * @param proofConsole the proof console the run started, `undefined` on the owner's console
+ * @param startedIso when the run began
+ * @returns the process exit code
+ */
+async function walkOn({
+  args,
+  home,
+  proofConsole,
+  startedIso,
+  target,
+}: {
+  args: DesktopE2eArgs;
+  home: string;
+  proofConsole: E2eProofConsole | undefined;
+  startedIso: string;
+  target: E2eRunTarget;
+}): Promise<number> {
+  const { checkout, homes } = target;
   const out = proofDirOf({ home, out: args.out, startedIso });
   mkdirSync(out, { recursive: true });
   const progress = stepProgress({ json: args.json });
   const onCall = (): OnCallHoldError | undefined => readOnCallHold({ home });
   const walked = await walkLeg({
     app: args.app,
-    checkout: checkout.value,
+    checkout,
     context: args.context,
     menuBar: args.menuBar,
     onCall,
@@ -286,16 +276,18 @@ async function walkAndReport({ args, home }: { args: DesktopE2eArgs; home: strin
   }
   const called = await callLegAfter({
     args,
-    checkout: checkout.value,
+    checkout,
     firstIndex: walked.value.results.length,
-    home,
+    homes,
     out,
     progress,
+    proofConsole,
     walkHeld: walked.value.held,
   });
   const steps = [...walked.value.results, ...called.results];
   const fatal = e2eRunFatal({ called: called.fatal, close: walked.value.closed });
-  const report = e2eReport({ app: args.app, checkout: checkout.value, fatal, out, startedIso, steps });
+  const callStore = { home: homes.callStoreHome, proofConsole: proofConsoleReceipt({ proofConsole }) };
+  const report = e2eReport({ app: args.app, callStore, checkout, fatal, out, startedIso, steps });
   writeRunFiles({ calls: args.calls, out, report, steps, trials: called.fidelityTrials });
   printRunEnd({ closed: walked.value.closed, fatal, json: args.json });
   logger.out({ line: args.json ? JSON.stringify(report) : e2eReportLines({ report }).at(-1)! });
@@ -310,17 +302,19 @@ async function callLegAfter({
   args,
   checkout,
   firstIndex,
-  home,
+  homes,
   out,
   progress,
+  proofConsole,
   walkHeld,
 }: {
   args: DesktopE2eArgs;
   checkout: string;
   firstIndex: number;
-  home: string;
+  homes: E2eCallRunHomes;
   out: string;
   progress: ({ result }: { result: E2eStepResult }) => void;
+  proofConsole: E2eProofConsole | undefined;
   walkHeld: OnCallHoldError | undefined;
 }): Promise<E2eCallLegResult> {
   if (walkHeld !== undefined) {
@@ -336,14 +330,17 @@ async function callLegAfter({
     checkout,
     // Every console the owner declares, git-confirmed this instant or not.
     consoles: [checkout, ...ownerDeclaredCheckouts()],
+    // Before every scenario: the proof console swapped out or gone stops the leg before anything launches.
+    consoleProblem: () => (proofConsole === undefined ? undefined : proofConsoleProblem({ console: proofConsole })),
     context: args.context,
     firstIndex,
-    home,
+    home: homes.callStoreHome,
     inventorySurfaces: args.inventorySurfaces,
     menuBar: args.menuBar,
     nonce: randomUUID().slice(0, 8),
     note: quietNote({ json: args.json }),
     out,
+    ownerHome: homes.ownerHome,
     progress,
     steps: args.calls,
   });

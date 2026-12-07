@@ -31,11 +31,19 @@ export type TypedArm =
  * The verb a typed open asks.
  *
  * @param instance the owner's page, or the desktop test instance's
+ * @param planHome the home a proof console's test calls route their paying plan from (`consoleTalkPlanHome`), never
+ *   passed on by the owner's page
  * @returns which verb, and its argv after `slopweaver`
  */
-export function typedOpenAskOf({ instance }: { instance: ConversationInstance }): TypedOpenAsk {
+export function typedOpenAskOf({
+  instance,
+  planHome,
+}: {
+  instance: ConversationInstance;
+  planHome: string | undefined;
+}): TypedOpenAsk {
   if (instance === "e2e") {
-    return { argv: typedOfferArgvOf({ instance }), via: "offer" };
+    return { argv: typedOfferArgvOf({ instance, planHome }), via: "offer" };
   }
   return { argv: ["talk", "messenger", "--json"], via: "messenger" };
 }

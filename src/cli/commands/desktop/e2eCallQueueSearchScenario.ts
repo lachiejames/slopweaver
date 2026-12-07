@@ -48,7 +48,7 @@ function typedNotClear({ session }: { session: CallSession }): string | undefine
   // the real microphone and writes no lease at all. A typed conversation holds no lease and the
   // test instance never opens the real microphone, so the hold is never the test's own. Only waited on here, as the
   // Talk press's wait is; the read at the send itself records it (`typedSendNotClear`).
-  const onCall = readOnCallHold({ home: session.spec.home });
+  const onCall = readOnCallHold({ home: session.spec.ownerHome });
   if (onCall !== undefined) {
     return onCall.message;
   }
@@ -76,7 +76,7 @@ export function typedSendNotClear({ session }: { session: CallSession }): string
  * @returns the hold's message, `undefined` when the owner is not on a call
  */
 export function heldAtSend({ session }: { session: CallSession }): string | undefined {
-  const onCall = readOnCallHold({ home: session.spec.home });
+  const onCall = readOnCallHold({ home: session.spec.ownerHome });
   if (onCall === undefined) {
     return undefined;
   }

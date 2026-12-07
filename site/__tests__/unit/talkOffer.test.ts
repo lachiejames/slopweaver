@@ -30,7 +30,7 @@ describe("offerArgvOf", () => {
   it("marks a reconnect and a rollover on the verb, and leaves the owner's press bare", () => {
     expect(
       (["fresh", "reconnect", "rollover"] as const).map((mode) =>
-        offerArgvOf({ carried: false, mode, voice: "sol", wanted: "voice" }).join(" "),
+        offerArgvOf({ carried: false, mode, planHome: undefined, voice: "sol", wanted: "voice" }).join(" "),
       ),
     ).toEqual([
       "talk offer --voice sol --json",
@@ -42,7 +42,7 @@ describe("offerArgvOf", () => {
   it("marks a successor a turn is carried to, and never the owner's own press", () => {
     expect(
       (["fresh", "reconnect", "rollover"] as const).map((mode) =>
-        offerArgvOf({ carried: true, mode, voice: "sol", wanted: "voice" }).join(" "),
+        offerArgvOf({ carried: true, mode, planHome: undefined, voice: "sol", wanted: "voice" }).join(" "),
       ),
     ).toEqual([
       "talk offer --voice sol --json",
@@ -54,11 +54,21 @@ describe("offerArgvOf", () => {
   it("marks the desktop test instance's call, and only that one, so its reminder never reads the owner's calls", () => {
     expect(
       (["fresh", "reconnect"] as const).map((mode) =>
-        offerArgvOf({ carried: false, mode, voice: "sol", wanted: "e2e-voice" }).join(" "),
+        offerArgvOf({ carried: false, mode, planHome: undefined, voice: "sol", wanted: "e2e-voice" }).join(" "),
       ),
     ).toEqual([
       "talk offer --voice sol --json --test-instance e2e",
       "talk offer --voice sol --json --reconnect --test-instance e2e",
+    ]);
+  });
+
+  it("passes a proof console's plan home on the test instance's call only, never the owner's", () => {
+    expect([
+      offerArgvOf({ carried: false, mode: "fresh", planHome: "/live", voice: "sol", wanted: "e2e-voice" }).join(" "),
+      offerArgvOf({ carried: false, mode: "fresh", planHome: "/live", voice: "sol", wanted: "voice" }).join(" "),
+    ]).toEqual([
+      "talk offer --voice sol --json --test-instance e2e --plan-home /live",
+      "talk offer --voice sol --json",
     ]);
   });
 });
@@ -66,9 +76,16 @@ describe("offerArgvOf", () => {
 describe("typedOfferArgvOf", () => {
   it("marks only the desktop test instance's typed open as a test instance's", () => {
     expect([
-      typedOfferArgvOf({ instance: "owner" }).join(" "),
-      typedOfferArgvOf({ instance: "e2e" }).join(" "),
+      typedOfferArgvOf({ instance: "owner", planHome: undefined }).join(" "),
+      typedOfferArgvOf({ instance: "e2e", planHome: undefined }).join(" "),
     ]).toEqual(["talk offer --typed --json", "talk offer --typed --json --test-instance e2e"]);
+  });
+
+  it("passes a proof console's plan home on the test instance's typed open only", () => {
+    expect([
+      typedOfferArgvOf({ instance: "owner", planHome: "/live" }).join(" "),
+      typedOfferArgvOf({ instance: "e2e", planHome: "/live" }).join(" "),
+    ]).toEqual(["talk offer --typed --json", "talk offer --typed --json --test-instance e2e --plan-home /live"]);
   });
 });
 

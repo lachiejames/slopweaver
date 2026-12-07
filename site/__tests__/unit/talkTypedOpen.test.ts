@@ -52,9 +52,22 @@ const CLAUDE = {
 
 describe("typedOpenAskOf", () => {
   it("asks talk messenger for the owner's page and talk offer for the test instance's, never the reverse", () => {
-    expect([typedOpenAskOf({ instance: "owner" }), typedOpenAskOf({ instance: "e2e" })]).toEqual([
+    expect([
+      typedOpenAskOf({ instance: "owner", planHome: undefined }),
+      typedOpenAskOf({ instance: "e2e", planHome: undefined }),
+    ]).toEqual([
       { argv: ["talk", "messenger", "--json"], via: "messenger" },
       { argv: ["talk", "offer", "--typed", "--json", "--test-instance", "e2e"], via: "offer" },
+    ]);
+  });
+
+  it("carries a proof console's plan home on the test instance's open, and never on the owner's Messenger", () => {
+    expect([
+      typedOpenAskOf({ instance: "owner", planHome: "/live" }),
+      typedOpenAskOf({ instance: "e2e", planHome: "/live" }),
+    ]).toEqual([
+      { argv: ["talk", "messenger", "--json"], via: "messenger" },
+      { argv: ["talk", "offer", "--typed", "--json", "--test-instance", "e2e", "--plan-home", "/live"], via: "offer" },
     ]);
   });
 });

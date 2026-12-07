@@ -18,11 +18,12 @@ import { type FlagSpec, parseFlags } from "../../parseFlags.js";
 import { codeFindText } from "./codeFindText.js";
 import { flagNames, numberOf, stringOf, stringOr } from "./flagValues.js";
 import { type TalkOfferArgsError, TalkOfferArgsErrors } from "./offerArgsErrors.js";
+import { type OfferInstanceArgs, offerInstanceOf } from "./offerInstanceArgs.js";
 
 /** The flags `talk offer` accepts. */
 const OFFER_FLAGS = {
   boolean: ["json", "reconnect", "rollover", "carried", "typed"],
-  string: ["voice", "home", "test-instance"],
+  string: ["voice", "home", "test-instance", "plan-home"],
 } satisfies FlagSpec;
 
 /** The flags `talk code` accepts, across all three of its modes. */
@@ -109,7 +110,7 @@ export interface SupervisorArgs {
  * A parsed `talk offer` invocation: the plan voice the call speaks in. The verb prints what the console launches
  * `codex app-server` with and touches no network and no SDP.
  */
-export interface OfferArgs {
+export interface OfferArgs extends OfferInstanceArgs {
   readonly voice: PlanVoice;
   /**
    * Why the console is minting: the owner pressing start (`fresh`), re-opening a call that dropped (`--reconnect`),
@@ -123,12 +124,6 @@ export interface OfferArgs {
   readonly carried: boolean;
   /** Whether this mints the orb messenger's typed conversation rather than a call: the same thread, its words read on screen. */
   readonly typed: boolean;
-  /**
-   * `e2e` when the desktop test instance placed this call (`--test-instance e2e`, passed only by the console's offer
-   * route for an `e2e-voice` press): its reopen reminder is read off the test instance's own previous call, never
-   * any call of the owner's. `undefined` on every call of the owner's.
-   */
-  readonly testInstance: "e2e" | undefined;
   readonly home: string | undefined;
   readonly json: boolean;
 }
@@ -195,19 +190,15 @@ export function parseOfferArgs({ rest }: { rest: readonly string[] }): Result<Of
   if (minted.isErr()) {
     return err(minted.error);
   }
-  const instance = stringOf({ value: values["test-instance"] });
-  if (instance !== undefined && instance !== "e2e") {
-    return err(TalkOfferArgsErrors.testInstanceUnknown({ value: instance }));
-  }
-  let testInstance: "e2e" | undefined;
-  if (instance === "e2e") {
-    testInstance = "e2e";
+  const instance = offerInstanceOf({ values });
+  if (instance.isErr()) {
+    return err(instance.error);
   }
   return ok({
     ...minted.value,
+    ...instance.value,
     home: stringOf({ value: values["home"] }),
     json: values["json"] === true,
-    testInstance,
     voice,
   });
 }

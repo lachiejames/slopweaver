@@ -28,6 +28,7 @@ describe("writeRunFiles", () => {
     dirs.push(out);
     const report = e2eReport({
       app: "/A.app",
+      callStore: { home: "/h", proofConsole: undefined },
       checkout: "/c",
       fatal: undefined,
       out,

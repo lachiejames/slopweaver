@@ -1,5 +1,5 @@
-// A publish writes nothing on disk, so a walk has no fixture directory to fail removing.
-// deleted-with-code: pageFixtureCleanupFailed
+// A worktree's call leg now runs on a proof home rather than being refused, so the not-the-owner's refusal went.
+// deleted-with-code: callConsoleNotOwners
 import { describe, expect, it } from "vitest";
 
 import { E2eCallErrors, E2eCallEvidenceErrors, E2eCallFlagErrors } from "../../../desktop/e2eCallErrors.js";
@@ -45,7 +45,9 @@ describe("DesktopE2eErrors — why a run never walked", () => {
     expect(
       [
         DesktopE2eErrors.bundleMissing({ path: "/x.app" }),
-        DesktopE2eErrors.callConsoleNotOwners({ checkout: "/w", declared: [] }),
+        DesktopE2eErrors.callProofHomeRequired({ checkout: "/w", declared: [] }),
+        DesktopE2eErrors.callProofHomeUnsafe({ detail: "it is not empty", path: "/p" }),
+        DesktopE2eErrors.callConsoleStartFailed({ checkout: "/w", detail: "exit 1" }),
         DesktopE2eErrors.checkoutUnresolved({ detail: "no profile" }),
         DesktopE2eErrors.consoleNeverShown({ seconds: 30 }),
         DesktopE2eErrors.launchFailed({ detail: "spawn ENOENT", path: "/x.app" }),
@@ -54,12 +56,16 @@ describe("DesktopE2eErrors — why a run never walked", () => {
     ).toEqual([
       ["BUNDLE_MISSING", "/x.app is not an app bundle with Contents/Info.plist — pass --app <path to Slopweaver.app>"],
       [
-        "CALL_CONSOLE_NOT_HIS",
+        "CALL_PROOF_HOME_REQUIRED",
         "--call places real calls on /w's console, which is not one the owner's profile declares (none declared): `talk " +
-          "transcript` refuses a console that is not the owner's writing the live talk store, so the call's transcript would " +
-          "never end and the leg would STOP on it — nothing was launched; drop --checkout to run the call leg on the owner's " +
-          "console",
+          "transcript` refuses a console that is not the owner's writing the live talk store — nothing was launched; pass " +
+          "--proof-home <empty dir> to start this checkout's console on that isolated home and record the calls there",
       ],
+      [
+        "CALL_PROOF_HOME_UNSAFE",
+        "--proof-home /p cannot hold a proof call: it is not empty — nothing was launched; name a fresh, empty directory",
+      ],
+      ["CALL_CONSOLE_START_FAILED", "could not start /w's console on the proof home: exit 1 — nothing was launched"],
       [
         "CHECKOUT_UNRESOLVED",
         "no checkout for the test instance to read the console from: no profile — pass --checkout <dir>",

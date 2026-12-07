@@ -49,8 +49,9 @@ export const TALK_HATCHES = [
     caught:
       "a console that is not the owner's — served from a checkout that is not the main worktree the owner's profile declares, or on a port other than the console's default — " +
       "would write speech into a live talk store, where `talk unread` hands it to the chair; a witness run starts its console " +
-      "on its own SLOPWEAVER_HOME (the variable is read from the console server's environment, and never opens the owner's chat: " +
-      "a relay or a wake from such a console is refused whatever is open)",
+      "on its own SLOPWEAVER_HOME, as `desktop e2e --checkout <worktree> --call --proof-home <dir>` does (the variable is read " +
+      "from the console server's environment, and never opens the owner's chat: a relay or a wake from such a console is " +
+      "refused whatever is open)",
     command: "slopweaver talk transcript|relay",
     exceptions: [
       "the live-home path itself is what is being witnessed, against one disposable call that is then LEFT in place — a live home's call file is never removed (`call-state-delete`)",

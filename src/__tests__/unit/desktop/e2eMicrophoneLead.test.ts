@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { LEAD_SILENCE_MS } from "../../../cli/commands/desktop/e2eCallAudio.js";
+import { LEAD_SILENCE_MS, sharedLeadMs } from "../../../cli/commands/desktop/e2eCallAudio.js";
 import { microphoneLeadMs } from "../../../desktop/e2eCallPlan.js";
 
 describe("microphoneLeadMs", () => {
@@ -15,5 +15,18 @@ describe("microphoneLeadMs", () => {
       microphoneLeadMs({ id: "long-task-mid-call", standard: LEAD_SILENCE_MS }),
       microphoneLeadMs({ id: "call-live", standard: LEAD_SILENCE_MS }),
     ]).toEqual([15_000, 45_000, 15_000, 15_000]);
+  });
+});
+
+// MEASURED on the first proof run: a worktree's cold dev console went live 16 s after the call file opened.
+describe("sharedLeadMs", () => {
+  it("leads 35 s on a proof run's console, 15 s on the owner's, and draft-read-back keeps its own", () => {
+    const proof = sharedLeadMs({ proofConsole: true });
+    expect([
+      proof,
+      sharedLeadMs({ proofConsole: false }),
+      microphoneLeadMs({ id: "call-live", standard: proof }),
+      microphoneLeadMs({ id: "draft-read-back", standard: proof }),
+    ]).toEqual([35_000, 15_000, 35_000, 45_000]);
   });
 });

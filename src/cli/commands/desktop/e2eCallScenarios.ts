@@ -124,7 +124,7 @@ export async function pressWhenClear({
   // would turn one torn heartbeat into a failed run.
   const pressed = await pressTalk({
     interrupted: () => session.interrupted,
-    onCall: () => readOnCallHold({ home: session.spec.home }),
+    onCall: () => readOnCallHold({ home: session.spec.ownerHome }),
     view,
     ...(start === undefined ? {} : { start }),
   });

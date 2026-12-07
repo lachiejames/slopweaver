@@ -100,6 +100,7 @@ export function messengerOfferArgs({ home }: { home: string | undefined }): Offe
     home,
     json: true,
     mode: "fresh",
+    planHome: undefined,
     testInstance: undefined,
     typed: true,
     voice: DEFAULT_TALK_PLAN_VOICE,

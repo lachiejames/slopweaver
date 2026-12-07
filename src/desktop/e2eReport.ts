@@ -35,6 +35,18 @@ export interface E2eReport {
   readonly steps: readonly E2eStepResult[];
   /** Why the run stopped before its last step — a call that could not be proven ended — or `undefined`. */
   readonly fatal: string | undefined;
+  /**
+   * Where the target console recorded the run's calls: the owner's live home, or a worktree's proof home with the console
+   * the run started on it and proved from its run record (`./e2eCallHomes.ts`).
+   */
+  readonly callStore: E2eReportCallStore;
+}
+
+/** Where a run's calls were recorded, and by which proved console when that was a proof home. */
+export interface E2eReportCallStore {
+  readonly home: string;
+  readonly proofConsole:
+    { readonly pid: number; readonly port: number; readonly startedIso: string; readonly home: string } | undefined;
 }
 
 /**
@@ -46,6 +58,7 @@ export interface E2eReport {
  * @param out the folder the photographs and report are in
  * @param steps every step, in walk order
  * @param fatal why the run stopped early, `undefined` when it did not
+ * @param callStore where the console recorded the run's calls
  * @returns the report
  */
 export function e2eReport({
@@ -55,6 +68,7 @@ export function e2eReport({
   out,
   steps,
   fatal,
+  callStore,
 }: {
   app: string;
   checkout: string;
@@ -62,11 +76,13 @@ export function e2eReport({
   out: string;
   steps: readonly E2eStepResult[];
   fatal: string | undefined;
+  callStore: E2eReportCallStore;
 }): E2eReport {
   const passed = steps.filter((result) => result.verdict.passed).length;
   const notApplicable = notApplicableIds({ steps }).length;
   return {
     app,
+    callStore,
     checkout,
     failed: steps.length - passed - notApplicable,
     fatal,

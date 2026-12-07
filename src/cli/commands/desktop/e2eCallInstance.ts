@@ -16,12 +16,29 @@ import { contentsView, pageView, type VoiceView } from "./e2eCallView.js";
 import { consolePathOfUrl, pause } from "./e2ePage.js";
 
 /**
- * Hang up on every voice page, and on the voice window's web contents for a page Playwright lost to a crash, then
- * close the instance.
+ * How long, after the hang-up, the instance stays open for its transcript writes to land. MEASURED on a loaded
+ * machine: each `/api/talk/transcript` batch took 4 to 10 s and the page's queue ran 18 s behind the call, so an
+ * instance closed straight after the hang-up took the owner's final row and the call's `closed` line with it, and
+ * cleanup failed `transcript … has no end`. Repro: a call file's `storedIso` against its `atIso`, beside the
+ * `POST /api/talk/transcript` timings in the console's log. A judgement bound, past three of those batches.
+ */
+const FLUSH_CAP_MS = 60_000;
+
+/**
+ * Hang up on every voice page, and on the voice window's web contents for a page Playwright lost to a crash, wait
+ * (bounded) until the page's transcript writes have landed, then close the instance. A wait that runs out closes it
+ * anyway: cleanup's own proof that every call ended is what judges it.
  *
  * @param app the instance
+ * @param flushed whether every transcript the instance wrote shows its end in the store
  */
-export async function hangUpAndClose({ app }: { app: ElectronApplication }): Promise<void> {
+export async function hangUpAndClose({
+  app,
+  flushed,
+}: {
+  app: ElectronApplication;
+  flushed: () => Promise<boolean>;
+}): Promise<void> {
   const voices = app
     .context()
     .pages()
@@ -32,6 +49,7 @@ export async function hangUpAndClose({ app }: { app: ElectronApplication }): Pro
       await until({ capMs: 15_000, test: async () => isIdle({ view }) });
     }
   }
+  await until({ capMs: FLUSH_CAP_MS, test: flushed });
   await closeE2eApp({ app });
 }
 

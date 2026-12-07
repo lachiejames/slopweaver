@@ -29,6 +29,7 @@ const TYPED_E2E = {
   home: undefined,
   json: true,
   mode: "fresh",
+  planHome: undefined,
   testInstance: "e2e",
   typed: true,
   voice: DEFAULT_TALK_PLAN_VOICE,
