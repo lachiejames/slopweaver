@@ -139,7 +139,7 @@ export const cmuxManifest: Readonly<Record<string, VerbManifestEntry>> = {
       summary:
         "Stop a workspace's claude and relaunch the SAME session in place with --resume, on a routed plan's " +
         "credential or the one --plan names — the chair included; --all does every seat a restore left logged out, " +
-        "limit-walled or booted on no configured plan, chair first",
+        "limit-walled, refused its subscription or booted on no configured plan, chair first",
       usage:
         "usage: slopweaver cmux reseat <workspace>|--all [--all] [--dry-run] [--force] [--home <value>] [--json] " +
         "[--model <value>] [--plan <value>] [--timeout-seconds <value>]",

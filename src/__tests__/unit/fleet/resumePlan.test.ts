@@ -158,6 +158,21 @@ describe("stillWalledRefusal", () => {
       workspaceRef: "workspace:4",
     });
   });
+
+  it("refuses a relaunch still refused its subscription under its own code, never as a sign-in wall", () => {
+    expect(
+      stillWalledRefusal({
+        alias: "plan-one",
+        wall: { kind: "subscription-refused" },
+        workspaceRef: "workspace:5",
+      }),
+    ).toStrictEqual({
+      alias: "plan-one",
+      code: "SEAT_STILL_REFUSED",
+      message: "workspace:5 relaunched and its screen still shows Claude Code refusing the plan's subscription",
+      workspaceRef: "workspace:5",
+    });
+  });
 });
 
 describe("haltsLaterWorkers", () => {
@@ -167,10 +182,12 @@ describe("haltsLaterWorkers", () => {
     "UNCONFIRMED",
     "SEAT_STILL_WALLED",
     "SEAT_STILL_LIMITED",
+    "SEAT_STILL_REFUSED",
   ] as const;
 
   it("halts on every refusal a WORKER raised after it was stopped", () => {
     expect(stopped.map((code) => haltsLaterWorkers({ code, role: "worker" }))).toStrictEqual([
+      true,
       true,
       true,
       true,
@@ -184,6 +201,7 @@ describe("haltsLaterWorkers", () => {
       true,
       true,
       true,
+      false,
       false,
       false,
     ]);

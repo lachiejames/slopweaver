@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 
 import { foldSessionActivity } from "../../../../cmux/sessionActivity.js";
-import { type SeatWall, seatRecoveryScreenTargets } from "../../../../sessions/seatRecovery.js";
+import { seatRecoveryScreenTargets } from "../../../../sessions/seatRecovery.js";
+import type { SeatWall } from "../../../../sessions/seatWall.js";
 import {
   renderSessionWatchRow,
   type SessionWatchRow,
@@ -129,6 +130,19 @@ describe("withWalledSeats", () => {
     const [row] = withWalledSeats({ rows, wallsByWorkspaceId: new Map([["port", LIMITED]]), workspaces: [] });
     expect(renderSessionWatchRow({ row: row! })).toBe(
       "limit-retrying\tarchive port\tusage-limit retry banner on screen — it answers nothing until its plan resets; run slopweaver session re-seat\t1 tool call(s)",
+    );
+  });
+
+  it("ranks a subscription-refused seat with the walls and names the verb that re-seats it", () => {
+    const quiet: SessionWatchRow = { ...rows[0]!, signal: "silent", workspaceId: "quiet" };
+    const marked = withWalledSeats({
+      rows: [quiet, ...rows],
+      wallsByWorkspaceId: new Map<string, SeatWall>([["seat-9", { kind: "subscription-refused" }]]),
+      workspaces: [],
+    });
+    expect(marked.map((row) => row.signal)).toEqual(["subscription-refused", "silent", "working"]);
+    expect(renderSessionWatchRow({ row: marked[0]! })).toBe(
+      "subscription-refused\tseat 9\tClaude Code refused its plan's subscription on screen — every message earns the same refusal; run slopweaver session re-seat\t0 tool call(s)",
     );
   });
 

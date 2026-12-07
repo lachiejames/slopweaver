@@ -571,7 +571,7 @@ export interface ReconcileFacts {
 export interface WatchRowFacts {
   /** The workspace or worktree, as `session watch` names it. */
   readonly session: string;
-  /** The verb's own state — `idle`, `silent`, `needs-input`, `logged-out`, `limit-retrying`, `working`. */
+  /** The verb's own state — `idle`, `silent`, `needs-input`, `logged-out`, `limit-retrying`, `subscription-refused`, `working`. */
   readonly state: string;
   /** What the row is on, in one clause. */
   readonly on: string;

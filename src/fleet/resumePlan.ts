@@ -14,13 +14,17 @@
 import type { CmuxWorkspaceSummary } from "../cmux/client.js";
 import { priorityIndex } from "../handover/rowKind.js";
 import type { ReseatError } from "../sessions/reseatErrors.js";
-import type { SeatWall } from "../sessions/seatRecovery.js";
+import type { SeatWall } from "../sessions/seatWall.js";
 import { type FleetAccountNames, type FleetRefusal, mapFleetRefusal } from "./refusals.js";
 import type { SeatPriority } from "./types.js";
 
+/** The refusal a relaunch that came back behind a wall records, one per wall kind. */
+export type StillWalledCode = "SEAT_STILL_WALLED" | "SEAT_STILL_LIMITED" | "SEAT_STILL_REFUSED";
+
 /**
  * The refusal for a seat that relaunched and still shows a wall. Any wall the detector names means the seat is not
- * back — a plan still at its usage limit as much as a signed-out store — so neither is ever journalled `reseated`.
+ * back — a plan still at its usage limit or refused its subscription as much as a signed-out store — so none is ever
+ * journalled `reseated`.
  *
  * @param wall what the relaunched screen still showed
  * @param workspaceRef the seat's cmux workspace
@@ -35,12 +39,20 @@ export function stillWalledRefusal({
   wall: SeatWall;
   workspaceRef: string;
   alias: string | undefined;
-}): FleetRefusal & { readonly code: "SEAT_STILL_WALLED" | "SEAT_STILL_LIMITED" } {
+}): FleetRefusal & { readonly code: StillWalledCode } {
   const named = alias === undefined ? {} : { alias };
   if (wall.kind === "limit-retrying") {
     return {
       code: "SEAT_STILL_LIMITED",
       message: `${workspaceRef} relaunched and its screen still waits on a usage limit`,
+      workspaceRef,
+      ...named,
+    };
+  }
+  if (wall.kind === "subscription-refused") {
+    return {
+      code: "SEAT_STILL_REFUSED",
+      message: `${workspaceRef} relaunched and its screen still shows Claude Code refusing the plan's subscription`,
       workspaceRef,
       ...named,
     };
@@ -174,8 +186,7 @@ export function signInWhenNothingRoutes({ plans }: { plans: readonly FleetPlanCr
  * the workers' all-models route never reads, so a chair still walled is the chair's alone — MEASURED on one episode, where a chair
  * held off the plans halted every worker four attempts running and the owner had to reseat them by hand.
  *
- * @param code the reseat refusal's code, or `SEAT_STILL_WALLED`/`SEAT_STILL_LIMITED` for a relaunch that came back
- *   on a sign-in wall or a usage limit
+ * @param code the reseat refusal's code, or a {@link StillWalledCode} for a relaunch that came back behind a wall
  * @param role whether the seat is the supervisor's
  * @returns true when every later worker must wait for the next attempt
  */
@@ -183,13 +194,16 @@ export function haltsLaterWorkers({
   code,
   role,
 }: {
-  code: ReseatError["code"] | "SEAT_STILL_WALLED" | "SEAT_STILL_LIMITED";
+  code: ReseatError["code"] | StillWalledCode;
   role: "supervisor" | "worker";
 }): boolean {
   if (code === "KILL_TIMEOUT" || code === "RELAUNCH_FAILED" || code === "UNCONFIRMED") {
     return true;
   }
-  return role === "worker" && (code === "SEAT_STILL_WALLED" || code === "SEAT_STILL_LIMITED");
+  return (
+    role === "worker" &&
+    (code === "SEAT_STILL_WALLED" || code === "SEAT_STILL_LIMITED" || code === "SEAT_STILL_REFUSED")
+  );
 }
 
 /** How one attempt ended. */

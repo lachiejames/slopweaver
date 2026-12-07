@@ -35,6 +35,16 @@ describe("wallRecheckVerdict", () => {
     });
   });
 
+  it("is walled while the refusal stands over its placeholder, and clear once a relaunch redraws only the refusal", () => {
+    const refusal = "⏺ Claude Code can't use your Claude subscription, usually because a payment is past due";
+    const walled = `${refusal}\n────────\n❯ Once fixed, resend your message\n────────`;
+    const relaunched = `${refusal}\n────────\n❯ \n────────`;
+    expect([
+      wallRecheckVerdict({ readings: [ok(walled)] }),
+      wallRecheckVerdict({ readings: [ok(relaunched)] }),
+    ]).toEqual([{ kind: "walled", wall: { kind: "subscription-refused" } }, { kind: "clear" }]);
+  });
+
   it("is unreadable, saying so, when no read was attempted", () => {
     expect(wallRecheckVerdict({ readings: [] })).toEqual({ cause: "no screen read was attempted", kind: "unreadable" });
   });

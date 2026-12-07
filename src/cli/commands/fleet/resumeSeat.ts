@@ -27,7 +27,7 @@ import type { CmuxHostSurface } from "../../../sessionHarness/cmuxHost.js";
 import type { ReseatWall } from "../../../sessions/reseat.js";
 import { type ReseatError, ReseatErrors } from "../../../sessions/reseatErrors.js";
 import { type ReseatOutcome, renderReseatOutcome } from "../../../sessions/reseatOutcome.js";
-import type { SeatWall } from "../../../sessions/seatRecovery.js";
+import type { SeatWall } from "../../../sessions/seatWall.js";
 import { withReseatLock } from "../cmux/reseatOperation.js";
 import { type ReseatDeps, reseatWallOf, reseatWorkspaceHeld } from "../cmux/reseatPass.js";
 import { coldResumeWorkspace } from "../cmux/reseatRelaunch.js";

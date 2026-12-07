@@ -39,7 +39,7 @@ gauge reads: [machine-capacity.md](machine-capacity.md).
 4. **After the owner says it is done**, in this order:
    - **Every seat comes back, the chair first.** The desktop types `slopweaver fleet resume` into a tab of its
      own on a down fleet (the owner can type it into any tab but the chair's, a plain shell included): it resumes each
-     bare-shell seat on its saved session and relaunches each logged-out, limit-walled or no-plan one in place with
+     bare-shell seat on its saved session and relaunches each logged-out, limit-walled, subscription-refused or no-plan one in place with
      `--resume` on a routed plan, answering the resume-in-full prompt with **2**, and you arrive at § Reoriented by
      its nudge. A relaunched seat whose session has no transcript, or any seat whose resume prints `No conversation found` and whose
      tab comes back to a bare prompt, is booted fresh once and journalled `SEAT_NOT_RESUMED`: it lost its context and

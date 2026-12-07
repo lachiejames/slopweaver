@@ -59,7 +59,7 @@ import {
 } from "../../../sessions/reseat.js";
 import { type ReseatError, ReseatErrors, type ReseatStoreRefusedError } from "../../../sessions/reseatErrors.js";
 import type { ReseatOutcome } from "../../../sessions/reseatOutcome.js";
-import { detectSeatWall } from "../../../sessions/seatRecovery.js";
+import { detectSeatWall } from "../../../sessions/seatWall.js";
 import { coldWhy, judgeWorkspaceCold } from "./reseatCold.js";
 import { liveSessionOf } from "./reseatLiveSession.js";
 import { withReseatLock } from "./reseatOperation.js";

@@ -180,12 +180,13 @@ whose hatch `ALLOW_FABLE_OVERRIDE=1` the owner had to find in the refusal's own 
 - The pass itself starts neither the Slack loop nor the keep-alive: the chair does, while reorienting and before its
   `reoriented` line ([reboot.md](../supervisor/reference/reboot.md#reoriented)), and each shows red with its reason
   until it re-arms. Nothing checks they are up before the chair's green.
-- A target is a cold tab, or a seat whose SCREEN shows a sign-in wall or whose session booted on no configured plan — what
-  the `claude seat` hook refuses every prompt on while the screen looks idle (`reseatWallOf`, `cmux/reseatPass.ts`). A
-  live seat on a token present but no longer accepted reads green, since `health` makes no network call, as does one
-  waiting on a usage limit. A relaunched seat still walled records `SEAT_STILL_WALLED` or `SEAT_STILL_LIMITED`, never
-  `reseated`, and a WORKER's defers the rest; a LAST failed screen read records `CMUX_READ_FAILED`; a seat another
-  reseat holds `RESEAT_CONTENDED`, and one unwalled by the time its lock is held `WALL_CLEARED`, halting nobody.
+- A target is a cold tab, or a seat whose SCREEN shows a wall (`sessions/seatWall.ts`) or whose session booted on no
+  configured plan, which the `claude seat` hook refuses every prompt on while the screen looks idle (`reseatWallOf`).
+  A live seat on a token present but no longer accepted reads green, since `health` makes no network call, as does one
+  waiting on a usage limit. A relaunched seat still walled records `SEAT_STILL_WALLED`, `SEAT_STILL_LIMITED` or
+  `SEAT_STILL_REFUSED`, never `reseated`, and a WORKER's defers the rest; a LAST failed screen read records
+  `CMUX_READ_FAILED`; a seat another reseat holds `RESEAT_CONTENDED`, and one unwalled by the time its lock is held
+  `WALL_CLEARED`, halting nobody.
 - A sign-in the button starts that itself fails ends in its terminal tab, not on the page.
 - Nothing revives a hung cmux while the desktop app is not running: `revive` has no other caller.
 - A fleet `health` that cannot read — the store unreachable (never a file instead), or an unimported
