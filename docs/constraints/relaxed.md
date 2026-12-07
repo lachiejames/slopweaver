@@ -39,7 +39,9 @@ exception.
 
 **Nothing from the old lineage resolves on `lachiejames/slopweaver`: not a PR number, not a commit.** Its `main`
 is a fresh cut, one parentless root commit (`git log --max-parents=0 origin/main`), so a commit SHA from the old
-remote names nothing here, and `github.com/lachiejames/slopweaver/commit/<old-sha>` answers 404. Pull requests
+remote is an ancestor of nothing on it, and `github.com/lachiejames/slopweaver/commit/<old-sha>` answers 404. A
+local checkout that still fetches the old remote (an `archive` remote, say) can resolve one with `git cat-file`;
+a reader of this repository cannot. Pull requests
 number from 1 again, so an old `#4xx` either resolves to nothing or, worse, to an unrelated pull request of
 this repository's own. And `slopweaver-history` is private, so a link into it is a 404 for every reader but its
 owner.
