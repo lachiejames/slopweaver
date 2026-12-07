@@ -67,7 +67,9 @@ describe("supervisor hand-off — the chair is replaced by the control plane", (
     ]);
     expect(successorDocs({ world })).toEqual([`${NEXT_SLUG}.md`]);
     const doc = readFileSync(join(stateHomePaths({ home: world.home }).handovers, `${NEXT_SLUG}.md`), "utf8");
-    expect(doc).toContain("## Hand-off note from the outgoing chair\n\nLanding #12 is mid-queue; leave it.\n");
+    expect(doc).toContain(
+      "## Hand-off note from the outgoing chair\n\nIts own words, verbatim. Step 3 stands over them: an older hand-off doc this note names is not one to read.\n\nLanding #12 is mid-queue; leave it.\n",
+    );
     expect(doc).toContain("role: supervisor");
     expect(world.spawns).toEqual([
       [

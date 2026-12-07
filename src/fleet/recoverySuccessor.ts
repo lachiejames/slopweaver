@@ -195,7 +195,14 @@ function noteLines({ handOff }: { handOff: SuccessorHandOff | undefined }): read
       "",
     ];
   }
-  return ["## Hand-off note from the outgoing chair", "", handOff.note.trimEnd(), ""];
+  return [
+    "## Hand-off note from the outgoing chair",
+    "",
+    "Its own words, verbatim. Step 3 stands over them: an older hand-off doc this note names is not one to read.",
+    "",
+    handOff.note.trimEnd(),
+    "",
+  ];
 }
 
 /**

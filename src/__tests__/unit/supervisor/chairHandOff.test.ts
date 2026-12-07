@@ -14,6 +14,7 @@ import {
   episodeIsOpen,
   nextStep,
   noteRefusal,
+  noteRequestText,
 } from "../../../supervisor/chairHandOff.js";
 import { recordChairHandOffNote } from "../../../supervisor/chairHandOffNote.js";
 import {
@@ -198,5 +199,20 @@ describe("the journal on disk", () => {
     writeFileSync(file, "  \n");
     const empty = unwrapErr(recordChairHandOffNote({ episodeId: "chair-hand-off:old", file, home, nowIso: AT }));
     expect(empty.message).toBe(`${file} is empty, so there is no note to record`);
+  });
+});
+
+describe("noteRequestText", () => {
+  it("asks the outgoing chair for a note that names no earlier hand-off doc for its successor to read", () => {
+    const text = noteRequestText({
+      episodeId: "chair-hand-off:old",
+      homeFlag: "",
+      notePath: "/note.md",
+      reasons: ["plan-two Fable week 97%"],
+      waitSeconds: 600,
+    });
+    expect(text.split("\n")[3]).toBe(
+      "Write your hand-off note for the successor to /note.md — what is in flight, what you were about to do, and anything the board and state files do not already say, never an earlier hand-off doc for it to read — then run:",
+    );
   });
 });

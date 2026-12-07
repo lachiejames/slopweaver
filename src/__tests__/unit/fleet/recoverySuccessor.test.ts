@@ -117,8 +117,27 @@ describe("recoverySuccessorDoc", () => {
     expect(doc).not.toContain("handover abandon");
     expect(doc).toContain("(`chair-hand-off:app-old`) because its watch said so:\n\n- plan-one Fable week 97%\n");
     expect(
-      doc.endsWith("## Hand-off note from the outgoing chair\n\nLanding #12 is mid-queue; do not re-press it.\n"),
+      doc.endsWith(
+        "## Hand-off note from the outgoing chair\n\nIts own words, verbatim. Step 3 stands over them: an older hand-off doc this note names is not one to read.\n\nLanding #12 is mid-queue; do not re-press it.\n",
+      ),
     ).toBe(true);
+  });
+
+  it("keeps step 3's one-doc bound above a note that names an older hand-off doc", () => {
+    const doc = recoverySuccessorDoc({
+      ...common,
+      handOff: {
+        episodeId: "chair-hand-off:app-old",
+        note: "Read fresh-supervisor-handoff-9039 WHOLE.\n",
+        noteWaitSeconds: 600,
+        reasons: ["plan-one Fable week 97%"],
+      },
+      predecessor: { label: "app:old-chair", slug: "fresh-supervisor-handoff-9040" },
+    });
+    expect(doc).toContain("Read that doc whole, but never an older hand-off doc it points you at:");
+    expect(doc).toContain(
+      "Step 3 stands over them: an older hand-off doc this note names is not one to read.\n\nRead fresh-supervisor-handoff-9039 WHOLE.\n",
+    );
   });
 
   it("tells the successor to rebuild from files when no note arrived", () => {

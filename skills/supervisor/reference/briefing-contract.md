@@ -144,7 +144,7 @@ gauge`'s `chair:` line — never `claude auth status` or `userEmail`, which read
 
 **The doc points at the state doc and the board, never at a chain of earlier hand-off docs.** Older shift state
 lives in the state doc's window and archive ([state-doc.md](state-doc.md)); a mechanical doc names its one
-predecessor, and the successor reads that doc and stops. MEASURED over eleven chairs booted from hand-written
+predecessor, and the successor reads that doc and stops, whatever an outgoing chair's verbatim note names. MEASURED over eleven chairs booted from hand-written
 docs saying "558 WHOLE, then 557, 556 and 555 WHOLE": a median 208k of the 267k compaction point at the first
 `supervisor reoriented`, one 258k after reading ten such docs, so boot spent most of the first of five
 compactions (repro: each chair transcript's input plus cache tokens on that call). A syntactic guard was
