@@ -47,7 +47,8 @@ export function consoleTranscriptWrites({ callId }: { callId: string }): {
  * @param home the state home, given only by a test that writes into a throwaway one
  * @returns the pages directory (`src/pages/publish.ts`), the draft-media store (`src/admit/slackDraftMediaStore.ts`),
  *   the hand-step picture store (`src/hand/shotStore.ts`), the channel-media store
- *   (`src/live/slack/channelMedia.ts`), and the console sync failure ledger the monitor sweep reads
+ *   (`src/live/slack/channelMedia.ts`), the files the owner attached in the Messenger (`src/talk/attachmentStore.ts`),
+ *   and the console sync failure ledger the monitor sweep reads
  *   (`src/live/consoleSyncFailureStore.ts`) with its fallback at the home root for a row that ledger refused, both
  *   written by `./consoleSyncFailureAppend.ts` because the failure they record can be the CLI itself not starting;
  *   and the owner's private-terms file with its waiting proposals (`src/hygiene/privateTermsStore.ts`), read only by
@@ -58,6 +59,7 @@ export function consoleHomePaths({ home = consoleHome() }: { home?: string } = {
   readonly draftMedia: string;
   readonly handShots: string;
   readonly slackChannelMedia: string;
+  readonly talkAttachments: string;
   readonly consoleSyncFailures: string;
   readonly consoleSyncFailureAppendFailures: string;
   readonly privateTerms: string;
@@ -72,6 +74,7 @@ export function consoleHomePaths({ home = consoleHome() }: { home?: string } = {
     privateTermProposals: join(home, "hygiene", "private-term-proposals"),
     privateTerms: join(home, "hygiene", "private-terms.tsv"),
     slackChannelMedia: join(home, "live", "slack", "channel-media"),
+    talkAttachments: join(home, "talk", "attachments"),
   };
 }
 

@@ -188,10 +188,10 @@ not prove about the remote side.
   posts it over localhost to `/api/talk/attach`, which runs `slopweaver talk attach` to keep a copy at
   `$SLOPWEAVER_HOME/talk/attachments/<uuid>/<name>` (`0700`/`0600`, scratch to the store, so never copied into
   the store). The owner's next send then carries one line naming that file, its kind, its size and its path, and
-  that line goes to OpenAI with the owner's message, exactly as above. The BYTES go only if the thinking model then calls
-  `file_read` on that path, as every `file_read` does: text as masked windows, a picture re-encoded and unmasked.
-  There is no new endpoint, no upload API and no provider beyond the ChatGPT plan's. During a call the voice is
-  told to hand the file to the thinking model; that hand-off is instructed, not forced.
+  that line goes to OpenAI with the owner's message, exactly as above. The BYTES go only if the thinking model calls
+  `file_read` on that path: text masked, a picture re-encoded unmasked. No new endpoint, upload API or provider.
+  During a call the voice is told to hand the file over; that hand-off is instructed, not forced. The sent bubble draws
+  a kept picture over localhost alone; its checks and residue are in `site/lib/talkAttachmentServe.ts`'s header.
 - **No credential reaches the page.** The plan login stays in the routed row's `auth.json`, read by the Codex child
   alone; the page is handed a thread id and an SDP answer and nothing that could be replayed.
 - **The reasoning runs at OpenAI**, not on this machine. The realtime session hands each turn to the local

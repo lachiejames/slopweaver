@@ -162,7 +162,8 @@ avoid.
   (`src/visualEvidence/consoleWalks.ts`, its steps in `src/__tests__/e2e/capture/consoleWalks.capture.ts`) and photographs
   the walk's region. A new walk is a row in both. A `card` walk cuts ONE card and never `main` —
   `fleet-supervisor-card` and `fleet-working-now-card` photograph a Fleet card alone, so nothing else on that page
-  (its usage line among them) is in frame. `browser shot` on a loopback console address still refuses
+  (its usage line among them) is in frame; `messenger-sent-attachments` photographs the Messenger's one sent bubble
+  that carried a picture and a text file. `browser shot` on a loopback console address still refuses
   `unsupported-target` and names these walks. `SLOPWEAVER_CONSOLE_SHOT_DIR` names the throwaway directory the
   spec writes its raw shot and observation into: the verb sets it in the capture child's environment alone and
   removes the directory when the shot ends, so never set it yourself.

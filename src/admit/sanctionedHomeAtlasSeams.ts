@@ -321,6 +321,7 @@ export const HOME_ATLAS_SEAMS = {
   "src/__tests__/e2e/fixtures/consoleWalkSeeds.ts": "local-state",
   "src/__tests__/e2e/fixtures/consoleWalkLandingSeed.ts": "local-state",
   "src/__tests__/e2e/fixtures/consoleWalkFleetSeed.ts": "local-state",
+  "src/__tests__/e2e/fixtures/consoleWalkMessengerSeed.ts": "local-state",
   // The console browser lane's runner (`yarn test:e2e`): spawns the checkout's own CLI build, console build and
   // Playwright, a `git fetch` of the event's base commit from the checkout's own `origin` (as `ci.yml`'s coverage
   // floor does) and a `git diff`, and appends one line to CI's job summary file. It reaches no provider.

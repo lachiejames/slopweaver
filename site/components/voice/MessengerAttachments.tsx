@@ -8,8 +8,13 @@ import type { ReactElement } from "react";
 import { fileSizeLabel } from "../../lib/draftMediaText";
 import type { PendingMessengerAttachment } from "../../lib/messengerAttachment";
 
-/** A tile's square: the thumbnail, or the text file's icon on the panel colour. */
-const THUMB = "flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-(--c-panel)";
+/** A tile's square: the thumbnail, or the text file's icon on the panel colour. Shared with a sent message's tiles. */
+export const ATTACHMENT_THUMB =
+  "flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-(--c-panel)";
+
+/** A tile's frame, the same before the send and after it (`SentMessengerAttachments.tsx`), less the X's room. */
+export const ATTACHMENT_TILE =
+  "relative flex w-40 min-w-0 items-center gap-2 rounded-lg border border-solid sw-glass-control p-1 text-[0.75rem] text-foreground";
 
 /**
  * Every file waiting to go with the owner's next message, as a wrapping row of tiles.
@@ -61,11 +66,8 @@ function AttachmentTile({ file, onRemove }: { file: PendingMessengerAttachment; 
     thumb = <img src={file.previewUrl} alt="" className="size-full object-cover" />;
   }
   return (
-    <li
-      aria-busy={busy}
-      className="relative flex w-40 min-w-0 items-center gap-2 rounded-lg border border-solid sw-glass-control p-1 pr-5 text-[0.75rem] text-foreground"
-    >
-      <span className={`${THUMB} relative`}>
+    <li aria-busy={busy} className={`${ATTACHMENT_TILE} pr-5`}>
+      <span className={`${ATTACHMENT_THUMB} relative`}>
         {thumb}
         {busy ? (
           // An opaque badge in the theme's own ink, never a scrim over the picture: nothing here is faded.

@@ -46,6 +46,9 @@ const FLEET_SUPERVISOR_CARD = 'button[data-session-card][data-manager="true"]';
 /** The Fleet page's working-sessions card: its "Working now" heading and one row per session. */
 const FLEET_WORKING_CARD = "div[data-working-sessions]";
 
+/** The Messenger history's finished owner bubble (`site/components/voice/StageHistory.tsx`). */
+const SENT_OWNER_BUBBLE = 'ol[aria-label="what was said"] li[data-who="owner"][data-final="true"]';
+
 /** Every walk `browser console-shot --walk` accepts. */
 export const CONSOLE_WALKS: readonly ConsoleWalk[] = [
   {
@@ -119,6 +122,14 @@ export const CONSOLE_WALKS: readonly ConsoleWalk[] = [
     scope: "card",
     summary: "the Fleet page's Working now card alone, holding a synthetic supervisor seat and one synthetic worker",
     witnesses: [FLEET_WORKING_CARD, `${FLEET_WORKING_CARD} h3`],
+  },
+  {
+    initialPath: "/voice",
+    name: "messenger-sent-attachments",
+    region: [SENT_OWNER_BUBBLE],
+    scope: "card",
+    summary: "the Messenger's bubble for a sent typed message that carried a picture and a text file, alone",
+    witnesses: [SENT_OWNER_BUBBLE],
   },
 ];
 

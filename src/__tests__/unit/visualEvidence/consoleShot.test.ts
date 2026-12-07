@@ -151,11 +151,12 @@ describe("CONSOLE_WALKS", () => {
     expect(consoleWalkProblems({ walks: CONSOLE_WALKS })).toEqual([]);
   });
 
-  it("registers the two Fleet card walks, each cutting one card and never main", () => {
+  it("registers the two Fleet card walks and the Messenger's sent bubble, each cutting one card and never main", () => {
     const cards = CONSOLE_WALKS.filter((walk) => walk.scope === "card");
     expect(cards.map((walk) => [walk.name, walk.region])).toEqual([
       ["fleet-supervisor-card", ['button[data-session-card][data-manager="true"]']],
       ["fleet-working-now-card", ["div[data-working-sessions]"]],
+      ["messenger-sent-attachments", ['ol[aria-label="what was said"] li[data-who="owner"][data-final="true"]']],
     ]);
   });
 });

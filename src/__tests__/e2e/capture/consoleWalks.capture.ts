@@ -24,7 +24,9 @@ import { CONSOLE_WALKS, type ConsoleWalk, consoleWalkProblems } from "../../../v
 import { RUN_STORE_URL_ENV } from "../fixtures/consoleSeed.js";
 import { seedFleetCardWalk } from "../fixtures/consoleWalkFleetSeed.js";
 import { seedPullRequestsWalk } from "../fixtures/consoleWalkLandingSeed.js";
+import { seedMessengerSentAttachmentsWalk } from "../fixtures/consoleWalkMessengerSeed.js";
 import { seedAutomationsWalk, type WalkSeedTarget } from "../fixtures/consoleWalkSeeds.js";
+import { installBridge } from "../fixtures/fakeVoiceBackend.js";
 import { expect, LIVE_READ_TIMEOUT_MS, test } from "../fixtures/test.js";
 
 /**
@@ -67,6 +69,29 @@ const STEPS: Readonly<Record<string, ({ page }: { page: Page }) => Promise<void>
       timeout: LIVE_READ_TIMEOUT_MS,
     });
   },
+  // `/voice` draws the Messenger only in the desktop shell's overlay window, so the page opens again holding the e2e
+  // lane's stand-in overlay bridge. Then the seeded owner bubble: its words drawn, every picture in it loaded, so the
+  // shutter never fires on a broken thumbnail. A bubble that draws the attachment lines as text holds no picture, and
+  // is photographed as it is.
+  "messenger-sent-attachments": async ({ page }) => {
+    await installBridge({ context: page.context() });
+    await page.goto("/voice");
+    const bubble = page.locator('ol[aria-label="what was said"] li[data-who="owner"][data-final="true"]').first();
+    await expect(bubble).toContainText("here is the acme release chart", { timeout: LIVE_READ_TIMEOUT_MS });
+    await expect
+      .poll(
+        () =>
+          bubble
+            .locator("img")
+            .evaluateAll((imgs) =>
+              imgs.every((img) => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0),
+            ),
+        {
+          timeout: LIVE_READ_TIMEOUT_MS,
+        },
+      )
+      .toBe(true);
+  },
 };
 
 /**
@@ -78,6 +103,7 @@ const SEEDS: Readonly<Record<string, ({ target }: { target: WalkSeedTarget }) =>
   "automations-page-end": seedAutomationsWalk,
   "fleet-supervisor-card": seedFleetCardWalk,
   "fleet-working-now-card": seedFleetCardWalk,
+  "messenger-sent-attachments": seedMessengerSentAttachmentsWalk,
   "pull-requests-page": seedPullRequestsWalk,
 };
 
