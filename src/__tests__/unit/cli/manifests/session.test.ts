@@ -1,8 +1,9 @@
 /**
  * The `session` noun's manifest: the supervisor's own session ledger, where every write lands under the state home
  * (`local-state`). Pinned per verb: `list` only reads the log (`none`), `depth` and `fallbacks` read transcripts and
- * the cmux inventory (`external-read`), `spend` registers a board row under `--finding` (the one `createsWorkItem`),
- * and the verbs whose bare run reads or acts (`compaction`, `spend`, `close-done`, `depth`, `fallbacks`, `list`,
+ * the cmux inventory and `attribute` transcripts, ledgers and Codex stores (`external-read`), `spend` registers a
+ * board row under `--finding` (the one `createsWorkItem`), and the verbs whose bare run reads or acts (`attribute`,
+ * `compaction`, `spend`, `close-done`, `depth`, `fallbacks`, `list`,
  * `re-seat`, `standing`, `watch`) are not dry parses. That the manifest imports nothing heavier is
  * `../manifestBarrelClosure.test.ts`'s job.
  */
@@ -13,9 +14,10 @@ import { sessionManifest } from "../../../../cli/manifests/session.js";
 import { classificationsOf } from "./_classification.js";
 
 describe("sessionManifest", () => {
-  it("declares exactly the fifteen session verbs", () => {
+  it("declares exactly the sixteen session verbs", () => {
     expect(Object.keys(sessionManifest).toSorted()).toEqual([
       "app-quit",
+      "attribute",
       "close",
       "close-done",
       "compaction",
@@ -41,6 +43,14 @@ describe("sessionManifest", () => {
         doorRouted: false,
         dryParseSafe: true,
         effect: "local-state",
+        parseRejectIsIoFree: true,
+      },
+      attribute: {
+        createsWorkItem: false,
+        diagnostic: true,
+        doorRouted: false,
+        dryParseSafe: false,
+        effect: "external-read",
         parseRejectIsIoFree: true,
       },
       close: {

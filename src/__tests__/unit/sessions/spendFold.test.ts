@@ -130,6 +130,8 @@ describe("foldTranscriptSpend", () => {
     });
     expect(spend.seat).toBe("handover-seat");
     expect(spend.cwd).toBe("/w");
+    // The opening line carries no timestamp, so the first turn's is when it opened.
+    expect(spend.openedIso).toBe("2026-09-27T23:59:00.000Z");
     // Every turn re-read 1 input + 100 cache read + 5 cache creation.
     expect(spend.contextFloor).toBe(106);
     expect(spend.usage.map((entry) => [entry.day, entry.model, entry.totals.turns])).toEqual([
@@ -172,6 +174,7 @@ describe("foldTranscriptSpend", () => {
     });
     expect(spend.usage).toEqual([]);
     expect(spend.cwd).toBe("");
+    expect(spend.openedIso).toBeNull();
     expect(spend.contextFloor).toBeNull();
     expect(spend.unreadable).toBe(0);
   });

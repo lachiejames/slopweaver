@@ -40,6 +40,25 @@ export const sessionManifest: Readonly<Record<string, VerbManifestEntry>> = {
       usage: "usage: slopweaver session app-quit [--event <value>] [--home <value>]",
     },
   }),
+  attribute: lazy({
+    load: () => import("../commands/session/attribute.js").then((m) => m.sessionAttributeCommand),
+    meta: {
+      ...sharedMeta,
+      // Read-only: the transcript corpus, the session ledger, the Codex pass ledger and, for `--by plan`, the plan
+      // register through its read-only port and the NAMES of each Codex store's rollout files. Writes nothing.
+      diagnostic: true,
+      dryParseSafe: false,
+      effect: "external-read",
+      example: "slopweaver session attribute --by row --days 7",
+      summary:
+        "Where the window's Claude transcript draw and Codex passes went, by worktree, board row or plan, over " +
+        "whole UTC days — each provider in its own counters, what no join could place in an explicit unattributed " +
+        "row with its reason, and a check that the rows add up to the totals",
+      usage:
+        "usage: slopweaver session attribute --by worktree|row|plan [--days <value>] [--since <value>] " +
+        "[--limit <value>] [--projects-dir <value>] [--home <value>] [--json]",
+    },
+  }),
   close: lazy({
     load: () => import("../commands/session/run.js").then((m) => m.sessionCloseCommand),
     meta: {
