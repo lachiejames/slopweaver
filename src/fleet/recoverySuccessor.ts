@@ -63,6 +63,10 @@ export function nextSuccessorSlug({ occupied }: { occupied: readonly string[] })
   return `${SUCCESSOR_SLUG_PREFIX}${String(highest + 1)}`;
 }
 
+/** Where a successor with no predecessor doc to read builds its picture: the carry every chair keeps. */
+const STATE_AND_BOARD =
+  "the state doc's current boot block (`skills/supervisor/SKILL.md` § 4) and the board (`slopweaver handover list`)";
+
 /** What the successor is told about the chair before it, in one paragraph. */
 function predecessorParagraph({
   predecessor,
@@ -72,10 +76,10 @@ function predecessorParagraph({
   handoversDir: string;
 }): string {
   if (predecessor === undefined) {
-    return "No supervisor pin record named a chair, so there is no predecessor doc: build the picture from the board (`slopweaver handover list`).";
+    return `No supervisor pin record named a chair, so there is no predecessor doc: build the picture from ${STATE_AND_BOARD}.`;
   }
   if (predecessor.slug === undefined) {
-    return `The chair before you was ${predecessor.label}, and its ledger row names no handover doc: build the picture from the board (\`slopweaver handover list\`).`;
+    return `The chair before you was ${predecessor.label}, and its ledger row names no handover doc: build the picture from ${STATE_AND_BOARD}.`;
   }
   return (
     `The chair before you was ${predecessor.label}, booted from \`${handoversDir}/${predecessor.slug}.md\`. Read that doc ` +

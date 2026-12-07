@@ -157,6 +157,15 @@ describe("recoverySuccessorDoc", () => {
     const doc = recoverySuccessorDoc({ ...common, predecessor: undefined });
     expect(doc).toContain("2. Run `slopweaver cmux pin`, with no `--workspace`, so the pin records this app session.");
     expect(doc).not.toContain("cmux takeover`.");
-    expect(doc).toContain("No supervisor pin record named a chair, so there is no predecessor doc");
+    expect(doc).toContain(
+      "3. No supervisor pin record named a chair, so there is no predecessor doc: build the picture from the state doc's current boot block (`skills/supervisor/SKILL.md` § 4) and the board (`slopweaver handover list`).\n",
+    );
+  });
+
+  it("sends a successor whose predecessor names no doc to the state doc and the board", () => {
+    const doc = recoverySuccessorDoc({ ...common, predecessor: { label: "app:old-chair" } });
+    expect(doc).toContain(
+      "3. The chair before you was app:old-chair, and its ledger row names no handover doc: build the picture from the state doc's current boot block (`skills/supervisor/SKILL.md` § 4) and the board (`slopweaver handover list`).\n",
+    );
   });
 });
