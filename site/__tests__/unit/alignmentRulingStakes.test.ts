@@ -29,7 +29,7 @@ describe("actRulingStakesOf", () => {
     );
     expect(actRulingStakesOf({ acts, kind: "open-internal-finding-pull-request" })).toEqual({
       blastRadius:
-        "It would reach everything this kind of act touches. The recorded acts span 3 GitHub repositories and 50 distinct subjects; none reached Slack or another non-GitHub surface.",
+        "It would reach everything this kind of act touches. The recorded acts span 3 GitHub repositories and 50 distinct subjects; none reached Slack or another non-GitHub surface. The ledger does not record whether an act reached another person, such as a review request or a tag, so whether this would reach anyone but you is not measured.",
       risk: "Making this standing would let the fleet treat “open internal finding pull request” as authorised unasked. The ledger records 50 acts of this kind from 1 Oct 2026 to 10 Nov 2026; it does not measure reversibility.",
     });
   });
@@ -44,7 +44,7 @@ describe("actRulingStakesOf", () => {
     ];
     expect(actRulingStakesOf({ acts, kind: "open-internal-finding-pull-request" })).toEqual({
       blastRadius:
-        "It would reach everything this kind of act touches. The recorded acts span 1 GitHub repository and 2 distinct subjects; none reached Slack or another non-GitHub surface.",
+        "It would reach everything this kind of act touches. The recorded acts span 1 GitHub repository and 2 distinct subjects; none reached Slack or another non-GitHub surface. The ledger does not record whether an act reached another person, such as a review request or a tag, so whether this would reach anyone but you is not measured.",
       risk: "Making this standing would let the fleet treat “open internal finding pull request” as authorised unasked. The ledger records 3 acts of this kind from 20 Oct 2026 to 5 Nov 2026; it does not measure reversibility.",
     });
   });
@@ -60,7 +60,7 @@ describe("actRulingStakesOf", () => {
     ];
     expect(actRulingStakesOf({ acts, kind: "undraft" })).toEqual({
       blastRadius:
-        "It would reach everything this kind of act touches. The recorded act spans 1 GitHub repository and 1 distinct subject; none reached Slack or another non-GitHub surface.",
+        "It would reach everything this kind of act touches. The recorded act spans 1 GitHub repository and 1 distinct subject; none reached Slack or another non-GitHub surface. The ledger does not record whether an act reached another person, such as a review request or a tag, so whether this would reach anyone but you is not measured.",
       risk: "Making this standing would let the fleet treat “undraft” as authorised unasked. The ledger records 1 act of this kind on 2 Nov 2026; it does not measure reversibility.",
     });
   });
@@ -81,7 +81,7 @@ describe("actRulingStakesOf", () => {
       }),
     ];
     expect(actRulingStakesOf({ acts, kind: "post-reply" }).blastRadius).toBe(
-      "It would reach everything this kind of act touches. The recorded acts span no GitHub repository and 2 distinct subjects; Slack or another non-GitHub surface is also among them.",
+      "It would reach everything this kind of act touches. The recorded acts span no GitHub repository and 2 distinct subjects; Slack or another non-GitHub surface is also among them. The ledger does not record whether an act reached another person, such as a review request or a tag, so whether this would reach anyone but you is not measured.",
     );
   });
 
@@ -91,7 +91,7 @@ describe("actRulingStakesOf", () => {
       row({ actionId: "b", doneIso: "2026-11-02T10:00:00.000Z", subject: "https://github.com/acme/widgets/pull/8" }),
     ];
     expect(actRulingStakesOf({ acts, kind: "open-internal-finding-pull-request" }).blastRadius).toBe(
-      "It would reach everything this kind of act touches. The recorded acts span 1 GitHub repository and 2 distinct subjects; none reached Slack or another non-GitHub surface.",
+      "It would reach everything this kind of act touches. The recorded acts span 1 GitHub repository and 2 distinct subjects; none reached Slack or another non-GitHub surface. The ledger does not record whether an act reached another person, such as a review request or a tag, so whether this would reach anyone but you is not measured.",
     );
   });
 

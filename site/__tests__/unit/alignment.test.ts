@@ -102,7 +102,7 @@ describe("rulingCandidates", () => {
         ],
         stakes: {
           blastRadius:
-            "It would reach everything this kind of act touches. The recorded acts span 1 GitHub repository and 1 distinct subject; none reached Slack or another non-GitHub surface.",
+            "It would reach everything this kind of act touches. The recorded acts span 1 GitHub repository and 1 distinct subject; none reached Slack or another non-GitHub surface. The ledger does not record whether an act reached another person, such as a review request or a tag, so whether this would reach anyone but you is not measured.",
           risk: "Making this standing would let the fleet treat “press merge when ready” as authorised unasked. The ledger records 3 acts of this kind from 1 Oct 2026 to 3 Oct 2026; it does not measure reversibility.",
         },
         steered: 2 + 1,
@@ -123,7 +123,7 @@ describe("rulingCandidates", () => {
     expect(candidates.map((candidate) => candidate.stakes)).toEqual([
       {
         blastRadius:
-          "It would reach everything this kind of act touches. The recorded acts span 2 GitHub repositories and 2 distinct subjects; none reached Slack or another non-GitHub surface.",
+          "It would reach everything this kind of act touches. The recorded acts span 2 GitHub repositories and 2 distinct subjects; none reached Slack or another non-GitHub surface. The ledger does not record whether an act reached another person, such as a review request or a tag, so whether this would reach anyone but you is not measured.",
         risk: "Making this standing would let the fleet treat “press merge when ready” as authorised unasked. The ledger records 3 acts of this kind from 1 Oct 2026 to 9 Nov 2026; it does not measure reversibility.",
       },
     ]);

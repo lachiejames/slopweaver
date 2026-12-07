@@ -185,8 +185,10 @@ read and neither holds a question.
 same `RiskAndBlastRadiusRows` the Queue's cards use. They are derived from what was recorded, never from a table of
 kinds, since a ledger kind is free-form. An act-kind card's Risk says what making the words standing would authorise
 unasked and how many acts the ledger records over which days, and states that the ledger does not measure
-reversibility; its Blast radius counts the GitHub repositories and distinct subjects those acts touched, and says
-when a Slack thread or another non-GitHub surface is among them. A card-class card's Risk says the fleet would hold
+reversibility; its Blast radius counts the GitHub repositories and distinct subjects those acts touched, says
+when a Slack thread or another non-GitHub surface is among them, and states that the ledger does not record whether
+an act reached another person (a review request, a tag). The owner's example is why: a ruling that leaves draft pull
+requests reaches only the owner, while the same ruling undrafting them and tagging reviewers reaches colleagues. A card-class card's Risk says the fleet would hold
 back every card it judges to be in that class without asking, and that the draft readings do not measure how often
 that judgement is wrong; its Blast radius is every card in the class, from the draft chains the owner sent back.
 

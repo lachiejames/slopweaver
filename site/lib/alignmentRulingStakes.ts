@@ -64,6 +64,15 @@ function windowOf({ isos }: { isos: readonly string[] }): string | undefined {
 const PULL_LABEL = /^([^/\s#]+\/[^/\s#]+)#\d+$/u;
 
 /**
+ * Whether an act reached another person is what most changes a standing ruling's blast radius — a kind that leaves
+ * draft pull requests reaches only the owner, the same kind that undrafts them and tags reviewers reaches colleagues —
+ * and the ledger records no such field (its kinds are free-form, so none can be inferred). Said as unmeasured, so a
+ * surface count alone never reads as "it reaches nobody".
+ */
+const PEOPLE_UNMEASURED =
+  "The ledger does not record whether an act reached another person, such as a review request or a tag, so whether this would reach anyone but you is not measured.";
+
+/**
  * The stakes of making the owner's word on one kind of act standing, off every ledger row of that kind — not only the
  * steered ones that raised the question, since a standing ruling would cover them all.
  *
@@ -114,7 +123,7 @@ export function actRulingStakesOf({
   if (elsewhere) {
     surfaces = "Slack or another non-GitHub surface is also among them.";
   }
-  const blastRadius = `It would reach everything this kind of act touches. The recorded ${rows.length === 1 ? "act spans" : "acts span"} ${repositoryWords} and ${subjectWords}; ${surfaces}`;
+  const blastRadius = `It would reach everything this kind of act touches. The recorded ${rows.length === 1 ? "act spans" : "acts span"} ${repositoryWords} and ${subjectWords}; ${surfaces} ${PEOPLE_UNMEASURED}`;
   return { blastRadius, risk };
 }
 
