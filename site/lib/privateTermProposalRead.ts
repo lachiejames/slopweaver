@@ -23,49 +23,21 @@
  * - it never returns a row's `source` cell, which records where the word came from;
  * - it never returns or logs the text of anything that failed to parse: a failure is one of the closed
  *   reasons in `./privateTermProposal.ts`;
- * - it never follows a link: the home, every directory under it and every file is checked for one, and a file is
- *   opened with `O_NOFOLLOW`, so a link planted in the store cannot point this read at another file. The directories
- *   ABOVE the home are the owner's own filesystem and are not checked (on macOS the temp root itself sits under one).
+ * - it never follows a link (`./privateTermFileRead.ts`).
  */
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { consoleHomePaths } from "./consoleHome";
-import { directoriesBelow } from "./draftMediaServe";
+import { type PrivateTermRow, type PrivateTermRowView, privateTermRowsOf, privateTermRowView } from "./privateTermFile";
+import { readPrivateTermFileNoFollow } from "./privateTermFileRead";
 import type {
   PrivateTermProposalAnswerWord,
   PrivateTermProposalItem,
   PrivateTermProposalUnavailable,
 } from "./privateTermProposal";
 
-/** The largest file this read opens. The terms file and a proposal are a few KiB; anything past this is not one. */
-const MAX_FILE_BYTES = 1024 * 1024;
-
-/** The seven-cell header every edit writes. */
-const HEADER_V2 = "id\tclass\tflags\tpattern\tmeaning\tallowed-where\tsource";
-/** The four-cell header, which carries no ids. */
-const HEADER_V1 = "class\tflags\tpattern\tsource";
-
-const CLASSES = new Set([
-  "owner-name",
-  "owner-handle",
-  "owner-address",
-  "person",
-  "organisation",
-  "place",
-  "health",
-  "money",
-  "topic",
-]);
 const TERM_ID = /^pt-[0-9a-f]{12}$/u;
 const SHA256 = /^[0-9a-f]{64}$/u;
-
-/** A file's bytes, or why they were not read: absent, a link on the way, or anything else. */
-type FileRead =
-  | { readonly kind: "read"; readonly bytes: Buffer }
-  | { readonly kind: "absent" }
-  | { readonly kind: "linked" }
-  | { readonly kind: "unreadable" };
 
 /** The proposal fields this read relies on, checked. */
 interface ProposalRecord {
@@ -73,57 +45,6 @@ interface ProposalRecord {
   readonly termId: string;
   readonly baseSha256: string | null;
   readonly text: string;
-}
-
-/** One data row in seven-cell form, with the key it is compared by. */
-interface Row {
-  readonly cells: readonly string[];
-  readonly key: string;
-}
-
-/** What a shown item carries beyond its proposal and answer. */
-type DrawnRow = Omit<Extract<PrivateTermProposalItem, { kind: "shown" }>, "kind" | "proposalId" | "action" | "answer">;
-
-/** Whether a path exists and is a symbolic link. A path that does not exist is not one. */
-function isLink({ path }: { path: string }): boolean {
-  try {
-    return lstatSync(path).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
-
-/** Read one file under the home without following a link anywhere on its way, capped at {@link MAX_FILE_BYTES}. */
-function readNoFollow({ home, path }: { home: string; path: string }): FileRead {
-  // The home itself is checked as well as every directory below it: `directoriesBelow` stops short of its top,
-  // and O_NOFOLLOW guards only the last component, so a linked home would otherwise be followed.
-  if ([home, ...directoriesBelow({ dir: dirname(path), top: home })].some((dir) => isLink({ path: dir }))) {
-    return { kind: "linked" };
-  }
-  let fd: number;
-  try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-  } catch (error) {
-    const code = error instanceof Error && "code" in error ? error.code : undefined;
-    if (code === "ENOENT") {
-      return { kind: "absent" };
-    }
-    if (code === "ELOOP") {
-      return { kind: "linked" };
-    }
-    return { kind: "unreadable" };
-  }
-  try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > MAX_FILE_BYTES) {
-      return { kind: "unreadable" };
-    }
-    return { bytes: readFileSync(fd), kind: "read" };
-  } catch {
-    return { kind: "unreadable" };
-  } finally {
-    closeSync(fd);
-  }
 }
 
 /** Whether a parsed value is a plain object, an array excluded. */
@@ -165,59 +86,6 @@ function proposalOf({ text, proposalId }: { text: string; proposalId: string }):
   return { action, baseSha256, termId, text: newText };
 }
 
-/** The non-blank, non-comment lines of a terms file, header first. */
-function linesOf({ text }: { text: string }): readonly string[] {
-  return text.split(/\r?\n/u).filter((line) => line.trim().length > 0 && !line.startsWith("#"));
-}
-
-/**
- * A terms file's data rows in seven-cell form, or `undefined` for any other shape. A seven-cell row is keyed by its
- * whole line, ids included; a four-cell row, which has no id, by the six cells the migration would give it.
- */
-function rowsOf({ text }: { text: string }): { readonly format: 1 | 2; readonly rows: readonly Row[] } | undefined {
-  const [header, ...lines] = linesOf({ text });
-  if (header === HEADER_V2) {
-    const rows = lines.map((line) => ({ cells: line.split("\t"), key: line }));
-    return rows.every((row) => row.cells.length === 7) ? { format: 2, rows } : undefined;
-  }
-  if (header === HEADER_V1) {
-    const split = lines.map((line) => line.split("\t"));
-    if (!split.every((cells) => cells.length === 4)) {
-      return undefined;
-    }
-    const rows = split.map(([className, flags, pattern, source]) => {
-      const cells = ["", className, flags, pattern, "", "", source];
-      return { cells, key: cells.slice(1).join("\t") };
-    });
-    return { format: 1, rows };
-  }
-  return undefined;
-}
-
-/** A cell read as absent when blank, as the store's own parser reads it. */
-function optional({ cell }: { cell: string }): string | null {
-  if (cell.trim() === "") {
-    return null;
-  }
-  return cell;
-}
-
-/** One seven-cell row drawn without its source, or `malformed` when its cells are not a row the store writes. */
-function drawn({ cells, termId }: { cells: readonly string[]; termId: string }): DrawnRow | "malformed" {
-  const [, className, flags, pattern, meaning, allowedWhere] = cells;
-  if (!CLASSES.has(className) || (flags !== "i" && flags !== "-") || pattern.length === 0) {
-    return "malformed";
-  }
-  return {
-    allowedWhere: optional({ cell: allowedWhere }),
-    caseInsensitive: flags === "i",
-    className,
-    meaning: optional({ cell: meaning }),
-    pattern,
-    termId,
-  };
-}
-
 /**
  * The current rows a new file's other rows do not account for, or `undefined` when the new file holds a row the
  * current one does not. Compared as a multiset, so a duplicated row counts twice.
@@ -226,9 +94,9 @@ function leftOver({
   current,
   others,
 }: {
-  current: readonly Row[];
+  current: readonly PrivateTermRow[];
   others: readonly string[];
-}): readonly Row[] | undefined {
+}): readonly PrivateTermRow[] | undefined {
   const remaining = [...current];
   for (const key of others) {
     const at = remaining.findIndex((row) => row.key === key);
@@ -247,8 +115,8 @@ function currentRows({
 }: {
   home: string;
   baseSha256: string | null;
-}): { readonly format: 1 | 2; readonly rows: readonly Row[] } | PrivateTermProposalUnavailable {
-  const current = readNoFollow({ home, path: consoleHomePaths({ home }).privateTerms });
+}): { readonly format: 1 | 2; readonly rows: readonly PrivateTermRow[] } | PrivateTermProposalUnavailable {
+  const current = readPrivateTermFileNoFollow({ home, path: consoleHomePaths({ home }).privateTerms });
   if (current.kind === "linked" || current.kind === "unreadable") {
     return current.kind;
   }
@@ -259,7 +127,7 @@ function currentRows({
   if (createHash("sha256").update(current.bytes).digest("hex") !== baseSha256) {
     return "current-changed";
   }
-  const rows = rowsOf({ text: current.bytes.toString("utf8") });
+  const rows = privateTermRowsOf({ text: current.bytes.toString("utf8") });
   if (rows === undefined) {
     return "malformed";
   }
@@ -273,12 +141,12 @@ function changedRow({
 }: {
   home: string;
   proposal: ProposalRecord;
-}): DrawnRow | PrivateTermProposalUnavailable {
+}): PrivateTermRowView | PrivateTermProposalUnavailable {
   const current = currentRows({ baseSha256: proposal.baseSha256, home });
   if (typeof current === "string") {
     return current;
   }
-  const next = rowsOf({ text: proposal.text });
+  const next = privateTermRowsOf({ text: proposal.text });
   if (next?.format !== 2) {
     return "malformed";
   }
@@ -298,7 +166,7 @@ function changedRow({
       return "not-one-row";
     }
     const [added] = named;
-    return drawn({ cells: added.cells, termId: proposal.termId });
+    return privateTermRowView({ cells: added.cells, termId: proposal.termId });
   }
   // A narrow or a remove takes out exactly one current row; over a seven-cell file it is the named one.
   if (gone.length !== 1) {
@@ -313,18 +181,18 @@ function changedRow({
       return "not-one-row";
     }
     const [narrowed] = named;
-    return drawn({ cells: narrowed.cells, termId: proposal.termId });
+    return privateTermRowView({ cells: narrowed.cells, termId: proposal.termId });
   }
   if (named.length !== 0) {
     return "not-one-row";
   }
-  return drawn({ cells: removed.cells, termId: proposal.termId });
+  return privateTermRowView({ cells: removed.cells, termId: proposal.termId });
 }
 
 /** The owner's recorded answer to one proposal, or `null` for none, or for a file that does not read as one. */
 function answerOf({ home, proposalId }: { home: string; proposalId: string }): PrivateTermProposalAnswerWord {
   const path = join(consoleHomePaths({ home }).privateTermProposals, `${proposalId}.answer`);
-  const read = readNoFollow({ home, path });
+  const read = readPrivateTermFileNoFollow({ home, path });
   if (read.kind !== "read") {
     return null;
   }
@@ -346,7 +214,7 @@ function itemFor({ home, proposalId }: { home: string; proposalId: string }): Pr
     proposalId,
     reason,
   });
-  const read = readNoFollow({
+  const read = readPrivateTermFileNoFollow({
     home,
     path: join(consoleHomePaths({ home }).privateTermProposals, `${proposalId}.json`),
   });

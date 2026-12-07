@@ -68,7 +68,8 @@ export function consoleTranscriptWrites({ callId }: { callId: string }): {
  *   (`src/live/consoleSyncFailureStore.ts`) with its fallback at the home root for a row that ledger refused, both
  *   written by `./consoleSyncFailureAppend.ts` because the failure they record can be the CLI itself not starting;
  *   and the owner's private-terms file with its waiting proposals (`src/hygiene/privateTermsStore.ts`), read only by
- *   `./privateTermProposalRead.ts` for the open card that asks the owner to confirm them
+ *   `./privateTermProposalRead.ts` for the open card that asks the owner to confirm them, and by
+ *   `./privateTermsListRead.ts` for the open card carrying `private-terms:list`
  */
 export function consoleHomePaths({ home = consoleHome() }: { home?: string } = {}): {
   readonly pages: string;

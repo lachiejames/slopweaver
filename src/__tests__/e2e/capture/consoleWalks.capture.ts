@@ -24,6 +24,7 @@ import { CONSOLE_WALKS, type ConsoleWalk, consoleWalkProblems } from "../../../v
 import { RUN_STORE_URL_ENV } from "../fixtures/consoleSeed.js";
 import { seedFleetCardWalk } from "../fixtures/consoleWalkFleetSeed.js";
 import { seedPullRequestsWalk } from "../fixtures/consoleWalkLandingSeed.js";
+import { seedPrivateTermsListWalk } from "../fixtures/consoleWalkPrivateTermsSeed.js";
 import { seedAutomationsWalk, type WalkSeedTarget } from "../fixtures/consoleWalkSeeds.js";
 import { expect, LIVE_READ_TIMEOUT_MS, test } from "../fixtures/test.js";
 
@@ -75,6 +76,12 @@ const STEPS: Readonly<Record<string, ({ page }: { page: Page }) => Promise<void>
       timeout: LIVE_READ_TIMEOUT_MS,
     });
   },
+  // The list is folded behind its count until the owner opens it, so the walk opens it.
+  "private-terms-list-card": async ({ page }) => {
+    const summary = page.locator("dd[data-private-terms-list] summary");
+    await expect(summary).toBeVisible({ timeout: LIVE_READ_TIMEOUT_MS });
+    await summary.click();
+  },
 };
 
 /**
@@ -86,6 +93,7 @@ const SEEDS: Readonly<Record<string, ({ target }: { target: WalkSeedTarget }) =>
   "automations-page-end": seedAutomationsWalk,
   "fleet-supervisor-card": seedFleetCardWalk,
   "fleet-working-now-card": seedFleetCardWalk,
+  "private-terms-list-card": seedPrivateTermsListWalk,
   "pull-requests-page": seedPullRequestsWalk,
 };
 
