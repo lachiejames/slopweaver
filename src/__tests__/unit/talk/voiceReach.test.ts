@@ -104,12 +104,12 @@ describe("voiceReach over a fixture", () => {
   it("words a cannot by effect, and calls an off-list read untraced rather than dangerous", () => {
     const chat = FIXTURE.find((noun) => noun.noun === "chat")!;
     const how = Object.fromEntries(chat.verbs.map((verb) => [verb.verb, verb.how]));
-    expect(how["post"]).toBe("it acts on a provider, and only a seat runs it: relay the ask to the supervisor");
+    expect(how["post"]).toBe("it acts on a provider, and only a seat runs it: relay only a steer, never a question");
     expect(how["draft"]).toBe(
-      "it may change state under the owner's slopweaver home, so only a seat runs it: relay the ask to the supervisor",
+      "it may change state under the owner's slopweaver home, so only a seat runs it: relay only a steer, never a question",
     );
     expect(how["rules"]).toBe(
-      "it is not traced onto your read list, so only a seat runs it: relay the ask to the supervisor",
+      "it is not traced onto your read list, so only a seat runs it: relay only a steer, never a question",
     );
   });
 
@@ -166,11 +166,11 @@ describe("voiceReach over a fixture", () => {
     expect(lines[0]).toBe("chat: you reach 3 of its 6 verbs");
     expect(lines.slice(4)).toEqual([
       "  and its ingested history, hours behind, by store query (source chat)",
-      "  only a seat — it acts on a provider, and only a seat runs it: relay the ask to the supervisor:",
+      "  only a seat — it acts on a provider, and only a seat runs it: relay only a steer, never a question:",
       "    post: post a message",
-      "  only a seat — it may change state under the owner's slopweaver home, so only a seat runs it: relay the ask to the supervisor:",
+      "  only a seat — it may change state under the owner's slopweaver home, so only a seat runs it: relay only a steer, never a question:",
       "    draft: park a draft",
-      "  only a seat — it is not traced onto your read list, so only a seat runs it: relay the ask to the supervisor:",
+      "  only a seat — it is not traced onto your read list, so only a seat runs it: relay only a steer, never a question:",
       "    rules: print the voice brief",
     ]);
   });
@@ -212,14 +212,14 @@ describe("refusalLines", () => {
   it("gives an off-list verb its summary, its derived reason and the route", () => {
     expect(refusalLines({ noun: "chat", reach: FIXTURE, verb: "post" }).slice(0, 2)).toEqual([
       "chat post: post a message",
-      "You cannot run it: it acts on a provider, and only a seat runs it: relay the ask to the supervisor.",
+      "You cannot run it: it acts on a provider, and only a seat runs it: relay only a steer, never a question.",
     ]);
   });
 
   it("says a partly-reached verb is reachable in part, and a tool-run one by its tool", () => {
     expect(refusalLines({ noun: "chat", reach: FIXTURE, verb: "thread" })[1]).toBe(
       "Only in part: the thread_after tool does part: one thread, no files; for the rest only a seat runs it: relay " +
-        "the ask to the supervisor.",
+        "only a steer, never a question.",
     );
     expect(refusalLines({ noun: "talk", reach: FIXTURE, verb: "glossary" })[1]).toBe(
       "Not through the verb tool: use the glossary tool.",
@@ -246,7 +246,7 @@ describe("refusalLines", () => {
     expect(twoTools[0]!.verbs.map((verb) => verb.named)).toEqual(["thread in part (thread_after, channel_read)"]);
     expect(refusalLines({ noun: "chat", reach: twoTools, verb: "thread" })[1]).toBe(
       "Only in part: thread_after: one thread, no files; channel_read: a channel's newest messages; for the rest of " +
-        "thread only a seat runs it: relay the ask to the supervisor.",
+        "thread only a seat runs it: relay only a steer, never a question.",
     );
   });
 
@@ -256,7 +256,7 @@ describe("refusalLines", () => {
     expect(why).toBe(
       "Only in part: slack_channel: a channel's newest 50 by name, older in the corpus; slack_open: one thread " +
         "whole from a link, attachments named not fetched; for the rest of read-thread only a seat runs it: relay " +
-        "the ask to the supervisor.",
+        "only a steer, never a question.",
     );
     expect(why.length).toBeLessThanOrEqual(240);
   });
