@@ -37,6 +37,13 @@ export interface CardLedgerUnreadableLine {
   readonly cardKey: string | undefined;
   /** The `atIso` the line recorded, verbatim and unvalidated; `undefined` when it carries no string one. */
   readonly atIso: string | undefined;
+  /** The `anchor` the line recorded, verbatim and unvalidated; `undefined` when it carries no string one. */
+  readonly anchor: string | undefined;
+  /**
+   * The `laterAnchors` the line recorded, verbatim and unvalidated: empty when the line carries none, `undefined` when it
+   * carries something that is not a list of strings — then which utterances the line names is unknown.
+   */
+  readonly laterAnchors: readonly string[] | undefined;
 }
 
 /** What a read of one card ledger found. */
@@ -60,15 +67,65 @@ export interface CardLedgerRead<T> {
  */
 function unreadableLineOf({ lineNumber, value }: { lineNumber: number; value: unknown }): CardLedgerUnreadableLine {
   if (!isRecord(value)) {
-    return { atIso: undefined, cardKey: undefined, lineNumber };
+    return { anchor: undefined, atIso: undefined, cardKey: undefined, laterAnchors: undefined, lineNumber };
   }
   const cardKey = value["cardKey"];
   const atIso = value["atIso"];
+  const anchor = value["anchor"];
   return {
+    anchor: typeof anchor === "string" ? anchor : undefined,
     atIso: typeof atIso === "string" ? atIso : undefined,
     cardKey: typeof cardKey === "string" ? cardKey : undefined,
+    laterAnchors: recordedLaterAnchors({ value: value["laterAnchors"] }),
     lineNumber,
   };
+}
+
+/**
+ * The later anchors a refused line recorded: none when it carries the field not at all, `undefined` when what it
+ * carries is not a list of strings.
+ *
+ * @param value the line's `laterAnchors` field, as decoded
+ * @returns the anchors, or `undefined` when the field does not say which
+ */
+function recordedLaterAnchors({ value }: { value: unknown }): readonly string[] | undefined {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value) || !value.every((one) => typeof one === "string")) {
+    return undefined;
+  }
+  return value;
+}
+
+/**
+ * The refused lines that bear on reading one utterance's landings: every line that names this anchor, as its own or
+ * one of its later ones, and every line whose anchors cannot be read, which might. A line that provably names other
+ * utterances bears on none of this one's — however its card key reads, since a damaged key on a line naming this
+ * anchor may hold this utterance's latest words.
+ *
+ * MEASURED: a one-off home sanitiser put a space into eight landing lines' card keys, all naming other utterances, and
+ * every read of the owner's words off a card landing then answered "card-landing lines 19, 63, 64, 65, 66, 67, 89, 110
+ * do not parse" (`../handover/hisWordsLanded.ts`). Repro: `slopweaver talk cards` lists each refused line.
+ *
+ * @param lines the refused lines, from {@link readCardLedger}
+ * @param anchor the utterance whose landings are read
+ * @returns the lines that may be a landing of it, in their order
+ */
+export function unreadableCardLinesForAnchor({
+  lines,
+  anchor,
+}: {
+  lines: readonly CardLedgerUnreadableLine[];
+  anchor: string;
+}): readonly CardLedgerUnreadableLine[] {
+  return lines.filter(
+    (line) =>
+      line.anchor === undefined ||
+      line.laterAnchors === undefined ||
+      line.anchor === anchor ||
+      line.laterAnchors.includes(anchor),
+  );
 }
 
 /**

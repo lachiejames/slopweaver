@@ -65,6 +65,13 @@ import { callTouchedByTestInstance } from "./callOrigin.js";
 import { type CallEntry, callActivity } from "./callRecord.js";
 import { lineBeganIso } from "./callSegmentFold.js";
 import { cardAnswerVerdict } from "./cardAnswer.js";
+import {
+  coveringRelays,
+  type RelayHeardGroup,
+  relayCarriesOtherCard,
+  relayMarks,
+  sendingTurns,
+} from "./cardUtteranceRelay.js";
 import { normaliseSay } from "./relayAskText.js";
 import { stretchLineLost } from "./stretchLineLost.js";
 
@@ -170,6 +177,7 @@ export function closedCardUtterances({
   const relays = relayMarks({ entries });
   const sending = sendingTurns({ entries });
   const groups = ownerGroups({ closed, relayStarts: relays.map((relay) => relay.atMs), stretches });
+  const spoken = spokenOverCards({ stretches });
   const utterances = groups.map((group) => {
     const first = group.members[0]!;
     const startMs = Date.parse(first.firstIso);
@@ -184,7 +192,14 @@ export function closedCardUtterances({
       words,
       wordsCut: group.members.some((member) => !member.final || snapshotLost({ member })),
     };
-    const answered = covering.some((relay) => relay.answersCard && relay.about === group.cardKey);
+    // A relay that also heard another card's words judged them all at once, so it names no one of them answered
+    // (`./cardUtteranceRelay.ts`).
+    const answered = covering.some(
+      (relay) =>
+        relay.answersCard &&
+        relay.about === group.cardKey &&
+        !relayCarriesOtherCard({ cardKey: group.cardKey, groups: spoken, relay }),
+    );
     let shaped: CardUtterance = group.openBy === undefined ? utterance : { ...utterance, openBy: group.openBy };
     shaped = answered ? { ...shaped, answered: true } : shaped;
     const landedByRelay = covering.some((relay) => relay.alsoAnswers.includes(group.cardKey));
@@ -198,6 +213,26 @@ export function closedCardUtterances({
 }
 
 /**
+ * Every stretch the owner began over a card, each on its own, once per text a line of it carried: what a relay may
+ * have heard over another card. Finished utterances alone would miss the one still going on, or the last of a call
+ * not yet closed; the winning text alone would miss a stretch that grew after the relay heard an earlier snapshot.
+ *
+ * @param stretches every stretch of the call, in order
+ * @returns each text of the owner's stretches over a card, with its card and its start
+ */
+function spokenOverCards({ stretches }: { stretches: readonly Stretch[] }): readonly RelayHeardGroup[] {
+  return stretches.flatMap((stretch): RelayHeardGroup[] => {
+    const cardKey = stretch.open;
+    if (stretch.who === "voice" || cardKey === undefined) {
+      return [];
+    }
+    const startMs = Date.parse(stretch.firstIso);
+    const texts = new Set(stretch.snapshots.filter((line) => line.who !== "voice").map((line) => line.text));
+    return [...texts].map((text) => ({ cardKey, startMs, words: normaliseSay({ say: text }) }));
+  });
+}
+
+/**
  * The utterances `talk transcript` lands: those {@link closedCardUtterances} finds that a relay of the same words
  * recorded the voice judging an ANSWER to the card the owner opened, less a hand step and words that are only greeting
  * or filler (`./cardAnswer.ts`).
@@ -207,7 +242,8 @@ export function closedCardUtterances({
  * what they were about, and only the voice, which heard the question the owner was answering, can tell "send it"
  * from a stretch about other work. So this narrows the "relayed or not" rule: words the voice never relayed as an
  * answer to the card stay in the call file, which `talk unread` still reads whole, and leave the card where it is.
- * An older relay line carries no judgement and is never read as one.
+ * An older relay line carries no judgement and is never read as one, and nor is one that also heard words the owner
+ * began over another card: its one judgement names no single utterance (`./cardUtteranceRelay.ts`).
  *
  * Reading an item in the queue must not cause it to be removed from the queue. A card the voice's `open_card` put in
  * front of the owner is not one they chose, so nothing said over it lands here; the voice's relay lands on its own
@@ -242,125 +278,6 @@ export function transcriptCardUtterances({
       utterance.relayLanded !== true &&
       cardAnswerVerdict({ cardKey: utterance.cardKey, words: utterance.words }).kind === "land",
   );
-}
-
-/** One relay line of a call, as coverage reads it. */
-interface RelayMark {
-  readonly about: string;
-  /** Whether the voice judged the words it heard an answer to `about`, read off its first line. */
-  readonly answersCard: boolean;
-  /** The other cards the voice judged the words it heard answer, which `talk relay` landed itself. */
-  readonly alsoAnswers: readonly string[];
-  readonly atMs: number;
-  /** What it heard, in {@link spokenForm}. */
-  readonly heard: string;
-  readonly turnId: string;
-}
-
-/**
- * Words as the relay's gate log and the transcript can both spell them: case folded — compatibility forms joined,
- * upper-cased then lower-cased so a letter with two lower forms (ß, a final sigma) reads one way — no
- * apostrophe or other punctuation, single spaces, padded with one space each side so a containment test matches whole words only.
- *
- * @param text the words as one of the two wrote them
- * @returns the comparable form
- */
-function spokenForm({ text }: { text: string }): string {
-  return ` ${text
-    .normalize("NFKC")
-    .toUpperCase()
-    .toLowerCase()
-    .replace(/\u03c2/gu, "\u03c3")
-    .replace(/['\u2019]/gu, "")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim()} `;
-}
-
-/**
- * Each relay turn of a call, placed once at its FIRST line: every later state of a turn repeats what it heard when it
- * began, so placing it at a later one would let it cover speech it never heard.
- *
- * @param entries the call's lines that parsed, in file order
- * @returns one mark per relay turn, in the order the turns began
- */
-function relayMarks({ entries }: { entries: readonly CallEntry[] }): readonly RelayMark[] {
-  const first = new Map<string, RelayMark>();
-  for (const entry of entries) {
-    if (entry.kind !== "relay" || entry.turnId === null) {
-      continue;
-    }
-    const atMs = Date.parse(entry.atIso);
-    // A line written before a relay named other cards names none.
-    const { alsoAnswers = [] } = entry;
-    const held = first.get(entry.turnId);
-    if (held === undefined || atMs < held.atMs) {
-      first.set(entry.turnId, {
-        about: entry.about,
-        alsoAnswers,
-        answersCard: entry.answersCard === true,
-        atMs,
-        heard: spokenForm({ text: entry.heard }),
-        turnId: entry.turnId,
-      });
-    }
-  }
-  return [...first.values()].toSorted((a, b) => a.atMs - b.atMs);
-}
-
-/**
- * The relays that carried one utterance. A relay covers an utterance begun before it whose words it heard: a relay
- * can carry several utterances, and one about no card carried words begun over more than one.
- * Whatever card a relay is about, it covers only words it heard: one that heard other words
- * carried none of these, and pointing them at its row would leave them on no work row at all.
- *
- * @param relays the call's relay lines
- * @param cardKey the card open when the utterance began
- * @param startMs when the utterance began
- * @param words the utterance's normalised words
- * @returns the covering relays, in file order
- */
-function coveringRelays({
-  relays,
-  cardKey,
-  startMs,
-  words,
-}: {
-  relays: readonly RelayMark[];
-  cardKey: string;
-  startMs: number;
-  words: string;
-}): readonly RelayMark[] {
-  const said = spokenForm({ text: words });
-  if (said.trim() === "") {
-    return [];
-  }
-  return relays.filter(
-    (relay) =>
-      relay.atMs >= startMs &&
-      (relay.about === "" || relay.about === cardKey || relay.alsoAnswers.includes(cardKey)) &&
-      relay.heard.includes(said),
-  );
-}
-
-/**
- * The relay turns whose latest line is still `sending` — posted, with no answer written yet.
- *
- * @param entries the call's lines that parsed, in file order
- * @returns the turn ids
- */
-function sendingTurns({ entries }: { entries: readonly CallEntry[] }): ReadonlySet<string> {
-  const latest = new Map<string, { atMs: number; outcome: string }>();
-  for (const entry of entries) {
-    if (entry.kind !== "relay" || entry.turnId === null) {
-      continue;
-    }
-    const atMs = Date.parse(entry.atIso);
-    const held = latest.get(entry.turnId);
-    if (held === undefined || atMs >= held.atMs) {
-      latest.set(entry.turnId, { atMs, outcome: entry.outcome });
-    }
-  }
-  return new Set([...latest].filter(([, line]) => line.outcome === "sending").map(([turnId]) => turnId));
 }
 
 /**

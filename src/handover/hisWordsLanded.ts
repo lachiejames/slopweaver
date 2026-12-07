@@ -12,6 +12,7 @@ import { type CallLinesRead, cutUnknownWhy } from "../talk/callLines.js";
 import { readCallEntriesCounted } from "../talk/callStore.js";
 import { type CardLandedRow, landedAnchors } from "../talk/cardLanding.js";
 import { readCardLandings } from "../talk/cardLandingStore.js";
+import { unreadableCardLinesForAnchor } from "../talk/cardLedgerFile.js";
 import {
   callCarriesLandedWords,
   callEndsLandedWords,
@@ -30,7 +31,8 @@ import type { RawWords } from "./hisWordsResolve.js";
 export const CALL_SEGMENT_ANCHOR = /^call:[^#]+#/u;
 
 /**
- * The latest ledger row carrying this utterance. An unreadable ledger line might be a later one, so it refuses.
+ * The latest ledger row carrying this utterance. An unreadable ledger line that names this anchor, or whose anchors
+ * cannot be read, might be a later one, so it refuses; one that provably names other utterances is no row of this one.
  *
  * @returns the row, or why the ledger cannot say which row it is
  */
@@ -39,8 +41,9 @@ function latestLanding({ home, anchor }: { home: string; anchor: string }): Resu
   if (ledger.isErr()) {
     return err(HisWordsErrors.recordUnreadable({ anchor, why: ledger.error.message }));
   }
-  if (ledger.value.unreadable.length > 0) {
-    const lines = ledger.value.unreadable.join(", ");
+  const bearing = unreadableCardLinesForAnchor({ anchor, lines: ledger.value.unreadableLines });
+  if (bearing.length > 0) {
+    const lines = bearing.map((line) => line.lineNumber).join(", ");
     return err(HisWordsErrors.recordUnreadable({ anchor, why: `card-landing lines ${lines} do not parse` }));
   }
   const landed = ledger.value.rows.filter(
