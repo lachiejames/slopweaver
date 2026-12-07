@@ -239,7 +239,9 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--json": ["--json"],
     "--since": ["--since", "14d"],
   },
+  // `--carried` needs a predecessor, so its fragment names the rollover it rides on.
   "talk offer": {
+    "--carried": ["--rollover", "--carried"],
     "--home": ["--home", "/tmp/a-home"],
     "--json": ["--json"],
     "--reconnect": ["--reconnect"],

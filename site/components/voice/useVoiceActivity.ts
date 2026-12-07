@@ -8,7 +8,7 @@
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { QuietRollover } from "../../lib/callRollover";
-import { pageRolloverHold, unwrittenSinceAt, voiceMidAnswerAt } from "../../lib/callRolloverFloor";
+import { unwrittenSinceAt } from "../../lib/callRolloverFloor";
 import { ownerTalkingShown, wordsLatchOf } from "../../lib/ownerTalkingShown";
 import {
   type ActivityInput,
@@ -24,12 +24,11 @@ import {
   type VoiceStatus,
   voiceStatusOf,
 } from "../../lib/voiceActivity";
-import { progressingWork } from "../../lib/voiceActivityRows";
 import { LEVEL_BARS, levelBars, overallLevel, SPEAKING_LEVEL, waveformLevel } from "../../lib/voiceMeter";
-import { owedFromMs, PROMISE_MS, promiseDueOf } from "../../lib/voiceOwed";
-import { ownerOpenAtOf } from "../../lib/voiceOwnerTurns";
+import { PROMISE_MS, promiseDueOf } from "../../lib/voiceOwed";
 import { codexTurnRunning } from "../../lib/voicePlanWork";
 import { foldResumeTrace, NO_RESUME_TRACE, type ResumeTraceState } from "../../lib/voiceResumeTrace";
+import { rolloverFloorOf } from "../../lib/voiceRolloverFloor";
 import { sameRows, sameStatus } from "../../lib/voiceSame";
 import type { VoiceLevels } from "../../lib/voiceStage";
 import { type Talking, talkingOf } from "../../lib/voiceTalking";
@@ -313,29 +312,14 @@ export function useVoiceActivity({
       // Judged only while the server's ask is held, at the stage its call's remaining lifetime puts it in.
       const stage = rollover.stage({ nowMs });
       if (stage !== undefined) {
-        const hold = pageRolloverHold({
-          answerHandedAtMs: activity.current.plan.lastAnswerHandedMs,
-          answerPendingMs: activity.current.plan.answerPendingMs,
-          completedAtMs: activity.current.plan.lastCompletedMs,
-          heardAtMs: activity.current.lastHeardMs,
+        const { carryTurnId, hold } = rolloverFloorOf({
+          activity: activity.current,
           inFlight: inFlight.length,
           nowMs,
-          nudgedAtMs: activity.current.nudgedAtMs,
-          owedFromMs: owedFromMs({ activity: activity.current }),
-          ownerAwaitingVoiceMs: activity.current.owner.awaiting?.sinceMs,
-          ownerOpenAtMs: ownerOpenAtOf({ turns: activity.current.owner }),
-          remainingMs: stage.remainingMs,
-          resumedAtMs: activity.current.resumedAtMs,
-          progressingInFlight: progressingWork({ activity: activity.current, nowMs }),
-          turn: activity.current.turn,
+          stage,
           unwrittenSinceMs: unwrittenSince.current,
-          urgency: stage.urgency,
-          voiceMidAnswerMs: voiceMidAnswerAt({
-            answerOpen: activity.current.voiceAnswerOpen,
-            lastSpokeMs: activity.current.lastSpokeMs,
-          }),
         });
-        rollover.observed({ hold, nowMs });
+        rollover.observed({ carryTurnId, hold, nowMs });
       }
     }, METER_EVERY_MS);
     return () => {

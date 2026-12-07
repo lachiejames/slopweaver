@@ -149,6 +149,23 @@ export function progressingWork({ activity, nowMs }: { activity: VoiceActivity; 
 }
 
 /**
+ * The one Codex turn running when it is the call's only work in flight: no hand-off waiting for a turn, no delegation,
+ * page tool, continuation or stray work beside it. What a context rollover may carry (`carryTurnOf`,
+ * `./callRolloverFloor.ts`); anything else in flight is work a successor could not pick up, so it holds as before.
+ *
+ * @param activity the fold
+ * @returns the turn's id, or `undefined` when it is not alone or none runs
+ */
+export function soleCodexTurnOf({ activity }: { activity: VoiceActivity }): string | undefined {
+  const { continuations, delegations, plan, stray, tools } = activity;
+  const others = delegations.size + tools.size + continuations.length;
+  if (others > 0 || stray !== undefined || plan.handoff !== undefined || plan.turns.size !== 1) {
+    return undefined;
+  }
+  return [...plan.turns.keys()][0];
+}
+
+/**
  * How long a Codex turn's quiet runs before it is stalled: {@link COMPACTION_STALL_MS} while it compacts its thread's
  * context, which sends nothing until it ends, else {@link STALL_MS}. One horizon for the row and {@link progressingWork},
  * so the two judge a turn's quiet by the same length. They still part while a page tool is pending, by design: the

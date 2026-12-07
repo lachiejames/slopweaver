@@ -18,6 +18,7 @@
  * ({@link QuietRollover.observed}).
  */
 
+import { type CarrySeams, RolloverCarry } from "./callRolloverCarry";
 import { PLAN_CALL_LIMITS } from "./planCallContract";
 
 /**
@@ -234,8 +235,11 @@ export function soonerRemainder({
   return remainingAt({ known: held, nowMs }) < arrived.remainingMs ? held : arrived;
 }
 
-/** What {@link QuietRollover} has the page do; every one is `VoiceProvider`'s, passed in as a plain function. */
-export interface RolloverSeams {
+/**
+ * What {@link QuietRollover} has the page do; every one is `VoiceProvider`'s, passed in as a plain function, the carry
+ * request ({@link CarrySeams}) among them.
+ */
+export interface RolloverSeams extends CarrySeams {
   /** Forget the old call as live without a drop cue: nothing dropped. */
   readonly silence: () => void;
   /** Release the old call on the wire, writing `why` as its end — no cue, no reconnect, share and mute kept. */
@@ -274,7 +278,8 @@ export const CONTEXT_URGENT_DETAIL = "entered urgent: the thread's context is ne
  *
  * @param ask the held ask's remainder and context urgency
  * @param nowMs the page's `performance.now()` now
- * @returns the stage, and the lifetime's remainder when one is known
+ * @returns the stage, the lifetime's remainder when one is known, and whether the context is nearly full — which a
+ *   context-urgent ask alone may carry a running turn across (`carryTurnOf`, `./callRolloverFloor.ts`)
  */
 export function askStage({
   ask,
@@ -282,12 +287,20 @@ export function askStage({
 }: {
   ask: { readonly known: KnownRemainder | undefined; readonly contextUrgent: boolean };
   nowMs: number;
-}): { readonly urgency: RolloverUrgency; readonly remainingMs: number | undefined } {
+}): HeldAskStage {
   const lifetime = heldAskStage({ known: ask.known, nowMs });
   if (ask.contextUrgent && lifetime.urgency === "calm") {
-    return { remainingMs: lifetime.remainingMs, urgency: "urgent" };
+    return { contextUrgent: true, remainingMs: lifetime.remainingMs, urgency: "urgent" };
   }
-  return lifetime;
+  return { ...lifetime, contextUrgent: ask.contextUrgent };
+}
+
+/** The stage a held ask is in ({@link askStage}). */
+export interface HeldAskStage {
+  readonly urgency: RolloverUrgency;
+  readonly remainingMs: number | undefined;
+  /** Whether the server said the thread's context is nearly full. */
+  readonly contextUrgent: boolean;
 }
 
 /**
@@ -299,10 +312,13 @@ export class QuietRollover {
   private held: HeldAsk | undefined = undefined;
   /** The stage and the hold last journalled for the held ask, so only a change is written. */
   private shown: { urgency: RolloverUrgency; hold: string | undefined } | undefined = undefined;
+  /** The turn the page asked the server to carry for the held ask, and how that stands. */
+  private readonly carry: RolloverCarry;
   private readonly seams: RolloverSeams;
 
   constructor({ seams }: { seams: RolloverSeams }) {
     this.seams = seams;
+    this.carry = new RolloverCarry({ seams });
   }
 
   /**
@@ -336,6 +352,7 @@ export class QuietRollover {
     const before = this.held !== undefined && this.held.callId === callId ? this.held : undefined;
     const known = soonerRemainder({ arrived, held: before?.known, nowMs });
     const wasUrgent = before?.contextUrgent === true;
+    this.carry.forget({ keepCallId: callId });
     this.held = { callId, contextUrgent: wasUrgent || contextUrgent, known, reason, standing };
     this.shown = undefined;
     const detail = arrived === undefined ? "ask received" : `ask received: ${secondsLeft(arrived)}`;
@@ -353,11 +370,7 @@ export class QuietRollover {
    * @returns the stage and the remainder ({@link askStage}), or `undefined` when no ask is held and there is no
    *   floor to judge
    */
-  readonly stage = ({
-    nowMs,
-  }: {
-    nowMs: number;
-  }): { readonly urgency: RolloverUrgency; readonly remainingMs: number | undefined } | undefined => {
+  readonly stage = ({ nowMs }: { nowMs: number }): HeldAskStage | undefined => {
     const ask = this.held;
     if (ask === undefined) {
       return undefined;
@@ -369,10 +382,23 @@ export class QuietRollover {
    * One meter sample's verdict on the floor: a held ask journals what changed — the stage, then what holds it — and
    * goes ahead, once, the first time nothing does. Bound, like {@link QuietRollover.stage}.
    *
+   * A running Codex turn the page judged carriable (`carryTurnOf`, `./callRolloverFloor.ts`) is asked of the server
+   * once ({@link RolloverCarry}): while it answers the floor is held by `CARRYING_HOLD`; once it carried the turn, that turn holds
+   * nothing and the ask goes ahead; refused, the work holds the floor as before and the refusal is journalled once.
+   *
    * @param hold what holds the floor (`pageRolloverHold`), `undefined` when it is free
    * @param nowMs the meter sample's instant, on `performance.now()`
+   * @param carryTurnId the one Codex turn holding the floor that may be carried to the successor, if any
    */
-  readonly observed = ({ hold, nowMs }: { hold: string | undefined; nowMs: number }): void => {
+  readonly observed = ({
+    hold: judged,
+    nowMs,
+    carryTurnId,
+  }: {
+    hold: string | undefined;
+    nowMs: number;
+    carryTurnId?: string;
+  }): void => {
     const ask = this.held;
     if (ask === undefined) {
       return;
@@ -382,6 +408,7 @@ export class QuietRollover {
     if (remainingMs !== undefined && urgency !== "calm" && before?.urgency !== urgency) {
       this.seams.journal({ detail: `entered ${urgency}: ${secondsLeft({ remainingMs })}` });
     }
+    const hold = this.carry.hold({ callId: ask.callId, carryTurnId, hold: judged });
     this.shown = { hold, urgency };
     if (hold !== undefined) {
       if (before?.hold !== hold) {
@@ -389,10 +416,16 @@ export class QuietRollover {
       }
       return;
     }
+    const carried = this.carry.carriedTurn({ callId: ask.callId });
     this.held = undefined;
     this.shown = undefined;
+    this.carry.forget();
     // Journalled before the release, so the line lands on the call it describes rather than its successor.
-    this.seams.journal({ detail: `released in a meter pause (${urgency})` });
+    let detail = "released in a meter pause";
+    if (carried !== undefined) {
+      detail = `released carrying turn ${carried} to the successor`;
+    }
+    this.seams.journal({ detail: `${detail} (${urgency})` });
     this.requested({ callId: ask.callId, reason: ask.reason, ...ask.standing() });
   };
 
@@ -439,9 +472,10 @@ export class QuietRollover {
    * @param why the reason it ended, `undefined` for an end the owner or the page asked for
    */
   ended({ why }: { why: string | undefined }): void {
-    // An ask still held belonged to the call that just ended.
+    // An ask still held, and any carry it asked for, belonged to the call that just ended.
     this.held = undefined;
     this.shown = undefined;
+    this.carry.forget();
     if (why === undefined) {
       this.step({ input: { kind: "cancelled" } });
       return;

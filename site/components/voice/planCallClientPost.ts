@@ -64,6 +64,7 @@ export const PLAN_POST_MS = 10_000;
 
 /** Every route of a plan call the page posts a body to. */
 type PlanLeaf =
+  | "carry"
   | "claim"
   | "answer"
   | "nudge"

@@ -176,6 +176,40 @@ export function rolloverOpener({ continuity }: { continuity: TalkContinuity }): 
 }
 
 /**
+ * What a successor is told when the console is restarting the request its predecessor was still working on: that
+ * work's answer is coming, so the voice neither answers the owner's last words itself nor hands them off again —
+ * either would answer them twice (`site/lib/talkPlanCarry.ts`).
+ */
+export const CARRIED_LINES: readonly string[] = [
+  "The owner's last request was still being worked on when the call before this one ended, and the console has started",
+  "that same work again on this call: its answer will be handed to you. Do NOT answer the owner's last words yourself and",
+  "do NOT hand them off again. Say NOTHING until that answer arrives or the owner speaks.",
+];
+
+/**
+ * The lines a reconnect or a rollover is told when the console will start a turn carried from the call it replaces:
+ * its mode's own lines and the quoted exchange, then {@link CARRIED_LINES} in place of the instruction to answer the
+ * owner's unanswered words.
+ *
+ * @param continuity the read
+ * @param mode whether this call re-opens one that dropped or replaces one rolled over in a pause
+ * @returns the lines
+ */
+function carriedOpener({ continuity, mode }: { continuity: TalkContinuity; mode: "reconnect" | "rollover" }): string {
+  const previous = newestKnownCall({ continuity });
+  if (mode === "rollover") {
+    const exchange = previousExchange({
+      end: "rolled over onto this call in a pause",
+      heading: "The call before this one",
+      previous,
+    });
+    return [...ROLLOVER_LINES, ...exchange, ...CARRIED_LINES].join("\n");
+  }
+  const exchange = previousExchange({ heading: "The dropped call", previous });
+  return [...RECONNECT_LINES, ...exchange, ...CARRIED_LINES].join("\n");
+}
+
+/**
  * The lines a call the owner started themself opens with when their last spoken call's last line is within {@link RESUME_WINDOW_MS}:
  * its last exchange, both sides, so "where were we" is answered from what was just said — the voice's own last
  * proposal included, which the owner's unrelayed words alone cannot carry. Without it, an owner who restarts the
@@ -221,16 +255,20 @@ export function resumeLines({ continuity }: { continuity: TalkContinuity }): str
  * @param continuity the read
  * @param conversation what the owner typed since their last call, carried by the ordinary opener
  * @param mode whether the owner pressed start, or the console is re-opening a dropped call or rolling one over in a pause
+ * @param carried whether the console will start a turn carried from the call this one replaces ({@link carriedOpener});
+ *   only a reconnect or a rollover has one
  * @returns the lines, or `undefined` when an ordinary start has nothing to carry
  */
 export function mintOpener({
   continuity,
   conversation,
   mode,
+  carried,
 }: {
   continuity: TalkContinuity;
   conversation: TypedConversation;
   mode: MintMode;
+  carried?: boolean;
 }): string | undefined {
   const ordinary = continuityOpener({ continuity, conversation });
   let carry: string;
@@ -240,6 +278,8 @@ export function mintOpener({
       return ordinary;
     }
     carry = resume.join("\n");
+  } else if (carried === true) {
+    carry = carriedOpener({ continuity, mode });
   } else if (mode === "rollover") {
     carry = rolloverOpener({ continuity });
   } else {

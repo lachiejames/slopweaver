@@ -34,12 +34,28 @@ export interface TestInstanceUnknownError {
   readonly message: string;
 }
 
+/** `--carried` on a mint that replaces no call: only a rollover or a reconnect has a turn carried to it. */
+export interface CarriedWithoutPredecessorError {
+  readonly code: "CARRIED_WITHOUT_PREDECESSOR";
+  readonly message: string;
+}
+
 /** Every way a `talk offer` invocation is refused before anything runs. */
 export type TalkOfferArgsError =
-  FlagsUnparsedError | ModesContradictError | TestInstanceUnknownError | TypedNotACallError | VoiceUnknownError;
+  | CarriedWithoutPredecessorError
+  | FlagsUnparsedError
+  | ModesContradictError
+  | TestInstanceUnknownError
+  | TypedNotACallError
+  | VoiceUnknownError;
 
 /** The factories for {@link TalkOfferArgsError}. */
 export const TalkOfferArgsErrors = {
+  carriedWithoutPredecessor: (): CarriedWithoutPredecessorError => ({
+    code: "CARRIED_WITHOUT_PREDECESSOR",
+    message:
+      "talk offer: --carried says a turn of the call this one replaces will be started on it — pass it with --rollover or --reconnect",
+  }),
   flagsUnparsed: ({ problems }: { problems: readonly string[] }): FlagsUnparsedError => ({
     code: "FLAGS_UNPARSED",
     message: problems.join("\n"),

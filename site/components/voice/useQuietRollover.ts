@@ -8,6 +8,7 @@ import { type RefObject, useState } from "react";
 import { type CallDropCue, playCallDropCue } from "../../lib/callDropCue";
 import type { ReconnectChain } from "../../lib/callReconnect";
 import { QuietRollover } from "../../lib/callRollover";
+import { carryPlanCall } from "./planCallClient";
 import type { ToolLine } from "./voiceContext";
 
 /** What a rollover does to the page's call, set once `start` and `releaseCall` exist. */
@@ -47,6 +48,7 @@ export function useQuietRollover({
     () =>
       new QuietRollover({
         seams: {
+          carry: carryPlanCall,
           dropped: ({ previousCallId }) => {
             chain.current = { droppedCallId: previousCallId, failed: 0, liveAtMs: undefined };
             playCallDropCue();

@@ -30,7 +30,7 @@ describe("offerArgvOf", () => {
   it("marks a reconnect and a rollover on the verb, and leaves the owner's press bare", () => {
     expect(
       (["fresh", "reconnect", "rollover"] as const).map((mode) =>
-        offerArgvOf({ mode, voice: "sol", wanted: "voice" }).join(" "),
+        offerArgvOf({ carried: false, mode, voice: "sol", wanted: "voice" }).join(" "),
       ),
     ).toEqual([
       "talk offer --voice sol --json",
@@ -39,10 +39,22 @@ describe("offerArgvOf", () => {
     ]);
   });
 
+  it("marks a successor a turn is carried to, and never the owner's own press", () => {
+    expect(
+      (["fresh", "reconnect", "rollover"] as const).map((mode) =>
+        offerArgvOf({ carried: true, mode, voice: "sol", wanted: "voice" }).join(" "),
+      ),
+    ).toEqual([
+      "talk offer --voice sol --json",
+      "talk offer --voice sol --json --reconnect --carried",
+      "talk offer --voice sol --json --rollover --carried",
+    ]);
+  });
+
   it("marks the desktop test instance's call, and only that one, so its reminder never reads the owner's calls", () => {
     expect(
       (["fresh", "reconnect"] as const).map((mode) =>
-        offerArgvOf({ mode, voice: "sol", wanted: "e2e-voice" }).join(" "),
+        offerArgvOf({ carried: false, mode, voice: "sol", wanted: "e2e-voice" }).join(" "),
       ),
     ).toEqual([
       "talk offer --voice sol --json --test-instance e2e",

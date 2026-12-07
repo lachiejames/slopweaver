@@ -25,6 +25,44 @@ import type { TurnTaking } from "./voiceTurnTaking";
  */
 export const ROLLOVER_CUT_SLACK_MS = 1_000;
 
+/** What holds the floor while a delegation, tool call or Codex turn is in flight, as the call file journals it. */
+export const WORK_IN_FLIGHT_HOLD = "work is in flight";
+
+/**
+ * The running Codex turn a held ask may carry to the successor rather than wait on (`./talkPlanCarry.ts` says why):
+ * only for an ask the thread's nearly full context made, at `urgent` — never `calm`, never `last`, which keep their
+ * holds — only when that turn is the page's one piece of work, and only when the work is the floor's one hold, so
+ * every other hold (the owner's words, a pending answer, the meters) still holds exactly as before. The server judges
+ * the turn again before it carries it.
+ *
+ * @param urgency the held ask's stage
+ * @param contextUrgent whether the server said the thread's context is nearly full
+ * @param hold what holds the floor (`pageRolloverHold`)
+ * @param holdWithoutWork what would hold it with no work in flight
+ * @param soleTurnId the one Codex turn in flight when it is the page's only work (`soleCodexTurnOf`,
+ *   `./voiceActivityRows.ts`)
+ * @returns the turn to carry, or `undefined` when the work holds as before
+ */
+export function carryTurnOf({
+  urgency,
+  contextUrgent,
+  hold,
+  holdWithoutWork,
+  soleTurnId,
+}: {
+  urgency: RolloverUrgency;
+  contextUrgent: boolean;
+  hold: string | undefined;
+  holdWithoutWork: string | undefined;
+  soleTurnId: string | undefined;
+}): string | undefined {
+  const workAlone = hold === WORK_IN_FLIGHT_HOLD && holdWithoutWork === undefined;
+  if (!contextUrgent || urgency !== "urgent" || !workAlone) {
+    return undefined;
+  }
+  return soleTurnId;
+}
+
 /** What holds the floor while the current call's words are not on disk yet, as the call file journals it. */
 export const UNWRITTEN_HOLD = "the call's last words are not written down yet";
 
@@ -204,7 +242,7 @@ export function pageRolloverHold({
     ? inFlight > 0
     : progressingInFlight > 0 && (releaseByMs === undefined || releaseByMs - nowMs > quietMs);
   const checks: readonly (readonly [boolean, string])[] = [
-    [working, "work is in flight"],
+    [working, WORK_IN_FLIGHT_HOLD],
     [notLast && within({ ms: ROLLOVER_OWED_HOLD_MS, since: unwrittenSinceMs }), UNWRITTEN_HOLD],
     [notLast && within({ ms: quietMs, since: heardAtMs }), "the owner's words are inside the rollover quiet"],
     [notLast && within({ ms: ROLLOVER_OWED_HOLD_MS, since: ownerOpenAtMs }), "the owner's turn is still open"],

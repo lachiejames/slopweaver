@@ -219,6 +219,29 @@ export async function nudgePlanCall({ callId, promised }: { callId: string; prom
 }
 
 /**
+ * Ask the server to carry the call's one running Codex turn to the successor a context rollover opens next
+ * (`/api/talk/call/[id]/carry`). Waits out the interrupt the server sends before calling it lost.
+ *
+ * @param turnId the turn the page saw running alone
+ * @returns `refused` naming why it was not carried — lost or refused alike, since either leaves the turn to be waited
+ *   on as before — or `undefined` once it was
+ */
+export async function carryPlanCall({
+  callId,
+  turnId,
+}: {
+  callId: string;
+  turnId: string;
+}): Promise<{ readonly refused: string | undefined }> {
+  const timeoutMs = PLAN_CALL_LIMITS.nudgeStepMs + PLAN_POST_MS;
+  const posted = await postPlan({ body: { turnId }, callId, leaf: "carry", timeoutMs });
+  if (posted.kind === "taken") {
+    return { refused: undefined };
+  }
+  return { refused: posted.why };
+}
+
+/**
  * Ask the server to have the voice take its turn, the owner's words having gone unanswered. The page sends no text; what the
  * voice reads is the server's. Waits out the server's one step before calling it lost.
  *

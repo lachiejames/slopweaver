@@ -21,7 +21,7 @@ import { type TalkOfferArgsError, TalkOfferArgsErrors } from "./offerArgsErrors.
 
 /** The flags `talk offer` accepts. */
 const OFFER_FLAGS = {
-  boolean: ["json", "reconnect", "rollover", "typed"],
+  boolean: ["json", "reconnect", "rollover", "carried", "typed"],
   string: ["voice", "home", "test-instance"],
 } satisfies FlagSpec;
 
@@ -116,6 +116,11 @@ export interface OfferArgs {
    * or rolling a long call over in a pause (`--rollover`), so the voice carries on rather than opening fresh.
    */
   readonly mode: MintMode;
+  /**
+   * Whether the console will start a turn carried from the call this one replaces (`--carried`, with `--rollover` or
+   * `--reconnect` only), so the voice waits for that answer rather than answering the owner's last words itself.
+   */
+  readonly carried: boolean;
   /** Whether this mints the orb messenger's typed conversation rather than a call: the same thread, its words read on screen. */
   readonly typed: boolean;
   /**
@@ -186,6 +191,39 @@ export function parseOfferArgs({ rest }: { rest: readonly string[] }): Result<Of
   if (!isPlanVoice(voice)) {
     return err(TalkOfferArgsErrors.voiceUnknown({ known: TALK_PLAN_VOICE_NAMES, voice }));
   }
+  const minted = offerMintOf({ values });
+  if (minted.isErr()) {
+    return err(minted.error);
+  }
+  const instance = stringOf({ value: values["test-instance"] });
+  if (instance !== undefined && instance !== "e2e") {
+    return err(TalkOfferArgsErrors.testInstanceUnknown({ value: instance }));
+  }
+  let testInstance: "e2e" | undefined;
+  if (instance === "e2e") {
+    testInstance = "e2e";
+  }
+  return ok({
+    ...minted.value,
+    home: stringOf({ value: values["home"] }),
+    json: values["json"] === true,
+    testInstance,
+    voice,
+  });
+}
+
+/**
+ * What kind of mint a `talk offer` asked for: the owner's press, a reconnect or a rollover, whether it is the typed
+ * box's, and whether a turn of the call it replaces will be started on it — each pair that contradicts refused.
+ *
+ * @param values the parsed flag values
+ * @returns the mode and its two marks, or the contradiction
+ */
+function offerMintOf({
+  values,
+}: {
+  values: Readonly<Record<string, unknown>>;
+}): Result<Pick<OfferArgs, "carried" | "mode" | "typed">, TalkOfferArgsError> {
   const reconnect = values["reconnect"] === true;
   const rollover = values["rollover"] === true;
   if (reconnect && rollover) {
@@ -202,22 +240,11 @@ export function parseOfferArgs({ rest }: { rest: readonly string[] }): Result<Of
   if (typed && mode !== "fresh") {
     return err(TalkOfferArgsErrors.typedNotACall({ flag: `--${mode}` }));
   }
-  const instance = stringOf({ value: values["test-instance"] });
-  if (instance !== undefined && instance !== "e2e") {
-    return err(TalkOfferArgsErrors.testInstanceUnknown({ value: instance }));
+  const carried = values["carried"] === true;
+  if (carried && mode === "fresh") {
+    return err(TalkOfferArgsErrors.carriedWithoutPredecessor());
   }
-  let testInstance: "e2e" | undefined;
-  if (instance === "e2e") {
-    testInstance = "e2e";
-  }
-  return ok({
-    home: stringOf({ value: values["home"] }),
-    json: values["json"] === true,
-    mode,
-    testInstance,
-    typed,
-    voice,
-  });
+  return ok({ carried, mode, typed });
 }
 
 /**

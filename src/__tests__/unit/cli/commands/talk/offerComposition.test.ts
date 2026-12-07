@@ -25,6 +25,7 @@ const NOW = "2026-12-03T04:00:00.000Z";
 const FACTS = { executable: "/vendored/codex", mcpServers: ["linear", "notion"], unsetEnv: ["OPENAI_API_KEY"] };
 
 const TYPED_E2E = {
+  carried: false,
   home: undefined,
   json: true,
   mode: "fresh",
