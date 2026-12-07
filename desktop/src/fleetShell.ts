@@ -27,6 +27,7 @@ import {
   stepFleetAutomation,
 } from "./fleetAutomationEpisode";
 import { type FleetLaunch, fleetLaunchLine, launchForAction, withBridgeFailure } from "./fleetAutomationLaunch";
+import { fleetCapacityText } from "./fleetCapacity";
 import type { FleetHandStep, FleetHealth } from "./fleetHealth";
 import { readFleetMemory, saveFleetMemory, startFleetMemory } from "./fleetMemoryShell";
 import { drawNoteFrom, fleetNoteClosed } from "./fleetNoteShell";
@@ -119,7 +120,7 @@ function fleetTrayLine(): string {
   if (health === undefined) {
     return fleetProblem === undefined ? "Fleet: reading…" : "Fleet: could not be read";
   }
-  return `Fleet: ${String(health.capacity.online)} of ${String(health.capacity.configured)} online · ${health.reason.headline}`;
+  return `Fleet: ${fleetCapacityText({ capacity: health.capacity })} · ${health.reason.headline}`;
 }
 
 /**

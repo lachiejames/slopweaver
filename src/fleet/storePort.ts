@@ -1,6 +1,6 @@
 /**
- * The store-backed fleet: the `fleet_config` row and the two journals in `fleet_journal_event` are the authority,
- * each imported ONCE from its legacy file under `$SLOPWEAVER_HOME/fleet/`, and never read from a file again.
+ * The store-backed fleet: the `fleet_config` row and the two journals in `fleet_journal_event` are the authority, each
+ * journal imported ONCE from its legacy file under `$SLOPWEAVER_HOME/fleet/`, and never read from a file again.
  *
  * This module is the ORCHESTRATION and nothing else — the shape `../plans/storePort.ts` established. Every effect
  * arrives through {@link FleetStoreSeams}, so a unit test drives every branch over a plain in-memory fake
@@ -14,14 +14,16 @@
  * of them falls back to the legacy files. A file that stopped being the authority is how a capacity line or a
  * recovery verdict becomes confidently wrong.
  *
- * ## The one-time imports
+ * ## The configuration: a row only an owner writes
  *
- * The configuration follows the plan register: a read finding no row consults `config.json`, and only then. A valid
- * file is inserted at revision 1 with `ON CONFLICT DO NOTHING` and the row read back, so a concurrent importer's row
- * wins; a damaged one is refused. Unlike a plan, whose absent row stands for a picture still being derived, an absent
- * file imports the fixed default as the row, so the import is done once and a file appearing later is never read. A WRITE
- * finding no row inserts its own configuration and never consults the file — that write is what supersedes it, which
- * is also how `fleet configure` repairs a damaged one.
+ * A read finding no row is unconfigured (`null`) and inserts NOTHING: the row exists only because an owner set a
+ * capacity, so no install carries a number another machine chose. A row is the owner's only while it carries the
+ * owner's mark (`owner_set_at`, `src/store/schema/fleet.ts`): earlier checkouts minted a row of 15 on any install's
+ * first read, and that unmarked row reads as unconfigured too. A write inserts or updates the row and marks it; a clear
+ * unmarks it and keeps it. The pre-store `config.json` is never read — an install that never imported it loses only a
+ * display denominator, never a fact.
+ *
+ * ## The journals' one-time imports
  *
  * A journal is imported by its HEAD row (`fleet_journal`): every read and append first makes sure the head exists,
  * and the importer whose head insert lands writes every legacy line in the same transaction. Absent and empty files
@@ -30,8 +32,9 @@
  *
  * ## Compare-and-set, never a retry
  *
- * A configuration write reads revision N and updates `WHERE revision = N`. No row back is `CONFIG_CONFLICT`, and
- * nothing replays the write: deciding again against a configuration that moved is the caller's judgement.
+ * A configuration write or clear reads revision N and updates `WHERE revision = N`, bumping it. No row back is
+ * `CONFIG_CONFLICT`, and nothing replays the write: deciding again against a configuration that moved is the caller's
+ * judgement. The row is never deleted, so a revision never restarts and a stale N cannot match a later row.
  */
 import { err, ok, type Result } from "#lib/result.js";
 
@@ -47,6 +50,8 @@ import type { FleetPort } from "./port.js";
 /** The stored configuration as the store returned it, with the revision a compare-and-set pins to. */
 export interface StoredFleetConfig {
   readonly capacity: number;
+  /** Whether an owner set this capacity — false on a row an earlier checkout minted, and on a cleared one. */
+  readonly ownerSet: boolean;
   readonly revision: number;
   readonly schemaVersion: number;
 }
@@ -70,15 +75,19 @@ export interface FleetJournalImport {
 export interface FleetRows {
   /** The singleton configuration row, or undefined when the store holds none. */
   readonly readConfig: () => Promise<Result<StoredFleetConfig | undefined, FleetStoreUnavailableError>>;
-  /** Insert at revision 1 unless a row exists; undefined when one already did, which this writer then lost. */
+  /** Insert owner-set at revision 1 unless a row exists; undefined when one already did, which this writer then lost. */
   readonly insertConfig: (request: {
     readonly config: FleetConfig;
   }) => Promise<Result<StoredFleetConfig | undefined, FleetStoreUnavailableError>>;
-  /** Update iff the row is still at `expectedRevision`, bumping it; undefined when it was not. */
+  /** Set owner-set iff the row is still at `expectedRevision`, bumping it; undefined when it was not. */
   readonly updateConfig: (request: {
     readonly config: FleetConfig;
     readonly expectedRevision: number;
   }) => Promise<Result<StoredFleetConfig | undefined, FleetStoreUnavailableError>>;
+  /** Unset the owner's mark iff the row is still at `expectedRevision`, bumping it; false when it was not. */
+  readonly clearConfig: (request: {
+    readonly expectedRevision: number;
+  }) => Promise<Result<boolean, FleetStoreUnavailableError>>;
   /** A journal's newest sequence, or undefined when its head does not exist yet — the journal was never imported. */
   readonly journalHead: (request: {
     readonly journal: FleetJournalName;
@@ -110,8 +119,6 @@ export interface FleetRows {
 export interface FleetStoreSeams {
   /** Open the store for one home, refusing with `STORE_UNAVAILABLE` when it cannot be. */
   readonly connect: (request: { readonly home: string }) => Promise<Result<FleetRows, FleetStoreUnavailableError>>;
-  /** The legacy `config.json`: undefined when absent, the refusal when present and damaged. */
-  readonly readConfigFile: (request: { readonly home: string }) => Result<FleetConfig | undefined, FleetError>;
   /** One legacy journal file, as the entries its import would store. */
   readonly readJournalFile: (request: {
     readonly home: string;
@@ -189,67 +196,25 @@ function configOfRow({ row }: { row: StoredFleetConfig }): Result<FleetConfig, F
 }
 
 /**
- * The configuration as it stands: the stored row, else the one-time import of a legacy file or, with none, of the
- * default.
+ * The configuration as it stands: the owner-set row, else unconfigured — nothing is inserted, and an unmarked row is
+ * not read, so no number stands in for an owner's choice.
  *
- * @param home the Slopweaver home
  * @param rows the open connection's row operations
- * @param seams the legacy file read
- * @returns the configuration, or the refusal
+ * @returns the configuration, `null` when nobody set one, or the refusal
  */
-async function currentConfig({
-  home,
-  rows,
-  seams,
-}: {
-  home: string;
-  rows: FleetRows;
-  seams: FleetStoreSeams;
-}): Promise<Result<FleetConfig, FleetError>> {
+async function currentConfig({ rows }: { rows: FleetRows }): Promise<Result<FleetConfig | null, FleetError>> {
   const stored = await rows.readConfig();
   if (stored.isErr()) {
     return err(stored.error);
   }
-  if (stored.value !== undefined) {
-    return configOfRow({ row: stored.value });
+  if (stored.value === undefined || !stored.value.ownerSet) {
+    return ok(null);
   }
-  const file = seams.readConfigFile({ home });
-  if (file.isErr()) {
-    return err(file.error);
-  }
-  // An absent file imports the default, so the import is recorded as done and a file appearing later is never read.
-  let imported = file.value;
-  if (imported === undefined) {
-    const defaulted = parseFleetConfig({ path: "the fleet_config row", value: undefined });
-    if (defaulted.isErr()) {
-      return err(defaulted.error);
-    }
-    imported = defaulted.value;
-  }
-  const inserted = await rows.insertConfig({ config: imported });
-  if (inserted.isErr()) {
-    return err(inserted.error);
-  }
-  // Re-read whether or not this insert won: a lost one means another importer's row is the configuration, and a won
-  // one may already have been overtaken by a write, so the committed row answers either way.
-  const winner = await rows.readConfig();
-  if (winner.isErr()) {
-    return err(winner.error);
-  }
-  if (winner.value === undefined) {
-    return err(
-      FleetErrors.storeUnavailable({
-        doing: "import the fleet configuration",
-        reason: "the import's insert was refused and no row is there to read back",
-      }),
-    );
-  }
-  return configOfRow({ row: winner.value });
+  return configOfRow({ row: stored.value });
 }
 
 /**
- * Write one configuration: insert it when no row exists — superseding any legacy file unread — else compare-and-set
- * it against the revision just read.
+ * Write one configuration: insert it when no row exists, else compare-and-set it against the revision just read.
  *
  * @param config the configuration to write
  * @param rows the open connection's row operations
@@ -282,6 +247,33 @@ async function writeConfigWith({
     return err(FleetErrors.configConflict({ expectedRevision: pinned }));
   }
   return configOfRow({ row: committed.value });
+}
+
+/**
+ * Clear the configuration back to unconfigured: unmark the row by compare-and-set against the revision just read. A
+ * home with no row, or an unmarked one, is already clear. The row is read raw, so one that no longer decodes can still
+ * be cleared.
+ *
+ * @param rows the open connection's row operations
+ * @returns `null`, the unconfigured state, or the conflict or refusal that stopped it
+ */
+async function clearConfigWith({ rows }: { rows: FleetRows }): Promise<Result<null, FleetError>> {
+  const stored = await rows.readConfig();
+  if (stored.isErr()) {
+    return err(stored.error);
+  }
+  if (stored.value === undefined || !stored.value.ownerSet) {
+    return ok(null);
+  }
+  const pinned = stored.value.revision;
+  const cleared = await rows.clearConfig({ expectedRevision: pinned });
+  if (cleared.isErr()) {
+    return err(cleared.error);
+  }
+  if (!cleared.value) {
+    return err(FleetErrors.configConflict({ expectedRevision: pinned }));
+  }
+  return ok(null);
 }
 
 /**
@@ -422,11 +414,12 @@ export function storeFleetPort({ seams }: { seams: FleetStoreSeams }): FleetPort
   return {
     appendCmuxReviveEvent: ({ event, home }) => appendTo({ event, home, journal: "cmux-revive", seams }),
     appendResumeEvent: ({ event, home }) => appendTo({ event, home, journal: "resume", seams }),
+    clearConfig: ({ home }) => withRows({ body: (rows) => clearConfigWith({ rows }), home, seams }),
     newestCmuxReviveSequence: ({ home }) =>
       withRows({ body: (rows) => importedHead({ home, journal: "cmux-revive", rows, seams }), home, seams }),
     readCmuxReviveJournal: async ({ home }): Promise<Result<CmuxReviveRead, FleetError>> =>
       (await tailOf({ home, journal: "cmux-revive", seams })).map((values) => cmuxReviveJournalOfValues({ values })),
-    readConfig: ({ home }) => withRows({ body: (rows) => currentConfig({ home, rows, seams }), home, seams }),
+    readConfig: ({ home }) => withRows({ body: (rows) => currentConfig({ rows }), home, seams }),
     readResumeJournal: async ({ home }): Promise<Result<FleetJournalRead, FleetError>> =>
       (await tailOf({ home, journal: "resume", seams })).map((values) => fleetJournalOfValues({ values })),
     writeConfig: ({ config, home }) => withRows({ body: (rows) => writeConfigWith({ config, rows }), home, seams }),

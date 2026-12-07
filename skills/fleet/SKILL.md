@@ -1,7 +1,7 @@
 ---
 name: fleet
-description: Bring the fleet back after a machine restart or a lockout with as little of the owner's attention as possible — the sessions page the desktop app shows (every seat red, flashing yellow or green, a capacity line of online over configured, each seat's priority band and board row), the one recovery pass it launches in a visible cmux tab (console, then the supervisor nudged, then every other seat by priority, then a bounded wait for the supervisor to say it is caught up), and the one button for the step only the owner can take. Use when the fleet is down after a restart, every seat reads "Not logged in", the console is down with nothing serving, the supervisor must say it is reoriented, or the capacity the page measures against changes, how much plan usage the fleet left on the table, or whether Claude and Codex can each still start a session at all (the Recovery check). Phrases like "fleet is down", "after a restart", "resume operations", "sessions page", "nothing is online", "zero of fifteen", "bring everything back", "fleet capacity", "reoriented".
-argument-hint: "health [--json] [--home <dir>] | chair [--json] [--home <dir>] | recover [--home <dir>] | resume [<seat>] [--dry-run] [--episode <id>] [--reorient-seconds <n>] [--timeout-seconds <n>] [--json] | configure --capacity <n> | ceiling [--days <n>] [--json] | burn [--json] [--now <iso>] | landed [--limit <n>] [--ref <ref>] [--json] | restore-policy [--apply] [--config <path>] [--json] | status"
+description: Bring the fleet back after a machine restart or a lockout with as little of the owner's attention as possible — the sessions page the desktop app shows (every seat red, flashing yellow or green, a capacity line of sessions online, over the owner's configured count when one is set, each seat's priority band and board row), the one recovery pass it launches in a visible cmux tab (console, then the supervisor nudged, then every other seat by priority, then a bounded wait for the supervisor to say it is caught up), and the one button for the step only the owner can take. Use when the fleet is down after a restart, every seat reads "Not logged in", the console is down with nothing serving, the supervisor must say it is reoriented, or the capacity the page measures against changes, how much plan usage the fleet left on the table, or whether Claude and Codex can each still start a session at all (the Recovery check). Phrases like "fleet is down", "after a restart", "resume operations", "sessions page", "nothing is online", "zero online", "bring everything back", "fleet capacity", "reoriented".
+argument-hint: "health [--json] [--home <dir>] | chair [--json] [--home <dir>] | recover [--home <dir>] | resume [<seat>] [--dry-run] [--episode <id>] [--reorient-seconds <n>] [--timeout-seconds <n>] [--json] | configure (--capacity <n> | --clear) | ceiling [--days <n>] [--json] | burn [--json] [--now <iso>] | landed [--limit <n>] [--ref <ref>] [--json] | restore-policy [--apply] [--config <path>] [--json] | status"
 ---
 
 The owner's steer, after a restart took the fleet and the console down with nobody coordinating: the owner just
@@ -15,7 +15,7 @@ hook for dealing with it. The page never raises itself; the owner sees the fleet
 ```bash
 slopweaver fleet health --json            # the sessions page's document; exit 0 healthy, 3 not, 1 no picture
 slopweaver fleet resume [<seat>] [--dry-run]  # the recovery pass, app seats too — run INSIDE a cmux tab
-slopweaver fleet configure --capacity 15  # how many SESSIONS the capacity line counts against (default 15)
+slopweaver fleet configure --capacity <n> | --clear  # the SESSIONS the capacity line counts against; none until set
 slopweaver fleet ceiling [--days 7] [--json] [--now <iso>] [--publish]  # plans' unused week vs working seats, and N
 slopweaver fleet why [--minutes 60] [--json] [--now <iso>]  # why not more working seats, and what the machine measured
 slopweaver fleet burn [--json] [--now <iso>] [--record-reading <by>]  # each host's tokens over 24h, the 7-day amount at that rate; --record-reading (with --json) appends the document
@@ -25,7 +25,9 @@ slopweaver fleet history [--hours 24] [--json] [--now <iso>]  # each tick's hold
 slopweaver supervisor reoriented --attempt <id>   # the pinned chair, once it is caught up
 ```
 
-**`configure --capacity` is the page's display figure only; `ceiling` is what the supervisor fills to.**
+**`configure --capacity` is the page's display figure only; `ceiling` is what the supervisor fills to.** No default:
+an unconfigured install counts what is online (`12 online`), no empty slots. A capacity counts only once `--capacity`
+marks it the owner's (an older checkout's minted row reads unconfigured); `--clear` unmarks it.
 `fleet ceiling` reads the plans' drawdown journal and the tick ledger, prints how much of each plan's week went
 unused at its reset (an upper bound), the working seats against open ones, the burn per working seat, and **N**,
 the working seats the plans' remaining week carries until each resets. The tick captures it and the fill gate
@@ -65,9 +67,9 @@ minutes pass from the later of its start and its pin with no pass running (`REOR
 worded as the signal that has not arrived, so a chair that restarted on its own reads down and the pass nudges it
 rather than the fleet settling forever. Its seat names its last sign and since when one was expected. The same ten minutes turn a seat whose plan
 cannot be read red: with no pass running, no seat stays yellow longer. The capacity line
-counts sessions alone — the supervisor and the workers green, over the configured capacity — so the Slack loop
-and the keep-alive show as seats but neither fill a slot nor count online. An empty slot is red so the line reads
-true, and never makes the fleet down.
+counts sessions alone — the supervisor and the workers green, over the configured capacity when one is set — so the
+Slack loop and the keep-alive show as seats but neither fill a slot nor count online. An empty slot (drawn only up
+to a configured capacity) is red so the line reads true, and never makes the fleet down.
 
 **`resume` runs in this order**, under one lock, journalling each step to the store's recovery journal: the console
 (`docs-site.sh --serve`), the recorded supervisor reseated if walled, a nudge into it pointing at
@@ -189,10 +191,8 @@ whose hatch `ALLOW_FABLE_OVERRIDE=1` the owner had to find in the refusal's own 
   `WALL_CLEARED`, halting nobody.
 - A sign-in the button starts that itself fails ends in its terminal tab, not on the page.
 - Nothing revives a hung cmux while the desktop app is not running: `revive` has no other caller.
-- A fleet `health` that cannot read — the store unreachable (never a file instead), or an unimported
-  `fleet/config.json` that no longer parses — prints no document: the page says so and nothing launches until the
-  store answers or `fleet configure --capacity <n>` writes the row. A malformed file is never the default capacity,
-  and `configure` writes only a valid one.
+- A fleet `health` that cannot read — the store unreachable (never a file instead), or a capacity row that no longer
+  decodes — prints no document until the store answers or `configure` rewrites or clears the row.
 - `cmux takeover` and `checkout sync` are not on the resume path, so they have no rows.
 - `fleet resume` passes `--model` only to an app seat, its row's own pin, so `MODEL_REFUSED` fires there on a Fable row (`NO_MODEL` on a row that pinned none) or on a hand `cmux reseat --model fable`.
 - A seat relaunched by an ambient default-login restore names no plan, so its sign-in has no button.

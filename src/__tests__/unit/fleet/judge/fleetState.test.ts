@@ -31,6 +31,19 @@ describe("judgeFleet", () => {
     expect(document.seats.filter((seat) => seat.role !== "loop" && seat.role !== "keep-alive").length).toBe(15);
   });
 
+  it("draws no empty slot and no denominator when nobody configured a capacity", () => {
+    const document = judgeFleet({ evidence: evidence({ config: null }) });
+    expect(document.capacity).toEqual({ configured: null, online: 2 });
+    expect(document.seats.map((seat) => seat.role)).toEqual(["supervisor", "loop", "keep-alive", "worker"]);
+    expect(document.state).toBe("healthy");
+  });
+
+  it("reads more sessions online than a configured capacity as they are, padding nothing", () => {
+    const document = judgeFleet({ evidence: evidence({ config: { capacity: 1, schemaVersion: 1 } }) });
+    expect(document.capacity).toEqual({ configured: 1, online: 2 });
+    expect(document.seats.filter((seat) => seat.role === "empty").length).toBe(0);
+  });
+
   it("carries the newest finished attempt, with its id, so the desktop can continue a deferral once", () => {
     const document = judgeFleet({ evidence: evidence(journalled({ events: crashLoopHeld({ finished: true }) })) });
     expect(document.lastAttempt).toEqual({ attemptId: "att", episodeId: "ep", outcome: "deferred" });

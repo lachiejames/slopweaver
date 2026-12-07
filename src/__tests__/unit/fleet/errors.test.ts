@@ -11,7 +11,7 @@ describe("FleetErrors", () => {
     const error = FleetErrors.configInvalid({ path: "/h/fleet/config.json", why: "not an object" });
     expect(error.code).toBe("CONFIG_INVALID");
     expect(error.message).toBe(
-      "/h/fleet/config.json is not a valid fleet configuration (not an object) — fix it or rewrite it with `slopweaver fleet configure --capacity <n>`",
+      "/h/fleet/config.json is not a valid fleet configuration (not an object) — fix it, rewrite it with `slopweaver fleet configure --capacity <n>`, or remove it with `--clear`",
     );
   });
 

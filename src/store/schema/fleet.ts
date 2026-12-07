@@ -2,8 +2,8 @@
  * The fleet's state in the store: the capacity setting, and the two append-only journals — the recovery journal
  * `fleet resume` writes and `fleet health` reads, and the cmux revive journal `cmux revive` and a seat's dialog
  * decline write. Home-into-the-store part 6: these rows are the authority, and
- * `$SLOPWEAVER_HOME/fleet/{config.json,resume.jsonl,cmux-revive.jsonl}` are read once, as an import, and never
- * again. `src/fleet/storePort.ts` is the only reader and writer.
+ * `$SLOPWEAVER_HOME/fleet/{resume.jsonl,cmux-revive.jsonl}` are read once, as an import, and never again; the
+ * pre-store `config.json` is not read at all. `src/fleet/storePort.ts` is the only reader and writer.
  *
  * ## Why the journals share one event table and one head table
  *
@@ -58,6 +58,12 @@ function oneOf({ values }: { values: readonly string[] }): string {
 /**
  * The capacity setting, one row, beside the revision a compare-and-set pins to — the shape `./planRegister.ts`
  * established, with the setting's own bounds CHECKed (`MAX_FLEET_CAPACITY` in `src/fleet/config.ts` is 100).
+ *
+ * `owner_set_at` is what makes the capacity an owner's: `fleet configure --capacity` stamps it and `--clear` unsets it,
+ * and a row without it — or no row — is the unconfigured state. Earlier checkouts minted this row with a capacity of 15
+ * on any install's first read, so a row's mere existence proves nothing; those rows carry no stamp and read as
+ * unconfigured. A clear keeps the row and bumps its revision, so a revision never restarts and a stale compare-and-set
+ * can never match a row written after it read.
  */
 export const fleetConfigTable = pgTable(
   "fleet_config",
@@ -67,6 +73,7 @@ export const fleetConfigTable = pgTable(
     capacity: integer("capacity").notNull(),
     revision: integer("revision").default(1).notNull(),
     updatedAt: timestamp("updated_at", { mode: "date", withTimezone: true }).defaultNow().notNull(),
+    ownerSetAt: timestamp("owner_set_at", { mode: "date", withTimezone: true }),
   },
   () => [
     check("fleet_config_is_singleton", sql.raw(`id = '${FLEET_CONFIG_ID}'`)),

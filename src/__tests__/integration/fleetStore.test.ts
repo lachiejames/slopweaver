@@ -1,6 +1,6 @@
 /**
- * The fleet's state against a REAL store: the facts the in-memory port cannot prove — the CHECKs, the one-time
- * imports deciding a real race, the compare-and-set predicate, and the head counter handing every concurrent append
+ * The fleet's state against a REAL store: the facts the in-memory port cannot prove — the CHECKs, the journals'
+ * one-time imports deciding a real race, the compare-and-set predicates, and the head counter handing every concurrent append
  * its own sequence.
  *
  * OPT-IN, and never in CI: it needs a real, migrated local store, and there is none in any lane. Point it at a
@@ -97,17 +97,45 @@ describe.skipIf(PROOF_URL === undefined)("the fleet's state in a real store", ()
     ).rejects.toThrow();
   });
 
-  it("imports config.json once at revision 1, and the row outranks the file from then on", async () => {
+  it("reads no row as unconfigured whatever config.json says, and a clear unmarks only the revision it read", async () => {
     seedLegacy({ name: "config.json", text: JSON.stringify({ capacity: 7, schemaVersion: 1 }) });
-    const imported = unwrap(await port.readConfig({ home }));
-    seedLegacy({ name: "config.json", text: "{ not json" });
-    const reread = unwrap(await port.readConfig({ home }));
-    const rows = await client.db.select().from(fleetConfigTable);
+    const unconfigured = unwrap(await port.readConfig({ home }));
+    const rowsAfterRead = await client.db.select().from(fleetConfigTable);
+    unwrap(await port.writeConfig({ config: { capacity: 4, schemaVersion: 1 }, home }));
+    const [stored] = await client.db.select().from(fleetConfigTable);
+    const rows = fleetRowsOver({ client: openStore({ url: PROOF_URL! }) });
+    try {
+      const stale = unwrap(await rows.clearConfig({ expectedRevision: stored!.revision + 1 }));
+      const current = unwrap(await rows.clearConfig({ expectedRevision: stored!.revision }));
+      const left = await client.db.select().from(fleetConfigTable);
 
-    expect([imported, reread, rows.map((row) => [row.capacity, row.revision])]).toEqual([
-      { capacity: 7, schemaVersion: 1 },
-      { capacity: 7, schemaVersion: 1 },
-      [[7, 1]],
+      expect([unconfigured, rowsAfterRead.length, stored!.ownerSetAt === null, stale, current]).toEqual([
+        null,
+        0,
+        false,
+        false,
+        true,
+      ]);
+      expect(left.map((row) => [row.capacity, row.revision, row.ownerSetAt])).toEqual([
+        [4, stored!.revision + 1, null],
+      ]);
+      expect(unwrap(await port.readConfig({ home }))).toBeNull();
+    } finally {
+      await rows.close();
+    }
+  });
+
+  it("reads a row an earlier checkout minted, with no owner mark, as unconfigured until a write marks it", async () => {
+    await client.db.insert(fleetConfigTable).values({ capacity: 15, id: "fleet" });
+    const minted = unwrap(await port.readConfig({ home }));
+    const written = unwrap(await port.writeConfig({ config: { capacity: 6, schemaVersion: 1 }, home }));
+    const [row] = await client.db.select().from(fleetConfigTable);
+
+    expect([minted, written, row!.revision, row!.ownerSetAt === null]).toEqual([
+      null,
+      { capacity: 6, schemaVersion: 1 },
+      2,
+      false,
     ]);
   });
 

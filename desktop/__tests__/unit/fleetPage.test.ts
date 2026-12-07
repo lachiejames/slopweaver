@@ -98,6 +98,17 @@ describe("fleetPageHtml", () => {
     expect(html).toContain("1 of 15 online · console serving · recovery: resuming the other seats by priority");
   });
 
+  it("drops the denominator when nobody configured a capacity", () => {
+    const unconfigured = fleetPageHtml({
+      health: { ...HEALTH, capacity: { configured: null, online: 1 } },
+      recovery: RECOVERY_IDLE,
+      timeZone: "Australia/Sydney",
+    });
+    expect(unconfigured).toContain(
+      '<p class="capacity">1 online · console serving · recovery: resuming the other seats by priority</p>',
+    );
+  });
+
   it("carries no script and a policy that allows none", () => {
     expect(html).not.toContain("<script");
     expect(html).toContain("default-src 'none'; style-src 'unsafe-inline'");

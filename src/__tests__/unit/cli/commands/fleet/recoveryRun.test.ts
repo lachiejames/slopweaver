@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  capacityText,
   fleetConfigure,
   fleetHealth,
   runFleetHealth,
@@ -55,7 +56,34 @@ describe("fleetConfigure", () => {
       fleet,
     });
     expect(code).toBe(EXIT_OK);
-    expect(unwrap(await fleet.readConfig({ home })).capacity).toBe(12);
+    expect(unwrap(await fleet.readConfig({ home }))).toEqual({ capacity: 12, schemaVersion: 1 });
+  });
+
+  it("clears an earlier capacity with --clear, so the page reads unconfigured", async () => {
+    const fleet = memoryFleetPort();
+    await fleetConfigure({ argv: argvOf({ rest: ["--home", home, "--capacity", "15"], verb: "configure" }), fleet });
+    const code = await fleetConfigure({
+      argv: argvOf({ rest: ["--home", home, "--clear", "--json"], verb: "configure" }),
+      fleet,
+    });
+    expect([code, unwrap(await fleet.readConfig({ home }))]).toEqual([EXIT_OK, null]);
+  });
+
+  it("refuses --capacity beside --clear as a usage error and opens no store", async () => {
+    const store = memoryFleetStore();
+    const code = await fleetConfigure({
+      argv: argvOf({ rest: ["--home", home, "--capacity", "7", "--clear"], verb: "configure" }),
+      fleet: memoryFleetPort({ store }),
+    });
+    expect([code, store.opened]).toEqual([EXIT_USAGE, 0]);
+  });
+
+  it("exits 1 when a --clear cannot reach the store", async () => {
+    const code = await fleetConfigure({
+      argv: argvOf({ rest: ["--home", home, "--clear"], verb: "configure" }),
+      fleet: unavailableFleetPort(),
+    });
+    expect(code).toBe(EXIT_ERROR);
   });
 
   it("refuses a capacity outside 1 to 100 as a usage error and opens no store", async () => {
@@ -115,11 +143,24 @@ describe("fleetConfigure", () => {
   });
 });
 
+describe("capacityText", () => {
+  it("reads online over the configured capacity, and online alone when none was configured", () => {
+    expect([
+      capacityText({ capacity: { configured: 15, online: 12 } }),
+      capacityText({ capacity: { configured: null, online: 12 } }),
+      capacityText({ capacity: { configured: null, online: 0 } }),
+    ]).toEqual(["12 of 15 online", "12 online", "0 online"]);
+  });
+});
+
 describe("fleetHealth", () => {
-  it("exits 1 when the legacy configuration file is present and malformed, the import refusing it through the typed error", async () => {
-    mkdirSync(join(home, "fleet"), { recursive: true });
-    writeFileSync(join(home, "fleet", "config.json"), "{ not json");
-    const fleet = memoryFleetPort();
+  it("exits 1 when the stored capacity row does not decode, the read refusing it through the typed error", async () => {
+    const store = memoryFleetStore();
+    store.homes.set(home, {
+      config: { capacity: 0, ownerSet: true, revision: 1, schemaVersion: 1 },
+      journals: new Map(),
+    });
+    const fleet = memoryFleetPort({ store });
     const code = await fleetHealth({
       argv: argvOf({ rest: ["--home", home], verb: "health" }),
       fleet,
@@ -127,7 +168,7 @@ describe("fleetHealth", () => {
     });
     expect(code).toBe(EXIT_ERROR);
     const error = unwrapErr(await fleet.readConfig({ home }));
-    expect(error.code).toBe("CONFIG_INVALID");
+    expect(error.code).toBe("STORED_INVALID");
   });
 
   it("exits 1 with a typed refusal naming the store when it cannot be reached, never reading a file instead", async () => {

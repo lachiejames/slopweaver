@@ -1,7 +1,7 @@
 /**
  * {@link storeFleetPort}'s orchestration over the in-memory rows (`../../fleetStoreFixture.ts`) and the REAL legacy
- * file reads: the row outranking the file, each one-time import, a damaged file refused and then superseded by a
- * write, a compare-and-set miss that is never retried, an outage that never falls back to a file, the journal
+ * journal reads: an unconfigured home that stays unconfigured whatever `config.json` says, a clear, a compare-and-set
+ * miss that is never retried, an outage that never falls back to a file, each journal's one-time import, the journal
  * placeholders, the row tail, and the connection closed on every path.
  *
  * What only Postgres can decide — the CHECKs, the transactional import and the head counter under concurrency — is
@@ -76,65 +76,122 @@ function seamsWith({
 }
 
 describe("the capacity setting", () => {
-  it("imports the default when no row and no legacy file exist, so a file appearing later is never read", async () => {
+  it("reads no row as unconfigured, inserting nothing", async () => {
     const store = memoryFleetStore();
     const fleet = memoryFleetPort({ store });
     const first = unwrap(await fleet.readConfig({ home }));
-    seedLegacy({ name: "config.json", text: `${JSON.stringify({ capacity: 7, schemaVersion: 1 })}\n` });
     const second = unwrap(await fleet.readConfig({ home }));
-    expect([first, second, store.homes.get(home)!.config]).toEqual([
-      { capacity: 15, schemaVersion: 1 },
-      { capacity: 15, schemaVersion: 1 },
-      { capacity: 15, revision: 1, schemaVersion: 1 },
-    ]);
+    expect([first, second, store.homes.get(home)!.config]).toEqual([null, null, undefined]);
   });
 
-  it("imports a legacy file once at revision 1, and the row outranks the file after", async () => {
-    seedLegacy({ name: "config.json", text: `${JSON.stringify({ capacity: 7, schemaVersion: 1 })}\n` });
+  it("clears a set capacity back to unconfigured, unmarking the row by compare-and-set and keeping it", async () => {
     const store = memoryFleetStore();
     const fleet = memoryFleetPort({ store });
-    const first = unwrap(await fleet.readConfig({ home }));
-    seedLegacy({ name: "config.json", text: `${JSON.stringify({ capacity: 3, schemaVersion: 1 })}\n` });
-    const second = unwrap(await fleet.readConfig({ home }));
-    expect([first, second, store.homes.get(home)!.config]).toEqual([
-      { capacity: 7, schemaVersion: 1 },
-      { capacity: 7, schemaVersion: 1 },
-      { capacity: 7, revision: 1, schemaVersion: 1 },
+    unwrap(await fleet.writeConfig({ config: { capacity: 15, schemaVersion: 1 }, home }));
+    const cleared = unwrap(await fleet.clearConfig({ home }));
+    expect([cleared, store.homes.get(home)!.config, unwrap(await fleet.readConfig({ home }))]).toEqual([
+      null,
+      { capacity: 15, ownerSet: false, revision: 2, schemaVersion: 1 },
+      null,
     ]);
   });
 
-  it("reads back the winner when a concurrent importer's insert landed first", async () => {
-    seedLegacy({ name: "config.json", text: `${JSON.stringify({ capacity: 7, schemaVersion: 1 })}\n` });
+  it("reads a row an earlier checkout minted, which carries no owner mark, as unconfigured", async () => {
     const store = memoryFleetStore();
-    let reads = 0;
+    store.homes.set(home, {
+      config: { capacity: 15, ownerSet: false, revision: 1, schemaVersion: 1 },
+      journals: new Map(),
+    });
+    const fleet = memoryFleetPort({ store });
+    const minted = unwrap(await fleet.readConfig({ home }));
+    const cleared = unwrap(await fleet.clearConfig({ home }));
+    expect([minted, cleared, store.homes.get(home)!.config]).toEqual([
+      null,
+      null,
+      { capacity: 15, ownerSet: false, revision: 1, schemaVersion: 1 },
+    ]);
+  });
+
+  it("marks an unmarked row as the owner's on a write, by compare-and-set against its revision", async () => {
+    const store = memoryFleetStore();
+    store.homes.set(home, {
+      config: { capacity: 15, ownerSet: false, revision: 1, schemaVersion: 1 },
+      journals: new Map(),
+    });
+    const fleet = memoryFleetPort({ store });
+    unwrap(await fleet.writeConfig({ config: { capacity: 6, schemaVersion: 1 }, home }));
+    expect([unwrap(await fleet.readConfig({ home })), store.homes.get(home)!.config]).toEqual([
+      { capacity: 6, schemaVersion: 1 },
+      { capacity: 6, ownerSet: true, revision: 2, schemaVersion: 1 },
+    ]);
+  });
+
+  it("never restarts a revision across a clear and a write, so a stale compare-and-set cannot match a later row", async () => {
+    const store = memoryFleetStore();
+    const fleet = memoryFleetPort({ store });
+    const revisions: number[] = [];
+    unwrap(await fleet.writeConfig({ config: { capacity: 4, schemaVersion: 1 }, home }));
+    revisions.push(store.homes.get(home)!.config!.revision);
+    unwrap(await fleet.clearConfig({ home }));
+    revisions.push(store.homes.get(home)!.config!.revision);
+    unwrap(await fleet.writeConfig({ config: { capacity: 9, schemaVersion: 1 }, home }));
+    revisions.push(store.homes.get(home)!.config!.revision);
+    expect(revisions).toEqual([1, 2, 3]);
+  });
+
+  it("never reads a pre-store config.json, valid or damaged: no row is unconfigured whatever the file says", async () => {
+    const store = memoryFleetStore();
+    const fleet = memoryFleetPort({ store });
+    seedLegacy({ name: "config.json", text: `${JSON.stringify({ capacity: 7, schemaVersion: 1 })}\n` });
+    const valid = unwrap(await fleet.readConfig({ home }));
+    seedLegacy({ name: "config.json", text: "{not json" });
+    const damaged = unwrap(await fleet.readConfig({ home }));
+    expect([valid, damaged, store.homes.get(home)!.config]).toEqual([null, null, undefined]);
+  });
+
+  it("clears a stored row that does not decode, which a read refuses as STORED_INVALID", async () => {
+    const store = memoryFleetStore();
+    store.homes.set(home, {
+      config: { capacity: 0, ownerSet: true, revision: 3, schemaVersion: 1 },
+      journals: new Map(),
+    });
+    const fleet = memoryFleetPort({ store });
+    const refused = unwrapErr(await fleet.readConfig({ home }));
+    unwrap(await fleet.clearConfig({ home }));
+    expect([refused.code, unwrap(await fleet.readConfig({ home }))]).toEqual(["STORED_INVALID", null]);
+  });
+
+  it("refuses a clear whose compare-and-set missed as CONFIG_CONFLICT, leaving the row, and never retries", async () => {
+    const store = memoryFleetStore();
+    unwrap(await memoryFleetPort({ store }).writeConfig({ config: { capacity: 4, schemaVersion: 1 }, home }));
+    let clears = 0;
     const fleet = storeFleetPort({
       seams: seamsWith({
-        override: (rows) => ({
-          // The first read finds no row; by the insert, another importer's row is there, so the insert loses.
-          insertConfig: () => {
-            store.homes.get(home)!.config = { capacity: 9, revision: 1, schemaVersion: 1 };
-            return Promise.resolve(ok(undefined));
-          },
-          readConfig: () => {
-            reads += 1;
-            return rows.readConfig();
+        override: () => ({
+          clearConfig: () => {
+            clears += 1;
+            return Promise.resolve(ok(false));
           },
         }),
         store,
       }),
     });
-    expect([unwrap(await fleet.readConfig({ home })), reads]).toEqual([{ capacity: 9, schemaVersion: 1 }, 2]);
+    const refused = unwrapErr(await fleet.clearConfig({ home }));
+    expect([refused, clears, store.homes.get(home)!.config]).toEqual([
+      FleetErrors.configConflict({ expectedRevision: 1 }),
+      1,
+      { capacity: 4, ownerSet: true, revision: 1, schemaVersion: 1 },
+    ]);
   });
 
-  it("refuses a damaged legacy file, and a write supersedes it without reading it", async () => {
-    seedLegacy({ name: "config.json", text: "{not json" });
-    const fleet = memoryFleetPort();
-    const refused = unwrapErr(await fleet.readConfig({ home }));
+  it("inserts at revision 1 when a write finds no row, and reads that row back", async () => {
+    const store = memoryFleetStore();
+    const fleet = memoryFleetPort({ store });
     const written = unwrap(await fleet.writeConfig({ config: { capacity: 12, schemaVersion: 1 }, home }));
-    expect([refused.code, written, unwrap(await fleet.readConfig({ home }))]).toEqual([
-      "CONFIG_INVALID",
+    expect([written, unwrap(await fleet.readConfig({ home })), store.homes.get(home)!.config]).toEqual([
       { capacity: 12, schemaVersion: 1 },
       { capacity: 12, schemaVersion: 1 },
+      { capacity: 12, ownerSet: true, revision: 1, schemaVersion: 1 },
     ]);
   });
 
@@ -143,7 +200,7 @@ describe("the capacity setting", () => {
     const fleet = memoryFleetPort({ store });
     unwrap(await fleet.writeConfig({ config: { capacity: 4, schemaVersion: 1 }, home }));
     unwrap(await fleet.writeConfig({ config: { capacity: 5, schemaVersion: 1 }, home }));
-    expect(store.homes.get(home)!.config).toEqual({ capacity: 5, revision: 2, schemaVersion: 1 });
+    expect(store.homes.get(home)!.config).toEqual({ capacity: 5, ownerSet: true, revision: 2, schemaVersion: 1 });
   });
 
   it("refuses a compare-and-set miss as CONFIG_CONFLICT, naming the revision it pinned, and never retries", async () => {
@@ -165,14 +222,14 @@ describe("the capacity setting", () => {
     expect([refused, updates, store.homes.get(home)!.config]).toEqual([
       FleetErrors.configConflict({ expectedRevision: 1 }),
       1,
-      { capacity: 4, revision: 1, schemaVersion: 1 },
+      { capacity: 4, ownerSet: true, revision: 1, schemaVersion: 1 },
     ]);
   });
 
   it("refuses a stored row that does not decode as STORED_INVALID", async () => {
     const store = memoryFleetStore();
     unwrap(await memoryFleetPort({ store }).writeConfig({ config: { capacity: 4, schemaVersion: 1 }, home }));
-    store.homes.get(home)!.config = { capacity: 0, revision: 1, schemaVersion: 1 };
+    store.homes.get(home)!.config = { capacity: 0, ownerSet: true, revision: 1, schemaVersion: 1 };
     expect(unwrapErr(await memoryFleetPort({ store }).readConfig({ home })).code).toBe("STORED_INVALID");
   });
 });
@@ -187,13 +244,14 @@ describe("a store outage", () => {
     const codes = [
       unwrapErr(await fleet.readConfig({ home })).code,
       unwrapErr(await fleet.writeConfig({ config: { capacity: 3, schemaVersion: 1 }, home })).code,
+      unwrapErr(await fleet.clearConfig({ home })).code,
       unwrapErr(await fleet.readResumeJournal({ home })).code,
       unwrapErr(await fleet.appendResumeEvent({ event: GONE, home })).code,
       unwrapErr(await fleet.readCmuxReviveJournal({ home })).code,
       unwrapErr(await fleet.appendCmuxReviveEvent({ event: HELD, home })).code,
       unwrapErr(await fleet.newestCmuxReviveSequence({ home })).code,
     ];
-    expect(codes).toEqual(Array.from({ length: 7 }, () => "STORE_UNAVAILABLE"));
+    expect(codes).toEqual(Array.from({ length: 8 }, () => "STORE_UNAVAILABLE"));
   });
 
   it("turns a connect that throws, and a statement that throws, into the same refusal — and still closes", async () => {

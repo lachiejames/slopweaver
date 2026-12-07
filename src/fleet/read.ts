@@ -247,7 +247,7 @@ function consoleHalf({
  * Read the fleet, offline.
  *
  * @param home the state home
- * @param config the configuration already read
+ * @param config the configuration already read, `null` when nobody set a capacity
  * @param nowMs the instant to judge against, epoch milliseconds
  * @param port where the plan register naming the Claude plans is read; a store outage is a named problem and
  *   costs the account field only
@@ -267,7 +267,7 @@ export async function readFleetEvidence({
   port,
 }: {
   home: string;
-  config: FleetConfig;
+  config: FleetConfig | null;
   fleet: FleetPort;
   machine?: FleetMachineRead;
   nowMs: number;

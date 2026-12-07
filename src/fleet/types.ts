@@ -136,7 +136,8 @@ export interface FleetHealthDocument {
    * hour after a restart (`./healthVerdict.ts`).
    */
   readonly state: "healthy" | "recovering" | "degraded" | "down";
-  readonly capacity: { readonly online: number; readonly configured: number };
+  /** Sessions online, over the capacity the owner configured — `null` when nobody configured one (`./config.ts`). */
+  readonly capacity: { readonly online: number; readonly configured: number | null };
   readonly console: { readonly state: "serving" | "down" | "unmeasured"; readonly port?: number };
   readonly seats: readonly FleetSeat[];
   readonly reason: FleetReason;

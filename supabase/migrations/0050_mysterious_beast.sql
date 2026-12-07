@@ -1,0 +1,1 @@
+ALTER TABLE "fleet_config" ADD COLUMN "owner_set_at" timestamp with time zone;

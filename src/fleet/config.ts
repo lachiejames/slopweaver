@@ -1,9 +1,13 @@
 /**
- * The fleet's one setting: how many seats it is meant to run — the denominator of the sessions page's capacity line.
+ * The fleet's one setting: an owner-chosen count of seats, the denominator of the sessions page's capacity line.
  *
- * Fifteen when nothing is configured, because that is the fleet the owner runs. A file that is present and malformed is an ERROR rather
- * than the default: a capacity line quietly reading 15 over a file that says something else would misreport the
- * one number the page leads with.
+ * There is no default. How many sessions a machine holds is a property of that machine and that owner, and a number
+ * written here for one of them would read as the truth on every other install — which it did, as 15, the work
+ * machine's fleet. So an install nobody configured has NO configured capacity: the page counts what is online and
+ * draws no empty slots, and the readings that are actually measured — `machine capacity` for what the machine admits
+ * now, `fleet ceiling` for what the plans carry — answer "how many more". A file or row that is present and malformed
+ * is an ERROR rather than the unconfigured state: a capacity line quietly dropping its denominator over a setting
+ * that says something else would misreport the one number the page leads with.
  *
  * Pure.
  */
@@ -12,14 +16,11 @@ import { err, ok, type Result } from "#lib/result.js";
 
 import { type FleetConfigInvalidError, FleetErrors } from "./errors.js";
 
-/** The configured fleet. */
+/** The configured fleet: a capacity the owner set with `fleet configure --capacity`. */
 export interface FleetConfig {
   readonly schemaVersion: 1;
   readonly capacity: number;
 }
-
-/** The capacity when no configuration has been written. */
-const DEFAULT_FLEET_CAPACITY = 15;
 
 /** The largest capacity a configuration may name — far past one machine, so only a typo hits it. */
 export const MAX_FLEET_CAPACITY = 100;
@@ -35,11 +36,11 @@ export function isFleetCapacity({ value }: { value: number }): boolean {
 }
 
 /**
- * Read a configuration value.
+ * Read a configuration value that is present — a stored row, or the legacy file's decoded JSON.
  *
- * @param value the decoded file, `undefined` when there is no file
+ * @param value the decoded value
  * @param path where it was read from, for the error
- * @returns the configuration — the default only when there was no file at all
+ * @returns the configuration, or why it is unusable
  */
 export function parseFleetConfig({
   value,
@@ -48,9 +49,6 @@ export function parseFleetConfig({
   value: unknown;
   path: string;
 }): Result<FleetConfig, FleetConfigInvalidError> {
-  if (value === undefined) {
-    return ok({ capacity: DEFAULT_FLEET_CAPACITY, schemaVersion: 1 });
-  }
   if (!isRecord(value)) {
     return err(FleetErrors.configInvalid({ path, why: "not an object" }));
   }

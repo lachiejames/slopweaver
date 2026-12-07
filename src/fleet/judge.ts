@@ -180,9 +180,15 @@ export function judgeFleet({ evidence }: { evidence: FleetEvidence }): FleetHeal
     serviceSeat({ role: "keep-alive", service: evidence.keepAlive, title: "Credential keep-alive" }),
     ...workers,
   ];
-  // Capacity counts sessions — the supervisor and the workers — so the two services pad nothing.
+  // Capacity counts sessions — the supervisor and the workers — so the two services pad nothing. With no capacity
+  // configured there is no denominator to pad to: an empty slot would claim a room size nobody measured.
   const sessionSeats = [chair, ...workers];
-  const free = Math.max(0, evidence.config.capacity - sessionSeats.length);
+  let configured: number | null = null;
+  let free = 0;
+  if (evidence.config !== null) {
+    configured = evidence.config.capacity;
+    free = Math.max(0, configured - sessionSeats.length);
+  }
   const seats = [...occupied, ...emptySeats({ after: occupied.length, count: free })];
   const verdict = fleetHealthVerdict({
     accounts: evidence.accounts,
@@ -195,7 +201,7 @@ export function judgeFleet({ evidence }: { evidence: FleetEvidence }): FleetHeal
   });
   return {
     capacity: {
-      configured: evidence.config.capacity,
+      configured,
       online: sessionSeats.filter((seat) => seat.colour === "green").length,
     },
     console: evidence.console,

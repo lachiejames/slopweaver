@@ -5,7 +5,7 @@
  * itself failing — a configuration it will not guess past, a journal it cannot write, a lock another pass holds.
  */
 
-/** A capacity setting — the legacy `fleet/config.json` being imported, or a stored row — is not a valid one. */
+/** A capacity setting — a stored row, or the value `fleet configure` was handed — is not a valid one. */
 export interface FleetConfigInvalidError {
   readonly code: "CONFIG_INVALID";
   readonly message: string;
@@ -177,11 +177,11 @@ export const FleetErrors = {
   }),
   storedInvalid: ({ why }: { why: string }): FleetStoredInvalidError => ({
     code: "STORED_INVALID",
-    message: `the stored fleet configuration does not decode (${why}) — rewrite it with \`slopweaver fleet configure --capacity <n>\``,
+    message: `the stored fleet configuration does not decode (${why}) — rewrite it with \`slopweaver fleet configure --capacity <n>\`, or remove it with \`--clear\``,
   }),
   configInvalid: ({ path, why }: { path: string; why: string }): FleetConfigInvalidError => ({
     code: "CONFIG_INVALID",
-    message: `${path} is not a valid fleet configuration (${why}) — fix it or rewrite it with \`slopweaver fleet configure --capacity <n>\``,
+    message: `${path} is not a valid fleet configuration (${why}) — fix it, rewrite it with \`slopweaver fleet configure --capacity <n>\`, or remove it with \`--clear\``,
   }),
   io: ({ path, cause }: { path: string; cause: unknown }): FleetIoError => ({
     code: "IO_FAILED",

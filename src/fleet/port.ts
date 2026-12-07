@@ -29,13 +29,15 @@ import { productionFleetStoreSeams } from "./storeRows.js";
 
 /** The fleet's state operations, as one value a caller threads. */
 export interface FleetPort {
-  /** The capacity setting: the row, else a one-time import of the legacy file, else the default. */
-  readonly readConfig: (request: { readonly home: string }) => Promise<Result<FleetConfig, FleetError>>;
+  /** The capacity setting: the row, else a one-time import of the legacy file, else `null` — nobody set one. */
+  readonly readConfig: (request: { readonly home: string }) => Promise<Result<FleetConfig | null, FleetError>>;
   /** Replace the capacity setting by compare-and-set against the revision just read; a conflict is never retried. */
   readonly writeConfig: (request: {
     readonly config: FleetConfig;
     readonly home: string;
   }) => Promise<Result<FleetConfig, FleetError>>;
+  /** Remove the capacity setting by compare-and-set, so the page reads unconfigured; a conflict is never retried. */
+  readonly clearConfig: (request: { readonly home: string }) => Promise<Result<null, FleetError>>;
   /** Append to the recovery journal, answering the sequence it was stored under. */
   readonly appendResumeEvent: (request: {
     readonly event: FleetJournalEvent;

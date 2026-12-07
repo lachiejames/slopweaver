@@ -1,6 +1,6 @@
 /**
- * The Postgres half of the store-backed fleet, and the file reads its one-time imports consult.
- * `./storePort.ts` owns every decision; this module only speaks SQL and reads the old files.
+ * The Postgres half of the store-backed fleet, and the journal file reads their one-time imports consult.
+ * `./storePort.ts` owns every decision; this module only speaks SQL and reads the old journal files.
  *
  * Every statement goes through Drizzle's parameterised builders, every connection comes from `connectStore` — the
  * checked entrance that refuses a missing selection, a remote host and a stale database — and every failure becomes
@@ -10,8 +10,6 @@
  * What is worth proving about the statements themselves — the import transaction, the append counter, the CHECKs —
  * only a real database can prove. `src/__tests__/integration/fleetStore.test.ts` does, against a throwaway one.
  */
-import { readFileSync } from "node:fs";
-
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 
 import { err, ok, type Result } from "#lib/result.js";
@@ -27,7 +25,6 @@ import {
   fleetJournalEventTable,
   fleetJournalTable,
 } from "../store/schema/fleet.js";
-import { type FleetConfig, parseFleetConfig } from "./config.js";
 import { type FleetError, FleetErrors, type FleetStoreUnavailableError } from "./errors.js";
 import { decodeFleetJournalEvent } from "./journal.js";
 import { jsonLineValue } from "./jsonlValues.js";
@@ -39,9 +36,10 @@ import type {
   StoredFleetConfig,
 } from "./storePort.js";
 
-/** The three columns every configuration statement returns, so a read and a write answer in one shape. */
+/** What every configuration statement returns, so a read and a write answer in one shape. */
 const RETURNED_CONFIG = {
   capacity: fleetConfigTable.capacity,
+  ownerSet: sql<boolean>`${fleetConfigTable.ownerSetAt} IS NOT NULL`,
   revision: fleetConfigTable.revision,
   schemaVersion: fleetConfigTable.schemaVersion,
 };
@@ -69,23 +67,41 @@ async function attempt<T>({
   }
 }
 
-/** The capacity setting's three statements over one open client. */
+/** The clear: unmark the one row only at the revision the caller read, bumping it, and answer whether it did. */
+function clearConfigOver({ client }: { client: StoreClient }): FleetRows["clearConfig"] {
+  return ({ expectedRevision }) =>
+    attempt({
+      doing: "clear the fleet configuration",
+      statement: async () => {
+        const rows = await client.db
+          .update(fleetConfigTable)
+          .set({ ownerSetAt: null, revision: sql`${fleetConfigTable.revision} + 1`, updatedAt: sql`now()` })
+          .where(and(eq(fleetConfigTable.id, FLEET_CONFIG_ID), eq(fleetConfigTable.revision, expectedRevision)))
+          .returning(RETURNED_CONFIG);
+        return rows.length > 0;
+      },
+    });
+}
+
+/** The capacity setting's four statements over one open client. */
 function configRowsOver({
   client,
 }: {
   client: StoreClient;
-}): Pick<FleetRows, "insertConfig" | "readConfig" | "updateConfig"> {
+}): Pick<FleetRows, "clearConfig" | "insertConfig" | "readConfig" | "updateConfig"> {
   const isTheConfig = eq(fleetConfigTable.id, FLEET_CONFIG_ID);
   return {
+    clearConfig: clearConfigOver({ client }),
     insertConfig: ({ config }) =>
       attempt({
-        doing: "import the fleet configuration",
+        doing: "insert the fleet configuration",
         statement: async () => {
           const rows = await client.db
             .insert(fleetConfigTable)
             .values({
               capacity: config.capacity,
               id: FLEET_CONFIG_ID,
+              ownerSetAt: sql`now()`,
               revision: 1,
               schemaVersion: config.schemaVersion,
             })
@@ -110,6 +126,7 @@ function configRowsOver({
             .update(fleetConfigTable)
             .set({
               capacity: config.capacity,
+              ownerSetAt: sql`now()`,
               revision: sql`${fleetConfigTable.revision} + 1`,
               schemaVersion: config.schemaVersion,
               updatedAt: sql`now()`,
@@ -254,30 +271,6 @@ function isMissing({ cause }: { cause: unknown }): boolean {
 }
 
 /**
- * The `config.json` a checkout before the store wrote, read for its one-time import.
- *
- * @param home the Slopweaver home
- * @returns the configuration, undefined when no file is there, or the refusal for a damaged one
- */
-export function readFleetConfigFile({ home }: { home: string }): Result<FleetConfig | undefined, FleetError> {
-  const path = stateHomePaths({ home }).fleetConfigJson;
-  let text: string;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch (cause: unknown) {
-    if (isMissing({ cause })) {
-      return ok(undefined);
-    }
-    return err(FleetErrors.io({ cause, path }));
-  }
-  const value = jsonLineValue({ line: text });
-  if (value === undefined) {
-    return err(FleetErrors.configInvalid({ path, why: "not JSON" }));
-  }
-  return parseFleetConfig({ path, value });
-}
-
-/**
  * One journal file a checkout before the store appended, read line by line for its one-time import: each decoded
  * event kept, each line that would not decode kept as a placeholder carrying only its line number — never its text,
  * which cannot be shown free of a secret.
@@ -350,7 +343,6 @@ async function connectFleetRows({
 export function productionFleetStoreSeams(): FleetStoreSeams {
   return {
     connect: ({ home }) => connectFleetRows({ catchUp: true, home }),
-    readConfigFile: readFleetConfigFile,
     readJournalFile: readFleetJournalFile,
   };
 }
