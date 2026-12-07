@@ -130,7 +130,7 @@ export function parseDesktopE2eArgs({ rest }: { rest: readonly string[] }): Resu
   const { card, picked } = chosen.value;
   const named = card.kind === "named" ? card.keys : [];
   const cards = cardReadSteps({ cardKeys: named, surfaces: picked.cardSurfaces });
-  const resolved = (key: string): string | undefined => {
+  const resolved = ({ key }: { key: string }): string | undefined => {
     const value = text({ key });
     return value === undefined ? undefined : resolve(value);
   };
@@ -139,13 +139,13 @@ export function parseDesktopE2eArgs({ rest }: { rest: readonly string[] }): Resu
     app: app !== undefined ? resolve(app) : INSTALLED_APP,
     calls: placeCardSteps({ calls: picked.calls, cards, order: CALL_STEP_IDS }),
     inventorySurfaces: card.kind === "inventory" ? picked.cardSurfaces : [],
-    checkout: resolved("checkout"),
+    checkout: resolved({ key: "checkout" }),
     ...instance.value,
     home: text({ key: "home" }),
     json: values["json"] === true,
     menuBar: values["menu-bar"] === true,
-    out: resolved("out"),
-    proofHome: resolved("proof-home"),
+    out: resolved({ key: "out" }),
+    proofHome: resolved({ key: "proof-home" }),
     steps: picked.walk,
   });
 }
