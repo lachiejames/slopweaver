@@ -170,6 +170,40 @@ export function typedClosedFailure({
   return TYPED_CLOSED_UNANSWERED;
 }
 
+/** What the page has seen of each turn's answer: the turn completing well, and a whole message written for it. */
+export interface AnswerSeen {
+  readonly completed: Set<string>;
+  readonly written: Set<string>;
+}
+
+/**
+ * Note one half of a turn's answer reaching the page, and settle the owner's last message as answered once both have:
+ * app-server may say a turn completed before its answer's `item/completed`, and a close between the two left the
+ * message unanswered. Residue, by construction: a commentary message is a whole message too, so a turn that wrote
+ * one, completed, and then lost its answer to a close reads as answered.
+ *
+ * @param outstanding whether the owner's last message is still owed an answer, cleared here once it is not
+ * @param seen both halves, per turn
+ * @param turnId the turn this half is of
+ * @param part which half arrived
+ */
+export function answerHalfSeen({
+  outstanding,
+  seen,
+  turnId,
+  part,
+}: {
+  outstanding: { current: boolean };
+  seen: AnswerSeen;
+  turnId: string;
+  part: "completed" | "written";
+}): void {
+  seen[part].add(turnId);
+  if (seen.completed.has(turnId) && seen.written.has(turnId)) {
+    outstanding.current = false;
+  }
+}
+
 /** The turns of one conversation the page has seen start and not end, and seen end. */
 export interface TurnsSeen {
   readonly running: ReadonlySet<string>;

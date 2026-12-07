@@ -25,6 +25,8 @@ import { followPlanCall, stopPlanCall } from "./planCallClient";
 import { type PlanToolCall, planCallEventHandler } from "./planWiring";
 import { claimOnHeld, failOnHeld, type HeldPlanCall, releasePlanCall, speechShower } from "./planWiringHeld";
 import {
+  type AnswerSeen,
+  answerHalfSeen,
   type OwedSend,
   openTypedTalk,
   phaseAfterSend,
@@ -100,8 +102,10 @@ export function useTypedTalk({
   // A send of unknown fate, shown as the owner's and heard once the thread announces a turn: only their send starts one. A turn
   // heard while it was out, when an earlier unsure send may own it, is never taken as its.
   const owed = useRef<OwedSend | undefined>(undefined);
-  // Whether the owner's last message may have been taken with no answer since, so a close says it went unanswered.
+  // Whether the owner's last message may have been taken with no answer since, so a close says it went unanswered, and
+  // the two halves of an answer (its turn completing well, a whole message written) seen per turn, in either order.
   const answerOutstanding = useRef(false);
+  const answerSeen = useRef<AnswerSeen>({ completed: new Set(), written: new Set() });
 
   /** The conversation held, while it still holds the seat: a call's start or a leaving page takes it. */
   const holding = useCallback((): HeldTyped | undefined => {
@@ -172,6 +176,7 @@ export function useTypedTalk({
     unsureUntilMs.current = undefined;
     owed.current = undefined;
     answerOutstanding.current = false;
+    answerSeen.current = { completed: new Set(), written: new Set() };
     const plan: HeldPlanCall = { callId, claimant: crypto.randomUUID(), follow: new AbortController() };
     sat.hold({ held: plan, packed });
     const show = speechShower({ call, kept, openNow, setSegments, transcript });
@@ -215,10 +220,16 @@ export function useTypedTalk({
         // with the turn named; a streamed piece is not yet the message.
         if (event.final) {
           transcript.written({ event });
+          answerHalfSeen({
+            outstanding: answerOutstanding,
+            part: "written",
+            seen: answerSeen.current,
+            turnId: event.turnId,
+          });
         }
       },
     });
-    const cells = { answerOutstanding, awaiting, heardDuring, owed, turnHeard, turns, unsureUntilMs };
+    const cells = { answerOutstanding, answerSeen, awaiting, heardDuring, owed, turnHeard, turns, unsureUntilMs };
     void followPlanCall({
       callId,
       onEvent: typedTurnFollower({ cells, current, heard: sat.heard, onEvent, setFailure, setPhase, show, typedLook }),

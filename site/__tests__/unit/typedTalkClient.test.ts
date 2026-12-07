@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  answerHalfSeen,
   owedTakenBy,
   phaseAfterSend,
   sendTaken,
@@ -19,6 +20,27 @@ import {
   TYPED_CEILING_ANSWER_GRACE_REASON,
   TYPED_CLOSED_UNANSWERED,
 } from "../../lib/planCallContract";
+
+describe("answerHalfSeen", () => {
+  it("keeps the message owed when its turn says it completed before its answer is written, then settles it", () => {
+    const outstanding = { current: true };
+    const seen = { completed: new Set<string>(), written: new Set<string>() };
+    answerHalfSeen({ outstanding, part: "completed", seen, turnId: "t-1" });
+    expect(outstanding.current).toBe(true);
+    answerHalfSeen({ outstanding, part: "written", seen, turnId: "t-1" });
+    expect(outstanding.current).toBe(false);
+  });
+
+  it("settles it in the usual order too, and never on another turn's halves", () => {
+    const outstanding = { current: true };
+    const seen = { completed: new Set<string>(), written: new Set<string>() };
+    answerHalfSeen({ outstanding, part: "written", seen, turnId: "t-1" });
+    answerHalfSeen({ outstanding, part: "completed", seen, turnId: "t-2" });
+    expect(outstanding.current).toBe(true);
+    answerHalfSeen({ outstanding, part: "completed", seen, turnId: "t-1" });
+    expect(outstanding.current).toBe(false);
+  });
+});
 
 describe("typedClosedFailure", () => {
   it("says nothing when the close owes the owner no answer: the next send opens a fresh conversation", () => {

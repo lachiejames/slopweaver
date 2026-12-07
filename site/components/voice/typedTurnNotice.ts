@@ -5,7 +5,7 @@
  */
 import type { PlanCallEvent } from "../../lib/planCallContract";
 import type { TypedLookCell } from "../../lib/typedLookGate";
-import { type OwedSend, owedTakenBy } from "./typedTalkClient";
+import { type AnswerSeen, answerHalfSeen, type OwedSend, owedTakenBy } from "./typedTalkClient";
 import type { HeldTyped, TypedPhase } from "./useTypedTalkSeat";
 
 /** One mutable cell the hook holds across renders. */
@@ -28,10 +28,13 @@ export interface TypedTurnCells {
   /** A send of unknown fate, heard once the thread announces a turn it did not hear while it was out. */
   readonly owed: Cell<OwedSend | undefined>;
   /**
-   * Whether the owner's last message may have been taken and no turn has completed answering it since: what says a
-   * close leaves it unanswered (`typedClosedFailure`). A failed or stopped turn answered nothing, so it stays.
+   * Whether the owner's last message may have been taken and no turn has both completed well and written a whole
+   * message since: what says a close leaves it unanswered (`typedClosedFailure`). A failed or stopped turn answered
+   * nothing, so it stays.
    */
   readonly answerOutstanding: Cell<boolean>;
+  /** The two halves of each turn's answer the page has seen (`answerHalfSeen`). */
+  readonly answerSeen: Cell<AnswerSeen>;
 }
 
 /**
@@ -67,7 +70,7 @@ export function typedTurnFollower({
   show: HeldTyped["show"];
   typedLook: TypedLookCell;
 }): (event: PlanCallEvent) => void {
-  const { answerOutstanding, awaiting, heardDuring, owed, turnHeard, turns, unsureUntilMs } = cells;
+  const { answerOutstanding, answerSeen, awaiting, heardDuring, owed, turnHeard, turns, unsureUntilMs } = cells;
   return (event) => {
     onEvent(event);
     // A notice of a turn already ended, late or replayed, says nothing about the send out now.
@@ -102,7 +105,12 @@ export function typedTurnFollower({
     turns.current.running.delete(event.turnId);
     turns.current.completed.add(event.turnId);
     if (event.status === "completed") {
-      answerOutstanding.current = false;
+      answerHalfSeen({
+        outstanding: answerOutstanding,
+        part: "completed",
+        seen: answerSeen.current,
+        turnId: event.turnId,
+      });
     }
     // While a send's answer is still out, `deliver` places the box once it is back.
     if (!awaiting.current && turns.current.running.size === 0) {
