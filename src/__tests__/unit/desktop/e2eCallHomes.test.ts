@@ -10,6 +10,7 @@ import {
   callRunHomes,
   callStoreHomesToWatch,
   proofConsoleRecordVerdict,
+  proofProcessStands,
   sameConsoleRecord,
 } from "../../../desktop/e2eCallHomes.js";
 import { DesktopE2eErrors } from "../../../desktop/e2eErrors.js";
@@ -150,6 +151,29 @@ describe("sameConsoleRecord", () => {
       sameConsoleRecord({ now: { ...RECORD, startedIso: "2026-12-07T12:05:00Z" }, proved: RECORD }),
       sameConsoleRecord({ now: { ...RECORD, home: OWNER_HOME }, proved: RECORD }),
       sameConsoleRecord({ now: undefined, proved: RECORD }),
+    ]).toEqual([false, false, false, false]);
+  });
+});
+
+describe("proofProcessStands", () => {
+  const STAMP = "Mon Dec  7 13:30:00 2026";
+
+  it("stands while the same live process holds the pid", () => {
+    expect(proofProcessStands({ identity: { running: true, start: STAMP, zombie: false }, provedStart: STAMP })).toBe(
+      true,
+    );
+  });
+
+  // The review's counterexample: the proved server died leaving its record, and its pid went to another console.
+  it("refuses a reused pid, a zombie, a stamp ps could not give, and a gone process", () => {
+    expect([
+      proofProcessStands({
+        identity: { running: true, start: "Mon Dec  7 13:41:09 2026", zombie: false },
+        provedStart: STAMP,
+      }),
+      proofProcessStands({ identity: { running: true, start: STAMP, zombie: true }, provedStart: STAMP }),
+      proofProcessStands({ identity: { running: true, start: undefined, zombie: false }, provedStart: STAMP }),
+      proofProcessStands({ identity: { running: false, start: undefined, zombie: false }, provedStart: STAMP }),
     ]).toEqual([false, false, false, false]);
   });
 });

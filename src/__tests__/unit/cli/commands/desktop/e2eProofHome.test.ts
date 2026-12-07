@@ -72,7 +72,7 @@ describe("proofConsoleFor and proofConsoleReceipt", () => {
       startedIso: "2026-12-07T00:00:00.000Z",
       worktree: "/w",
     };
-    const proofConsole = { checkout: "/w", proofHome: "/proof", record };
+    const proofConsole = { checkout: "/w", processStart: "Mon Dec  7 13:30:00 2026", proofHome: "/proof", record };
     expect([proofConsoleReceipt({ proofConsole }), proofConsoleReceipt({ proofConsole: undefined })]).toEqual([
       { home: "/proof", pid: 41, port: 3007, startedIso: "2026-12-07T00:00:00.000Z" },
       undefined,

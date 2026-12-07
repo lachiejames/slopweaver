@@ -1,3 +1,5 @@
+// A worktree's call leg is planned onto a proof home (`callRunHomes`, tested beside it) instead of refused.
+// deleted-with-code: callLegCheckout
 import { describe, expect, it } from "vitest";
 
 import {

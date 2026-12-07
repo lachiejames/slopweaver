@@ -3,11 +3,19 @@
  * the console's own run record that it records its calls there, and stop it afterwards — only ever the server this run
  * started and proved. The pure half is `../../../desktop/e2eCallHomes.ts`, which says why the proof home exists.
  *
- * The console is started the way a worktree's always is, `scripts/docs-site.sh --start`, with two variables in its
- * environment: `SLOPWEAVER_HOME` names the proof home, so the console records every call there (`site/lib/consoleHome.ts`),
- * and `SLOPWEAVER_TALK_PLAN_HOME` names the owner's home, so the test instance's offer routes its paying plan from the
- * owner's register, read in place (`talk offer --plan-home`), with nothing copied into the proof home. The script runs
- * synchronously (`spawnSync`): nothing else runs while the console starts, and it starts no model (rule 2).
+ * The console is started the way a worktree's always is, `scripts/docs-site.sh --start`, with three variables in its
+ * environment, every one read in place and none written into the proof home:
+ *
+ * - `SLOPWEAVER_HOME` names the proof home, so the console records every call there (`site/lib/consoleHome.ts`).
+ * - `SLOPWEAVER_STORE_URL` carries the owner's store selection, the local database every console on the default home
+ *   already reads, so its pages render; a proof home selects no store, and the console refuses to draw without the
+ *   organisation row the store holds.
+ * - `SLOPWEAVER_TALK_PLAN_HOME` names the owner's home, so the test instance's offer routes its paying plan from the
+ *   owner's register (`talk offer --plan-home`).
+ *
+ * The script runs synchronously (`spawnSync`): nothing else runs while the console starts, and it starts no model
+ * (rule 2). A proved console is bound to its process start stamp as well as its record, so a pid the OS hands to
+ * another process after the server dies never passes for it.
  *
  * The live-store refusal is not this module's to keep and is not touched: a console that is not the owner's writing
  * the owner's home is still refused by `talk transcript` (`../talk/consoleOrigin.ts`). This module is what makes the
@@ -18,13 +26,20 @@ import { mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
 import { logger } from "#lib/logger.js";
+import { processIdentityOf } from "#lib/processIdentity.js";
 import { err, ok, type Result } from "#lib/result.js";
 import { cachePaths } from "../../../cacheHome.js";
 import { type ConsoleRunRecord, consoleRecordKey, parseConsoleRunRecord } from "../../../checkouts/consoleBuild.js";
-import { type E2eCallRunHomes, proofConsoleRecordVerdict, sameConsoleRecord } from "../../../desktop/e2eCallHomes.js";
+import {
+  type E2eCallRunHomes,
+  proofConsoleRecordVerdict,
+  proofProcessStands,
+  sameConsoleRecord,
+} from "../../../desktop/e2eCallHomes.js";
 import { type DesktopE2eError, DesktopE2eErrors } from "../../../desktop/e2eErrors.js";
 import type { E2eReportCallStore } from "../../../desktop/e2eReport.js";
 import { accountDefaultHome, userDefaultHome } from "../../../homeDir.js";
+import { STORE_URL_ENV, storeUrl } from "../../../store/config.js";
 import { resolveHandoverDir } from "../handover/commandSupport.js";
 import { liveHomeReach } from "../talk/consoleOrigin.js";
 
@@ -42,6 +57,8 @@ export interface E2eProofConsole {
   readonly checkout: string;
   readonly proofHome: string;
   readonly record: ConsoleRunRecord;
+  /** The recorded pid's process start stamp when the run proved it, so a reused pid is never taken for this server. */
+  readonly processStart: string;
 }
 
 /**
@@ -105,21 +122,6 @@ function readConsoleRecord({ checkout }: { checkout: string }): ConsoleRunRecord
 }
 
 /**
- * Whether a process with this pid exists; one under another user (EPERM) counts.
- *
- * @param pid the process
- * @returns whether it is alive
- */
-function pidAlive({ pid }: { pid: number }): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (cause: unknown) {
-    return cause instanceof Error && "code" in cause && cause.code === "EPERM";
-  }
-}
-
-/**
  * Run `scripts/docs-site.sh <flag>` in the checkout with the proof console's environment.
  *
  * @param checkout the checkout whose script runs
@@ -156,15 +158,28 @@ function docsSite({
 }
 
 /**
- * The environment the proof console's script and server run with: this process's, its home moved to the proof home
- * and the plan home named, so the test instance's call is recorded in the one and paid from the other.
+ * The environment the proof console's script and server run with: this process's, its home moved to the proof home,
+ * the owner's store selection carried when starting, and the plan home named.
  *
  * @param proofHome the proof home
  * @param ownerHome the owner's live home, whose register pays
+ * @param store the owner's store connection string, only when starting — a stop reaches no store
  * @returns the environment
  */
-function proofConsoleEnv({ proofHome, ownerHome }: { proofHome: string; ownerHome: string }): NodeJS.ProcessEnv {
-  return { ...process.env, SLOPWEAVER_HOME: proofHome, SLOPWEAVER_TALK_PLAN_HOME: ownerHome };
+function proofConsoleEnv({
+  proofHome,
+  ownerHome,
+  store,
+}: {
+  proofHome: string;
+  ownerHome: string;
+  store: string | undefined;
+}): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, SLOPWEAVER_HOME: proofHome, SLOPWEAVER_TALK_PLAN_HOME: ownerHome };
+  if (store !== undefined) {
+    env[STORE_URL_ENV] = store;
+  }
+  return env;
 }
 
 /**
@@ -183,7 +198,16 @@ export function proofConsoleFor({
   if (homes.proofHome === undefined) {
     return ok(undefined);
   }
-  const started = startProofConsole({ checkout, ownerHome: homes.ownerHome, proofHome: homes.proofHome });
+  const store = storeUrl({ home: homes.ownerHome });
+  if (store.isErr()) {
+    const detail = `the owner's store selection, which its pages read, could not be resolved: ${store.error.message}`;
+    return err(DesktopE2eErrors.callConsoleStartFailed({ checkout, detail }));
+  }
+  const started = startProofConsole({
+    checkout,
+    env: proofConsoleEnv({ ownerHome: homes.ownerHome, proofHome: homes.proofHome, store: store.value }),
+    proofHome: homes.proofHome,
+  });
   if (started.isOk()) {
     const { port, pid } = started.value.record;
     logger.error({
@@ -194,25 +218,25 @@ export function proofConsoleFor({
 }
 
 /**
- * Start the checkout's console on the proof home and prove it from its run record. A console already serving the
- * checkout is refused rather than adopted or stopped: it is not this run's, and the script would reuse it.
+ * Start the checkout's console on the proof home and prove it from its run record and its process. A console already
+ * serving the checkout is refused rather than adopted or stopped: it is not this run's, and the script would reuse it.
  *
  * @param checkout the worktree, its symlinks resolved
+ * @param env the proof console's environment
  * @param proofHome the vetted proof home
- * @param ownerHome the owner's live home, whose register pays for the test calls
  * @returns the proved console, or why none could be started and proved — anything this run started is stopped then
  */
 function startProofConsole({
   checkout,
+  env,
   proofHome,
-  ownerHome,
 }: {
   checkout: string;
+  env: NodeJS.ProcessEnv;
   proofHome: string;
-  ownerHome: string;
 }): Result<E2eProofConsole, DesktopE2eError> {
   const before = readConsoleRecord({ checkout });
-  if (before !== undefined && pidAlive({ pid: before.pid })) {
+  if (before !== undefined && processIdentityOf({ pid: before.pid }).running) {
     const recordedHome = before.home === undefined ? "no recorded home" : `home ${before.home}`;
     const detail =
       `a console already serves it (pid ${String(before.pid)}, port ${String(before.port)}, ${recordedHome}), and this ` +
@@ -220,37 +244,59 @@ function startProofConsole({
       `${checkout}, then run again`;
     return err(DesktopE2eErrors.callConsoleHomeUnproven({ checkout, detail }));
   }
-  const env = proofConsoleEnv({ ownerHome, proofHome });
   const startFailed = docsSite({ checkout, env, flag: "--start", timeoutMs: START_TIMEOUT_MS });
   if (startFailed !== undefined) {
     return err(DesktopE2eErrors.callConsoleStartFailed({ checkout, detail: startFailed }));
   }
   const proved = proofConsoleRecordVerdict({ checkout, proofHome, record: readConsoleRecord({ checkout }) });
-  if (proved.isErr()) {
-    // Started by this run and not proved: stopped only when the record is still the one it wrote.
-    if (readConsoleRecord({ checkout })?.home === proofHome) {
-      docsSite({ checkout, env, flag: "--stop", timeoutMs: STOP_TIMEOUT_MS });
+  if (proved.isOk()) {
+    const identity = processIdentityOf({ pid: proved.value.pid });
+    if (identity.running && identity.start !== undefined && !identity.zombie) {
+      return ok({ checkout, processStart: identity.start, proofHome, record: proved.value });
     }
+  }
+  // Started by this run and not proved: stopped only when the record is still the one it wrote.
+  if (readConsoleRecord({ checkout })?.home === proofHome) {
+    docsSite({ checkout, env, flag: "--stop", timeoutMs: STOP_TIMEOUT_MS });
+  }
+  if (proved.isErr()) {
     return err(proved.error);
   }
-  return ok({ checkout, proofHome, record: proved.value });
+  const detail = "its recorded process gave no start stamp to bind it to, so a reused pid could pass for it";
+  return err(DesktopE2eErrors.callConsoleHomeUnproven({ checkout, detail }));
+}
+
+/**
+ * Whether the proof console is still exactly the server this run proved: the same record, and the same live process
+ * holding its pid.
+ *
+ * @param console the console the run proved
+ * @returns whether it still stands
+ */
+function proofConsoleStands({ console }: { console: E2eProofConsole }): boolean {
+  const now = readConsoleRecord({ checkout: console.checkout });
+  const identity = processIdentityOf({ pid: console.record.pid });
+  return (
+    sameConsoleRecord({ now, proved: console.record }) &&
+    proofProcessStands({ identity, provedStart: console.processStart })
+  );
 }
 
 /**
  * Why the proof console no longer stands, read again before a scenario launches anything: its record replaced, gone or
- * moved to another home means the instance would read a console this run never proved.
+ * moved to another home, or its pid now another process's, means the instance would read a console this run never
+ * proved.
  *
  * @param console the console the run proved
  * @returns why it no longer stands, or `undefined` when it does
  */
 export function proofConsoleProblem({ console }: { console: E2eProofConsole }): string | undefined {
-  const now = readConsoleRecord({ checkout: console.checkout });
-  if (sameConsoleRecord({ now, proved: console.record }) && pidAlive({ pid: console.record.pid })) {
+  if (proofConsoleStands({ console })) {
     return undefined;
   }
   return DesktopE2eErrors.callConsoleHomeUnproven({
     checkout: console.checkout,
-    detail: "the console this run started and proved is no longer the one recorded, or is gone",
+    detail: "the console this run started and proved is no longer the one recorded, or its process is gone or reused",
   }).message;
 }
 
@@ -273,19 +319,18 @@ export function proofConsoleReceipt({
 }
 
 /**
- * Stop the proof console, only while its record is still exactly the one this run proved: a server swapped in since
- * belongs to somebody else and is left alone.
+ * Stop the proof console, only while it is still exactly the server this run proved: a server swapped in since, or a
+ * process now holding a reused pid, belongs to somebody else and is left alone.
  *
  * @param console the console the run proved
  * @param ownerHome the owner's live home, for the script's environment
  * @returns a line saying what was done, for the run's output
  */
 export function stopProofConsole({ console, ownerHome }: { console: E2eProofConsole; ownerHome: string }): string {
-  const now = readConsoleRecord({ checkout: console.checkout });
-  if (!sameConsoleRecord({ now, proved: console.record })) {
-    return `PROOF CONSOLE  left running: ${console.checkout}'s record changed since this run proved it, so it is not this run's to stop`;
+  if (!proofConsoleStands({ console })) {
+    return `PROOF CONSOLE  left alone: ${console.checkout}'s record or process changed since this run proved it, so it is not this run's to stop`;
   }
-  const env = proofConsoleEnv({ ownerHome, proofHome: console.proofHome });
+  const env = proofConsoleEnv({ ownerHome, proofHome: console.proofHome, store: undefined });
   const stopFailed = docsSite({ checkout: console.checkout, env, flag: "--stop", timeoutMs: STOP_TIMEOUT_MS });
   if (stopFailed !== undefined) {
     return `PROOF CONSOLE  could not be stopped (pid ${String(console.record.pid)}): ${stopFailed}`;

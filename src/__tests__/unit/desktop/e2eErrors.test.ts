@@ -1,5 +1,5 @@
-// A publish writes nothing on disk, so a walk has no fixture directory to fail removing.
-// deleted-with-code: pageFixtureCleanupFailed
+// A worktree's call leg now runs on a proof home rather than being refused, so the not-the-owner's refusal went.
+// deleted-with-code: callConsoleNotOwners
 import { describe, expect, it } from "vitest";
 
 import { E2eCallErrors, E2eCallEvidenceErrors, E2eCallFlagErrors } from "../../../desktop/e2eCallErrors.js";

@@ -111,6 +111,29 @@ export function waveChunks({ bytes }: { bytes: Buffer }): readonly WaveChunk[] |
 export const LEAD_SILENCE_MS = 15_000;
 
 /**
+ * The shared lead on a proof run (`desktop e2e --proof-home`), whose console is a worktree's cold `next dev` server
+ * rather than the owner's production build. MEASURED: on the first such run the call file opened at 13:36:09.8 and the
+ * plan call went live at 13:36:26.0, a 16 s gap the shared 15 s lead could not cover, so the "Hello." played before the
+ * call could hear it and `call-live` failed `transcript-missing`. Repro: the `open` line of
+ * `<proof home>/talk/calls/<call-id>.jsonl` beside `report.json`'s `planEvents` `opened` under
+ * `$SLOPWEAVER_HOME/proof/desktop-e2e/<run>`. Twice that gap, plus the microphone opening before the call file does.
+ */
+const PROOF_CONSOLE_LEAD_SILENCE_MS = 35_000;
+
+/**
+ * The silence before a step's words when the step names none of its own: longer on a proof run's cold console.
+ *
+ * @param proofConsole whether the call store is a proof home, so the console is a worktree's dev server
+ * @returns the shared lead for that run
+ */
+export function sharedLeadMs({ proofConsole }: { proofConsole: boolean }): number {
+  if (proofConsole) {
+    return PROOF_CONSOLE_LEAD_SILENCE_MS;
+  }
+  return LEAD_SILENCE_MS;
+}
+
+/**
  * The frame size and rate of a WAV whose audio is signed 16-bit PCM in whole frames, the one format zero bytes pad as
  * silence. Zero bytes are silence only in signed 16-bit PCM (8-bit PCM is unsigned, silent at 128), a zero rate or
  * block size would pad nothing while still answering a buffer, and audio that is not whole frames would borrow a byte

@@ -2,7 +2,8 @@
  * One call scenario's test instance, from launch to the proof that every call it opened ended: the fake microphone,
  * the launch, the listeners, the log cursors, the leases it took, and the cleanup that runs whatever the scenario did.
  *
- * **Cleanup is the leg's safety rail, so it fails closed.** It hangs up, closes the instance, then waits until every
+ * **Cleanup is the leg's safety rail, so it fails closed.** It hangs up, holds the instance open (bounded) until its
+ * transcript writes land, closes it, then waits until every
  * plan call the scenario opened has an end line, every transcript it wrote has an end, and no call lease is live. A
  * read that fails, or a wait that runs out, is a cleanup FAILURE, which stops the leg before another call is placed.
  * So is an unmarked transcript — one it tracked, or ANY that appeared in the shared store during the scenario, since
@@ -31,6 +32,7 @@ import type { E2eWorkContext } from "../../../desktop/e2eWorkContext.js";
 import type { OnCallHoldError } from "../../../desktop/onCallHold.js";
 import { closeE2eApp } from "./e2eApp.js";
 import { type LogCursor, liveLeaseIds, readAppended, transcriptEnd, transcriptMarked } from "./e2eCallEvidenceRead.js";
+import { flushedOf } from "./e2eCallFlush.js";
 import { answeringVoicePage, hangUpAndClose } from "./e2eCallInstance.js";
 import { type CallTracker, newTracker, trackCalls, until } from "./e2eCallPage.js";
 import { preflightSession, transcriptIdsIn } from "./e2eCallPreflight.js";
@@ -133,6 +135,7 @@ export async function openCallSession({
   const preflight = preflightSession({
     checkout: spec.checkout,
     home: spec.home,
+    ownerHome: spec.ownerHome,
     scratch: spec.scratch,
     step: spec.step,
   });
@@ -367,7 +370,7 @@ async function waitAllEnded({ session }: { session: CallSession }): Promise<stri
 export async function closeCallSession({ session }: { session: CallSession }): Promise<string | undefined> {
   noteLeases({ session });
   clearInterval(session.timer);
-  await hangUpAndClose({ app: session.app });
+  await hangUpAndClose({ app: session.app, flushed: flushedOf({ session }) });
   const open = await waitAllEnded({ session });
   if (open !== undefined) {
     return open;
@@ -401,7 +404,7 @@ export async function quitMidCall({ session }: { session: CallSession }): Promis
  * @returns `undefined` once every call is proven ended and marked, else what was still open or unmarked
  */
 export async function hangUpAndProveEnded({ session }: { session: CallSession }): Promise<string | undefined> {
-  await hangUpAndClose({ app: session.app });
+  await hangUpAndClose({ app: session.app, flushed: flushedOf({ session }) });
   const open = await waitAllEnded({ session });
   if (open !== undefined) {
     return open;

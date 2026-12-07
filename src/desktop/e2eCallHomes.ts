@@ -138,6 +138,26 @@ export function sameConsoleRecord({
 }
 
 /**
+ * Whether the process a proved record names is still the one the run proved. An unchanged record is not enough: a
+ * server that died leaving its record behind frees its pid for whatever starts next — another console on the same
+ * port included — and a signal-0 probe answers for that newcomer. The start stamp is what tells them apart, so a
+ * stamp `ps` could not give, or a zombie, never stands.
+ *
+ * @param identity the pid's process as it stands now (`processIdentityOf`)
+ * @param provedStart the start stamp read when the run proved the console
+ * @returns whether the same live process still holds the pid
+ */
+export function proofProcessStands({
+  identity,
+  provedStart,
+}: {
+  identity: { readonly running: boolean; readonly start: string | undefined; readonly zombie: boolean };
+  provedStart: string;
+}): boolean {
+  return identity.running && !identity.zombie && identity.start === provedStart;
+}
+
+/**
  * The distinct homes whose call stores may hold a call the leg did not place: the call store home, and the owner's when
  * it is another, so a call of the owner's open in the live store still holds a proof run.
  *

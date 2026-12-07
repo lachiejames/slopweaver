@@ -30,8 +30,12 @@ Every one is refused before anything launches.
   real path, EMPTY, and reaching no live home — not one, not inside one, no `profile.json`, no link out. A console
   already serving the worktree is refused, never adopted or stopped.
 - **Proved, not assumed.** The run record `docs-site.sh` writes carries `home`; the leg launches only when the record
-  names this worktree and the proof home, re-checks the same record before every scenario, and at the end stops only
-  the console whose pid, port, start, home and worktree it proved.
+  names this worktree and the proof home, binds the recorded pid to its process start stamp, re-checks both before
+  every scenario, and at the end stops only that same process. A server that died leaving its record frees its pid,
+  and the stamp is what keeps a newcomer on that pid from passing for it.
+- **Rendered from the owner's store, nothing copied.** A proof home selects no store, and the console refuses to draw
+  without the organisation row the store holds. The run reads the owner's selection in place and hands it to the
+  console as `SLOPWEAVER_STORE_URL`, the local database a console on the default home already reads.
 - **Paid on the owner's plan, nothing copied.** The console carries `SLOPWEAVER_TALK_PLAN_HOME=<owner's home>`, and an
   `instance: "e2e"` offer passes `talk offer --test-instance e2e --plan-home <it>`, which routes the plan from the
   owner's register read in place while every mint input still comes from the proof home (`offerHomesOf`). The owner's
