@@ -31,6 +31,7 @@ describe("askCard over a SHAPED ask", () => {
     stillRealIso: undefined,
     examples: [],
     exampleGap: undefined,
+    waitingReason: undefined,
   };
 
   it("draws the problem off the row", () => {

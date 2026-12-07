@@ -161,10 +161,13 @@ function pausedEvidence({
  * the question itself is still printed in full, because the row is still genuinely stopped and a reader
  * deciding what to do about it needs the words that stopped it.
  *
+ * Exported because `handover list --json` publishes it apart from the row's `reason` too: a parked seat's reason
+ * OPENS on the seat's address (`parkedPhrase`), which the owner's Queue card must never draw.
+ *
  * @param question the run journal's recorded question
  * @returns the reason line for the row
  */
-function waitingReason({ question }: { question: string }): string {
+export function waitingReason({ question }: { question: string }): string {
   const stop = preApprovedStopOf({ question });
   if (stop === undefined) {
     return `waiting on the owner: ${question}`;

@@ -132,7 +132,12 @@ correct for the board's own one-line rows), so the card printed the same paragra
 their own reason; the questions run 448–1,562 characters and their lead sentences 29–221, with nothing in
 between. `reasonBeyondQuestion` (`site/lib/queueCardAsk.ts`) subtracts the question from the reason and draws
 what is left — four words on most rows, and the pre-approved-stop line where the board wrote one — so a
-reason that says something new is never dropped. The fold is not the record's body at all: `recordLine`
+reason that says something new is never dropped. It subtracts from the row's `waitingReason` when the board
+published one (`askReason`): a parked seat's reason OPENS on the seat's address, `parked, seat closed (<workspace
+ref>; <worktree> on <branch>) — `, and a park on an app seat put `app:<uuid>` into the card's `what`, which the
+machine-id form refused, withholding the owner's question. `handover list --json` publishes the waiting sentence
+apart (`src/cli/commands/handover/listJsonWait.ts`), as it does `pausedOn`; `reason` keeps the seat for the board's
+readers. The fold is not the record's body at all: `recordLine`
 (`site/lib/recordLines.ts`) turns each field into a labelled line, and **folds one past 240 characters**: its
 whole leading sentences that fit, or the words of a first sentence that fit, are drawn, and the whole field only
 after **show all N characters**. A notice in the field's place, saying it exceeds a limit and will not show
