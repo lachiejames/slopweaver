@@ -392,7 +392,18 @@ describe("c3FormErrors — a quote is the lines that prove it", () => {
     expect(codes({ body: withProblemText({ text: tooMany }) })).toStrictEqual(["QUOTE_LINES problemProof.text"]);
     expect(issuesOf({ body: withProblemText({ text: tooWide }), today: undefined })[0]!.message).toBe(
       "problemProof.text is 1 lines, the widest 201 characters (max 20 lines of 200). Quote only the lines that " +
-        "prove it; the source line points at the rest",
+        "prove it; the source line points at the rest. A line the proof needs that is itself too wide is wrapped by " +
+        "a command source such as `<command> | fold -w 150`, so the quote stays that pipeline's exact output; a " +
+        "hand wrap or a cut line is a retyping",
+    );
+  });
+
+  it("names a scratch-home re-run for an address, never a placeholder the review would refuse as a retyping", () => {
+    const body = withProblemText({ text: "connect ECONNREFUSED 203.0.113.7:5432" });
+    expect(issuesOf({ body, today: undefined })[0]!.message).toBe(
+      "problemProof.text carries an email or IP address, which a pull request would publish as is. Leave out a " +
+        "line that does not prove the point, or re-run the command on a scratch home with example inputs and " +
+        "quote that run; a placeholder such as [email] or [ip] makes the quote a retyping",
     );
   });
 

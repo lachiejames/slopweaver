@@ -1,6 +1,7 @@
 /*
  * The per-unit carry from a source under the same review rules over other evidence: only checks 5 and 6 may carry
- * from one, check 5 on the unit's own id and text, check 6 only when no unit changed. The carry decision over the
+ * from one, check 5 on the unit's own id and text, check 6 only when no unit in its section changed (the explainer's
+ * section only when no unit changed at all; `descriptionReviewUnitCarryDecide.test.ts` holds the section cases). The carry decision over the
  * same evidence is `descriptionReviewUnitCarry.test.ts`. Synthetic values only.
  */
 import { describe, expect, it } from "vitest";
@@ -59,7 +60,7 @@ describe("decideUnitCarry from a source under the same rules over other evidence
     expect([decision.sourceReceiptId, decision.carried, decision.verdict]).toStrictEqual(["R_1", [], "BROKEN"]);
   });
 
-  it("carries check 6 from a source over other evidence only when no unit changed", () => {
+  it("carries check 6 on the explainer's section from a source over other evidence only when no unit changed", () => {
     const moved = manifestOf({ body: "older body", changeDigest: "d".repeat(64) });
     const units = [stored({ id: "title:1", text: "fix: a title" }), stored({ id: "body:1", text: "Kept." })];
     const carriedWith = ({

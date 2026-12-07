@@ -188,7 +188,7 @@ describe("the six-check property a schema-8 packet binds", () => {
       "always-fresh",
       "same-evidence-description",
       "same-rules-unit",
-      "same-rules-description",
+      "same-rules-section",
     ]);
   });
 });

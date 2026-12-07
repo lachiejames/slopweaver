@@ -199,3 +199,93 @@ describe("decideUnitCarry", () => {
     ]).toStrictEqual([[], ["R_new"], ["R_new"], ["R_old"]]);
   });
 });
+
+describe("decideUnitCarry — check 6 carries per section", () => {
+  /** The stored ledger every case starts from: the explainer, a proof section, a Checks section and two comments. */
+  const SECTIONED = [
+    stored({ id: "body:1", text: "Explainer." }),
+    stored({ id: "body:3", text: "## Proof of the problem" }),
+    stored({ id: "body:5", text: "On main, the export is short." }),
+    stored({ id: "body:7", text: "## Checks" }),
+    stored({ id: "body:9", text: "<li>The export keeps its last row.</li>" }),
+    stored({ id: "comment:1", text: "First comment." }),
+    stored({ id: "comment:2", text: "Second comment." }),
+  ];
+
+  /** The fresh ledger: `SECTIONED` with one unit's text edited and every unit's check 6 broken. */
+  function freshEditing({ id, text }: { id: string; text: string }): ReturnType<typeof fresh>[] {
+    return SECTIONED.map((unit) => fresh({ broken: [6], id: unit.id, text: unit.id === id ? text : unit.text }));
+  }
+
+  it("carries check 6 on an unchanged comment and an unchanged section when a sibling comment changed", () => {
+    const decision = decideUnitCarry({
+      context: CONTEXT,
+      dependencies: DEPENDENCIES,
+      freshUnits: freshEditing({ id: "comment:2", text: "Second comment, reworded." }),
+      sources: [source({ units: SECTIONED })],
+    });
+    expect(decision.carried.map((one) => one.unitId)).toEqual(["body:3", "body:5", "comment:1"]);
+  });
+
+  it("carries it from a source under the same rules only, over another change set", () => {
+    const decision = decideUnitCarry({
+      context: CONTEXT,
+      dependencies: DEPENDENCIES,
+      freshUnits: freshEditing({ id: "comment:2", text: "Second comment, reworded." }),
+      sources: [source({ reviewedChange: { ...CONTEXT.change, patch: MOVED_PATCH }, units: SECTIONED })],
+    });
+    expect(decision.carried.map((one) => [one.unitId, one.carriedChecks])).toEqual([
+      ["body:3", [6]],
+      ["body:5", [6]],
+      ["comment:1", [6]],
+    ]);
+  });
+
+  it("never carries it inside the section an edit touched, nor in the explainer or Checks sections", () => {
+    const decision = decideUnitCarry({
+      context: CONTEXT,
+      dependencies: DEPENDENCIES,
+      freshUnits: freshEditing({ id: "body:5", text: "On main, two rows go missing." }),
+      sources: [source({ units: SECTIONED })],
+    });
+    expect(decision.carried.map((one) => one.unitId)).toEqual(["comment:1", "comment:2"]);
+    expect(decision.verdict).toBe("BROKEN");
+  });
+
+  it("never carries check 4 past an edit, though check 6 carries beside it", () => {
+    const freshUnits = SECTIONED.map((unit) =>
+      fresh({ broken: [4, 6], id: unit.id, text: unit.id === "comment:2" ? "Reworded." : unit.text }),
+    );
+    const decision = decideUnitCarry({
+      context: CONTEXT,
+      dependencies: DEPENDENCIES,
+      freshUnits,
+      sources: [source({ units: SECTIONED })],
+    });
+    expect(decision.units.find((unit) => unit.id === "comment:1")!.checks).toEqual([
+      "ok",
+      "ok",
+      "ok",
+      "broken",
+      "ok",
+      "ok",
+    ]);
+  });
+
+  it("never carries it on a text the newest receipt on the branch failed check 6 on", () => {
+    const later = source({
+      receiptId: "R_later",
+      recordedAtIso: "2026-11-30T02:00:00Z",
+      units: SECTIONED.map((unit) =>
+        unit.id === "comment:1" ? stored({ broken: [6], id: unit.id, text: unit.text }) : unit,
+      ),
+    });
+    const decision = decideUnitCarry({
+      context: CONTEXT,
+      dependencies: DEPENDENCIES,
+      freshUnits: freshEditing({ id: "comment:2", text: "Second comment, reworded." }),
+      sources: [source({ units: SECTIONED }), later],
+    });
+    expect(decision.carried.map((one) => one.unitId)).toEqual(["body:3", "body:5"]);
+  });
+});
