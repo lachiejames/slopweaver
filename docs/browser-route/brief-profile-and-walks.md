@@ -47,8 +47,9 @@ that is not the work one.
 
 So the launch goes through a pin: a short shell script (`$SLOPWEAVER_HOME/chrome-pin.sh`, `0700`) that
 execs the same Chrome with `--profile-directory` and `--new-window` already in front, handed to both relays
-through `PLAYWRIGHT_MCP_EXECUTABLE_PATH`. It is written from the recorded profile on every attach, so a profile the owner
-moves off stops being steered at, and `slopweaver browser pin` writes and reports it by hand.
+through `PLAYWRIGHT_MCP_EXECUTABLE_PATH`. It is written from the recorded profile on every attach, once that
+profile resolves against Chrome's current index (§ Which profile), so a profile the owner moves off stops being
+steered at, and `slopweaver browser pin` writes and reports it by hand.
 
 ```bash
 slopweaver browser pin            # write it, and say which profile it opens
@@ -155,3 +156,11 @@ slopweaver browser cookies --origin https://github.com   # is it signed in there
 ```
 
 Nothing guesses. A guess that landed on a personal profile would drive the owner's own browsing as if it were work.
+
+**The pin refuses a profile Chrome no longer lists, on every attach.** `--set` checks Chrome's index once, when
+the choice is made; `resolveChromePin` checks it again every time a browser leg launches, because the index can
+change after the record — a deleted profile, a reinstalled Chrome, another Mac. Chromium's startup path
+creates a profile it is handed by `--profile-directory` and does not have, so without the check a walk would
+land in a fresh, signed-out profile rather than fail. That creation is Chromium's behaviour, NOT measured here:
+the launch that would measure it is refused by the browser door. The refusal is `PROFILE_UNKNOWN`, it names the
+profiles Chrome does know, and no pin is written.

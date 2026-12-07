@@ -1,12 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { RealChromeErrors } from "../../../browser/errors.js";
 import { chromePinScript, PIN_SCRIPT_MODE, resolveChromePin, writeChromePin } from "../../../browser/profilePin.js";
-import { unwrap } from "../../../lib/result.js";
+import { err, ok, unwrap } from "../../../lib/result.js";
 import { memoryRecordedProfilePort, unavailableRecordedProfilePort } from "../../recordedProfileFixture.js";
 
 const BROWSER_BIN = "/opt/synthetic/Chrome.app/Contents/MacOS/Synthetic";
@@ -103,6 +104,57 @@ describe("resolveChromePin", () => {
     });
     expect(refused.isErr()).toBe(true);
     expect(refused._unsafeUnwrapErr().code).toBe("PROFILE_REGISTER_MALFORMED");
+  });
+
+  it("refuses a recorded profile Chrome no longer lists, and writes no pin that would make Chrome create it", async () => {
+    const home = scratch();
+    const path = join(home, "chrome-pin.sh");
+    const executableLookups: string[] = [];
+    const refused = await resolveChromePin({
+      home,
+      knownProfiles: () => ok([{ accountEmail: undefined, directory: "Default", name: "Person 1" }]),
+      path,
+      profiles: memoryRecordedProfilePort({ directory: "Profile 3" }),
+      resolveExecutable: () => {
+        executableLookups.push("looked");
+        return ok(BROWSER_BIN);
+      },
+    });
+    expect(refused._unsafeUnwrapErr().code).toBe("PROFILE_UNKNOWN");
+    expect(refused._unsafeUnwrapErr().message).toContain("Chrome lists no profile directory named Profile 3");
+    expect(existsSync(path)).toBe(false);
+    expect(executableLookups).toEqual([]);
+  });
+
+  it("writes the pin for a recorded profile Chrome still lists", async () => {
+    const home = scratch();
+    const path = join(home, "chrome-pin.sh");
+    const pinned = await resolveChromePin({
+      home,
+      knownProfiles: () => ok([{ accountEmail: undefined, directory: "Profile 3", name: "Work" }]),
+      path,
+      profiles: memoryRecordedProfilePort({ directory: "Profile 3" }),
+      resolveExecutable: () => ok(BROWSER_BIN),
+    });
+    expect(unwrap(pinned)).toBe(path);
+    expect(readFileSync(path, "utf8")).toContain(`exec "${BROWSER_BIN}" --profile-directory="Profile 3"`);
+  });
+
+  it("refuses with the index's own code when Chrome's profile index cannot be read", async () => {
+    const home = scratch();
+    const path = join(home, "chrome-pin.sh");
+    const refused = await resolveChromePin({
+      home,
+      knownProfiles: () =>
+        err(
+          RealChromeErrors.localStateUnreadable({ detail: "synthetic read failure", path: "/synthetic/Local State" }),
+        ),
+      path,
+      profiles: memoryRecordedProfilePort({ directory: "Profile 3" }),
+      resolveExecutable: () => ok(BROWSER_BIN),
+    });
+    expect(refused._unsafeUnwrapErr().code).toBe("LOCAL_STATE_UNREADABLE");
+    expect(existsSync(path)).toBe(false);
   });
 
   it("refuses with the store's own code when the store cannot be reached, rather than guessing a profile", async () => {
