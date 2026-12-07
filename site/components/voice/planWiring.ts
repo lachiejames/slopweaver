@@ -95,7 +95,7 @@ export function planCallEventHandler({
   held: () => HeldPlanCall | undefined;
   claim: (input: { held: HeldPlanCall | undefined; token: string }) => Promise<PlanPost>;
   fail: (input: { held: HeldPlanCall | undefined; token: string; deadlineMs: number }) => Promise<string | undefined>;
-  ended: (input: { why: string }) => void;
+  ended: (input: { why: string; reason: string }) => void;
   rollover: (input: { reason: string; lifetimeRemainingMs: number | null; contextUrgent: boolean }) => void;
   act: (input: { input: ActivityInput }) => void;
   note: (input: { line: ToolLine }) => void;
@@ -115,7 +115,7 @@ export function planCallEventHandler({
       return;
     }
     if (event.kind === "closed") {
-      ended({ why: `the plan call ended: ${event.reason}` });
+      ended({ reason: event.reason, why: `the plan call ended: ${event.reason}` });
       return;
     }
     if (event.kind === "rollover") {

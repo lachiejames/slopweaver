@@ -350,12 +350,16 @@ const PROVIDER_NAMES: Readonly<Partial<Record<string, string>>> = {
 
 /**
  * Sentences Slopweaver itself writes, matched whole, so each stands as itself with nothing to fold:
- * `src/automations/cardAnswers.ts`'s `syncRunSaid` for a sync run killed partway, and `./registerFreshness.ts`'s
- * `reasonOf` for a read that gave no reason.
+ * `src/automations/cardAnswers.ts`'s `syncRunSaid` for a sync run killed partway, `./registerFreshness.ts`'s
+ * `reasonOf` for a read that gave no reason, and the typed box's two lines for a conversation that closed with the
+ * owner's last message unanswered (`./planCallContract.ts`'s `TYPED_CEILING_ANSWER_GRACE_REASON` and
+ * `TYPED_CLOSED_UNANSWERED`, spelled out here because this file imports nothing; a test holds the two together).
  */
 const OWN_SENTENCES: readonly RegExp[] = [
   /^It was stopped or crashed before it finished(?:; the next refresh reads the same window again)?\.$/u,
   /^its latest read did not answer$/u,
+  /^the console's 90-minute limit ended this conversation before it finished answering your last message; send it again and a fresh conversation answers it$/u,
+  /^the conversation ended before it answered your last message; send it again and a fresh conversation answers it$/u,
 ];
 
 /** The first table entry whose code the text carries, or `undefined`. */

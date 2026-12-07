@@ -323,7 +323,7 @@ export abstract class PlanCallBase {
     this.cancelLifetime = clock.after({
       ms: PLAN_CALL_LIMITS.lifetimeMs,
       run: () => {
-        this.stop({ reason: LIFETIME_REASON });
+        this.reachLifetime();
       },
     });
     const askCall = {
@@ -362,6 +362,15 @@ export abstract class PlanCallBase {
    * @param input why, in a sentence the page shows
    */
   abstract stop(input: { reason: string }): void;
+
+  /**
+   * What reaching {@link PLAN_CALL_LIMITS.lifetimeMs} does: a call stops there. A typed conversation still answering
+   * finishes first, within a bound (`./talkTypedSession.ts`). Dispatched from a timer the constructor arms, so an
+   * override runs only once the subclass is whole.
+   */
+  protected reachLifetime(): void {
+    this.stop({ reason: LIFETIME_REASON });
+  }
 
   /** Look at the floor for a rollover after `ms`, once (`./talkPlanCallNotifications.ts`). */
   protected abstract armRollover(input: { ms: number }): void;

@@ -24,18 +24,24 @@
  *   `surface` answers `typed` (`./talkPlanHandOffSpeech.ts` speaks and signals only on a voice);
  * - a running-list notice ({@link TypedPlanSession.notifyRunningListChanged}) is never written to the thread when it
  *   arrives: it is held and rides the owner's NEXT message as its own text item ahead of their words, because a typed thread
- *   starts a turn only on their send and has no realtime session to take a developer message.
+ *   starts a turn only on their send and has no realtime session to take a developer message;
+ * - the ceiling never cuts an answer being written: still answering then, it takes no new message and closes once the
+ *   answer is written, or at {@link PLAN_CALL_LIMITS.typedCeilingAnswerGraceMs} with
+ *   {@link TYPED_CEILING_ANSWER_GRACE_REASON}, which the page shows.
  *
  * Rule 2: the child is the same visible-page child a call is — started on the owner's press, killed when the page stops it,
- * when its event stream is gone past the grace, at the ceiling, or with the server.
+ * when its event stream is gone past the grace, at the ceiling (an answer then in progress bounded to ten minutes more),
+ * or with the server.
  */
 import {
+  LIFETIME_REASON,
   PLAN_CALL_LIMITS,
   type PlanFrameOutcome,
   type PlanLookOutcome,
   type PlanNudgeOutcome,
   type PlanResumeOutcome,
   type PlanTypedInOutcome,
+  TYPED_CEILING_ANSWER_GRACE_REASON,
 } from "./planCallContract";
 import { TYPED_UNSURE_HOLD_MS } from "./talkArbiter";
 import { PlanCall } from "./talkPlanCall";
@@ -52,6 +58,10 @@ export const WRITTEN_EVERY_MS = 150;
 
 /** Why a send waits for the reply before it. */
 export const STILL_REPLYING = "the answer to your last message is still being written; send this once it lands";
+
+/** Why a send past the ceiling is refused while the answer before it lands. */
+export const PAST_CEILING =
+  "this conversation reached its 90-minute limit and closes once your last message is answered; send this again then and a fresh conversation answers it";
 
 /** How opening a typed conversation ended. Any outcome but `open` has already stopped it. */
 export type TypedOpenOutcome =
@@ -90,6 +100,19 @@ export class TypedPlanSession extends PlanCall implements TypedConversation {
   private unsureNotIts: ReadonlySet<string> = new Set();
   /** The owner put something on their running list since the last turn started: their next message carries the notice. */
   private listChanged = false;
+  /** The ceiling has been reached while an answer was still owed: no new message is taken, and it closes once it lands. */
+  private pastCeiling = false;
+  /** Cancels the bound past the ceiling. */
+  private cancelCeilingGrace: (() => void) | undefined = undefined;
+  /** Cancels the look past the ceiling due when an unsure send's hold runs out. */
+  private cancelCeilingSettle: (() => void) | undefined = undefined;
+  /** Turns whose answer — a completed message that is not commentary — has been written. */
+  private readonly answeredTurns = new Set<string>();
+  /**
+   * The last turn the thread said completed before its answer was written: app-server may send `turn/completed` ahead of
+   * the answer's `item/completed`, and closing between the two would drop the answer as surely as killing the turn.
+   */
+  private owedAnswer: string | undefined = undefined;
   /**
    * When this conversation last had a send pressed, a turn of its thread announced or a piece of an answer written: what
    * says whether the desktop test instance's call may run beside it (`./talkArbiter.ts` `typedAtRest`).
@@ -199,6 +222,9 @@ export class TypedPlanSession extends PlanCall implements TypedConversation {
     if (this.replying) {
       return STILL_REPLYING;
     }
+    if (this.pastCeiling) {
+      return PAST_CEILING;
+    }
     return undefined;
   }
 
@@ -210,6 +236,8 @@ export class TypedPlanSession extends PlanCall implements TypedConversation {
    */
   private async startTurn({ text }: { text: string }): Promise<TypedSayOutcome> {
     this.sending = true;
+    // The owner has moved on: an earlier turn's answer that never came is no longer what the ceiling waits for.
+    this.owedAnswer = undefined;
     const noticesBefore = this.turnNotices;
     const earlierUnsure = this.unsureUnheard;
     this.heardDuringSend = new Set();
@@ -258,6 +286,8 @@ export class TypedPlanSession extends PlanCall implements TypedConversation {
       return { kind: "accepted", turnId };
     } finally {
       this.sending = false;
+      // The ceiling may have come while this send was out: closing waits on what it left running.
+      this.settlePastCeiling();
     }
   }
 
@@ -285,12 +315,16 @@ export class TypedPlanSession extends PlanCall implements TypedConversation {
       // the call itself reads it.
       if (method === "turn/completed" && notice.status !== "inProgress") {
         this.completedTurns.add(notice.turnId);
+        if (notice.status === "completed" && !this.answeredTurns.has(notice.turnId)) {
+          this.owedAnswer = notice.turnId;
+        }
       } else {
         this.runningTurns.add(notice.turnId);
       }
     }
     super.notification({ method, params });
     this.written({ method, params });
+    this.settlePastCeiling();
   }
 
   /**
@@ -314,6 +348,12 @@ export class TypedPlanSession extends PlanCall implements TypedConversation {
       this.finished.add(itemId);
       this.writing.delete(itemId);
       this.emit({ event: { final: true, itemId, kind: "written", text: piece.text, turnId } });
+      if (!piece.commentary) {
+        this.answeredTurns.add(turnId);
+        if (this.owedAnswer === turnId) {
+          this.owedAnswer = undefined;
+        }
+      }
       return;
     }
     const held = this.writing.get(itemId);
@@ -334,12 +374,71 @@ export class TypedPlanSession extends PlanCall implements TypedConversation {
   }
 
   /**
-   * A rollover keeps a voice from being cut mid-sentence at the ceiling (`./callRollover.ts`); typed text has no
-   * sentence to cut, so this conversation is never told to roll over, by its age or by its thread's context filling,
-   * and meets the ceiling as it always did.
+   * A rollover keeps a voice from being cut mid-sentence at the ceiling (`./callRollover.ts`); a typed conversation is
+   * never told to roll over, by its age or by its thread's context filling. What it must not lose at the ceiling is an
+   * answer being written, and {@link TypedPlanSession.reachLifetime} keeps that instead.
    */
   protected override armRollover(): void {
     return;
+  }
+
+  /**
+   * The ceiling: close now when nothing is owed, else take no new message, bound what is left by
+   * {@link PLAN_CALL_LIMITS.typedCeilingAnswerGraceMs}, and close as soon as the answer is written.
+   */
+  protected override reachLifetime(): void {
+    if (this.ended || this.pastCeiling) {
+      return;
+    }
+    this.pastCeiling = true;
+    this.cancelCeilingGrace = this.clock.after({
+      ms: PLAN_CALL_LIMITS.typedCeilingAnswerGraceMs,
+      run: () => {
+        this.stop({ reason: TYPED_CEILING_ANSWER_GRACE_REASON });
+      },
+    });
+    this.settlePastCeiling();
+  }
+
+  /**
+   * Past the ceiling, close once nothing is owed: no send out, no turn running, no completed turn's answer still to
+   * come. A send of unknown fate is owed until its hold runs out, which no notice may mark, so a look is set for then.
+   */
+  private settlePastCeiling(): void {
+    if (
+      !this.pastCeiling ||
+      this.ended ||
+      this.sending ||
+      this.runningTurns.size > 0 ||
+      this.owedAnswer !== undefined
+    ) {
+      return;
+    }
+    if (this.unsureSinceMs !== undefined) {
+      const heldForMs = TYPED_UNSURE_HOLD_MS - (this.clock.nowMs() - this.unsureSinceMs);
+      if (heldForMs > 0) {
+        this.cancelCeilingSettle?.();
+        this.cancelCeilingSettle = this.clock.after({
+          ms: heldForMs,
+          run: () => {
+            this.settlePastCeiling();
+          },
+        });
+        return;
+      }
+    }
+    this.stop({ reason: LIFETIME_REASON });
+  }
+
+  /**
+   * End the conversation as a call ends, with the ceiling's own timers cancelled first.
+   *
+   * @param reason why, in a sentence the page shows
+   */
+  override stop({ reason }: { reason: string }): void {
+    this.cancelCeilingGrace?.();
+    this.cancelCeilingSettle?.();
+    super.stop({ reason });
   }
 
   /**

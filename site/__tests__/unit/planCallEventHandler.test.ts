@@ -572,7 +572,9 @@ function handler({
   readonly announced: AnnounceCue[];
   readonly started: string[];
   readonly typedIns: PlanTypedInEvent[];
+  readonly endings: { why: string; reason: string }[];
 } {
+  const endings: { why: string; reason: string }[] = [];
   const progresses = { count: 0 };
   const announced: AnnounceCue[] = [];
   const started: string[] = [];
@@ -608,7 +610,9 @@ function handler({
     claimed: { current: new Set<string>() },
     closing: () => closed.current,
     current: () => mine.current,
-    ended: () => undefined,
+    ended: (ending) => {
+      endings.push(ending);
+    },
     fail: async ({ held: on, token, deadlineMs }) => {
       failed.push(`${String(on?.callId)}/${token} by ${String(deadlineMs)}`);
       return unsettled;
@@ -651,6 +655,7 @@ function handler({
   return {
     acts,
     announced,
+    endings,
     failed,
     handle,
     hangUp,
@@ -675,6 +680,12 @@ async function settle(): Promise<void> {
 }
 
 describe("planCallEventHandler", () => {
+  it("ends the call with the line a call's log reads and the server's own reason, which the typed box reads", () => {
+    const h = handler({});
+    h.handle({ kind: "closed", reason: "the owner stopped it" });
+    expect(h.endings).toEqual([{ reason: "the owner stopped it", why: "the plan call ended: the owner stopped it" }]);
+  });
+
   it("hands each progress event to the page's cue, never as a tool call, a line or an activity, and drops it once the call is not current", async () => {
     const h = handler({});
     h.handle({ kind: "progress" });

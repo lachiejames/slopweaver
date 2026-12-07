@@ -24,7 +24,15 @@ import type { HeardSegment } from "../../lib/voiceTranscript";
 import { followPlanCall, stopPlanCall } from "./planCallClient";
 import { type PlanToolCall, planCallEventHandler } from "./planWiring";
 import { claimOnHeld, failOnHeld, type HeldPlanCall, releasePlanCall, speechShower } from "./planWiringHeld";
-import { type OwedSend, openTypedTalk, phaseAfterSend, sayTyped, sendTaken, typedHoldsCall } from "./typedTalkClient";
+import {
+  type OwedSend,
+  openTypedTalk,
+  phaseAfterSend,
+  sayTyped,
+  sendTaken,
+  typedClosedFailure,
+  typedHoldsCall,
+} from "./typedTalkClient";
 import { typedTurnFollower } from "./typedTurnNotice";
 import type { CallTranscript } from "./useCallTranscript";
 import type { CallSeat, HeldTyped, SentOn, TypedOpenMode, TypedPhase, TypedTalk } from "./useTypedTalkSeat";
@@ -92,6 +100,8 @@ export function useTypedTalk({
   // A send of unknown fate, shown as the owner's and heard once the thread announces a turn: only their send starts one. A turn
   // heard while it was out, when an earlier unsure send may own it, is never taken as its.
   const owed = useRef<OwedSend | undefined>(undefined);
+  // Whether the owner's last message may have been taken with no answer since, so a close says it went unanswered.
+  const answerOutstanding = useRef(false);
 
   /** The conversation held, while it still holds the seat: a call's start or a leaving page takes it. */
   const holding = useCallback((): HeldTyped | undefined => {
@@ -161,6 +171,7 @@ export function useTypedTalk({
     turns.current = { completed: new Set(), running: new Set() };
     unsureUntilMs.current = undefined;
     owed.current = undefined;
+    answerOutstanding.current = false;
     const plan: HeldPlanCall = { callId, claimant: crypto.randomUUID(), follow: new AbortController() };
     sat.hold({ held: plan, packed });
     const show = speechShower({ call, kept, openNow, setSegments, transcript });
@@ -174,7 +185,12 @@ export function useTypedTalk({
       claimed: sat.claimed,
       closing: () => false,
       current,
-      ended: ({ why }) => {
+      ended: ({ reason, why }) => {
+        // Said before the box goes idle, so a message the close left unanswered never reads as one still being answered.
+        const unanswered = typedClosedFailure({ answerOutstanding: answerOutstanding.current, reason });
+        if (unanswered !== undefined) {
+          setFailure(unanswered);
+        }
         end({ why });
       },
       fail: failOnHeld,
@@ -202,7 +218,7 @@ export function useTypedTalk({
         }
       },
     });
-    const cells = { awaiting, heardDuring, owed, turnHeard, turns, unsureUntilMs };
+    const cells = { answerOutstanding, awaiting, heardDuring, owed, turnHeard, turns, unsureUntilMs };
     void followPlanCall({
       callId,
       onEvent: typedTurnFollower({ cells, current, heard: sat.heard, onEvent, setFailure, setPhase, show, typedLook }),
@@ -253,6 +269,7 @@ export function useTypedTalk({
       turnHeard.current = false;
       heardDuring.current = new Set();
       awaiting.current = true;
+      answerOutstanding.current = true;
       const setAside = owed.current !== undefined;
       owed.current = undefined;
       // Armed before the send goes, so a thread that answers faster than this returns still finds it.
@@ -301,6 +318,8 @@ export function useTypedTalk({
       // A turn heard while an earlier unsure send was set aside may be either one's, so it takes neither.
       const heardIsThis = turnHeard.current && earlier === undefined;
       if (said.kind !== "accepted" && !sendTaken({ said, turnHeard: heardIsThis })) {
+        // Refused or gone, the thread took nothing, so nothing is owed; one of unknown fate may still start a turn.
+        answerOutstanding.current = said.kind === "unknown";
         let why = `not sent: ${said.why}`;
         if (said.kind === "unknown") {
           why = `maybe sent: ${said.why}, so look before sending again`;

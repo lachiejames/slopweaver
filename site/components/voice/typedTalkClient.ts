@@ -5,6 +5,11 @@
  */
 import type { TalkTypedResult } from "../../app/api/talk/typed/route";
 import { isBag } from "../../lib/bag";
+import {
+  LIFETIME_REASON,
+  TYPED_CEILING_ANSWER_GRACE_REASON,
+  TYPED_CLOSED_UNANSWERED,
+} from "../../lib/planCallContract";
 import { windowInstance } from "./useDesktopShell";
 
 /** How long opening may take before the page gives up on the answer: the route's own bound, with room. */
@@ -134,6 +139,35 @@ export async function sayTyped({
   }
   const body: unknown = await response.json().catch(() => undefined);
   return typedSendOf({ body, status: response.status });
+}
+
+/**
+ * The line the box shows as a typed conversation closes, so an unanswered message never reads as one still being
+ * answered or as Codex broken: on 26 Nov the ceiling closed a conversation four seconds into answering, the box went
+ * quietly idle, and the owner asked whether Codex was broken. A close with nothing owed shows nothing: the next
+ * send opens a fresh conversation on its own.
+ *
+ * @param answerOutstanding whether the owner's last message was taken and its turn has not completed with an answer
+ * @param reason the server's own reason for the close; it stays in the call file, and the line says what to do
+ * @returns the line, or `undefined` when there is none to show
+ */
+export function typedClosedFailure({
+  answerOutstanding,
+  reason,
+}: {
+  answerOutstanding: boolean;
+  reason: string;
+}): string | undefined {
+  if (reason === TYPED_CEILING_ANSWER_GRACE_REASON) {
+    return reason;
+  }
+  if (!answerOutstanding) {
+    return undefined;
+  }
+  if (reason === LIFETIME_REASON) {
+    return TYPED_CEILING_ANSWER_GRACE_REASON;
+  }
+  return TYPED_CLOSED_UNANSWERED;
 }
 
 /** The turns of one conversation the page has seen start and not end, and seen end. */

@@ -27,6 +27,11 @@ export interface TypedTurnCells {
   readonly unsureUntilMs: Cell<number | undefined>;
   /** A send of unknown fate, heard once the thread announces a turn it did not hear while it was out. */
   readonly owed: Cell<OwedSend | undefined>;
+  /**
+   * Whether the owner's last message may have been taken and no turn has completed answering it since: what says a
+   * close leaves it unanswered (`typedClosedFailure`). A failed or stopped turn answered nothing, so it stays.
+   */
+  readonly answerOutstanding: Cell<boolean>;
 }
 
 /**
@@ -62,7 +67,7 @@ export function typedTurnFollower({
   show: HeldTyped["show"];
   typedLook: TypedLookCell;
 }): (event: PlanCallEvent) => void {
-  const { awaiting, heardDuring, owed, turnHeard, turns, unsureUntilMs } = cells;
+  const { answerOutstanding, awaiting, heardDuring, owed, turnHeard, turns, unsureUntilMs } = cells;
   return (event) => {
     onEvent(event);
     // A notice of a turn already ended, late or replayed, says nothing about the send out now.
@@ -96,6 +101,9 @@ export function typedTurnFollower({
     // A turn ending is the thread done answering the owner, whether it wrote, failed or was stopped.
     turns.current.running.delete(event.turnId);
     turns.current.completed.add(event.turnId);
+    if (event.status === "completed") {
+      answerOutstanding.current = false;
+    }
     // While a send's answer is still out, `deliver` places the box once it is back.
     if (!awaiting.current && turns.current.running.size === 0) {
       setPhase("open");
