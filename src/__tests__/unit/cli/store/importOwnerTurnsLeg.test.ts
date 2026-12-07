@@ -35,9 +35,9 @@ function put({ home, path, text }: { home: string; path: string; text: string })
 describe("runOwnerTurnsLeg, dry", () => {
   it("projects every owner-turn file under both roots and writes nothing", async () => {
     const home = freshHome();
-    put({ home, path: "handovers/archive/owner-turn-1-1.txt", text: "one" });
-    put({ home, path: "supervisor-scratch/handoff-9002/owner-turn-2-1.txt", text: "two" });
-    put({ home, path: "supervisor-scratch/handoff-9003/owner-turn-2-1.txt", text: "two" });
+    put({ home, path: "handovers/archive/owner-turn-000-31.txt", text: "one" });
+    put({ home, path: "supervisor-scratch/handoff-9002/owner-turn-000-33.txt", text: "two" });
+    put({ home, path: "supervisor-scratch/handoff-9003/owner-turn-000-33.txt", text: "two" });
     put({ home, path: "supervisor-scratch/handoff-9003/tick.md", text: "not theirs" });
 
     const outcome = await runOwnerTurnsLeg({ client: undefined, home });
@@ -54,14 +54,14 @@ describe("runOwnerTurnsLeg, dry", () => {
 
   it("names a file it cannot store verbatim and still projects the rest", async () => {
     const home = freshHome();
-    put({ home, path: "handovers/archive/owner-turn-1-1.txt", text: "a\u0000b" });
-    put({ home, path: "handovers/archive/owner-turn-1-2.txt", text: "fine" });
+    put({ home, path: "handovers/archive/owner-turn-000-31.txt", text: "a\u0000b" });
+    put({ home, path: "handovers/archive/owner-turn-000-32.txt", text: "fine" });
 
     const outcome = await runOwnerTurnsLeg({ client: undefined, home });
 
     expect(outcome.projected).toBe(1);
     expect(outcome.refused.map((refusal) => refusal.message)).toEqual([
-      "handovers/archive/owner-turn-1-1.txt cannot be stored as an owner turn verbatim: it contains a NUL byte, which a Postgres text column cannot hold",
+      "handovers/archive/owner-turn-000-31.txt cannot be stored as an owner turn verbatim: it contains a NUL byte, which a Postgres text column cannot hold",
     ]);
   });
 

@@ -448,7 +448,7 @@ describe("approvedDraftRefusalLines", () => {
           "with no hold saying why — the owner's yes on a call is the send, never a reason to ask again",
         hatch: hatchFor({ id: "approved-draft-held" }),
       }),
-      '  sd-0a1b2c3d recorded 2026-09-21T00:06:00.000Z, approved at talk-call:541f50a8-0000-4000-8000-000000000001#turn_SendIt "Fuck, that is an excellent draft. Love it. Send it"',
+      '  sd-0a1b2c3d recorded 2026-09-21T00:06:00.000Z, approved at talk-call:e0000050-0000-4000-8000-000000000001#turn_SendIt "Fuck, that is an excellent draft. Love it. Send it"',
       "    slopweaver slack reply --as me --draft sd-0a1b2c3d --approve 0123456789abcdef0123456789abcdef",
       "For EACH approved row: the owner's yes is settled, never re-read as not one (`hold --reason not-owner-yes` is refused " +
         "on it until a newer word from the owner lands on its card), so release it with the command shown. A mechanical fix first (em-dash, drip split, wrong tag, lowercase, a clickable link) is yours without asking: " +
@@ -466,7 +466,7 @@ describe("approvedDraftRefusalLines", () => {
     const { approval: _approval, ...words } = APPROVED.draft;
     const live: SlackDraftItem = { ...APPROVED, draft: { ...words, id: "sd-c57b4ade" }, id: "sd-c57b4ade" };
     const landing: CardLandedRow = {
-      anchor: "talk-call:f9e9277d#12",
+      anchor: "talk-call:e0000001#12",
       atIso: "2026-10-08T00:16:55.000Z",
       cardKey: "ask:organisation-hunt-2026-10-07",
       decidedIso: "2026-10-08T00:16:54.000Z",
@@ -479,11 +479,11 @@ describe("approvedDraftRefusalLines", () => {
       triage: { kind: "not-applicable" },
       voice: {
         kind: "found",
-        turn: { beganIso: "2026-10-08T00:16:40.000Z", pointer: "talk-call:f9e9277d#11", text: "Want me to send it?" },
+        turn: { beganIso: "2026-10-08T00:16:40.000Z", pointer: "talk-call:e0000001#11", text: "Want me to send it?" },
       },
     };
     const lines = approvedDraftRefusalLines({
-      answers: new Map([["talk-call:f9e9277d#12", answer]]),
+      answers: new Map([["talk-call:e0000001#12", answer]]),
       verdict: {
         drafts: [],
         kind: "refused",
@@ -498,14 +498,14 @@ describe("approvedDraftRefusalLines", () => {
     });
 
     expect(lines.slice(4)).toStrictEqual([
-      '  ask:organisation-hunt-2026-10-07 — the owner said "Yes, send it today" at talk-call:f9e9277d#12 (2026-10-08T00:16:54.000Z)',
-      `    answering the voice's "Want me to send it?" (talk-call:f9e9277d#11)`,
+      '  ask:organisation-hunt-2026-10-07 — the owner said "Yes, send it today" at talk-call:e0000001#12 (2026-10-08T00:16:54.000Z)',
+      `    answering the voice's "Want me to send it?" (talk-call:e0000001#11)`,
       "    triage verdict: none — no relay carried these words, so none ruled on them",
       "    on sd-c57b4ade (the card names sd-e8de7674; this is the cut that stands), recorded 2026-09-21T00:06:00.000Z",
-      "    yes: slopweaver slack draft approve sd-c57b4ade --anchor talk-call:f9e9277d#12",
+      "    yes: slopweaver slack draft approve sd-c57b4ade --anchor talk-call:e0000001#12",
       '    not: slopweaver slack draft hold sd-c57b4ade --reason not-owner-yes --why "<what they meant>"',
-      '  hand:h-1 — the owner said "Yes, send it today" at talk-call:f9e9277d#12 (2026-10-08T00:16:54.000Z)',
-      `    answering the voice's "Want me to send it?" (talk-call:f9e9277d#11)`,
+      '  hand:h-1 — the owner said "Yes, send it today" at talk-call:e0000001#12 (2026-10-08T00:16:54.000Z)',
+      `    answering the voice's "Want me to send it?" (talk-call:e0000001#11)`,
       "    triage verdict: none — no relay carried these words, so none ruled on them",
       "    UNREADABLE: 2 hand-register lines did not read",
       "For EACH landing: read the owner's words above against the voice turn they answered and the relay's triage verdict, " +

@@ -9,7 +9,7 @@ import type { RunEvent } from "../../../handover/ledger.js";
 /** The instant every drop is judged at. */
 export const NOW = "2026-10-14T09:00:00Z";
 /** The page most cases drop. */
-export const TRELICA = "https://claude.ai/code/artifact/3eb11d97-9d46-46f6-ae79-b85e441e86b8";
+export const TRELICA = "https://claude.ai/code/artifact/e0000002-0000-4000-8000-000000000002";
 /** A second hosted page, which a drop must leave alone. */
 export const OTHER = "https://claude.ai/code/artifact/eaa67d62-9ccf-4603-8bd6-d3e53d432d7e";
 /** A local page, keyed `page:<slug>` in the ledger. */

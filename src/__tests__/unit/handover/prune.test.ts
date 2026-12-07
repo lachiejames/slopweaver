@@ -235,7 +235,7 @@ describe("the relay rule — a voice relay the chair's own registers say it took
   it("yields to the owner's ruling on the relay row, which keeps it", () => {
     const ruled: DerivedRowState = {
       ...OPEN_STATE,
-      ruling: { anchor: "transcript:a0000036#291-8", from: "authored", words: "keep this one open" },
+      ruling: { anchor: "transcript:a0000036#000-06", from: "authored", words: "keep this one open" },
     };
 
     const verdict = pruneVerdictOf({
@@ -267,7 +267,7 @@ describe("the two rails — the owner's word and a person's pause outrank every 
         derived: {
           ...OPEN_STATE,
           ruling: {
-            anchor: "transcript:a0000036#291-8",
+            anchor: "transcript:a0000036#000-06",
             from: "authored",
             words: "keep it open until the batch lands",
           },
@@ -281,7 +281,7 @@ describe("the two rails — the owner's word and a person's pause outrank every 
     expect(verdict.kind).toBe(PRUNE_KEEP);
     expect(verdict.conclusive).toBe(false);
     expect(verdict.witness).toBe(
-      "the owner ruled on this row (transcript:a0000036#291-8) — their word outranks every rule below",
+      "the owner ruled on this row (transcript:a0000036#000-06) — their word outranks every rule below",
     );
   });
 

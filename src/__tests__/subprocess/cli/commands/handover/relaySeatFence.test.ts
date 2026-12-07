@@ -18,7 +18,7 @@ import { accountSandboxChildEnv } from "../../../../accountHomeSandboxChild.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
-const TURN_ID = "0f1e2d3c-0000-4968-8776-655443322110";
+const TURN_ID = "e0000015-0000-4968-8776-655443322110";
 
 const homes: string[] = [];
 
@@ -97,10 +97,10 @@ function lineAfterDoc({ stdout }: { stdout: string }): string {
 describe("a seat's recap on a console relay's row written before its body carried the sentence", () => {
   it("prints the sentence under the doc's path at start and again at resume", () => {
     const home = throwawayHome();
-    const docPath = writeRow({ anchor: `talk:${TURN_ID}`, home, slug: "talk-0f1e2d3c" });
+    const docPath = writeRow({ anchor: `talk:${TURN_ID}`, home, slug: "talk-e0000015" });
 
-    const started = run({ args: ["handover", "start", "talk-0f1e2d3c", "--home", home] });
-    const resumed = run({ args: ["handover", "resume", "talk-0f1e2d3c", "--home", home] });
+    const started = run({ args: ["handover", "start", "talk-e0000015", "--home", home] });
+    const resumed = run({ args: ["handover", "resume", "talk-e0000015", "--home", home] });
 
     expect([started.status, resumed.status]).toEqual([0, 0]);
     expect(started.stdout).toContain(`  doc:     ${docPath}\n`);

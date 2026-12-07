@@ -195,7 +195,7 @@ describe("witnessTurns", () => {
     );
     const finding = witnessTurns({
       marks: [
-        mark({ kind: "answered", pointer: `transcript:${SESSION}#${U1}`, witness: "291-53 keep it freeform" }),
+        mark({ kind: "answered", pointer: `transcript:${SESSION}#${U1}`, witness: "000-04 keep it freeform" }),
         mark({ kind: "answered", pointer: `transcript:${SESSION}#${U1}`, witness: BULK }),
         ...bulk,
       ],
@@ -211,7 +211,7 @@ describe("witnessTurns", () => {
     });
 
     expect(finding.turns.map((item) => item.witness)).toEqual([
-      { kind: "answered", witness: "291-53 keep it freeform" },
+      { kind: "answered", witness: "000-04 keep it freeform" },
       { kind: "answered", witness: BULK },
     ]);
   });

@@ -30,7 +30,7 @@ import { STORE_URL_ENV } from "../../../store/client.js";
 import { type KnowledgeDomainFake, knowledgeDomainFake } from "../../knowledgeDomainFixture.js";
 
 /** The owner's words, wrapped the way an archive turn file wraps one, so a quote check has something real to hit. */
-const HIS_WORDS = "OWNER TURN 96-2 — verbatim:\n\nHey, do we ever build up that gold? I'm not actually sure.";
+const HIS_WORDS = "OWNER TURN 000-09 — verbatim:\n\nHey, do we ever build up that gold? I'm not actually sure.";
 
 const cleanups: (() => void)[] = [];
 

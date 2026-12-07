@@ -1,7 +1,7 @@
 /**
  * The cadence calculus: which firings of a cron expression went by, and which SLOT a run covers.
  *
- * Split out of `./definitionDue.ts` when owner turn 291-8x's deferral arm pushed that file past its size
+ * Split out of `./definitionDue.ts` when an owner ruling's deferral arm pushed that file past its size
  * ratchet. The seam is the one its header already drew twice over: everything here is arithmetic over a
  * cron expression and a pair of instants, with no notion of a verdict, a line a reader sees, or a row being
  * off — and everything left there turns this arithmetic into the sentence a tick prints. A change to the
@@ -44,7 +44,7 @@
  * The slot accounting above is per-slot correct and was still posting the same card twice in one morning,
  * because a `perSlot: false` kind reports the world AS OF ITS RUN. Measured: `iso-policy-acceptance-daily`
  * ran its Sunday 09:00 firing at Monday 06:39 and its Monday 09:00 firing at 09:20 — two near-identical
- * cards, 2h41m apart, on a daily row (owner turn 291-8x). {@link deferralToSuccessor} is the answer, and it
+ * cards, 2h41m apart, on a daily row (an owner ruling). {@link deferralToSuccessor} is the answer, and it
  * introduces no constant: remaining-to-next at or below elapsed-since-this is the period's own midpoint,
  * the comparison `./definitionTolerance.ts` already derives. It applies only while exactly one firing is
  * owed, so it can never hold a row for more than a period.
@@ -239,8 +239,8 @@ export function chooseSlot({
  * `iso-policy-acceptance-daily`, cadence `0 9 * * *` local, kind `verb-run` (`perSlot: false`), destination
  * slack. Its Sunday 09:00 firing was run at **Monday 06:39** local — 21h39m late — and its Monday 09:00
  * firing at **09:20**, 2h41m after it. Both posted, and the two cards were near-identical, because a
- * `perSlot: false` kind reports THE WORLD AS OF ITS RUN rather than the slot it nominally covers. Owner
- * turn 291-8x ruled that pair, among others, spam: a post nobody asked for.
+ * `perSlot: false` kind reports THE WORLD AS OF ITS RUN rather than the slot it nominally covers. The
+ * owner ruled that pair, among others, spam: a post nobody asked for.
  *
  * Per-slot accounting was correct throughout. What was wrong is that nothing asked whether a firing was
  * still worth taking.

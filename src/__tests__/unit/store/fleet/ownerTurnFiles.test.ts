@@ -51,18 +51,18 @@ describe("listOwnerTurnFiles", () => {
     put({ home, path: "supervisor-scratch/handoff-9002/owner-turn-2-a.txt", text: "a" });
     put({ home, path: "supervisor-scratch/handoff-9002/notes.txt", text: "not an owner turn" });
     put({ home, path: "supervisor-scratch/handoff-9002/deeper/owner-turn-2-c.txt", text: "deeper" });
-    put({ home, path: "supervisor-scratch/handoff-9290/owner-turns/archive/owner-turn-290-1.txt", text: "deepest" });
-    put({ home, path: "supervisor-scratch/owner-turn-0-0.txt", text: "top" });
+    put({ home, path: "supervisor-scratch/handoff-9290/owner-turns/archive/owner-turn-000-27.txt", text: "deepest" });
+    put({ home, path: "supervisor-scratch/owner-turn-000-30.txt", text: "top" });
     const root = ownerTurnRoots({ home })["scratch-turn"];
 
     const listing = listOwnerTurnFiles({ root });
 
     expect(listing.files.map((path) => homeRelativePath({ home, path }))).toEqual([
-      "supervisor-scratch/owner-turn-0-0.txt",
+      "supervisor-scratch/owner-turn-000-30.txt",
       "supervisor-scratch/handoff-9002/owner-turn-2-a.txt",
       "supervisor-scratch/handoff-9002/owner-turn-2-b.txt",
       "supervisor-scratch/handoff-9002/deeper/owner-turn-2-c.txt",
-      "supervisor-scratch/handoff-9290/owner-turns/archive/owner-turn-290-1.txt",
+      "supervisor-scratch/handoff-9290/owner-turns/archive/owner-turn-000-27.txt",
     ]);
     expect(listing.unreadable).toEqual([]);
   });

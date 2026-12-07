@@ -124,7 +124,7 @@ fi
 # it on every run. The entry names a SITE, not this file: `STANDING_CEILING_SITES`
 # (src/devLint/ambientHeapCeiling.ts) carries the path AND the assignment text, so a SECOND ceiling added
 # to this very file is fresh and refused. Nothing may join it — an ambient ceiling anywhere else in the
-# tree is refused outright, owner turn 291-65. When `derive` streams and this export goes,
+# tree is refused outright, by the owner's ruling. When `derive` streams and this export goes,
 # delete the entry too: the gate fails just as loudly on a debt row that has stopped firing, because the
 # list would then be a lie about the tree.
 #

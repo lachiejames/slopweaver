@@ -58,7 +58,7 @@ describe("pullRequestLead", () => {
     "Raise 9 vulnerability-fix pull request(s) in acme/acme-admin as octocat, to bring the open set back",
     "A composed bot answer was destroyed at push time. Ledger row for the fix PR that resolves the root from the repo",
     "PR 2 of 2. Port the slopweaver PR-description verb into the Agent CLI package as a permissive Zod schema",
-    "PR1 of owner turn 256-3 (banish pgvector/embeddings/re-ranking/semantic search) is WRITTEN and committed",
+    "PR1 of owner turn 000-15 (banish pgvector/embeddings/re-ranking/semantic search) is WRITTEN and committed",
     "Jasper's uk stack needs a reviewer for the PR Jasper opened yesterday, so tag Jasper in #dev-reviews",
     "Who is a reviewer on this pull request, so the ask reaches the right person?",
     "## What the gateway errors look like since the deploy",

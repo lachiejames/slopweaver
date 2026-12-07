@@ -224,7 +224,7 @@ describe("runGithubLanding --press", () => {
     expect(h.out[2]).toContain("@acme/eng");
   });
 
-  it("DOES press one whose pending request GitHub itself offers the merge over — owner ruling 291-9x", async () => {
+  it("DOES press one whose pending request GitHub itself offers the merge over — owner ruling 000-34", async () => {
     const h = harness({
       pages: onePage({
         prs: [

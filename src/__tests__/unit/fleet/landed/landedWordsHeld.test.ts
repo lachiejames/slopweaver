@@ -15,7 +15,7 @@ describe("landedWordsOf", () => {
   it("quotes the words the row holds, with where and how they were cut", () => {
     const row = rowOf({ extra: HELD, slug: "x" });
     expect(landedWordsOf({ branch: "x", mergedIso: MERGED, row, reads: HEARD })).toEqual({
-      anchor: "talk-call:7a9be0d5#turn_A",
+      anchor: "talk-call:e0000003#turn_A",
       atIso: "2026-10-05T03:01:21.246Z",
       cut: "end",
       kind: "asked",
@@ -88,11 +88,11 @@ describe("landedWordsOf", () => {
   });
 
   it("says the owner ruled, rather than reading unasked, when the ruling's anchor is not a record of their words", () => {
-    const events = [rulingOf({ anchor: "owner turn 291-12", decidedIso: "2026-10-05T01:29:00.000Z" })];
+    const events = [rulingOf({ anchor: "owner turn 000-10", decidedIso: "2026-10-05T01:29:00.000Z" })];
     const row: LandedRow = { ...rowOf({ extra: "", slug: "x" }), events };
     expect(landedWordsOf({ branch: "x", mergedIso: MERGED, row, reads: HEARD })).toEqual({
       kind: "unread",
-      why: "you ruled on this row at owner turn 291-12, which is not a record of your own words, so the ruling is not quoted",
+      why: "you ruled on this row at owner turn 000-10, which is not a record of your own words, so the ruling is not quoted",
     });
   });
 

@@ -176,7 +176,7 @@ describe("what one pattern word does not reach", () => {
 describe("precedence against the other words", () => {
   const standing: AutonomyClassSteerRow = {
     actionId: "class.clear-owner-open-prs",
-    anchor: "transcript:c3fd48ad#6d5d4a39",
+    anchor: "transcript:e0000020#a0000001",
     bySession: "supervisor",
     kinds: "rebase",
     steer: "clear rebasing without asking",
@@ -231,7 +231,7 @@ describe("the pattern keys and their grouping", () => {
   it("leaves an act a scoped rule covers settled, apart from a newer act in its sentence the rule does not cover", () => {
     const scoped: AutonomyClassSteerRow = {
       actionId: "class-scoped.b-rebases",
-      anchor: "transcript:c3fd48ad#6d5d4a39",
+      anchor: "transcript:e0000020#a0000001",
       bySession: "supervisor",
       kinds: "rebase",
       steer: "rebase b's pull requests unasked",

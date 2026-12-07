@@ -2,7 +2,7 @@
  * The two kinds whose tick is a READ whose stdout becomes a CARD — `alert-summary` and
  * `datadog-alert-digest`.
  *
- * Split out of `./rowRunners.ts` when owner turn 291-8x added a post-target admission to every card leg and
+ * Split out of `./rowRunners.ts` when the owner's post-target ruling added a post-target admission to every card leg and
  * that file crossed its size ratchet. The seam is the one the old file's own header already named: these
  * two kinds are a read leg whose single stdout document is a door-routed post leg's input, and every other
  * kind is not. What lives here therefore changes when the CARD path changes — where a card may land, what
@@ -286,7 +286,7 @@ export async function runAlertDigestRow({
     return { ...base, failed: true, line: `recipe ${definition.recipeId} · REFUSED · ${plan.error.message}` };
   }
   // Where the card lands, decided before a probe's aggregate is spent on it. A digest row's `channel` is a
-  // REQUEST since owner turn 291-8x, exactly as an alert summary's `postTo` is.
+  // REQUEST since the owner's post-target ruling, exactly as an alert summary's `postTo` is.
   const postTo = admitScheduledPostTarget({
     definition,
     dmChannel: deps.promptChannel({ home }),

@@ -37,16 +37,16 @@ function refusalFor({
   });
 }
 
-const INCIDENT = "logo image in supervisor-scratch/handoff-9291/owner-turn-291-18-images)";
+const INCIDENT = "logo image in supervisor-scratch/handoff-9291/owner-turn-000-23-images)";
 
 describe("unrootedBriefPathRefusal", () => {
   it("names the door, the offending token and both rewrites", () => {
     const refusal = refusalFor({ text: INCIDENT })!;
     expect(refusal).toContain("slopweaver handover register blocked because");
-    expect(refusal).toContain("supervisor-scratch/handoff-9291/owner-turn-291-18-images");
-    expect(refusal).toContain("→ state:supervisor-scratch/handoff-9291/owner-turn-291-18-images");
+    expect(refusal).toContain("supervisor-scratch/handoff-9291/owner-turn-000-23-images");
+    expect(refusal).toContain("→ state:supervisor-scratch/handoff-9291/owner-turn-000-23-images");
     expect(refusal).toContain(
-      `(or absolutely: ${STATE_HOME}/supervisor-scratch/handoff-9291/owner-turn-291-18-images)`,
+      `(or absolutely: ${STATE_HOME}/supervisor-scratch/handoff-9291/owner-turn-000-23-images)`,
     );
   });
 

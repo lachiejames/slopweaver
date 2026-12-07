@@ -117,7 +117,7 @@ const BOARD: readonly CardText[] = [
     slug: RAISING_ROW,
     texts: ["The Tobias draft DM becomes three sections, one per Linear project, asking what they think of the split"],
   },
-  ...["talk-0c1cdda693f0", "talk-220c535008ec"].map((slug): CardText => ({
+  ...["talk-e00000440000", "talk-e00000430000"].map((slug): CardText => ({
     askedIso: "2026-10-19T10:00:00.000Z",
     path: `/board/${slug}.md`,
     slug,

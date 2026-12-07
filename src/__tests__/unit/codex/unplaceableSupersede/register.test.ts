@@ -38,7 +38,7 @@ describe("the supersession register", () => {
   }
 
   const noTree: UnplaceableSupersession = {
-    artifactId: "b44980e5",
+    artifactId: "e0000047",
     atIso: "2026-09-30T03:00:00.000Z",
     branch: "feature",
     kind: "no-tree",
@@ -62,7 +62,7 @@ describe("the supersession register", () => {
     unwrap(await supersessions.append({ home, row: noTree }));
     unwrap(await supersessions.append({ home, row: { ...wording, kind: "wording" } }));
     const read = unwrap(await supersessions.read({ home }));
-    expect(read.get("b44980e5")).toEqual(noTree);
+    expect(read.get("e0000047")).toEqual(noTree);
     expect(read.get("a")).toEqual(wording);
     expect(store.rows.get("a")!.kind).toBe("wording");
   });
@@ -102,7 +102,7 @@ describe("the supersession register", () => {
   it("refuses to read past a stored no-tree row naming no branch, which could retire the record for none", async () => {
     const store = memorySupersessionStore();
     store.imported = true;
-    store.rows.set("b44980e5", { ...supersessionColumns({ row: noTree }), branch: null });
+    store.rows.set("e0000047", { ...supersessionColumns({ row: noTree }), branch: null });
     const error = unwrapErr(await memorySupersessionPort({ store }).read({ home: freshHome() }));
     expect(error.code).toBe("SUPERSESSION_RECORD_INVALID");
   });
@@ -134,7 +134,7 @@ describe("the supersession register", () => {
       }),
     );
     expect(error.message).toBe(
-      "the stored retirement of b44980e5 is a no-tree retirement with a malformed propertyId, so the supersession register cannot be read",
+      "the stored retirement of e0000047 is a no-tree retirement with a malformed propertyId, so the supersession register cannot be read",
     );
     expect(store.rows.size).toBe(0);
   });
@@ -143,7 +143,7 @@ describe("the supersession register", () => {
     const store = memorySupersessionStore();
     const port = memorySupersessionPort({ store });
     const mismatch =
-      "the stored retirement of b44980e5 is a no-tree retirement whose propertyId does not match its mode (a review names one, a plan none), so the supersession register cannot be read";
+      "the stored retirement of e0000047 is a no-tree retirement whose propertyId does not match its mode (a review names one, a plan none), so the supersession register cannot be read";
     const reviewRow = { ...noTree, mode: "review" } satisfies UnplaceableSupersession;
     const review = unwrapErr(await port.append({ home: freshHome(), row: reviewRow }));
     const plan = unwrapErr(await port.append({ home: freshHome(), row: { ...noTree, propertyId: "r1-01" } }));
@@ -156,7 +156,7 @@ describe("the supersession register", () => {
     const port = memorySupersessionPort({ store });
     const review = { ...noTree, mode: "review", pass: "r1", propertyId: "r1-01" } satisfies UnplaceableSupersession;
     unwrap(await port.append({ home: freshHome(), row: review }));
-    expect(unwrap(await port.read({ home: freshHome() })).get("b44980e5")).toEqual(review);
+    expect(unwrap(await port.read({ home: freshHome() })).get("e0000047")).toEqual(review);
   });
 
   it("refuses a retirement whose instant will not parse before it writes anything", async () => {
@@ -176,7 +176,7 @@ describe("the supersession register", () => {
     expect(unwrap(await supersessions.append({ home, row: noTree }))).toEqual(noTree);
     const error = unwrapErr(await supersessions.append({ home, row: { ...noTree, replacedBy: "other" } }));
     expect(error.code).toBe("ALREADY_SUPERSEDED");
-    expect(store.rows.get("b44980e5")!.replacedBy).toBe("224c5d1c");
+    expect(store.rows.get("e0000047")!.replacedBy).toBe("224c5d1c");
   });
 
   it("refuses with the store's outage, never an empty register", async () => {

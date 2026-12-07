@@ -21,7 +21,7 @@ describe("dropOpenPageRow — the lock-in ledger", () => {
     expect(dropped.position).toBe(2);
     expect(dropped.rows).toBe(2);
     expect(dropped.evidence).toEqual({
-      key: "artifact:3eb11d97-9d46-46f6-ae79-b85e441e86b8",
+      key: "artifact:e0000002-0000-4000-8000-000000000002",
       kind: "lock-in",
       outcome: "approved-as-proposed",
       resolvedAtIso: "2026-09-12T21:27:58.761Z",
@@ -31,7 +31,7 @@ describe("dropOpenPageRow — the lock-in ledger", () => {
   it("still settles on the real ledger row's malformed againstWhenIso, which resolutionHolds would misread", () => {
     const ledgerText = lockIn({
       againstWhenIso: "2026-09-12T20:0xZ",
-      identity: "artifact:3eb11d97-9d46-46f6-ae79-b85e441e86b8",
+      identity: "artifact:e0000002-0000-4000-8000-000000000002",
       outcome: "approved-as-proposed",
     });
     const dropped = unwrap(
@@ -46,7 +46,7 @@ describe("dropOpenPageRow — the lock-in ledger", () => {
     const short = unwrap(
       dropOpenPageRow({
         document: DOCUMENT,
-        ledgerText: lockIn({ identity: "artifact:3eb11d97", outcome: "rejected" }),
+        ledgerText: lockIn({ identity: "artifact:e0000002", outcome: "rejected" }),
         nowIso: NOW,
         settledBy: undefined,
         url: TRELICA,
@@ -62,7 +62,7 @@ describe("dropOpenPageRow — the lock-in ledger", () => {
       }),
     );
 
-    expect(short.evidence).toMatchObject({ key: "artifact:3eb11d97", outcome: "rejected" });
+    expect(short.evidence).toMatchObject({ key: "artifact:e0000002", outcome: "rejected" });
     expect(local.evidence).toMatchObject({ key: "page:worker-card-clock", outcome: "dropped" });
     expect(local.position).toBe(3);
   });
@@ -96,9 +96,9 @@ describe("dropOpenPageRow — the lock-in ledger", () => {
       dropOpenPageRow({
         document: DOCUMENT,
         ledgerText: [
-          lockIn({ identity: "artifact:3eb11d97", outcome: "approved-as-proposed" }),
+          lockIn({ identity: "artifact:e0000002", outcome: "approved-as-proposed" }),
           lockIn({
-            identity: "artifact:3eb11d97",
+            identity: "artifact:e0000002",
             outcome: "deferred",
             over: { deferredUntilIso: "2026-12-01T00:00:00Z" },
             verb: "defer",
@@ -118,14 +118,14 @@ describe("dropOpenPageRow — the lock-in ledger", () => {
     );
     expect(deferred.code).toBe("UNSETTLED");
     expect(deferred).toMatchObject({
-      reasons: ["lock-in: the owner's latest word under artifact:3eb11d97 is deferred, which does not settle a page"],
+      reasons: ["lock-in: the owner's latest word under artifact:e0000002 is deferred, which does not settle a page"],
     });
   });
 
   it("refuses a page the owner deferred under its url after approving it under the short id", () => {
     const ledgerText = [
       lockIn({
-        identity: "artifact:3eb11d97",
+        identity: "artifact:e0000002",
         outcome: "approved-as-proposed",
         over: { tsIso: "2026-09-12T21:00:00Z" },
       }),
@@ -153,7 +153,7 @@ describe("dropOpenPageRow — the lock-in ledger", () => {
     const ledgerText = [
       lockIn({ identity: TRELICA, outcome: "approved-as-proposed", over: at }),
       lockIn({
-        identity: "artifact:3eb11d97",
+        identity: "artifact:e0000002",
         outcome: "deferred",
         over: { ...at, deferredUntilIso: "2026-12-01T00:00:00Z" },
         verb: "defer",
@@ -165,7 +165,7 @@ describe("dropOpenPageRow — the lock-in ledger", () => {
 
     expect(error).toEqual(
       OpenPageDropErrors.unsettled({
-        reasons: ["lock-in: the owner's latest word under artifact:3eb11d97 is deferred, which does not settle a page"],
+        reasons: ["lock-in: the owner's latest word under artifact:e0000002 is deferred, which does not settle a page"],
         url: TRELICA,
       }),
     );
@@ -180,7 +180,7 @@ describe("dropOpenPageRow — the lock-in ledger", () => {
         verb: "defer",
       }),
       lockIn({
-        identity: "artifact:3eb11d97",
+        identity: "artifact:e0000002",
         outcome: "approved-as-proposed",
         over: { tsIso: "2026-09-12T22:00:00Z" },
       }),
@@ -190,7 +190,7 @@ describe("dropOpenPageRow — the lock-in ledger", () => {
     );
 
     expect(dropped.evidence).toEqual({
-      key: "artifact:3eb11d97",
+      key: "artifact:e0000002",
       kind: "lock-in",
       outcome: "approved-as-proposed",
       resolvedAtIso: "2026-09-12T22:00:00Z",
@@ -220,7 +220,7 @@ describe("dropOpenPageRow — the lock-in ledger", () => {
   it("refuses on an undecodable line under the short id of an uppercase artifact url, in any casing", () => {
     const upper = TRELICA.toUpperCase().replace("HTTPS://CLAUDE.AI/CODE/ARTIFACT/", "https://claude.ai/code/artifact/");
     const undecoded = JSON.stringify({
-      identity: "artifact:3EB11D97",
+      identity: "artifact:E0000002",
       outcome: "deferred",
       schemaVersion: 1,
       tsIso: "2026-09-12T22:00:00Z",
@@ -254,7 +254,7 @@ describe("dropOpenPageRow — the lock-in ledger", () => {
     expect(error).toEqual(
       OpenPageDropErrors.unsettled({
         reasons: [
-          `lock-in: no resolution is recorded under ${TRELICA}, artifact:3eb11d97-9d46-46f6-ae79-b85e441e86b8, artifact:3eb11d97`,
+          `lock-in: no resolution is recorded under ${TRELICA}, artifact:e0000002-0000-4000-8000-000000000002, artifact:e0000002`,
         ],
         url: TRELICA,
       }),
@@ -406,7 +406,7 @@ describe("dropOpenPageRow — --settled-by <slug>", () => {
     expect(error).toMatchObject({
       code: "UNSETTLED",
       reasons: [
-        `lock-in: no resolution is recorded under ${TRELICA}, artifact:3eb11d97-9d46-46f6-ae79-b85e441e86b8, artifact:3eb11d97`,
+        `lock-in: no resolution is recorded under ${TRELICA}, artifact:e0000002-0000-4000-8000-000000000002, artifact:e0000002`,
         "--settled-by the-row: the row carries no settlement, no terminal status and no dated ruling",
       ],
     });
@@ -419,7 +419,7 @@ describe("dropOpenPageRow — --settled-by <slug>", () => {
     expect(error).toMatchObject({
       code: "UNSETTLED",
       reasons: [
-        `lock-in: no resolution is recorded under ${TRELICA}, artifact:3eb11d97-9d46-46f6-ae79-b85e441e86b8, artifact:3eb11d97`,
+        `lock-in: no resolution is recorded under ${TRELICA}, artifact:e0000002-0000-4000-8000-000000000002, artifact:e0000002`,
         "--settled-by the-row: the row carries no settlement, no terminal status and no dated ruling",
       ],
     });
@@ -487,13 +487,13 @@ describe("dropEvidenceText", () => {
     expect(
       dropEvidenceText({
         evidence: {
-          key: "artifact:3eb11d97",
+          key: "artifact:e0000002",
           kind: "lock-in",
           outcome: "approved-as-proposed",
           resolvedAtIso: "2026-09-12T21:27:58.761Z",
         },
       }),
-    ).toBe("the owner's lock-in approved-as-proposed under artifact:3eb11d97 (2026-09-12T21:27:58.761Z)");
+    ).toBe("the owner's lock-in approved-as-proposed under artifact:e0000002 (2026-09-12T21:27:58.761Z)");
     expect(
       dropEvidenceText({
         evidence: { artifactFrom: "journal", kind: "board-row", settledBecause: "settlement: filed", slug: "the-row" },

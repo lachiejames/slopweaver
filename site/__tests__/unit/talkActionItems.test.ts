@@ -909,7 +909,7 @@ describe("actionItemsAnswer — what recently left the owner's Queue", () => {
 
   it("never lists a settled row that was never the owner's card — a voice relay row carries no decision shape", () => {
     const relay = {
-      ...settledAsk({ settledIso: "2026-09-24T17:30:00.000Z", slug: "talk-7541725c4b3b" }),
+      ...settledAsk({ settledIso: "2026-09-24T17:30:00.000Z", slug: "talk-e00000070000" }),
       lean: undefined,
       options: undefined,
       problem: undefined,

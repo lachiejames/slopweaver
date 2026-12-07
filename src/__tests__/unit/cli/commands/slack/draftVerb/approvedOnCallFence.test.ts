@@ -14,7 +14,7 @@ import { ok } from "../../../../../../lib/result.js";
 import { RECORD_TAIL, shown } from "./forms.js";
 import { argv, draftDeps, freshRecording } from "./world.js";
 
-const ANCHOR = "talk-call:541f50a8-0000-4000-8000-000000000001#turn_SendIt";
+const ANCHOR = "talk-call:e0000050-0000-4000-8000-000000000001#turn_SendIt";
 const HEARD: RawWords = {
   atIso: "2026-10-07T05:52:59.000Z",
   context: { kind: "call-segment", open: undefined },

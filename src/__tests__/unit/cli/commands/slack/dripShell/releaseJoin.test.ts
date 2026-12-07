@@ -15,7 +15,7 @@ import { homeWithShot, logOf, ONE_CARD, parkedRow, postedPayload, releaseArgv } 
 afterEach(removeFixtureDirs);
 
 describe("runSlackWrite --as me --draft --approve — a public channel the owner is not in is joined, then posted to", () => {
-  const APPROVAL = { anchor: "talk:e64310b5", atIso: "2026-10-12T01:42:18.833Z", heard: "yeah, just send it" };
+  const APPROVAL = { anchor: "talk:e0000023", atIso: "2026-10-12T01:42:18.833Z", heard: "yeah, just send it" };
   const OUTSIDE_PUBLIC = { isMember: false, name: "ask-product-help", surface: "public-channel" } as const;
   // Every row here is a top-level message into channel C1, so each test releases from a home that holds its picture.
   let shot: ReturnType<typeof homeWithShot>;

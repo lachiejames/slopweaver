@@ -4,7 +4,7 @@ import { type ChairTraffic, EMPTY_INBOUND, inboundSentence, judgeInbound } from 
 import { INTAKE_GRACE_MS, type IntakeMark } from "../../../supervisor/intake.js";
 import type { PeerInbound } from "../../../transcripts/peerTraffic.js";
 
-const OLD = "c3fd48ad-3927-4066-9248-0f93947b24c3";
+const OLD = "e0000020-0000-4000-8000-000000000020";
 const NEW = "c5291c85-2071-49f6-a80e-845c43a7ff1d";
 const OLD_PINNED = "2026-09-12T01:04:40.023Z";
 const HANDOVER = "2026-09-12T03:26:57.557Z";

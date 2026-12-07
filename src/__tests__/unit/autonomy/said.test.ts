@@ -59,9 +59,9 @@ describe("a line carrying this repository's own notation", () => {
   });
 
   it("names a recorded turn reference as a rule-number too — it is the same class to the owner", () => {
-    const found = unparsableIn({ said: "The word on 245-2 covers it." })!;
+    const found = unparsableIn({ said: "The word on 000-08 covers it." })!;
     expect(found.name).toBe("rule-number");
-    expect(found.used).toBe("245-2");
+    expect(found.used).toBe("000-08");
   });
 
   it("names a session id as a session-id, never as a slug", () => {

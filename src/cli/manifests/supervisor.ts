@@ -274,7 +274,7 @@ export const supervisorManifest: Readonly<Record<string, VerbManifestEntry>> = {
       dryParseSafe: true,
       effect: "local-state",
       example:
-        "slopweaver supervisor owner-turn-record --file ~/.slopweaver/supervisor-scratch/handoff-9291/owner-turn-291-60.txt",
+        "slopweaver supervisor owner-turn-record --file ~/.slopweaver/supervisor-scratch/handoff-9291/owner-turn-000-19.txt",
       parseRejectIsIoFree: true,
       summary:
         "Record one owner-turn-*.txt a seat just wrote into the store, byte-exact and hashed — the file stays, the store holds the owner's words",

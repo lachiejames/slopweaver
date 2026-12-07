@@ -41,38 +41,38 @@ describe("OWNER_TURN_ROOT_PREFIXES", () => {
 
 describe("ownerTurnLabel", () => {
   it("reads the label verbatim off an owner-turn filename", () => {
-    expect(ownerTurnLabel({ fileName: "owner-turn-257-1.txt" })).toBe("257-1");
+    expect(ownerTurnLabel({ fileName: "owner-turn-000-02.txt" })).toBe("000-02");
   });
 
   it("answers undefined for any other file", () => {
-    expect(ownerTurnLabel({ fileName: "turn-257-1.txt" })).toBe(undefined);
-    expect(ownerTurnLabel({ fileName: "owner-turn-257-1.md" })).toBe(undefined);
+    expect(ownerTurnLabel({ fileName: "turn-000-02.txt" })).toBe(undefined);
+    expect(ownerTurnLabel({ fileName: "owner-turn-000-02.md" })).toBe(undefined);
   });
 });
 
 describe("ownerTurnFamily", () => {
   it("places a file directly under the archive in archive-turn", () => {
-    expect(ownerTurnFamily({ relativePath: "handovers/archive/owner-turn-1-1.txt" })).toBe("archive-turn");
+    expect(ownerTurnFamily({ relativePath: "handovers/archive/owner-turn-000-31.txt" })).toBe("archive-turn");
   });
 
   it("places a file one handoff folder under the scratch root in scratch-turn", () => {
-    expect(ownerTurnFamily({ relativePath: "supervisor-scratch/handoff-9291/owner-turn-291-60.txt" })).toBe(
+    expect(ownerTurnFamily({ relativePath: "supervisor-scratch/handoff-9291/owner-turn-000-19.txt" })).toBe(
       "scratch-turn",
     );
   });
 
   it("places a file folders deep under the scratch root in scratch-turn, where handoff-9290 keeps two", () => {
-    expect(ownerTurnFamily({ relativePath: "supervisor-scratch/handoff-9290/owner-turns/owner-turn-290-1.txt" })).toBe(
+    expect(ownerTurnFamily({ relativePath: "supervisor-scratch/handoff-9290/owner-turns/owner-turn-000-27.txt" })).toBe(
       "scratch-turn",
     );
   });
 
   it("refuses a path that climbs out through ..", () => {
-    expect(ownerTurnFamily({ relativePath: "supervisor-scratch/../owner-turn-1-1.txt" })).toBe(undefined);
+    expect(ownerTurnFamily({ relativePath: "supervisor-scratch/../owner-turn-000-31.txt" })).toBe(undefined);
   });
 
   it("refuses a file under neither root", () => {
-    expect(ownerTurnFamily({ relativePath: "handovers/owner-turn-1-1.txt" })).toBe(undefined);
+    expect(ownerTurnFamily({ relativePath: "handovers/owner-turn-000-31.txt" })).toBe(undefined);
   });
 });
 
@@ -85,7 +85,7 @@ describe("projectOwnerTurnFile", () => {
       projectOwnerTurnFile({
         bytes,
         fileModifiedAt: WHEN,
-        relativePath: "supervisor-scratch/handoff-9291/owner-turn-291-60.txt",
+        relativePath: "supervisor-scratch/handoff-9291/owner-turn-000-19.txt",
       }),
     );
 
@@ -96,8 +96,8 @@ describe("projectOwnerTurnFile", () => {
       bodySha256: row.body.bodySha256,
       family: "scratch-turn",
       fileModifiedAt: WHEN,
-      relativePath: "supervisor-scratch/handoff-9291/owner-turn-291-60.txt",
-      turn: "291-60",
+      relativePath: "supervisor-scratch/handoff-9291/owner-turn-000-19.txt",
+      turn: "000-19",
     });
   });
 
@@ -105,7 +105,7 @@ describe("projectOwnerTurnFile", () => {
     const bytes = new Uint8Array([0xef, 0xbb, 0xbf, 0x68, 0x69]);
 
     const row = unwrap(
-      projectOwnerTurnFile({ bytes, fileModifiedAt: WHEN, relativePath: "handovers/archive/owner-turn-1-1.txt" }),
+      projectOwnerTurnFile({ bytes, fileModifiedAt: WHEN, relativePath: "handovers/archive/owner-turn-000-31.txt" }),
     );
 
     expect(row.body.body).toBe("\uFEFFhi");
@@ -117,13 +117,13 @@ describe("projectOwnerTurnFile", () => {
       projectOwnerTurnFile({
         bytes: bytesOf({ text: "a\u0000b" }),
         fileModifiedAt: WHEN,
-        relativePath: "handovers/archive/owner-turn-1-1.txt",
+        relativePath: "handovers/archive/owner-turn-000-31.txt",
       }),
     );
 
     expect(error.code).toBe("UNSTORABLE_TURN_FILE");
     expect(error.message).toBe(
-      "handovers/archive/owner-turn-1-1.txt cannot be stored as an owner turn verbatim: it contains a NUL byte, which a Postgres text column cannot hold",
+      "handovers/archive/owner-turn-000-31.txt cannot be stored as an owner turn verbatim: it contains a NUL byte, which a Postgres text column cannot hold",
     );
   });
 
@@ -132,7 +132,7 @@ describe("projectOwnerTurnFile", () => {
       projectOwnerTurnFile({
         bytes: new Uint8Array([0x68, 0xff, 0x69]),
         fileModifiedAt: WHEN,
-        relativePath: "handovers/archive/owner-turn-1-1.txt",
+        relativePath: "handovers/archive/owner-turn-000-31.txt",
       }),
     );
 
@@ -142,7 +142,11 @@ describe("projectOwnerTurnFile", () => {
 
   it("refuses a path in no family", () => {
     const error = unwrapErr(
-      projectOwnerTurnFile({ bytes: bytesOf({ text: "x" }), fileModifiedAt: WHEN, relativePath: "owner-turn-1-1.txt" }),
+      projectOwnerTurnFile({
+        bytes: bytesOf({ text: "x" }),
+        fileModifiedAt: WHEN,
+        relativePath: "owner-turn-000-31.txt",
+      }),
     );
 
     expect(error.code).toBe("UNSTORABLE_TURN_FILE");
@@ -156,21 +160,21 @@ describe("foldOwnerTurns", () => {
       projectOwnerTurnFile({
         bytes: bytesOf({ text: "same" }),
         fileModifiedAt: WHEN,
-        relativePath: "supervisor-scratch/a/owner-turn-1-1.txt",
+        relativePath: "supervisor-scratch/a/owner-turn-000-31.txt",
       }),
     );
     const copy = unwrap(
       projectOwnerTurnFile({
         bytes: bytesOf({ text: "same" }),
         fileModifiedAt: WHEN,
-        relativePath: "supervisor-scratch/b/owner-turn-1-1.txt",
+        relativePath: "supervisor-scratch/b/owner-turn-000-31.txt",
       }),
     );
     const other = unwrap(
       projectOwnerTurnFile({
         bytes: bytesOf({ text: "other" }),
         fileModifiedAt: WHEN,
-        relativePath: "handovers/archive/owner-turn-1-2.txt",
+        relativePath: "handovers/archive/owner-turn-000-32.txt",
       }),
     );
 
@@ -178,9 +182,9 @@ describe("foldOwnerTurns", () => {
 
     expect(folded.bodies.map((body) => body.body)).toEqual(["same", "other"]);
     expect(folded.locations.map((location) => location.relativePath)).toEqual([
-      "supervisor-scratch/a/owner-turn-1-1.txt",
-      "supervisor-scratch/b/owner-turn-1-1.txt",
-      "handovers/archive/owner-turn-1-2.txt",
+      "supervisor-scratch/a/owner-turn-000-31.txt",
+      "supervisor-scratch/b/owner-turn-000-31.txt",
+      "handovers/archive/owner-turn-000-32.txt",
     ]);
   });
 

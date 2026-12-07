@@ -1,6 +1,6 @@
 /**
  * `live/automation/approvedChannels.ts` over a throwaway home — the effectful shell the door's half of owner
- * turn 291-8x reads, exercised against the real definition store rather than a restatement of it.
+ * turn 000-06 reads, exercised against the real definition store rather than a restatement of it.
  *
  * A round-trip through a `mkdtempSync` directory is what `.claude/rules/testing.md` allows here and what
  * this function needs: its whole job is reading files, and every interesting case (an absent directory, a

@@ -22,7 +22,7 @@ import {
 import { standingReads } from "../../lib/relayGate";
 
 const FAILED_OUT = [
-  "handover register: wrote talk-bdcd1d89a735",
+  "handover register: wrote talk-e00000050000",
   JSON.stringify({
     delivery: {
       atIso: "2026-09-23T23:22:09.395Z",
@@ -31,7 +31,7 @@ const FAILED_OUT = [
       kind: "failed",
     },
     ruling: null,
-    slug: "talk-bdcd1d89a735",
+    slug: "talk-e00000050000",
   }),
 ].join("\n");
 
@@ -53,7 +53,7 @@ describe("relayReportOf", () => {
         "cmux could not list workspaces: cmux control socket unavailable at /x/cmux-501.sock: the connection closed",
       deliveryKind: "failed",
       ruling: undefined,
-      slug: "talk-bdcd1d89a735",
+      slug: "talk-e00000050000",
     });
   });
 
@@ -399,7 +399,7 @@ describe("relayedLine", () => {
   it("journals a failed cmux hop as on the board and NOT in the chat", () => {
     expect(relayedLine({ report: relayReportOf({ out: FAILED_OUT }) })).toEqual({
       detail:
-        "on the board as talk-bdcd1d89a735, NOT in the supervisor's chat: cmux could not list workspaces: cmux " +
+        "on the board as talk-e00000050000, NOT in the supervisor's chat: cmux could not list workspaces: cmux " +
         "control socket unavailable at /x/cmux-501.sock: the connection closed",
       reachedChat: false,
     });

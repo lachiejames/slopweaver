@@ -62,8 +62,8 @@ describe("what it refuses to derive", () => {
   // half — they feed the raw token in and prove the shared criterion sees it hyphenated and goes blind
   // once it is opened out, so this reddens if either end of that ever changes.
   it("answers nothing for a turn reference the separator transform would launder past the shared check", () => {
-    const subject = "the-291-14-disaster-recovery-they-asked-for";
-    expect(unparsableIn({ said: "the 291-14 disaster recovery they asked for" })!.name).toBe("rule-number");
+    const subject = "the-000-20-disaster-recovery-they-asked-for";
+    expect(unparsableIn({ said: "the 000-20 disaster recovery they asked for" })!.name).toBe("rule-number");
     expect(unparsableIn({ said: subject.replaceAll("-", " ") })).toBe(undefined);
     expect(derivedSaid({ kind: "open-internal-finding-pull-request", subject })).toBe(undefined);
   });
@@ -135,7 +135,7 @@ describe("what adoption does to a stored said", () => {
         kind: "open-internal-finding-pull-request",
         standing: stale,
         steered: false,
-        subject: "the-291-14-disaster-recovery-they-asked-for",
+        subject: "the-000-20-disaster-recovery-they-asked-for",
       }),
     ).toStrictEqual({ kind: "remove" });
   });

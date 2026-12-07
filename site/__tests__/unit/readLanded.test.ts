@@ -32,7 +32,7 @@ function asked(): Record<string, unknown> {
     },
     url: "https://github.com/lachiejames/slopweaver/pull/1843",
     words: {
-      anchor: "talk-call:7a9be0d5#turn_A",
+      anchor: "talk-call:e0000003#turn_A",
       atIso: "2026-10-05T03:01:21.246Z",
       cut: "end",
       kind: "asked",
@@ -97,7 +97,7 @@ describe("readLanded", () => {
       },
       url: "https://github.com/lachiejames/slopweaver/pull/1843",
       words: {
-        anchor: "talk-call:7a9be0d5#turn_A",
+        anchor: "talk-call:e0000003#turn_A",
         atIso: "2026-10-05T03:01:21.246Z",
         cut: "end",
         kind: "asked",
@@ -119,7 +119,7 @@ describe("readLanded", () => {
 
   it("reads a ruling as the owner's words off its record with the session's note beside them, and refuses one without that note", () => {
     const ruling = {
-      anchor: "talk-call:7a9be0d5#turn_B",
+      anchor: "talk-call:e0000003#turn_B",
       atIso: "2026-10-05T01:28:00.000Z",
       cut: "none",
       decidedIso: null,

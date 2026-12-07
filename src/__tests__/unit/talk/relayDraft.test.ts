@@ -112,7 +112,7 @@ describe("formRelayDraft with the owner's words attached", () => {
     const draft = unwrap(
       formRelayDraft({
         ...FULL,
-        about: "ask:acme-ask-6-sep-turn-95-1-give",
+        about: "ask:acme-ask-6-sep-turn-000-29-give",
         heard: "okay cool lets go with\n dead-end notes only",
         say: "Go with dead-end notes only.",
         turnId: TURN,
@@ -121,7 +121,7 @@ describe("formRelayDraft with the owner's words attached", () => {
     );
     expect(draft.ask).toBe(
       'The owner\'s words, spoken to the console voice (speech-to-text): "okay cool lets go with dead-end notes only" — ' +
-        "The voice's reading: Go with dead-end notes only. — The owner was looking at ask:acme-ask-6-sep-turn-95-1-give. — " +
+        "The voice's reading: Go with dead-end notes only. — The owner was looking at ask:acme-ask-6-sep-turn-000-29-give. — " +
         "No picture: screen not shared.",
     );
     expect(draft.heard).toBe("okay cool lets go with dead-end notes only");

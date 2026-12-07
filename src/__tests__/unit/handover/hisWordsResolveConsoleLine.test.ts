@@ -103,7 +103,7 @@ describe("resolveHisWords at a chair turn the console typed", () => {
   });
 
   it("names the slug alone when no turn file on disk carries it", () => {
-    const stranger = "talk-0123456789ab";
+    const stranger = "talk-e00000090000";
     chairTurn({ text: `${relayLineHead({ slug: stranger })}they said: "x"${relayLineVerify({ slug: stranger })}` });
 
     expect(unwrapErr(resolve()).message).toBe(

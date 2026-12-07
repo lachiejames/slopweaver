@@ -44,7 +44,7 @@ const PROOF_URL = process.env["STEER_MEASUREMENT_PROOF_URL"];
 /** One verdict on one turn. */
 function verdict({ turn }: { turn: number }): SteerVerdict {
   return {
-    anchor: `talk:3f2a1b4c-5d6e-4f70-8192-${String(turn).padStart(12, "0")}`,
+    anchor: `talk:e0000033-0000-4f70-8192-${String(turn).padStart(12, "0")}`,
     judgedAtIso: "2026-10-04T12:00:00.000Z",
     says: "nothing",
     turnAtIso: "2026-10-04T09:00:00.000Z",

@@ -21,7 +21,7 @@ const relay = ({ slug }: { slug: string }): BatchAnchor => ({ kind: "relay", slu
 
 const THREE: readonly BatchAnchor[] = [
   stretch({ segmentId: "s1" }),
-  relay({ slug: "talk-0123456789ab" }),
+  relay({ slug: "talk-e00000090000" }),
   stretch({ segmentId: "s2" }),
 ];
 
@@ -34,7 +34,7 @@ describe("chairBatchLine", () => {
     expect(chairBatchLine({ anchors: THREE })).toBe(
       "[voice batch] the owner went quiet two minutes after 2 stretch(es) and 1 relay(s) — read the stretches with " +
         "slopweaver talk unread and the relays with slopweaver talk log, rule them and mark them; in order: " +
-        `talk-call:${CALL}#s1, talk-0123456789ab, talk-call:${CALL}#s2; this line carries none of the owner's words.`,
+        `talk-call:${CALL}#s1, talk-e00000090000, talk-call:${CALL}#s2; this line carries none of the owner's words.`,
     );
   });
 
@@ -166,8 +166,8 @@ describe("chairBatchMembers", () => {
     const line = chairBatchLine({ anchors: THREE });
 
     expect([
-      chairBatchMembers({ text: line.replace("talk-0123456789ab", "merge #403") }),
-      chairBatchMembers({ text: line.replace("talk-0123456789ab", "talk-XYZ") }),
+      chairBatchMembers({ text: line.replace("talk-e00000090000", "merge #403") }),
+      chairBatchMembers({ text: line.replace("talk-e00000090000", "talk-XYZ") }),
       chairBatchMembers({ text: line.replace(`talk-call:${CALL}#s1`, `talk-call:not-a-call#s1`) }),
     ]).toEqual([undefined, undefined, undefined]);
   });

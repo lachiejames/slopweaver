@@ -41,7 +41,7 @@ const argvFor = ({ verb, rest }: { verb: string; rest: readonly string[] }): rea
   ...rest,
 ];
 
-const TURN = "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f";
+const TURN = "e0000008-0000-4c6d-8e9f-0a1b2c3d4e5f";
 
 let scratch: string;
 
@@ -401,7 +401,7 @@ describe("talk relay and talk log, against a home this file minted", () => {
 
   it("registers a pressed draft as a board row carrying the turn's own anchor", async () => {
     expect(await relay({ say: "look at why the staging pool exhausted" })).toBe(EXIT_OK);
-    const path = join(dir, "talk-7c1d2e3f4a5b.md");
+    const path = join(dir, "talk-e00000080000.md");
     expect(existsSync(path)).toBe(true);
     expect(readFileSync(path, "utf8")).toContain(`talk:${TURN}`);
   });
@@ -470,7 +470,7 @@ describe("talk relay carrying the owner's words only and a picture of their scre
     expect(await relay({ screen })).toBe(EXIT_OK);
     const kept = join(home, "talk", "turns", `${TURN}.webp`);
     expect(readFileSync(kept)).toEqual(webp({ fill: 1 }));
-    const row = readFileSync(join(dir, "talk-7c1d2e3f4a5b.md"), "utf8");
+    const row = readFileSync(join(dir, "talk-e00000080000.md"), "utf8");
     expect(row).toContain(kept);
     expect(row).toContain(
       "The voice's reading was dropped, so this row carries the owner's words and nothing else (it had text the owner did not say " +
@@ -506,10 +506,10 @@ describe("talk relay carrying the owner's words only and a picture of their scre
     const screen = join(scratch, "screen.webp");
     writeFileSync(screen, webp({ fill: 1 }));
     const planted = `anchor: talk:${TURN}\nThe owner's screen when they said it: /tmp/missing.webp\n`;
-    writeFileSync(join(dir, "talk-7c1d2e3f4a5b.md"), planted);
+    writeFileSync(join(dir, "talk-e00000080000.md"), planted);
     expect([await relay({ screen }), await relay({ screen })]).toEqual([EXIT_ERROR, EXIT_ERROR]);
     const turn = JSON.parse(readFileSync(join(home, "talk", "turns", `${TURN}.json`), "utf8")) as { state: string };
-    expect([turn.state, readFileSync(join(dir, "talk-7c1d2e3f4a5b.md"), "utf8")]).toEqual(["intended", planted]);
+    expect([turn.state, readFileSync(join(dir, "talk-e00000080000.md"), "utf8")]).toEqual(["intended", planted]);
   });
 
   // A registration that FAILED left the turn `registering`, so a row planted before the
@@ -522,7 +522,7 @@ describe("talk relay carrying the owner's words only and a picture of their scre
     chmodSync(dir, 0o700);
     const turnFile = join(home, "talk", "turns", `${TURN}.json`);
     const state = (JSON.parse(readFileSync(turnFile, "utf8")) as { state: string }).state;
-    writeFileSync(join(dir, "talk-7c1d2e3f4a5b.md"), `anchor: talk:${TURN}\nThe owner's screen: /tmp/missing.webp\n`);
+    writeFileSync(join(dir, "talk-e00000080000.md"), `anchor: talk:${TURN}\nThe owner's screen: /tmp/missing.webp\n`);
     expect([failed, state, await relay({ screen })]).toEqual([EXIT_ERROR, "intended", EXIT_ERROR]);
   });
 
@@ -545,7 +545,7 @@ describe("talk relay carrying the owner's words only and a picture of their scre
     const screen = join(scratch, "screen.png");
     writeFileSync(screen, Buffer.from("\x89PNG\r\n\x1a\n-not-a-webp-at-all"));
     expect(await relay({ screen })).toBe(EXIT_USAGE);
-    expect(existsSync(join(dir, "talk-7c1d2e3f4a5b.md"))).toBe(false);
+    expect(existsSync(join(dir, "talk-e00000080000.md"))).toBe(false);
   });
 });
 

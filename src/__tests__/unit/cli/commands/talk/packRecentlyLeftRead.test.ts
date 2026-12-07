@@ -54,7 +54,7 @@ describe("readRecentlyLeft", () => {
   // Unread, the board cannot tell the owner's ask from a voice relay row, so no ask landing is listed.
   it("names the board unread when it could not be read, listing what the ledger holds bar an ask", () => {
     unwrap(appendCardLanding({ home, row: LANDED }));
-    unwrap(appendCardLanding({ home, row: { ...LANDED, anchor: "talk:r1", cardKey: "ask:talk-7541725c4b3b" } }));
+    unwrap(appendCardLanding({ home, row: { ...LANDED, anchor: "talk:r1", cardKey: "ask:talk-e00000070000" } }));
     const read = readRecentlyLeft({ home, nowIso: NOW, rows: undefined });
     expect(read.left.map((left) => left.key)).toEqual(["post:sd-be5c2110"]);
     expect(read.unread).toEqual({

@@ -51,7 +51,7 @@ describe("failureFindingSlug", () => {
 
 describe("holdStands", () => {
   const HOLD: RecipeHold = { askedIso: "2026-09-29T02:00:00.000Z", clearedBy: null, reason: "the owner's hold" };
-  const RELEASE = { atIso: "2026-09-29T03:00:00.000Z", runSlug: "turn-291-1" };
+  const RELEASE = { atIso: "2026-09-29T03:00:00.000Z", runSlug: "turn-000-28" };
 
   it("answers false for no hold at all", () => {
     expect(holdStands({ hold: undefined })).toBe(false);

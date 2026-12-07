@@ -22,7 +22,7 @@ const DUMP_LINES = [
   `${SHA}\tMerge it.\t9\t2026-09-25 12:18:54.838+00`,
   "\\.",
   `COPY public.owner_turn_location (${DUMP_SECTIONS.owner_turn_location}) FROM stdin;`,
-  `handovers/archive/owner-turn-1-1.txt\t${SHA}\t1-1\tarchive-turn\t2026-09-05 01:41:34.805+00\t2026-09-22 22:25:43+00`,
+  `handovers/archive/owner-turn-000-31.txt\t${SHA}\t000-31\tarchive-turn\t2026-09-05 01:41:34.805+00\t2026-09-22 22:25:43+00`,
   "\\.",
 ];
 
@@ -44,7 +44,9 @@ describe("readOwnerTurnDump", () => {
     const load = unwrap(await readOwnerTurnDump({ path }));
 
     expect(load.bodies.map((body) => body.body)).toEqual(["Merge it."]);
-    expect(load.locations.map((location) => location.relativePath)).toEqual(["handovers/archive/owner-turn-1-1.txt"]);
+    expect(load.locations.map((location) => location.relativePath)).toEqual([
+      "handovers/archive/owner-turn-000-31.txt",
+    ]);
     expect(load.refused).toEqual([]);
   });
 

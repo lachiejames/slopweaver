@@ -25,7 +25,7 @@ const FIXTURE_HEARD =
   "Um, can you find my rules for the reply and draft from those, rather than us going back and forth";
 
 /** The one relay turn every fixture uses. */
-const FIXTURE_TURN_ID = "3d462095-0000-442a-8c38-80591f698fed";
+const FIXTURE_TURN_ID = "e0000026-0000-442a-8c38-80591f698fed";
 
 /** The workspace a fixture row states. */
 export const FIXTURE_WORKSPACE: StatedWorkspace = {
@@ -68,7 +68,7 @@ function rowText({
   const offer = offered === undefined ? [] : [relayOfferSection({ anchor, offered })];
   return [
     "---",
-    "slug: talk-3d4620950000",
+    "slug: talk-e00000260000",
     "kind: ask",
     `summary: ${JSON.stringify(ask)}`,
     "status: ready",
@@ -90,7 +90,7 @@ function rowText({
     ...offer,
     "## How this ends",
     "",
-    "`slopweaver handover settle talk-3d4620950000 --as filed|answered|declined --witness <value>`.",
+    "`slopweaver handover settle talk-e00000260000 --as filed|answered|declined --witness <value>`.",
     "",
   ].join("\n");
 }
@@ -125,7 +125,7 @@ export function relayFixture({ offered }: { offered: RelayOffer | undefined }): 
   const read = resolveHisWords({ anchor: draft.anchor, home, projectsDir });
   const group = hisWordsFields({ record: recordOfRead({ anchor: draft.anchor, read }) });
   const handoversDir = stateHomePaths({ home }).handovers;
-  const path = join(handoversDir, "talk-3d4620950000.md");
+  const path = join(handoversDir, "talk-e00000260000.md");
   const text = rowText({ anchor: draft.anchor, ask: draft.ask, group, offered });
   writeFileAtomic({ contents: text, path });
   return { anchor: draft.anchor, ask: draft.ask, handoversDir, home, path, text, turn: claim.record };

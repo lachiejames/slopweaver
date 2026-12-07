@@ -37,7 +37,7 @@ describe("the grammar accepts what a real corpus holds", () => {
 
   it("accepts a single word and a name carrying digits", () => {
     expect(messages({ name: "project" })).toEqual([]);
-    expect(messages({ name: "turn-245-2-ruling" })).toEqual([]);
+    expect(messages({ name: "turn-000-08-ruling" })).toEqual([]);
   });
 
   it("accepts a name whose PREFIX is a type word without the hyphen", () => {

@@ -195,7 +195,7 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--via": ["--via", "console"],
   },
   "workstreams propose": {
-    "--anchor": ["--anchor", "talk:fcc6cb0d-40a4"],
+    "--anchor": ["--anchor", "talk:e0000021-40a4"],
     "--by-session": ["--by-session", "work-console"],
     "--from": ["--from", "c-001"],
     "--home": ["--home", "/tmp"],

@@ -74,7 +74,7 @@ describe("channelLabel", () => {
 
 describe("releaseJoinRow", () => {
   const draft: Pick<ParkedSlackDraft, "approval" | "id"> = {
-    approval: { anchor: "talk:e64310b5", atIso: "2026-10-12T01:42:18.833Z", heard: "just send it" },
+    approval: { anchor: "talk:e0000023", atIso: "2026-10-12T01:42:18.833Z", heard: "just send it" },
     id: "sd-fbbe54a2",
   };
 
@@ -92,7 +92,7 @@ describe("releaseJoinRow", () => {
     expect(row.actionId).toBe("slack-join-c0syn000013-for-sd-fbbe54a2");
     expect(row.kind).toBe("slack-join-public-channel");
     expect(row.subject).toBe("https://acme.slack.com/archives/C0SYN000013");
-    expect(row.why).toContain("talk:e64310b5");
+    expect(row.why).toContain("talk:e0000023");
   });
 
   it("keys one id per channel and row, so a re-run appends nothing new", () => {

@@ -23,8 +23,8 @@ import type { TypedOwnerTurnCandidate } from "../../../talk/typedOwnerIntake.js"
 
 const POINTER = "talk-call:a0000035-0000-4000-8000-0000000000a1#typed-owner-aaaa";
 const OTHER = "talk-call:a0000035-0000-4000-8000-0000000000a1#typed-owner-bbbb";
-const TURN_ID = "c0ffee00-0000-4000-8000-000000000001";
-const RELAY_SLUG = "talk-c0ffee000000";
+const TURN_ID = "e0000036-0000-4000-8000-000000000001";
+const RELAY_SLUG = "talk-e00000360000";
 const TURN_AT = "2026-11-27T01:00:00.000Z";
 const LATER = "2026-11-27T02:00:00.000Z";
 
@@ -78,7 +78,7 @@ describe("witnessTypedTurns — the chair's four cases", () => {
   });
 
   it("is not witnessed by another relay's row that shares its twelve-character slug", () => {
-    const sibling = "c0ffee00-0000-4aaa-8aaa-aaaaaaaaaaaa";
+    const sibling = "e0000036-0000-4aaa-8aaa-aaaaaaaaaaaa";
     expect(RELAY_SLUG).toBe(`talk-${sibling.replaceAll("-", "").slice(0, 12)}`);
     const turn = candidate({ relayAnchors: [`talk:${TURN_ID}`] });
     const finding = judge({ rows: [row({ anchor: `talk:${sibling}`, slug: RELAY_SLUG })], turn });

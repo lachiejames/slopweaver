@@ -48,7 +48,7 @@ const preference = (over: Partial<MemoryInput> = {}): MemoryInput =>
     behaviourChange: "route every question through the supervisor, never the owner's own tab",
     claim: "The owner only speaks to the pinned supervisor chat",
     domain: "doctrine",
-    evidence: "owner turn 240-14, 12 Sep 2026",
+    evidence: "owner turn 000-11, 12 Sep 2026",
     kind: "preference",
     learner: "owner",
     placement: "retrieved",

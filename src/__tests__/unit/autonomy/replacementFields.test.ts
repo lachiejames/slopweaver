@@ -25,7 +25,7 @@ const SUBJECTS: readonly string[] = [
   "http://localhost:3000/x",
   "state:ledgers/autonomy.pre-adopt-2026-09-13T15-20-27-700Z.jsonl",
   "acquireoperationlock-s-stale-lock-takeover-is-not-mutually",
-  "257-1-dogfood-bugs-636-landed",
+  "000-02-dogfood-bugs-landed",
 ];
 
 describe("the two replacement value spaces are disjoint", () => {

@@ -179,12 +179,12 @@ describe("bottleneckRow", () => {
       nowIso: "2026-09-20T00:00:00.000Z",
       row: landingRowFake({
         baseDistance: { kind: "read", value: { aheadBy: 1, behindBy: 324, status: "BEHIND" } },
-        boardRow: { kind: "row", slug: "some-run-291-1", status: "in-flight" },
+        boardRow: { kind: "row", slug: "some-run-000-28", status: "in-flight" },
         tests: six(),
       }),
     });
 
-    expect(row.seat).toEqual({ kind: "row", slug: "some-run-291-1", status: "in-flight" });
+    expect(row.seat).toEqual({ kind: "row", slug: "some-run-000-28", status: "in-flight" });
     expect(row.behindBy).toBe(324);
   });
 

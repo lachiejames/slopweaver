@@ -116,7 +116,7 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
   "knowledge quiz": {
     "--home": ["--home", "/tmp"],
     "--json": ["--json"],
-    "--sweep": ["--sweep", "tick-240-9"],
+    "--sweep": ["--sweep", "tick-000-26"],
   },
   "knowledge quiz-answer": {
     "--answer": ["--answer", "no, only on the read replica"],

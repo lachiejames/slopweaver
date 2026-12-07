@@ -97,8 +97,8 @@ describe("the lock-in lookup behind the ranked index", () => {
   });
 
   it("leaves an artifact page's own three keys working", () => {
-    const url = "https://claude.ai/code/artifact/1e981d93-1a2d-422c-9a3a-75b023ef2eb7";
-    const states = foldLockInLedger({ rows: [row({ identity: "artifact:1e981d93", outcome: "noted" })] });
+    const url = "https://claude.ai/code/artifact/e0000046-1a2d-422c-9a3a-75b023ef2eb7";
+    const states = foldLockInLedger({ rows: [row({ identity: "artifact:e0000046", outcome: "noted" })] });
     expect(artifactValidity({ nowIso: NOW, reading: reading({ url }), siblings: [], states }).mark).toBe(
       "partly-ruled",
     );

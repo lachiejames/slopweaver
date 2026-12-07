@@ -172,7 +172,7 @@ describe("a thread reply's placement — the field earlier drafts lacked", () =>
   });
 
   it("keeps the yes a hold that is not the owner's yes set down, through every later hold, until an approve", () => {
-    const approval = { anchor: "talk-call:f9e9277d#12", atIso: "2026-10-08T00:16:54.000Z", heard: "Send it" };
+    const approval = { anchor: "talk-call:e0000001#12", atIso: "2026-10-08T00:16:54.000Z", heard: "Send it" };
     const parked = draft({ over: { approval } });
     const hold = ({ reason, tsIso }: { reason: DraftHoldReason; tsIso: string }): SlackDraftEvent => ({
       id: parked.id,
@@ -229,7 +229,7 @@ describe("a thread reply's placement — the field earlier drafts lacked", () =>
       });
     const fold = ({ lines }: { lines: readonly string[] }) =>
       foldSlackDraftLog({ log: parseSlackDraftLog({ lines: [park, ...lines] }) })[0]!.judgedLandings;
-    const approval = { anchor: "talk-call:f9e9277d#12", atIso: "2026-10-08T00:16:54.000Z", heard: "Send it" };
+    const approval = { anchor: "talk-call:e0000001#12", atIso: "2026-10-08T00:16:54.000Z", heard: "Send it" };
     const approved = slackDraftEventLine({
       event: { approval, id: parked.id, kind: "approved", landingsRead: 5, tsIso: at },
     });

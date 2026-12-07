@@ -191,7 +191,7 @@ describe("scanVoice", () => {
     const scratch = voiceRoots({ home: root })["scratch-turn"];
     ["handoff-9001", "handoff-9002", "handoff-9003"].forEach((handoff) => {
       mkdirSync(join(scratch, handoff), { recursive: true });
-      writeFileSync(join(scratch, handoff, "owner-turn-240-9.txt"), "let's go on A for all four");
+      writeFileSync(join(scratch, handoff, "owner-turn-000-26.txt"), "let's go on A for all four");
     });
     const scan = scanVoice({ home: root });
     expect(scan.recordings).toBe(3);

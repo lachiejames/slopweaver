@@ -52,7 +52,7 @@ describe("a heard-only relay's text", () => {
         heard: "fix the tab",
         picture: { kind: "none", reason: "screen-not-shared" },
         readsAfter: RELAY_STANDING_READS,
-        slug: "talk-82ea0250405a",
+        slug: "talk-e00000390000",
         typed: false,
         words: "",
         wordsAlone: false,

@@ -17,7 +17,7 @@ describe("unplaceableSupersedeRefusal", () => {
     expect(
       unplaceableSupersedeRefusal({
         alreadyRetired: new Set(),
-        artifactId: "b44980e5",
+        artifactId: "e0000047",
         entries: [LATER_PLAN],
         unplaceable: [NO_TREE_PLAN],
       }),
@@ -40,7 +40,7 @@ describe("unplaceableSupersedeRefusal", () => {
     const retired = {
       ...NO_TREE_PLAN,
       superseded: {
-        artifactId: "b44980e5",
+        artifactId: "e0000047",
         atIso: "x",
         branch: "feature",
         kind: "no-tree",
@@ -52,12 +52,12 @@ describe("unplaceableSupersedeRefusal", () => {
     } satisfies UnplaceableRecord;
     expect(
       unplaceableSupersedeRefusal({
-        alreadyRetired: new Set(["b44980e5"]),
-        artifactId: "b44980e5",
+        alreadyRetired: new Set(["e0000047"]),
+        artifactId: "e0000047",
         entries: [LATER_PLAN],
         unplaceable: [retired],
       }),
-    ).toBe("b44980e5 is already superseded — one row retires it once, and the row is permanent");
+    ).toBe("e0000047 is already superseded — one row retires it once, and the row is permanent");
   });
 
   /** It could be the newest BLOCKED plan — the reason the floor fails closed on it at all. */
@@ -66,12 +66,12 @@ describe("unplaceableSupersedeRefusal", () => {
     expect(
       unplaceableSupersedeRefusal({
         alreadyRetired: new Set(),
-        artifactId: "b44980e5",
+        artifactId: "e0000047",
         entries: [older],
         unplaceable: [NO_TREE_PLAN],
       }),
     ).toBe(
-      "no later, conclusive plan pass with tree provenance stands on this branch beside b44980e5 (recorded " +
+      "no later, conclusive plan pass with tree provenance stands on this branch beside e0000047 (recorded " +
         "2026-09-27T13:55:03.688Z) — it could be the newest word, so retiring it would be a dismissal. Run the " +
         "plan again so it captures a tree, then retire this one",
     );

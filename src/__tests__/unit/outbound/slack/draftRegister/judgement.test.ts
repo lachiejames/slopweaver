@@ -20,7 +20,7 @@ import { draft } from "./fixtures.js";
 const NOT_YES = "not-owner-yes" as const;
 
 describe("approved and held — a judgement of the owner's words lands on the row", () => {
-  const APPROVAL = { anchor: "talk-call:f9e9277d#12", atIso: "2026-10-08T00:16:54.000Z", heard: "Yes, send it today" };
+  const APPROVAL = { anchor: "talk-call:e0000001#12", atIso: "2026-10-08T00:16:54.000Z", heard: "Yes, send it today" };
   const PARK = { draft: draft(), id: "sd-11111111", kind: "parked" as const, tsIso: "2026-09-23T00:00:00.000Z" };
   const APPROVED = {
     approval: APPROVAL,

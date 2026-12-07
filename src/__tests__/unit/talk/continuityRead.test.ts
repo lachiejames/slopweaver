@@ -6,7 +6,6 @@
  *
  * The read no longer drops typed conversations for a test call's mint: that mint reads nothing of the owner's at all
  * (`src/talk/mintContext.ts`), so the drop case went out with the filter it held down.
- * deleted-with-code: callsForMint
  */
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,8 +20,8 @@ import { readContinuity, readTestCalls } from "../../../talk/continuityRead.js";
 import { reopenReminderFrom } from "../../../talk/reopenReminder.js";
 import type { SupervisorWindow } from "../../../talk/supervisorWindow.js";
 
-const TURN = "47aaaedf-b2e5-4c11-8a22-9b33c44d55e6";
-const SLUG = "talk-47aaaedfb2e5";
+const TURN = "e0000042-0000-4c11-8a22-9b33c44d55e6";
+const SLUG = "talk-e00000420000";
 const REGISTERED = "2026-09-24T17:02:33.307Z";
 const NOW = "2026-09-24T17:30:00.000Z";
 const WINDOW_MS = 72 * 60 * 60 * 1000;

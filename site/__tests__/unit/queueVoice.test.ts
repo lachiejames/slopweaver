@@ -441,7 +441,7 @@ describe("cardForVoice", () => {
   });
 
   it("names the board slug board_row takes on an ask", () => {
-    expect(cardForVoice({ row: askRow() }).boardSlug).toBe("acme-ask-6-sep-turn-95-1-give");
+    expect(cardForVoice({ row: askRow() }).boardSlug).toBe("acme-ask-6-sep-turn-000-29-give");
   });
 
   it("carries the card's own question and asked instant", () => {

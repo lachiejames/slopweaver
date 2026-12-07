@@ -7,7 +7,7 @@ import type { CardLandedRow } from "../../../talk/cardLanding.js";
 
 /** The owner's yes on a call, exactly as a landing carried it. */
 export const KNOCK: DraftApproval = {
-  anchor: "talk-call:f9e9277d#12",
+  anchor: "talk-call:e0000001#12",
   atIso: "2026-10-08T00:16:54.000Z",
   heard: "Yes, send it today",
 };

@@ -356,7 +356,7 @@ describe("evaluateRecipeStopped", () => {
     const reading = firing({
       reading: evaluateRecipeStopped({
         taken: NONE,
-        rows: [silentRow({ detail: "4 slots", reason: "MISSED", recipeId: "resync-atlas-github", steerId: "240-6" })],
+        rows: [silentRow({ detail: "4 slots", reason: "MISSED", recipeId: "resync-atlas-github", steerId: "000-03" })],
       }),
     });
 
@@ -379,8 +379,8 @@ describe("evaluateRecipeStopped", () => {
       evaluateRecipeStopped({
         taken: NONE,
         rows: [
-          silentRow({ recipeId: "resync-corpus-github", steerId: "240-6" }),
-          silentRow({ recipeId: "resync-corpus-slack", steerId: "240-6" }),
+          silentRow({ recipeId: "resync-corpus-github", steerId: "000-03" }),
+          silentRow({ recipeId: "resync-corpus-slack", steerId: "000-03" }),
         ],
       }),
     ).toEqual({
@@ -397,7 +397,7 @@ describe("evaluateRecipeStopped", () => {
     const beside = keyOf({
       rows: [
         silentRow({ recipeId: "store-backup-daily" }),
-        silentRow({ recipeId: "resync-corpus-github", steerId: "240-6" }),
+        silentRow({ recipeId: "resync-corpus-github", steerId: "000-03" }),
       ],
     });
 
@@ -427,7 +427,7 @@ describe("evaluateCorpusSyncStopped", () => {
   });
 
   it("FIRES over a steered corpus row — a steer says who seats it, never that it ran", () => {
-    const rows = [silentRow({ missedSlots: 22, recipeId: "resync-corpus-github", steerId: "240-6" })];
+    const rows = [silentRow({ missedSlots: 22, recipeId: "resync-corpus-github", steerId: "000-03" })];
 
     expect(evaluateRecipeStopped({ taken: NONE, rows }).state).toBe("steered");
     expect(
@@ -447,9 +447,9 @@ describe("evaluateCorpusSyncStopped", () => {
       reading: evaluateCorpusSyncStopped({
         taken: NONE,
         rows: [
-          silentRow({ missedSlots: 22, recipeId: "resync-corpus-slack", steerId: "240-6" }),
+          silentRow({ missedSlots: 22, recipeId: "resync-corpus-slack", steerId: "000-03" }),
           silentRow({ recipeId: "vulnfix-digest-acme-admin" }),
-          silentRow({ missedSlots: 21, reason: "FAILING", recipeId: "resync-corpus-linear", steerId: "240-6" }),
+          silentRow({ missedSlots: 21, reason: "FAILING", recipeId: "resync-corpus-linear", steerId: "000-03" }),
         ],
       }),
     });
@@ -748,7 +748,7 @@ describe("evaluateRecipeRepairing", () => {
   it("puts several taken recipes on ONE subject, each beside its seat, naming no single seat", () => {
     const reading = firing({
       reading: evaluateRecipeRepairing({
-        rows: [silentRow(), silentRow({ recipeId: "resync-corpus-slack", steerId: "240-6" })],
+        rows: [silentRow(), silentRow({ recipeId: "resync-corpus-slack", steerId: "000-03" })],
         taken: new Map([
           ["vulnfix-digest-acme-admin", "fix-a"],
           ["resync-corpus-slack", "fix-b"],

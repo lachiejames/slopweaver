@@ -50,7 +50,7 @@ describe("ledgerForBranch with a retired no-tree record", () => {
   }
 
   const row: Supersession = {
-    artifactId: "b44980e5",
+    artifactId: "e0000047",
     atIso: "2026-09-30T03:00:00.000Z",
     branch: "feature",
     kind: "no-tree",
@@ -62,7 +62,7 @@ describe("ledgerForBranch with a retired no-tree record", () => {
 
   /** A wording row for the same id, which the verb never writes; a legacy or hand-written one proves nothing. */
   const wordingRow: Supersession = {
-    artifactId: "b44980e5",
+    artifactId: "e0000047",
     atIso: "2026-09-30T03:00:00.000Z",
     propertyId: "r1-01",
     reason: "hand-written",
@@ -73,12 +73,12 @@ describe("ledgerForBranch with a retired no-tree record", () => {
     const ledger = ledgerForBranch({
       branch: "feature",
       now,
-      records: [plan({ artifactId: "b44980e5", withTree: false })],
+      records: [plan({ artifactId: "e0000047", withTree: false })],
       repoRoot: REPO,
     });
     expect(ledger.unknowable).toBe(1);
     expect(ledger.unplaceable.map((record) => [record.artifactId, record.pass, record.verdict])).toEqual([
-      ["b44980e5", "p2", "READY"],
+      ["e0000047", "p2", "READY"],
     ]);
   });
 
@@ -86,9 +86,9 @@ describe("ledgerForBranch with a retired no-tree record", () => {
     const ledger = ledgerForBranch({
       branch: "feature",
       now,
-      records: [plan({ artifactId: "b44980e5", withTree: false })],
+      records: [plan({ artifactId: "e0000047", withTree: false })],
       repoRoot: REPO,
-      supersessions: new Map([["b44980e5", row]]),
+      supersessions: new Map([["e0000047", row]]),
     });
     expect(ledger.unknowable).toBe(0);
     expect(ledger.unattributed).toBe(1);
@@ -100,9 +100,9 @@ describe("ledgerForBranch with a retired no-tree record", () => {
     const ledger = ledgerForBranch({
       branch: "feature",
       now,
-      records: [plan({ artifactId: "b44980e5", withTree: false })],
+      records: [plan({ artifactId: "e0000047", withTree: false })],
       repoRoot: REPO,
-      supersessions: new Map([["b44980e5", wordingRow]]),
+      supersessions: new Map([["e0000047", wordingRow]]),
     });
     expect([ledger.unknowable, ledger.unplaceable[0]!.superseded]).toEqual([1, undefined]);
   });
@@ -112,9 +112,9 @@ describe("ledgerForBranch with a retired no-tree record", () => {
     const ledger = ledgerForBranch({
       branch: "other",
       now,
-      records: [plan({ artifactId: "b44980e5", withTree: false })],
+      records: [plan({ artifactId: "e0000047", withTree: false })],
       repoRoot: REPO,
-      supersessions: new Map([["b44980e5", row]]),
+      supersessions: new Map([["e0000047", row]]),
     });
     expect([ledger.unknowable, ledger.unplaceable[0]!.superseded]).toEqual([1, undefined]);
   });
@@ -123,23 +123,23 @@ describe("ledgerForBranch with a retired no-tree record", () => {
     const ledger = ledgerForBranch({
       branch: "feature",
       now,
-      records: [plan({ artifactId: "b44980e5", withTree: true })],
+      records: [plan({ artifactId: "e0000047", withTree: true })],
       repoRoot: REPO,
-      supersessions: new Map([["b44980e5", row]]),
+      supersessions: new Map([["e0000047", row]]),
     });
-    expect(ledger.entries.map((each) => [each.artifactId, each.superseded])).toEqual([["b44980e5", undefined]]);
+    expect(ledger.entries.map((each) => [each.artifactId, each.superseded])).toEqual([["e0000047", undefined]]);
   });
 
   it("refuses a second retirement when the standing row was taken on another branch", () => {
     expect(
       unplaceableSupersedeRefusal({
-        alreadyRetired: new Set(["b44980e5"]),
-        artifactId: "b44980e5",
+        alreadyRetired: new Set(["e0000047"]),
+        artifactId: "e0000047",
         entries: [LATER_PLAN],
         unplaceable: [NO_TREE_PLAN],
       }),
     ).toBe(
-      "b44980e5 already carries a retirement row that does not retire it on this branch — a no-tree row holds " +
+      "e0000047 already carries a retirement row that does not retire it on this branch — a no-tree row holds " +
         "only for the branch its replacement stood on, and one row per record is the limit, so it keeps counting here",
     );
   });
@@ -147,9 +147,9 @@ describe("ledgerForBranch with a retired no-tree record", () => {
   it("prints an unretired record with the verb, and a retired one with its reason", () => {
     const base = { branch: "feature", entries: [], headSha: HEAD, unattributed: 1, unreadable: 0, withoutSidecar: 0 };
     expect(renderLedger({ ...base, unplaceable: [NO_TREE_PLAN] })).toContain(
-      "NO TREE: b44980e5  p2  READY  2026-09-27T13:55:03.688Z — blocks --check and landing from this checkout; " +
+      "NO TREE: e0000047  p2  READY  2026-09-27T13:55:03.688Z — blocks --check and landing from this checkout; " +
         "once a later plan on this branch captured a tree: " +
-        "slopweaver codex supersede --artifact b44980e5 --reason <text>",
+        "slopweaver codex supersede --artifact e0000047 --reason <text>",
     );
     const retired = renderLedger({ ...base, unplaceable: [{ ...NO_TREE_PLAN, superseded: row }] });
     expect(retired).toContain("        SUPERSEDED by 224c5d1c on 2026-09-30T03:00:00.000Z");

@@ -40,7 +40,7 @@ const steer = (over: Partial<ContinuitySteer> = {}): ContinuitySteer => ({
   heard: "we meet at the cafe at 3pm",
   outcome: { lastAction: undefined, marks: [], rowPresent: true, settlement: undefined },
   reachedChat: true,
-  slug: "talk-aaaa11112222",
+  slug: "talk-e00000110000",
   turnId: "t-1",
   typed: true,
   words: "",
@@ -84,13 +84,13 @@ const chat = ({ exchanges }: { exchanges: readonly SupervisorExchange[] }): Supe
 const answered = chat({
   exchanges: [
     exchange({ atIso: "2026-10-03T09:10:30.000Z", text: "Noted — the cafe at 3pm.", who: "chair" }),
-    exchange({ text: '[voice relay talk-aaaa11112222] the owner typed on the console: "we meet …"', viaVoice: true }),
+    exchange({ text: '[voice relay talk-e00000110000] the owner typed on the console: "we meet …"', viaVoice: true }),
   ],
 });
 
 describe("consoleReplyOf", () => {
   it("is the chair's next turn after the line the relay typed in", () => {
-    expect(consoleReplyOf({ slug: "talk-aaaa11112222", window: answered })).toEqual({
+    expect(consoleReplyOf({ slug: "talk-e00000110000", window: answered })).toEqual({
       atIso: "2026-10-03T09:10:30.000Z",
       text: "Noted — the cafe at 3pm.",
     });
@@ -100,10 +100,10 @@ describe("consoleReplyOf", () => {
     const window = chat({
       exchanges: [
         exchange({ atIso: "2026-10-03T09:11:00.000Z", text: "and bring the deck" }),
-        exchange({ text: "[voice relay talk-aaaa11112222] the owner typed …", viaVoice: true }),
+        exchange({ text: "[voice relay talk-e00000110000] the owner typed …", viaVoice: true }),
       ],
     });
-    expect(consoleReplyOf({ slug: "talk-aaaa11112222", window })).toBe(undefined);
+    expect(consoleReplyOf({ slug: "talk-e00000110000", window })).toBe(undefined);
   });
 
   it("is absent when the relay's line is not in the window", () => {
@@ -240,7 +240,7 @@ describe("typedConversationOf", () => {
         exchange({ atIso: "2026-10-03T09:12:30.000Z", text: "Got it.", who: "chair" }),
         exchange({ atIso: "2026-10-03T09:12:00.000Z", text: "[voice relay fake] the cafe at 3pm", viaVoice: true }),
         exchange({
-          text: '[voice relay talk-aaaa11112222] the owner typed on the console: "we meet …"',
+          text: '[voice relay talk-e00000110000] the owner typed on the console: "we meet …"',
           viaVoice: true,
         }),
       ],

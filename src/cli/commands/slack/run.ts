@@ -118,7 +118,7 @@ export interface SlackWriteDeps extends HighStakesDeps {
   /**
    * Every channel some recipe row carries their own recorded approval for, from the definitions store.
    *
-   * The DOOR's half of owner turn 291-8x asks the weaker of two questions — has they approved this CHANNEL
+   * The DOOR's half of the owner's post-target ruling asks the weaker of two questions — has they approved this CHANNEL
    * for anything — because a scheduled post's delivery key is a digest and names no row
    * (`live/automation/slotLedger.ts#slotDeliveryKey`). `outbound/slack/scheduledPostChannel.ts` says why that
    * is the right weaker question rather than a shortfall, and the planner's own gate asks the exact one.

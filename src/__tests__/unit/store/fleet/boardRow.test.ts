@@ -28,7 +28,7 @@ describe("projectBoardDoc", () => {
         "priority: p2",
         'summary: "the thing"',
         "askedIso: 2026-09-13T16:11:23.030Z",
-        "anchor: file:~/owner-turn-257-1.txt",
+        "anchor: file:~/owner-turn-000-02.txt",
         "origin: finding",
         "observedBy: 7285d292",
         "repo: /Users/x/dev/slopweaver",
@@ -49,7 +49,7 @@ describe("projectBoardDoc", () => {
     // because a table that quietly disagreed with the board would be the harder defect to find.
     expect(row.summary).toBe("the thing");
     expect(row.askedAt!.toISOString()).toBe("2026-09-13T16:11:23.030Z");
-    expect(row.anchor).toBe("file:~/owner-turn-257-1.txt");
+    expect(row.anchor).toBe("file:~/owner-turn-000-02.txt");
     expect(row.origin).toBe("finding");
     expect(row.observedBy).toBe("7285d292");
     expect(row.repo).toBe("/Users/x/dev/slopweaver");

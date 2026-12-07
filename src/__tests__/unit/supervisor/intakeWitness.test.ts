@@ -130,7 +130,7 @@ describe("witnessReuse", () => {
   });
 
   it("still refuses a turn whose earlier mark carries a DIFFERENT witness", () => {
-    const withOwn = [...seeded, mark({ pointer: at({ n: 4 }), witness: "291-53 keep it freeform" })];
+    const withOwn = [...seeded, mark({ pointer: at({ n: 4 }), witness: "000-04 keep it freeform" })];
 
     expect(witnessReuse({ marks: withOwn, pointer: at({ n: 4 }), slugs: BOARD, witness: BULK })).toEqual({
       limit: 3,
@@ -152,7 +152,7 @@ describe("preferredMark", () => {
     preferredMark({ candidates, shares: witnessShares({ marks: [...shared, ...candidates] }), slugs: BOARD });
 
   it("keeps an earlier specific carrier over later shared free text", () => {
-    const carrier = mark({ pointer: at({ n: 1 }), witness: "291-53 keep it freeform" });
+    const carrier = mark({ pointer: at({ n: 1 }), witness: "000-04 keep it freeform" });
 
     expect(pick({ candidates: [carrier, shared[0]!] })).toEqual(carrier);
   });
@@ -183,11 +183,11 @@ describe("preferredMark", () => {
 describe("preferredMarks", () => {
   it("judges every turn apart", () => {
     const shared = [1, 2, 3, 4].map((n) => mark({ pointer: at({ n }), witness: BULK }));
-    const carrier = mark({ pointer: at({ n: 1 }), witness: "291-53 keep it freeform" });
+    const carrier = mark({ pointer: at({ n: 1 }), witness: "000-04 keep it freeform" });
     const standing = preferredMarks({ marks: [carrier, ...shared], slugs: BOARD });
 
     expect([...standing].map(([pointer, one]) => [pointer, one.witness])).toEqual([
-      [at({ n: 1 }), "291-53 keep it freeform"],
+      [at({ n: 1 }), "000-04 keep it freeform"],
       [at({ n: 2 }), BULK],
       [at({ n: 3 }), BULK],
       [at({ n: 4 }), BULK],

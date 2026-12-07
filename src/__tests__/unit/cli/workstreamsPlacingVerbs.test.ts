@@ -167,7 +167,7 @@ describe("workstreams retitle, propose and who-first", () => {
     const said = ["--title", "Human PR review friction", "--why", "are code owners set up sensibly"];
     const first = await run({
       seat: outright,
-      rest: [...said, "--via", "word", "--anchor", "talk:fcc6cb0d-40a4", "--home", outright.home],
+      rest: [...said, "--via", "word", "--anchor", "talk:e0000021-40a4", "--home", outright.home],
       verb: "propose",
     });
     expect([first.exit, first.out]).toEqual([

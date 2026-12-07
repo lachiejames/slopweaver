@@ -25,7 +25,7 @@ import type { DraftApproval, SlackDraftItem } from "../../../../outbound/slack/d
 import type { ParkedDraftReceipts } from "../../../../outbound/slack/receiptsLine.js";
 
 const APPROVAL: DraftApproval = {
-  anchor: "talk-call:541f50a8-0000-4000-8000-000000000001#turn_SendIt",
+  anchor: "talk-call:e0000050-0000-4000-8000-000000000001#turn_SendIt",
   atIso: "2026-10-09T11:10:00.000Z",
   heard: "Send it",
 };

@@ -18,7 +18,7 @@ import type { TurnRecord } from "../../../../../talk/relayStore.js";
 
 const CALL = "a0000044-0000-4000-8000-000000000047";
 const SEGMENT = "turn_000000000000000000021";
-const CARD = "ask:owner-steer-console-call-5a50c50e-01-56z-01";
+const CARD = "ask:owner-steer-console-call-e0000010-01-56z-01";
 const RELAY = "talk-a00000280000";
 const BEGAN = "2026-10-13T23:36:10.909Z";
 const MARKED = "2026-10-13T23:38:42.192Z";
@@ -183,7 +183,7 @@ describe("landingsWithIntake", () => {
           landed({ anchor: RECEIPT.anchor, cardKey: "ask:q1", workSlug: "q1" }),
           landed({ anchor: "talk:a0000042-0000-4000-8000-000000000045", cardKey: "ask:q2", workSlug: "q2" }),
           landed({ anchor: `call:${CALL}#${SEGMENT}`, cardKey: "ask:q3", workSlug: RELAY }),
-          landed({ anchor: `call:${CALL}#${SEGMENT}`, cardKey: "ask:q4", workSlug: "talk-0123456789ab" }),
+          landed({ anchor: `call:${CALL}#${SEGMENT}`, cardKey: "ask:q4", workSlug: "talk-e00000090000" }),
         ],
       }),
     );

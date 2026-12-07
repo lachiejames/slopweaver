@@ -25,7 +25,7 @@ const CHILD = "sd-33334444";
 const TICK = "2026-10-08T01:00:00.000Z";
 
 const APPROVAL: DraftApproval = {
-  anchor: "talk-call:541f50a8-0000-4000-8000-000000000001#turn_SendIt",
+  anchor: "talk-call:e0000050-0000-4000-8000-000000000001#turn_SendIt",
   atIso: "2026-10-08T00:05:00.000Z",
   heard: "Send it",
 };

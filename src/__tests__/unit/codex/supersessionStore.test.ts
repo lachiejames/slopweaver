@@ -23,7 +23,7 @@ import * as storeSchema from "../../../store/schema.js";
 import { memorySupersessionPort, memorySupersessionStore } from "../../landingRegistersFixture.js";
 
 const NO_TREE: UnplaceableSupersession = {
-  artifactId: "b44980e5",
+  artifactId: "e0000047",
   atIso: "2026-09-30T03:00:00.000Z",
   branch: "feature",
   kind: "no-tree",

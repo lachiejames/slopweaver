@@ -150,7 +150,7 @@ describe("parseRecipeDefinition", () => {
           hold: {
             askedIso: "2026-09-19T04:24:57.000Z",
             clearedBy: null,
-            reason: "owner 290-22: the alert-channel digests stay off",
+            reason: "owner 000-05: the alert-channel digests stay off",
           },
         }),
       }),
@@ -159,7 +159,7 @@ describe("parseRecipeDefinition", () => {
     expect(parsed.hold).toEqual({
       askedIso: "2026-09-19T04:24:57.000Z",
       clearedBy: null,
-      reason: "owner 290-22: the alert-channel digests stay off",
+      reason: "owner 000-05: the alert-channel digests stay off",
     });
   });
 
@@ -170,7 +170,7 @@ describe("parseRecipeDefinition", () => {
           hold: {
             askedIso: "2026-09-19T04:24:57.000Z",
             clearedBy: { atIso: "2026-09-20T01:00:00.000Z", dmChannel: "D0SYN000002", ts: "1789800000.000100" },
-            reason: "owner 290-22: the alert-channel digests stay off",
+            reason: "owner 000-05: the alert-channel digests stay off",
           },
         }),
       }),

@@ -53,7 +53,7 @@ const WITNESSLESS_LINE =
   '{"actionId":"h249-t0-rule-secret","kind":"handover.rule.finding",' +
   '"subject":"an-unregistered-secret-in-the-ambient-home-refuses-every-push-on-the-machine",' +
   '"doneIso":"2026-09-12T19:51:24Z","bySession":"fresh-supervisor-handoff-9249",' +
-  '"why":"OWNER RULING 245-2: an unasked finding that is obviously wanted lands autonomously."}';
+  '"why":"OWNER RULING 000-08: an unasked finding that is obviously wanted lands autonomously."}';
 
 /** One act a session wrote with an indenting serialiser, so it spans nine physical lines. */
 const PRETTY_LINES = [
@@ -288,7 +288,7 @@ describe("applyAutonomyAdoption", () => {
     const prose =
       '{"actionId":"handoff-9251-close-parked-23-0110","kind":"cmux.close.parked",' +
       '"subject":"23 workspaces parked 10h on landed pages","doneIso":"2026-09-13T01:10:38Z",' +
-      '"bySession":"1fd6de06","why":"owner turn 251-2: closing done chats."}';
+      '"bySession":"1fd6de06","why":"owner turn 000-07: closing done chats."}';
     const path = register({ root, text: `${prose}\n` });
     const planned = unwrap(
       planAutonomyAdoption({
@@ -338,7 +338,7 @@ describe("a row that names one key twice", () => {
 describe("a row whose doneIso no clock can parse", () => {
   /** The shape of the row that took the whole register off the page. */
   const BAD_INSTANT_LINE =
-    '{"actionId":"257-1-dogfood-bugs-636-landed","kind":"github.pr-land",' +
+    '{"actionId":"000-02-dogfood-bugs-landed","kind":"github.pr-land",' +
     '"subject":"https://github.com/lachiejames/slopweaver/pull/636","doneIso":"2026-09-14T01:1xZ",' +
     '"bySession":"dc33d089-ac83-4d29-9afb-e47a4c6633c9","why":"The owner ranks these fixes second.",' +
     '"witness":"slopweaver github enqueue --number 636 -> queued into main at position 1"}';
@@ -362,7 +362,7 @@ describe("a row whose doneIso no clock can parse", () => {
         home: root,
         nowIso: NOW,
         replacements: [
-          { actionId: "257-1-dogfood-bugs-636-landed", field: "doneIso", replacement: "2026-09-14T01:15:00Z" },
+          { actionId: "000-02-dogfood-bugs-landed", field: "doneIso", replacement: "2026-09-14T01:15:00Z" },
         ],
       }),
     );
@@ -393,7 +393,7 @@ describe("a row whose doneIso no clock can parse", () => {
         home: root,
         nowIso: NOW,
         replacements: [
-          { actionId: "257-1-dogfood-bugs-636-landed", field: "doneIso", replacement: "2026-09-14T01:15:00Z" },
+          { actionId: "000-02-dogfood-bugs-landed", field: "doneIso", replacement: "2026-09-14T01:15:00Z" },
         ],
       }),
     );
@@ -423,8 +423,8 @@ describe("a row whose doneIso no clock can parse", () => {
     const error = unwrapErr(planAutonomyAdoption({ home: root, nowIso: NOW, replacements: [] }));
 
     expect(error.message).toContain("line 2");
-    expect(error.message).toContain("the act 257-1-dogfood-bugs-636-landed");
-    expect(error.message).toContain("slopweaver autonomy adopt 257-1-dogfood-bugs-636-landed=");
+    expect(error.message).toContain("the act 000-02-dogfood-bugs-landed");
+    expect(error.message).toContain("slopweaver autonomy adopt 000-02-dogfood-bugs-landed=");
   });
 
   it("does not wrap a refusal that already carries its own line a second time", () => {
@@ -444,7 +444,7 @@ describe("a row whose doneIso no clock can parse", () => {
   it("refuses a replacement naming an act the register carries twice, one of which already reads", () => {
     const root = home();
     const twin =
-      '{"actionId":"257-1-dogfood-bugs-636-landed","kind":"github.pr-land",' +
+      '{"actionId":"000-02-dogfood-bugs-landed","kind":"github.pr-land",' +
       '"subject":"https://github.com/lachiejames/slopweaver/pull/636","doneIso":"2026-09-14T01:15:00Z",' +
       '"bySession":"dc33d089-ac83-4d29-9afb-e47a4c6633c9","why":"The owner ranks these fixes second.",' +
       '"witness":"slopweaver github enqueue --number 636 -> queued into main at position 1"}';
@@ -455,7 +455,7 @@ describe("a row whose doneIso no clock can parse", () => {
         home: root,
         nowIso: NOW,
         replacements: [
-          { actionId: "257-1-dogfood-bugs-636-landed", field: "doneIso", replacement: "2026-09-14T02:15:00Z" },
+          { actionId: "000-02-dogfood-bugs-landed", field: "doneIso", replacement: "2026-09-14T02:15:00Z" },
         ],
       }),
     );
@@ -493,18 +493,18 @@ describe("a whole-register rule adoption itself could break", () => {
 describe("repairing an act the owner has already steered", () => {
   /** The same act, with the placeholder minute that made this repairable at all. */
   const ACT_LINE =
-    '{"actionId":"257-1-dogfood-bugs-636-landed","kind":"github.pr-land",' +
+    '{"actionId":"000-02-dogfood-bugs-landed","kind":"github.pr-land",' +
     '"subject":"https://github.com/lachiejames/slopweaver/pull/636","doneIso":"2026-09-14T01:1xZ",' +
     '"bySession":"dc33d089-ac83-4d29-9afb-e47a4c6633c9","why":"The owner ranks these fixes second.",' +
     '"witness":"slopweaver github enqueue --number 636 -> queued into main at position 1"}';
 
   /** The owner's word about it, which carries the ACT's own id — that shared key is the whole defect. */
   const STEER_LINE =
-    '{"actionId":"257-1-dogfood-bugs-636-landed","bySession":"fresh-supervisor-handoff-9257",' +
+    '{"actionId":"000-02-dogfood-bugs-landed","bySession":"fresh-supervisor-handoff-9257",' +
     '"steer":"yep, exactly right","steeredIso":"2026-09-14T02:00:00Z"}';
 
   const REPAIR = {
-    actionId: "257-1-dogfood-bugs-636-landed",
+    actionId: "000-02-dogfood-bugs-landed",
     field: "doneIso",
     replacement: "2026-09-14T01:15:00Z",
   } as const;

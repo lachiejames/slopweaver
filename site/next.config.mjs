@@ -3,9 +3,9 @@ import nextra from "nextra";
 import { experimental } from "./nextExperimental.mjs";
 
 // Local-only docs. There is no deploy target and there is not meant to be one: the site is read on the
-// machine that renders it (owner ruling 290-15 — docs are internal, a public Pages site was never wanted).
+// machine that renders it (the owner's ruling — docs are internal, a public Pages site was never wanted).
 //
-// The docs live under `/docs`; the root is the console (owner turn 291-69: the live UI most prominent, the
+// The docs live under `/docs`; the root is the console (the owner's ruling: the live UI most prominent, the
 // docs embedded). `contentDirBasePath` is what moves every `content/` page there, and the docs layout reads
 // its page map with the same prefix.
 const withNextra = nextra({

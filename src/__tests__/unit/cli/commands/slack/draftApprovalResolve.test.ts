@@ -18,11 +18,11 @@ import type { ApprovalLaterRelay, ApprovalRelayAnchor } from "../../../../../tal
 import { type ApprovalRelayReadError, ApprovalRelayReadErrors } from "../../../../../talk/approvalRelayReadErrors.js";
 import { draftItem, KNOCK } from "../../../supervisor/draftItemFixture.js";
 
-const ANCHOR = "talk-call:541f50a8-0000-4000-8000-000000000001#turn_SendIt";
+const ANCHOR = "talk-call:e0000050-0000-4000-8000-000000000001#turn_SendIt";
 /** A relay turn's anchor — what a relay context is read at. */
-const RELAY = "talk:541f50a8-0000-4000-8000-000000000003";
+const RELAY = "talk:e0000050-0000-4000-8000-000000000003";
 /** The turn after {@link RELAY} on the same call. */
-const LATER_TURN = "541f50a8-0000-4000-8000-000000000004";
+const LATER_TURN = "e0000050-0000-4000-8000-000000000004";
 /** The held row whose card a relay's yes was said over. */
 const OLD = "sd-11112222";
 /** What the fixture row digests to, so a composed row sharing it carries {@link OLD}'s exact words. */
@@ -133,7 +133,7 @@ describe("recordedApproval", () => {
         card: `post:${OLD}`,
         kind: "relay",
         stagedAtIso: WHOLE.atIso,
-        turnId: "541f50a8-0000-4000-8000-000000000003",
+        turnId: "e0000050-0000-4000-8000-000000000003",
       },
     ]);
   });
@@ -288,7 +288,7 @@ describe("recordedApproval", () => {
       context: { cardKey: `post:${OLD}`, draftIds: undefined, draftIdsUnread: undefined, kind: "card-landing" },
       where: "call-landing",
     };
-    const extra = ["--approved", `call:541f50a8-0000-4000-8000-000000000001#s-1`, "--supersedes", OLD];
+    const extra = ["--approved", `call:e0000050-0000-4000-8000-000000000001#s-1`, "--supersedes", OLD];
     const cut = unwrapErr(resolve({ extra, words: ok({ ...landing, tailLost: true }) }));
     const older = unwrapErr(resolve({ extra, words: ok({ ...landing, tailKnown: false }) }));
     expect([cut[0], older[0]]).toEqual([

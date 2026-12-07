@@ -24,8 +24,8 @@ import { appendCardLanding } from "../../../../../talk/cardLandingStore.js";
 import { formRelayDraft } from "../../../../../talk/relayDraft.js";
 import { claimTurn, markRegistered } from "../../../../../talk/relayStore.js";
 
-const TURN = "7025a6cb-0000-4c1d-9e2f-0a1b2c3d4e5f";
-const SLUG = "talk-7025a6cb0000";
+const TURN = "e0000040-0000-4c1d-9e2f-0a1b2c3d4e5f";
+const SLUG = "talk-e00000400000";
 const ANCHOR = `talk:${TURN}`;
 const ASK = "acme-home-storage-ask";
 const REGISTERED = "2026-11-01T10:00:00.000Z";
@@ -178,7 +178,7 @@ describe("settleRelaysForWork", () => {
   // The slug keeps 12 hex digits of the turn, so another turn sharing them owns a row at the same slug.
   it("never files a row at the relay's slug that carries another turn's anchor", async () => {
     const path = answerRelay();
-    const other = "7025a6cb-0000-4aaa-8aaa-aaaaaaaaaaaa";
+    const other = "e0000040-0000-4aaa-8aaa-aaaaaaaaaaaa";
     const colliding = `talk:${other}`;
     const draft = unwrap(
       formRelayDraft({
@@ -212,7 +212,7 @@ describe("settleRelaysForWork", () => {
   // The settle finds its row by slug alone, so a second row at the slug could be the one it writes.
   it("settles neither row when another turn's row shares the relay's slug, even one sorting first", async () => {
     const path = answerRelay();
-    const other = "7025a6cb-0000-4aaa-8aaa-aaaaaaaaaaaa";
+    const other = "e0000040-0000-4aaa-8aaa-aaaaaaaaaaaa";
     // Registered and over no card, so the settle would write its row: only the slug check stops it.
     const draft = unwrap(
       formRelayDraft({

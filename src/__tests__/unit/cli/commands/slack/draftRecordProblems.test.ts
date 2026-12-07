@@ -22,9 +22,9 @@ describe("threadProblems", () => {
 describe("machineIdProblems", () => {
   it("names the incident's why, which named its source call by id", () => {
     const why =
-      "recut of sd-97e7fb10 on the owner's word (talk-call efe7b241, 01:16Z): top-level ask to the payments team";
+      "recut of sd-97e7fb10 on the owner's word (talk-call e0000004, 01:16Z): top-level ask to the payments team";
     expect(machineIdProblems({ flags: ["why"], values: { why } })).toEqual([
-      '--why names "call efe7b241" by its machine id, which the Queue card prints to them and refuses — name it by ' +
+      '--why names "call e0000004" by its machine id, which the Queue card prints to them and refuses — name it by ' +
         'what it was doing ("their call this morning", "the recut they asked for") and drop the id',
     ]);
   });
@@ -46,17 +46,17 @@ describe("machineIdProblems", () => {
 
   it("passes prose, a draft id, a Slack ts, a commit SHA, an id inside a URL and an absent flag", () => {
     const why =
-      "recut of sd-97e7fb10 at 1790145643.664469 after commit a0373727c1, from https://example.test/call:efe7b241";
+      "recut of sd-97e7fb10 at 1790145643.664469 after commit a0373727c1, from https://example.test/call:e0000004";
     expect(machineIdProblems({ flags: ["why", "meaning-changed"], values: { why } })).toEqual([]);
   });
 
   // The card joins the two with a space, so "after the call" + a bare machine id names `call <id>`.
   it("names an id only the card's join of two flags forms, once, and never one a flag already named", () => {
-    const values = { "meaning-changed": "the request changed after the call ", why: "efe7b241 is the recut" };
+    const values = { "meaning-changed": "the request changed after the call ", why: "e0000004 is the recut" };
     const flags = ["why", "meaning-changed"];
     const drawnTogether = ["meaning-changed", "why"];
     expect(machineIdProblems({ drawnTogether, flags, values })).toEqual([
-      '--meaning-changed and --why together name "call efe7b241" where the card joins them, and it refuses that — ' +
+      '--meaning-changed and --why together name "call e0000004" where the card joins them, and it refuses that — ' +
         'name it by what it was doing ("their call this morning", "the recut they asked for") and drop the id',
     ]);
     // Without the join each flag alone reads as prose, which is the gap the join closes.
@@ -65,7 +65,7 @@ describe("machineIdProblems", () => {
     expect(
       machineIdProblems({ drawnTogether, flags, values: named }).map((line) => line.slice(0, line.indexOf(" by its"))),
     ).toEqual(['--why names "run a0000019"']);
-    expect(machineIdProblems({ drawnTogether, flags, values: { why: "efe7b241 is the recut" } })).toEqual([]);
+    expect(machineIdProblems({ drawnTogether, flags, values: { why: "e0000004 is the recut" } })).toEqual([]);
   });
 });
 
@@ -85,12 +85,12 @@ describe("supersededIdsOf and supersedesProblems", () => {
 
 describe("approvalProblems and approvalOptionsOf", () => {
   it("refuses the owner's yes beside a declared change of meaning, and trims each given flag", () => {
-    expect(approvalProblems({ values: { approved: "talk-call:f9e9277d#12", "meaning-changed": "new ask" } })).toEqual([
+    expect(approvalProblems({ values: { approved: "talk-call:e0000001#12", "meaning-changed": "new ask" } })).toEqual([
       "--approved and --meaning-changed cannot both be given: one says they said yes, the other that it lapsed",
     ]);
     expect(approvalProblems({ values: {} })).toEqual([]);
-    expect(approvalOptionsOf({ values: { approved: " talk-call:f9e9277d#12 " } })).toEqual({
-      approved: "talk-call:f9e9277d#12",
+    expect(approvalOptionsOf({ values: { approved: " talk-call:e0000001#12 " } })).toEqual({
+      approved: "talk-call:e0000001#12",
     });
     expect(approvalOptionsOf({ values: {} })).toEqual({});
   });

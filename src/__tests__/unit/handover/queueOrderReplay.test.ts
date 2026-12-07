@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 import { boardQueueFacts } from "../../../handover/queueFacts.js";
 import { type BoardRow, rankRows } from "../../../handover/rank.js";
 
-const FIXTURE = fileURLToPath(new URL("../../fixtures/queue-order/call-d730d95c.json", import.meta.url));
+const FIXTURE = fileURLToPath(new URL("../../fixtures/queue-order/call-e0000019.json", import.meta.url));
 
 /** The call's card set, as the fixture holds it. */
 const CALL = JSON.parse(readFileSync(FIXTURE, "utf8")) as {

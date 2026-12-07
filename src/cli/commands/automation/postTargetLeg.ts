@@ -1,5 +1,5 @@
 /**
- * The tick's side of owner turn 291-8x: asking `live/automation/postTarget.ts` where a row's card may land, and
+ * The tick's side of the owner's post-target ruling: asking `live/automation/postTarget.ts` where a row's card may land, and
  * turning its refusal into the one line every kind prints.
  *
  * Its own module rather than four blocks inside `./rowRunners.ts` because the rail is one sentence the owner asked

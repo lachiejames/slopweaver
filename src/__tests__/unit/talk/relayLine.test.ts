@@ -19,7 +19,7 @@ describe("relayLineSlug", () => {
       `[voice relay ${slug}]${gap}the owner said: "x"${relayLineVerify({ slug })}`;
     expect(relayLineSlug({ text: line({ gap: " ", slug: "talk-a00000260000" }) })).toBe("talk-a00000260000");
     expect(relayLineSlug({ text: line({ gap: " ", slug: "talk-5d52" }) })).toBeUndefined();
-    expect(relayLineSlug({ text: line({ gap: " ", slug: "talk-5D5271328E16" }) })).toBeUndefined();
+    expect(relayLineSlug({ text: line({ gap: " ", slug: "talk-F00000410000" }) })).toBeUndefined();
     expect(relayLineSlug({ text: line({ gap: "", slug: "talk-a00000260000" }) })).toBeUndefined();
   });
 
@@ -41,7 +41,7 @@ describe("relayLineSlug", () => {
 
 describe("relayLineHead and relayLineVerify", () => {
   it("compose a line relayLineSlug reads back", () => {
-    const slug = "talk-0757df532003";
+    const slug = "talk-e00000120000";
     expect(relayLineSlug({ text: `${relayLineHead({ slug })}the owner said: "hi"${relayLineVerify({ slug })}` })).toBe(
       slug,
     );

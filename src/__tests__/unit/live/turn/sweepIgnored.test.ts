@@ -269,9 +269,9 @@ describe("ignoredSweepLine", () => {
   it("names the ask-registry lift command, so a wrong suppression is not a dead end", () => {
     const home = twoAskHome();
     const entry = lifecyclesOf({ home }).find((ask) => ask.messageTs === KILLED.messageTs)!;
-    expect(ignoredSweepLine({ ask: { entry, reason: "265-12", registry: "ask", since: IGNORED_AT } })).toBe(
+    expect(ignoredSweepLine({ ask: { entry, reason: "000-12", registry: "ask", since: IGNORED_AT } })).toBe(
       `ignored (not swept): D0SYN000001/1789422881.103369 — this exact ask is permanently ignored since ` +
-        `${IGNORED_AT} (265-12); lift it with slopweaver turn ignore --remove --channel D0SYN000001 ` +
+        `${IGNORED_AT} (000-12); lift it with slopweaver turn ignore --remove --channel D0SYN000001 ` +
         `--message-ts 1789422881.103369 --reason "<why>"`,
     );
   });

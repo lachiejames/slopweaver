@@ -42,7 +42,7 @@ const LANDINGS: readonly CardLanding[] = [
     laterAnchors: [],
     source: "transcript",
     words: "identifier on it... that indicated it, was from... it was started on like thirtieth September",
-    workSlug: "talk-abaaa450c714",
+    workSlug: "talk-e00000060000",
   },
   {
     anchor: "call:fixture-call#turn_second",
@@ -125,7 +125,7 @@ describe("cardDeparture", () => {
           atIso: "2026-10-06T10:51:18.486Z",
           who: "Your words, heard by the voice with this card open",
           words: "identifier on it... that indicated it, was from... it was started on like thirtieth September",
-          workSlug: "talk-abaaa450c714",
+          workSlug: "talk-e00000060000",
         },
         {
           atIso: "2026-10-06T10:52:43.760Z",
@@ -225,7 +225,7 @@ describe("cardDeparture", () => {
           atIso: "2026-10-06T10:51:18.486Z",
           who: "Your words, heard by the voice with this card open",
           words: "identifier on it... that indicated it, was from... it was started on like thirtieth September",
-          workSlug: "talk-abaaa450c714",
+          workSlug: "talk-e00000060000",
         },
         {
           atIso: "2026-10-06T10:52:43.760Z",
@@ -252,7 +252,7 @@ describe("cardDeparture", () => {
         ],
       },
     });
-    expect(heldBy({ departure })).toEqual(["talk-abaaa450c714", "talk-card-6d82996353da", "talk-a00000120000"]);
+    expect(heldBy({ departure })).toEqual(["talk-e00000060000", "talk-card-6d82996353da", "talk-a00000120000"]);
   });
 
   // The first relay comes back and draws the card again, the owner reopens it, then the second relay comes back too. It takes it off, and

@@ -124,8 +124,8 @@ describe("TALK_TOOLS", () => {
     const tool = talkToolFor({ name: "board_row" })!;
     expect(tool.where).toBe("verb");
     const verb = tool as Extract<typeof tool, { where: "verb" }>;
-    expect(talkArgvFor({ args: { slug: "acme-ask-6-sep-turn-95-1-give" }, tool: verb })).toEqual({
-      argv: ["talk", "row", "--slug", "acme-ask-6-sep-turn-95-1-give", "--json"],
+    expect(talkArgvFor({ args: { slug: "acme-ask-6-sep-turn-000-29-give" }, tool: verb })).toEqual({
+      argv: ["talk", "row", "--slug", "acme-ask-6-sep-turn-000-29-give", "--json"],
       kind: "argv",
     });
     expect(talkArgvFor({ args: { slug: "--home" }, tool: verb }).kind).toBe("refused");

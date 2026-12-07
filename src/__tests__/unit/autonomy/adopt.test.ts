@@ -20,7 +20,7 @@ function witnessless(over: Readonly<Record<string, unknown>> = {}): Readonly<Rec
     doneIso: "2026-09-12T19:51:24Z",
     kind: "handover.rule.finding",
     subject: "an-unregistered-secret-in-the-ambient-home-refuses-every-push-on-the-machine",
-    why: "OWNER RULING 245-2: an unasked finding that is obviously wanted lands autonomously.",
+    why: "OWNER RULING 000-08: an unasked finding that is obviously wanted lands autonomously.",
     ...over,
   };
 }
@@ -136,7 +136,7 @@ describe("recordingProvenanceWitness", () => {
 
   it("quotes a replaced doneIso, so a restamped instant is readable on the row itself", () => {
     const text = recordingProvenanceWitness({
-      actionId: "257-1-dogfood-bugs-636-landed",
+      actionId: "000-02-dogfood-bugs-landed",
       backupReference: BACKUP,
       sha256: SHA,
       source: { firstLine: 73, lastLine: 73, value: witnessless() },
@@ -148,7 +148,7 @@ describe("recordingProvenanceWitness", () => {
 
   it("says a field the row carried nothing in was absent, rather than quoting silence", () => {
     const text = recordingProvenanceWitness({
-      actionId: "257-1-dogfood-bugs-636-landed",
+      actionId: "000-02-dogfood-bugs-landed",
       backupReference: BACKUP,
       sha256: SHA,
       source: { firstLine: 73, lastLine: 73, value: witnessless() },
@@ -296,7 +296,7 @@ describe("adoptHandRecordedAutonomyObject", () => {
         backupReference: BACKUP,
         replacements: [
           {
-            actionId: "257-1-dogfood-bugs-636-landed",
+            actionId: "000-02-dogfood-bugs-landed",
             field: "doneIso",
             replacement: "2026-09-14T01:15:00Z",
           },
@@ -306,7 +306,7 @@ describe("adoptHandRecordedAutonomyObject", () => {
           firstLine: 73,
           lastLine: 73,
           value: witnessless({
-            actionId: "257-1-dogfood-bugs-636-landed",
+            actionId: "000-02-dogfood-bugs-landed",
             doneIso: "2026-09-14T01:1xZ",
             subject: "https://github.com/lachiejames/slopweaver/pull/636",
             witness: "slopweaver github enqueue --number 636 -> queued into main at position 1",
@@ -316,7 +316,7 @@ describe("adoptHandRecordedAutonomyObject", () => {
     );
 
     expect(adopted.change.fields).toEqual(["doneIso", "witness", "said"]);
-    expect(adopted.record.actionId).toBe("257-1-dogfood-bugs-636-landed");
+    expect(adopted.record.actionId).toBe("000-02-dogfood-bugs-landed");
     expect(adopted.wire).toContain('"doneIso":"2026-09-14T01:15:00Z"');
     expect(adopted.wire).toContain('Original doneIso: \\"2026-09-14T01:1xZ\\".');
   });
@@ -326,14 +326,14 @@ describe("adoptHandRecordedAutonomyObject", () => {
       adoptHandRecordedAutonomyObject({
         backupReference: BACKUP,
         replacements: [
-          { actionId: "257-1-dogfood-bugs-636-landed", field: "doneIso", replacement: "2026-09-14T01:15:00Z" },
+          { actionId: "000-02-dogfood-bugs-landed", field: "doneIso", replacement: "2026-09-14T01:15:00Z" },
         ],
         sha256: SHA,
         source: {
           firstLine: 73,
           lastLine: 73,
           value: witnessless({
-            actionId: "257-1-dogfood-bugs-636-landed",
+            actionId: "000-02-dogfood-bugs-landed",
             doneIso: "2026-09-14T01:1xZ",
             subject: "https://github.com/lachiejames/slopweaver/pull/636",
             witness: "slopweaver github enqueue --number 636 -> queued into main at position 1",
@@ -450,7 +450,7 @@ describe("adoptHandRecordedAutonomyObject", () => {
       bySession: "fresh-supervisor-handoff-9251",
       kind: "cmux.close.parked",
       subject: "state:supervisor-scratch/close251-list.txt",
-      why: "owner turn 251-2: close what is parked on a landed page.",
+      why: "owner turn 000-07: close what is parked on a landed page.",
     };
     Object.setPrototypeOf(polluted, { doneIso: "2026-01-01T00:00:00Z" });
 

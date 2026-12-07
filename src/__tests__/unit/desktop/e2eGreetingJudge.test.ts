@@ -213,7 +213,7 @@ describe("judgeCallScenario's greeting check", () => {
     ...CLEAN,
     evidence: {
       ...CLEAN.evidence,
-      openings: [{ callId: "cea0ef06", faults: text === undefined ? [] : greetingFaults({ text }), text }],
+      openings: [{ callId: "e0000031", faults: text === undefined ? [] : greetingFaults({ text }), text }],
     },
   });
 
@@ -228,7 +228,7 @@ describe("judgeCallScenario's greeting check", () => {
   it("FAILS the run that wrongly reported PASS, naming each fault", () => {
     expect(judgeCallScenario({ id: "call-live", observed: opened({ text: MEASURED_4_NOV }) })).toEqual({
       detail:
-        `the voice opened call cea0ef06 with "${MEASURED_4_NOV}": product-name "ChatGPT", ` +
+        `the voice opened call e0000031 with "${MEASURED_4_NOV}": product-name "ChatGPT", ` +
         `self-introduction "I'm ChatGPT", capability-list "I can talk", long-opening "26 words"`,
       kind: "self-introduced",
       passed: false,
@@ -255,7 +255,7 @@ describe("judgeCallScenario's greeting check", () => {
       judgeCallScenario({ id: "call-live", observed: { ...CLEAN, evidence: { ...CLEAN.evidence, openings: [] } } }),
       judgeCallScenario({ id: "call-live", observed: masked }),
     ]).toEqual([
-      { detail: "call cea0ef06 holds no final voice segment to judge", kind: "evidence-missing", passed: false },
+      { detail: "call e0000031 holds no final voice segment to judge", kind: "evidence-missing", passed: false },
       {
         detail: "no call of this scenario holds a final voice segment to judge",
         kind: "evidence-missing",

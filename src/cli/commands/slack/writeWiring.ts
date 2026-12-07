@@ -2,7 +2,7 @@
  * The production wiring for `slopweaver slack post|reply` — every edge {@link SlackWriteDeps} declares,
  * resolved against the real world.
  *
- * Separated from `./run.ts`'s shell when owner turn 291-8x added a fifth store-backed seam and that file
+ * Separated from `./run.ts`'s shell when an owner ruling added a fifth store-backed seam and that file
  * crossed its size ratchet. The seam it split on is the one the shell's own header already draws: `run.ts`
  * is the ORDER of the steps and what each refusal costs, and nothing in it may name a token store, a
  * profile file or a transport. This file is the other half — every name `run.ts` is forbidden to know — so

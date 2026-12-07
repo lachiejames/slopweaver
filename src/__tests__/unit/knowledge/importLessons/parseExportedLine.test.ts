@@ -81,7 +81,7 @@ describe("parseExportedLine", () => {
           createdAt: "2026-09-12T11:00:00.000Z",
           claim: "The owner only speaks to the pinned supervisor chat",
           domain: "ways-of-working",
-          evidence: "owner turn 240-14",
+          evidence: "owner turn 000-11",
           id: "p-abc",
           importKey: null,
           kind: "preference",

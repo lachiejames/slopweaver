@@ -40,11 +40,11 @@
  * Measured, by running `autonomy adopt --apply` over a fixture and then a live register: the
  * transform LAUNDERED a turn reference past the shared check, thirteen times. `./said.ts`'s
  * `RULE_NUMBER_SENSE` looks for `NNN-N`, with a hyphen; `autonomyKindLabel` turns every hyphen into a space
- * before the check runs; so a slug such as `the-291-14-disaster-recovery-plan` became "the 291 14 disaster
+ * before the check runs; so a slug such as `the-000-20-disaster-recovery-plan` became "the 000 20 disaster
  * recovery plan" and passed. The door refuses the very same words when a session types them.
  *
  * Checking the RAW subject instead is no fix — `RULE_NUMBER_SENSE`'s lookbehind is `(?<![\dA-Za-z-])`, and
- * in a slug that `291` is preceded by a hyphen, so the sense is blind at both ends of the transform. What is
+ * in a slug that `000` is preceded by a hyphen, so the sense is blind at both ends of the transform. What is
  * needed is a sense for the SHAPE THE TRANSFORM CREATES, and that sense belongs in this file rather than in
  * `./said.ts`: here, two numbers separated by a space are known to have been a hyphenated pair a moment ago,
  * and nothing else could have put them there. In a line a session authored they are just numbers, and a

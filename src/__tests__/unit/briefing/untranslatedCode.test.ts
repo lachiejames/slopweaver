@@ -23,7 +23,7 @@ describe("untranslatedCodes", () => {
     ["a draft id", "Send sd-489d1ec2 as drafted?", "sd-489d1ec2"],
     ["a review pass id", "r3-07 has failed 11 rounds", "r3-07"],
     ["a hex id", "main is at a254f341, so land it?", "a254f341"],
-    ["a voice turn or relay id", "From talk-063cca0c432f, recut it?", "talk-063cca0c432f"],
+    ["a voice turn or relay id", "From talk-e00000290000, recut it?", "talk-e00000290000"],
     ["a team key", "INC-33: share the write-up?", "INC-33"],
   ])("finds %s", (kind, text, code) => {
     expect(untranslatedCodes({ text })).toEqual([{ code, kind }]);
