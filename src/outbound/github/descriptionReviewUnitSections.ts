@@ -65,12 +65,17 @@ function bodyLine({ id }: { id: string }): number {
   return Number(id.slice(id.indexOf(":") + 1));
 }
 
-/** A heading's visible text, its anchor tags dropped: `## <a name="checks"></a>Checks` reads `Checks`. */
+/** The tag that closes a rendered heading's anchor, which the visible heading text follows. */
+const ANCHOR_CLOSE = "</a>";
+
+/**
+ * A heading's visible text: what follows its last closing anchor tag, so `## <a name="checks"></a>Checks` reads
+ * `Checks`, and a heading with no anchor reads as written. Nothing is stripped, because the text is only compared.
+ */
 function headingText({ text }: { text: string }): string {
-  return text
-    .slice(SECTION_HEADING.length)
-    .replaceAll(/<[^>]*>/g, "")
-    .trim();
+  const rest = text.slice(SECTION_HEADING.length);
+  const anchorEnd = rest.lastIndexOf(ANCHOR_CLOSE);
+  return (anchorEnd === -1 ? rest : rest.slice(anchorEnd + ANCHOR_CLOSE.length)).trim();
 }
 
 /**
