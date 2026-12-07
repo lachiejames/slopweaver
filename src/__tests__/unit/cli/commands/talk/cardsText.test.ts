@@ -37,8 +37,14 @@ describe("cardsTextLines", () => {
         ledgers: [
           {
             lines: [
-              { atIso: undefined, cardKey: undefined, lineNumber: 2 },
-              { atIso: "2026-11-02T12:00:00.000Z", cardKey: "ask:acme-Fixture 1-seats", lineNumber: 5 },
+              { anchor: undefined, atIso: undefined, cardKey: undefined, laterAnchors: undefined, lineNumber: 2 },
+              {
+                anchor: "talk:acme-turn",
+                atIso: "2026-11-02T12:00:00.000Z",
+                cardKey: "ask:acme-Fixture 1-seats",
+                laterAnchors: [],
+                lineNumber: 5,
+              },
             ],
             path: "/h/talk/card-landings.jsonl",
           },

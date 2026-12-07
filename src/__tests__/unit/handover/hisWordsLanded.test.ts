@@ -6,7 +6,7 @@
  * written, so only the call file still shows the cut, and `slack draft approve` must not bind the old row as their
  * whole yes.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -239,5 +239,50 @@ describe("landedWords", () => {
     expect(unwrapErr(landedWords({ anchor: ANCHOR, home })).message).toBe(
       `${ANCHOR} could not be read — 1 line(s) of the call do not parse, so whether its words were cut is unknown`,
     );
+  });
+});
+
+// MEASURED: a one-off home sanitiser put a space into eight landing lines' card keys, all naming other utterances, and
+// every read of the owner's words off a card landing answered "card-landing lines 19, 63, … do not parse".
+describe("landedWords over a ledger holding lines its parser refuses", () => {
+  /** A landing line whose card key the sanitiser broke, naming these anchors. */
+  const damaged = ({ anchor, laterAnchors }: { anchor: string; laterAnchors?: readonly string[] }): string =>
+    JSON.stringify({
+      anchor,
+      atIso: "2026-09-26T21:06:00.000Z",
+      cardKey: "ask:acme-Fixture 1-seats",
+      decidedIso: "2026-09-26T21:06:00.000Z",
+      kind: "landed",
+      ...(laterAnchors === undefined ? {} : { laterAnchors }),
+      source: "relay",
+      words: "the owner's words",
+      workSlug: "acme-fixture-seats",
+    });
+  const ledgerLine = ({ line }: { line: string }): void => {
+    appendFileSync(join(home, "talk", "card-landings.jsonl"), `${line}\n`);
+  };
+
+  it("reads the landing past a damaged line that names another utterance", () => {
+    callFile({ text: `${WHOLE.join("\n")}\n` });
+    ledgerLine({ line: damaged({ anchor: "talk:a0000071-0000-4000-8000-000000000077" }) });
+    const read = unwrap(landedWords({ anchor: ANCHOR, home }));
+    expect([read.text, read.tailLost]).toEqual(["send it", false]);
+  });
+
+  it("refuses over a damaged line naming this utterance, as its own anchor or a later one, and over a line that is not JSON", () => {
+    callFile({ text: `${WHOLE.join("\n")}\n` });
+    const refusal = ({ line }: { line: string }): string => {
+      ledgerLine({ line });
+      return unwrapErr(landedWords({ anchor: ANCHOR, home })).message;
+    };
+    expect([
+      refusal({ line: damaged({ anchor: ANCHOR }) }),
+      refusal({ line: damaged({ anchor: `call:${CALL}#s-0`, laterAnchors: [ANCHOR] }) }),
+      refusal({ line: "{torn" }),
+    ]).toEqual([
+      `${ANCHOR} could not be read — card-landing lines 2 do not parse`,
+      `${ANCHOR} could not be read — card-landing lines 2, 3 do not parse`,
+      `${ANCHOR} could not be read — card-landing lines 2, 3, 4 do not parse`,
+    ]);
   });
 });

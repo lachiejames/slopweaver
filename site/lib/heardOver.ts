@@ -9,8 +9,8 @@
  * A relay carries every word the owner said since the last one (`./relayGate.ts`'s `heardSince`), and those can span
  * utterances begun over different cards — "ship A" over one, "separately, inspect B" over the next. No single card
  * is then the one the relay is about, so {@link relayAbout} names none and the relay is placed by no card: the relay
- * still records its row, and the transcript lands each utterance on the card it began over
- * (`src/talk/cardUtterance.ts`), reusing that row. The voice's judgement can still name one: {@link relayJudgeable}
+ * still records its row, and since its one judgement covers words over two cards, the transcript lands none of them as
+ * an answer (`src/talk/cardUtteranceRelay.ts`). The voice's judgement can still name one: {@link relayJudgeable}
  * is the card it may land on, the card still open that the owner's latest words began over.
  */
 import type { WorkContext } from "./workContext";
@@ -126,6 +126,8 @@ export function relayAbout({ held, openNow }: { held: HeardOver | undefined; ope
  *
  * The residue, stated: "ship A" over A and then "separately, inspect B" over B, judged an answer to B, lands every word
  * on B and none on A. Nothing here can tell that from "Next card, please" over A; only the voice's judgement gates it.
+ * This holds only for a relay that POSTS: one whose post fails or is held lands nothing on B through the transcript
+ * either, which cannot lay one judgement over two cards' words on either of them (`src/talk/cardUtteranceRelay.ts`).
  *
  * @param held what the owner's words since the last relay were said over, or `undefined` if the owner has said nothing
  *   since

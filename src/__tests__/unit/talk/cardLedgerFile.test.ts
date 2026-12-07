@@ -15,6 +15,7 @@ import {
   type CardLedgerUnreadableLine,
   readCardLedger,
   refusedCardLedgerRow,
+  unreadableCardLinesForAnchor,
   unreadableCardLinesForKeys,
   unreadableCardLinesOfAnyCard,
   unreadableCardLinesSince,
@@ -72,12 +73,38 @@ describe("readCardLedger", () => {
     );
     const read = unwrap(readCardLedger({ label: "row", parse: keyRowOf, path: ledger() }));
     expect(read.unreadable).toEqual([2, 3, 4, 5, 7]);
-    expect(read.unreadableLines).toEqual([
-      { atIso: "2026-11-08T09:28:17.485Z", cardKey: "ask:acme-Fixture 1-seats", lineNumber: 2 },
-      { atIso: undefined, cardKey: undefined, lineNumber: 3 },
-      { atIso: undefined, cardKey: undefined, lineNumber: 4 },
-      { atIso: undefined, cardKey: undefined, lineNumber: 5 },
-      { atIso: undefined, cardKey: "ask:acme-fixture", lineNumber: 7 },
+    expect(read.unreadableLines).toStrictEqual([
+      {
+        anchor: undefined,
+        atIso: "2026-11-08T09:28:17.485Z",
+        cardKey: "ask:acme-Fixture 1-seats",
+        laterAnchors: [],
+        lineNumber: 2,
+      },
+      { anchor: undefined, atIso: undefined, cardKey: undefined, laterAnchors: undefined, lineNumber: 3 },
+      { anchor: undefined, atIso: undefined, cardKey: undefined, laterAnchors: [], lineNumber: 4 },
+      { anchor: undefined, atIso: undefined, cardKey: undefined, laterAnchors: undefined, lineNumber: 5 },
+      { anchor: undefined, atIso: undefined, cardKey: "ask:acme-fixture", laterAnchors: [], lineNumber: 7 },
+    ]);
+  });
+
+  it("describes each refused line by the anchors it recorded, telling no later anchors from unreadable ones", () => {
+    mkdirSync(join(home, "talk"));
+    appendFileSync(
+      ledger(),
+      [
+        '{"anchor":"call:abc#s-1"}',
+        '{"anchor":"call:abc#s-2","laterAnchors":["call:abc#s-3"]}',
+        '{"anchor":"call:abc#s-4","laterAnchors":["call:abc#s-5",7]}',
+        '{"anchor":9,"laterAnchors":"call:abc#s-6"}',
+      ].join("\n"),
+    );
+    const read = unwrap(readCardLedger({ label: "row", parse: keyRowOf, path: ledger() }));
+    expect(read.unreadableLines.map((line) => [line.lineNumber, line.anchor, line.laterAnchors])).toStrictEqual([
+      [1, "call:abc#s-1", []],
+      [2, "call:abc#s-2", ["call:abc#s-3"]],
+      [3, "call:abc#s-4", undefined],
+      [4, undefined, undefined],
     ]);
   });
 
@@ -91,11 +118,47 @@ const refused = ({
   lineNumber,
   cardKey,
   atIso,
+  anchor,
+  laterAnchors = [],
+  laterAnchorsUnread = false,
 }: {
   lineNumber: number;
   cardKey?: string;
   atIso?: string;
-}): CardLedgerUnreadableLine => ({ atIso, cardKey, lineNumber });
+  anchor?: string;
+  laterAnchors?: readonly string[];
+  laterAnchorsUnread?: boolean;
+}): CardLedgerUnreadableLine => ({
+  anchor,
+  atIso,
+  cardKey,
+  laterAnchors: laterAnchorsUnread ? undefined : laterAnchors,
+  lineNumber,
+});
+
+describe("unreadableCardLinesForAnchor", () => {
+  const ANCHOR = "call:abc#s-2";
+
+  // The sanitiser's damaged lines named other utterances, and every read of the owner's words refused over them.
+  it("drops a line that provably names other utterances, whatever its card key, and keeps every line that may name this one", () => {
+    const lines = [
+      refused({ anchor: "talk:other-turn", cardKey: "ask:acme-Fixture 1-seats", lineNumber: 1 }),
+      refused({ anchor: "call:abc#s-1", laterAnchors: ["call:abc#s-9"], lineNumber: 2 }),
+      refused({ anchor: ANCHOR, cardKey: "ask:acme-Fixture 1-seats", lineNumber: 3 }),
+      refused({ anchor: "call:abc#s-1", laterAnchors: [ANCHOR], lineNumber: 4 }),
+      refused({ anchor: "call:abc#s-1", laterAnchorsUnread: true, lineNumber: 5 }),
+      refused({ lineNumber: 6 }),
+    ];
+    expect(unreadableCardLinesForAnchor({ anchor: ANCHOR, lines }).map((line) => line.lineNumber)).toEqual([
+      3, 4, 5, 6,
+    ]);
+  });
+
+  it("keeps nothing when every refused line names another utterance", () => {
+    const lines = [refused({ anchor: "talk:other-turn", lineNumber: 1 })];
+    expect(unreadableCardLinesForAnchor({ anchor: ANCHOR, lines })).toEqual([]);
+  });
+});
 
 describe("unreadableCardLinesForKeys", () => {
   const lines = [
