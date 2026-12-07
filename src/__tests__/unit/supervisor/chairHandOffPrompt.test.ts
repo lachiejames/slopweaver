@@ -61,6 +61,18 @@ describe("closePromptOf", () => {
     expect(last.prompt).not.toContain("fable");
   });
 
+  it("tells the outgoing chair to point its successor at the state doc, never at a chain of earlier hand-off docs", () => {
+    const last = closePromptOf({
+      cadence: { kind: "hand-off", target: { kind: "claude" }, verdict: AT_THE_WALL },
+      handoff: "handoff-9294",
+      sweepPrompt: SWEEP,
+    });
+
+    expect(last.prompt!.split("\n")[2]).toBe(
+      "1. Write the successor's handover doc `fresh-supervisor-handoff-9295` (the next free number, if a failed attempt already took it) exactly as skills/supervisor/reference/briefing-contract.md § Successor handoff says: front matter `role: supervisor`, opening with the /slopweaver:supervisor Skill invocation, the § 7 sweep arming and `slopweaver cmux takeover`. Point it at the state doc and the board, never at an earlier hand-off doc to read: the state doc already carries what those held.",
+    );
+  });
+
   // On a one-plan install the chair hands off to a successor on that same plan.
   it("hands off onto the chair's own, only plan when a fresh boot is the reason", () => {
     const last = closePromptOf({

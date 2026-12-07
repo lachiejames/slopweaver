@@ -90,7 +90,7 @@ describe("recoverySuccessorDoc", () => {
         "",
         "1. Arm the sweep, as `skills/supervisor/reference/briefing-contract.md` § 7 says.",
         '2. Run `slopweaver supervisor owner-turns` until it reports nothing left, then `slopweaver cmux takeover`. Do this before reading anything else: the press reads the pin moving to you as the chair restarted. If it refuses, read its reason: run what it names when that is a read it wants first, and otherwise end this run with `slopweaver handover abandon fresh-supervisor-handoff-9041 --why "<the refusal, verbatim>"` and stop. The Recovery press that seated you closes this card and tries its next plan, so never ask the owner about a refusal. Never move the pin around a refusal, and never close another session to clear one.',
-        "3. The chair before you was app:old-chair, booted from `/home/handovers/fresh-supervisor-handoff-9040.md`. Read that doc whole, and every state file and older doc it points you at, then the board (`slopweaver handover list`): rows written since it was written win over it.",
+        "3. The chair before you was app:old-chair, booted from `/home/handovers/fresh-supervisor-handoff-9040.md`. Read that doc whole, but never an older hand-off doc it points you at: the state doc's current boot block (`skills/supervisor/SKILL.md` § 4) and the board (`slopweaver handover list`) carry what those held, so read them next, and rows written since that doc win over it.",
         "4. Once the picture is read, run `slopweaver supervisor reoriented` once, with no `--attempt`.",
         "",
       ].join("\n"),

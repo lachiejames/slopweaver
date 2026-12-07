@@ -6,7 +6,9 @@
  * § Successor handoff). A chair Recovery restarts is down, so nobody can write that doc. This one is mechanical:
  * it carries only what a successor must hold to boot — `role: supervisor`, the `/slopweaver:supervisor` invocation
  * as its first instruction, the sweep, `cmux takeover` (a bare `cmux pin` where no pin record names a chair) — and points at the newest predecessor doc rather than
- * copying any of it, so what the successor reads is whatever that doc, and everything it points to, says now.
+ * copying any of it. The successor reads that ONE doc, then the state doc and the board, and never walks on to an older
+ * hand-off doc: MEASURED, a chair told to follow the chain read ten earlier docs and reached 258k of its 267k
+ * compaction point before `supervisor reoriented` (`skills/supervisor/reference/briefing-contract.md` § Successor handoff).
  *
  * **The control plane's chair hand-off writes the same doc** (`../cli/commands/supervisor/chairHandOffRun.ts`), with
  * the reasons its watch named and the outgoing chair's note verbatim under its own heading — or, when no note arrived
@@ -77,8 +79,9 @@ function predecessorParagraph({
   }
   return (
     `The chair before you was ${predecessor.label}, booted from \`${handoversDir}/${predecessor.slug}.md\`. Read that doc ` +
-    "whole, and every state file and older doc it points you at, then the board (`slopweaver handover list`): rows " +
-    "written since it was written win over it."
+    "whole, but never an older hand-off doc it points you at: the state doc's current boot block " +
+    "(`skills/supervisor/SKILL.md` § 4) and the board (`slopweaver handover list`) carry what those held, so read " +
+    "them next, and rows written since that doc win over it."
   );
 }
 

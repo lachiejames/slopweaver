@@ -142,6 +142,14 @@ line ([plan-routing.md](plan-routing.md) § The chair's hand-off cadence). The s
 gauge`'s `chair:` line — never `claude auth status` or `userEmail`, which read the shared account record
 ([setup-tokens.md](setup-tokens.md)).
 
+**The doc points at the state doc and the board, never at a chain of earlier hand-off docs.** Older shift state
+lives in the state doc's window and archive ([state-doc.md](state-doc.md)); a mechanical doc names its one
+predecessor, and the successor reads that doc and stops. MEASURED over eleven chairs booted from hand-written
+docs saying "558 WHOLE, then 557, 556 and 555 WHOLE": a median 208k of the 267k compaction point at the first
+`supervisor reoriented`, one 258k after reading ten such docs, so boot spent most of the first of five
+compactions (repro: each chair transcript's input plus cache tokens on that call). A syntactic guard was
+measured and dropped: counting full successor slugs catches 7 of 30 such docs, since a chain is bare numbers.
+
 **An app-hosted chair at its bar is seated by the control plane, not by you.** `slopweaver supervisor hand-off`
 acts only on a fresh `supervisor chair-watch` reading `hand-off`: it messages you once your turn ends, closes your
 run, writes the successor doc and opens the successor on the plan with the most room. Your one act is the note it
