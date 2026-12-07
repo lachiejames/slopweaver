@@ -98,6 +98,11 @@ characters, plain text.
 - **Where the evidence is text, quote it.** A failing CI job or a command's output is proved by its own lines, not a
   screenshot of a terminal: a `quote` slot carries them verbatim, folded, under the line they prove and a source
   (the job log's link or the command). Paste the real output, never a retyping; quote only the lines that prove it.
+  A linked log's quote is its exact lines, and a command's quote is the exact output of the command or pipeline its
+  source names. Where that output would show this machine's state (a workspace ref, a socket or home path, a session
+  id) or an email or IP address, re-run it on a scratch home with example inputs and quote that run. Where one line
+  it needs runs past the quote's width cap, put `fold -w <n>` in the command source, so the wrapped lines are still
+  that command's output. A placeholder, an ellipsis, a hand wrap or a cut inside a quoted line is a retyping.
   A check or proof line over its word cap is refused (`WORD_CAP`), and the refusal says output is never trimmed into
   one: it goes verbatim in the quote. A check too long for the fold is over its cap too, so that gate says the same.
 - **A check is one sentence with no screenshot**: what was checked and what it showed, under `## Checks` as a list.

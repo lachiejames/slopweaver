@@ -24,6 +24,16 @@ describe("prVoiceBriefLines", () => {
     expect(lines.some((line) => line.startsWith("EXPLAINER, at most 70 words"))).toBe(true);
   });
 
+  it("names the scratch-home re-run and the source-side wrap before a quote is drafted", () => {
+    const lines = prVoiceBriefLines({});
+    const start = lines.findIndex((line) => line.startsWith("QUOTES:"));
+    expect(lines.slice(start, start + 3).join(" ")).toBe(
+      "QUOTES: the exact lines of the log or command the source names. Output showing this machine's state or an address " +
+        "is re-run on a scratch home with example inputs; a too-wide line is wrapped by `| fold -w 150` in the source. A " +
+        "placeholder, an ellipsis, a hand wrap or a cut line is a retyping, and the description review refuses it.",
+    );
+  });
+
   it("states the attribution rule, sends the composer to the voice rules, and points at the long form", () => {
     const lines = prVoiceBriefLines({});
     expect(lines.some((line) => line.startsWith("ATTRIBUTION"))).toBe(true);

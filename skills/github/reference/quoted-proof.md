@@ -22,7 +22,10 @@ a reason.
 }
 ```
 
-- `text` is the output **verbatim**: paste the real lines, never a retyping. `lang` is a bare fence word, or `""`.
+- `text` is the output **verbatim**: paste the real lines, never a retyping. A link source's quote is the linked
+  log's exact lines; a code source's is the exact output of the command or pipeline it names. Choosing which whole
+  lines to quote is fine; a placeholder, an ellipsis, a hand wrap or a cut inside a line makes it a retyping, which
+  the description review refuses. `lang` is a bare fence word, or `""`.
 - `runBy` is required: `owner`, `agent`, or `unrecorded` when nothing records who ran it (`run by: unrecorded` in
   the authoring file).
 - `source` is ONE `link` run (the job log) or ONE `code` run (the command that prints it), nothing else; a code
@@ -47,9 +50,15 @@ run by: agent
 ## What is refused, never trimmed
 
 - More than 20 lines, or a line over 200 characters (`QUOTE_LINES`, `QUOTE_CAPS` in
-  `src/outbound/github/quoteRules.ts`): quote only the lines that prove it; the source points at the rest.
-- An email or IP address (`QUOTE_PII`): a pull request publishes it as is, so write the line without it or put a
-  placeholder such as `[ip]` and say so in the proves line. It is the outbound PII pass's own class
+  `src/outbound/github/quoteRules.ts`): quote only the lines that prove it; the source points at the rest. A line
+  the proof needs that is itself too wide is wrapped by the source, never by hand: `slopweaver fleet chair | fold -w
+150` as a code source, so the quoted lines are that pipeline's exact output. A linked log cannot name a pipeline,
+  so an over-wide line there is quoted from a command source that reproduces it.
+- An email or IP address (`QUOTE_PII`): a pull request publishes it as is, so leave out a line that does not prove
+  the point, or re-run the command on a scratch home with example inputs and quote that run. A placeholder such as
+  `[ip]` makes the quote a retyping. The same re-run is the route for anything else that shows this machine's
+  state (a workspace ref, a socket or home path, a session id), which the description review refuses under its
+  privacy check rather than this form. It is the outbound PII pass's own class
   (`src/outbound/slack/piiRedaction.ts`, its detector `src/lib/emailAddressPattern.ts`), a quoted local part such as `"a b"@example.com` included, so an
   address that pass reads only in part, a percent-encoded `mailto:` target such as `%22a%20b%22@example.com`, is
   yours to catch.

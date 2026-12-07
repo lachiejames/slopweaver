@@ -178,7 +178,7 @@ interface HistoryShowingFields extends DescriptionReviewPreparationFields {
  * own repository and its owner as README.md names them; schema 8 binds {@link SIX_CHECK_DESCRIPTION_REVIEW_PROPERTY},
  * which splits the rules check in two, a ruling broken by a unit's own words (check 5) and a ruling about a unit's
  * place or its relation to another unit (check 6), so a review can carry a unit's verdict on the checks that read the
- * unit alone (`./descriptionReviewUnitCarry.ts`); schema 9 binds
+ * unit alone, and check 6 when its section is unchanged (`./descriptionReviewUnitCarry.ts`); schema 9 binds
  * {@link EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY}, the same six checks with check 3 expecting only the
  * repository's exact address, the one thing the outbound privacy check forgives; schema 10 binds
  * {@link SENTENCE_AUDIT_DESCRIPTION_REVIEW_PROPERTY}, the same six checks with each sentence the units file lists

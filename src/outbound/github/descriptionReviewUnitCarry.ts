@@ -14,8 +14,10 @@
  * only for the same unit id and bytes, so a sentence moved into another line never inherits a rules verdict; from a
  * source that also read the same evidence it matches by kind and text, since a body line's number moves when a line
  * above it is edited. A check reading the change set, images, comments or `evidence/` carries only from a source over
- * the same evidence. A check comparing the unit with other units carries only when no unit changed at all, so a changed
- * neighbour can never be judged by an old verdict. An `always-fresh` check (privacy) never carries.
+ * the same evidence. Check 6, comparing the unit with its neighbours, carries only when no unit in its section changed
+ * (`./descriptionReviewUnitSections.ts`, which holds the badges-and-explainer section, the `Checks` section and every
+ * image at whole-description scope), so a changed neighbour can never be judged by an old verdict; check 4, the fold,
+ * carries only when no unit changed at all. An `always-fresh` check (privacy) never carries.
  *
  * Why per check: measured over one branch's seven real passes replayed through `review-record`, the whole-unit test
  * (a source carried nothing for a text unless all six of its checks were ok) left every pass BROKEN, because a pass that
@@ -45,6 +47,10 @@ import {
   type UnitCarrySourceEvidence,
   type UnitLedgerSource,
 } from "./descriptionReviewUnitCarryEvidence.js";
+import {
+  compareDescriptionReviewSections,
+  type DescriptionReviewSectionComparison,
+} from "./descriptionReviewUnitSections.js";
 import type { DescriptionReviewUnit } from "./descriptionReviewUnits.js";
 
 /** One unit as a fresh per-check ledger answered it. */
@@ -102,20 +108,6 @@ function kindOf({ id }: { id: string }): string {
 /** The key a unit matches under: its kind and exact text, never its id. */
 function matchKey({ unit }: { unit: { readonly id: string; readonly text: string } }): string {
   return JSON.stringify([kindOf({ id: unit.id }), unit.text]);
-}
-
-/** Whether two ledgers name the same units, ids and text, in the same order. */
-function sameUnitSequence({
-  fresh,
-  source,
-}: {
-  fresh: readonly FreshReviewedUnit[];
-  source: readonly ReviewedDescriptionUnit[];
-}): boolean {
-  return (
-    fresh.length === source.length &&
-    fresh.every((unit, index) => unit.id === source[index]!.id && unit.text === source[index]!.text)
-  );
 }
 
 /** Whether `later` was recorded after `source`, in the order the newest source is ranked. */
@@ -179,6 +171,8 @@ interface UnitMatch {
   readonly sameId: boolean;
   /** No unit changed at all between the source and the fresh review. */
   readonly nothingChanged: boolean;
+  /** Every unit in this unit's check-6 scope is unchanged (`./descriptionReviewUnitSections.ts`). */
+  readonly sameSection: boolean;
 }
 
 /** Whether one check's dependency holds for a unit, given whether the source held that check and what it shares. */
@@ -198,6 +192,9 @@ function dependencyHolds({
     }
     case "same-rules-unit": {
       return held && (sameEvidence || match.sameId);
+    }
+    case "same-rules-section": {
+      return held && match.sameSection;
     }
     case "same-rules-description": {
       return held && match.nothingChanged;
@@ -244,13 +241,13 @@ function unitMatchOf({
   byText,
   failedLater,
   evidence,
-  nothingChanged,
+  sections,
 }: {
   unit: FreshReviewedUnit;
   byText: ReadonlyMap<string, readonly ReviewedDescriptionUnit[]>;
   failedLater: ReadonlyMap<string, ReadonlySet<number>>;
   evidence: UnitCarrySourceEvidence;
-  nothingChanged: boolean;
+  sections: DescriptionReviewSectionComparison;
 }): UnitMatch | undefined {
   const key = matchKey({ unit });
   const matches = byText.get(key);
@@ -265,8 +262,9 @@ function unitMatchOf({
       (_status, index) =>
         sameShape && matches.every((one) => one.checks[index] === "ok") && blocked?.has(index + 1) !== true,
     ),
-    nothingChanged,
+    nothingChanged: sections.descriptionUnchanged,
     sameId: matches.some((one) => one.id === unit.id),
+    sameSection: sections.unchangedCheckSixScopeUnitIds.has(unit.id),
   };
 }
 
@@ -322,11 +320,11 @@ export function decideUnitCarry({
   }
   const { source, evidence } = chosen;
   const byText = unitsByMatchKey({ ledger: source.reviewedUnitLedger });
-  const nothingChanged = sameUnitSequence({ fresh: freshUnits, source: source.reviewedUnitLedger });
+  const sections = compareDescriptionReviewSections({ fresh: freshUnits, source: source.reviewedUnitLedger });
   const failedLater = checksFailedLater({ context, source, sources });
   const carried: CarriedDescriptionUnit[] = [];
   const units = freshUnits.map((unit): ReviewedDescriptionUnit => {
-    const match = unitMatchOf({ byText, evidence, failedLater, nothingChanged, unit });
+    const match = unitMatchOf({ byText, evidence, failedLater, sections, unit });
     if (match === undefined) {
       return { checks: unit.checks, id: unit.id, text: unit.text };
     }

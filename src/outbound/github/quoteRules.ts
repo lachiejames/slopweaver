@@ -37,7 +37,9 @@ export function quoteIssues({ body }: { body: PrBody }): readonly FormRuleIssue[
         message:
           `${field}.text is ${String(lines.length)} lines, the widest ${String(widest)} characters (max ` +
           `${String(QUOTE_CAPS.lines)} lines of ${String(QUOTE_CAPS.lineChars)}). Quote only the lines that prove ` +
-          "it; the source line points at the rest",
+          "it; the source line points at the rest. A line the proof needs that is itself too wide is wrapped by a " +
+          "command source such as `<command> | fold -w 150`, so the quote stays that pipeline's exact output; a hand " +
+          "wrap or a cut line is a retyping",
         path: [field, "text"],
       });
     }
@@ -45,8 +47,9 @@ export function quoteIssues({ body }: { body: PrBody }): readonly FormRuleIssue[
       issues.push({
         code: "QUOTE_PII",
         message:
-          `${field}.text carries an email or IP address, which a pull request would publish as is. Quote lines ` +
-          "without one, or replace it with a placeholder such as [email] or [ip] and say so in the proves line",
+          `${field}.text carries an email or IP address, which a pull request would publish as is. Leave out a ` +
+          "line that does not prove the point, or re-run the command on a scratch home with example inputs and " +
+          "quote that run; a placeholder such as [email] or [ip] makes the quote a retyping",
         path: [field, "text"],
       });
     }

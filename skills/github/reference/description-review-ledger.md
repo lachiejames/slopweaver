@@ -60,8 +60,7 @@ the description property refuses to run without it, alone and inline, before any
 
 ## Why each check is its own answer, and what that does not promise
 
-Five fresh passes over one unchanged description each came back BROKEN, and three units a pass marked `ok` were
-flagged by a later pass with their bytes unchanged. Every pass named every unit. Two things let an `ok` be free:
+Over five passes on one unchanged description, a later pass flagged three units an earlier one marked `ok`. Two things let an `ok` be free:
 
 - the review prompt framed the pass as a hunt for ONE counterexample, against the property's own every-violation
   clause, so a pass that found one had its verdict;
@@ -146,7 +145,8 @@ The receipt stores unit lines only, because each sentence's breaks already sit i
     branch's eight passes that left every one BROKEN: each pass reworded the unit it was fixing, and check 1 on the
     units it left alone was re-judged and flipped.
   - **Check 4** (the fold) carries only from a source over the same evidence and only when no unit changed at all.
-  - **Check 6** (a unit's place or relation) carries only when no unit changed at all, from either kind of source.
+  - **Check 6** (place or relation) carries when no unit in its section (a `## ` body section, the title, one comment)
+    changed; the badges-and-explainer section, `Checks` and images when none changed (`descriptionReviewUnitSections.ts`).
 - **Each check is held on its own.** A source holds a check on a text when every unit with that text answered it ok,
   so a unit the source broke on check 5 still carries its check 2. Nothing carries for a changed or new unit.
 - **The blind spot, stated**: a ruling an earlier CLEAN pass missed on byte-identical text at the same id rides that
