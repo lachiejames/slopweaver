@@ -163,20 +163,26 @@ function docsSite({
  *
  * @param proofHome the proof home
  * @param ownerHome the owner's live home, whose register pays
- * @param store the owner's store connection string, only when starting — a stop reaches no store
+ * @param base the environment it is built over, this process's in production
+ * @param store the owner's store connection string, only when starting — a stop reaches no store, so one the base
+ * already carries is removed
  * @returns the environment
  */
-function proofConsoleEnv({
+export function proofConsoleEnv({
+  base,
   proofHome,
   ownerHome,
   store,
 }: {
+  base: NodeJS.ProcessEnv;
   proofHome: string;
   ownerHome: string;
   store: string | undefined;
 }): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, SLOPWEAVER_HOME: proofHome, SLOPWEAVER_TALK_PLAN_HOME: ownerHome };
-  if (store !== undefined) {
+  const env: NodeJS.ProcessEnv = { ...base, SLOPWEAVER_HOME: proofHome, SLOPWEAVER_TALK_PLAN_HOME: ownerHome };
+  if (store === undefined) {
+    delete env[STORE_URL_ENV];
+  } else {
     env[STORE_URL_ENV] = store;
   }
   return env;
@@ -205,7 +211,12 @@ export function proofConsoleFor({
   }
   const started = startProofConsole({
     checkout,
-    env: proofConsoleEnv({ ownerHome: homes.ownerHome, proofHome: homes.proofHome, store: store.value }),
+    env: proofConsoleEnv({
+      base: process.env,
+      ownerHome: homes.ownerHome,
+      proofHome: homes.proofHome,
+      store: store.value,
+    }),
     proofHome: homes.proofHome,
   });
   if (started.isOk()) {
@@ -330,7 +341,7 @@ export function stopProofConsole({ console, ownerHome }: { console: E2eProofCons
   if (!proofConsoleStands({ console })) {
     return `PROOF CONSOLE  left alone: ${console.checkout}'s record or process changed since this run proved it, so it is not this run's to stop`;
   }
-  const env = proofConsoleEnv({ ownerHome, proofHome: console.proofHome, store: undefined });
+  const env = proofConsoleEnv({ base: process.env, ownerHome, proofHome: console.proofHome, store: undefined });
   const stopFailed = docsSite({ checkout: console.checkout, env, flag: "--stop", timeoutMs: STOP_TIMEOUT_MS });
   if (stopFailed !== undefined) {
     return `PROOF CONSOLE  could not be stopped (pid ${String(console.record.pid)}): ${stopFailed}`;

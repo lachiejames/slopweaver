@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   prepareProofHome,
+  proofConsoleEnv,
   proofConsoleFor,
   proofConsoleReceipt,
 } from "../../../../../cli/commands/desktop/e2eProofConsole.js";
@@ -76,6 +77,30 @@ describe("proofConsoleFor and proofConsoleReceipt", () => {
     expect([proofConsoleReceipt({ proofConsole }), proofConsoleReceipt({ proofConsole: undefined })]).toEqual([
       { home: "/proof", pid: 41, port: 3007, startedIso: "2026-12-07T00:00:00.000Z" },
       undefined,
+    ]);
+  });
+});
+
+// Codex review pass 2 (store-url-env-only): a stop built over an environment that already exported the store kept it.
+describe("proofConsoleEnv", () => {
+  const BASE = { KEEP: "kept", SLOPWEAVER_HOME: "/owner", SLOPWEAVER_STORE_URL: "postgresql://ambient/store" };
+
+  it("carries the given store when starting, over one the environment already held", () => {
+    const env = proofConsoleEnv({ base: BASE, ownerHome: "/owner", proofHome: "/proof", store: "postgresql://x/y" });
+    expect([
+      env["KEEP"],
+      env["SLOPWEAVER_HOME"],
+      env["SLOPWEAVER_TALK_PLAN_HOME"],
+      env["SLOPWEAVER_STORE_URL"],
+    ]).toEqual(["kept", "/proof", "/owner", "postgresql://x/y"]);
+  });
+
+  it("drops an ambient store when stopping", () => {
+    const env = proofConsoleEnv({ base: BASE, ownerHome: "/owner", proofHome: "/proof", store: undefined });
+    expect([Object.hasOwn(env, "SLOPWEAVER_STORE_URL"), env["SLOPWEAVER_HOME"], env["KEEP"]]).toEqual([
+      false,
+      "/proof",
+      "kept",
     ]);
   });
 });
