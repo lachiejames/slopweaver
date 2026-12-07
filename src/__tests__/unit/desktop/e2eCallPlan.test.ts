@@ -4,7 +4,6 @@ import {
   CALL_HOLD_DEFAULT_MINUTES,
   CALL_LIVE_PROMPT,
   CALL_STEP_IDS,
-  callLegCheckout,
   cardIdWords,
   cardReadChallenge,
   DRAFT_READ_BACK_PROMPT,
@@ -250,42 +249,6 @@ describe("parseHoldMinutes", () => {
         `--call-hold-minutes takes a whole number from 1 to 30, not ${text}`,
       ]);
     }
-  });
-});
-
-describe("callLegCheckout", () => {
-  const MAIN = "/repo/slopweaver";
-  const WORKTREE = "/repo/slopweaver/.claude/worktrees.noindex/leg";
-
-  const OTHER = "/repo/clone-b";
-
-  it("takes the owner's checkout for the call leg, however it is spelled", () => {
-    expect(unwrap(callLegCheckout({ calling: true, checkout: `${MAIN}/`, declared: [MAIN] }))).toBe(`${MAIN}/`);
-  });
-
-  it("takes any checkout the owner declares, not only the first", () => {
-    expect(unwrap(callLegCheckout({ calling: true, checkout: MAIN, declared: [OTHER, MAIN] }))).toBe(MAIN);
-  });
-
-  it("refuses a worktree's console for the call leg, before a call is placed", () => {
-    const refused = unwrapErr(callLegCheckout({ calling: true, checkout: WORKTREE, declared: [MAIN, OTHER] }));
-    expect([refused.code, refused.message]).toEqual([
-      "CALL_CONSOLE_NOT_HIS",
-      `--call places real calls on ${WORKTREE}'s console, which is not one the owner's profile declares (${MAIN}, ${OTHER}): ` +
-        "`talk transcript` refuses a console that is not the owner's writing the live talk store, so the call's transcript " +
-        "would never end and the leg would STOP on it — nothing was launched; drop --checkout to run the call leg on " +
-        "the owner's console",
-    ]);
-  });
-
-  it("refuses every checkout for the call leg when the owner declares none", () => {
-    expect(unwrapErr(callLegCheckout({ calling: true, checkout: MAIN, declared: [] })).message).toContain(
-      "(none declared)",
-    );
-  });
-
-  it("takes a worktree for a walk with no call", () => {
-    expect(unwrap(callLegCheckout({ calling: false, checkout: WORKTREE, declared: [MAIN] }))).toBe(WORKTREE);
   });
 });
 

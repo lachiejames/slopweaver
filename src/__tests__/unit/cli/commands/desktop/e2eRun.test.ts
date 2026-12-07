@@ -46,8 +46,16 @@ describe("parseDesktopE2eArgs", () => {
       "--menu-bar",
       "--only",
       "--out",
+      "--proof-home",
       "--settle-cap",
     ]);
+  });
+
+  it("reads --proof-home as an absolute path, and leaves it absent when not passed", () => {
+    const named = unwrap(
+      parseDesktopE2eArgs({ rest: ["--call", "--only", "call-live", "--proof-home", "/tmp/p/../proof"] }),
+    );
+    expect([named.proofHome, unwrap(parseDesktopE2eArgs({ rest: [] })).proofHome]).toEqual(["/tmp/proof", undefined]);
   });
 
   it("expands transcription-fidelity into six calls with a candidate, and refuses it without one", () => {

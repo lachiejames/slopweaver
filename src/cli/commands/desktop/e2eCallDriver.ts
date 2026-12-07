@@ -38,7 +38,6 @@ import type { E2eTranscriptFidelityTrial } from "../../../desktop/e2eTranscriptF
 import type { E2eWorkContext } from "../../../desktop/e2eWorkContext.js";
 import { besideAtRestFor } from "../../../desktop/heldConversations.js";
 import { heldOnCall, isOnCallHold, type OnCallHoldError } from "../../../desktop/onCallHold.js";
-import { disarmReopenProbe } from "../../../talk/e2eReopenProbe.js";
 import { cardNextDrive } from "./e2eCallCardNextScenario.js";
 import { cardReadingHoldDrive } from "./e2eCallCardReadingHoldScenario.js";
 import { cardRead } from "./e2eCallCardReadScenario.js";
@@ -50,7 +49,7 @@ import {
   typingAfterDrop,
 } from "./e2eCallCrashScenarios.js";
 import { evidenceOf } from "./e2eCallEvidenceCollect.js";
-import { plannedSteps, preflight, stopAfter } from "./e2eCallLegPlan.js";
+import { beforeScenario, plannedSteps, preflight, stopAfter } from "./e2eCallLegPlan.js";
 import { queueSearch } from "./e2eCallQueueSearchScenario.js";
 import { callReopen } from "./e2eCallReopenScenario.js";
 import {
@@ -117,7 +116,15 @@ export interface E2eCallLegOptions {
   readonly checkout: string;
   /** Every checkout whose console may hold a call of the owner's: the target and each main checkout the owner declares. */
   readonly consoles: readonly string[];
+  /**
+   * Where the target console records its calls, so where every piece of call evidence is read: the owner's home on the
+   * owner's console, the proof home on a worktree's (`../../../desktop/e2eCallHomes.ts`).
+   */
   readonly home: string;
+  /** The owner's live home: the leg's lock, the on-call hold, and a call of the owner's open in the live store. */
+  readonly ownerHome: string;
+  /** Why the console the run proved no longer stands, read before every scenario; `undefined` while it does. */
+  readonly consoleProblem: () => string | undefined;
   /** Whether each scenario's instance draws its own Slopweaver Test menu bar icon (`--menu-bar`). */
   readonly menuBar: boolean;
   /** The work context every instance's console is put in before a call (`--context`); `undefined` leaves it as it opened. */
@@ -279,6 +286,7 @@ async function runScenario({
       context: options.context,
       home: options.home,
       menuBar: options.menuBar,
+      ownerHome: options.ownerHome,
       scratch,
       step,
     };
@@ -326,18 +334,15 @@ export async function driveCallLeg(options: E2eCallLegOptions): Promise<E2eCallL
     return { fatal: undefined, heldOnCall: false, fidelityTrials: [], results: [] };
   }
   const lock = acquireOperationLock({
-    home: options.home,
+    // The owner's home, so a proof run and a run on the owner's console contend for the one lock.
+    home: options.ownerHome,
     key: CALL_LOCK_KEY,
     nowIso: new Date().toISOString(),
     staleAfterMs: legLockStaleMs({ inventory, steps: options.steps }),
   });
   if (lock.isErr()) {
-    return {
-      fatal: E2eCallErrors.callLockHeld({ detail: lock.error }).message,
-      heldOnCall: false,
-      fidelityTrials: [],
-      results: [],
-    };
+    const fatal = E2eCallErrors.callLockHeld({ detail: lock.error }).message;
+    return { fatal, heldOnCall: false, fidelityTrials: [], results: [] };
   }
   const release = (): void => {
     lock.value.release();
@@ -371,15 +376,10 @@ async function walkPlanned({
   const results: E2eStepResult[] = [];
   const fidelityTrials: E2eTranscriptFidelityTrial[] = [];
   for (const [offset, step] of steps.entries()) {
-    // Before EVERY scenario, not once per leg: a `call-reopen` killed before its own `finally` leaves its arm file
-    // behind, and its writer's pid can be reused or linger as a zombie, while one
-    // whose closing removal failed leaves it armed under this very run's pid for the scenario after it.
-    // Only one leg holds this lock, so removing any arm file here closes the window for every
-    // scenario but the one that arms it again, and a probe still readable after that stops the leg before any call.
-    const disarmed = disarmReopenProbe({ home: options.home });
-    if (disarmed.isErr()) {
+    const unfit = beforeScenario({ options });
+    if (unfit !== undefined) {
       release();
-      return { fatal: disarmed.error.message, heldOnCall: false, fidelityTrials, results };
+      return { fatal: unfit, heldOnCall: false, fidelityTrials, results };
     }
     const fromMs = Date.now();
     const placed = results.flatMap((done) => (done.call === undefined ? [] : done.call.transcriptCallIds));
@@ -399,7 +399,7 @@ async function walkPlanned({
     }
     results.push(result);
     options.progress({ result });
-    const stop = stopAfter({ fatal, fromMs, home: options.home, placed, release, result });
+    const stop = stopAfter({ fatal, fromMs, homes: options, placed, release, result });
     if (stop !== undefined) {
       return { fatal: stop, heldOnCall: false, fidelityTrials, results };
     }

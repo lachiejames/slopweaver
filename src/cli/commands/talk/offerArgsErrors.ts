@@ -34,6 +34,15 @@ export interface TestInstanceUnknownError {
   readonly message: string;
 }
 
+/**
+ * `--plan-home` without `--test-instance e2e`, or naming a relative path: only the desktop test instance's call, recorded in a
+ * proof home, routes its paying plan from another home (`desktop e2e --proof-home`).
+ */
+export interface PlanHomeRefusedError {
+  readonly code: "PLAN_HOME_REFUSED";
+  readonly message: string;
+}
+
 /** `--carried` on a mint that replaces no call: only a rollover or a reconnect has a turn carried to it. */
 export interface CarriedWithoutPredecessorError {
   readonly code: "CARRIED_WITHOUT_PREDECESSOR";
@@ -45,6 +54,7 @@ export type TalkOfferArgsError =
   | CarriedWithoutPredecessorError
   | FlagsUnparsedError
   | ModesContradictError
+  | PlanHomeRefusedError
   | TestInstanceUnknownError
   | TypedNotACallError
   | VoiceUnknownError;
@@ -64,6 +74,13 @@ export const TalkOfferArgsErrors = {
     code: "MODES_CONTRADICT",
     message:
       "talk offer: --reconnect re-opens a call that dropped and --rollover replaces one in a pause — pass one, not both",
+  }),
+  planHomeRefused: ({ value, why }: { value: string; why: "no-test-instance" | "relative" }): PlanHomeRefusedError => ({
+    code: "PLAN_HOME_REFUSED",
+    message:
+      why === "relative"
+        ? `talk offer: --plan-home ${value} is not an absolute path`
+        : `talk offer: --plan-home routes only the desktop test instance's call from another home — pass it with --test-instance e2e`,
   }),
   testInstanceUnknown: ({ value }: { value: string }): TestInstanceUnknownError => ({
     code: "TEST_INSTANCE_UNKNOWN",

@@ -94,6 +94,7 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--menu-bar": ["--menu-bar"],
     "--only": ["--only", "queue"],
     "--out": ["--out", "/tmp"],
+    "--proof-home": ["--call", "--checkout", "/tmp", "--proof-home", "/tmp/proof-home"],
     "--settle-cap": ["--settle-cap", "60"],
   },
   "desktop prebuild": {

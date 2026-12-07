@@ -102,6 +102,7 @@ describe("parseConsoleRunRecord", () => {
 
   it("reads a production record with its sha and slot", () => {
     expect(parseConsoleRunRecord({ text: JSON.stringify(production) })).toEqual({
+      home: undefined,
       pid: 90533,
       port: 3000,
       production: { sha: SHA_A, slot: ".next-serve-a" },
@@ -113,6 +114,20 @@ describe("parseConsoleRunRecord", () => {
   it("reads a record with no mode as a dev server", () => {
     const { mode: _mode, sha: _sha, slot: _slot, ...dev } = production;
     expect(parseConsoleRunRecord({ text: JSON.stringify(dev) })!.production).toBe(undefined);
+  });
+
+  it("carries the home a server was started with", () => {
+    const withHome = { ...production, home: "/tmp/proof-home" };
+    expect(parseConsoleRunRecord({ text: JSON.stringify(withHome) })!.home).toBe("/tmp/proof-home");
+  });
+
+  it("reads a record from before the home field as proving no home", () => {
+    expect(parseConsoleRunRecord({ text: JSON.stringify(production) })!.home).toBe(undefined);
+  });
+
+  it("refuses a record whose home is not an absolute path", () => {
+    expect(parseConsoleRunRecord({ text: JSON.stringify({ ...production, home: "relative/home" }) })).toBe(undefined);
+    expect(parseConsoleRunRecord({ text: JSON.stringify({ ...production, home: 7 }) })).toBe(undefined);
   });
 
   it("refuses a production record missing its sha", () => {
@@ -132,6 +147,7 @@ describe("servedOf", () => {
 
   it("carries a production record's sha and liveness", () => {
     const record = {
+      home: undefined,
       pid: 1,
       port: 3000,
       production: { sha: SHA_A, slot: ".next-serve-b" },

@@ -15,7 +15,7 @@ export const TALK_PACK_USAGE =
 
 /** The usage `talk offer` prints. */
 export const TALK_OFFER_USAGE =
-  "usage: slopweaver talk offer [--voice <plan voice>] [--reconnect | --rollover | --typed] [--carried] [--test-instance e2e] [--home <dir>] [--json]";
+  "usage: slopweaver talk offer [--voice <plan voice>] [--reconnect | --rollover | --typed] [--carried] [--test-instance e2e [--plan-home <absolute dir>]] [--home <dir>] [--json]";
 
 /** The usage `talk messenger` prints. */
 export const TALK_MESSENGER_USAGE = "usage: slopweaver talk messenger [--home <dir>] [--json]";

@@ -79,7 +79,8 @@ async function keysOn({ page, path }: { page: Page; path: string }): Promise<Res
  * @param app the bundle
  * @param checkout the checkout whose console it reads
  * @param context the work context the console is read in, so the inventory is the context the calls are placed in
- * @param home the state home
+ * @param home where the target console records its calls
+ * @param ownerHome the owner's live home, whose on-call hold the launch reads
  * @returns the inventory, or why it could not be read, the instance not proven closed, or the launch held on the owner's call
  */
 export async function readCardInventory({
@@ -87,15 +88,17 @@ export async function readCardInventory({
   checkout,
   context,
   home,
+  ownerHome,
 }: {
   app: string;
   checkout: string;
   context: E2eWorkContext | undefined;
   home: string;
+  ownerHome: string;
 }): Promise<Result<CardInventory, E2eCallError | OnCallHoldError>> {
   const scratch = mkdtempSync(join(tmpdir(), "sw-e2e-inventory-"));
   try {
-    const spec = { app, checkout, context, home, menuBar: false, scratch, step: SILENT_STEP };
+    const spec = { app, checkout, context, home, menuBar: false, ownerHome, scratch, step: SILENT_STEP };
     const opened = await openCallSession({ spec });
     if (opened.isErr()) {
       return err(opened.error);

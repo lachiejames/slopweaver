@@ -8,7 +8,7 @@ export const DESKTOP_E2E_USAGE =
   "usage: slopweaver desktop e2e [--app <path>] [--checkout <dir>] [--only <step,...>] [--out <dir>] [--json]\n" +
   "                              [--call [--call-hold-minutes <n>] [--call-card <key,...>|all]\n" +
   "                              [--call-mic-candidate <variant>]] [--context work|slopweaver] [--menu-bar]\n" +
-  "                              [--settle-cap <seconds>] [--home <dir>]\n" +
+  "                              [--settle-cap <seconds>] [--proof-home <dir>] [--home <dir>]\n" +
   "  Walk a real Slopweaver.app the way the owner does and photograph every step: the Queue, an opened card, every\n" +
   "  sidebar page reached by its own link, Settings, the pages only an address reaches, the voice window's chat\n" +
   "  box and call button, and the docs. A step fails on an uncaught page error, a console error, a 5xx answer,\n" +
@@ -73,6 +73,12 @@ export const DESKTOP_E2E_USAGE =
   "                    a bundle without SlopweaverDesktopE2EMenuBarProtocol 1. No step clicks it yet\n" +
   "  --settle-cap <seconds>  how long each walk step waits for its landmark and every loading mark, 1 to 600\n" +
   "                    (default 30): a longer cap MEASURES when a slow page settles, or that it had not by then\n" +
+  "  --proof-home <dir>  with --call and a --checkout worktree, REQUIRED: a fresh empty directory the run starts the\n" +
+  "                    worktree's console on (scripts/docs-site.sh, SLOPWEAVER_HOME=<dir>), proved from its\n" +
+  "                    run record, so the calls are recorded THERE, never in the owner's live talk store; the paying\n" +
+  "                    plan is routed from the owner's register in place, nothing copied. Refused on the owner's console\n" +
+  "                    or with no call, refused when the directory is not empty or reaches the owner's home, and refused\n" +
+  "                    when a console already serves the worktree. The directory is kept; the console is stopped after\n" +
   "  --home <dir>      the state home whose profile declares the main checkouts";
 
 /** `slopweaver desktop install`'s usage line. */

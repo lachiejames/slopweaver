@@ -14,7 +14,7 @@
  * Pure: every input is text or a number a caller already read. `./consoleBuildRead.ts` is the effectful shell.
  */
 import { createHash } from "node:crypto";
-import { basename } from "node:path";
+import { basename, isAbsolute } from "node:path";
 
 import { isRecord } from "../lib/parsers.js";
 import type { InstalledApp } from "./installedApp.js";
@@ -73,6 +73,11 @@ export interface ConsoleRunRecord {
   readonly startedIso: string;
   /** Present only on a production record (`--serve`/`--refresh`); a dev record carries none of the three. */
   readonly production: { readonly sha: string; readonly slot: string } | undefined;
+  /**
+   * The `SLOPWEAVER_HOME` the server was started with, as the console reads it; `undefined` on a record written before
+   * the field, which proves no home at all (`desktop e2e --proof-home` refuses it rather than assume the default).
+   */
+  readonly home: string | undefined;
 }
 
 /** The server the run record names, and whether it is still the process it was recorded as. */
@@ -236,20 +241,24 @@ export function parseConsoleRunRecord({ text }: { text: string }): ConsoleRunRec
   if (!isRecord(decoded)) {
     return undefined;
   }
-  const { worktree, pid, port, startedIso, mode, sha, slot } = decoded;
+  const { worktree, pid, port, startedIso, mode, sha, slot, home } = decoded;
   if (typeof worktree !== "string" || typeof startedIso !== "string" || !SCRIPT_ISO.test(startedIso)) {
     return undefined;
   }
   if (!Number.isInteger(pid) || !Number.isInteger(port) || typeof pid !== "number" || typeof port !== "number") {
     return undefined;
   }
+  // Absent is a record from before the field; present, it must be an absolute path, or the record is not one.
+  if (home !== undefined && (typeof home !== "string" || !isAbsolute(home))) {
+    return undefined;
+  }
   if (mode === undefined) {
-    return { pid, port, production: undefined, startedIso, worktree };
+    return { home, pid, port, production: undefined, startedIso, worktree };
   }
   if (mode !== "production" || typeof sha !== "string" || !SHA.test(sha) || typeof slot !== "string") {
     return undefined;
   }
-  return { pid, port, production: { sha, slot }, startedIso, worktree };
+  return { home, pid, port, production: { sha, slot }, startedIso, worktree };
 }
 
 /**

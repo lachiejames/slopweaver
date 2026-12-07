@@ -126,7 +126,7 @@ function heldBeforeCrash({
   session: CallSession;
   ownLiveCalls: number;
 }): string | undefined {
-  const onCall = readOnCallHold({ home: session.spec.home, ownLiveCalls });
+  const onCall = readOnCallHold({ home: session.spec.ownerHome, ownLiveCalls });
   if (onCall === undefined) {
     return undefined;
   }

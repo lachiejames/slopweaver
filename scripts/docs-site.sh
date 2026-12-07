@@ -204,13 +204,17 @@ log_file="${record%.json}.log"
 # A PRODUCTION server (`--serve`, `--refresh`) adds three fields: `mode: "production"`, the `sha` it was built
 # from and the build `slot` it serves. The sha is what a refresh compares HEAD against; a dev record carries
 # none of the three, which is how a refresh tells the two apart.
+#
+# Every record carries the `home` the server was started with, resolved exactly as the console reads it, so
+# `desktop e2e --proof-home` can PROVE a worktree console writes its calls to the proof home before it places
+# one; a record with no `home` (written before the field) is unproven, never read as the default home.
 write_record() {
   local pid="$1" port="$2" log="$3" sha="${4:-}" slot="${5:-}" tmp="$record.$$.tmp"
   jq -n --arg worktree "$root" --argjson pid "$pid" --argjson port "$port" \
     --arg startedIso "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg log "$log" \
     --arg starterPid "${CLAUDE_PID:-}" --arg starterSessionId "${CLAUDE_CODE_SESSION_ID:-}" \
-    --arg sha "$sha" --arg slot "$slot" \
-    '{worktree: $worktree, pid: $pid, port: $port, startedIso: $startedIso, log: $log}
+    --arg sha "$sha" --arg slot "$slot" --arg home "$state_home" \
+    '{worktree: $worktree, pid: $pid, port: $port, startedIso: $startedIso, log: $log, home: $home}
       + (($starterPid | tonumber? // null) as $sp | if $sp == null then {} else {starterPid: $sp} end)
       + (if $starterSessionId == "" then {} else {starterSessionId: $starterSessionId} end)
       + (if $sha == "" then {} else {mode: "production", sha: $sha, slot: $slot} end)' >"$tmp"

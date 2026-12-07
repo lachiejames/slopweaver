@@ -26,6 +26,7 @@ import { NextResponse } from "next/server";
 import { isBag } from "../../../../lib/bag";
 import { consoleHoldDir } from "../../../../lib/callLeaseFile";
 import { openClaudeTypedConversation } from "../../../../lib/claudeTypedLaunch";
+import { consoleTalkPlanHome } from "../../../../lib/consoleHome";
 import { refuseUnlessConsolePress } from "../../../../lib/consolePress";
 import { heldWhileMinting } from "../../../../lib/mintHold";
 import { startPackKeeper } from "../../../../lib/packKeeper";
@@ -84,7 +85,7 @@ async function typedLeg({
   instance: ConversationInstance;
   signal: AbortSignal;
 }): Promise<TalkTypedResult> {
-  const ask = typedOpenAskOf({ instance });
+  const ask = typedOpenAskOf({ instance, planHome: consoleTalkPlanHome() });
   const ran = await spawnVerb({
     argv: [...ask.argv],
     timeoutMs: OFFER_COMPOSE_TIMEOUT_MS,

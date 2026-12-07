@@ -8,7 +8,7 @@
  * root, named by the launcher (`./savedReadings.ts`, `src/cacheHome.ts`).
  */
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 
 /**
  * The home this console was started with: `$SLOPWEAVER_HOME` when set and not blank, else `~/.slopweaver`.
@@ -21,6 +21,23 @@ export function consoleHome(): string {
     return resolve(fromEnv);
   }
   return join(homedir(), ".slopweaver");
+}
+
+/**
+ * The home a PROOF console's test calls are paid from: `$SLOPWEAVER_TALK_PLAN_HOME`, set only by `slopweaver desktop
+ * e2e --proof-home` when it starts a worktree console on a fresh proof home, so the test instance's call routes its
+ * paying plan from the owner's register, read in place, while its call file lands in the proof home. `undefined`
+ * when unset, blank or relative — every console the owner runs — and then no call carries `--plan-home`.
+ *
+ * @param env the environment to read, this process's by default
+ * @returns the absolute plan home, or `undefined`
+ */
+export function consoleTalkPlanHome({ env = process.env }: { env?: NodeJS.ProcessEnv } = {}): string | undefined {
+  const fromEnv = env["SLOPWEAVER_TALK_PLAN_HOME"];
+  if (fromEnv === undefined || fromEnv.trim() === "" || !isAbsolute(fromEnv)) {
+    return undefined;
+  }
+  return fromEnv;
 }
 
 /**

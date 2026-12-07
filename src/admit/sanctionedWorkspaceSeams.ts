@@ -156,6 +156,10 @@ export const WORKSPACE_SEAMS = {
   // `fleet resume`'s console step: one `docs-site.sh --serve` of the installed checkout, starting the local console
   // server. A local process on this machine, the same class as `checkout sync`'s install below; no provider.
   "src/cli/commands/fleet/resumePassState.ts": "local-state",
+  // `desktop e2e --proof-home`'s console: `mkdirSync` of the one empty proof home the run vets, and `docs-site.sh
+  // --start`/`--stop` of a worktree's console on it — the same local server class as `fleet resume`'s just above,
+  // stopped only when its run record still matches the one this run proved. No provider, no model.
+  "src/cli/commands/desktop/e2eProofConsole.ts": "local-state",
   // `slopweaver machine reap`'s own seams: two read-only `ps` listings and one `top -l 2` of this machine's
   // process table, plus `process.kill` on pids the pure plan selected. Same class as the read seams above —
   // nothing reaches an external provider. The signal is the POINT of the verb,

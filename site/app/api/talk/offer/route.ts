@@ -16,6 +16,7 @@ import { NextResponse } from "next/server";
 import { isBag } from "../../../../lib/bag";
 import { consoleHoldDir } from "../../../../lib/callLeaseFile";
 import { type CallOpenMode, callOpenModeOf } from "../../../../lib/callRollover";
+import { consoleTalkPlanHome } from "../../../../lib/consoleHome";
 import { refuseUnlessConsolePress } from "../../../../lib/consolePress";
 import { heldWhileMinting } from "../../../../lib/mintHold";
 import { refreshPackNow, startPackKeeper } from "../../../../lib/packKeeper";
@@ -78,11 +79,12 @@ async function planLeg({
   // only once this call is open, so a successor that fails leaves it for the reconnect. Only the owner's call takes one.
   const carry = wanted === "voice" ? peekCarry({ mode, nowMs: Date.now() }) : undefined;
   const carried = carry !== undefined;
-  const argv = offerArgvOf({ carried, mode, voice, wanted });
+  const planHome = consoleTalkPlanHome();
+  const argv = offerArgvOf({ carried, mode, planHome, voice, wanted });
   const ran = await spawnVerb({
     argv: [...argv],
     timeoutMs: OFFER_COMPOSE_TIMEOUT_MS,
-    title: `slopweaver ${offerArgvOf({ carried, mode, voice: "<voice>", wanted }).join(" ")}`,
+    title: `slopweaver ${offerArgvOf({ carried, mode, planHome, voice: "<voice>", wanted }).join(" ")}`,
   });
   if (!ran.ok) {
     return { kind: "uncomposed", reason: ran.notMeasured, stopped: ran.exitCode === undefined };

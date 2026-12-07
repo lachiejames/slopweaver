@@ -15,7 +15,11 @@ export type DesktopE2eError =
   | { readonly code: "UNSUPPORTED_BUILD"; readonly message: string; readonly path: string }
   | { readonly code: "UNSUPPORTED_MENU_BAR_BUILD"; readonly message: string; readonly path: string }
   | { readonly code: "CHECKOUT_UNRESOLVED"; readonly message: string }
-  | { readonly code: "CALL_CONSOLE_NOT_HIS"; readonly message: string; readonly checkout: string }
+  | { readonly code: "CALL_PROOF_HOME_REQUIRED"; readonly message: string; readonly checkout: string }
+  | { readonly code: "CALL_PROOF_HOME_UNWANTED"; readonly message: string }
+  | { readonly code: "CALL_PROOF_HOME_UNSAFE"; readonly message: string; readonly path: string }
+  | { readonly code: "CALL_CONSOLE_HOME_UNPROVEN"; readonly message: string; readonly checkout: string }
+  | { readonly code: "CALL_CONSOLE_START_FAILED"; readonly message: string; readonly checkout: string }
   | { readonly code: "LAUNCH_FAILED"; readonly message: string; readonly path: string }
   | { readonly code: "CONSOLE_NEVER_SHOWN"; readonly message: string; readonly seconds: number }
   | { readonly code: "CONTEXT_NOT_CHOSEN"; readonly message: string; readonly detail: string }
@@ -33,7 +37,19 @@ export const DesktopE2eErrors = {
     message: `${path} is not an app bundle with Contents/Info.plist — pass --app <path to Slopweaver.app>`,
     path,
   }),
-  callConsoleNotOwners: ({
+  callConsoleHomeUnproven: ({ checkout, detail }: { checkout: string; detail: string }): DesktopE2eError => ({
+    checkout,
+    code: "CALL_CONSOLE_HOME_UNPROVEN",
+    message:
+      `${checkout}'s console could not be proven to write its calls to the proof home: ${detail} — nothing was launched, ` +
+      "because a call it records anywhere else is refused by `talk transcript` and could never be proven ended",
+  }),
+  callConsoleStartFailed: ({ checkout, detail }: { checkout: string; detail: string }): DesktopE2eError => ({
+    checkout,
+    code: "CALL_CONSOLE_START_FAILED",
+    message: `could not start ${checkout}'s console on the proof home: ${detail} — nothing was launched`,
+  }),
+  callProofHomeRequired: ({
     checkout,
     declared,
   }: {
@@ -41,12 +57,25 @@ export const DesktopE2eErrors = {
     declared: readonly string[];
   }): DesktopE2eError => ({
     checkout,
-    code: "CALL_CONSOLE_NOT_HIS",
+    code: "CALL_PROOF_HOME_REQUIRED",
     message:
       `--call places real calls on ${checkout}'s console, which is not one the owner's profile declares ` +
       `(${declared.length === 0 ? "none declared" : declared.join(", ")}): \`talk transcript\` ` +
-      "refuses a console that is not the owner's writing the live talk store, so the call's transcript would never end and " +
-      "the leg would STOP on it — nothing was launched; drop --checkout to run the call leg on the owner's console",
+      "refuses a console that is not the owner's writing the live talk store — nothing was launched; pass " +
+      "--proof-home <empty dir> to start this checkout's console on that isolated home and record the calls there",
+  }),
+  callProofHomeUnsafe: ({ path, detail }: { path: string; detail: string }): DesktopE2eError => ({
+    code: "CALL_PROOF_HOME_UNSAFE",
+    message: `--proof-home ${path} cannot hold a proof call: ${detail} — nothing was launched; name a fresh, empty directory`,
+    path,
+  }),
+  callProofHomeUnwanted: ({ why }: { why: "no-call" | "owner-console" }): DesktopE2eError => ({
+    code: "CALL_PROOF_HOME_UNWANTED",
+    message:
+      why === "no-call"
+        ? "--proof-home records the call leg's calls, and this run places none — pass --call, or drop --proof-home"
+        : "--proof-home is for a worktree's console, and this run's console is the owner's, whose calls are recorded in " +
+          "the live talk store as always — drop --proof-home, or name the worktree with --checkout",
   }),
   checkoutUnresolved: ({ detail }: { detail: string }): DesktopE2eError => ({
     code: "CHECKOUT_UNRESOLVED",

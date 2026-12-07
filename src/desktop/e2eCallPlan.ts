@@ -7,18 +7,16 @@
  * The ordinary walk (`./e2ePlan.ts`) looks and never presses; this leg presses Talk, so it runs only when `--call`
  * asks for it.
  *
- * What is said on a call is written to the owner's talk store, so every call the test instance places is MARKED: its
+ * What is said on a call on the owner's console is written to the owner's talk store (a worktree's console records into
+ * its proof home instead, `./e2eCallHomes.ts`), so every call the test instance places is MARKED: its
  * windows carry the instance argument, the page sends it with every batch, and `talk transcript` stamps
  * `origin.instance: "e2e"` on the open line (`src/talk/callOrigin.ts`), so `talk unread`, continuity, the chat thread
  * and card landing never take its speech as the owner's — and the leg stops on a transcript that is not marked. Every prompt but `call-live`'s
  * also says it is an automated test, for whoever reads the file itself; `call-live` is a bare greeting
  * ({@link CALL_LIVE_PROMPT}), because announcing a test is exactly what would hide the greeting the voice answers.
  */
-import { resolve } from "node:path";
-
 import { err, ok, type Result } from "#lib/result.js";
 import type { E2eCardStepId } from "./e2eCardReadPlan.js";
-import { type DesktopE2eError, DesktopE2eErrors } from "./e2eErrors.js";
 import { type E2eStep, pickSteps } from "./e2ePlan.js";
 import {
   type E2eMicCandidate,
@@ -395,34 +393,6 @@ export function parseHoldMinutes({ text }: { text: string }): Result<number> {
     return err([`--call-hold-minutes takes a whole number from 1 to ${String(CALL_HOLD_MAX_MINUTES)}, not ${text}`]);
   }
   return ok(minutes);
-}
-
-/**
- * The checkout a run reads its console from, refused when the call leg would place calls on a console that is not
- * the owner's: `talk transcript` refuses such a console writing the live talk store, so its call's transcript never
- * ends and the leg could only STOP on it after spending a real call (`--checkout <worktree> --call`).
- *
- * The owner's is ANY checkout their profile declares, the same list the console gate reads (`resolveConsoleOrigin`),
- * never only the one this repository's origin picks first.
- *
- * @param calling whether the leg places any call: a scenario, or a card the console's inventory names
- * @param checkout the checkout the run resolved
- * @param declared every main checkout the owner's profile declares, whose consoles are the owner's
- * @returns the checkout, or why the call leg will not run on it
- */
-export function callLegCheckout({
-  calling,
-  checkout,
-  declared,
-}: {
-  calling: boolean;
-  checkout: string;
-  declared: readonly string[];
-}): Result<string, DesktopE2eError> {
-  if (!calling || declared.some((path) => resolve(path) === resolve(checkout))) {
-    return ok(checkout);
-  }
-  return err(DesktopE2eErrors.callConsoleNotOwners({ checkout, declared }));
 }
 
 /**

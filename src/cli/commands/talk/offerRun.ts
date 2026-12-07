@@ -22,6 +22,7 @@ import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { type OfferArgs, parseOfferArgs, talkHomeOf } from "./args.js";
 import { composePlanOffer, type PlanOfferReport, productionOfferReads } from "./offerComposition.js";
+import { offerHomesOf } from "./offerInstanceArgs.js";
 import { TALK_OFFER_USAGE } from "./usage.js";
 
 /** How many argv entries precede the verb's own flags: `[node, bin, "talk", "offer", ...]`. */
@@ -71,14 +72,14 @@ async function routeTalkCall({ home }: { home: string }): Promise<CodexSeatRoute
  * @returns the process exit code
  */
 async function printPlanOffer({ args }: { args: OfferArgs }): Promise<number> {
-  const home = talkHomeOf({ home: args.home });
+  const { contextHome, routeHome } = offerHomesOf({ args, home: talkHomeOf({ home: args.home }) });
   // Routed FIRST, before any launch fact or the stored pack is read: a call no register row may pay for does
   // no other work.
-  const routed = await routeTalkCall({ home });
+  const routed = await routeTalkCall({ home: routeHome });
   if (routed === undefined) {
     return EXIT_ERROR;
   }
-  const composed = await composePlanOffer({ args, home, reads: productionOfferReads(), routed });
+  const composed = await composePlanOffer({ args, home: contextHome, reads: productionOfferReads(), routed });
   if (composed.isErr()) {
     logger.error({ msg: `talk offer: ${composed.error.message}` });
     return EXIT_ERROR;
