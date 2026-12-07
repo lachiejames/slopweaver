@@ -42,6 +42,12 @@ console that way, and every voice relay landed on the board but not in the chair
 (password mode is the owner's call): the relay hands the line to the pinned chair's own `talk courier`, which
 cmux started, and records `cmux-access-denied` or `courier-unavailable` when nothing can type it
 ([voice relays](../security/voice-relays-and-retention.md)).
+One read has a second door for that refused process: whether a supervisor's workspace is still listed, which the
+desktop app's chair recovery and its successor's takeover need from outside cmux. On the access refusal alone they
+read cmux's AppleScript dictionary instead, whose `window` → `tab` ids are these workspace UUIDs, under the
+Automation consent the app already holds (`src/cmux/appleScriptInventory.ts`). It is a window projection, not this
+socket's registry, so it alone proves a workspace listed, never gone: an omitted one reads gone only beside the
+recorded session measured not running.
 `CMUX_SOCKET_PASSWORD` is never sent — see [§ 8](sidebar-and-known-gaps.md#8-known-gaps).
 
 The socket path resolves the way cmux's own CLI resolves it — `CMUX_SOCKET_PATH`, then

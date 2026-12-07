@@ -18,13 +18,16 @@
  * standing. The cmux → app row runs only where the app's process can read cmux, and cmux refuses any process it did
  * not start. So the move off a live cmux chair onto an app session is the CHAIR's to run, as
  * `cmux takeover --to app:<id>` (`./takeoverToApp.ts`): it records the app session first, then unpins and closes
- * itself last.
+ * itself last. A GONE cmux chair has no one to run that, so an app caller refused the socket asks cmux's AppleScript
+ * inventory whether the recorded workspace is gone (`./takeoverOutsideCmux.ts`), and takes the seat as from any gone
+ * predecessor when it is.
  *
  * No cmux pin, unpin or rename is ever called for an app session, and an app predecessor is closed only through
  * the session harness's own close (`./takeoverClose.ts`): nothing here reads a pid or kills a process. The app owns
  * its sessions' process groups.
  */
 import type { CmuxWorkspaceSummary } from "../../../cmux/client.js";
+import { slopweaverHome } from "../../../homeDir.js";
 import { logger } from "../../../lib/logger.js";
 import { type AppSessionClaim, verifyAppSessionOrigin } from "../../../sessionHarness/appSessionOrigin.js";
 import type { AppTransport } from "../../../sessionHarness/appSocketTransport.js";
@@ -35,7 +38,7 @@ import type {
   CmuxSupervisorPinRecord,
   SupervisorPinTarget,
 } from "../../../sessions/supervisorPin.js";
-import { readSupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
+import { readSupervisorPinDisposition, type SupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import { appPinLabel } from "../../../supervisor/appPin.js";
 import { goneCmuxConfirmation, gonePredecessorLabel } from "../../../supervisor/gonePredecessor.js";
 import type { VisibleSupervisorSession } from "../../../supervisor/session.js";
@@ -53,6 +56,7 @@ import { claudeProjectsDir } from "../../../transcripts/source.js";
 import { EXIT_ERROR } from "../../exitCodes.js";
 import { answeredPictureOf } from "./picture.js";
 import { type GonePredecessorRun, gonePredecessorRunGate } from "./takeoverGone.js";
+import { type OutsideCmuxReads, outsideCmuxVerdict, REAL_OUTSIDE_CMUX_READS } from "./takeoverOutsideCmux.js";
 import {
   type AppPredecessorRun,
   appPredecessorRunGate,
@@ -178,31 +182,28 @@ export async function predecessorGates({
   session,
   client,
   home,
+  outsideCmux = REAL_OUTSIDE_CMUX_READS,
 }: {
   appHarness: Pick<SessionHarness, "resolve">;
   caller: TakeoverCaller;
   session: VisibleSupervisorSession;
   client: Pick<CmuxHostSurface, "listWorkspaces" | "listWorkspacesStrict">;
   home: string | undefined;
+  outsideCmux?: OutsideCmuxReads;
 }): Promise<GatedPredecessor | number> {
   const disposition = readSupervisorPinDisposition(home === undefined ? {} : { home });
   const workspaces = await client.listWorkspaces();
   if (workspaces.isErr()) {
-    const pastCmux = resolveAppPredecessorPastUnreadableCmux({
+    return gatesPastUnlistedCmux({
+      appHarness,
       caller,
+      client,
       cmuxWhy: workspaces.error.message,
       disposition,
+      home,
+      outsideCmux,
       session,
     });
-    if (pastCmux.isErr()) {
-      return refused({ line: pastCmux.error.message });
-    }
-    logger.out({
-      line:
-        `cmux takeover: cmux could not be read (${workspaces.error.message}); the pin record names an app ` +
-        "session, so it is resolved through the app alone",
-    });
-    return appPredecessorGate({ appHarness, home, pin: pastCmux.value.pin });
   }
   const choice = resolveTakeoverPredecessor({ caller, disposition, session, workspaces: workspaces.value });
   if (choice.isErr()) {
@@ -218,6 +219,51 @@ export async function predecessorGates({
     return goneCmuxGate({ client, home, pin: choice.value.pin });
   }
   return appPredecessorGate({ appHarness, home, pin: choice.value.pin });
+}
+
+/**
+ * Gates (b) and (c) when cmux would not list its workspaces: an app record goes on through the app alone, a gone cmux
+ * chair through the outside door (`./takeoverOutsideCmux.ts`), and every other pairing refuses.
+ */
+async function gatesPastUnlistedCmux({
+  appHarness,
+  caller,
+  client,
+  cmuxWhy,
+  disposition,
+  home,
+  outsideCmux,
+  session,
+}: {
+  appHarness: Pick<SessionHarness, "resolve">;
+  caller: TakeoverCaller;
+  client: Pick<CmuxHostSurface, "listWorkspacesStrict">;
+  cmuxWhy: string;
+  disposition: SupervisorPinDisposition;
+  home: string | undefined;
+  outsideCmux: OutsideCmuxReads;
+  session: VisibleSupervisorSession;
+}): Promise<GatedPredecessor | number> {
+  const pastCmux = resolveAppPredecessorPastUnreadableCmux({ caller, cmuxWhy, disposition, session });
+  if (pastCmux.isOk()) {
+    logger.out({
+      line: `cmux takeover: cmux could not be read (${cmuxWhy}); the pin record names an app session, so it is resolved through the app alone`,
+    });
+    return appPredecessorGate({ appHarness, home, pin: pastCmux.value.pin });
+  }
+  const outside = await outsideCmuxVerdict({
+    caller,
+    client,
+    disposition,
+    home: resolvedHome({ home }),
+    outsideCmux,
+    session,
+  });
+  if (outside.kind === "gone") {
+    logger.out({ line: outside.line });
+    return goneGate({ home, target: outside.target });
+  }
+  return refused({ line: outside.kind === "refuse" ? outside.line : pastCmux.error.message });
 }
 
 /**
@@ -284,6 +330,17 @@ function goneGate({
   });
   const run = gonePredecessorRunGate({ home, target });
   return "refusal" in run ? refused({ line: run.refusal }) : { kind: "gone", run, target };
+}
+
+/**
+ * The state home a takeover reads plan stores under. An `if` that RETURNS rather than `home ?? slopweaverHome()`: the
+ * ambient home standing in for an unspecified one is a decision a reader must see (`no-silent-fallback`).
+ */
+function resolvedHome({ home }: { home: string | undefined }): string {
+  if (home === undefined) {
+    return slopweaverHome();
+  }
+  return home;
 }
 
 /** Print one refusal and answer the exit code that stops the takeover. */

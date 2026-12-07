@@ -10,10 +10,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { predecessorGates } from "../../../../../cli/commands/cmux/takeoverHosts.js";
+import type { OutsideCmuxReads } from "../../../../../cli/commands/cmux/takeoverOutsideCmux.js";
 import type { CmuxWorkspaceSummary } from "../../../../../cmux/client.js";
-import { CmuxErrors } from "../../../../../cmux/errors.js";
+import { type CmuxError, CmuxErrors } from "../../../../../cmux/errors.js";
 import { appendRunEvent } from "../../../../../handover/runStore.js";
 import { err, ok, type Result } from "../../../../../lib/result.js";
+import { type Measured, measured, unmeasurable } from "../../../../../measurement/status.js";
 import type { CmuxHostInventoryError, CmuxHostSurface } from "../../../../../sessionHarness/cmuxHost.js";
 import type { SessionHarness } from "../../../../../sessionHarness/sessionHarness.js";
 import { appendSessionEvent } from "../../../../../sessions/sessionStore.js";
@@ -44,7 +46,13 @@ afterEach(() => {
 });
 
 /** The cmux fake: what each listing answers, and how many times either was asked. */
-function cmux({ listed }: { listed: Result<readonly CmuxWorkspaceSummary[], CmuxHostInventoryError> }): {
+function cmux({
+  listed,
+  strict = err(REFUSING),
+}: {
+  listed: Result<readonly CmuxWorkspaceSummary[], CmuxHostInventoryError>;
+  strict?: Result<readonly CmuxWorkspaceSummary[], CmuxError>;
+}): {
   client: Pick<CmuxHostSurface, "listWorkspaces" | "listWorkspacesStrict">;
   calls: string[];
 } {
@@ -58,7 +66,7 @@ function cmux({ listed }: { listed: Result<readonly CmuxWorkspaceSummary[], Cmux
       },
       listWorkspacesStrict: async () => {
         calls.push("listWorkspacesStrict");
-        return err(REFUSING);
+        return strict;
       },
     },
   };
@@ -119,6 +127,57 @@ function finishedAppChair({ record }: { record: SupervisorPinRecord }): void {
   appendRunEvent({ event: { atIso: AT, kind: "finished", residue: [] }, runsDir, slug: PREDECESSOR_SLUG });
 }
 
+/** Record a cmux pin, then the chair's cmux ledger row and finished run, so a gone verdict has a run to confirm. */
+function finishedCmuxChair(): void {
+  writeSupervisorPin({ home, record: CMUX_RECORD });
+  appendSessionEvent({
+    event: {
+      branch: PREDECESSOR_SLUG,
+      cwd: PREDECESSOR_DIR,
+      harness: "cmux",
+      kind: "spawned",
+      sessionKey: PREDECESSOR_SLUG,
+      slug: PREDECESSOR_SLUG,
+      surfaceRef: "surface:7",
+      tsIso: AT,
+      workspaceId: "id-chair",
+      workspaceRef: "workspace:7",
+    },
+    home,
+  });
+  const runsDir = stateHomePaths({ home }).runs;
+  appendRunEvent({
+    event: { atIso: AT, branch: PREDECESSOR_SLUG, docHash: "h", kind: "started" },
+    runsDir,
+    slug: PREDECESSOR_SLUG,
+  });
+  appendRunEvent({ event: { atIso: AT, kind: "finished", residue: [] }, runsDir, slug: PREDECESSOR_SLUG });
+}
+
+/** The outside-cmux reads: AppleScript answers `ids`, the registry answers `live`, and each ask is recorded. */
+function outside({ ids, live }: { ids: readonly string[]; live: Measured<boolean> }): {
+  reads: OutsideCmuxReads;
+  appleScriptReads: string[];
+  sessions: string[];
+} {
+  const appleScriptReads: string[] = [];
+  const sessions: string[] = [];
+  return {
+    appleScriptReads,
+    reads: {
+      readAppleScript: () => {
+        appleScriptReads.push("read");
+        return ok({ kind: "running", workspaceIds: ids });
+      },
+      recordedSessionLive: ({ session }) => {
+        sessions.push(session.id);
+        return live;
+      },
+    },
+    sessions,
+  };
+}
+
 /** One pinned cmux workspace as `cmux list` reports it. */
 function pinnedWorkspace(): CmuxWorkspaceSummary {
   return {
@@ -170,13 +229,113 @@ describe("predecessorGates when cmux refuses this process its socket", () => {
     expect(resolved).toEqual([]);
   });
 
-  it("refuses over a cmux pin record, the refusal that stands while cmux cannot be read", async () => {
-    writeSupervisorPin({ home, record: CMUX_RECORD });
+  it("takes a cmux chair AppleScript omits and whose session no longer runs as gone, and gates its run", async () => {
+    finishedCmuxChair();
     const { client, calls } = cmux({ listed: err(REFUSING) });
     const { appHarness, resolved } = app();
-    expect(await predecessorGates({ appHarness, caller: APP_CALLER, client, home, session: CALLER_SESSION })).toBe(1);
-    expect(calls).toEqual(["listWorkspaces"]);
+    const asked = outside({ ids: ["id-other"], live: measured({ value: false }) });
+    const gated = await predecessorGates({
+      appHarness,
+      caller: APP_CALLER,
+      client,
+      home,
+      outsideCmux: asked.reads,
+      session: CALLER_SESSION,
+    });
+    expect(gated).toEqual(
+      expect.objectContaining({ kind: "gone", run: expect.objectContaining({ slug: PREDECESSOR_SLUG }) }),
+    );
+    expect(calls).toEqual(["listWorkspaces", "listWorkspacesStrict"]);
+    expect(asked.sessions).toEqual([SESSION.id]);
     expect(resolved).toEqual([]);
+  });
+
+  it("refuses a cmux chair AppleScript omits while its session still runs, as a live chair", async () => {
+    finishedCmuxChair();
+    const { client } = cmux({ listed: err(REFUSING) });
+    const { appHarness } = app();
+    const asked = outside({ ids: [], live: measured({ value: true }) });
+    expect(
+      await predecessorGates({
+        appHarness,
+        caller: APP_CALLER,
+        client,
+        home,
+        outsideCmux: asked.reads,
+        session: CALLER_SESSION,
+      }),
+    ).toBe(1);
+    expect(asked.sessions).toEqual([SESSION.id]);
+  });
+
+  it("refuses a cmux chair AppleScript omits when its session cannot be measured", async () => {
+    finishedCmuxChair();
+    const { client } = cmux({ listed: err(REFUSING) });
+    const { appHarness } = app();
+    const asked = outside({ ids: [], live: unmeasurable<boolean>({ why: "registry unreadable" }) });
+    expect(
+      await predecessorGates({
+        appHarness,
+        caller: APP_CALLER,
+        client,
+        home,
+        outsideCmux: asked.reads,
+        session: CALLER_SESSION,
+      }),
+    ).toBe(1);
+  });
+
+  it("refuses a cmux chair AppleScript still lists, without asking whether its session runs", async () => {
+    finishedCmuxChair();
+    const { client } = cmux({ listed: err(REFUSING) });
+    const { appHarness, resolved } = app();
+    const asked = outside({ ids: ["id-chair"], live: measured({ value: false }) });
+    expect(
+      await predecessorGates({
+        appHarness,
+        caller: APP_CALLER,
+        client,
+        home,
+        outsideCmux: asked.reads,
+        session: CALLER_SESSION,
+      }),
+    ).toBe(1);
+    expect(asked.sessions).toEqual([]);
+    expect(resolved).toEqual([]);
+  });
+
+  it("keeps the refusal when the listing failed some other way and a strict read then answers empty", async () => {
+    finishedCmuxChair();
+    const timedOut = CmuxErrors.timedOut({ method: "workspace.list", timeoutMs: 10_000 });
+    const { client, calls } = cmux({ listed: err(timedOut), strict: ok([]) });
+    const { appHarness } = app();
+    const asked = outside({ ids: [], live: measured({ value: false }) });
+    expect(
+      await predecessorGates({
+        appHarness,
+        caller: APP_CALLER,
+        client,
+        home,
+        outsideCmux: asked.reads,
+        session: CALLER_SESSION,
+      }),
+    ).toBe(1);
+    expect(calls).toEqual(["listWorkspaces", "listWorkspacesStrict"]);
+    expect(asked.appleScriptReads).toEqual([]);
+    expect(asked.sessions).toEqual([]);
+  });
+
+  it("refuses a cmux caller over a cmux record without reading AppleScript", async () => {
+    finishedCmuxChair();
+    const { client, calls } = cmux({ listed: err(REFUSING) });
+    const { appHarness } = app();
+    const asked = outside({ ids: [], live: measured({ value: false }) });
+    const caller = { kind: "cmux", workspaceId: "own" } as const;
+    expect(
+      await predecessorGates({ appHarness, caller, client, home, outsideCmux: asked.reads, session: CALLER_SESSION }),
+    ).toBe(1);
+    expect(calls).toEqual(["listWorkspaces"]);
+    expect(asked.appleScriptReads).toEqual([]);
   });
 
   it("refuses a cmux caller over an app record, which would pin cmux through a cmux it cannot read", async () => {

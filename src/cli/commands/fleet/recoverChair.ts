@@ -24,6 +24,11 @@
  * which is what lets a Claude successor boot Fable (`../../../cmux/chairSuccessorLauncher.ts`).
  */
 
+import {
+  cmuxWorkspacePresence,
+  readRealCmuxAppleScriptInventory,
+  realRecordedSessionLiveness,
+} from "../../../cmux/appleScriptInventory.js";
 import { type FleetChairRetireFailedError, FleetErrors } from "../../../fleet/errors.js";
 import type { RecoveryChairReading, RecoveryChairRunLook, RecoveryPinLook } from "../../../fleet/recoveryChair.js";
 import { type RecoveryChairOpenFailure, RecoveryChairOpenFailures } from "../../../fleet/recoveryChairOpenFailure.js";
@@ -68,20 +73,27 @@ export { spawnedChairOf } from "../supervisor/chairSuccessorLaunch.js";
  */
 export const recoveryChairSpawn: SuccessorSpawn = recoverySuccessorSpawn;
 
-/** What cmux's strict inventory says of the workspace a cmux record names. */
+/**
+ * What cmux's strict inventory says of the workspace a cmux record names — or, when cmux refuses its socket to this
+ * process because the desktop app started it, what cmux's AppleScript inventory and the recorded session's liveness
+ * say together (`../../../cmux/appleScriptInventory.ts`).
+ */
 async function cmuxPresenceOf({
+  home,
   target,
+  session,
 }: {
+  home: string;
   target: Extract<SupervisorPinTarget, { kind: "cmux" }>;
+  session: { readonly host: string; readonly id: string };
 }): Promise<CmuxChairPresence> {
-  const inventory = await withCmuxSessionHost({ body: async ({ host }) => host.listWorkspacesStrict() });
-  if (inventory.isErr()) {
-    return { kind: "unreadable", why: inventory.error.message };
-  }
-  if (inventory.value.some((workspace) => workspace.workspaceId === target.workspaceId)) {
-    return { kind: "listed" };
-  }
-  return { kind: "absent" };
+  const strict = await withCmuxSessionHost({ body: async ({ host }) => host.listWorkspacesStrict() });
+  return cmuxWorkspacePresence({
+    readAppleScript: readRealCmuxAppleScriptInventory,
+    recordedSessionLive: () => realRecordedSessionLiveness({ home, session }),
+    strict,
+    workspaceId: target.workspaceId,
+  });
 }
 
 /** The predecessor's handover slug, from the app's own record of it or its one open ledger row. */
@@ -199,6 +211,8 @@ export async function readRecoveryChairVerdict({
   let cmux: CmuxChairPresence | undefined;
   if (disposition.kind === "pin" && !("appSessionId" in disposition.record)) {
     cmux = await cmuxPresenceOf({
+      home,
+      session: disposition.record.session,
       target: {
         kind: "cmux",
         workspaceId: disposition.record.workspaceId,
