@@ -22,6 +22,9 @@ export const WORKSPACE_SEAMS = {
   // `cmux dialog`'s effects: System Events, from inside a seat, reading the local cmux app's modal dialogs and
   // pressing Cancel on the one allowlisted prompt. The same local app as the rows above; nothing reaches a provider.
   "src/cmux/dialogEffects.ts": "local-state",
+  // cmux's AppleScript inventory: one constant `osascript` program listing the local cmux app's workspace ids,
+  // read when cmux refuses its socket to a process it did not start. Reads only, never launches cmux.
+  "src/cmux/appleScriptInventory.ts": "read-only-tool",
   // The cmux event subscription: opens the same local socket and only ever READS frames from it.
   "src/cmux/eventStream.ts": "local-state",
   // The sidebar identity writers — the one part of cmux with no socket method, so the one part still

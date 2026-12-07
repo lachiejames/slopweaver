@@ -51,7 +51,11 @@ resume`'s, so a resume pass never holds a check off. A second check gets exit 4.
   the pure verdict is `src/fleet/recoveryChairReading.ts`). Live is what the host says, never how recently the chair
   spoke: a pinned app session the app still runs, or a pinned workspace cmux's strict inventory still lists. That
   inventory measures the workspace, not the recorded session in it, so a listed workspace reads live whoever runs
-  there now. A `fresh-supervisor-handoff-<n>` session already running beside a down chair is starting, so a second
+  there now. cmux refuses its socket to the app's children, so on that refusal alone the inventory is cmux's
+  AppleScript one, every workspace of every window, read whole or not at all (`src/cmux/appleScriptInventory.ts`).
+  That is a window projection that can miss a workspace whose window is closing or restoring, so it alone says
+  listed; a workspace it omits reads gone only when the recorded chair's Claude session is also measured not running
+  (the live-session registry and a process check), and live while that session runs. A `fresh-supervisor-handoff-<n>` session already running beside a down chair is starting, so a second
   press opens no second chair. No record reads down, whatever cmux shows pinned. A pin record it cannot read restarts
   nothing and names the chair gate's own way back; a record naming a Codex thread, or a cmux chair cmux will not
   answer for, restarts nothing either, since neither can be measured gone.
@@ -137,14 +141,18 @@ hold` does not stop it: that holds a live chair's hand-off, and a down chair has
 
 - **It runs no check at launch, and starts itself only for a down supervisor, once per outage.** No seat is
   reseated, and a supervisor the one automatic pass left down waits for a press.
-- **A cmux chair reads unknown from the app** when cmux refuses the app's child its socket, so the press restarts
-  nothing over it. A successor starting in cmux, rather than the app, is not seen as starting.
+- **A cmux chair reads unknown from the app only when cmux's AppleScript read fails too**: Automation consent
+  refused, cmux not running, a cmux hung past the read's bound, or a workspace it omits whose session cannot be
+  measured. Then the press restarts nothing over it. A
+  successor starting in cmux, rather than the app, is not seen as starting.
 - **Only a restart over a recorded cmux chair needs cmux.** The pin record alone names the supervisor; cmux's pin
   flag is display, so a flag cmux restored on relaunch, or one set by hand, names nobody and blocks nothing. With no
   record, the successor's bare `cmux pin` records its app session without reading cmux
   (`src/cli/commands/cmux/pinApp.ts`); over an app record, takeover resolves the predecessor through the app alone
-  (`src/cli/commands/cmux/takeoverHosts.ts`). Over a cmux record the card opens but never takes the pin while cmux
-  cannot be read, since that workspace can be neither located nor closed. Every verb that moves the seat holds one
+  (`src/cli/commands/cmux/takeoverHosts.ts`). Over a cmux record the card takes the pin once cmux's AppleScript
+  inventory, read whole, lists no such workspace and the recorded session is measured not running: a gone chair
+  needs no cmux call to replace. A workspace still listed, a session still running, or a read that fails refuses,
+  since a live cmux chair can be neither located nor closed from the app. Every verb that moves the seat holds one
   supervisor-pin lock from its read to its write (`src/supervisor/pinLock.ts`); a pin made from another home never
   asks for it.
 - **A restart's launch is not bounded by the pass's deadline.** The five-minute gate decides only whether one

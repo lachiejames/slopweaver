@@ -7,7 +7,9 @@
  * Stop on it, then Recovery. A cmux chair is called gone only on a strict inventory that read whole, the same test
  * `cmux takeover` holds it to (`../supervisor/gonePredecessor.ts`). That inventory measures the WORKSPACE, not the
  * recorded session's id in it, so a listed workspace reads live even when another session now runs there: the
- * direction that never opens a second chair.
+ * direction that never opens a second chair. The desktop app's timer runs outside cmux, which refuses it the socket,
+ * so there the inventory is cmux's AppleScript one, which says gone only beside the recorded session measured not
+ * running (`../cmux/appleScriptInventory.ts`).
  *
  * **The record decides, and a press never guesses past it.** No record opens a chair, whatever cmux shows pinned. A
  * record that will not read opens nothing and names the chair gate's own way back; one naming a Codex thread opens
@@ -16,6 +18,7 @@
  * **Starting is a successor already running.** An app session running on a `fresh-supervisor-handoff-<n>` doc that
  * does not hold the pin is a chair on its way to taking it, so a second press opens no second one beside it.
  */
+import type { CmuxWorkspacePresence } from "../cmux/appleScriptInventory.js";
 import type { AppSessionSnapshot } from "../sessionHarness/appProtocol.js";
 import { type SupervisorPinTarget, supervisorPinTarget } from "../sessions/supervisorPin.js";
 import type { SupervisorPinDisposition } from "../sessions/supervisorPinStore.js";
@@ -29,9 +32,11 @@ import { successorNumberOf } from "./recoverySuccessor.js";
 const CODEX_HOLDER_UNMEASURED =
   "no read a press makes can tell whether a Codex thread still runs, so no chair opens beside it";
 
-/** What cmux's strict inventory says of the workspace a cmux pin record names. */
-export type CmuxChairPresence =
-  { readonly kind: "listed" } | { readonly kind: "absent" } | { readonly kind: "unreadable"; readonly why: string };
+/**
+ * What cmux's inventory says of the workspace a cmux pin record names: its strict socket inventory, or its AppleScript
+ * one when cmux refused that socket to a process it did not start (`../cmux/appleScriptInventory.ts`).
+ */
+export type CmuxChairPresence = CmuxWorkspacePresence;
 
 /** The press's verdict before the predecessor's run is read: a down one carries the chair it would replace. */
 export type RecoveryChairVerdict =
