@@ -143,8 +143,8 @@ export async function sayTyped({
 
 /**
  * The line the box shows as a typed conversation closes, so an unanswered message never reads as one still being
- * answered or as Codex broken: on 26 Nov the ceiling closed a conversation four seconds into answering, the box went
- * quietly idle, and the owner asked whether Codex was broken. A close with nothing owed shows nothing: the next
+ * answered or as Codex broken, which is how a ceiling closing a conversation mid-answer read while the box went
+ * quietly idle. A close with nothing owed shows nothing: the next
  * send opens a fresh conversation on its own.
  *
  * @param answerOutstanding whether the owner's last message was taken and its turn has not completed with an answer

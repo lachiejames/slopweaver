@@ -33,8 +33,8 @@ export const PLAN_CALL_LIMITS = {
   lifetimeMs: 90 * 60_000,
   /**
    * How long past {@link PLAN_CALL_LIMITS.lifetimeMs} a TYPED conversation still answering the owner's last message
-   * lives to finish it, so its child is never older than 100 minutes. On 26 Nov a message sent nine seconds before the
-   * ceiling had its turn killed four seconds in and its answer never written. Ten minutes is a judgement:
+   * lives to finish it, so its child is never older than 100 minutes: a message sent seconds before the ceiling
+   * otherwise has its turn killed and its answer never written. Ten minutes is a judgement:
    * finite, which is what rule 2 needs, and past a stalled stream's re-send (`talkPlanProtocolTurns.ts`, a 326s wait).
    */
   typedCeilingAnswerGraceMs: 10 * 60_000,

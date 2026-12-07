@@ -33,7 +33,6 @@ import {
   phaseAfterSend,
   sayTyped,
   sendTaken,
-  typedClosedFailure,
   typedHoldsCall,
 } from "./typedTalkClient";
 import { typedTurnFollower } from "./typedTurnNotice";
@@ -191,12 +190,7 @@ export function useTypedTalk({
       claimed: sat.claimed,
       closing: () => false,
       current,
-      ended: ({ reason, why }) => {
-        // Said before the box goes idle, so a message the close left unanswered never reads as one still being answered.
-        const unanswered = typedClosedFailure({ answerOutstanding: answerOutstanding.current, reason });
-        if (unanswered !== undefined) {
-          setFailure(unanswered);
-        }
+      ended: ({ why }) => {
         end({ why });
       },
       fail: failOnHeld,

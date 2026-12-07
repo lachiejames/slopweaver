@@ -5,7 +5,7 @@
  */
 import type { PlanCallEvent } from "../../lib/planCallContract";
 import type { TypedLookCell } from "../../lib/typedLookGate";
-import { type AnswerSeen, answerHalfSeen, type OwedSend, owedTakenBy } from "./typedTalkClient";
+import { type AnswerSeen, answerHalfSeen, type OwedSend, owedTakenBy, typedClosedFailure } from "./typedTalkClient";
 import type { HeldTyped, TypedPhase } from "./useTypedTalkSeat";
 
 /** One mutable cell the hook holds across renders. */
@@ -45,7 +45,7 @@ export interface TypedTurnCells {
  * @param current whether this conversation still holds the seat
  * @param heard records the owner's words as heard on the seat
  * @param onEvent the call's own event handler, which every event reaches first
- * @param setFailure clears the box's failure once an owed send is shown
+ * @param setFailure clears the box's failure once an owed send is shown, and says a close left the last message unanswered
  * @param setPhase moves the box as a turn starts and the last one running ends
  * @param show writes a line onto the conversation's transcript
  * @param typedLook the look the owner's latest message asked for, moved to replying or dropped with its turn
@@ -72,6 +72,14 @@ export function typedTurnFollower({
 }): (event: PlanCallEvent) => void {
   const { answerOutstanding, answerSeen, awaiting, heardDuring, owed, turnHeard, turns, unsureUntilMs } = cells;
   return (event) => {
+    // Said before the call's handler lets the box go idle, so a message a close left unanswered never reads as one still
+    // being answered — or as Codex broken, which is how a silent close at the 90-minute ceiling read.
+    if (event.kind === "closed" && current()) {
+      const unanswered = typedClosedFailure({ answerOutstanding: answerOutstanding.current, reason: event.reason });
+      if (unanswered !== undefined) {
+        setFailure(unanswered);
+      }
+    }
     onEvent(event);
     // A notice of a turn already ended, late or replayed, says nothing about the send out now.
     const stale = event.kind === "codex-turn" && turns.current.completed.has(event.turnId);
