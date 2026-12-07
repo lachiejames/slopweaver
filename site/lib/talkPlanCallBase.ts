@@ -2,7 +2,8 @@
  * The state of one plan call (`./talkPlanCall.ts`), and the constructor that wires its collaborators: every field of
  * the call lives here and nowhere else in its class chain. The methods sit in the layers above it — the wire and its
  * lifecycle (`./talkPlanCallWire.ts`), the thread's notifications and the rollover (`./talkPlanCallNotifications.ts`),
- * the tool relay (`./talkPlanCallTools.ts`) and the unasked writes (`PlanCall`, `./talkPlanCall.ts`).
+ * the tool relay (`./talkPlanCallTools.ts`), the carry (`./talkPlanCallCarry.ts`) and the unasked writes (`PlanCall`,
+ * `./talkPlanCall.ts`).
  *
  * **No layer above declares a field.** `site/` compiles with `useDefineForClassFields`, so a field a derived class
  * declared — even one with no initializer — would be defined after this constructor ran and overwrite what it set.
@@ -15,6 +16,7 @@ import type { CallThreadTap } from "./talkCallThreadJournal";
 import type { TalkNoticeLedger } from "./talkNoticeLedger";
 import { type Herald, heraldOf } from "./talkPlanAnnounce";
 import type { AppServerPort } from "./talkPlanCall";
+import { TurnCarries } from "./talkPlanCarry";
 import { CompletionCorrection } from "./talkPlanCompletionCorrection";
 import { type PlanEmit, PlanEventRing } from "./talkPlanEventRing";
 import { ackRefusal, ownWriteRefusal, type PlanFloor } from "./talkPlanFloor";
@@ -130,6 +132,8 @@ export abstract class PlanCallBase {
   protected readonly heldAnswers: HeldAnswers;
   /** The reads standing cut since the owner last spoke, which hold back an answer claiming the whole (`./coverageHold.ts`). */
   protected readonly coverage = new CoverageHold();
+  /** Each running turn's exact input, for a context rollover to carry it to the successor (`./talkPlanCarry.ts`). */
+  protected readonly carries = new TurnCarries();
   /** When the realtime session last transcribed the voice — anything not the owner's. */
   protected lastVoiceTranscribedMs: number | undefined;
   /** When the realtime session last transcribed the owner or the voice, which says the floor is taken. */

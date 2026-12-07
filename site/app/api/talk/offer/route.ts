@@ -21,7 +21,8 @@ import { heldWhileMinting } from "../../../../lib/mintHold";
 import { refreshPackNow, startPackKeeper } from "../../../../lib/packKeeper";
 import { mintCarriesStandingData } from "../../../../lib/relayGate";
 import { spawnVerb } from "../../../../lib/spawnVerb";
-import { makeRoomFor } from "../../../../lib/talkCallRegistry";
+import { makeRoomFor, planCallById } from "../../../../lib/talkCallRegistry";
+import { type CarrySlot, peekCarry, takeCarry } from "../../../../lib/talkCarrySlot";
 import {
   OFFER_ANSWER_BOUND_MS,
   OFFER_COMPOSE_TIMEOUT_MS,
@@ -73,11 +74,15 @@ async function planLeg({
   signal: AbortSignal;
   wanted: "voice" | "e2e-voice";
 }): Promise<PlanLeg> {
-  const argv = offerArgvOf({ mode, voice, wanted });
+  // A turn the call this one replaces carried here (`lib/talkCarrySlot.ts`): peeked now so the voice is told, taken
+  // only once this call is open, so a successor that fails leaves it for the reconnect. Only the owner's call takes one.
+  const carry = wanted === "voice" ? peekCarry({ mode, nowMs: Date.now() }) : undefined;
+  const carried = carry !== undefined;
+  const argv = offerArgvOf({ carried, mode, voice, wanted });
   const ran = await spawnVerb({
     argv: [...argv],
     timeoutMs: OFFER_COMPOSE_TIMEOUT_MS,
-    title: `slopweaver ${offerArgvOf({ mode, voice: "<voice>", wanted }).join(" ")}`,
+    title: `slopweaver ${offerArgvOf({ carried, mode, voice: "<voice>", wanted }).join(" ")}`,
   });
   if (!ran.ok) {
     return { kind: "uncomposed", reason: ran.notMeasured, stopped: ran.exitCode === undefined };
@@ -112,6 +117,9 @@ async function planLeg({
   if (outcome.kind !== "open") {
     return outcome;
   }
+  if (carry !== undefined) {
+    startCarry({ callId, carry });
+  }
   return {
     kind: "open",
     minted: {
@@ -127,6 +135,22 @@ async function planLeg({
       writers: composition.writers,
     },
   };
+}
+
+/**
+ * Start the turn carried from the call this one replaced on the call just opened, taking it from the slot once. Not
+ * awaited: the page's answer must not wait on a turn, and a start that fails is said on the call's own stream.
+ *
+ * @param callId the call just opened
+ * @param carry the carry peeked before it composed
+ */
+function startCarry({ callId, carry }: { callId: string; carry: CarrySlot }): void {
+  const taken = takeCarry({ peeked: carry });
+  const call = planCallById({ id: callId });
+  if (taken === undefined || call === undefined) {
+    return;
+  }
+  void call.startCarried({ texts: taken.carried.texts });
 }
 
 /**

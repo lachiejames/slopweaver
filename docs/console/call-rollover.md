@@ -25,8 +25,32 @@ for nine minutes at calm, where the two next-turn holds renewed every other one 
 only "the voice still owes its turn" held it), and the turn after a 242,428-token request
 compacted silently for 61 s, then 110 s more once the owner's nudge interrupted it, until the owner hung up. Both calls measured
 compacted after a request of about 242,500, and less the largest step between two requests (13,000) that is 88.8%,
-so 88% is the latest share that still sees it coming. **The residue**: once a compaction has begun, nothing here
-rescues the turn; a nudge interrupting it and the owed start re-running it is unchanged.
+so 88% is the latest share that still sees it coming.
+
+**A context-urgent ask carries a lone, untouched Codex turn across instead of waiting on it.** Rolling over stops
+the old call and kills its child, so the work hold kept a running turn's answer alive, and a third call sat 91 s
+silent on `held: work is in flight` while that turn compacted the thread (usage 229,534 of 258,400, then
+117,688). When the call's ask is marked context-urgent and its stage is **urgent** (never **last**, whose few seconds
+are not spent on a round trip), one Codex turn is the
+page's only work (no hand-off, tool, continuation or stray row) and it is the floor's only hold, the page asks
+`/api/talk/call/[id]/carry` to carry it (`carryTurnOf`, `site/lib/callRolloverFloor.ts`). The call checks again
+against what it read (`site/lib/talkPlanCarry.ts`): that turn alone runs, its input was read, every text part of every
+`userMessage` in order, and it has begun nothing but its input, its reasoning and a compaction. Any other item (a
+tool call, a web search, a message the voice may have spoken) or a part that is not text spoils it for good, and the
+page holds as before, journalling the refusal once. The claimed turn is interrupted first, and the carry stands only once
+that interrupt is confirmed with nothing begun since the claim that may not run twice; otherwise it is given up and
+the old voice gets the turn's answer back. Its input is read once it stopped, so a message steered in meanwhile goes too. The page holds its floor until the server answers. A carried turn's answer is never handed to the
+old voice, and its input waits in one slot (`site/lib/talkCarrySlot.ts`, kept twice `OFFER_ANSWER_BOUND_MS`) that the next rollover or reconnect mint
+takes once its call opened (the owner's own press clears it), minting with `talk offer --carried` so the opener (`carriedOpener`,
+`src/talk/mintOpener.ts`) tells the voice the answer is coming and not to answer or hand off the owner's last words
+itself, then starting exactly that input on the fresh thread. Measured over 169 calls' thread journals (2,151
+turns), four of the five turns that compacted did so before any tool item, which is the case carried. **The
+residue**: a turn that already ran a tool is still waited on, since running it twice could repeat a write; a carry
+given up because the turn began a tool just before its interrupt landed leaves that turn stopped with no answer, so
+the owner asks again; a
+successor that drops before its carried turn ends loses it, as any dropped call loses a running turn; a rollover the
+owner's own words hold past the slot's window loses it too; and a server restart between the claim and the mint
+loses the slot.
 
 **The page judges the floor again before it acts.** Transcripts lag the owner's first words, and work can start after the
 server asked, so the page holds that ask until it sees the floor free itself (`pageRolloverHold`,

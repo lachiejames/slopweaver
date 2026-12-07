@@ -79,23 +79,32 @@ export const REFUSAL_SHOWN_MAX_CHARS = 2000;
  * over in a pause `--rollover`, and the owner's press neither. The desktop test instance's call carries `--test-instance e2e`,
  * so its reopen reminder is judged against the test instance's own calls and never the owner's.
  *
+ * A successor that will be handed a turn carried from the call it replaces (`./talkCarrySlot.ts`) carries `--carried`,
+ * so its voice is told the console is resuming that request and not to answer it itself.
+ *
  * @param voice the plan voice, already checked against the picker's list
  * @param mode why the page is opening this call
  * @param wanted the owner's voice call, or the desktop test instance's
+ * @param carried whether a turn carried from the call it replaces will be started on it
  * @returns the argv after `slopweaver`
  */
 export function offerArgvOf({
   voice,
   mode,
   wanted,
+  carried,
 }: {
   voice: string;
   mode: CallOpenMode;
   wanted: "voice" | "e2e-voice";
+  carried: boolean;
 }): readonly string[] {
   const argv = ["talk", "offer", "--voice", voice, "--json"];
   if (mode !== "fresh") {
     argv.push(`--${mode}`);
+  }
+  if (carried && mode !== "fresh") {
+    argv.push("--carried");
   }
   if (wanted === "e2e-voice") {
     argv.push("--test-instance", "e2e");

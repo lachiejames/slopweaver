@@ -10,7 +10,8 @@
  * below and sits on a chain of layers that hold the rest, each its own file: the call's state and constructor
  * (`./talkPlanCallBase.ts`), the wire and lifecycle — the handshake, each request, the event stream, the stop
  * (`./talkPlanCallWire.ts`) — the thread's notifications, the rollover and the floor
- * (`./talkPlanCallNotifications.ts`), and the tool relay (`./talkPlanCallTools.ts`).
+ * (`./talkPlanCallNotifications.ts`), the tool relay (`./talkPlanCallTools.ts`), and carrying a running turn across a
+ * context rollover (`./talkPlanCallCarry.ts`).
  *
  * **Definitive or ambiguous — what the refusal the call widget shows says.** Everything that fails before
  * `thread/realtime/start` is written, and a JSON-RPC error answering it, is DEFINITIVE: the plan refused and no
@@ -91,7 +92,7 @@ import {
   type PlanTypedInOutcome,
 } from "./planCallContract";
 import { sendOutcomeAnnouncement, type UnsentSlackSendOutcome } from "./slackSendWatch";
-import { PlanCallTools } from "./talkPlanCallTools";
+import { PlanCallCarry } from "./talkPlanCallCarry";
 import {
   floorRefusal,
   floorWithin,
@@ -127,7 +128,7 @@ const RESUME_RELEASE_WHY = "the owner's words had gone unanswered and the page j
 const RESUME_OVER_TURN_WHY = "the owner's words after the running turn began had gone unanswered";
 
 /** A live plan call. */
-export class PlanCall extends PlanCallTools {
+export class PlanCall extends PlanCallCarry {
   /**
    * The third unasked write: the owner asked the voice to look at their screen and the turn has been handed off, so
    * the voice says one {@link lookSpeech} line now rather than going silent (for 11–13s, measured on each of three asks) until the look is answered.

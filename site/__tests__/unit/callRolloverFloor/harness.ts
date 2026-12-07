@@ -61,6 +61,8 @@ export function recording(): {
   const clock = { nowMs: 0 };
   const rollover = new QuietRollover({
     seams: {
+      // These floors never count a carriable turn, so a carry is never asked for.
+      carry: () => Promise.resolve({ refused: "this harness carries nothing" }),
       dropped: ({ previousCallId }) => {
         did.push(`dropped ${String(previousCallId)}`);
       },

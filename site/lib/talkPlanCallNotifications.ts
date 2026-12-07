@@ -76,6 +76,7 @@ export abstract class PlanCallNotifications extends PlanCallWire {
     } else if (method === "turn/started" || method === "turn/completed") {
       this.codexTurn({ params, started: method === "turn/started" });
     } else if (method.startsWith("item/")) {
+      this.carries.item({ method, params, threadId: this.threadId });
       this.turnActivity({ method, params });
       this.completedMessage({ method, params });
     } else if (method === "error" || method === "warning") {
@@ -133,6 +134,10 @@ export abstract class PlanCallNotifications extends PlanCallWire {
     this.completedItems.add(piece.itemId);
     const { commentary, itemId, text, turnId } = piece;
     this.emit({ event: { final: true, itemId, kind: "written", text, turnId } });
+    // A turn carried to the successor answers there, from the same input: handed here too, the owner would hear it twice.
+    if (this.carries.wasCarried({ turnId })) {
+      return;
+    }
     // Before it is held for the voice: an answer claiming a whole read over a read still cut never reaches it
     // (`./coverageHold.ts`).
     const verdict = this.coverage.judge({ text, turnId });
@@ -311,6 +316,7 @@ export abstract class PlanCallNotifications extends PlanCallWire {
       return;
     }
     this.runningTurns.delete(turnId);
+    this.carries.ended({ turnId });
     this.coverage.turnEnded({ turnId });
     this.turnStartedMs.delete(turnId);
     this.progressSentMs.delete(turnId);

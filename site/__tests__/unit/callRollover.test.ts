@@ -15,6 +15,8 @@ import {
   type RolloverState,
   rolloverTransition,
 } from "../../lib/callRollover";
+import { CARRYING_HOLD } from "../../lib/callRolloverCarry";
+import { carryTurnOf, WORK_IN_FLIGHT_HOLD } from "../../lib/callRolloverFloor";
 import { PLAN_CALL_LIMITS } from "../../lib/planCallContract";
 
 const REASON = "rolled over in a pause";
@@ -99,11 +101,23 @@ describe("rolloverTransition", () => {
   });
 });
 
-/** A rollover over fakes that record, in order, what it had the page do and what it journalled; an ask lands at zero. */
-function recording(): { readonly rollover: QuietRollover; readonly did: string[] } {
+/**
+ * A rollover over fakes that record, in order, what it had the page do and what it journalled; an ask lands at zero.
+ *
+ * @param refused what the server answers a carry with: why it would not, or `undefined` once it carried the turn
+ * @returns the rollover and the record
+ */
+function recording({ refused }: { refused?: string } = {}): {
+  readonly rollover: QuietRollover;
+  readonly did: string[];
+} {
   const did: string[] = [];
   const rollover = new QuietRollover({
     seams: {
+      carry: async ({ callId, turnId }) => {
+        did.push(`carry ${turnId} of ${callId}`);
+        return { refused };
+      },
       dropped: ({ previousCallId }) => {
         did.push(`dropped ${String(previousCallId)}`);
       },
@@ -223,9 +237,9 @@ describe("QuietRollover's held ask", () => {
     const far = rollover.stage({ nowMs: 60 * 60_000 });
     rollover.asked({ ...ASK, lifetimeRemainingMs: PLAN_CALL_LIMITS.rolloverUrgentMs });
     expect([far, rollover.stage({ nowMs: 0 }), rollover.stage({ nowMs: 150_000 }), did]).toEqual([
-      { remainingMs: undefined, urgency: "calm" },
-      { remainingMs: 180_000, urgency: "urgent" },
-      { remainingMs: 30_000, urgency: "last" },
+      { contextUrgent: false, remainingMs: undefined, urgency: "calm" },
+      { contextUrgent: false, remainingMs: 180_000, urgency: "urgent" },
+      { contextUrgent: false, remainingMs: 30_000, urgency: "last" },
       ["journal: ask received", "journal: ask received: 180 seconds remain"],
     ]);
   });
@@ -234,7 +248,7 @@ describe("QuietRollover's held ask", () => {
     const { rollover } = recording();
     rollover.asked({ ...ASK, lifetimeRemainingMs: PLAN_CALL_LIMITS.rolloverLastMs });
     rollover.asked({ ...ASK, lifetimeRemainingMs: PLAN_CALL_LIMITS.rolloverUrgentMs });
-    expect(rollover.stage({ nowMs: 0 })).toEqual({ remainingMs: 30_000, urgency: "last" });
+    expect(rollover.stage({ nowMs: 0 })).toEqual({ contextUrgent: false, remainingMs: 30_000, urgency: "last" });
   });
 
   it("judges whether the call is still the owner's when the floor frees, not when the server asked", () => {
@@ -270,8 +284,8 @@ describe("QuietRollover's context-urgent ask", () => {
     rollover.asked({ ...FAR, contextUrgent: true });
     rollover.asked({ ...FAR, contextUrgent: true });
     expect([calm, rollover.stage(at({ nowMs: 0 })), did]).toEqual([
-      { remainingMs: undefined, urgency: "calm" },
-      { remainingMs: undefined, urgency: "urgent" },
+      { contextUrgent: false, remainingMs: undefined, urgency: "calm" },
+      { contextUrgent: true, remainingMs: undefined, urgency: "urgent" },
       ["journal: ask received", "journal: ask received", `journal: ${CONTEXT_URGENT_DETAIL}`, "journal: ask received"],
     ]);
   });
@@ -280,20 +294,24 @@ describe("QuietRollover's context-urgent ask", () => {
     const { rollover } = recording();
     rollover.asked({ ...FAR, contextUrgent: true });
     rollover.asked(FAR);
-    expect(rollover.stage(at({ nowMs: 0 }))).toEqual({ remainingMs: undefined, urgency: "urgent" });
+    expect(rollover.stage(at({ nowMs: 0 }))).toEqual({
+      contextUrgent: true,
+      remainingMs: undefined,
+      urgency: "urgent",
+    });
   });
 
   it("never carries context urgency to an ask on another call", () => {
     const { rollover } = recording();
     rollover.asked({ ...FAR, contextUrgent: true });
     rollover.asked({ ...FAR, callId: "c-2" });
-    expect(rollover.stage(at({ nowMs: 0 }))).toEqual({ remainingMs: undefined, urgency: "calm" });
+    expect(rollover.stage(at({ nowMs: 0 }))).toEqual({ contextUrgent: false, remainingMs: undefined, urgency: "calm" });
   });
 
   it("leaves the lifetime's last stage last, since context urgency never lowers a stage", () => {
     const { rollover } = recording();
     rollover.asked({ ...ASK, contextUrgent: true, lifetimeRemainingMs: PLAN_CALL_LIMITS.rolloverLastMs });
-    expect(rollover.stage(at({ nowMs: 0 }))).toEqual({ remainingMs: 30_000, urgency: "last" });
+    expect(rollover.stage(at({ nowMs: 0 }))).toEqual({ contextUrgent: true, remainingMs: 30_000, urgency: "last" });
   });
 
   it("releases once on the first free floor, saying it went at urgent", () => {
@@ -314,6 +332,165 @@ describe("QuietRollover's context-urgent ask", () => {
   });
 });
 
+/** Let the carry seam's answer land. */
+async function answered(): Promise<void> {
+  for (let i = 0; i < 5; i += 1) {
+    await Promise.resolve();
+  }
+}
+
+// Measured: a call held on "work is in flight" while Codex compacted the thread mid-turn, 91 s of silence.
+describe("QuietRollover carrying a running turn", () => {
+  const FAR = { ...ASK, contextUrgent: true, lifetimeRemainingMs: null };
+
+  it("asks the server once, holds while it answers, then rolls over carrying the turn", async () => {
+    const { did, rollover } = recording();
+    rollover.asked(FAR);
+    rollover.observed({ carryTurnId: "t-1", hold: WORK_IN_FLIGHT_HOLD, ...at({ nowMs: 1_000 }) });
+    rollover.observed({ carryTurnId: "t-1", hold: WORK_IN_FLIGHT_HOLD, ...at({ nowMs: 1_080 }) });
+    await answered();
+    rollover.observed({ carryTurnId: "t-1", hold: WORK_IN_FLIGHT_HOLD, ...at({ nowMs: 1_160 }) });
+    expect(did).toEqual([
+      "journal: ask received",
+      `journal: ${CONTEXT_URGENT_DETAIL}`,
+      "carry t-1 of c-1",
+      `journal: held: ${CARRYING_HOLD}`,
+      "journal: carried turn t-1 to the successor",
+      "journal: released carrying turn t-1 to the successor (urgent)",
+      "silence",
+      `release: ${REASON}`,
+      "open",
+    ]);
+  });
+
+  it("holds on the work as before once the server refuses, journalling the refusal once and never asking again", async () => {
+    const { did, rollover } = recording({ refused: "turn t-1 cannot run again: it began an item of type webSearch" });
+    rollover.asked(FAR);
+    rollover.observed({ carryTurnId: "t-1", hold: WORK_IN_FLIGHT_HOLD, ...at({ nowMs: 1_000 }) });
+    await answered();
+    rollover.observed({ carryTurnId: "t-1", hold: WORK_IN_FLIGHT_HOLD, ...at({ nowMs: 1_080 }) });
+    rollover.observed({ carryTurnId: "t-1", hold: WORK_IN_FLIGHT_HOLD, ...at({ nowMs: 1_160 }) });
+    expect(did).toEqual([
+      "journal: ask received",
+      `journal: ${CONTEXT_URGENT_DETAIL}`,
+      "carry t-1 of c-1",
+      `journal: held: ${CARRYING_HOLD}`,
+      "journal: carry refused: turn t-1 cannot run again: it began an item of type webSearch",
+      `journal: held: ${WORK_IN_FLIGHT_HOLD}`,
+    ]);
+  });
+
+  it("lets every other hold hold a carried turn's rollover, and goes once the floor is the turn's alone again", async () => {
+    const { did, rollover } = recording();
+    rollover.asked(FAR);
+    rollover.observed({ carryTurnId: "t-1", hold: WORK_IN_FLIGHT_HOLD, ...at({ nowMs: 1_000 }) });
+    await answered();
+    // The owner began talking: the page judges no turn carriable on that sample, and the work holds as the first hold.
+    rollover.observed({ hold: WORK_IN_FLIGHT_HOLD, ...at({ nowMs: 1_080 }) });
+    rollover.observed({ carryTurnId: "t-1", hold: WORK_IN_FLIGHT_HOLD, ...at({ nowMs: 4_000 }) });
+    expect(did).toEqual([
+      "journal: ask received",
+      `journal: ${CONTEXT_URGENT_DETAIL}`,
+      "carry t-1 of c-1",
+      `journal: held: ${CARRYING_HOLD}`,
+      "journal: carried turn t-1 to the successor",
+      `journal: held: ${WORK_IN_FLIGHT_HOLD}`,
+      "journal: released carrying turn t-1 to the successor (urgent)",
+      "silence",
+      `release: ${REASON}`,
+      "open",
+    ]);
+  });
+});
+
+describe("QuietRollover after a carry", () => {
+  const FAR = { ...ASK, contextUrgent: true, lifetimeRemainingMs: null };
+
+  // The server interrupts a carried turn, so its end can free the floor before the page samples it as carriable again.
+  it("says it carried the turn when the floor frees because the interrupted turn ended", async () => {
+    const { did, rollover } = recording();
+    rollover.asked(FAR);
+    rollover.observed({ carryTurnId: "t-1", hold: WORK_IN_FLIGHT_HOLD, ...at({ nowMs: 1_000 }) });
+    await answered();
+    rollover.observed({ hold: undefined, ...at({ nowMs: 1_080 }) });
+    expect(did.slice(-4)).toEqual([
+      "journal: released carrying turn t-1 to the successor (urgent)",
+      "silence",
+      `release: ${REASON}`,
+      "open",
+    ]);
+  });
+
+  // The server interrupts the turn before it answers, so the page sees it end while the answer is still on its way.
+  it("holds the floor until the server answers, even once the turn it asked about has ended", async () => {
+    const { did, rollover } = recording({ refused: "turn t-1 did not confirm its interrupt" });
+    rollover.asked(FAR);
+    rollover.observed({ carryTurnId: "t-1", hold: WORK_IN_FLIGHT_HOLD, ...at({ nowMs: 1_000 }) });
+    rollover.observed({ hold: undefined, ...at({ nowMs: 1_080 }) });
+    const whileAsking = [...did];
+    await answered();
+    rollover.observed({ hold: undefined, ...at({ nowMs: 1_160 }) });
+    expect([whileAsking.at(-1), did.slice(-4)]).toEqual([
+      `journal: held: ${CARRYING_HOLD}`,
+      ["journal: released in a meter pause (urgent)", "silence", `release: ${REASON}`, "open"],
+    ]);
+  });
+
+  it("never asks to carry a second turn once one is carried, holding on that work instead", async () => {
+    const { did, rollover } = recording();
+    rollover.asked(FAR);
+    rollover.observed({ carryTurnId: "t-1", hold: WORK_IN_FLIGHT_HOLD, ...at({ nowMs: 1_000 }) });
+    await answered();
+    rollover.observed({ carryTurnId: "t-2", hold: WORK_IN_FLIGHT_HOLD, ...at({ nowMs: 2_000 }) });
+    expect([did.filter((line) => line.startsWith("carry ")), did.at(-1)]).toEqual([
+      ["carry t-1 of c-1"],
+      `journal: held: ${WORK_IN_FLIGHT_HOLD}`,
+    ]);
+  });
+
+  it("forgets a carry when its call ends, and when an ask arrives on another call", async () => {
+    const ended = recording();
+    ended.rollover.asked(FAR);
+    ended.rollover.observed({ carryTurnId: "t-1", hold: WORK_IN_FLIGHT_HOLD, ...at({ nowMs: 1_000 }) });
+    await answered();
+    ended.rollover.ended({ why: undefined });
+    ended.rollover.asked(FAR);
+    ended.rollover.observed({ hold: undefined, ...at({ nowMs: 2_000 }) });
+    const moved = recording();
+    moved.rollover.asked(FAR);
+    moved.rollover.observed({ carryTurnId: "t-1", hold: WORK_IN_FLIGHT_HOLD, ...at({ nowMs: 1_000 }) });
+    await answered();
+    moved.rollover.asked({ ...FAR, callId: "c-2" });
+    moved.rollover.observed({ hold: undefined, ...at({ nowMs: 2_000 }) });
+    expect([ended.did.at(-4), moved.did.at(-4)]).toEqual([
+      "journal: released in a meter pause (urgent)",
+      "journal: released in a meter pause (urgent)",
+    ]);
+  });
+});
+
+describe("carryTurnOf", () => {
+  const free = {
+    contextUrgent: true,
+    hold: WORK_IN_FLIGHT_HOLD,
+    holdWithoutWork: undefined,
+    soleTurnId: "t-1",
+    urgency: "urgent",
+  } as const;
+
+  it("carries a lone turn only for a context-urgent ask at urgent whose floor the work alone holds", () => {
+    expect([
+      carryTurnOf(free),
+      carryTurnOf({ ...free, contextUrgent: false }),
+      carryTurnOf({ ...free, urgency: "calm" }),
+      carryTurnOf({ ...free, urgency: "last" }),
+      carryTurnOf({ ...free, holdWithoutWork: "the owner's turn is still open" }),
+      carryTurnOf({ ...free, hold: "the owner's meter is not quiet" }),
+      carryTurnOf({ ...free, soleTurnId: undefined }),
+    ]).toEqual(["t-1", undefined, undefined, undefined, undefined, undefined, undefined]);
+  });
+});
+
 describe("askStage", () => {
   it("raises only calm to urgent for a context-urgent ask, and keeps the lifetime's own stage otherwise", () => {
     const urgentLeft = { atMs: 0, remainingMs: PLAN_CALL_LIMITS.rolloverUrgentMs };
@@ -323,10 +500,10 @@ describe("askStage", () => {
       askStage({ ask: { contextUrgent: true, known: urgentLeft }, nowMs: 0 }),
       askStage({ ask: { contextUrgent: true, known: urgentLeft }, nowMs: 160_000 }),
     ]).toEqual([
-      { remainingMs: undefined, urgency: "calm" },
-      { remainingMs: undefined, urgency: "urgent" },
-      { remainingMs: 180_000, urgency: "urgent" },
-      { remainingMs: 20_000, urgency: "last" },
+      { contextUrgent: false, remainingMs: undefined, urgency: "calm" },
+      { contextUrgent: true, remainingMs: undefined, urgency: "urgent" },
+      { contextUrgent: true, remainingMs: 180_000, urgency: "urgent" },
+      { contextUrgent: true, remainingMs: 20_000, urgency: "last" },
     ]);
   });
 });

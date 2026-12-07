@@ -104,7 +104,7 @@ export interface OfferCompositionReads {
   /** The vendored Codex CLI and the MCP servers the routed home declares. */
   readonly launchFacts: (options: { codexHome: string }) => Result<PlanLaunchFacts, PlanLaunchError>;
   /** The owner's mint, read only on the owner's arm. */
-  readonly ownerMint: (options: { home: string; mode: MintMode }) => Promise<OwnerMint>;
+  readonly ownerMint: (options: { home: string; mode: MintMode; carried: boolean }) => Promise<OwnerMint>;
   /** The instant a test instance's mint is built at. */
   readonly nowIso: () => string;
 }
@@ -154,7 +154,7 @@ export async function composePlanOffer({
   if (args.testInstance === "e2e") {
     mint = testInstanceMint({ builtIso: reads.nowIso(), mode: args.mode });
   } else {
-    mint = await reads.ownerMint({ home, mode: args.mode });
+    mint = await reads.ownerMint({ carried: args.carried, home, mode: args.mode });
   }
   const composition = planOfferComposition({
     codexHome: destination.codexHome,
@@ -253,9 +253,18 @@ function lastUpdateLines(): readonly string[] {
  *
  * @param home the state home
  * @param mode whether the owner pressed start, or the console is re-opening a dropped call or rolling one over
+ * @param carried whether the console will start a turn carried from the call this one replaces
  * @returns the mint, whose instant is the continuity read's own
  */
-async function ownerMint({ home, mode }: { home: string; mode: MintMode }): Promise<OwnerMint> {
+async function ownerMint({
+  home,
+  mode,
+  carried,
+}: {
+  home: string;
+  mode: MintMode;
+  carried: boolean;
+}): Promise<OwnerMint> {
   // The pack and the supervisor window first, then the instant, then the continuity read at it (`ownerMintReads.ts`).
   const reads = await readOwnerMintState({
     now: () => new Date().toISOString(),
@@ -293,7 +302,10 @@ async function ownerMint({ home, mode }: { home: string; mode: MintMode }): Prom
     continuity,
     continuityBlock,
     kind: "owner",
-    opener: openerAfterUpdate({ lines: lastUpdateLines(), opener: mintOpener({ continuity, conversation, mode }) }),
+    opener: openerAfterUpdate({
+      lines: lastUpdateLines(),
+      opener: mintOpener({ carried, continuity, conversation, mode }),
+    }),
     pack,
     voiceBrief,
   };

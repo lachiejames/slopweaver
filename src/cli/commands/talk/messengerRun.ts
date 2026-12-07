@@ -95,7 +95,15 @@ export function productionTalkMessengerDeps({ explicitHome }: { explicitHome: st
  * @returns the offer arguments
  */
 export function messengerOfferArgs({ home }: { home: string | undefined }): OfferArgs {
-  return { home, json: true, mode: "fresh", testInstance: undefined, typed: true, voice: DEFAULT_TALK_PLAN_VOICE };
+  return {
+    carried: false,
+    home,
+    json: true,
+    mode: "fresh",
+    testInstance: undefined,
+    typed: true,
+    voice: DEFAULT_TALK_PLAN_VOICE,
+  };
 }
 
 /**
