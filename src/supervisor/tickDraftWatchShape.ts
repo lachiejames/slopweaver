@@ -42,7 +42,16 @@ const watchRowSlice = z.object({
     })
     .strict()
     .optional(),
-  signal: z.enum(["needs-input", "logged-out", "limit-retrying", "app-ended", "working", "idle", "silent"]),
+  signal: z.enum([
+    "needs-input",
+    "logged-out",
+    "limit-retrying",
+    "subscription-refused",
+    "app-ended",
+    "working",
+    "idle",
+    "silent",
+  ]),
   title: z.string().optional(),
   toolCalls: z.number().int().nonnegative(),
   workspaceId: z.string().min(1),

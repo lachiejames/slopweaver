@@ -13,18 +13,19 @@ import { absentAsNumber } from "#lib/absent.js";
 import { parseStrictIsoInstantMs } from "#lib/date.js";
 import type { CmuxWorkspaceSummary } from "../cmux/client.js";
 import { classifySession, type SessionActivity, type SessionSignal } from "../cmux/sessionActivity.js";
-import type { SeatWall } from "./seatRecovery.js";
+import type { SeatWall } from "./seatWall.js";
 import type { AppQuitReason } from "./session.js";
 
 /**
  * What a watch row says about a session: the event fold's own {@link SessionSignal}, or the {@link SeatWall}
- * its screen showed — `logged-out` or `limit-retrying`.
+ * its screen showed — `logged-out`, `limit-retrying` or `subscription-refused`.
  *
  * A wall is the one signal no hook event carries. A setup-token seat cmux's own restore reopened boots `claude`
  * without its token and sits on `Not logged in · Please run /login`, firing nothing;
  * a seat whose plan spent its window sits on `✻ Weekly limit reached · Retrying in 5h …` and reads `working`
- * for as long as it retries. So the only witness is its SCREEN, read by
- * {@link withWalledSeats}'s caller. Both rank just under `needs-input`, and both are stuck chats whose remedy
+ * for as long as it retries; a seat whose plan's subscription Claude Code refuses ends each turn on that refusal and
+ * reads `idle`. So the only witness is its SCREEN, read by
+ * {@link withWalledSeats}'s caller. All three rank just under `needs-input`, and all are stuck chats whose remedy
  * is one verb: `slopweaver session re-seat`.
  *
  * `app-ended` is a desktop-app seat the app's own quit ended — an update, a relaunch or a plain quit — read off the
@@ -301,6 +302,7 @@ function urgency({ row }: { row: SessionWatchRow }): number {
       return 0;
     case "logged-out":
     case "limit-retrying":
+    case "subscription-refused":
     case "app-ended":
       return 1;
     case "silent":
@@ -387,6 +389,9 @@ function sessionWatchRowDetail({ row }: { row: SessionWatchRow }): string {
   }
   if (row.signal === "limit-retrying") {
     return "usage-limit retry banner on screen — it answers nothing until its plan resets; run slopweaver session re-seat";
+  }
+  if (row.signal === "subscription-refused") {
+    return "Claude Code refused its plan's subscription on screen — every message earns the same refusal; run slopweaver session re-seat";
   }
   if (row.signal === "app-ended") {
     return appEndedDetail({ appQuit: row.appQuit });

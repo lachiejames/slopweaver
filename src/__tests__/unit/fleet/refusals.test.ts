@@ -70,6 +70,16 @@ describe("mapFleetRefusal", () => {
     expect(reason.handStep).toBeUndefined();
   });
 
+  it("says a seat still refused its subscription is a plan problem, never a sign-in button", () => {
+    const reason = mapFleetRefusal({
+      accounts: ACCOUNTS,
+      refusal: { alias: "plan-one", code: "SEAT_STILL_REFUSED", message: "refused", workspaceRef: "workspace:7" },
+    });
+    expect(reason.headline).toBe("A seat came back on a plan whose subscription Claude Code refuses.");
+    expect(reason.raw).toBe("refused");
+    expect(reason.handStep).toBeUndefined();
+  });
+
   it("says a Codex chair was left alone because recovery resumes only Claude sessions, with no button for the owner", () => {
     const reason = mapFleetRefusal({
       accounts: ACCOUNTS,

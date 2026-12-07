@@ -10,7 +10,7 @@
  */
 import type { CmuxError } from "../cmux/errors.js";
 import type { Result } from "../lib/result.js";
-import { detectSeatWall, type SeatWall } from "../sessions/seatRecovery.js";
+import { detectSeatWall, type SeatWall } from "../sessions/seatWall.js";
 
 /** One post-relaunch wall watch's verdict. */
 export type WallRecheckVerdict =

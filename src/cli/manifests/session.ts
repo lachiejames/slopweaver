@@ -183,7 +183,7 @@ export const sessionManifest: Readonly<Record<string, VerbManifestEntry>> = {
       effect: "local-state",
       example: "slopweaver session watch --follow --idle-minutes 15",
       summary:
-        "Fold cmux's hook events and the desktop app's session states into per-session signals — needs-input, logged-out, limit-retrying, idle, silent, working",
+        "Fold cmux's hook events and the desktop app's session states into per-session signals — needs-input, logged-out, limit-retrying, subscription-refused, idle, silent, working",
       usage:
         "usage: slopweaver session watch [--home <value>] [--idle-minutes <value>] [--record-reading <value>] [--since <value>] [--follow] [--include-stale] [--json] [--json-report] [--reset-state]",
     },
@@ -221,8 +221,9 @@ export const sessionManifest: Readonly<Record<string, VerbManifestEntry>> = {
       dryParseSafe: false,
       example: "slopweaver session re-seat --dry-run",
       summary:
-        "Re-seat every walled seat — reopened logged out after a restart, or sitting on a usage-limit retry " +
-        "spinner — by closing it and re-running cmux spawn for its ledger row, one boot at a time under the " +
+        "Re-seat every walled seat — reopened logged out after a restart, sitting on a usage-limit retry " +
+        "spinner, or on Claude Code's subscription refusal — by closing it and re-running cmux spawn for its " +
+        "ledger row, one boot at a time under the " +
         "capacity read; never the pinned chair",
       usage: "usage: slopweaver session re-seat [--dry-run] [--home <value>] [--json] [--timeout-seconds <value>]",
     },

@@ -47,6 +47,24 @@ describe("readWalls", () => {
     expect([...walls]).toEqual([["walled", { kind: "logged-out" }]]);
   });
 
+  it("walls a chair sitting on Claude Code's subscription refusal, which a pass once read as caught up", async () => {
+    const refusal =
+      "Claude Code can't use your Claude subscription, usually because a payment is past due · Pay or renew at https://claude.ai/settings/billing (if you just paid, try again shortly), or use an Anthropic API key instead";
+    const screen = [
+      `⏺ ${refusal}`,
+      "────────────────────────────────────────",
+      "❯ Once fixed, resend your message",
+      "────────────────────────────────────────",
+      "  ⏵⏵ bypass permissions on (shift+tab to cycle)",
+    ].join("\n");
+    const client = fakeClient({ screens: { chair: screen } });
+    const walls = await readWalls({
+      deps: fakeDeps({ client, ownWorkspaceId: undefined }),
+      workspaces: [workspace({ id: "chair" })],
+    });
+    expect([...walls]).toEqual([["chair", { kind: "subscription-refused" }]]);
+  });
+
   it("answers no walls for no workspaces", async () => {
     const deps = fakeDeps({ client: fakeClient({}), ownWorkspaceId: undefined });
     expect([...(await readWalls({ deps, workspaces: [] }))]).toEqual([]);

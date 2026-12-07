@@ -213,13 +213,20 @@ function wallText({ wall }: { wall: ReseatWall | undefined }): string {
   if (wall === undefined) {
     return "a live session, no wall";
   }
-  if (wall.kind === "logged-out") {
-    return "signed out";
+  switch (wall.kind) {
+    case "logged-out":
+      return "signed out";
+    case "limit-retrying":
+      return `usage limit: ${wall.banner}`;
+    case "subscription-refused":
+      return "Claude Code refuses its plan's subscription";
+    case "off-plan":
+      return `booted off-plan: ${wall.why}`;
+    default: {
+      const exhaustive: never = wall;
+      return exhaustive;
+    }
   }
-  if (wall.kind === "limit-retrying") {
-    return `usage limit: ${wall.banner}`;
-  }
-  return `booted off-plan: ${wall.why}`;
 }
 
 /** Who a loop's investigation would go to, as the hold's tail; nothing for a hold that is no loop. */

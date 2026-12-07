@@ -1,6 +1,6 @@
 /**
  * The one screen scan `session watch` and `session re-seat` both run: read every live seat's screen but a pinned
- * one's and the caller's, once each, and say which stand behind a wall (`../../../sessions/seatRecovery.ts`'s
+ * one's and the caller's, once each, and say which stand behind a wall (`../../../sessions/seatWall.ts`'s
  * `detectSeatWall`). One scan rather than two, so the watch that REPORTS a wall and the verb that ACTS on it can
  * never disagree about which seats they looked at — a `working` seat included, because a limit-walled seat
  * reads `working` for as long as it retries. `session watch`'s inventory join, which runs the scan over the
@@ -15,7 +15,8 @@ import {
   hostInventoryFailureWords,
   withCmuxSessionHost,
 } from "../../../sessionHarness/cmuxHost.js";
-import { detectSeatWall, type SeatWall, seatRecoveryScreenTargets } from "../../../sessions/seatRecovery.js";
+import { seatRecoveryScreenTargets } from "../../../sessions/seatRecovery.js";
+import { detectSeatWall, type SeatWall } from "../../../sessions/seatWall.js";
 import type { SupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
 import { type SessionWatchRow, sessionWatchRows, withWalledSeats } from "../../../sessions/watchReport.js";
 import { withSupervisorMarked } from "../../../sessions/watchSupervisorMark.js";
@@ -145,7 +146,7 @@ export async function watchInventory({
       });
       const problems = scanProblems.map(
         (problem) =>
-          `the screen of ${problem.workspace.workspaceRef} could not be read (${problem.failure}), so whether it is logged out or limit-retrying is unknown`,
+          `the screen of ${problem.workspace.workspaceRef} could not be read (${problem.failure}), so whether it stands behind a wall is unknown`,
       );
       problems.forEach((problem) => {
         logger.error({ msg: `session watch: ${problem}` });

@@ -37,7 +37,7 @@ import { FABLE_MODEL_ALIAS } from "../supervisor/chairModel.js";
 import { pairRowsToWorkspaces } from "./closeDone.js";
 import type { SessionRecord } from "./liveSessions.js";
 import { type ReseatError, ReseatErrors } from "./reseatErrors.js";
-import type { SeatWall } from "./seatRecovery.js";
+import type { SeatWall } from "./seatWall.js";
 import type { SessionItem } from "./session.js";
 
 /**

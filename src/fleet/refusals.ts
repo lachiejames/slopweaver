@@ -55,6 +55,7 @@ export const FLEET_REFUSAL_CODES = [
   "HELD",
   "SEAT_STILL_WALLED",
   "SEAT_STILL_LIMITED",
+  "SEAT_STILL_REFUSED",
   "NO_CHAIR_PIN",
   "CHAIR_ON_CODEX",
   "APP_CHAIR_UNMATCHED",
@@ -271,6 +272,12 @@ export function mapFleetRefusal({
       return reasonOf({
         detail: `The seat relaunched${at} and is waiting for its plan's usage window to reset. Recovery tries it again; there is nothing for you to do.`,
         headline: "A seat came back on a plan at its usage limit.",
+        refusal,
+      });
+    case "SEAT_STILL_REFUSED":
+      return reasonOf({
+        detail: `The seat relaunched${at} and Claude Code still refuses its plan's subscription, usually a payment past due. Recovery routes it again on its next attempt; a plan whose subscription lapsed for good is paused with \`slopweaver plans pause\`.`,
+        headline: "A seat came back on a plan whose subscription Claude Code refuses.",
         refusal,
       });
     case "NO_CHAIR_PIN":

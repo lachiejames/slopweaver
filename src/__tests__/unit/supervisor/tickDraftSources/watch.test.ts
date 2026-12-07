@@ -49,6 +49,17 @@ describe("draftTickSources — watch", () => {
     });
   });
 
+  it("carries a subscription-refused row through the tick path, never refusing the report it sits in", () => {
+    const rows = [watchRow({ signal: "subscription-refused", title: "✳ supervisor" })];
+    const sources = sourcesWith({
+      capture: redirected({ path: "watch.json", value: watchDocument({ rows }) }),
+      kind: "watch",
+    });
+
+    expect(sources.watch.status).toBe("read");
+    expect(factsOf({ observation: sources.watch }).rows[0]!.state).toBe("subscription-refused");
+  });
+
   it("is partial when the drain says what it could not see", () => {
     const document = watchDocument({
       diagnostics: ["the cmux inventory could not be read (socket closed)"],

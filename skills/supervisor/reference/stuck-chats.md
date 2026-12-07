@@ -40,10 +40,12 @@ non-human event — so this is a coverage gap in what one drain can see, not a m
 mechanical shortcut: `cmux list --json` exposes no permission-wait field at all (`CmuxWorkspaceSummary`
 in `src/cmux/client.ts` carries none), which is filed as `session-watch-misses-an-unanswered-notification`.
 
-- **`logged-out` and `limit-retrying` are stuck by construction, and never read one by one.** A seat on a setup
-  token that cmux's own restore reopened runs `claude` without it and sits on `Not logged in · Please run /login`, the
+- **`logged-out`, `limit-retrying` and `subscription-refused` are stuck by construction, and never read one by one.** A
+  seat on a setup token that cmux's own restore reopened runs `claude` without it and sits on `Not logged in · Please run /login`, the
   banner any seat with neither a working token nor a signed-in store shows; a seat whose plan spent its window sits on
-  `Weekly limit reached · Retrying in 5h` and reads `working` for hours (never leave it retrying). `session watch` reads both off the screen of every non-pinned
+  `Weekly limit reached · Retrying in 5h` and reads `working` for hours (never leave it retrying); a seat whose plan's
+  subscription Claude Code refuses ends every turn on `Claude Code can't use your Claude subscription` over a
+  `Once fixed, resend your message` composer and reads `idle`. `session watch` reads all three off the screen of every non-pinned
   seat, working ones included. Run `slopweaver cmux reseat --all` FIRST: it relaunches each one in place with
   `--resume` on a routed plan, the chair included, so the seat keeps its context. Then run `slopweaver session re-seat`
   for whatever WORKER reseat refused `NO_LIVE_SESSION`: that verb closes the seat and fresh-spawns its ledger row, and
