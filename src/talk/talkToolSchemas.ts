@@ -26,7 +26,10 @@
  * spoken since the last relay, and drops `say` when third-party text reached the model after the owner did
  * (`site/lib/relayGate.ts`). The row then leads with the owner's words, not the model's (`src/talk/relayDraft.ts`).
  * That gate is also why the tool tells the model to relay UNPROMPTED, as if the owner had just sent it: proactive is
- * safe because what travels is the owner's own words.
+ * safe because what travels is the owner's own words. What the gate proves is WHOSE words they are, never that they
+ * are a steer — it carries everything the owner said since the last relay, so a relay the model should not have made
+ * lands their questions as a board row. Whether to relay at all is the model's, held by the tool descriptions and the
+ * capability texts (`./voiceReach.ts` § Why "cannot" is worded), which must never tell it to relay a question.
  *
  * ## Why `action_items` takes a SNAPSHOT rather than spawning a verb
  *

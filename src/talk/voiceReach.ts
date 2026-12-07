@@ -17,7 +17,12 @@
  *
  * The one-door rule (AGENTS.md rule 3) puts every provider write behind a slopweaver verb a seat runs, and the
  * voice's one writer past this machine is `relay_steer` (`draft_edit` and `draft_restore` write only the local
- * parked-draft register). So a verb the voice cannot run is always routed the same way: relay the owner's ask.
+ * parked-draft register). So a verb the voice cannot run is always routed the same way: say only a seat can, and
+ * relay only a steer — never a question. That carve-out is in the route itself because the route once said "relay the
+ * ask to the supervisor" unconditionally, and on a console call the voice obeyed it over `relay_steer`'s own "a
+ * question is not a steer": asked "can you check what the last CI run on main says", it read `talk capabilities
+ * github`, found the CI reads seat-only, and relayed the question — carrying the Queue-count question asked just
+ * before it onto the same board row (`talk/seatOnlyQuestionRelay.test.ts` holds the call's words).
  * The REASON is read off `CommandMeta.effect`, which is coarse — one meta is shared by a noun's verbs, and
  * `./modelReads.ts` says why it cannot decide the list — so a verb on the list wins over its effect, and an
  * off-list verb that neither writes out nor writes home is called untraced, never dangerous.
@@ -61,8 +66,11 @@ export interface CatalogVerb {
 /** The `talk` noun is the console's own plumbing: its readable verbs ARE the voice's tools, listed already. */
 const PLUMBING_NOUN = "talk";
 
-/** The route every "cannot" ends on: one door, and the relay its one writer past this machine. */
-const RELAY_ROUTE = "only a seat runs it: relay the ask to the supervisor";
+/**
+ * The route every "cannot" ends on: one door, and the relay its one writer past this machine — for a steer only. At
+ * most 57 characters: the shipped slack read-thread refusal line spends the other 183 of its 240.
+ */
+const RELAY_ROUTE = "only a seat runs it: relay only a steer, never a question";
 
 /**
  * Why the voice cannot run a verb, from its catalog effect.
@@ -232,7 +240,7 @@ export function reachVoiceSentence({ reach }: { reach: readonly NounReach[] }): 
     .join(", ");
   return (
     `Through the thinking model you also read ${nouns}. For the rest, never say you can't before the thinking ` +
-    "model has checked; if only a seat can, say so in one line and relay it."
+    "model has checked; if only a seat can, say so in one line, and never relay a question."
   );
 }
 

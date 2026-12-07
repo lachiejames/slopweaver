@@ -22,7 +22,8 @@ const VERB_ARG_OFFSET = 4;
 
 /** What the model is told to do with what it read. */
 const NOTE =
-  "can: run it. partly: run the part named. cannot: only a seat runs it — say so in one line and relay their ask. " +
+  "can: run it. partly: run the part named. cannot: only a seat runs it — say so in one line. Relay only a steer, " +
+  "never a question or a request for information: 'get a seat to check it' is a steer, 'can you check it' is not. " +
   "Never guess a verb name that is not listed here.";
 
 /**
