@@ -71,6 +71,18 @@ function subscriptionParams({
   };
 }
 
+/** The stream's one ending: the first of a close, an error or a refusal reaches `onEnd`, and every later one nothing. */
+function endOnce({ handlers }: { handlers: CmuxEventHandlers }): (options: { error: CmuxError | undefined }) => void {
+  let ended = false;
+  return ({ error }) => {
+    if (ended) {
+      return;
+    }
+    ended = true;
+    handlers.onEnd({ error });
+  };
+}
+
 /**
  * Open a live event subscription.
  *
@@ -95,29 +107,27 @@ export function openCmuxEventStream({
   socketPath?: string;
   capability?: string;
 }): CmuxEventStream {
-  const { socketPath, capability } = resolveCmuxSocketEndpoint({
+  const { socketPath, capability, otherCandidateExists } = resolveCmuxSocketEndpoint({
     capability: namedCapability,
     socketPath: named,
     sources: productionSocketPathSources(),
   });
   let buffer = "";
-  let ended = false;
+  // Whether the stream ever connected: only a failure before it did can prove cmux not running.
+  let connected = false;
   const socket = createConnection({ path: socketPath });
   socket.setEncoding("utf8");
-  const end = ({ error }: { error: CmuxError | undefined }): void => {
-    if (ended) {
-      return;
-    }
-    ended = true;
-    handlers.onEnd({ error });
-  };
+  const end = endOnce({ handlers });
   const subscribe = encodeRequest({
     capability,
     id: "sw-events",
     method: "events.stream",
     params: subscriptionParams({ subscription }),
   });
-  socket.on("connect", () => socket.write(subscribe));
+  socket.on("connect", () => {
+    connected = true;
+    socket.write(subscribe);
+  });
   socket.on("data", (chunk: string) => {
     buffer += chunk;
     const split = splitFrames({ buffer });
@@ -129,11 +139,11 @@ export function openCmuxEventStream({
     }
   });
   socket.on("error", (error: Error) => {
-    end({ error: endingOf({ buffer, capability, cause: error, socketPath }) });
+    end({ error: endingOf({ buffer, capability, cause: error, connected, otherCandidateExists, socketPath }) });
     socket.destroy();
   });
   socket.on("close", () => {
-    end({ error: endingOf({ buffer, capability, cause: undefined, socketPath }) });
+    end({ error: endingOf({ buffer, capability, cause: undefined, connected, otherCandidateExists, socketPath }) });
   });
   return {
     close: () => {

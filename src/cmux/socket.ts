@@ -24,7 +24,7 @@ import { deferred } from "../lib/deferred.js";
 import { logger } from "../lib/logger.js";
 import { isRecord } from "../lib/parsers.js";
 import { err, type Result } from "../lib/result.js";
-import { type CmuxError, CmuxErrors } from "./errors.js";
+import { type CmuxError, CmuxErrors, isCmuxNotRunning } from "./errors.js";
 import {
   encodeRequest,
   parseReplyFrame,
@@ -90,7 +90,7 @@ export function openCmuxSocket({
   capability: namedCapability,
   timeoutMs = CMUX_CALL_TIMEOUT_MS,
 }: { socketPath?: string; capability?: string; timeoutMs?: number } = {}): CmuxSocket {
-  const { socketPath, capability } = resolveCmuxSocketEndpoint({
+  const { socketPath, capability, otherCandidateExists } = resolveCmuxSocketEndpoint({
     capability: namedCapability,
     socketPath: named,
     sources: productionSocketPathSources(),
@@ -100,7 +100,12 @@ export function openCmuxSocket({
   let buffer = "";
   let fatal: CmuxError | undefined;
   let closed = false;
+  // Whether the connection ever opened: a failure before it did is the only one that can prove cmux not running.
+  let connected = false;
   const { socket } = connect({ socketPath });
+  socket.on("connect", () => {
+    connected = true;
+  });
 
   const failAll = ({ error }: { error: CmuxError }): void => {
     fatal = error;
@@ -124,7 +129,7 @@ export function openCmuxSocket({
       refuse({ refusal });
       return;
     }
-    failAll({ error: CmuxErrors.socketUnavailable({ cause: error, detail: error.message, socketPath }) });
+    failAll({ error: CmuxErrors.connectFailed({ cause: error, connected, otherCandidateExists, socketPath }) });
   });
   socket.on("close", () => {
     if (closed || fatal !== undefined) {
@@ -195,9 +200,14 @@ export function openCmuxSocket({
   };
 }
 
-/** Whether a failure is the transport's, which a fresh connection may cure — never an access refusal. */
+/**
+ * Whether a failure is the transport's, which a fresh connection may cure — cmux restarting included, so a
+ * `not-running` one too — never an access refusal.
+ */
 function transportUnavailable({ error }: { error: CmuxError }): boolean {
-  return error.code === "SOCKET_UNAVAILABLE" && error.reason === "transport-unavailable";
+  return (
+    error.code === "SOCKET_UNAVAILABLE" && (error.reason === "transport-unavailable" || error.reason === "not-running")
+  );
 }
 
 /**
@@ -384,7 +394,9 @@ export function withSocketRetry({
           return result;
         }
         retire({ dead: used });
-        if (NON_REPLAYABLE_METHODS.has(method) || attempt >= attempts - 1) {
+        // A call that never connected was never written, so even a keystroke or a create may be sent again.
+        const mayHaveApplied = !isCmuxNotRunning({ error: result.error });
+        if ((mayHaveApplied && NON_REPLAYABLE_METHODS.has(method)) || attempt >= attempts - 1) {
           return result;
         }
         await wait({

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   cmuxStatePaths,
+  otherCmuxSocketCandidateExists,
   productionSocketPathSources,
   resolveCmuxSocketEndpoint,
   resolveCmuxSocketPath,
@@ -95,12 +96,13 @@ describe("resolveCmuxSocketEndpoint", () => {
         socketPath: undefined,
         sources: sources({ env: { CMUX_SOCKET_CAPABILITY: " v1.sentinel \n", CMUX_SOCKET_PATH: "/tmp/env.sock" } }),
       }),
-    ).toEqual({ capability: "v1.sentinel", socketPath: "/tmp/env.sock" });
+    ).toEqual({ capability: "v1.sentinel", otherCandidateExists: true, socketPath: "/tmp/env.sock" });
   });
 
   it("presents none on the live socket when the variable is unset or blank — a process cmux never started", () => {
     expect(resolveCmuxSocketEndpoint({ capability: undefined, socketPath: undefined, sources: sources() })).toEqual({
       capability: undefined,
+      otherCandidateExists: true,
       socketPath: "/tmp/fake-home/.local/state/cmux/cmux.sock",
     });
     expect(
@@ -119,13 +121,80 @@ describe("resolveCmuxSocketEndpoint", () => {
         socketPath: "/tmp/fake.sock",
         sources: sources({ env: { CMUX_SOCKET_CAPABILITY: "v1.real" } }),
       }),
-    ).toEqual({ capability: undefined, socketPath: "/tmp/fake.sock" });
+    ).toEqual({ capability: undefined, otherCandidateExists: true, socketPath: "/tmp/fake.sock" });
   });
 
   it("presents exactly the token a caller names for its own socket", () => {
     expect(
       resolveCmuxSocketEndpoint({ capability: "v1.given", socketPath: "/tmp/fake.sock", sources: sources() }),
-    ).toEqual({ capability: "v1.given", socketPath: "/tmp/fake.sock" });
+    ).toEqual({ capability: "v1.given", otherCandidateExists: true, socketPath: "/tmp/fake.sock" });
+  });
+
+  it("checks the other candidates for a socket the caller named, so a live cmux elsewhere keeps a refused connect a failure", () => {
+    expect(
+      resolveCmuxSocketEndpoint({
+        capability: undefined,
+        socketPath: "/tmp/dead.sock",
+        sources: sources({ existing: new Set([DEFAULT_SOCKET]) }),
+      }).otherCandidateExists,
+    ).toBe(true);
+    expect(
+      resolveCmuxSocketEndpoint({
+        capability: undefined,
+        socketPath: "/tmp/dead.sock",
+        sources: sources({ existing: new Set(["/tmp/dead.sock"]) }),
+      }).otherCandidateExists,
+    ).toBe(false);
+  });
+});
+
+describe("otherCmuxSocketCandidateExists", () => {
+  it("answers false when no candidate but the chosen one exists — the one reading that lets a refused connect prove cmux not running", () => {
+    const env = { CMUX_SOCKET_PATH: "/tmp/env.sock" };
+
+    expect(
+      otherCmuxSocketCandidateExists({
+        chosen: "/tmp/env.sock",
+        sources: sources({ env, existing: new Set(["/tmp/env.sock"]), pointer: "/tmp/p.sock" }),
+      }),
+    ).toBe(false);
+    expect(
+      otherCmuxSocketCandidateExists({
+        chosen: "/tmp/env.sock",
+        sources: sources({ env, existing: new Set(), pointer: "/tmp/p.sock" }),
+      }),
+    ).toBe(false);
+  });
+
+  it("answers true when a stale chosen socket sits beside a pointer or default socket a live cmux may serve", () => {
+    const env = { CMUX_SOCKET_PATH: "/tmp/env.sock" };
+
+    expect(
+      otherCmuxSocketCandidateExists({
+        chosen: "/tmp/env.sock",
+        sources: sources({ env, existing: new Set(["/tmp/env.sock", "/tmp/p.sock"]), pointer: "/tmp/p.sock" }),
+      }),
+    ).toBe(true);
+    expect(
+      otherCmuxSocketCandidateExists({
+        chosen: "/tmp/env.sock",
+        sources: sources({ env, existing: new Set(["/tmp/env.sock", DEFAULT_SOCKET]) }),
+      }),
+    ).toBe(true);
+  });
+
+  it("answers true when existence cannot be checked, claiming nothing", () => {
+    expect(otherCmuxSocketCandidateExists({ chosen: DEFAULT_SOCKET, sources: sources() })).toBe(true);
+  });
+
+  it("is carried on the live endpoint: false with only the chosen socket on disk", () => {
+    expect(
+      resolveCmuxSocketEndpoint({
+        capability: undefined,
+        socketPath: undefined,
+        sources: sources({ existing: new Set([DEFAULT_SOCKET]) }),
+      }),
+    ).toEqual({ capability: undefined, otherCandidateExists: false, socketPath: DEFAULT_SOCKET });
   });
 });
 

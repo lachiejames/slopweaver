@@ -22,6 +22,14 @@ function failureOf({ method }: { method: string }): CmuxError {
   return CmuxErrors.callFailed({ cmuxCode: "scripted", message: `scripted ${method}`, method });
 }
 
+/** A connect nobody listened to, with no other candidate socket: cmux is not running. */
+const NOT_RUNNING = CmuxErrors.connectFailed({
+  cause: Object.assign(new Error("connect ENOENT /tmp/cmux.sock"), { code: "ENOENT" }),
+  connected: false,
+  otherCandidateExists: false,
+  socketPath: "/tmp/cmux.sock",
+});
+
 /**
  * The message of the failure one raw operation answered.
  *
@@ -93,6 +101,18 @@ describe("cmux host inventory", () => {
     ]);
   });
 
+  it("keeps a listing made with no cmux running a failure, flagged notRunning, never an empty list", async () => {
+    const quit = fakeCmux({ listFailure: NOT_RUNNING });
+    const failure = unwrapErr(await hostOverFake({ client: quit.client }).listWorkspaces());
+    expect(failure).toEqual({
+      causeCode: "SOCKET_UNAVAILABLE",
+      code: "HARNESS_UNAVAILABLE",
+      message: "cmux control socket unavailable at /tmp/cmux.sock: connect ENOENT /tmp/cmux.sock",
+      notRunning: true,
+      operation: "list",
+    });
+  });
+
   it("lists through any harness's list, rebuilt as rows", async () => {
     const { client, calls } = fakeCmux({ workspaces: [workspaceRow({ n: 4 })] });
     const harness = cmuxSessionHarnessOver({ client, waits: INSTANT_WAITS });
@@ -138,6 +158,15 @@ describe("cmux host raw operations", () => {
         "workspaceTop",
       ].map((method) => failureOf({ method }).message),
     );
+  });
+
+  it("keeps both strict listings failing when no cmux is running — prune and chair recovery never read it as absence", async () => {
+    const notRunning = () => Promise.resolve(err(NOT_RUNNING));
+    const client: CmuxClient = { ...rawFailingClient(), listWorkspacesStrict: notRunning, topologyStrict: notRunning };
+    const host = cmuxHostSurfaceOver({ client, harness: cmuxSessionHarnessOver({ client, waits: INSTANT_WAITS }) });
+
+    expect(unwrapErr(await host.listWorkspacesStrict())).toEqual(NOT_RUNNING);
+    expect(unwrapErr(await host.topologyStrict())).toEqual(NOT_RUNNING);
   });
 
   it("reaches a session mid-turn without interrupting it", async () => {

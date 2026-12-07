@@ -20,7 +20,7 @@
  * ended it silently with exit 0, and `cmux/resumingDrain.ts` carries that measurement.
  */
 
-import { cmuxFailureWords } from "../../../cmux/errors.js";
+import { cmuxFailureWords, isCmuxNotRunning } from "../../../cmux/errors.js";
 import type { CmuxEventStateError } from "../../../cmux/eventState/errors.js";
 import { type CmuxEventStatePort, cmuxEventStatePort, type SessionWatchState } from "../../../cmux/eventState/port.js";
 import { sessionWatchStart } from "../../../cmux/eventState/start.js";
@@ -239,13 +239,14 @@ function storedFoldReporter({
   home: string;
   idleMinutes: number;
   recordReadingBy: string | undefined;
-}): (options: { why: string }) => Promise<number> {
-  return async ({ why }) =>
+}): (options: { why: string; cmuxNotRunning: boolean }) => Promise<number> {
+  return async ({ why, cmuxNotRunning }) =>
     reportBatch({
       activities: started.activities,
       asJson: parsed.values["json"] === true,
       asJsonReport: parsed.values["json-report"] === true,
       batch: NO_DRAINED_BATCH,
+      cmuxNotRunning,
       drainFailure: why,
       home,
       idleAfterMs: idleMinutes * 60_000,
@@ -350,6 +351,10 @@ async function settledReport({ step }: { step: () => Promise<number> }): Promise
  * failure is never read as a quiet fleet. There is no path that prints nothing. The report names the failure by its
  * code alone: the error's message names the control socket's absolute path, and a recorded reading reaches the page.
  *
+ * A drain that failed because no cmux is running (`not-running`, `../../../cmux/errors.ts`) is not a failure: there
+ * is nothing to drain, so it reports the same way and exits with the report's own code. An access refusal is still a
+ * failure — cmux runs there, and its seats are unseen.
+ *
  * @returns the process exit code: the report's own, or non-zero when the drain or the report failed
  */
 async function drainOnce({
@@ -359,7 +364,7 @@ async function drainOnce({
 }: {
   afterSeq: number | undefined;
   onBatch: (options: { batch: WatchBatch }) => Promise<number>;
-  onFailed: (options: { why: string }) => Promise<number>;
+  onFailed: (options: { why: string; cmuxNotRunning: boolean }) => Promise<number>;
 }): Promise<number> {
   const drained = await drainResuming({
     afterSeq,
@@ -369,8 +374,12 @@ async function drainOnce({
     quietMs: DRAIN_QUIET_MS,
   });
   if (drained.kind === "failed") {
+    const why = cmuxFailureWords({ error: drained.error });
+    if (isCmuxNotRunning({ error: drained.error })) {
+      return settledReport({ step: () => onFailed({ cmuxNotRunning: true, why }) });
+    }
     logger.error({ msg: `session watch: ${drained.error.message}` });
-    await settledReport({ step: () => onFailed({ why: cmuxFailureWords({ error: drained.error }) }) });
+    await settledReport({ step: () => onFailed({ cmuxNotRunning: false, why }) });
     return EXIT_ERROR;
   }
   return settledReport({ step: () => onBatch({ batch: drained }) });

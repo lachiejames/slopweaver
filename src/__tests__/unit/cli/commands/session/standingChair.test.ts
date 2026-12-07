@@ -5,7 +5,11 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { type StandingChairReader, standingChairRead } from "../../../../../cli/commands/session/standingChair.js";
+import {
+  type StandingChairReader,
+  standingChairNeedsHostRead,
+  standingChairRead,
+} from "../../../../../cli/commands/session/standingChair.js";
 import {
   recordedCmuxWorkspaceId,
   recordedSupervisorWorkspace,
@@ -14,7 +18,7 @@ import type { CmuxWorkspaceSummary } from "../../../../../cmux/client.js";
 import { SUPERVISOR_WORKSPACE_TITLE } from "../../../../../cmux/supervisorWorkspace.js";
 import type { CmuxSupervisorPinRecord } from "../../../../../sessions/supervisorPin.js";
 import type { SupervisorPinDisposition } from "../../../../../sessions/supervisorPinStore.js";
-import type { ChairSessionReading } from "../../../../../supervisor/chairGate.js";
+import type { ChairRead, ChairSessionReading } from "../../../../../supervisor/chairGate.js";
 import { UNMEASURED_CHAIR_HOST, UNRESOLVED_CHAIR_RECORD } from "../../../../../supervisor/recordedChairHost.js";
 import { CODEX_PIN_HAS_NO_CLAUDE_CHAIR } from "../../../../../supervisor/recordedChairTarget.js";
 
@@ -43,6 +47,32 @@ const RECORD: CmuxSupervisorPinRecord = {
 const RECORDED: SupervisorPinDisposition = { kind: "pin", record: RECORD };
 
 const OPEN = { supervisorCwd: "/work/chair", supervisorPids: [19_207, 19_300], supervisorWorkspaceId: "WS-1" };
+
+/** An app record naming the chair as app session s1. */
+const APP_RECORDED: SupervisorPinDisposition = {
+  kind: "pin",
+  record: {
+    appSessionId: "s1",
+    pinnedAtIso: "2026-11-04T09:00:00.000Z",
+    session: { host: "claude-code", id: CHAIR_ID },
+  },
+};
+
+/** What the app's own read answers for the chair it hosts. */
+const APP_CHAIR: ChairRead = {
+  directory: "/work/chair",
+  kind: "resolved",
+  location: { appSessionId: "s1", kind: "app" },
+  sessions: [CHAIR_SESSION],
+};
+
+/** What cmux's strict inventory answers once cmux no longer lists the recorded workspace. */
+const GONE_CHAIR: ChairRead = {
+  cause: "gone-chair",
+  chairLabel: "workspace:1",
+  kind: "unresolved",
+  why: "cmux's strict inventory lists no workspace workspace:1",
+};
 
 /**
  * A reader that records each pid list it is handed and answers fixed sessions.
@@ -195,25 +225,72 @@ describe("standingChairRead", () => {
     });
   });
 
-  it("reads an app-hosted chair as unread here, never judging a cmux workspace for it", () => {
+  it("reads an app-hosted chair as unread when its host read was not taken, never judging a cmux workspace for it", () => {
     const { readChair, seen } = recordingReader({ sessions: [CHAIR_SESSION] });
-    const app: SupervisorPinDisposition = {
-      kind: "pin",
-      record: {
-        appSessionId: "s1",
-        pinnedAtIso: "2026-11-04T09:00:00.000Z",
-        session: { host: "claude-code", id: CHAIR_ID },
-      },
-    };
 
-    const read = standingChairRead({ disposition: app, readChair, workspaces: OPEN });
+    const read = standingChairRead({ disposition: APP_RECORDED, readChair, workspaces: OPEN });
 
     expect(seen).toEqual([]);
     expect(read).toEqual({
       cause: "app-chair-unread",
       kind: "unresolved",
-      why: "the recorded chair app:s1 is a session the desktop app hosts, and session standing reads cmux workspaces only",
+      why: "the recorded chair app:s1 is a session the desktop app hosts, and its read was not taken",
     });
+  });
+
+  it("takes the app's own read of an app-hosted chair, never a cmux workspace's", () => {
+    const { readChair, seen } = recordingReader({ sessions: [CHAIR_SESSION] });
+
+    const read = standingChairRead({ disposition: APP_RECORDED, hostChair: APP_CHAIR, readChair, workspaces: OPEN });
+
+    expect(seen).toEqual([]);
+    expect(read).toEqual(APP_CHAIR);
+  });
+
+  it("takes the host read for a cmux chair the listing did not locate, so a workspace cmux dropped reads it gone", () => {
+    const { readChair, seen } = recordingReader({ sessions: [CHAIR_SESSION] });
+
+    const read = standingChairRead({
+      disposition: RECORDED,
+      hostChair: GONE_CHAIR,
+      readChair,
+      workspaces: { supervisorCwd: undefined, supervisorPids: [], supervisorWorkspaceId: undefined },
+    });
+
+    expect(seen).toEqual([]);
+    expect(read).toEqual(GONE_CHAIR);
+  });
+
+  it("judges a located cmux chair off its own workspace even when a host read was handed in", () => {
+    const { readChair, seen } = recordingReader({ sessions: [CHAIR_SESSION] });
+
+    const read = standingChairRead({ disposition: RECORDED, hostChair: GONE_CHAIR, readChair, workspaces: OPEN });
+
+    expect(seen).toEqual([[19_207, 19_300]]);
+    expect(read).toEqual({
+      directory: "/work/chair",
+      kind: "resolved",
+      location: { kind: "cmux", workspaceId: "WS-1" },
+      sessions: [CHAIR_SESSION],
+    });
+  });
+});
+
+describe("standingChairNeedsHostRead", () => {
+  it("asks the host for an app chair, located or not, and for a cmux chair the listing did not locate", () => {
+    expect(standingChairNeedsHostRead({ disposition: APP_RECORDED, supervisorCwd: "/work/chair" })).toBe(true);
+    expect(standingChairNeedsHostRead({ disposition: RECORDED, supervisorCwd: undefined })).toBe(true);
+  });
+
+  it("never asks for a located cmux chair, nobody recorded, or a Codex-held pin", () => {
+    const codex: SupervisorPinDisposition = {
+      kind: "pin",
+      record: { ...RECORD, session: { host: "codex", id: "thread-1" } },
+    };
+
+    expect(standingChairNeedsHostRead({ disposition: RECORDED, supervisorCwd: "/work/chair" })).toBe(false);
+    expect(standingChairNeedsHostRead({ disposition: { kind: "absent" }, supervisorCwd: undefined })).toBe(false);
+    expect(standingChairNeedsHostRead({ disposition: codex, supervisorCwd: undefined })).toBe(false);
   });
 });
 

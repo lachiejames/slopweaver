@@ -80,14 +80,28 @@ describe("dispatchFrames", () => {
 
 describe("endingOf", () => {
   it("lets a buffered refusal outrank the reset that followed it", () => {
-    const ending = endingOf({ buffer: REFUSAL, capability: TOKEN, cause: new Error("ECONNRESET"), socketPath: SOCKET });
+    const ending = endingOf({
+      buffer: REFUSAL,
+      capability: TOKEN,
+      cause: new Error("ECONNRESET"),
+      connected: true,
+      otherCandidateExists: false,
+      socketPath: SOCKET,
+    });
 
     expect(ending!.code).toBe("SOCKET_UNAVAILABLE");
     expect(ending!.message).toContain("cmux refused the connection: Access denied");
   });
 
   it("types the buffered cmuxOnly refusal as access-denied", () => {
-    const ending = endingOf({ buffer: REFUSAL, capability: TOKEN, cause: undefined, socketPath: SOCKET });
+    const ending = endingOf({
+      buffer: REFUSAL,
+      capability: TOKEN,
+      cause: undefined,
+      connected: true,
+      otherCandidateExists: false,
+      socketPath: SOCKET,
+    });
 
     expect(ending).toEqual({
       code: "SOCKET_UNAVAILABLE",
@@ -98,13 +112,29 @@ describe("endingOf", () => {
   });
 
   it("reports the socket's own error when nothing was refused", () => {
-    const ending = endingOf({ buffer: "", capability: TOKEN, cause: new Error("ECONNRESET"), socketPath: SOCKET });
+    const ending = endingOf({
+      buffer: "",
+      capability: TOKEN,
+      cause: new Error("ECONNRESET"),
+      connected: true,
+      otherCandidateExists: false,
+      socketPath: SOCKET,
+    });
 
     expect(ending!.message).toBe(`cmux control socket unavailable at ${SOCKET}: ECONNRESET`);
   });
 
   it("reads a clean close with nothing buffered as a clean end", () => {
-    expect(endingOf({ buffer: "", capability: TOKEN, cause: undefined, socketPath: SOCKET })).toBe(undefined);
+    expect(
+      endingOf({
+        buffer: "",
+        capability: TOKEN,
+        cause: undefined,
+        connected: true,
+        otherCandidateExists: false,
+        socketPath: SOCKET,
+      }),
+    ).toBe(undefined);
   });
 });
 

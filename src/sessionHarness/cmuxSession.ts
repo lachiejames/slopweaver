@@ -70,9 +70,12 @@ export function cmuxTargetOf({ target }: { target: HarnessTarget }): CmuxTarget 
 }
 
 /**
- * A cmux failure as the harness's own, message kept verbatim: an unreachable socket is `HARNESS_UNAVAILABLE`,
- * a resolve cmux answered `not_found` is `SESSION_NOT_FOUND`, and everything else `HARNESS_OPERATION_FAILED`
- * carrying cmux's code.
+ * A cmux failure as the harness's own, message kept verbatim: a resolve cmux answered `not_found` is
+ * `SESSION_NOT_FOUND`; an unreachable socket is `HARNESS_UNAVAILABLE`, and a `not-running` one stays that too, only
+ * flagged `notRunning`. It is never a not-found and never an empty list: `../cmux/liveness.ts` reads a not-found as a
+ * dead worker (the `dispatchOrphanSweep` replay), and a sweep closes a row an empty list does not name. A verb that
+ * only reports may read the flag as "no cmux session"; everything else is `HARNESS_OPERATION_FAILED` carrying cmux's
+ * code.
  *
  * @param error what cmux returned
  * @param operation the contract operation it failed
@@ -91,6 +94,7 @@ export function harnessErrorFromCmux({
   if (error.code === "SOCKET_UNAVAILABLE") {
     return SessionHarnessErrors.unavailable({
       ...(error.reason === "access-denied" ? { accessDenied: true as const } : {}),
+      ...(error.reason === "not-running" ? { notRunning: true as const } : {}),
       causeCode: error.code,
       message: error.message,
       operation,

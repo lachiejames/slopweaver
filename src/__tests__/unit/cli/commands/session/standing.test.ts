@@ -456,6 +456,37 @@ describe("the supervisor half's chair check — which model the pinned chat is r
     );
   });
 
+  it("reads a cmux chair its listing did not locate through the host, so a quit cmux reports it gone", async () => {
+    const asked: string[] = [];
+    const built = await buildSessionStandingSnapshot({
+      chairRequirement: FABLE_CHAIR_REQUIREMENT,
+      home: claudePinnedHome(),
+      inspectDeps: currentTrees,
+      loopSessionKey: undefined,
+      nowMs: 0,
+      // eslint-disable-next-line @typescript-eslint/require-await -- the seam's contract is async; this fake has nothing to await
+      readHostChair: async ({ disposition }) => {
+        asked.push(disposition.kind);
+        return {
+          cause: "gone-chair",
+          chairLabel: "workspace:7",
+          kind: "unresolved",
+          why: "cmux's strict inventory lists no workspace workspace:7",
+        };
+      },
+      readKeepAliveProcessSnapshot: noProcesses,
+      readWorkspaces: noWorkspaces,
+    });
+
+    expect(asked).toStrictEqual(["pin"]);
+    expect(built.supervisor.chair).toStrictEqual({
+      cause: "gone-chair",
+      chairLabel: "workspace:7",
+      kind: "unresolved",
+      why: "cmux's strict inventory lists no workspace workspace:7",
+    });
+  });
+
   it("says why, never an empty chair, when the process table that binds the chair's sessions will not read", async () => {
     const built = await buildSessionStandingSnapshot({
       chairRequirement: FABLE_CHAIR_REQUIREMENT,

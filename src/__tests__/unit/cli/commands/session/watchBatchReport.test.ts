@@ -32,6 +32,30 @@ describe("drainDiagnostics", () => {
     expect(diagnostics[0]).toContain("read no fleet rather than a quiet one");
   });
 
+  it("says no cmux is running, never that the drain failed, when that is what the failure proved", () => {
+    expect(
+      drainDiagnostics({
+        batch: batch({ over: { answered: false } }),
+        cmuxNotRunning: true,
+        drainFailure: "SOCKET_UNAVAILABLE, not-running",
+      }),
+    ).toEqual([
+      "no cmux is running (SOCKET_UNAVAILABLE, not-running), so cmux hosts no live seat and there was nothing to drain; each cmux row here is the last committed fold's, and this run committed no cursor",
+    ]);
+  });
+
+  it("still says the drain failed for an access refusal, where cmux runs and its seats go unseen", () => {
+    expect(
+      drainDiagnostics({
+        batch: batch({ over: { answered: false } }),
+        cmuxNotRunning: false,
+        drainFailure: "SOCKET_UNAVAILABLE, access-denied",
+      }),
+    ).toEqual([
+      "the cmux event drain failed (SOCKET_UNAVAILABLE, access-denied), so each cmux seat's activity here is the last committed fold's, not this moment's, and this run committed no cursor",
+    ]);
+  });
+
   it("orders gap, then unanswered, then truncated when all three fire", () => {
     const diagnostics = drainDiagnostics({ batch: batch({ over: { answered: false, gap: true, truncated: true } }) });
 

@@ -54,17 +54,24 @@ export function refusedError({ refusal, socketPath }: { refusal: string; socketP
  * How a stream that stopped ends. A refusal written without its final newline is still in the buffer, and it
  * outranks both a clean close and a reset that follows it.
  *
- * @returns the refusal, else the socket's own error, else `undefined` for a clean end
+ * @param connected whether the stream had connected before it stopped
+ * @param otherCandidateExists whether another candidate socket exists, so a refused connect proves nothing
+ * @returns the refusal, else the socket's own error (`not-running` only for a connect nobody listened to), else
+ *   `undefined` for a clean end
  */
 export function endingOf({
   buffer,
   capability,
   cause,
+  connected,
+  otherCandidateExists,
   socketPath,
 }: {
   buffer: string;
   capability: string | undefined;
   cause: Error | undefined;
+  connected: boolean;
+  otherCandidateExists: boolean;
   socketPath: string;
 }): CmuxError | undefined {
   const refusal = socketRefusalOf({ capability, line: buffer });
@@ -74,5 +81,5 @@ export function endingOf({
   if (cause === undefined) {
     return undefined;
   }
-  return CmuxErrors.socketUnavailable({ cause, detail: cause.message, socketPath });
+  return CmuxErrors.connectFailed({ cause, connected, otherCandidateExists, socketPath });
 }
