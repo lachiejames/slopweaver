@@ -5,6 +5,11 @@
  */
 import type { TalkTypedResult } from "../../app/api/talk/typed/route";
 import { isBag } from "../../lib/bag";
+import {
+  LIFETIME_REASON,
+  TYPED_CEILING_ANSWER_GRACE_REASON,
+  TYPED_CLOSED_UNANSWERED,
+} from "../../lib/planCallContract";
 import { windowInstance } from "./useDesktopShell";
 
 /** How long opening may take before the page gives up on the answer: the route's own bound, with room. */
@@ -134,6 +139,88 @@ export async function sayTyped({
   }
   const body: unknown = await response.json().catch(() => undefined);
   return typedSendOf({ body, status: response.status });
+}
+
+/**
+ * The line the box shows as a typed conversation closes, so an unanswered message never reads as one still being
+ * answered or as Codex broken, which is how a ceiling closing a conversation mid-answer read while the box went
+ * quietly idle. A close with nothing owed shows nothing: the next
+ * send opens a fresh conversation on its own.
+ *
+ * @param answerOutstanding whether the owner's last message was taken and its turn has not completed with an answer
+ * @param reason the server's own reason for the close; it stays in the call file, and the line says what to do
+ * @returns the line, or `undefined` when there is none to show
+ */
+export function typedClosedFailure({
+  answerOutstanding,
+  reason,
+}: {
+  answerOutstanding: boolean;
+  reason: string;
+}): string | undefined {
+  if (reason === TYPED_CEILING_ANSWER_GRACE_REASON) {
+    return reason;
+  }
+  if (!answerOutstanding) {
+    return undefined;
+  }
+  if (reason === LIFETIME_REASON) {
+    return TYPED_CEILING_ANSWER_GRACE_REASON;
+  }
+  return TYPED_CLOSED_UNANSWERED;
+}
+
+/** What the page has seen of each turn's answer: the turn completing well, and a whole message written for it. */
+export interface AnswerSeen {
+  readonly completed: Set<string>;
+  readonly written: Set<string>;
+}
+
+/**
+ * Note one half of a turn's answer reaching the page, and settle the owner's last message as answered once both have:
+ * app-server may say a turn completed before its answer's `item/completed`, and a close between the two left the
+ * message unanswered. Residue, by construction: a commentary message is a whole message too, so a turn that wrote
+ * one, completed, and then lost its answer to a close reads as answered.
+ *
+ * @param outstanding whether the owner's last message is still owed an answer, cleared here once it is not
+ * @param seen both halves, per turn
+ * @param turnId the turn this half is of
+ * @param part which half arrived
+ */
+export function answerHalfSeen({
+  outstanding,
+  seen,
+  turnId,
+  part,
+}: {
+  outstanding: { current: boolean };
+  seen: AnswerSeen;
+  turnId: string;
+  part: "completed" | "written";
+}): void {
+  seen[part].add(turnId);
+  if (seen.completed.has(turnId) && seen.written.has(turnId)) {
+    outstanding.current = false;
+  }
+}
+
+/**
+ * A send goes out: the owner's newest message is owed an answer, and only halves seen from now on can settle it — an
+ * earlier turn's answer landing late is that turn's, never this message's.
+ *
+ * @param outstanding set: the newest message is owed an answer
+ * @param seen emptied of every earlier turn's halves
+ */
+export function answerOwedFromHere({
+  outstanding,
+  seen,
+}: {
+  outstanding: { current: boolean };
+  seen: AnswerSeen;
+}): void {
+  outstanding.current = true;
+  seen.completed.clear();
+  seen.written.clear();
 }
 
 /** The turns of one conversation the page has seen start and not end, and seen end. */

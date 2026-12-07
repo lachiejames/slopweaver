@@ -5,13 +5,100 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  answerHalfSeen,
+  answerOwedFromHere,
   owedTakenBy,
   phaseAfterSend,
   sendTaken,
+  typedClosedFailure,
   typedHoldsCall,
   typedOpenBody,
   typedSendOf,
 } from "../../components/voice/typedTalkClient";
+import { plainReasonOf } from "../../lib/plainReason";
+import {
+  LIFETIME_REASON,
+  TYPED_CEILING_ANSWER_GRACE_REASON,
+  TYPED_CLOSED_UNANSWERED,
+} from "../../lib/planCallContract";
+
+describe("answerHalfSeen", () => {
+  it("keeps the message owed when its turn says it completed before its answer is written, then settles it", () => {
+    const outstanding = { current: true };
+    const seen = { completed: new Set<string>(), written: new Set<string>() };
+    answerHalfSeen({ outstanding, part: "completed", seen, turnId: "t-1" });
+    expect(outstanding.current).toBe(true);
+    answerHalfSeen({ outstanding, part: "written", seen, turnId: "t-1" });
+    expect(outstanding.current).toBe(false);
+  });
+
+  it("settles it in the usual order too, and never on another turn's halves", () => {
+    const outstanding = { current: true };
+    const seen = { completed: new Set<string>(), written: new Set<string>() };
+    answerHalfSeen({ outstanding, part: "written", seen, turnId: "t-1" });
+    answerHalfSeen({ outstanding, part: "completed", seen, turnId: "t-2" });
+    expect(outstanding.current).toBe(true);
+    answerHalfSeen({ outstanding, part: "completed", seen, turnId: "t-1" });
+    expect(outstanding.current).toBe(false);
+  });
+});
+
+describe("answerOwedFromHere", () => {
+  it("never lets the turn before's late answer settle the newest message", () => {
+    const outstanding = { current: true };
+    const seen = { completed: new Set<string>(), written: new Set<string>() };
+    answerHalfSeen({ outstanding, part: "completed", seen, turnId: "t-a" });
+    answerOwedFromHere({ outstanding, seen });
+    answerHalfSeen({ outstanding, part: "written", seen, turnId: "t-a" });
+    expect(outstanding.current).toBe(true);
+    answerHalfSeen({ outstanding, part: "completed", seen, turnId: "t-b" });
+    answerHalfSeen({ outstanding, part: "written", seen, turnId: "t-b" });
+    expect(outstanding.current).toBe(false);
+  });
+});
+
+describe("typedClosedFailure", () => {
+  it("says nothing when the close owes the owner no answer: the next send opens a fresh conversation", () => {
+    expect(typedClosedFailure({ answerOutstanding: false, reason: LIFETIME_REASON })).toBe(undefined);
+    expect(typedClosedFailure({ answerOutstanding: false, reason: "the owner stopped it" })).toBe(undefined);
+  });
+
+  it("says plainly the 90-minute limit ended the conversation with the last message unanswered", () => {
+    expect(typedClosedFailure({ answerOutstanding: true, reason: LIFETIME_REASON })).toBe(
+      TYPED_CEILING_ANSWER_GRACE_REASON,
+    );
+  });
+
+  it("says the bound past the ceiling ran out whatever the page believed, since that close always owed an answer", () => {
+    expect(typedClosedFailure({ answerOutstanding: false, reason: TYPED_CEILING_ANSWER_GRACE_REASON })).toBe(
+      TYPED_CEILING_ANSWER_GRACE_REASON,
+    );
+  });
+
+  it("says any other close left the last message unanswered, and what to do", () => {
+    expect(
+      typedClosedFailure({
+        answerOutstanding: true,
+        reason: "no plan call is live under c-1; it ended, or this server restarted",
+      }),
+    ).toBe(TYPED_CLOSED_UNANSWERED);
+  });
+
+  it("shows each line as itself in the composer, never as a technical error with the line folded", () => {
+    expect([TYPED_CEILING_ANSWER_GRACE_REASON, TYPED_CLOSED_UNANSWERED].map((why) => plainReasonOf({ why }))).toEqual([
+      {
+        plain:
+          "The console's 90-minute limit ended this conversation before it finished answering your last message; send it again and a fresh conversation answers it.",
+        raw: undefined,
+      },
+      {
+        plain:
+          "The conversation ended before it answered your last message; send it again and a fresh conversation answers it.",
+        raw: undefined,
+      },
+    ]);
+  });
+});
 
 describe("typedOpenBody", () => {
   it("is empty on the owner's page and carries the mark only on the desktop test instance's", () => {

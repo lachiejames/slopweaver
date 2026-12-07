@@ -151,7 +151,8 @@ function callBackstopHits({ content }: { content: string }): NoHeadlessFinding[]
  * - `spawn(composition.executable, [...composition.argv],` is `site/lib/talkPlanLaunch.ts`'s Talk call on the
  *   owner's ChatGPT plan: the vendored `codex app-server` that `talk offer` composed, handed straight to a
  *   `PlanCall` that kills it when the owner hangs up, when the page's stream is gone for 30 seconds, when the child
- *   says the transport closed, or at 90 minutes. The visible call IS the session rule 2 asks for; the delegated
+ *   says the transport closed, or at 90 minutes (a typed conversation still answering then, at most ten minutes
+ *   later). The visible call IS the session rule 2 asks for; the delegated
  *   thread it runs is that call's backend and lives exactly as long as it does.
  */
 const RECOGNIZED_SITE_SPAWNS: readonly string[] = [

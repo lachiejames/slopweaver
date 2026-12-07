@@ -73,7 +73,10 @@ surfaces one conversation, each reading the same records rather than a copy. The
   - **On ChatGPT** it is the call's own delegated thread with no realtime session, composed as `talk offer --typed`
     composes it and started by `site/lib/talkTypedSession.ts`; each message is a `turn/start` on that thread through
     `/api/talk/call/<id>/say`. It holds the provider's seat as a call does (`useTypedTalk`), so its tool calls run
-    through `answerTool` and its relays through the same gate, and the owner's words count as heard.
+    through `answerTool` and its relays through the same gate, and the owner's words count as heard. The 90-minute
+    ceiling never cuts an answer being written: it takes no new message, closes once the answer lands, and is bounded
+    ten minutes past it (`typedCeilingAnswerGraceMs`). A close that leaves the last message unanswered says so under
+    the box (`typedClosedFailure`), never going quietly idle.
   - **On Claude** each message is a turn in the visible card (`site/lib/claudeTypedConversation.ts`), through the
     same `say` route. The page offers it no tools: Claude's tools run inside the card, outside the page's relay gate.
     The page's Stop stops the running turn and leaves the card open for the next send.

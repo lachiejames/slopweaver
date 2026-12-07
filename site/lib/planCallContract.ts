@@ -26,10 +26,18 @@ export const PLAN_CALL_LIMITS = {
   /** The page's event stream may be absent this long (a reload, a reconnect) before the call is stopped. */
   streamAbsentMs: 30_000,
   /**
-   * No call outlives this, whatever else is true. The CONSOLE's cap, not OpenAI's: the app-server protocol declares no
-   * realtime session duration, and a plan call has run to it (89.9 min) with the voice still up.
+   * No call outlives this, whatever else is true, bar one bounded case below. The CONSOLE's cap, not OpenAI's: the
+   * app-server protocol declares no realtime session duration, and a plan call has run to it (89.9 min) with the voice
+   * still up.
    */
   lifetimeMs: 90 * 60_000,
+  /**
+   * How long past {@link PLAN_CALL_LIMITS.lifetimeMs} a TYPED conversation still answering the owner's last message
+   * lives to finish it, so its child is never older than 100 minutes: a message sent seconds before the ceiling
+   * otherwise has its turn killed and its answer never written. Ten minutes is a judgement:
+   * finite, which is what rule 2 needs, and past a stalled stream's re-send (`talkPlanProtocolTurns.ts`, a 326s wait).
+   */
+  typedCeilingAnswerGraceMs: 10 * 60_000,
   /**
    * From this far into a call, the page is told to roll it over onto a fresh one (a `rollover` event) the
    * first time the floor is free, so {@link PLAN_CALL_LIMITS.lifetimeMs} is a backstop the owner never meets mid-sentence,
@@ -217,6 +225,21 @@ export type PlanLookOutcome =
 /** Why a call reaching {@link PLAN_CALL_LIMITS.lifetimeMs} ended, whose cap it is, and what the owner does next. */
 export const LIFETIME_REASON =
   "the console's own 90-minute call limit was reached; start a new call and it picks up where this one left off";
+
+/**
+ * Why a typed conversation still answering at the ceiling ended when its
+ * {@link PLAN_CALL_LIMITS.typedCeilingAnswerGraceMs} ran out first: the owner's last message has no answer, and the
+ * page shows this line whole.
+ */
+export const TYPED_CEILING_ANSWER_GRACE_REASON =
+  "the console's 90-minute limit ended this conversation before it finished answering your last message; send it again and a fresh conversation answers it";
+
+/**
+ * What the typed box says when a conversation closes for any other reason with the owner's last message unanswered —
+ * a server restart, a lost stream, a replacement. The reason itself stays in the call file; this line is what to do.
+ */
+export const TYPED_CLOSED_UNANSWERED =
+  "the conversation ended before it answered your last message; send it again and a fresh conversation answers it";
 
 /** Why a call the page rolled over onto a fresh one in a free floor ended, as its call file records it. */
 export const ROLLOVER_REASON =
