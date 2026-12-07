@@ -37,17 +37,18 @@ The original organisation repo was renamed `slopweaver-history`, moved to the sa
 `github.com/lachiejames/slopweaver` is the sole canonical remote, for every read and every write, without
 exception.
 
-**Old-lineage PR numbers do not carry across and are not resolvable on the new remote.** The two GitHub repos
-number pull requests independently from 1, so a bare `#4xx`/`#5xx` in a doc or run journal that predates this
-ruling names a pull request on the DEAD remote — on `lachiejames/slopweaver` that same number either resolves
-to nothing or, worse, to an unrelated pull request of its own. A citation that needs to survive anchors to the
-**commit** the work landed as, not the PR number: `lachiejames/slopweaver`'s `main` is a direct continuation
-of the old remote's own history (verified — the old remote's `main` tip is a git ancestor of the new one), so
-a commit that landed on the old remote's `main` carries the **identical SHA** on the new one. A commit that
-only ever lived on an unmerged old-remote branch has no such anchor and needs its own fresh commit on
-`acme` — a new pull request there, described from scratch, if the work is still wanted.
+**Nothing from the old lineage resolves on `lachiejames/slopweaver`: not a PR number, not a commit.** Its `main`
+is a fresh cut, one parentless root commit (`git log --max-parents=0 origin/main`), so a commit SHA from the old
+remote names nothing here, and `github.com/lachiejames/slopweaver/commit/<old-sha>` answers 404. Pull requests
+number from 1 again, so an old `#4xx` either resolves to nothing or, worse, to an unrelated pull request of
+this repository's own. And `slopweaver-history` is private, so a link into it is a 404 for every reader but its
+owner.
 
-**Treat a bare old-lineage PR number as suspect until it is anchored to its commit.**
+**So committed text never points into the old lineage.** A citation names something on this repository — a
+path, a test, a commit or pull request made here — or carries the fact itself: a measurement with the command
+that reproduces it, a reason in a sentence. Work that only ever lived on the old remote and is still wanted
+lands as a new pull request here, described from scratch. Treat an old-lineage number or SHA in a run journal
+as history, never as an address.
 
 ## Platform: a colleague's managed work MacBook
 
