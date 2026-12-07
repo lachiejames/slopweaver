@@ -76,14 +76,49 @@ describe("compareDescriptionReviewSections", () => {
         ["body:4", "A second explainer line."],
         ["body:6", '## <a name="proof-of-the-problem"></a>Proof of the problem'],
         ["body:8", "On main, the export is short."],
+        ["body:10", '## <a name="proof-of-the-solution"></a>Proof of the solution'],
+        ["body:12", "On this branch, the export is whole."],
+        ["body:14", '## <a name="checks"></a>Checks'],
+        ["body:16", "<li>The export keeps its last row.</li>"],
       ],
     });
-    expect(unchangedIds({ fresh })).toEqual(["title:1", "body:6", "body:8"]);
+    expect(unchangedIds({ fresh })).toEqual(["title:1", "body:6", "body:8", "body:10", "body:12"]);
   });
 
-  it("never lets a line borrow a verdict from the same text under another heading", () => {
-    const fresh = editing({ id: "body:5", text: "## Proof of the problem, renamed" });
-    expect(unchangedIds({ fresh })).toEqual(["title:1", "body:9", "body:11", "comment:1", "comment:2"]);
+  it("carries no body section once a heading is renamed, added or removed, so a line never moves sections", () => {
+    const renamed = editing({ id: "body:5", text: "## Proof of the problem, renamed" });
+    const removed = SOURCE.filter((unit) => !["body:9", "body:11"].includes(unit.id));
+    expect([unchangedIds({ fresh: renamed }), unchangedIds({ fresh: removed })]).toStrictEqual([
+      ["title:1", "comment:1", "comment:2"],
+      ["title:1", "comment:1", "comment:2"],
+    ]);
+  });
+
+  it("never lets two identical sections trade verdicts by swapping places with a third", () => {
+    const sectioned = ({ order }: { order: readonly string[] }): readonly { id: string; text: string }[] =>
+      units({
+        pairs: [
+          ["body:1", "badges"],
+          ...order.flatMap((name, index): (readonly [string, string])[] => [
+            [`body:${String(10 + index * 2)}`, `## ${name}`],
+            [`body:${String(11 + index * 2)}`, `${name} note.`],
+          ]),
+        ],
+      });
+    const comparison = compareDescriptionReviewSections({
+      fresh: sectioned({ order: ["Notes", "Other", "Notes"] }),
+      source: sectioned({ order: ["Notes", "Notes", "Other"] }),
+    });
+    expect([...comparison.unchangedCheckSixScopeUnitIds]).toEqual([]);
+  });
+
+  it("never lets two identical comments on one side borrow the one comment the source held", () => {
+    const fresh = [...SOURCE, { id: "comment:3", text: "First comment." }];
+    const comparison = compareDescriptionReviewSections({ fresh, source: SOURCE });
+    expect(["comment:1", "comment:3"].map((id) => comparison.unchangedCheckSixScopeUnitIds.has(id))).toEqual([
+      false,
+      false,
+    ]);
   });
 
   it("never lets two identical sections on one side borrow the one section the source held", () => {

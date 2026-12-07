@@ -25,9 +25,12 @@
  * form refuses it before any review (`REASON_REPEATED`, `./descriptionWords.ts`), so no packet reaching a reviewer
  * carries it.
  *
- * A section matches by its kind and the ordered text of every line in it, never by ids, since a body line's number
- * moves when a line above it changes; and by MULTIPLICITY, so two identical sections on one side never borrow one
- * section's verdict on the other. Everything here is decided from values.
+ * A body section matches by the ordered text of every line in it, never by ids, since a body line's number moves when
+ * a line above it changes; and only at the same place in the same sequence of section headings, so a section moved,
+ * added or removed carries nothing, and two identical sections never trade verdicts by swapping places. The title and
+ * a comment match by text and by MULTIPLICITY, so two identical comments on one side never borrow the one the source
+ * held: their rulings read the comment alone, so its place among the others decides nothing. Everything here is
+ * decided from values.
  *
  * The residue, stated: a rendered heading is recognised by its `## ` opening alone, so a body line opening that way
  * inside a fenced block starts a section too. That only ever splits a scope smaller than the real one, which is the
@@ -90,6 +93,7 @@ function checkSixScopes({ units }: { units: readonly DescriptionReviewUnit[] }):
       current.push(unit);
     }
   }
+  const headings = sections.map((section) => section[0]!.text);
   sections.forEach((section, index) => {
     const heading = section[0]!;
     const isChecks =
@@ -97,7 +101,7 @@ function checkSixScopes({ units }: { units: readonly DescriptionReviewUnit[] }):
     const scope: CheckSixScope =
       index === 0 || isChecks
         ? { kind: "description" }
-        : { key: JSON.stringify(["body", section.map((unit) => unit.text)]), kind: "section" };
+        : { key: JSON.stringify(["body", headings, index, section.map((unit) => unit.text)]), kind: "section" };
     for (const unit of section) {
       scopes.set(unit.id, scope);
     }
