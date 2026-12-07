@@ -6,7 +6,9 @@
  * § Successor handoff). A chair Recovery restarts is down, so nobody can write that doc. This one is mechanical:
  * it carries only what a successor must hold to boot — `role: supervisor`, the `/slopweaver:supervisor` invocation
  * as its first instruction, the sweep, `cmux takeover` (a bare `cmux pin` where no pin record names a chair) — and points at the newest predecessor doc rather than
- * copying any of it, so what the successor reads is whatever that doc, and everything it points to, says now.
+ * copying any of it. The successor reads that ONE doc, then the state doc and the board, and never walks on to an older
+ * hand-off doc: MEASURED, a chair told to follow the chain read ten earlier docs and reached 258k of its 267k
+ * compaction point before `supervisor reoriented` (`skills/supervisor/reference/briefing-contract.md` § Successor handoff).
  *
  * **The control plane's chair hand-off writes the same doc** (`../cli/commands/supervisor/chairHandOffRun.ts`), with
  * the reasons its watch named and the outgoing chair's note verbatim under its own heading — or, when no note arrived
@@ -61,6 +63,10 @@ export function nextSuccessorSlug({ occupied }: { occupied: readonly string[] })
   return `${SUCCESSOR_SLUG_PREFIX}${String(highest + 1)}`;
 }
 
+/** Where a successor with no predecessor doc to read builds its picture: the carry every chair keeps. */
+const STATE_AND_BOARD =
+  "the state doc's current boot block (`skills/supervisor/SKILL.md` § 4) and the board (`slopweaver handover list`)";
+
 /** What the successor is told about the chair before it, in one paragraph. */
 function predecessorParagraph({
   predecessor,
@@ -70,15 +76,16 @@ function predecessorParagraph({
   handoversDir: string;
 }): string {
   if (predecessor === undefined) {
-    return "No supervisor pin record named a chair, so there is no predecessor doc: build the picture from the board (`slopweaver handover list`).";
+    return `No supervisor pin record named a chair, so there is no predecessor doc: build the picture from ${STATE_AND_BOARD}.`;
   }
   if (predecessor.slug === undefined) {
-    return `The chair before you was ${predecessor.label}, and its ledger row names no handover doc: build the picture from the board (\`slopweaver handover list\`).`;
+    return `The chair before you was ${predecessor.label}, and its ledger row names no handover doc: build the picture from ${STATE_AND_BOARD}.`;
   }
   return (
     `The chair before you was ${predecessor.label}, booted from \`${handoversDir}/${predecessor.slug}.md\`. Read that doc ` +
-    "whole, and every state file and older doc it points you at, then the board (`slopweaver handover list`): rows " +
-    "written since it was written win over it."
+    "whole, but never an older hand-off doc it points you at: the state doc's current boot block " +
+    "(`skills/supervisor/SKILL.md` § 4) and the board (`slopweaver handover list`) carry what those held, so read " +
+    "them next, and rows written since that doc win over it."
   );
 }
 
@@ -192,7 +199,14 @@ function noteLines({ handOff }: { handOff: SuccessorHandOff | undefined }): read
       "",
     ];
   }
-  return ["## Hand-off note from the outgoing chair", "", handOff.note.trimEnd(), ""];
+  return [
+    "## Hand-off note from the outgoing chair",
+    "",
+    "Its own words, verbatim. Step 3 stands over them: an older hand-off doc this note names is not one to read.",
+    "",
+    handOff.note.trimEnd(),
+    "",
+  ];
 }
 
 /**

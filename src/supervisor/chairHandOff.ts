@@ -408,7 +408,7 @@ export function noteRequestText({
     ...reasons.map((reason) => `  - ${reason}`),
     "",
     `Write your hand-off note for the successor to ${notePath} — what is in flight, what you were about to do, and ` +
-      "anything the board and state files do not already say — then run:",
+      "anything the board and state files do not already say, never an earlier hand-off doc for it to read — then run:",
     `  slopweaver supervisor hand-off note --episode ${episodeId} --file ${notePath}${homeFlag}`,
     "",
     "Do NOT spawn a successor and do NOT finish or close your run: the control plane does both. It waits " +

@@ -79,7 +79,7 @@ export function closePromptOf({
     prompt: [
       "HAND OFF NOW — do NOT re-arm the sweep from this chair. Its own measurements say seat a successor now:",
       ...verdict.reasons.map((reason) => `  - ${reasonLine({ reason })}`),
-      `1. Write the successor's handover doc \`${slug}\` (the next free number, if a failed attempt already took it) exactly as skills/supervisor/reference/briefing-contract.md § Successor handoff says: front matter \`role: supervisor\`, opening with the /slopweaver:supervisor Skill invocation, the § 7 sweep arming and \`slopweaver cmux takeover\`.`,
+      `1. Write the successor's handover doc \`${slug}\` (the next free number, if a failed attempt already took it) exactly as skills/supervisor/reference/briefing-contract.md § Successor handoff says: front matter \`role: supervisor\`, opening with the /slopweaver:supervisor Skill invocation, the § 7 sweep arming and \`slopweaver cmux takeover\`. Point it at the state doc and the board, never at an earlier hand-off doc to read: the state doc already carries what those held.`,
       `2. \`${successorSpawnLine({ slug, target })}\` — ${spawnWitness({ target })}`,
       "3. Leave the pin and the sweep to the successor. If the spawn refuses, arm THIS prompt rather than the sweep, so the next wake tries the hand-off again.",
     ].join("\n"),
