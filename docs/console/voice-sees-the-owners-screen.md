@@ -16,7 +16,10 @@ questions. The authority is the owner's words, never the model's choice to call 
 (`site/lib/typedLookGate.ts`): a message that asks gets one frame through `read_screen`, spent before the capture starts
 so two calls in a turn take one, while _"are you looking at my screen?"_ is answered in words and takes none, whatever
 the tool attempted. An ask opens its clause: _"look at my screen"_, _"read my screen"_ and their close variants, or a
-phrase pointing at what is on screen, _"open this card"_ or _"read that page"_. A blank line ends a sentence as a full
+phrase pointing at what is on screen, _"open this card"_, _"read that page"_ or _"see that on my screen"_. A paste cut
+off mid-line asks through the owner's note of the cut, _"(truncated … so read my screen to see the rest"_; a `so` or
+`and` opens an ask after that note only, never in general, since _"the workers retry and check the screen"_ describes
+rather than asks. A blank line ends a sentence as a full
 stop does, so an ask starting a new paragraph counts; a single line break is a wrap. Only the message's first and last
 sentences can ask, the last deciding, so an ask typed after a paste counts and one quoted inside it does not. A negation
 or a question about seeing vetoes only its own sentence, so a "not" in pasted text never refuses the ask after it, while

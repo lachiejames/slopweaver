@@ -193,6 +193,49 @@ describe("isTypedLookAsk", () => {
     ).toEqual([false, false, false, true, true]);
   });
 
+  // The reported shapes: a paste cut off with the ask riding the owner's note of the cut, and a pointing "see".
+  it("takes an ask riding a cut paste's note, and a see that on my screen", () => {
+    const attached = `[Attached: "metrics.png", a picture of 12 KB, saved at "attachments/a/metrics.png". Read it with file_read.]`;
+    const metrics = "CPU 6 frequency: 3228 MHz CPU 6 active residency: 90.03% (600 MHz: 0% 828 MHz: 0%)\n".repeat(220);
+    expect(
+      [
+        `${metrics}CPU 7 frequency: 1980 MHz: ... (truncated because over 16k chars so read my screen to see the rest ${attached} ${attached}`,
+        "CPU 7 frequency: 1980 MHz (truncated because over 16k chars so read my screen to see the rest",
+        "it cut off and read my screen for the rest",
+        "Truncated, so please read the rest off my screen",
+        "see that on my screen now",
+        "ok, see this on the screen",
+        "then see what's on my screen",
+      ].map((text) => isTypedLookAsk({ text })),
+    ).toEqual([true, true, true, true, true, true, true]);
+  });
+
+  it("never lets a connective open an ask outside a cut paste's note, nor a see that is a question or a plan", () => {
+    expect(
+      [
+        "the importers read the buffer and check the screen",
+        "the workers retry and open this card",
+        "I'll fix it and read my screen",
+        "the workers retry then check the screen",
+        "copy this and screenshot this",
+        "it said so read my screen",
+        "truncated because over 16k chars so I'll read my screen later",
+        "truncated so read my screen later",
+        "truncated, so don't read my screen",
+        "Cut off, the reviewer checked the output and read my screen.",
+        "truncated because the reviewer checked it and read my screen",
+        "the importer was cut off and read the screen buffer",
+        '"read my screen" is what the log says',
+        "(read my screen) is the displayed instruction",
+        "can you see that on my screen?",
+        "do you see this on the screen",
+        "I see that on my screen too",
+        "don't see that on my screen",
+        "see that on my screen later",
+      ].map((text) => isTypedLookAsk({ text })),
+    ).toEqual(Array.from({ length: 19 }, () => false));
+  });
+
   it("reads past the composer's attachment lines to the owner's own last sentence", () => {
     const attached = `[Attached: "not-final.png", a picture of 12 KB, saved at "attachments/not/pic.png". Read it with file_read.]`;
     expect(

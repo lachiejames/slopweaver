@@ -50,9 +50,24 @@ const SIGHT_QUESTIONS: readonly RegExp[] = [
  * asks; a single line break is a wrap and does not.
  */
 
+/** Any run of the softeners that may stand before an ask without making it something else. */
+const SOFTENERS =
+  "(?:(?:please|pls|can you|could you|would you|will you|just|now|ok|okay|then|so|hey|quickly|go ahead and)\\s+)*";
+
 /** What may stand before an ask in its clause: the sentence's start or a clause mark, then any run of softeners. */
-const CLAUSE_OPENER =
-  "(?:^|[,;:]\\s*)(?:(?:please|pls|can you|could you|would you|will you|just|now|ok|okay|then|so|hey|quickly|go ahead and)\\s+)*";
+const CLAUSE_OPENER = `(?:^|[,;:]\\s*)${SOFTENERS}`;
+
+/*
+ * A paste the composer could not hold whole ends on the owner's note that it was cut, and the ask rides that note's
+ * connective: "(truncated because over 16k chars so read my screen to see the rest". The connective opens an ask only
+ * after a sentence that OPENS on the cut, never in general: "the workers retry and check the screen" and "it said so
+ * read my screen" describe, and a generic `so`/`and` opener could not tell those from an imperative. Between the cut and
+ * the connective stands nothing but a comma, or for `so` the cut's own `because …` reason, so a subject the note names
+ * ("Cut off, the reviewer checked the output and read my screen") never lends its verb to the ask. The note opens its
+ * sentence or clause, or a bracket mid-line, where a paste cut inside a sentence leaves it ("1980 MHz (truncated …");
+ * a bare word mid-sentence never opens it, so "the importer was cut off and read the screen buffer" describes.
+ */
+const TRUNCATED_PASTE_OPENER = `(?:^[(\\[]?|[,;:]\\s*[(\\[]?|\\s[(\\[])\\s*(?:it )?(?:was |got |is )?(?:truncated|cut off)(?:,?\\s*(?:so|and)| because [^.!?,]*? so)\\s+${SOFTENERS}`;
 
 /** What the screen asks name, as a thing in front of the owner now. */
 const SCREEN_OBJECT = "(?:my|the|this|that|your) screen\\b(?! ?reader)";
@@ -76,10 +91,12 @@ const TYPED_ASK_VERBS: readonly string[] = [
   "(?:open|read|start) (?:this|that) (?:card|page)\\b(?!'s\\b)",
   "(?:bring|pull) up (?:my|the) screen\\b",
   "what am i looking at\\b",
+  // Pointing at what is on screen: "see that on my screen now". "can you see that on my screen?" is a sight question.
+  `see (?:this|that|it|what'?s) on ${SCREEN_OBJECT}${NOT_NOW}`,
 ];
 
-/** One typed look ask: an imperative opening its clause. */
-const TYPED_LOOK_ASK = new RegExp(`${CLAUSE_OPENER}(?:${TYPED_ASK_VERBS.join("|")})`);
+/** One typed look ask: an imperative opening its clause, or riding a cut paste's own note. */
+const TYPED_LOOK_ASK = new RegExp(`(?:${CLAUSE_OPENER}|${TRUNCATED_PASTE_OPENER})(?:${TYPED_ASK_VERBS.join("|")})`);
 
 /**
  * A negation anywhere in the ask's own sentence vetoes it, before the verb or after: "Don't, please, look at my screen"
