@@ -158,6 +158,16 @@ describe("CONSOLE_WALKS", () => {
       ["fleet-working-now-card", ["div[data-working-sessions]"]],
     ]);
   });
+
+  it("registers the Store walk, which waits on an opened table's sortable grid before the shutter", () => {
+    const store = CONSOLE_WALKS.find((walk) => walk.name === "store-table")!;
+    expect([store.initialPath, store.scope, store.region]).toEqual(["/store", "page", ["main"]]);
+    expect(store.witnesses).toEqual([
+      'nav[aria-label="tables"]',
+      'nav[aria-label="tables"] button[aria-current="true"]',
+      "main table thead button",
+    ]);
+  });
 });
 
 describe("consoleWalkProblems", () => {
