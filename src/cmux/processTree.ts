@@ -250,9 +250,12 @@ function workspaceTopRow({ workspace }: { workspace: unknown }): CmuxWorkspaceTo
 /**
  * What a reply says of its own process enumeration, off `sample.enumeration_complete`. An incomplete enumeration is a
  * sample that may have dropped any process, so an empty surface in it is not an empty tab — read that way it is the
- * `no-process` a running seat was refused on. MEASURED: `true` on every `include_processes:true` read (six
- * fleet-wide reads, 11 terminals each), `false` on an `include_processes:false` one (repro: `SLOPWEAVER_ALLOW_RAW=1 cmux
- * rpc system.top '{"include_processes":true}'`, its `sample`). Absent on an older cmux, which is no malformed reply.
+ * `no-process` a running seat was refused on. MEASURED: `false` on an `include_processes:false` read, and on about
+ * 2% of `include_processes:true` ones under fleet load, where the whole sample comes back blank for a second or more —
+ * one `supervisor chair-watch` pass in 48 read the pinned chair's tab that way (repro: `SLOPWEAVER_ALLOW_RAW=1 cmux rpc
+ * system.top '{"include_processes":true}'` in a paced loop, its `sample`). So the client reads such a sample again
+ * before it refuses ({@link incompleteEmptySample}, `./workspaceTopRead.ts`). Absent on an older cmux, which is no
+ * malformed reply.
  *
  * @param value the decoded reply
  * @returns `absent`, `complete`, `incomplete`, or `malformed` when `sample` or its field is the wrong shape
@@ -276,6 +279,68 @@ function enumerationReading({ value }: { value: unknown }): "absent" | "complete
 }
 
 /**
+ * Every matched workspace row's reads, flattened, or `undefined` when any of them will not decode.
+ *
+ * @param value the decoded reply
+ * @param workspaceId the workspace whose surfaces to collect, or `undefined` for every workspace in the reply
+ * @returns the flattened reads, or `undefined`
+ */
+function collectWorkspaceTop({
+  value,
+  workspaceId,
+}: {
+  value: unknown;
+  workspaceId: string | undefined;
+}): CmuxWorkspaceTop | undefined {
+  const trees: CmuxProcess[] = [];
+  const unattributedTtyPids: number[] = [];
+  const ttys: string[] = [];
+  let surfaces = 0;
+  for (const window of arrayField({ field: "windows", value })) {
+    for (const workspace of arrayField({ field: "workspaces", value: window })) {
+      const matches = workspaceId === undefined || optionalString({ field: "id", value: workspace }) === workspaceId;
+      if (!matches) {
+        continue;
+      }
+      const row = workspaceTopRow({ workspace });
+      if (row === undefined) {
+        return undefined;
+      }
+      trees.push(...row.trees);
+      unattributedTtyPids.push(...row.unattributedTtyPids);
+      ttys.push(...row.ttys);
+      surfaces += row.surfaces;
+    }
+  }
+  return { surfaces, trees, ttys, unattributedTtyPids };
+}
+
+/** Whether a decoded read carries neither a tree nor an unattributed tty pid. */
+function carriesNoPid({ top }: { top: CmuxWorkspaceTop }): boolean {
+  return top.trees.length === 0 && top.unattributedTtyPids.length === 0;
+}
+
+/**
+ * Whether {@link parseWorkspaceTop} refuses this reply for exactly one reason: it decodes, reports no pid for the
+ * workspace, and cmux's own `sample.enumeration_complete` is `false`. That is the one refusal worth asking cmux for
+ * again; a reply that will not decode, or carries a malformed flag, is refused for another reason and is not.
+ *
+ * @param value the decoded reply
+ * @param workspaceId the workspace whose surfaces were read, or `undefined` for every workspace in the reply
+ * @returns true only for an empty, decodable, incomplete sample
+ */
+export function incompleteEmptySample({
+  value,
+  workspaceId,
+}: {
+  value: unknown;
+  workspaceId: string | undefined;
+}): boolean {
+  const top = collectWorkspaceTop({ value, workspaceId });
+  return top !== undefined && carriesNoPid({ top }) && enumerationReading({ value }) === "incomplete";
+}
+
+/**
  * Pull every surface-attributed process tree, and every tty pid cmux attributes to no tree, out of a `system.top`
  * reply for one workspace.
  *
@@ -295,36 +360,20 @@ export function parseWorkspaceTop({
   value: unknown;
   workspaceId: string | undefined;
 }): Result<CmuxWorkspaceTop, CmuxError> {
-  const trees: CmuxProcess[] = [];
-  const unattributedTtyPids: number[] = [];
-  const ttys: string[] = [];
-  let surfaces = 0;
-  for (const window of arrayField({ field: "windows", value })) {
-    for (const workspace of arrayField({ field: "workspaces", value: window })) {
-      const matches = workspaceId === undefined || optionalString({ field: "id", value: workspace }) === workspaceId;
-      if (!matches) {
-        continue;
-      }
-      const row = workspaceTopRow({ workspace });
-      if (row === undefined) {
-        return err(
-          CmuxErrors.malformedReply({
-            detail: "a pane, surface, process, child, tty pid list or tty in the tab would not decode",
-            method: "system.top",
-          }),
-        );
-      }
-      trees.push(...row.trees);
-      unattributedTtyPids.push(...row.unattributedTtyPids);
-      ttys.push(...row.ttys);
-      surfaces += row.surfaces;
-    }
+  const top = collectWorkspaceTop({ value, workspaceId });
+  if (top === undefined) {
+    return err(
+      CmuxErrors.malformedReply({
+        detail: "a pane, surface, process, child, tty pid list or tty in the tab would not decode",
+        method: "system.top",
+      }),
+    );
   }
-  const refusal = emptyReadRefusal({ reportsNoPid: trees.length === 0 && unattributedTtyPids.length === 0, value });
+  const refusal = emptyReadRefusal({ reportsNoPid: carriesNoPid({ top }), value });
   if (refusal !== undefined) {
     return err(refusal);
   }
-  return ok({ surfaces, trees, ttys, unattributedTtyPids });
+  return ok(top);
 }
 
 /**

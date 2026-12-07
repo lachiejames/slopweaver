@@ -34,7 +34,7 @@ import { isRecord } from "../lib/parsers.js";
 import { err, ok, type Result } from "../lib/result.js";
 import { type CmuxError, CmuxErrors } from "./errors.js";
 import { recordedWhenLive } from "./insideCalls.js";
-import { type CmuxWorkspaceTop, parseProcessTrees, parseWorkspaceTop } from "./processTree.js";
+import type { CmuxWorkspaceTop } from "./processTree.js";
 import { type CmuxRenderGrid, parseRenderGrid, RENDER_GRID_METHOD } from "./renderGrid.js";
 import { optionalString } from "./replyFields.js";
 import { type ReadResumeBinding, readResumeBindingOver } from "./resumeBinding.js";
@@ -44,6 +44,7 @@ import { listWorkspacesStrictOver } from "./strictInventory.js";
 import { type CmuxTopology, parseTopology } from "./topology.js";
 import { type CmuxCall, closeWorkspaceOver, createWorkspaceOver, workspaceSurfaceOver } from "./workspaceAddresses.js";
 import { parseWorkspaceRow } from "./workspaceRow.js";
+import { type TopRereadPause, wallClockPause, workspaceTopOver } from "./workspaceTopRead.js";
 
 /** A newly created workspace's addressable surface. */
 export interface CmuxWorkspace {
@@ -466,27 +467,34 @@ function resolveWorkspaceOver({ call }: { call: CmuxCall }): CmuxClient["resolve
     });
 }
 
-/** `system.top` for one workspace, read as the attributed trees alone and as those trees plus the unattributed tty pids. */
-function workspaceTopOver({ call }: { call: CmuxCall }): Pick<CmuxClient, "processTree" | "workspaceTop"> {
-  return {
-    processTree: async ({ workspaceId }) =>
-      (await call({ method: "system.top", params: { include_processes: true, workspace_id: workspaceId } })).andThen(
-        (value) => parseProcessTrees({ value, workspaceId }),
-      ),
-    workspaceTop: async ({ workspaceId }) =>
-      (await call({ method: "system.top", params: { include_processes: true, workspace_id: workspaceId } })).andThen(
-        (value) => parseWorkspaceTop({ value, workspaceId }),
-      ),
-  };
+/** `system.identify`, read as the focused surface and workspace, each id and ref absent when cmux names none. */
+function identifyOver({ call }: { call: CmuxCall }): CmuxClient["identify"] {
+  return async () =>
+    (await call({ method: "system.identify", params: {} })).map((value) => {
+      const focused = isRecord(value) && isRecord(value["focused"]) ? value["focused"] : {};
+      return {
+        surfaceId: optionalString({ field: "surface_id", value: focused }),
+        surfaceRef: optionalString({ field: "surface_ref", value: focused }),
+        workspaceId: optionalString({ field: "workspace_id", value: focused }),
+        workspaceRef: optionalString({ field: "workspace_ref", value: focused }),
+      };
+    });
 }
 
 /**
  * Build a client over an already-open socket — the seam every wrapper and every test shares.
  *
  * @param socket the connected transport to issue calls on
+ * @param topRereadPause what runs between `system.top` reads of an incomplete sample; wall clock unless a test passes one
  * @returns the typed client
  */
-export function cmuxClientOver({ socket }: { socket: CmuxSocket }): CmuxClient {
+export function cmuxClientOver({
+  socket,
+  topRereadPause = wallClockPause,
+}: {
+  socket: CmuxSocket;
+  topRereadPause?: TopRereadPause;
+}): CmuxClient {
   const call: CmuxCall = ({ method, params }) => socket.call({ method, params });
   return {
     close: () => {
@@ -494,20 +502,11 @@ export function cmuxClientOver({ socket }: { socket: CmuxSocket }): CmuxClient {
     },
     closeWorkspace: closeWorkspaceOver({ call }),
     createWorkspace: createWorkspaceOver({ call }),
-    identify: async () =>
-      (await call({ method: "system.identify", params: {} })).map((value) => {
-        const focused = isRecord(value) && isRecord(value["focused"]) ? value["focused"] : {};
-        return {
-          surfaceId: optionalString({ field: "surface_id", value: focused }),
-          surfaceRef: optionalString({ field: "surface_ref", value: focused }),
-          workspaceId: optionalString({ field: "workspace_id", value: focused }),
-          workspaceRef: optionalString({ field: "workspace_ref", value: focused }),
-        };
-      }),
+    identify: identifyOver({ call }),
     interruptTurn: sendKeyOver({ call, key: "escape" }),
     listWorkspaces: async () => listEveryWorkspace({ call }),
     pinWorkspace: pinActionOver({ action: "pin", call }),
-    ...workspaceTopOver({ call }),
+    ...workspaceTopOver({ call, pause: topRereadPause }),
     readResumeBinding: readResumeBindingOver({ call }),
     readScreen: async ({ target, scrollbackLines }) =>
       (
