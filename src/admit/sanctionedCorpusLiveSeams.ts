@@ -154,6 +154,10 @@ export const CORPUS_LIVE_SEAMS = {
   // `writeAtomic.ts` it writes exactly the path its caller names, and every caller is itself a `local-state`
   // store, so routing every append here concentrated those seams rather than adding any.
   "src/lib/appendSeparator.ts": "local-state",
+  // The one detached launch: a `spawnSync` of `/bin/sh` that backgrounds an absolute-path Slopweaver command outside
+  // the caller's process group. Its callers — the unasked worktree prune and an app-hosted `desktop install` — are
+  // each `local-state`, so routing both here concentrated that seam rather than adding one. No provider is reached.
+  "src/lib/detachedProcess.ts": "local-state",
   // The permanent ignore registry: fsync'd JSONL under `$SLOPWEAVER_HOME/live/slack/ignored-asks.jsonl`.
   // Local bookkeeping only — nothing here ever reaches Slack, GitHub or Linear, so there is no door to route
   // through.

@@ -6,6 +6,7 @@
  */
 import { err, ok, type Result } from "#lib/result.js";
 
+import { APP_SESSION_ID_ENV } from "../sessionHarness/appProtocol.js";
 import { type DesktopInstallError, DesktopInstallErrors } from "./errors.js";
 
 /** The bundle identifier every build carries (`desktop/package.json` `build.appId`), so there is only ever one app. */
@@ -354,6 +355,51 @@ export function desktopInstallArgs({ args }: { args: readonly string[] }): Deskt
     return { help: false, home: value };
   }
   return undefined;
+}
+
+/**
+ * Where an install runs: here, or handed to a process outside the caller's process group. A session the app hosts
+ * carries `SLOPWEAVER_APP_SESSION_ID`, and the app ends each hosted session's whole process group when it quits — the
+ * very quit the swap asks of it — so an install run there is killed before it can swap or reopen anything.
+ */
+export type DesktopInstallExecution = "detach" | "run-here";
+
+/**
+ * Decide where an install runs from the caller's environment alone. Any value of the app's session key detaches, a
+ * blank one included: a forged key costs only an unneeded detach, never a skipped one. The detached child runs with
+ * that key removed, so it always decides `run-here` and never detaches again.
+ *
+ * @param env the caller's environment
+ * @returns `detach` when an app-hosted session is the caller, else `run-here`
+ */
+export function desktopInstallExecution({
+  env,
+}: {
+  env: Readonly<Record<string, string | undefined>>;
+}): DesktopInstallExecution {
+  return env[APP_SESSION_ID_ENV] === undefined ? "run-here" : "detach";
+}
+
+/**
+ * The log a detached install writes to: beside the app's own update logs, named so the newest sorts last and two
+ * launches in one millisecond never share a file.
+ *
+ * @param appSupport the app's own folder, `~/Library/Application Support/Slopweaver`
+ * @param startedIso when the launch began, an ISO instant
+ * @param nonce a value unique to the launching process
+ * @returns the log's absolute path
+ */
+export function desktopInstallLogPath({
+  appSupport,
+  startedIso,
+  nonce,
+}: {
+  appSupport: string;
+  startedIso: string;
+  nonce: string;
+}): string {
+  const stamp = startedIso.toLowerCase().replaceAll(/[:.]/gu, "-");
+  return `${appSupport}/updates/desktop-install-${stamp}-${nonce}.log`;
 }
 
 /**

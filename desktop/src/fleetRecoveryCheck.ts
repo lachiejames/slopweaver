@@ -4,8 +4,9 @@
  *
  * The check opens one visible throwaway Claude card, then one Codex card, each closed again
  * (`src/fleet/recoveryPass.ts`); while the supervisor is down, the first plan that answers seats a new one in a
- * visible card of its own (`./fleetRecoveryChair.ts` reads what came of it). The owner starts it by pressing Recovery, in the menu bar or on the Sessions page,
- * and nothing else does: no launch, no timer, no calendar. The wire shape is the CLI's `FleetRecoveryResult`
+ * visible card of its own (`./fleetRecoveryChair.ts` reads what came of it). The owner starts it by pressing Recovery,
+ * in the menu bar or on the Sessions page, and the app starts it once per outage when it reads the supervisor down
+ * (`./chairRecoveryShell.ts`); nothing else does: no launch, no calendar. The wire shape is the CLI's `FleetRecoveryResult`
  * (`src/fleet/recoveryCheck.ts`), restated here because this package cannot import `src/`, the way `fleetHealth.ts`
  * restates `fleet health`'s.
  *

@@ -167,11 +167,13 @@ const RECOGNIZED_SITE_SPAWNS: readonly string[] = [
  * sessions, and only visible ones in this app: the bullets on `fleet recover` and `supervisor hand-off` below.
  *
  * - `execFile(join(checkout, "bin", "slopweaver"), ["fleet", "recover"],` is `fleetProcess.ts`'s `recoverFleet`,
- *   run only when the owner presses Recovery. This one call causes visible app sessions: the verb opens one
- *   throwaway Claude card in this app, checks it answers and closes it, then one Codex card, each a session the
- *   owner can see and stop as it runs. The owner allowed exactly this row, by a ruling on the owner's own card. Its arguments are a
- *   literal pair, so another verb, another argument or a variable argv is not it, and it is recognised in `desktop/`
- *   alone.
+ *   run when the owner presses Recovery and, by the owner's ruling that recovery be automatic, once
+ *   per outage when `chairRecoveryShell.ts` reads the supervisor down twice in a row. This one call causes visible
+ *   app sessions: the verb opens one throwaway Claude card in this app, checks it answers and closes it, then one
+ *   Codex card, and seats a down supervisor in a card of its own, each a session the owner can see and stop as it
+ *   runs. The owner allowed exactly this row, by a ruling on the owner's own card. Its arguments are a literal pair,
+ *   so another verb, another argument or a variable argv is not it, and it is recognised in `desktop/` alone.
+ *   Beside it, `["fleet", "chair", "--json"],` is that timer's read-only reading, also literal argv.
  * - `execFile(join(checkout, "bin", "slopweaver"), ["supervisor", "hand-off"],` is `chairWatchShell.ts` pressing the
  *   chair's hand-off when its watch says one is due, the second call here that causes a model session, and only a
  *   visible one: the verb seats the successor as a card in this app (`cmux spawn --harness app`). Beside it,
@@ -200,8 +202,9 @@ const RECOGNIZED_DESKTOP_CHILDREN: readonly string[] = [
   'spawn(join(checkout.value, "bin", "slopweaver"), ["desktop", "update",',
   'execFile(join(checkout, "bin", "slopweaver"), ["fleet", "health", "--json"],',
   'execFile(join(checkout, "bin", "slopweaver"), ["cmux", "revive", "--json"],',
-  // The owner's Recovery press: it causes model sessions, each a visible card in this app.
+  // Recovery, pressed or once per outage: it causes model sessions, each a visible card in this app.
   'execFile(join(checkout, "bin", "slopweaver"), ["fleet", "recover"],',
+  'execFile(join(checkout, "bin", "slopweaver"), ["fleet", "chair", "--json"],',
   // The chair watch's hand-off press: the successor it seats is a visible card in this app, never headless.
   'execFile(join(checkout, "bin", "slopweaver"), ["supervisor", "hand-off"],',
   'execFile(join(checkout, "bin", "slopweaver"), ["supervisor", "chair-watch", "--json"],',

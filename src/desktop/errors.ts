@@ -35,6 +35,7 @@ export type DesktopInstallError =
   | { readonly code: "ROLLED_BACK"; readonly message: string }
   | { readonly code: "CHECKOUT_NOT_REMEMBERED"; readonly message: string; readonly checkout: string }
   | { readonly code: "CALL_LIVE"; readonly message: string; readonly calls: number }
+  | { readonly code: "DETACHED_LAUNCH_FAILED"; readonly message: string; readonly logPath: string }
   | { readonly code: "STAMP_MISSING"; readonly message: string; readonly path: string };
 
 /** Build a {@link DesktopInstallError}. */
@@ -81,6 +82,13 @@ export const DesktopInstallErrors = {
   checkoutUnresolved: ({ detail }: { detail: string }): DesktopInstallError => ({
     code: "CHECKOUT_UNRESOLVED",
     message: `no main checkout for the app to serve its console from: ${detail}`,
+  }),
+  detachedLaunchFailed: ({ detail, logPath }: { detail: string; logPath: string }): DesktopInstallError => ({
+    code: "DETACHED_LAUNCH_FAILED",
+    logPath,
+    message:
+      `could not hand the install to a process outside this app-hosted session (${detail}), so no install started ` +
+      `and the installed app was not touched; its output would have gone to ${logPath}`,
   }),
   installInProgress: ({ detail }: { detail: string }): DesktopInstallError => ({
     code: "INSTALL_IN_PROGRESS",

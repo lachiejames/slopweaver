@@ -194,6 +194,9 @@ export const WORKSPACE_SEAMS = {
   // SIGTERM to the app's own running copies. All of it is this Mac's local environment, the same class as
   // `checkout sync` above; nothing reaches Slack, GitHub or Linear, so there is no external write for the door.
   "src/cli/commands/desktop/installSeams.ts": "local-state",
+  // An app-hosted `desktop install`'s hand-off: the app's own `updates/` folder for the log, and one detached launch
+  // of this checkout's `slopweaver desktop install`. This machine's local environment only, the class of `installSeams.ts`.
+  "src/cli/commands/desktop/installDetach.ts": "local-state",
   // `desktop e2e`'s folders: the run's proof folder under $SLOPWEAVER_HOME (or `--out`), and the throwaway
   // saved-state folder its test instance runs in, removed when the walk ends. The walk only reads the console;
   // nothing it writes reaches Slack, GitHub or Linear.

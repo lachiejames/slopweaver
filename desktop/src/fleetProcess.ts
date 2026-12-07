@@ -1,6 +1,6 @@
 /**
- * The fleet's effects: read its health, knock on cmux and revive it when hung, open cmux, type one line into a
- * new cmux tab, and run the Recovery check on the owner's press. The decisions are `fleetAutomation.ts`, `fleetHealth.ts` and `cmuxRevive.ts`; this file only runs
+ * The fleet's effects: read its health, read whether the supervisor is down, knock on cmux and revive it when hung,
+ * open cmux, type one line into a new cmux tab, and run the Recovery check. The decisions are `fleetAutomation.ts`, `fleetHealth.ts` and `cmuxRevive.ts`; this file only runs
  * processes and files.
  *
  * ## Why AppleScript, and not the cmux socket
@@ -19,6 +19,7 @@ import { join } from "node:path";
 
 import { err, ok, ResultAsync } from "neverthrow";
 
+import { type FleetChairReading, parseFleetChair } from "./chairRecoveryAutomation";
 import { type CmuxReviveReading, parseCmuxRevive } from "./cmuxRevive";
 import { childEnv } from "./consoleEndpoint";
 import {
@@ -45,6 +46,12 @@ const REVIVE_TIMEOUT_MS = 6 * 60_000;
  * card, above the verb's own worst case.
  */
 const RECOVERY_TIMEOUT_MS = 14 * 60_000;
+
+/** `fleet recover`'s exit when another pass holds its lock (`EXIT_DEFERRED`, `src/cli/exitCodes.ts`). */
+const RECOVER_LOCK_HELD = 4;
+
+/** `fleet chair` asks the app for its sessions and reads the pin, and cmux for a cmux pin: seconds. */
+const CHAIR_TIMEOUT_MS = 60_000;
 
 /** `osascript` opening a tab, or `open -a cmux`: seconds. */
 const BRIDGE_TIMEOUT_MS = 30_000;
@@ -191,10 +198,35 @@ export function readFleetHealth({ checkout }: { checkout: string }): ResultAsync
 }
 
 /**
- * Run the Recovery check through the checkout's own CLI, on the owner's press and nothing else. This is the one
- * call in the app that causes model sessions, and every one is a visible throwaway card in this app that the owner
- * can watch and stop, opened one at a time by the verb (`src/fleet/recoveryPass.ts`). The verb exits 1 or 3 beside a
- * perfectly good result, so the exit code decides nothing; whether stdout carries the one document does.
+ * Whether the supervisor is down, read through the checkout's own CLI the way a Recovery pass reads it first, writing
+ * nothing. The app's chair-recovery timer reads it every half minute (`./chairRecoveryShell.ts`). Every reading exits
+ * 0, so a non-zero exit or output that is not the one document is a failed read.
+ *
+ * @param checkout the checkout whose `bin/slopweaver` runs
+ * @returns the reading, or why there is none
+ */
+export function readFleetChair({ checkout }: { checkout: string }): ResultAsync<FleetChairReading, string> {
+  return run({
+    cwd: checkout,
+    label: join(checkout, "bin", "slopweaver"),
+    launch: ({ done, options }) =>
+      execFile(join(checkout, "bin", "slopweaver"), ["fleet", "chair", "--json"], options, done),
+    timeoutMs: CHAIR_TIMEOUT_MS,
+  }).andThen((ran) => {
+    if (ran.code !== 0) {
+      return err(`fleet chair exited ${String(ran.code)}: ${lastLine({ text: ran.stderr })}`);
+    }
+    return parseFleetChair({ text: ran.stdout });
+  });
+}
+
+/**
+ * Run the Recovery check through the checkout's own CLI: on the owner's press, or once per outage when the app reads
+ * the supervisor down (`./chairRecoveryShell.ts`). This is the one call in the app that causes model sessions, and
+ * every one is a visible card in this app that the owner can watch and stop, opened one at a time by the verb
+ * (`src/fleet/recoveryPass.ts`). The verb exits 1 or 3 beside a perfectly good result, so the exit code decides
+ * nothing; whether stdout carries the one document does — bar exit 4 with none, which is another pass holding the
+ * verb's lock, and reads as deferred rather than as a pass that ran.
  *
  * @param checkout the checkout whose `bin/slopweaver` runs
  * @returns the result, or why the press produced none
@@ -216,7 +248,11 @@ export function recoverFleet({ checkout }: { checkout: string }): ResultAsync<Fl
     .andThen((ran) => {
       const parsed = parseFleetRecovery({ text: ran.stdout });
       if (parsed.isErr() && ran.stdout.trim().length === 0) {
-        return err(FleetRecoveryErrors.didNotRun({ detail: ran.stderr }));
+        return err(
+          ran.code === RECOVER_LOCK_HELD
+            ? FleetRecoveryErrors.deferred({ detail: ran.stderr })
+            : FleetRecoveryErrors.didNotRun({ detail: ran.stderr }),
+        );
       }
       return parsed;
     });
