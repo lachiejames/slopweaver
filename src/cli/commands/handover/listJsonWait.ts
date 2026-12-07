@@ -141,7 +141,8 @@ export interface PublishedSeat {
 
 /**
  * The closed seat a row publishes, and its waiting reason without it — kept together because the second exists only
- * because the first is spliced into the row's `reason`.
+ * because the first is spliced into the row's `reason`. Spread where `parked` always sat, after `ownerWait`: the fleet
+ * contract golden (`fleetParkedContract.test.ts`) pins the row's key order.
  *
  * @param model the composed row
  * @returns both fields, each absent on its own terms
