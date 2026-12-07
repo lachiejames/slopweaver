@@ -14,7 +14,8 @@ import { diskFloorFor } from "../live/machine/capacityHolds.js";
 import { WORKTREE_PRUNE_TRIGGER_FREE_GB } from "./pruneTrigger.js";
 
 /**
- * The free-disk floor, in GB, under which the prune is under pressure and the threshold trigger launches one.
+ * The free-disk floor, in GB, under which the prune is under pressure and the threshold trigger launches one —
+ * unless the disk reads unrelieved over the seat hold (`./pruneTriggerLaunch.ts#thresholdStandsDown`).
  *
  * @returns the higher of the prune's own trigger and capacity's fixed disk hold
  */

@@ -31,12 +31,13 @@ second layer below, not this number.
 The `worktree-prune` triggers ([operations](../../../docs/worktree-prune/operations.md#two-triggers-and-neither-waits-for-a-supervisor-pass))
 are what keep the volume from ever getting near it — the owner expects about 300 GB free when it is working — so the
 fleet should never hold on disk. **Free disk is never under 100 GB.** Any production
-disk read under the RECLAIM floor backgrounds `worktree prune --apply --if-idle` the moment it is read, and the
+disk read under the RECLAIM floor backgrounds `worktree prune --apply --if-idle` the moment it is read (except on an
+UNRELIEVED disk still at or above this hold, below), and the
 first tool call of each hour fires the hourly row, neither waiting for a chair's tick. The reclaim floor is the
 higher of the owner's 100 GB and this HOLD floor (`src/worktree/pruneFloor.ts`) — 100 GB today — so a disk this floor
 holds is always one the prune is already reclaiming. The `max` is a guard: when this floor still scaled with live
 sessions, sixteen put it at 100.8 GB and a prune that read itself relieved at 100 left the fleet held.
-Crossing the reclaim floor starts a prune and holds nothing. Every surface says the free GB and the floor, never a percentage: the verdict clause, the
+Crossing the reclaim floor starts a prune, unless the disk reads unrelieved, and holds nothing. Every surface says the free GB and the floor, never a percentage: the verdict clause, the
 Fleet page's hold line, the Capacity tile and the briefing's disk clause all read `diskHoldFreeGb` off
 `machine capacity --json`.
 
@@ -73,15 +74,18 @@ No new number: the floor is the owner's 100 GB. It is **never a hold**: `holdSub
 266 GB free neither it nor the hold fires. On it, `machine watch --once` writes a `disk-unrelieved` dispatch and
 seats ONE visible session whose brief leads with any-cause investigation; the signature is constant, so the
 backoff doubles rather than reseating every reading, and a seat on that signature (`dispatch.diskUnrelievedCovering`)
-is the only coverage that answers it — a CPU investigation is not looking at the disk. The seat routes anything
+is the only coverage that answers it — a CPU investigation is not looking at the disk. **The same reading stands
+the threshold launch down** while free space is at or above this 40 GB hold: another pass would re-scan the same
+kept trees, so only the hourly row reclaims, and under the hold the threshold launches again
+([operations](../../../docs/worktree-prune/operations.md#two-triggers-and-neither-waits-for-a-supervisor-pass)). The seat routes anything
 needing the owner through the supervisor, the one session that files a floating note. **Its residue:** the log
 records no reading above the floor, so a disk that recovered for a day and dipped again can witness off an old
 launch on its first new one — one seat, which finds a prune already running.
 
 ## The remedy
 
-Already running by the time a tick sees the hold: the tick's own `machine capacity` read launched it, and a
-second launch steps aside at the apply lock. `slopweaver worktree prune --apply`, run by the chair on the tick
+Usually already running by the time a tick sees the hold: the tick's own `machine capacity` read launched it
+(a disk under this hold launches even when unrelieved), and a second launch steps aside at the apply lock. `slopweaver worktree prune --apply`, run by the chair on the tick
 that saw the hold, is the manual form, and it WAITS for a running apply rather than being refused by it —
 [sweep-contract.md](sweep-contract.md) step 8 says how. What it removes, and why a cold tree on an open pull
 request goes, is [the worktree-prune classes](../../../docs/worktree-prune/classes.md). It paces itself: one

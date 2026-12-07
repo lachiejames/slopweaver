@@ -81,7 +81,9 @@ export interface DiskReading {
   /**
    * Whether the prune has had its chance and the disk is still under the reclaim floor's launches —
    * `../../worktree/pruneChance.ts`. Read BEFORE this reading hands the volume to the trigger, so a launch this
-   * very reading makes never stands in for the witness.
+   * very reading makes never stands in for the witness. The trigger is handed the same reading, and stands its
+   * threshold launch down on it while free space is over the seat hold
+   * (`../../worktree/pruneTriggerLaunch.ts#thresholdStandsDown`).
    */
   readonly pruneChance: PruneChanceReading;
 }

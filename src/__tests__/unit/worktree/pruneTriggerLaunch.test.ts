@@ -19,6 +19,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { SocketPathSources } from "../../../cmux/socketPath.js";
 import { err, ok, type Result, unwrap, unwrapErr } from "../../../lib/result.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import { type PruneChanceReading, pruneChanceFromLines } from "../../../worktree/pruneChance.js";
 import { type PruneTriggerError, PruneTriggerErrors } from "../../../worktree/pruneTriggerDetach.js";
 import {
   type PruneTriggerDeps,
@@ -33,6 +34,31 @@ const LOW_KIB = 47_851_563;
 
 /** 300 GB in `df -k` KiB — what the owner expects with the prune working. */
 const HIGH_KIB = 292_968_750;
+
+/** 39 GB in `df -k` KiB — under the 40 GB seat hold. */
+const UNDER_HOLD_KIB = 38_085_938;
+
+/** 40 GB in `df -k` KiB, exactly — on the seat hold, so not under it. */
+const AT_HOLD_KIB = 39_062_500;
+
+/** The owner's reclaim floor and seat hold, in GB. */
+const FLOOR_GB = 100;
+const HOLD_GB = 40;
+
+/** The log holds no complete pass yet — the prune has not had its chance. */
+const NOT_WITNESSED: PruneChanceReading = { gap: "no-complete-pass", kind: "not-witnessed" };
+
+/** A threshold launch, a whole pass, and a later threshold launch: the prune had its chance. */
+const WITNESSED = pruneChanceFromLines({
+  lines: [
+    "2026-12-07T20:06:31.461Z cause=threshold free=46.3GB launching: worktree prune --apply --if-idle",
+    'prune-progress {"candidates":32,"owedAfter":30,"removed":2,"scanComplete":true}',
+    "2026-12-07T20:37:02.355Z cause=threshold free=45GB launching: worktree prune --apply --if-idle",
+  ],
+});
+
+/** The log could not be read — never proof the disk is unrelieved. */
+const UNREADABLE: PruneChanceReading = { kind: "unreadable", message: "the prune log could not be read: EACCES" };
 
 /** A recording fake: every effect appends to `calls`, and each answer is the one the case sets. */
 function fakeDeps({
@@ -92,7 +118,14 @@ function socketSources({ env }: { env: Readonly<Record<string, string | undefine
 describe("requestWorktreePrune", () => {
   it("launches the prune itself on a reading under 100 GB, heading the log with the cause and the free disk", () => {
     const calls: string[] = [];
-    const outcome = requestWorktreePrune({ availableKib: LOW_KIB, cause: "threshold", deps: fakeDeps({ calls }) });
+    const outcome = requestWorktreePrune({
+      availableKib: LOW_KIB,
+      cause: "threshold",
+      chance: NOT_WITNESSED,
+      deps: fakeDeps({ calls }),
+      floorGb: FLOOR_GB,
+      holdFloorGb: HOLD_GB,
+    });
     expect(unwrap(outcome)).toBe("launched");
     expect(calls).toEqual([
       "exists threshold-2026-10-11T22-50-00Z",
@@ -111,8 +144,10 @@ describe("requestWorktreePrune", () => {
     const outcome = requestWorktreePrune({
       availableKib: 98_046_875,
       cause: "threshold",
+      chance: NOT_WITNESSED,
       deps: fakeDeps({ calls }),
       floorGb: 100.8,
+      holdFloorGb: HOLD_GB,
     });
     expect(unwrap(outcome)).toBe("launched");
   });
@@ -122,8 +157,10 @@ describe("requestWorktreePrune", () => {
     const outcome = requestWorktreePrune({
       availableKib: LOW_KIB,
       cause: "threshold",
+      chance: NOT_WITNESSED,
       deps: fakeDeps({ calls }),
       floorGb: 40,
+      holdFloorGb: HOLD_GB,
     });
     expect(unwrap(outcome)).toBe("not-owed");
     expect(calls).toEqual([]);
@@ -131,14 +168,128 @@ describe("requestWorktreePrune", () => {
 
   it("does nothing at all on a reading over the floor — not even a marker read", () => {
     const calls: string[] = [];
-    const outcome = requestWorktreePrune({ availableKib: HIGH_KIB, cause: "threshold", deps: fakeDeps({ calls }) });
+    const outcome = requestWorktreePrune({
+      availableKib: HIGH_KIB,
+      cause: "threshold",
+      chance: NOT_WITNESSED,
+      deps: fakeDeps({ calls }),
+      floorGb: FLOOR_GB,
+      holdFloorGb: HOLD_GB,
+    });
     expect(unwrap(outcome)).toBe("not-owed");
     expect(calls).toEqual([]);
   });
 
   it("does nothing on an unread disk", () => {
     const calls: string[] = [];
-    const outcome = requestWorktreePrune({ availableKib: undefined, cause: "threshold", deps: fakeDeps({ calls }) });
+    const outcome = requestWorktreePrune({
+      availableKib: undefined,
+      cause: "threshold",
+      chance: WITNESSED,
+      deps: fakeDeps({ calls }),
+      floorGb: FLOOR_GB,
+      holdFloorGb: HOLD_GB,
+    });
+    expect(unwrap(outcome)).toBe("not-owed");
+    expect(calls).toEqual([]);
+  });
+
+  it("stands down, touching nothing — not even the clock — when the prune already had its whole chance over the hold", () => {
+    const calls: string[] = [];
+    expect(WITNESSED.kind).toBe("had-chance");
+    const deps: PruneTriggerDeps = {
+      ...fakeDeps({ calls }),
+      nowMs: () => {
+        calls.push("now");
+        return NOW_MS;
+      },
+    };
+    const outcome = requestWorktreePrune({
+      availableKib: LOW_KIB,
+      cause: "threshold",
+      chance: WITNESSED,
+      deps,
+      floorGb: FLOOR_GB,
+      holdFloorGb: HOLD_GB,
+    });
+    expect(unwrap(outcome)).toBe("unrelieved");
+    expect(calls).toEqual([]);
+  });
+
+  it("answers not-owed on a witnessed log exactly at the reclaim floor, which is not under it", () => {
+    const calls: string[] = [];
+    // 100 GB exactly: 97,656,250 KiB x 1024 B.
+    const outcome = requestWorktreePrune({
+      availableKib: 97_656_250,
+      cause: "threshold",
+      chance: WITNESSED,
+      deps: fakeDeps({ calls }),
+      floorGb: FLOOR_GB,
+      holdFloorGb: HOLD_GB,
+    });
+    expect(unwrap(outcome)).toBe("not-owed");
+    expect(calls).toEqual([]);
+  });
+
+  it("still stands down exactly on the hold, which is not under it", () => {
+    const calls: string[] = [];
+    const outcome = requestWorktreePrune({
+      availableKib: AT_HOLD_KIB,
+      cause: "threshold",
+      chance: WITNESSED,
+      deps: fakeDeps({ calls }),
+      floorGb: FLOOR_GB,
+      holdFloorGb: HOLD_GB,
+    });
+    expect(unwrap(outcome)).toBe("unrelieved");
+    expect(calls).toEqual([]);
+  });
+
+  it("launches on an unrelieved disk once free space falls under the seat hold", () => {
+    const calls: string[] = [];
+    const outcome = requestWorktreePrune({
+      availableKib: UNDER_HOLD_KIB,
+      cause: "threshold",
+      chance: WITNESSED,
+      deps: fakeDeps({ calls }),
+      floorGb: FLOOR_GB,
+      holdFloorGb: HOLD_GB,
+    });
+    expect(unwrap(outcome)).toBe("launched");
+    expect(calls).toEqual([
+      "exists threshold-2026-10-11T22-50-00Z",
+      "checkouts",
+      "serves-live-state",
+      "claim threshold-2026-10-11T22-50-00Z",
+      "note 2026-10-11T22:51:50.000Z cause=threshold free=39GB launching: worktree prune --apply --if-idle",
+      "launch worktree prune --apply --if-idle",
+      "confirm threshold-2026-10-11T22-50-00Z",
+    ]);
+  });
+
+  it("never reads an unreadable log as unrelieved: it launches", () => {
+    const calls: string[] = [];
+    const outcome = requestWorktreePrune({
+      availableKib: LOW_KIB,
+      cause: "threshold",
+      chance: UNREADABLE,
+      deps: fakeDeps({ calls }),
+      floorGb: FLOOR_GB,
+      holdFloorGb: HOLD_GB,
+    });
+    expect(unwrap(outcome)).toBe("launched");
+  });
+
+  it("answers not-owed, never unrelieved, on a witnessed log once the disk is over the reclaim floor", () => {
+    const calls: string[] = [];
+    const outcome = requestWorktreePrune({
+      availableKib: HIGH_KIB,
+      cause: "threshold",
+      chance: WITNESSED,
+      deps: fakeDeps({ calls }),
+      floorGb: FLOOR_GB,
+      holdFloorGb: HOLD_GB,
+    });
     expect(unwrap(outcome)).toBe("not-owed");
     expect(calls).toEqual([]);
   });
@@ -209,7 +360,10 @@ describe("requestWorktreePrune", () => {
     const outcome = requestWorktreePrune({
       availableKib: LOW_KIB,
       cause: "threshold",
+      chance: NOT_WITNESSED,
       deps: fakeDeps({ calls, servesLiveState: false }),
+      floorGb: FLOOR_GB,
+      holdFloorGb: HOLD_GB,
     });
     expect(unwrap(outcome)).toBe("cannot-serve");
     expect(calls).toEqual(["exists threshold-2026-10-11T22-50-00Z", "checkouts", "serves-live-state"]);
@@ -382,7 +536,14 @@ describe("productionPruneTriggerDeps — the marker directory, round-tripped", (
   it("reads a home with no profile as declaring no checkout, and writes nothing into it", () => {
     home = mkdtempSync(join(tmpdir(), "prune-trigger-"));
     const deps = productionPruneTriggerDeps({ home, importMetaUrl: import.meta.url });
-    const outcome = requestWorktreePrune({ availableKib: LOW_KIB, cause: "threshold", deps });
+    const outcome = requestWorktreePrune({
+      availableKib: LOW_KIB,
+      cause: "threshold",
+      chance: NOT_WITNESSED,
+      deps,
+      floorGb: FLOOR_GB,
+      holdFloorGb: HOLD_GB,
+    });
     expect(unwrap(outcome)).toBe("not-owed");
     expect(existsSync(stateHomePaths({ home }).worktreeBundles)).toBe(false);
   });

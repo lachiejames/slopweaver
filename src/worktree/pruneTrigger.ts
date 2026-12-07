@@ -16,7 +16,9 @@
  * - **`threshold`** — a disk reading under the prune floor (`./pruneFloor.ts`: the higher of
  *   {@link WORKTREE_PRUNE_TRIGGER_FREE_GB} and capacity's disk hold). It runs `worktree prune --apply --if-idle`
  *   DIRECTLY, bypassing the row: `run-due` would do nothing once the hour's slot was stamped or while
- *   a failure hold stood, which is exactly when the disk still needs reclaiming.
+ *   a failure hold stood, which is exactly when the disk still needs reclaiming. It stands down on a disk the
+ *   prune has already had its whole chance at, while free space is over the seat hold
+ *   (`./pruneTriggerLaunch.ts#thresholdStandsDown`).
  * - **`schedule`** — the first hook event in a new hour. It runs `automation run-due --recipe worktree-prune`,
  *   so the slot ledger still decides whether the hour is owed and records it exactly once.
  *

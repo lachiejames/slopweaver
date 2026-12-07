@@ -42,11 +42,11 @@ import { productionSocketPathSources, resolveCmuxSocketEndpoint, type SocketPath
 import { slopweaverHome } from "../homeDir.js";
 import { mainCheckoutsFromProfile } from "../profileStore.js";
 import { stateHomePaths } from "../stateHome.js";
+import { diskUnrelieved, type PruneChanceReading } from "./pruneChance.js";
 import { choosePruneLauncher, executableFile, freshBuild, pruneLaunchEnv } from "./pruneLauncher.js";
 import {
   MARKER_LAUNCHED,
   markerAbandoned,
-  type PruneTriggerCause,
   pruneTriggerCommand,
   pruneTriggerMarker,
   staleTriggerMarkers,
@@ -63,9 +63,70 @@ import {
 /**
  * What one request did. `claimed-elsewhere` means this window already launched one; `cannot-serve` means a
  * prune is owed but this caller's child could not read the live workspace list, so the window is left for one
- * that can.
+ * that can; `unrelieved` means a threshold reading stood down because the prune has already had its whole
+ * chance at this disk (`./pruneChance.ts`) and free space is still at or above the seat hold.
  */
-export type PruneTriggerOutcome = "cannot-serve" | "claimed-elsewhere" | "launched" | "not-owed";
+export type PruneTriggerOutcome = "cannot-serve" | "claimed-elsewhere" | "launched" | "not-owed" | "unrelieved";
+
+/**
+ * One request: the hourly schedule, which judges no disk, or a threshold reading, which carries the evidence its
+ * stand-down is judged on.
+ */
+export type PruneTriggerRequest =
+  | { readonly cause: "schedule"; readonly deps: PruneTriggerDeps }
+  | {
+      readonly cause: "threshold";
+      /** `df -k`'s available KiB for the state home's volume, or `undefined` when unread. */
+      readonly availableKib: number | undefined;
+      /** What the prune log said BEFORE this reading could append a launch heading. */
+      readonly chance: PruneChanceReading;
+      /** The reclaim floor — `./pruneFloor.ts#worktreePruneFloorGb`. */
+      readonly floorGb: number;
+      /** The seat hold's floor (`diskFloorFor`), under which a threshold launch runs even on an unrelieved disk. */
+      readonly holdFloorGb: number;
+      readonly deps: PruneTriggerDeps;
+    };
+
+/**
+ * Whether a threshold reading stands down: the disk is unrelieved — under the reclaim floor after the prune had
+ * its whole chance — and free space has not fallen under the seat hold.
+ *
+ * ## Why, measured
+ *
+ * On a 482 GB volume the owner's 100 GB floor is out of reach of anything the prune may remove (30 kept pre-cut
+ * trees hold about 12 GB of unique bytes), so every reading under it launched another whole pass: 16 threshold
+ * launches in about seven hours of one log, each pass a `du -sk` and a salvage attempt over every tree,
+ * the next one launched within ten minutes of the last ending. Each removed only what had merged since, which
+ * the hourly pass removes anyway. Re-read the series with
+ * `grep -E 'cause=threshold|^prune-progress ' "$SLOPWEAVER_HOME/worktree-bundles/auto-prune.log" | tail -40`.
+ *
+ * Standing down leaves the hourly schedule reclaiming and the `disk-unrelieved` investigation looking at why. Under
+ * the seat hold the launch runs again, because the threshold path is the one reclaim that bypasses a held or
+ * stamped hourly row. An `unreadable` or `not-witnessed` log never stands down. The witness lives in the log's
+ * 1 MiB tail, not on a clock, so it ages out after enough hourly passes and the next reading launches again.
+ *
+ * @param availableKib `df -k`'s available KiB, or `undefined` when unread
+ * @param chance the prune log's witness
+ * @param floorGb the reclaim floor
+ * @param holdFloorGb the seat hold's floor
+ * @returns true when the reading launches nothing
+ */
+function thresholdStandsDown({
+  availableKib,
+  chance,
+  floorGb,
+  holdFloorGb,
+}: {
+  availableKib: number | undefined;
+  chance: PruneChanceReading;
+  floorGb: number;
+  holdFloorGb: number;
+}): boolean {
+  if (!diskUnrelieved({ availableKib, chance, floorGb })) {
+    return false;
+  }
+  return !thresholdPruneOwed({ availableKib, floorGb: holdFloorGb });
+}
 
 /** The effects a request needs, injected so a unit test asserts the order without a process or a disk. */
 export interface PruneTriggerDeps {
@@ -98,28 +159,23 @@ export interface PruneTriggerDeps {
 }
 
 /**
- * Launch one unasked prune for `cause`, unless this window already launched one.
+ * Launch one unasked prune for the request's cause, unless this window already launched one or a threshold
+ * reading stands down ({@link thresholdStandsDown}).
  *
- * @param cause which trigger is asking
- * @param availableKib the reading a `threshold` cause compares against the floor; ignored for `schedule`
- * @param floorGb the floor a `threshold` reading is compared against (`./pruneFloor.ts`); the owner's fixed 100 GB
- *   when the caller has no session count
- * @param deps the claim, the log and the launch
+ * @param request the schedule cause, or a threshold reading with the floors and the log witness it is judged on
  * @returns what happened, or why it could not launch
  */
-export function requestWorktreePrune({
-  availableKib,
-  cause,
-  floorGb,
-  deps,
-}: {
-  availableKib?: number | undefined;
-  cause: PruneTriggerCause;
-  floorGb?: number | undefined;
-  deps: PruneTriggerDeps;
-}): Result<PruneTriggerOutcome, PruneTriggerError> {
-  if (cause === "threshold" && !thresholdPruneOwed({ availableKib, floorGb })) {
-    return ok("not-owed");
+export function requestWorktreePrune(request: PruneTriggerRequest): Result<PruneTriggerOutcome, PruneTriggerError> {
+  const { cause, deps } = request;
+  let availableKib: number | undefined;
+  if (request.cause === "threshold") {
+    availableKib = request.availableKib;
+    if (!thresholdPruneOwed({ availableKib, floorGb: request.floorGb })) {
+      return ok("not-owed");
+    }
+    if (thresholdStandsDown(request)) {
+      return ok("unrelieved");
+    }
   }
   const nowMs = deps.nowMs();
   const name = pruneTriggerMarker({ cause, nowMs });

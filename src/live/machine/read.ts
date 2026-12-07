@@ -22,6 +22,7 @@ import { worktreePruneFloorGb } from "../../worktree/pruneFloor.js";
 import { listRepoWorktrees } from "../../worktree/pruneScan.js";
 import { productionPruneTriggerDeps, requestWorktreePrune } from "../../worktree/pruneTriggerLaunch.js";
 import { type ProcessRow, parseProcessRows } from "../standing/processes.js";
+import { diskFloorFor } from "./capacityHolds.js";
 import { countSwapfiles, type ProcessComm, parseCommRows } from "./capacityParse.js";
 import {
   type DiskReading,
@@ -164,8 +165,11 @@ export interface DiskReadSeams {
   readonly readPruneChance: () => PruneChanceReading;
   /** `df -k` over the state home's volume, parsed, or `undefined` when it could not be read. */
   readonly readVolume: () => VolumeReading | undefined;
-  /** Hand a fresh reading to the unasked prune (`../../worktree/pruneTrigger.ts`), which decides whether it is owed. */
-  readonly requestPrune: (args: { availableKib: number | undefined }) => void;
+  /**
+   * Hand a fresh reading and the log witness read before it to the unasked prune
+   * (`../../worktree/pruneTriggerLaunch.ts`), which decides whether it is owed or stands down.
+   */
+  readonly requestPrune: (args: { availableKib: number | undefined; chance: PruneChanceReading }) => void;
   /** One checkout's registration count, or `null` when its list could not be read. */
   readonly countRepo: (args: { repoRoot: string }) => number | null;
 }
@@ -175,7 +179,8 @@ export interface DiskReadSeams {
  * count. A repository whose list could not be read answers `null` rather than zero — the same rule the prune
  * classifier keeps, for the same reason.
  *
- * **A reading under the prune floor starts a prune the moment it is read**; the floor is the higher of 100 GB and
+ * **A reading under the prune floor starts a prune the moment it is read**, unless the prune log already
+ * witnesses an unrelieved disk and free space is over the seat hold; the floor is the higher of 100 GB and
  * capacity's disk hold (`../../worktree/pruneFloor.ts`).
  * The trigger is handed the volume as soon as the reading is whole, and not before: a prune launched
  * ahead of the registration counts would race them, unregistering trees mid-read, so this reading would no
@@ -197,7 +202,7 @@ export function readDiskInOrder({ seams }: { seams: DiskReadSeams }): DiskReadin
     repoRoot,
   }));
   const volume = seams.readVolume();
-  seams.requestPrune({ availableKib: volume?.availableKib });
+  seams.requestPrune({ availableKib: volume?.availableKib, chance: pruneChance });
   return diskReadingOf({ pruneChance, repos, volume });
 }
 
@@ -212,15 +217,18 @@ function readDisk({ home }: { home: string }): DiskReading {
       },
       readPruneChance: () => readPruneChance({ home }),
       readVolume: () => parseDfKib({ text: dfText({ path: home }) }),
-      requestPrune: ({ availableKib }) => {
+      requestPrune: ({ availableKib, chance }) => {
         // Best effort by construction: a capacity read never fails, or blocks, for maintenance.
         try {
-          // Never below the floor capacity holds spawns at (`../../worktree/pruneFloor.ts`).
+          // Never below the floor capacity holds spawns at (`../../worktree/pruneFloor.ts`); on an unrelieved
+          // disk, launched only once free space falls under that hold (`thresholdStandsDown`).
           requestWorktreePrune({
             availableKib,
             cause: "threshold",
+            chance,
             deps: productionPruneTriggerDeps({ home, importMetaUrl: import.meta.url }),
             floorGb: worktreePruneFloorGb(),
+            holdFloorGb: diskFloorFor().gb,
           });
         } catch {
           // An unreadable profile or trigger directory costs this launch; the next reading asks again.
