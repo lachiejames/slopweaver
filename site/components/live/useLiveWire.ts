@@ -113,7 +113,10 @@ export function stateOf<T>({
   arrival: Arrival;
   slug: string;
   read: (payload: unknown) => T | undefined;
-  /** True for an arrival handed over on mount, which a read already under way will replace. */
+  /**
+   * True for an arrival handed over before a read settles it: one a read under way will replace, or one the mount's
+   * initializer draws before its subscription re-delivers it.
+   */
   provisional: boolean;
 }): LiveState<T> {
   if (arrival.kind === "failed") {
@@ -134,6 +137,11 @@ export function stateOf<T>({
   }
   const value = read(wire.payload);
   if (value === undefined) {
+    // A handed-over reading this tile cannot read (a saved one in an older shape, say) is no head start, never a
+    // failure: the read it awaits decides. Only a read's own answer in a shape this tile rejects is one.
+    if (provisional) {
+      return { phase: "loading" };
+    }
     return { phase: "not-measured", why: `${slug} answered in a shape this tile does not read` };
   }
   const ready: Extract<LiveState<T>, { phase: "ready" }> = {

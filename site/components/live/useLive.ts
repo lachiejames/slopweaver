@@ -386,10 +386,12 @@ export function useLive<T>({
     if (held.answered === undefined || held.answered === held.last) {
       return current;
     }
-    return liveStateAfter({
-      current,
-      previous: stateOf({ arrival: held.answered, provisional: true, read, slug }),
-    });
+    const previous = stateOf({ arrival: held.answered, provisional: true, read, slug });
+    // A newer reading this tile cannot read leaves the older one it can drawn, as `deliver` below does.
+    if (current.phase === "loading") {
+      return previous;
+    }
+    return liveStateAfter({ current, previous });
   });
   // Set by a press on this key until the next read lands: a reading drawn from before the write is never kept over
   // that read failing, so a settled card cannot come back marked stale.
@@ -415,6 +417,11 @@ export function useLive<T>({
     // register since that reading was taken.
     const deliver = ({ arrival, provisional }: { arrival: Arrival; provisional: boolean }): boolean => {
       const current = stateOf({ arrival, provisional, read, slug });
+      // A handed-over reading this tile cannot read draws nothing: what is drawn stays until the read it awaits
+      // lands, and returning false keeps it from becoming the channel's answered reading.
+      if (provisional && current.phase === "loading") {
+        return false;
+      }
       const keeps = !pressed.current;
       if (!provisional) {
         pressed.current = false;
