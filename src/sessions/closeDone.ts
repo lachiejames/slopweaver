@@ -23,9 +23,9 @@
  * for a pull request the answer had produced; the verb closed it, and the supervisor had to respawn it. A
  * settled ask says the QUESTION is over, and only the journal says whether the SESSION is.
  *
- * A journal that was never started is not `run-closed` either: `runStateOf` reports `closed` for an empty
- * journal, so {@link doneEvidenceOf} distinguishes an ended cycle (at least one entry) from no cycle at all,
- * and a freshly spawned session that has not yet run `handover start` is never closed on the journal alone.
+ * A journal that was never started is not `run-closed` either: `./doneEvidence.ts` distinguishes an ended cycle
+ * from no cycle at all, so a freshly spawned session that has not yet run `handover start` is never closed on the
+ * journal alone.
  *
  * ## What "safe to close" means — the row, the workspace, and the screen all agree
  *
@@ -91,17 +91,23 @@
  * workspace, a row spawned within the last {@link BOOTING_GRACE_MS} (a respawn of the same slug reads its predecessor's finished journal
  * until its own `handover start` opens a new cycle), and any row whose run is still open or waiting on the
  * owner. Nothing here writes to a run journal: a run is another session's to finish or abandon.
+ *
+ * Nor a seat whose OWN run is done but which is not: a row carrying the owner's standing-session ruling, whatever its
+ * run says; one whose worktree another open run's writer stands in; or one submitted to after its run ended, within a
+ * bound (`./closeDoneCandidateHold.ts` carries the last two, and the incident).
  */
 import { basename } from "node:path";
 
 import type { CmuxWorkspaceSummary } from "../cmux/client.js";
 import { dispatchSessionName, dispatchWorkspaceName } from "../cmux/planNames.js";
-import { derivedRowState } from "../handover/derivedRowState.js";
-import { type HandoverDoc, isTerminalDocStatus } from "../handover/doc.js";
-import type { RunEvent, RunState } from "../handover/ledger.js";
 import { type StandingSessionRuling, standingSessionHolds } from "../handover/standingSession.js";
 import type { AskLifecycleEvent } from "../live/ask/lifecycle.js";
 import type { ReviewPosture } from "../live/turn/leaseJudgement.js";
+import {
+  type CloseDoneCandidateHold,
+  closeDoneCandidateHold,
+  type OpenRunsAtWorktree,
+} from "./closeDoneCandidateHold.js";
 import { type DispatchChild, dispatchChildrenBySessionKey } from "./dispatchChildren.js";
 import { type DoneEvidence, dispatchDoneEvidence, type WorkerWorkspaceState } from "./dispatchDoneEvidence.js";
 import type { SessionItem } from "./session.js";
@@ -114,45 +120,6 @@ import type { SessionItem } from "./session.js";
  * turn. Reproduce the boot bound with `grep -n "MAX_READY_PROMPT_POLLS" src/cmux/pickupDelivery.ts`.
  */
 export const BOOTING_GRACE_MS = 2 * 60 * 1000;
-
-/**
- * Whether a slug's run and doc say its work is over, and which of the three anchors says so.
- *
- * The run journal gates everything: an open or waiting run is never done, and a journal that could not be
- * read answers `undefined` rather than letting the doc decide alone.
- *
- * @param run the slug's derived run state, or `undefined` when its journal could not be read
- * @param doc the slug's board doc, or `undefined` when the board does not carry it
- * @returns the evidence, or `undefined` when nothing on disk says the work is done
- */
-export function doneEvidenceOf({
-  run,
-  doc,
-  events,
-}: {
-  run: RunState | undefined;
-  doc: HandoverDoc | undefined;
-  events: readonly RunEvent[];
-}): DoneEvidence | undefined {
-  if (run?.phase !== "closed") {
-    return undefined;
-  }
-  if (run.entries > 0) {
-    return { kind: "run-closed" };
-  }
-  // Both remaining anchors read the row's DERIVED state rather than its front-matter lines: a settlement now
-  // arrives as a `settled` event, and a `status:` line is the row's declared intent rather than what happened
-  // to it. `../handover/derivedRowState.ts` falls back to those lines for every row settled before that was
-  // true, so this branch answers exactly as it did for the whole existing board.
-  const derived = doc === undefined ? undefined : derivedRowState({ doc, events });
-  if (derived?.settlement !== undefined) {
-    return { kind: "ask-settled", settlement: derived.settlement };
-  }
-  if (derived !== undefined && isTerminalDocStatus(derived.status)) {
-    return { kind: "doc-terminal", status: derived.status };
-  }
-  return undefined;
-}
 
 /** Why a row was left alone by the planning pass, before any screen was read. */
 export type KeepReason =
@@ -173,11 +140,14 @@ export type KeepReason =
   /** Spawned within {@link BOOTING_GRACE_MS} — booting, not done. */
   | "booting"
   /**
-   * A run seat nothing calls done whose row carries the owner's STANDING-SESSION ruling, in force: its idle wait for the owner
-   * is the intended state, never a park (`../handover/standingSession.ts`). A seat whose run IS
-   * done still closes — a finished run is not between the owner's turns.
+   * A run seat whose row carries the owner's STANDING-SESSION ruling, in force: its idle wait for the owner is the
+   * intended state, never a park nor a close (`../handover/standingSession.ts`) — WHATEVER its run says. MEASURED: a
+   * ruling recorded on a row whose run had finished days earlier was closed past on the next sweep, because the done
+   * path never asked; the owner rules a seat standing precisely because they keep talking to it after its run.
    */
-  | "standing-session";
+  | "standing-session"
+  /** Done, but held by `./closeDoneCandidateHold.ts`: an open run in its worktree, or a recent submission. */
+  | CloseDoneCandidateHold["reason"];
 
 /** One open ledger row, placed by the planning pass. */
 export type CloseDonePlanItem =
@@ -199,8 +169,10 @@ export type CloseDonePlanItem =
       readonly row: SessionItem & { readonly slug: string };
       readonly workspace: CmuxWorkspaceSummary;
     }
-  /** Left alone, and why. */
-  | { readonly kind: "kept"; readonly row: SessionItem; readonly reason: KeepReason };
+  /** Left alone, and why — a candidate hold carrying its detail, so the report can name what holds the seat. */
+  | ({ readonly kind: "kept"; readonly row: SessionItem } & (
+      { readonly reason: Exclude<KeepReason, CloseDoneCandidateHold["reason"]> } | CloseDoneCandidateHold
+    ));
 
 /**
  * Whether the desktop app hosts a row's session, by the harness its `spawned` event recorded.
@@ -359,6 +331,7 @@ function placeLiveRow({
   childrenFor,
   evidenceFor,
   nowIso,
+  openRunsIn,
   ownWorkspaceId,
   reviewPostureFor,
   row,
@@ -369,6 +342,8 @@ function placeLiveRow({
   childrenFor: (args: { readonly sessionKey: string }) => readonly DispatchChild[] | undefined;
   evidenceFor: (args: { readonly slug: string }) => DoneEvidence | undefined;
   nowIso: string;
+  /** Which other open runs' current writer stands in a worktree — asked only of a row whose own run is done. */
+  openRunsIn: (args: { readonly worktree: string }) => OpenRunsAtWorktree;
   ownWorkspaceId: string | undefined;
   reviewPostureFor: (args: { readonly child: DispatchChild }) => ReviewPosture;
   row: SessionItem;
@@ -393,15 +368,50 @@ function placeLiveRow({
     }
     return placeDispatchRow({ children, nowIso, reviewPostureFor, row, workerWorkspace, workspace });
   }
-  const evidence = evidenceFor({ slug: row.slug });
-  if (evidence !== undefined) {
-    return { evidence, kind: "candidate", row, workspace };
-  }
+  // Asked BEFORE the done evidence: a standing seat is kept whatever its run says.
   const standing = standingFor({ slug: row.slug });
   if (standing !== undefined && standingSessionHolds({ nowIso, ruling: standing })) {
     return { kind: "kept", reason: "standing-session", row };
   }
-  return { kind: "park-candidate", row: { ...row, slug: row.slug }, workspace };
+  const evidence = evidenceFor({ slug: row.slug });
+  if (evidence === undefined) {
+    return { kind: "park-candidate", row: { ...row, slug: row.slug }, workspace };
+  }
+  return placeDoneRow({ evidence, nowIso, openRunsIn, row, slug: row.slug, workspace });
+}
+
+/** Place a slug-backed row whose own run is done: the row's spawned work is over, never by that alone the seat. */
+function placeDoneRow({
+  evidence,
+  nowIso,
+  openRunsIn,
+  row,
+  slug,
+  workspace,
+}: {
+  evidence: DoneEvidence;
+  nowIso: string;
+  openRunsIn: (args: { readonly worktree: string }) => OpenRunsAtWorktree;
+  row: SessionItem;
+  slug: string;
+  workspace: CmuxWorkspaceSummary;
+}): CloseDonePlanItem {
+  let worktree = workspace.currentDirectory;
+  if (row.cwd !== undefined) {
+    worktree = row.cwd;
+  }
+  const hold = closeDoneCandidateHold({
+    evidence,
+    latestSubmittedAtIso: workspace.latestSubmittedAtIso,
+    nowIso,
+    openRunsIn,
+    rowSlug: slug,
+    worktree,
+  });
+  if (hold !== undefined) {
+    return { kind: "kept", row, ...hold };
+  }
+  return { evidence, kind: "candidate", row, workspace };
 }
 
 /**
@@ -468,6 +478,8 @@ function workerWorkspaceLookup({
  * @param nowIso the instant to judge boot age, a parent's lease and a review hold against
  * @param evidenceFor reads one slug's done evidence — a plain function, so the planner never touches disk
  * @param reviewPostureFor reads one child's parent ask's review off disk, for the same reason
+ * @param openRunsIn reads which other open runs a worktree holds, for the same reason — asked only of a row whose own
+ * run is done, so a sweep with no such row never builds its index
  * @param standingFor reads one slug's latest live standing-session ruling off its journal, for the same reason;
  * the planner judges it in force against `nowIso`
  * @returns one item per placed row, in ledger order
@@ -479,6 +491,7 @@ export function planCloseDone({
   ownWorkspaceId,
   nowIso,
   evidenceFor,
+  openRunsIn,
   reviewPostureFor,
   standingFor,
 }: {
@@ -488,6 +501,7 @@ export function planCloseDone({
   ownWorkspaceId: string | undefined;
   nowIso: string;
   evidenceFor: (args: { readonly slug: string }) => DoneEvidence | undefined;
+  openRunsIn: (args: { readonly worktree: string }) => OpenRunsAtWorktree;
   reviewPostureFor: (args: { readonly child: DispatchChild }) => ReviewPosture;
   standingFor: (args: { readonly slug: string }) => StandingSessionRuling | undefined;
 }): readonly CloseDonePlanItem[] {
@@ -517,6 +531,7 @@ export function planCloseDone({
         childrenFor,
         evidenceFor,
         nowIso,
+        openRunsIn,
         ownWorkspaceId,
         reviewPostureFor,
         row,

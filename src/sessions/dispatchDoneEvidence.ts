@@ -13,8 +13,11 @@ import type { DispatchChild } from "./dispatchChildren.js";
 
 /** Why one open ledger row counts as done — each is a fact on disk a reader can re-check. */
 export type DoneEvidence =
-  /** The slug's run journal's current cycle ended in `finished` or `abandoned`. */
-  | { readonly kind: "run-closed" }
+  /**
+   * The slug's run journal's current cycle ended in `finished` or `abandoned`; `endedAtIso` is its last entry's instant,
+   * which a later submission to the seat is judged against (`./closeDoneCandidateHold.ts`).
+   */
+  | { readonly kind: "run-closed"; readonly endedAtIso: string }
   /** The ask this row was spawned for carries a `settlement:`. */
   | { readonly kind: "ask-settled"; readonly settlement: AskSettlement }
   /** The doc this row was spawned for reached a terminal status. */

@@ -34,7 +34,7 @@ a verb takes is standing procedure, held here, in [derived-narrative.md](derived
    already gone, and prints one summary line; that line goes VERBATIM into the briefing's collapsed fold. This is the
    mechanism behind the owner asking for done chats to be closed six times in one day: no supervisor
    remembers it, the tick runs it. A row it reports `held … screen busy` is a finished session still talking — read it,
-   never close it by hand. It reaps the bot loop's own ask workers and answer reviewers too, once their turn has ended —
+   never close it by hand. A done run is not a done seat: [stuck-chats](stuck-chats.md) names the three holds that keep one. It reaps the bot loop's own ask workers and answer reviewers too, once their turn has ended —
    but **never a reviewer mid-verdict**, whose open review holds the reap off exactly as it holds `turn dispatch
 --sweep`'s clock off ([stuck-chats](stuck-chats.md)), and a finished [`fleet resume`](../../fleet/SKILL.md) tab. **The one case the verb cannot reach is a workspace whose pull
    request LANDED while its run never recorded a finish** — nothing marks it done, so it is held forever. Nudge it ONCE

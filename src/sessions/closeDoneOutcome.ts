@@ -7,6 +7,7 @@
  * and keeps printing nothing for the working fleet.
  */
 import type { CloseDonePlanItem, KeepReason } from "./closeDone.js";
+import { describeCandidateHold } from "./closeDoneCandidateHold.js";
 import type { DoneEvidence } from "./dispatchDoneEvidence.js";
 import { type ParkKeepReason, QUIET_PARK_KEEPS } from "./parkSeat.js";
 import type { ScreenVerdict } from "./screenVerdict.js";
@@ -123,6 +124,18 @@ function rowName({ row }: { row: SessionItem }): string {
 /** The keep reasons that render no line at all — see {@link renderCloseDoneOutcome}. */
 const QUIET_KEEP_REASONS: ReadonlySet<KeepReason> = new Set<KeepReason>(["dispatch-open"]);
 
+/** One kept row's line — a candidate hold naming what holds the seat — or `undefined` for a quiet reason. */
+function keptLine({ item }: { item: CloseDonePlanItem & { readonly kind: "kept" } }): string | undefined {
+  const head = `kept ${rowName({ row: item.row })}`;
+  if (item.reason === "holds-open-run" || item.reason === "open-run-evidence-unreadable") {
+    return `${head} — run done, but ${describeCandidateHold({ hold: item })}`;
+  }
+  if (item.reason === "worked-past-run-end") {
+    return `${head} — run done, but ${describeCandidateHold({ hold: item })}`;
+  }
+  return QUIET_KEEP_REASONS.has(item.reason) ? undefined : `${head} — ${item.reason}`;
+}
+
 /** One parked seat's line. */
 function parkedLine({
   dryRun,
@@ -179,9 +192,7 @@ export function renderCloseDoneOutcome({
     case "drift-closed":
       return `${verb} ledger row ${outcome.item.workspaceRef} ${rowName({ row: outcome.item.row })} — workspace already gone`;
     case "kept":
-      return QUIET_KEEP_REASONS.has(outcome.item.reason)
-        ? undefined
-        : `kept ${rowName({ row: outcome.item.row })} — ${outcome.item.reason}`;
+      return keptLine({ item: outcome.item });
     case "parked":
       return parkedLine({ dryRun, outcome });
     case "park-kept":

@@ -78,6 +78,11 @@ in `src/cmux/client.ts` carries none), which is filed as `session-watch-misses-a
   reads the same review posture `turn dispatch --sweep` does (`src/live/turn/reviewPosture.ts`) and
   holds, bounded by the same `MAX_REVIEW_HOLD_HOURS` cap so a wedged reviewer cannot sit forever. A terminal
   ask and a vanished worker still reap: neither is a clock proxy.
+- **A done run is not a done SEAT.** A seat whose own run ended is kept while another open run's writer names its
+  worktree (`holds-open-run`; `open-run-evidence-unreadable` when a board journal will not read to rule one out), or
+  for two hours after a submission since its run ended (`worked-past-run-end`, `src/sessions/closeDoneCandidateHold.ts`),
+  and a row carrying the owner's standing-session ruling is never closed whatever its run says. MEASURED: it closed one at
+  `needs-input 22m` holding four runs waiting on the owner, then closed it again past a standing ruling.
 - **A KEEP-OPEN ruling has no MARKER the closer reads.** `close-done` decides from
   the run journal, the ask's settlement, the doc's status and — for a dispatch child — the ask-lifecycle log,
   nothing else, so a ruling that lives only in

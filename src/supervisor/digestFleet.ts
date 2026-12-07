@@ -135,6 +135,36 @@ const CLOSE_DONE_KINDS: readonly (readonly [kind: string, countKey: string])[] =
 ];
 
 /**
+ * What holds a done seat open, as a parenthesised note, or nothing for any other row — so a chair reading the digest
+ * sees which runs a kept seat still holds rather than a bare `kept: <slug>` (`../sessions/closeDoneCandidateHold.ts`).
+ */
+function candidateHoldNote({ item }: { item: unknown }): string {
+  const reason = stringField({ key: "reason", value: item });
+  if (reason === undefined) {
+    return "";
+  }
+  const slugs = ({ key }: { key: string }): string =>
+    arrayField({ key, value: item })
+      .filter((slug): slug is string => typeof slug === "string")
+      .join(", ");
+  switch (reason) {
+    case "holds-open-run":
+      return ` (holds-open-run: ${slugs({ key: "heldSlugs" })})`;
+    case "open-run-evidence-unreadable":
+      return ` (open-run-evidence-unreadable: ${slugs({ key: "unreadableSlugs" })})`;
+    case "worked-past-run-end": {
+      const submitted = stringField({ key: "latestSubmittedAtIso", value: item });
+      if (submitted === undefined) {
+        return " (worked-past-run-end)";
+      }
+      return ` (worked-past-run-end: submitted ${submitted})`;
+    }
+    default:
+      return "";
+  }
+}
+
+/**
  * The rows behind each close-done count, one line per non-empty kind, labelled by the count it makes up.
  *
  * @param outcomes close-done's `outcomes` array, each `{ kind, item: { row } }`
@@ -145,12 +175,13 @@ export function closeDoneLines({ outcomes }: { outcomes: readonly unknown[] }): 
     const rows = outcomes
       .filter((one) => stringField({ key: "kind", value: one }) === kind)
       .map((one) => {
-        const row = field({ key: "row", value: field({ key: "item", value: one }) });
+        const item = field({ key: "item", value: one });
+        const row = field({ key: "row", value: item });
         const slug = stringField({ key: "slug", value: row });
-        if (slug !== undefined) {
-          return slug;
+        if (slug === undefined) {
+          return `${named({ key: "sessionKey", value: row })}${candidateHoldNote({ item })}`;
         }
-        return named({ key: "sessionKey", value: row });
+        return `${slug}${candidateHoldNote({ item })}`;
       });
     return rows.length === 0 ? [] : [`${countKey}: ${cappedInline({ items: rows })}`];
   });

@@ -9,7 +9,7 @@ import type { AskLifecycleEvent } from "../../../../live/ask/lifecycle.js";
 import { BOOTING_GRACE_MS, planCloseDone } from "../../../../sessions/closeDone.js";
 import { type CloseDoneOutcome, renderCloseDoneOutcome } from "../../../../sessions/closeDoneOutcome.js";
 import type { SessionItem } from "../../../../sessions/session.js";
-import { always, never } from "../closeDonePlanFixtures.js";
+import { always, never, noOpenRuns, RUN_CLOSED } from "../closeDonePlanFixtures.js";
 import { ASK, captured, dispatched, NO_REVIEW, NOW, reviewing, WORKER_KEY, WORKER_NAME } from "../dispatchFixtures.js";
 import { childRow, childWorkspace, LOOP_CWD, noStanding, planChildren } from "./children.js";
 
@@ -168,7 +168,8 @@ describe("planCloseDone over dispatch children", () => {
     const live = childWorkspace({ description: undefined, title: "live loop", workspaceRef: "workspace:19" });
     const plan = planCloseDone({
       askEvents: [captured(), ANSWERED],
-      evidenceFor: always({ kind: "run-closed" }),
+      openRunsIn: noOpenRuns,
+      evidenceFor: always(RUN_CLOSED),
       nowIso: NOW,
       ownWorkspaceId: undefined,
       reviewPostureFor: () => NO_REVIEW,
@@ -178,7 +179,7 @@ describe("planCloseDone over dispatch children", () => {
     });
     expect(plan).toEqual([
       { kind: "drifted", row: child, workspaceRef: "workspace:1010" },
-      { evidence: { kind: "run-closed" }, kind: "candidate", row: session, workspace: live },
+      { evidence: RUN_CLOSED, kind: "candidate", row: session, workspace: live },
     ]);
   });
 
@@ -206,7 +207,8 @@ describe("planCloseDone over dispatch children", () => {
     });
     const plan = planCloseDone({
       askEvents: [captured(), ANSWERED],
-      evidenceFor: always({ kind: "run-closed" }),
+      openRunsIn: noOpenRuns,
+      evidenceFor: always(RUN_CLOSED),
       nowIso: NOW,
       ownWorkspaceId: undefined,
       reviewPostureFor: () => NO_REVIEW,
@@ -221,7 +223,7 @@ describe("planCloseDone over dispatch children", () => {
         row: closedChild,
         workspace: childWorkspace(),
       },
-      { evidence: { kind: "run-closed" }, kind: "candidate", row: session, workspace: other },
+      { evidence: RUN_CLOSED, kind: "candidate", row: session, workspace: other },
     ]);
   });
 
@@ -242,6 +244,7 @@ describe("planCloseDone over dispatch children", () => {
     expect(pinned).toEqual([{ kind: "kept", reason: "pinned", row: childRow() }]);
     const own = planCloseDone({
       askEvents,
+      openRunsIn: noOpenRuns,
       evidenceFor: never,
       nowIso: NOW,
       ownWorkspaceId: "id-9",
