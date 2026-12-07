@@ -25,6 +25,8 @@ describe("the load-dispatch gate, as the recorder renders it", () => {
   /** The facts a 291-26-shaped hold carries, with only what a case varies overridden. */
   function heldFacts(over: Record<string, unknown> = {}): Record<string, unknown> {
     return {
+      diskUnrelieved: false,
+      diskUnrelievedCovering: 0,
       dispatchBackoffSeconds: 0,
       dispatchCovering: 0,
       dispatchOpen: 0,
@@ -119,6 +121,54 @@ describe("the load-dispatch gate, as the recorder renders it", () => {
     expect(printed).toContain("Re-capture `slopweaver machine capacity --json` into this tick's capacity file");
     expect(printed).toContain("SLOPWEAVER_ALLOW_UNDISPATCHED_LOAD=1");
     expect(printed).toContain("Neither `machine watch --once` nor a hold-rationale answers THIS arm");
+  });
+
+  it("refuses an unrelieved disk on a machine that is not holding, naming the free figure, the floor and the escapes", async () => {
+    const capacity = {
+      facts: heldFacts({
+        diskFreeGb: 69.6,
+        diskReclaimFloorGb: 100,
+        diskUnrelieved: true,
+        hold: false,
+        holdSubjects: [],
+        load1: 14.49,
+      }),
+      observedAtIso: "2026-09-10T12:10:00.000Z",
+      status: "read",
+      witness: { command: "slopweaver machine capacity --json", exitCode: 0 },
+    };
+    const run = await gated({ draft: draftReading({ capacity }) });
+    const printed = run.diagnostics.join("\n");
+
+    expect(run.code).toBe(EXIT_ERROR);
+    expect(run.appended.length).toBe(0);
+    expect(printed).toContain(
+      "read the disk UNRELIEVED — 69.6 GB free, under the 100 GB reclaim floor after a whole prune pass and " +
+        "dispatched nothing into it",
+    );
+    expect(printed).toContain("slopweaver machine watch --once");
+    expect(printed).toContain("SLOPWEAVER_ALLOW_UNDISPATCHED_LOAD=1");
+  });
+
+  it("records the tick once a session is seated on the unrelieved disk", async () => {
+    const capacity = {
+      facts: heldFacts({
+        diskUnrelieved: true,
+        diskUnrelievedCovering: 1,
+        dispatchCovering: 1,
+        dispatchOpen: 1,
+        dispatchSubject: "disk under the reclaim floor after a whole prune pass",
+        hold: false,
+        holdSubjects: [],
+      }),
+      observedAtIso: "2026-09-10T12:10:00.000Z",
+      status: "read",
+      witness: { command: "slopweaver machine capacity --json", exitCode: 0 },
+    };
+    const run = await gated({ draft: draftReading({ capacity }) });
+
+    expect(run.code).toBe(EXIT_OK);
+    expect(run.appended.length).toBe(1);
   });
 
   it("passes a tick whose machine was never holding", async () => {

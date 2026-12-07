@@ -114,15 +114,28 @@ function sweepRefusal({
  */
 function loadRefusalLines({ verdict }: { verdict: LoadDispatchVerdict & { kind: "refused" } }): readonly string[] {
   const subjects = verdict.holdSubjects.length === 0 ? "the machine" : verdict.holdSubjects.join(" and ");
+  const halves: string[] = [];
+  if (verdict.holdUnanswered) {
+    halves.push(`a HOLD on ${subjects} at 1-minute load ${verdict.load1.toFixed(2)}`);
+  }
+  if (verdict.diskUnanswered) {
+    const free =
+      verdict.diskFreeGb === undefined ? "an unprinted free figure" : `${String(verdict.diskFreeGb)} GB free`;
+    const floor =
+      verdict.diskReclaimFloorGb === undefined
+        ? "the reclaim floor"
+        : `the ${String(verdict.diskReclaimFloorGb)} GB reclaim floor`;
+    halves.push(`the disk UNRELIEVED — ${free}, under ${floor} after a whole prune pass`);
+  }
   return [
     ...hatchRefusalLines({
-      detail: `this tick read a HOLD on ${subjects} at 1-minute load ${verdict.load1.toFixed(2)} and dispatched nothing into it`,
+      detail: `this tick read ${halves.join(" and ")} and dispatched nothing into it`,
       hatch: hatchFor({ id: "undispatched-load" }),
     }),
     "Either run `slopweaver machine watch --once` — it takes a reading, writes a finding row if the anomaly " +
       "is real and exits clean if it is not — and re-capture `slopweaver machine capacity --json`, or record " +
-      'a hold-rationale judgement whose subject is {"kind":"machine",…} saying why this tick is leaving the ' +
-      "hold alone.",
+      'a hold-rationale judgement whose subject is {"kind":"machine",…} saying which condition this tick is ' +
+      "leaving alone, and why.",
     "Only a SEATED investigation clears this: if that watch reports no seat — the backoff still in force, " +
       "or a `cmux spawn` that failed — it has written the row but answered nothing, so narrate that " +
       "reason rather than running it again.",
@@ -152,7 +165,7 @@ function loadRefusal({ draft }: { draft: SupervisorTickDraft }): readonly string
         hatch: hatchFor({ id: "undispatched-load" }),
       }),
       "Re-capture `slopweaver machine capacity --json` into this tick's capacity file and re-draft: that " +
-        "one document carries both the `hold` and the `dispatchCovering` count this gate could not read. " +
+        "one document carries the `hold`, the `diskUnrelieved` reading and both covering counts this gate reads. " +
         "Neither `machine watch --once` nor a hold-rationale answers THIS arm — the gate refuses before it " +
         "reaches either — because a check that reports clean on an input it never saw is worse than no check.",
     ];

@@ -495,6 +495,16 @@ export interface CapacityFacts {
   /** Seconds until the fleet may seat another investigation on that signature — 0 when it may seat now. */
   readonly dispatchBackoffSeconds?: number | undefined;
   /**
+   * Under the reclaim floor after the prune had its chance (`../live/machine/diskUnrelieved.ts`) — the disk half
+   * of `./loadDispatchGate.ts`. Absent on every row journalled before this field existed; the capture mapper
+   * requires it on a current capture, so absence there is `unavailable`, never a clear.
+   */
+  readonly diskUnrelieved?: boolean | undefined;
+  /** Of the covering dispatches, the ones on the disk-unrelieved signature — the only count that answers it. */
+  readonly diskUnrelievedCovering?: number | undefined;
+  /** The reclaim floor the prune launches under, in GB. Absent on every row journalled before this field existed. */
+  readonly diskReclaimFloorGb?: number | undefined;
+  /**
    * How many WORKING seats the Claude plans carry until they reset, at the burn the fleet measured
    * (`slopweaver fleet ceiling`, `../capacity/seatCeiling.ts`), or why it could not be measured. The
    * idle-capacity gate fills to it (`./idleCapacityGate.ts`). Optional: every row journalled before

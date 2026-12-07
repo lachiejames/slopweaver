@@ -15,6 +15,8 @@ describe("draftTickSources — capacity", () => {
 
     expect(sources.capacity.status).toBe("read");
     expect(factsOf({ observation: sources.capacity })).toStrictEqual({
+      diskUnrelieved: false,
+      diskUnrelievedCovering: 0,
       dispatchBackoffSeconds: 0,
       dispatchCovering: 0,
       dispatchOpen: 0,
@@ -43,6 +45,8 @@ describe("draftTickSources — capacity", () => {
     expect(factsOf({ observation: withDisk.capacity })).toStrictEqual({
       diskFreeGb: 72.9,
       diskHoldFreeGb: 30,
+      diskUnrelieved: false,
+      diskUnrelievedCovering: 0,
       diskUsedPct: 93,
       dispatchBackoffSeconds: 0,
       dispatchCovering: 0,
@@ -92,7 +96,7 @@ describe("draftTickSources — capacity", () => {
 
     expect(sources.capacity.status).toBe("unavailable");
     expect(diagnosticOf({ observation: sources.capacity })).toBe(
-      "the report carries no 1-minute load, top foreign process, anomalous-load dispatch register reading, " +
+      "the report carries no 1-minute load, top foreign process, anomalous-load dispatch register, disk-unrelieved reading, " +
         "so its facts are incomplete: machine capacity: ok",
     );
   });

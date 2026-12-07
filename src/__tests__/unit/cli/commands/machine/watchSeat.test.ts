@@ -67,6 +67,28 @@ describe("seatRegisterArgv", () => {
   });
 });
 
+describe("seatRegisterArgv on an unrelieved disk", () => {
+  it("asks about the disk the prune has not relieved, never about machine load", () => {
+    const argv = seatRegisterArgv({
+      checkout: "/checkouts/slopweaver",
+      home: "/state",
+      row: {
+        ...SEATED_ROW,
+        signature: "disk-unrelieved|disk under the reclaim floor after a whole prune pass|foreign",
+        subject: {
+          ...SEATED_ROW.subject,
+          label: "disk under the reclaim floor after a whole prune pass",
+          why: "69.6 GB free",
+        },
+        triggers: ["hold", "disk-unrelieved"],
+      },
+      slug: "machine-load-disk-a65fd1c1",
+    });
+
+    expect(argv[1]).toBe("disk the prune has not relieved: 69.6 GB free");
+  });
+});
+
 describe("seatSpawnArgv", () => {
   it("pins the model, because AGENTS.md rule 5 forbids a spawn with no pin", () => {
     expect([...seatSpawnArgv({ home: "/state", slug: "machine-load-hold-on-cpu-a65fd1c1" })]).toStrictEqual([

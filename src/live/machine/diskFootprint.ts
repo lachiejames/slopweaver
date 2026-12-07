@@ -14,7 +14,10 @@
  * problem with no next step; 766 registrations against a repository whose every worktree carries its own
  * `node_modules` names `slopweaver worktree prune` as the step, and 17 of them says nothing is owed.
  *
- * ## Below the floor it HOLDS discretionary seating, and never seats an investigation
+ * ## Below the floor it HOLDS discretionary seating, and the HOLD never seats an investigation
+ *
+ * (A disk the prune has had its chance at and still not lifted over the 100 GB reclaim floor DOES seat one — that
+ * is the `disk-unrelieved` anomaly, `./diskUnrelieved.ts`, judged on the reading's `pruneChance`, not this hold.)
  *
  * The volume's free space below `diskFloorFor` (`./capacityHolds.ts`) is the `disk` HOLD
  * subject. Like `boots`, it stops discretionary seating — the idle-capacity seats, a tick's supervisor spawns, the seat
@@ -34,6 +37,7 @@
  *
  * Pure: text in, a reading out. The subprocesses are `./read.ts`.
  */
+import type { PruneChanceReading } from "../../worktree/pruneChance.js";
 
 /** One volume's own numbers, as `df -k` reports them. */
 export interface VolumeReading {
@@ -74,6 +78,12 @@ export interface DiskReading {
    * keeps, for the same reason.
    */
   readonly registeredTotal: number | undefined;
+  /**
+   * Whether the prune has had its chance and the disk is still under the reclaim floor's launches —
+   * `../../worktree/pruneChance.ts`. Read BEFORE this reading hands the volume to the trigger, so a launch this
+   * very reading makes never stands in for the witness.
+   */
+  readonly pruneChance: PruneChanceReading;
 }
 
 /**
@@ -133,20 +143,24 @@ export function parseDfKib({ text }: { readonly text: string | undefined }): Vol
  *
  * @param volume the parsed `df` reading, or `undefined` when it could not be read
  * @param repos each declared checkout's registration count, in profile order
+ * @param pruneChance what the prune log said before this reading could launch another prune
  * @returns the reading the report carries
  */
 export function diskReadingOf({
   volume,
   repos,
+  pruneChance,
 }: {
   readonly volume: VolumeReading | undefined;
   readonly repos: readonly RepoWorktreeCount[];
+  readonly pruneChance: PruneChanceReading;
 }): DiskReading {
   const answered = repos.filter((repo): repo is RepoWorktreeCount & { registered: number } => repo.registered !== null);
   if (answered.length === 0) {
-    return { registeredTotal: undefined, repos, volume };
+    return { pruneChance, registeredTotal: undefined, repos, volume };
   }
   return {
+    pruneChance,
     registeredTotal: answered.reduce((total, repo) => total + repo.registered, 0),
     repos,
     volume,

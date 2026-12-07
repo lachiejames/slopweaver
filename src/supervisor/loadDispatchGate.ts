@@ -28,6 +28,15 @@
  *    TRIED and could not the case where the gate stopped asking (review pass r2);
  * 3. and the tick recorded no `hold-rationale` judgement whose subject is the `machine`.
  *
+ * **The disk half, beside conjuncts 1 and 2.** The same act-or-narrate obligation stands when the reading says the
+ * disk is UNRELIEVED — under the reclaim floor after the prune had its chance (`../live/machine/diskUnrelieved.ts`)
+ * — and no open row on the disk-unrelieved SIGNATURE seated a session (`diskUnrelievedCovering`). This is the
+ * second layer of disk management the owner asked for: the first, the prune, runs by itself, and when it has
+ * demonstrably not relieved the disk a visible session goes and looks at what is eating it, from any cause. It is
+ * judged by its own count because a seated CPU investigation is not looking at the disk. It is never a HOLD: a
+ * disk-only hold still answers to `worktree prune --apply` alone, exactly as conjunct 1 says. A capture carrying
+ * no disk-unrelieved reading refuses as `unreadable`, for the reason below.
+ *
  * The third conjunct is not softness, it is what stops this gate wedging the supervisor outright. A row is
  * written by `slopweaver machine watch`, which is BOUNDED and FOREGROUND by doctrine rule 2 — never
  * resident — so it is usually not running between ticks. With only conjuncts 1 and 2, a real hold that no
@@ -67,13 +76,21 @@ export type LoadDispatchVerdict =
   | { readonly kind: "clean" }
   /** The gate could not judge, and says which input it could not read. */
   | { readonly kind: "unreadable"; readonly why: string }
-  /** The machine held, nothing was dispatched into it, and the tick gave no reason. */
+  /** The machine held, or the disk went unrelieved, nothing was dispatched into it, and the tick gave no reason. */
   | {
       readonly kind: "refused";
+      /** Whether a standing HOLD went unanswered — the load half. */
+      readonly holdUnanswered: boolean;
+      /** Whether an unrelieved disk went unanswered by a seat on its own signature — the disk half. */
+      readonly diskUnanswered: boolean;
       /** Which subjects held — `memory`, `cpu`, or both — so the refusal names what it is about. */
       readonly holdSubjects: readonly string[];
       /** The 1-minute load at the reading, so a reader can judge severity without re-reading. */
       readonly load1: number;
+      /** The free GB at the reading, when it carried one. */
+      readonly diskFreeGb: number | undefined;
+      /** The reclaim floor at the reading, when it carried one. */
+      readonly diskReclaimFloorGb: number | undefined;
     };
 
 /** A string field on a record, or "" when it is absent or not a string. */
@@ -93,8 +110,48 @@ type HoldReading =
       readonly holdSubjects: readonly string[];
       readonly load1: number;
       readonly dispatchCovering: number;
+      readonly diskUnrelieved: boolean;
+      readonly diskUnrelievedCovering: number;
+      readonly diskFreeGb: number | undefined;
+      readonly diskReclaimFloorGb: number | undefined;
     }
   | { readonly kind: "unreadable"; readonly why: string };
+
+/** The disk half of a hold reading. */
+type DiskHalf = Pick<
+  HoldReading & { kind: "read" },
+  "diskFreeGb" | "diskReclaimFloorGb" | "diskUnrelieved" | "diskUnrelievedCovering"
+>;
+
+/** A number field, or `undefined` when it is absent or not a number. */
+function numberOrUndefined({ value }: { value: unknown }): number | undefined {
+  return typeof value === "number" ? value : undefined;
+}
+
+/**
+ * Decode the disk half, or `undefined` when it cannot be judged. The covering count is demanded only when the
+ * disk IS unrelieved: on a relieved disk nothing reads it, and refusing a tick over a count no verdict turns on
+ * would refuse a clean machine.
+ */
+function diskHalfOf({ facts }: { facts: Record<string, unknown> }): DiskHalf | undefined {
+  const diskUnrelieved = facts["diskUnrelieved"];
+  if (typeof diskUnrelieved !== "boolean") {
+    return undefined;
+  }
+  const figures = {
+    diskFreeGb: numberOrUndefined({ value: facts["diskFreeGb"] }),
+    diskReclaimFloorGb: numberOrUndefined({ value: facts["diskReclaimFloorGb"] }),
+  };
+  if (!diskUnrelieved) {
+    // A relieved disk's count turns no verdict, so it is not read at all.
+    return { ...figures, diskUnrelieved, diskUnrelievedCovering: 0 };
+  }
+  const covering = numberOrUndefined({ value: facts["diskUnrelievedCovering"] });
+  if (covering === undefined) {
+    return undefined;
+  }
+  return { ...figures, diskUnrelieved, diskUnrelievedCovering: covering };
+}
 
 /**
  * Decode the capacity slice of a tick draft's sources.
@@ -128,9 +185,19 @@ function holdReadingOf({ sources }: { sources: unknown }): HoldReading {
         "`slopweaver machine capacity --json`, which reads the dispatch register itself",
     };
   }
+  const disk = diskHalfOf({ facts });
+  if (disk === undefined) {
+    return {
+      kind: "unreadable",
+      why:
+        "the draft's capacity observation carries no `diskUnrelieved` reading or its disk-covering count — " +
+        "re-capture it with `slopweaver machine capacity --json`, which reads the prune log and the register itself",
+    };
+  }
   const subjects = facts["holdSubjects"];
   const load1 = facts["load1"];
   return {
+    ...disk,
     dispatchCovering: facts["dispatchCovering"],
     hold: facts["hold"],
     holdSubjects: Array.isArray(subjects) ? subjects.filter((entry: unknown) => typeof entry === "string") : [],
@@ -171,14 +238,22 @@ export function judgeLoadDispatch({
   if (reading.kind === "unreadable") {
     return { kind: "unreadable", why: reading.why };
   }
-  if (!machineHoldStands({ hold: reading.hold, holdSubjects: reading.holdSubjects })) {
-    return { kind: "clean" };
-  }
-  if (reading.dispatchCovering > 0) {
+  const holdUnanswered =
+    machineHoldStands({ hold: reading.hold, holdSubjects: reading.holdSubjects }) && reading.dispatchCovering === 0;
+  const diskUnanswered = reading.diskUnrelieved && reading.diskUnrelievedCovering === 0;
+  if (!holdUnanswered && !diskUnanswered) {
     return { kind: "clean" };
   }
   if (machineRationaleRecorded({ judgements })) {
     return { kind: "clean" };
   }
-  return { holdSubjects: reading.holdSubjects, kind: "refused", load1: reading.load1 };
+  return {
+    diskFreeGb: reading.diskFreeGb,
+    diskReclaimFloorGb: reading.diskReclaimFloorGb,
+    diskUnanswered,
+    holdSubjects: reading.holdSubjects,
+    holdUnanswered,
+    kind: "refused",
+    load1: reading.load1,
+  };
 }

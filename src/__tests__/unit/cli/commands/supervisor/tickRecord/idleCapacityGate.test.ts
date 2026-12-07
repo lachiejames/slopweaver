@@ -15,6 +15,8 @@ describe("the idle-capacity gate, as the recorder renders it", () => {
   /** A free machine: every source unavailable except capacity, read with no hold at load 3.77. */
   const FREE_CAPACITY = {
     facts: {
+      diskUnrelieved: false,
+      diskUnrelievedCovering: 0,
       dispatchBackoffSeconds: 0,
       dispatchCovering: 0,
       dispatchOpen: 0,

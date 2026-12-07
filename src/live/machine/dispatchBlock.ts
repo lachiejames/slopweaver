@@ -19,6 +19,7 @@
  * opposite default — inventing an open row nobody can see — would silence the gate on exactly the reading
  * that most needs it.
  */
+import { DISK_UNRELIEVED_SIGNATURE } from "./anomaly.js";
 import { backoffFor } from "./backoff.js";
 import { type DispatchBlock, type DispatchInvestigation, INVESTIGATIONS_SHOWN } from "./capacityRender.js";
 import type { DispatchRow } from "./dispatchRow.js";
@@ -28,6 +29,7 @@ import { coveringDispatches, openDispatches, readDispatchRows, rowsForSignature 
 const NOTHING_OPEN: DispatchBlock = {
   backoffSeconds: 0,
   covering: 0,
+  diskUnrelievedCovering: 0,
   investigations: [],
   investigationsOmitted: 0,
   open: 0,
@@ -91,6 +93,11 @@ export function dispatchBlockFor({ home, nowIso }: { home: string; nowIso: strin
   return {
     backoffSeconds,
     covering: covering.length,
+    // Both the signature AND the triggers must name the disk: the register is a file anything can append to, and
+    // a row whose signature alone says disk while its triggers say CPU is not an investigation of the disk.
+    diskUnrelievedCovering: covering.filter(
+      (row) => row.signature === DISK_UNRELIEVED_SIGNATURE && row.triggers.includes("disk-unrelieved"),
+    ).length,
     ...investigationsOf({ covering }),
     open: open.length,
     subject: newest.subject.label,

@@ -6,6 +6,7 @@ import { HEALTHY_GAUGES, NO_DISPATCH, OVERLOADED_TOP_TEXT } from "./fixtures.js"
 
 /** A volume reading with `availableKib` free, every other figure beside the point. */
 const diskWith = ({ availableKib }: { availableKib: number }): DiskReading => ({
+  pruneChance: { gap: "no-threshold-launch", kind: "not-witnessed" },
   registeredTotal: undefined,
   repos: [],
   volume: { availableKib, totalKib: 971_298_980, usedPct: 85 },
@@ -57,7 +58,12 @@ describe("the disk floor hold", () => {
 
   it("never holds on a disk reading it did not take, or a volume df could not read", () => {
     expect(buildMachineCapacityReport({ ...QUIET_READING, disk: undefined }).hold).toBe(false);
-    const unread: DiskReading = { registeredTotal: undefined, repos: [], volume: undefined };
+    const unread: DiskReading = {
+      pruneChance: { gap: "no-threshold-launch", kind: "not-witnessed" },
+      registeredTotal: undefined,
+      repos: [],
+      volume: undefined,
+    };
     expect(buildMachineCapacityReport({ ...QUIET_READING, disk: unread }).hold).toBe(false);
   });
 

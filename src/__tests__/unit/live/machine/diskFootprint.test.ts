@@ -1,6 +1,21 @@
 import { describe, expect, it } from "vitest";
 
-import { diskLine, diskReadingOf, parseDfKib, volumeFreeGb } from "../../../../live/machine/diskFootprint.js";
+import {
+  type DiskReading,
+  diskLine,
+  diskReadingOf,
+  parseDfKib,
+  type RepoWorktreeCount,
+  type VolumeReading,
+  volumeFreeGb,
+} from "../../../../live/machine/diskFootprint.js";
+import type { PruneChanceReading } from "../../../../worktree/pruneChance.js";
+
+const NOT_WITNESSED: PruneChanceReading = { gap: "no-threshold-launch", kind: "not-witnessed" };
+
+/** {@link diskReadingOf} with an unwitnessed prune log, which none of these cases is about. */
+const readingOf = (over: { repos: readonly RepoWorktreeCount[]; volume: VolumeReading | undefined }): DiskReading =>
+  diskReadingOf({ ...over, pruneChance: NOT_WITNESSED });
 
 /**
  * This machine's own `df -k "$SLOPWEAVER_HOME"`, verbatim — the reading this whole module was
@@ -62,7 +77,7 @@ describe("volumeFreeGb", () => {
 
 describe("diskReadingOf", () => {
   it("totals the registrations across every repository that answered", () => {
-    const reading = diskReadingOf({
+    const reading = readingOf({
       repos: [
         { registered: 767, repoRoot: "/dev/slopweaver" },
         { registered: 105, repoRoot: "/dev/acme-admin" },
@@ -73,7 +88,7 @@ describe("diskReadingOf", () => {
   });
 
   it("totals only what answered, leaving the unreadable repository in the list", () => {
-    const reading = diskReadingOf({
+    const reading = readingOf({
       repos: [
         { registered: 767, repoRoot: "/dev/slopweaver" },
         { registered: null, repoRoot: "/dev/acme-admin" },
@@ -88,24 +103,29 @@ describe("diskReadingOf", () => {
   });
 
   it("answers UNDEFINED when nothing could be counted — never zero worktrees", () => {
-    const reading = diskReadingOf({ repos: [{ registered: null, repoRoot: "/dev/slopweaver" }], volume: undefined });
+    const reading = readingOf({ repos: [{ registered: null, repoRoot: "/dev/slopweaver" }], volume: undefined });
     expect(reading.registeredTotal).toBeUndefined();
   });
 
   it("answers undefined when no repository is declared at all", () => {
-    expect(diskReadingOf({ repos: [], volume: undefined }).registeredTotal).toBeUndefined();
+    expect(readingOf({ repos: [], volume: undefined }).registeredTotal).toBeUndefined();
+  });
+
+  it("carries the prune log's reading through untouched", () => {
+    const chance: PruneChanceReading = { kind: "unreadable", message: "the prune log could not be read: EACCES" };
+    expect(diskReadingOf({ pruneChance: chance, repos: [], volume: undefined }).pruneChance).toEqual(chance);
   });
 
   it("carries the volume through untouched", () => {
     const volume = parseDfKib({ text: REAL_DF })!;
-    expect(diskReadingOf({ repos: [], volume }).volume).toEqual(volume);
+    expect(readingOf({ repos: [], volume }).volume).toEqual(volume);
   });
 });
 
 describe("diskLine", () => {
   it("prints the volume and the per-repository counts, with the total first", () => {
     const line = diskLine({
-      reading: diskReadingOf({
+      reading: readingOf({
         repos: [
           { registered: 767, repoRoot: "/dev/slopweaver" },
           { registered: 105, repoRoot: "/dev/acme-admin" },
@@ -120,7 +140,7 @@ describe("diskLine", () => {
 
   it("names an unreadable repository as UNREADABLE rather than reporting it at zero", () => {
     const line = diskLine({
-      reading: diskReadingOf({
+      reading: readingOf({
         repos: [
           { registered: 767, repoRoot: "/dev/slopweaver" },
           { registered: null, repoRoot: "/dev/acme-admin" },
@@ -133,12 +153,12 @@ describe("diskLine", () => {
 
   it("prints the volume alone when no repository is declared", () => {
     const line = diskLine({
-      reading: diskReadingOf({ repos: [], volume: { availableKib: 976_563, totalKib: 10_000_000, usedPct: 90 } }),
+      reading: readingOf({ repos: [], volume: { availableKib: 976_563, totalKib: 10_000_000, usedPct: 90 } }),
     });
     expect(line).toBe("disk: 90% used, 1 GB free");
   });
 
   it("answers undefined when NEITHER half could be read, so no line is printed at all", () => {
-    expect(diskLine({ reading: diskReadingOf({ repos: [], volume: undefined }) })).toBeUndefined();
+    expect(diskLine({ reading: readingOf({ repos: [], volume: undefined }) })).toBeUndefined();
   });
 });

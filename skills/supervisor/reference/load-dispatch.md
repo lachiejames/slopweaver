@@ -21,14 +21,15 @@ slopweaver machine watch --for-seconds 600 --interval-seconds 60   # bounded FOR
 Exit **1 means a dispatch was written** — a finding, not a broken tool — and **0 means every sample read
 clear**.
 
-**Four triggers**, and each number is a first measurement to ratchet, never a line to argue past:
+**Five triggers**, and each number is a first measurement to ratchet, never a line to argue past:
 
-| Trigger            | Fires on                                                                                        | A measured reading                                         |
-| ------------------ | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `hold`             | whatever `machine capacity` already held on                                                     | a hold nobody acted on                                     |
-| `single-process`   | one process ≥ **3 cores**, sustained **120 s**                                                  | heaviest single process 89.0% — well under one core        |
-| `process-count`    | one session tree over **40 NON-HOOK** processes                                                 | largest non-hook tree 24                                   |
-| `daemon-footprint` | a foreign WATCHED daemon (`fseventsd`) over **1 GB**, on exact bytes — a fresh one reads 4.5 MB | `fseventsd` at 24 GB — an ALERT for days, dispatched never |
+| Trigger            | Fires on                                                                                                        | A measured reading                                         |
+| ------------------ | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `hold`             | whatever `machine capacity` already held on                                                                     | a hold nobody acted on                                     |
+| `single-process`   | one process ≥ **3 cores**, sustained **120 s**                                                                  | heaviest single process 89.0% — well under one core        |
+| `process-count`    | one session tree over **40 NON-HOOK** processes                                                                 | largest non-hook tree 24                                   |
+| `daemon-footprint` | a foreign WATCHED daemon (`fseventsd`) over **1 GB**, on exact bytes — a fresh one reads 4.5 MB                 | `fseventsd` at 24 GB — an ALERT for days, dispatched never |
+| `disk-unrelieved`  | disk under the **100 GB** reclaim floor after a whole prune pass; never a hold ([disk-floor.md](disk-floor.md)) | 5 h at 60–72 GB, the prune removing nothing, unescalated   |
 
 **A watched daemon is read by pid and named first.** `src/live/machine/daemonWatch.ts` lists each daemon by its exact `/System` binary path, and
 `top` reads them by pid BESIDE the top-15 ranked list, so one ranked sixteenth still fires. When one stands it
@@ -82,8 +83,8 @@ a flag value.
    pause that clears itself and whose investigation would be one more boot, or the disk floor, which
    `worktree prune --apply` clears and an investigation would not. A hold on `boots` or `disk` alone opens no
    dispatch row, seats nothing and needs no `hold-rationale` (`NOT_STANDING`,
-   `src/live/machine/capacityVerdict.ts`). Not mechanised: no conjunct asks a tick that read a disk hold for
-   a witnessed prune run, so [sweep-contract.md](sweep-contract.md) step 8 is the rule there;
+   `src/live/machine/capacityVerdict.ts`). An UNRELIEVED disk (`diskUnrelieved`) stands in for the hold here,
+   held or not, and only a seat on its own signature (`diskUnrelievedCovering`) covers it;
 2. that reading carried no dispatch row COVERING it — an open row that SEATED a visible session
    (`machine capacity --json` reads the register itself, so this arrives on the tick's existing capture —
    there is no thirteenth source);

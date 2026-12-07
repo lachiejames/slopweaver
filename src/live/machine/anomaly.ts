@@ -11,7 +11,7 @@
  * and nobody acted on it. A reading a supervisor may skip is not a mechanism, so
  * this module turns the reading into a TRIGGER, and the trigger into a row somebody has to settle.
  *
- * ## The three triggers, and why each line sits where it does
+ * ## The five triggers, and why each line sits where it does
  *
  * Every number here is a FIRST MEASUREMENT to ratchet, never a line to argue past — the same treatment
  * `./capacity.ts`'s compressor and swapfile holds carry, and each carries the command that re-measures it.
@@ -51,6 +51,12 @@
  *   worktree is ~182 k paths created and deleted again. Re-measure with
  *   `top -l 1 -pid "$(pgrep -x fseventsd)" -stats mem,cmprs`. A seat cannot restart a root daemon, so the
  *   subject carries no `kill` and its `why` names the one hand step.
+ *
+ * - **`disk-unrelieved`** — the second layer of disk management (`./diskUnrelieved.ts`): free disk under the
+ *   reclaim floor now, AFTER the prune log witnesses a threshold launch, a whole pass, and a later launch still under
+ *   it (`../../worktree/pruneChance.ts`). No new number: the floor is the owner's 100 GB. It names the DISK from
+ *   any cause, carries no kill, signs one constant string, and is never a hold. MEASURED, the incident: five hours
+ *   at 60–72 GB free with the prune relaunching every ~25 minutes and removing nothing, and nothing escalating.
  *
  * There is deliberately **no total-fleet process count**. That number scales with a fleet the owner wants maxed,
  * so it could only ever punish success.
@@ -109,11 +115,15 @@
  *
  * Pure: a report in, a verdict out. No clock, no filesystem, no env.
  */
+import type { PruneChanceWitness } from "../../worktree/pruneChance.js";
+import { worktreePruneFloorGb } from "../../worktree/pruneFloor.js";
 import type { MachineCapacityReport } from "./capacity.js";
 import { overThresholdGb, type RankedProcess } from "./capacityRank.js";
 import { NOT_STANDING } from "./capacityVerdict.js";
 import type { CpuHog } from "./cpuHogs.js";
 import { WATCHED_DAEMONS } from "./daemonWatch.js";
+import { volumeFreeGb } from "./diskFootprint.js";
+import { diskUnrelievedWitness } from "./diskUnrelieved.js";
 import type { SessionLoad, TreeProcess } from "./fleetLoad.js";
 import { machineHoldStands } from "./recentBoots.js";
 
@@ -150,7 +160,13 @@ export const DEFAULT_SESSION_PROCESS_COUNT = 40;
 export const DEFAULT_DAEMON_FOOTPRINT_GB = 1;
 
 /** Which line fired. A reading can cross more than one, and the row carries all of them. */
-export type AnomalyTrigger = "hold" | "single-process" | "process-count" | "daemon-footprint";
+export type AnomalyTrigger = "hold" | "single-process" | "process-count" | "daemon-footprint" | "disk-unrelieved";
+
+/** The one label a disk-unrelieved subject carries, so every reading of the condition signs the same string. */
+export const DISK_UNRELIEVED_LABEL = "disk under the reclaim floor after a whole prune pass";
+
+/** The signature every disk-unrelieved row carries — constant, so `./backoff.ts` doubles across readings. */
+export const DISK_UNRELIEVED_SIGNATURE = `disk-unrelieved|${DISK_UNRELIEVED_LABEL}|foreign`;
 
 /** Who a dispatch is ABOUT, in the shape a finding row and a briefing clause both read. */
 export interface AnomalySubject {
@@ -244,6 +260,39 @@ function daemonSubject({ daemon, gb }: { daemon: BloatedDaemon; gb: number }): A
     why:
       `${process.label} (pid ${String(process.pid)}, root) holds ${String(process.footprintGb)} GB, line at ` +
       `${String(gb)} GB — investigate which file churn or slow client drove it; relief is the owner's one hand step \`${relief}\``,
+  };
+}
+
+/**
+ * The subject a disk the prune has not relieved names: the machine's DISK, from any cause. No `kill` — nothing one
+ * command ends — so `./backoff.ts` keeps doubling. The `why` is the seated session's brief, and it leads with ANY
+ * cause because the prune cannot see what is not a worktree.
+ */
+function diskUnrelievedSubject({
+  freeGb,
+  floorGb,
+  witness,
+}: {
+  freeGb: number | undefined;
+  floorGb: number;
+  witness: PruneChanceWitness;
+}): AnomalySubject {
+  const free = freeGb === undefined ? "an unprinted figure" : `${String(freeGb)} GB`;
+  const { before, after, pass } = witness;
+  const minutes = String(Math.round(witness.spanSeconds / 60));
+  return {
+    kill: undefined,
+    label: DISK_UNRELIEVED_LABEL,
+    sessionId: undefined,
+    tree: [],
+    why:
+      `${free} free, under the ${String(floorGb)} GB reclaim floor: a threshold prune launched at ${before.observedIso} ` +
+      `(${String(before.freeGb)} GB), a whole pass then removed ${String(pass.removed)} of ${String(pass.candidates)} ` +
+      `candidates with ${String(pass.owedAfter)} still owed, and the next launch at ${after.observedIso} ` +
+      `(${String(after.freeGb)} GB, ${minutes} min later) was still under it. Investigate what is eating the disk from ` +
+      "ANY cause, not only worktrees; run `slopweaver worktree prune` (no --apply) to read what it owes and why; " +
+      "clean only what is proven safe; and when the owner must act or decide something destructive, send the pinned " +
+      "supervisor one line — only it files the floating note",
   };
 }
 
@@ -448,6 +497,7 @@ function signatureOf({ triggers, subject }: { triggers: readonly AnomalyTrigger[
  * @param sustainedSeconds how long a single process must have held that line to count
  * @param sessionProcessCount the non-hook per-session process line
  * @param daemonFootprintGb the watched-daemon footprint line, in GiB, judged on exact bytes
+ * @param diskReclaimFloorGb the reclaim floor a disk-unrelieved reading is judged under
  * @returns `clear`, or the triggers, the subject and the dedupe signature
  */
 export function machineAnomaly({
@@ -456,32 +506,30 @@ export function machineAnomaly({
   sustainedSeconds = DEFAULT_SUSTAINED_SECONDS,
   sessionProcessCount = DEFAULT_SESSION_PROCESS_COUNT,
   daemonFootprintGb = DEFAULT_DAEMON_FOOTPRINT_GB,
+  diskReclaimFloorGb = worktreePruneFloorGb(),
 }: {
   report: MachineCapacityReport;
   singleProcessCores?: number;
   sustainedSeconds?: number;
   sessionProcessCount?: number;
   daemonFootprintGb?: number;
+  diskReclaimFloorGb?: number;
 }): MachineAnomaly {
   const hog = sustainedHog({ cores: singleProcessCores, report, sustainedSeconds });
   const session = overgrownSession({ report, sessionProcessCount });
   const daemon = bloatedDaemon({ gb: daemonFootprintGb, report });
-  const triggers: AnomalyTrigger[] = [];
+  const unrelieved = diskUnrelievedWitness({ disk: report.disk, floorGb: diskReclaimFloorGb });
   // A boots-only or disk-only hold is not an anomaly: boots clear inside the window and the disk floor is
   // `worktree prune`'s, and an investigation seated into either would be one more boot on one more worktree
-  // (`./recentBoots.ts`).
-  if (machineHoldStands({ hold: report.hold, holdSubjects: report.holdSubjects })) {
-    triggers.push("hold");
-  }
-  if (hog !== undefined) {
-    triggers.push("single-process");
-  }
-  if (session !== undefined) {
-    triggers.push("process-count");
-  }
-  if (daemon !== undefined) {
-    triggers.push("daemon-footprint");
-  }
+  // (`./recentBoots.ts`). An UNRELIEVED disk is its own trigger, judged on the prune's own record.
+  const fired: readonly [AnomalyTrigger, boolean][] = [
+    ["hold", machineHoldStands({ hold: report.hold, holdSubjects: report.holdSubjects })],
+    ["single-process", hog !== undefined],
+    ["process-count", session !== undefined],
+    ["daemon-footprint", daemon !== undefined],
+    ["disk-unrelieved", unrelieved !== undefined],
+  ];
+  const triggers = fired.filter(([, didFire]) => didFire).map(([trigger]) => trigger);
   if (triggers.length === 0) {
     return { kind: "clear" };
   }
@@ -489,7 +537,17 @@ export function machineAnomaly({
   // HOLDING, and on a reading where no hold fired that sentence would be built and thrown away.
   let subject: AnomalySubject;
   let signed: readonly AnomalyTrigger[] = triggers;
-  if (daemon !== undefined) {
+  if (unrelieved !== undefined) {
+    // First, and signed on its own trigger alone: it lasts for hours while every other line flips, and it is the
+    // one the tick gate demands a seat for by signature (`../../supervisor/loadDispatchGate.ts`). A bloated daemon
+    // standing beside it waits for the next reading after this seat; the disk seat is told to look at everything.
+    subject = diskUnrelievedSubject({
+      floorGb: diskReclaimFloorGb,
+      freeGb: volumeFreeGb({ volume: report.disk?.volume }),
+      witness: unrelieved,
+    });
+    signed = ["disk-unrelieved"];
+  } else if (daemon !== undefined) {
     subject = daemonSubject({ daemon, gb: daemonFootprintGb });
     signed = ["daemon-footprint"];
   } else if (hog !== undefined) {
