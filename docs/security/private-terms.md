@@ -60,6 +60,11 @@ The owner never edits the file by hand.
 - `private-terms list` names rows by id, never a pattern, and marks each waiting proposal `current` or `stale`
   against the one read it made: stale means a confirm would refuse it now, not forever, since the file can return
   to the exact bytes it recorded.
+- **The owner SEES the list on a Queue card carrying the token `private-terms:list`**: every current row in file
+  order, read-only, folded behind a count. Its route (`/api/private-terms`) answers only the console's own window,
+  takes no query, follows no link, is never cached, omits every source cell, and draws nothing of a file the CLI
+  would refuse. The owner names a row by its `pt-` name, so a word is never repeated into a recorded conversation;
+  the change is then a proposal like any other.
 
 ## The repository scan
 

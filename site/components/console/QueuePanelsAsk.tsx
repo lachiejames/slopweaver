@@ -12,6 +12,7 @@ import { drawnTexts, notInline } from "../../lib/inlineCitations";
 import { askMailThread, type MailThreadRef } from "../../lib/mailAnchor";
 import { waitWord } from "../../lib/ownerAsks";
 import { privateTermProposalIdsIn } from "../../lib/privateTermProposalIds";
+import { privateTermsListRequestedIn } from "../../lib/privateTermsList";
 import { askTexts } from "../../lib/queueAskRow";
 import { askReason, reasonBeyondQuestion } from "../../lib/queueCardAsk";
 import { type QueueRow } from "../../lib/queueRows";
@@ -29,6 +30,7 @@ import { MailThread } from "./MailThread";
 import { NamedDrafts } from "./NamedDrafts";
 import { Reasoning } from "./PanelReasoning";
 import { PrivateTermProposals } from "./PrivateTermProposals";
+import { PrivateTermsList } from "./PrivateTermsList";
 import { MailField, QueueCardBody } from "./QueueCardBody";
 import { HeldDraftsThread } from "./QueuePanelMarks";
 import { type PanelCommon, RECORD_SUMMARY, refusedProps } from "./QueuePanelsCommon";
@@ -159,14 +161,19 @@ export function AskPanel({
     cardMail = <CardMail slug={boardRow.slug} />;
   }
   // A card asking the owner to confirm private words draws those words under its problem, each with its own Yes and
-  // No. The card names them by proposal id only. The words are read from the owner's own machine while the card is
-  // open and go nowhere else: not the row, not a reading, not a log.
-  const proposalIds = privateTermProposalIdsIn({
-    texts: askTexts({ options: askedOptions({ action: boardRow.action, options: boardRow.options }), row: boardRow }),
+  // No. The card names them by proposal id only. A card carrying `private-terms:list` draws the whole current list,
+  // read-only, first. Either way the words are read from the owner's own machine while the card is open and go
+  // nowhere else: not the row, not a reading, not a log.
+  const texts = askTexts({
+    options: askedOptions({ action: boardRow.action, options: boardRow.options }),
+    row: boardRow,
   });
+  const proposalIds = privateTermProposalIdsIn({ texts });
+  const showList = privateTermsListRequestedIn({ texts });
   const underProblem = (
     <>
       {cardMail}
+      {showList && <PrivateTermsList />}
       {proposalIds.length > 0 && <PrivateTermProposals ids={proposalIds} />}
     </>
   );

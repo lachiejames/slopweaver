@@ -2,8 +2,9 @@
  * What `/api/private-term-proposals` answers, shared by the route that reads the owner's private-terms store
  * (`./privateTermProposalRead.ts`) and the card that shows it (`../components/console/PrivateTermProposals.tsx`).
  *
- * A Queue card asking the owner to confirm private words names its proposals by id. This is the one place their
- * words are drawn: read from the owner's own machine when the card opens and held only in that card's state. They
+ * A Queue card asking the owner to confirm private words names its proposals by id, and their words are drawn there
+ * (the whole current list draws on a card carrying `private-terms:list`, `./privateTermsList.ts`): read from the
+ * owner's own machine when the card opens and held only in that card's state. They
  * never go into a card file, a `QueueRow`, a voice or recorded reading, a log or a URL. A proposal that cannot be drawn
  * answers one of a closed set of reasons, never the text that failed.
  *

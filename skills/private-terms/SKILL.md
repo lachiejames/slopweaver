@@ -13,9 +13,15 @@ working tree and fails a match by path, line and class ([the repository scan](..
 
 **Never print a term's value**: not in a message, a card's text, a page, a commit, a pull request body or a test. A
 term reaches a verb only through `--pattern-file`; the verbs print ids, classes and counts, never a pattern, a
-source or a probe's text. The one place a word is drawn is the open Queue card that names its proposal by id: the
-console reads it from the store on the owner's machine, through a loopback-only route, into that card alone
-(`site/lib/privateTermProposalRead.ts`). It never enters the row, a reading or a log.
+source or a probe's text. The one place a word is drawn is an open Queue card: one naming its proposals by id, or
+one carrying the token `private-terms:list`. The console reads it from the store on the owner's machine, through a
+loopback-only route, into that card alone (`site/lib/privateTermProposalRead.ts`, `site/lib/privateTermsListRead.ts`),
+never with its source. It never enters the row, a reading or a log.
+
+**When the owner asks what is on the list**, put `private-terms:list` in a Queue card. It draws every current row
+read-only, folded behind a count, each with its `pt-` name, word, class, case, meaning and where it is fine. Ask the
+owner to answer by `pt-` name, never by repeating the word; propose each change with `remove` or `narrow`, then put
+its proposal id on a card for the Yes.
 
 ## Recording a word the owner gave
 

@@ -49,6 +49,9 @@ const FLEET_WORKING_CARD = "div[data-working-sessions]";
 /** The Store page's table list (`site/components/console/StoreTableList.tsx`). */
 const STORE_TABLE_LIST = 'nav[aria-label="tables"]';
 
+/** A Queue card's whole private-words list (`site/components/console/PrivateTermsList.tsx`). */
+const PRIVATE_TERMS_LIST = "dd[data-private-terms-list]";
+
 /** Every walk `browser console-shot --walk` accepts. */
 export const CONSOLE_WALKS: readonly ConsoleWalk[] = [
   {
@@ -131,6 +134,14 @@ export const CONSOLE_WALKS: readonly ConsoleWalk[] = [
     scope: "card",
     summary: "the Fleet page's Working now card alone, holding a synthetic supervisor seat and one synthetic worker",
     witnesses: [FLEET_WORKING_CARD, `${FLEET_WORKING_CARD} h3`],
+  },
+  {
+    initialPath: "/queue?open=ask%3Aprivate-words-list-walk&context=slopweaver",
+    name: "private-terms-list-card",
+    region: [PRIVATE_TERMS_LIST],
+    scope: "card",
+    summary: "a Queue ask carrying private-terms:list, its whole synthetic private-words list unfolded",
+    witnesses: [`${PRIVATE_TERMS_LIST} details[open] li[data-private-term]`],
   },
 ];
 
