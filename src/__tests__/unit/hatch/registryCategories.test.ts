@@ -15,6 +15,7 @@ import { LISTEN_CONNECTION_HATCHES } from "../../../hatch/listenConnectionHatche
 import { LOCAL_TOOL_HATCHES } from "../../../hatch/localToolHatches.js";
 import { OUTBOUND_DELIVERY_HATCHES } from "../../../hatch/outboundDeliveryHatches.js";
 import { OUTBOUND_MESSAGE_HATCHES } from "../../../hatch/outboundMessageHatches.js";
+import { OUTBOUND_REPEAT_HATCHES } from "../../../hatch/outboundRepeatHatches.js";
 import { PROOF_PATH_HATCHES } from "../../../hatch/proofPathHatches.js";
 import { ESCAPE_HATCHES } from "../../../hatch/registry.js";
 import { REPOSITORY_CONTEXT_HATCHES } from "../../../hatch/repositoryContextHatches.js";
@@ -41,6 +42,13 @@ const CATEGORIES: readonly {
   readonly ids: readonly string[];
   readonly name: string;
 }[] = [
+  {
+    after: "responder-allow-open",
+    before: "door-demo",
+    hatches: OUTBOUND_REPEAT_HATCHES,
+    ids: ["slack-duplicate-send", "invalid-datadog-console-host", "repeat-send", "repeat-thread-reply"],
+    name: "OUTBOUND_REPEAT_HATCHES",
+  },
   {
     after: "wall",
     before: "repeat-thread-reply",
@@ -298,6 +306,7 @@ describe("the escape-hatch register's category files", () => {
   it("declares a category for every file the register spreads in from this split", () => {
     expect(CATEGORIES.length).toBeGreaterThan(0);
     expect(CATEGORIES.map((category) => category.name)).toEqual([
+      "OUTBOUND_REPEAT_HATCHES",
       "RESPONDER_HATCHES",
       "SLACK_POST_HATCHES",
       "DELIVERY_WORKFLOW_HATCHES",

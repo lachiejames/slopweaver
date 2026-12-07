@@ -68,20 +68,29 @@ describe("staleSnapshotRefusalLines", () => {
   it("points at the journalled hatch rather than at the ambient variable", () => {
     const lines = staleSnapshotRefusalLines({ stale: [YOUR_LIST] });
 
-    expect(lines[2]).toBe(
+    expect(lines[3]).toBe(
       "To override use the designated escape hatch slopweaver hatch open stale-snapshot " +
         '--reason "<why this one is a legitimate exception>", then re-run slopweaver briefing render.',
     );
     expect(lines.join("\n")).not.toContain(RETIRED_VARIABLE);
   });
 
+  it("names what the owner does not want directly under the exceptions", () => {
+    const lines = staleSnapshotRefusalLines({ stale: [YOUR_LIST] });
+
+    expect(lines[2]).toBe(
+      "Not an exception — this is what the owner does not want: the snapshot is only a little past ninety " +
+        "minutes, or regenerating it is slow and little seems to have changed — the header still claims now.",
+    );
+  });
+
   it("closes on the judgement line the renderer owns, never a blanket refusal", () => {
     const lines = staleSnapshotRefusalLines({ stale: [OPEN_PAGES] });
 
-    expect(lines[3]).toBe(
+    expect(lines[4]).toBe(
       "Use good judgement to determine whether the owner would approve of this, then proceed or correct your approach.",
     );
-    expect(lines.length).toBe(4);
+    expect(lines.length).toBe(5);
   });
 });
 
@@ -99,7 +108,7 @@ describe("staleSnapshotRefusal", () => {
   it("refuses a stale half when no grant is held and no variable is set", () => {
     const lines = staleSnapshotRefusal({ env: SESSION_ENV, home, nowIso: NOW, stale: [YOUR_LIST] });
 
-    expect(lines.length).toBe(4);
+    expect(lines.length).toBe(5);
     expect(lines[0]).toContain("your list 15h 3m old");
   });
 
@@ -107,7 +116,7 @@ describe("staleSnapshotRefusal", () => {
     expect(staleSnapshotRefusal({ env: {}, home, nowIso: NOW, stale: [] })).toEqual([]);
   });
 
-  it("opens on the JOURNALLED grant the refusal's own third line tells the operator to take", () => {
+  it("opens on the JOURNALLED grant the refusal's own override line tells the operator to take", () => {
     appendHatchGrant({
       grant: {
         claudeSessionId: SESSION,
@@ -135,7 +144,7 @@ describe("staleSnapshotRefusal", () => {
     });
 
     const otherSession = { [CLAUDE_CODE_SESSION_ID_ENV]: "d00d0000-1111-2222-3333-444455556666" };
-    expect(staleSnapshotRefusal({ env: otherSession, home, nowIso: NOW, stale: [YOUR_LIST] }).length).toBe(4);
+    expect(staleSnapshotRefusal({ env: otherSession, home, nowIso: NOW, stale: [YOUR_LIST] }).length).toBe(5);
   });
 
   it("refuses again once that grant has expired, because a grant is spent by time", () => {
@@ -150,12 +159,12 @@ describe("staleSnapshotRefusal", () => {
       home,
     });
 
-    expect(staleSnapshotRefusal({ env: SESSION_ENV, home, nowIso: NOW, stale: [YOUR_LIST] }).length).toBe(4);
+    expect(staleSnapshotRefusal({ env: SESSION_ENV, home, nowIso: NOW, stale: [YOUR_LIST] }).length).toBe(5);
   });
 
   it("refuses with the retired variable set and no grant held, because a variable leaves no journal row", () => {
     const env = { ...SESSION_ENV, [RETIRED_VARIABLE]: "1" };
 
-    expect(staleSnapshotRefusal({ env, home, nowIso: NOW, stale: [YOUR_LIST] }).length).toBe(4);
+    expect(staleSnapshotRefusal({ env, home, nowIso: NOW, stale: [YOUR_LIST] }).length).toBe(5);
   });
 });

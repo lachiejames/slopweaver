@@ -21,6 +21,9 @@ export const SLACK_POST_HATCHES = [
     id: "wall",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "each message is short or a separate point, but they are still the sixth in a row from this identity in one place",
+    ],
     reader: "src/outbound/slack/wallGate.ts",
     standing: "ruled",
   },
@@ -35,6 +38,9 @@ export const SLACK_POST_HATCHES = [
     id: "untagged-bump",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "a tag feels pushy, or you name them in plain text and assume they will see it — they are neither the DM peer nor live in the thread",
+    ],
     reader: "src/outbound/slack/asMeBumpGate.ts",
     standing: "ruled",
   },
@@ -49,6 +55,9 @@ export const SLACK_POST_HATCHES = [
     id: "high-stakes-undefended",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "the post is a quick heads-up, or feels urgent or obvious, so it skips the defensibility block this channel requires",
+    ],
     reader: "src/outbound/slack/highStakesChannel.ts",
     standing: "proposed",
   },
@@ -63,6 +72,9 @@ export const SLACK_POST_HATCHES = [
     id: "high-stakes-second-post",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "the second post corrects the first or is a different, important topic — it is still another fleet top-level post there today with no approval",
+    ],
     reader: "src/outbound/slack/highStakesChannel.ts",
     standing: "proposed",
   },
@@ -77,6 +89,9 @@ export const SLACK_POST_HATCHES = [
     id: "channel-steered-draft",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "the original channel still looks like the better fit to you, or you assume a steer on a related draft does not carry — the owner's steer has not been taken back",
+    ],
     reader: "src/outbound/slack/draftSteerGate.ts",
     standing: "proposed",
   },

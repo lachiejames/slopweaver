@@ -96,7 +96,7 @@ export function unmetChannelSteer({
  * @param item the row a release would send
  * @param items every folded row
  * @param hatchOpen whether the journalled `channel-steered-draft` grant is open for this session
- * @returns the four-line refusal plus one re-cut command per channel the owner named; empty when the release may go
+ * @returns the outbound hatch refusal plus one re-cut command per channel the owner named; empty when the release may go
  */
 export function channelSteerRefusal({
   hatchOpen,

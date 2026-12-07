@@ -36,14 +36,15 @@ describe("hasResolvedMention", () => {
 });
 
 describe("bumpRefusalFor", () => {
-  it("refuses a bump with no resolved mention, in the house four-line shape", () => {
+  it("refuses a bump with no resolved mention, in the house five-line outbound shape", () => {
     const refusal = bumpRefusalFor({ text: "Jonah, just bumping this — any update on #16000?" });
-    expect(refusal.length).toBe(4);
-    expect(refusal[2]).toBe(
+    expect(refusal.length).toBe(5);
+    expect(refusal[2]).toContain("a tag feels pushy");
+    expect(refusal[3]).toBe(
       'To override use the designated escape hatch slopweaver hatch open untagged-bump --reason "<why this' +
         ' one is a legitimate exception>", then re-run slopweaver slack post --as me.',
     );
-    expect(refusal[3]).toBe(JUDGEMENT_NOTE);
+    expect(refusal[4]).toBe(JUDGEMENT_NOTE);
   });
 
   it("names the person it thinks is being chased when it can tell from a greeting", () => {

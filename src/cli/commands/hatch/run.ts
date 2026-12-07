@@ -16,12 +16,13 @@
  * never inspected: a validator would be theatre, and an optional one would be a field nobody fills.
  */
 
-import { buildHatchGrant, HATCH_GRANT_WINDOW_MS, liveHatchGrant } from "../../../hatch/grant.js";
+import { buildHatchGrant, HATCH_GRANT_WINDOW_MS, type HatchGrant, liveHatchGrant } from "../../../hatch/grant.js";
 import { grantSessionId, NO_GRANT_SESSION_LINE } from "../../../hatch/grantSession.js";
 import { appendHatchGrant, readHatchGrants } from "../../../hatch/grantStore.js";
 import { hatchesById } from "../../../hatch/lookup.js";
 import { ESCAPE_HATCHES } from "../../../hatch/registry.js";
-import { hatchIncantation } from "../../../hatch/types.js";
+import { notExceptionLine } from "../../../hatch/render.js";
+import { hatchIncantation, type JournalledEscapeHatch } from "../../../hatch/types.js";
 import { logger } from "../../../lib/logger.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
@@ -114,13 +115,34 @@ export function runHatchOpen({ rest, nowIso }: { rest: readonly string[]; nowIso
   }
   const grant = buildHatchGrant({ claudeSessionId: session, hatchId: id, issuedAtIso: nowIso, reason });
   appendHatchGrant({ grant, ...(home === undefined ? {} : { home }) });
-  logger.out({
-    line:
-      `opened "${id}" for this session until ${grant.expiresAtIso} ` +
-      `(${String(HATCH_GRANT_WINDOW_MS / 60000)} minutes). Re-run what was refused.`,
-  });
-  logger.out({ line: `recorded: ${grant.reason}` });
+  for (const line of hatchOpenConfirmationLines({ grant, hatch })) {
+    logger.out({ line });
+  }
   return EXIT_OK;
+}
+
+/**
+ * What `hatch open` prints once the grant is written: when it expires, the reason as recorded, and the row's
+ * near-misses beside that reason, so the operator reads the reason they just wrote against the cases the
+ * owner does NOT want waived. The grant journal keeps only the reason; the near-misses are the register's.
+ *
+ * @param grant the grant just appended
+ * @param hatch the outbound row it opens
+ * @returns three lines: the expiry, the recorded reason, and the not-an-exception line
+ */
+export function hatchOpenConfirmationLines({
+  grant,
+  hatch,
+}: {
+  grant: HatchGrant;
+  hatch: JournalledEscapeHatch;
+}): readonly string[] {
+  return [
+    `opened "${hatch.id}" for this session until ${grant.expiresAtIso} ` +
+      `(${String(HATCH_GRANT_WINDOW_MS / 60000)} minutes). Re-run what was refused.`,
+    `recorded: ${grant.reason}`,
+    notExceptionLine({ hatch }),
+  ];
 }
 
 /**

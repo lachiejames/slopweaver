@@ -26,7 +26,7 @@
  * say what to do next; "there is no hatch, here is the route" satisfies it and a blank line does not.
  */
 import { ESCAPE_HATCHES } from "../hatch/registry.js";
-import { exceptionClause, JUDGEMENT_NOTE } from "../hatch/render.js";
+import { exceptionClause, JUDGEMENT_NOTE, notExceptionLine } from "../hatch/render.js";
 import { type EscapeHatch, hatchIncantation } from "../hatch/types.js";
 import type { ThroughDoorResult } from "./effects.js";
 import type { DoorDecision, DoorFinding } from "./types.js";
@@ -41,7 +41,8 @@ function hatchForToken({ token }: { token: string }): EscapeHatch | undefined {
  *
  * @param finding the door finding being reported
  * @param command what the caller was trying to do, as the owner would type it
- * @returns the finding's lines, in order, always ending in the judgement note
+ * @returns the finding's lines, in order, always ending in the judgement note — a registered outbound warn
+ *   names its near-misses directly under its exceptions
  */
 export function doorFindingLines({ finding, command }: { finding: DoorFinding; command: string }): readonly string[] {
   const head = `${command} blocked because ${finding.summary} [${finding.code}].`;
@@ -60,10 +61,14 @@ export function doorFindingLines({ finding, command }: { finding: DoorFinding; c
       : exceptionClause({ exceptions: hatch.exceptions });
   const incantation =
     hatch === undefined ? `SLOPWEAVER_DOOR_OVERRIDE=${finding.override}` : hatchIncantation({ hatch });
+  // An unregistered token is invalid configuration (`escape-hatch` refuses it), so it has no near-misses to name
+  // and keeps the five-line shape; a registered outbound row names both sides of the decision.
+  const nearMisses = hatch?.lane === "journalled" ? [notExceptionLine({ hatch })] : [];
   return [
     head,
     `To satisfy it instead: ${finding.correction}`,
     `Legitimate exceptions may include ${exceptions}.`,
+    ...nearMisses,
     `To override use the designated escape hatch ${incantation} ${command}.`,
     JUDGEMENT_NOTE,
   ];

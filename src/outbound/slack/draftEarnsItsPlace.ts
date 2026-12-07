@@ -296,7 +296,7 @@ export function earnsItsPlaceAdvisory({ artifact }: { artifact: AsMeArtifact }):
  *
  * @param artifact the validated, linkified as-me form the draft would park
  * @param enabled false when the `earns-its-place` hatch is open for this recording
- * @returns each broken rule's fix, then the four-line refusal, or nothing
+ * @returns each broken rule's fix, then the outbound hatch refusal, or nothing
  */
 export function earnsItsPlaceRefusal({
   artifact,

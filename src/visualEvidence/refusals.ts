@@ -21,7 +21,7 @@ import { hatchRefusalLines } from "../hatch/render.js";
 import type { ImageAdmissionVerdict } from "./admission.js";
 
 /**
- * The four-line policy refusal for attachments nobody recorded a look at.
+ * The outbound policy refusal for attachments nobody recorded a look at.
  *
  * @param digests the artifact digests with no record
  * @param command what the caller was doing, as the owner would type it

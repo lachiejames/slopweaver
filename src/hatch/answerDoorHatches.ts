@@ -1,12 +1,13 @@
 /**
  * The escape-hatch rows for the OUTBOUND ANSWER DOOR — every `warn` an agent may waive on its way to
- * posting, plus the two ambient variables guarding the same surface.
+ * posting, plus the two grants guarding what an answer attaches.
  *
  * ## Why these are a file and not a section
  *
  * `./registry.ts` composes its register from one category file per surface, and this is the first of
  * them: what the bot may SAY. `ESCAPE_HATCHES` spreads this array in, so there is exactly ONE register, and
- * `src/devLint/escapeHatch.ts` reads that array rather than any file's text.
+ * `src/devLint/escapeHatch.ts` reads that array rather than any file's text. A repeated write or a dead console
+ * link is `./outboundRepeatHatches.ts`, spread directly after this one.
  *
  * Add a row for a new outbound-door warn HERE, and one for any other surface in that surface's category
  * file. Nearing the 300-code-line cap, this file splits again along its own surfaces.
@@ -27,6 +28,9 @@ export const ANSWER_DOOR_HATCHES = [
     id: "answer-quality",
     key: { kind: "door-token", token: "answer.quality:v1" },
     lane: "journalled",
+    notExceptions: [
+      "you prefer a shorter answer and the asker can follow up, but a question they asked is still unanswered or a claim still has no evidence in the reply",
+    ],
     reader: "src/admit/answerQualityGate.ts",
     standing: "ruled",
   },
@@ -41,6 +45,9 @@ export const ANSWER_DOOR_HATCHES = [
     id: "answer-image-observations",
     key: { kind: "door-token", token: "answer.image-observations:v1" },
     lane: "journalled",
+    notExceptions: [
+      "you looked at the pictures yourself, or added one after the review ran, so no recorded observation covers what is actually being sent",
+    ],
     reader: "src/admit/imageObservationCoverage.ts",
     standing: "ruled",
   },
@@ -54,6 +61,9 @@ export const ANSWER_DOOR_HATCHES = [
     id: "asker-tag",
     key: { kind: "door-token", token: "answer.tag-asker:v1" },
     lane: "journalled",
+    notExceptions: [
+      "the asker will probably see it in the channel anyway, or the tag felt noisy — they are not the DM peer and not active in this thread",
+    ],
     reader: "src/admit/askerTagGate.ts",
     standing: "ruled",
   },
@@ -68,6 +78,9 @@ export const ANSWER_DOOR_HATCHES = [
     id: "local-page-path",
     key: { kind: "door-token", token: "answer.local-page-path:v1" },
     lane: "journalled",
+    notExceptions: [
+      "the path is the quickest way to point at the deliverable and a reader can ask for it — nobody in the channel can open it",
+    ],
     reader: "src/admit/documentDeliverableGate.ts",
     standing: "ruled",
   },
@@ -81,6 +94,7 @@ export const ANSWER_DOOR_HATCHES = [
     id: "markdown-first",
     key: { kind: "door-token", token: "answer.markdown-first:v1" },
     lane: "journalled",
+    notExceptions: ["the html looks better, so a markdown form that exists is left off or listed after it"],
     reader: "src/admit/documentDeliverableGate.ts",
     standing: "ruled",
   },
@@ -94,6 +108,9 @@ export const ANSWER_DOOR_HATCHES = [
     id: "core-deliverable",
     key: { kind: "door-token", token: "answer.deliverable:v1" },
     lane: "journalled",
+    notExceptions: [
+      "a summary, a status update or a promise that the deliverable is coming stands in for the thing that was asked for",
+    ],
     reader: "src/admit/coreDeliverableGate.ts",
     standing: "ruled",
   },
@@ -108,6 +125,9 @@ export const ANSWER_DOOR_HATCHES = [
     id: "voice-profile",
     key: { kind: "door-token", token: "voice.profile:v1" },
     lane: "journalled",
+    notExceptions: [
+      "the banned word fits this sentence better, or the claim feels certain enough that a hedge reads as weak — those are your words, not quoted ones",
+    ],
     reader: "src/admit/voiceProfileGate.ts",
     standing: "ruled",
   },
@@ -121,6 +141,9 @@ export const ANSWER_DOOR_HATCHES = [
     id: "invented-visual",
     key: { kind: "door-token", token: "visual.invented:v1" },
     lane: "journalled",
+    notExceptions: [
+      "the visual was planned, described in notes or made by an earlier run you cannot find, but this run did not produce it",
+    ],
     reader: "src/admit/inventedVisualGate.ts",
     standing: "ruled",
   },
@@ -135,6 +158,9 @@ export const ANSWER_DOOR_HATCHES = [
     id: "animated-gif",
     key: { kind: "door-token", token: "visual.animated-gif:v1" },
     lane: "journalled",
+    notExceptions: [
+      "converting to a video is more work and the GIF is short, but it records a multi-step flow a reader has to pause and scrub through",
+    ],
     reader: "src/admit/animatedGifGate.ts",
     standing: "proposed",
   },
@@ -150,6 +176,9 @@ export const ANSWER_DOOR_HATCHES = [
     id: "unread-image",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "the capture command succeeded or you read a different capture of the same page, so you assume this one rendered — that is exactly how the half-rendered panel went out",
+    ],
     reader: "src/visualEvidence/prepareUploads.ts",
     standing: "proposed",
   },
@@ -163,6 +192,9 @@ export const ANSWER_DOOR_HATCHES = [
     id: "real-artifact",
     key: { kind: "door-token", token: "answer.real-artifact:v1" },
     lane: "journalled",
+    notExceptions: [
+      "the URL follows the right pattern or another session published it, but nothing in this thread read it back",
+    ],
     reader: "src/admit/realArtifactGate.ts",
     standing: "ruled",
   },
@@ -176,6 +208,9 @@ export const ANSWER_DOOR_HATCHES = [
     id: "skill-load",
     key: { kind: "door-token", token: "answer.skill-load:v1" },
     lane: "journalled",
+    notExceptions: [
+      "you remember the procedure, or loading the skill felt slow for a quick answer, so the skill that owns this ask was never read",
+    ],
     reader: "src/admit/skillLoadGate.ts",
     standing: "ruled",
   },
@@ -190,6 +225,9 @@ export const ANSWER_DOOR_HATCHES = [
     id: "declined-atlas",
     key: { kind: "door-token", token: "answer.declined-atlas:v1" },
     lane: "journalled",
+    notExceptions: [
+      "a live provider read failed, or opening the atlas was one more step, so the blind spot is stated without reading the atlas that answers it",
+    ],
     reader: "src/admit/declinedAtlasGate.ts",
     standing: "ruled",
   },
@@ -204,6 +242,9 @@ export const ANSWER_DOOR_HATCHES = [
     id: "datadog-citation",
     key: { kind: "door-token", token: "answer.datadogCitation:v1" },
     lane: "journalled",
+    notExceptions: [
+      "the link opens the right dashboard and the reader can find the window, or the blended line happens to look like the claim — it is still not the evidence",
+    ],
     reader: "src/admit/datadogCitationGate.ts",
     standing: "ruled",
   },
@@ -221,6 +262,9 @@ export const ANSWER_DOOR_HATCHES = [
     id: "unshown-graphs",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "the numbers seem to speak for themselves, or screenshots make the message long — the owner wants the pictures every time",
+    ],
     reader: "src/outbound/assistant/graphFindingFloor.ts",
     standing: "ruled",
   },
@@ -235,6 +279,9 @@ export const ANSWER_DOOR_HATCHES = [
     id: "withhold-reply",
     key: { kind: "door-token", token: "withhold.reply:v1" },
     lane: "journalled",
+    notExceptions: [
+      "you think the withhold is overcautious, or the asker is waiting and a late reply feels worse — the turn's own reason to withhold still stands",
+    ],
     reader: "src/admit/withhold.ts",
     standing: "ruled",
   },
@@ -245,69 +292,8 @@ export const ANSWER_DOOR_HATCHES = [
     id: "door-demo",
     key: { kind: "door-token", token: "stub.warn:v1" },
     lane: "journalled",
+    notExceptions: ["the demonstration token is being used to carry a real outbound finding past the door"],
     reader: "src/cli/commands/dev/door.ts",
     standing: "ruled",
-  },
-  {
-    caught:
-      "the same message content was already sent to this target inside the reservation window, so this is a duplicate send",
-    command: "slopweaver slack post",
-    exceptions: [
-      "the first send failed at the provider and left nothing visible in the channel",
-      "the repeat IS the point — a scheduled reminder whose text does not change",
-    ],
-    id: "slack-duplicate-send",
-    key: { kind: "door-token", token: "slack.duplicate-send:v1" },
-    lane: "journalled",
-    reader: "src/outbound/slack/duplicateGate.ts",
-    standing: "ruled",
-  },
-  // A dead app.-prefixed regional Datadog link is banned from going out on any integration's writes. It guards every
-  // provider write transport, not only the answer door — it sits in this file because this is the outbound group.
-  {
-    caught:
-      "the write carries an app.-prefixed regional Datadog console host, which no Datadog site serves as a console, so every link on it is dead",
-    command: "an outbound provider write",
-    exceptions: [
-      "a bug report, incident note or pull request that quotes the dead host as the subject it is fixing",
-      "a reply explaining to a person why the link they were sent does not open",
-    ],
-    id: "invalid-datadog-console-host",
-    key: { kind: "grant" },
-    lane: "journalled",
-    reader: "src/outbound/invalidDatadogHost.ts",
-    standing: "proposed",
-  },
-  // A double post is structurally impossible to repeat. Every post and reply reads its place first; it sits
-  // here because this is the outbound group.
-  {
-    caught:
-      "the same identity already said this in this channel or thread within 7 days — the same words, or the same first line — or the place could not be read to check",
-    command: "a Slack post or reply",
-    exceptions: [
-      "a deliberate re-post the owner asked for, after the earlier copy was deleted and Slack's history has not caught up",
-      "a recurring message whose first line is fixed by design and whose body changes, where the recurrence is the point",
-    ],
-    id: "repeat-send",
-    key: { kind: "grant" },
-    lane: "journalled",
-    reader: "src/corpus/slack/writeGuardRepeat.ts",
-    standing: "proposed",
-  },
-  // Rewording a reply several times per review thread under the owner's name is refused. A thread reply reads
-  // its thread first; it sits here because this is the outbound group.
-  {
-    caught:
-      "this identity already replied in this review thread since anybody else last commented, so the next word is the reviewer's — or the thread could not be read to check",
-    command: "slopweaver github thread reply",
-    exceptions: [
-      "a correction to this identity's own last reply that cannot be an edit, after that reply was deleted",
-      "the reviewer answered somewhere else (a top-level comment, Slack) and asked for the reply to land in the thread",
-    ],
-    id: "repeat-thread-reply",
-    key: { kind: "grant" },
-    lane: "journalled",
-    reader: "src/cli/commands/github/threadRepeatGuard.ts",
-    standing: "proposed",
   },
 ] as const satisfies readonly EscapeHatch[];

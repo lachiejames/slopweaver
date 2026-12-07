@@ -56,6 +56,9 @@ export const REPOSITORY_CONTEXT_HATCHES = [
     id: "pr-evidence-loss",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "the old screenshot looks dated or the new body reads cleaner without the run link, but nothing replaces the evidence the owner asked for",
+    ],
     reader: "src/cli/commands/github/settledEvidenceGate.ts",
     standing: "proposed",
   },

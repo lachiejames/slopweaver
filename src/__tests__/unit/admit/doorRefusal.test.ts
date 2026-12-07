@@ -39,6 +39,7 @@ describe("a door refusal", () => {
       "slopweaver slack post blocked because no skill was loaded for an ask a skill covers [answer.skill-load].",
       "To satisfy it instead: read the skill, then name it in grounding.provenance.skillsLoaded",
       "Legitimate exceptions may include you read every candidate skill and none of them owns this ask; the ask is a pure lookup with no procedure attached to it.",
+      "Not an exception — this is what the owner does not want: you remember the procedure, or loading the skill felt slow for a quick answer, so the skill that owns this ask was never read.",
       `To override use the designated escape hatch ${JOURNALLED_SKILL_LOAD} slopweaver slack post.`,
       JUDGEMENT_NOTE,
     ]);
@@ -46,7 +47,19 @@ describe("a door refusal", () => {
 
   it("still prints the token for a warn the register has no row for", () => {
     const lines = doorFindingLines({ command: "slopweaver dev door", finding: UNREGISTERED_WARN });
-    expect(lines[3]).toBe(`To override use the designated escape hatch ${JOURNALLED_DOOR_DEMO} slopweaver dev door.`);
+    expect(lines[4]).toBe(`To override use the designated escape hatch ${JOURNALLED_DOOR_DEMO} slopweaver dev door.`);
+  });
+
+  it("keeps the five-line shape for a token no row declares, which has no near-misses to name", () => {
+    const finding: DoorFinding = { ...UNREGISTERED_WARN, override: "stub.undeclared:v9" };
+    const lines = doorFindingLines({ command: "slopweaver dev door", finding });
+    expect(lines).toEqual([
+      "slopweaver dev door blocked because a demonstration warn [stub.warn].",
+      "To satisfy it instead: do the thing the stub describes",
+      "Legitimate exceptions may include a case the register has not yet described — add a row to src/hatch/registry.ts.",
+      "To override use the designated escape hatch SLOPWEAVER_DOOR_OVERRIDE=stub.undeclared:v9 slopweaver dev door.",
+      JUDGEMENT_NOTE,
+    ]);
   });
 
   it("says a hold has no hatch, and why, rather than going quiet", () => {
@@ -61,7 +74,7 @@ describe("a door refusal", () => {
     const decision: DoorDecision = { findings: [REGISTERED_WARN, HOLD], overridden: [], status: "hold" };
     const lines = doorRefusalLines({ command: "slopweaver slack post", decision });
     expect(lines[0]).toBe("the door did not admit this (hold). Nothing was changed.");
-    expect(lines.length).toBe(1 + 5 + 4);
+    expect(lines.length).toBe(1 + 6 + 4);
   });
 
   it("prints only the verdict when the door refused with no findings", () => {

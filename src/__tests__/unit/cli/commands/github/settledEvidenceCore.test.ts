@@ -11,48 +11,14 @@ import {
   settledEvidenceLoss,
 } from "../../../../../cli/commands/github/settledEvidenceCore.js";
 import { settledEvidenceDecision } from "../../../../../cli/commands/github/settledEvidenceGate.js";
-import { type HandoverDoc, parseHandoverDoc } from "../../../../../handover/doc.js";
+import { PULL, RUN, row, SHOT } from "./settledEvidenceFixtures.js";
 
-const PULL = { number: 17564, owner: "acme", repo: "acme-admin" } as const;
-const SHOT = "https://github.com/user-attachments/assets/a";
-const RUN = "https://github.com/acme/acme-admin/actions/runs/123";
 /** The directory of PULL's page, which a path-relative link resolves into. */
 const PAGE_DIR = "https://github.com/acme/acme-admin/pull/";
 
 /** Markdown folded into a closed Longer notes disclosure. */
 function folded({ inner }: { inner: string }): string {
   return `<details><summary>Longer notes</summary>\n\n${inner}\n\n</details>`;
-}
-
-/** A board row parsed from front matter, the measured 17564 row's shape unless a field is overridden. */
-function row({
-  slug = "acme-admin-17564-gets-before-and-after-proof",
-  fields = {},
-}: {
-  slug?: string;
-  fields?: Readonly<Record<string, string | undefined>>;
-}): HandoverDoc {
-  const base: Record<string, string | undefined> = {
-    kind: "ask",
-    status: "ready",
-    summary: "acme-admin 17564 gets before and after proof",
-    settlement: "answered",
-    settlementWitness: "https://github.com/acme/acme-admin/pull/17564",
-    anchor: "transcript:a0000032-0000-4000-8000-000000000035#0633bdef-34d9-48a7-92cf-8e02bd019433",
-    ownerWords: "it needs before and after proof with screenshots and links to the CI runs",
-    ownerWordsAnchor: "transcript:a0000032-0000-4000-8000-000000000035#0633bdef-34d9-48a7-92cf-8e02bd019433",
-    ownerWordsIso: "2026-09-25T02:41:26.704Z",
-    ownerWordsWhere: "session",
-    ownerWordsCut: "none",
-    ...fields,
-  };
-  const lines = Object.entries(base)
-    .filter((entry): entry is [string, string] => entry[1] !== undefined)
-    .map(([key, value]) => `${key}: ${JSON.stringify(value)}`);
-  return parseHandoverDoc({
-    path: `/h/${slug}.md`,
-    text: [`---`, `slug: ${slug}`, ...lines, `---`, "", "# Row"].join("\n"),
-  });
 }
 
 describe("protectedEvidenceOf", () => {
@@ -623,26 +589,16 @@ describe("settledEvidenceLoss", () => {
 describe("settledEvidenceDecision", () => {
   const lost = { liveBody: `![shot](${SHOT})`, newBody: `[its screenshot](${SHOT})`, pull: PULL };
 
-  it("refuses with the four-line hatch refusal naming the row and every lost URL", () => {
+  it("refuses with the five-line outbound hatch refusal naming the row and every lost URL", () => {
     expect(settledEvidenceDecision({ docs: [row({})], hatchIsOpen: false, ...lost })).toStrictEqual({
       kind: "refused",
       refusal: [
         `slopweaver github pr update blocked because the new description drops a screenshot or a CI run link that a settled ask of the owner's named this pull request for, and SLOPWEAVER_ALLOW_PR_REPLACE does not release it (settled owner rows: acme-admin-17564-gets-before-and-after-proof; lost: ${SHOT}).`,
         "Legitimate exceptions may include the owner superseded or withdrew that evidence requirement, and the new description records the newer word; the old screenshot or run URL is dead or wrong, and the new description carries the same evidence at its corrected URL.",
+        "Not an exception — this is what the owner does not want: the old screenshot looks dated or the new body reads cleaner without the run link, but nothing replaces the evidence the owner asked for.",
         'To override use the designated escape hatch slopweaver hatch open pr-evidence-loss --reason "<why this one is a legitimate exception>", then re-run slopweaver github pr update.',
         "Use good judgement to determine whether the owner would approve of this, then proceed or correct your approach.",
       ].join("\n"),
     });
-  });
-
-  it("passes under a live grant and says what it waived", () => {
-    expect(settledEvidenceDecision({ docs: [row({})], hatchIsOpen: true, ...lost })).toStrictEqual({
-      kind: "overridden",
-      notice: `OVERRIDDEN via the journalled pr-evidence-loss grant — dropping evidence a settled ask named (settled owner rows: acme-admin-17564-gets-before-and-after-proof; lost: ${SHOT}). Say so in the pull request.`,
-    });
-  });
-
-  it("is clear when no settled ask is on the board, however much is lost", () => {
-    expect(settledEvidenceDecision({ docs: [], hatchIsOpen: false, ...lost })).toStrictEqual({ kind: "clear" });
   });
 });

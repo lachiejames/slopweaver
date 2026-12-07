@@ -201,7 +201,7 @@ export function threadAnchorOf({
  * @param target the gated channel, or undefined when the send is not gated
  * @param formKind the bot form kind that produced the card, or undefined for an as-me post, which has none
  * @param allowUndefended whether the `high-stakes-undefended` hatch is open
- * @returns the four-line refusal, or empty when the send may proceed
+ * @returns the outbound hatch refusal, or empty when the send may proceed
  */
 export function undefendedPostRefusal({
   target,
@@ -231,7 +231,7 @@ export function undefendedPostRefusal({
  * @param target the gated channel, or undefined when the send is not gated
  * @param history what the live read of that channel established
  * @param allowSecondPost whether the `high-stakes-second-post` hatch is open
- * @returns the four-line refusal naming the earlier post, or empty when the send may proceed
+ * @returns the outbound hatch refusal naming the earlier post, or empty when the send may proceed
  */
 export function secondPostRefusal({
   target,

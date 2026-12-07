@@ -80,11 +80,18 @@ export type HatchStanding =
   | "proposed";
 
 /**
- * One escape hatch: everything an agent needs to decide whether to use it, and nothing it has to go and
- * look up. The three fields the owner named as required are {@link EscapeHatch.command},
- * {@link EscapeHatch.exceptions} and the variable carried in {@link EscapeHatch.key}.
+ * A list with at least one entry, so a field of this type cannot be filled with `[]`.
+ *
+ * @internal — the shape of {@link EscapeHatch}'s two example lists.
  */
-export interface EscapeHatch {
+export type NonEmptyTextList = readonly [string, ...(readonly string[])];
+
+/**
+ * The fields every escape hatch carries, whichever lane spends it.
+ *
+ * @internal — the common half of {@link EscapeHatch}; callers read the union.
+ */
+interface EscapeHatchBase {
   /** Stable id, kebab-case — what a gate imports and what the artifact and the register key on. */
   readonly id: string;
   /** How the hatch is opened. */
@@ -101,17 +108,51 @@ export interface EscapeHatch {
    * Legitimate exceptions, in the agent's own decision terms — at least one, because a hatch with no example
    * of when to use it is a hatch nobody will use. Non-empty by TYPE, so the field cannot be filled with `[]`.
    */
-  readonly exceptions: readonly [string, ...(readonly string[])];
+  readonly exceptions: NonEmptyTextList;
   /** The repo-relative module that reads the key and refuses. Checked by `src/devLint/escapeHatch.ts`. */
   readonly reader: string;
   /** Whether the exception list is the owner's word or a session's proposal. */
   readonly standing: HatchStanding;
-  /**
-   * How the hatch is spent. Every outbound row is `journalled` and every other row is `ambient`, which is
-   * the owner's ruling rather than a default — see {@link HatchLane}.
-   */
-  readonly lane: HatchLane;
 }
+
+/**
+ * A hatch on a local, non-outbound command: typed inline on the one re-run, and naming one side only.
+ *
+ * @internal — one arm of {@link EscapeHatch}; callers narrow the union on `lane`.
+ */
+export interface AmbientEscapeHatch extends EscapeHatchBase {
+  /** Ambient: an inline variable or flag. Every non-outbound row, by the owner's ruling — see {@link HatchLane}. */
+  readonly lane: "ambient";
+  /** Never carried here: the near-miss list is the outbound lane's, and an ambient row reaches nobody. */
+  readonly notExceptions?: never;
+}
+
+/**
+ * A hatch on an OUTBOUND write, spent as a journalled grant — and the one shape that must name BOTH sides.
+ *
+ * The owner's steer: on the outbound door "there's got to be an escape hatch, because there will just be times
+ * where it's a false positive, but it also has to be very explicit about what's a false positive and what's
+ * actually something the owner's not gonna like". {@link EscapeHatchBase.exceptions} is the first half;
+ * {@link JournalledEscapeHatch.notExceptions} is the second, required by TYPE so no outbound row can ship
+ * naming only the side an agent wants to hear.
+ */
+export interface JournalledEscapeHatch extends EscapeHatchBase {
+  /** Journalled: a grant naming the session, carrying a reason and expiring. Every outbound row. */
+  readonly lane: "journalled";
+  /**
+   * The near-misses: what an agent will reason its way to calling a false positive that is in fact exactly
+   * what the owner does not want sent. Row-specific, never boilerplate, and without a trailing stop — the
+   * renderer owns the sentence's end.
+   */
+  readonly notExceptions: NonEmptyTextList;
+}
+
+/**
+ * One escape hatch: everything an agent needs to decide whether to use it, and nothing it has to go and
+ * look up. The three fields the owner named as required are `command`, `exceptions` and the variable carried
+ * in `key`; an outbound row adds `notExceptions`, the other side of the same decision.
+ */
+export type EscapeHatch = AmbientEscapeHatch | JournalledEscapeHatch;
 
 /**
  * A `SLOPWEAVER_ALLOW_<SUFFIX>` variable from its suffix — the family name a reader builds when it spells

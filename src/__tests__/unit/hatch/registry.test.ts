@@ -305,6 +305,39 @@ describe("what the owner's ruling settled", () => {
     expect(journalled).not.toContain("poll");
   });
 
+  // The owner's steer: an outbound hatch is explicit about "what's a false positive and what's actually something
+  // the owner's not gonna like". The type requires the field on a journalled row; these hold its CONTENT.
+  it("gives every outbound row at least one non-blank near-miss of its own", () => {
+    const rows: readonly EscapeHatch[] = ESCAPE_HATCHES;
+    const journalled = rows.filter((hatch) => hatch.lane === "journalled");
+    expect(journalled.length).toBeGreaterThan(0);
+    const blank = journalled.filter(
+      (hatch) => hatch.notExceptions.length === 0 || hatch.notExceptions.some((text) => text.trim().length === 0),
+    );
+    expect(blank.map((hatch) => hatch.id)).toEqual([]);
+  });
+
+  it("never repeats one near-miss across two outbound rows, so none is boilerplate", () => {
+    const rows: readonly EscapeHatch[] = ESCAPE_HATCHES;
+    const nearMisses = rows.flatMap((hatch) => (hatch.lane === "journalled" ? hatch.notExceptions : []));
+    expect(nearMisses.length).toBeGreaterThan(0);
+    expect(new Set(nearMisses).size).toBe(nearMisses.length);
+  });
+
+  it("gives no ambient row a near-miss list, which is the outbound lane's alone", () => {
+    const rows: readonly EscapeHatch[] = ESCAPE_HATCHES;
+    const ambient = rows.filter((hatch) => hatch.lane === "ambient");
+    expect(ambient.length).toBeGreaterThan(0);
+    expect(ambient.filter((hatch) => "notExceptions" in hatch).map((hatch) => hatch.id)).toEqual([]);
+  });
+
+  it("ends no near-miss in a stop, since the renderer owns the sentence's end", () => {
+    const rows: readonly EscapeHatch[] = ESCAPE_HATCHES;
+    const nearMisses = rows.flatMap((hatch) => (hatch.lane === "journalled" ? hatch.notExceptions : []));
+    expect(nearMisses.length).toBeGreaterThan(0);
+    expect(nearMisses.filter((text) => text.endsWith("."))).toEqual([]);
+  });
+
   it("registers the merge guard's hatch as the flag that already worked, not a second env var", () => {
     expect(hatchIncantation({ hatch: hatchFor({ id: "reverts-main" }) })).toBe(
       "slopweaver github merge --acknowledge <path>",

@@ -38,6 +38,9 @@ export const BRIEFING_RENDER_HATCHES = [
     id: "stale-cards",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "the change feels minor and the card's point still stands, or refreshing would delay the briefing — the card shows moved state as current",
+    ],
     reader: "src/cli/prPremiseDoor.ts",
     standing: "ruled",
   },
@@ -52,6 +55,9 @@ export const BRIEFING_RENDER_HATCHES = [
     id: "stale-snapshot",
     key: { kind: "grant" },
     lane: "journalled",
+    notExceptions: [
+      "the snapshot is only a little past ninety minutes, or regenerating it is slow and little seems to have changed — the header still claims now",
+    ],
     reader: "src/cli/staleSnapshotDoor.ts",
     standing: "proposed",
   },

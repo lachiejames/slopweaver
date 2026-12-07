@@ -29,10 +29,6 @@ describe("ANSWER_DOOR_HATCHES", () => {
       "unshown-graphs",
       "withhold-reply",
       "door-demo",
-      "slack-duplicate-send",
-      "invalid-datadog-console-host",
-      "repeat-send",
-      "repeat-thread-reply",
     ]);
   });
 
@@ -46,6 +42,6 @@ describe("ANSWER_DOOR_HATCHES", () => {
   it("puts the door's rows after `stale-seat-finding`, exactly where they were typed", () => {
     const ids = ESCAPE_HATCHES.map((hatch) => hatch.id);
     expect(ids[ids.indexOf("answer-quality") - 1]).toBe("stale-seat-finding");
-    expect(ids[ids.indexOf("repeat-thread-reply") + 1]).toBe("responder-allow-open");
+    expect(ids[ids.indexOf("door-demo") + 1]).toBe("slack-duplicate-send");
   });
 });

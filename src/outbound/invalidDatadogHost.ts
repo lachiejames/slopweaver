@@ -77,7 +77,7 @@ const WITHHELD_HITS_DETAIL = "the host and where it was found are withheld: this
  *
  * A throw rather than a `Result` at the Slack, GitHub and Linear seams, matching what each wraps: every one of
  * them already throws on a failed write inside `safeProviderCall`, which turns this into the verb's ordinary
- * write failure with the four-line message intact.
+ * write failure with the refusal's lines intact.
  */
 export class InvalidDatadogHostRefusedError extends Error {}
 
@@ -274,7 +274,7 @@ export function invalidDatadogHostsInPayload({ payload }: { payload: unknown }):
 }
 
 /**
- * The four-line refusal for a payload's dead hosts, naming each one and the host it should have been.
+ * The outbound hatch refusal for a payload's dead hosts, naming each one and the host it should have been.
  *
  * @param command what was refused, as the refusal's first line names it — `slack chat.postMessage`, say
  * @param hits what the walk found; must be non-empty
@@ -318,7 +318,7 @@ export function invalidDatadogHostHatchOpen(): boolean {
  *   function in a test; asked only when there is something to refuse
  * @param withholdHits judge the payload exactly as ever, but name no host and no path in the refusal — for a
  *   payload carrying declared credentials, where the text found could BE one in any normalised form
- * @returns the four-line refusal, or `undefined` to send
+ * @returns the outbound hatch refusal, or `undefined` to send
  */
 export function invalidDatadogHostRefusal({
   command,
