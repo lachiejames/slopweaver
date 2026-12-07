@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { app } from "electron";
 import { err, errAsync, ok, type Result, type ResultAsync } from "neverthrow";
 
-import { childEnv } from "./consoleEndpoint";
+import { checkoutChildEnv, childEnv } from "./consoleEndpoint";
 import type { CheckoutError } from "./errors";
 import { run } from "./fleetProcess";
 import { handleSessionRequest } from "./sessionControl";
@@ -93,7 +93,7 @@ function closeThroughVerb({
   // The spawn's own state home, when it named one, so the close lands on the ledger row the spawn wrote.
   const homeArgs = ledgerHome === undefined ? [] : ["--home", ledgerHome];
   return run({
-    cwd: checkout,
+    checkout,
     label: join(checkout, "bin", "slopweaver"),
     launch: ({ done, options }) =>
       execFile(
@@ -190,7 +190,7 @@ function recordAppQuit({ bootHost }: { bootHost: SessionControlBootHost }): void
       ["session", "app-quit", "--event", JSON.stringify(batch.event), ...homeArgs],
       {
         cwd: checkout.value,
-        env: childEnv({ home: homedir(), inherited: process.env }),
+        env: checkoutChildEnv({ checkout: checkout.value, home: homedir(), inherited: process.env }),
         killSignal: "SIGKILL",
         stdio: "ignore",
         timeout: QUIT_RECORD_TIMEOUT_MS,

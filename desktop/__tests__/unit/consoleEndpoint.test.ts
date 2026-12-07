@@ -5,7 +5,14 @@
 import { describe, expect, it } from "vitest";
 
 import { unwrap, unwrapErr } from "../../../src/lib/result";
-import { checkoutArgument, childEnv, childPathEnv, dropCmuxEnv, parseConsoleEndpoint } from "../../src/consoleEndpoint";
+import {
+  checkoutArgument,
+  checkoutChildEnv,
+  childEnv,
+  childPathEnv,
+  dropCmuxEnv,
+  parseConsoleEndpoint,
+} from "../../src/consoleEndpoint";
 
 describe("parseConsoleEndpoint", () => {
   it("reads the address --status prints for a live server", () => {
@@ -115,5 +122,58 @@ describe("childEnv", () => {
       PATH: "/Users/h/.proto/shims:/Users/h/.proto/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
       XCMUX_KEEP: "kept",
     });
+  });
+
+  it("drops the SLOPWEAVER_CLI_DIR an app reopened from a seat inherited, and keeps PLUGIN_ROOT", () => {
+    expect(
+      childEnv({
+        home: "/Users/h",
+        inherited: {
+          HOME: "/Users/h",
+          PATH: "/usr/bin",
+          PLUGIN_ROOT: "/Users/h/dev/slopweaver/bin/..",
+          SLOPWEAVER_CLI_DIR: "/Users/h/dev/slopweaver/.claude/worktrees.noindex/removed-seat",
+        },
+      }),
+    ).toEqual({
+      HOME: "/Users/h",
+      PATH: "/Users/h/.proto/shims:/Users/h/.proto/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+      PLUGIN_ROOT: "/Users/h/dev/slopweaver/bin/..",
+    });
+  });
+});
+
+describe("checkoutChildEnv", () => {
+  const inherited = {
+    CMUX_WORKSPACE_ID: "6038BFD6",
+    HOME: "/Users/h",
+    PATH: "/usr/bin",
+    PLUGIN_ROOT: "/Users/h/dev/slopweaver/bin/..",
+    SLOPWEAVER_CLI_DIR: "/Users/h/dev/slopweaver/.claude/worktrees.noindex/removed-seat",
+  };
+
+  it("pins SLOPWEAVER_CLI_DIR to the checkout whose CLI runs, over a stale inherited one", () => {
+    expect(checkoutChildEnv({ checkout: "/Users/h/dev/slopweaver", home: "/Users/h", inherited })).toEqual({
+      HOME: "/Users/h",
+      PATH: "/Users/h/.proto/shims:/Users/h/.proto/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+      PLUGIN_ROOT: "/Users/h/dev/slopweaver/bin/..",
+      SLOPWEAVER_CLI_DIR: "/Users/h/dev/slopweaver",
+    });
+  });
+
+  it("pins a worktree checkout as given, so a desktop e2e instance runs that worktree's code", () => {
+    expect(
+      checkoutChildEnv({
+        checkout: "/Users/h/dev/slopweaver/.claude/worktrees.noindex/e2e-run",
+        home: "/Users/h",
+        inherited: { HOME: "/Users/h" },
+      })["SLOPWEAVER_CLI_DIR"],
+    ).toBe("/Users/h/dev/slopweaver/.claude/worktrees.noindex/e2e-run");
+  });
+
+  it("leaves the environment it was given unchanged", () => {
+    const given = { ...inherited };
+    checkoutChildEnv({ checkout: "/Users/h/dev/slopweaver", home: "/Users/h", inherited: given });
+    expect(given).toEqual(inherited);
   });
 });

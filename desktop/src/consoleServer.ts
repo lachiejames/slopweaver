@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { err, errAsync, ok, type Result, ResultAsync } from "neverthrow";
 
-import { childEnv, parseConsoleEndpoint } from "./consoleEndpoint";
+import { checkoutChildEnv, parseConsoleEndpoint } from "./consoleEndpoint";
 import { type CheckoutError, CheckoutErrors, type ConsoleError, ConsoleErrors } from "./errors";
 
 /** The most output kept from one script run; the tail is where it says what went wrong. */
@@ -73,7 +73,7 @@ function runConsoleScript({
   timeoutMs: number;
 }): ResultAsync<string, ConsoleError> {
   const command = `docs-site.sh ${flag}`;
-  const env = childEnv({ home: homedir(), inherited: process.env });
+  const env = checkoutChildEnv({ checkout, home: homedir(), inherited: process.env });
   return ResultAsync.fromPromise(
     new Promise<{ code: number | null; output: string; timedOut: boolean }>((resolve, reject) => {
       const child = spawn("bash", [join("scripts", "docs-site.sh"), flag], {

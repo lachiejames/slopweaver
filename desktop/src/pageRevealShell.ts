@@ -50,7 +50,7 @@ async function copyOut({ checkout, slug }: { checkout: string; slug: string }): 
   held = dir;
   const file = exportFileOf({ dir, slug });
   const ran = await run({
-    cwd: checkout,
+    checkout,
     label: join(checkout, "bin", "slopweaver"),
     launch: ({ done, options }) =>
       execFile(join(checkout, "bin", "slopweaver"), ["page", "export", slug, "--out", file, "--json"], options, done),
