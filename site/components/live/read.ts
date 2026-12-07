@@ -266,6 +266,12 @@ export interface BoardRow {
    */
   readonly pausedOn: string | undefined;
   /**
+   * The waiting sentence of a run parked on the owner, with no closed seat's address before it — what an ask card
+   * draws in place of `reason`, which on a parked seat opens on that address. Absent on every other row and on a
+   * board cut before the verb published it (`src/cli/commands/handover/listJsonWait.ts`).
+   */
+  readonly waitingReason: string | undefined;
+  /**
    * The row's key=value tags a filter or card may act on, `declared` or `derived`. It is read from `row.tags` ONLY:
    * the contract (`src/handover/rowTags.ts`) carries a tag its registry refuses
    * separately, as `unrecognisedTags`, read only for a refused `context=` ({@link BoardRow.contextUnread}), never
@@ -563,6 +569,7 @@ export function readBoardRow({ row }: { row: Bag }): BoardRow | undefined {
     tags: tagged.tags,
     tagsIncomplete: tagsIncompleteOf({ row }),
     tagsRead: tagged.read,
+    waitingReason: str({ bag: row, key: "waitingReason" }),
     ...workspaceFieldsOf({ row }),
   };
 }

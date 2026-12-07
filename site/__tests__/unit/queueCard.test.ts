@@ -309,6 +309,7 @@ describe("askCard", () => {
         stillRealIso: undefined,
         examples: [],
         exampleGap: undefined,
+        waitingReason: undefined,
       },
     });
     expect(card.options).toEqual([]);
@@ -336,6 +337,7 @@ describe("askCard", () => {
         stillRealIso: undefined,
         examples: [],
         exampleGap: undefined,
+        waitingReason: undefined,
       },
     });
     expect(card.options).toEqual([]);
@@ -362,6 +364,7 @@ describe("askCard", () => {
         stillRealIso: undefined,
         examples: [],
         exampleGap: undefined,
+        waitingReason: undefined,
       },
     });
     expect([card.problem, card.lean, card.stakes]).toEqual([undefined, undefined, undefined]);
@@ -649,6 +652,7 @@ describe("askCard", () => {
         stillRealIso: undefined,
         examples: [],
         exampleGap: undefined,
+        waitingReason: undefined,
       },
     });
     expect(card.question).toBe("Open the PR on this?");
@@ -916,6 +920,7 @@ describe("askCard over a row the owner reacted to", () => {
         stillRealIso: undefined,
         examples: [],
         exampleGap: undefined,
+        waitingReason: undefined,
       },
     });
     // The defect, named exactly: the body used to end with the whole question again behind this prefix.
@@ -948,6 +953,7 @@ describe("askCard over a row the owner reacted to", () => {
         stillRealIso: undefined,
         examples: [],
         exampleGap: undefined,
+        waitingReason: undefined,
       },
     });
     expect(card.what!.whole).toContain("The run is parked: waiting on a ruling.");
@@ -1185,6 +1191,7 @@ describe("askCard over an OFFERED ask", () => {
     stillRealIso: undefined,
     examples: [],
     exampleGap: undefined,
+    waitingReason: undefined,
   };
 
   it("draws one option per destination, in order, with the leave-it option last", () => {
@@ -1252,6 +1259,7 @@ describe("an ask card's title — the Vanta reactivation card", () => {
         stillRealIso: undefined,
         examples: [],
         exampleGap: undefined,
+        waitingReason: undefined,
         summary: undefined,
         threadUrl: undefined,
       },

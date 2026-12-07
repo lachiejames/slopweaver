@@ -66,6 +66,7 @@ describe("the mds ask card", () => {
         ...liftedAsk({ question: QUESTION }),
         blastRadius: undefined,
         exampleGap: undefined,
+        waitingReason: undefined,
         examples: [],
         lean: undefined,
         offered: undefined,

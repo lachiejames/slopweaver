@@ -13,7 +13,7 @@ import { askMailThread, type MailThreadRef } from "../../lib/mailAnchor";
 import { waitWord } from "../../lib/ownerAsks";
 import { privateTermProposalIdsIn } from "../../lib/privateTermProposalIds";
 import { askTexts } from "../../lib/queueAskRow";
-import { reasonBeyondQuestion } from "../../lib/queueCardAsk";
+import { askReason, reasonBeyondQuestion } from "../../lib/queueCardAsk";
 import { type QueueRow } from "../../lib/queueRows";
 import { type RecordLine, recordLine, recordLink, recordMaybe } from "../../lib/recordLines";
 import { type NamedDraft } from "../../lib/slackDraftIds";
@@ -108,7 +108,11 @@ export function AskPanel({
   if (boardRow.question !== undefined) {
     asked = boardRow.question;
   }
-  const beyond = reasonBeyondQuestion({ question: asked, reason: boardRow.reason });
+  // The card's own reason, never the park's seat address (`askReason`).
+  const beyond = reasonBeyondQuestion({
+    question: asked,
+    reason: askReason({ reason: boardRow.reason, waitingReason: boardRow.waitingReason }),
+  });
   let parked: string | undefined;
   if (beyond.length > 0) {
     parked = beyond;

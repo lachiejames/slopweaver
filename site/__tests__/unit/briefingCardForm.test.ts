@@ -26,6 +26,7 @@ const SHAPED_ASK = askCard({
     commands: [],
     exampleGap: undefined,
     examples: [],
+    waitingReason: undefined,
     lean: "Take B.",
     offered: undefined,
     options: [

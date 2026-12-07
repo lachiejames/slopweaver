@@ -133,6 +133,26 @@ export function reasonBeyondQuestion({ reason, question }: { reason: string; que
 }
 
 /**
+ * The reason an ask's card and its opened panel subtract the question from: the row's published waiting sentence
+ * when it carries one, else its board reason.
+ *
+ * A parked seat's board reason OPENS on the seat's address — `parked, seat closed (<workspace ref>; <worktree> on
+ * <branch>) — waiting on the owner: …` — and everything in it bar the question was drawn. MEASURED: a park on an app
+ * seat put `app:<uuid>` into the card's `what`, the machine-id form refused the card, and the owner's question was
+ * withheld from the Queue. The board publishes the sentence apart (`src/cli/commands/handover/listJsonWait.ts`); a
+ * detached or registered ask has no run, so no such sentence, and its reason is its own.
+ *
+ * @param waitingReason the row's published waiting sentence, absent on a row with no run waiting on the owner
+ * @returns the text to subtract the question from
+ */
+export function askReason({ reason, waitingReason }: { reason: string; waitingReason: string | undefined }): string {
+  if (waitingReason === undefined) {
+    return reason;
+  }
+  return waitingReason;
+}
+
+/**
  * The card for a run parked on a recorded question.
  *
  * No press: `handover answer` is gated on the run's own writer session, which this page is not, and a
@@ -149,8 +169,9 @@ export function askCard({ row }: { row: AskRecord }): BriefingCard {
   // than repeating one line twice above the fold.
   const rest = asked.startsWith(lead) ? asked.slice(lead.length).trim() : asked;
   // The reason usually restates the whole question — see `reasonBeyondQuestion`. Appended anyway, it put
-  // the record on the page twice.
-  const beyond = reasonBeyondQuestion({ question: asked, reason: readable({ text: row.reason }) });
+  // the record on the page twice. And never the park's seat address (`askReason`).
+  const reason = askReason({ reason: row.reason, waitingReason: row.waitingReason });
+  const beyond = reasonBeyondQuestion({ question: asked, reason: readable({ text: reason }) });
   const parked = beyond.length === 0 ? "" : ` The run is parked: ${beyond}.`;
   const own = row.artifactPage === undefined ? [] : [row.artifactPage];
   return {

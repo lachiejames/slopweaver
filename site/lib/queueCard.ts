@@ -604,6 +604,11 @@ export interface AskRecord {
    */
   readonly commands: readonly string[];
   readonly reason: string;
+  /**
+   * `waitingReason` off the row — the reason's waiting sentence with no closed seat's address before it, which the
+   * card reads in place of {@link AskRecord.reason} when present. A required key, so no caller forgets a parked seat.
+   */
+  readonly waitingReason: string | undefined;
   readonly summary: string | undefined;
   readonly priority: string | undefined;
   readonly threadUrl: string | undefined;

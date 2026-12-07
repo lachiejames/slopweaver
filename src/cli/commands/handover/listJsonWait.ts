@@ -7,6 +7,7 @@
  * behind it (`../../../handover/registeredAsk.ts`).
  */
 
+import { waitingReason } from "../../../handover/boardEvidence.js";
 import type { BoardModel } from "../../../handover/boardTypes.js";
 import { type OwnerWait, ownerWaitOf } from "../../../handover/ownerWait.js";
 import type { ParkedEvent } from "../../../handover/parkedEvent.js";
@@ -52,6 +53,32 @@ export function publishedWaitOf({ model }: { model: BoardModel }): PublishedWait
     return { question: model.run.question, questionAskedIso: model.run.askedIso, wait };
   }
   return { question: registered?.question, questionAskedIso: registered?.askedIso, wait };
+}
+
+/**
+ * The row's reason WITHOUT the closed seat's address, on a run waiting on the owner.
+ *
+ * A parked seat's board reason opens on `parked, seat closed (<workspace ref>; <worktree> on <branch>) — ` before the
+ * waiting sentence (`../../../handover/boardEvidence.ts`), and the Queue card drew everything in it bar the question.
+ * MEASURED: a park recorded on an app seat put `app:<uuid>` there, and the console's machine-id form refused the
+ * owner's ask card, so it was never drawn. Published apart, as `pausedOn` is, because no reader can split the seat
+ * back off free text; `reason` itself is unchanged, since board readers depend on `seat closed` staying in it.
+ *
+ * Published only when the board's reason ENDS with it, so it is always the reason's own tail and never a sentence
+ * the board did not print — a waiting run placed by an earlier rule carries some other reason, and gets none.
+ *
+ * @param model the composed row
+ * @returns the waiting sentence, or `undefined` when the row's reason is not one
+ */
+export function publishedWaitingReasonOf({ model }: { model: BoardModel }): string | undefined {
+  if (model.run.kind !== "waiting-on-owner") {
+    return undefined;
+  }
+  const waiting = waitingReason({ question: model.run.question });
+  if (!model.reason.endsWith(waiting)) {
+    return undefined;
+  }
+  return waiting;
 }
 
 /**
@@ -102,4 +129,24 @@ export function publishedParkedOf({ model }: { model: BoardModel }): PublishedPa
     workspaceRef,
     worktree,
   };
+}
+
+/** The two fields a row publishes about a closed seat: the seat itself, and the reason with the seat left off. */
+export interface PublishedSeat {
+  /** The seat parked on this row and closed ({@link PublishedParked}); absent unless one is now. */
+  readonly parked: PublishedParked | undefined;
+  /** The reason's waiting sentence with no closed seat's address before it ({@link publishedWaitingReasonOf}). */
+  readonly waitingReason: string | undefined;
+}
+
+/**
+ * The closed seat a row publishes, and its waiting reason without it — kept together because the second exists only
+ * because the first is spliced into the row's `reason`. Spread where `parked` always sat, after `ownerWait`: the fleet
+ * contract golden (`fleetParkedContract.test.ts`) pins the row's key order.
+ *
+ * @param model the composed row
+ * @returns both fields, each absent on its own terms
+ */
+export function publishedSeatOf({ model }: { model: BoardModel }): PublishedSeat {
+  return { parked: publishedParkedOf({ model }), waitingReason: publishedWaitingReasonOf({ model }) };
 }
