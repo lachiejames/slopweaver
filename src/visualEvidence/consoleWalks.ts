@@ -46,6 +46,9 @@ const FLEET_SUPERVISOR_CARD = 'button[data-session-card][data-manager="true"]';
 /** The Fleet page's working-sessions card: its "Working now" heading and one row per session. */
 const FLEET_WORKING_CARD = "div[data-working-sessions]";
 
+/** The Store page's table list (`site/components/console/StoreTableList.tsx`). */
+const STORE_TABLE_LIST = 'nav[aria-label="tables"]';
+
 /** Every walk `browser console-shot --walk` accepts. */
 export const CONSOLE_WALKS: readonly ConsoleWalk[] = [
   {
@@ -103,6 +106,15 @@ export const CONSOLE_WALKS: readonly ConsoleWalk[] = [
     scope: "page",
     summary: "the Pull requests page as it opens, every live read settled",
     witnesses: ["main"],
+  },
+  {
+    initialPath: "/store",
+    name: "store-table",
+    region: ["main"],
+    scope: "page",
+    summary: "the Store page with one seeded table opened: the table list beside its sortable, read-only rows grid",
+    // A column's sort button, never `th[aria-sort]`: that attribute is set only once a column is sorted.
+    witnesses: [STORE_TABLE_LIST, `${STORE_TABLE_LIST} button[aria-current="true"]`, "main table thead button"],
   },
   {
     initialPath: "/fleet",

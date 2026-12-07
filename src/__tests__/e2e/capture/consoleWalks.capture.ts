@@ -60,6 +60,14 @@ const STEPS: Readonly<Record<string, ({ page }: { page: Page }) => Promise<void>
   "automations-page-end": async ({ page }) => scrollToEnd({ page }),
   "pull-requests-page": async () => {},
   "workstreams-page": async () => {},
+  // published_page, because the shared seed publishes the viewer's page into it through the real publisher
+  // (`../fixtures/consoleSeed.ts`). The list's estimates say nothing about a fresh table: measured, the first table
+  // and board_row both read "~" and drew only the grid's "This table holds no rows.", so the step refuses an empty one.
+  "store-table": async ({ page }) => {
+    await page.locator('nav[aria-label="tables"] li button', { hasText: /^published_page\b/u }).click();
+    await expect(page.locator("main table thead button").first()).toBeVisible({ timeout: LIVE_READ_TIMEOUT_MS });
+    await expect(page.getByText("This table holds no rows.")).toHaveCount(0);
+  },
   // The two Fleet cards: no click. The seed's seats are fresh, so the heading is the page's own "Working now".
   "fleet-supervisor-card": async () => {},
   "fleet-working-now-card": async ({ page }) => {
