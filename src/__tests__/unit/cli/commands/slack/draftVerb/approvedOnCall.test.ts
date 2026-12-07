@@ -22,7 +22,7 @@ import { receiptsIn, seededLog } from "./register.js";
 import { argv, draftDeps, freshRecording } from "./world.js";
 
 describe("slack draft record — the owner's yes on a call is the send", () => {
-  const ANCHOR = "talk-call:541f50a8-0000-4000-8000-000000000001#turn_SendIt";
+  const ANCHOR = "talk-call:e0000050-0000-4000-8000-000000000001#turn_SendIt";
   const HEARD: RawWords = {
     atIso: "2026-10-07T05:52:59.000Z",
     context: { kind: "call-segment", open: undefined },

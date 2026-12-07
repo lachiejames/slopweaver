@@ -50,8 +50,8 @@ const ACTIONS = JSON.stringify([
     kind: "answered",
     outcome: "completed",
     recordedIso: "2026-09-12T21:26:31.000Z",
-    subject: { id: "owner-turn-249-3", kind: "owner-turn", label: "the no-python rule" },
-    witness: { kind: "command", ref: "owner-turn-249-3.txt" },
+    subject: { id: "owner-turn-000-25", kind: "owner-turn", label: "the no-python rule" },
+    witness: { kind: "command", ref: "owner-turn-000-25.txt" },
   },
 ]);
 

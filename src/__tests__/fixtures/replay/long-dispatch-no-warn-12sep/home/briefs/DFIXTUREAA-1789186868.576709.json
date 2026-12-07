@@ -26,7 +26,7 @@
           "detail": "[REDACTED]",
           "kind": "snapshot"
         },
-        "id": "fixture-uuid-ac",
+        "id": "fixture-uuid-aa",
         "owner": "[REDACTED]",
         "sourceClass": "atlas",
         "terms": [
@@ -69,7 +69,7 @@
           "detail": "[REDACTED]",
           "kind": "live"
         },
-        "id": "fixture-uuid-ad",
+        "id": "fixture-uuid-ab",
         "owner": "[REDACTED]",
         "sourceClass": "repository",
         "terms": [
@@ -101,7 +101,7 @@
           "detail": "[REDACTED]",
           "kind": "live"
         },
-        "id": "fixture-uuid-ae",
+        "id": "fixture-uuid-ac",
         "owner": "[REDACTED]",
         "sourceClass": "orchestration",
         "terms": [
@@ -135,7 +135,7 @@
           "detail": "[REDACTED]",
           "kind": "live"
         },
-        "id": "fixture-uuid-af",
+        "id": "fixture-uuid-ad",
         "owner": "[REDACTED]",
         "sourceClass": "orchestration",
         "terms": [
@@ -169,7 +169,7 @@
           "detail": "[REDACTED]",
           "kind": "snapshot"
         },
-        "id": "fixture-uuid-ag",
+        "id": "fixture-uuid-ae",
         "owner": "[REDACTED]",
         "sourceClass": "world-model",
         "terms": [
@@ -203,7 +203,7 @@
           "detail": "[REDACTED]",
           "kind": "snapshot"
         },
-        "id": "fixture-uuid-ah",
+        "id": "fixture-uuid-af",
         "owner": "[REDACTED]",
         "sourceClass": "artifact",
         "terms": [
@@ -239,7 +239,7 @@
           "detail": "[REDACTED]",
           "kind": "snapshot"
         },
-        "id": "fixture-uuid-ai",
+        "id": "fixture-uuid-ag",
         "owner": "[REDACTED]",
         "sourceClass": "atlas",
         "terms": [
@@ -282,7 +282,7 @@
           "detail": "[REDACTED]",
           "kind": "live"
         },
-        "id": "fixture-uuid-aj",
+        "id": "fixture-uuid-ah",
         "owner": "[REDACTED]",
         "sourceClass": "provider",
         "terms": [
@@ -319,6 +319,87 @@
         "freshness": {
           "detail": "[REDACTED]",
           "kind": "live"
+        },
+        "id": "fixture-uuid-ai",
+        "owner": "[REDACTED]",
+        "sourceClass": "atlas",
+        "terms": [
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]"
+        ],
+        "truthMode": "current",
+        "what": "[REDACTED]"
+      },
+      {
+        "availability": {
+          "kind": "available"
+        },
+        "command": [
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]"
+        ],
+        "coverage": {
+          "detail": "[REDACTED]",
+          "kind": "bounded"
+        },
+        "effect": "read",
+        "freshness": {
+          "detail": "[REDACTED]",
+          "kind": "live"
+        },
+        "id": "fixture-uuid-aj",
+        "owner": "[REDACTED]",
+        "sourceClass": "provider",
+        "terms": [
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]"
+        ],
+        "truthMode": "current",
+        "what": "[REDACTED]"
+      },
+      {
+        "availability": {
+          "kind": "available"
+        },
+        "command": [
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]"
+        ],
+        "coverage": {
+          "detail": "[REDACTED]",
+          "kind": "bounded"
+        },
+        "effect": "read",
+        "freshness": {
+          "detail": "[REDACTED]",
+          "kind": "cached"
         },
         "id": "fixture-uuid-ak",
         "owner": "[REDACTED]",
@@ -348,6 +429,9 @@
         "command": [
           "[REDACTED]",
           "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]"
         ],
         "coverage": {
@@ -357,12 +441,30 @@
         "effect": "read",
         "freshness": {
           "detail": "[REDACTED]",
-          "kind": "live"
+          "kind": "cached"
         },
         "id": "fixture-uuid-al",
         "owner": "[REDACTED]",
-        "sourceClass": "provider",
+        "sourceClass": "atlas",
         "terms": [
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
@@ -405,6 +507,26 @@
         "owner": "[REDACTED]",
         "sourceClass": "atlas",
         "terms": [
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
@@ -475,8 +597,6 @@
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
           "[REDACTED]"
         ],
         "truthMode": "current",
@@ -490,8 +610,6 @@
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
           "[REDACTED]"
         ],
         "coverage": {
@@ -501,38 +619,12 @@
         "effect": "read",
         "freshness": {
           "detail": "[REDACTED]",
-          "kind": "cached"
+          "kind": "snapshot"
         },
         "id": "fixture-uuid-ao",
         "owner": "[REDACTED]",
-        "sourceClass": "atlas",
+        "sourceClass": "artifact",
         "terms": [
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
@@ -593,10 +685,6 @@
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
           "[REDACTED]"
         ],
         "truthMode": "current",
@@ -610,6 +698,8 @@
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]"
         ],
         "coverage": {
@@ -619,12 +709,34 @@
         "effect": "read",
         "freshness": {
           "detail": "[REDACTED]",
-          "kind": "snapshot"
+          "kind": "cached"
         },
         "id": "fixture-uuid-aq",
         "owner": "[REDACTED]",
-        "sourceClass": "artifact",
+        "sourceClass": "atlas",
         "terms": [
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
@@ -685,6 +797,13 @@
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]"
         ],
         "truthMode": "current",
@@ -700,6 +819,7 @@
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]"
         ],
         "coverage": {
@@ -709,35 +829,12 @@
         "effect": "read",
         "freshness": {
           "detail": "[REDACTED]",
-          "kind": "cached"
+          "kind": "live"
         },
         "id": "fixture-uuid-as",
         "owner": "[REDACTED]",
-        "sourceClass": "atlas",
+        "sourceClass": "provider",
         "terms": [
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
@@ -758,6 +855,9 @@
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]"
         ],
         "coverage": {
@@ -767,42 +867,12 @@
         "effect": "read",
         "freshness": {
           "detail": "[REDACTED]",
-          "kind": "cached"
+          "kind": "live"
         },
         "id": "fixture-uuid-at",
         "owner": "[REDACTED]",
-        "sourceClass": "atlas",
+        "sourceClass": "provider",
         "terms": [
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]"
         ],
@@ -837,9 +907,6 @@
         "terms": [
           "[REDACTED]",
           "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
           "[REDACTED]"
         ],
         "truthMode": "current",
@@ -850,9 +917,6 @@
           "kind": "available"
         },
         "command": [
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
@@ -874,6 +938,14 @@
         "sourceClass": "provider",
         "terms": [
           "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]"
         ],
         "truthMode": "current",
@@ -890,6 +962,7 @@
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]"
         ],
         "coverage": {
@@ -899,12 +972,19 @@
         "effect": "read",
         "freshness": {
           "detail": "[REDACTED]",
-          "kind": "live"
+          "kind": "cached"
         },
         "id": "fixture-uuid-aw",
         "owner": "[REDACTED]",
-        "sourceClass": "provider",
+        "sourceClass": "atlas",
         "terms": [
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]"
@@ -931,16 +1011,12 @@
         "effect": "read",
         "freshness": {
           "detail": "[REDACTED]",
-          "kind": "live"
+          "kind": "cached"
         },
         "id": "fixture-uuid-ax",
         "owner": "[REDACTED]",
-        "sourceClass": "provider",
+        "sourceClass": "atlas",
         "terms": [
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
@@ -983,10 +1059,6 @@
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
           "[REDACTED]"
         ],
         "truthMode": "current",
@@ -997,6 +1069,8 @@
           "kind": "available"
         },
         "command": [
+          "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
@@ -1058,7 +1132,6 @@
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
-          "[REDACTED]",
           "[REDACTED]"
         ],
         "truthMode": "current",
@@ -1073,9 +1146,6 @@
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
           "[REDACTED]"
         ],
         "coverage": {
@@ -1085,12 +1155,13 @@
         "effect": "read",
         "freshness": {
           "detail": "[REDACTED]",
-          "kind": "cached"
+          "kind": "live"
         },
         "id": "fixture-uuid-bb",
         "owner": "[REDACTED]",
-        "sourceClass": "atlas",
+        "sourceClass": "provider",
         "terms": [
+          "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
@@ -1132,6 +1203,7 @@
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]"
         ],
         "truthMode": "current",
@@ -1146,6 +1218,9 @@
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]"
         ],
         "coverage": {
@@ -1155,14 +1230,12 @@
         "effect": "read",
         "freshness": {
           "detail": "[REDACTED]",
-          "kind": "live"
+          "kind": "cached"
         },
         "id": "fixture-uuid-bd",
         "owner": "[REDACTED]",
-        "sourceClass": "provider",
+        "sourceClass": "atlas",
         "terms": [
-          "[REDACTED]",
-          "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
@@ -1204,6 +1277,7 @@
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]"
         ],
         "truthMode": "current",
@@ -1236,7 +1310,6 @@
         "owner": "[REDACTED]",
         "sourceClass": "atlas",
         "terms": [
-          "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
@@ -1278,6 +1351,13 @@
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]"
         ],
         "truthMode": "current",
@@ -1313,6 +1393,15 @@
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]"
         ],
         "truthMode": "current",
@@ -1345,15 +1434,6 @@
         "owner": "[REDACTED]",
         "sourceClass": "atlas",
         "terms": [
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
@@ -1394,14 +1474,6 @@
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
           "[REDACTED]"
         ],
         "truthMode": "current",
@@ -1434,6 +1506,10 @@
         "owner": "[REDACTED]",
         "sourceClass": "atlas",
         "terms": [
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
@@ -1508,12 +1584,6 @@
         "terms": [
           "[REDACTED]",
           "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
           "[REDACTED]"
         ],
         "truthMode": "current",
@@ -1546,6 +1616,8 @@
         "owner": "[REDACTED]",
         "sourceClass": "atlas",
         "terms": [
+          "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
@@ -1584,6 +1656,7 @@
         "terms": [
           "[REDACTED]",
           "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]"
         ],
         "truthMode": "current",
@@ -1599,8 +1672,6 @@
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
           "[REDACTED]"
         ],
         "coverage": {
@@ -1610,13 +1681,12 @@
         "effect": "read",
         "freshness": {
           "detail": "[REDACTED]",
-          "kind": "cached"
+          "kind": "live"
         },
         "id": "fixture-uuid-bp",
         "owner": "[REDACTED]",
-        "sourceClass": "atlas",
+        "sourceClass": "provider",
         "terms": [
-          "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
@@ -1657,6 +1727,9 @@
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]"
         ],
         "truthMode": "current",
@@ -1672,6 +1745,8 @@
           "[REDACTED]",
           "[REDACTED]",
           "[REDACTED]",
+          "[REDACTED]",
+          "[REDACTED]",
           "[REDACTED]"
         ],
         "coverage": {
@@ -1681,84 +1756,9 @@
         "effect": "read",
         "freshness": {
           "detail": "[REDACTED]",
-          "kind": "live"
+          "kind": "cached"
         },
         "id": "fixture-uuid-br",
-        "owner": "[REDACTED]",
-        "sourceClass": "provider",
-        "terms": [
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]"
-        ],
-        "truthMode": "current",
-        "what": "[REDACTED]"
-      },
-      {
-        "availability": {
-          "kind": "available"
-        },
-        "command": [
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]"
-        ],
-        "coverage": {
-          "detail": "[REDACTED]",
-          "kind": "bounded"
-        },
-        "effect": "read",
-        "freshness": {
-          "detail": "[REDACTED]",
-          "kind": "cached"
-        },
-        "id": "fixture-uuid-bs",
-        "owner": "[REDACTED]",
-        "sourceClass": "atlas",
-        "terms": [
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]"
-        ],
-        "truthMode": "current",
-        "what": "[REDACTED]"
-      },
-      {
-        "availability": {
-          "kind": "available"
-        },
-        "command": [
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]",
-          "[REDACTED]"
-        ],
-        "coverage": {
-          "detail": "[REDACTED]",
-          "kind": "bounded"
-        },
-        "effect": "read",
-        "freshness": {
-          "detail": "[REDACTED]",
-          "kind": "cached"
-        },
-        "id": "fixture-uuid-bt",
         "owner": "[REDACTED]",
         "sourceClass": "atlas",
         "terms": [
@@ -1918,71 +1918,71 @@
         "detail": "[REDACTED]",
         "kind": "unknown"
       },
+      "id": "fixture-uuid-bs",
+      "owner": "[REDACTED]",
+      "sourceClass": "provider",
+      "terms": [
+        "[REDACTED]",
+        "[REDACTED]",
+        "[REDACTED]",
+        "[REDACTED]",
+        "[REDACTED]",
+        "[REDACTED]",
+        "[REDACTED]",
+        "[REDACTED]",
+        "[REDACTED]"
+      ],
+      "truthMode": "current",
+      "what": "[REDACTED]"
+    },
+    {
+      "availability": {
+        "kind": "unavailable",
+        "reason": "[REDACTED]"
+      },
+      "command": [],
+      "coverage": {
+        "detail": "[REDACTED]",
+        "kind": "unknown"
+      },
+      "effect": "read",
+      "freshness": {
+        "detail": "[REDACTED]",
+        "kind": "unknown"
+      },
+      "id": "fixture-uuid-bt",
+      "owner": "[REDACTED]",
+      "sourceClass": "provider",
+      "terms": [
+        "[REDACTED]",
+        "[REDACTED]",
+        "[REDACTED]",
+        "[REDACTED]",
+        "[REDACTED]",
+        "[REDACTED]",
+        "[REDACTED]",
+        "[REDACTED]",
+        "[REDACTED]"
+      ],
+      "truthMode": "current",
+      "what": "[REDACTED]"
+    },
+    {
+      "availability": {
+        "kind": "unavailable",
+        "reason": "[REDACTED]"
+      },
+      "command": [],
+      "coverage": {
+        "detail": "[REDACTED]",
+        "kind": "unknown"
+      },
+      "effect": "read",
+      "freshness": {
+        "detail": "[REDACTED]",
+        "kind": "unknown"
+      },
       "id": "fixture-uuid-bu",
-      "owner": "[REDACTED]",
-      "sourceClass": "provider",
-      "terms": [
-        "[REDACTED]",
-        "[REDACTED]",
-        "[REDACTED]",
-        "[REDACTED]",
-        "[REDACTED]",
-        "[REDACTED]",
-        "[REDACTED]",
-        "[REDACTED]",
-        "[REDACTED]"
-      ],
-      "truthMode": "current",
-      "what": "[REDACTED]"
-    },
-    {
-      "availability": {
-        "kind": "unavailable",
-        "reason": "[REDACTED]"
-      },
-      "command": [],
-      "coverage": {
-        "detail": "[REDACTED]",
-        "kind": "unknown"
-      },
-      "effect": "read",
-      "freshness": {
-        "detail": "[REDACTED]",
-        "kind": "unknown"
-      },
-      "id": "fixture-uuid-bv",
-      "owner": "[REDACTED]",
-      "sourceClass": "provider",
-      "terms": [
-        "[REDACTED]",
-        "[REDACTED]",
-        "[REDACTED]",
-        "[REDACTED]",
-        "[REDACTED]",
-        "[REDACTED]",
-        "[REDACTED]",
-        "[REDACTED]",
-        "[REDACTED]"
-      ],
-      "truthMode": "current",
-      "what": "[REDACTED]"
-    },
-    {
-      "availability": {
-        "kind": "unavailable",
-        "reason": "[REDACTED]"
-      },
-      "command": [],
-      "coverage": {
-        "detail": "[REDACTED]",
-        "kind": "unknown"
-      },
-      "effect": "read",
-      "freshness": {
-        "detail": "[REDACTED]",
-        "kind": "unknown"
-      },
-      "id": "fixture-uuid-bw",
       "owner": "[REDACTED]",
       "sourceClass": "artifact",
       "terms": [
@@ -2009,7 +2009,7 @@
         "detail": "[REDACTED]",
         "kind": "unknown"
       },
-      "id": "fixture-uuid-bx",
+      "id": "fixture-uuid-bv",
       "owner": "[REDACTED]",
       "sourceClass": "provider",
       "terms": [

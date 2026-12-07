@@ -17,7 +17,7 @@ import { parseHandoverDoc } from "../../../handover/doc.js";
 import type { RelayOffer } from "../../../talk/relayOffer.js";
 import { relayOfferSection } from "../../../talk/relayOfferRow.js";
 
-const TURN = "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f";
+const TURN = "e0000008-0000-4c6d-8e9f-0a1b2c3d4e5f";
 const ANCHOR = `talk:${TURN}`;
 
 const OFFER: RelayOffer = {
@@ -46,7 +46,7 @@ afterEach(() => {
   rmSync(scratch, { force: true, recursive: true });
 });
 
-const rowPath = (): string => join(dir, "talk-7c1d2e3f4a5b.md");
+const rowPath = (): string => join(dir, "talk-e00000080000.md");
 const turnPath = (): string => join(home, "talk", "turns", `${TURN}.json`);
 
 /** Stage an offer as the route does, and relay the owner's words beside it — or beside no offer when `offered` is undefined. */

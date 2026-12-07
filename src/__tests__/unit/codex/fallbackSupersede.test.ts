@@ -358,7 +358,7 @@ describe("codex supersede reaches a Claude fallback receipt", REAL_GIT, () => {
         "visible Claude session takes the plan — `slopweaver codex plan-fallback prepare`, answer the packet, then " +
         "`codex plan-fallback record` before any edit; work that already began without one rides " +
         '`--acknowledge codex-loop-incomplete --reason "…"` on the landing verb, the reason citing ' +
-        "$SLOPWEAVER_HOME/supervisor-scratch/handoff-9257/owner-turn-253-2.txt and written to the door ledger",
+        "$SLOPWEAVER_HOME/supervisor-scratch/handoff-9257/owner-turn-000-24.txt and written to the door ledger",
     ]);
   });
 

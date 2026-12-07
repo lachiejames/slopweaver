@@ -8,7 +8,7 @@ import { type DraftVersionView, draftRevisionOf, versionLine } from "../../compo
 
 const V1 = { atIso: "2026-10-04T04:30:00.000Z", digest: "d1", number: 1, text: "Can you look?" };
 const V2 = {
-  anchor: "talk-call:bc09d7f2#turn_A",
+  anchor: "talk-call:e0000017#turn_A",
   atIso: "2026-10-04T04:34:00.000Z",
   digest: "d2",
   heard: "make it warmer",

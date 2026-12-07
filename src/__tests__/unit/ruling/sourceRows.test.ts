@@ -18,7 +18,7 @@ const DOC = [
   "- a shift row, not a ruling",
   "### RULINGS",
   "",
-  "- 2026-01-01, the owner, transcript 0a1b2c3d: land through local laps, fill",
+  "- 2026-01-01, the owner, transcript e0000013: land through local laps, fill",
   "  capacity, review after.",
   "- 2026-01-01, the owner, same transcript: leftovers do not belong: on a description.",
   "- 2026-01-01, the owner: two review passes, no third.",
@@ -74,7 +74,7 @@ describe("scanRulingSource", () => {
 
   it("keeps a wrapped row's continuation line verbatim, indentation included", () => {
     expect(scan.candidates[0]!).toStrictEqual({
-      anchor: "transcript 0a1b2c3d",
+      anchor: "transcript e0000013",
       decidedOn: "2026-01-01",
       file: FILE,
       line: 8,
@@ -83,7 +83,7 @@ describe("scanRulingSource", () => {
   });
 
   it("gives `same transcript` the anchor of the ruling just before it, and splits only at the first `: `", () => {
-    expect(scan.candidates[1]!.anchor).toBe("transcript 0a1b2c3d");
+    expect(scan.candidates[1]!.anchor).toBe("transcript e0000013");
     expect(scan.candidates[1]!.words).toBe("leftovers do not belong: on a description.");
   });
 

@@ -102,7 +102,7 @@ const SEARCH_ALLOWED: readonly string[] = [
 /** Commands that must be refused, each with the root the gate should name. */
 const REFUSED: readonly { readonly command: string; readonly root: string; readonly binary: string }[] = [
   { binary: "find", command: "find /", root: "/" },
-  { binary: "find", command: "find / -name owner-turn-291-18-images", root: "/" },
+  { binary: "find", command: "find / -name owner-turn-000-23-images", root: "/" },
   { binary: "find", command: "find -L / -name x", root: "/" },
   { binary: "find", command: 'find "$HOME" -name x', root: HOME },
   { binary: "find", command: "find $HOME -type f", root: HOME },
@@ -111,7 +111,7 @@ const REFUSED: readonly { readonly command: string; readonly root: string; reado
   { binary: "find", command: "find ~/ -name x", root: HOME },
   { binary: "find", command: "find /Users -name x", root: "/Users" },
   { binary: "find", command: "find /home -name x", root: "/home" },
-  { binary: "bfs", command: "bfs / -name owner-turn-291-18-images", root: "/" },
+  { binary: "bfs", command: "bfs / -name owner-turn-000-23-images", root: "/" },
   { binary: "find", command: "cd /tmp && find / -name x", root: "/" },
   { binary: "find", command: "find / -maxdepth 3 -name x", root: "/" },
   { binary: "find", command: "find / -maxdepth deep -name x", root: "/" },
@@ -134,7 +134,7 @@ const ALLOWED: readonly string[] = [
   "echo find /",
   "grep find /etc/hosts",
   "rg --files /",
-  "rg --files ~/dev -g '*owner-turn-291-18-images*'",
+  "rg --files ~/dev -g '*owner-turn-000-23-images*'",
   "du -sh /",
   "ls -R /",
 ];

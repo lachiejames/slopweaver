@@ -53,7 +53,7 @@ describe("registerPreWriteRefused", () => {
     const refused = await registerPreWriteRefused({
       plan: {
         anchor: undefined,
-        ask: "Read pages/owner-turn-291-18.md before you start",
+        ask: "Read pages/owner-turn-000-23.md before you start",
         dispatch: false,
         examples: undefined,
         finding: undefined,
@@ -87,7 +87,7 @@ describe("registerPreWriteRefused", () => {
     const refused = await registerPreWriteRefused({
       plan: {
         anchor: undefined,
-        ask: "Read state:pages/owner-turn-291-18.md before you start",
+        ask: "Read state:pages/owner-turn-000-23.md before you start",
         dispatch: false,
         examples: undefined,
         finding: undefined,
@@ -158,7 +158,7 @@ describe("registerPreWriteRefused", () => {
         ask: "The card for sd-a0615cb5 drew no draft",
         dispatch: false,
         examples: undefined,
-        finding: { evidence: ["talk:talk-ee375479d7c1"] },
+        finding: { evidence: ["talk:talk-e00000350000"] },
         home,
         repo,
         shape: undefined,

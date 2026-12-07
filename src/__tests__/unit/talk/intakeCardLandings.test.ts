@@ -16,7 +16,7 @@ import {
 
 const CALL = "a0000044-0000-4000-8000-000000000047";
 const SEGMENT = "turn_000000000000000000021";
-const CARD = "ask:owner-steer-console-call-5a50c50e-01-56z-01";
+const CARD = "ask:owner-steer-console-call-e0000010-01-56z-01";
 const RELAY = "talk-a00000280000";
 const BEGAN = "2026-10-13T23:36:10.909Z";
 const MARKED = "2026-10-13T23:38:42.192Z";
@@ -142,7 +142,7 @@ describe("deriveIntakeCardLandings — the chair's mark over a voice-opened card
     const derived = deriveIntakeCardLandings({
       calls: calls({ entries: [segment()] }),
       ledgerRows: [],
-      marks: [mark({ witness: "owner-steer-console-call-5a50c50e-01-56z-01" }), mark({ kind: "no-ask" })],
+      marks: [mark({ witness: "owner-steer-console-call-e0000010-01-56z-01" }), mark({ kind: "no-ask" })],
       relaySlugs: RELAYS,
     });
     expect(derived).toEqual({ gaps: [], landings: [] });

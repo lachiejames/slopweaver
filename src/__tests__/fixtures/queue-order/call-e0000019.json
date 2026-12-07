@@ -1,5 +1,5 @@
 {
-  "about": "The card set of console call d730d95c (19 Oct 2026 22:18Z), in the order the registers hand it over, deliberately not the order he ruled. Read by site/__tests__/unit/queueOrderReplay.test.ts (the page, the voice, its triage pass) and src/__tests__/unit/handover/queueOrderReplay.test.ts (the board's reconcile).",
+  "about": "The card set of console call e0000019, in the order the registers hand it over, deliberately not the order the owner ruled. Read by site/__tests__/unit/queueOrderReplay.test.ts (the page, the voice, its triage pass) and src/__tests__/unit/handover/queueOrderReplay.test.ts (the board's reconcile).",
   "priorities": ["onboarding-flow", "iso-certification"],
   "rows": [
     { "blockedBy": [], "slug": "colleague-reply", "tags": [] },

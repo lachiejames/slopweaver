@@ -127,7 +127,7 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
   },
   "briefing card": {
     "--dry-run": ["--dry-run"],
-    "--drop": ["--drop", "https://claude.ai/code/artifact/3eb11d97-9d46-46f6-ae79-b85e441e86b8"],
+    "--drop": ["--drop", "https://claude.ai/code/artifact/e0000002-0000-4000-8000-000000000002"],
     "--home": ["--home", "/tmp/home"],
     "--json": ["--json"],
     "--open-pages": ["--open-pages", "/tmp/open-pages.json"],
@@ -206,11 +206,11 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     // `--hand-steps` reads the hand register out of the state home; it needs no other flag either.
     "--hand-steps": ["--hand-steps"],
     // `--owner-beliefs` reads the proposal queue out of the state home; it needs no other flag.
-    "--knowledge-quiz": ["--knowledge-quiz", "--sweep", "tick-240-9"],
+    "--knowledge-quiz": ["--knowledge-quiz", "--sweep", "tick-000-26"],
     "--owner-beliefs": ["--owner-beliefs"],
     // `--sweep` names the sweep whose recorded question `--knowledge-quiz` projects, so the probe
     // carries both — either alone is refused, which is the point of the pairing.
-    "--sweep": ["--sweep", "tick-240-9", "--knowledge-quiz"],
+    "--sweep": ["--sweep", "tick-000-26", "--knowledge-quiz"],
     "--top": ["--top", "5"],
     "--your-list": ["--your-list", "-"],
   },
@@ -265,7 +265,7 @@ const parsers: NonNullable<HelpTruthSlice["parsers"]> = {
           "--open-pages",
           "/tmp/open-pages.json",
           ...(fragment.includes("--drop") || fragment.includes("--settled-by")
-            ? ["--drop", "https://claude.ai/code/artifact/3eb11d97-9d46-46f6-ae79-b85e441e86b8"]
+            ? ["--drop", "https://claude.ai/code/artifact/e0000002-0000-4000-8000-000000000002"]
             : ["--row", "/tmp/row.json"]),
         ],
         fragment,

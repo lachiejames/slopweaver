@@ -21,7 +21,7 @@ const CHANNEL = "https://acme.slack.com/archives/C0SYN000002/p1";
 const PR = `https://github.com/${FIXTURE_SELF_REPOSITORY}/pull/1336`;
 const IN_DM = {
   actionId: "class-scoped.post-as-owner-in-own-dm",
-  anchor: "owner-turn-240-6",
+  anchor: "owner-turn-000-03",
   bySession: "supervisor",
   kinds: "slack.post.as-me",
   steer: "post as me in my own DM with the bot",
@@ -30,7 +30,7 @@ const IN_DM = {
 };
 const REBASE = {
   actionId: "class.clear-own-prs",
-  anchor: "transcript:c3fd48ad#6d5d4a39",
+  anchor: "transcript:e0000020#a0000001",
   bySession: "supervisor",
   kinds: "rebase,fix-red-ci",
   steer: "clear failing CI, merge conflicts and rebases on my pull requests",

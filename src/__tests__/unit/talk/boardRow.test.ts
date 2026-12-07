@@ -339,7 +339,7 @@ describe("boardRowOwnerWords", () => {
 
 describe("isBoardSlug", () => {
   it("accepts a board slug", () => {
-    expect(isBoardSlug({ slug: "acme-ask-6-sep-turn-95-1-give" })).toBe(true);
+    expect(isBoardSlug({ slug: "acme-ask-6-sep-turn-000-29-give" })).toBe(true);
   });
 
   it("refuses anything that could step out of the board", () => {

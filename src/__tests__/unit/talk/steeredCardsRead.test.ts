@@ -28,9 +28,9 @@ import {
   unavailableAutonomyLedgerPort,
 } from "../../autonomyLedgerFixture.js";
 
-const TURN = "ed674c0e-d0f9-49da-8764-42c1b8fce1e6";
+const TURN = "e0000014-0000-49da-8764-42c1b8fce1e6";
 const ANCHOR = `talk:${TURN}`;
-const SLUG = "talk-ed674c0ed0f9";
+const SLUG = "talk-e00000140000";
 const CARD = "pr:acme.widgets.1779";
 const REGISTERED = "2026-10-04T00:36:59.000Z";
 const NOW = "2026-10-04T00:40:00.000Z";

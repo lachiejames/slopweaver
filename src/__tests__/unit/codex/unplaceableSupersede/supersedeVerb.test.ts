@@ -208,7 +208,7 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
     writeRecord({
       home,
       record: passRecord({
-        artifactId: "b44980e5",
+        artifactId: "e0000047",
         createdAtIso: NO_TREE_AT,
         mode: "plan",
         repoRoot,
@@ -284,7 +284,7 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
   it("refuses the no-tree record while nothing later captured a tree, and the landing read stays unreadable", async () => {
     const { dir, headSha, home, store, supersessions } = setup();
 
-    expect(await supersede({ artifactId: "b44980e5", dir, home, supersessions })).toBe(EXIT_ERROR);
+    expect(await supersede({ artifactId: "e0000047", dir, home, supersessions })).toBe(EXIT_ERROR);
     expect(store.rows.size).toBe(0);
     const read = await readLocalCodexLoop({
       cwd: dir,
@@ -299,7 +299,7 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
 
   it("refuses to retire anything while the register cannot be read, so nothing is written past an outage", async () => {
     const { dir, home } = setup();
-    expect(await supersede({ artifactId: "b44980e5", dir, home, supersessions: unavailableSupersessionPort() })).toBe(
+    expect(await supersede({ artifactId: "e0000047", dir, home, supersessions: unavailableSupersessionPort() })).toBe(
       EXIT_ERROR,
     );
   });
@@ -318,10 +318,10 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
       }),
     });
 
-    expect(await supersede({ artifactId: "b44980e5", dir, home, supersessions })).toBe(EXIT_OK);
-    const row = unwrap(await supersessions.read({ home })).get("b44980e5")!;
+    expect(await supersede({ artifactId: "e0000047", dir, home, supersessions })).toBe(EXIT_OK);
+    const row = unwrap(await supersessions.read({ home })).get("e0000047")!;
     expect(row).toEqual({
-      artifactId: "b44980e5",
+      artifactId: "e0000047",
       atIso: row.atIso,
       branch: "feature",
       kind: "no-tree",
@@ -393,13 +393,13 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
   it("stops failing a child branch's landing read closed once the row was taken on the branch it was cut from", async () => {
     const { dir, headSha, home, repoRoot, store, supersessions, tree } = setup();
     writeReplacement({ home, repoRoot, tree });
-    expect(await supersede({ artifactId: "b44980e5", dir, home, supersessions })).toBe(EXIT_OK);
+    expect(await supersede({ artifactId: "e0000047", dir, home, supersessions })).toBe(EXIT_OK);
     cutFollowUp({ dir });
 
     const read = await landingRead({ branch: "feature-follow-up", dir, headSha, home, supersessions });
     expect(read.kind).toBe("read");
-    expect(await supersede({ artifactId: "b44980e5", dir, home, supersessions })).toBe(EXIT_ERROR);
-    expect([...store.rows.keys()]).toEqual(["b44980e5"]);
+    expect(await supersede({ artifactId: "e0000047", dir, home, supersessions })).toBe(EXIT_ERROR);
+    expect([...store.rows.keys()]).toEqual(["e0000047"]);
   });
 
   it("retires it from a child branch beside the replacement its parent carries onto it", async () => {
@@ -407,10 +407,10 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
     writeReplacement({ home, repoRoot, tree });
     cutFollowUp({ dir });
 
-    expect(await supersede({ artifactId: "b44980e5", dir, home, supersessions })).toBe(EXIT_OK);
-    const row = unwrap(await supersessions.read({ home })).get("b44980e5")!;
+    expect(await supersede({ artifactId: "e0000047", dir, home, supersessions })).toBe(EXIT_OK);
+    const row = unwrap(await supersessions.read({ home })).get("e0000047")!;
     expect(row).toEqual({
-      artifactId: "b44980e5",
+      artifactId: "e0000047",
       atIso: row.atIso,
       branch: "feature-follow-up",
       kind: "no-tree",

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { readPeerTraffic } from "../../../transcripts/peerTraffic.js";
 
 const ORIGIN = {
-  body: "240-4 messages 1 and 2 are sent",
+  body: "000-13 messages 1 and 2 are sent",
   from: "uds:/tmp/cc-socks/71383.sock",
   kind: "peer",
   msg_id: "0210a013-bfe7-4bd3-8e4a-d86a4f7bf279",
@@ -24,7 +24,7 @@ describe("readPeerTraffic", () => {
 
     expect(readPeerTraffic({ line, lineNumber: 946 })).toEqual({
       inbound: {
-        body: "240-4 messages 1 and 2 are sent",
+        body: "000-13 messages 1 and 2 are sent",
         delivery: "direct",
         lineNumber: 946,
         msgId: "0210a013-bfe7-4bd3-8e4a-d86a4f7bf279",

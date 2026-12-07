@@ -25,10 +25,10 @@ function drift({ index, text }: { index: string; text: string }): readonly strin
 
 describe("hookTokens", () => {
   it("takes dates, turn ids, pull requests and mid-sentence names, in pass order", () => {
-    expect(hookTokens({ hook: "decided on 29 Sep 2026-09-30 in 249-6 about #1609, per Slack" })).toEqual([
+    expect(hookTokens({ hook: "decided on 29 Sep 2026-09-30 in 000-01 about #1609, per Slack" })).toEqual([
       { kind: "iso-date", text: "2026-09-30" },
       { kind: "date", text: "29 Sep" },
-      { kind: "turn", text: "249-6" },
+      { kind: "turn", text: "000-01" },
       { kind: "pull", text: "#1609" },
       { kind: "name", text: "Slack" },
     ]);
@@ -67,7 +67,7 @@ describe("leafCarriesToken", () => {
   });
 
   it("does not find a turn id inside a longer one", () => {
-    expect(leafCarriesToken({ text: "owner turn 249-61", token: { kind: "turn", text: "249-6" } })).toBe(false);
+    expect(leafCarriesToken({ text: "owner turn 000-011", token: { kind: "turn", text: "000-01" } })).toBe(false);
   });
 
   it("finds a short-month date written with the whole month", () => {
@@ -83,19 +83,19 @@ describe("indexLineDriftFindings", () => {
   it("fires when the index line names an identifier the memory lacks", () => {
     expect(
       drift({
-        index: "- [Thing](thing.md) — decided in 249-6\n",
+        index: "- [Thing](thing.md) — decided in 000-01\n",
         text: leaf({ body: "The rule.", description: "a rule" }),
       }),
     ).toEqual([
-      "the MEMORY.md line routing this memory says `249-6`, and nothing in the memory carries that — the line that loads every session and the memory it points at disagree",
+      "the MEMORY.md line routing this memory says `000-01`, and nothing in the memory carries that — the line that loads every session and the memory it points at disagree",
     ]);
   });
 
   it("counts an identifier the memory carries only in its description", () => {
     expect(
       drift({
-        index: "- [Thing](thing.md) — decided in 249-6\n",
-        text: leaf({ body: "The rule.", description: "a rule (249-6)" }),
+        index: "- [Thing](thing.md) — decided in 000-01\n",
+        text: leaf({ body: "The rule.", description: "a rule (000-01)" }),
       }),
     ).toEqual([]);
   });
@@ -121,7 +121,7 @@ describe("indexLineDriftFindings", () => {
     const corpus = buildMemoryCorpus({
       files: [
         { file: "MEMORY.md", text: "- [Topic](INDEX-topic.md) — the topic\n" },
-        { file: "INDEX-topic.md", text: "- [Thing](thing.md) — decided in 249-6\n" },
+        { file: "INDEX-topic.md", text: "- [Thing](thing.md) — decided in 000-01\n" },
         { file: "thing.md", text: leaf({ body: "The rule.", description: "a rule" }) },
       ],
     });
@@ -130,23 +130,23 @@ describe("indexLineDriftFindings", () => {
   });
 
   it("reports each missing identifier on its own, so repairing one leaves the other's message unchanged", () => {
-    const index = "- [Thing](thing.md) — decided in 249-6, per Slack\n";
+    const index = "- [Thing](thing.md) — decided in 000-01, per Slack\n";
     const message = ({ token }: { token: string }): string =>
       `the MEMORY.md line routing this memory says \`${token}\`, and nothing in the memory carries that — the line that loads every session and the memory it points at disagree`;
 
     expect(drift({ index, text: leaf({ body: "The rule.", description: "a rule" }) })).toEqual([
-      message({ token: "249-6" }),
+      message({ token: "000-01" }),
       message({ token: "Slack" }),
     ]);
     expect(drift({ index, text: leaf({ body: "The rule, per Slack.", description: "a rule" }) })).toEqual([
-      message({ token: "249-6" }),
+      message({ token: "000-01" }),
     ]);
   });
 
   it("reports both drifts when two root lines route one memory, whichever order they sit in", () => {
     const text = leaf({ body: "The rule.", description: "a rule" });
-    const forward = drift({ index: "- [A](thing.md) — in 249-6\n- [B](thing.md) — per Slack\n", text });
-    const reversed = drift({ index: "- [B](thing.md) — per Slack\n- [A](thing.md) — in 249-6\n", text });
+    const forward = drift({ index: "- [A](thing.md) — in 000-01\n- [B](thing.md) — per Slack\n", text });
+    const reversed = drift({ index: "- [B](thing.md) — per Slack\n- [A](thing.md) — in 000-01\n", text });
 
     expect(forward).toHaveLength(2);
     expect([...reversed].toSorted()).toEqual([...forward].toSorted());
@@ -157,7 +157,7 @@ describe("indexLineDriftFindings", () => {
   });
 
   it("reports one finding for a memory the root routes twice with the same drift", () => {
-    const index = "- [Thing](thing.md) — in 249-6\n- [Thing again](thing.md) — in 249-6\n";
+    const index = "- [Thing](thing.md) — in 000-01\n- [Thing again](thing.md) — in 000-01\n";
 
     expect(drift({ index, text: leaf({ body: "The rule.", description: "a rule" }) })).toHaveLength(1);
   });

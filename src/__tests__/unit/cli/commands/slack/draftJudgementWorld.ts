@@ -61,7 +61,7 @@ export const WORDS: RawWords = {
 };
 
 /** The landing anchor {@link WORDS} is read at: a card landing is only ever read off a `call:` stretch. */
-export const LANDING = "call:f9e9277d-0000-4000-8000-000000000001#12";
+export const LANDING = "call:e0000001-0000-4000-8000-000000000001#12";
 /** {@link KNOCK}, bound at {@link LANDING}. */
 export const LANDED_YES = { ...KNOCK, anchor: LANDING };
 

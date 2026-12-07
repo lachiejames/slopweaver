@@ -18,7 +18,7 @@ export const NO_TREE_AT = "2026-09-27T13:55:03.688Z";
 
 /** The no-tree p2 from the measured case. */
 export const NO_TREE_PLAN: UnplaceableRecord = {
-  artifactId: "b44980e5",
+  artifactId: "e0000047",
   createdAtIso: NO_TREE_AT,
   mode: "plan",
   pass: "p2",

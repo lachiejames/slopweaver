@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 
 import { readSteeredCards } from "../../components/live/readSteeredCards";
 
-const TURN = "ed674c0e-d0f9-49da-8764-42c1b8fce1e6";
-const SLUG = "talk-ed674c0ed0f9";
+const TURN = "e0000014-0000-49da-8764-42c1b8fce1e6";
+const SLUG = "talk-e00000140000";
 const CARD = "pr:acme.widgets.1779";
 const OTHER = "pr:acme.widgets.1780";
 const SENT = "2026-10-04T00:36:58.000Z";

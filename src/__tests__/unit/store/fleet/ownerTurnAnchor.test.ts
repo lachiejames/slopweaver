@@ -12,7 +12,7 @@ import { unwrap, unwrapErr } from "../../../../lib/result.js";
 import { resolveOwnerTurnRef } from "../../../../store/fleet/ownerTurnAnchor.js";
 
 const HOME = "/Users/someone/.slopweaver";
-const PATH = "supervisor-scratch/handoff-9257/owner-turn-257-1.txt";
+const PATH = "supervisor-scratch/handoff-9257/owner-turn-000-02.txt";
 
 const dirs: string[] = [];
 
@@ -35,10 +35,10 @@ describe("resolveOwnerTurnRef", () => {
     expect(unwrap(resolveOwnerTurnRef({ home: HOME, ref }))).toEqual({ kind: "path", relativePath: PATH });
   });
 
-  it.each([["257-1"], ["owner-turn-257-1"], ["owner-turn-257-1.txt"], [" 257-1 "]])(
+  it.each([["000-02"], ["owner-turn-000-02"], ["owner-turn-000-02.txt"], [" 000-02 "]])(
     "reads %s as the turn label",
     (ref) => {
-      expect(unwrap(resolveOwnerTurnRef({ home: HOME, ref }))).toEqual({ kind: "turn", turn: "257-1" });
+      expect(unwrap(resolveOwnerTurnRef({ home: HOME, ref }))).toEqual({ kind: "turn", turn: "000-02" });
     },
   );
 
@@ -64,19 +64,19 @@ describe("resolveOwnerTurnRef", () => {
   });
 
   it("refuses an absolute path outside the home", () => {
-    const error = unwrapErr(resolveOwnerTurnRef({ home: HOME, ref: "/elsewhere/owner-turn-257-1.txt" }));
+    const error = unwrapErr(resolveOwnerTurnRef({ home: HOME, ref: "/elsewhere/owner-turn-000-02.txt" }));
 
     expect(error.message).toContain(`it is outside the state home ${HOME}`);
   });
 
   it("refuses a relative path that climbs out of the home", () => {
-    const error = unwrapErr(resolveOwnerTurnRef({ home: HOME, ref: "../owner-turn-257-1.txt/x" }));
+    const error = unwrapErr(resolveOwnerTurnRef({ home: HOME, ref: "../owner-turn-000-02.txt/x" }));
 
     expect(error.message).toContain("outside the state home");
   });
 
   it("refuses a path under the home that is not where an owner turn lives", () => {
-    const error = unwrapErr(resolveOwnerTurnRef({ home: HOME, ref: "handovers/owner-turn-257-1.txt" }));
+    const error = unwrapErr(resolveOwnerTurnRef({ home: HOME, ref: "handovers/owner-turn-000-02.txt" }));
 
     expect(error.message).toContain("not an owner-turn-*.txt file under handovers/archive/");
   });

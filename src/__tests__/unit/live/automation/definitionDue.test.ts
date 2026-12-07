@@ -37,7 +37,7 @@ function held(over: Partial<RecipeHold> = {}): RecipeHold {
   return {
     askedIso: "2026-09-19T04:24:57.000Z",
     clearedBy: null,
-    reason: "owner 290-22: the alert-channel digests stay off",
+    reason: "owner 000-05: the alert-channel digests stay off",
     ...over,
   };
 }
@@ -263,7 +263,7 @@ describe("judgeRecipeDue", () => {
       run: null,
     });
     expect(verdict.line).toBe(
-      "recipe atlas-rolling-window · HELD since 2026-09-19T04:24:57.000Z · owner 290-22: the alert-channel " +
+      "recipe atlas-rolling-window · HELD since 2026-09-19T04:24:57.000Z · owner 000-05: the alert-channel " +
         "digests stay off. A hold has no escape hatch and no environment override — it is lifted only by " +
         "recording the owner's own approval on the row's `hold.clearedBy`, which a reader can go and read: " +
         "{ runSlug, atIso } for the owner's answer to a Queue row, or { dmChannel, ts, atIso } for a message the " +

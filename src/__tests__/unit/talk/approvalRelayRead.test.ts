@@ -19,9 +19,9 @@ import { claimRelayTurn, openLine, relayLine, triageNextLine } from "../../takeB
 
 const CALL = "a0000044-0000-4000-8000-000000000001";
 const OTHER_CALL = "a0000044-0000-4000-8000-000000000002";
-const YES_TURN = "541f50a8-0000-4000-8000-000000000001";
-const LATER_TURN = "541f50a8-0000-4000-8000-000000000002";
-const THIRD_TURN = "541f50a8-0000-4000-8000-000000000003";
+const YES_TURN = "e0000050-0000-4000-8000-000000000001";
+const LATER_TURN = "e0000050-0000-4000-8000-000000000002";
+const THIRD_TURN = "e0000050-0000-4000-8000-000000000003";
 const CARD_N = "draft:sd-0000aaaa";
 const CARD_N1 = "draft:sd-0000bbbb";
 const CARD_N2 = "draft:sd-0000cccc";
@@ -139,7 +139,7 @@ describe("laterRelayLines", () => {
       opens({ atIso: "2026-10-14T23:38:53.000Z", card: CARD_N2 }),
       later({ about: CARD_N2, atIso: "2026-10-14T23:38:54.000Z", turnId: THIRD_TURN }),
       opens({ atIso: "2026-10-14T23:38:55.000Z", card: CARD_N3 }),
-      later({ about: CARD_N3, atIso: "2026-10-14T23:38:56.000Z", turnId: "541f50a8-0000-4000-8000-000000000004" }),
+      later({ about: CARD_N3, atIso: "2026-10-14T23:38:56.000Z", turnId: "e0000050-0000-4000-8000-000000000004" }),
     ];
     expect(unwrap(laterRelayLines({ anchor: RELAY_ANCHOR, entries }))).toEqual([
       { about: CARD_N1, cardDistance: 1, heard: TAKE_BACK, turnId: LATER_TURN },

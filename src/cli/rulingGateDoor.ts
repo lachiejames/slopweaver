@@ -2,7 +2,7 @@
  * The blunt half of the ruling gate, at the CLI dispatch boundary — ahead of every verb, before its module
  * is even loaded.
  *
- * Owner turn 291-9x: a ruling recorded on the board must be read by the verb it rules on AT RUN TIME. That
+ * An owner ruling: a ruling recorded on the board must be read by the verb it rules on AT RUN TIME. That
  * is only true if the read happens where every caller passes, including a session that has never heard of
  * the ruling — which is here, beside `../builtCli/guard.ts`'s stale-build refusal, the
  * precedent for a refusal that runs ahead of the whole surface.

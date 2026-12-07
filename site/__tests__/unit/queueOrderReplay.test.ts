@@ -48,7 +48,7 @@ import { documentWith, linked, withDetail } from "./workstreamTilesFixture";
 const AT = "2026-10-19T22:18:00.000Z";
 const STEP = fileURLToPath(new URL("../../fixtures/hand-steps/recipe-stopped.json", import.meta.url));
 const CALL_FIXTURE = fileURLToPath(
-  new URL("../../../src/__tests__/fixtures/queue-order/call-d730d95c.json", import.meta.url),
+  new URL("../../../src/__tests__/fixtures/queue-order/call-e0000019.json", import.meta.url),
 );
 
 /** The recorded card set and the owner's ruled head, shared with the reconcile replay. */

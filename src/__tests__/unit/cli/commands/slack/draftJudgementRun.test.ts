@@ -313,7 +313,7 @@ describe("runDraftHold", () => {
     const { appended, deps } = world({ lines: [APPROVED_PARK] });
     const item = foldSlackDraftLog({ log: parseSlackDraftLog({ lines: [APPROVED_PARK] }) })[0]!;
     const landing: CardLandedRow = {
-      anchor: "talk-call:f9e9277d#40",
+      anchor: "talk-call:e0000001#40",
       atIso: "2026-10-08T00:18:01.000Z",
       cardKey: `post:${ID}`,
       decidedIso: "2026-10-08T00:18:00.000Z",

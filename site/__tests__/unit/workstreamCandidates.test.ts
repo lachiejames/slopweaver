@@ -106,7 +106,7 @@ const documentOf = ({ candidates }: { candidates: readonly Record<string, unknow
   proposalOwed: ["p-001"],
   proposals: [
     {
-      anchor: "talk:fcc6cb0d-40a4#EUlOCBz7",
+      anchor: "talk:e0000021-40a4#EUlOCBz7",
       bySession: "s",
       from: null,
       id: "p-001",
@@ -282,7 +282,7 @@ describe("readWorkstreamCandidates", () => {
   it("reads the owner's title, who first, the owning team and the earlier steers, dated", () => {
     const one = readOne({
       owningTeam: { name: "platform team", why: "they run the load tests" },
-      priorSteers: [{ anchor: "talk:92ec0898-9951", date: "2026-10-02", text: "ratchet everything to 300 lines" }],
+      priorSteers: [{ anchor: "talk:e0000027-9951", date: "2026-10-02", text: "ratchet everything to 300 lines" }],
       title: "Know about a bug the moment it happens",
       whoFirst: { iso: "2026-10-03T04:30:00.000Z", people: ["Jasper", "Quinn"], team: null },
     });
@@ -292,7 +292,7 @@ describe("readWorkstreamCandidates", () => {
       { people: ["Jasper", "Quinn"], team: null },
     ]);
     expect(steerWords({ steer: one.priorSteers[0] })).toBe(
-      "2026-10-02: ratchet everything to 300 lines [talk:92ec0898-9951]",
+      "2026-10-02: ratchet everything to 300 lines [talk:e0000027-9951]",
     );
     expect(candidateHeading({ candidate: readOne({}) })).toBe("Candidate c-002");
   });

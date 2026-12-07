@@ -13,7 +13,7 @@ import { readRelayWorkEvidence } from "../../../handover/relayTakenUpRead.js";
 const TURN = "a0000028-0000-4000-8000-000000000031";
 const ANCHOR = `talk:${TURN}`;
 const SLUG = "talk-a00000280000";
-const ASK = "owner-steer-console-call-5a50c50e-01-56z-01";
+const ASK = "owner-steer-console-call-e0000010-01-56z-01";
 
 let home: string;
 

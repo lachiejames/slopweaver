@@ -144,7 +144,7 @@ export const MUTATIONS: Readonly<Record<string, () => readonly MemorySourceFile[
     withFile({
       file: "MEMORY.md",
       files: validCorpus(),
-      text: ROOT.replace("the project fact", "the project fact, ruled in 101-7"),
+      text: ROOT.replace("the project fact", "the project fact, ruled in 000-14"),
     }),
   "missing-root-index": () => withoutFile({ file: "MEMORY.md", files: validCorpus() }),
   // Breaks the kebab grammar and nothing else: the FILENAME stem is what routes and what the other leaf’s

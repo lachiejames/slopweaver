@@ -83,8 +83,8 @@ export interface AlertSummaryPlan {
    *
    * Deliberately NOT resolved here, and the `undefined` is load-bearing: where a scheduled card may land is
    * decided by `./postTarget.ts` against the owner's DM and the row's recorded approvals, which this pure planner
-   * cannot see. Resolving it here would mean this module holding a second opinion about the one thing owner
-   * turn 291-8x made non-negotiable.
+   * cannot see. Resolving it here would mean this module holding a second opinion about the one thing an owner
+   * ruling made non-negotiable.
    */
   readonly postTo: string | undefined;
   /**

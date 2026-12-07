@@ -97,7 +97,7 @@ describe("a ranked open page's ask is framed the way a card's question is", () =
   });
 
   it("passes a STATEMENT that names a mechanism, which is the live counterexample that sharpened this", () => {
-    const text = "Your 238-10 word: the page is out, discussion first, implementation held.";
+    const text = "Your 000-22 word: the page is out, discussion first, implementation held.";
 
     expect(defects({ over: { asks: [{ path: [], section: RANKED_SECTION, text }] } })).toEqual([]);
   });

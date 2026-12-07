@@ -135,7 +135,7 @@ export const knowledgeManifest: Readonly<Record<string, VerbManifestEntry>> = {
     load: () => import("../commands/knowledge/quiz.js").then((m) => m.knowledgeQuizCommand),
     meta: {
       ...sharedMeta,
-      example: "slopweaver knowledge quiz --sweep tick-240-9",
+      example: "slopweaver knowledge quiz --sweep tick-000-26",
       summary:
         "Cut THIS sweep's one question out of the fleet's own register, or print the one it already cut — " +
         "a mechanical rotation over confirmed and refuted fleet lessons, never a reading",

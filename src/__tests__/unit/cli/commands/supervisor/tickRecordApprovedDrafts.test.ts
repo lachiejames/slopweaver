@@ -20,7 +20,7 @@ import { appendCardLanding } from "../../../../../talk/cardLandingStore.js";
 
 const PARKED =
   '{"schemaVersion":1,"id":"sd-11112222","kind":"parked","tsIso":"2026-10-07T05:55:00.000Z","draft":{"advisory":[],' +
-  '"approval":{"anchor":"talk-call:541f50a8-0000-4000-8000-000000000001#turn_SendIt","atIso":"2026-10-07T05:52:59.000Z",' +
+  '"approval":{"anchor":"talk-call:e0000050-0000-4000-8000-000000000001#turn_SendIt","atIso":"2026-10-07T05:52:59.000Z",' +
   '"heard":"Send it"},"channel":"C0123456789","digest":"0123456789abcdef0123456789abcdef","form":"{}","id":"sd-11112222",' +
   '"mentions":[],"payload":{"form":"plain","text":"sounds good","unfurl_links":false,"unfurl_media":false},' +
   '"shape":"top-level","tsIso":"2026-10-07T05:55:00.000Z","why":"reply to Seth"}}';
@@ -262,7 +262,7 @@ describe("readApprovedDraftsLive", () => {
 describe("readApprovedDraftsLive — the owner's words on a draft's card, read off the real ledger", () => {
   const UNAPPROVED = PARKED.replace(/"approval":\{[^}]*\},/, "");
   const landing = ({ cardKey }: { cardKey: string }): CardLandedRow => ({
-    anchor: "talk-call:f9e9277d#12",
+    anchor: "talk-call:e0000001#12",
     atIso: "2026-10-07T06:00:00.000Z",
     cardKey,
     decidedIso: "2026-10-07T06:00:00.000Z",
@@ -285,13 +285,13 @@ describe("readApprovedDraftsLive — the owner's words on a draft's card, read o
       answers: new Map(),
       verdict: verdict as Exclude<typeof verdict, { kind: "clean" }>,
     });
-    expect(lines).toContain("    yes: slopweaver slack draft approve sd-11112222 --anchor talk-call:f9e9277d#12");
+    expect(lines).toContain("    yes: slopweaver slack draft approve sd-11112222 --anchor talk-call:e0000001#12");
   });
 
   it("is clean once `slack draft approve` binds the owner's yes after the landing and the release spends it", () => {
     const approved =
       '{"schemaVersion":1,"id":"sd-11112222","kind":"approved","tsIso":"2026-10-07T06:05:00.000Z","approval":' +
-      '{"anchor":"talk-call:f9e9277d#12","atIso":"2026-10-07T06:00:00.000Z","heard":"Yes, send it today"}}';
+      '{"anchor":"talk-call:e0000001#12","atIso":"2026-10-07T06:00:00.000Z","heard":"Yes, send it today"}}';
     const held =
       '{"schemaVersion":1,"id":"sd-11112222","kind":"held","tsIso":"2026-10-07T06:06:00.000Z",' +
       '"reason":"no-fleet-slot","why":"every slot is busy"}';
@@ -306,7 +306,7 @@ describe("readApprovedDraftsLive — the owner's words on a draft's card, read o
   it("still owes the approval itself when the yes is bound but neither sent nor held", () => {
     const approved =
       '{"schemaVersion":1,"id":"sd-11112222","kind":"approved","tsIso":"2026-10-07T06:05:00.000Z","approval":' +
-      '{"anchor":"talk-call:f9e9277d#12","atIso":"2026-10-07T06:00:00.000Z","heard":"Yes, send it today"}}';
+      '{"anchor":"talk-call:e0000001#12","atIso":"2026-10-07T06:00:00.000Z","heard":"Yes, send it today"}}';
     const home = homeWith({ lines: [UNAPPROVED, approved] });
     expect(appendCardLanding({ home, row: landing({ cardKey: "post:sd-11112222" }) }).isOk()).toBe(true);
     const verdict = judgeApprovedDrafts({
@@ -340,7 +340,7 @@ describe("readApprovedDraftsLive — the owner's words on a draft's card, read o
       "    on sd-11112222, DROPPED 2026-10-07T06:02:00.000Z (moot: Seth answered) before these words were landed, so the drop never weighed them",
     );
     expect(lines).toContain(
-      "    yes: re-record its exact words with slopweaver slack draft record … --approved talk-call:f9e9277d#12, which owes the send",
+      "    yes: re-record its exact words with slopweaver slack draft record … --approved talk-call:e0000001#12, which owes the send",
     );
     expect(lines).toContain(
       '    not: slopweaver talk restore --card post:sd-11112222 --anchor "<where you decided>" --why "<why the drop stands>"',
@@ -369,7 +369,7 @@ describe("approvedDraftRefusalLines on an unsure row", () => {
     });
 
     expect(lines).toContain(
-      '  sd-11112222 recorded 2026-10-07T05:55:00.000Z, approved at talk-call:541f50a8-0000-4000-8000-000000000001#turn_SendIt "Send it"',
+      '  sd-11112222 recorded 2026-10-07T05:55:00.000Z, approved at talk-call:e0000050-0000-4000-8000-000000000001#turn_SendIt "Send it"',
     );
     expect(lines).toContain(
       "    STATE UNKNOWN: a register line this build cannot read names it, so no verb here can release or drop it. " +

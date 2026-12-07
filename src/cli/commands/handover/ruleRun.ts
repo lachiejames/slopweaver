@@ -381,7 +381,7 @@ function projectGate({
     logger.out({
       line:
         '  it gates no verb, so nothing refuses on it — add --gates "<noun> <verb>" if this ruling should ' +
-        "bite at run time rather than wait to be remembered (owner turn 291-9x)",
+        "bite at run time rather than wait to be remembered",
     });
     return EXIT_OK;
   }

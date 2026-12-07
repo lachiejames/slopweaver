@@ -178,7 +178,7 @@ describe("relayWordsSeams", () => {
   it("answers absence rather than throwing: no row, no turn, no directory", async () => {
     const made = fixture();
     const readers = relayWordsSeams({ env: { SLOPWEAVER_HOME: made.home } });
-    const turn = await readers.readTurn({ turnId: "0f6b7a52-0000-4d55-9b8e-5f0c2a1d9e33" });
+    const turn = await readers.readTurn({ turnId: "e0000049-0000-4d55-9b8e-5f0c2a1d9e33" });
     expect([
       readers.readPrior({ path: `${made.handoversDir}/none.md` }),
       turn,

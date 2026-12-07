@@ -196,7 +196,7 @@ describe("settledByThisRow", () => {
       "filed on handover row talk-a00000170000 — witness: https://example.invalid/p1",
       true,
     ],
-    ["another row", "answered on handover row talk-a00000170001 — witness: https://example.invalid/p1", false],
+    ["another row", "answered on handover row talk-e00000370000 — witness: https://example.invalid/p1", false],
     [
       "a row whose slug extends this one",
       "answered on handover row talk-a00000170000-2 — witness: https://example.invalid/p1",

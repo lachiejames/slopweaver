@@ -27,7 +27,7 @@ const WORDS = { advisory: [], digest: "digest of warmer words", form: "{}", ment
 /** A whole `revised` line, with any field replaced. */
 function line({ over = {} }: { over?: Record<string, unknown> } = {}): Record<string, unknown> {
   return {
-    anchor: "talk-call:bc09d7f2#turn_A",
+    anchor: "talk-call:e0000017#turn_A",
     heard: "make it warmer",
     id: "sd-11112222",
     kind: "revised",
@@ -45,7 +45,7 @@ describe("revisedEventOf", () => {
   // adds no key, not even an undefined one.
   it("reads a whole line into its event, its words exactly as written", () => {
     expect(revisedEventOf({ id: "sd-11112222", tsIso: AT, value: line() })).toStrictEqual({
-      anchor: "talk-call:bc09d7f2#turn_A",
+      anchor: "talk-call:e0000017#turn_A",
       heard: "make it warmer",
       id: "sd-11112222",
       kind: "revised",

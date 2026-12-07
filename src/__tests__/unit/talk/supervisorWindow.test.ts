@@ -97,7 +97,7 @@ describe("exchangeOfLine", () => {
   });
 
   it("reads a relay recorded as one paste as the voice's, not as words the owner typed", () => {
-    const relay = '[voice relay talk-9564f0d8fbde] the owner said: "follow the Mac one"';
+    const relay = '[voice relay talk-e00000380000] the owner said: "follow the Mac one"';
     const pasted = `<pasted_content id="5f65">\n${relay}\n</pasted_content id="5f65">`;
     const quoted = `\n<pasted_content id='a>b'>${relay}</pasted_content>`;
     expect([

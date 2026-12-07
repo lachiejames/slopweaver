@@ -12,7 +12,7 @@ const DATADOG = "https://app.datadoghq.com/monitors";
 /** One rule to test the matcher against; every field is what a real register row would carry. */
 function rule({ over = {} }: { over?: Partial<BrowserPageRestriction> } = {}): BrowserPageRestriction {
   return {
-    authority: "owner ruling 241-4, 12 Sep 2026",
+    authority: "owner ruling 000-17, 12 Sep 2026",
     id: "settings-read-only",
     match: "subtree",
     origin: "https://app.example.com",

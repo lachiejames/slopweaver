@@ -14,14 +14,14 @@ import { HEARD, MERGED, readsOf, rowOf, rulingOf } from "./harness.js";
 describe("landedWordsOf", () => {
   it("never quotes a voice relay the console typed into a session as the owner's words, stored or ruled", () => {
     const relayed =
-      '[voice relay talk-0757df532003] the owner said: "Yeah, cool" — act only if their words are a steer';
+      '[voice relay talk-e00000120000] the owner said: "Yeah, cool" — act only if their words are a steer';
     const stored = rowOf({
       extra: `anchor: "transcript:s#t"\nownerWords: ${JSON.stringify(relayed)}\nownerWordsAnchor: "transcript:s#t"\nownerWordsIso: "2026-10-05T01:00:00.000Z"\nownerWordsWhere: "session"\nownerWordsCut: "none"\n`,
       slug: "x",
     });
     expect(landedWordsOf({ branch: "x", mergedIso: MERGED, row: stored, reads: HEARD })).toEqual({
       kind: "unread",
-      why: "the quote stored on the row is the voice relay talk-0757df532003 typed into a session, in the relay's words rather than yours — yours are on that relay's row",
+      why: "the quote stored on the row is the voice relay talk-e00000120000 typed into a session, in the relay's words rather than yours — yours are on that relay's row",
     });
     const events = [rulingOf({ anchor: "transcript:s#t", decidedIso: "2026-10-05T01:29:00.000Z" })];
     const ruled: LandedRow = { ...rowOf({ extra: "", slug: "x" }), events };
@@ -30,7 +30,7 @@ describe("landedWordsOf", () => {
     expect(landedWordsOf({ branch: "x", mergedIso: MERGED, row: ruled, reads: readsOf({ wordsAt: relayAt }) })).toEqual(
       {
         kind: "unread",
-        why: "you ruled on this row at transcript:s#t, but the record there is the voice relay talk-0757df532003 typed into a session, in the relay's words rather than yours — yours are on that relay's row",
+        why: "you ruled on this row at transcript:s#t, but the record there is the voice relay talk-e00000120000 typed into a session, in the relay's words rather than yours — yours are on that relay's row",
       },
     );
   });
@@ -50,14 +50,14 @@ describe("landedWordsOf", () => {
   });
 
   it("sees a relay through a paste wrapper whose quoted attribute carries a >", () => {
-    const relayed = '<pasted_content id="a>b"> [voice relay talk-0757df532003] the owner said: "Yeah, cool"';
+    const relayed = '<pasted_content id="a>b"> [voice relay talk-e00000120000] the owner said: "Yeah, cool"';
     const stored = rowOf({
       extra: `anchor: "transcript:s#t"\nownerWords: ${JSON.stringify(relayed)}\nownerWordsAnchor: "transcript:s#t"\nownerWordsIso: "2026-10-05T01:00:00.000Z"\nownerWordsWhere: "session"\nownerWordsCut: "none"\n`,
       slug: "x",
     });
     expect(landedWordsOf({ branch: "x", mergedIso: MERGED, row: stored, reads: HEARD })).toEqual({
       kind: "unread",
-      why: "the quote stored on the row is the voice relay talk-0757df532003 typed into a session, in the relay's words rather than yours — yours are on that relay's row",
+      why: "the quote stored on the row is the voice relay talk-e00000120000 typed into a session, in the relay's words rather than yours — yours are on that relay's row",
     });
   });
 

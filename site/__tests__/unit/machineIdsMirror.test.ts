@@ -13,8 +13,8 @@ import { MACHINE_ID_PATTERNS as CARD_PATTERNS, carriesMachineId as cardCarries }
 
 /** Prose a card draws: an id bare, an id behind a link, and none. */
 const SAMPLES: readonly string[] = [
-  "Send the recut from call efe7b241?",
-  "Send the recut from https://example.test/call/efe7b241?",
+  "Send the recut from call e0000004?",
+  "Send the recut from https://example.test/call/e0000004?",
   "Send the recut from the owner's call this morning?",
   "from session 61445570",
   "commit 76ff05a31d is the anchor",

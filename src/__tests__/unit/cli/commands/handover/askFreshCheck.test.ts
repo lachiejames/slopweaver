@@ -104,19 +104,19 @@ describe("askFreshCheck", () => {
     });
     const base = { env: {}, handoverDir, question: "Ship it, now CI is green?", runsDir, slug: SLUG };
     const unnamed = askFreshCheck({ ...base, readOwnerWords: [] });
-    const named = askFreshCheck({ ...base, readOwnerWords: ["talk-0000000000aa"] });
+    const named = askFreshCheck({ ...base, readOwnerWords: ["talk-e00000160000"] });
     writeFileSync(
-      join(handoverDir, "talk-0000000000aa.md"),
-      `---\nslug: talk-0000000000aa\nkind: ask\nstatus: ready\naskedIso: 2026-10-02T12:00:00.000Z\n` +
+      join(handoverDir, "talk-e00000160000.md"),
+      `---\nslug: talk-e00000160000\nkind: ask\nstatus: ready\naskedIso: 2026-10-02T12:00:00.000Z\n` +
         `${ownerWordsLines({ atIso: "2026-10-02T12:00:00.000Z", words: "hold the ship" })}\n---\n`,
     );
 
     expect([unnamed.refusal({ doc })!.slice(-2), named.refusal({ doc })]).toEqual([
       [
-        '  - talk-0000000000aa (registered 2026-10-02T12:00:00.000Z): "hold the ship"',
+        '  - talk-e00000160000 (registered 2026-10-02T12:00:00.000Z): "hold the ship"',
         "NOTHING was recorded and the run is not paused. Read each row in full (`slopweaver handover row --slug " +
           "<slug> --json`); if one answers the question, act on it instead of asking. Otherwise ask again with " +
-          "--read-owner-words talk-0000000000aa",
+          "--read-owner-words talk-e00000160000",
       ],
       undefined,
     ]);

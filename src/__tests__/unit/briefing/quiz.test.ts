@@ -38,7 +38,7 @@ const question = (over: Partial<LessonRow> = {}): SelectedQuiz => ({
   lessonId: "l-0123456789abcdef",
   quizId: "q-0123456789abcdef",
   selectedAtIso: AT,
-  sweepId: "tick-240-9",
+  sweepId: "tick-000-26",
 });
 
 describe("projectQuiz", () => {

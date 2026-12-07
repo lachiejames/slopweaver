@@ -299,7 +299,7 @@ describe("a relay naming #dev-alerts against a draft held for the launch channel
       dir,
       draft: {
         about: `ask:${slug}`,
-        anchor: "talk:talk-60b2496c0000",
+        anchor: "talk:talk-e00000280000",
         heard: "Public mix-up. This was meant to go into Dev alerts, but it's gone into the launch channel",
         words: "",
       },
@@ -326,7 +326,7 @@ describe("a relay naming #dev-alerts against a draft held for the launch channel
       dir,
       draft: {
         about: `ask:${slug}`,
-        anchor: "talk:talk-52e0c5d00000",
+        anchor: "talk:talk-e00000240000",
         heard: "Yeah, that makes more sense",
         words: "",
       },
@@ -345,7 +345,7 @@ describe("a relay naming #dev-alerts against a draft held for the launch channel
   it("lands a relay naming nothing on no ask whose key no doc can carry", () => {
     const { disposition } = readRelayChannelPlan({
       dir,
-      draft: { about: "ask:.foo", anchor: "talk:talk-52e0c5d00000", heard: "Yeah, that makes more sense", words: "" },
+      draft: { about: "ask:.foo", anchor: "talk:talk-e00000240000", heard: "Yeah, that makes more sense", words: "" },
       home,
       nowIso: SAID_AT,
     });
@@ -365,7 +365,7 @@ describe("a relay naming #dev-alerts against a draft held for the launch channel
       dir,
       draft: {
         about: `ask:${slug}`,
-        anchor: "talk:talk-52e0c5d00000",
+        anchor: "talk:talk-e00000240000",
         heard: "Yeah, that makes more sense",
         words: "",
       },
@@ -380,7 +380,7 @@ describe("a relay naming #dev-alerts against a draft held for the launch channel
     writeFileSync(join(dir, `${long}.md`), `---\nslug: ${long}\n---\nUnrelated task.\n`);
     const { plan } = readRelayChannelPlan({
       dir,
-      draft: { about: `ask:${long}`, anchor: "talk:talk-60b2496c0000", heard: "Send this to #dev-alerts", words: "" },
+      draft: { about: `ask:${long}`, anchor: "talk:talk-e00000280000", heard: "Send this to #dev-alerts", words: "" },
       home,
       nowIso: "2026-10-12T00:44:00.000Z",
     });

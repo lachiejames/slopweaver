@@ -138,7 +138,7 @@ export const APPROVED: SlackDraftItem = {
   draft: {
     advisory: [],
     approval: {
-      anchor: "talk-call:541f50a8-0000-4000-8000-000000000001#turn_SendIt",
+      anchor: "talk-call:e0000050-0000-4000-8000-000000000001#turn_SendIt",
       atIso: "2026-09-21T00:05:00.000Z",
       heard: "Fuck, that is an excellent draft. Love it. Send it",
     },

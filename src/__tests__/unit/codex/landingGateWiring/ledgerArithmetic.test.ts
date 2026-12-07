@@ -181,11 +181,11 @@ describe("incompleteScanReason on a no-tree record", () => {
       entries: [],
       unattributed: 1,
       unknowable: 1,
-      unplaceable: [unplaceable({ artifactId: "b44980e5" })],
+      unplaceable: [unplaceable({ artifactId: "e0000047" })],
     };
     expect(incompleteScanReason({ ...judged, ledger, receipts, scan })).toBe(
       "1 recorded pass(es) could not capture a tree at all, so nothing is known about what they described: " +
-        "b44980e5 (p2 READY, 2026-09-27T13:55:03.688Z, in /w/a-link). Once a later pass of the same kind on this " +
+        "e0000047 (p2 READY, 2026-09-27T13:55:03.688Z, in /w/a-link). Once a later pass of the same kind on this " +
         "branch has captured a tree, retire each with " +
         "`slopweaver codex supersede --artifact <id> --reason <text> --repo <its checkout>`",
     );
@@ -193,9 +193,9 @@ describe("incompleteScanReason on a no-tree record", () => {
 
   it("reads a checkout whose only no-tree record is retired as complete", () => {
     const retired = {
-      ...unplaceable({ artifactId: "b44980e5" }),
+      ...unplaceable({ artifactId: "e0000047" }),
       superseded: {
-        artifactId: "b44980e5",
+        artifactId: "e0000047",
         atIso: "2026-09-30T03:00:00.000Z",
         branch: "feature",
         kind: "no-tree",

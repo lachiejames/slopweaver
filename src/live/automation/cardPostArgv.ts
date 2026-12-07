@@ -1,7 +1,7 @@
 /**
  * The one `slack post --as bot` argv a scheduled firing's card is sent through.
  *
- * It exists because owner turn 291-8x made the two kinds that post a card IDENTICAL in the only word that
+ * It exists because an owner ruling made the two kinds that post a card IDENTICAL in the only word that
  * used to differ. `alertSummary.ts` read `plan.postTo` and `datadogAlertDigest.ts` read `plan.channel`;
  * once both take an already-admitted destination from `./postTarget.ts`, the two builders became the same
  * fifteen lines, and `duplicate-windows` said so on the commit that made them so.

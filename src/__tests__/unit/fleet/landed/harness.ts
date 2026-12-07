@@ -79,9 +79,9 @@ export function heardAt({ atIso }: { atIso: string }): LandedReads {
 export const HEARD: LandedReads = heardAt({ atIso: "2026-10-05T01:28:00.000Z" });
 
 export const HELD =
-  'anchor: "talk-call:7a9be0d5#turn_A"\n' +
+  'anchor: "talk-call:e0000003#turn_A"\n' +
   'ownerWords: "what has landed since I last looked"\n' +
-  'ownerWordsAnchor: "talk-call:7a9be0d5#turn_A"\n' +
+  'ownerWordsAnchor: "talk-call:e0000003#turn_A"\n' +
   'ownerWordsIso: "2026-10-05T03:01:21.246Z"\n' +
   "ownerWordsWhere: call\n" +
   "ownerWordsCut: end\n";

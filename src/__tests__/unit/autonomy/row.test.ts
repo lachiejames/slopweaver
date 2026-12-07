@@ -58,7 +58,7 @@ describe("autonomy kinds and ids", () => {
 
   it("accepts the hand-minted ids a session wrote before the verb existed", () => {
     expect(isAutonomyActionId({ actionId: "16644-enqueue" })).toBe(true);
-    expect(isAutonomyActionId({ actionId: "240-4-msg1-ari-example" })).toBe(true);
+    expect(isAutonomyActionId({ actionId: "000-13-msg1-acme-example" })).toBe(true);
     expect(isAutonomyActionId({ actionId: "dev-alerts-batch-bump" })).toBe(true);
   });
 });

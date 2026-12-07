@@ -79,7 +79,7 @@ const REPORT: SteersReport = {
     {
       againIsos: [],
       askedIso: "2026-10-04T10:00:00.000Z",
-      origin: { anchor: "talk:5a828261-0000-4000-8000-000000000001", kind: "relay-taken-up" },
+      origin: { anchor: "talk:e0000048-0000-4000-8000-000000000001", kind: "relay-taken-up" },
       repo: "/repos/slopweaver",
       slug: "on-a-pr",
       state: {

@@ -20,7 +20,7 @@ describe("actionItemsAnswer — a card that failed its own checks", () => {
     const board = readBoard({
       rows: [
         ownerAsk({ slug: "chair-respawn", workspace: "self" }),
-        { ...ownerAsk({ slug: "payments-credit", workspace: "team" }), question: "Send the recut off call efe7b241?" },
+        { ...ownerAsk({ slug: "payments-credit", workspace: "team" }), question: "Send the recut off call e0000004?" },
       ],
       unresolved: 0,
     });

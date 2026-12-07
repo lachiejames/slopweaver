@@ -84,7 +84,7 @@ describe("runImportFleet", () => {
   it("dry-runs the owner-turns leg over a home holding the owner's files", async () => {
     const home = freshHome();
     mkdirSync(join(home, "supervisor-scratch", "handoff-9291"), { recursive: true });
-    writeFileSync(join(home, "supervisor-scratch", "handoff-9291", "owner-turn-291-60.txt"), "their words\n");
+    writeFileSync(join(home, "supervisor-scratch", "handoff-9291", "owner-turn-000-19.txt"), "their words\n");
 
     const code = await runImportFleet(argv({ tail: ["--dry-run", "--home", home, "--only", "owner-turns"] }));
 
@@ -94,7 +94,7 @@ describe("runImportFleet", () => {
   it("exits non-zero when an owner-turn file cannot be stored verbatim", async () => {
     const home = freshHome();
     mkdirSync(join(home, "handovers", "archive"), { recursive: true });
-    writeFileSync(join(home, "handovers", "archive", "owner-turn-1-1.txt"), "a\u0000b");
+    writeFileSync(join(home, "handovers", "archive", "owner-turn-000-31.txt"), "a\u0000b");
 
     const code = await runImportFleet(argv({ tail: ["--dry-run", "--home", home, "--only", "owner-turns"] }));
 

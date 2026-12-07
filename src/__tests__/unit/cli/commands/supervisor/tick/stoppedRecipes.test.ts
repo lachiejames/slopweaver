@@ -216,7 +216,7 @@ describe("a stopped recipe set, seated by the tick itself", () => {
       kind: "hold-rationale",
       subject: { id: "vulnfix-digest-acme-admin", kind: "recipe", label: "vulnfix-digest-acme-admin" },
       whyNotDerived: "operational-context",
-      witness: { kind: "artifact", ref: "talk:8ef4c45d" },
+      witness: { kind: "artifact", ref: "talk:e0000032" },
     };
     await seatAndOpen({ reconcile: stoppedBoard(), stopped: STOPPED, tick: tickFile({ judgements: [hold] }) });
     const run = fake({ reconcile: stoppedBoard(), stoppedHatch: false, stopped: STOPPED });

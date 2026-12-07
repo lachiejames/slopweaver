@@ -153,9 +153,9 @@ describe("machineIdsIn", () => {
   it("finds a session UUID whole, a provider turn id and a named call, talk or run id", () => {
     expect(
       machineIdsIn({
-        text: `Session ${SESSION}; turn_000000000000000000010 on call a0000055, talk:f0d25d3a, run a0000019`,
+        text: `Session ${SESSION}; turn_000000000000000000010 on call a0000055, talk:e0000022, run a0000019`,
       }),
-    ).toStrictEqual([SESSION, "turn_000000000000000000010", "call a0000055", "talk:f0d25d3a", "run a0000019"]);
+    ).toStrictEqual([SESSION, "turn_000000000000000000010", "call a0000055", "talk:e0000022", "run a0000019"]);
   });
 
   it("reads ordinary prose as prose", () => {

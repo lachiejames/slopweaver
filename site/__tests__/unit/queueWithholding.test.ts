@@ -65,7 +65,7 @@ function postRows({ items }: { items: readonly unknown[] }): readonly QueueRow[]
 
 const INCIDENT = held({
   id: "sd-e523766e",
-  why: "recut on the owner's word (talk-call efe7b241, 01:16Z): a top-level ask",
+  why: "recut on the owner's word (talk-call e0000004, 01:16Z): a top-level ask",
 });
 const CLEAN = held({
   id: "sd-39f8a0e2",

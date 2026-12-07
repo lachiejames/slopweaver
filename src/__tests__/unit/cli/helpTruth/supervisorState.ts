@@ -175,7 +175,7 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--session": ["--session", "a0000075-0000-4000-8000-000000000082"],
   },
   "supervisor owner-turn-record": {
-    "--file": ["--file", "/tmp/home/handovers/archive/owner-turn-1-1.txt"],
+    "--file": ["--file", "/tmp/home/handovers/archive/owner-turn-000-31.txt"],
     "--home": ["--home", "/tmp/home"],
     "--json": ["--json"],
   },
@@ -183,7 +183,7 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--all": ["--all"],
     "--home": ["--home", "/tmp/home"],
     "--json": ["--json"],
-    "--ref": ["--ref", "257-1"],
+    "--ref": ["--ref", "000-02"],
   },
   "supervisor successor-summary": {
     "--json": ["--json"],

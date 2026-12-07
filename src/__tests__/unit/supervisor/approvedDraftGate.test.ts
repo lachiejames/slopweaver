@@ -15,7 +15,7 @@ import { draftItem as item, KNOCK, landed } from "./draftItemFixture.js";
 const STARTED = "2026-10-07T13:00:00.000Z";
 
 const APPROVAL: DraftApproval = {
-  anchor: "talk-call:541f50a8-0000-4000-8000-000000000001#turn_SendIt",
+  anchor: "talk-call:e0000050-0000-4000-8000-000000000001#turn_SendIt",
   atIso: "2026-10-07T05:52:59.000Z",
   heard: "Send it",
 };

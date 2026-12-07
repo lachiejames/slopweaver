@@ -5,8 +5,9 @@
  */
 import { describe, expect, it } from "vitest";
 import { lineAt, lineTable } from "../../../devLint/transientReferenceLines.js";
-import { candidateMatches, classMatches } from "../../../devLint/transientReferencePatterns.js";
+import { candidateMatches } from "../../../devLint/transientReferencePatterns.js";
 import { regionsOf } from "../../../devLint/transientReferenceRegions.js";
+import { classMatches } from "../../../devLint/transientReferenceSort.js";
 import {
   classTally,
   cleanLineOf,

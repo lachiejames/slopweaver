@@ -106,14 +106,14 @@ function stored({
     family: "scratch-turn",
     fileModifiedAt: new Date(at),
     relativePath,
-    turn: "257-1",
+    turn: "000-02",
   };
 }
 
 describe("recordOwnerTurnFile with no store selected", () => {
   it("answers no-store for an owner-turn file, opening no connection", async () => {
     const home = freshHome();
-    const path = put({ home, path: "supervisor-scratch/handoff-9257/owner-turn-257-1.txt", text: "their words\n" });
+    const path = put({ home, path: "supervisor-scratch/handoff-9257/owner-turn-000-02.txt", text: "their words\n" });
 
     const outcome = await recordOwnerTurnFile({ env: {}, home, path });
 
@@ -122,7 +122,7 @@ describe("recordOwnerTurnFile with no store selected", () => {
 
   it("answers outside-family for a file under neither root", async () => {
     const home = freshHome();
-    const path = put({ home, path: "handovers/owner-turn-257-1.txt", text: "x" });
+    const path = put({ home, path: "handovers/owner-turn-000-02.txt", text: "x" });
 
     const outcome = await recordOwnerTurnFile({ env: {}, home, path });
 
@@ -131,7 +131,7 @@ describe("recordOwnerTurnFile with no store selected", () => {
 
   it("refuses a NUL before it ever reaches the store", async () => {
     const home = freshHome();
-    const path = put({ home, path: "handovers/archive/owner-turn-1-1.txt", text: "a\u0000b" });
+    const path = put({ home, path: "handovers/archive/owner-turn-000-31.txt", text: "a\u0000b" });
 
     const outcome = await recordOwnerTurnFile({ env: {}, home, path });
 
@@ -154,9 +154,9 @@ describe("recordOwnerTurnFile with no store selected", () => {
 describe("readOwnerTurnsFromStore with no store selected", () => {
   it("answers no-store rather than anything off disk", async () => {
     const home = freshHome();
-    put({ home, path: "handovers/archive/owner-turn-257-1.txt", text: "on disk only" });
+    put({ home, path: "handovers/archive/owner-turn-000-02.txt", text: "on disk only" });
 
-    const read = await readOwnerTurnsFromStore({ env: {}, home, ref: { kind: "turn", turn: "257-1" } });
+    const read = await readOwnerTurnsFromStore({ env: {}, home, ref: { kind: "turn", turn: "000-02" } });
 
     expect(unwrap(read)).toEqual({ kind: "no-store" });
   });
@@ -176,7 +176,7 @@ describe("runSupervisorOwnerTurnRecord", () => {
 
   it("exits non-zero when the home selects no store, naming the import command", async () => {
     const home = freshHome();
-    const path = put({ home, path: "supervisor-scratch/handoff-9257/owner-turn-257-1.txt", text: "their words\n" });
+    const path = put({ home, path: "supervisor-scratch/handoff-9257/owner-turn-000-02.txt", text: "their words\n" });
     const { deps, diagnostics, out } = harness();
 
     const code = await runSupervisorOwnerTurnRecord({ deps, rest: ["--file", path, "--home", home] });
@@ -191,7 +191,7 @@ describe("runSupervisorOwnerTurnRecord", () => {
 
   it("exits non-zero for a file outside both roots", async () => {
     const home = freshHome();
-    const path = put({ home, path: "handovers/owner-turn-257-1.txt", text: "x" });
+    const path = put({ home, path: "handovers/owner-turn-000-02.txt", text: "x" });
     const { deps, diagnostics } = harness();
 
     const code = await runSupervisorOwnerTurnRecord({ deps, rest: ["--file", path, "--home", home] });
@@ -202,7 +202,7 @@ describe("runSupervisorOwnerTurnRecord", () => {
 
   it("exits non-zero on a NUL, naming the code and the reconcile command", async () => {
     const home = freshHome();
-    const path = put({ home, path: "handovers/archive/owner-turn-1-1.txt", text: "a\u0000b" });
+    const path = put({ home, path: "handovers/archive/owner-turn-000-31.txt", text: "a\u0000b" });
     const { deps, diagnostics } = harness();
 
     const code = await runSupervisorOwnerTurnRecord({ deps, rest: ["--file", path, "--home", home] });
@@ -219,13 +219,13 @@ describe("runSupervisorOwnerTurnShow", () => {
   const newest = stored({
     at: "2026-09-20T00:00:00.000Z",
     body: "second version\n",
-    relativePath: "supervisor-scratch/handoff-9258/owner-turn-257-1.txt",
+    relativePath: "supervisor-scratch/handoff-9258/owner-turn-000-02.txt",
     sha: "b".repeat(64),
   });
   const older = stored({
     at: "2026-09-19T00:00:00.000Z",
     body: "first version",
-    relativePath: "supervisor-scratch/handoff-9257/owner-turn-257-1.txt",
+    relativePath: "supervisor-scratch/handoff-9257/owner-turn-000-02.txt",
     sha: "a".repeat(64),
   });
 
@@ -241,25 +241,25 @@ describe("runSupervisorOwnerTurnShow", () => {
   it("prints the newest body from the store, byte-exact through the out channel's own newline", async () => {
     const { deps, diagnostics, out, refs } = harness({ rows: [newest, older] });
 
-    const code = await runSupervisorOwnerTurnShow({ deps, rest: ["--ref", "257-1", "--home", freshHome()] });
+    const code = await runSupervisorOwnerTurnShow({ deps, rest: ["--ref", "000-02", "--home", freshHome()] });
 
     expect(code).toBe(EXIT_OK);
-    expect(refs).toEqual([{ kind: "turn", turn: "257-1" }]);
+    expect(refs).toEqual([{ kind: "turn", turn: "000-02" }]);
     expect(out).toEqual(["second version"]);
     expect(diagnostics).toEqual([
-      "supervisor owner-turn-show: 2 distinct bodies are stored for 257-1; this is the newest-written — --all prints every one",
+      "supervisor owner-turn-show: 2 distinct bodies are stored for 000-02; this is the newest-written — --all prints every one",
     ]);
   });
 
   it("prints every body under --all, each headed by where it was found", async () => {
     const { deps, out } = harness({ rows: [newest, older] });
 
-    await runSupervisorOwnerTurnShow({ deps, rest: ["--ref", "257-1", "--all", "--home", freshHome()] });
+    await runSupervisorOwnerTurnShow({ deps, rest: ["--ref", "000-02", "--all", "--home", freshHome()] });
 
     expect(out).toEqual([
-      `=== sha256 ${"b".repeat(64)} · 15 bytes · supervisor-scratch/handoff-9258/owner-turn-257-1.txt @ 2026-09-20T00:00:00.000Z`,
+      `=== sha256 ${"b".repeat(64)} · 15 bytes · supervisor-scratch/handoff-9258/owner-turn-000-02.txt @ 2026-09-20T00:00:00.000Z`,
       "second version",
-      `=== sha256 ${"a".repeat(64)} · 13 bytes · supervisor-scratch/handoff-9257/owner-turn-257-1.txt @ 2026-09-19T00:00:00.000Z`,
+      `=== sha256 ${"a".repeat(64)} · 13 bytes · supervisor-scratch/handoff-9257/owner-turn-000-02.txt @ 2026-09-19T00:00:00.000Z`,
       "first version",
     ]);
   });
@@ -267,7 +267,7 @@ describe("runSupervisorOwnerTurnShow", () => {
   it("carries every body byte-exact under --json", async () => {
     const { deps, out } = harness({ rows: [newest] });
 
-    await runSupervisorOwnerTurnShow({ deps, rest: ["--ref", "257-1", "--json", "--home", freshHome()] });
+    await runSupervisorOwnerTurnShow({ deps, rest: ["--ref", "000-02", "--json", "--home", freshHome()] });
 
     const parsed = JSON.parse(out[0]!) as { versions: { body: string }[] };
     expect(parsed.versions.map((version) => version.body)).toEqual(["second version\n"]);
@@ -275,14 +275,14 @@ describe("runSupervisorOwnerTurnShow", () => {
 
   it("says the store holds nothing, and never falls back to the file on disk", async () => {
     const home = freshHome();
-    put({ home, path: "supervisor-scratch/handoff-9257/owner-turn-257-1.txt", text: "on disk only" });
+    put({ home, path: "supervisor-scratch/handoff-9257/owner-turn-000-02.txt", text: "on disk only" });
     const { deps, diagnostics, out } = harness({ rows: [] });
 
-    const code = await runSupervisorOwnerTurnShow({ deps, rest: ["--ref", "257-1", "--home", home] });
+    const code = await runSupervisorOwnerTurnShow({ deps, rest: ["--ref", "000-02", "--home", home] });
 
     expect(code).toBe(EXIT_ERROR);
     expect(out).toEqual([]);
-    expect(diagnostics).toEqual([ownerTurnNothingStoredLine({ ref: "257-1" })]);
+    expect(diagnostics).toEqual([ownerTurnNothingStoredLine({ ref: "000-02" })]);
   });
 
   it("refuses an anchor that cites no owner-turn file, before reading the store", async () => {

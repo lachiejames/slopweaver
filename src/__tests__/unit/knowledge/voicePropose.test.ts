@@ -9,7 +9,7 @@ const AT = "2026-09-12T01:00:00.000Z";
 
 /** The owner's real words, as the page quotes them, wrapped the way an archive turn file wraps one. */
 const HIS_WORDS =
-  "OWNER TURN 96-2 — verbatim:\n\n" +
+  "OWNER TURN 000-09 — verbatim:\n\n" +
   "Hey, do we ever build up that gold? I'm not actually sure.\n\n" +
   "SUPERVISOR READING (not the owner's words): the owner is asking whether the gold tier was ever built.";
 

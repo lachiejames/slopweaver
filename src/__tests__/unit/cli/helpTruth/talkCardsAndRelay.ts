@@ -125,7 +125,7 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--json": ["--call", "a0000041-0000-4000-8000-000000000044", "--entries-file", "/tmp/batch.jsonl", "--json"],
   },
   "talk relay": {
-    "--about": [...TALK_RELAY_BASE, "--about", "ask:acme-ask-6-sep-turn-95-1-give"],
+    "--about": [...TALK_RELAY_BASE, "--about", "ask:acme-ask-6-sep-turn-000-29-give"],
     "--also-answers": [...TALK_RELAY_BASE, "--about", "ask:queue-freshness", "--also-answers", "ask:split-files"],
     "--candidate": [...TALK_RELAY_BASE, "--candidate", "c-105", "--reaction", "no"],
     "--console-default-port": [...TALK_RELAY_BASE, ...CONSOLE_ORIGIN],

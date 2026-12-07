@@ -21,7 +21,7 @@ function bodyLine({ sha = SHA, length = 17 }: { sha?: string; length?: number } 
 
 /** A location's COPY line. */
 function locationLine({ sha = SHA, family = "archive-turn" }: { sha?: string; family?: string } = {}): string {
-  return `handovers/archive/owner-turn-1-1.txt\t${sha}\t1-1\t${family}\t2026-09-05 01:41:34.805+00\t2026-09-22 22:25:43+00`;
+  return `handovers/archive/owner-turn-000-31.txt\t${sha}\t000-31\t${family}\t2026-09-05 01:41:34.805+00\t2026-09-22 22:25:43+00`;
 }
 
 /** A whole dump's lines: an unrelated section first, then the two this fold reads. */
@@ -64,8 +64,8 @@ describe("createOwnerTurnDumpFold", () => {
           family: "archive-turn",
           fileModifiedAt: new Date("2026-09-05T01:41:34.805Z"),
           recordedAt: new Date("2026-09-22T22:25:43.000Z"),
-          relativePath: "handovers/archive/owner-turn-1-1.txt",
-          turn: "1-1",
+          relativePath: "handovers/archive/owner-turn-000-31.txt",
+          turn: "000-31",
         },
       ],
       refused: [],
@@ -127,7 +127,7 @@ describe("createOwnerTurnDumpFold", () => {
     const load = unwrap(
       fold({
         lines: dump({
-          locations: [locationLine().replace("\t1-1\t", "\t1-2\t"), locationLine({ family: "scratch-turn" })],
+          locations: [locationLine().replace("\t000-31\t", "\t000-32\t"), locationLine({ family: "scratch-turn" })],
         }),
       }),
     );

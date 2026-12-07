@@ -24,8 +24,8 @@ function offenders({ text }: { text: string }): readonly string[] {
 
 describe("unrootedBriefPaths", () => {
   it("reports the incident token, unbackticked and with its trailing bracket, exactly as the row carried it", () => {
-    const text = "use the old Slopweaver logo (image in supervisor-scratch/handoff-9291/owner-turn-291-18-images);";
-    expect(offenders({ text })).toEqual(["supervisor-scratch/handoff-9291/owner-turn-291-18-images"]);
+    const text = "use the old Slopweaver logo (image in supervisor-scratch/handoff-9291/owner-turn-000-23-images);";
+    expect(offenders({ text })).toEqual(["supervisor-scratch/handoff-9291/owner-turn-000-23-images"]);
   });
 
   it("reports a backticked token too, with the backticks stripped", () => {
@@ -50,7 +50,7 @@ describe("unrootedBriefPaths", () => {
   });
 
   it("exempts a URL whose path happens to open on a state-home name", () => {
-    expect(offenders({ text: "see https://example.com/pages/owner-turn-291-18-images" })).toEqual([]);
+    expect(offenders({ text: "see https://example.com/pages/owner-turn-000-23-images" })).toEqual([]);
   });
 
   it("exempts ordinary prose that carries a slash", () => {
@@ -58,7 +58,7 @@ describe("unrootedBriefPaths", () => {
   });
 
   it("exempts a flag and a bare slug, neither of which is a path", () => {
-    expect(offenders({ text: "--pages/x owner-turn-291-18-images pages" })).toEqual([]);
+    expect(offenders({ text: "--pages/x owner-turn-000-23-images pages" })).toEqual([]);
   });
 
   it("reports each distinct token once, in the order the brief names them", () => {
@@ -67,7 +67,7 @@ describe("unrootedBriefPaths", () => {
   });
 
   it("answers empty when the state set is empty — a fresh install has nothing to be relative to", () => {
-    const text = "supervisor-scratch/handoff-9291/owner-turn-291-18-images";
+    const text = "supervisor-scratch/handoff-9291/owner-turn-000-23-images";
     expect(unrootedBriefPaths({ repoEntries: REPO, stateEntries: [], text })).toEqual([]);
   });
 });

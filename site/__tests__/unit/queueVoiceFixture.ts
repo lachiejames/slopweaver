@@ -55,7 +55,7 @@ export function askRow(): QueueRow {
         questionAskedIso: "2026-09-06T09:00:00.000Z",
         reason: "waiting on the owner",
         section: "runnable",
-        slug: "acme-ask-6-sep-turn-95-1-give",
+        slug: "acme-ask-6-sep-turn-000-29-give",
         status: "waiting-on-owner",
       },
     ],

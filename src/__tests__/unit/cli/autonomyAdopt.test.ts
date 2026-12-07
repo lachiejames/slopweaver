@@ -48,7 +48,7 @@ const WITNESSLESS_LINE =
   '{"actionId":"h249-t0-rule-secret","kind":"handover.rule.finding",' +
   '"subject":"an-unregistered-secret-in-the-ambient-home-refuses-every-push-on-the-machine",' +
   '"doneIso":"2026-09-12T19:51:24Z","bySession":"fresh-supervisor-handoff-9249",' +
-  '"why":"OWNER RULING 245-2: an unasked finding that is obviously wanted lands autonomously."}';
+  '"why":"OWNER RULING 000-08: an unasked finding that is obviously wanted lands autonomously."}';
 
 /**
  * The verb's seams, plus the two channels a test reads back.
@@ -108,7 +108,7 @@ describe("parseFieldReplacement", () => {
   });
 
   it("reads an ISO-8601 instant as a doneIso repair, which is what a stale row needed", () => {
-    const parsed = parseFieldReplacement({ raw: "257-1-dogfood-bugs-636-landed=2026-09-14T01:15:00Z" });
+    const parsed = parseFieldReplacement({ raw: "000-02-dogfood-bugs-landed=2026-09-14T01:15:00Z" });
 
     expect(parsed!.field).toBe("doneIso");
     expect(parsed!.replacement).toBe("2026-09-14T01:15:00Z");
@@ -129,7 +129,7 @@ describe("parseFieldReplacement", () => {
   });
 
   it("refuses the placeholder instant the bad row actually carried, which no clock can parse", () => {
-    expect(parseFieldReplacement({ raw: "257-1-dogfood-bugs-636-landed=2026-09-14T01:1xZ" })).toBeUndefined();
+    expect(parseFieldReplacement({ raw: "000-02-dogfood-bugs-landed=2026-09-14T01:1xZ" })).toBeUndefined();
   });
 });
 
@@ -191,7 +191,7 @@ describe("autonomy adopt", () => {
     const root = home();
     const path = join(root, "ledgers", "autonomy.jsonl");
     const broken =
-      '{"actionId":"257-1-dogfood-bugs-636-landed","kind":"github.pr-land",' +
+      '{"actionId":"000-02-dogfood-bugs-landed","kind":"github.pr-land",' +
       '"subject":"https://github.com/lachiejames/slopweaver/pull/636","doneIso":"2026-09-14T01:1xZ",' +
       '"bySession":"dc33d089","why":"The owner ranks these bug fixes second now.",' +
       '"witness":"slopweaver github enqueue --number 636 -> queued"}';
@@ -200,11 +200,11 @@ describe("autonomy adopt", () => {
 
     const code = await runAutonomyAdopt({
       deps,
-      rest: ["--home", root, "257-1-dogfood-bugs-636-landed=2026-09-14T01:15:00Z", "--apply"],
+      rest: ["--home", root, "000-02-dogfood-bugs-landed=2026-09-14T01:15:00Z", "--apply"],
     });
 
     expect(code).toBe(EXIT_OK);
-    expect(out.join("\n")).toContain("257-1-dogfood-bugs-636-landed  line 1  doneIso, witness");
+    expect(out.join("\n")).toContain("000-02-dogfood-bugs-landed  line 1  doneIso, witness");
     const written = readFileSync(path, "utf8");
     expect(written).toContain('"doneIso":"2026-09-14T01:15:00Z"');
     expect(written).toContain('Original doneIso: \\"2026-09-14T01:1xZ\\".');
@@ -235,7 +235,7 @@ describe("autonomy adopt", () => {
     writeFileSync(
       join(root, "ledgers", "autonomy.jsonl"),
       '{"actionId":"a-close","kind":"cmux.close.parked","subject":"23 workspaces parked 10h",' +
-        '"doneIso":"2026-09-13T01:10:38Z","bySession":"s","why":"owner turn 251-2."}\n',
+        '"doneIso":"2026-09-13T01:10:38Z","bySession":"s","why":"owner turn 000-07."}\n',
       "utf8",
     );
     const { deps, diagnostics } = harness();

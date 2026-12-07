@@ -25,7 +25,7 @@ const after = ({ ms }: { ms: number }): string => new Date(REGISTERED_MS + ms).t
 const evidence = (over: Partial<SteerEvidence> = {}): SteerEvidence => ({
   action: undefined,
   chairPass: undefined,
-  landing: { kind: "active", workSlug: "talk-ed674c0ed0f9" },
+  landing: { kind: "active", workSlug: "talk-e00000140000" },
   registeredAtIso: REGISTERED,
   ticksRead: true,
   ...over,

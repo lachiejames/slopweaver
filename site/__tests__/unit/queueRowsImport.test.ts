@@ -246,7 +246,7 @@ describe("rowsOf with the import-question register", () => {
   });
 
   it("draws a question whose staged line names a talk by its id, the id hidden, never withholds it", () => {
-    const imported = "acme-ask-7: as agreed on talk 0a1b2c3d";
+    const imported = "acme-ask-7: as agreed on talk e0000013";
     const carrying = readImportQuestions({
       observedAtIso: AT,
       questions: [

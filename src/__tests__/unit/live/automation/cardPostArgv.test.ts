@@ -1,5 +1,5 @@
 /**
- * `scheduledCardPostArgv` — the one post leg both card kinds send through since owner turn 291-8x.
+ * `scheduledCardPostArgv` — the one post leg both card kinds send through since owner turn 000-06.
  *
  * The assertions are on the WHOLE argv rather than on a flag at a time, because the thing this module
  * exists to hold still is that both kinds send the same words in the same order; a case that only probed

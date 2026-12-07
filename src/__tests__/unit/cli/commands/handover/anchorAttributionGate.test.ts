@@ -204,7 +204,7 @@ describe("anchorAuthor", () => {
   });
 
   it("is not-slack for a transcript anchor and for none", () => {
-    expect(anchorAuthor({ anchor: "talk:2ee0724d", home })).toEqual({ kind: "not-slack" });
+    expect(anchorAuthor({ anchor: "talk:e0000034", home })).toEqual({ kind: "not-slack" });
     expect(anchorAuthor({ anchor: undefined, home })).toEqual({ kind: "not-slack" });
   });
 });

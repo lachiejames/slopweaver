@@ -203,7 +203,7 @@ describe("each check fires on exactly the corpus that breaks it", () => {
         file: "project.md",
         line: null,
         message:
-          "the MEMORY.md line routing this memory says `101-7`, and nothing in the memory carries that — the line that loads every session and the memory it points at disagree",
+          "the MEMORY.md line routing this memory says `000-14`, and nothing in the memory carries that — the line that loads every session and the memory it points at disagree",
       },
     ]);
   });

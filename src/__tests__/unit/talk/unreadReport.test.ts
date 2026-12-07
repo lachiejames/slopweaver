@@ -294,7 +294,7 @@ describe("relays held for the chair that alone outgrow one batch", () => {
 
 describe("held relays headed with the owner's words", () => {
   /** Three relays, each turn carrying far more multibyte speech than one print could hold. */
-  const RELAYS: readonly HeldRelay[] = ["talk-0000000000a1", "talk-0000000000a2", "talk-0000000000a3"].map(
+  const RELAYS: readonly HeldRelay[] = ["talk-e00000180000", "talk-e00000300000", "talk-e00000450000"].map(
     (slug, index) => ({
       heard: `${"合并这个页面 🚀 ".repeat(2_000)}take the set ${String(index)}`,
       heardEdges: { end: "kept", start: "kept" },
@@ -336,9 +336,9 @@ describe("held relays headed with the owner's words", () => {
     const head = unreadOutput({ args: ARGS, nowIso: NOW, resolved, written: WRITTEN }).before[1]!;
 
     expect(
-      head.startsWith('quiet batch 1: 0 stretch(es), relay(s) held in it: talk-0000000000a1 "take the set", '),
+      head.startsWith('quiet batch 1: 0 stretch(es), relay(s) held in it: talk-e00000180000 "take the set", '),
     ).toBe(true);
-    expect(head).toContain('talk-0000000000a2 "…');
+    expect(head).toContain('talk-e00000300000 "…');
   });
 
   it("names a held relay's turn in the JSON `heldRelays` without its words, which only `quietBatches` quotes", () => {
@@ -357,10 +357,10 @@ describe("held relays headed with the owner's words", () => {
     };
 
     expect(report.heldRelays).toEqual([
-      { heldAtIso: "2026-09-26T05:00:00.000Z", slug: "talk-0000000000a1", turnId: "turn-0" },
+      { heldAtIso: "2026-09-26T05:00:00.000Z", slug: "talk-e00000180000", turnId: "turn-0" },
     ]);
     expect(report.quietBatches.map((batch) => batch.relays.map(({ cut, slug }) => [slug, cut]))).toEqual([
-      [["talk-0000000000a1", true]],
+      [["talk-e00000180000", true]],
     ]);
   });
 

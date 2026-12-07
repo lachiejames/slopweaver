@@ -5,7 +5,7 @@
  * Its own module because `./handover.ts` is a declared offender on the file-size ratchet, frozen at its
  * recorded size, and the ruling family is the one group in it with a seam a reader would draw anyway: these
  * four verbs are the only ones that write or read a `ruling` journal event, and `handover gate` refuses at
- * the dispatch boundary rather than doing board work at all (owner turn 291-9x,
+ * the dispatch boundary rather than doing board work at all (an owner ruling,
  * `../../../skills/handover/reference/ruling-gates.md`).
  *
  * It is NOT a second declaration. `.claude/rules/area-cli.md`'s one-declaration rule is about a second COPY

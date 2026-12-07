@@ -27,11 +27,17 @@
  * CSS comments; TypeScript comments, strings, templates and JSX text, where under a `__tests__` segment only a
  * test's name is a string and every other literal is a fixture. A class whose shape a program also uses as data
  * (an ISO instant, a clock time, a hex digest, a UUID) reads TypeScript comments only, so a fixture or a schedule
- * is never counted. Only the state-row, state-pointer, voice-turn, chair-counter and handover-id classes read
- * fixtures and data, and each allows the repository's reserved synthetic forms (a row tail of twelve zeroes and a
+ * is never counted. The state-row, state-pointer, voice-turn, chair-counter and handover-id classes read fixtures
+ * and data, and so do the owner turn id and the NAMED call record (`call:<hex>`, `talk-<hex>`,
+ * `transcript:<hex>`, `artifact:<uuid>`), the one `call-id` pattern that points into a store; its relay-file,
+ * Codex-pass and review-finding patterns still read prose, comments and strings only, since a review property's
+ * label in a fixture is generic. Each allows the repository's reserved synthetic forms (a row tail of twelve zeroes and a
  * four-digit number, or the documented format example, `turn_` and eighteen zeroes and three digits, a UUID whose
- * second group is `0000`, a chair counter of 9000 or more, and in a fixture or JSON only a run slug opening
- * `acme-`), so a test names a synthetic id, never a real one. Where two token
+ * second group is `0000`, a chair counter of 9000 or more, an owner turn numbered `000` (`000-01`), a call id of a
+ * hex letter, zeroes and two digits (`talk-e0000001`, its derived slug `talk-e00000010000`), and in a fixture or JSON only a
+ * run slug opening `acme-`), so a test names a synthetic id, never a real one. These are conventions, never
+ * proofs: a random id can fall inside one. A file's own PATH is read too, as one fixture region under a
+ * `__tests__` segment and one string elsewhere, so a fixture named for a real call is counted. Where two token
  * classes would match the same characters the earlier class in priority order is the finding, so one reference is
  * one finding: a call id whose tail is hex is a call id, never also a commit hash.
  *
@@ -71,10 +77,16 @@
  *   hide, since a run written without its citation is invisible in every region: this class catches a careless
  *   citation, never a deliberate evasion. The reservation covers the run alone: another class's real id inside the
  *   slug, a chair counter say, is still that class's finding.
- * - A short hex head (`transcript:<8-hex>`) or a truncated turn id is outside the identifier classes, which want
- *   the whole id: `call-id` counts one in prose, a comment or a test name, but never in a fixture literal or JSON,
- *   since reading fixtures would charge every short parser fixture. A handover run named without backticks,
+ * - A short hex id written with no record name before it (an anchor's `#<hex>` fragment, a bare hex run) is
+ *   invisible in a fixture or JSON: only a NAMED call record reads there. A handover run named without backticks,
  *   `handover` beside it or `resume` is invisible too.
+ * - A named call record whose short id is all decimal digits, or all hex letters, is invisible everywhere: the class
+ *   keeps only a run carrying a digit and a letter, because `per call 186000` and `call 0412345678` are a count
+ *   and a phone number. About one random eight-hex id in forty-three is all decimal, so this is a known residue;
+ *   a whole UUID behind the name is still judged whole. Measure the tree's all-decimal ones with
+ *   `git grep -nE "(call|talk|transcript|artifact|recording)[ :#-]+[0-9]{6,12}([^0-9a-zA-Z]|$)" -- '*__tests__*'`.
+ * - A tracked text fixture in an extension outside the scope (`.txt`, `.html`, `.har`) and every binary fixture are
+ *   not read at all.
  * - A committed bump manifest is read like any other JSON. Main refuses a rewrite of one it holds, but deleting a
  *   landed one is allowed (`baselineComparison.ts`), so one that cites an install's id is deleted rather than kept.
  *   A new one is authored without the id in its `reason`.
@@ -90,24 +102,27 @@ import { lineAt, lineTable } from "./transientReferenceLines.js";
 import {
   type ClassMatch,
   candidateMatches,
-  classMatches,
   dataCandidateMatches,
+  type TextRegion,
   TRANSIENT_CLASSES,
   type TransientClass,
 } from "./transientReferencePatterns.js";
 import { isDataPath, regionsOf } from "./transientReferenceRegions.js";
+import { classMatches } from "./transientReferenceSort.js";
 
 /** The committed debt list, repo-relative. */
 const BASELINE_FILE = ".baselines/transient-references-baseline.json";
 
 /**
- * The token pattern module and this gate's own test, which spell a date, a hash or a turn id as the example or the
- * fixture of what each class detects. Only the token classes skip them: a pronoun in either is counted like
- * anywhere else, which is why the test assembles the pronoun it feeds rather than spelling one.
+ * The token pattern module, its synthetic-form module and this gate's own tests, which spell a date, a hash or a
+ * turn id as the example or the fixture of what each class detects. Only the token classes skip them: a pronoun in
+ * any is counted like anywhere else, which is why the test assembles the pronoun it feeds rather than spelling one.
  */
 const TOKEN_SELF_FILES: ReadonlySet<string> = new Set([
   "src/devLint/transientReferencePatterns.ts",
+  "src/devLint/transientReferenceSynthetic.ts",
   "src/__tests__/unit/devLint/transientReferences.test.ts",
+  "src/__tests__/unit/devLint/transientReferenceDataIds.test.ts",
 ]);
 
 /**
@@ -145,6 +160,8 @@ function candidatesFor({
 
 /** One counted reference: where it is, which class, the text it matched and the line it sits on. */
 export interface TransientHit {
+  /** Whether the reference is in the file's text or in its own path, a fixture named for a real record. */
+  readonly surface: "content" | "path";
   readonly path: string;
   readonly line: number;
   /** The match's start offset, so two references on one line stay two findings. */
@@ -179,10 +196,12 @@ export function scanTransientFile({ path, content }: { path: string; content: st
         ...hit,
         kind: "owner-pronoun",
         match: hit.word,
+        surface: "content",
       }));
+  const named = pathHits({ path });
   const candidates = candidatesFor({ content, data, path });
   if (candidates.length === 0) {
-    return { counted: pronouns, data: [] };
+    return { counted: [...named, ...pronouns], data: [] };
   }
   const table = lineTable({ content });
   const hitOf = (found: ClassMatch): TransientHit => ({
@@ -191,12 +210,40 @@ export function scanTransientFile({ path, content }: { path: string; content: st
     match: content.slice(found.start, found.end),
     offset: found.start,
     path,
+    surface: "content",
   });
   const sorted = classMatches({ candidates, regions: regionsOf({ content, path }) });
   return {
-    counted: [...pronouns, ...sorted.counted.map(hitOf)].toSorted((a, b) => a.offset - b.offset),
+    counted: [...named, ...[...pronouns, ...sorted.counted.map(hitOf)].toSorted((a, b) => a.offset - b.offset)],
     data: sorted.data.map(hitOf),
   };
+}
+
+/**
+ * The references a file's own PATH carries: a fixture named for a real call (`call-<hex>.json`) points into one
+ * installation's store as surely as its contents would. The path is read as one region, a fixture under a
+ * `__tests__` segment and a string elsewhere, so a reserved synthetic name is allowed only where a test's data sits.
+ */
+function pathHits({ path }: { path: string }): readonly TransientHit[] {
+  if (TOKEN_SELF_FILES.has(path)) {
+    return [];
+  }
+  const region: TextRegion = {
+    end: path.length,
+    kind: `/${path}`.includes("/__tests__/") ? "fixture" : "string",
+    start: 0,
+  };
+  return classMatches({ candidates: candidateMatches({ content: path }), regions: [region] }).counted.map(
+    (found): TransientHit => ({
+      kind: found.name,
+      line: 1,
+      match: path.slice(found.start, found.end),
+      offset: found.start,
+      path,
+      preview: path,
+      surface: "path",
+    }),
+  );
 }
 
 /**
@@ -325,7 +372,7 @@ export function runTransientReferences(): number {
       kinded: true,
       cleanLine: ({ hits, current }) => cleanLineOf({ current, data, hits }),
       counts: countsOf,
-      findingKeyOf: ({ hit }) => `${hit.path}:${String(hit.offset)}`,
+      findingKeyOf: ({ hit }) => `${hit.path}:${hit.surface}:${String(hit.offset)}`,
       findingOf,
       gate: "transient-references",
       keyOf: ({ hit }) => countEntryKey({ entry: hit }),

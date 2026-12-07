@@ -53,7 +53,7 @@ function held({ id, why }: { id: string; why: string }): unknown {
 }
 
 /** The incident's post: its why names its source call by id, which the machine-id gate refuses. */
-const INCIDENT = held({ id: "sd-e523766e", why: "recut on the owner's word (talk-call efe7b241): a top-level ask" });
+const INCIDENT = held({ id: "sd-e523766e", why: "recut on the owner's word (talk-call e0000004): a top-level ask" });
 const CLEAN = held({
   id: "sd-39f8a0e2",
   why: "the payments team's intake channel, owner unknown so the team is tagged",
@@ -184,8 +184,8 @@ describe("queueRefusalsOf", () => {
   });
 
   it("never withholds an import question whose staged line carries a machine id: the card hides the id and draws", () => {
-    const carrying = conflict({ imported: "acme-ask-7: as agreed on talk 0a1b2c3d" });
-    expect(carrying["imported"]).toBe("acme-ask-7: as agreed on talk 0a1b2c3d");
+    const carrying = conflict({ imported: "acme-ask-7: as agreed on talk e0000013" });
+    expect(carrying["imported"]).toBe("acme-ask-7: as agreed on talk e0000013");
     const { unread: missing, withheld } = queueRefusalsOf({
       organisation: ORGANISATION,
       results: { ...ALL_READ, imports: read({ payload: { observedAtIso: AT, questions: [carrying] } }) },

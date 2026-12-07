@@ -126,11 +126,11 @@ describe("whether the ownership line's start advice stands", () => {
 
 describe("resume's next step on a closed phase", () => {
   it("tells a never-started row to start, with none of the close advice", () => {
-    const lines = closedNextStepLines({ ...readJournal({ lines: [] }), journal: JOURNAL, slug: "talk-511942a60000" });
+    const lines = closedNextStepLines({ ...readJournal({ lines: [] }), journal: JOURNAL, slug: "talk-e00000250000" });
 
     expect(lines).toEqual([
-      "handover resume: talk-511942a60000 has never been started — no run was ever opened, so it is unstarted, not closed.",
-      "  to work on it: slopweaver handover start talk-511942a60000",
+      "handover resume: talk-e00000250000 has never been started — no run was ever opened, so it is unstarted, not closed.",
+      "  to work on it: slopweaver handover start talk-e00000250000",
     ]);
   });
 

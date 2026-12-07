@@ -2,13 +2,25 @@
  * The transient-references gate's criterion, one class per kind of reference that only means something to one
  * installation's history or store: what each of the fifteen classes matches, which regions of a file it reads,
  * and which class wins where two would match the same characters. Pure data and pure matching;
- * `transientReferences.ts` runs it, and `transientReferenceSpans.ts` holds the span geometry it sorts by.
+ * `transientReferences.ts` runs it, `transientReferenceSort.ts` sorts its candidates into counted and data,
+ * and `transientReferenceSynthetic.ts` holds the synthetic forms reserved for a test's data.
  *
  * Every pattern is a factory, since a global regular expression carries `lastIndex` between scans.
  */
 
-import { isReservedRunSlug } from "../handover/reservedRunSlug.js";
-import { firstOfEachOverlap, overlaps, regionHolding } from "./transientReferenceSpans.js";
+import {
+  CALL_RECORD,
+  callIdOf,
+  HEX,
+  isSyntheticCallId,
+  isSyntheticChairCounter,
+  isSyntheticRunSlug,
+  isSyntheticStatePointer,
+  isSyntheticStateRowId,
+  isSyntheticTurnId,
+  isSyntheticVoiceTurnId,
+  RUN_SLUG,
+} from "./transientReferenceSynthetic.js";
 
 /** Every class of transient reference, in the order a report prints them. */
 export const TRANSIENT_CLASSES = [
@@ -38,12 +50,13 @@ export type TransientClass = (typeof TRANSIENT_CLASSES)[number];
  * other literal text under a `__tests__` segment, the data a test feeds in; `data` a whole JSON or JSONL file. A
  * class whose shape a program also uses as DATA (an ISO instant, a clock time, a hex digest, a UUID) reads no
  * `string`, so a schedule is never counted; a class only prose uses (a written date, a pull request, a turn, a
- * call, a quotation) reads strings too, since a refusal or a test's name is prose a reader sees. Only the
- * installation-state classes read `fixture` and `data`: a knowledge row, a store pointer, a voice turn, a chair or a
- * cited handover run names one installation's store wherever it is written, and a fixture needs a synthetic one,
- * never a real.
+ * call, a quotation) reads strings too, since a refusal or a test's name is prose a reader sees. Only what names
+ * one installation's store reads `fixture` and `data`: a knowledge row, a store pointer, a voice turn, a chair, a
+ * cited handover run, an owner turn id and a named call record are that installation's wherever they are written,
+ * and a fixture needs a synthetic one, never a real. A pattern can read more than its class (`call-id`'s named
+ * record does; its Codex-pass label does not), so `reads` is carried per pattern.
  */
-type RegionKind = "comment" | "prose" | "string" | "fixture" | "data";
+export type RegionKind = "comment" | "prose" | "string" | "fixture" | "data";
 
 /** One pattern, and a check on its matched text the regex could state only slowly ("carries a digit and a letter"). */
 interface ClassPattern {
@@ -52,13 +65,15 @@ interface ClassPattern {
   readonly keep?: (args: { text: string; before: string }) => boolean;
   /**
    * Whether the match is a synthetic form reserved only where a test's data is written, a fixture literal or a JSON
-   * file ({@link RESERVED_REGIONS}). In prose, a comment or a string it is counted like any other match.
+   * file (`transientReferenceSort.ts`). In prose, a comment or a string it is counted like any other match.
    */
   readonly reserved?: (args: { text: string }) => boolean;
+  /**
+   * The regions this one pattern reads, where it differs from its class's: a class can carry one pattern that
+   * names an installation's record (read in a fixture and JSON too) beside others that only prose uses.
+   */
+  readonly reads?: readonly RegionKind[];
 }
-
-/** The regions a {@link ClassPattern}'s `reserved` form is allowed in: the data a test feeds in. */
-const RESERVED_REGIONS: ReadonlySet<RegionKind> = new Set<RegionKind>(["fixture", "data"]);
 
 /** One class's rule: what it matches and where. */
 interface ClassRule {
@@ -67,9 +82,6 @@ interface ClassRule {
   /** A factory, since a global regular expression carries `lastIndex` between scans. */
   readonly patterns: () => readonly (RegExp | ClassPattern)[];
 }
-
-/** Hex in either case, spelled out rather than through the `i` flag, which makes every class Unicode-folded. */
-const HEX = "[0-9a-fA-F]";
 
 /** Whether a hex run carries a digit and a letter, so neither a number nor a hex-spelled word is a hash. */
 const isMixedHex = ({ text }: { text: string }): boolean => /\d/u.test(text) && /[a-fA-F]/u.test(text);
@@ -96,46 +108,6 @@ const re = ({ source, flags = "gu" }: { source: string; flags?: string }): RegEx
 
 /** A UUID's five groups, in either case. */
 const UUID = String.raw`${HEX}{8}-${HEX}{4}-${HEX}{4}-${HEX}{4}-${HEX}{12}`;
-
-/** A lowercase slug of at least three hyphenated parts, the shape of a run's name, so `set-repo` is never one. */
-const RUN_SLUG = String.raw`[a-z0-9]+(?:-[a-z0-9]+){2,}`;
-
-/**
- * Whether a cited handover run is one the repository reserves for fixtures and JSON: a slug opening
- * `RESERVED_RUN_SLUG_PREFIX`, the synthetic organisation every test names. `text` is the whole provenance phrase,
- * and its first three-part slug is the run, since neither `handover` nor `board row` is one. `handover register`
- * and `handover start` refuse that form for a new run, but prose, a comment or a string still counts it: a home
- * can hold a real row named that way from before the reservation.
- */
-const isSyntheticRunSlug = ({ text }: { text: string }): boolean =>
-  isReservedRunSlug({ slug: new RegExp(RUN_SLUG, "u").exec(text)![0] });
-
-/**
- * Whether a knowledge row id is one the repository reserves for fixtures: twelve zeroes and a four-digit number
- * (`l-0000000000000001`), or the format example `0123456789abcdef`. A convention, not a guess at randomness.
- */
-const isSyntheticStateRowId = ({ text }: { text: string }): boolean =>
-  /^[lp]-(?:0{12}\d{4}|0123456789abcdef)$/u.test(text);
-
-/** Whether a voice turn id is one the repository reserves for fixtures: `turn_`, eighteen zeroes, three digits. */
-const isSyntheticVoiceTurnId = ({ text }: { text: string }): boolean => /^turn_0{18}\d{3}$/u.test(text);
-
-/**
- * The first counter the repository reserves for a synthetic supervisor chair. One installation's chairs count up
- * from one and a real chain stays far below it, so a fixture's `handoff-9008` is synthetic and `handoff-8` is not.
- */
-const SYNTHETIC_CHAIR_FLOOR = 9000;
-
-/** Whether a chair name (`handoff-9367`, `fresh-supervisor-handoff-9367`) carries a counter the repository reserves. */
-const isSyntheticChairCounter = ({ text }: { text: string }): boolean =>
-  Number(/\d+$/u.exec(text)![0]) >= SYNTHETIC_CHAIR_FLOOR;
-
-/**
- * Whether a store pointer names a UUID the repository reserves for fixtures: its second group `0000`
- * (`aaaaaaaa-0000-4000-8000-000000000001`). A real session, call or transcript id is random there.
- */
-const isSyntheticStatePointer = ({ text }: { text: string }): boolean =>
-  new RegExp(String.raw`${HEX}{8}-0000-${HEX}{4}-${HEX}{4}-${HEX}{12}$`, "u").test(text);
 
 /**
  * A key naming a session, transcript, call, turn or conversation record, in camelCase or snake_case and with any
@@ -247,10 +219,13 @@ const CLASS_RULES: readonly ClassRule[] = [
       // A talk or voice call, a Codex artifact, a transcript entry: a named record and its short hex id, which must
       // carry a digit and a letter of its own. A console call is written `talk-<hex>`, `talk:<hex>` or `talk <hex>`
       // as often as `talk-call <hex>`, so `talk` alone names one too, behind the same separators as every other name.
+      // A whole UUID behind the name is consumed whole and judged whole, so a reserved one is never charged for its
+      // first eight characters. This one pattern reads a fixture and JSON too: it names an installation's record.
       {
-        keep: ({ text }) => isMixedHex({ text: text.slice(text.search(/[ :#-]+[0-9a-fA-F]+$/u)) }),
+        keep: ({ text }) => isMixedHex({ text: callIdOf({ text }) }) && !isSyntheticCallId({ text }),
+        reads: EVERY_REGION,
         regex: re({
-          source: String.raw`${LEFT}(?:talk-call|talk|voice[- ]call|call|artifact|transcript|recording)[ :#-]+${HEX}{6,12}${RIGHT}`,
+          source: String.raw`${LEFT}${CALL_RECORD}[ :#-]+${HEX}{6,12}(?:-${HEX}{4}-${HEX}{4}-${HEX}{4}-${HEX}{12})?${RIGHT}`,
         }),
       },
       // A cmux relay by its file id: the instant it was written, compact, then twelve hex characters.
@@ -306,16 +281,30 @@ const CLASS_RULES: readonly ClassRule[] = [
   {
     name: "turn-id",
     patterns: () => [
-      // Named first, so its wider span is the finding: `owner 272-5`, `ruling 1-3`.
-      re({
-        flags: "giu",
-        source: String.raw`${LEFT}(?:owner|turn|ruling|steer|pick) (?:turn |ruling |pick |ask |steer |word )?\d{1,4}-\d{1,3}${RIGHT}`,
-      }),
+      // Named first, so its wider span is the finding: `owner 272-5`, `ruling 1-3`. Never the year and month of a
+      // date (`STEER 2026-01-02`), which JSON reads with no date class to claim it first.
+      {
+        keep: ({ text }) => !isSyntheticTurnId({ text }),
+        regex: re({
+          flags: "giu",
+          source: String.raw`${LEFT}(?:owner|turn|ruling|steer|pick) (?:turn |ruling |pick |ask |steer |word )?\d{1,4}-\d{1,3}${RIGHT}(?!-\d)`,
+        }),
+      },
       // An owner turn or ruling id written bare, `272-5`: a three-digit turn, a hyphen, the item within it. Never
       // part of a longer number or hyphenated run, so a date or a range of years is not one.
-      re({ source: String.raw`(?<![\p{L}\p{N}_.:/-])[1-9]\d{2}-\d{1,2}(?![\p{L}\p{N}_/-]|\.\d)` }),
+      {
+        keep: ({ text }) => !isSyntheticTurnId({ text }),
+        regex: re({ source: String.raw`(?<![\p{L}\p{N}_.:/-])\d{3}-\d{1,2}(?![\p{L}\p{N}_/-]|\.\d)` }),
+      },
+      // A turn id joined into a file or slug name, `owner-turn-318-44.txt`, `turn-322-7-ruling`: the word `turn`
+      // then the id, hyphenated, never a longer number after it.
+      {
+        keep: ({ text }) => !isSyntheticTurnId({ text }),
+        regex: re({ source: String.raw`${LEFT}turn-\d{1,4}-\d{1,3}(?![\p{L}\p{N}_]|-\d)` }),
+      },
     ],
-    reads: ["prose", "comment", "string"],
+    // A turn id names one installation's conversation wherever it is written, a test's data included.
+    reads: EVERY_REGION,
   },
   {
     // Seven to forty hex characters carrying a digit and a letter, whole, never one hex run's middle, never after
@@ -353,6 +342,8 @@ export interface ClassMatch {
   readonly end: number;
   /** Whether the match is its pattern's reserved synthetic form, dropped in a fixture or JSON and counted elsewhere. */
   readonly reserved: boolean;
+  /** The regions the pattern that matched reads: its own `reads`, else its class's. */
+  readonly reads: readonly RegionKind[];
 }
 
 /** A region of a file's text a class may read. */
@@ -375,22 +366,43 @@ export function candidateMatches({ content }: { content: string }): readonly Cla
 }
 
 /**
- * Every match of only the classes that read a JSON or JSONL file's `data` region, in priority order. Pure. A data
- * file is matched by these alone, since {@link classMatches} drops every other class's candidate there anyway, and
- * a large data file is mostly instants and digests.
+ * Every match of only the patterns that read a JSON or JSONL file's `data` region, in priority order. Pure. A data
+ * file is matched by these alone, since `classMatches` drops every other pattern's candidate there anyway, and
+ * a large data file is mostly instants and digests. The choice is per PATTERN, not per class: `call-id` reads data
+ * for a named record and never for a Codex pass label.
  *
  * @param content the data file's text
- * @returns each candidate of a class that reads `data`
+ * @returns each candidate of a pattern that reads `data`
  */
 export function dataCandidateMatches({ content }: { content: string }): readonly ClassMatch[] {
-  return candidatesOf({ content, rules: CLASS_RULES.filter((rule) => rule.reads.includes("data")) });
+  return candidatesOf({ content, onlyReading: "data", rules: CLASS_RULES });
 }
 
 /** Every match of the given rules across a whole text, grouped by rule in the given order. */
-function candidatesOf({ content, rules }: { content: string; rules: readonly ClassRule[] }): readonly ClassMatch[] {
+function candidatesOf({
+  content,
+  rules,
+  onlyReading,
+}: {
+  content: string;
+  rules: readonly ClassRule[];
+  onlyReading?: RegionKind;
+}): readonly ClassMatch[] {
   return rules.flatMap((rule) =>
     rule.patterns().flatMap((pattern) => {
-      const { regex, keep, reserved }: ClassPattern = pattern instanceof RegExp ? { regex: pattern } : pattern;
+      const {
+        regex,
+        keep,
+        reserved,
+        reads: own,
+      }: ClassPattern = pattern instanceof RegExp ? { regex: pattern } : pattern;
+      let reads = rule.reads;
+      if (own !== undefined) {
+        reads = own;
+      }
+      if (onlyReading !== undefined && !reads.includes(onlyReading)) {
+        return [];
+      }
       return [...content.matchAll(regex)]
         .filter(
           (match) =>
@@ -399,63 +411,10 @@ function candidatesOf({ content, rules }: { content: string; rules: readonly Cla
         .map((match): ClassMatch => ({
           end: match.index + match[0].length,
           name: rule.name,
+          reads,
           reserved: reserved?.({ text: match[0] }) === true,
           start: match.index,
         }));
     }),
   );
-}
-
-/**
- * Sort a file's candidates into what is COUNTED and what is DATA. Pure.
- *
- * Counted: wholly inside a region of a kind the class reads, with the overlap between token classes resolved by
- * priority, so one reference is one finding. Data: a token-class candidate in a region its class does not read (a
- * test's fixture string, a code string a comment-only class skips), touching no counted match. Data is not debt —
- * a date a test feeds to date logic stays — so it is reported beside the count, never ratcheted. A candidate in a
- * JSON or JSONL `data` region its class does not read is dropped outright, neither counted nor reported, and so is
- * a reserved synthetic form in a fixture or `data` region; in any other region a reserved form is counted.
- *
- * @param candidates every class's matches over the whole file, in priority order ({@link candidateMatches})
- * @param regions where the classes may read, sorted by start and never overlapping
- * @returns the counted matches and the data-shaped ones, each in source order
- */
-export function classMatches({
-  candidates,
-  regions,
-}: {
-  candidates: readonly ClassMatch[];
-  regions: readonly TextRegion[];
-}): { readonly counted: readonly ClassMatch[]; readonly data: readonly ClassMatch[] } {
-  const reads = new Map(CLASS_RULES.map((rule) => [rule.name, rule.reads]));
-  const claimed: ClassMatch[] = [];
-  const quotes: ClassMatch[] = [];
-  const unread: ClassMatch[] = [];
-  for (const found of candidates) {
-    const region = regionHolding({ regions, span: found });
-    const read = region !== undefined && reads.get(found.name)!.includes(region.kind);
-    if (found.reserved && region !== undefined && read && RESERVED_REGIONS.has(region.kind)) {
-      // A reserved synthetic form where a test's data is written: allowed, and claims nothing.
-      continue;
-    }
-    if (!read && region?.kind === "data") {
-      // A JSON date or digest no class reads is neither debt nor worth reporting: a data file is mostly that.
-      continue;
-    }
-    if (!read) {
-      unread.push(found);
-    } else if (found.name === "attributed-quote") {
-      quotes.push(found);
-    } else if (!claimed.some((other) => overlaps({ a: found, b: other }))) {
-      claimed.push(found);
-    }
-  }
-  const counted = [...claimed, ...firstOfEachOverlap({ spans: quotes })];
-  const data = firstOfEachOverlap({
-    spans: unread.filter(
-      (found) => found.name !== "attributed-quote" && !counted.some((other) => overlaps({ a: found, b: other })),
-    ),
-  });
-  const bySource = (a: ClassMatch, b: ClassMatch): number => a.start - b.start;
-  return { counted: counted.toSorted(bySource), data: data.toSorted(bySource) };
 }

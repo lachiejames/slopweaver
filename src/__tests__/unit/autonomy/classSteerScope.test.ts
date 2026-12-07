@@ -19,7 +19,7 @@ import { runAutonomySteerClass } from "../../../cli/commands/autonomy/steerClass
 import { unwrap, unwrapErr } from "../../../lib/result.js";
 import { heldAutonomyRecords, memoryAutonomyLedgerPort } from "../../autonomyLedgerFixture.js";
 
-const ANCHOR = "supervisor-scratch/handoff-9240/owner-turn-240-6.txt";
+const ANCHOR = "supervisor-scratch/handoff-9240/owner-turn-000-03.txt";
 const WORDS = "you can post as me in my own DM with the bot";
 const DM = "https://acme.slack.com/archives/D0SYN000001/";
 const CHANNEL = "https://acme.slack.com/archives/C0SYN000002/p1790000000000100";

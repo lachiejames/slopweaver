@@ -125,7 +125,7 @@ describe("landingAction", () => {
     expect(built.blockedOn).toEqual(["@a-colleague"]);
   });
 
-  it("presses the same row once GitHub offers the merge, which is the whole of owner ruling 291-9x", () => {
+  it("presses the same row once GitHub offers the merge, which is the whole of owner ruling 000-34", () => {
     const built = row({
       over: {
         githubMergeStatus: githubMergeStatus({ value: "CLEAN" }),

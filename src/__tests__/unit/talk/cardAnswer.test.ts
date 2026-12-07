@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { cardAnswerRefusal, cardAnswerVerdict, isOnlyFiller } from "../../../talk/cardAnswer.js";
 import { CardLandingErrors } from "../../../talk/cardLandingErrors.js";
 
-const ASK = "ask:owner-steer-console-call-5a50c50e-01-56z-01";
+const ASK = "ask:owner-steer-console-call-e0000010-01-56z-01";
 const HAND = "hand:twilio-and-knock-read-only-keys";
 
 describe("isOnlyFiller", () => {

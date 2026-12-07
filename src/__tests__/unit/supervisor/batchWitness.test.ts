@@ -8,7 +8,7 @@ import { batchWitness } from "../../../supervisor/batchWitness.js";
 import { chairBatchLine } from "../../../talk/chairBatchLine.js";
 
 const STRETCH = "talk-call:00000000-0000-4000-8000-000000000000#s1";
-const SLUG = "talk-0123456789ab";
+const SLUG = "talk-e00000090000";
 const LINE = chairBatchLine({
   anchors: [
     { kind: "stretch", pointer: STRETCH },

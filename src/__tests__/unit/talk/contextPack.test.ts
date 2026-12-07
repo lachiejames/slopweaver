@@ -480,7 +480,7 @@ describe("packRecentlyLeftOf", () => {
 
   // A card the gate refused was held off the owner's Queue, so it never left it.
   it("never lists a settled ask whose card was refused for naming a machine id, nor a landing on it", () => {
-    const refused = row({ question: "Send the recut from call efe7b241?", summary: undefined });
+    const refused = row({ question: "Send the recut from call e0000004?", summary: undefined });
     const onRefused = {
       atIso: "2026-09-24T13:10:00.000Z",
       cardKey: "ask:jasper-review-bump",
@@ -493,13 +493,13 @@ describe("packRecentlyLeftOf", () => {
       packRecentlyLeftOf({ moves: [], landings: [], nowIso: NOW, rows: [row({ problem: "from session 61445570" })] }),
     ).toEqual([]);
     const inOption = row({ options: [{ option: "Send it", tradeoff: "re-opens run a0000019" }] });
-    const inLean = row({ lean: "send it, as call efe7b241 agreed" });
-    const inExample = row({ examples: ["You open talk:f0d25d3a and see the recut"] });
+    const inLean = row({ lean: "send it, as call e0000004 agreed" });
+    const inExample = row({ examples: ["You open talk:e0000022 and see the recut"] });
     expect(packRecentlyLeftOf({ moves: [], landings: [], nowIso: NOW, rows: [inOption, inLean, inExample] })).toEqual(
       [],
     );
     // The same row with the id behind a link, or named by what it was doing, is drawn and so is listed.
-    const linked = row({ question: "Send the recut from https://example.test/call/efe7b241?", summary: undefined });
+    const linked = row({ question: "Send the recut from https://example.test/call/e0000004?", summary: undefined });
     const named = row({ question: "Send the recut from the call this morning?", summary: undefined });
     expect(
       packRecentlyLeftOf({ moves: [], landings: [], nowIso: NOW, rows: [linked, { ...named, slug: "named" }] }).map(
@@ -603,13 +603,13 @@ describe("packRecentlyLeftOf", () => {
 
   // A voice relay row was never a card, so words landing on its key left nothing on the owner's Queue.
   it("lists no landing on a settled relay row that was never the owner's card", () => {
-    const relay = row({ problem: undefined, slug: "talk-7541725c4b3b", summary: undefined });
+    const relay = row({ problem: undefined, slug: "talk-e00000070000", summary: undefined });
     const onRelay = {
       atIso: "2026-09-24T13:00:00.000Z",
-      cardKey: "ask:talk-7541725c4b3b",
+      cardKey: "ask:talk-e00000070000",
       source: "relay" as const,
       words: "yes",
-      workSlug: "talk-7541725c4b3b",
+      workSlug: "talk-e00000070000",
     };
     expect(packRecentlyLeftOf({ moves: [], landings: [onRelay], nowIso: NOW, rows: [relay] })).toEqual([]);
     // The same relay row still open.
@@ -620,12 +620,12 @@ describe("packRecentlyLeftOf", () => {
     const owned = { ...open, problem: "the review ask has sat a week" };
     expect(
       packRecentlyLeftOf({ moves: [], landings: [onRelay], nowIso: NOW, rows: [owned] }).map((left) => left.key),
-    ).toEqual(["ask:talk-7541725c4b3b"]);
+    ).toEqual(["ask:talk-e00000070000"]);
     // A doc run waiting on the owner with a question is drawn as their ask card too, so its landing is listed.
     const doc = { ...open, kind: "doc", ownerWait: "owner", question: "Approve it?" };
     expect(
       packRecentlyLeftOf({ moves: [], landings: [onRelay], nowIso: NOW, rows: [doc] }).map((left) => left.key),
-    ).toEqual(["ask:talk-7541725c4b3b"]);
+    ).toEqual(["ask:talk-e00000070000"]);
   });
 
   /** One landing still holding a card off the owner's Queue. */
@@ -689,7 +689,7 @@ describe("packRecentlyLeftOf", () => {
   });
 
   it("never names a settled voice relay row, which carries no decision shape and was never a card", () => {
-    const relay = row({ problem: undefined, slug: "talk-7541725c4b3b" });
+    const relay = row({ problem: undefined, slug: "talk-e00000070000" });
     expect(packRecentlyLeftOf({ moves: [], landings: [], nowIso: NOW, rows: [relay] })).toEqual([]);
   });
 

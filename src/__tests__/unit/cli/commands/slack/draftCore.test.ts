@@ -411,10 +411,10 @@ describe("record --reviewer — whether a DM review ask's person was in the conv
 describe("approve and hold — a session's judgement of the owner's words on a draft", () => {
   it("reads an approve as the row and the anchor the owner's yes is at", () => {
     const parsed = unwrap(
-      parseSlackDraftArgs({ defaultHome: HOME, rest: ["approve", "sd-c57b4ade", "--anchor", "talk-call:f9e9277d#12"] }),
+      parseSlackDraftArgs({ defaultHome: HOME, rest: ["approve", "sd-c57b4ade", "--anchor", "talk-call:e0000001#12"] }),
     );
     expect(parsed).toEqual({
-      anchor: "talk-call:f9e9277d#12",
+      anchor: "talk-call:e0000001#12",
       home: HOME,
       id: "sd-c57b4ade",
       json: false,
@@ -460,9 +460,9 @@ describe("approve and hold — a session's judgement of the owner's words on a d
   });
 
   it("refuses a record or a hold whose why names a call by id — the card that opened blank", () => {
-    const why = "recut on the owner's word (talk-call efe7b241, 01:16Z)";
+    const why = "recut on the owner's word (talk-call e0000004, 01:16Z)";
     const problem =
-      '--why names "call efe7b241" by its machine id, which the Queue card prints to them and refuses — name it by ' +
+      '--why names "call e0000004" by its machine id, which the Queue card prints to them and refuses — name it by ' +
       'what it was doing ("their call this morning", "the recut they asked for") and drop the id';
     const recorded = parseSlackDraftArgs({
       defaultHome: HOME,
@@ -477,7 +477,7 @@ describe("approve and hold — a session's judgement of the owner's words on a d
     // A hold drops --meaning-changed, but no flag the parser accepts may carry an id.
     const heldMeaning = parseSlackDraftArgs({
       defaultHome: HOME,
-      rest: ["hold", "sd-c57b4ade", "--reason", "no-fleet-slot", "--why", "busy", "--meaning-changed", "call efe7b241"],
+      rest: ["hold", "sd-c57b4ade", "--reason", "no-fleet-slot", "--why", "busy", "--meaning-changed", "call e0000004"],
     });
     expect(unwrapErr(heldMeaning)).toEqual(
       SlackArgumentErrors.flagsInvalid({ reasons: [problem.replace("--why", "--meaning-changed")] }),
@@ -532,12 +532,12 @@ describe("revise and restore — the console voice editing a parked draft live",
           "--reading",
           '["Warmer opening"]',
           "--anchor",
-          "talk-call:f9e9277d#turn_A",
+          "talk-call:e0000001#turn_A",
         ],
       }),
     );
     expect(parsed).toEqual({
-      anchor: "talk-call:f9e9277d#turn_A",
+      anchor: "talk-call:e0000001#turn_A",
       heard: "make it warmer",
       home: HOME,
       id: "sd-c57b4ade",

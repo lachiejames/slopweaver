@@ -7,7 +7,7 @@ import { argv, FORM, freshHome, recorder, removeFixtureDirs } from "./harness.js
 
 afterEach(removeFixtureDirs);
 
-describe("runSlackWrite — a SCHEDULED firing's card (owner turn 291-8x)", () => {
+describe("runSlackWrite — a SCHEDULED firing's card (owner turn 000-06)", () => {
   /** A real slot delivery key, minted by the function the tick actually calls. */
   const SLOT_KEY = slotDeliveryKey({ recipeId: "iso-policy-acceptance-daily", slotIso: "2026-09-20T23:00:00.000Z" });
 

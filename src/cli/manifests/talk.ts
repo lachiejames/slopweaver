@@ -94,7 +94,7 @@ const talkRowMeta = {
   doorRouted: false,
   dryParseSafe: true,
   effect: "none",
-  example: "slopweaver talk row --slug acme-ask-6-sep-turn-95-1-give --json",
+  example: "slopweaver talk row --slug acme-ask-6-sep-turn-000-29-give --json",
   parseRejectIsIoFree: true,
   summary:
     "One board row, whole and bounded, the owner's own words first, with its run journal's question and every local file they name — what the console voice reads before it explains a card or places a deliverable",

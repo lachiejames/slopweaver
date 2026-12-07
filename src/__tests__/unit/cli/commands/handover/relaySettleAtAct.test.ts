@@ -20,7 +20,7 @@ const TURN = "a0000063-0000-4000-8000-000000000069";
 const SLUG = "talk-a00000630000";
 const ANCHOR = `talk:${TURN}`;
 const NOW = "2026-10-05T05:00:00.000Z";
-const CARD = "owner-steer-console-call-5a50c50e-01-56z-01";
+const CARD = "owner-steer-console-call-e0000010-01-56z-01";
 /** The measured mark: a card disposition whose witness is free text, not a row on the board. */
 const REWORK = {
   byClaudeSessionId: "s",
@@ -139,7 +139,7 @@ describe("settleRelayAtAct", () => {
   });
 
   it("does nothing for a pointer that is no relay's, or a relay with no open row", async () => {
-    expect(await settleRelayAtAct({ dir, home, pointer: "transcript:a0000036#291-8", verb: "test" })).toEqual({
+    expect(await settleRelayAtAct({ dir, home, pointer: "transcript:a0000036#000-06", verb: "test" })).toEqual({
       kind: "not-a-relay",
     });
     expect(await settleRelayAtAct({ dir, home, pointer: ANCHOR, verb: "test" })).toEqual({ kind: "no-open-row" });

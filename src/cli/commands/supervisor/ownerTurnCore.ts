@@ -19,13 +19,13 @@ export const OWNER_TURN_RECORD_USAGE =
   "write. The file stays where it is. Only a file under handovers/archive/ or supervisor-scratch/<handoff>/ of\n" +
   `the home is recorded; anything else, or a home with no store, exits non-zero naming \`${OWNER_TURN_IMPORT_COMMAND}\`.\n` +
   "\n" +
-  "example: slopweaver supervisor owner-turn-record --file ~/.slopweaver/supervisor-scratch/handoff-9291/owner-turn-291-60.txt";
+  "example: slopweaver supervisor owner-turn-record --file ~/.slopweaver/supervisor-scratch/handoff-9291/owner-turn-000-19.txt";
 
 export const OWNER_TURN_SHOW_USAGE =
   "usage: slopweaver supervisor owner-turn-show --ref <anchor|turn> [--all] [--home <dir>] [--json]\n" +
   "\n" +
   "Prints an owner turn FROM THE STORE — never from disk. --ref takes an anchor in any spelling canon uses\n" +
-  "(`~/.slopweaver/…/owner-turn-257-1.txt`, `$SLOPWEAVER_HOME/…`, `state:…`, an absolute path, a trailing\n" +
+  "(`~/.slopweaver/…/owner-turn-000-02.txt`, `$SLOPWEAVER_HOME/…`, `state:…`, an absolute path, a trailing\n" +
   "#fragment) or a bare turn label (`<n>-<m>`). Prints the newest body; --all prints every distinct body, newest\n" +
   "first, each headed by where it was found. --json carries every body byte-exact. When the store holds\n" +
   `nothing for the ref, it says so and names \`${OWNER_TURN_IMPORT_COMMAND}\`.\n` +

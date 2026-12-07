@@ -293,7 +293,7 @@ describe("relayRowProjection", () => {
       made.ask,
     ]);
     expect(projection.group.kind).toBe("held");
-    expect(projection.offerBlock).toContain("<!-- relay-offer:end talk:3d462095-0000-442a-8c38-80591f698fed -->");
+    expect(projection.offerBlock).toContain("<!-- relay-offer:end talk:e0000026-0000-442a-8c38-80591f698fed -->");
     expect(projection.workspace).toEqual(FIXTURE_WORKSPACE);
   });
 });
@@ -382,7 +382,7 @@ describe("relayWordsDefects", () => {
 
   it("refuses moving the anchor, and a changed summary whose turn cannot be read", () => {
     const made = fixture();
-    const moved = made.text.replace(`anchor: ${made.anchor}`, "anchor: talk:0f6b7a52-0000-4d55-9b8e-5f0c2a1d9e33");
+    const moved = made.text.replace(`anchor: ${made.anchor}`, "anchor: talk:e0000049-0000-4d55-9b8e-5f0c2a1d9e33");
     const blind = defectsOf({
       made,
       postText: made.text.replace(JSON.stringify(made.ask), JSON.stringify(CLASS)),
@@ -409,7 +409,7 @@ describe("relayWordsDefects", () => {
     const made = fixture();
     const steered = made.text.replace(
       "priority: p1",
-      'ownerWordsSteer1Anchor: "talk:0f6b7a52-0000-4d55-9b8e-5f0c2a1d9e33"\npriority: p1',
+      'ownerWordsSteer1Anchor: "talk:e0000049-0000-4d55-9b8e-5f0c2a1d9e33"\npriority: p1',
     );
     expect(defectsOf({ made, postText: steered })).toEqual([
       "a further steer's quote changed — `handover quote --add-steer` writes those",

@@ -201,10 +201,10 @@ export const CLAIM_LINT_GATE_DECLARATIONS = {
     caught:
       "a file carries more references of one class than its debt entry allows — a dated ruling, a commit, pull request, turn, call or session id, a time of day, an attributed quote, a masculine pronoun for the owner, or an id into one installation's state (a knowledge row, a talk, call, transcript or session pointer, a voice turn, a handover run cited as provenance) — and none of them means anything in another checkout",
     correction:
-      'state the rule and its reason in the present tense: a measurement keeps its number and repro command and loses its date, hash and the row or run that recorded it; write "the owner", then they; a fixture value that is a real installation id becomes a reserved synthetic one (l-0000000000000001, turn_000000000000000000001, a UUID whose second group is 0000)',
+      'state the rule and its reason in the present tense: a measurement keeps its number and repro command and loses its date, hash and the row or run that recorded it; write "the owner", then they; a fixture value, or a fixture file\'s name, that is a real installation id becomes a reserved synthetic one (l-0000000000000001, turn_000000000000000000001, owner turn 000-01, call:e0000001, a UUID whose second group is 0000)',
     exceptions: [
       "a file already on the debt list at its recorded count, which only ratchets down",
-      "data a test feeds the code under test, which belongs in a fixture string rather than a comment or a test name",
+      "a date or a digest a test feeds the code under test, which belongs in a fixture string rather than a comment or a test name; an installation id there is still counted unless it is a reserved synthetic one",
       "a pattern that recognises how any speaker talks, which belongs in a regular expression rather than a string",
     ],
     gate: "transient-references",
