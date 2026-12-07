@@ -6,7 +6,7 @@ import { NewerVersion } from "../../../components/console/NewerVersion";
 import { RevealInFinder } from "../../../components/console/RevealInFinder";
 import { ViewerFrame } from "../../../components/console/ViewerFrame";
 import { PageVoice } from "../../../components/voice/PageVoice";
-import { frameSandbox, viewBack, viewedDocument, viewedPageSlug } from "../../../lib/inAppView";
+import { frameSandbox, viewBack, viewedDocument, viewedFromOpen, viewedPageSlug } from "../../../lib/inAppView";
 import { storedPageBody, storedPagePresentation } from "../../../lib/pageStore";
 import { pageVersionOf } from "../../../lib/pageVersion";
 import { publishedPageTitle } from "../../../lib/publishedPageTitle";
@@ -31,7 +31,10 @@ export default async function ViewPage({
 }): Promise<ReactElement> {
   const { src, back } = await searchParams;
   const shown = viewedDocument({ src: typeof src === "string" ? src : undefined });
-  const way = viewBack({ back: typeof back === "string" ? back : undefined });
+  const backPage = typeof back === "string" ? back : undefined;
+  const way = viewBack({ back: backPage });
+  // The card the owner opened this from: what they say over its briefing is said over that card.
+  const open = viewedFromOpen({ back: backPage });
   const slug = viewedPageSlug({ shown });
   let title = "Page";
   let version: string | undefined;
@@ -53,7 +56,7 @@ export default async function ViewPage({
   return (
     <div className="flex h-screen flex-col">
       <header className="sw-window-drag flex items-center gap-x-[0.8rem] border-x-0 border-t-0 border-b border-solid border-border sw-glass-plane sw-glass-ground px-8 py-[0.9rem] max-[760px]:px-4">
-        <PageVoice publishedPageSlug={slug} title={title} />
+        <PageVoice open={open} publishedPageSlug={slug} title={title} />
         <Link
           className="inline-flex items-center gap-1.5 whitespace-nowrap text-[0.9rem] font-[650] no-underline"
           href={way.href}

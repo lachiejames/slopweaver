@@ -6,7 +6,16 @@ import { readdirSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { CONSOLE_PAGES, frameSandbox, VIEW_PATH, viewBack, viewedDocument, viewedPageSlug } from "../../lib/inAppView";
+import {
+  CONSOLE_PAGES,
+  frameSandbox,
+  VIEW_PATH,
+  viewBack,
+  viewedDocument,
+  viewedFromOpen,
+  viewedFromPath,
+  viewedPageSlug,
+} from "../../lib/inAppView";
 
 describe("viewedPageSlug", () => {
   it("names the page when the viewer frames exactly its own index.html", () => {
@@ -147,5 +156,49 @@ describe("viewBack", () => {
     expect(viewBack({ back: "/queue%E0%A4%A" })).toEqual(toQueue);
     expect(viewBack({ back: "/" })).toEqual(toQueue);
     expect(viewBack({ back: "/queue?open=" })).toEqual({ href: "/queue?open=", words: "Back to the Queue" });
+  });
+});
+
+describe("viewedFromPath", () => {
+  it("names the console page the viewer was opened from", () => {
+    expect(viewedFromPath({ back: "/queue?open=ask%3Aacme-1&context=work&by=voice" })).toBe(
+      "/queue?open=ask%3Aacme-1&context=work&by=voice",
+    );
+    expect(viewedFromPath({ back: "/automations" })).toBe("/automations");
+  });
+
+  it("names none for an address that is no console page, the way the back control falls back to the Queue", () => {
+    const backs = [
+      undefined,
+      "https://example.com/queue",
+      "/api/page/a/index.html",
+      "/view?back=/queue",
+      "/voice",
+      "/x",
+    ];
+    expect(backs.map((back) => viewedFromPath({ back }))).toEqual(backs.map(() => undefined));
+  });
+});
+
+// The owner opens a card's briefing in the viewer, and its back names the card.
+describe("viewedFromOpen", () => {
+  it("names the one card the page the viewer was opened from holds open", () => {
+    expect(viewedFromOpen({ back: "/queue?open=ask%3Aacme-briefing-recut&context=work" })).toBe(
+      "ask:acme-briefing-recut",
+    );
+    expect(viewedFromOpen({ back: "/alignment?open=act%3A12-acme&by=voice" })).toBe("act:12-acme");
+  });
+
+  it("names no card for a page with none, a blank or doubled one, or an address that is no console page", () => {
+    const backs = [
+      undefined,
+      "/queue?context=work",
+      "/queue?open=",
+      "/queue?open=%20",
+      "/queue?open=ask%3AA&open=ask%3AB",
+      "https://example.com/queue?open=ask%3AA",
+      "/view?back=%2Fqueue%3Fopen%3Dask%253AA",
+    ];
+    expect(backs.map((back) => viewedFromOpen({ back }))).toEqual(backs.map(() => undefined));
   });
 });

@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { PageReadWindow } from "../../lib/pageReadWindow";
 import {
+  cardPagePathOf,
   heldPageView,
   heldReading,
   openByHere,
@@ -308,6 +309,92 @@ describe("publishedPath", () => {
     expect(publishedPath({ at: { pathname: "/fleet", search: "?x=1" }, held: undefined, here: "/queue" })).toBe(
       "/queue",
     );
+  });
+});
+
+// The in-app viewer shows a card's briefing under `back`, the card's own address: the owner reading it is still on that
+// card, so the card and its opener are read off `back`, never the viewer's own query.
+describe("the in-app viewer", () => {
+  const viewer = ({ back, extra = "" }: { back: string; extra?: string }): { pathname: string; search: string } => ({
+    pathname: "/view",
+    search: `?${new URLSearchParams({ back, src: "/api/page/acme-briefing/index.html" }).toString()}${extra}`,
+  });
+  const pathOf = ({ at }: { at: { pathname: string; search: string } }): string => `${at.pathname}${at.search}`;
+  const ownerA = viewer({ back: "/queue?open=ask%3AA&context=work" });
+  const voiceB = viewer({ back: "/queue?open=ask%3AB&context=work&by=voice" });
+
+  it("reads the card's page off a viewer's back, and leaves every other path as it is", () => {
+    expect(cardPagePathOf({ path: pathOf({ at: ownerA }) })).toBe("/queue?open=ask%3AA&context=work");
+    expect(cardPagePathOf({ path: pathOf({ at: viewer({ back: "/alignment?open=act%3AX&by=voice" }) }) })).toBe(
+      "/alignment?open=act%3AX&by=voice",
+    );
+    expect(cardPagePathOf({ path: "/queue?open=ask%3AA&by=voice" })).toBe("/queue?open=ask%3AA&by=voice");
+    expect(cardPagePathOf({ path: "/fleet" })).toBe("/fleet");
+  });
+
+  it("reads no page off a viewer whose back is absent, doubled, or not a console page", () => {
+    const paths = [
+      "/view",
+      "/view?src=%2Fapi%2Fpage%2Facme-briefing%2Findex.html",
+      `${pathOf({ at: ownerA })}&back=%2Fqueue`,
+      pathOf({ at: viewer({ back: "https://example.com/queue?open=ask%3AA" }) }),
+      pathOf({ at: viewer({ back: "/api/page/acme-briefing/index.html" }) }),
+      pathOf({ at: viewer({ back: "/view?back=%2Fqueue%3Fopen%3Dask%253AA" }) }),
+      pathOf({ at: viewer({ back: "/voice?open=ask%3AA" }) }),
+    ];
+    expect(paths.map((path) => cardPagePathOf({ path }))).toEqual(paths.map(() => undefined));
+  });
+
+  it("names the voice only for a card its back says the voice opened, whatever the viewer's own query says", () => {
+    expect(openByOf({ open: "ask:B", path: pathOf({ at: voiceB }) })).toBe("voice");
+    expect(openByOf({ open: "ask:A", path: pathOf({ at: ownerA }) })).toBe(undefined);
+    expect(
+      openByOf({
+        open: "ask:A",
+        path: pathOf({ at: viewer({ back: "/queue?open=ask%3AA", extra: "&open=ask%3AA&by=voice" }) }),
+      }),
+    ).toBe(undefined);
+  });
+
+  // Codex review r1's counterexample: the fragment once read as part of the opener, `voice#briefing`.
+  it("reads the card and its opener off a back that carries a fragment, the fragment no part of either", () => {
+    const hashed = viewer({ back: "/queue?open=ask%3AB&by=voice#briefing" });
+    expect(cardPagePathOf({ path: pathOf({ at: hashed }) })).toBe("/queue?open=ask%3AB&by=voice");
+    expect(openByOf({ open: "ask:B", path: pathOf({ at: hashed }) })).toBe("voice");
+    expect(registeredCard({ at: hashed, here: "/view", open: "ask:B", previous: undefined })).toStrictEqual({
+      address: "ask:B",
+      open: "ask:B",
+      openBy: "voice",
+    });
+  });
+
+  it("registers the card its back names, with that card's opener", () => {
+    expect(registeredCard({ at: ownerA, here: "/view", open: "ask:A", previous: undefined })).toStrictEqual({
+      address: "ask:A",
+      open: "ask:A",
+      openBy: undefined,
+    });
+    expect(registeredCard({ at: voiceB, here: "/view", open: "ask:B", previous: undefined })).toStrictEqual({
+      address: "ask:B",
+      open: "ask:B",
+      openBy: "voice",
+    });
+  });
+
+  it("holds the card for the view the voice reads, and carries the voice's opener across to its window", () => {
+    const shows = { kind: "published-page", slug: "acme-briefing" };
+    const held = heldReading({ at: voiceB, held: undefined, part: { open: "ask:B", shows }, path: "/view" });
+    expect(held).toStrictEqual({
+      card: { address: "ask:B", open: "ask:B", openBy: "voice" },
+      openTitle: undefined,
+      path: "/view",
+      search: voiceB.search,
+      shows,
+    });
+    const view = heldPageView({ head: { path: "/view", title: "Acme briefing" }, here: "/view", reading: held });
+    expect(openContextOf({ view })).toStrictEqual({ open: "ask:B", openBy: "voice" });
+    const carried = publishedPath({ at: voiceB, held, here: "/view" });
+    expect(openByOf({ open: "ask:B", path: carried })).toBe("voice");
   });
 });
 

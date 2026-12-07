@@ -13,7 +13,7 @@ import {
 } from "../../lib/desktopPageReading";
 import { pageIdentityOf } from "../../lib/desktopShell";
 import type { PageReadWindow } from "../../lib/pageReadWindow";
-import { PAGE_READ_MAX_BYTES, type PageView, pageRead } from "../../lib/pageVoice";
+import { openContextOf, PAGE_READ_MAX_BYTES, type PageView, pageRead } from "../../lib/pageVoice";
 
 const QUEUE_SHOWS = { cards: [{ key: "ask:acme-1", title: "Approve the acme rollout" }], folded: 0 };
 
@@ -166,6 +166,43 @@ describe("pageIdentityOf over a carried reading", () => {
     expect(malformed.map((reading) => pageIdentityOf({ value: { ...wire, reading } }))).toStrictEqual(
       malformed.map(() => wire),
     );
+  });
+});
+
+// Measured on a call: the owner opened a card's briefing in the viewer, `read_page` answered the viewer's path with no
+// `open`, and every word said there after, their answer to the card included, was stamped over no card.
+describe("the viewer's card, as the voice's window stamps the owner's speech", () => {
+  const back = "/queue?open=ask%3Aacme-briefing-recut&context=work";
+  const src = "/api/page/acme-briefing/index.html";
+  const viewerPath = ({ from }: { from: string }): string =>
+    `/view?${new URLSearchParams({ back: from, src }).toString()}`;
+
+  it("carries the card the briefing was opened from, the owner's when they opened it", () => {
+    const identity = pageIdentityOf({
+      value: {
+        open: "ask:acme-briefing-recut",
+        path: viewerPath({ from: back }),
+        reading: null,
+        title: "Acme briefing",
+      },
+    })!;
+    const view = carriedPageView({ identity });
+    expect(openContextOf({ view })).toStrictEqual({ open: "ask:acme-briefing-recut", openBy: undefined });
+    expect(view.carried).toStrictEqual({ kind: "none" });
+  });
+
+  it("keeps the voice as the opener of a card its open_card put in front of the owner", () => {
+    const identity = pageIdentityOf({
+      value: {
+        open: "ask:acme-briefing-recut",
+        path: viewerPath({ from: `${back}&by=voice` }),
+        title: "Acme briefing",
+      },
+    })!;
+    expect(openContextOf({ view: carriedPageView({ identity }) })).toStrictEqual({
+      open: "ask:acme-briefing-recut",
+      openBy: "voice",
+    });
   });
 });
 

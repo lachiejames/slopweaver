@@ -23,6 +23,7 @@
  */
 
 import { CARD_KEY } from "./cardKey";
+import { VIEW_PATH, viewedFromPath } from "./inAppView";
 import { byteLength, readingCutsOf, windowRead, withinBound } from "./pageReadFit";
 import { type PageReadWindow, pageReadOnRefusal } from "./pageReadWindow";
 import { prCardKeyParts } from "./prCardKey";
@@ -115,14 +116,16 @@ export function openKeyOf({ open }: { open: string | undefined }): string | unde
  * row that took it, still the card the voice opened, and the owner's own click on any row rebuilds the address without
  * `by` (`panelHref`). An act the voice opens is redirected to Alignment with that query; there the owner's touch on
  * any box is what moves the open card, and it takes the marker off ({@link withoutOpenedBy}), so the key is not
- * matched there either — an act grouped under a newer one is still the card the voice opened.
+ * matched there either — an act grouped under a newer one is still the card the voice opened. On the in-app viewer the
+ * address judged is the page its `back` names ({@link cardPagePathOf}), so a card's briefing keeps the card's opener.
  *
  * @param open the shaped key of the card open now ({@link openKeyOf})
  * @param path the console's path and query, as the address bar holds them
  * @returns `voice`, or `undefined` for a card the owner opened
  */
-export function openByOf({ open, path }: { open: string | undefined; path: string }): CardOpenBy | undefined {
-  if (open === undefined) {
+export function openByOf({ open, path: address }: { open: string | undefined; path: string }): CardOpenBy | undefined {
+  const path = cardPagePathOf({ path: address });
+  if (open === undefined || path === undefined) {
     return undefined;
   }
   const cut = path.indexOf("?");
@@ -137,6 +140,34 @@ export function openByOf({ open, path }: { open: string | undefined; path: strin
     return undefined;
   }
   return "voice";
+}
+
+/**
+ * The address whose card a page holds: the address itself, or on the in-app viewer the console page its `back` names
+ * (`./inAppView.ts` {@link viewedFromPath}) — the card whose briefing or file the owner is reading there. Only that
+ * validated `back` speaks for the viewer: an `open` or `by` on the viewer's own query names nothing.
+ *
+ * @param path a console path and query
+ * @returns the address the card and its opener are read off, or `undefined` for a viewer naming no console page
+ */
+export function cardPagePathOf({ path }: { path: string }): string | undefined {
+  const cut = path.indexOf("?");
+  const pathname = cut === -1 ? path : path.slice(0, cut);
+  if (pathname !== VIEW_PATH) {
+    return path;
+  }
+  const backs = new URLSearchParams(cut === -1 ? "" : path.slice(cut + 1)).getAll("back");
+  if (backs.length !== 1) {
+    return undefined;
+  }
+  // The page's fragment is no part of its card: left on, `…&by=voice#briefing` would read as an opener of
+  // `voice#briefing`, and the voice's card would read as the owner's.
+  const page = viewedFromPath({ back: backs[0] });
+  if (page === undefined) {
+    return undefined;
+  }
+  const hash = page.indexOf("#");
+  return hash === -1 ? page : page.slice(0, hash);
 }
 
 /**
@@ -214,8 +245,11 @@ export function registeredCard({
 }): RegisteredCard {
   const key = openKeyOf({ open });
   let address: string | undefined;
-  const named = new URLSearchParams(at.search).get("open");
-  if (at.pathname === here && named !== null) {
+  // On the viewer, the card is the one its `back` names, never its own query's.
+  const page = at.pathname === here ? cardPagePathOf({ path: `${here}${at.search}` }) : undefined;
+  const cut = page === undefined ? -1 : page.indexOf("?");
+  const named = page === undefined || cut === -1 ? null : new URLSearchParams(page.slice(cut + 1)).get("open");
+  if (named !== null) {
     address = named;
   }
   // The address has moved on to a card the page has not registered yet.
