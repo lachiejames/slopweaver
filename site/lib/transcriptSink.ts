@@ -363,17 +363,17 @@ export function createTranscriptSink({
       }
       recordHeard({ segment: partial });
     },
-    speaking: ({ call, speech, open, openBy, context }) => {
+    speaking: ({ call, speech, open, openBy }) => {
       if (call !== current) {
         return;
       }
-      const first = hearing.speaking({ call, current, speech, stamp: { context, open, openBy } });
+      const first = hearing.speaking({ call, current, speech, stamp: { open, openBy } });
       if (first !== undefined) {
         recordHeard({ segment: first });
       }
     },
-    spoke: ({ call, speech, open, openBy, context }) => {
-      recordHeard({ segment: hearing.spoke({ call, current, speech, stamp: { context, open, openBy } }) });
+    spoke: ({ call, speech, open, openBy }) => {
+      recordHeard({ segment: hearing.spoke({ call, current, speech, stamp: { open, openBy } }) });
     },
     unwritten: () => {
       if (current === undefined) {

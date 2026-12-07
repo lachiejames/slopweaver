@@ -395,7 +395,7 @@ export function VoiceProvider({
   });
   // The page's readings draw what is on screen here (`./useVoiceReadings.ts`); a Queue tool answers from the record.
   const voiceReadings = useVoiceReadings({ desktop, drawn: reading, pathname });
-  const { contextNow, copyLabels, readings, relayWorkspaceNow, shownNow: shownHere, workContextNow } = voiceReadings;
+  const { contextNow, copyLabels, readings, relayWorkspaceNow, shownNow: shownHere } = voiceReadings;
   // In the shell's voice window, the Queue the console window shows, asked for at the tool.
   const screen = useQueueScreen({ desktop, live: link === "live", shownNow: shownHere, view });
   const { shownNow } = screen;
@@ -411,11 +411,8 @@ export function VoiceProvider({
   const listSeams = { callIdNow: () => planCall.current?.callId, copyLabels, freshConversation, gateLog, link };
   const { freshCall, list: runningList, offerCopy } = useRunningList({ ...listSeams, transcript, watcher: liveRecord });
 
-  /** That card, whether the voice opened it, and the owner's console, which a stretch of their speech carries (`talk transcript`). */
-  const openNow = useCallback(
-    (): HeardStamp => ({ ...openContextOf({ view: view() }), context: workContextNow() }),
-    [view, workContextNow],
-  );
+  /** That card and whether the voice opened it, which a stretch of the owner's speech carries (`talk transcript`). */
+  const openNow = useCallback((): HeardStamp => openContextOf({ view: view() }), [view]);
 
   const note = useCallback(
     ({ line }: { line: ToolLine }): void => {
@@ -819,7 +816,8 @@ export function VoiceProvider({
       setFailure(undefined);
       gateLog.current = [];
       turnWindow.current = freshTurnWindow();
-      if (quietRelease.current === undefined) {
+      const quietHeld = quietRelease.current !== undefined;
+      if (!quietHeld) {
         quietRelease.current = quietLiveTicks();
       }
       // A reconnect's own line stays on the orb while it is made; a pressed start says each step.

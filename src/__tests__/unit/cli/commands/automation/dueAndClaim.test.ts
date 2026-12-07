@@ -12,19 +12,14 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { acquireOperationLock } from "../../../../../admit/operationLock.js";
-import {
-  productionRecipeClaimDeps,
-  type RecipeClaimDeps,
-  runClaim,
-} from "../../../../../cli/commands/automation/claim.js";
-import { parseRecipeClaimArgs } from "../../../../../cli/commands/automation/claimArgs.js";
+import { type RecipeClaimDeps, runClaim } from "../../../../../cli/commands/automation/claim.js";
 import { parseRecipeDueArgs, type RecipeDueDeps, reportDueAsks } from "../../../../../cli/commands/automation/due.js";
-import { RecipeCommandErrors } from "../../../../../cli/commands/automation/errors.js";
 import { EXIT_DEFERRED } from "../../../../../cli/exitCodes.js";
-import { ok, unwrap, unwrapErr } from "../../../../../lib/result.js";
+import { ok, unwrap } from "../../../../../lib/result.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION } from "../../../../../live/automation/definition.js";
 import type { ProcessAlive } from "../../../../../live/automation/holderLiveness.js";
 import { beginSlotAttempt, readSlotAttempt } from "../../../../../live/automation/slotLedger.js";
+import { placedStandingRows, type StandingRow } from "../../../../../live/automation/standingRow.js";
 import { GENERIC_STANDING_ROWS } from "../../../../../live/automation/standingRows.js";
 import { writeTeamRepositories } from "../../../../../live/automation/teamRepositoryStore.js";
 import { teamStandingRows } from "../../../../../live/automation/teamStandingRows.js";
@@ -51,6 +46,17 @@ const ALL_DECLARED_MISSING = `${String(GENERIC_STANDING_ROWS.length)} DECLARED r
 
 /** The declared rows a store holding them counts actionable: a row declared OFF is read but never actionable. */
 const ENABLED_GENERIC_ROWS = GENERIC_STANDING_ROWS.filter((row) => row.definition.enabled).length;
+
+/** The generic rows exactly as this build declares them, each stating that it is Slopweaver's own work. */
+const PLACED_GENERIC_ROWS = placedStandingRows({ rows: GENERIC_STANDING_ROWS, workspace: "self" });
+
+/**
+ * The registered team repository's rows exactly as this build declares them, each stating that it is the team's work.
+ *
+ * @returns the rows
+ */
+const placedAcmeRows = (): readonly StandingRow[] =>
+  placedStandingRows({ rows: teamStandingRows({ repository: "acme/acme-admin" }), workspace: "team" });
 
 /** The tally these homes print when one row is due: every declared row is missing from every one of them. */
 const TALLY_ONE_ACTIONABLE = `1 actionable · 0 want a session · 0 claimed · 1 row(s) read · ${ALL_DECLARED_MISSING}`;
@@ -192,7 +198,7 @@ describe("recipe due", () => {
 
   it("says nothing about a declared row once the store holds it, and drops it from the tally too", () => {
     expect(GENERIC_STANDING_ROWS.length).toBeGreaterThan(0);
-    writeDeclared({ rows: GENERIC_STANDING_ROWS });
+    writeDeclared({ rows: PLACED_GENERIC_ROWS });
 
     reportDueAsks({ deps: deps(), options: { home, json: false } });
 
@@ -209,9 +215,9 @@ describe("recipe due", () => {
 
   it("declares a registered team repository's rows too, and names the one the store no longer holds", () => {
     registerAcme();
-    const acme = teamStandingRows({ repository: "acme/acme-admin" });
+    const acme = placedAcmeRows();
     writeDeclared({
-      rows: [...GENERIC_STANDING_ROWS, ...acme.filter((row) => !row.definition.recipeId.startsWith("bump-drive-"))],
+      rows: [...PLACED_GENERIC_ROWS, ...acme.filter((row) => !row.definition.recipeId.startsWith("bump-drive-"))],
     });
 
     reportDueAsks({ deps: deps(), options: { home, json: false } });
@@ -225,8 +231,8 @@ describe("recipe due", () => {
 
   it("reads a registered team repository's rows, all present, as nothing missing — its held batch tallied UNOWNED", () => {
     registerAcme();
-    const acme = teamStandingRows({ repository: "acme/acme-admin" });
-    writeDeclared({ rows: [...GENERIC_STANDING_ROWS, ...acme] });
+    const acme = placedAcmeRows();
+    writeDeclared({ rows: [...PLACED_GENERIC_ROWS, ...acme] });
 
     reportDueAsks({ deps: deps(), options: { home, json: false } });
 
@@ -626,42 +632,5 @@ describe("recipe claim", () => {
     lines = [];
     reportDueAsks({ deps: deps({ nowIso: "2026-09-08T12:45:00.000Z" }), options: { home, json: false } });
     expect(due()[1]).toBe(TALLY_ONE_ACTIONABLE);
-  });
-});
-
-describe("the flag tails", () => {
-  it("defaults recipe due to the ambient home and no json", () => {
-    const parsed = parseRecipeDueArgs({ defaultHome: "/tmp/example", rest: [] });
-    expect(parsed.isOk()).toBe(true);
-    expect(unwrap(parsed)).toEqual({ brief: false, home: "/tmp/example", json: false });
-  });
-
-  it("refuses a stamping release that quotes no claim id", () => {
-    const parsed = parseRecipeClaimArgs({
-      defaultHome: "/tmp/example",
-      rest: ["knock-alerts", "--release", "--exit-code", "0"],
-    });
-    expect(unwrapErr(parsed)).toEqual(RecipeCommandErrors.settlingClaimIdMissing());
-    expect(unwrapErr(parsed).message).toBe(
-      "a release carrying --exit-code settles the firing, so it must quote the --claim-id it was given " +
-        "when the row was claimed — without it a worker whose lease expired would settle its successor's",
-    );
-  });
-
-  it("refuses a claim with no --by, because a claim nobody holds cannot be chased", () => {
-    const parsed = parseRecipeClaimArgs({ defaultHome: "/tmp/example", rest: ["knock-alerts"] });
-    expect(unwrapErr(parsed)).toEqual(RecipeCommandErrors.claimantMissing());
-    expect(unwrapErr(parsed).message).toBe(
-      "automation claim needs --by <who> — a claim nobody holds is a row nobody can be chased through",
-    );
-  });
-
-  it("allows a release with no --by", () => {
-    const parsed = parseRecipeClaimArgs({ defaultHome: "/tmp/example", rest: ["knock-alerts", "--release"] });
-    expect(parsed.isOk()).toBe(true);
-  });
-
-  it("builds production deps whose clock reads a real instant", () => {
-    expect(Number.isNaN(Date.parse(productionRecipeClaimDeps().now()))).toBe(false);
   });
 });

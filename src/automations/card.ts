@@ -11,6 +11,7 @@
  * overwrites it, so "twelve firings recorded" is a count of firings and their final stored outcomes — not of every
  * attempt ever made. The card says "firings recorded since", never "runs ever".
  */
+import type { Workspace } from "../handover/workspace.js";
 import type { RecipeDefinition } from "../live/automation/definition.js";
 import type { RecipeDueVerdict } from "../live/automation/definitionDue.js";
 import type { RecipeDefinitionRun } from "../live/automation/definitionRunStore.js";
@@ -97,6 +98,11 @@ export interface AutomationCard {
   readonly switchedOn: boolean;
   readonly kind: string;
   readonly kindSummary: string | null;
+  /**
+   * Whose work it is, as its definition states — the context the console's Automations page draws it in — or `null`
+   * when it states none, which the page draws in `self` as a marked finding (`site/lib/automationWorkspace.ts`).
+   */
+  readonly workspace: Workspace | null;
   readonly effect: string;
   readonly destination: string;
   readonly cadence: string;

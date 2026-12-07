@@ -36,6 +36,8 @@ export const THREAD_CHASE_DAILY: StandingRow = {
     params: { argv: ["slack", "awaiting", "--write"] },
     recipeId: "thread-chase-daily",
     schemaVersion: RECIPE_DEFINITION_SCHEMA_VERSION,
+    // A thread waiting on a person's reply to the owner is the owner's work, never Slopweaver's engineering.
+    workspace: "team",
   },
   why:
     "nothing else notices a thread gone quiet on the owner's ask — the waiting side has no clock by design — so " +

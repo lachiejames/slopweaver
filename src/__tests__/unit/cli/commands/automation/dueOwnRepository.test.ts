@@ -13,6 +13,7 @@ import { ownRepositoryState } from "../../../../../cli/commands/automation/dueDe
 import { SOURCE_REPOSITORY } from "../../../../../hygiene/ownRepository.js";
 import { declaredStandingRows } from "../../../../../live/automation/declaredStandingRows.js";
 import { ownRepositoryStandingRows } from "../../../../../live/automation/standingOwnRepositoryRows.js";
+import { placedStandingRows } from "../../../../../live/automation/standingRow.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
 import { declareMainCheckouts, originsAt, plainCheckout } from "../../../../ownRepositoryFixture.js";
 
@@ -59,7 +60,11 @@ function holdOwnRowsOn({ repository }: { readonly repository: string }): void {
   declareMainCheckouts({ home, paths: [acmeCheckout] });
   const dir = stateHomePaths({ home }).live.recipe.definitionsDir;
   mkdirSync(dir, { recursive: true });
-  for (const row of ownRepositoryStandingRows({ repository, supersededRepositories: [] })) {
+  const rows = placedStandingRows({
+    rows: ownRepositoryStandingRows({ repository, supersededRepositories: [] }),
+    workspace: "self",
+  });
+  for (const row of rows) {
     writeFileSync(join(dir, `${row.definition.recipeId}.json`), JSON.stringify(row.definition), "utf8");
   }
 }

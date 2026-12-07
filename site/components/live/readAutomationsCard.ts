@@ -4,6 +4,7 @@
  */
 
 import { type Bag, bags, bool, every, nullableStr, num, str, strings, sub } from "../../lib/bag";
+import type { Workspace } from "../../lib/workspacePlacementBasis";
 import {
   type AutomationOutputs,
   type AutomationSteering,
@@ -34,6 +35,11 @@ export interface Automation {
   readonly switchedOn: boolean;
   readonly kind: string;
   readonly kindSummary: string | undefined;
+  /**
+   * Whose work it is as its definition states, or absent when it states none — the page then draws it in `self` as a
+   * marked finding (`../../lib/automationWorkspace.ts`).
+   */
+  readonly workspace: Workspace | undefined;
   readonly cadence: string;
   readonly destination: string;
   readonly what: string;
@@ -142,6 +148,21 @@ function unrunOf({ bag }: { bag: Bag }): Automation["firings"]["unrun"] | false 
     return false;
   }
   return { bound, count };
+}
+
+/**
+ * The workspace the definition states, `null` on the wire meaning it states none; `false` for a key that is absent or
+ * names neither workspace, which refuses the card rather than drawing it as a finding it may not be.
+ */
+function workspaceOf({ bag }: { bag: Bag }): Workspace | undefined | false {
+  const value = bag["workspace"];
+  if (value === null) {
+    return undefined;
+  }
+  if (value === "team" || value === "self") {
+    return value;
+  }
+  return false;
 }
 
 /** The newest failure, `null` meaning none is on disk. */
@@ -272,6 +293,10 @@ export function automation(bag: Bag): Automation | undefined {
   const outputs = readAutomationOutputs({ bag: sub({ bag, key: "outputs" }) });
   const steering = readAutomationSteering({ bag: sub({ bag, key: "steering" }) });
   const switchedOn = bool({ bag, key: "switchedOn" });
+  const workspace = workspaceOf({ bag });
+  if (workspace === false) {
+    return undefined;
+  }
   if (words === undefined || marks === undefined || firings === undefined || recentFirings === undefined) {
     return undefined;
   }
@@ -293,5 +318,6 @@ export function automation(bag: Bag): Automation | undefined {
     steering,
     switchedOn,
     syncRuns,
+    workspace,
   };
 }

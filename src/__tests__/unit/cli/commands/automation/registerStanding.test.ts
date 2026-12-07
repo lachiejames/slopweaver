@@ -11,9 +11,11 @@ import {
 import { registerPass } from "../../../../../cli/commands/automation/registerStandingPass.js";
 import { SOURCE_REPOSITORY } from "../../../../../hygiene/ownRepository.js";
 import { unwrap } from "../../../../../lib/result.js";
+import { safeJsonParse } from "../../../../../lib/safeJson.js";
 import { loadRecipeDefinitions } from "../../../../../live/automation/definitionStore.js";
 import { readOwnRepositories } from "../../../../../live/automation/ownRepositoryStore.js";
 import { ownRepositoryStandingRows } from "../../../../../live/automation/standingOwnRepositoryRows.js";
+import { placedStandingRows } from "../../../../../live/automation/standingRow.js";
 import { supersededStandingRows } from "../../../../../live/automation/standingRowSupersession.js";
 import { GENERIC_STANDING_ROWS } from "../../../../../live/automation/standingRows.js";
 import { teamStandingRows } from "../../../../../live/automation/teamStandingRows.js";
@@ -166,7 +168,11 @@ function storedArgv({ recipeId }: { readonly recipeId: string }): unknown {
 function seedOwnRows({ repository }: { readonly repository: string }): void {
   const definitionsDir = stateHomePaths({ home }).live.recipe.definitionsDir;
   mkdirSync(definitionsDir, { recursive: true });
-  for (const row of ownRepositoryStandingRows({ repository, supersededRepositories: [] })) {
+  const rows = placedStandingRows({
+    rows: ownRepositoryStandingRows({ repository, supersededRepositories: [] }),
+    workspace: "self",
+  });
+  for (const row of rows) {
     writeFileSync(
       join(definitionsDir, `${row.definition.recipeId}.json`),
       `${JSON.stringify(row.definition)}\n`,
@@ -382,23 +388,50 @@ describe("automation register-standing with a team repository", () => {
     expect(existsSync(stateHomePaths({ home }).live.recipe.root)).toBe(false);
   });
 
+  it("brings an install's untouched unplaced team rows forward to team, and leaves its own top-up byte for byte", () => {
+    const definitionsDir = stateHomePaths({ home }).live.recipe.definitionsDir;
+    mkdirSync(definitionsDir, { recursive: true });
+    const unplaced = teamStandingRows({ repository: "acme/acme-admin" }).map((row) => row.definition);
+    const topup = {
+      ...unplaced[0]!,
+      params: { argv: ["vulnerability-fix", "topup", "--repo", "acme/acme-admin", "--title-contains", "(CVSS "] },
+      recipeId: "vulnerability-fix-topup-acme-admin",
+    };
+    const paths = [...unplaced, topup].map((definition) => {
+      const path = join(definitionsDir, `${definition.recipeId}.json`);
+      writeFileSync(path, `${JSON.stringify(definition)}\n`, "utf8");
+      return path;
+    });
+    const topupBytes = readFileSync(paths[2]!, "utf8");
+    expect(run({ flags: REGISTER_ACME }).exit).toBe(0);
+    const stored = paths.map((path) => safeJsonParse({ label: "a stored row", text: readFileSync(path, "utf8") }));
+    expect(stored.map((definition) => (definition as { workspace?: string }).workspace)).toEqual([
+      "team",
+      "team",
+      undefined,
+    ]);
+    expect(readFileSync(paths[2]!, "utf8")).toBe(topupBytes);
+  });
+
   it("leaves an install's existing team rows, and its own top-up definition, byte for byte as they were", () => {
     const definitionsDir = stateHomePaths({ home }).live.recipe.definitionsDir;
     mkdirSync(definitionsDir, { recursive: true });
-    const [drive] = teamStandingRows({ repository: "acme/acme-admin" });
+    const declared = placedStandingRows({
+      rows: teamStandingRows({ repository: "acme/acme-admin" }),
+      workspace: "team",
+    });
+    const [drive] = declared;
     const topup = {
       ...drive!.definition,
       params: { argv: ["vulnerability-fix", "topup", "--repo", "acme/acme-admin", "--title-contains", "(CVSS "] },
       recipeId: "vulnerability-fix-topup-acme-admin",
     };
-    const seeded = [...teamStandingRows({ repository: "acme/acme-admin" }).map((row) => row.definition), topup].map(
-      (definition) => {
-        const path = join(definitionsDir, `${definition.recipeId}.json`);
-        const bytes = `${JSON.stringify(definition)}\n`;
-        writeFileSync(path, bytes, "utf8");
-        return { bytes, path, recipeId: definition.recipeId };
-      },
-    );
+    const seeded = [...declared.map((row) => row.definition), topup].map((definition) => {
+      const path = join(definitionsDir, `${definition.recipeId}.json`);
+      const bytes = `${JSON.stringify(definition)}\n`;
+      writeFileSync(path, bytes, "utf8");
+      return { bytes, path, recipeId: definition.recipeId };
+    });
     const result = run({ flags: REGISTER_ACME });
     expect(result.exit).toBe(0);
     expect(seeded.map((file) => readFileSync(file.path, "utf8"))).toEqual(seeded.map((file) => file.bytes));

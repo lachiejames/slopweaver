@@ -316,7 +316,6 @@ export class TranscriptHearing {
     const began = this.openOf({ id: speech.id, now: stamp });
     // A relay is about the card the owner's words began over whoever opened it: a steer on a card the voice opened is the owner's.
     this.heard = heardOverAfter({
-      context: began.context,
       held: this.heard,
       open: began.open,
       segmentId: speech.id,

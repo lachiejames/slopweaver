@@ -342,7 +342,8 @@ export const REGISTER_USAGE =
   "  --tag <k=v,...>   typed tags the row carries from the moment it lands, as `handover tag` writes them.\n" +
   "                    Refused beside --dir: a journal belongs to the home board\n" +
   "  --new-value <k=v,...>  acknowledges a workstream no row carries yet, which is otherwise refused as a typo\n" +
-  "  --workspace <w>   whose work the row is: team (the organisation's) or self (this instance's own). The\n" +
+  "  --workspace <w>   whose work the row is, by what it is for: team (the organisation's; for one person,\n" +
+  "                    their own life outside Slopweaver) or self (Slopweaver's own engineering). The\n" +
   "                    console places a row by this, never by --repo, so a row with no workspace, pull\n" +
   "                    request or Slack destination shows in the self Queue view only, placed by default.\n" +
   "                    A verb that registers rows passes one when the row's own source says whose work it\n" +

@@ -33,6 +33,7 @@ import { planVerbRun, VERB_RUN_KIND } from "../automation/verbRun.js";
 import { driftedKind, withOperatorFields } from "./managedRowFields.js";
 import type { ResyncPolicy } from "./policy.js";
 import { delistingFor, retiredResidue, unreadableConflict } from "./registrationResidue.js";
+import { canonicalJson, sameDefinition, unplacedShape } from "./sameDefinition.js";
 import { isManagedResyncId, resyncTargetLabel } from "./target.js";
 
 /**
@@ -57,6 +58,12 @@ export interface RegistrationChange {
   readonly definition: RecipeDefinition | null;
   /** Why this row is a conflict, or why it is being delisted. `null` when there is nothing to explain. */
   readonly reason: string | null;
+  /**
+   * For an `update` of a row no pass recorded writing, the row exactly as the plan read it: an earlier build's own
+   * write. The writer brings it forward, and records it as owned, only while the file under the lock still reads
+   * exactly the same. Absent on every other change.
+   */
+  readonly adopts?: RecipeDefinition;
 }
 
 /** Everything one reconciliation decided. */
@@ -115,6 +122,8 @@ export function resyncDefinitionFor({ policy }: { readonly policy: ResyncPolicy 
     params: { argv: resyncArgv({ policy }) },
     recipeId: policy.recipeId,
     schemaVersion: RECIPE_DEFINITION_SCHEMA_VERSION,
+    // A resync keeps Slopweaver's own store current, so it is the fleet's own work.
+    workspace: "self",
   };
 }
 
@@ -217,52 +226,6 @@ function executionFields({ definition }: { readonly definition: RecipeDefinition
       params: definition.params,
     },
   });
-}
-
-/**
- * Whether two definitions are the SAME ROW, every field compared.
- *
- * Not {@link executionFields}, and the difference is the whole reason this exists. That comparison asks
- * "would running this do something different", which is the right question for an owned row. Adoption asks
- * a stricter one — "is this row already exactly what I would have written" — because adopting anything less
- * takes ownership of somebody else's edit. A comparison of only cadence and `onMissed` would adopt a row
- * differing only in `enabled` as unchanged and record it as owned.
- *
- * Key order is normalised RECURSIVELY so two equal rows cannot differ by how their JSON was written. The
- * obvious spelling — `JSON.stringify(value, Object.keys(value).toSorted())` — is wrong here and was the
- * first cut: an array replacer filters keys at EVERY level, so a nested key absent from the top-level list
- * is dropped rather than compared, and an unowned row carrying an extra `params` field was adopted.
- *
- * @returns whether the two rows are identical in every field
- */
-export function sameDefinition({
-  left,
-  right,
-}: {
-  readonly left: RecipeDefinition;
-  readonly right: RecipeDefinition;
-}): boolean {
-  return canonicalJson({ value: left }) === canonicalJson({ value: right });
-}
-
-/** One value serialised with every object's keys sorted, at every depth. */
-function canonicalJson({ value }: { readonly value: unknown }): string {
-  if (Array.isArray(value)) {
-    return `[${value.map((entry) => canonicalJson({ value: entry })).join(",")}]`;
-  }
-  // `undefined` is checked before the stringify rather than after it. `JSON.stringify(undefined)` really
-  // does answer `undefined` at runtime, while its type says `string`, so a `??` here is dead to the linter
-  // and alive to the program — the one shape that would have compared two different rows as equal.
-  if (value === undefined) {
-    return "undefined";
-  }
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value);
-  }
-  const entries = Object.entries(value)
-    .toSorted(([left], [right]) => left.localeCompare(right))
-    .map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson({ value: entry })}`);
-  return `{${entries.join(",")}}`;
 }
 
 /**
@@ -476,30 +439,62 @@ function changeFor({
     isOwned &&
     current.kind === wanted.kind &&
     current.cadence === wanted.cadence &&
-    current.onMissed === wanted.onMissed
+    current.onMissed === wanted.onMissed &&
+    current.workspace === wanted.workspace
   ) {
     return { action: "unchanged", definition: null, reason: null, recipeId: policy.recipeId };
   }
-  if (!isOwned && sameDefinition({ left: current, right: wanted })) {
-    return { action: "unchanged", definition: current, reason: null, recipeId: policy.recipeId };
-  }
-  if (!isOwned) {
-    return {
-      action: "conflict",
-      definition: null,
-      reason:
-        "carries a managed id, differs from what this build derives, and no pass on this install recorded " +
-        "writing it — so it is somebody else's row and none of it is this registrar's to rewrite",
-      recipeId: policy.recipeId,
-    };
-  }
-  return {
+  const update: RegistrationChange = {
     action: "update",
     // A pause, a hold and a channel approval are never the registrar's, so the derived row inherits each as the
     // store holds it. Dropping `hold` here once lifted a failure hold on every pass that touched the row.
     definition: withOperatorFields({ current, wanted }),
     reason: null,
     recipeId: policy.recipeId,
+  };
+  if (isOwned) {
+    return update;
+  }
+  return unownedChange({ current, update, wanted });
+}
+
+/**
+ * A managed row no pass on this install recorded writing: adopted when it is exactly what this build would write,
+ * brought forward when it is exactly what an earlier build wrote before rows stated a workspace, and otherwise left
+ * as somebody else's.
+ *
+ * @param current the row as the store holds it
+ * @param wanted what this build derives
+ * @param update the update an owned row would get, carried with the row it adopts so the writer re-checks it under
+ * the lock
+ * @returns the change for this row
+ */
+function unownedChange({
+  current,
+  update,
+  wanted,
+}: {
+  readonly current: RecipeDefinition;
+  readonly update: RegistrationChange;
+  readonly wanted: RecipeDefinition;
+}): RegistrationChange {
+  if (sameDefinition({ left: current, right: wanted })) {
+    return { action: "unchanged", definition: current, reason: null, recipeId: update.recipeId };
+  }
+  // Exactly what an earlier build wrote before rows stated a workspace: adopting it overwrites nobody's edit.
+  const earlierWrite =
+    current.workspace === undefined &&
+    sameDefinition({ left: unplacedShape({ definition: current }), right: unplacedShape({ definition: wanted }) });
+  if (earlierWrite) {
+    return { ...update, adopts: current };
+  }
+  return {
+    action: "conflict",
+    definition: null,
+    reason:
+      "carries a managed id, differs from what this build derives, and no pass on this install recorded " +
+      "writing it — so it is somebody else's row and none of it is this registrar's to rewrite",
+    recipeId: update.recipeId,
   };
 }
 

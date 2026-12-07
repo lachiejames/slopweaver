@@ -8,17 +8,23 @@
  * Every figure is `slopweaver automation status --json`'s; this file orders and draws. The page takes no words: the
  * console's one text input is the call's chat, and the card the owner last opened is the page's open
  * item, so what the owner says there names it.
+ *
+ * The context the owner is looking at decides which automations are drawn: each is placed by the workspace its
+ * definition states (`../../lib/automationWorkspace.ts`), a line says how many the other context holds, and one that
+ * states none is drawn in `self` marked as a finding. Every count above the cards counts only what this context draws.
  */
 import { type ReactElement, useState } from "react";
 
 import { ageOf } from "../../lib/ageOf";
 import { breaksSince, LAST_LOOKED_KEY } from "../../lib/automationsLooked";
+import { automationPlacement, automationsInContext } from "../../lib/automationWorkspace";
 import { provenNowOf } from "../../lib/pageEmpty";
 import { pausedBy } from "../../lib/pausedBy";
 import { automationsReadingOf } from "../../lib/sidebarCounts";
 import { PageEmpty } from "../console/PageEmpty";
 import { PlainWhy } from "../console/RawFold";
 import { StaleMark } from "../console/StaleMark";
+import { FindingMark, FindingsNote, HiddenNote, useWorkContext } from "../console/workContextState";
 import { usePageReading } from "../voice/voiceContext";
 import { AutomationCard } from "./AutomationCard";
 import type { OnAutomationOpen } from "./AutomationDetail";
@@ -214,13 +220,10 @@ function Cards({
   return (
     <div className="flex flex-col gap-2">
       {ordered.map(({ automation, newBreaks }) => (
-        <AutomationCard
-          automation={automation}
-          key={automation.recipeId}
-          newBreaks={newBreaks}
-          nowIso={view.observedAtIso}
-          onOpen={onOpen}
-        />
+        <div className="flex flex-col gap-1" key={automation.recipeId}>
+          <FindingMark placement={automationPlacement({ workspace: automation.workspace })} />
+          <AutomationCard automation={automation} newBreaks={newBreaks} nowIso={view.observedAtIso} onOpen={onOpen} />
+        </div>
       ))}
     </div>
   );
@@ -250,19 +253,24 @@ function Unscheduled({ view }: { view: AutomationsView }): ReactElement | null {
 export function Automations(): ReactElement {
   const state = useLive({ everyMs: POLL_MS, read: readAutomations, slug: "automations" });
   const looked = useLastLooked({ key: LAST_LOOKED_KEY });
+  const { context } = useWorkContext();
+  // What this context draws. The voice, the open card and every count read it, so none names an automation the
+  // page is not showing.
+  const placed =
+    state.phase === "ready" ? automationsInContext({ automations: state.value.automations, context }) : undefined;
+  const shown = placed === undefined ? [] : placed.shown.map(({ row }) => row);
   // The open item is the card the owner last opened that is STILL open. Folding a card takes it out, so the page falls back to
   // the open card the owner opened before it, or to none (folding B otherwise left the page naming B while A stayed open). A
   // card a refresh dropped unmounts without a toggle, so only a key the page still draws can be named.
   const [touched, setTouched] = useState<readonly string[]>([]);
   const drawn = new Set(
-    state.phase === "ready"
-      ? state.value.automations.flatMap((automation) =>
-          automation.steering.key === undefined ? [] : [automation.steering.key],
-        )
-      : [],
+    shown.flatMap((automation) => (automation.steering.key === undefined ? [] : [automation.steering.key])),
   );
   const newest = touched.findLast((key) => drawn.has(key));
-  const about = newest === undefined ? "" : newest;
+  let about = "";
+  if (newest !== undefined) {
+    about = newest;
+  }
   const onOpen: OnAutomationOpen = ({ about: key, open }) => {
     setTouched((previous) => {
       const others = previous.filter((each) => each !== key);
@@ -273,15 +281,14 @@ export function Automations(): ReactElement {
   // reads the card's plain answers, never the verb's technical `why`, so the voice says what the page says above its
   // Technical detail fold. A reading kept over a failed read goes with the reason it is not current, so the voice never
   // calls it the state now.
-  const openAutomation =
-    state.phase === "ready" ? state.value.automations.find((one) => one.steering.key === newest) : undefined;
+  const openAutomation = shown.find((one) => one.steering.key === newest);
   usePageReading({
     open: about === "" ? undefined : about,
     openTitle: openAutomation === undefined ? undefined : nameOf({ automation: openAutomation }),
     shows:
       state.phase === "ready"
         ? {
-            automations: state.value.automations.map((automation) => ({
+            automations: shown.map((automation) => ({
               account: automation.account,
               forWhat: automation.forWhat,
               health: automation.health,
@@ -304,9 +311,13 @@ export function Automations(): ReactElement {
           // A measured zero off the LATEST read — every row read, none scheduled — is the designed empty state. A measured
           // zero kept over a failed or refreshing read proves nothing now, so it says so in a plain line under the tile's
           // staleness mark rather than printing zeros.
-          const emptied = automationsReadingOf({ view }).phase === "measured" && view.automations.length === 0;
+          // Emptiness is judged over BOTH contexts: a schedule whose rows all sit in the other one is not empty, and the
+          // hidden line below says where they are.
+          const emptied = automationsReadingOf({ context, view }).phase === "measured" && view.automations.length === 0;
           const none = emptied && provenNowOf({ state });
-          let head = <Stats looked={looked} view={view} />;
+          const here = automationsInContext({ automations: view.automations, context });
+          const inContext: AutomationsView = { ...view, automations: here.shown.map(({ row }) => row) };
+          let head = <Stats looked={looked} view={inContext} />;
           if (none) {
             head = (
               <PageEmpty
@@ -322,8 +333,10 @@ export function Automations(): ReactElement {
           return (
             <>
               {head}
+              <HiddenNote hidden={here.tally.other} one="automation" what="automations" />
+              <FindingsNote tally={here.tally} />
               <Problems view={view} />
-              {!emptied && <Cards looked={looked} onOpen={onOpen} view={view} />}
+              {!emptied && <Cards looked={looked} onOpen={onOpen} view={inContext} />}
               <Unscheduled view={view} />
             </>
           );

@@ -40,6 +40,8 @@ export const SLACK_OWED_DAILY: StandingRow = {
     params: { argv: ["slack", "owed", "--write"] },
     recipeId: "slack-owed-daily",
     schemaVersion: RECIPE_DEFINITION_SCHEMA_VERSION,
+    // A reply owed to a person is the owner's work, never Slopweaver's engineering.
+    workspace: "team",
   },
   supersedes: [
     {

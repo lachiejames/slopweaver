@@ -33,6 +33,7 @@
 import { z } from "zod";
 
 import { isSafeSlug } from "../../handover/runStore.js";
+import { isWorkspace, type Workspace } from "../../handover/workspace.js";
 import { err, ok, type Result } from "../../lib/result.js";
 import type { FailureFindingState } from "./failureHold.js";
 import { findRecipeKind, type RecipeEffect, recipeEffectExceedsKind } from "./kinds.js";
@@ -200,6 +201,13 @@ export interface RecipeDefinition {
    * ("vulnerability-fix"), never a topic ("security"). An owner hold's words must contain one (`./ownerHoldPlacedBy.ts`).
    */
   readonly names?: readonly string[] | undefined;
+  /**
+   * Whose work this automation is, `team` or `self`, by what it is FOR (`../../handover/workspace.ts`): the console's
+   * Automations page draws it in that context alone. Every row a build declares states one; a row that states none — a
+   * hand-written one, or one a person edited before its build stated one — is a marked finding drawn in `self`. A
+   * stored value naming neither reads as none, so the row still runs exactly as it did before the field existed.
+   */
+  readonly workspace?: Workspace | undefined;
 }
 
 /** The row names a kind nothing in this build registers. */
@@ -372,6 +380,9 @@ const definitionSchema = z.object({
         "a recipeId must not carry a control, format, separator or lone surrogate character, which no command can name",
     }),
   schemaVersion: z.literal(RECIPE_DEFINITION_SCHEMA_VERSION),
+  // Read, never validated: before rows stated a workspace this key was unknown and dropped, so a hand-written row
+  // carrying any value parsed and ran. Refusing one now would stop an automation over where it is DRAWN.
+  workspace: z.unknown().optional(),
 });
 
 /**
@@ -453,5 +464,6 @@ export function parseRecipeDefinition({
     params: row.params,
     recipeId: row.recipeId,
     schemaVersion: RECIPE_DEFINITION_SCHEMA_VERSION,
+    workspace: isWorkspace(row.workspace) ? row.workspace : undefined,
   });
 }

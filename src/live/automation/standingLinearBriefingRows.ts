@@ -35,6 +35,8 @@ export const LINEAR_BRIEFING_DAILY: StandingRow = {
     params: { argv: ["cycle", "reconcile", "--verify", "--write"] },
     recipeId: "linear-briefing-daily",
     schemaVersion: RECIPE_DEFINITION_SCHEMA_VERSION,
+    // The owner's Linear cycle and projects are the owner's work, never Slopweaver's engineering.
+    workspace: "team",
   },
   why:
     "nothing else proposes the writes that would make Linear match reality, so without this row a shipped ticket " +

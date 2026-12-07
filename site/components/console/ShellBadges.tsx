@@ -52,13 +52,16 @@ function WorkstreamsBadge({ attention }: { attention: boolean }): ReactElement {
 }
 
 /**
- * The Automations badge: the automations switched on.
+ * The Automations badge: the automations in the context shown switched on.
  *
  * @returns the pill
  */
 function AutomationsBadge({ attention }: { attention: boolean }): ReactElement {
+  const { context } = useWorkContext();
   const state = useLive({ everyMs: SIDEBAR_POLL_MS, read: readAutomations, slug: "automations" });
-  return <LiveCountBadge attention={attention} state={state} measure={(view) => automationsReadingOf({ view })} />;
+  return (
+    <LiveCountBadge attention={attention} state={state} measure={(view) => automationsReadingOf({ context, view })} />
+  );
 }
 
 /**

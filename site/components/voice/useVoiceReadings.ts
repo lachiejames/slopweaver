@@ -20,7 +20,7 @@ import { type RelayWorkspace, relayWorkspace } from "../../lib/relayWorkspace";
 import { copyMentionLabels } from "../../lib/runningListCopy";
 import type { MentionLabels } from "../../lib/slackMrkdwn";
 import type { ActionItemReadings } from "../../lib/talkActionItems";
-import { CONTEXT_STORAGE_KEY, contextAddressedBy, type WorkContext } from "../../lib/workContext";
+import { CONTEXT_STORAGE_KEY, contextAddressedBy } from "../../lib/workContext";
 import { shownInContext } from "../../lib/workspacePlacementContext";
 import { readWorkstreamsReading, type WorkstreamsReading } from "../../lib/workstreamsReading";
 import { useWorkspacePlacer } from "../console/organisationState";
@@ -58,8 +58,8 @@ import { type VoiceQueueInputs, voiceQueueProjector, voiceQueueShownReading } fr
  * @param pathname the path this window is on
  * @param desktop the desktop shell's seam, whose carried page wins over this window's own path
  * @param drawn what the page body last registered, whose query is the scope the page drew
- * @returns the readings this render read, how the running list names a mention, and the work context, counts, a relay's
- *   workspace and the console the owner is on when called
+ * @returns the readings this render read, how the running list names a mention, and the work context, counts and a
+ *   relay's workspace when called
  */
 export function useVoiceReadings({
   desktop,
@@ -78,9 +78,8 @@ export function useVoiceReadings({
    */
   copyLabels: MentionLabels;
   readings: ActionItemReadings;
-  relayWorkspaceNow: (input: { about: string; spokenIn: WorkContext | undefined }) => RelayWorkspace | undefined;
+  relayWorkspaceNow: (input: { about: string }) => RelayWorkspace | undefined;
   shownNow: () => QueueShownCounts;
-  workContextNow: () => WorkContext | undefined;
 } {
   // The seven registers on the Queue's own intervals (`../../lib/queueRegisterPolls.ts`), the board's slow verb once a
   // minute, so none is read once and left to age in a window that stays open all day.
@@ -243,14 +242,12 @@ export function useVoiceReadings({
   // where it was. A row a gate withheld answers too, so one disagreeing with a drawn row under the same
   // key states nothing. So does an act a standing rule settled between the owner's check-in and the hand-off.
   const relayWorkspaceNow = useCallback(
-    ({ about, spokenIn }: { about: string; spokenIn: WorkContext | undefined }): RelayWorkspace | undefined => {
+    ({ about }: { about: string }): RelayWorkspace | undefined => {
       const { every, settledEvery, withheldEvery } = projector({ inputs: queueInputs.current });
-      return relayWorkspace({ about, rows: [...every, ...withheldEvery, ...settledEvery], spokenIn });
+      return relayWorkspace({ about, rows: [...every, ...withheldEvery, ...settledEvery] });
     },
     [projector],
   );
-  // The console the owner is on, as a stamp on their words (`../../lib/heardOver.ts`).
-  const workContextNow = useCallback((): WorkContext | undefined => contextNow().context, [contextNow]);
   // The roster folded with the board's workstreams: a walk over the readings alone, never the rows.
   const copyLabels = useMemo(() => copyMentionLabels({ people: queuePeople({ board, posts }) }), [board, posts]);
   return {
@@ -259,6 +256,5 @@ export function useVoiceReadings({
     readings,
     relayWorkspaceNow,
     shownNow,
-    workContextNow,
   };
 }

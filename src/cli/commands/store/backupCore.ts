@@ -367,6 +367,8 @@ export function backupRecipeDefinition({ cadence }: { cadence: string }): Recipe
     params: { argv: ["store", "backup"] },
     recipeId: BACKUP_RECIPE_ID,
     schemaVersion: RECIPE_DEFINITION_SCHEMA_VERSION,
+    // Backing up Slopweaver's own store is Slopweaver's work, so the Automations page draws it there.
+    workspace: "self",
   };
 }
 
@@ -399,5 +401,6 @@ export function backupSweepRecipeDefinition(): RecipeDefinition {
     params: { argv: ["store", "backup", "--sweep-only"] },
     recipeId: BACKUP_SWEEP_RECIPE_ID,
     schemaVersion: RECIPE_DEFINITION_SCHEMA_VERSION,
+    workspace: "self",
   };
 }

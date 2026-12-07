@@ -117,7 +117,6 @@ const page = ({
       record: ({ line }) => {
         lines.push(line);
       },
-      spokenIn: () => "work",
     },
     live: () => state.live,
     micAhead: () => {
@@ -317,7 +316,7 @@ describe("handOffRelay", () => {
     const queue = { rows: [placedIn({ workspace: "team" })] };
     const ran = page({
       answers: [resolved(LANDED)],
-      workspace: ({ about, spokenIn }) => relayWorkspace({ about, rows: queue.rows, spokenIn }),
+      workspace: ({ about }) => relayWorkspace({ about, rows: queue.rows }),
     });
     queue.rows = [placedIn({ workspace: "self" })];
     handOffRelay({ ...PLAIN, seams: ran.seams });

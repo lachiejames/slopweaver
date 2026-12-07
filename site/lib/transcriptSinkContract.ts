@@ -6,7 +6,6 @@
 import type { HeardOver } from "./heardOver";
 import type { CardOpenBy, OpenCardContext } from "./pageVoice";
 import type { CallLine, ReconnectCallLine } from "./talkTranscript";
-import type { WorkContext } from "./workContext";
 
 /** What one post came to: its HTTP status (0 for no answer) and the route's `why`, when it gave one. */
 export interface TranscriptPostAnswer {
@@ -34,19 +33,18 @@ export interface OpenSpeech {
 }
 
 /**
- * One stretch of speech as the page hears it, with the card open now, whether the voice opened that card, and the
- * console the owner is on — absent where the caller cannot say, which places a relay over no card nowhere.
+ * One stretch of speech as the page hears it, with the card open now and whether the voice opened that card. The
+ * console the owner is looking at is not part of it: a relay is placed by what its words are for (`./relayWorkspace.ts`).
  */
 export interface HeardInput {
   readonly call: string;
   readonly speech: OpenSpeech;
   readonly open: string | undefined;
   readonly openBy?: CardOpenBy | undefined;
-  readonly context?: WorkContext | undefined;
 }
 
-/** What a segment is stamped with when first heard: the card open, who opened it, and the console the owner was on. */
-export type HeardStamp = OpenCardContext & { readonly context?: WorkContext | undefined };
+/** What a segment is stamped with when first heard: the card open and who opened it. */
+export type HeardStamp = OpenCardContext;
 
 /** The sink the page feeds. */
 export interface TranscriptSink {

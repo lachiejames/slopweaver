@@ -12,13 +12,12 @@
  * still records its row, and since its one judgement covers words over two cards, the transcript lands none of them as
  * an answer (`src/talk/cardUtteranceRelay.ts`). The voice's judgement can still name one: {@link relayJudgeable}
  * is the card it may land on, the card still open that the owner's latest words began over.
+ *
+ * Which console the owner was LOOKING at is not stamped here: a relay is placed by what its words are for, never by
+ * the view they were said on (`./relayWorkspace.ts`).
  */
-import type { WorkContext } from "./workContext";
 
-/**
- * The owner's utterances since the last relay: the latest one's segment id, every card one of them began over, and every
- * console one of them began on.
- */
+/** The owner's utterances since the last relay: the latest one's segment id, and every card one of them began over. */
 export interface HeardOver {
   /** The segment id of the owner's latest utterance. */
   readonly segmentId: string;
@@ -26,8 +25,6 @@ export interface HeardOver {
   readonly lastOpen: string | undefined;
   /** Each distinct card an utterance since the last relay began over, `undefined` for none, first seen first. */
   readonly opens: readonly (string | undefined)[];
-  /** Each distinct console an utterance since the last relay began on, `undefined` for unknown, first seen first. */
-  readonly contexts: readonly (WorkContext | undefined)[];
 }
 
 /**
@@ -39,7 +36,6 @@ export interface HeardOver {
  * @param segmentId the event's segment id
  * @param who whose segment it is
  * @param open the card open when this segment began
- * @param context the console the owner was on when this segment began, `undefined` when the page could not say
  * @returns what the owner's words since the last relay are said over after this event
  */
 export function heardOverAfter({
@@ -47,44 +43,23 @@ export function heardOverAfter({
   segmentId,
   who,
   open,
-  context,
 }: {
   held: HeardOver | undefined;
   segmentId: string;
   who: "owner" | "voice";
   open: string | undefined;
-  context: WorkContext | undefined;
 }): HeardOver | undefined {
   if (who !== "owner" || held?.segmentId === segmentId) {
     return held;
   }
   if (held === undefined) {
-    return { contexts: [context], lastOpen: open, opens: [open], segmentId };
+    return { lastOpen: open, opens: [open], segmentId };
   }
   return {
-    contexts: held.contexts.includes(context) ? held.contexts : [...held.contexts, context],
     lastOpen: open,
     opens: held.opens.includes(open) ? held.opens : [...held.opens, open],
     segmentId,
   };
-}
-
-/**
- * The console a relay over no card was said on: the one every utterance since the last relay began on, over no card.
- * Read at relay time the console would be whatever the owner switched to after speaking, so the stamp is read instead.
- * Words over a card, over more than one, across two consoles, or on one the page could not name are said on no
- * console a relay may be placed by — and nor is a relay when the owner has said nothing since the last one, which no
- * stamp places: the console at hand-off is not where any words were said.
- *
- * @param held what the owner's words since the last relay were said over, or `undefined` if the owner has said nothing
- *   since
- * @returns the console, or `undefined` when none places the relay
- */
-export function relaySpokenIn({ held }: { held: HeardOver | undefined }): WorkContext | undefined {
-  if (held?.opens.length !== 1 || held.opens[0] !== undefined || held.contexts.length !== 1) {
-    return undefined;
-  }
-  return held.contexts[0];
 }
 
 /**
@@ -185,7 +160,7 @@ export function relayAboutJudged({
  * @param openNow the card open as a line is recorded
  * @param record what records one line against the call it belongs to
  * @returns the card the relay is about now, `""` for none, the card the voice's judgement may land on
- *   ({@link relayJudgeable}), the console it was said on ({@link relaySpokenIn}), and what records one of its lines
+ *   ({@link relayJudgeable}), and what records one of its lines
  */
 export function relayLines<L>({
   transcript,
@@ -198,16 +173,13 @@ export function relayLines<L>({
 }): {
   readonly about: () => string;
   readonly judgeable: () => string;
-  readonly spokenIn: () => WorkContext | undefined;
   readonly record: (input: { line: L }) => void;
 } {
   const call = transcript.current();
   const aboutOf = (): string => relayAbout({ held: transcript.heardOver(), openNow: openNow() });
   const judgeableOf = (): string => relayJudgeable({ held: transcript.heardOver(), openNow: openNow() });
-  const spokenInOf = (): WorkContext | undefined => relaySpokenIn({ held: transcript.heardOver() });
   const began = aboutOf();
   const beganJudgeable = judgeableOf();
-  const beganIn = spokenInOf();
   return {
     about: () => {
       if (call === transcript.current()) {
@@ -220,12 +192,6 @@ export function relayLines<L>({
         return judgeableOf();
       }
       return beganJudgeable;
-    },
-    spokenIn: () => {
-      if (call === transcript.current()) {
-        return spokenInOf();
-      }
-      return beganIn;
     },
     record: ({ line }) => {
       record({ call, line });

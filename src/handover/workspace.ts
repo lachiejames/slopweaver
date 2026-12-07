@@ -1,8 +1,11 @@
 /**
  * `workspace:` — which of the two workspaces a board row's WORK belongs to, stated by whoever wrote the row.
  *
- * The two are ROLES, never names: `team` is the organisation's work, `self` is this installation's own engineering.
- * The split is the tool's own design, so it lives in code; whose organisation the team is lives in the home.
+ * The two are ROLES, never names: `team` is the organisation's work — for an organisation that is one person, their own
+ * life and work outside Slopweaver: mail, calendar, money and the people who write to them — and `self` is Slopweaver's
+ * own engineering: its code, fleet and store. What the work is FOR decides, never what produced the row or the console
+ * it was said on. The split is the tool's own design, so it lives in code; whose organisation the team is lives in the
+ * home.
  *
  * Distinct from `repo:` on purpose, and the distinction is the fix this field exists for. `repo:` is the checkout
  * `cmux spawn` cuts a worktree from, which is where a session RUNS — and every fleet session runs in the
