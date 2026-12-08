@@ -263,13 +263,21 @@ export function descriptionReviewPacketReadme({
  * comments is expected, a fork naming its own repository included. Only that one address is covered: the repository
  * it was forked from and a head fork's are other accounts' and still fail.
  *
- * Its owner and its name are covered only as the two halves of that exact address. Standing alone, either is judged
- * under check 3 like any other string, because the outbound privacy check every write crosses forgives a private term
- * only wholly inside the exact address (`../privacyCheck.ts`). A wider promise would let the reviewer pass a body that,
- * on an installation whose private terms list its owner, the write then refuses. The same holds of the address's
- * edges: the gate forgives it only as a token (`../../hygiene/ownRepository.ts`'s pull-request edges), so a full stop
+ * The address is forgiven only as a token (`../../hygiene/ownRepository.ts`'s pull-request edges), so a full stop
  * after it or the `<code>` tag a rendered body wraps a code span in leaves it unforgiven, and the section lists the
- * edges the gate admits rather than promising the address anywhere.
+ * edges the gate admits rather than promising the address anywhere. Standing alone, the owner is an account and is
+ * judged under check 3 like any other string.
+ *
+ * The name standing alone is judged by what it names: used as the software the repository builds, in prose, as the
+ * command-line binary or at the head of a command line, it names software and passes check 3. Whether the word is
+ * private to the installation is the write gate's question (`../privacyCheck.ts`, `../privateTermReview/gate.ts`),
+ * which holds a match on a row recording its meaning and refuses one on a row without; the reviewer never sees that
+ * list, so check 3 does not guess at it. Why: told only that the name standing alone is "judged like any other
+ * string, because the write gate forgives a private word only inside the exact address", a reviewer read the
+ * product's own CLI name as an identifier. One pull request's nine rounds over unchanged code found 49, 7, 6, 3, 2,
+ * 1, 2, 3 and 5 violations; the ninth failed check 3 on the product named in prose and on every `Source:` and
+ * `Re-run` command starting with the binary, strings earlier rounds had passed, and the author had already cut the
+ * binary from each command, leaving lines a reader cannot paste.
  *
  * Why it exists: check 3 asks whether anything identifies "a person, an account", and the README never said which
  * repository the pull request belongs to, so a reviewer had no way to tell that repository's address from anyone
@@ -281,6 +289,7 @@ export function descriptionReviewPacketReadme({
  * @internal exported so a unit test can pin the wording
  */
 export function pullRequestRepositorySection({ repository }: { repository: string }): readonly string[] {
+  const { owner, name } = repositoryHalves({ repository });
   return [
     "## The pull request's own repository",
     "",
@@ -292,12 +301,30 @@ export function pullRequestRepositorySection({ repository }: { repository: strin
     "a line or comes before a space, `)`, `>`, `]`, a straight quote, a backtick, `/`, `#`, `@`, `,`, `;`, `:`, `?` or",
     "`!`. With any other edge it is a different string, judged under check 3 like any other: a full stop straight",
     `after it, as at the end of a sentence, or an HTML tag around it, as in \`<code>${repository}</code>\`, is not forgiven`,
-    "by the write gate. Its owner and its name are covered only as the two halves of that address: standing alone, either",
-    "one is judged under check 3 like any other string, because the write gate forgives a private word only inside",
-    `the exact address. That holds when \`${repository}\` is itself a fork. No other repository is covered, the one it`,
-    "was forked from or a head fork included. Every other person, account, machine or secret still fails check 3.",
+    `by the write gate. That holds when \`${repository}\` is itself a fork. No other repository is covered, the one it`,
+    "was forked from or a head fork included.",
+    "",
+    `Standing alone, the owner \`${owner}\` is an account, judged under check 3 like any other string. The name`,
+    `\`${name}\` standing alone is judged by what it names. Used as the name of the software this repository builds, it`,
+    "names software, not a person, an account, this machine or a secret, and passes check 3: the product named in",
+    "prose, its command-line binary, and a command line or code span starting with it, a `Source:` or `Re-run` line",
+    "included. Used for a person, an organisation, an account or a machine, it is judged under check 3 like any other",
+    "string. Whether a word is on this installation's private list is the write gate's question, never check 3's: the",
+    "list is not in this packet, and the gate holds a match for its own review where the list records what the word",
+    "means, and refuses it otherwise. Every other person, account, machine or secret still fails check 3.",
     "",
   ];
+}
+
+/**
+ * The two halves of an `owner/name` address, split at its one slash.
+ *
+ * @param repository an address `--repo` parsing holds to exactly one slash
+ * @returns the owner before the slash and the name after it
+ */
+function repositoryHalves({ repository }: { repository: string }): { owner: string; name: string } {
+  const slash = repository.indexOf("/");
+  return { name: repository.slice(slash + 1), owner: repository.slice(0, slash) };
 }
 
 /**
