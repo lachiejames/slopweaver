@@ -82,10 +82,17 @@ describe("pullRequestRepositorySection", () => {
       "a line or comes before a space, `)`, `>`, `]`, a straight quote, a backtick, `/`, `#`, `@`, `,`, `;`, `:`, `?` or",
       "`!`. With any other edge it is a different string, judged under check 3 like any other: a full stop straight",
       "after it, as at the end of a sentence, or an HTML tag around it, as in `<code>acme/widgets</code>`, is not forgiven",
-      "by the write gate. Its owner and its name are covered only as the two halves of that address: standing alone, either",
-      "one is judged under check 3 like any other string, because the write gate forgives a private word only inside",
-      "the exact address. That holds when `acme/widgets` is itself a fork. No other repository is covered, the one it",
-      "was forked from or a head fork included. Every other person, account, machine or secret still fails check 3.",
+      "by the write gate. That holds when `acme/widgets` is itself a fork. No other repository is covered, the one it",
+      "was forked from or a head fork included.",
+      "",
+      "Standing alone, the owner `acme` is an account, judged under check 3 like any other string. The name",
+      "`widgets` standing alone is judged by what it names. Used as the name of the software this repository builds, it",
+      "names software, not a person, an account, this machine or a secret, and passes check 3: the product named in",
+      "prose, its command-line binary, and a command line or code span starting with it, a `Source:` or `Re-run` line",
+      "included. Used for a person, an organisation, an account or a machine, it is judged under check 3 like any other",
+      "string. Whether a word is on this installation's private list is the write gate's question, never check 3's: the",
+      "list is not in this packet, and the gate holds a match for its own review where the list records what the word",
+      "means, and refuses it otherwise. Every other person, account, machine or secret still fails check 3.",
       "",
     ]);
   });
@@ -120,24 +127,42 @@ describe("pullRequestRepositorySection", () => {
     ]).toStrictEqual([[], []]);
   });
 
-  it("never promises the bare owner or the bare name, so a body naming `acme` alone is judged like any account", () => {
+  it("keeps the bare owner an account, and passes the bare name only where it names the software", () => {
     const text = pullRequestRepositorySection({ repository: REPOSITORY }).join(" ");
     expect([
-      text.includes("`acme`"),
-      text.includes("`widgets`"),
-      text.includes("either one is judged under check 3 like any other string"),
-      text.includes("its owner `acme` or its name `widgets`"),
-    ]).toEqual([false, false, true, false]);
+      text.includes("the owner `acme` is an account, judged under check 3 like any other string"),
+      text.includes("`widgets` standing alone is judged by what it names"),
+      text.includes("Used as the name of the software this repository builds, it names software"),
+      text.includes("a command line or code span starting with it, a `Source:` or `Re-run` line included"),
+      text.includes("Used for a person, an organisation, an account or a machine, it is judged under check 3"),
+      text.includes("`acme` standing alone is judged by what it names"),
+      text.includes("`acme` passes"),
+    ]).toEqual([true, true, true, true, true, false, false]);
   });
 
-  it("derives the address from the repository it is given, so a fork's own address is the one named", () => {
+  it("leaves the private list to the write gate, promising neither a send nor that the list is in the packet", () => {
+    const text = pullRequestRepositorySection({ repository: REPOSITORY }).join(" ");
+    expect([
+      text.includes("the write gate's question, never check 3's"),
+      text.includes("the list is not in this packet"),
+      text.includes(
+        "holds a match for its own review where the list records what the word means, and refuses it otherwise",
+      ),
+      text.includes("always sends"),
+    ]).toEqual([true, true, true, false]);
+  });
+
+  it("derives the address and its halves from the repository it is given, so a fork's own are the ones named", () => {
     const section = pullRequestRepositorySection({ repository: "forker/gadgets" }).join("\n");
     expect([
       section.includes("raised against `forker/gadgets`"),
       section.includes("Naming that exact address, `forker/gadgets`,"),
       section.includes("when `forker/gadgets` is itself a fork"),
+      section.includes("the owner `forker` is an account"),
+      section.includes("The name\n`gadgets` standing alone"),
       section.includes("acme"),
-    ]).toEqual([true, true, true, false]);
+      section.includes("widgets"),
+    ]).toEqual([true, true, true, true, true, false, false]);
   });
 });
 

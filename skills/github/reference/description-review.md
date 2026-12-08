@@ -101,9 +101,10 @@ The six questions, one property (`pr-description-review`) the review must answer
    README lists those rulings word for word.
 
 **The pull request's own repository's exact address is never a check 3 failure**: naming that `owner/name` with an
-edge the write gate admits is expected, a fork naming its own included; its owner or name standing alone, or the
-address with any other edge, is judged like any other string, because the write gate forgives nothing else, and no
-other repository or account is covered ([the packet](description-review-packet.md#the-pull-requests-own-repositorys-exact-address-is-never-a-check-3-failure)).
+edge the write gate admits is expected, a fork naming its own included; the address with any other edge, or its
+owner standing alone, is judged like any other string. Its name standing alone passes where it names the software
+the repository builds (the product in prose, the binary, a command line or code span starting with it), since whether a word is
+private is the write gate's question, never the reviewer's. No other repository or account is covered ([the packet](description-review-packet.md#the-pull-requests-own-repositorys-exact-address-is-never-a-check-3-failure)).
 
 **A review accounts for every check of every unit, never the first hit.** Its `evidence` is a ledger answering all
 six checks for each title, body line, comment and image in `description/units.txt`, as

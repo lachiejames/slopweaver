@@ -38,16 +38,22 @@ The README names the manifest's repository, from `--repo`, never a constant. It 
 naming its own repository included, when it is written in exactly that case with an edge the write gate admits on
 each side. The section lists those edges, which are the gate's pull-request token edges (`ownAddressRanges`,
 `src/hygiene/ownRepository.ts`): a full stop straight after the address, or the `<code>` tag a rendered body wraps a
-code span in, leaves it a different string. Its owner and its name are covered only as the two halves of that
-address: standing alone, either one is judged under check 3 like any other string. That is what the write gate
-admits, forgiving a private term only wholly inside the exact address between those edges
-(`src/outbound/privacyCheck.ts`), so a private term that is the owner's or the repository's name, matched as a word,
-never refuses a body the reviewer passes for naming the exact address. A row whose own pattern reaches past the
-address, one ending on `!` for instance, is not forgiven, and the reviewer cannot see the private list to know it. A
-unit test holds every edge the section lists to the gate's own reading. No other repository is covered: the one it
-was forked from and a head fork are other accounts. Every other person, account, machine or secret still fails check 3
+code span in, leaves it a different string. The write gate forgives a private term only wholly inside the exact
+address between those edges (`src/outbound/privacyCheck.ts`), so a private term that is the owner's or the
+repository's name never refuses a body the reviewer passes for naming the exact address; a unit test holds every
+edge the section lists to the gate's own reading. Standing alone, the owner is an account, judged under check 3 like
+any other string. The name standing alone is judged by what it names: used as the software the repository builds, as
+the product in prose, the command-line binary or a command line or code span starting with it, it names software and
+passes check 3. Whether a word is on the installation's private list is the write gate's question, never check 3's:
+the list is not in the packet, and the gate holds a match on a row recording its meaning for its own review and
+refuses one on a row without (`src/outbound/privateTermReview/gate.ts`). So a body check 3 passed can still meet a
+hold or a refusal there. Measured: told only that the name standing alone was judged like any other string, a
+reviewer failed the product's own CLI name in prose and at the head of every `Source:` and `Re-run` command, strings
+earlier rounds had passed, over nine rounds of one unchanged change. No other repository is covered: the one it was
+forked from and a head fork are other accounts. Every other person, account, machine or secret still fails check 3
 (`pullRequestRepositorySection`, `src/outbound/github/descriptionReviewPacketReadme.ts`). The section rides the
-packet's head commit, inside the reviewed diff, and is not in `rulesSha256`.
+packet's head commit, inside the reviewed diff, and is not in `rulesSha256`, so its README digest keeps a receipt over
+the earlier wording from carrying into a packet prepared under this one.
 
 The property agrees: from schema 9, check 3 expects only the exact address README.md names
 (`EXACT_OWN_REPOSITORY_ADDRESS_DESCRIPTION_REVIEW_PROPERTY`, and from schema 10 the same check inside
