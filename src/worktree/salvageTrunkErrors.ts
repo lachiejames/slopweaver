@@ -25,12 +25,16 @@ interface HistoryUnreadableError {
   readonly sha: string;
 }
 
-/** The VERDICT: the sha reaches a root commit the remote's live trunk does not, so it carries another history. */
+/**
+ * The VERDICT: the sha reaches a root commit the remote's live trunk does not, so it carries another history. It names
+ * the exact sha judged, so a caller acting on the verdict (`./pruneArchived.ts`) acts on that commit and no later read.
+ */
 interface ForeignRootError {
   readonly code: "FOREIGN_ROOT";
   readonly message: string;
   readonly remote: string;
   readonly roots: readonly string[];
+  readonly sha: string;
 }
 
 /** The commit to push could not be read after the capture's steps. */
@@ -94,11 +98,20 @@ export const SalvageTrunkErrors = {
     destination,
     message: `${destination.message} — nothing was pushed`,
   }),
-  foreignRoot: ({ remote, roots }: { remote: string; roots: readonly string[] }): ForeignRootError => ({
+  foreignRoot: ({
+    remote,
+    roots,
+    sha,
+  }: {
+    remote: string;
+    roots: readonly string[];
+    sha: string;
+  }): ForeignRootError => ({
     code: "FOREIGN_ROOT",
     message: `its history reaches ${String(roots.length)} root commit(s) ${remote}'s live trunk does not, so it carries another history — nothing was pushed`,
     remote,
     roots,
+    sha,
   }),
   grafted: ({ graftFile }: { graftFile: string }): GraftedError => ({
     code: "GRAFTED",

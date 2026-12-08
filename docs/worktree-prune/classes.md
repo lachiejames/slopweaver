@@ -21,10 +21,9 @@ of a removal is one tree rather than a day's backlog.
 
 ## The classes
 
-A worktree lands in exactly one class. `--apply` acts on `merged`, `interrupted`, `pushed`, `detached`,
-`snapshot`, `lap` and `salvaged` — the first four under the owner's untouched-over-24h rule, `snapshot` past the
-longest Codex pass, `lap` once the lap that minted it has stopped, the last under the owner's over-a-week one;
-`--merged-only` narrows it to the first two;
+A worktree lands in exactly one class. `--apply` acts on `merged`, `interrupted`, `pushed`, `detached`, `snapshot`,
+`lap`, [`archived`](archived.md) and `salvaged` — the first four and `archived` past 24h untouched, `snapshot` past
+the longest Codex pass, `lap` once its lap has stopped, the last past a week; `--merged-only` narrows it to the first two;
 nothing ever REMOVES a `hold` or `gone` tree. `--no-salvage` turns the waiver off, so no tree is `salvaged`
 and the run pushes nothing: a tree carrying work no remote has stays `hold` under its own reason and still
 drops its cold `node_modules`, for a checkout whose remote must never receive a salvage branch
@@ -88,6 +87,7 @@ check is the second opinion (`src/worktree/pruneLapPin.ts`).
 | `detached`    | no branch, but an `origin` ref still contains the HEAD commit                                                           | removes the tree; `git worktree add --detach <sha>` recreates it                                                                               |
 | `snapshot`    | a one-off Codex snapshot under the OS temp directory, unreferenced and untouched for 25 hours                           | removes the tree; nothing is pushed, because it is a copy of another tree                                                                      |
 | `lap`         | a `github lap` tree whose marked minter has stopped, or an unmarked one a kept ref holds under `--include-unmarked-lap` | pins its HEAD under `refs/slopweaver/pruned-lap/`, then removes the tree without `--force`                                                     |
+| `archived`    | a clean, cold pre-cut tree — a root `origin`'s trunk lacks — whose HEAD another remote's branch contains                | asks both remotes again, pins HEAD under `refs/slopweaver/pruned-archived/`, removes it unforced; pushes nothing, keeps the branch             |
 | `salvaged`    | past `--nuke-after` and held only by work a push can carry — dirty, deletions, commits on no remote, or a detached HEAD | pushes the work to an `origin` branch, then removes the tree; refuses a HEAD sharing no history with `origin/HEAD`; never under `--no-salvage` |
 | `gone`        | registered by git, absent from disk                                                                                     | `git worktree prune` clears the record; frees nothing                                                                                          |
 | `hold`        | anything a safety rule stops                                                                                            | never removed; a cold, unreferenced one drops its `node_modules`                                                                               |
@@ -115,7 +115,8 @@ most-alarming first. They live as one ordered list in `src/worktree/pruneClassif
     this rule past both of those: the tree holds while it is warm, with the pull request named, and goes once
     it is cold, because the branch on the remote recreates it. A branch the trunk has already absorbed is cold
     after `min(--older-than, 2h)` rather than the full window;
-17. a merge state that could not be determined, for a tree that HAS a branch.
+17. a merge state that could not be determined, for a tree that HAS a branch;
+18. locked by `git worktree lock`.
 
 **Every `null` fact holds.** A scan that failed to read a working tree is not evidence the tree is clean.
 
@@ -164,10 +165,9 @@ committed, every hook and file monitor is off, hidden bits are cleared before me
 build writes again have already held the tree, and the push goes only after today's secrets scan reads every object
 it would send.
 
-The other twelve never waive
-at any age. Rules 3, 4, 5, 6, 13, 15 and 17 are why the flag is per-rule rather than one age test around the loop: a
-fact that could not be READ has not been shown to be a week old either, and the owner's rule is stated entirely in
-"since touched". Rule 16 needs no waiver, because anything past a week is past 24 hours already.
+The other thirteen never waive at any age. Rules 3, 4, 5, 6, 13, 15 and 17 are why the flag is per-rule rather than
+one age test around the loop: a fact that could not be READ has not been shown to be a week old either, and the
+owner's rule is stated entirely in "since touched". Rule 16 needs no waiver: past a week is past 24 hours already.
 
 ## The three widenings, and the witness each rests on
 

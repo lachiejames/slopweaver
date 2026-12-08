@@ -49,7 +49,11 @@ branch as pushed, and a tree read as unpushed past the week is salvaged to `orig
 name the same remote (`PRUNE_REMOTE`, `src/worktree/pruneRemote.ts`). The local-merge count, a detached HEAD's
 carrier, a fresh snapshot's parent witness, an unmarked lap tree's witness, the live re-ask before a detached
 removal and the last unpushed count before any removal name it too.
-A branch tracked only under a second remote of the same URL reads as unpushed and is held. An absorbed
+A branch tracked only under a second remote of the same URL reads as unpushed and is held. **The one place another
+remote is read is the `archived` class, behind a firewall** ([`archived`](archived.md)):
+the scan asks whether HEAD's root set reaches a root `origin`'s trunk does not, and lists another remote's refs only
+once that answers yes (`src/worktree/pruneArchivedScan.ts`), so an origin-history commit the archive also holds is
+never excused by it. An absorbed
 branch reports zero by definition — its work is in the trunk, which is on `origin` — because GitHub deletes
 the remote branch after a merge, and asking the question literally would hold every landed worktree forever.
 

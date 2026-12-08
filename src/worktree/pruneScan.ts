@@ -35,7 +35,9 @@ import { readJsonlLines } from "../corpus/corpusStore.js";
 import { type RunEvent, runStateOf } from "../handover/ledger.js";
 import { decodeLedgerLine } from "../handover/ledgerLineDecode.js";
 import { isSafeSlug } from "../handover/runStore.js";
+
 import { isFreshSnapshotTree, osTempRoots } from "./freshSnapshotPath.js";
+import { archivedFactsOf } from "./pruneArchivedScan.js";
 import type { WorktreeFacts } from "./pruneClassify.js";
 import { readIgnoredWork, readTreeStashes } from "./pruneContext.js";
 import { countLines, type GitRunner, readWorkingTree, realGit } from "./pruneGit.js";
@@ -328,12 +330,12 @@ export function scanWorktree({
   if (dirtyCount === null) {
     return { ...base, ...UNMEASURED, ...work, lastActivityMs: dirMs({ path }) };
   }
-  const runClosed = runClosedFor({ branch, path, runsDir });
-  const lap = scanLapFacts({ git, path });
-  if (branch === null) {
-    return { ...base, ...UNMEASURED, ...detachedFacts({ git, path, repoRoot }), ...work, ...lap, runClosed };
-  }
-  return { ...base, ...branchFacts({ branch, deletionsOnly, git, path, repoRoot, trunk }), ...work, ...lap, runClosed };
+  const tail = { ...work, ...scanLapFacts({ git, path }), runClosed: runClosedFor({ branch, path, runsDir }) };
+  const facts =
+    branch === null
+      ? { ...base, ...UNMEASURED, ...detachedFacts({ git, path, repoRoot }), ...tail }
+      : { ...base, ...branchFacts({ branch, deletionsOnly, git, path, repoRoot, trunk }), ...tail };
+  return { ...facts, ...archivedFactsOf({ facts, git, repoRoot, trunk }) };
 }
 
 /**

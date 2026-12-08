@@ -10,7 +10,9 @@ import { repositoryContentIdentifierScanner } from "../../../hygiene/ownReposito
 import { loadDenylistResult } from "../../../hygiene/scan.js";
 import { logger } from "../../../lib/logger.js";
 import { applyVerdict, type PruneOutcome, renderOutcome } from "../../../worktree/pruneApply.js";
+import { archivedPinFor } from "../../../worktree/pruneArchived.js";
 import type { PruneVerdict } from "../../../worktree/pruneClassify.js";
+import { realGit } from "../../../worktree/pruneGit.js";
 import {
   type ApplyAttempt,
   type ApplyMemory,
@@ -23,6 +25,7 @@ import { PRUNE_REMOTE } from "../../../worktree/pruneRemote.js";
 import { runSalvage } from "../../../worktree/pruneSalvage.js";
 import { reclaimTrashDir } from "../../../worktree/reclaimTrash.js";
 import { recyclePoolDir } from "../../../worktree/recyclePool.js";
+import { authenticatedHost } from "../../../worktree/salvageDestination.js";
 import { recordSalvage } from "../../../worktree/salvageLedger.js";
 import { gitSalvageEdges, salvageScanDecline } from "../../../worktree/salvageScan.js";
 import { productionGithubPushDeps } from "../github/pushPrimitives.js";
@@ -46,8 +49,8 @@ export interface ApplyPass {
 /**
  * The activity window a verdict asks the apply to judge again, or null when its scan asked no age of the tree.
  *
- * Absent BY DESIGN on every class but a `merged` or `pushed` one whose coldness window applied, so this is an `if`
- * that returns rather than a fallback value.
+ * Absent BY DESIGN on every class but a `merged` or `pushed` one whose coldness window applied, and an `archived` one,
+ * so this is an `if` that returns rather than a fallback value.
  */
 function activityFloorOf({ verdict }: { verdict: PruneVerdict }): number | null {
   if (verdict.activityFloorMs === undefined) {
@@ -287,6 +290,15 @@ function applyOne({
     // And its root `node_modules` is kept for the next worktree provisioned here, when the pool has room.
     recyclePool: recyclePoolDir({ repoRoot: item.repoRoot }),
     repoRoot: item.repoRoot,
+    // A pre-cut tree another remote carries: both remotes asked again over the wire, its HEAD pinned, nothing pushed.
+    archive: ({ verdict }) =>
+      archivedPinFor({
+        deps: productionGithubPushDeps(),
+        git: realGit,
+        host: authenticatedHost,
+        repoRoot: item.repoRoot,
+        verdict,
+      }),
     salvage: ({ verdict }) =>
       runSalvage({
         deps: productionGithubPushDeps(),

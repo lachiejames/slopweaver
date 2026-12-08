@@ -173,6 +173,7 @@ const CLASS_ORDER: readonly PruneClass[] = [
   "detached",
   "snapshot",
   "lap",
+  "archived",
   "salvaged",
   "gone",
   "hold",
@@ -180,6 +181,10 @@ const CLASS_ORDER: readonly PruneClass[] = [
 
 /** The heading each class prints under. */
 const CLASS_HEADING: Readonly<Record<PruneClass, string>> = {
+  archived:
+    "ARCHIVED — a clean pre-cut tree origin's trunk shares no root with, its HEAD on another remote's branch: both " +
+    "remotes asked again, its HEAD pinned under refs/slopweaver/pruned-archived/, the tree removed with nothing pushed " +
+    "and the branch KEPT",
   detached: "SAFE — a detached HEAD origin still carries: tree removed, recreatable from its own sha",
   gone: "STALE RECORD — git worktree prune clears the registration (frees nothing)",
   interrupted:
@@ -236,6 +241,7 @@ export interface PruneTotals {
  */
 export function totalPrunePlan({ verdicts }: { verdicts: readonly PruneVerdict[] }): PruneTotals {
   const counts: Record<PruneClass, number> = {
+    archived: 0,
     detached: 0,
     gone: 0,
     hold: 0,
@@ -247,6 +253,7 @@ export function totalPrunePlan({ verdicts }: { verdicts: readonly PruneVerdict[]
     snapshot: 0,
   };
   const reclaimableKib: Record<PruneClass, number> = {
+    archived: 0,
     detached: 0,
     gone: 0,
     hold: 0,
@@ -275,6 +282,7 @@ const CANDIDATE_CLASSES: readonly PruneClass[] = [
   "detached",
   "snapshot",
   "lap",
+  "archived",
   "salvaged",
 ];
 

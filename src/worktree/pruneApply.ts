@@ -116,12 +116,19 @@ export interface PruneOutcome {
 export type SalvageSeam = (input: { verdict: PruneVerdict }) => { branch: string | null; declined: string | null };
 
 /**
+ * Prove an `archived` tree may go and pin its HEAD (`./pruneArchived.ts`'s `pinArchived`), answering the pinned sha or
+ * why it stays. Optional for the salvage seam's reason: a caller that wired no live proof keeps every such tree.
+ */
+export type ArchivedSeam = (input: { verdict: PruneVerdict }) => { headSha: string } | { declined: string };
+
+/**
  * Apply one verdict: capture first where the class calls for it, remove the tree, then delete the branch where
  * the verdict says to and the trunk carries its tip.
  *
  * @param verdict the classified worktree to act on
  * @param repoRoot the repository holding it
  * @param salvage how a `salvaged` tree's work reaches a remote; absent, that class is declined untouched
+ * @param archive how an `archived` tree's carrier is proven live and its HEAD pinned; absent, that class is declined
  * @param bulkTrash the reclaim trash a tree's ignored `node_modules` is renamed into before git removes the
  *   rest (`./reclaimTrash.ts`), which both `worktree prune` and `session close-done` pass and then empty at
  *   background priority; absent, git deletes it in place at full speed
@@ -135,6 +142,7 @@ export function applyVerdict({
   verdict,
   repoRoot,
   salvage,
+  archive,
   bulkTrash,
   recyclePool,
   lockHeld,
@@ -142,36 +150,62 @@ export function applyVerdict({
   verdict: PruneVerdict;
   repoRoot: string;
   salvage?: SalvageSeam | undefined;
+  archive?: ArchivedSeam | undefined;
   bulkTrash?: string | undefined;
   recyclePool?: string | undefined;
   lockHeld?: (() => boolean) | undefined;
 }): PruneOutcome {
-  const remove = { bulkTrash, lockHeld, recyclePool, repoRoot, salvagedTo: null, verdict };
-  if (verdict.cls === "detached") {
-    const pin = pinDetached({ path: verdict.path, repoRoot });
-    if ("declined" in pin) {
-      return { ...keptOutcome({ verdict }), declined: pin.declined };
-    }
-    return removeTree({ ...remove, pinnedHead: pin.headSha });
-  }
-  if (verdict.cls === "snapshot") {
-    const pin = pinSnapshot({ nowMs: Date.now(), path: verdict.path, repoRoot, scannedHead: verdict.scannedHead });
-    if ("declined" in pin) {
-      return { ...keptOutcome({ verdict }), declined: pin.declined };
-    }
-    return removeTree({ ...remove, pinnedHead: pin.headSha });
-  }
-  if (verdict.cls === "lap") {
-    const pin = pinLap({ evidence: verdict.lap, path: verdict.path, repoRoot, scannedHead: verdict.scannedHead });
-    if ("declined" in pin) {
-      return { ...keptOutcome({ verdict }), declined: pin.declined };
-    }
-    return removeTree({ ...remove, pinnedHead: pin.headSha });
-  }
   if (verdict.cls === "salvaged") {
     return applySalvaged({ bulkTrash, lockHeld, recyclePool, repoRoot, salvage, verdict });
   }
-  return removeTree(remove);
+  const remove = { bulkTrash, lockHeld, recyclePool, repoRoot, salvagedTo: null, verdict };
+  const pin = pinFor({ archive, repoRoot, verdict });
+  if (pin === null) {
+    return removeTree(remove);
+  }
+  if ("declined" in pin) {
+    return { ...keptOutcome({ verdict }), declined: pin.declined };
+  }
+  return removeTree({ ...remove, pinnedHead: pin.headSha });
+}
+
+/**
+ * Keep the HEAD of a tree no branch backstops under a local ref, once its own witness is read again — or say why the
+ * tree stays. `detached`, `snapshot`, `lap` and `archived` pin; every other class answers `null`, nothing to pin.
+ *
+ * @param verdict the classified worktree about to be removed
+ * @param repoRoot the repository the ref is written into
+ * @param archive the live proof an `archived` tree needs; absent, that class is kept
+ * @returns the pinned sha, why the tree stays, or `null` for a class that pins nothing
+ */
+function pinFor({
+  archive,
+  repoRoot,
+  verdict,
+}: {
+  archive: ArchivedSeam | undefined;
+  repoRoot: string;
+  verdict: PruneVerdict;
+}): { headSha: string } | { declined: string } | null {
+  switch (verdict.cls) {
+    case "archived":
+      return archive === undefined
+        ? { declined: "this caller wired no live proof of its carrier — kept" }
+        : archive({ verdict });
+    case "detached":
+      return pinDetached({ path: verdict.path, repoRoot });
+    case "snapshot":
+      return pinSnapshot({ nowMs: Date.now(), path: verdict.path, repoRoot, scannedHead: verdict.scannedHead });
+    case "lap":
+      return pinLap({ evidence: verdict.lap, path: verdict.path, repoRoot, scannedHead: verdict.scannedHead });
+    case "gone":
+    case "hold":
+    case "interrupted":
+    case "merged":
+    case "pushed":
+    case "salvaged":
+      return null;
+  }
 }
 
 /**

@@ -22,7 +22,7 @@ import type { GitRunner } from "./pruneGit.js";
 export const PRUNE_REMOTE = "origin";
 
 /**
- * Whether {@link PRUNE_REMOTE}, asked over the wire NOW, still has a branch containing a commit.
+ * Whether `remote`, asked over the wire NOW, still has a branch containing a commit.
  *
  * A remote-tracking ref is this clone's memory of a remote, not the remote: GitHub deletes a branch on merge
  * and `refs/remotes/origin/<branch>` keeps saying it carries the commit until a `fetch --prune`. The r2
@@ -30,34 +30,45 @@ export const PRUNE_REMOTE = "origin";
  * with `ls-remote`, for the branches the local refs name, and counts one only when its tip is here and
  * descends from the commit. A tip this clone has not fetched cannot be checked and does not count, and a
  * remote git could not reach answers nothing — both keep the tree, which the next run asks about again.
- * Only {@link PRUNE_REMOTE}'s refs are read: a branch on any other remote carries nothing here.
+ *
+ * **The remote is named by the caller, never defaulted.** Every "is this pushed" read passes {@link PRUNE_REMOTE};
+ * only the `archived` class (`./pruneArchived.ts`) names another, and only for a tree whose history the root-set test
+ * already called foreign to it. A name `git remote` does not list answers false: `ls-remote <name>` would otherwise
+ * read it as a path or url.
  *
  * @param git how to run git
  * @param headSha the commit that must still be carried
+ * @param remote the configured remote whose live branches are asked
  * @param repoRoot the repository whose remote to ask
- * @returns true only when a live {@link PRUNE_REMOTE} branch contains `headSha`
+ * @returns true only when a live branch of `remote` contains `headSha`
  */
 export function remoteStillCarries({
   git,
   headSha,
+  remote,
   repoRoot,
 }: {
   git: GitRunner;
   headSha: string;
+  remote: string;
   repoRoot: string;
 }): boolean {
+  const configured = git({ args: ["remote"], cwd: repoRoot });
+  if (configured === null || !configured.split("\n").some((name) => name.trim() === remote)) {
+    return false;
+  }
   const refs = git({
-    args: ["for-each-ref", "--contains", headSha, "--format=%(refname)", `refs/remotes/${PRUNE_REMOTE}/`],
+    args: ["for-each-ref", "--contains", headSha, "--format=%(refname)", `refs/remotes/${remote}/`],
     cwd: repoRoot,
   });
   if (refs === null) {
     return false;
   }
-  const branches = branchesByRemote({ refs, remotes: PRUNE_REMOTE }).get(PRUNE_REMOTE);
+  const branches = branchesByRemote({ refs, remotes: remote }).get(remote);
   if (branches === undefined) {
     return false;
   }
-  const listing = git({ args: ["ls-remote", PRUNE_REMOTE, ...branches], cwd: repoRoot });
+  const listing = git({ args: ["ls-remote", remote, ...branches], cwd: repoRoot });
   return (
     listing !== null &&
     liveTips({ branches, listing }).some(
