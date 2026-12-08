@@ -2,7 +2,7 @@
 
 The seam every verb that reaches a running agent session goes through, so the thing hosting that session
 can change without any verb changing. Two implementations stand behind it: the desktop app, which hosts Claude
-and Codex sessions, and cmux (`--harness cmux`). A NEW session opens in the app when no harness is named, and a `cmux spawn` of a run the ledger already names reopens on that run's recorded harness, and REFUSES a `--harness` that differs from the run's OPEN row, so moving a run is two steps, close then spawn; a verb addressing an existing one (list, send, stop, close) asks cmux, where every older seat still runs, unless `--harness app` is named; a recovery names the harness its seat recorded, never the default (`src/sessionHarness/harnessName.ts`).
+and Codex sessions, and cmux (`--harness cmux`). A NEW session opens in cmux when no harness is named — every app-hosted seat ends when the app quits, so the owner's ruling keeps seats in cmux until an app update is proven to leave the fleet running — and a `cmux spawn` of a run the ledger already names reopens on that run's recorded harness, and REFUSES a `--harness` that differs from the run's OPEN row, so moving a run is two steps, close then spawn; a verb addressing an existing one (list, send, stop, close) asks cmux, where every older seat still runs, unless `--harness app` is named; a recovery names the harness its seat recorded, never the default (`src/sessionHarness/harnessName.ts`).
 
 ## Why it exists
 

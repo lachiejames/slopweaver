@@ -57,11 +57,11 @@ untouched: it carries no slot key. An `investigate` row's PROMPT goes there too.
 ## Seating one, as the supervisor
 
 ```bash
-slopweaver automation seat --limit 6 --model sonnet --harness app          # the prefix of the ranking
-slopweaver automation seat --recipe growth-ops --limit 1 --model opus --harness app   # ONE named row
+slopweaver automation seat --limit 6 --model sonnet          # the prefix of the ranking
+slopweaver automation seat --recipe growth-ops --limit 1 --model opus   # ONE named row
 ```
 
-It claims every row it hands over, registers a board row carrying each token, opens ONE session on it — a desktop app card, the default, or a cmux workspace with `--harness cmux` — and exits.
+It claims every row it hands over, registers a board row carrying each token, opens ONE session on it — a cmux workspace, the default, or a desktop app card with `--harness app` — and exits.
 Exit 3 means nothing needed a session — a status, not a fault. A firing the ledger refuses is stepped past
 rather than refusing the whole seat — [exactly once](reference/exactly-once.md) is where that is written down.
 

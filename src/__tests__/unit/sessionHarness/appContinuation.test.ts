@@ -361,9 +361,9 @@ describe("recordedSpawnHarness", () => {
     expect(unwrap(recordedSpawnHarness({ home, named: undefined, slug: "a-doc" }))).toBe("app");
   });
 
-  it("opens a brand-new run, one no row names, in the app", () => {
-    const home = homeWithRow({ harness: "cmux" });
-    expect(unwrap(recordedSpawnHarness({ home, named: undefined, slug: "b-doc" }))).toBe("app");
+  it("opens a brand-new run, one no row names, in cmux", () => {
+    const home = homeWithRow({ harness: "app" });
+    expect(unwrap(recordedSpawnHarness({ home, named: undefined, slug: "b-doc" }))).toBe("cmux");
   });
 
   it("takes a named --harness that matches the open row's", () => {
