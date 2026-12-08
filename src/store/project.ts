@@ -52,6 +52,7 @@
  * shape of work.
  */
 import type { CorpusRecord } from "../corpus/types.js";
+import { visibilityForRecord } from "../corpus/visibility.js";
 
 import { err, ok, type Result } from "../lib/result.js";
 
@@ -518,7 +519,9 @@ export function projectRecord({ record }: { record: CorpusRecord }): Result<Proj
       sourceId: storedSourceId({ record }),
       title: record.title ?? null,
       url: record.url,
-      visibility: record.visibility ?? "public",
+      // The one reader, so an always-private source or kind reaches the bot's RLS role private even when
+      // its bronze row carries no mark: a projector that forgot to stamp is one omission, never a leak.
+      visibility: visibilityForRecord({ record }),
     },
     sourceRow,
   });
