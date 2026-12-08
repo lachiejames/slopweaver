@@ -59,19 +59,20 @@ import { setTimeout } from "node:timers/promises";
 import type { ClaudeStoreIdentity } from "../../../claude/checkoutIdentity.js";
 import type { ClaudeAccount } from "../../../claude/contracts.js";
 import type { ClaudeGaugeOutcome } from "../../../claude/gaugeRender.js";
-import { recordStoreTouch, type StoreTouch } from "../../../claude/keepAlive.js";
+import { parseStoreTouches, recordStoreTouch, type StoreTouch } from "../../../claude/keepAlive.js";
 import { touchOneStore, touchProblemLine } from "../../../claude/keepAliveTouch.js";
 import { repairSeams } from "../../../claude/probeRepair.js";
 import { type ClaudeRotationState, selectAccount } from "../../../claude/rotationState.js";
 import { recoveryEta, renderWatchLines, watchTickDocument } from "../../../claude/watchReport.js";
-import { type ClaudeWatchSession, WATCH_SESSION_FILE } from "../../../claude/watchSession.js";
+import type { ClaudeWatchSession } from "../../../claude/watchSession.js";
 import type { WatchTickPlan } from "../../../claude/watchTick.js";
 import { slopweaverHome } from "../../../homeDir.js";
-import { writeJsonFile } from "../../../lib/jsonFile.js";
+import { readJsonFile, writeJsonFile } from "../../../lib/jsonFile.js";
 import { logger } from "../../../lib/logger.js";
 import { launchedCheckout } from "../../../live/standing/processes.js";
 import { type PlanRegisterPort, planRegisterPort } from "../../../plans/port.js";
 import type { ClaudeThresholds } from "../../../plans/thresholds.js";
+import { claudeWatchRuntimePaths } from "../../../stateRuntime.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { admitClaudeWatch, runReleasedWatch } from "./watchAdmission.js";
@@ -79,7 +80,7 @@ import { parseClaudeWatchArgs } from "./watchArgs.js";
 import { type ClaudeWatchPlans, rereadWatchPlans, watchOpeningLines, watchPlans } from "./watchPlans.js";
 import { afterRotation, type ClaudeRotation, observeRotationRecommendation, rotationLines } from "./watchRotation.js";
 import { storeLives } from "./watchSlotReads.js";
-import { STATE_FILE, sweepTick, TOUCH_FILE } from "./watchSweep.js";
+import { STATE_FILE, sweepTick } from "./watchSweep.js";
 import { finishWatchTick, fireOnUnreadRegister } from "./watchTickTail.js";
 
 /** Milliseconds in one minute. */
@@ -108,27 +109,27 @@ const WATCH_ID_LENGTH = 8;
  * The `standing` decision lives HERE rather than at the call site, so the one place that knows what the
  * record means is the one place that decides whether to write it.
  *
- * @param home the Slopweaver home the record is written under
  * @param intervalMs how far apart this loop's ticks are
  * @param nowIso this tick's instant, ISO-8601
  * @param standing whether this run is the indefinite loop, and so may claim to be a standing session
  * @param startedAtIso when this RUN began, ISO-8601 — unchanged across its ticks
  * @param watchId this run's own id
+ * @param watchSessionJson where the record is written, in this home's runtime directory
  */
 function stampWatchSession({
-  home,
   intervalMs,
   nowIso,
   standing,
   startedAtIso,
   watchId,
+  watchSessionJson,
 }: {
-  home: string;
   intervalMs: number;
   nowIso: string;
   standing: boolean;
   startedAtIso: string;
   watchId: string;
+  watchSessionJson: string;
 }): void {
   if (!standing) {
     return;
@@ -143,7 +144,7 @@ function stampWatchSession({
     startedAtIso,
     watchId,
   };
-  writeJsonFile({ path: `${home}/${WATCH_SESSION_FILE}`, value: session });
+  writeJsonFile({ path: watchSessionJson, value: session });
 }
 
 /**
@@ -155,19 +156,20 @@ function stampWatchSession({
  * it again — one keychain read, no process (`keepAliveTouch.ts`).
  *
  * @param accounts the configured plans, to resolve an alias to its store
- * @param home the Slopweaver home the touch record is written under
+ * @param keepAliveJson where the touch record is written, in this home's runtime directory — undefined when
+ *   the runtime directory could not be resolved this tick, which the tick has already reported
  * @param plan what this tick decided
  * @param touches what was known about when each store was last refreshed
  * @returns the stores that refused, each with its reason
  */
 function performTouches({
   accounts,
-  home,
+  keepAliveJson,
   plan,
   touches,
 }: {
   accounts: readonly ClaudeAccount[];
-  home: string;
+  keepAliveJson: string | undefined;
   plan: WatchTickPlan;
   touches: readonly StoreTouch[];
 }): readonly string[] {
@@ -185,8 +187,8 @@ function performTouches({
       refusals.push(problem);
     }
   }
-  if (recorded !== touches) {
-    writeJsonFile({ path: `${home}/${TOUCH_FILE}`, value: { touches: recorded } });
+  if (recorded !== touches && keepAliveJson !== undefined) {
+    writeJsonFile({ path: keepAliveJson, value: { touches: recorded } });
   }
   return refusals;
 }
@@ -259,8 +261,9 @@ function recordTick({
  * @param accounts the configured plans
  * @param activeOrganizationId the organisation the ACTIVE credential belongs to, when the provider named it
  * @param dryRun whether this tick writes nothing at all
- * @param home the Slopweaver home the records live under
+ * @param home the Slopweaver home the rotation record lives under
  * @param identities every store's account, as this tick's probes found them
+ * @param keepAliveJson where the touch record is written, undefined when the runtime directory is unavailable
  * @param nowIso this tick's instant, ISO-8601
  * @param plan what this tick decided
  * @param state the rotation record as this tick read it
@@ -272,6 +275,7 @@ function performTick({
   dryRun,
   home,
   identities,
+  keepAliveJson,
   nowIso,
   plan,
   state,
@@ -281,6 +285,7 @@ function performTick({
   dryRun: boolean;
   home: string;
   identities: readonly ClaudeStoreIdentity[];
+  keepAliveJson: string | undefined;
   nowIso: string;
   plan: WatchTickPlan;
   state: ClaudeRotationState;
@@ -289,10 +294,44 @@ function performTick({
   if (dryRun) {
     return { refusals: [] };
   }
-  const refusals = performTouches({ accounts, home, plan, touches });
+  const refusals = performTouches({ accounts, keepAliveJson, plan, touches });
   const rotation = observeRotationRecommendation({ plan });
   recordTick({ home, identities, nowIso, plan, state, ...(rotation === undefined ? {} : { rotation }) });
   return { refusals, ...(rotation === undefined ? {} : { rotation }) };
+}
+
+/**
+ * Resolve this tick's runtime records, stamp the loop's own, and read when each store was last touched.
+ *
+ * Never the home instead: both records are process-lifetime state, and losing them for a tick is safe
+ * (`claudeWatchRuntimePaths`), so a runtime directory that cannot be resolved costs this tick its touch record
+ * and its stamp, and says so in one line.
+ *
+ * @param home the Slopweaver home whose runtime directory holds both records
+ * @param stamp everything the loop's own record carries but its path
+ * @returns where the touch record is written (undefined when unresolvable), the line saying why it is not, and
+ *   the touches recorded so far
+ */
+function openWatchRuntime({
+  home,
+  stamp,
+}: {
+  home: string;
+  stamp: Omit<Parameters<typeof stampWatchSession>[0], "watchSessionJson">;
+}): { keepAliveJson: string | undefined; lines: readonly string[]; touches: readonly StoreTouch[] } {
+  const runtime = claudeWatchRuntimePaths({ home });
+  if (runtime.isErr()) {
+    return {
+      keepAliveJson: undefined,
+      lines: [
+        `claude watch: ${runtime.error.message} — this tick reads no keep-alive record, so every store is due for consideration, and writes neither the touch record nor this loop's own`,
+      ],
+      touches: [],
+    };
+  }
+  const { keepAliveJson, watchSessionJson } = runtime.value;
+  stampWatchSession({ ...stamp, watchSessionJson });
+  return { keepAliveJson, lines: [], touches: parseStoreTouches({ value: readJsonFile({ path: keepAliveJson }) }) };
 }
 
 /**
@@ -300,7 +339,8 @@ function performTick({
  *
  * @param accounts the configured plans
  * @param monthly the unpaused monthly-spend plans, judged on their recorded spend and never probed
- * @param home the Slopweaver home the touch record is written under
+ * @param home the Slopweaver home the rotation record lives under, and whose runtime directory holds the
+ *   touch record and this loop's own
  * @param dryRun whether to report the tick without touching anything at all
  * @param intervalMs how often this loop ticks, which is its worst case for noticing a wall
  * @param standing whether this run is the indefinite loop, and therefore may claim to be a standing session
@@ -336,7 +376,8 @@ async function runTick({
   once: boolean;
 }): Promise<void> {
   const nowIso = new Date().toISOString();
-  stampWatchSession({ home, intervalMs, nowIso, standing, startedAtIso, watchId });
+  const runtime = openWatchRuntime({ home, stamp: { intervalMs, nowIso, standing, startedAtIso, watchId } });
+  const { keepAliveJson, lines: runtimeLines, touches: recordedTouches } = runtime;
   const { gauges, identities, identityAlarms, outcomes, plan, probes, repairLines, state, touches } = await sweepTick({
     accounts,
     dryRun,
@@ -344,8 +385,10 @@ async function runTick({
     monthly,
     nowIso,
     thresholds,
+    touches: recordedTouches,
   });
-  const { refusals, rotation } = performTick({ accounts, dryRun, home, identities, nowIso, plan, state, touches });
+  const swept = { identities, plan, state, touches };
+  const { refusals, rotation } = performTick({ ...swept, accounts, dryRun, home, keepAliveJson, nowIso });
   reportTick({
     accounts,
     dryRun,
@@ -354,7 +397,7 @@ async function runTick({
     nowIso,
     outcomes,
     plan,
-    refusals: [...repairLines, ...refusals],
+    refusals: [...runtimeLines, ...repairLines, ...refusals],
     wantsJson,
     ...(rotation === undefined ? {} : { rotation }),
   });

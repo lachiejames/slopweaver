@@ -21,11 +21,11 @@ import {
   type ClaudeWatchLiveness,
   isWatchLive,
   parseWatchSession,
-  WATCH_SESSION_FILE,
   watchSessionLiveness,
 } from "../../claude/watchSession.js";
 import { parseJson } from "../../lib/jsonParse.js";
 import { isRecord } from "../../lib/parsers.js";
+import { claudeWatchRuntimePaths } from "../../stateRuntime.js";
 import { currentLiveness } from "../listen/supervise/currentLiveness.js";
 import { type ListenerGrade, listenerGrade } from "../listen/supervise/report.js";
 import { type ProcessSnapshot, sameCheckoutOnDisk } from "./inspect.js";
@@ -151,9 +151,12 @@ export function keepAliveLiveness({
   // Pairing `readJsonFile` with `existsSync` was tried and is not enough either: a parent directory the
   // operator cannot traverse fails BOTH closed, so the file exists and both halves say it does not. Only
   // the read's own error code separates "there is nothing here" from "there is something here I cannot
-  // read", so that is what is asked.
-  const path = `${home}/${WATCH_SESSION_FILE}`;
-  const read = readRecordText({ path });
+  // read", so that is what is asked. A runtime directory that cannot be resolved is the same "something here I
+  // cannot read", never an absent record: it says nothing about whether a loop ran.
+  const paths = claudeWatchRuntimePaths({ home });
+  const read = paths.isOk()
+    ? readRecordText({ path: paths.value.watchSessionJson })
+    : { text: undefined, unreadable: `the keep-alive record could not be located: ${paths.error.message}` };
   const parsed = parseWatchSession({ value: decodeRecord({ text: read.text }) });
   const session = read.unreadable === undefined && parsed.isOk() ? parsed.value : undefined;
   let problems: readonly string[] = [];

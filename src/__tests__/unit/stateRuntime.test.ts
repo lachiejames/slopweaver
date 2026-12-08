@@ -13,7 +13,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { acquireCmuxReviveLock, acquireFleetLock } from "../../fleet/locks.js";
 import { unwrap, unwrapErr } from "../../lib/result.js";
-import { homeRuntimeDir, RUNTIME_ROOT_VAR, runtimeCmuxDir, runtimeLockDir } from "../../stateRuntime.js";
+import {
+  claudeWatchRuntimePaths,
+  homeRuntimeDir,
+  RUNTIME_ROOT_VAR,
+  runtimeCmuxDir,
+  runtimeLockDir,
+} from "../../stateRuntime.js";
 
 const NOW = "2026-10-31T09:00:00.000Z";
 
@@ -70,6 +76,23 @@ describe("homeRuntimeDir", () => {
       join(runtime, "operation-locks"),
       join(runtime, "cmux"),
     ]);
+  });
+
+  // The two records moved out of `<home>/claude-accounts/`: neither may resolve back inside the home.
+  it("names claude watch's keep-alive and watch-session records under it, never under the home", () => {
+    const runtime = unwrap(homeRuntimeDir({ home }));
+    const paths = unwrap(claudeWatchRuntimePaths({ home }));
+    expect(paths).toEqual({
+      keepAliveJson: join(runtime, "claude-watch", "keep-alive.json"),
+      watchSessionJson: join(runtime, "claude-watch", "watch-session.json"),
+    });
+    expect(paths.keepAliveJson.startsWith(home)).toBe(false);
+  });
+
+  it("refuses claude watch's records for a home with no real path, never a path inside it", () => {
+    expect(unwrapErr(claudeWatchRuntimePaths({ home: join(home, "missing") })).code).toBe(
+      "RUNTIME_DIRECTORY_UNAVAILABLE",
+    );
   });
 
   it("refuses a home with no real path rather than hashing whatever string arrived", () => {

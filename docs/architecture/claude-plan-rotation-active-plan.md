@@ -93,7 +93,8 @@ expiryIso: X }` and an `expired` carrying none, while its own doc claimed it cou
   was correct and landed and nothing was RUNNING it, which is a
   gap no store gauge can see: `keep-alive.json` says when each store was last touched and cannot tell "the
   loop is running and nothing was due" from "no loop has run since Friday". So `claude watch` stamps a
-  record about ITSELF at the start of every tick (`claude/watchSession.ts`), and `session standing` reads
+  record about ITSELF at the start of every tick (`claude/watchSession.ts`; both records live in the per-home
+  runtime directory, `stateRuntime.ts`'s `claudeWatchRuntimePaths`, never the home), and `session standing` reads
   it as a fourth half RECONCILED against one fallible process-table snapshot: the record names one run, the
   table every running watch (a tsx launcher and its node child counted once). The recorded run's own
   process with a tick inside two intervals is `watching`; a running watch the record does not name is

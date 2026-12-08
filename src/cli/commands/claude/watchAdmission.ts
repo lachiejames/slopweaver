@@ -15,13 +15,19 @@
  */
 import { execFileSync } from "node:child_process";
 
-import { parseWatchSession, WATCH_SESSION_FILE } from "../../../claude/watchSession.js";
-import { claudeWatchStartDecision, claudeWatchStartDetail } from "../../../claude/watchStart.js";
+import { parseWatchSession } from "../../../claude/watchSession.js";
+import {
+  type ClaudeWatchStartDecision,
+  claudeWatchStartDecision,
+  claudeWatchStartDetail,
+} from "../../../claude/watchStart.js";
 import { hatchFor } from "../../../hatch/lookup.js";
 import { hatchRefusal } from "../../../hatch/render.js";
 import { readJsonFile } from "../../../lib/jsonFile.js";
 import { logger } from "../../../lib/logger.js";
+import type { Result } from "../../../lib/result.js";
 import { readProcessSnapshot, sameCheckoutOnDisk } from "../../../live/standing/inspect.js";
+import { claudeWatchRuntimePaths, type RuntimeDirectoryError } from "../../../stateRuntime.js";
 
 /**
  * How long a `--wait` start pauses between admission checks. Short against the five-minute tick it is
@@ -33,12 +39,41 @@ const ADMISSION_POLL_MS = 15_000;
  * The pid and checkout the keep-alive record names, read tolerantly — admission only needs to know which
  * running `--wait` watch has taken over, and an unreadable record simply names none.
  *
- * @param home the Slopweaver home the record lives under
- * @returns the recorded owner, or undefined when there is no readable record
+ * A runtime directory that cannot be resolved is NOT read as "none", though: the record is what promotes a
+ * released `--wait` watch to an incumbent, so treating an unlocatable record as absent would admit a second
+ * watch beside it. That is a refusal, the same way an unreadable process table is.
+ *
+ * @param home the Slopweaver home whose runtime directory holds the record
+ * @returns the recorded owner, undefined when there is no readable record, or why the record cannot be located
  */
-function recordedWatchOwner({ home }: { home: string }): { pid: number; cwd: string } | undefined {
-  const parsed = parseWatchSession({ value: readJsonFile({ path: `${home}/${WATCH_SESSION_FILE}` }) });
-  return parsed.isOk() && parsed.value !== undefined ? { cwd: parsed.value.cwd, pid: parsed.value.pid } : undefined;
+function recordedWatchOwner({
+  home,
+}: {
+  home: string;
+}): Result<{ pid: number; cwd: string } | undefined, RuntimeDirectoryError> {
+  return claudeWatchRuntimePaths({ home }).map((paths) => {
+    const parsed = parseWatchSession({ value: readJsonFile({ path: paths.watchSessionJson }) });
+    return parsed.isOk() && parsed.value !== undefined ? { cwd: parsed.value.cwd, pid: parsed.value.pid } : undefined;
+  });
+}
+
+/**
+ * One admission decision against a fresh process snapshot and the recorded owner.
+ *
+ * @param home the Slopweaver home whose runtime directory holds the record
+ * @returns ready, occupied, or unreadable — the last also when the record cannot be located
+ */
+function admissionDecision({ home }: { home: string }): ClaudeWatchStartDecision {
+  const recorded = recordedWatchOwner({ home });
+  if (recorded.isErr()) {
+    return { kind: "unreadable", problem: `the keep-alive record could not be located (${recorded.error.message})` };
+  }
+  return claudeWatchStartDecision({
+    processId: process.pid,
+    recorded: recorded.value,
+    sameCheckout: sameCheckoutOnDisk,
+    snapshot: readProcessSnapshot(),
+  });
 }
 
 /**
@@ -51,12 +86,7 @@ function recordedWatchOwner({ home }: { home: string }): { pid: number; cwd: str
 export async function admitClaudeWatch({ home, wait }: { home: string; wait: boolean }): Promise<boolean> {
   let lastDetail: string | undefined;
   for (;;) {
-    const decision = claudeWatchStartDecision({
-      processId: process.pid,
-      recorded: recordedWatchOwner({ home }),
-      sameCheckout: sameCheckoutOnDisk,
-      snapshot: readProcessSnapshot(),
-    });
+    const decision = admissionDecision({ home });
     if (decision.kind === "ready") {
       return true;
     }
