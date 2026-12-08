@@ -4,8 +4,10 @@
  * ## The two layers, and the gap between them
  *
  * The owner's steer: worktree management is two layers. The first is deterministic and runs by itself — the
- * threshold trigger launches `worktree prune --apply --if-idle` on every disk reading under the reclaim floor
- * (`./pruneTrigger.ts`, `./pruneFloor.ts`), and the hourly row runs it besides. The second is judgement: when the
+ * threshold trigger launches `worktree prune --apply --if-idle` on a disk reading under the reclaim floor
+ * (`./pruneTrigger.ts`, `./pruneFloor.ts`), and the hourly row runs it besides. This witness also stands that
+ * threshold launch down while free space is over the seat hold (`./pruneTriggerLaunch.ts#thresholdStandsDown`):
+ * once the prune has had its whole chance, another pass re-scans the same kept trees. The second is judgement: when the
  * disk stays low anyway, something is wrong with the pruning, or something ELSE is eating the disk that the prune
  * cannot see, and a visible session goes and looks. The first layer existed; nothing turned its failure into the
  * second.

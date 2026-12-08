@@ -146,12 +146,17 @@ run-due` for it, and the disk remedy only when a tick saw a `disk` hold, so a qu
 `KILLED_BY_SIGNAL` failure hold then held the row for 2.7 days on top.
 
 - **The threshold.** Every production disk read (`src/live/machine/read.ts`, behind `machine capacity`,
-  `machine watch`, `cmux spawn`'s capacity wait, `cmux reseat` and the perf read) reads `df` FIRST and hands it
-  to the trigger before counting a worktree. Under the prune floor (`worktreePruneFloorGb`,
+  `machine watch`, `cmux spawn`'s capacity wait, `cmux reseat` and the perf read) reads the prune log's tail,
+  counts the worktrees, reads `df`, and only then hands the reading and the log witness to the trigger
+  (`readDiskInOrder`). Under the prune floor (`worktreePruneFloorGb`,
   `src/worktree/pruneFloor.ts`: the higher of the owner's 100 GB and the floor `machine capacity` holds spawns
   at, 100 GB today, judged on the raw KiB) it backgrounds `worktree prune --apply --if-idle`
   DIRECTLY — past a stamped slot and past a failure hold, which is exactly when the disk still needs it. At most
-  one launch per ten-minute window; one launched while an apply runs steps aside and exits 3.
+  one launch per ten-minute window; one launched while an apply runs steps aside and exits 3. **It stands
+  down on an UNRELIEVED disk** (below) while free space is at or above the seat hold (40 GB): the prune has
+  already had its whole chance, so another pass would re-scan the same kept trees, and the hourly row and
+  the investigation carry on. Under the hold it launches again (`thresholdStandsDown`,
+  `src/worktree/pruneTriggerLaunch.ts`).
 - **The schedule.** `hooks/pretooluse.ts` asks on every tool call in every session. Once the hour has
   launched that costs one `stat`; the first call of a new hour backgrounds `automation run-due --recipe
 worktree-prune`, so the slot ledger still decides whether the hour is owed and records it exactly once. A
@@ -201,6 +206,15 @@ threshold launch, a complete pass, and a later threshold launch while `df` is st
 on the disk from any cause ([the second layer](../../skills/supervisor/reference/disk-floor.md#the-second-layer--a-disk-the-prune-has-not-relieved-seats-an-investigation),
 `src/worktree/pruneChance.ts`). The two interface lines are therefore read by code: changing a heading's
 `cause=threshold free=<GB>GB launching:` shape or the `prune-progress` document is a change to that witness too.
+
+**The same witness stands the threshold launch down.** MEASURED, the cost it removes: on a 482 GB volume the
+100 GB floor is out of reach of anything the prune may remove, and 16 threshold launches ran in about seven
+hours of one log, each a whole scan (`du -sk` and a salvage attempt per tree) launched within ten
+minutes of the last ending, with fseventsd at 42% CPU while one ran. Each removed only what had merged since,
+which the hourly pass removes anyway (`grep -E 'cause=threshold|^prune-progress ' auto-prune.log | tail -40`,
+and `ps -o %cpu= -p <fseventsd pid>` while one runs). The witness lives in the log's 1 MiB tail, not on a clock, so after
+enough hourly passes it scrolls out and the next reading launches again. That is an eventual re-check, not a
+timer, and a held hourly row writes no passes to push it out.
 
 **A slot that stops firing is still read off `automation due`.** `automation due` reports every row and how
 late it is against its own cadence, plus `live/recipe/resync-state/<recipeId>.json` for whether the last
