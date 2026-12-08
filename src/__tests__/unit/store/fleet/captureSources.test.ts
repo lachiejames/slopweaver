@@ -5,9 +5,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  captureSourceWithheldBy,
   resolveCodexHome,
   resolveDictationsFolder,
   sourceNotResolvedNote,
+  sourceWithheldNotes,
 } from "../../../../store/fleet/captureSources.js";
 
 const BASE = { defaultHome: "/u/.slopweaver", userHome: "/u" };
@@ -43,6 +45,52 @@ describe("resolveCodexHome", () => {
 
   it("reads the flag's directory over $CODEX_HOME", () => {
     expect(resolveCodexHome({ ...BASE, codexHomeEnv: "/c", flag: "/f", home: "/tmp/rehearsal" })).toBe("/f");
+  });
+});
+
+describe("captureSourceWithheldBy", () => {
+  const entry = {
+    addedIso: "2026-11-21T10:37:21.000Z",
+    mode: "no-access",
+    path: "/u/Documents/superwhisper",
+    why: "private dictations",
+  } as const;
+
+  it("withholds the default dictations folder when its parent is no-access", () => {
+    expect(captureSourceWithheldBy({ entries: [entry], spellings: ["/u/Documents/superwhisper/recordings"] })).toEqual(
+      entry,
+    );
+  });
+
+  it("withholds a source that is an ancestor of a no-access entry, folded for case", () => {
+    expect(captureSourceWithheldBy({ entries: [entry], spellings: ["/U/Documents"] })).toEqual(entry);
+  });
+
+  it("withholds on the real spelling when the asked one is clear", () => {
+    expect(captureSourceWithheldBy({ entries: [entry], spellings: ["/u/link", "/u/Documents/superwhisper"] })).toEqual(
+      entry,
+    );
+  });
+
+  it("allows a sibling, and a source a read-only entry covers", () => {
+    expect(captureSourceWithheldBy({ entries: [entry], spellings: ["/u/.codex"] })).toBe(undefined);
+    expect(
+      captureSourceWithheldBy({ entries: [{ ...entry, mode: "read-only" }], spellings: ["/u/Documents/superwhisper"] }),
+    ).toBe(undefined);
+  });
+});
+
+describe("sourceWithheldNotes", () => {
+  it("names the source and the entry, then the owner's reason with its whitespace collapsed", () => {
+    expect(
+      sourceWithheldNotes({
+        entry: { addedIso: "2026-11-21T10:37:21.000Z", mode: "no-access", path: "/u/sw", why: "private\n  words" },
+        source: "/u/sw/recordings",
+      }),
+    ).toEqual([
+      "NOT READ — /u/sw/recordings reaches /u/sw, no-access on the owner's protect list",
+      "none of it was read; the owner's reason: private words",
+    ]);
   });
 });
 

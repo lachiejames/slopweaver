@@ -56,6 +56,7 @@ import { scanBoard } from "../../../handover/store.js";
 import { accountDefaultHome } from "../../../homeDir.js";
 import { logger } from "../../../lib/logger.js";
 import { safeJsonStringify } from "../../../lib/safeJson.js";
+import { ownerProtectionFor } from "../../../protectedPaths/ownerEntries.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { connectStore, type StoreClient } from "../../../store/client.js";
 import { projectBoardDoc } from "../../../store/fleet/boardRow.js";
@@ -257,14 +258,16 @@ async function runLeg({
   const sourceInput = { defaultHome: accountDefaultHome(), home: paths.root, userHome: userInfo().homedir };
   if (leg === "dictations") {
     return runDictationsLeg({
+      protection: ownerProtectionFor({ home: paths.root }),
       recordings: resolveDictationsFolder({ ...sourceInput, flag: args.dictations }),
       write: captureWriterFor({ client }),
     });
   }
   if (leg === "codex-messages") {
     return runCodexMessagesLeg({
-      write: captureWriterFor({ client }),
       codexHome: resolveCodexHome({ ...sourceInput, codexHomeEnv: process.env["CODEX_HOME"], flag: args.codexHome }),
+      protection: ownerProtectionFor({ home: paths.root }),
+      write: captureWriterFor({ client }),
     });
   }
   if (leg === "board") {

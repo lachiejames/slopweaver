@@ -11,7 +11,11 @@
  * already disagrees with or will not hold) are declared in `./ledgerImportErrors.ts` and are members of the
  * same union and the same factory object below, as are a captured turn's in `./captureImportErrors.ts`.
  */
-import { CaptureImportErrors, type UnstorableOwnerCaptureError } from "./captureImportErrors.js";
+import {
+  CaptureImportErrors,
+  type CaptureProtectionUnknownError,
+  type UnstorableOwnerCaptureError,
+} from "./captureImportErrors.js";
 import {
   type AutonomyImportDivergedError,
   type AutonomyLineRefusedError,
@@ -174,6 +178,7 @@ export type FleetImportError =
   | UnknownMeasurementClassError
   | UnstorableTurnFileError
   | UnstorableOwnerCaptureError
+  | CaptureProtectionUnknownError
   | UnreadableLineError
   | MissingFieldError
   | UnreadableInstantError

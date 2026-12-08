@@ -8,14 +8,14 @@
  * The home is minted with `mkdtempSync` and passed explicitly with `--home`, per
  * `.claude/rules/testing.md` — the ambient `$SLOPWEAVER_HOME` is never written to.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
 import { runImportFleet } from "../../../../cli/commands/store/importFleetRun.js";
-import { EXIT_OK, EXIT_USAGE } from "../../../../cli/exitCodes.js";
+import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../cli/exitCodes.js";
 
 /** Every home this file has minted, so `afterEach` can remove them. */
 const homes: string[] = [];
@@ -108,6 +108,60 @@ describe("runImportFleet", () => {
     const code = await runImportFleet(argv({ tail: ["--dry-run", "--home", home, "--only", "autonomy"] }));
 
     expect(code).not.toBe(EXIT_OK);
+  });
+
+  describe("a dictations folder against the home's protect list", () => {
+    /** A home, and a dictations folder beside it holding one recording that would REFUSE if it were read. */
+    function homeWithUnreadableRecording(): { home: string; recordings: string } {
+      const home = freshHome();
+      const recordings = join(home, "dictations");
+      mkdirSync(join(recordings, "1780452391"), { recursive: true });
+      writeFileSync(join(recordings, "1780452391", "meta.json"), Buffer.from([0x7b, 0xff, 0xfe, 0x7d]));
+      return { home, recordings };
+    }
+
+    /** The registry document, with one entry per path given. */
+    function registry({ paths }: { paths: readonly string[] }): string {
+      return JSON.stringify({
+        paths: paths.map((path) => ({ addedIso: "2026-11-21T10:37:21.000Z", mode: "no-access", path, why: "private" })),
+        schemaVersion: 1,
+      });
+    }
+
+    it("reads the folder when nothing protects it, so the refusing recording fails the run", async () => {
+      const { home, recordings } = homeWithUnreadableRecording();
+      writeFileSync(join(home, "protected-paths.json"), registry({ paths: [] }));
+
+      const code = await runImportFleet(
+        argv({ tail: ["--dry-run", "--home", home, "--only", "dictations", "--dictations", recordings] }),
+      );
+
+      expect(code).toBe(EXIT_ERROR);
+    });
+
+    it("withholds a no-access folder unread, so the same run exits OK", async () => {
+      const { home, recordings } = homeWithUnreadableRecording();
+      writeFileSync(join(home, "protected-paths.json"), registry({ paths: [realpathSync(recordings)] }));
+
+      const code = await runImportFleet(
+        argv({ tail: ["--dry-run", "--home", home, "--only", "dictations", "--dictations", recordings] }),
+      );
+
+      expect(code).toBe(EXIT_OK);
+    });
+
+    it("fails closed when the home's protect list will not parse", async () => {
+      const home = freshHome();
+      const recordings = join(home, "dictations");
+      mkdirSync(recordings);
+      writeFileSync(join(home, "protected-paths.json"), "{ not json");
+
+      const code = await runImportFleet(
+        argv({ tail: ["--dry-run", "--home", home, "--only", "dictations", "--dictations", recordings] }),
+      );
+
+      expect(code).toBe(EXIT_ERROR);
+    });
   });
 
   // NOT asserted here: the JSON payload itself. The shared `logger` writes to the real stdout and is not

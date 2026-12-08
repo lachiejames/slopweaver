@@ -1,15 +1,16 @@
 /**
  * The two captured-turn legs over a temp folder: a dictations folder is projected recording by recording with every
- * skip counted, a source this home did not resolve is a named note, never a read, and a leg that refused any record
- * hands its writer nothing at all.
+ * skip counted, a source this home did not resolve is a named note, never a read, a source the owner's protect list
+ * marks no-access is withheld by name before a byte of it is read, and a leg that refused any record hands its writer
+ * nothing at all.
  */
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { ok } from "#lib/result.js";
+import { err, ok } from "#lib/result.js";
 import { importSqliteQuietly } from "#lib/sqlite.js";
 import {
   type CaptureWriter,
@@ -17,14 +18,31 @@ import {
   runCodexMessagesLeg,
   runDictationsLeg,
 } from "../../../../../cli/commands/store/importCaptureLegs.js";
+import type { CaptureProtection } from "../../../../../cli/commands/store/importCaptureProtection.js";
 import { newTally } from "../../../../../cli/commands/store/importFleetCore.js";
-import { sourceNotResolvedNote } from "../../../../../store/fleet/captureSources.js";
+import { OwnerProtectionErrors } from "../../../../../protectedPaths/ownerEntries.js";
+import type { ProtectedPath } from "../../../../../protectedPaths/registry.js";
+import { sourceNotResolvedNote, sourceWithheldNotes } from "../../../../../store/fleet/captureSources.js";
 import { CODEX_HISTORY_FILE, CODEX_STATE_FILE } from "../../../../../store/fleet/codexMessageSource.js";
 import { FleetImportErrors } from "../../../../../store/fleet/errors.js";
 import type { NewOwnerCaptureRecord } from "../../../../../store/schema/ownerCapture.js";
 
 /** The recording's start as epoch seconds, the way Superwhisper names the folder. */
 const FOLDER = String(Date.UTC(2026, 5, 3, 2, 6, 31) / 1000);
+
+/** A protect list with nothing on it. */
+const OPEN: CaptureProtection = ok([]);
+
+/** Why the protect list could not be read, which the leg's refusal carries. */
+const UNKNOWN_MESSAGE = "protected-paths.json is not JSON";
+
+/** A protect list that could not be read, as its reader reports it. */
+const UNKNOWN: CaptureProtection = err(OwnerProtectionErrors.unknown({ reason: UNKNOWN_MESSAGE }));
+
+/** One `no-access` entry at a path. */
+function noAccess({ path }: { path: string }): ProtectedPath {
+  return { addedIso: "2026-11-21T10:37:21.000Z", mode: "no-access", path, why: "private dictations" };
+}
 
 let recordings: string;
 
@@ -67,7 +85,7 @@ describe("runDictationsLeg", () => {
     mkdirSync(join(recordings, String(Number(FOLDER) + 2)));
     writeFileSync(join(recordings, ".DS_Store"), "");
 
-    const outcome = await runDictationsLeg({ recordings, write: undefined });
+    const outcome = await runDictationsLeg({ protection: OPEN, recordings, write: undefined });
 
     expect(outcome.projected).toBe(1);
     expect(outcome.written).toBe(0);
@@ -84,7 +102,7 @@ describe("runDictationsLeg", () => {
     recording({ datetime: "2026-06-03T02:06:32", folder: String(Number(FOLDER) + 1), result: "Ship it." });
     const { batches, write } = recordingWriter();
 
-    const outcome = await runDictationsLeg({ recordings, write });
+    const outcome = await runDictationsLeg({ protection: OPEN, recordings, write });
 
     expect(batches.map((rows) => rows.length)).toEqual([2]);
     expect(outcome.written).toBe(2);
@@ -98,7 +116,7 @@ describe("runDictationsLeg", () => {
     writeFileSync(join(recordings, broken, "meta.json"), Buffer.from([0x7b, 0xff, 0xfe, 0x7d]));
     const { batches, write } = recordingWriter();
 
-    const outcome = await runDictationsLeg({ recordings, write });
+    const outcome = await runDictationsLeg({ protection: OPEN, recordings, write });
 
     expect(batches).toEqual([]);
     expect(outcome.projected).toBe(1);
@@ -119,7 +137,7 @@ describe("runDictationsLeg", () => {
       symlinkSync(join(elsewhere, "real"), join(recordings, FOLDER));
       symlinkSync(join(elsewhere, "a-file"), join(recordings, String(Number(FOLDER) + 1)));
 
-      const outcome = await runDictationsLeg({ recordings, write: undefined });
+      const outcome = await runDictationsLeg({ protection: OPEN, recordings, write: undefined });
 
       expect(outcome.projected).toBe(1);
       expect(outcome.refused).toEqual([
@@ -136,14 +154,16 @@ describe("runDictationsLeg", () => {
   it("names a folder that is not there as an absent source", async () => {
     const absent = join(recordings, "absent");
 
-    expect((await runDictationsLeg({ recordings: absent, write: undefined })).absentSource).toBe(absent);
+    expect((await runDictationsLeg({ protection: OPEN, recordings: absent, write: undefined })).absentSource).toBe(
+      absent,
+    );
   });
 
   it("names a dictations path that will not list as a refusal, rather than rejecting", async () => {
     const notAFolder = join(recordings, "a-file");
     writeFileSync(notAFolder, "");
 
-    const outcome = await runDictationsLeg({ recordings: notAFolder, write: undefined });
+    const outcome = await runDictationsLeg({ protection: OPEN, recordings: notAFolder, write: undefined });
 
     expect(outcome.refused).toEqual([expect.objectContaining({ code: "UNSTORABLE_OWNER_CAPTURE", path: notAFolder })]);
   });
@@ -153,7 +173,7 @@ describe("runDictationsLeg", () => {
     const locked = join(recordings, FOLDER);
     chmodSync(locked, 0o000);
     try {
-      const outcome = await runDictationsLeg({ recordings, write: undefined });
+      const outcome = await runDictationsLeg({ protection: OPEN, recordings, write: undefined });
 
       expect(outcome.projected).toBe(0);
       expect(outcome.refused).toEqual([
@@ -168,8 +188,112 @@ describe("runDictationsLeg", () => {
   });
 
   it("reads nothing when this home resolved no folder, and says which flag would name one", async () => {
-    expect((await runDictationsLeg({ recordings: undefined, write: undefined })).notes).toEqual([
+    expect((await runDictationsLeg({ protection: OPEN, recordings: undefined, write: undefined })).notes).toEqual([
       sourceNotResolvedNote({ flag: "--dictations" }),
+    ]);
+  });
+
+  it("withholds a folder under a no-access entry: names it, reads nothing, and is not a refusal", async () => {
+    recording({ folder: FOLDER, result: "Merge it." });
+    const entry = noAccess({ path: dirname(recordings) });
+    const { batches, write } = recordingWriter();
+
+    const outcome = await runDictationsLeg({ protection: ok([entry]), recordings, write });
+
+    expect(batches).toEqual([]);
+    expect(outcome.projected).toBe(0);
+    expect(outcome.refused).toEqual([]);
+    expect(outcome.notes).toEqual(sourceWithheldNotes({ entry, source: recordings }));
+  });
+
+  it("withholds a folder that is an ANCESTOR of a no-access entry, since the leg reads the whole tree", async () => {
+    recording({ folder: FOLDER, result: "Merge it." });
+    const entry = noAccess({ path: join(recordings, FOLDER) });
+
+    const outcome = await runDictationsLeg({ protection: ok([entry]), recordings, write: undefined });
+
+    expect(outcome.projected).toBe(0);
+    expect(outcome.notes).toEqual(sourceWithheldNotes({ entry, source: recordings }));
+  });
+
+  it("withholds a folder reached through a symlink whose real path is no-access", async () => {
+    const real = mkdtempSync(join(tmpdir(), "dictations-real-"));
+    const link = join(recordings, "linked");
+    try {
+      symlinkSync(real, link);
+      const entry = noAccess({ path: realpathSync(real) });
+
+      const outcome = await runDictationsLeg({ protection: ok([entry]), recordings: link, write: undefined });
+
+      expect(outcome.notes).toEqual(sourceWithheldNotes({ entry, source: link }));
+    } finally {
+      rmSync(real, { force: true, recursive: true });
+    }
+  });
+
+  it("skips a recording linked in from a no-access tree and imports the rest", async () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), "dictations-guarded-"));
+    try {
+      recording({ folder: FOLDER, result: "Merge it." });
+      mkdirSync(join(elsewhere, "real"));
+      writeFileSync(
+        join(elsewhere, "real", "meta.json"),
+        JSON.stringify({ datetime: "2026-06-03T02:06:32", duration: 4210, result: "Private." }),
+      );
+      symlinkSync(join(elsewhere, "real"), join(recordings, String(Number(FOLDER) + 1)));
+      const { batches, write } = recordingWriter();
+
+      const outcome = await runDictationsLeg({
+        protection: ok([noAccess({ path: realpathSync(elsewhere) })]),
+        recordings,
+        write,
+      });
+
+      expect(batches.flat().map((row) => row.body)).toEqual(["Merge it."]);
+      expect(outcome.refused).toEqual([]);
+      expect(outcome.notes![3]).toBe(
+        "1 recording(s) linked in from a path the owner's protect list marks no-access, not read",
+      );
+    } finally {
+      rmSync(elsewhere, { force: true, recursive: true });
+    }
+  });
+
+  it("reads a folder that a read-only entry covers, since read-only forbids writing, not reading", async () => {
+    recording({ folder: FOLDER, result: "Merge it." });
+
+    const outcome = await runDictationsLeg({
+      protection: ok([{ ...noAccess({ path: recordings }), mode: "read-only" }]),
+      recordings,
+      write: undefined,
+    });
+
+    expect(outcome.projected).toBe(1);
+  });
+
+  it("says the source was not resolved, refusing nothing, even when the protect list could not be read", async () => {
+    const outcome = await runDictationsLeg({ protection: UNKNOWN, recordings: undefined, write: undefined });
+
+    expect(outcome.refused).toEqual([]);
+    expect(outcome.notes).toEqual([sourceNotResolvedNote({ flag: "--dictations" })]);
+  });
+
+  it("collapses the owner's multi-line reason into the one withheld line", async () => {
+    const entry = { ...noAccess({ path: recordings }), why: "private\n  dictations" };
+
+    const outcome = await runDictationsLeg({ protection: ok([entry]), recordings, write: undefined });
+
+    expect(outcome.notes![1]).toBe("none of it was read; the owner's reason: private dictations");
+  });
+
+  it("refuses, reading nothing, when the protect list could not be read", async () => {
+    recording({ folder: FOLDER, result: "Merge it." });
+
+    const outcome = await runDictationsLeg({ protection: UNKNOWN, recordings, write: undefined });
+
+    expect(outcome.projected).toBe(0);
+    expect(outcome.refused).toEqual([
+      FleetImportErrors.captureProtectionUnknown({ path: recordings, reason: UNKNOWN_MESSAGE }),
     ]);
   });
 });
@@ -200,7 +324,7 @@ describe("heldBackNote", () => {
 
 describe("runCodexMessagesLeg", () => {
   it("reads nothing when this home resolved no Codex home, and says which flag would name one", async () => {
-    expect((await runCodexMessagesLeg({ codexHome: undefined, write: undefined })).notes).toEqual([
+    expect((await runCodexMessagesLeg({ codexHome: undefined, protection: OPEN, write: undefined })).notes).toEqual([
       sourceNotResolvedNote({ flag: "--codex-home" }),
     ]);
   });
@@ -226,7 +350,7 @@ describe("runCodexMessagesLeg", () => {
     history.close();
     const { batches, write } = recordingWriter();
 
-    const outcome = await runCodexMessagesLeg({ codexHome: recordings, write });
+    const outcome = await runCodexMessagesLeg({ codexHome: recordings, protection: OPEN, write });
 
     expect(outcome.refused).toEqual([]);
     expect(
@@ -259,7 +383,7 @@ describe("runCodexMessagesLeg", () => {
     history.close();
     const { batches, write } = recordingWriter();
 
-    const outcome = await runCodexMessagesLeg({ codexHome: recordings, write });
+    const outcome = await runCodexMessagesLeg({ codexHome: recordings, protection: OPEN, write });
 
     expect(batches).toEqual([]);
     expect(outcome.refused).toEqual([
@@ -272,9 +396,43 @@ describe("runCodexMessagesLeg", () => {
   });
 
   it("names a Codex home with no databases as an absent source", async () => {
-    const outcome = await runCodexMessagesLeg({ codexHome: recordings, write: undefined });
+    const outcome = await runCodexMessagesLeg({ codexHome: recordings, protection: OPEN, write: undefined });
 
     expect(outcome.absentSource).toContain(recordings);
     expect(outcome.projected).toBe(0);
+  });
+
+  it("withholds a Codex home under a no-access entry and opens neither database", async () => {
+    const entry = noAccess({ path: recordings });
+
+    const outcome = await runCodexMessagesLeg({ codexHome: recordings, protection: ok([entry]), write: undefined });
+
+    // With nothing withheld this home would be an ABSENT source; withheld, the leg never looked.
+    expect(outcome.absentSource).toBe(undefined);
+    expect(outcome.notes).toEqual(sourceWithheldNotes({ entry, source: recordings }));
+  });
+
+  it("withholds a Codex home whose database is linked in from a no-access tree", async () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), "codex-guarded-"));
+    try {
+      writeFileSync(join(elsewhere, CODEX_HISTORY_FILE), "");
+      symlinkSync(join(elsewhere, CODEX_HISTORY_FILE), join(recordings, CODEX_HISTORY_FILE));
+      const entry = noAccess({ path: realpathSync(elsewhere) });
+
+      const outcome = await runCodexMessagesLeg({ codexHome: recordings, protection: ok([entry]), write: undefined });
+
+      expect(outcome.notes).toEqual(sourceWithheldNotes({ entry, source: recordings }));
+    } finally {
+      rmSync(elsewhere, { force: true, recursive: true });
+    }
+  });
+
+  it("refuses, opening nothing, when the protect list could not be read", async () => {
+    const outcome = await runCodexMessagesLeg({ codexHome: recordings, protection: UNKNOWN, write: undefined });
+
+    expect(outcome.absentSource).toBe(undefined);
+    expect(outcome.refused).toEqual([
+      FleetImportErrors.captureProtectionUnknown({ path: recordings, reason: UNKNOWN_MESSAGE }),
+    ]);
   });
 });

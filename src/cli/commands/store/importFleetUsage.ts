@@ -53,7 +53,9 @@ export const IMPORT_FLEET_USAGE =
   `  ${DICTATIONS_FLAG} / ${CODEX_HOME_FLAG}: where those two sources are. A dictations folder holds one\n` +
   "  <epoch seconds>/meta.json per recording (Superwhisper's layout, the one read today). Without a flag, each is\n" +
   "  read from its app's own default (~/Documents/superwhisper/recordings, $CODEX_HOME or ~/.codex) only for the\n" +
-  "  default home ~/.slopweaver; for any other --home it is not read at all.\n" +
+  "  default home ~/.slopweaver; for any other --home it is not read at all. A source, flagged or not, that\n" +
+  "  reaches a no-access path on the owner's protect list is NOT READ: a note names the entry, nothing of it\n" +
+  "  is listed or opened, and it does not fail the run. A protect list that cannot be read refuses the leg.\n" +
   "  --dry-run projects and counts without opening a connection.\n" +
   `  ${ADOPT_FLAG} (with --only door, never --dry-run): once the door import is marked, insert the file lines\n` +
   "  that have no row, but only when every other comparison is clean; nothing stored is ever overwritten.";
