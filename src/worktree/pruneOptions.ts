@@ -182,9 +182,8 @@ const CLASS_ORDER: readonly PruneClass[] = [
 /** The heading each class prints under. */
 const CLASS_HEADING: Readonly<Record<PruneClass, string>> = {
   archived:
-    "ARCHIVED — a clean pre-cut tree origin's trunk shares no root with, its HEAD on another remote's branch: both " +
-    "remotes asked again, its HEAD pinned under refs/slopweaver/pruned-archived/, the tree removed with nothing pushed " +
-    "and the branch KEPT",
+    "ARCHIVED — pre-cut, another remote carries it: both remotes asked again, HEAD pinned, removed with nothing pushed, " +
+    "branch KEPT",
   detached: "SAFE — a detached HEAD origin still carries: tree removed, recreatable from its own sha",
   gone: "STALE RECORD — git worktree prune clears the registration (frees nothing)",
   interrupted:

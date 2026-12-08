@@ -96,7 +96,7 @@ describe("decideSeatPrune", () => {
       nowMs: NOW_MS,
     });
     expect(keepReason({ decision })).toContain("— left to the daily `worktree prune`, which has the whole picture");
-    expect(keepReason({ decision })).toContain("archive/main contains its HEAD 86144d58");
+    expect(keepReason({ decision })).toContain("its HEAD 86144d58 on archive/main");
   });
 
   it("KEEPS a tree holding an ignored file no build writes again, or a stash made from it", () => {

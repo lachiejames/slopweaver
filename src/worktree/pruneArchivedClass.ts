@@ -65,10 +65,8 @@ export function archivedDecision({
     archivedBy: witness,
     cls: "archived",
     deleteBranch: false,
-    reason:
-      `a pre-cut history origin's trunk does not reach, clean, untouched ${renderAge({ ms: ageMs })}, and ` +
-      `${carrier} contains its HEAD ${witness.head.slice(0, 8)} — the apply asks both remotes again, pins the HEAD ` +
-      "and removes the tree with nothing pushed, the branch kept",
+    // The heading says what the apply does; the line says only what this tree is, so a plan stays readable.
+    reason: `pre-cut history, clean, untouched ${renderAge({ ms: ageMs })}, its HEAD ${witness.head.slice(0, 8)} on ${carrier}`,
     scannedHead: witness.head,
   };
 }

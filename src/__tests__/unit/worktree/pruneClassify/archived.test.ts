@@ -47,10 +47,7 @@ describe("a clean pre-cut tree another remote carries is `archived`", () => {
     expect(verdict.archivedBy).toEqual(WITNESS);
     expect(verdict.scannedHead).toBe(WITNESS.head);
     expect(verdict.activityFloorMs).toBe(OLDER_THAN_MS);
-    expect(verdict.reason).toBe(
-      "a pre-cut history origin's trunk does not reach, clean, untouched 2d, and archive/main contains its HEAD " +
-        "86144d58 — the apply asks both remotes again, pins the HEAD and removes the tree with nothing pushed, the branch kept",
-    );
+    expect(verdict.reason).toBe("pre-cut history, clean, untouched 2d, its HEAD 86144d58 on archive/main");
   });
 
   it("detached, its HEAD on no origin ref", () => {
