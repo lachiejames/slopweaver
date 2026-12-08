@@ -330,7 +330,8 @@ export function scanWorktree({
   if (dirtyCount === null) {
     return { ...base, ...UNMEASURED, ...work, lastActivityMs: dirMs({ path }) };
   }
-  const tail = { ...work, ...scanLapFacts({ git, path }), runClosed: runClosedFor({ branch, path, runsDir }) };
+  const runClosed = runClosedFor({ branch, path, runsDir });
+  const tail = { ...work, ...scanLapFacts({ git, path }), runClosed };
   const facts =
     branch === null
       ? { ...base, ...UNMEASURED, ...detachedFacts({ git, path, repoRoot }), ...tail }

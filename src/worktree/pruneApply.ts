@@ -174,7 +174,9 @@ export function applyVerdict({
   if ("declined" in pin) {
     return { ...keptOutcome({ verdict }), declined: pin.declined };
   }
-  return removeTree({ ...remove, pinnedHead: pin.headSha });
+  // A pinned class never deletes a branch, whatever a hand-built verdict says: the trunk the deletion judges against
+  // is origin's, and an archived tree's branch is exactly the history origin does not carry (the r2 Codex review).
+  return removeTree({ ...remove, pinnedHead: pin.headSha, verdict: { ...verdict, deleteBranch: false } });
 }
 
 /**

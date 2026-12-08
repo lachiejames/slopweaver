@@ -290,6 +290,22 @@ describe("an archived tree goes only once both remotes answer again over the wir
     expect(unwrapErr(pinned).code).toBe("HISTORY_UNJUDGED");
   });
 
+  it("keeps the branch even when a hand-built verdict asks to delete it (the r2 Codex review)", () => {
+    const { repo, tree } = seed({ start: "archive/main" });
+    const witness = scanned({ repo, tree }).archivedBy!;
+    gitInTemp({ args: ["update-ref", "refs/remotes/origin/main", witness.head], cwd: repo });
+
+    const outcome = applyVerdict({
+      archive: { deps: edges().deps, host: LOCAL_PATH_HOST },
+      repoRoot: repo,
+      verdict: { ...archivedVerdict({ tree, witness }), deleteBranch: true },
+    });
+
+    expect(outcome.treeRemoved).toBe(true);
+    expect(outcome.branchDeleted).toBe(false);
+    expect(gitInTemp({ args: ["rev-parse", "refs/heads/work"], cwd: repo })).toBe(witness.head);
+  });
+
   it("keeps it when a file was written into it since the scan, by the ordinary last reads after the pin", () => {
     const { repo, tree } = seed({ start: "archive/main" });
     const witness = scanned({ repo, tree }).archivedBy!;

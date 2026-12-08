@@ -39,6 +39,11 @@ a clean tree `origin` does not wholly carry, so every other tree pays no root wa
 5. the HEAD is pinned under `refs/slopweaver/pruned-archived/<sha>`, so the remote dropping that branch a moment later
    loses nothing.
 
+**The plan is scan-time evidence; the apply is the authority.** The scan judges the root set against this clone's
+`refs/remotes/origin/HEAD`, so after `origin` absorbs a pre-cut history that has not been fetched, a dry run can still
+plan the tree `archived`; step 2 asks the live trunk and keeps it. A pinned class never deletes a branch, whatever a
+verdict says.
+
 The apply runs these itself from the edges its caller wires (`ArchivedEdges` in `src/worktree/pruneApply.ts`), so no
 caller can hand it a sha in place of the proof. The removal then takes the same last reads every class takes, HEAD read last against the pin, and runs
 `git worktree remove` without `--force`. Nothing is fetched or pushed, and the branch is kept. A seat close leaves
