@@ -3,25 +3,36 @@
  * token, so the lock a process took is the one it later checks and releases. `./privateTermsStore.ts` runs every
  * confirm, answer and retire inside `underTermsLock`, and each verb passes `processPidAlive` as its liveness check.
  *
- * ## A stale lock is cleared only if it is still the one that was judged stale
- *
- * A lock whose pid is gone is cleared, and two processes can judge the same dead lock at once. Deleting it by path
- * would let the slower one delete the faster one's LIVE lock, after which both believe they hold it and a confirm and a
- * retire of one proposal can both succeed. So a clear first RENAMES the lock aside, which is atomic, and compares what
- * it moved with what it judged: the same bytes are the dead lock and are removed; other bytes are a live lock taken in
- * between, which is linked back into place (a link refuses to replace a file, so it never clobbers a third holder) and
- * this caller is told the lock is held. Release removes the lock only while it still holds this caller's token.
- *
  * A lock is created WHOLE, staged with its token and linked into place, so no reader ever sees an empty lock being
  * taken and judges it stale.
  *
- * The residue: a link back can fail because a third take landed in that instant, and then the second holder's lock is
- * gone while it still runs. That needs a third take racing over a dead lock (another edit, or one process taking the
- * lock again while it already holds it, which no caller here does), and a writer that ignores the lock entirely is a
+ * ## A live lock never leaves its path
+ *
+ * A lock whose pid is gone is cleared, and two processes can judge the same dead lock at once. Deleting it by path
+ * would let the slower one delete the faster one's LIVE lock. Moving it aside to compare would have to link a live
+ * lock back, and that link fails when a third take lands in the instant the path is empty. Either way two processes
+ * hold it, and a confirm and a retire of one proposal both succeed. So no branch moves or removes a lock it has not
+ * proved dead.
+ *
+ * Clearing a dead lock's bytes J first takes the CLEARING MARKER named for J's full digest
+ * (`./privateTermsClearingMarker.ts`), which at most one live process owns at a time. The owner re-reads the lock and
+ * re-asks whether its pid runs: still exactly J and still dead, it removes it; anything else, it removes nothing (J's
+ * bytes back under a reused pid are a live holder, and a 128-bit token makes even that reappearance unreachable).
+ * Nothing creates a lock while J stands, and J's holder is dead, so between that re-read and the removal the path
+ * still holds J. A marker whose owner died is
+ * reclaimed, so a crash mid-clear never wedges the lock. Because no live lock is ever moved, release's read-then-remove
+ * of its own token is safe too. Thirty-two real processes that each die holding the lock prove it rather than describe
+ * it: `yarn vitest run --config config/vitest/subprocess.ts privateTermsLockRace`.
+ *
+ * The residue, stated: the liveness check reads a pid, not a process, so a dead holder's pid reused by a running
+ * process keeps its lock or its clearing marker held until that process exits, and another pid namespace answers
+ * wrongly; ownership rests on 128-bit random tokens, so a reused pid repeating one is a probability, not a property; a
+ * crash can leave a uniquely named candidate directory beside the lock, inert clutter; a checkout running older lock
+ * code shares this path and keeps that code's race until it exits; and a writer that ignores the lock entirely is a
  * wider hole beside it (`docs/security/write-transports.md`).
  */
 import { randomBytes } from "node:crypto";
-import { linkSync, readFileSync, renameSync } from "node:fs";
+import { linkSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { isRecord } from "#lib/parsers.js";
@@ -29,6 +40,7 @@ import { err, ok, type Result } from "#lib/result.js";
 import { createFileExclusive, ensureDirectory, removeEntry } from "#lib/writeAtomic.js";
 
 import { stateHomePaths } from "../stateHome.js";
+import { acquireClearingMarker, clearingMarkerPath, removeMarkerOwner } from "./privateTermsClearingMarker.js";
 import { type PrivateTermsStoreError, PrivateTermsStoreErrors } from "./privateTermsStoreErrors.js";
 
 /** Whether a pid names a running process, injected so the stale-lock branch is testable. */
@@ -71,35 +83,6 @@ function createLockWhole({ path, token }: { path: string; token: string }): void
 }
 
 /**
- * Clear a lock judged stale, only if the file at the path still holds the bytes that were judged.
- *
- * @returns true when the stale lock was cleared or already gone, false when a live lock replaced it
- */
-function clearStale({ path, judged }: { path: string; judged: string }): boolean {
-  const aside = `${path}.clearing-${randomBytes(6).toString("hex")}`;
-  try {
-    renameSync(path, aside);
-  } catch (error: unknown) {
-    if (isMissing({ error })) {
-      return true;
-    }
-    throw error;
-  }
-  const moved = readFileSync(aside, "utf8");
-  if (moved === judged) {
-    removeEntry({ path: aside });
-    return true;
-  }
-  try {
-    linkSync(aside, path);
-  } catch {
-    // A third process took the lock in this instant; the module header names this residue.
-  }
-  removeEntry({ path: aside });
-  return false;
-}
-
-/**
  * Read the lock a create found in place.
  *
  * @returns its bytes, or undefined when it was released between the create and this read
@@ -113,6 +96,29 @@ function readJudged({ path }: { path: string }): string | undefined {
     }
     throw error;
   }
+}
+
+/**
+ * Clear a lock judged dead, holding the marker for its bytes, and only if the path still holds exactly those bytes and
+ * their pid is still not running: the same bytes back under a reused pid are a live holder, not the dead one judged.
+ *
+ * @returns again (cleared, or already replaced, so one more pass), or refused with why
+ */
+function clearStale({ path, judged, pidAlive }: { path: string; judged: string; pidAlive: PidAlive }): LockAttempt {
+  const marker = acquireClearingMarker({ path: clearingMarkerPath({ judged, path }), pidAlive });
+  if (marker.isErr()) {
+    return { kind: "refused", refusal: marker.error };
+  }
+  try {
+    // Liveness first, then the re-read, so nothing runs between the last read of the path and its removal.
+    const stillDead = liveHolder({ judged, pidAlive }) === undefined && readJudged({ path }) === judged;
+    if (stillDead) {
+      removeEntry({ path });
+    }
+  } finally {
+    removeMarkerOwner({ marker: marker.value });
+  }
+  return { kind: "again" };
 }
 
 /**
@@ -149,10 +155,7 @@ function attemptOnce({ path, pidAlive, token }: { path: string; pidAlive: PidAli
   if (holder !== undefined) {
     return { kind: "refused", refusal: { kind: "held", why: `pid ${String(holder)} holds it and is running` } };
   }
-  if (!clearStale({ judged, path })) {
-    return { kind: "refused", refusal: { kind: "held", why: "another edit took it as a stale one was being cleared" } };
-  }
-  return { kind: "again" };
+  return clearStale({ judged, path, pidAlive });
 }
 
 /**
@@ -169,7 +172,8 @@ export function takePrivateTermsLock({
   path: string;
   pidAlive: PidAlive;
 }): Result<PrivateTermsLock, PrivateTermsLockRefusal> {
-  const token = `${String(process.pid)} ${randomBytes(6).toString("hex")}\n`;
+  // 128 random bits, so a reused pid never mints the bytes a slow judge read off a dead holder's lock.
+  const token = `${String(process.pid)} ${randomBytes(16).toString("hex")}\n`;
   try {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const outcome = attemptOnce({ path, pidAlive, token });

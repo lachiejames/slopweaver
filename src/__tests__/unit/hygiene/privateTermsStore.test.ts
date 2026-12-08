@@ -129,9 +129,10 @@ describe("a confirm and a retire of one proposal", () => {
     const kept = seedPrivateTermsProposal({ home, proposalId: "pp-0000000000aa", termId: "pt-0000000000aa" });
     writeFileSync(`${termsPath}.lock`, "4242\n");
     // The liveness check runs after confirm's first read and before it takes the lock: the proposal is retired in
-    // that window, exactly as another process holding the lock would have done.
+    // that window, exactly as another process holding the lock would have done. The clear asks again under its
+    // marker, so the retire is idempotent.
     const retireWhileWaiting = (): boolean => {
-      rmSync(kept);
+      rmSync(kept, { force: true });
       return false;
     };
     const confirmed = unwrapErr(
