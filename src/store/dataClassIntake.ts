@@ -6,11 +6,10 @@
  * whether or not its bronze line carried the mark (`../corpus/visibility.ts`); a rule matching `private` therefore
  * sees every always-private source, not only the ones stamped at projection.
  */
-import { isAlwaysPrivateKind, isAlwaysPrivateSource } from "../corpus/visibility.js";
-
 import type { DataClass } from "./dataClass.js";
 import { type DataClassFacts, type DataClassRule, sortDataClass, storedDataClass } from "./dataClassRules.js";
 import type { ProjectedContent, ProjectedRecord } from "./project.js";
+import { storedVisibility } from "./storedVisibility.js";
 
 /**
  * The fields of one content row a rule's facts are built from, whether the row is about to be written or is
@@ -27,8 +26,9 @@ export interface ContentDataClassFactFields {
 }
 
 /**
- * The facts a rule reads about one content row, from its plain fields. The one place the always-private fold
- * happens, so intake and the backfill of stored rows cannot sort the same row two ways.
+ * The facts a rule reads about one content row, from its plain fields. The always-private fold is
+ * `storedVisibility`, the same one the write applies, so intake, the backfill of stored rows and the stored row
+ * itself cannot disagree about one row.
  *
  * @param visibility the row's stored read scope, overridden to private for an always-private source or kind
  * @returns its facts, visibility made effective
@@ -40,8 +40,14 @@ export function contentDataClassFactsFromFields({
   container,
   author,
 }: ContentDataClassFactFields): DataClassFacts {
-  const alwaysPrivate = isAlwaysPrivateSource({ source }) || isAlwaysPrivateKind({ kind });
-  return { author, container, kind, source, table: "content", visibility: alwaysPrivate ? "private" : visibility };
+  return {
+    author,
+    container,
+    kind,
+    source,
+    table: "content",
+    visibility: storedVisibility({ kind, source, visibility }),
+  };
 }
 
 /**

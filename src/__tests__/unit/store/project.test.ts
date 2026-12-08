@@ -22,6 +22,7 @@ import { describe, expect, it } from "vitest";
 import type { CorpusRecord } from "../../../corpus/types.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
 import { projectRecord } from "../../../store/project.js";
+import { storedVisibility } from "../../../store/storedVisibility.js";
 
 /** A record carrying only what the projection reads, so each test states its own subject. */
 const record = (over: Partial<CorpusRecord> = {}): CorpusRecord => ({
@@ -215,6 +216,22 @@ describe("what a record carries into the store", () => {
     expect(unwrap(projectRecord({ record: record({ visibility: "private" }) })).content.visibility).toBe("private");
   });
 
+  it.each([
+    { container: "mail/updates", kind: "message", source: "gmail" },
+    { container: "outlook/inbox", kind: "message", source: "outlook" },
+    { container: "calendar/primary", kind: "event", source: "calendar" },
+    { container: "outlook-calendar/primary", kind: "event", source: "outlook-calendar" },
+    { container: "chatgpt", kind: "message", source: "chatgpt" },
+    { container: "fathom", kind: "transcript", source: "fathom" },
+    { container: "work-console-state", kind: "document", source: "self" },
+  ] as const)("stores an unmarked $source record private, because the source has no public lane", (shape) => {
+    expect(unwrap(projectRecord({ record: record(shape) })).content.visibility).toBe("private");
+  });
+
+  it("stores an unmarked huddle private, though slack itself has a public lane", () => {
+    expect(unwrap(projectRecord({ record: record({ kind: "huddle" }) })).content.visibility).toBe("private");
+  });
+
   it("turns the ISO instant into a Date the column takes", () => {
     expect(unwrap(projectRecord({ record: record() })).content.occurredAt.toISOString()).toBe(
       "2026-09-05T11:59:13.000Z",
@@ -231,6 +248,24 @@ describe("what a record carries into the store", () => {
 
   it("carries no address for a Slack author, because the payload holds none", () => {
     expect(unwrap(projectRecord({ record: record({ author: "u-first" }) })).author?.email).toBe(null);
+  });
+});
+
+describe("the read scope the write itself applies, whoever built the row", () => {
+  it("writes a row from an always-private source private even when it arrives marked public", () => {
+    expect(storedVisibility({ kind: "message", source: "outlook", visibility: "public" })).toBe("private");
+  });
+
+  it("writes a row of an always-private kind private even when it arrives marked public", () => {
+    expect(storedVisibility({ kind: "transcript", source: "slack", visibility: "public" })).toBe("private");
+  });
+
+  it("leaves a public slack message public", () => {
+    expect(storedVisibility({ kind: "message", source: "slack", visibility: "public" })).toBe("public");
+  });
+
+  it("keeps a private slack message private", () => {
+    expect(storedVisibility({ kind: "message", source: "slack", visibility: "private" })).toBe("private");
   });
 });
 

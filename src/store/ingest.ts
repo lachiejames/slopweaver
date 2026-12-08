@@ -21,6 +21,7 @@ import { MAX_RETAINED_REFUSALS, readSlice } from "./ingestRead.js";
 import { writeSourceRows } from "./ingestSourceRows.js";
 import { type ProjectedRecord, projectRecord } from "./project.js";
 import { contentTable } from "./schema/content.js";
+import { storedVisibility } from "./storedVisibility.js";
 
 /**
  * How many projected records are written per statement.
@@ -100,6 +101,7 @@ export async function writeBatch({
     await cache.containers.resolve({ batch, writer });
     const values = batch.map((record) => ({
       ...record.content,
+      visibility: storedVisibility(record.content),
       dataClass: contentDataClass({ record, rules: dataClassRules }),
       authorId:
         record.author === null ? null : personFor({ author: record.author, cache, source: record.content.source }),
