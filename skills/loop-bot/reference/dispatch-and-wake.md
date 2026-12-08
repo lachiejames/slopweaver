@@ -1,7 +1,7 @@
 # `fresh-visible-session` — who reconciles a dispatch once it is sent
 
-`turn dispatch` returns as soon as the worker's session opens — a desktop-app session, the default, or a cmux
-workspace under `--harness cmux` — and records which, so the sweep, the review and the cleanup all follow that harness. Two things
+`turn dispatch` returns as soon as the worker's session opens — a cmux workspace, the default, or a desktop-app
+session under `--harness app` — and records which, so the sweep, the review and the cleanup all follow that harness. Two things
 then carry the ask to its end, on either host, and neither is a daemon (rule 2): **the worker posts its own
 answer** from inside its session, and
 **the supervisor's tick runs the same `turn dispatch --sweep`** every pass — its `turn sweep:` digest lines,

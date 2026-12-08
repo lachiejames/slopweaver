@@ -44,8 +44,8 @@ describe("initialDispatchHarness", () => {
     expect(unwrap(initialDispatchHarness({ values: { harness: "cmux" } }))).toBe("cmux");
   });
 
-  it("opens an omitted --harness's worker in the desktop app, exactly as the shared parser does", () => {
-    expect(unwrap(initialDispatchHarness({ values: {} }))).toBe("app");
+  it("opens an omitted --harness's worker in cmux, exactly as the shared parser does", () => {
+    expect(unwrap(initialDispatchHarness({ values: {} }))).toBe("cmux");
   });
 
   it("refuses an unknown harness with the usage line", () => {

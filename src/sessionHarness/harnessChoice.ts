@@ -1,6 +1,6 @@
 /**
  * Which session harness a verb runs against: `--harness app` (the desktop app's control plane) or `--harness cmux`.
- * Unnamed, a verb opening a new session takes the app and a verb addressing existing ones asks cmux
+ * Unnamed, a verb opening a new session takes cmux and a verb addressing existing ones asks cmux
  * (`./harnessName.ts`). Chosen by the caller, never inferred — an app that is not
  * serving is a refusal naming the app, never a quiet fall back to cmux, because the two put a session in different
  * places on the owner's screen.

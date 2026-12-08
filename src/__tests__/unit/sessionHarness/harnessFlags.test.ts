@@ -1,5 +1,5 @@
 /*
- * `--harness` and `--delivery`: a new session opens in the app and an existing one is asked for on cmux unless the
+ * `--harness` and `--delivery`: a new session opens in cmux and an existing one is asked for on cmux unless the
  * caller names the other, never a guessed harness; and one way only to say when a message lands.
  */
 import { describe, expect, it } from "vitest";
@@ -17,9 +17,9 @@ describe("HARNESS_NAMES", () => {
 });
 
 describe("parseHarnessFlag", () => {
-  it("opens a new session in the app when none is named, and on the harness named otherwise", () => {
-    expect(unwrap(parseHarnessFlag({ value: undefined }))).toBe("app");
-    expect(unwrap(parseHarnessFlag({ value: "cmux" }))).toBe("cmux");
+  it("opens a new session in cmux when none is named, and on the harness named otherwise", () => {
+    expect(unwrap(parseHarnessFlag({ value: undefined }))).toBe("cmux");
+    expect(unwrap(parseHarnessFlag({ value: "app" }))).toBe("app");
   });
 
   it("refuses an unknown harness rather than falling back", () => {

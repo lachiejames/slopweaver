@@ -73,8 +73,8 @@ export const RECIPE_SEAT_USAGE =
   "              so a row that is less overdue than forty resyncs cannot be reached with it; and two\n" +
   "              rows that each drive THEIR ONE CHROME must not be seated together (MEASURED: two\n" +
   "              browser-walk seats contended and every navigation read ETIMEDOUT)\n" +
-  "  --harness   where the seated session opens, handed to `cmux spawn`: app (the default), a card in\n" +
-  "              the desktop app, or cmux; an app that is not serving is a refusal, never a fall back\n" +
+  "  --harness   where the seated session opens, handed to `cmux spawn`: cmux (the default), or app, a\n" +
+  "              card in the desktop app; an app that is not serving is a refusal, never a fall back\n" +
   "  --dry-run   print which rows would be seated, and each row the ledger refuses, and stop:\n" +
   "              nothing registered, claimed or spawned\n" +
   "  --home      the state home whose definitions to read, instead of $SLOPWEAVER_HOME\n" +
@@ -211,7 +211,7 @@ export const RECIPE_PROPAGATE_USAGE =
   "                      against another home, which records the pass and seats nothing\n" +
   "  --harness           with --seat, where the session opens, handed to `cmux spawn`: cmux or app, a card\n" +
   "                      in the desktop app. Unnamed, a pass reseats on the harness it was seated on, and a\n" +
-  "                      pass never seated opens in the app. The batch records it, so its liveness is asked of\n" +
+  "                      pass never seated opens in cmux. The batch records it, so its liveness is asked of\n" +
   "                      that harness; an app that is not serving is a refusal, never a fall back\n" +
   "  --home              the state home, instead of $SLOPWEAVER_HOME";
 
