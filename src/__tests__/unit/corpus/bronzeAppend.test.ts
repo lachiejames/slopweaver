@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { appendBronzeLines } from "../../../corpus/bronzeAppend.js";
+import { appendBronzeLines, createdDirectories } from "../../../corpus/bronzeAppend.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
 
 let home = "";
@@ -31,5 +31,30 @@ describe("appendBronzeLines", () => {
     expect(failed).toHaveLength(1);
     expect(failed[0]).toContain(`bronze append to ${blocked}/w.jsonl failed: `);
     expect(readFileSync(blocked, "utf8")).toBe("a file where the source's directory belongs");
+  });
+});
+
+describe("createdDirectories", () => {
+  it("names none when the recursive create made nothing new", () => {
+    expect(createdDirectories({ created: undefined, leaf: "/h/bronze/outlook" })).toEqual([]);
+  });
+
+  it("names the one directory when only the leaf was new", () => {
+    expect(createdDirectories({ created: "/h/bronze/outlook", leaf: "/h/bronze/outlook" })).toEqual([
+      "/h/bronze/outlook",
+    ]);
+  });
+
+  it("names every directory from the first created down to the leaf, outermost first", () => {
+    expect(createdDirectories({ created: "/h/bronze", leaf: "/h/bronze/outlook" })).toEqual([
+      "/h/bronze",
+      "/h/bronze/outlook",
+    ]);
+  });
+
+  it("names what mkdirSync really created on a fresh home", () => {
+    const leaf = join(home, "bronze", "outlook");
+    const created = mkdirSync(leaf, { recursive: true });
+    expect(createdDirectories({ created, leaf })).toEqual([join(home, "bronze"), leaf]);
   });
 });

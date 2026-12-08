@@ -63,7 +63,8 @@ another's progress. Never append to bronze any other way.
   (`recordContentFingerprint`) blanks `tsIso` and drops `raw` on purpose, and `compact` reuses that one
   function. The one exception is `bronzeFreshness.ts`'s revertible set, `chatgpt` alone: a seen fingerprint
   that is not the one written last for its id is written again, so a chat renamed back serves the revert.
-- **A disk refusal is an `Err`, never a throw** (`bronzeAppend.ts`).
+- **A disk refusal is an `Err`, never a throw, and the append is fsynced** (`bronzeAppend.ts`): every cursor
+  written after it is, so a buffered page could be lost behind a cursor that survived.
 
 ## Stream every data-scale file; never one JS string
 
