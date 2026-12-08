@@ -69,15 +69,22 @@ export function isWellKnownFolder({ reference }: { reference: string }): boolean
 /**
  * One wire folder as the verbs print it, refusing an answer missing a field the `$select` asked for.
  *
+ * A child level's listing already names its parent, so a folder whose wire answer omits `parentFolderId` takes the
+ * folder it was listed under, keeping the hierarchy as the walk observed it. A non-null wire value is kept as Graph
+ * sent it, conflicting or not; nothing decides mail exclusion from this field ({@link walkFoldersWithExclusions}).
+ *
  * @param path the display names above this folder
+ * @param listedUnder the id of the folder whose children this listing was, or undefined at the top level
  * @returns the folder, or the missing field
  */
 export function toOutlookFolder({
   folder,
   path,
+  listedUnder,
 }: {
   folder: GraphMailFolder;
   path: readonly string[];
+  listedUnder: string | undefined;
 }): Result<OutlookFolder, OutlookError> {
   const operation = "outlook.folders.list";
   const { displayName, totalItemCount, unreadItemCount, childFolderCount } = folder;
@@ -87,11 +94,15 @@ export function toOutlookFolder({
   if (totalItemCount === undefined || unreadItemCount === undefined || childFolderCount === undefined) {
     return err(OutlookErrors.responseFieldMissing({ field: "item counts", operation }));
   }
+  let parentFolderId = unsetFieldAsNull({ key: "parentFolderId", record: folder });
+  if (parentFolderId === null && listedUnder !== undefined) {
+    parentFolderId = listedUnder;
+  }
   return ok({
     childFolderCount,
     displayName,
     id: folder.id,
-    parentFolderId: unsetFieldAsNull({ key: "parentFolderId", record: folder }),
+    parentFolderId,
     path: [...path, displayName],
     totalItemCount,
     unreadItemCount,
@@ -106,42 +117,97 @@ export function toOutlookFolder({
  * @returns every visible folder with its path, or the first failure
  */
 export async function walkFolders({ api }: { api: OutlookApi }): Promise<Result<FolderWalk, OutlookError>> {
-  const folders: OutlookFolder[] = [];
-  const queue: FolderLevel[] = [{ parentId: undefined, path: [] }];
+  const walked = await walkListings({ api, excludedRootIds: new Set() });
+  if (walked.isErr()) {
+    return err(walked.error);
+  }
+  return ok({ folders: walked.value.listings.map((listing) => listing.folder), truncated: walked.value.truncated });
+}
+
+/** One placement of a folder in a walk, and whether the walk reached it through an excluded folder. */
+export interface OutlookFolderListing {
+  readonly folder: OutlookFolder;
+  /** True when this listing IS an excluded root, or was listed (at any depth) under one. */
+  readonly excluded: boolean;
+}
+
+/** Every listing one walk saw, a folder possibly more than once, and whether the walk stopped early. */
+export interface FolderListingWalk {
+  readonly listings: readonly OutlookFolderListing[];
+  /** True when {@link MAX_FOLDER_PAGES} was reached; the listings are then a prefix. */
+  readonly truncated: boolean;
+}
+
+/**
+ * The same walk as {@link walkFolders}, each listing marked by HOW THE WALK REACHED IT: a listing whose id is one of
+ * `excludedRootIds`, and every listing found through an excluded folder's child listing, is excluded. The mark is
+ * inherited down the queue and never read from `parentFolderId`, so no wire value, present, missing or conflicting,
+ * can put a listing back. The walk still descends into excluded trees, so their members are seen and counted.
+ *
+ * @param api the Outlook seam
+ * @param excludedRootIds the ids of the folders whose whole trees are excluded
+ * @returns every visible listing with its mark, or the first failure
+ */
+export async function walkFoldersWithExclusions({
+  api,
+  excludedRootIds,
+}: {
+  api: OutlookApi;
+  excludedRootIds: ReadonlySet<string>;
+}): Promise<Result<FolderListingWalk, OutlookError>> {
+  return walkListings({ api, excludedRootIds });
+}
+
+/** The breadth-first walk both exports share, every page of every level, up to {@link MAX_FOLDER_PAGES}. */
+async function walkListings({
+  api,
+  excludedRootIds,
+}: {
+  api: OutlookApi;
+  excludedRootIds: ReadonlySet<string>;
+}): Promise<Result<FolderListingWalk, OutlookError>> {
+  const listings: OutlookFolderListing[] = [];
+  const queue: FolderLevel[] = [{ excluded: false, parentId: undefined, path: [] }];
   let pages = 0;
   for (let level = queue.shift(); level !== undefined; level = queue.shift()) {
-    const walked = await walkLevel({ api, folders, level, pagesUsed: pages, queue });
+    const walked = await walkLevel({ api, excludedRootIds, level, listings, pagesUsed: pages, queue });
     if (walked.isErr()) {
       return err(walked.error);
     }
     if (walked.value.truncated) {
-      return ok({ folders, truncated: true });
+      return ok({ listings, truncated: true });
     }
     pages = walked.value.pagesUsed;
   }
-  return ok({ folders, truncated: false });
+  return ok({ listings, truncated: false });
 }
 
-/** One level of the hierarchy still to read: the parent's id (none for the top) and its display-name path. */
+/**
+ * One level of the hierarchy still to read: the parent's id (none for the top), its display-name path, and whether
+ * the walk reached that parent through an excluded folder.
+ */
 interface FolderLevel {
+  readonly excluded: boolean;
   readonly parentId: string | undefined;
   readonly path: readonly string[];
 }
 
 /**
- * Read every page of one level, appending each visible folder and queueing each that has children. Stops at
+ * Read every page of one level, appending each visible listing and queueing each folder that has children. Stops at
  * {@link MAX_FOLDER_PAGES} across the whole walk, which `pagesUsed` carries in and out.
  */
 async function walkLevel({
   api,
-  folders,
+  excludedRootIds,
   level,
+  listings,
   pagesUsed,
   queue,
 }: {
   api: OutlookApi;
-  folders: OutlookFolder[];
+  excludedRootIds: ReadonlySet<string>;
   level: FolderLevel;
+  listings: OutlookFolderListing[];
   pagesUsed: number;
   queue: FolderLevel[];
 }): Promise<Result<{ pagesUsed: number; truncated: boolean }, OutlookError>> {
@@ -156,7 +222,7 @@ async function walkLevel({
     if (page.isErr()) {
       return err(page.error);
     }
-    const accepted = acceptFolderPage({ folders, items: page.value.items, path: level.path, queue });
+    const accepted = acceptFolderPage({ excludedRootIds, items: page.value.items, level, listings, queue });
     if (accepted.isErr()) {
       return err(accepted.error);
     }
@@ -167,29 +233,35 @@ async function walkLevel({
   }
 }
 
-/** Append one page's visible folders under `path`, queueing each that has children; hidden ones are skipped. */
+/**
+ * Append one page's visible listings under `level`, each excluded when its level was or its own id is an excluded
+ * root, and queue each folder that has children with that same mark; hidden ones are skipped.
+ */
 function acceptFolderPage({
-  folders,
+  excludedRootIds,
   items,
-  path,
+  level,
+  listings,
   queue,
 }: {
-  folders: OutlookFolder[];
+  excludedRootIds: ReadonlySet<string>;
   items: readonly GraphMailFolder[];
-  path: readonly string[];
+  level: FolderLevel;
+  listings: OutlookFolderListing[];
   queue: FolderLevel[];
 }): Result<void, OutlookError> {
   for (const wire of items) {
     if (wire.isHidden === true) {
       continue;
     }
-    const folder = toOutlookFolder({ folder: wire, path });
+    const folder = toOutlookFolder({ folder: wire, listedUnder: level.parentId, path: level.path });
     if (folder.isErr()) {
       return err(folder.error);
     }
-    folders.push(folder.value);
+    const excluded = level.excluded || excludedRootIds.has(folder.value.id);
+    listings.push({ excluded, folder: folder.value });
     if (folder.value.childFolderCount > 0) {
-      queue.push({ parentId: folder.value.id, path: folder.value.path });
+      queue.push({ excluded, parentId: folder.value.id, path: folder.value.path });
     }
   }
   return ok(undefined);

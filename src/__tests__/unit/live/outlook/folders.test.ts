@@ -63,14 +63,43 @@ describe("isWellKnownFolder", () => {
 describe("toOutlookFolder", () => {
   it("builds the path from the parents above plus its own name", () => {
     const mapped = unwrap(
-      toOutlookFolder({ folder: wireFolder({ id: "f1", over: { displayName: "Kid" } }), path: ["Inbox"] }),
+      toOutlookFolder({
+        folder: wireFolder({ id: "f1", over: { displayName: "Kid" } }),
+        listedUnder: "inbox-id",
+        path: ["Inbox"],
+      }),
     );
 
     expect(mapped.path).toEqual(["Inbox", "Kid"]);
+    expect(mapped.parentFolderId).toBe("root");
+  });
+
+  it("takes the folder it was listed under as its parent when the answer omits one", () => {
+    const child = unwrap(
+      toOutlookFolder({
+        folder: wireFolder({ id: "f1", over: { parentFolderId: undefined } }),
+        listedUnder: "deleted-id",
+        path: ["Deleted Items"],
+      }),
+    );
+    const top = unwrap(
+      toOutlookFolder({
+        folder: wireFolder({ id: "f2", over: { parentFolderId: undefined } }),
+        listedUnder: undefined,
+        path: [],
+      }),
+    );
+
+    expect(child.parentFolderId).toBe("deleted-id");
+    expect(top.parentFolderId).toBeNull();
   });
 
   it("refuses a folder with no display name", () => {
-    const refused = toOutlookFolder({ folder: wireFolder({ id: "f1", over: { displayName: null } }), path: [] });
+    const refused = toOutlookFolder({
+      folder: wireFolder({ id: "f1", over: { displayName: null } }),
+      listedUnder: undefined,
+      path: [],
+    });
 
     expect(unwrapErr(refused).code).toBe("RESPONSE_FIELD_MISSING");
     expect(unwrapErr(refused).message).toContain("displayName");
@@ -79,6 +108,7 @@ describe("toOutlookFolder", () => {
   it("refuses a folder with no counters", () => {
     const refused = toOutlookFolder({
       folder: wireFolder({ id: "f1", over: { totalItemCount: undefined } }),
+      listedUnder: undefined,
       path: [],
     });
 

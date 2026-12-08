@@ -13,4 +13,4 @@
  */
 
 /** The guard phase's fingerprint, `sha256:<64 lowercase hex>`. */
-export const LANDED_GUARD_PHASE_FINGERPRINT = "sha256:82cdad1412f752f795b0b5f7a9b8036fdd54b34fe3fec05de79be52ddc3454a8";
+export const LANDED_GUARD_PHASE_FINGERPRINT = "sha256:b9b6e8cfdeafb1b06016e767157aaabc9b8917d911129b1ff5e40b55f922ba8c";

@@ -221,8 +221,8 @@ export function reachPromptBlock({ reach }: { reach: readonly NounReach[] }): st
     corpus = `The corpus (store query, hours behind) holds the history of ${sources.join(", ")}. `;
   }
   lines.push(
-    `${corpus}The other ${String(seatOnly)} of the ${String(total)} verbs only a seat runs. ` +
-      "Run talk capabilities <noun> for a noun's verbs and why before saying you cannot; never guess a verb name.",
+    `${corpus}The other ${String(seatOnly)} of ${String(total)} verbs only a seat runs. ` +
+      "Run talk capabilities <noun> for its verbs and why before saying you cannot; never guess a verb name.",
   );
   return lines.join("\n");
 }
@@ -239,8 +239,8 @@ export function reachVoiceSentence({ reach }: { reach: readonly NounReach[] }): 
     .map((noun) => noun.noun)
     .join(", ");
   return (
-    `Through the thinking model you also read ${nouns}. For the rest, never say you can't before the thinking ` +
-    "model has checked; if only a seat can, say so in one line, and never relay a question."
+    `Through the thinking model you also read ${nouns}. For the rest, never say you can't before that model ` +
+    "has checked; if only a seat can, say so in one line, and never relay a question."
   );
 }
 
