@@ -11,11 +11,13 @@ import {
 } from "../../../../live/machine/diskFootprint.js";
 import type { PruneChanceReading } from "../../../../worktree/pruneChance.js";
 
+import { NO_LIMITS } from "./diskLimitsFixture.js";
+
 const NOT_WITNESSED: PruneChanceReading = { gap: "no-threshold-launch", kind: "not-witnessed" };
 
-/** {@link diskReadingOf} with an unwitnessed prune log, which none of these cases is about. */
+/** {@link diskReadingOf} with an unwitnessed prune log and no limits, which none of these cases is about. */
 const readingOf = (over: { repos: readonly RepoWorktreeCount[]; volume: VolumeReading | undefined }): DiskReading =>
-  diskReadingOf({ ...over, pruneChance: NOT_WITNESSED });
+  diskReadingOf({ ...over, limits: NO_LIMITS, pruneChance: NOT_WITNESSED });
 
 /**
  * This machine's own `df -k "$SLOPWEAVER_HOME"`, verbatim — the reading this whole module was
@@ -111,9 +113,11 @@ describe("diskReadingOf", () => {
     expect(readingOf({ repos: [], volume: undefined }).registeredTotal).toBeUndefined();
   });
 
-  it("carries the prune log's reading through untouched", () => {
+  it("carries the prune log's reading and the disk limits through untouched", () => {
     const chance: PruneChanceReading = { kind: "unreadable", message: "the prune log could not be read: EACCES" };
-    expect(diskReadingOf({ pruneChance: chance, repos: [], volume: undefined }).pruneChance).toEqual(chance);
+    const reading = diskReadingOf({ limits: NO_LIMITS, pruneChance: chance, repos: [], volume: undefined });
+    expect(reading.pruneChance).toEqual(chance);
+    expect(reading.limits).toBe(NO_LIMITS);
   });
 
   it("carries the volume through untouched", () => {

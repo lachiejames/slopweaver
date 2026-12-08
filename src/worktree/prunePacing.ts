@@ -247,7 +247,7 @@ export function holdForDrain({
  * disk the capacity floor then held on. Load did not name the deletion storm this module exists for — one delete
  * drove fseventsd to 23-47% at a load of 10-12 — so the brake that stays is the one that measures the delete:
  * fseventsd here and inside every bulk delete, background QoS, the pause and the drain hold between trees. Below
- * the owner's 100 GB floor (`./pruneTrigger.ts`) the apply's own deadline is the cap.
+ * the prune floor (`./pruneFloor.ts`, calculated from the volume) the apply's own deadline is the cap.
  *
  * @param load1 the 1-minute load average now
  * @param hold the load at which `machine capacity` holds a spawn

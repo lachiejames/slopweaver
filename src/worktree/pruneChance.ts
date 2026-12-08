@@ -13,7 +13,7 @@
  * second.
  *
  * MEASURED, the failure: `auto-prune.log` held thirteen threshold launches across five hours, every one at 60–72 GB
- * free under the owner's 100 GB floor, while the passes between them removed 12, 7, 8, 12 and then 0, 1, 2, 0, 0,
+ * free under the then-fixed 100 GB floor, while the passes between them removed 12, 7, 8, 12 and then 0, 1, 2, 0, 0,
  * 0, 1 trees with 30 still owed — every one a pre-cut tree whose salvage correctly refuses to publish another
  * history (`./salvageTrunkHistory.ts`). Five hours under the floor, and nothing escalated.
  * Re-read the series with

@@ -1,22 +1,20 @@
 /**
  * `holdReasons` directly: the disk floor's clause and where it sits among the other holds, and `diskFloorFor`, the
- * derivation behind it; and `./cpuLoadHold.ts`'s load rule. The whole report around them is `capacity/`'s.
+ * reading's own seat hold behind it; and `./cpuLoadHold.ts`'s load rule. The whole report around them is
+ * `capacity/`'s.
  */
 import { describe, expect, it } from "vitest";
 
-import {
-  diskFloorFor,
-  holdReasons,
-  NEXT_SEAT_TREES,
-  OWNER_DISK_FLOOR_GB,
-  SEAT_TREE_GB,
-} from "../../../../live/machine/capacityHolds.js";
+import { diskFloorFor, holdReasons, NEXT_SEAT_TREES, SEAT_TREE_GB } from "../../../../live/machine/capacityHolds.js";
 import { cpuLoadHolding, IDLE_HOLD_FLOOR_PCT, loadHoldFor } from "../../../../live/machine/cpuLoadHold.js";
 import type { DiskReading } from "../../../../live/machine/diskFootprint.js";
+import { resolveDiskLimits } from "../../../../live/machine/diskLimits.js";
 import { DEFAULT_RECENT_BOOTS_HOLD } from "../../../../live/machine/recentBoots.js";
 
-/** The owner's floor: 40 GB, room for a 5.6 GB tree each for the 6-seat boots burst and the next. */
-const DERIVED_FLOOR = diskFloorFor();
+import { NO_LIMITS, ownerLimits } from "./diskLimitsFixture.js";
+
+/** The 994.6 GB volume these cases were measured on, whose calculated hold is 40 GB. */
+const TOTAL_KIB = 971_298_980;
 
 /** 38964843 KiB x 1024 B = 39,899,999,232 B, which every surface prints as 39.9 GB — a hair under the 40 GB floor. */
 const JUST_UNDER_FLOOR_KIB = 38_964_843;
@@ -33,19 +31,26 @@ const HELD_AT_262_GB_KIB = 256_347_656;
 /** 150 GB in 1 KiB blocks: the free space Finder showed on the 85%-full volume the owner read held. */
 const HIS_150_GB_KIB = 146_484_375;
 
-/** A disk reading whose volume has the stated free blocks. */
-const diskWith = ({ availableKib }: { availableKib: number }): DiskReading => ({
-  pruneChance: { gap: "no-threshold-launch", kind: "not-witnessed" },
-  registeredTotal: 12,
-  repos: [],
-  volume: { availableKib, totalKib: 971_298_980, usedPct: 85 },
-});
+/** A disk reading whose volume has the stated free blocks, with the limits calculated from that volume. */
+const diskWith = ({ availableKib }: { availableKib: number }): DiskReading => {
+  const volume = { availableKib, totalKib: TOTAL_KIB, usedPct: 85 };
+  return {
+    limits: resolveDiskLimits({ setting: { kind: "absent" }, volume }),
+    pruneChance: { gap: "no-threshold-launch", kind: "not-witnessed" },
+    registeredTotal: 12,
+    repos: [],
+    volume,
+  };
+};
+
+/** The calculated hold's clause on that volume. */
+const CALCULATED_WHY =
+  "room for a 5.6 GB seat tree each for the 6-seat boots burst and the next (39.2 GB, within 8% of this 994.6 GB volume), rounded up";
 
 /** Every input but the disk, each one quiet, so a clause can only come from the disk floor or the load. */
 const QUIET = {
   boots: { boots: [], hold: 6, windowSeconds: 180 },
   compressor: undefined,
-  diskFloor: DERIVED_FLOOR,
   fleet: { cpuAttributed: true, orphanCount: 0, orphanCpuPct: 0, orphans: [], sessions: [] },
   hookStallHoldSeconds: 120,
   idlePct: undefined,
@@ -61,20 +66,26 @@ describe("diskFloorFor", () => {
     expect(DEFAULT_RECENT_BOOTS_HOLD).toBe(6);
   });
 
-  it("is the owner's 40 GB", () => {
-    expect(OWNER_DISK_FLOOR_GB).toBe(40);
-    expect(DERIVED_FLOOR).toStrictEqual({
-      gb: 40,
-      why: "the owner's floor, room for a 5.6 GB seat tree each for the 6-seat boots burst and the next",
-    });
+  it("is the 40 GB hold calculated from the volume, with the clause that says how", () => {
+    expect(diskFloorFor({ disk: diskWith({ availableKib: 1 }) })).toStrictEqual({ gb: 40, why: CALCULATED_WHY });
   });
 
   it("still holds a tree each for the boots burst and the next — 7 trees, 39.2 GB — or its why would be false", () => {
-    expect((DEFAULT_RECENT_BOOTS_HOLD + NEXT_SEAT_TREES) * SEAT_TREE_GB).toBeLessThanOrEqual(OWNER_DISK_FLOOR_GB);
+    const floor = diskFloorFor({ disk: diskWith({ availableKib: 1 }) })!;
+    expect((DEFAULT_RECENT_BOOTS_HOLD + NEXT_SEAT_TREES) * SEAT_TREE_GB).toBeLessThanOrEqual(floor.gb);
   });
 
-  it("takes a pinned floor over the derived one", () => {
-    expect(diskFloorFor({ pinnedGb: 10 })).toStrictEqual({ gb: 10, why: "the floor the caller set" });
+  it("takes the owner's setting over the calculated one", () => {
+    const disk = { ...diskWith({ availableKib: 1 }), limits: ownerLimits({ holdGb: 10, reclaimGb: 20 }) };
+    expect(diskFloorFor({ disk })).toStrictEqual({
+      gb: 10,
+      why: "the owner's setting (slopweaver machine disk-limits)",
+    });
+  });
+
+  it("has no floor for a reading that resolved no disk limits, or no reading", () => {
+    expect(diskFloorFor({ disk: { ...diskWith({ availableKib: 1 }), limits: NO_LIMITS } })).toBe(undefined);
+    expect(diskFloorFor({ disk: undefined })).toBe(undefined);
   });
 });
 
@@ -85,9 +96,7 @@ describe("holdReasons — the disk floor", () => {
     ).toStrictEqual([
       {
         subject: "disk",
-        text:
-          "disk 39.9 GB free (df, Finder shows at least this), hold below 40 GB — the owner's floor, room for a " +
-          "5.6 GB seat tree each for the 6-seat boots burst and the next; run slopweaver worktree prune --apply",
+        text: `disk 39.9 GB free (df, Finder shows at least this), hold below 40 GB — ${CALCULATED_WHY}; run slopweaver worktree prune --apply`,
       },
     ]);
   });
@@ -118,6 +127,7 @@ describe("holdReasons — the disk floor", () => {
 
   it("does not hold when the disk or its volume was not read", () => {
     const unreadVolume: DiskReading = {
+      limits: NO_LIMITS,
       pruneChance: { gap: "no-threshold-launch", kind: "not-witnessed" },
       registeredTotal: undefined,
       repos: [],

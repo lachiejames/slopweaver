@@ -123,6 +123,12 @@ export interface LiveStateHomePaths {
        * writes under one lock: the held window, its streak, and the recovery spacing after it.
        */
       readonly spawnBackoffJson: string;
+      /**
+       * `$home/live/machine/disk-limits.json` — the owner's disk limits setting, the seat hold and reclaim floor in
+       * GB and the volume size it was set on (`machine disk-limits set`). Absent means both limits are calculated
+       * from the volume on every reading; a setting made on a volume of another size is kept and not applied.
+       */
+      readonly diskLimitsJson: string;
     };
     /**
      * `$home/live/friction-review` — the last local date the Friction Review page was republished (written by
@@ -736,6 +742,7 @@ function liveHomePaths({ home }: { home: string }): LiveStateHomePaths["live"] {
       streamJsonl: join(home, "live", "events", "stream.jsonl"),
     },
     machine: {
+      diskLimitsJson: join(home, "live", "machine", "disk-limits.json"),
       dispatchesJsonl: join(home, "live", "machine", "dispatches.jsonl"),
       root: join(home, "live", "machine"),
       seriesJsonl: join(home, "live", "machine", "series.jsonl"),

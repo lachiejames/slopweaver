@@ -6,9 +6,9 @@
  */
 import { slopweaverHome } from "../../../config.js";
 import { logger } from "../../../lib/logger.js";
-import { freeKib, pruneStaleRecords } from "../../../worktree/pruneApply.js";
+import { diskLimitSettingRead } from "../../../live/machine/diskLimitsStore.js";
+import { freeKib, pruneStaleRecords, volumeKib } from "../../../worktree/pruneApply.js";
 import { type DepsPass, depsClause, dropDepsInRotation } from "../../../worktree/pruneDeps.js";
-import { worktreePruneFloorGb } from "../../../worktree/pruneFloor.js";
 import {
   type ApplyAttempt,
   type ApplyMemory,
@@ -20,6 +20,7 @@ import { machineLoadStop, machinePacer, type Pacer, type RemovalPacer } from "..
 import {
   diskPressureFrom,
   type PressureReclaimPolicy,
+  pressureCheckSayingWhy,
   pressureReclaimPolicy,
 } from "../../../worktree/prunePressure.js";
 import { pruneProgressLine } from "../../../worktree/pruneProgress.js";
@@ -64,14 +65,19 @@ export function rememberAttempt({
 }
 
 /**
- * Whether free disk on the state home's volume is under the prune floor right now — the owner's 100 GB or
- * capacity's disk hold, whichever is higher — with `df` read afresh for every tree and every phase, so a run
+ * Whether free disk on the state home's volume is under the prune floor right now — the disk limits calculated
+ * from that volume or the owner's setting for it — with `df` read afresh for every tree and every phase, so a run
  * that climbs back over it returns to routine pacing (`../../../worktree/pruneFloor.ts`). `worktree mirror-prune`
  * builds the same reading from the same pieces (`./mirrorPruneRun.ts`), which imports nothing from here
  * because this module imports its mirror pass.
  */
-function diskPressureNow({ home }: { home: string }): boolean {
-  return diskPressureFrom({ availableKib: freeKib({ path: home }), floorGb: worktreePruneFloorGb() });
+function diskPressureCheck({ home }: { home: string }): () => boolean {
+  return pressureCheckSayingWhy({
+    read: () => diskPressureFrom({ setting: diskLimitSettingRead({ home }), volume: volumeKib({ path: home }) }),
+    warn: (line) => {
+      logger.error({ msg: line });
+    },
+  });
 }
 
 /** Clear each repository's stale registrations, reporting any that git refused. */
@@ -182,7 +188,7 @@ function applyBrakes({ mergedOnly }: { mergedOnly: boolean }): {
   readonly policyNow: () => PressureReclaimPolicy;
 } {
   const home = slopweaverHome();
-  const pressureNow = (): boolean => diskPressureNow({ home });
+  const pressureNow = diskPressureCheck({ home });
   return {
     pace: machinePacer({ diskPressureNow: pressureNow }),
     paused: (): string | null => machineLoadStop({ diskPressure: pressureNow() }),

@@ -11,7 +11,9 @@ import {
   machineAnomaly,
 } from "../../../../../live/machine/anomaly.js";
 import type { DiskReading } from "../../../../../live/machine/diskFootprint.js";
+import type { DiskLimitsResolution } from "../../../../../live/machine/diskLimits.js";
 import { type PruneChanceReading, pruneChanceFromLines } from "../../../../../worktree/pruneChance.js";
+import { HOLD_40_RECLAIM_100, NO_LIMITS, ownerLimits } from "../diskLimitsFixture.js";
 import { hog, report, unwrapSubject } from "./harness.js";
 
 /** 69.6 GB free, as `df -k` counts it — the reading the five-hour episode sat at. */
@@ -29,14 +31,17 @@ const WITNESSED = pruneChanceFromLines({
   ],
 });
 
-/** A disk reading with `availableKib` free and the stated prune-log reading. */
+/** A disk reading with `availableKib` free, the stated prune-log reading, and a 100 GB reclaim floor unless given. */
 const disk = ({
   availableKib,
   pruneChance,
+  limits = HOLD_40_RECLAIM_100,
 }: {
   availableKib: number;
   pruneChance: PruneChanceReading;
+  limits?: DiskLimitsResolution;
 }): DiskReading => ({
+  limits,
   pruneChance,
   registeredTotal: 56,
   repos: [],
@@ -46,7 +51,6 @@ const disk = ({
 describe("machineAnomaly on an unrelieved disk", () => {
   it("dispatches under the floor after a whole pass, naming the disk from any cause and no kill", () => {
     const verdict = machineAnomaly({
-      diskReclaimFloorGb: 100,
       report: report({ disk: disk({ availableKib: SIXTY_NINE_GB_KIB, pruneChance: WITNESSED }) }),
     });
 
@@ -78,15 +82,31 @@ describe("machineAnomaly on an unrelieved disk", () => {
       disk({ availableKib: SIXTY_NINE_GB_KIB, pruneChance: unwitnessed }),
     ];
 
-    expect(
-      readings.map((reading) => machineAnomaly({ diskReclaimFloorGb: 100, report: report({ disk: reading }) })),
-    ).toStrictEqual([{ kind: "clear" }, { kind: "clear" }, { kind: "clear" }]);
+    expect(readings.map((reading) => machineAnomaly({ report: report({ disk: reading }) }))).toStrictEqual([
+      { kind: "clear" },
+      { kind: "clear" },
+      { kind: "clear" },
+    ]);
+  });
+
+  it("judges the reading's own reclaim floor, and stays clear on a reading with no disk limits", () => {
+    const at63 = disk({
+      availableKib: SIXTY_NINE_GB_KIB,
+      limits: ownerLimits({ holdGb: 31, reclaimGb: 63 }),
+      pruneChance: WITNESSED,
+    });
+    const noLimits = disk({ availableKib: SIXTY_NINE_GB_KIB, limits: NO_LIMITS, pruneChance: WITNESSED });
+
+    expect([at63, noLimits].map((reading) => machineAnomaly({ report: report({ disk: reading }) }))).toStrictEqual([
+      { kind: "clear" },
+      { kind: "clear" },
+    ]);
   });
 
   it("never touches the hold: the report's hold and subjects are what they were", () => {
     const reading = report({ disk: disk({ availableKib: SIXTY_NINE_GB_KIB, pruneChance: WITNESSED }) });
 
-    expect(machineAnomaly({ diskReclaimFloorGb: 100, report: reading })).toMatchObject({
+    expect(machineAnomaly({ report: reading })).toMatchObject({
       triggers: ["disk-unrelieved"],
     });
     expect(reading.hold).toBe(false);
@@ -103,11 +123,9 @@ describe("machineAnomaly on an unrelieved disk", () => {
     });
     const verdicts = [
       machineAnomaly({
-        diskReclaimFloorGb: 100,
         report: report({ disk: disk({ availableKib: SIXTY_NINE_GB_KIB, pruneChance: WITNESSED }) }),
       }),
       machineAnomaly({
-        diskReclaimFloorGb: 100,
         report: report({
           cpuHogs: { cpuAttributed: true, hogs: [hog()] },
           disk: disk({ availableKib: 60_000_000, pruneChance: later }),

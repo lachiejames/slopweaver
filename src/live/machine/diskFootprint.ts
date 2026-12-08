@@ -16,10 +16,10 @@
  *
  * ## Below the floor it HOLDS discretionary seating, and the HOLD never seats an investigation
  *
- * (A disk the prune has had its chance at and still not lifted over the 100 GB reclaim floor DOES seat one — that
+ * (A disk the prune has had its chance at and still not lifted over the reclaim floor DOES seat one — that
  * is the `disk-unrelieved` anomaly, `./diskUnrelieved.ts`, judged on the reading's `pruneChance`, not this hold.)
  *
- * The volume's free space below `diskFloorFor` (`./capacityHolds.ts`) is the `disk` HOLD
+ * The volume's free space below its seat hold (`./diskLimits.ts`, `./capacityHolds.ts`) is the `disk` HOLD
  * subject. Like `boots`, it stops discretionary seating — the idle-capacity seats, a tick's supervisor spawns, the seat
  * ceiling's headroom — and is never a standing machine hold: it seats no investigation (which would itself
  * cut a worktree onto the full volume), refuses no load dispatch, and blocks no `--wait`, because nothing
@@ -38,6 +38,7 @@
  * Pure: text in, a reading out. The subprocesses are `./read.ts`.
  */
 import type { PruneChanceReading } from "../../worktree/pruneChance.js";
+import type { DiskLimitsResolution } from "./diskLimits.js";
 
 /** One volume's own numbers, as `df -k` reports them. */
 export interface VolumeReading {
@@ -86,6 +87,11 @@ export interface DiskReading {
    * (`../../worktree/pruneTriggerLaunch.ts#thresholdStandsDown`).
    */
   readonly pruneChance: PruneChanceReading;
+  /**
+   * The seat hold and reclaim floor this reading is judged against, calculated from {@link DiskReading.volume}'s
+   * size or the owner's setting for it (`./diskLimits.ts`) — or why there are none.
+   */
+  readonly limits: DiskLimitsResolution;
 }
 
 /**
@@ -146,22 +152,26 @@ export function parseDfKib({ text }: { readonly text: string | undefined }): Vol
  * @param volume the parsed `df` reading, or `undefined` when it could not be read
  * @param repos each declared checkout's registration count, in profile order
  * @param pruneChance what the prune log said before this reading could launch another prune
+ * @param limits the limits resolved from this same volume reading
  * @returns the reading the report carries
  */
 export function diskReadingOf({
   volume,
   repos,
   pruneChance,
+  limits,
 }: {
   readonly volume: VolumeReading | undefined;
   readonly repos: readonly RepoWorktreeCount[];
   readonly pruneChance: PruneChanceReading;
+  readonly limits: DiskLimitsResolution;
 }): DiskReading {
   const answered = repos.filter((repo): repo is RepoWorktreeCount & { registered: number } => repo.registered !== null);
   if (answered.length === 0) {
-    return { pruneChance, registeredTotal: undefined, repos, volume };
+    return { limits, pruneChance, registeredTotal: undefined, repos, volume };
   }
   return {
+    limits,
     pruneChance,
     registeredTotal: answered.reduce((total, repo) => total + repo.registered, 0),
     repos,

@@ -14,7 +14,7 @@
  * `grep -n -E '^2026-11-0(4T0[3-6]|8T0[0-6])|removed .* worktree|paused' "$SLOPWEAVER_HOME/worktree-bundles/auto-prune.log.1"`.
  *
  * But a balloon DOES drive the prune, which is the side effect the owner sees. Its swap eats the disk, free space falls
- * under the 100 GB floor, and the threshold trigger (`./pruneTrigger.ts`) launches an apply every ten minutes with
+ * under the prune floor, and the threshold trigger (`./pruneTrigger.ts`) launches an apply every ten minutes with
  * the cap and the load gate lifted (`./prunePressure.ts`): 30 launches in one night, each a scan of
  * some 226 worktrees plus governed deletes whose every unlink also lands in the stuck client's queue. It cannot win:
  * a run freed about 1 GB while swap grew about 2 GB an hour, and free space rose 70.4 to 86.4 GB within eleven

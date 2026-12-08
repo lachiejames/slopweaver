@@ -118,7 +118,8 @@ describe("briefCapacityJson", () => {
     expect(brief.load).toStrictEqual({ load1: 8.38, load15: 10.23, load5: 8.76 });
     expect(brief.diskHoldFreeGb).toBe(full.diskHoldFreeGb);
     expect(brief.diskUnrelieved).toBe(full.diskUnrelieved);
-    expect(brief.diskReclaimFloorGb).toBe(100);
+    // No disk reading was taken, so neither limit is carried — never a fixed floor standing in.
+    expect([brief.diskHoldFreeGb, brief.diskReclaimFloorGb]).toStrictEqual([undefined, undefined]);
   });
 
   it("names the top foreign hog by label and size only", () => {

@@ -7,32 +7,33 @@ import {
   pruneTriggerMarker,
   staleTriggerMarkers,
   thresholdPruneOwed,
-  WORKTREE_PRUNE_TRIGGER_FREE_GB,
 } from "../../../worktree/pruneTrigger.js";
 
 /** The KiB `df -k` reports for exactly `gb` decimal GB. */
 const kibFor = ({ gb }: { gb: number }): number => (gb * 1_000_000_000) / 1024;
 
+// The case pinning the fixed 100 GB constant left with it:
+// deleted-with-code: WORKTREE_PRUNE_TRIGGER_FREE_GB
+
+/** The reclaim floor calculated on the measured 494.4 GB volume. */
+const FLOOR_GB = 75;
+
 describe("thresholdPruneOwed", () => {
-  it("holds the owner's floor at 100 GB", () => {
-    expect(WORKTREE_PRUNE_TRIGGER_FREE_GB).toBe(100);
-  });
-
   it("is owed at the 49 GB the fleet held on", () => {
-    expect(thresholdPruneOwed({ availableKib: kibFor({ gb: 49 }) })).toBe(true);
+    expect(thresholdPruneOwed({ availableKib: kibFor({ gb: 49 }), floorGb: FLOOR_GB })).toBe(true);
   });
 
-  it("is owed one KiB under the floor, where the printed one-decimal figure already reads 100.0", () => {
-    expect(thresholdPruneOwed({ availableKib: kibFor({ gb: 100 }) - 1 })).toBe(true);
+  it("is owed one KiB under the floor, where the printed one-decimal figure already reads 75.0", () => {
+    expect(thresholdPruneOwed({ availableKib: kibFor({ gb: FLOOR_GB }) - 1, floorGb: FLOOR_GB })).toBe(true);
   });
 
   it("is not owed at exactly the floor, nor above it", () => {
-    expect(thresholdPruneOwed({ availableKib: kibFor({ gb: 100 }) })).toBe(false);
-    expect(thresholdPruneOwed({ availableKib: kibFor({ gb: 300 }) })).toBe(false);
+    expect(thresholdPruneOwed({ availableKib: kibFor({ gb: FLOOR_GB }), floorGb: FLOOR_GB })).toBe(false);
+    expect(thresholdPruneOwed({ availableKib: kibFor({ gb: 300 }), floorGb: FLOOR_GB })).toBe(false);
   });
 
   it("is never owed for an unread disk", () => {
-    expect(thresholdPruneOwed({ availableKib: undefined })).toBe(false);
+    expect(thresholdPruneOwed({ availableKib: undefined, floorGb: FLOOR_GB })).toBe(false);
   });
 
   it("honours a floor the caller passes", () => {

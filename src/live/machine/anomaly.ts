@@ -54,7 +54,7 @@
  *
  * - **`disk-unrelieved`** — the second layer of disk management (`./diskUnrelieved.ts`): free disk under the
  *   reclaim floor now, AFTER the prune log witnesses a threshold launch, a whole pass, and a later launch still under
- *   it (`../../worktree/pruneChance.ts`). No new number: the floor is the owner's 100 GB. It names the DISK from
+ *   it (`../../worktree/pruneChance.ts`). No new number: the floor is the reading's reclaim floor (`./diskLimits.ts`). It names the DISK from
  *   any cause, carries no kill, signs one constant string, and is never a hold. MEASURED, the incident: five hours
  *   at 60–72 GB free with the prune relaunching every ~25 minutes and removing nothing, and nothing escalating.
  *
@@ -116,14 +116,13 @@
  * Pure: a report in, a verdict out. No clock, no filesystem, no env.
  */
 import type { PruneChanceWitness } from "../../worktree/pruneChance.js";
-import { worktreePruneFloorGb } from "../../worktree/pruneFloor.js";
 import type { MachineCapacityReport } from "./capacity.js";
 import { overThresholdGb, type RankedProcess } from "./capacityRank.js";
 import { NOT_STANDING } from "./capacityVerdict.js";
 import type { CpuHog } from "./cpuHogs.js";
 import { WATCHED_DAEMONS } from "./daemonWatch.js";
 import { volumeFreeGb } from "./diskFootprint.js";
-import { diskUnrelievedWitness } from "./diskUnrelieved.js";
+import { diskUnrelievedWitness, reclaimFloorOf } from "./diskUnrelieved.js";
 import type { SessionLoad, TreeProcess } from "./fleetLoad.js";
 import { machineHoldStands } from "./recentBoots.js";
 
@@ -497,7 +496,6 @@ function signatureOf({ triggers, subject }: { triggers: readonly AnomalyTrigger[
  * @param sustainedSeconds how long a single process must have held that line to count
  * @param sessionProcessCount the non-hook per-session process line
  * @param daemonFootprintGb the watched-daemon footprint line, in GiB, judged on exact bytes
- * @param diskReclaimFloorGb the reclaim floor a disk-unrelieved reading is judged under
  * @returns `clear`, or the triggers, the subject and the dedupe signature
  */
 export function machineAnomaly({
@@ -506,19 +504,17 @@ export function machineAnomaly({
   sustainedSeconds = DEFAULT_SUSTAINED_SECONDS,
   sessionProcessCount = DEFAULT_SESSION_PROCESS_COUNT,
   daemonFootprintGb = DEFAULT_DAEMON_FOOTPRINT_GB,
-  diskReclaimFloorGb = worktreePruneFloorGb(),
 }: {
   report: MachineCapacityReport;
   singleProcessCores?: number;
   sustainedSeconds?: number;
   sessionProcessCount?: number;
   daemonFootprintGb?: number;
-  diskReclaimFloorGb?: number;
 }): MachineAnomaly {
   const hog = sustainedHog({ cores: singleProcessCores, report, sustainedSeconds });
   const session = overgrownSession({ report, sessionProcessCount });
   const daemon = bloatedDaemon({ gb: daemonFootprintGb, report });
-  const unrelieved = diskUnrelievedWitness({ disk: report.disk, floorGb: diskReclaimFloorGb });
+  const unrelieved = diskUnrelievedWitness({ disk: report.disk });
   // A boots-only or disk-only hold is not an anomaly: boots clear inside the window and the disk floor is
   // `worktree prune`'s, and an investigation seated into either would be one more boot on one more worktree
   // (`./recentBoots.ts`). An UNRELIEVED disk is its own trigger, judged on the prune's own record.
@@ -542,7 +538,8 @@ export function machineAnomaly({
     // one the tick gate demands a seat for by signature (`../../supervisor/loadDispatchGate.ts`). A bloated daemon
     // standing beside it waits for the next reading after this seat; the disk seat is told to look at everything.
     subject = diskUnrelievedSubject({
-      floorGb: diskReclaimFloorGb,
+      // A witness is only ever found against the reading's own reclaim floor, so the floor is there.
+      floorGb: reclaimFloorOf({ disk: report.disk })!,
       freeGb: volumeFreeGb({ volume: report.disk?.volume }),
       witness: unrelieved,
     });

@@ -5,6 +5,10 @@
 
 import { MACHINE_CAPACITY_FLAG_NAMES, parseMachineCapacityArgs } from "../../../../cli/commands/machine/capacity.js";
 import {
+  MACHINE_DISK_LIMITS_FLAG_NAMES,
+  parseMachineDiskLimitsArgs,
+} from "../../../../cli/commands/machine/diskLimitsCore.js";
+import {
   MACHINE_DISPATCHES_FLAG_NAMES,
   parseMachineDispatchesArgs,
 } from "../../../../cli/commands/machine/dispatches.js";
@@ -67,6 +71,7 @@ const guarded: NonNullable<HelpTruthSlice["guarded"]> = {
   "machine watch": MACHINE_WATCH_FLAG_NAMES,
   "machine reap": MACHINE_REAP_FLAG_NAMES,
   "machine free-disk": MACHINE_FREE_DISK_FLAG_NAMES,
+  "machine disk-limits": MACHINE_DISK_LIMITS_FLAG_NAMES,
   "session no-subagents": SESSION_NO_SUBAGENTS_FLAG_NAMES,
   "session app-quit": SESSION_FLAG_NAMES["app-quit"]!,
   "session reach-grant": SESSION_FLAG_NAMES["reach-grant"]!,
@@ -246,6 +251,12 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--home": ["--home", "/tmp"],
     "--json": ["--json"],
   },
+  "machine disk-limits": {
+    "--hold-gb": ["set", "--hold-gb", "40", "--reclaim-gb", "80"],
+    "--home": ["--home", "/tmp"],
+    "--json": ["--json"],
+    "--reclaim-gb": ["set", "--reclaim-gb", "80", "--hold-gb", "40"],
+  },
   "machine unused": {
     "--days": ["--days", "7"],
     "--home": ["--home", "/tmp"],
@@ -281,6 +292,8 @@ const parsers: NonNullable<HelpTruthSlice["parsers"]> = {
   "machine free-disk": ({ fragment }) =>
     parseMachineFreeDiskArgs({ readRuling: () => ok(FREE_DISK_RULING), rest: [...fragment] }),
   "machine series": ({ fragment }) => parseMachineSeriesArgs({ rest: [...fragment] }),
+  "machine disk-limits": ({ fragment }) =>
+    parseMachineDiskLimitsArgs({ rest: [...fragment] }).mapErr((error) => error.problems),
   "machine unused": ({ fragment }) => parseMachineUnusedArgs({ rest: [...fragment] }),
   "machine watch": ({ fragment }) => parseMachineWatchArgs({ rest: [...fragment] }),
   "session no-subagents": ({ fragment }) => parseSessionNoSubagentsArgs({ rest: [...fragment] }),
