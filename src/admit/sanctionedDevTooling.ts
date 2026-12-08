@@ -74,6 +74,9 @@ export const DEV_TOOLING_SEAMS = {
   // One contender in the operation-lock race test: spawned under tsx, it acquires the lock under a temp
   // home and writes its own outcome line to a file the test hands it. Test fixture, never a provider.
   "src/__tests__/subprocess/admit/operationLockContender.entry.ts": "dev-tooling",
+  // One contender in the private-terms lock race test, the same shape: it takes the lock in a temp directory and
+  // writes its own outcome line to a file the test hands it. Test fixture, never a provider.
+  "src/__tests__/subprocess/hygiene/privateTermsLockContender.entry.ts": "dev-tooling",
   // One contender in the Slack send-reservation race test, the same shape: it works one slot under a temp
   // home and writes its own outcome line to a file the test hands it. Test fixture, never a provider.
   "src/__tests__/subprocess/outbound/slack/sendReservationContender.entry.ts": "dev-tooling",
