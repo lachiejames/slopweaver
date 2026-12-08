@@ -7,9 +7,9 @@
  *
  * Read-only over the register, and exits `EXIT_OK` even when nothing is runnable. Refusing is the gate's job
  * (`codex status --check`); a board that scolded you for the state of your queue would be one you stopped
- * opening. Its one write is a PROJECTION: having composed the whole default board, it refreshes
- * `$SLOPWEAVER_HOME/alignment-board.json` (`./alignmentBoardRefresh.ts`), the placement fields the console's
- * Alignment count reads without waiting on this whole document.
+ * opening. Its one write is a PROJECTION: having composed the whole default board, it replaces the store's
+ * `alignment-board-projection` row (`./alignmentBoardRefresh.ts`), the placement fields the console's Alignment
+ * count reads without waiting on this whole document.
  *
  * `handover check` used to live here too and is now `./checkRun.ts`; the probe sweep both the board and
  * `sweep`/`sessionStart` run is `./probeSweep.ts`, the scan-and-compose this verb shares with `handover
@@ -17,6 +17,7 @@
  * directory helpers the two verbs really did share are `./commandSupport.ts`.
  */
 
+import { alignmentBoardProjectionPort } from "../../../handover/alignmentBoardProjectionStore.js";
 import { type BoardModel } from "../../../handover/boardTypes.js";
 import { type HandoverDoc } from "../../../handover/doc.js";
 import { settledThenAskedLines, settledThenAskedOf } from "../../../handover/settledAsk.js";
@@ -74,7 +75,7 @@ const LIST_USAGE =
   "arbitrary shell from every doc on it. `--base` overrides the branch commits are counted against; unset, each repository's own trunk is resolved.\n" +
   "\n" +
   "A whole default-board run — no --dir elsewhere, --tag, --base or --probe, nothing cut or unreadable — also\n" +
-  "refreshes $SLOPWEAVER_HOME/alignment-board.json, the projection `handover alignment-board` serves.\n" +
+  "refreshes the store's Alignment board projection, the one `handover alignment-board` serves.\n" +
   "\n" +
   "--all  include computed closed sections (DONE and CLOSED — NOT SHIPPED); contradictions stay\n" +
   "       visible by default regardless of authored status, since a terminal-status doc with a\n" +
@@ -298,7 +299,7 @@ function printBoardText({
 }
 
 /** Render, or say plainly that there is nothing there — an empty directory is normal, not an error. */
-function printBoard({
+async function printBoard({
   docs,
   filter,
   unreadable,
@@ -328,7 +329,7 @@ function printBoard({
   deadlineSeconds: number;
   recovery: ListRecovery;
   scanStartedIso: string;
-}): number {
+}): Promise<number> {
   // After the journal sweep, never before it: a run whose doc was deleted from an otherwise empty board is
   // exactly the question this verb must not report as "No orchestration docs".
   if (docs.length === 0 && unreadable.length === 0 && !recoveredAnything({ recovery })) {
@@ -351,8 +352,10 @@ function printBoard({
   } else {
     printBoardText({ budget, detached, docs, filter, models, showAll, sweep, unreadable });
   }
-  // AFTER the board is printed, so a caller reading stdout waits on nothing it did not ask for.
-  refreshAlignmentBoard({ ...composition, models, scanStartedIso, sweep, unreadable });
+  // AFTER the board is printed, so a caller reading stdout waits on nothing it did not ask for. The production store
+  // port is built here, in the shell; `refreshAlignmentBoard` takes it as a required argument.
+  const projectionStore = alignmentBoardProjectionPort();
+  await refreshAlignmentBoard({ ...composition, models, projectionStore, scanStartedIso, sweep, unreadable });
   return EXIT_OK;
 }
 

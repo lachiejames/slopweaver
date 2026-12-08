@@ -1,8 +1,7 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
-import { afterEach, describe, expect, it } from "vitest";
+// The file-store cases left with the file store itself; their store-row successors are in
+// ./alignmentBoardProjectionStore.test.ts.
+// deleted-with-code: readAlignmentBoardProjection, writeAlignmentBoardProjection, renderAlignmentBoardProjection
+import { describe, expect, it } from "vitest";
 
 import { alignmentBoardProjectionOf } from "../../../cli/commands/handover/alignmentBoardRows.js";
 import { boardJsonRow } from "../../../cli/commands/handover/listJson.js";
@@ -10,14 +9,9 @@ import {
   ALIGNMENT_BOARD_PROJECTION_SCHEMA_VERSION,
   type AlignmentBoardProjection,
   alignmentBoardWriteRefusal,
-  parseAlignmentBoardProjection,
+  decodeAlignmentBoardProjection,
   renderAlignmentBoardDocument,
-  renderAlignmentBoardProjection,
 } from "../../../handover/alignmentBoardProjection.js";
-import {
-  readAlignmentBoardProjection,
-  writeAlignmentBoardProjection,
-} from "../../../handover/alignmentBoardProjectionStore.js";
 import { composeBoardModels } from "../../../handover/boardState.js";
 import { type BoardModel } from "../../../handover/boardTypes.js";
 import type { HandoverDoc } from "../../../handover/doc.js";
@@ -151,36 +145,36 @@ describe("alignmentBoardProjectionOf", () => {
   });
 
   it("carries no summary, reason, question or path", () => {
-    const text = renderAlignmentBoardProjection({ projection: projection() });
+    const text = JSON.stringify(projection());
     expect(text).not.toContain("today");
     expect(text).not.toContain("/h/open-one.md");
     expect(text).toContain(PR);
   });
 });
 
-describe("parseAlignmentBoardProjection", () => {
-  it("round-trips a rendered projection exactly", () => {
+/** What a `jsonb` column hands back: the projection through JSON, so every `undefined` field is gone. */
+function stored({ value }: { value: AlignmentBoardProjection }): unknown {
+  return JSON.parse(JSON.stringify(value)) as unknown;
+}
+
+describe("decodeAlignmentBoardProjection", () => {
+  it("round-trips a stored projection exactly", () => {
     const written = projection();
-    const parsed = unwrap(
-      parseAlignmentBoardProjection({ path: "/x", text: renderAlignmentBoardProjection({ projection: written }) }),
-    );
-    expect(renderAlignmentBoardProjection({ projection: parsed })).toBe(
-      renderAlignmentBoardProjection({ projection: written }),
-    );
+    const parsed = unwrap(decodeAlignmentBoardProjection({ source: "the row", value: stored({ value: written }) }));
+    expect(JSON.stringify(parsed)).toBe(JSON.stringify(written));
     expect(parsed.rows.length).toBe(3);
     expect(parsed.schemaVersion).toBe(ALIGNMENT_BOARD_PROJECTION_SCHEMA_VERSION);
   });
 
-  function rendered({ edit }: { edit: (value: Record<string, unknown>) => Record<string, unknown> }): string {
-    const value = JSON.parse(renderAlignmentBoardProjection({ projection: projection() })) as Record<string, unknown>;
-    return JSON.stringify(edit(value));
+  function rendered({ edit }: { edit: (value: Record<string, unknown>) => Record<string, unknown> }): unknown {
+    return edit(stored({ value: projection() }) as Record<string, unknown>);
   }
 
   it("refuses a schema version it does not know", () => {
     const refused = unwrapErr(
-      parseAlignmentBoardProjection({
-        path: "/x",
-        text: rendered({ edit: (value) => ({ ...value, schemaVersion: 3 }) }),
+      decodeAlignmentBoardProjection({
+        source: "the row",
+        value: rendered({ edit: (value) => ({ ...value, schemaVersion: 3 }) }),
       }),
     );
     expect(refused.code).toBe("ALIGNMENT_BOARD_INVALID");
@@ -188,7 +182,7 @@ describe("parseAlignmentBoardProjection", () => {
   });
 
   /** The projection as a build from before the rename writes it: version 1, its workspaces in the old words. */
-  function preRole({ rows }: { rows: readonly Record<string, unknown>[] }): string {
+  function preRole({ rows }: { rows: readonly Record<string, unknown>[] }): unknown {
     return rendered({
       edit: (value) => {
         const written = value["rows"] as readonly Record<string, unknown>[];
@@ -199,7 +193,7 @@ describe("parseAlignmentBoardProjection", () => {
 
   it("reads a version-1 file a stale seat wrote, its old words as the version 2 roles", () => {
     const text = preRole({ rows: [{ workspace: "slopweaver" }, { workspace: "acme" }, {}] });
-    const parsed = unwrap(parseAlignmentBoardProjection({ path: "/x", text }));
+    const parsed = unwrap(decodeAlignmentBoardProjection({ source: "the row", value: text }));
 
     expect(parsed.schemaVersion).toBe(ALIGNMENT_BOARD_PROJECTION_SCHEMA_VERSION);
     expect(parsed.rows.map((row) => [row.slug, row.workspace, row.workspaceUnread])).toEqual([
@@ -214,31 +208,31 @@ describe("parseAlignmentBoardProjection", () => {
     const text = preRole({
       rows: [{ workspace: "slopweaver" }, { workspace: undefined, workspaceUnread: "team" }, {}],
     });
-    const refused = unwrapErr(parseAlignmentBoardProjection({ path: "/x", text }));
+    const refused = unwrapErr(decodeAlignmentBoardProjection({ source: "the row", value: text }));
 
     expect(refused.code).toBe("ALIGNMENT_BOARD_INVALID");
     expect(refused.message).toContain("rows.1.workspaceUnread names a role a version-1 build placed as a problem");
   });
 
   it("refuses a version-1 file whose stated workspace is a role, which that build never wrote", () => {
-    const refused = unwrapErr(parseAlignmentBoardProjection({ path: "/x", text: preRole({ rows: [{}] }) }));
+    const refused = unwrapErr(decodeAlignmentBoardProjection({ source: "the row", value: preRole({ rows: [{}] }) }));
 
     expect(refused.code).toBe("ALIGNMENT_BOARD_INVALID");
     expect(refused.message).toContain("rows.0.workspace");
   });
 
   it("refuses a builtAtIso that is not a canonical instant", () => {
-    const parsed = parseAlignmentBoardProjection({
-      path: "/x",
-      text: rendered({ edit: (value) => ({ ...value, builtAtIso: "yesterday" }) }),
+    const parsed = decodeAlignmentBoardProjection({
+      source: "the row",
+      value: rendered({ edit: (value) => ({ ...value, builtAtIso: "yesterday" }) }),
     });
     expect(unwrapErr(parsed).message).toContain("builtAtIso is not a canonical toISOString() instant");
   });
 
   it("refuses the whole file for one malformed row rather than dropping it", () => {
-    const parsed = parseAlignmentBoardProjection({
-      path: "/x",
-      text: rendered({
+    const parsed = decodeAlignmentBoardProjection({
+      source: "the row",
+      value: rendered({
         edit: (value) => {
           const rows = value["rows"] as Record<string, unknown>[];
           return { ...value, rows: [rows[0], { ...rows[1], tags: "context=acme" }, rows[2]] };
@@ -250,9 +244,9 @@ describe("parseAlignmentBoardProjection", () => {
   });
 
   it("refuses a mail preview missing its digest", () => {
-    const parsed = parseAlignmentBoardProjection({
-      path: "/x",
-      text: rendered({
+    const parsed = decodeAlignmentBoardProjection({
+      source: "the row",
+      value: rendered({
         edit: (value) => {
           const rows = value["rows"] as Record<string, unknown>[];
           return { ...value, rows: [{ ...rows[0], mailPreview: { url: "http://x" } }] };
@@ -262,11 +256,12 @@ describe("parseAlignmentBoardProjection", () => {
     expect(unwrapErr(parsed).message).toContain("rows.0.mailPreview.digest");
   });
 
-  it("refuses text that is not JSON, naming the file", () => {
-    const parsed = parseAlignmentBoardProjection({ path: "/h/alignment-board.json", text: "{" });
-    expect(unwrapErr(parsed).message).toBe(
-      "the Alignment board projection at /h/alignment-board.json will not read (invalid JSON)",
-    );
+  it("refuses a value that is not a projection, naming where it came from", () => {
+    const parsed = decodeAlignmentBoardProjection({ source: "the store's alignment-board-projection row", value: [] });
+    expect([unwrapErr(parsed).code, unwrapErr(parsed).source]).toEqual([
+      "ALIGNMENT_BOARD_INVALID",
+      "the store's alignment-board-projection row",
+    ]);
   });
 });
 
@@ -327,41 +322,5 @@ describe("alignmentBoardWriteRefusal", () => {
       "1 doc file(s) would not read",
       "2 journal(s) no doc claims would not read whole",
     ]);
-  });
-});
-
-describe("the projection store", () => {
-  const dirs: string[] = [];
-  afterEach(() => {
-    for (const dir of dirs.splice(0)) {
-      rmSync(dir, { force: true, recursive: true });
-    }
-  });
-
-  function home(): string {
-    const dir = mkdtempSync(join(tmpdir(), "sw-align-"));
-    dirs.push(dir);
-    return dir;
-  }
-
-  it("names a missing file as missing, never as an empty board", () => {
-    const path = join(home(), "alignment-board.json");
-    expect(unwrapErr(readAlignmentBoardProjection({ path })).code).toBe("ALIGNMENT_BOARD_MISSING");
-  });
-
-  it("writes atomically and reads the same projection back", () => {
-    const path = join(home(), "nested", "alignment-board.json");
-    expect(unwrap(writeAlignmentBoardProjection({ path, projection: projection() }))).toBe(path);
-    expect(unwrap(readAlignmentBoardProjection({ path })).rows.map((row) => row.slug)).toEqual([
-      "open-one",
-      "closed-one",
-      "misspelt",
-    ]);
-  });
-
-  it("names a corrupt file as invalid", () => {
-    const path = join(home(), "alignment-board.json");
-    writeFileSync(path, "not json");
-    expect(unwrapErr(readAlignmentBoardProjection({ path })).code).toBe("ALIGNMENT_BOARD_INVALID");
   });
 });

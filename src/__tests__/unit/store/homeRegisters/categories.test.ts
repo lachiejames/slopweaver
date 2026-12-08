@@ -29,6 +29,7 @@ describe("home register categories", () => {
     expect(RUNTIME_REGISTERS.map((register) => register.kind)).toEqual([
       "gmail triage rules",
       "recorded browser profile",
+      "Alignment board projection",
       "stale-seat notices",
       "Codex sign-in observations",
       "cmux session-watch fold",
@@ -94,6 +95,6 @@ describe("home register categories", () => {
       ...CORPUS_REGISTERS,
       ...DECLARED_ONLY_REGISTERS,
     ]);
-    expect(HOME_REGISTERS.length).toBe(38);
+    expect(HOME_REGISTERS.length).toBe(39);
   });
 });

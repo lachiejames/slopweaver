@@ -62,13 +62,11 @@ export interface ProvidersStateHomePaths {
    */
   readonly rulingGatesJson: string;
   /**
-   * `$home/alignment-board.json` — every board row's PLACEMENT fields, projected out of the board so the
-   * console's Alignment count need not wait on the whole `handover list --json` document.
+   * `$home/alignment-board.json` — RETIRED: the Alignment board projection's home file before it moved into the
+   * store's `alignment-board-projection` row (`src/handover/alignmentBoardProjectionStore.ts`).
    *
-   * A PROJECTION, never the register, exactly as {@link StateHomePaths.rulingGatesJson} is: the docs and
-   * `runs/` own every fact in it, `handover list` rewrites it on a whole default-board composition, and
-   * `handover alignment-board` rebuilds it from the board when it is missing or will not read
-   * (`src/handover/alignmentBoardProjection.ts`).
+   * Read once, by that row's one-time import when the store holds no row, and never written again; `store share`
+   * reports it while it is still there. Nothing falls back to it.
    */
   readonly alignmentBoardJson: string;
   /**

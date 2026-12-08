@@ -1,7 +1,8 @@
 /**
  * The small registers against a REAL store: the facts an in-memory store cannot prove — the known-id CHECK,
  * the `jsonb` round trip, the one-time import's `ON CONFLICT DO NOTHING` under a real concurrent importer, the
- * compare-and-set predicate deciding a real race, and a session list keeping its order through `jsonb`.
+ * compare-and-set predicate deciding a real race, a session list keeping its order through `jsonb`, and the Alignment
+ * board projection at a real board's size.
  *
  * OPT-IN, and never in CI: it needs a real, migrated local store, and there is none in any lane. Point it at a
  * THROWAWAY database in the running stack — never `postgres`, which is the live fleet's, and whose
@@ -26,12 +27,47 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 import { recordedProfilePort } from "../../browser/recordedProfile.js";
 import { staleSeatNoticesPort } from "../../cli/staleSeatNotices.js";
+import {
+  ALIGNMENT_BOARD_PROJECTION_SCHEMA_VERSION,
+  type AlignmentBoardProjection,
+} from "../../handover/alignmentBoardProjection.js";
+import {
+  alignmentBoardProjectionDomainSeams,
+  alignmentBoardProjectionPort,
+} from "../../handover/alignmentBoardProjectionStore.js";
 import { unwrap, unwrapErr } from "../../lib/result.js";
 import { gmailTriageRulesPort } from "../../live/gmail/triageRuleStore.js";
 import { identityRosterPort } from "../../silver/identityRoster.js";
 import { stateHomePaths } from "../../stateHome.js";
 import { openStore, STORE_URL_ENV, type StoreClient } from "../../store/client.js";
 import { SINGLETON_REGISTER_IDS, singletonRegisterTable } from "../../store/schema/singletonRegister.js";
+import { productionSingletonRegisterSeams, singletonRegister } from "../../store/singletonRegister.js";
+
+/**
+ * A projection of `count` rows, each carrying a tag and a pull-request link, the size a real board reaches (about
+ * ten thousand rows on one install).
+ */
+function boardOf({ count, builtAtIso }: { count: number; builtAtIso: string }): AlignmentBoardProjection {
+  return {
+    builtAtIso,
+    rows: Array.from({ length: count }, (_, index) => ({
+      action: undefined,
+      actionUnreadable: false,
+      mailPreview: undefined,
+      prUrls: [`https://github.com/acme/acme/pull/${String(index)}`],
+      run: "never-started",
+      section: index % 2 === 0 ? "RUN NOW" : "DONE",
+      slug: `row-${String(index).padStart(5, "0")}`,
+      tags: [{ key: "context", source: "declared" as const, value: "acme" }],
+      tagsIncomplete: false,
+      unrecognisedTags: [],
+      workspace: index % 3 === 0 ? ("team" as const) : ("self" as const),
+      workspaceUnread: undefined,
+    })),
+    scanStartedIso: "2026-12-09T08:00:00.000Z",
+    schemaVersion: ALIGNMENT_BOARD_PROJECTION_SCHEMA_VERSION,
+  };
+}
 
 const PROOF_URL = process.env["SINGLETON_REGISTER_PROOF_URL"];
 
@@ -157,6 +193,57 @@ describe.skipIf(PROOF_URL === undefined)("the small registers in a real store", 
     const outcomes = [first, second].map((result) => (result.isOk() ? "won" : result.error.code)).toSorted();
     expect(outcomes).toEqual(["IDENTITY_ROSTER_REVISION_CONFLICT", "won"]);
     expect(unwrap(await identityRosterPort().read({ home })).revision).toBe(2);
+  });
+
+  it("holds a ten-thousand-row Alignment board projection whole through jsonb, in order", async () => {
+    const board = boardOf({ builtAtIso: "2026-12-09T08:00:10.000Z", count: 10_000 });
+    unwrap(await alignmentBoardProjectionPort().replace({ home, projection: board }));
+    const read = unwrap(await alignmentBoardProjectionPort().read({ home }));
+    expect([read.rows.length, read.rows[0]!.slug, read.rows[9_999]!.slug, read.builtAtIso]).toEqual([
+      10_000,
+      "row-00000",
+      "row-09999",
+      board.builtAtIso,
+    ]);
+    expect(JSON.stringify(read)).toBe(JSON.stringify(board));
+  });
+
+  it("imports the retired alignment-board.json once, and a real race at one revision leaves one winner", async () => {
+    const retired = boardOf({ builtAtIso: "2026-12-09T08:00:10.000Z", count: 3 });
+    writeFileSync(stateHomePaths({ home }).alignmentBoardJson, JSON.stringify(retired), "utf8");
+    expect(unwrap(await alignmentBoardProjectionPort().read({ home })).rows.length).toBe(3);
+    const register = singletonRegister({
+      seams: productionSingletonRegisterSeams({
+        ...alignmentBoardProjectionDomainSeams(),
+        id: "alignment-board-projection",
+      }),
+    });
+    const [left, right] = await Promise.all([
+      register.compareAndSet({
+        document: boardOf({ builtAtIso: retired.builtAtIso, count: 1 }),
+        expectedRevision: 1,
+        home,
+      }),
+      register.compareAndSet({
+        document: boardOf({ builtAtIso: retired.builtAtIso, count: 2 }),
+        expectedRevision: 1,
+        home,
+      }),
+    ]);
+    const outcomes = [left, right].map((result) => (result.isOk() ? "won" : result.error.code)).toSorted();
+    expect(outcomes).toEqual(["ALIGNMENT_BOARD_REVISION_CONFLICT", "won"]);
+  });
+
+  it("an unreachable store refuses the Alignment board projection, never reading the retired file", async () => {
+    writeFileSync(
+      stateHomePaths({ home }).alignmentBoardJson,
+      JSON.stringify(boardOf({ builtAtIso: "2026-12-09T08:00:10.000Z", count: 1 })),
+      "utf8",
+    );
+    process.env[STORE_URL_ENV] = "postgresql://postgres:postgres@127.0.0.1:1/nothing";
+    expect(unwrapErr(await alignmentBoardProjectionPort().read({ home })).code).toBe(
+      "ALIGNMENT_BOARD_STORE_UNAVAILABLE",
+    );
   });
 
   it("an unreachable store refuses the identity roster, never reading the retired file", async () => {

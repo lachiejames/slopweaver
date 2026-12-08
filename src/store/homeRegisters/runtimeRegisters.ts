@@ -34,6 +34,17 @@ export const RUNTIME_REGISTERS: readonly HomeRegister[] = [
     unmirroredBecause: undefined,
   },
   {
+    kind: "Alignment board projection",
+    measure: "walk",
+    pathKey: "alignmentBoardJson",
+    relativePath: "alignment-board.json",
+    rowFilter: { column: "id", value: "alignment-board-projection" },
+    shape: "file",
+    table: "singleton_register",
+    tier: "durable",
+    unmirroredBecause: undefined,
+  },
+  {
     kind: "stale-seat notices",
     measure: "walk",
     pathKey: "staleSeatNoticesJson",

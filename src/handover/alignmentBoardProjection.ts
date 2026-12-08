@@ -1,5 +1,5 @@
 /**
- * The Alignment board projection: every board row's PLACEMENT fields, and nothing else, in one small file.
+ * The Alignment board projection: every board row's PLACEMENT fields, and nothing else, in one store row.
  *
  * **Why it exists.** The console's Alignment count is a count of act cards, and an act card's existence,
  * grouping and workspace all depend on the board: an act joins the board row its subject or `run` names, two acts
@@ -10,25 +10,25 @@
  * wc -c`.
  *
  * **What it is, and is not.** A PROJECTION, never the register — the precedent is `./rulingGateIndex.ts`. The docs
- * and run journals own every fact here; `handover list` rewrites this file whenever it composes the whole default
- * board ({@link alignmentBoardWriteRefusal}), and `handover alignment-board` rebuilds it from that same composition
- * when it is missing or will not read. Nothing edits it as state.
+ * and run journals own every fact here; `handover list` replaces the store's `alignment-board-projection` row
+ * whenever it composes the whole default board ({@link alignmentBoardWriteRefusal}), and `handover alignment-board`
+ * rebuilds it from that same composition when it is missing, will not read or the store cannot be reached. Nothing
+ * edits it as state.
  *
  * **Every row, not only open ones.** An unsteered act can join a CLOSED row by its subject or `run`; a projection
  * of open rows would move that act's workspace and change the count.
  *
- * **Strict and whole.** One malformed row rejects the file, never drops the row: a projection missing a row
+ * **Strict and whole.** One malformed row rejects the document, never drops the row: a projection missing a row
  * places the acts that join it differently, which is a wrong count that looks like a right one. And the failure
  * direction is the opposite of the ruling gates' fail-open: a projection that will not read is REBUILT from the
  * board, and if that fails the count is not measured. It is never read as an empty board.
  *
- * Pure: text in, a projection or the one reason it is not one out. The effectful half is
- * `./alignmentBoardProjectionStore.ts`; the model-to-row derivation is
+ * Pure: a parsed document in, a projection or the one reason it is not one out. The effectful half, the store row
+ * and the retired home file's one-time import, is `./alignmentBoardProjectionStore.ts`; the model-to-row derivation is
  * `src/cli/commands/handover/alignmentBoardRows.ts`, beside the `--json` helpers it shares.
  */
 
 import { z } from "zod";
-import { parseJson } from "#lib/jsonParse.js";
 import { err, ok, type Result } from "#lib/result.js";
 import { safeJsonStringify } from "#lib/safeJson.js";
 
@@ -49,7 +49,7 @@ export const ALIGNMENT_BOARD_PROJECTION_SCHEMA_VERSION = 2;
 
 /**
  * The version a checkout built before the rename still writes, spelling a stated workspace `acme|slopweaver`. Every
- * checkout shares the one home, so a stale seat's `handover list` can overwrite a version-2 file after the merge;
+ * checkout shares the one home, so a stale seat's `handover list` can write a version-1 projection after the merge;
  * refusing it would make the next read pay a whole cold rebuild inside the console's timeout, once per stale write.
  * Its words are read as the roles, unless a row shows that build misplaced a role-stated doc.
  */
@@ -84,7 +84,7 @@ export interface AlignmentBoardProjectionRow {
   readonly mailPreview: MailPreview | undefined;
 }
 
-/** The whole projection, as written to `$SLOPWEAVER_HOME/alignment-board.json`. */
+/** The whole projection, as the store's `alignment-board-projection` row holds it. */
 export interface AlignmentBoardProjection {
   readonly schemaVersion: typeof ALIGNMENT_BOARD_PROJECTION_SCHEMA_VERSION;
   /** When these rows were composed — what a cached count's stale mark names. */
@@ -94,7 +94,7 @@ export interface AlignmentBoardProjection {
   readonly rows: readonly AlignmentBoardProjectionRow[];
 }
 
-/** Where a printed projection came from: the file as it stood, or a composition this very invocation ran. */
+/** Where a printed projection came from: the store row as it stood, or a composition this very invocation ran. */
 export type AlignmentBoardServedFrom = "cache" | "live";
 
 /** A canonical `toISOString()` instant. */
@@ -158,14 +158,14 @@ function statedRole({ workspace }: { workspace: string | undefined }): Workspace
 }
 
 /**
- * Why a {@link PRE_ROLE_SCHEMA_VERSION} file cannot be served as this version, or `undefined` when it can. A build that
+ * Why a {@link PRE_ROLE_SCHEMA_VERSION} projection cannot be served as this version, or `undefined` when it can. A build that
  * knew no role read a doc a newer writer stated as `team|self` as a front-matter PROBLEM, so it placed that row by
  * its problem — its section included — not by its workspace. Mapping the word back would leave the
- * section wrong, so such a file is refused whole and rebuilt; one whose every row states an old word or a real
+ * section wrong, so such a projection is refused whole and rebuilt; one whose every row states an old word or a real
  * misspelling carries the same placement this build composes.
  *
  * @param rows the version-1 rows, as parsed
- * @returns the reason the file is refused, naming the first row that holds a role as unread
+ * @returns the reason the projection is refused, naming the first row that holds a role as unread
  */
 function preRoleRefusal({
   rows,
@@ -185,32 +185,28 @@ function preRoleRefusal({
 }
 
 /**
- * Parse a projection file, or say why it is not one.
+ * Decode a projection — the store row's `jsonb`, or the retired file's parsed JSON — or say why it is not one.
  *
- * @param text the file's contents
- * @param path where it came from, so the reason names the file
+ * @param value the document, already parsed
+ * @param source where it came from, so the reason names the store row or the retired file
  * @returns the projection, or the one typed reason it is not one
  */
-export function parseAlignmentBoardProjection({
-  text,
-  path,
+export function decodeAlignmentBoardProjection({
+  value,
+  source,
 }: {
-  text: string;
-  path: string;
+  value: unknown;
+  source: string;
 }): Result<AlignmentBoardProjection, AlignmentBoardProjectionError> {
-  const decoded = parseJson({ text });
-  if (decoded.isErr()) {
-    return err(AlignmentBoardProjectionErrors.invalid({ detail: decoded.error.message, path }));
-  }
-  const parsed = projectionSchema.safeParse(decoded.value);
+  const parsed = projectionSchema.safeParse(value);
   if (!parsed.success) {
     const detail = parsed.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`).join("; ");
-    return err(AlignmentBoardProjectionErrors.invalid({ detail, path }));
+    return err(AlignmentBoardProjectionErrors.invalid({ detail, source }));
   }
   if (parsed.data.schemaVersion === PRE_ROLE_SCHEMA_VERSION) {
     const refusal = preRoleRefusal({ rows: parsed.data.rows });
     if (refusal !== undefined) {
-      return err(AlignmentBoardProjectionErrors.invalid({ detail: refusal, path }));
+      return err(AlignmentBoardProjectionErrors.invalid({ detail: refusal, source }));
     }
   }
   return ok({
@@ -235,22 +231,13 @@ export function parseAlignmentBoardProjection({
 }
 
 /**
- * Render a projection for writing. Compact, because its size is the board's — ten thousand rows on this install.
- *
- * @returns the file's contents, newline-terminated
- */
-export function renderAlignmentBoardProjection({ projection }: { projection: AlignmentBoardProjection }): string {
-  return `${safeJsonStringify({ label: "alignment board projection", value: projection })}\n`;
-}
-
-/**
  * Render the document `handover alignment-board --json` prints: the projection, and where it came from.
  *
  * `observedAtIso` repeats `builtAtIso` under the name the console's live route believes a verb's own stamp by
  * (`site/lib/liveVerbRun.ts` `observedAt`), so a cached projection is drawn at the instant its rows were composed,
- * never at the instant the file was read.
+ * never at the instant the row was read.
  *
- * @param servedFrom `cache` when the file read whole, `live` when this invocation composed it from the board
+ * @param servedFrom `cache` when the store row read whole, `live` when this invocation composed it from the board
  * @returns one JSON document, compact
  */
 export function renderAlignmentBoardDocument({
