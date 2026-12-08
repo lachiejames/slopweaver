@@ -87,6 +87,7 @@ export type HomeRegisterPathKey =
   | "orgHealthAcknowledgementsJsonl"
   | "gmailTriageRulesJson"
   | "browserJson"
+  | "alignmentBoardJson"
   | "staleSeatNoticesJson"
   | "landingPressesJsonl"
   | "landingReadsJson"

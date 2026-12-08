@@ -22,7 +22,7 @@ export const handoverBoardReadManifest: Readonly<Record<string, VerbManifestEntr
       diagnostic: true,
       doorRouted: false,
       dryParseSafe: true,
-      // Reads the projection; rewrites it from the board when it is missing or will not read.
+      // Reads the projection's store row; replaces it from the board when it is missing or will not read.
       effect: "local-state",
       example: "slopweaver handover alignment-board --json",
       parseRejectIsIoFree: true,

@@ -187,7 +187,7 @@ and it should not**: `slopweaver handover list` over **2,639 docs (695 carrying 
 per-doc git cost the hypothesis pointed at. Reproduce with `time slopweaver handover list > /dev/null`, and
 state the doc count with any number you report.
 
-`handover alignment-board --json` is a caller-only placement read for the console's Alignment count, never a substitute for `handover list`: no summary, question or card field. It serves `$SLOPWEAVER_HOME/alignment-board.json` (`servedFrom: "cache"`), which a whole default `list` refreshes, or rebuilds it from the board (`"live"`) when that rebuild is whole, else exits non-zero, never empty or partial ([area-handover](../../../.claude/rules/area-handover.md)).
+`handover alignment-board --json` is a caller-only placement read for the console's Alignment count, never a substitute for `handover list`: no summary, question or card field. It serves the store's `alignment-board-projection` row (`servedFrom: "cache"`), which a whole default `list` replaces, or rebuilds it from the board (`"live"`) when the row is missing or unreadable or the store is unreachable and that rebuild is whole, else exits non-zero, never empty or partial; the retired `$SLOPWEAVER_HOME/alignment-board.json` is imported once and never a fallback ([area-handover](../../../.claude/rules/area-handover.md)).
 
 ## Steers: the board's call-anchored rows, joined to main
 

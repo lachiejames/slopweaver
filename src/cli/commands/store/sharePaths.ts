@@ -46,6 +46,7 @@ type FleetPathKey =
   | "orgHealthAcknowledgementsJsonl"
   | "gmailTriageRulesJson"
   | "browserJson"
+  | "alignmentBoardJson"
   | "staleSeatNoticesJson";
 
 /**
@@ -102,6 +103,7 @@ export function registerPathOf({
     case "orgHealthAcknowledgementsJsonl":
     case "gmailTriageRulesJson":
     case "browserJson":
+    case "alignmentBoardJson":
     case "staleSeatNoticesJson":
       return fleetPathOf({ pathKey, paths });
     case undefined:
@@ -196,6 +198,8 @@ function fleetPathOf({ pathKey, paths }: { pathKey: FleetPathKey; paths: ReturnT
       return paths.gmailTriageRulesJson;
     case "browserJson":
       return paths.browserJson;
+    case "alignmentBoardJson":
+      return paths.alignmentBoardJson;
     case "staleSeatNoticesJson":
       return paths.staleSeatNoticesJson;
     default: {

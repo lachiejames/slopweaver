@@ -151,23 +151,28 @@ The verb surface, the release path and the blunt/precise split are
 
 ## The Alignment board projection is the second cache, and it fails LOUD
 
-`$SLOPWEAVER_HOME/alignment-board.json` (`alignmentBoardProjection.ts`) exists for the same reason
-`ruling-gates.json` does: the console's Alignment count needs only each row's placement fields (section, run,
-workspace, tags, pull-request links, action), and the whole `handover list --json` it used to wait on took
-tens of seconds over a board of ten thousand docs. The docs and journals stay the truth; the file is a
-projection of them, and four things about it are the design:
+The store's `alignment-board-projection` row (`alignmentBoardProjection.ts`, its port
+`alignmentBoardProjectionStore.ts`) exists for the same reason `ruling-gates.json` does: the console's Alignment
+count needs only each row's placement fields (section, run, workspace, tags, pull-request links, action), and the
+whole `handover list --json` it used to wait on took tens of seconds over a board of ten thousand docs. The docs and
+journals stay the truth; the row is a projection of them, replaced by one compare-and-set that is never retried (a
+conflict means another whole board landed first). The retired `$SLOPWEAVER_HOME/alignment-board.json` is imported
+once when no row exists and never read again. Four things about it are the design:
 
 - **Only a WHOLE default composition writes it.** `alignmentBoardWriteRefusal` refuses a `--tag`, `--base`,
   `--probe` or non-default `--dir` run, and any run whose sweep left a doc unresolved, a doc unread or a
   journal undecoded. A partial board written as if whole is the measured-zero lie the count exists to avoid.
-  A refused write only warns: the board the caller asked for was still printed.
-- **It is read WHOLE or not at all.** A version, an instant or one row that does not parse refuses the file,
-  never a partial row set, on both halves (`alignmentBoardProjectionStore.ts`,
-  `site/components/live/readAlignmentBoard.ts`).
-- **A missing or invalid file is REBUILT, never served empty.** `handover alignment-board` composes the
-  board as `handover list` does, and serves and writes it only when that composition is whole; if the scan
-  fails, or a doc or journal would not read, it exits non-zero naming both problems and prints nothing. This is the opposite failure direction to the ruling gate's on
-  purpose: a refusal missed is recoverable, while a zero printed as measured tells the owner nothing waits.
+  A refused composition never opens the store; a write the store refuses only warns: the board the caller
+  asked for was still printed.
+- **It is read WHOLE or not at all.** A version, an instant or one row that does not parse refuses the
+  projection, never a partial row set (`decodeAlignmentBoardProjection`, for the row and the retired file alike).
+- **A missing or invalid row, or a store that cannot be reached, is REBUILT, never served empty.** The
+  `alignment-board` verb composes the board as `handover list` does, and serves and stores it only when that
+  composition is whole; if the scan fails, or a doc or journal would not read, it exits non-zero naming both
+  problems and prints nothing. The retired file is never a fallback. This is the opposite failure direction to the
+  ruling gate's on purpose: a refusal missed is recoverable, while a zero printed as measured tells the owner
+  nothing waits. Residue: a row that will not decode cannot be replaced through the generic register, so it is
+  rebuilt live on every read until repaired by hand.
 - **Served from cache is labelled.** The document carries `servedFrom` and `builtAtIso` (echoed as
   `observedAtIso`), and the console marks a cached count stale until its own full board answers.
 

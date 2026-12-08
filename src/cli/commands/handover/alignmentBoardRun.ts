@@ -1,15 +1,16 @@
 /**
  * `slopweaver handover alignment-board` — the board's placement fields, for the console's Alignment count.
  *
- * A caller-only read of `$SLOPWEAVER_HOME/alignment-board.json` (`../../../handover/alignmentBoardProjection.ts`),
- * never a replacement for `handover list`: it carries no summary, question, reason or card field, only what places
- * an autonomy act.
+ * A caller-only read of the store's `alignment-board-projection` row
+ * (`../../../handover/alignmentBoardProjectionStore.ts`), never a replacement for `handover list`: it carries no
+ * summary, question, reason or card field, only what places an autonomy act.
  *
- * - The file reads whole: print it with `servedFrom: "cache"` — a cache the console marks stale until its own full
+ * - The row reads whole: print it with `servedFrom: "cache"` — a cache the console marks stale until its own full
  *   board answers.
- * - It is missing, unreadable or invalid: compose the board exactly as `handover list` does (`./boardComposition.ts`,
- *   default deadline, no `command:` probes), write it, and print it with `servedFrom: "live"`. A composition that
- *   is not whole — a doc or journal that would not read, a probe left unresolved — is not printed at all.
+ * - It is missing or invalid, or the store cannot be reached: compose the board exactly as `handover list` does
+ *   (`./boardComposition.ts`, default deadline, no `command:` probes), replace the row, and print it with
+ *   `servedFrom: "live"`. A composition that is not whole — a doc or journal that would not read, a probe left
+ *   unresolved — is not printed at all. The retired home file is never a fallback.
  * - The scan itself fails, or the rebuild is not whole: exit non-zero, naming both the cache problem and the
  *   rebuild's. Never an empty or partial document.
  *
@@ -21,7 +22,10 @@ import {
   type AlignmentBoardServedFrom,
   renderAlignmentBoardDocument,
 } from "../../../handover/alignmentBoardProjection.js";
-import { readAlignmentBoardProjection } from "../../../handover/alignmentBoardProjectionStore.js";
+import {
+  type AlignmentBoardProjectionPort,
+  alignmentBoardProjectionPort,
+} from "../../../handover/alignmentBoardProjectionStore.js";
 import { EMPTY_TAG_FILTER } from "../../../handover/tagFilter.js";
 import { logger } from "../../../lib/logger.js";
 import { stateHomePaths } from "../../../stateHome.js";
@@ -47,8 +51,9 @@ const ALIGNMENT_BOARD_USAGE =
   "usage: slopweaver handover alignment-board [--home <dir>] [--json]\n" +
   "\n" +
   "Every board row's placement fields — section, run, workspace, tags, pull-request links, action — from\n" +
-  "$SLOPWEAVER_HOME/alignment-board.json, the projection a whole default `handover list` refreshes. When that\n" +
-  "file is missing or will not read, the board is composed now, the file rewritten, and the rows served live —\n" +
+  "the store's Alignment board projection, which a whole default `handover list` refreshes. When that row is\n" +
+  "missing or will not read, or the store cannot be reached, the board is composed now, the row replaced, and\n" +
+  "the rows served live —\n" +
   "or, when a doc or journal will not read, nothing is printed and the verb exits non-zero.\n" +
   "It is the console's Alignment count's board read, never a replacement for `handover list`.\n" +
   "\n" +
@@ -69,16 +74,19 @@ export function parseHandoverAlignmentBoardArgs({ rest }: { rest: readonly strin
  * Compose the board now, because the projection would not read.
  *
  * @param home the state home whose board and journals are read
- * @param cacheProblem why the file did not serve, named again if the rebuild fails too
+ * @param cacheProblem why the store row did not serve, named again if the rebuild fails too
+ * @param projectionStore the door the rebuilt projection is written through
  * @returns the composed projection, or `undefined` once both failures are logged
  */
-function rebuiltProjection({
+async function rebuiltProjection({
   home,
   cacheProblem,
+  projectionStore,
 }: {
   home: string;
   cacheProblem: string;
-}): AlignmentBoardProjection | undefined {
+  projectionStore: AlignmentBoardProjectionPort;
+}): Promise<AlignmentBoardProjection | undefined> {
   logger.info({ msg: `${VERB}: ${cacheProblem}; composing the board…` });
   const handoverDir = stateHomePaths({ home }).handovers;
   const scanStartedIso = new Date().toISOString();
@@ -98,7 +106,7 @@ function rebuiltProjection({
     verb: VERB,
   };
   const { models, sweep } = composedBoard(composition);
-  const refreshed = refreshAlignmentBoard({ ...composition, models, scanStartedIso, sweep });
+  const refreshed = await refreshAlignmentBoard({ ...composition, models, projectionStore, scanStartedIso, sweep });
   // A rebuild missing a doc it could not read is not the board, so serving it "live" would let the console print a
   // measured count, a zero among them, off rows that are not all there. Failing leaves
   // the count not measured until the full board answers.
@@ -113,12 +121,19 @@ function rebuiltProjection({
 }
 
 /**
- * Print the projection.
+ * Print the projection, read and written through the port it is handed.
  *
  * @param argv the full process argv
+ * @param projectionStore the door the projection is read and replaced through
  * @returns the process exit code
  */
-export function runHandoverAlignmentBoard(argv: readonly string[]): number {
+export async function runHandoverAlignmentBoard({
+  argv,
+  projectionStore,
+}: {
+  argv: readonly string[];
+  projectionStore: AlignmentBoardProjectionPort;
+}): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: ALIGNMENT_BOARD_USAGE });
@@ -133,14 +148,14 @@ export function runHandoverAlignmentBoard(argv: readonly string[]): number {
     return EXIT_USAGE;
   }
   const home = resolveHome({ named: stringFlag({ name: "home", parsed: parsed.value }) });
-  const cached = readAlignmentBoardProjection({ path: stateHomePaths({ home }).alignmentBoardJson });
+  const cached = await projectionStore.read({ home });
   let projection: AlignmentBoardProjection;
   let servedFrom: AlignmentBoardServedFrom;
   if (cached.isOk()) {
     projection = cached.value;
     servedFrom = "cache";
   } else {
-    const rebuilt = rebuiltProjection({ cacheProblem: cached.error.message, home });
+    const rebuilt = await rebuiltProjection({ cacheProblem: cached.error.message, home, projectionStore });
     if (rebuilt === undefined) {
       return EXIT_ERROR;
     }
@@ -157,4 +172,6 @@ export function runHandoverAlignmentBoard(argv: readonly string[]): number {
   return EXIT_OK;
 }
 
-export const handoverAlignmentBoardCommand = defineCommand({ run: runHandoverAlignmentBoard });
+export const handoverAlignmentBoardCommand = defineCommand({
+  run: (argv) => runHandoverAlignmentBoard({ argv, projectionStore: alignmentBoardProjectionPort() }),
+});
