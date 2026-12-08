@@ -16,7 +16,7 @@ import type { GithubPushEdges } from "../../../../admit/githubPush.js";
 import { readGit } from "../../../../admit/gitTransport.js";
 import { ok, unwrapErr } from "../../../../lib/result.js";
 import { applyVerdict } from "../../../../worktree/pruneApply.js";
-import { archivedPinFor, PINNED_ARCHIVED, pinArchived } from "../../../../worktree/pruneArchived.js";
+import { PINNED_ARCHIVED, pinArchived } from "../../../../worktree/pruneArchived.js";
 import { type ArchivedWitness, scanArchivedFacts } from "../../../../worktree/pruneArchivedScan.js";
 import { classifyWorktree, type PruneVerdict } from "../../../../worktree/pruneClassify.js";
 import { realGit } from "../../../../worktree/pruneGit.js";
@@ -150,6 +150,18 @@ describe("the scan reads another remote only for a history foreign to origin's t
     expect(scanned({ repo, tree })).toEqual({ archivedBy: null, foreignHistory: true });
   });
 
+  it("never names a second remote of origin's own url as the carrier, even one holding the pre-cut commit", () => {
+    const { origin, repo, tree } = seed({ start: "archive/main" });
+    const head = gitInTemp({ args: ["rev-parse", "HEAD"], cwd: tree });
+    gitInTemp({ args: ["remote", "add", "public", origin], cwd: repo });
+    gitInTemp({ args: ["push", "-q", "public", "work:old"], cwd: tree });
+    gitInTemp({ args: ["fetch", "-q", "public"], cwd: repo });
+    gitInTemp({ args: ["remote", "remove", "archive"], cwd: repo });
+
+    expect(gitInTemp({ args: ["branch", "-r", "--contains", head], cwd: repo })).toBe("public/old");
+    expect(scanned({ repo, tree })).toEqual({ archivedBy: null, foreignHistory: true });
+  });
+
   it("classifies the scanned tree `archived` a day after it was last touched, before the week-old waiver", () => {
     const { repo, tree } = seed({ start: "archive/main" });
     const facts = scanWorktree({
@@ -178,7 +190,7 @@ describe("an archived tree goes only once both remotes answer again over the wir
     const { deps, writes } = edges();
 
     const outcome = applyVerdict({
-      archive: ({ verdict }) => archivedPinFor({ deps, git: realGit, host: LOCAL_PATH_HOST, repoRoot: repo, verdict }),
+      archive: { deps, host: LOCAL_PATH_HOST },
       repoRoot: repo,
       verdict: archivedVerdict({ tree, witness }),
     });
@@ -278,24 +290,43 @@ describe("an archived tree goes only once both remotes answer again over the wir
     expect(unwrapErr(pinned).code).toBe("HISTORY_UNJUDGED");
   });
 
-  it("keeps it when a file was written into it after the pin, by the ordinary last reads", () => {
+  it("keeps it when a file was written into it since the scan, by the ordinary last reads after the pin", () => {
     const { repo, tree } = seed({ start: "archive/main" });
     const witness = scanned({ repo, tree }).archivedBy!;
-    const { deps } = edges();
+    writeFileSync(join(tree, "new.txt"), "written after the scan\n");
 
     const outcome = applyVerdict({
-      archive: ({ verdict }) => {
-        const pin = archivedPinFor({ deps, git: realGit, host: LOCAL_PATH_HOST, repoRoot: repo, verdict });
-        writeFileSync(join(tree, "new.txt"), "written after the pin\n");
-        return pin;
-      },
+      archive: { deps: edges().deps, host: LOCAL_PATH_HOST },
       repoRoot: repo,
       verdict: archivedVerdict({ tree, witness }),
     });
 
     expect(outcome.treeRemoved).toBe(false);
     expect(outcome.declined).toBe("it carries a change, or its status could not be read, since the scan — kept");
+    expect(gitInTemp({ args: ["rev-parse", `${PINNED_ARCHIVED}${witness.head}`], cwd: repo })).toBe(witness.head);
     expect(existsSync(join(tree, "new.txt"))).toBe(true);
+  });
+
+  it("keeps it when its carrier is a second name for origin's own url (the r1 Codex review)", () => {
+    const { origin, repo, tree } = seed({ start: "archive/main" });
+    const head = gitInTemp({ args: ["rev-parse", "HEAD"], cwd: tree });
+    gitInTemp({ args: ["remote", "add", "public", origin], cwd: repo });
+    gitInTemp({ args: ["push", "-q", "public", "work:old"], cwd: tree });
+    gitInTemp({ args: ["fetch", "-q", "public"], cwd: repo });
+
+    const pinned = pinArchived({
+      deps: edges().deps,
+      git: realGit,
+      host: LOCAL_PATH_HOST,
+      path: tree,
+      repoRoot: repo,
+      witness: { branch: "refs/heads/old", head, remote: "public" },
+    });
+
+    expect(gitInTemp({ args: ["branch", "-r", "--contains", head, "--list", "public/*"], cwd: repo })).toBe(
+      "public/old",
+    );
+    expect(unwrapErr(pinned).code).toBe("NOT_DISTINCT");
   });
 
   it("keeps it when the caller wired no live proof", () => {

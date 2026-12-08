@@ -11,8 +11,9 @@
  *    (so the ordinary rules, and salvage, own it) and every other answer is a read that showed nothing.
  * 3. **The sha that verdict judged is the scanned HEAD.** The verdict names the exact commit it read, so a HEAD that
  *    moved since the scan keeps the tree rather than pinning a commit nobody checked.
- * 4. **The carrying remote still has a live branch containing it** (`./pruneRemote.ts`'s `remoteStillCarries`, named
- *    for that remote), never a remote-tracking ref this clone remembers.
+ * 4. **The carrying remote is still another repository** (`./pruneArchivedScan.ts`'s `distinctRemote`: configured, and
+ *    fetching from a url other than origin's), **and still has a live branch containing it** (`./pruneRemote.ts`'s
+ *    `remoteStillCarries`, named for that remote), never a remote-tracking ref this clone remembers.
  * 5. **Pinned** under `refs/slopweaver/pruned-archived/<sha>`, so the remote dropping that branch a moment later loses
  *    nothing. The tree's branch is kept by the removal too; the pin is what a detached tree has instead.
  *
@@ -21,7 +22,7 @@
  */
 import type { GithubPushEdges } from "../admit/githubPush.js";
 import { err, ok, type Result } from "../lib/result.js";
-import type { ArchivedWitness } from "./pruneArchivedScan.js";
+import { type ArchivedWitness, distinctRemote } from "./pruneArchivedScan.js";
 import type { PruneVerdict } from "./pruneClassify.js";
 import { type GitRunner } from "./pruneGit.js";
 import { PRUNE_REMOTE, remoteStillCarries } from "./pruneRemote.js";
@@ -55,6 +56,13 @@ interface HeadMovedError {
   readonly message: string;
 }
 
+/** The carrying remote is no longer a configured remote of another url than origin's. */
+interface NotDistinctError {
+  readonly code: "NOT_DISTINCT";
+  readonly message: string;
+  readonly remote: string;
+}
+
 /** No live branch of the carrying remote contains the HEAD any more. */
 interface NotCarriedError {
   readonly code: "NOT_CARRIED";
@@ -70,7 +78,13 @@ interface PinFailedError {
 
 /** Why an `archived` tree is kept at apply time. */
 export type ArchivedError =
-  HeadMovedError | HistoryUnjudgedError | NotCarriedError | OriginHistoryError | PinFailedError | ShallowError;
+  | HeadMovedError
+  | HistoryUnjudgedError
+  | NotCarriedError
+  | NotDistinctError
+  | OriginHistoryError
+  | PinFailedError
+  | ShallowError;
 
 /** The one way each {@link ArchivedError} is built, so its message is the decline the apply prints. */
 const ArchivedErrors = {
@@ -85,6 +99,11 @@ const ArchivedErrors = {
   notCarried: ({ remote }: { remote: string }): NotCarriedError => ({
     code: "NOT_CARRIED",
     message: `no live ${remote} branch contains its HEAD any more, or ${remote} could not be asked — nothing was removed`,
+    remote,
+  }),
+  notDistinct: ({ remote }: { remote: string }): NotDistinctError => ({
+    code: "NOT_DISTINCT",
+    message: `${remote} is no longer a configured remote of another url than ${PRUNE_REMOTE}'s — nothing was removed`,
     remote,
   }),
   originHistory: (): OriginHistoryError => ({
@@ -142,6 +161,9 @@ export function pinArchived({
   if (headSha !== witness.head) {
     return err(ArchivedErrors.headMoved());
   }
+  if (!distinctRemote({ git, remote: witness.remote, repoRoot })) {
+    return err(ArchivedErrors.notDistinct({ remote: witness.remote }));
+  }
   if (!remoteStillCarries({ git, headSha, remote: witness.remote, repoRoot })) {
     return err(ArchivedErrors.notCarried({ remote: witness.remote }));
   }
@@ -152,8 +174,9 @@ export function pinArchived({
 }
 
 /**
- * The seam `./pruneApply.ts`'s `applyVerdict` takes for an `archived` verdict: {@link pinArchived} over the witness the
- * verdict carries, answered in the shape every other pin answers.
+ * What `./pruneApply.ts`'s `applyVerdict` runs for an `archived` verdict: {@link pinArchived} over the witness the
+ * verdict carries, answered in the shape every other pin answers. The apply calls this itself with the edges its caller
+ * wired, so no caller can hand it a bare sha in place of the proof (the r1 Codex review removed a tree on one).
  *
  * @param deps the git edges the history check reads through
  * @param git how to run git for the shallow read, the remote ask and the pin

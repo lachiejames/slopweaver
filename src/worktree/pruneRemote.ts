@@ -33,12 +33,12 @@ export const PRUNE_REMOTE = "origin";
  *
  * **The remote is named by the caller, never defaulted.** Every "is this pushed" read passes {@link PRUNE_REMOTE};
  * only the `archived` class (`./pruneArchived.ts`) names another, and only for a tree whose history the root-set test
- * already called foreign to it. A name `git remote` does not list answers false: `ls-remote <name>` would otherwise
- * read it as a path or url.
+ * already called foreign to it, and that caller checks the name is a configured remote of its own url first
+ * (`./pruneArchived.ts`'s `distinctRemote`).
  *
  * @param git how to run git
  * @param headSha the commit that must still be carried
- * @param remote the configured remote whose live branches are asked
+ * @param remote the remote whose live branches are asked
  * @param repoRoot the repository whose remote to ask
  * @returns true only when a live branch of `remote` contains `headSha`
  */
@@ -53,10 +53,6 @@ export function remoteStillCarries({
   remote: string;
   repoRoot: string;
 }): boolean {
-  const configured = git({ args: ["remote"], cwd: repoRoot });
-  if (configured === null || !configured.split("\n").some((name) => name.trim() === remote)) {
-    return false;
-  }
   const refs = git({
     args: ["for-each-ref", "--contains", headSha, "--format=%(refname)", `refs/remotes/${remote}/`],
     cwd: repoRoot,

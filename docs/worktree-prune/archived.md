@@ -11,7 +11,10 @@ HEAD inside `archive/main` (`git branch -r --contains HEAD` in the tree), so its
 - its history reaches a root commit `origin`'s trunk does not, and the repository is not shallow — read FIRST, so
   another remote is never asked about an origin-history tree
   ([the firewall](decision-mechanics.md#two-measurements-that-decide-everything));
-- a branch of a configured remote other than `origin` contains its HEAD (`src/worktree/pruneArchivedScan.ts`);
+- a branch of a configured remote fetching from another url than `origin`'s contains its HEAD
+  (`src/worktree/pruneArchivedScan.ts`'s `distinctRemote`). Never a second name for `origin`'s own url, such as this
+  checkout's `public`: fetched newer than a stale `origin/HEAD`, it would carry an origin commit the scan misread as
+  foreign;
 - the ONLY hold rules firing are 12 and 14 (`detached-off-origin`, `commits-off-origin` in
   `src/worktree/pruneHoldRules.ts`), the two that say `origin` lacks its commits. Any other (dirt, a hidden edit,
   ignored work, a stash, a lock, a live reference, warmth, an unreadable fact) keeps the ordinary verdict, so a dirty
@@ -31,12 +34,13 @@ a clean tree `origin` does not wholly carry, so every other tree pays no root wa
    judge the salvage push runs), answers `FOREIGN_ROOT`: a pass means `origin` now reaches this history, and any
    other answer is a read that showed nothing;
 3. the sha that verdict judged is the HEAD the scan found, so a commit made since is never pinned unchecked;
-4. the carrying remote, asked with `ls-remote`, still has a live branch descending from it — never the tracking ref
-   this clone remembers;
+4. the carrying remote is still configured at another url than `origin`'s, and, asked with `ls-remote`, still has a
+   live branch descending from it — never the tracking ref this clone remembers;
 5. the HEAD is pinned under `refs/slopweaver/pruned-archived/<sha>`, so the remote dropping that branch a moment later
    loses nothing.
 
-The removal then takes the same last reads every class takes, HEAD read last against the pin, and runs
+The apply runs these itself from the edges its caller wires (`ArchivedEdges` in `src/worktree/pruneApply.ts`), so no
+caller can hand it a sha in place of the proof. The removal then takes the same last reads every class takes, HEAD read last against the pin, and runs
 `git worktree remove` without `--force`. Nothing is fetched or pushed, and the branch is kept. A seat close leaves
 the class to the hourly row ([seat close](seat-close.md)). `git for-each-ref refs/slopweaver/pruned-archived/` lists
 the pins; `git update-ref -d <ref>` lets one go.

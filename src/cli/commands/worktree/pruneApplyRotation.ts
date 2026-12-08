@@ -10,9 +10,7 @@ import { repositoryContentIdentifierScanner } from "../../../hygiene/ownReposito
 import { loadDenylistResult } from "../../../hygiene/scan.js";
 import { logger } from "../../../lib/logger.js";
 import { applyVerdict, type PruneOutcome, renderOutcome } from "../../../worktree/pruneApply.js";
-import { archivedPinFor } from "../../../worktree/pruneArchived.js";
 import type { PruneVerdict } from "../../../worktree/pruneClassify.js";
-import { realGit } from "../../../worktree/pruneGit.js";
 import {
   type ApplyAttempt,
   type ApplyMemory,
@@ -291,14 +289,7 @@ function applyOne({
     recyclePool: recyclePoolDir({ repoRoot: item.repoRoot }),
     repoRoot: item.repoRoot,
     // A pre-cut tree another remote carries: both remotes asked again over the wire, its HEAD pinned, nothing pushed.
-    archive: ({ verdict }) =>
-      archivedPinFor({
-        deps: productionGithubPushDeps(),
-        git: realGit,
-        host: authenticatedHost,
-        repoRoot: item.repoRoot,
-        verdict,
-      }),
+    archive: { deps: productionGithubPushDeps(), host: authenticatedHost },
     salvage: ({ verdict }) =>
       runSalvage({
         deps: productionGithubPushDeps(),

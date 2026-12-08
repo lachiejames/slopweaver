@@ -67,7 +67,40 @@ function rootsOf({ git, path, rev }: { git: GitRunner; path: string; rev: string
 }
 
 /**
- * The first branch, in name order, that a configured remote other than origin carries `head` on.
+ * Whether `remote` is a configured remote that fetches from a different url than origin — another repository, never an
+ * alias of origin's own. A second name for origin's url (this checkout's `public`) can hold origin's history fetched
+ * newer than origin's tracking refs, so a stale `refs/remotes/origin/HEAD` would call an origin commit foreign and the
+ * alias would carry it; the r1 Codex review built exactly that. Read at the scan and again at the apply.
+ *
+ * @param git how to run git
+ * @param remote the remote to judge
+ * @param repoRoot the repository whose config is read
+ * @returns true only for a configured remote, not origin, whose fetch url both reads and differs from origin's
+ */
+export function distinctRemote({
+  git,
+  remote,
+  repoRoot,
+}: {
+  git: GitRunner;
+  remote: string;
+  repoRoot: string;
+}): boolean {
+  const configured = git({ args: ["remote"], cwd: repoRoot });
+  if (
+    remote === PRUNE_REMOTE ||
+    configured === null ||
+    !configured.split("\n").some((name) => name.trim() === remote)
+  ) {
+    return false;
+  }
+  const url = git({ args: ["remote", "get-url", remote], cwd: repoRoot });
+  const originUrl = git({ args: ["remote", "get-url", PRUNE_REMOTE], cwd: repoRoot });
+  return url !== null && url !== "" && originUrl !== null && url !== originUrl;
+}
+
+/**
+ * The first branch, in name order, that a remote of another url than origin carries `head` on.
  *
  * @param git how to run git
  * @param head the commit to find
@@ -93,7 +126,7 @@ function carrierOf({
   }
   const byRemote = branchesByRemote({ refs, remotes });
   const candidates = [...byRemote.entries()]
-    .filter(([remote]) => remote !== PRUNE_REMOTE)
+    .filter(([remote]) => distinctRemote({ git, remote, repoRoot }))
     .flatMap(([remote, branches]) => branches.map((branch) => ({ branch, head, remote })))
     .toSorted((left, right) => `${left.remote}\0${left.branch}`.localeCompare(`${right.remote}\0${right.branch}`));
   const [first] = candidates;

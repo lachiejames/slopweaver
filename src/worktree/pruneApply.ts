@@ -74,15 +74,18 @@
 import { execFileSync } from "node:child_process";
 
 import { absentAs } from "#lib/absent.js";
-
+import type { GithubPushEdges } from "../admit/githubPush.js";
 import { parseDfKib, type VolumeReading } from "../live/machine/diskFootprint.js";
+import { archivedPinFor } from "./pruneArchived.js";
 import { deleteBranchInTrunk } from "./pruneBranchDelete.js";
 import type { PruneVerdict } from "./pruneClassify.js";
+import { realGit } from "./pruneGit.js";
 import { pinLap } from "./pruneLapPin.js";
 import { changedSinceScan, lockHoldNow, pinDetached, pinSnapshot } from "./pruneRecheck.js";
 import { REMOVE_MAX_BUFFER, REMOVE_TIMEOUT_MS, refusalOf } from "./pruneRefusal.js";
 import { finishResidue, judgeRemoval, readAfterRemoval } from "./pruneRemoved.js";
 import { removeWithBulkAside } from "./reclaimTrash.js";
+import type { HostJudge } from "./salvageDestination.js";
 
 /** What happened to one worktree when a plan was applied. */
 export interface PruneOutcome {
@@ -116,10 +119,15 @@ export interface PruneOutcome {
 export type SalvageSeam = (input: { verdict: PruneVerdict }) => { branch: string | null; declined: string | null };
 
 /**
- * Prove an `archived` tree may go and pin its HEAD (`./pruneArchived.ts`'s `pinArchived`), answering the pinned sha or
- * why it stays. Optional for the salvage seam's reason: a caller that wired no live proof keeps every such tree.
+ * The edges an `archived` tree's live proof reads through (`./pruneArchived.ts`'s `archivedPinFor`): the git reader the
+ * salvage's history check takes, and the host judge origin's url must pass. EDGES, never an answer: the apply runs the
+ * proof itself, so a caller cannot hand it a sha in place of one. Optional for the salvage seam's reason: a caller that
+ * wired none keeps every such tree.
  */
-export type ArchivedSeam = (input: { verdict: PruneVerdict }) => { headSha: string } | { declined: string };
+export interface ArchivedEdges {
+  readonly deps: GithubPushEdges;
+  readonly host: HostJudge;
+}
 
 /**
  * Apply one verdict: capture first where the class calls for it, remove the tree, then delete the branch where
@@ -128,7 +136,7 @@ export type ArchivedSeam = (input: { verdict: PruneVerdict }) => { headSha: stri
  * @param verdict the classified worktree to act on
  * @param repoRoot the repository holding it
  * @param salvage how a `salvaged` tree's work reaches a remote; absent, that class is declined untouched
- * @param archive how an `archived` tree's carrier is proven live and its HEAD pinned; absent, that class is declined
+ * @param archive the edges an `archived` tree's live proof reads through; absent, that class is declined
  * @param bulkTrash the reclaim trash a tree's ignored `node_modules` is renamed into before git removes the
  *   rest (`./reclaimTrash.ts`), which both `worktree prune` and `session close-done` pass and then empty at
  *   background priority; absent, git deletes it in place at full speed
@@ -150,7 +158,7 @@ export function applyVerdict({
   verdict: PruneVerdict;
   repoRoot: string;
   salvage?: SalvageSeam | undefined;
-  archive?: ArchivedSeam | undefined;
+  archive?: ArchivedEdges | undefined;
   bulkTrash?: string | undefined;
   recyclePool?: string | undefined;
   lockHeld?: (() => boolean) | undefined;
@@ -175,7 +183,7 @@ export function applyVerdict({
  *
  * @param verdict the classified worktree about to be removed
  * @param repoRoot the repository the ref is written into
- * @param archive the live proof an `archived` tree needs; absent, that class is kept
+ * @param archive the edges an `archived` tree's live proof reads through; absent, that class is kept
  * @returns the pinned sha, why the tree stays, or `null` for a class that pins nothing
  */
 function pinFor({
@@ -183,7 +191,7 @@ function pinFor({
   repoRoot,
   verdict,
 }: {
-  archive: ArchivedSeam | undefined;
+  archive: ArchivedEdges | undefined;
   repoRoot: string;
   verdict: PruneVerdict;
 }): { headSha: string } | { declined: string } | null {
@@ -191,7 +199,7 @@ function pinFor({
     case "archived":
       return archive === undefined
         ? { declined: "this caller wired no live proof of its carrier — kept" }
-        : archive({ verdict });
+        : archivedPinFor({ deps: archive.deps, git: realGit, host: archive.host, repoRoot, verdict });
     case "detached":
       return pinDetached({ path: verdict.path, repoRoot });
     case "snapshot":
