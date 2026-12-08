@@ -11,6 +11,15 @@ page and a sum of estimates would mean nothing.
 <details>
 <summary>What the page shows</summary>
 
+- **A search across every table**, above the table list: type words and press Enter or **Search**; nothing is sent
+  as you type, and editing the words or the scope takes the hits away until you search again, so they always answer
+  what the box says. **Every table** or **Indexed tables only**. Tables with a full-text index (the memories, the board,
+  content, run events and Codex passes) search fast and list their hits by relevance first, as **indexed, ranked**; with Every
+  table, the rest get a plain text match, slower and capped at five hits a table, folded under **other tables ·
+  plain text match, slower, capped** with its count and a **show**. Each hit shows the column it matched in and a
+  snippet with the match marked; click it to open its table with that row in the panel. A table that timed out, was
+  not reached in time or has no text to match is listed under **not searched**, so a partial search never reads as a
+  complete one.
 - **Every table down the left**, each with its estimated row count, under a box that narrows the list by name. The
   box matches any part of a name, ignoring case, marks the match and says **N of M tables**; it narrows the list the
   page already read and sends nothing anywhere. The count is `pg_class.reltuples`, the planner's figure, written
@@ -40,13 +49,14 @@ A read that fails shows the verb's own reason where its answer would have been, 
 <details>
 <summary>How it reads, and the line it keeps</summary>
 
-Every reading is one of three verbs, run on this machine by the console's server:
+Every reading is one of four verbs, run on this machine by the console's server:
 
-| Read                       | Verb                                                            |
-| -------------------------- | --------------------------------------------------------------- |
-| the table list and columns | `slopweaver store tables --json`                                |
-| a page of rows             | `slopweaver store rows --table-hex <token> … --page <n> --json` |
-| one row, whole             | `slopweaver store row --locator-hex <locator> --json`           |
+| Read                       | Verb                                                                    |
+| -------------------------- | ----------------------------------------------------------------------- |
+| the table list and columns | `slopweaver store tables --json`                                        |
+| a page of rows             | `slopweaver store rows --table-hex <token> … --page <n> --json`         |
+| one row, whole             | `slopweaver store row --locator-hex <locator> --json`                   |
+| a search of every table    | `slopweaver store search --query-hex <hex> --scope all\|indexed --json` |
 
 - **The verbs hold the credential, the page never does.** Each verb selects the store the way every `store` verb
   does, from `$SLOPWEAVER_HOME`, and reads in a read-only transaction with its own statement timeout. Nothing on the
@@ -55,8 +65,8 @@ Every reading is one of three verbs, run on this machine by the console's server
   whole, with a reason, rather than shown.
 - **What a request may carry is closed** (`site/lib/storeReadVerbs.ts`). A table or column travels as the token a
   document printed (its name's bytes in hex), a row by the opaque locator a page printed, a page as digits. A filter
-  value is the one typed field: it travels as text in the request body, and the list checks it and writes it into the
-  verb's argv only as its UTF-8 hex after `--filter-value-hex`. The verb decodes each one and checks it against the
+  value and a search are the two typed fields: each travels as text in the request body, and the list checks it and
+  writes it into the verb's argv only as its UTF-8 hex, after `--filter-value-hex` or `--query-hex`. The verb decodes each one and checks it against the
   live catalog before any of it reaches SQL, where a value is only ever a bound parameter. No value is ever a verb, a
   flag or a path, and a field the list does not declare is refused. Hex is a spelling, not a secret: while a read
   runs, its argv is visible to another process of the same user, as any command's is.
@@ -69,8 +79,10 @@ Every reading is one of three verbs, run on this machine by the console's server
 <summary>Limits</summary>
 
 - A page holds 50 rows; the route takes a page size of 1 to 100.
-- The console carries a filter value of up to 2,000 characters (`store rows` itself has no cap); a row locator up to
-  8 KiB.
+- The console carries a filter value of up to 2,000 characters (`store rows` itself has no cap), a search of up to
+  200, and a row locator up to 8 KiB.
+- A search reads each table under its own time limit (1.5 seconds indexed, 0.4 seconds plain) inside 11 seconds in
+  all; an indexed table shows at most ten hits, a plain one five, each saying when more matched.
 - Each read is killed at 15 seconds if the verb has not answered; the verb's own statement timeout ends a slow query
   well inside that.
 - The grid shows one line per cell, cut; the row panel shows each value as the verb printed it, and a value the verb

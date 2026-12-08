@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import type {
   StoreRowDocument as CliRowDocument,
   StoreRowsDocument as CliRowsDocument,
+  StoreSearchDocument as CliSearchDocument,
   StoreTablesDocument as CliTablesDocument,
 } from "../../../src/store/browse/types";
 import { utf8Hex } from "../../lib/slots";
@@ -22,6 +23,7 @@ import {
   type StoreRowsDocument,
   type StoreTablesDocument,
 } from "../../lib/storeDocuments";
+import { decodeStoreSearch, type StoreSearchDocument } from "../../lib/storeSearchDocument";
 
 const ID: StoreColumnDefinition = {
   displayKind: "number",
@@ -107,6 +109,36 @@ const ROW: CliRowDocument = {
   table: "acme_orders",
 };
 
+const SEARCH: CliSearchDocument = {
+  groups: [
+    {
+      hits: [
+        {
+          locator: "7b7d",
+          rank: 0.25,
+          snippet: { after: " on the last Friday", before: "acme holds a ", column: "claim", match: "deploy freeze" },
+        },
+        { locator: "7b2031207d", rank: 0, snippet: null },
+      ],
+      method: "ranked",
+      more: true,
+      table: "acme_memo",
+      token: utf8Hex({ text: "acme_memo" }),
+    },
+    {
+      hits: [{ locator: "7b2032207d", rank: null, snippet: { after: "", before: "", column: "note", match: "" } }],
+      method: "plain",
+      more: false,
+      table: "acme_notes",
+      token: utf8Hex({ text: "acme_notes" }),
+    },
+  ],
+  observedAtIso: "2026-12-08T09:00:00.000Z",
+  scope: "all",
+  searched: { plain: 4, ranked: 2 },
+  unsearched: [{ method: "plain", table: "acme_big", token: utf8Hex({ text: "acme_big" }), why: "timed-out" }],
+};
+
 /** A copy of a document with one field replaced, the way a drifted verb would print it. */
 function withField({ doc, key, value }: { doc: object; key: string; value: unknown }): Record<string, unknown> {
   return { ...doc, [key]: value };
@@ -117,8 +149,60 @@ describe("the wire shapes", () => {
     const tables: StoreTablesDocument = TABLES;
     const rows: StoreRowsDocument = ROWS;
     const row: StoreRowDocument = ROW;
-    const back: [CliTablesDocument, CliRowsDocument, CliRowDocument] = [tables, rows, row];
-    expect(back).toEqual([TABLES, ROWS, ROW]);
+    const search: StoreSearchDocument = SEARCH;
+    const back: [CliTablesDocument, CliRowsDocument, CliRowDocument, CliSearchDocument] = [tables, rows, row, search];
+    expect(back).toEqual([TABLES, ROWS, ROW, SEARCH]);
+  });
+});
+
+describe("decodeStoreSearch", () => {
+  it("decodes the document whole: ranked and plain groups, a null snippet and an unsearched table kept", () => {
+    expect(decodeStoreSearch({ value: SEARCH })._unsafeUnwrap()).toEqual(SEARCH);
+  });
+
+  it("refuses a ranked hit with no rank, a plain hit with one, and a negative rank", () => {
+    const [ranked, plain] = SEARCH.groups;
+    const withGroups = ({ groups }: { groups: readonly unknown[] }): string =>
+      decodeStoreSearch({ value: withField({ doc: SEARCH, key: "groups", value: groups }) })._unsafeUnwrapErr();
+    expect(withGroups({ groups: [{ ...ranked, hits: [{ ...ranked.hits[0], rank: null }] }] })).toBe(
+      "the search document.groups[0].hits[0].rank is not a rank from 0, as a ranked match carries one",
+    );
+    expect(withGroups({ groups: [{ ...ranked, hits: [{ ...ranked.hits[0], rank: -1 }] }] })).toBe(
+      "the search document.groups[0].hits[0].rank is not a rank from 0, as a ranked match carries one",
+    );
+    expect(withGroups({ groups: [{ ...plain, hits: [{ ...plain.hits[0], rank: 0.5 }] }] })).toBe(
+      "the search document.groups[0].hits[0].rank is not null, as a plain match has no rank",
+    );
+  });
+
+  it("names the first wrong field in a snippet, a locator, a reason and the counts", () => {
+    const [ranked] = SEARCH.groups;
+    const hit = ranked.hits[0];
+    expect(
+      decodeStoreSearch({
+        value: withField({
+          doc: SEARCH,
+          key: "groups",
+          value: [{ ...ranked, hits: [{ ...hit, snippet: { ...hit.snippet, match: 3 } }] }],
+        }),
+      })._unsafeUnwrapErr(),
+    ).toBe("the search document.groups[0].hits[0].snippet.match is not a string");
+    expect(
+      decodeStoreSearch({
+        value: withField({ doc: SEARCH, key: "groups", value: [{ ...ranked, hits: [{ ...hit, locator: "row-1" }] }] }),
+      })._unsafeUnwrapErr(),
+    ).toBe("the search document.groups[0].hits[0].locator is not a row locator");
+    expect(
+      decodeStoreSearch({
+        value: withField({ doc: SEARCH, key: "unsearched", value: [{ ...SEARCH.unsearched[0], why: "slow" }] }),
+      })._unsafeUnwrapErr(),
+    ).toBe("the search document.unsearched[0].why is not one of timed-out, not-reached, no-text-columns");
+    expect(
+      decodeStoreSearch({ value: withField({ doc: SEARCH, key: "searched", value: { plain: 1 } }) })._unsafeUnwrapErr(),
+    ).toBe("the search document.searched.ranked is not a whole number from 0");
+    expect(
+      decodeStoreSearch({ value: withField({ doc: SEARCH, key: "scope", value: "some" }) })._unsafeUnwrapErr(),
+    ).toBe("the search document.scope is not one of all, indexed");
   });
 });
 

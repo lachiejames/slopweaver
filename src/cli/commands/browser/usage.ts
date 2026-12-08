@@ -155,7 +155,7 @@ export const BROWSER_USAGE =
   "                 does not move, which is the end of the document or a scroller that ate the wheel\n" +
   "  --up           scroll only: walk up the page instead of down\n" +
   "  --walk <name>  console-shot only: the registered click-through to photograph (automations-context,\n" +
-  "                 store-table, or a card alone: fleet-supervisor-card, fleet-working-now-card);\n" +
+  "                 store-table, store-search, or a card alone: fleet-supervisor-card, fleet-working-now-card);\n" +
   "                 console-shot takes --out <file.png> too\n" +
   "  --json         machine-readable output\n" +
   "  --home <dir>   the state home whose store holds the recorded choice\n" +

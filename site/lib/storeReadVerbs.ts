@@ -4,8 +4,8 @@
  *
  * `liveVerbs.ts` holds that no request value ever reaches an argv, and that invariant stays true there. Browsing a
  * table cannot keep it: which table, which column sorts, which column filters are the page's choice. So the
- * parameterised reads live HERE, narrowly: three slugs (`tables`, `rows`, `row`), each a literal `store <verb> …
- * --json` argv in which a request may fill only the DATA flags this file declares. No request value is ever a noun, a
+ * parameterised reads live HERE, narrowly: four slugs (`tables`, `rows`, `row`, `search`), each a literal
+ * `store <verb> … --json` argv in which a request may fill only the DATA flags this file declares. No request value is ever a noun, a
  * verb, a flag name or a path, and every value travels in a spelling no parser can read as a flag:
  *
  * - a table or column is the catalog's own TOKEN (lowercase hex of the name's UTF-8, printed by `store tables` and
@@ -15,6 +15,8 @@
  *   `filterValue`, which travels raw in the POST body and is checked here ({@link storeFilterValueWhy}) and written
  *   into the argv only as its UTF-8 hex after the literal `--filter-value-hex`, so it can never read as a flag. Hex
  *   is an argv spelling, not a secret: another process of the same user can still read it off the process table;
+ * - a search is the second typed value, `query`, checked here ({@link storeSearchQueryWhy}) and written into the argv
+ *   only as its UTF-8 hex after `--query-hex`, beside a scope that is one of two words this file owns;
  * - a row locator is the opaque hex a rows document printed, passed through after a shape check;
  * - a page and a page size are digits.
  *
@@ -28,10 +30,13 @@ import type { SpawnOutcome } from "./spawnVerb";
 /** A request body the route parsed: a JSON object, its fields not yet checked. */
 export type StoreReadRequest = Readonly<Record<string, unknown>>;
 
+/** The name of each read the Store page may run. */
+export type StoreReadSlug = "tables" | "rows" | "row" | "search";
+
 /** One read the Store page may run. */
 export interface StoreReadVerb {
   /** The name the route takes as `/api/store/<slug>`. */
-  readonly slug: "tables" | "rows" | "row";
+  readonly slug: StoreReadSlug;
   /** The verb line as a reader would type it — never a value, since a failure prints it. */
   readonly title: string;
   /** How long the child may run before it is killed; the verb's own statement timeout sits well inside it. */
@@ -91,6 +96,7 @@ const ROWS_FIELDS: readonly string[] = [
   "filterValue",
 ];
 const ROW_FIELDS: readonly string[] = ["locator"];
+const SEARCH_FIELDS: readonly string[] = ["query", "scope"];
 
 /**
  * Is this a catalog token as `store tables` prints one?
@@ -311,6 +317,59 @@ function buildRow({ request }: { request: StoreReadRequest }): BuiltArgv {
   return { argv: ["store", "row", "--locator-hex", locator, "--json"], kind: "argv" };
 }
 
+/** The longest search the console carries, as `store search` itself caps it. */
+export const STORE_SEARCH_QUERY_MAX = 200;
+
+/** The scopes `store search` takes: every table, or only the indexed ones. */
+export const STORE_SEARCH_SCOPES = ["all", "indexed"] as const;
+
+/**
+ * Why a typed search cannot be carried, or `undefined` when it can: text with something in it besides whitespace, at
+ * most {@link STORE_SEARCH_QUERY_MAX} characters, whole characters only and no control character but tab and newline.
+ * The search box's draft check and the route's builder both ask this, so the two cannot disagree.
+ *
+ * @param value the query as the request carried it, not yet known to be text
+ * @returns the refusal sentence, or `undefined`
+ */
+export function storeSearchQueryWhy({ value }: { value: unknown }): string | undefined {
+  if (typeof value !== "string") {
+    return "the search is not text";
+  }
+  if (value.trim().length === 0) {
+    return "type words to search for";
+  }
+  if (value.length > STORE_SEARCH_QUERY_MAX) {
+    return `the search is ${String(value.length)} characters; it takes up to ${String(STORE_SEARCH_QUERY_MAX)}`;
+  }
+  return refuseSlot({ slot: { shape: "hexText", slot: "the search" }, value });
+}
+
+/**
+ * `store search --query-hex <hex> --scope all|indexed --json`: the query checked here and carried only as its UTF-8
+ * hex, the scope one of two words this file owns.
+ *
+ * @returns the argv, or the first refusal
+ */
+function buildSearch({ request }: { request: StoreReadRequest }): BuiltArgv {
+  const stray = strayFieldWhy({ fields: SEARCH_FIELDS, request, verb: "search" });
+  if (stray !== undefined) {
+    return { kind: "refused", why: stray };
+  }
+  const query = request["query"];
+  const why = storeSearchQueryWhy({ value: query });
+  if (why !== undefined || typeof query !== "string") {
+    return { kind: "refused", why: `query: ${String(why)}` };
+  }
+  const scope = STORE_SEARCH_SCOPES.find((one) => one === request["scope"]);
+  if (scope === undefined) {
+    return { kind: "refused", why: "scope is all or indexed" };
+  }
+  return {
+    argv: ["store", "search", "--query-hex", utf8Hex({ text: query }), "--scope", scope, "--json"],
+    kind: "argv",
+  };
+}
+
 /** Every read the Store page may run. */
 export const STORE_READ_VERBS: readonly StoreReadVerb[] = [
   {
@@ -333,6 +392,13 @@ export const STORE_READ_VERBS: readonly StoreReadVerb[] = [
     slug: "row",
     timeoutMs: STORE_READ_TIMEOUT_MS,
     title: "slopweaver store row",
+  },
+  {
+    build: buildSearch,
+    fields: SEARCH_FIELDS,
+    slug: "search",
+    timeoutMs: STORE_READ_TIMEOUT_MS,
+    title: "slopweaver store search",
   },
 ];
 

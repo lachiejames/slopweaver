@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   parseStoreRowArgs,
   parseStoreRowsArgs,
+  parseStoreSearchArgs,
   parseStoreTablesArgs,
 } from "../../../../../cli/commands/store/browseCore.js";
 import { storeCommandErrorLines } from "../../../../../cli/commands/store/errors.js";
@@ -106,5 +107,48 @@ describe("parseStoreRowArgs", () => {
       "--locator-hex names the row to read",
     ]);
     expect(unwrapErr(parseStoreRowArgs({ rest: ["--locator-hex", "7B7D"] })).code).toBe("ARGUMENTS_REFUSED");
+  });
+});
+
+/** The refusal lines a search parse came to. */
+const searchRefused = (...rest: readonly string[]): readonly string[] =>
+  storeCommandErrorLines({ error: unwrapErr(parseStoreSearchArgs({ rest })) });
+
+/** A query as the hex `--query-hex` takes. */
+const queryHex = (...parts: readonly string[]): string => tokenOfName({ name: parts.join("") });
+
+describe("parseStoreSearchArgs", () => {
+  it("decodes a query that would read as a flag in plain argv, scope all unless indexed is asked for", () => {
+    const query = "--home /etc deploy freeze";
+    expect(unwrap(parseStoreSearchArgs({ rest: ["--query-hex", queryHex(query)] }))).toEqual({
+      json: false,
+      request: { query, scope: "all" },
+    });
+    expect(
+      unwrap(parseStoreSearchArgs({ rest: ["--query-hex", queryHex("acme"), "--scope", "indexed", "--json"] })),
+    ).toEqual({ json: true, request: { query: "acme", scope: "indexed" } });
+  });
+
+  it("takes a 200-character query and refuses a 201-character one without quoting it", () => {
+    expect(unwrap(parseStoreSearchArgs({ rest: ["--query-hex", queryHex("a".repeat(200))] })).request.query).toBe(
+      "a".repeat(200),
+    );
+    expect(searchRefused("--query-hex", queryHex("a".repeat(201)))).toEqual([
+      "--query-hex decodes to 201 characters; a search takes up to 200",
+    ]);
+  });
+
+  it("refuses a missing, blank, control-carrying or non-hex query and an unknown scope", () => {
+    expect(searchRefused()).toEqual(["--query-hex names the text to search for, as the lowercase hex of its UTF-8"]);
+    expect(searchRefused("--query-hex", queryHex(" \t "))).toEqual([
+      "--query-hex decodes to nothing but whitespace; give words to search for",
+    ]);
+    expect(searchRefused("--query-hex", queryHex("acme\u0007"))).toEqual([
+      "--query-hex decodes to text carrying a control character",
+    ]);
+    expect(searchRefused("--query-hex", "ACME")).toEqual(["--query-hex is not lowercase hex of whole bytes"]);
+    expect(searchRefused("--query-hex", queryHex("acme"), "--scope", "some")).toEqual([
+      '--scope takes all or indexed, not "some"',
+    ]);
   });
 });

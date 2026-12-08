@@ -1,6 +1,6 @@
-# The table browser — `store tables`, `store rows`, `store row`
+# The table browser — `store tables`, `store rows`, `store row`, `store search`
 
-Three read-only verbs over the store's whole public schema, the way a table editor reads it. The console's Store
+Four read-only verbs over the store's whole public schema, the way a table editor reads it. The console's Store
 page (`/store`) is built on them; a session uses them to look at a table it cannot reach through `store query`,
 which answers only from the typed content model.
 
@@ -10,6 +10,7 @@ slopweaver store rows --table-hex <token> --page-size 20 --json  # one page, pri
 slopweaver store rows --table-hex <token> --sort-hex <token> --direction desc \
   --filter-column-hex <token> --filter-op contains --filter-value-hex <hex> --json
 slopweaver store row --locator-hex <locator from store rows> --json
+slopweaver store search --query-hex <hex> [--scope all|indexed] --json  # one query across every table
 ```
 
 ## Names travel as hex tokens
@@ -55,8 +56,33 @@ parameter.
 
 `--filter-op` is `eq` (the value as text equals), `contains` (case-insensitive substring of the value as text,
 `%` and `_` matched literally), `is-null` or `not-null`. A binary column takes only the null checks. The console's
-Store page offers only the null checks and no table search, because the console takes typed words in the call's
-chat alone; `eq` and `contains` are this verb's.
+Store page offers all four; its value box is one of the owner's named search-box exceptions to the no-text-inputs
+rule (`site/__tests__/unit/textInputs.test.ts`).
+
+## Search every table — `store search`
+
+One query, up to 200 characters, as the hex of its UTF-8. Two methods, picked per table from the catalog alone:
+
+- **ranked** — a table carrying a `tsvector` column (today `memories`, `board_row`, `content`, `run_event` and
+  `codex_pass`, all generated with `to_tsvector('english', …)`) is matched with `websearch_to_tsquery('english', …)`, the parser
+  `src/store/predicates.ts` uses for raw human input, and its hits come back by `ts_rank`, ten at most. The type
+  alone is the test: a table someone adds with a vector built under another configuration would still be ranked,
+  which is the stated residue.
+- **plain** — with `--scope all` (the default), every other table gets a case-insensitive substring match of the
+  whole query over its text columns (`%`, `_` and `\` literal), five hits at most, smallest table first. Nothing
+  indexes it, so it is the slower half; the console folds it behind a "show".
+
+**Each table runs in its own savepoint under its own timeout** (1.5 s ranked, 0.4 s plain) inside an 11-second
+budget, so one slow table is `timed-out` and the rest still search; past the budget the tables left are
+`not-reached`; a plain table with no text column is `no-text-columns`. All three land in `unsearched`, never left
+out. After a timeout the verb runs `select 1` before trusting the transaction, so a client that left it aborted
+refuses the search rather than printing a partial success (proved on real Postgres:
+`src/__tests__/subprocess/store/storeSearch.test.ts`).
+
+Each hit carries the locator `store row` reopens it by, its rank (`null` for plain) and a snippet: the first column,
+in catalog order, holding the whole query, else a word of it, cut to about 160 characters around the match and
+taken from the cells AFTER the credential mask, never from raw values. A `bytea` or `tsvector` column is neither
+matched nor shown. The query is never printed back.
 
 ## Refusals
 

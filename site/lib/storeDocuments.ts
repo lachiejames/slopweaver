@@ -1,5 +1,6 @@
 /**
- * The three documents the Store page reads — what `store tables`, `store rows` and `store row` print with `--json` —
+ * Three of the documents the Store page reads (the fourth, `store search`'s, decodes in `./storeSearchDocument.ts`) —
+ * what `store tables`, `store rows` and `store row` print with `--json` —
  * decoded strictly from `unknown`, and the Store route's own answer around them. The fields, columns, tables and cells
  * they are built from decode in `./storeDocumentParts.ts`.
  *

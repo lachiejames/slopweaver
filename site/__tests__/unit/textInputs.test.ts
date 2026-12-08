@@ -9,12 +9,12 @@
  * takes no typed words, and it attaches to the one conversation field rather than opening a second entry point, so a
  * file input anywhere else is still refused.
  *
- * Settings and the Store page keep two search boxes each, later rulings than the no-text-inputs one, and a later
+ * Settings keeps two search boxes and the Store page three, later rulings than the no-text-inputs one, and a later
  * ruling outranks an earlier one. In Settings the owner searches the section list and the integration catalog to find
  * what they are looking for. On the Store page the owner narrows the table list by name, which sends nothing anywhere,
- * and filters a table's rows by a typed value, which goes only to the read-only `store rows`. None of the four is a
- * second way to talk to the fleet: each narrows a view, and is kept only as a `type="search"` input, and only in its
- * own file.
+ * filters a table's rows by a typed value, which goes only to the read-only `store rows`, and searches every table at
+ * once, which goes only to the read-only `store search`. None of the five is a second way to talk to the fleet: each
+ * narrows a view, and is kept only as a `type="search"` input, and only in its own file.
  *
  * So this walks every component and route under `site/` with the TypeScript parser, not a text match, and refuses any
  * control a person types into outside those. A checkbox, a radio and a `<select>` take no words and pass by what
@@ -54,12 +54,16 @@ const STORE_TABLES_SEARCH_FILE = "components/console/StoreTableList.tsx";
 /** The Store page's filter bar, whose equals and contains take a value. */
 const STORE_FILTER_SEARCH_FILE = "components/console/StoreFilter.tsx";
 
-/** The four files a search box is kept in. */
+/** The Store page's search across every table, above the table list. */
+const STORE_SEARCH_FILE = "components/console/StoreSearch.tsx";
+
+/** The five files a search box is kept in. */
 const SEARCH_FILES: ReadonlySet<string> = new Set([
   SETTINGS_SEARCH_FILE,
   INTEGRATION_SEARCH_FILE,
   STORE_TABLES_SEARCH_FILE,
   STORE_FILTER_SEARCH_FILE,
+  STORE_SEARCH_FILE,
 ]);
 
 /** The `type`s an `<input>` may carry anywhere, because none of them takes words. */
@@ -286,7 +290,7 @@ describe("textInputScan", () => {
     ]);
   });
 
-  it("keeps a search box only in the two Settings files and the two Store files, and refuses any other typed field there", () => {
+  it("keeps a search box only in the two Settings files and the three Store files, and refuses any other typed field there", () => {
     const search = `const A = () => <input type="search" />;`;
     const text = `const A = () => <input type="text" />;`;
     expect([
@@ -294,9 +298,11 @@ describe("textInputScan", () => {
       textInputScan({ path: INTEGRATION_SEARCH_FILE, source: search }),
       textInputScan({ path: STORE_TABLES_SEARCH_FILE, source: search }),
       textInputScan({ path: STORE_FILTER_SEARCH_FILE, source: search }),
+      textInputScan({ path: STORE_SEARCH_FILE, source: search }),
       textInputScan({ path: SETTINGS_SEARCH_FILE, source: text }).violations.map((one) => one.kind),
       textInputScan({ path: STORE_TABLES_SEARCH_FILE, source: text }).violations.map((one) => one.kind),
       textInputScan({ path: STORE_FILTER_SEARCH_FILE, source: text }).violations.map((one) => one.kind),
+      textInputScan({ path: STORE_SEARCH_FILE, source: text }).violations.map((one) => one.kind),
       textInputScan({ path: CHAT_FILE, source: search }).violations.map((one) => one.kind),
       textInputScan({ path: "components/console/StoreRowsGrid.tsx", source: search }).violations.map((one) => one.kind),
       textInputScan({ path: "components/x/Form.tsx", source: search }).violations.map((one) => one.kind),
@@ -305,6 +311,8 @@ describe("textInputScan", () => {
       { kept: [{ control: "search", path: INTEGRATION_SEARCH_FILE }], violations: [] },
       { kept: [{ control: "search", path: STORE_TABLES_SEARCH_FILE }], violations: [] },
       { kept: [{ control: "search", path: STORE_FILTER_SEARCH_FILE }], violations: [] },
+      { kept: [{ control: "search", path: STORE_SEARCH_FILE }], violations: [] },
+      ["input"],
       ["input"],
       ["input"],
       ["input"],
@@ -357,6 +365,7 @@ describe("the console's text inputs", () => {
       { control: "search", path: INTEGRATION_SEARCH_FILE },
       { control: "search", path: SETTINGS_SEARCH_FILE },
       { control: "search", path: STORE_FILTER_SEARCH_FILE },
+      { control: "search", path: STORE_SEARCH_FILE },
       { control: "search", path: STORE_TABLES_SEARCH_FILE },
     ]);
   });

@@ -9,7 +9,7 @@ import { assessmentVerbs } from "./storeAssessmentMeta.js";
 import { storeAuthoredManifest } from "./storeAuthored.js";
 import { backfillVerbs } from "./storeBackfillMeta.js";
 import * as backupFamily from "./storeBackup.js";
-import { rowMeta, rowsMeta, tablesMeta } from "./storeBrowseMeta.js";
+import { rowMeta, rowsMeta, searchMeta, tablesMeta } from "./storeBrowseMeta.js";
 import { aroundMeta, detectMeta, groupsMeta, hitsMeta, openMeta, peekMeta, probeMeta } from "./storeDetectiveMeta.js";
 import { measurementVerbs } from "./storeMeasurementMeta.js";
 import { projectionVerbs } from "./storeProjectionMeta.js";
@@ -282,6 +282,10 @@ export const storeManifest: Readonly<Record<string, VerbManifestEntry>> = {
   }),
   rows: lazy({ load: () => import("../commands/store/browseRun.js").then((m) => m.storeRowsCommand), meta: rowsMeta }),
   row: lazy({ load: () => import("../commands/store/browseRun.js").then((m) => m.storeRowCommand), meta: rowMeta }),
+  search: lazy({
+    load: () => import("../commands/store/browseRun.js").then((m) => m.storeSearchCommand),
+    meta: searchMeta,
+  }),
   // The lifecycle, in the order a database moves through it. See `src/store/lifecycle.ts`.
   push: lazy({
     load: () => import("../commands/store/lifecycleRun.js").then((m) => m.storePushCommand),

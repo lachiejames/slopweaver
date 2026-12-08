@@ -49,6 +49,9 @@ const FLEET_WORKING_CARD = "div[data-working-sessions]";
 /** The Store page's table list (`site/components/console/StoreTableList.tsx`). */
 const STORE_TABLE_LIST = 'nav[aria-label="tables"]';
 
+/** The Store page's search across every table (`site/components/console/StoreSearch.tsx`). */
+const STORE_SEARCH = 'section[aria-label="search every table"]';
+
 /** A Queue card's whole private-words list (`site/components/console/PrivateTermsList.tsx`). */
 const PRIVATE_TERMS_LIST = "dd[data-private-terms-list]";
 
@@ -118,6 +121,14 @@ export const CONSOLE_WALKS: readonly ConsoleWalk[] = [
     summary: "the Store page with one seeded table opened: the table list beside its sortable, read-only rows grid",
     // A column's sort button, never `th[aria-sort]`: that attribute is set only once a column is sorted.
     witnesses: [STORE_TABLE_LIST, `${STORE_TABLE_LIST} button[aria-current="true"]`, "main table thead button"],
+  },
+  {
+    initialPath: "/store",
+    name: "store-search",
+    region: ["main"],
+    scope: "page",
+    summary: "the Store page after a search of every table, the plain-match hits shown above the table list",
+    witnesses: [`${STORE_SEARCH} button[aria-expanded="true"]`, `${STORE_SEARCH} mark`],
   },
   {
     initialPath: "/fleet",

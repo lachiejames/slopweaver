@@ -107,8 +107,12 @@ export function oneOf<T extends string>({
   return ok(known);
 }
 
-/** A catalog token at `key`, or the refusal naming it. */
-function token({ bag, key, at }: { bag: Bag; key: string; at: string }): Result<string, string> {
+/**
+ * A catalog token at `key`.
+ *
+ * @returns the token, or the refusal naming it
+ */
+export function token({ bag, key, at }: { bag: Bag; key: string; at: string }): Result<string, string> {
   const value = bag[key];
   if (!isStoreToken(value)) {
     return err(wrong({ at: `${at}.${key}`, what: "a catalog token" }));

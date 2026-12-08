@@ -19,7 +19,7 @@ import { type StoreBrowseError, StoreBrowseErrors } from "./errors.js";
 import type { StoreColumnDefinition, StoreRowLocator, StoreRowsRequest, StoreSortDirection } from "./types.js";
 
 /** How many characters of each value a page fetches, so a credential straddling the preview cut is still masked whole. */
-const PREVIEW_WINDOW_CHARACTERS = 4096;
+export const PREVIEW_WINDOW_CHARACTERS = 4096;
 
 /** How many characters of each value a page shows. */
 export const PREVIEW_CHARACTERS = 512;
@@ -45,7 +45,7 @@ export interface StoreSqlPlan {
 export const LOCATOR_ALIASES = { ctid: "k_ctid", tableoid: "k_tableoid", xmin: "k_xmin" } as const;
 
 /** The select list a page's locators are read from. */
-const LOCATOR_SELECT: readonly string[] = [
+export const LOCATOR_SELECT: readonly string[] = [
   `tableoid::text as ${LOCATOR_ALIASES.tableoid}`,
   `ctid::text as ${LOCATOR_ALIASES.ctid}`,
   `xmin::text as ${LOCATOR_ALIASES.xmin}`,
@@ -61,8 +61,13 @@ export function quoteIdentifier({ name }: { name: string }): string {
   return `"${name.replaceAll('"', '""')}"`;
 }
 
-/** A column's value as text: base64 for `bytea`, Postgres's own text rendering for everything else. */
-function textExpression({ column }: { column: StoreColumnDefinition }): string {
+/**
+ * A column's value as text: base64 for `bytea`, Postgres's own text rendering for everything else.
+ *
+ * @param column a column the catalog issued
+ * @returns the SQL expression
+ */
+export function textExpression({ column }: { column: StoreColumnDefinition }): string {
   const quoted = quoteIdentifier({ name: column.name });
   if (column.displayKind === "binary") {
     return `encode(${quoted}, 'base64')`;
@@ -70,14 +75,24 @@ function textExpression({ column }: { column: StoreColumnDefinition }): string {
   return `${quoted}::text`;
 }
 
-/** The select list shared by both planners: each column's text cut at `characters`, and its full length. */
-function valueSelect({ table, characters }: { table: CatalogTable; characters: number }): {
-  readonly list: readonly string[];
-  readonly columns: StoreSqlPlan["columns"];
-} {
+/**
+ * A select list over some of a table's columns: each column's text cut at `characters`, and its full length, under
+ * aliases numbered in the order given.
+ *
+ * @param columns the catalog's own columns to select, in the order the plan reports them
+ * @param characters how many characters of each value cross the wire
+ * @returns the select expressions and where each column's value and length come back
+ */
+export function valueSelectOf({
+  columns: selected,
+  characters,
+}: {
+  columns: readonly StoreColumnDefinition[];
+  characters: number;
+}): { readonly list: readonly string[]; readonly columns: StoreSqlPlan["columns"] } {
   const list: string[] = [];
   const columns: { name: string; value: string; length: string }[] = [];
-  for (const [index, column] of table.definition.columns.entries()) {
+  for (const [index, column] of selected.entries()) {
     const expression = textExpression({ column });
     const value = `v${String(index)}`;
     const length = `n${String(index)}`;
@@ -85,6 +100,30 @@ function valueSelect({ table, characters }: { table: CatalogTable; characters: n
     columns.push({ length, name: column.name, value });
   }
   return { columns, list };
+}
+
+/** The select list shared by both page planners: every column of the table, in table order. */
+function valueSelect({ table, characters }: { table: CatalogTable; characters: number }): {
+  readonly list: readonly string[];
+  readonly columns: StoreSqlPlan["columns"];
+} {
+  return valueSelectOf({ characters, columns: table.definition.columns });
+}
+
+/**
+ * The tie-break that keeps one order among equal sort values: the whole primary key ascending, less any column already
+ * sorted on, or `tableoid` and `ctid` for a keyless table.
+ *
+ * @param table the catalog's own table
+ * @param sorted a column name the statement already orders by, left out of the key, or `null`
+ * @returns the ORDER BY terms
+ */
+export function stableOrder({ table, sorted }: { table: CatalogTable; sorted: string | null }): readonly string[] {
+  const { primaryKey } = table.definition;
+  if (primaryKey.length === 0) {
+    return ["tableoid asc", "ctid asc"];
+  }
+  return primaryKey.filter((name) => name !== sorted).map((name) => `${quoteIdentifier({ name })} asc`);
 }
 
 /** The SQL keyword for a sort direction, chosen here so no request text is ever spelled into a statement. */
@@ -95,8 +134,13 @@ function directionKeyword({ direction }: { direction: StoreSortDirection }): "as
   return "asc";
 }
 
-/** Escape `%`, `_` and the escape character itself, so a `contains` value matches its own characters literally. */
-function likeLiteral({ value }: { value: string }): string {
+/**
+ * Escape `%`, `_` and the escape character itself, so a `contains` value matches its own characters literally.
+ *
+ * @param value the text to match as typed
+ * @returns the text with every LIKE wildcard escaped by a backslash, Postgres's default escape character
+ */
+export function likeLiteral({ value }: { value: string }): string {
   return value.replace(/[\\%_]/g, (character) => `\\${character}`);
 }
 
@@ -162,14 +206,7 @@ export function rowsSqlPlan({
     sorted = column.value.name;
     order.push(`${quoteIdentifier({ name: sorted })} ${directionKeyword({ direction: request.sort.direction })}`);
   }
-  const { primaryKey } = table.definition;
-  if (primaryKey.length === 0) {
-    order.push("tableoid asc", "ctid asc");
-  } else {
-    for (const column of primaryKey.filter((name) => name !== sorted)) {
-      order.push(`${quoteIdentifier({ name: column })} asc`);
-    }
-  }
+  order.push(...stableOrder({ sorted, table }));
   let where = "";
   let params: readonly string[] = [];
   if (request.filter !== null) {

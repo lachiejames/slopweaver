@@ -69,6 +69,17 @@ const STEPS: Readonly<Record<string, ({ page }: { page: Page }) => Promise<void>
     await expect(page.locator("main table thead button").first()).toBeVisible({ timeout: LIVE_READ_TIMEOUT_MS });
     await expect(page.getByText("This table holds no rows.")).toHaveCount(0);
   },
+  // The seeded published page's slug prefix sits in a plain table, so the search folds its hits behind "show".
+  "store-search": async ({ page }) => {
+    const box = page.locator('input[aria-label="search every table"]');
+    await box.fill("desktop-e2e");
+    await box.press("Enter");
+    const show = page.locator('section[aria-label="search every table"] button[aria-expanded="false"]', {
+      hasText: "show",
+    });
+    await expect(show).toBeVisible({ timeout: LIVE_READ_TIMEOUT_MS });
+    await show.click();
+  },
   // The two Fleet cards: no click. The seed's seats are fresh, so the heading is the page's own "Working now".
   "fleet-supervisor-card": async () => {},
   "fleet-working-now-card": async ({ page }) => {

@@ -1,6 +1,6 @@
 /**
- * The documents the three read-only store browsing verbs print — `store tables`, `store rows` and `store row` —
- * and the requests they take. The console's Store page decodes exactly these shapes
+ * The documents the four read-only store browsing verbs print — `store tables`, `store rows`, `store row` and
+ * `store search` — and the requests they take. The console's Store page decodes exactly these shapes
  * (`site/lib/storeDocuments.ts`), so a change here is a change to that page's wire.
  *
  * Every identifier travels as a TOKEN as well as a name: the UTF-8 bytes of the catalog name in lowercase hex.
@@ -126,6 +126,69 @@ export interface StoreRowsRequest {
   readonly filter: StoreRowsFilterRequest | null;
   readonly page: number;
   readonly pageSize: number;
+}
+
+/** Which tables a search reads: every table, or only those carrying a `tsvector` column. */
+export type StoreSearchScope = "all" | "indexed";
+
+/**
+ * How a table was searched: `ranked` over its `tsvector` column(s) with `websearch_to_tsquery('english', …)`, or
+ * `plain`, a capped, case-insensitive substring match over every text-renderable column, slower.
+ */
+export type StoreSearchMethod = "ranked" | "plain";
+
+/** What `store search` was asked for. */
+export interface StoreSearchRequest {
+  readonly query: string;
+  readonly scope: StoreSearchScope;
+}
+
+/** Where a hit matched, as masked text cut around the match: `match` is empty when no literal match was found. */
+export interface StoreSearchSnippet {
+  readonly column: string;
+  readonly before: string;
+  readonly match: string;
+  readonly after: string;
+}
+
+/** One row a search found: the locator `store row` reopens it by, its rank when ranked, and where it matched. */
+export interface StoreSearchHit {
+  readonly locator: string;
+  /** `ts_rank` for a ranked table, `null` for a plain one. */
+  readonly rank: number | null;
+  /** `null` when every column the snippet could come from is NULL or withheld by the mask. */
+  readonly snippet: StoreSearchSnippet | null;
+}
+
+/** One table's hits; only a table with at least one hit is a group. */
+export interface StoreSearchGroup {
+  readonly table: string;
+  readonly token: string;
+  readonly method: StoreSearchMethod;
+  readonly hits: readonly StoreSearchHit[];
+  /** True when the table holds more matches than the cap printed. */
+  readonly more: boolean;
+}
+
+/** Why a table in scope was not searched: its statement timed out, time ran out first, or it has no text to match. */
+type StoreSearchUnsearchedWhy = "timed-out" | "not-reached" | "no-text-columns";
+
+/** A table in scope that was not searched, named so a partial search never reads as a complete one. */
+export interface StoreSearchUnsearched {
+  readonly table: string;
+  readonly token: string;
+  readonly method: StoreSearchMethod;
+  readonly why: StoreSearchUnsearchedWhy;
+}
+
+/** What `store search --json` prints. The query is never echoed. */
+export interface StoreSearchDocument {
+  readonly observedAtIso: string;
+  readonly scope: StoreSearchScope;
+  readonly groups: readonly StoreSearchGroup[];
+  readonly unsearched: readonly StoreSearchUnsearched[];
+  /** Tables whose statement completed, zero-hit ones included, by method. */
+  readonly searched: { readonly ranked: number; readonly plain: number };
 }
 
 /** A decoded row locator, its table name not yet confirmed against the catalog. */
