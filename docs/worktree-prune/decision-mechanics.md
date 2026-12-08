@@ -201,9 +201,11 @@ drop's `rmSync`. So an apply brakes five ways (`src/worktree/prunePacing.ts`):
   bullets down), and emptying one after every removal spent nine minutes of a fifteen-minute window on 0.0004 GB.
 
 **Under disk pressure the window goes to unique bytes, and every fseventsd brake stays.** While the state home's
-volume reads under the prune floor (`worktreePruneFloorGb`, `src/worktree/pruneFloor.ts`: the higher of the owner's
-100 GB and the floor `machine capacity` holds spawns at — 100 GB today — with `df` read afresh before every tree and
-every phase), an apply changes two things and nothing else (`src/worktree/prunePressure.ts`). The `max` is a guard,
+volume reads under the prune floor (`worktreePruneFloorGb`, `src/worktree/pruneFloor.ts`: the higher of the reclaim
+floor and the seat hold, both calculated from that volume or set by the owner
+([the two limits](../../skills/supervisor/reference/disk-floor.md#two-disk-limits-calculated-from-each-machine)), with
+`df` read afresh before every tree and every phase), an apply changes two things and nothing else
+(`src/worktree/prunePressure.ts`). A reading with no limits is routine pacing. The `max` is a guard,
 MEASURED when capacity's floor still scaled with live sessions: sixteen put it at 100.8 GB, so a disk at
 100.4 GB held every spawn while a fixed 100 GB floor read it as no pressure at all.
 
@@ -248,7 +250,7 @@ at the machine's whole event rate, and the prune does not start one: MEASURED ac
 supervisor capacity tick, fseventsd sat at 4-16 MB bar two balloons (each climbing about 25 MB a minute to 31 and
 36.5 GB), the apply before the first had removed
 nothing, and some 45 applies after the killall removed trees with fseventsd flat. But a balloon drives the
-prune: its swap holds the disk under the 100 GB floor, so the threshold trigger launched an apply every ten minutes
+prune: its swap held the disk under the then-fixed 100 GB floor, so the threshold trigger launched an apply every ten minutes
 (30 in one five-hour stretch), each a full scan plus deletes feeding the stuck queue, against swap growing
 faster than any run frees. That is the "every prune, fseventsd climbs" pattern the owner saw.
 

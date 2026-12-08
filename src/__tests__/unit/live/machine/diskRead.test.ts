@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { VolumeReading } from "../../../../live/machine/diskFootprint.js";
+import type { DiskLimitSettingRead, DiskLimitsResolution } from "../../../../live/machine/diskLimits.js";
 import { readDiskInOrder } from "../../../../live/machine/read.js";
 import type { PruneChanceReading } from "../../../../worktree/pruneChance.js";
 
@@ -10,8 +11,13 @@ const NOT_WITNESSED: PruneChanceReading = { gap: "no-complete-pass", kind: "not-
 
 const UNREADABLE: PruneChanceReading = { kind: "unreadable", message: "the prune log could not be read: EACCES" };
 
+const OWNER_SETTING: DiskLimitSettingRead = {
+  kind: "present",
+  setting: { holdGb: 31, reclaimGb: 63, version: 1, volumeTotalKib: 971_298_980 },
+};
+
 describe("readDiskInOrder", () => {
-  it("reads the prune log first, counts, reads df, and only then hands the volume to the prune trigger", () => {
+  it("reads the prune log first, counts, reads df, then the setting, and only then hands the volume to the prune trigger", () => {
     const calls: string[] = [];
     const reading = readDiskInOrder({
       seams: {
@@ -24,6 +30,10 @@ describe("readDiskInOrder", () => {
           calls.push("prune log");
           return NOT_WITNESSED;
         },
+        readSetting: () => {
+          calls.push("setting");
+          return OWNER_SETTING;
+        },
         readVolume: () => {
           calls.push("df");
           return VOLUME;
@@ -33,7 +43,14 @@ describe("readDiskInOrder", () => {
         },
       },
     });
-    expect(calls).toEqual(["prune log", "count /repo/a", "count /repo/b", "df", "prune? 54854000 not-witnessed"]);
+    expect(calls).toEqual([
+      "prune log",
+      "count /repo/a",
+      "count /repo/b",
+      "df",
+      "setting",
+      "prune? 54854000 not-witnessed",
+    ]);
     expect(reading.pruneChance).toEqual(NOT_WITNESSED);
     expect(reading.volume).toEqual(VOLUME);
     expect(reading.repos).toEqual([
@@ -43,37 +60,40 @@ describe("readDiskInOrder", () => {
     expect(reading.registeredTotal).toBe(12);
   });
 
-  it("hands the trigger the very witness it read first, so the trigger can stand down on it", () => {
-    const handed: PruneChanceReading[] = [];
+  it("hands the trigger the very witness and limits it returns, so the trigger and the report judge alike", () => {
+    const handed: { chance: PruneChanceReading; limits: DiskLimitsResolution }[] = [];
     const reading = readDiskInOrder({
       seams: {
         checkouts: [],
         countRepo: () => 0,
         readPruneChance: () => UNREADABLE,
+        readSetting: () => OWNER_SETTING,
         readVolume: () => VOLUME,
-        requestPrune: ({ chance }) => {
-          handed.push(chance);
+        requestPrune: ({ chance, limits }) => {
+          handed.push({ chance, limits });
         },
       },
     });
-    expect(handed).toEqual([UNREADABLE]);
-    expect(handed[0]).toBe(reading.pruneChance);
+    expect(handed[0]!.chance).toBe(reading.pruneChance);
+    expect(handed[0]!.limits).toBe(reading.limits);
+    expect(reading.limits).toMatchObject({ kind: "resolved", value: { limits: { holdGb: 31, reclaimGb: 63 } } });
   });
 
-  it("asks the trigger with no reading when df could not be read, and still counts", () => {
+  it("asks the trigger with no reading and no limits when df could not be read, and still counts", () => {
     const calls: string[] = [];
     const reading = readDiskInOrder({
       seams: {
         checkouts: ["/repo/a"],
         countRepo: () => 3,
         readPruneChance: () => NOT_WITNESSED,
+        readSetting: () => ({ kind: "absent" }),
         readVolume: () => undefined,
-        requestPrune: ({ availableKib, chance }) => {
-          calls.push(`prune? ${String(availableKib)} ${chance.kind}`);
+        requestPrune: ({ availableKib, chance, limits }) => {
+          calls.push(`prune? ${String(availableKib)} ${chance.kind} ${limits.kind}`);
         },
       },
     });
-    expect(calls).toEqual(["prune? undefined not-witnessed"]);
+    expect(calls).toEqual(["prune? undefined not-witnessed unavailable"]);
     expect(reading.volume).toBe(undefined);
     expect(reading.registeredTotal).toBe(3);
   });

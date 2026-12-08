@@ -2,19 +2,41 @@ import { describe, expect, it } from "vitest";
 import { buildMachineCapacityReport } from "../../../../../live/machine/capacity.js";
 import { machineCapacityJson } from "../../../../../live/machine/capacityRender.js";
 import type { DiskReading } from "../../../../../live/machine/diskFootprint.js";
+import { type DiskLimitsResolution, resolveDiskLimits } from "../../../../../live/machine/diskLimits.js";
+import { NO_LIMITS, ownerLimits, THIS_MACHINE_TOTAL_KIB } from "../diskLimitsFixture.js";
 import { HEALTHY_GAUGES, NO_DISPATCH, OVERLOADED_TOP_TEXT } from "./fixtures.js";
 
-/** A volume reading with `availableKib` free, every other figure beside the point. */
-const diskWith = ({ availableKib }: { availableKib: number }): DiskReading => ({
-  pruneChance: { gap: "no-threshold-launch", kind: "not-witnessed" },
-  registeredTotal: undefined,
-  repos: [],
-  volume: { availableKib, totalKib: 971_298_980, usedPct: 85 },
+/** The measured 494.4 GB volume with `availableKib` free. */
+const volumeWith = ({ availableKib }: { availableKib: number }) => ({
+  availableKib,
+  totalKib: THIS_MACHINE_TOTAL_KIB,
+  usedPct: 85,
 });
 
+/** The limits calculated from the measured volume. */
+const CALCULATED = resolveDiskLimits({ setting: { kind: "absent" }, volume: volumeWith({ availableKib: 1 }) });
+
+/** A disk reading with `availableKib` free and the limits calculated from that same volume, unless given. */
+const diskWith = ({
+  availableKib,
+  limits = CALCULATED,
+}: {
+  availableKib: number;
+  limits?: DiskLimitsResolution;
+}): DiskReading => {
+  const volume = volumeWith({ availableKib });
+  return {
+    limits,
+    pruneChance: { gap: "no-threshold-launch", kind: "not-witnessed" },
+    registeredTotal: undefined,
+    repos: [],
+    volume,
+  };
+};
+
 /*
- * The floor these cases judge against: the owner's 40 GB, room for seven 5.6 GB seat trees — the 6-seat boots burst
- * and the next — whatever the session count (`diskFloorFor`, `capacityHolds.ts`).
+ * The floor these cases judge against: the hold calculated from the measured 494.4 GB volume — 40 GB, room for seven
+ * 5.6 GB seat trees, the 6-seat boots burst and the next — whatever the session count (`diskLimits.ts`).
  */
 
 /** 39.9 GB as `df -k` would count it: 38964843 KiB x 1024 B = 39,899,999,232 B. */
@@ -44,7 +66,7 @@ describe("the disk floor hold", () => {
     expect(report.graded).toEqual(["memory", "cpu"]);
     expect(report.verdict).toBe(
       "machine capacity: HOLD on disk (disk 39.9 GB free (df, Finder shows at least this), hold below 40 GB — " +
-        "the owner's floor, room for a 5.6 GB seat tree each for the 6-seat boots burst and the next; " +
+        "room for a 5.6 GB seat tree each for the 6-seat boots burst and the next (39.2 GB, within 8% of this 494.4 GB volume), rounded up; " +
         "run slopweaver worktree prune --apply) — 1-min load 1 · idle unmeasured · no foreign process observed · swap 0.5/4 GB · " +
         "compressor 15% of segments limit · 3 swapfiles",
     );
@@ -56,15 +78,22 @@ describe("the disk floor hold", () => {
     expect(report.holdSubjects).toEqual([]);
   });
 
-  it("never holds on a disk reading it did not take, or a volume df could not read", () => {
+  it("never holds on a disk reading it did not take, a volume df could not read, or a reading with no limits", () => {
     expect(buildMachineCapacityReport({ ...QUIET_READING, disk: undefined }).hold).toBe(false);
     const unread: DiskReading = {
+      limits: NO_LIMITS,
       pruneChance: { gap: "no-threshold-launch", kind: "not-witnessed" },
       registeredTotal: undefined,
       repos: [],
       volume: undefined,
     };
     expect(buildMachineCapacityReport({ ...QUIET_READING, disk: unread }).hold).toBe(false);
+    const noLimits = buildMachineCapacityReport({
+      ...QUIET_READING,
+      disk: diskWith({ availableKib: 1, limits: NO_LIMITS }),
+    });
+    expect(noLimits.hold).toBe(false);
+    expect(noLimits.diskHoldFreeGb).toBe(undefined);
   });
 
   it("names disk after cpu when the load also holds", () => {
@@ -85,14 +114,15 @@ describe("the disk floor hold", () => {
     expect(report.verdict).not.toContain("SUBJECT");
   });
 
-  it("carries the floor it actually judged against into the report and the JSON, an override included", () => {
+  it("carries the floor it actually judged against into the report and the JSON, the owner's setting included", () => {
     const report = buildMachineCapacityReport({
       ...QUIET_READING,
-      disk: diskWith({ availableKib: JUST_UNDER_FLOOR_KIB }),
-      diskHoldFreeGb: 10,
+      disk: diskWith({ availableKib: JUST_UNDER_FLOOR_KIB, limits: ownerLimits({ holdGb: 10, reclaimGb: 20 }) }),
     });
     expect(report.hold).toBe(false);
     expect(report.diskHoldFreeGb).toBe(10);
-    expect(machineCapacityJson({ dispatch: NO_DISPATCH, report }).diskHoldFreeGb).toBe(10);
+    const json = machineCapacityJson({ dispatch: NO_DISPATCH, report });
+    expect([json.diskHoldFreeGb, json.diskReclaimFloorGb]).toStrictEqual([10, 20]);
+    expect(json.diskLimits).toMatchObject({ kind: "resolved", value: { setting: { kind: "applied" } } });
   });
 });

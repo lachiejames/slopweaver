@@ -10,6 +10,8 @@ import { readdirSync } from "node:fs";
 import { cpus } from "node:os";
 import { dirname } from "node:path";
 
+import { logger } from "#lib/logger.js";
+
 import { defaultSessionsDir } from "../../measurement/sessions.js";
 import { mainCheckoutsFromProfile } from "../../profileStore.js";
 import { scanSessions } from "../../sessions/liveSessionStore.js";
@@ -22,7 +24,6 @@ import { worktreePruneFloorGb } from "../../worktree/pruneFloor.js";
 import { listRepoWorktrees } from "../../worktree/pruneScan.js";
 import { productionPruneTriggerDeps, requestWorktreePrune } from "../../worktree/pruneTriggerLaunch.js";
 import { type ProcessRow, parseProcessRows } from "../standing/processes.js";
-import { diskFloorFor } from "./capacityHolds.js";
 import { countSwapfiles, type ProcessComm, parseCommRows } from "./capacityParse.js";
 import {
   type DiskReading,
@@ -31,6 +32,8 @@ import {
   type RepoWorktreeCount,
   type VolumeReading,
 } from "./diskFootprint.js";
+import { type DiskLimitSettingRead, type DiskLimitsResolution, limitsOf, resolveDiskLimits } from "./diskLimits.js";
+import { diskLimitSettingRead } from "./diskLimitsStore.js";
 import type { CulpritChair } from "./fleetCulprit.js";
 import { type ProcessElapsed, parseElapsedRows } from "./fleetLoad.js";
 import { type ProcessStatRow, parseProcessStatRows } from "./hiddenCpu.js";
@@ -169,7 +172,13 @@ export interface DiskReadSeams {
    * Hand a fresh reading and the log witness read before it to the unasked prune
    * (`../../worktree/pruneTriggerLaunch.ts`), which decides whether it is owed or stands down.
    */
-  readonly requestPrune: (args: { availableKib: number | undefined; chance: PruneChanceReading }) => void;
+  readonly requestPrune: (args: {
+    availableKib: number | undefined;
+    chance: PruneChanceReading;
+    limits: DiskLimitsResolution;
+  }) => void;
+  /** The owner's disk limits setting, read after `df` — `./diskLimitsStore.ts`. */
+  readonly readSetting: () => DiskLimitSettingRead;
   /** One checkout's registration count, or `null` when its list could not be read. */
   readonly countRepo: (args: { repoRoot: string }) => number | null;
 }
@@ -180,8 +189,9 @@ export interface DiskReadSeams {
  * classifier keeps, for the same reason.
  *
  * **A reading under the prune floor starts a prune the moment it is read**, unless the prune log already
- * witnesses an unrelieved disk and free space is over the seat hold; the floor is the higher of 100 GB and
- * capacity's disk hold (`../../worktree/pruneFloor.ts`).
+ * witnesses an unrelieved disk and free space is over the seat hold; the floor is the reading's own reclaim
+ * floor, calculated from the volume or the owner's setting (`./diskLimits.ts`, `../../worktree/pruneFloor.ts`). A
+ * reading with no limits — `df` unreadable, or a setting that will not read — launches nothing.
  * The trigger is handed the volume as soon as the reading is whole, and not before: a prune launched
  * ahead of the registration counts would race them, unregistering trees mid-read, so this reading would no
  * longer be one instant's. The counts come before `df`, so the reading a caller gets back is whole.
@@ -202,8 +212,9 @@ export function readDiskInOrder({ seams }: { seams: DiskReadSeams }): DiskReadin
     repoRoot,
   }));
   const volume = seams.readVolume();
-  seams.requestPrune({ availableKib: volume?.availableKib, chance: pruneChance });
-  return diskReadingOf({ pruneChance, repos, volume });
+  const limits = resolveDiskLimits({ setting: seams.readSetting(), volume });
+  seams.requestPrune({ availableKib: volume?.availableKib, chance: pruneChance, limits });
+  return diskReadingOf({ limits, pruneChance, repos, volume });
 }
 
 /** The production disk reading under `home`, launching the threshold prune through the real trigger. */
@@ -216,8 +227,18 @@ function readDisk({ home }: { home: string }): DiskReading {
         return listed === null ? null : listed.length;
       },
       readPruneChance: () => readPruneChance({ home }),
+      readSetting: () => diskLimitSettingRead({ home }),
       readVolume: () => parseDfKib({ text: dfText({ path: home }) }),
-      requestPrune: ({ availableKib, chance }) => {
+      requestPrune: ({ availableKib, chance, limits }) => {
+        const resolved = limitsOf({ resolution: limits });
+        if (resolved === undefined) {
+          // No limits, so nothing to judge a launch against: the hourly row still prunes. A setting the owner
+          // made that will not read is said on every reading, never only on the surfaces that render limits.
+          if (limits.kind === "unavailable" && limits.reason === "setting-unreadable") {
+            logger.error({ msg: `threshold prune: not judged — ${limits.message}` });
+          }
+          return;
+        }
         // Best effort by construction: a capacity read never fails, or blocks, for maintenance.
         try {
           // Never below the floor capacity holds spawns at (`../../worktree/pruneFloor.ts`); on an unrelieved
@@ -227,8 +248,8 @@ function readDisk({ home }: { home: string }): DiskReading {
             cause: "threshold",
             chance,
             deps: productionPruneTriggerDeps({ home, importMetaUrl: import.meta.url }),
-            floorGb: worktreePruneFloorGb(),
-            holdFloorGb: diskFloorFor().gb,
+            floorGb: worktreePruneFloorGb({ limits: resolved }),
+            holdFloorGb: resolved.holdGb,
           });
         } catch {
           // An unreadable profile or trigger directory costs this launch; the next reading asks again.

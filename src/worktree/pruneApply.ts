@@ -74,6 +74,8 @@
 import { execFileSync } from "node:child_process";
 
 import { absentAs } from "#lib/absent.js";
+
+import { parseDfKib, type VolumeReading } from "../live/machine/diskFootprint.js";
 import { deleteBranchInTrunk } from "./pruneBranchDelete.js";
 import type { PruneVerdict } from "./pruneClassify.js";
 import { pinLap } from "./pruneLapPin.js";
@@ -397,6 +399,18 @@ function whatWasLeft({
  * @returns free KiB, or `null` when `df` could not be read
  */
 export function freeKib({ path }: { path: string }): number | null {
+  const volume = volumeKib({ path });
+  return volume === undefined ? null : volume.availableKib;
+}
+
+/**
+ * The whole `df -k` reading of the volume holding `path` — its size as well as its free space, so the disk limits
+ * calculated from that size come off the same read.
+ *
+ * @param path any path on the filesystem to read
+ * @returns the volume's numbers, or `undefined` when `df` could not be read
+ */
+export function volumeKib({ path }: { path: string }): VolumeReading | undefined {
   try {
     const out = execFileSync("df", ["-k", path], {
       encoding: "utf8",
@@ -404,11 +418,9 @@ export function freeKib({ path }: { path: string }): number | null {
       stdio: ["ignore", "pipe", "ignore"],
       timeout: REMOVE_TIMEOUT_MS,
     });
-    const columns = out.trim().split("\n").at(-1)!.split(/\s+/);
-    const available = Number(columns[3]);
-    return Number.isFinite(available) ? available : null;
+    return parseDfKib({ text: out });
   } catch {
-    return null;
+    return undefined;
   }
 }
 

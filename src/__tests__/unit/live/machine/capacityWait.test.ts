@@ -13,6 +13,8 @@ import type { DiskReading } from "../../../../live/machine/diskFootprint.js";
 import type { MachineCapacityDeps } from "../../../../live/machine/read.js";
 import type { WaitClock } from "../../../../wait/loop.js";
 
+import { HOLD_40_RECLAIM_100 } from "./diskLimitsFixture.js";
+
 const FSEVENTSD =
   "/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/Support/fseventsd";
 
@@ -40,8 +42,9 @@ const COMMS = [
   { comm: FSEVENTSD, pid: 4343 },
 ];
 
-/** 39.9 GB free, under the owner's 40 GB floor (room for the boots burst's trees and the next). */
+/** 39.9 GB free, under a 40 GB seat hold (room for the boots burst's trees and the next). */
 const LOW_DISK: DiskReading = {
+  limits: HOLD_40_RECLAIM_100,
   pruneChance: { gap: "no-threshold-launch", kind: "not-witnessed" },
   registeredTotal: undefined,
   repos: [],

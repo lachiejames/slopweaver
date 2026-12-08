@@ -7,6 +7,8 @@ import type { CeilingsReading } from "../../capacity/ceilings.js";
 import type { PruneChanceReading } from "../../worktree/pruneChance.js";
 import type { MachineCapacityReport } from "./capacity.js";
 import { diskLine, type RepoWorktreeCount, volumeFreeGb } from "./diskFootprint.js";
+import type { DiskLimitsResolution } from "./diskLimits.js";
+import { diskLimitsSummaryLines } from "./diskLimitsRender.js";
 import { diskUnrelievedFields } from "./diskUnrelieved.js";
 import { fleetLoadLines } from "./fleetLoad.js";
 import { hiddenCpuLines } from "./hiddenCpu.js";
@@ -97,10 +99,18 @@ interface MachineCapacityJson {
   /** The volume's used percent — the DISK, as against {@link MachineCapacityJson.segmentsPct}'s compressor. */
   readonly diskUsedPct: number | undefined;
   readonly diskFreeGb: number | undefined;
-  /** The `df`-available GB the volume holds below, so a reader can say the floor beside the free figure. */
-  readonly diskHoldFreeGb: number;
-  /** The reclaim floor the prune launches under — `../../worktree/pruneFloor.ts`, 100 GB today. */
-  readonly diskReclaimFloorGb: number;
+  /**
+   * The `df`-available GB the volume holds below, so a reader can say the floor beside the free figure — absent
+   * when the reading resolved no disk limits ({@link MachineCapacityJson.diskLimits} says why).
+   */
+  readonly diskHoldFreeGb: number | undefined;
+  /** The reclaim floor the prune launches under — `../../worktree/pruneFloor.ts` — absent likewise. */
+  readonly diskReclaimFloorGb: number | undefined;
+  /**
+   * Both disk limits, where they came from and what became of the owner's setting — `./diskLimits.ts` — or why
+   * there are none; absent when no disk reading was taken.
+   */
+  readonly diskLimits: DiskLimitsResolution | undefined;
   /**
    * Under the reclaim floor AND the prune has had its chance (`./anomaly.ts#diskUnrelievedWitness`): the disk
    * half of the load-dispatch gate. Never a hold — `holdSubjects` is unchanged by it.
@@ -165,7 +175,11 @@ function diskLines({ disk }: { disk: MachineCapacityReport["disk"] }): readonly 
   if (disk === undefined) {
     return [];
   }
-  return [diskLine({ reading: disk }), diskChanceLine({ disk })].filter((line): line is string => line !== undefined);
+  return [
+    diskLine({ reading: disk }),
+    ...diskLimitsSummaryLines({ resolution: disk.limits }),
+    diskChanceLine({ disk }),
+  ].filter((line): line is string => line !== undefined);
 }
 
 /** One runaway search as `--json` carries it — its argv dropped, because a pattern can carry anything. */
@@ -211,6 +225,7 @@ export function machineCapacityJson({
     culprit: report.culprit,
     diskFreeGb: volumeFreeGb({ volume: report.disk?.volume }),
     diskHoldFreeGb: report.diskHoldFreeGb,
+    diskLimits: report.disk?.limits,
     ...diskUnrelievedFields({ disk: report.disk }),
     diskUsedPct: report.disk?.volume?.usedPct,
     fleet: report.fleet,

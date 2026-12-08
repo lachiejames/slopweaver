@@ -80,9 +80,9 @@ export type PruneTriggerRequest =
       readonly availableKib: number | undefined;
       /** What the prune log said BEFORE this reading could append a launch heading. */
       readonly chance: PruneChanceReading;
-      /** The reclaim floor — `./pruneFloor.ts#worktreePruneFloorGb`. */
+      /** The reclaim floor — `./pruneFloor.ts#worktreePruneFloorGb` over the reading's disk limits. */
       readonly floorGb: number;
-      /** The seat hold's floor (`diskFloorFor`), under which a threshold launch runs even on an unrelieved disk. */
+      /** The reading's seat hold (`../live/machine/diskLimits.ts`), under which a threshold launch runs even on an unrelieved disk. */
       readonly holdFloorGb: number;
       readonly deps: PruneTriggerDeps;
     };
@@ -93,7 +93,7 @@ export type PruneTriggerRequest =
  *
  * ## Why, measured
  *
- * On a 482 GB volume the owner's 100 GB floor is out of reach of anything the prune may remove (30 kept pre-cut
+ * On a 482 GB volume a fixed 100 GB floor was out of reach of anything the prune may remove (30 kept pre-cut
  * trees hold about 12 GB of unique bytes), so every reading under it launched another whole pass: 16 threshold
  * launches in about seven hours of one log, each pass a `du -sk` and a salvage attempt over every tree,
  * the next one launched within ten minutes of the last ending. Each removed only what had merged since, which

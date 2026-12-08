@@ -128,6 +128,10 @@ export const WORKSPACE_SEAMS = {
   // local core count and two read-only `ps` listings of this machine's own process table. Exactly the class above — nothing here writes anything or
   // reaches an external provider; it answers "what is this machine's own capacity doing right now".
   "src/live/machine/read.ts": "local-state",
+  // The owner's disk limits setting, `$SLOPWEAVER_HOME/live/machine/disk-limits.json`: read on every disk
+  // reading, written atomically by `machine disk-limits set` and removed by `clear`. A file under the state home,
+  // never a provider write.
+  "src/live/machine/diskLimitsStore.ts": "local-state",
   // `slopweaver machine reap`'s and `slopweaver perf`'s stray-dev-server read: two read-only `ps` listings
   // and one `lsof -a -d cwd` bounded to the pids that already matched `next dev`, all of this machine's own
   // process table. Exactly the class above — it reads nothing but local process state, writes nothing, and
@@ -173,6 +177,9 @@ export const WORKSPACE_SEAMS = {
   // `slopweaver machine free-disk`'s `df -k` of the state home and the read of the owner's ruled bundle list in
   // that home. Nothing reaches a provider.
   "src/cli/commands/machine/freeDisk.ts": "local-state",
+  // `slopweaver machine disk-limits`'s `df -k` of the state home, the volume its disk limits are calculated from.
+  // Nothing reaches a provider; the setting file it writes is `live/machine/diskLimitsStore.ts`'s.
+  "src/cli/commands/machine/diskLimits.ts": "local-state",
   // `machine free-disk`'s two acts, each bound to the inode its plan read: a `renameSync` of a registry-derived
   // directory into a fresh sibling, then the `rmdirSync` of that emptied sibling, and one same-volume
   // `renameSync` of a ruled app into `~/.Trash`, each renamed back when the moved object is not the planned one.

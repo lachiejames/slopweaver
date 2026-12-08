@@ -184,9 +184,13 @@ describe("runMachineCapacityWithDeps", () => {
     expect(planReads).toEqual([]);
   });
 
-  it("states the disk floor as the owner's 40 GB for the boots burst and the next — never a tree per live session", () => {
-    expect(MACHINE_CAPACITY_USAGE).toContain("the owner's 40 GB, room for a 5.6 GB seat tree each for the\n");
-    expect(MACHINE_CAPACITY_USAGE).toContain("  6-seat boots burst and the next, df-available");
+  it("states the disk floor as calculated from the volume for the boots burst and the next — never a tree per live session", () => {
+    expect(MACHINE_CAPACITY_USAGE).toContain(
+      "hold is calculated from the volume — the smaller of 8% of it and a 5.6 GB seat tree each for the\n",
+    );
+    expect(MACHINE_CAPACITY_USAGE).toContain(
+      "  6-seat boots burst and the next — or the owner's setting (`slopweaver machine disk-limits`)",
+    );
     expect(MACHINE_CAPACITY_USAGE).not.toContain("every live session");
   });
 

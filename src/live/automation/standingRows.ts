@@ -89,7 +89,7 @@ import { VERB_RUN_KIND } from "./verbRun.js";
  * may already hold: create-if-absent alone would leave that file running while this declaration read otherwise. Read the installed one with
  * `cat "$SLOPWEAVER_HOME/live/recipe/definitions/worktree-prune.json"`.
  *
- * **It fires without a supervisor pass, unlike every other row.** The prune runs on a schedule AND a threshold, free disk never under 100 GB. A pass-driven row
+ * **It fires without a supervisor pass, unlike every other row.** The prune runs on a schedule AND a threshold, free disk never under the reclaim floor calculated from the volume. A pass-driven row
  * had sat 389 slots unrun. So the `PreToolUse` hook runs this row's `run-due` on the first tool call of each
  * hour, and a disk read under the prune floor (`worktree/pruneFloor.ts`) runs the verb itself past this row — `worktree/pruneTrigger.ts` carries
  * both.

@@ -42,7 +42,7 @@ import { z } from "zod";
 import { err, ok, type Result } from "../../lib/result.js";
 import type { ProcessRow } from "../standing/processes.js";
 import { DEFAULT_SEGMENTS_HOLD_PCT, DEFAULT_SWAPFILE_HOLD_COUNT } from "./capacity.js";
-import { diskFloorFor, holdReasons, loadHoldFor } from "./capacityHolds.js";
+import { holdReasons, loadHoldFor } from "./capacityHolds.js";
 import { parseCompressorSysctl, parseSysctlLoadavg } from "./capacityParse.js";
 import type { GradeReason } from "./capacityVerdict.js";
 import { DEFAULT_HOOK_STALL_HOLD_SECONDS, fleetLoadReading, type ProcessElapsed } from "./fleetLoad.js";
@@ -312,7 +312,6 @@ export function spawnHoldReasons({
     boots: recentBoots({ elapsedRows, sessions }),
     compressor: compressorText === undefined ? undefined : parseCompressorSysctl({ text: compressorText }),
     disk: undefined,
-    diskFloor: diskFloorFor(),
     fleet: fleetLoadReading({ cpuRows: [], elapsedRows, processes }),
     hookStallHoldSeconds: DEFAULT_HOOK_STALL_HOLD_SECONDS,
     idlePct: hiddenCpuReading({ cores, cpuSampleText, statRows: [] }).idlePct,

@@ -139,7 +139,8 @@ slot was a 10-second cmux stall that exited 1 and held hourly pruning until its 
 ## Two triggers, and neither waits for a supervisor pass
 
 **The owner's ruling, P0: the prune runs on TWO conditions, a schedule AND a
-threshold — free disk never under 100 GB — without a supervisor pass noticing.** The hourly row
+threshold — free disk never under the reclaim floor calculated from the machine's volume — without a supervisor
+pass noticing.** The hourly row
 once read 389 unrun slots against 168 recorded (`automation status --json`), `df` read 49 GB free and
 the fleet held on disk. Both halves had one cause: the row ran only when a supervisor tick ran `automation
 run-due` for it, and the disk remedy only when a tick saw a `disk` hold, so a quiet chair meant no prune. A
@@ -149,11 +150,14 @@ run-due` for it, and the disk remedy only when a tick saw a `disk` hold, so a qu
   `machine watch`, `cmux spawn`'s capacity wait, `cmux reseat` and the perf read) reads the prune log's tail,
   counts the worktrees, reads `df`, and only then hands the reading and the log witness to the trigger
   (`readDiskInOrder`). Under the prune floor (`worktreePruneFloorGb`,
-  `src/worktree/pruneFloor.ts`: the higher of the owner's 100 GB and the floor `machine capacity` holds spawns
-  at, 100 GB today, judged on the raw KiB) it backgrounds `worktree prune --apply --if-idle`
-  DIRECTLY — past a stamped slot and past a failure hold, which is exactly when the disk still needs it. At most
+  `src/worktree/pruneFloor.ts`: the higher of the reclaim floor and the seat hold, both calculated from the
+  volume or set by the owner — 75 GB on a 494.4 GB volume
+  ([the two limits](../../skills/supervisor/reference/disk-floor.md#two-disk-limits-calculated-from-each-machine)),
+  judged on the raw KiB) it backgrounds `worktree prune --apply --if-idle`
+  DIRECTLY — past a stamped slot and past a failure hold, which is exactly when the disk still needs it. A reading
+  that resolved no limits launches nothing. At most
   one launch per ten-minute window; one launched while an apply runs steps aside and exits 3. **It stands
-  down on an UNRELIEVED disk** (below) while free space is at or above the seat hold (40 GB): the prune has
+  down on an UNRELIEVED disk** (below) while free space is at or above the seat hold: the prune has
   already had its whole chance, so another pass would re-scan the same kept trees, and the hourly row and
   the investigation carry on. Under the hold it launches again (`thresholdStandsDown`,
   `src/worktree/pruneTriggerLaunch.ts`).
@@ -181,7 +185,7 @@ build of whichever seat fired them. The bundled one runs when that launcher is n
 main checkout's build is stale and the bundled build is fresh — `checkout sync` moves its source but rebuilds no CLI, so a stale main build
 would otherwise refuse every hour — and the log's `launcher:` line says which (`choosePruneLauncher`). Either way the child's `SLOPWEAVER_CLI_DIR` and
 `PLUGIN_ROOT` both name that launcher's own tree and `CLAUDE_PLUGIN_ROOT` is dropped (`pruneLaunchEnv`), so no
-root a seat inherited outranks the one the log names. It holds a 100 GB floor
+root a seat inherited outranks the one the log names. It holds the reclaim floor
 apart from [the seat HOLD floor](../../skills/supervisor/reference/disk-floor.md), which still answers only
 "is one more seat safe".
 
@@ -207,8 +211,8 @@ on the disk from any cause ([the second layer](../../skills/supervisor/reference
 `src/worktree/pruneChance.ts`). The two interface lines are therefore read by code: changing a heading's
 `cause=threshold free=<GB>GB launching:` shape or the `prune-progress` document is a change to that witness too.
 
-**The same witness stands the threshold launch down.** MEASURED, the cost it removes: on a 482 GB volume the
-100 GB floor is out of reach of anything the prune may remove, and 16 threshold launches ran in about seven
+**The same witness stands the threshold launch down.** MEASURED, the cost it removes: on a 482 GB volume a fixed
+100 GB floor was out of reach of anything the prune may remove, and 16 threshold launches ran in about seven
 hours of one log, each a whole scan (`du -sk` and a salvage attempt per tree) launched within ten
 minutes of the last ending, with fseventsd at 42% CPU while one ran. Each removed only what had merged since,
 which the hourly pass removes anyway (`grep -E 'cause=threshold|^prune-progress ' auto-prune.log | tail -40`,
@@ -282,4 +286,4 @@ checkout (`src/live/machine/diskFootprint.ts`), and the supervisor's capacity fo
 REGISTRATIONS rather than directories on disk, because a registration is what this verb can clear — the two
 differ, and acme-admin held 105 registrations against fewer live directories. Neither number
 holds or alerts on its own: the seat HOLD is [its own derived floor](../../skills/supervisor/reference/disk-floor.md),
-and the row, the close and the 100 GB trigger are what act on the disk.
+and the row, the close and the reclaim-floor trigger are what act on the disk.

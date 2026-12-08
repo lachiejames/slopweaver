@@ -13,6 +13,7 @@ import { errorMessage } from "#lib/errorMessage.js";
 
 import { slopweaverHome } from "../../../config.js";
 import { logger } from "../../../lib/logger.js";
+import { diskLimitSettingRead } from "../../../live/machine/diskLimitsStore.js";
 import { mainCheckoutsFromProfile } from "../../../profileStore.js";
 import { worktreePathKey } from "../../../worktree/location.js";
 import {
@@ -26,11 +27,10 @@ import {
   rereadMirrorRoot,
   worktreeHomesOf,
 } from "../../../worktree/pluginMirrors.js";
-import { freeKib } from "../../../worktree/pruneApply.js";
-import { worktreePruneFloorGb } from "../../../worktree/pruneFloor.js";
+import { freeKib, volumeKib } from "../../../worktree/pruneApply.js";
 import { DEFAULT_APPLY_BUDGET, parseApplyBudget } from "../../../worktree/pruneOptions.js";
 import { machinePacer, type Pacer } from "../../../worktree/prunePacing.js";
-import { diskPressureFrom } from "../../../worktree/prunePressure.js";
+import { diskPressureFrom, pressureCheckSayingWhy } from "../../../worktree/prunePressure.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { parseWorktreeArgs, stringFlag, VERB_ARG_OFFSET, worktreeUsage } from "./core.js";
@@ -317,11 +317,12 @@ export async function runWorktreeMirrorPrune(argv: readonly string[]): Promise<n
   const home = slopweaverHome();
   // Free disk against the prune floor, read afresh each time, exactly as `worktree prune --apply` paces.
   const pace = machinePacer({
-    diskPressureNow: () =>
-      diskPressureFrom({
-        availableKib: freeKib({ path: home }),
-        floorGb: worktreePruneFloorGb(),
-      }),
+    diskPressureNow: pressureCheckSayingWhy({
+      read: () => diskPressureFrom({ setting: diskLimitSettingRead({ home }), volume: volumeKib({ path: home }) }),
+      warn: (line) => {
+        logger.error({ msg: line });
+      },
+    }),
   });
   const pass = runMirrorPass({
     apply,

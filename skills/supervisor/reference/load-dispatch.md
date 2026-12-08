@@ -23,13 +23,13 @@ clear**.
 
 **Five triggers**, and each number is a first measurement to ratchet, never a line to argue past:
 
-| Trigger            | Fires on                                                                                                        | A measured reading                                         |
-| ------------------ | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `hold`             | whatever `machine capacity` already held on                                                                     | a hold nobody acted on                                     |
-| `single-process`   | one process ≥ **3 cores**, sustained **120 s**                                                                  | heaviest single process 89.0% — well under one core        |
-| `process-count`    | one session tree over **40 NON-HOOK** processes                                                                 | largest non-hook tree 24                                   |
-| `daemon-footprint` | a foreign WATCHED daemon (`fseventsd`) over **1 GB**, on exact bytes — a fresh one reads 4.5 MB                 | `fseventsd` at 24 GB — an ALERT for days, dispatched never |
-| `disk-unrelieved`  | disk under the **100 GB** reclaim floor after a whole prune pass; never a hold ([disk-floor.md](disk-floor.md)) | 5 h at 60–72 GB, the prune removing nothing, unescalated   |
+| Trigger            | Fires on                                                                                                          | A measured reading                                         |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `hold`             | whatever `machine capacity` already held on                                                                       | a hold nobody acted on                                     |
+| `single-process`   | one process ≥ **3 cores**, sustained **120 s**                                                                    | heaviest single process 89.0% — well under one core        |
+| `process-count`    | one session tree over **40 NON-HOOK** processes                                                                   | largest non-hook tree 24                                   |
+| `daemon-footprint` | a foreign WATCHED daemon (`fseventsd`) over **1 GB**, on exact bytes — a fresh one reads 4.5 MB                   | `fseventsd` at 24 GB — an ALERT for days, dispatched never |
+| `disk-unrelieved`  | disk under the volume's **reclaim floor** after a whole prune pass; never a hold ([disk-floor.md](disk-floor.md)) | 5 h at 60–72 GB, the prune removing nothing, unescalated   |
 
 **A watched daemon is read by pid and named first.** `src/live/machine/daemonWatch.ts` lists each daemon by its exact `/System` binary path, and
 `top` reads them by pid BESIDE the top-15 ranked list, so one ranked sixteenth still fires. When one stands it

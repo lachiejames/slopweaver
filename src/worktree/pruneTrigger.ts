@@ -4,8 +4,9 @@
  * ## The owner's ruling, and the failure it answers
  *
  * The owner's ruling, P0: **worktree prune runs on TWO
- * conditions, a schedule AND a threshold — free disk never under 100 GB**, and it fires without a supervisor
- * pass noticing. Measured: `automation status --json` read the hourly `worktree-prune` row at 389 unrun
+ * conditions, a schedule AND a threshold — free disk never under the reclaim floor**, and it fires without a
+ * supervisor pass noticing — the floor calculated from each machine, as the owner ruled
+ * (`../live/machine/diskLimits.ts`). Measured: `automation status --json` read the hourly `worktree-prune` row at 389 unrun
  * slots against 168 recorded, and `df` read 49 GB free with the fleet held on disk. Both halves
  * had one cause: the row ran only when a supervisor tick ran `automation run-due` for it, and the disk remedy
  * ran only when a tick saw a `disk` hold — so a quiet chair meant no prune at all. A full disk had halted the
@@ -14,7 +15,8 @@
  * ## The two causes, and why they launch different commands
  *
  * - **`threshold`** — a disk reading under the prune floor (`./pruneFloor.ts`: the higher of
- *   {@link WORKTREE_PRUNE_TRIGGER_FREE_GB} and capacity's disk hold). It runs `worktree prune --apply --if-idle`
+ *   the reading's reclaim floor and seat hold, calculated from the volume or the owner's setting —
+ *   `../live/machine/diskLimits.ts`). It runs `worktree prune --apply --if-idle`
  *   DIRECTLY, bypassing the row: `run-due` would do nothing once the hour's slot was stamped or while
  *   a failure hold stood, which is exactly when the disk still needs reclaiming. It stands down on a disk the
  *   prune has already had its whole chance at, while free space is over the seat hold
@@ -32,9 +34,6 @@
  * Pure: the marker each launch claims, the command it runs and the floor it compares. The claim is
  * `./pruneTriggerLaunch.ts`; the log and the detached launch are `./pruneTriggerDetach.ts`.
  */
-
-/** Free disk, in GB (10^9 bytes, Finder's unit), below which a prune starts the moment the disk is read. */
-export const WORKTREE_PRUNE_TRIGGER_FREE_GB = 100;
 
 /**
  * How long one threshold launch stands before the next disk reading may launch another.
@@ -59,20 +58,20 @@ export type PruneTriggerCause = "schedule" | "threshold";
  * Whether this many `df`-available KiB is under the floor.
  *
  * Compared on the raw KiB, never the one-decimal GB every surface prints: 99.96 GB rounds to `100.0`, and a
- * floor judged on the rounded figure would read a disk under it as at it. Strict, so exactly 100 GB is not
+ * floor judged on the rounded figure would read a disk under it as at it. Strict, so exactly the floor is not
  * under.
  *
  * @param availableKib `df -k`'s available column for the state home's volume, or `undefined` when unread
- * @param floorGb the floor to compare against — `worktreePruneFloorGb` (`./pruneFloor.ts`), or
- *   {@link WORKTREE_PRUNE_TRIGGER_FREE_GB} itself
+ * @param floorGb the floor to compare against, in GB (10^9 bytes, Finder's unit) — `worktreePruneFloorGb`
+ *   (`./pruneFloor.ts`), or the seat hold
  * @returns true only for a reading that exists and is under the floor — an unread disk launches nothing
  */
 export function thresholdPruneOwed({
   availableKib,
-  floorGb = WORKTREE_PRUNE_TRIGGER_FREE_GB,
+  floorGb,
 }: {
   availableKib: number | undefined;
-  floorGb?: number | undefined;
+  floorGb: number;
 }): boolean {
   if (availableKib === undefined) {
     return false;

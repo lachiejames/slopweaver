@@ -4,9 +4,11 @@
  * and load, classified fleet vs foreign, WHICH fleet session or dead seat is burning the CPU, and every plan and
  * machine ceiling's unused share now; `unused` measures the same ceilings over past days off histories on
  * disk; `series` keeps the last hour of cheap one-second samples the Fleet page charts; `reap` kills the orphaned
- * fleet shells whose seat is gone; `free-disk` frees disk on the owner's ruling, one closed target at a time.
+ * fleet shells whose seat is gone; `free-disk` frees disk on the owner's ruling, one closed target at a time;
+ * `disk-limits` prints the seat hold and reclaim floor calculated from the volume, and records the owner's own.
  * Loads only when dispatched.
  */
+import { MACHINE_DISK_LIMITS_USAGE_LINE } from "../commands/machine/diskLimitsUsage.js";
 import { MACHINE_FREE_DISK_USAGE_LINE } from "../commands/machine/freeDiskUsage.js";
 import { lazy, type VerbManifestEntry } from "../manifest.js";
 
@@ -112,7 +114,22 @@ const freeDiskMeta = {
   usage: MACHINE_FREE_DISK_USAGE_LINE,
 } as const;
 
+const diskLimitsMeta = {
+  createsWorkItem: false,
+  diagnostic: false,
+  doorRouted: false,
+  // A bare call runs `df` and reads the setting; `set` and `clear` write it. Only the parse-reject path is free.
+  dryParseSafe: false,
+  effect: "local-state",
+  example: "slopweaver machine disk-limits",
+  parseRejectIsIoFree: true,
+  summary:
+    "The seat hold and reclaim floor the fleet judges the state home's volume by — calculated from the volume's size on every reading, never asked at setup — with the arithmetic behind each; `set` records the owner's own two numbers for this volume, `clear` removes them",
+  usage: MACHINE_DISK_LIMITS_USAGE_LINE,
+} as const;
+
 const loadCapacity = () => import("../commands/machine/capacity.js").then((m) => m.machineCapacityCommand);
+const loadDiskLimits = () => import("../commands/machine/diskLimits.js").then((m) => m.machineDiskLimitsCommand);
 const loadWatch = () => import("../commands/machine/watch.js").then((m) => m.machineWatchCommand);
 const loadDispatches = () => import("../commands/machine/dispatches.js").then((m) => m.machineDispatchesCommand);
 const loadFreeDisk = () => import("../commands/machine/freeDisk.js").then((m) => m.machineFreeDiskCommand);
@@ -122,6 +139,7 @@ const loadUnused = () => import("../commands/machine/unused.js").then((m) => m.m
 
 export const machineManifest: Readonly<Record<string, VerbManifestEntry>> = {
   capacity: lazy({ load: loadCapacity, meta: capacityMeta }),
+  "disk-limits": lazy({ load: loadDiskLimits, meta: diskLimitsMeta }),
   dispatches: lazy({ load: loadDispatches, meta: dispatchesMeta }),
   "free-disk": lazy({ load: loadFreeDisk, meta: freeDiskMeta }),
   reap: lazy({ load: loadReap, meta: reapMeta }),

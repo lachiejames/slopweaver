@@ -35,9 +35,10 @@ export interface BriefMachineCapacityJson {
   readonly swapUsedGb: number | undefined;
   readonly load: MachineCapacityReport["load"];
   readonly diskFreeGb: number | undefined;
-  readonly diskHoldFreeGb: number;
-  /** The reclaim floor the prune launches under — `./diskUnrelieved.ts`. */
-  readonly diskReclaimFloorGb: number;
+  /** The seat hold, or `undefined` when the reading resolved no disk limits (`./diskLimits.ts`). */
+  readonly diskHoldFreeGb: number | undefined;
+  /** The reclaim floor the prune launches under — `./diskUnrelieved.ts` — or `undefined` likewise. */
+  readonly diskReclaimFloorGb: number | undefined;
   /** Under the reclaim floor after the prune had its chance: step 8 runs `machine watch --once` on it. */
   readonly diskUnrelieved: boolean;
   /** The dispatch register's standing without its investigation list; `covering` is what answers a hold. */

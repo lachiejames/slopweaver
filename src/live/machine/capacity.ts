@@ -120,8 +120,11 @@ export interface MachineCapacityReport {
    * it does not.
    */
   readonly disk: DiskReading | undefined;
-  /** The `df`-available GB the volume holds below — `./capacityHolds.ts`'s `diskFloorFor`. */
-  readonly diskHoldFreeGb: number;
+  /**
+   * The `df`-available GB the volume holds below — the reading's seat hold (`./diskLimits.ts`), or `undefined` when
+   * no disk reading was taken or it resolved no disk limits.
+   */
+  readonly diskHoldFreeGb: number | undefined;
   readonly topForeign: RankedProcess | undefined;
   /**
    * The largest process a session SPAWNED — owned by a session, and not that session's own `claude` — or
@@ -309,8 +312,6 @@ function gaugesOf({
  *   {@link DEFAULT_HOOK_STALL_HOLD_SECONDS})
  * @param parallelCallAlert the in-flight-tool-call alert threshold (defaults to
  *   {@link DEFAULT_PARALLEL_CALL_ALERT})
- * @param diskHoldFreeGb the volume's `df`-available floor in GB, below which seating holds on `disk` (defaults to
- *   `diskFloorFor` — the owner's 40 GB, a seat tree each for the boots burst and the next)
  * @returns the ranked, classified report
  */
 // max-lines-exempt: a flat pass-through whose length is its named inputs, declared twice by the named-object-params rule; the logic is four calls to pure helpers and one assembly
@@ -336,7 +337,6 @@ export function buildMachineCapacityReport({
   swapfileHoldCount = DEFAULT_SWAPFILE_HOLD_COUNT,
   hookStallHoldSeconds = DEFAULT_HOOK_STALL_HOLD_SECONDS,
   parallelCallAlert = DEFAULT_PARALLEL_CALL_ALERT,
-  diskHoldFreeGb = undefined,
 }: {
   topText: string | undefined;
   swapText: string | undefined;
@@ -359,7 +359,6 @@ export function buildMachineCapacityReport({
   swapfileHoldCount?: number;
   hookStallHoldSeconds?: number;
   parallelCallAlert?: number;
-  diskHoldFreeGb?: number | undefined;
 }): MachineCapacityReport {
   const { load, ranked } = rankTopProcesses({ comms, processes, sessions, topN, topText });
   // No session attribution: a watched daemon is root and nobody's child, and the session registry matches by
@@ -382,12 +381,11 @@ export function buildMachineCapacityReport({
   const searches = runawaySearches({ cpuRows, elapsedRows, processes, protectedPids: new Set() });
   const cpuHogs = cpuHogReading({ comms, cpuRows, elapsedRows, processes });
   const boots = recentBoots({ elapsedRows, sessions });
-  const diskFloor = diskFloorFor({ pinnedGb: diskHoldFreeGb });
+  const diskFloor = diskFloorFor({ disk });
   const holds = holdReasons({
     boots,
     compressor,
     disk,
-    diskFloor,
     fleet,
     hookStallHoldSeconds,
     idlePct: hiddenCpu.idlePct,
@@ -444,7 +442,7 @@ export function buildMachineCapacityReport({
     cpuHogs,
     culprit,
     disk,
-    diskHoldFreeGb: diskFloor.gb,
+    diskHoldFreeGb: diskFloor?.gb,
     fleet,
     fleetChildAlert,
     foreignAlertGb,
