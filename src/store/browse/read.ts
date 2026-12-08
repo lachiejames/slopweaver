@@ -58,8 +58,8 @@ const QUERY_CANCELED = "57014";
 /** The transaction mode every browsing read runs in. */
 const READ_ONLY_MODE = "isolation level repeatable read read only";
 
-/** One read's transaction handle, as the bodies below use it. */
-type ReadTransaction = postgres.TransactionSql;
+/** One read's transaction handle, as the bodies below and `./searchRead.ts` use it. */
+export type ReadTransaction = postgres.TransactionSql;
 
 /** The owner's private denylist, or why no value can be masked against it. An absent list masks shapes only. */
 function denylistFor({ home }: { home: string | undefined }): Result<readonly string[], StoreBrowseError> {
@@ -85,23 +85,32 @@ export function statementTimeoutSql({ budgetMs }: { budgetMs: number }): string 
   return `set local statement_timeout = ${String(whole)}`;
 }
 
-/** Whether a thrown value is Postgres cancelling a statement at its timeout. */
-function isTimeout({ cause }: { cause: unknown }): boolean {
+/**
+ * Whether a thrown value is Postgres cancelling a statement at its timeout.
+ *
+ * @param cause what the driver threw
+ * @returns true for SQLSTATE 57014
+ */
+export function isTimeout({ cause }: { cause: unknown }): boolean {
   return typeof cause === "object" && cause !== null && "code" in cause && cause.code === QUERY_CANCELED;
 }
 
 /**
  * Run `body` inside one read-only transaction on the selected store, with the denylist loaded, and always close.
  *
+ * @param body the reads to run, handed the transaction and the denylist
  * @returns what `body` returned, or why the store could not be read
  */
-async function withReadOnlyStore<T>({
+export async function withReadOnlyStore<T>({
   home,
   budgetMs,
+  connectMs,
   body,
 }: {
   home: string | undefined;
   budgetMs: number;
+  /** How long connecting, and closing, may each take; kept apart from the statement budget. */
+  connectMs: number;
   body: (read: { tx: ReadTransaction; denylist: readonly string[] }) => Promise<Result<T, StoreBrowseError>>;
 }): Promise<Result<T, StoreBrowseError>> {
   const denylist = denylistFor({ home });
@@ -112,7 +121,7 @@ async function withReadOnlyStore<T>({
   if (selected.isErr()) {
     return err(StoreBrowseErrors.unselected({ why: selected.error.message }));
   }
-  const seconds = Math.max(1, Math.ceil(budgetMs / 1000));
+  const seconds = Math.max(1, Math.ceil(connectMs / 1000));
   let sql: postgres.Sql | undefined;
   try {
     sql = postgres(selected.value.url, {
@@ -140,9 +149,11 @@ async function withReadOnlyStore<T>({
 
 /**
  * Read the catalog inside the transaction, every table whose definition the mask would change withheld before any
- * caller sees it, so all three verbs browse only the tables `store tables` lists.
+ * caller sees it, so every browsing verb reads only the tables `store tables` lists.
+ *
+ * @returns the safe catalog and how many tables were withheld, or why the catalog is not one this reader knows
  */
-async function catalogIn({
+export async function catalogIn({
   tx,
   denylist,
 }: {
@@ -196,8 +207,14 @@ export function cellsOf({
   return ok(cells);
 }
 
-/** The locator one result row is reopened by: its position and writing transaction, never a value it holds. */
-function locatorOf({
+/**
+ * The locator one result row is reopened by: its position and writing transaction, never a value it holds.
+ *
+ * @param row a result row carrying the locator aliases
+ * @param table the catalog name of the table the row came from
+ * @returns the hex locator, or `QUERY_FAILED` when the row carries no position
+ */
+export function locatorOf({
   row,
   table,
 }: {
@@ -267,6 +284,7 @@ export async function readStoreTables({
       });
     },
     budgetMs,
+    connectMs: budgetMs,
     home,
   });
 }
@@ -330,6 +348,7 @@ export async function readStoreRows({
       });
     },
     budgetMs,
+    connectMs: budgetMs,
     home,
   });
 }
@@ -389,6 +408,7 @@ export async function readStoreRow({
       });
     },
     budgetMs,
+    connectMs: budgetMs,
     home,
   });
 }

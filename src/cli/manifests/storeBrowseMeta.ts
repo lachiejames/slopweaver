@@ -1,8 +1,13 @@
 /**
- * The `store` noun's BROWSING metadata — the three read-only verbs the console's Store page reads through, each a
+ * The `store` noun's BROWSING metadata — the four read-only verbs the console's Store page reads through, each a
  * table-editor read over the whole public schema rather than the typed content model `store query` answers from.
  */
-import { STORE_ROW_USAGE, STORE_ROWS_USAGE, STORE_TABLES_USAGE } from "../commands/store/browseUsage.js";
+import {
+  STORE_ROW_USAGE,
+  STORE_ROWS_USAGE,
+  STORE_SEARCH_USAGE,
+  STORE_TABLES_USAGE,
+} from "../commands/store/browseUsage.js";
 import { readMeta } from "./storeQueryMeta.js";
 
 /** `store tables` — every table, its columns and its estimated row count. */
@@ -19,6 +24,15 @@ export const rowsMeta = {
   example: "slopweaver store rows --table-hex 6d656d6f72696573 --page-size 10 --json",
   summary: "Print one page of one table's rows, sorted and filtered, credentials masked, read-only",
   usage: STORE_ROWS_USAGE,
+} as const;
+
+/** `store search` — one query across every table, ranked where a table is indexed. */
+export const searchMeta = {
+  ...readMeta,
+  example: "slopweaver store search --query-hex 6465706c6f7920667265657a65 --json",
+  summary:
+    "Search every table in the store for one query, indexed tables ranked, the rest a capped substring match, read-only",
+  usage: STORE_SEARCH_USAGE,
 } as const;
 
 /** `store row` — one whole row by the locator a page printed. */

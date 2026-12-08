@@ -5,7 +5,7 @@ import type { ReactElement } from "react";
 
 import type { StoreBrowserState } from "../../lib/storeBrowserState";
 import { decodeStoreReadResponse, type StoreRowsDocument } from "../../lib/storeDocuments";
-import type { StoreReadResponse } from "../../lib/storeReadVerbs";
+import type { StoreReadResponse, StoreReadSlug } from "../../lib/storeReadVerbs";
 import { SpinnerBlock } from "../ui/spinner";
 import { BUTTON } from "./controls";
 import { StoreRowsGrid } from "./StoreRowsGrid";
@@ -30,7 +30,7 @@ export async function readStore({
   body,
   signal,
 }: {
-  slug: "tables" | "rows" | "row";
+  slug: StoreReadSlug;
   body: Readonly<Record<string, unknown>>;
   signal: AbortSignal;
 }): Promise<StoreReadResponse> {

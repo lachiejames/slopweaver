@@ -11,6 +11,7 @@ import {
   goToStorePage,
   isCurrentStoreAnswer,
   openStoreRow,
+  openStoreSearchHit,
   STORE_BROWSER_START,
   type StoreBrowserState,
   selectStoreTable,
@@ -30,13 +31,15 @@ import { StoreDefinition } from "./StoreDefinition";
 import { StoreFilter } from "./StoreFilter";
 import { StoreRowPanel, type StoreRowReading } from "./StoreRowPanel";
 import { type Reading, readingOf, readStore, StoreFailure, StoreRowsView } from "./StoreRowsView";
+import { StoreSearch } from "./StoreSearch";
 import { StoreTableList } from "./StoreTableList";
 
 /**
- * The Store page: every table down the left with its estimated row count, the chosen one's rows in a grid — sorted by
- * a header click, filtered on one column, fifty to a page — or its definition, and any row opened whole in a panel.
- * Everything is read through `slopweaver store tables|rows|row` (`../../lib/storeReadVerbs.ts`), nothing is written,
- * and a read that fails shows its reason where its answer would be.
+ * The Store page: a search across every table above the table list, every table down the left with its estimated row
+ * count, the chosen one's rows in a grid — sorted by a header click, filtered on one column, fifty to a page — or its
+ * definition, and any row opened whole in a panel; a search hit opens its table with that row in the panel.
+ * Everything is read through `slopweaver store tables|rows|row|search` (`../../lib/storeReadVerbs.ts`), nothing is
+ * written, and a read that fails shows its reason where its answer would be.
  *
  * Every rows read is filed under the state that asked for it (`storeRowsKey`); an answer that arrives after the
  * table, sort, filter or page moved is dropped, so a slow read can never draw over a newer one.
@@ -161,7 +164,7 @@ function StoreReads({
   }
   const table = tables.document.tables.find((one) => one.token === state.table);
   let rowsReading: Reading<StoreRowsDocument> = { phase: "loading" };
-  if (rows !== null && rows.key === key) {
+  if (rows?.key === key) {
     rowsReading = rows.reading;
   }
   let rowReading: StoreRowReading = { phase: "loading" };
@@ -171,7 +174,12 @@ function StoreReads({
 
   return (
     <div className="flex min-h-0 gap-4 max-[760px]:flex-col">
-      <aside className="sticky top-2 max-h-[calc(100vh-6rem)] w-[15rem] flex-none self-start overflow-y-auto max-[760px]:static max-[760px]:max-h-none max-[760px]:w-full">
+      <aside className="sticky top-2 flex max-h-[calc(100vh-6rem)] w-[15rem] flex-none flex-col gap-3 self-start overflow-y-auto max-[760px]:static max-[760px]:max-h-none max-[760px]:w-full">
+        <StoreSearch
+          onOpenHit={(hit) => {
+            setState((was) => openStoreSearchHit({ locator: hit.locator, state: was, table: hit.table }));
+          }}
+        />
         <StoreTableList
           tables={tables.document.tables}
           withheldTables={tables.document.withheldTables}
@@ -182,9 +190,18 @@ function StoreReads({
         />
       </aside>
       <section className="flex min-w-0 flex-1 flex-col gap-3">
-        {table === undefined ? (
+        {table === undefined && state.table !== null && (
+          <p className="m-0 flex flex-wrap items-center gap-2 text-[0.82rem] text-muted-foreground">
+            That table is not in the list this page read; it may have been created since.
+            <button type="button" className={BUTTON} onClick={onReload}>
+              Reload
+            </button>
+          </p>
+        )}
+        {table === undefined && state.table === null && (
           <p className="m-0 text-[0.82rem] text-muted-foreground">No table to show.</p>
-        ) : (
+        )}
+        {table !== undefined && (
           <>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="m-0 font-mono text-[0.95rem] font-semibold">{table.name}</h2>

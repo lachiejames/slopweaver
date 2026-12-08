@@ -173,6 +173,26 @@ export function openStoreRow({ state, locator }: { state: StoreBrowserState; loc
 }
 
 /**
+ * Open a search hit: its table's own first page in the data view, unsorted and unfiltered, with the hit's row open in
+ * the panel — one transition, so the page never draws the table with no row open, or the row over another table.
+ *
+ * @param table the hit's table token, as the search document printed it
+ * @param locator the hit's row locator, which `store row` reopens
+ * @returns the state on that table with that row open
+ */
+export function openStoreSearchHit({
+  state,
+  table,
+  locator,
+}: {
+  state: StoreBrowserState;
+  table: string;
+  locator: string;
+}): StoreBrowserState {
+  return { ...state, filter: null, openRow: locator, page: 1, sort: null, table, view: "data" };
+}
+
+/**
  * Close the row panel.
  *
  * @returns the state with no row open

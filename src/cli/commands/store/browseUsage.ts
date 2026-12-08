@@ -1,6 +1,6 @@
 /**
- * The usage text and flag specs of the three read-only browsing verbs — `store tables`, `store rows`, `store row` —
- * kept in a leaf the manifest can import without loading a command module.
+ * The usage text and flag specs of the four read-only browsing verbs — `store tables`, `store rows`, `store row`,
+ * `store search` — kept in a leaf the manifest can import without loading a command module.
  */
 
 /** The flags `store tables` takes. */
@@ -24,6 +24,24 @@ export const STORE_ROWS_FLAG_SPEC = {
 
 /** The flags `store row` takes. */
 export const STORE_ROW_FLAG_SPEC = { boolean: ["json"], string: ["home", "locator-hex"] } as const;
+
+/** The flags `store search` takes. */
+export const STORE_SEARCH_FLAG_SPEC = { boolean: ["json"], string: ["home", "query-hex", "scope"] } as const;
+
+/** The longest query `store search` takes, in characters. */
+export const STORE_SEARCH_QUERY_MAX = 200;
+
+/** What `store search --help` prints. */
+export const STORE_SEARCH_USAGE =
+  "usage: slopweaver store search --query-hex <hex> [--scope all|indexed] [--home <dir>] [--json]\n" +
+  "  Search every table in the store's public schema for one query, up to 200 characters, passed as the lowercase\n" +
+  "  hex of its UTF-8. A table with a tsvector column is matched with websearch_to_tsquery('english', …) and its\n" +
+  "  hits ranked by ts_rank, ten at most; with --scope all (the default) every other table gets a case-insensitive\n" +
+  "  substring match of the whole query over its text columns, five hits at most, smallest table first, slower.\n" +
+  "  Each table runs in its own savepoint under its own timeout (1.5s ranked, 0.4s plain) inside an 11-second\n" +
+  "  budget; a table that timed out, was not reached or has no text column is listed in `unsearched`, never left\n" +
+  "  out. Each hit carries the locator `store row` reopens it by and a snippet cut from its values after the\n" +
+  "  credential mask. Read-only: one READ ONLY transaction. The query is never printed back.";
 
 /** What `store tables --help` prints. */
 export const STORE_TABLES_USAGE =

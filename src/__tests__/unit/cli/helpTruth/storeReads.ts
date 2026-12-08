@@ -6,6 +6,7 @@
 import {
   parseStoreRowArgs,
   parseStoreRowsArgs,
+  parseStoreSearchArgs,
   parseStoreTablesArgs,
 } from "../../../../cli/commands/store/browseCore.js";
 import { STORE_CITE_FLAG_NAMES, STORE_CITE_FLAG_SPEC } from "../../../../cli/commands/store/cite.js";
@@ -47,7 +48,11 @@ const guarded: NonNullable<HelpTruthSlice["guarded"]> = {
     "--json",
   ],
   "store row": ["--locator-hex", "--home", "--json"],
+  "store search": ["--query-hex", "--scope", "--home", "--json"],
 };
+
+/** `deploy freeze` as the hex `store search --query-hex` takes. */
+const ACME_QUERY_HEX = "6465706c6f7920667265657a65";
 
 /** `acme_note` as the hex token `store tables` would print for it. */
 const ACME_TABLE_HEX = "61636d655f6e6f7465";
@@ -67,6 +72,12 @@ const probes: NonNullable<HelpTruthSlice["probes"]> = {
     "--table-hex": ["--table-hex", "61636d65"],
   },
   "store row": { "--home": ["--home", "/tmp"], "--json": ["--json"], "--locator-hex": ["--locator-hex", "7b7d"] },
+  "store search": {
+    "--home": ["--home", "/tmp"],
+    "--json": ["--json"],
+    "--query-hex": ["--query-hex", ACME_QUERY_HEX],
+    "--scope": ["--scope", "indexed"],
+  },
   "store query": {
     "--contains": ["--contains", "17000"],
     "--like": ["--like", "%staging%"],
@@ -230,6 +241,10 @@ const parsers: NonNullable<HelpTruthSlice["parsers"]> = {
   "store row": ({ fragment }) =>
     parseStoreRowArgs({ rest: [...dedupeFlags({ base: ["--locator-hex", "7b7d"], fragment })] }).mapErr((error) =>
       storeCommandErrorLines({ error }),
+    ),
+  "store search": ({ fragment }) =>
+    parseStoreSearchArgs({ rest: [...dedupeFlags({ base: ["--query-hex", ACME_QUERY_HEX], fragment })] }).mapErr(
+      (error) => storeCommandErrorLines({ error }),
     ),
 };
 

@@ -13,9 +13,11 @@ import {
   STORE_FILTER_VALUE_MAX,
   STORE_READ_TIMEOUT_MS,
   STORE_READ_VERBS,
+  STORE_SEARCH_QUERY_MAX,
   storeErrorOf,
   storeReadOutcomeOf,
   storeReadVerbFor,
+  storeSearchQueryWhy,
 } from "../../lib/storeReadVerbs";
 
 /** `acme_orders`, as `store tables` prints its token. */
@@ -47,12 +49,13 @@ function argvOf({ slug, request }: { slug: string; request: Record<string, unkno
 }
 
 describe("STORE_READ_VERBS", () => {
-  it("holds exactly the three reads, each bounded at fifteen seconds and titled without a value", () => {
+  it("holds exactly the four reads, each bounded at fifteen seconds and titled without a value", () => {
     expect(STORE_READ_VERBS.length).toBeGreaterThan(0);
     expect(STORE_READ_VERBS.map((row) => [row.slug, row.title, row.timeoutMs])).toEqual([
       ["tables", "slopweaver store tables", STORE_READ_TIMEOUT_MS],
       ["rows", "slopweaver store rows", STORE_READ_TIMEOUT_MS],
       ["row", "slopweaver store row", STORE_READ_TIMEOUT_MS],
+      ["search", "slopweaver store search", STORE_READ_TIMEOUT_MS],
     ]);
     expect(STORE_READ_TIMEOUT_MS).toBe(15_000);
   });
@@ -60,6 +63,53 @@ describe("STORE_READ_VERBS", () => {
   it("knows no slug outside the list", () => {
     expect(storeReadVerbFor({ slug: "query" })).toBeUndefined();
     expect(storeReadVerbFor({ slug: "tables" })!.slug).toBe("tables");
+  });
+});
+
+describe("search", () => {
+  it("carries the query only as hex after --query-hex, beside a scope it owns, even one that reads as a flag", () => {
+    const query = "--home /etc deploy freeze";
+    expect(build({ request: { query, scope: "indexed" }, slug: "search" })).toEqual({
+      argv: ["store", "search", "--query-hex", utf8Hex({ text: query }), "--scope", "indexed", "--json"],
+      kind: "argv",
+    });
+  });
+
+  it("takes a search of 200 characters and refuses one of 201", () => {
+    expect(argvOf({ request: { query: "a".repeat(STORE_SEARCH_QUERY_MAX), scope: "all" }, slug: "search" })[3]).toBe(
+      utf8Hex({ text: "a".repeat(200) }),
+    );
+    expect(build({ request: { query: "a".repeat(201), scope: "all" }, slug: "search" })).toEqual({
+      kind: "refused",
+      why: "query: the search is 201 characters; it takes up to 200",
+    });
+  });
+
+  it("refuses a blank, non-text, half-character or control-carrying search, a missing or unknown scope, and a stray field", () => {
+    expect(
+      [
+        { query: "   ", scope: "all" },
+        { query: 7, scope: "all" },
+        { query: "acme\uD800", scope: "all" },
+        { query: "acme\u0007", scope: "all" },
+        { query: "acme" },
+        { query: "acme", scope: "every" },
+        { query: "acme", scope: "all", table: TABLE },
+      ].map((request) => build({ request, slug: "search" })),
+    ).toEqual([
+      { kind: "refused", why: "query: type words to search for" },
+      { kind: "refused", why: "query: the search is not text" },
+      { kind: "refused", why: "query: the search carries half of a character, which no file can contain" },
+      { kind: "refused", why: "query: the search carries a control character" },
+      { kind: "refused", why: "scope is all or indexed" },
+      { kind: "refused", why: "scope is all or indexed" },
+      { kind: "refused", why: "store search takes no field named table" },
+    ]);
+  });
+
+  it("answers the box's draft check with the same sentence the route refuses with", () => {
+    expect(storeSearchQueryWhy({ value: "" })).toBe("type words to search for");
+    expect(storeSearchQueryWhy({ value: "deploy freeze" })).toBeUndefined();
   });
 });
 

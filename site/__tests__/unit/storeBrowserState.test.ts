@@ -13,6 +13,7 @@ import {
   goToStorePage,
   isCurrentStoreAnswer,
   openStoreRow,
+  openStoreSearchHit,
   STORE_BROWSER_START,
   type StoreBrowserState,
   type StoreFilterState,
@@ -48,6 +49,32 @@ describe("selectStoreTable", () => {
       sort: null,
       table: NOTES,
       view: "definition",
+    });
+  });
+});
+
+describe("openStoreSearchHit", () => {
+  it("opens the hit's table on its first page in the data view, unsorted and unfiltered, with the hit's row open", () => {
+    expect(openStoreSearchHit({ locator: "7b2261227d", state: { ...DEEP, view: "definition" }, table: NOTES })).toEqual(
+      {
+        filter: null,
+        openRow: "7b2261227d",
+        page: 1,
+        sort: null,
+        table: NOTES,
+        view: "data",
+      },
+    );
+  });
+
+  it("opens a hit in the table already shown the same way, resetting its sort, filter and page", () => {
+    expect(openStoreSearchHit({ locator: "7b7e", state: DEEP, table: ORDERS })).toEqual({
+      filter: null,
+      openRow: "7b7e",
+      page: 1,
+      sort: null,
+      table: ORDERS,
+      view: "data",
     });
   });
 });
