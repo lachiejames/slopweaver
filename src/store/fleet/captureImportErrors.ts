@@ -19,8 +19,24 @@ export interface UnstorableOwnerCaptureError {
   readonly reason: string;
 }
 
-/** The factories for {@link UnstorableOwnerCaptureError}, spread into `FleetImportErrors`. */
+/**
+ * The owner's protect list could not be read, so whether a captured-turn source outside the home is off limits is
+ * unknown. The leg FAILS CLOSED on it and reads nothing, exactly as `store status` does over bronze.
+ */
+export interface CaptureProtectionUnknownError {
+  readonly code: "PROTECTION_UNKNOWN";
+  readonly message: string;
+  /** The source the leg did not read. */
+  readonly path: string;
+}
+
+/** The factories for the captured-turn failures, spread into `FleetImportErrors`. */
 export const CaptureImportErrors = {
+  captureProtectionUnknown: ({ path, reason }: { path: string; reason: string }): CaptureProtectionUnknownError => ({
+    code: "PROTECTION_UNKNOWN",
+    message: `${path} was not read: the owner's protect list could not be read, so whether it is off limits is unknown (${reason})`,
+    path,
+  }),
   unstorableOwnerCapture: ({ path, reason }: { path: string; reason: string }): UnstorableOwnerCaptureError => ({
     code: "UNSTORABLE_OWNER_CAPTURE",
     message: `${path} cannot be stored as the owner's captured words: ${reason}`,

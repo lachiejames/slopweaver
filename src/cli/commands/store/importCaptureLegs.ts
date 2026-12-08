@@ -5,6 +5,10 @@
  * The only two legs whose source sits OUTSIDE the state home. Where each source is, and why a non-default home
  * reads neither without a flag, is `../../../store/fleet/captureSources.ts`; the table is
  * `../../../store/schema/ownerCapture.ts`. Both legs are append-only: a re-run over unchanged sources writes zero.
+ *
+ * Both judge their source against the owner's protect list before reading a byte of it
+ * (`./importCaptureProtection.ts`): a `no-access` source is withheld with a note, and a protect list that cannot
+ * be read refuses the leg.
  */
 import { type Dirent, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -12,16 +16,23 @@ import { join } from "node:path";
 import { errorMessage } from "#lib/errorMessage.js";
 import { isAbsentError } from "#lib/presentFile.js";
 import type { Result } from "#lib/result.js";
+import type { ProtectedPath } from "../../../protectedPaths/registry.js";
 import type { StoreClient } from "../../../store/client.js";
 import type { StoreError } from "../../../store/errors.js";
 import { sourceNotResolvedNote } from "../../../store/fleet/captureSources.js";
 import { projectCodexMessage } from "../../../store/fleet/codexMessageCapture.js";
-import { readCodexMessages } from "../../../store/fleet/codexMessageSource.js";
+import { CODEX_HISTORY_FILE, CODEX_STATE_FILE, readCodexMessages } from "../../../store/fleet/codexMessageSource.js";
 import { type FleetImportError, FleetImportErrors } from "../../../store/fleet/errors.js";
 import { driftedCaptures, importOwnerCaptures } from "../../../store/fleet/ownerCaptureStore.js";
 import { projectSuperwhisperCapture } from "../../../store/fleet/superwhisperCapture.js";
 import type { NewOwnerCaptureRecord } from "../../../store/schema/ownerCapture.js";
 
+import {
+  type CaptureProtection,
+  protectedSourceOutcome,
+  withheldFileBy,
+  withheldRecordingsNote,
+} from "./importCaptureProtection.js";
 import { type LegOutcome, type LegTally, newTally, outcomeOf } from "./importFleetCore.js";
 import { CODEX_HOME_FLAG, DICTATIONS_FLAG, type FleetLeg } from "./importFleetUsage.js";
 
@@ -140,6 +151,7 @@ type RecordingRead =
   | { readonly kind: "not-a-folder" }
   | { readonly kind: "no-meta" }
   | { readonly kind: "empty" }
+  | { readonly kind: "withheld" }
   | { readonly kind: "refused"; readonly error: FleetImportError }
   | { readonly kind: "row"; readonly row: NewOwnerCaptureRecord };
 
@@ -148,9 +160,18 @@ type RecordingRead =
  *
  * @param recordings the dictations folder the entry sits in
  * @param entry one listed entry
+ * @param entries the owner's protect-list entries, judged against the recording before it is opened
  * @returns what that entry came to
  */
-function readRecording({ recordings, entry }: { recordings: string; entry: Dirent }): RecordingRead {
+function readRecording({
+  recordings,
+  entry,
+  entries,
+}: {
+  recordings: string;
+  entry: Dirent;
+  entries: readonly ProtectedPath[];
+}): RecordingRead {
   // Only a plain file is passed over, and counted. A symlink is read THROUGH, so a recording linked into the folder is
   // imported rather than dropped; a link or special entry that is no folder fails the read
   // below with ENOTDIR, a named refusal.
@@ -158,6 +179,11 @@ function readRecording({ recordings, entry }: { recordings: string; entry: Diren
     return { kind: "not-a-folder" };
   }
   const path = join(recordings, entry.name, "meta.json");
+  // The folder itself was judged before it was listed; a recording LINKED in from a protected tree was not, so its
+  // real spelling is judged here, before the read that would follow the link.
+  if (withheldFileBy({ entries, file: path }) !== undefined) {
+    return { kind: "withheld" };
+  }
   let bytes: Buffer;
   try {
     bytes = readFileSync(path);
@@ -214,31 +240,42 @@ function listRecordings({ recordings, tally }: { recordings: string; tally: LegT
  *
  * @param write the writer, or `undefined` on a dry run
  * @param recordings the dictations folder, or `undefined` when none was resolved for this home
+ * @param protection the owner's protect list, judged before the folder is listed and each recording is opened
  * @returns what this leg did
  */
 export async function runDictationsLeg({
   write,
   recordings,
+  protection,
 }: {
   write: CaptureWriter | undefined;
   recordings: string | undefined;
+  protection: CaptureProtection;
 }): Promise<LegOutcome> {
   if (recordings === undefined) {
     return notResolved({ flag: DICTATIONS_FLAG, leg: "dictations" });
   }
+  const stopped = protectedSourceOutcome({ files: [], leg: "dictations", protection, source: recordings });
+  // An unreadable protect list always stops the leg, so past this the entries are in hand.
+  if (stopped !== undefined || protection.isErr()) {
+    return stopped!;
+  }
   const tally = newTally();
-  const entries = listRecordings({ recordings, tally });
-  if (entries === undefined) {
+  const listed = listRecordings({ recordings, tally });
+  if (listed === undefined) {
     return outcomeOf({ leg: "dictations", tally });
   }
   const rows: NewOwnerCaptureRecord[] = [];
   let empty = 0;
   let withoutMeta = 0;
   let files = 0;
-  for (const entry of entries) {
-    const read = readRecording({ entry, recordings });
+  let withheld = 0;
+  for (const entry of listed) {
+    const read = readRecording({ entries: protection.value, entry, recordings });
     if (read.kind === "not-a-folder") {
       files += 1;
+    } else if (read.kind === "withheld") {
+      withheld += 1;
     } else if (read.kind === "no-meta") {
       withoutMeta += 1;
     } else if (read.kind === "empty") {
@@ -258,6 +295,7 @@ export async function runDictationsLeg({
         `${String(empty)} recording(s) with no speech skipped`,
         `${String(withoutMeta)} recording folder(s) with no meta.json yet (a recording still being written) skipped`,
         `${String(files)} plain file(s) beside the recording folders skipped`,
+        ...withheldRecordingsNote({ withheld }),
       ],
       rows,
       tally,
@@ -270,17 +308,25 @@ export async function runDictationsLeg({
  *
  * @param write the writer, or `undefined` on a dry run
  * @param codexHome the Codex home, or `undefined` when none was resolved for this home
+ * @param protection the owner's protect list, judged against the home and the two databases before either is opened
  * @returns what this leg did
  */
 export async function runCodexMessagesLeg({
   write,
   codexHome,
+  protection,
 }: {
   write: CaptureWriter | undefined;
   codexHome: string | undefined;
+  protection: CaptureProtection;
 }): Promise<LegOutcome> {
   if (codexHome === undefined) {
     return notResolved({ flag: CODEX_HOME_FLAG, leg: "codex-messages" });
+  }
+  const databases = [CODEX_STATE_FILE, CODEX_HISTORY_FILE].map((file) => join(codexHome, file));
+  const stopped = protectedSourceOutcome({ files: databases, leg: "codex-messages", protection, source: codexHome });
+  if (stopped !== undefined) {
+    return stopped;
   }
   const tally = newTally();
   const read = await readCodexMessages({ codexHome });

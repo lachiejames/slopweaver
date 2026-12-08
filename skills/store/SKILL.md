@@ -81,7 +81,9 @@ exit code**, not even an unreadable file: that prints `bronze drift: NOT MEASURE
 `NOT SCANNED` with the entry and its reason, no count and no repair line, sits under `--json`'s `withheld`, and
 does not fail `--check`. `store ingest` refuses it before opening the store. A protect list that cannot be
 read scans nothing. Never take a path off the protect list to clear the line
-([why](../../docs/store/bronze-and-source-coverage.md)).
+([why](../../docs/store/bronze-and-source-coverage.md)). `store import-fleet`'s `dictations` and `codex-messages`
+legs hold the same line over their outside-the-home sources: `NOT READ`, exit 0, and an unreadable list refuses
+the leg ([owner captures](../../docs/store/owner-captures.md)).
 
 **A zero is a claim about the WINDOW files, not the corpus.** The scan omits the canonical `compact.jsonl`
 by default and says so on every line, including a clean one; `--full` reads it and costs accordingly. If

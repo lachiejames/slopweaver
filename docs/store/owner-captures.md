@@ -46,7 +46,15 @@ its own directory the default. A `--home` rehearsal or a test home reads neither
 directory flag is refused, since it would read relative to the working directory. The rule
 is the one Claude Code memory sync already follows. Both legs ride the nightly `store import-fleet`.
 
-MEASURED on one install (repro: the dry run above): `dictations` 4,379 rows, 61 recordings with
+**A resolved source is judged against the owner's protect list before a byte of it is read**, the way `store
+status` judges bronze. A source at, under or above a `no-access` entry, under its asked or real spelling, is NOT
+READ: the leg prints a note naming the entry and the owner's reason, lists and opens nothing, and does not fail
+the run, because the protect list working is not a fault. A recording linked into an allowed folder from a
+`no-access` tree is skipped and counted, as is a Codex database linked in from one, which withholds the whole
+leg. A protect list that cannot be read refuses the leg (`PROTECTION_UNKNOWN`), which does fail it. Rows
+imported before a source was protected stay in `owner_capture`; removing them is the owner's call.
+
+MEASURED on one install before its dictations folder was protected (repro: the dry run above): `dictations` 4,379 rows, 61 recordings with
 no speech, 0 refused; `codex-messages` 713 rows across 458 interactive threads, 0 refused.
 
 ## Restoring turns from a dump: `store import-owner-turn-dump`
