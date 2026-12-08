@@ -38,7 +38,7 @@ export const SUPERVISOR_TICK_FLAG_NAMES: readonly string[] = [
 ];
 
 export const SUPERVISOR_TICK_USAGE =
-  "usage: slopweaver supervisor tick seat --dir <scratch dir> --workspace <workspace:n> --model <model> " +
+  "usage: slopweaver supervisor tick seat --dir <scratch dir> --workspace <workspace:n|app:uuid> --model <model> " +
   "--pinned-at <iso> --loop-session-key <key> [--handoff <handoff-n>] [--landing-repos <owner/name,...>] [--replace]\n" +
   "       slopweaver supervisor tick open --dir <scratch dir> [--tick <n>] [--bin <path>] [--home <dir>]\n" +
   "       slopweaver supervisor tick close --dir <scratch dir> [--tick <n>] [--bin <path>] [--home <dir>] " +

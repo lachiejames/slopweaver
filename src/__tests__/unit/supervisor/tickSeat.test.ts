@@ -45,7 +45,35 @@ describe("newTickSeat / parseTickSeat", () => {
     const parsed = newTickSeat({ dir: "/s/x", path: "p", seat: { ...SEAT, landingRepos: ["nope"], workspace: "93" } });
 
     expect(parsed._unsafeUnwrapErr().message).toContain(
-      "landingRepos.0: must be an owner/name slug; workspace: must be workspace:<digits>",
+      "landingRepos.0: must be an owner/name slug; workspace: must be workspace:<digits> or app:<uuid>",
     );
+  });
+
+  it("takes an app-hosted chair's handle, which reads back unchanged", () => {
+    const appSeat = { ...SEAT, workspace: "app:00000000-0000-4000-8000-000000000001" };
+
+    const seat = unwrap(newTickSeat({ dir: "/s/handoff-9292", path: "p", seat: appSeat }));
+
+    expect(unwrap(parseTickSeat({ dir: "/s/handoff-9292", path: "p", value: seat })).workspace).toBe(
+      "app:00000000-0000-4000-8000-000000000001",
+    );
+  });
+
+  it.each([
+    "app:",
+    "app:abc",
+    "app:00000000-0000-4000-8000-00000000000",
+    "app:00000000-0000-4000-8000-0000000000012",
+    "app:00000000-0000-4000-8000-00000000000\u0085",
+    "app:00000000-0000-4000-8000-000000000001\n",
+    "app: 00000000-0000-4000-8000-000000000001",
+    "00000000-0000-4000-8000-000000000001",
+    "workspace:",
+    "workspace:9a",
+    "WORKSPACE:93",
+  ])("refuses %j as a workspace", (workspace) => {
+    const parsed = newTickSeat({ dir: "/s/x", path: "p", seat: { ...SEAT, workspace } });
+
+    expect(parsed._unsafeUnwrapErr().message).toContain("workspace: must be workspace:<digits> or app:<uuid>");
   });
 });

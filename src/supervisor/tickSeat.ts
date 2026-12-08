@@ -17,13 +17,27 @@ import { z } from "zod";
 
 import { err, ok, type Result } from "#lib/result.js";
 
+import { APP_SESSION_HANDLE_PREFIX } from "../sessionHarness/appProtocol.js";
+
 import { type TickWorkflowError, TickWorkflowErrors } from "./tickWorkflowErrors.js";
 
 /** The file's name inside the seat's scratch directory. */
 export const SEAT_FILE = "seat.json";
 
-/** A cmux workspace ref as the form's header spells it: `workspace:<digits>`. */
-const WORKSPACE_REF = /^workspace:\d+$/u;
+/**
+ * Where the chair sits, as the form's header spells it: a cmux `workspace:<digits>`, or a desktop-app session's
+ * `app:<uuid>` handle (`APP_SESSION_HANDLE_PREFIX`). Both hosts seat a chair, and a seat that refused either would
+ * leave that chair with no `tick open` or `tick close` at all.
+ *
+ * The app mints every session id with `randomUUID()` (`desktop/src/sessionLaunch.ts`), so the id is held to that
+ * shape: a looser token would let whitespace in, and one longer than a UUID would pass here only to be refused by the
+ * page header's 40-character `workspace` cap (`src/outbound/briefing/schema.ts`) at `tick close`.
+ */
+const HEX = "[0-9a-fA-F]";
+const SEAT_LOCATION = new RegExp(
+  `^(?:workspace:\\d+|${APP_SESSION_HANDLE_PREFIX}${HEX}{8}-${HEX}{4}-${HEX}{4}-${HEX}{4}-${HEX}{12})$`,
+  "u",
+);
 
 /** A handoff directory name: `handoff-<digits>`. */
 const HANDOFF_NAME = /^handoff-\d+$/u;
@@ -39,7 +53,7 @@ const seatSchema = z
     model: z.string().trim().min(1),
     pinnedAtIso: z.iso.datetime({ offset: true }),
     schemaVersion: z.literal(1),
-    workspace: z.string().regex(WORKSPACE_REF, "must be workspace:<digits>"),
+    workspace: z.string().regex(SEAT_LOCATION, "must be workspace:<digits> or app:<uuid>"),
   })
   .strict();
 
