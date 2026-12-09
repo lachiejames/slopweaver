@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { runCodexLeg } from "../../../../cli/commands/store/importCodexLeg.js";
+import { presentPassIds } from "../../../../cli/commands/store/importCodexRetire.js";
 import { passRecordText } from "../../../../codex/passStorePort.js";
 import { fixtureCodexRecord } from "../../../pageReviewFixture.js";
 
@@ -143,5 +144,25 @@ describe("runCodexLeg, dry", () => {
       "1 NUL(s) in 1 pass(es) stored as U+FFFD in the searchable columns, which neither Postgres text nor jsonb can hold; the exact bytes keep them",
       DRY_NOTE,
     ]);
+  });
+});
+
+describe("presentPassIds", () => {
+  it("lists every UUID-named directory, finished or not, lowercased, and nothing else", () => {
+    const root = mkdtempSync(join(tmpdir(), "codex-present-"));
+    dirs.push(root);
+    mkdirSync(join(root, ID.good));
+    mkdirSync(join(root, ID.bad.toUpperCase()));
+    mkdirSync(join(root, `${ID.nul}.scratch`));
+    mkdirSync(join(root, "not-a-uuid"));
+    writeFileSync(join(root, ID.nul), "a file, not a pass directory");
+
+    expect(presentPassIds({ orchestrationDir: root }).toSorted()).toEqual([ID.good, ID.bad].toSorted());
+  });
+
+  it("answers an empty list for an empty tree", () => {
+    const root = mkdtempSync(join(tmpdir(), "codex-present-"));
+    dirs.push(root);
+    expect(presentPassIds({ orchestrationDir: root })).toEqual([]);
   });
 });

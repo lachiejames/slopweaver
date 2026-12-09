@@ -4,20 +4,22 @@
  * stored bytes differ from the files is named and overwritten on neither side (`importCodexPasses`). A finished pass
  * whose record will not project is refused by id AND stored as an unreadable sentinel, so the scan keeps counting it
  * the way main's filesystem scan did (`../../../store/fleet/codexPassSentinel.ts`).
+ *
+ * A byte-less row whose directory is gone is judged after the fill, by `./importCodexRetire.ts`.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { isStoredPassIdShape } from "../../../codex/ledgerStore.js";
 import type { StoreClient } from "../../../store/client.js";
 import { projectCodexPass } from "../../../store/fleet/codexPass.js";
-import { clearStaleSentinels, importCodexPasses, retireSourceGone } from "../../../store/fleet/codexPassImport.js";
+import { clearStaleSentinels, importCodexPasses } from "../../../store/fleet/codexPassImport.js";
 import { derivedPassId, unprojectablePassRow } from "../../../store/fleet/codexPassSentinel.js";
 import { FleetImportErrors } from "../../../store/fleet/errors.js";
 import type { NewCodexPassRecord } from "../../../store/schema/runs.js";
 import { codexPassDirs, readBytesIfPresent } from "./codexPassDirs.js";
+import { absentTreeRefusal, expectedCountRefusal, presentPassIds, retireGone } from "./importCodexRetire.js";
 import { FLUSH_ROWS, type LegOutcome, type LegTally, newTally, outcomeOf } from "./importFleetCore.js";
-import { EXPECT_RETIRED_FLAG } from "./importFleetUsage.js";
 
 /** What the leg counts beyond the shared tally, for its notes. */
 interface CodexLegCounts {
@@ -37,6 +39,23 @@ interface CodexLegCounts {
   unpublished: number;
   /** A batch this run failed to write, which may hold the row that replaces a sentinel: nothing is cleared then. */
   writeFailed: boolean;
+}
+
+/** A fresh set of the leg's counts, all zero and empty. */
+function newCodexLegCounts({ dry }: { dry: boolean }): CodexLegCounts {
+  return {
+    cleared: 0,
+    dry,
+    filled: 0,
+    notPassIds: 0,
+    nulsReplaced: 0,
+    passesWithNul: 0,
+    present: new Set(),
+    retired: 0,
+    sentinels: new Set(),
+    unpublished: 0,
+    writeFailed: false,
+  };
 }
 
 /** Write one batch and fold its outcome into the tally and counts; a dry run writes nothing. */
@@ -186,52 +205,6 @@ async function clearSentinels({
   counts.cleared += cleared.value;
 }
 
-/**
- * Retire every byte-less row whose legacy directory this home's tree does not hold (`../../../store/fleet/
- * codexPassSourceGone.ts`), AFTER the fill, so a row whose directory came back is filled rather than retired. Skipped
- * on a dry run and after a failed write, for the same reason the sentinel clear is: the failed batch may hold the
- * fill a row was waiting for. With `--expect-retired`, a count other than the operator's retires none and refuses the
- * leg, naming both numbers.
- */
-async function retireGone({
-  client,
-  counts,
-  expectRetired,
-  home,
-  orchestrationDir,
-  tally,
-}: {
-  client: StoreClient | undefined;
-  counts: CodexLegCounts;
-  expectRetired: number | undefined;
-  home: string;
-  orchestrationDir: string;
-  tally: LegTally;
-}): Promise<void> {
-  if (client === undefined || counts.writeFailed) {
-    return;
-  }
-  const judgedAtIso = new Date().toISOString();
-  const outcome = await retireSourceGone({
-    client,
-    expected: expectRetired,
-    home,
-    judgedAtIso,
-    present: [...counts.present],
-  });
-  if (outcome.isErr()) {
-    tally.refused.push(FleetImportErrors.legWriteFailed({ path: orchestrationDir, reason: outcome.error.message }));
-    return;
-  }
-  if (outcome.value.kind === "mismatch") {
-    const { expected, found } = outcome.value;
-    const reason = `${EXPECT_RETIRED_FLAG} ${String(expected)}, but ${String(found)} byte-less pass row(s) have no legacy directory; nothing was retired`;
-    tally.refused.push(FleetImportErrors.legWriteFailed({ path: orchestrationDir, reason }));
-    return;
-  }
-  counts.retired += outcome.value.retired;
-}
-
 /** The leg's notes: directories skipped, sentinels held and cleared, rows filled and retired, and NULs replaced. */
 function codexLegNotes({ counts }: { counts: CodexLegCounts }): string[] {
   const notes: string[] = [];
@@ -296,32 +269,26 @@ export async function runCodexLeg({
   orchestrationDir: string;
 }): Promise<LegOutcome> {
   const tally = newTally();
-  const counts: CodexLegCounts = {
-    cleared: 0,
-    dry: client === undefined,
-    filled: 0,
-    notPassIds: 0,
-    nulsReplaced: 0,
-    passesWithNul: 0,
-    present: new Set(),
-    retired: 0,
-    sentinels: new Set(),
-    unpublished: 0,
-    writeFailed: false,
-  };
+  const counts = newCodexLegCounts({ dry: client === undefined });
   if (!existsSync(orchestrationDir)) {
     tally.absentSource = orchestrationDir;
-    await clearSentinels({ client, counts, home, orchestrationDir, tally });
-    // No tree means this home never held passes, not that every byte-less row's source is gone: retire nothing.
+    // With an expected count, write nothing at all, the sentinel clear included.
     if (expectRetired !== undefined) {
-      const reason = `${EXPECT_RETIRED_FLAG} ${String(expectRetired)}, but there is no legacy tree to judge against; nothing was retired`;
+      const reason = absentTreeRefusal({ expectRetired });
       tally.refused.push(FleetImportErrors.legWriteFailed({ path: orchestrationDir, reason }));
+      return withNotes({ counts, outcome: outcomeOf({ leg: "codex", tally }) });
     }
+    await clearSentinels({ client, counts, home, orchestrationDir, tally });
     return withNotes({ counts, outcome: outcomeOf({ leg: "codex", tally }) });
   }
   const pending: NewCodexPassRecord[] = [];
   for (const id of presentPassIds({ orchestrationDir })) {
     counts.present.add(id);
+  }
+  const refusal = await expectedCountRefusal({ client, expectRetired, present: [...counts.present] });
+  if (refusal !== undefined) {
+    tally.refused.push(FleetImportErrors.legWriteFailed({ path: orchestrationDir, reason: refusal }));
+    return withNotes({ counts, outcome: outcomeOf({ leg: "codex", tally }) });
   }
   for (const dir of codexPassDirs({ orchestrationDir })) {
     readPassDir({ counts, dir, home, pending, tally });
@@ -331,22 +298,17 @@ export async function runCodexLeg({
   }
   await flushCodexRows({ client, counts, orchestrationDir, pending, tally });
   await clearSentinels({ client, counts, home, orchestrationDir, tally });
-  await retireGone({ client, counts, expectRetired, home, orchestrationDir, tally });
+  if (client !== undefined && !counts.writeFailed) {
+    counts.retired += await retireGone({
+      client,
+      expectRetired,
+      home,
+      orchestrationDir,
+      present: [...counts.present],
+      tally,
+    });
+  }
   return withNotes({ counts, outcome: outcomeOf({ leg: "codex", tally }) });
-}
-
-/**
- * Every pass id this tree holds a directory for, read off a RAW listing rather than the importable-directory list: a
- * directory without `record.json` or `artifact.md` still proves its pass was here, so its row is never retired. A file,
- * a `.scratch` sibling and a name that is no UUID are not pass directories. Lowercased, as Postgres prints a uuid.
- *
- * @param orchestrationDir the legacy tree, which the caller has seen exists
- * @returns the ids present
- */
-function presentPassIds({ orchestrationDir }: { orchestrationDir: string }): string[] {
-  return readdirSync(orchestrationDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && isStoredPassIdShape({ artifactId: entry.name }))
-    .map((entry) => entry.name.toLowerCase());
 }
 
 /** The leg's outcome with its notes, when it has any. */

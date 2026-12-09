@@ -8,7 +8,7 @@
  * on neither side, because a gate reads those bytes and two different documents under one id is a question for a
  * person, not a merge. The rest of the fleet's writes, and why every one is batched, are in `./store.ts`.
  */
-import { and, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, notInArray, type SQL, sql } from "drizzle-orm";
 
 import { err, ok, type Result } from "../../lib/result.js";
 import type { StoreClient } from "../client.js";
@@ -145,6 +145,52 @@ export async function clearStaleSentinels({
   }
 }
 
+/**
+ * The rows a retirement would stamp: both byte columns NULL, no stamp yet, and no UUID directory in the tree read.
+ *
+ * @param present the pass ids the tree holds a directory for, lowercased
+ * @returns the predicate, shared by the pre-write count and the stamping transaction
+ */
+function sourceGoneCandidates({ present }: { present: readonly string[] }): SQL | undefined {
+  const byteless = and(
+    isNull(codexPassTable.recordBytes),
+    isNull(codexPassTable.artifactBytes),
+    sql`NOT coalesce(jsonb_exists(${codexPassTable.record}, ${SOURCE_GONE_KEY}), false)`,
+  );
+  if (present.length === 0) {
+    return byteless;
+  }
+  // One text parameter however many directories there are, so the statement never outgrows a bind-parameter limit.
+  // Compared as text, so an id that is somehow not a UUID can never fail a cast and abort the import.
+  return and(byteless, sql`NOT (${codexPassTable.id}::text = ANY(string_to_array(${present.join(",")}, ',')))`);
+}
+
+/**
+ * Count the rows a retirement would stamp, BEFORE the import writes anything, so `--expect-retired` can refuse the
+ * whole leg on a wrong count with nothing written. The present ids are excluded, so the fill cannot change this set.
+ *
+ * @param client an open store connection
+ * @param present the pass ids this home's tree holds a directory for
+ * @returns the count, or the typed database failure
+ */
+export async function countSourceGone({
+  client,
+  present,
+}: {
+  client: StoreClient;
+  present: readonly string[];
+}): Promise<Result<number, StoreError>> {
+  try {
+    const [counted] = await client.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(codexPassTable)
+      .where(sourceGoneCandidates({ present }));
+    return ok(counted!.n);
+  } catch (cause) {
+    return err(StoreErrors.queryFailed({ cause, what: "count Codex passes whose legacy directory is gone" }));
+  }
+}
+
 /** What one retirement did: rows stamped, or a count that did not match the operator's and so wrote nothing. */
 export type SourceGoneRetirement =
   | { readonly kind: "retired"; readonly retired: number }
@@ -178,15 +224,7 @@ export async function retireSourceGone({
   present: readonly string[];
 }): Promise<Result<SourceGoneRetirement, StoreError>> {
   const stamp = JSON.stringify({ [SOURCE_GONE_KEY]: { home, judgedAtIso } });
-  const byteless = and(
-    isNull(codexPassTable.recordBytes),
-    isNull(codexPassTable.artifactBytes),
-    sql`NOT coalesce(jsonb_exists(${codexPassTable.record}, ${SOURCE_GONE_KEY}), false)`,
-  );
-  // One text parameter however many directories there are, so the statement never outgrows a bind-parameter limit.
-  // Compared as text, so an id that is somehow not a UUID can never fail a cast and abort the import.
-  const sourceless = sql`NOT (${codexPassTable.id}::text = ANY(string_to_array(${present.join(",")}, ',')))`;
-  const candidates = present.length === 0 ? byteless : and(byteless, sourceless);
+  const candidates = sourceGoneCandidates({ present });
   try {
     return ok(
       await client.db.transaction(

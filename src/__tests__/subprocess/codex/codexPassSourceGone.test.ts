@@ -38,8 +38,12 @@ const RETIRED_NOTE =
   "1 byte-less pass row(s) whose state:orchestration/ directory is gone retired as source-gone; every scan skips them, as main never counted a removed directory";
 const FILLED_NOTE = "1 pass(es) stored without exact bytes, or as an unreadable sentinel, filled from their files";
 
-/** Two pass ids: one whose directory is gone, one whose directory is (or comes back) present. */
-const ID = { back: "00000000-0000-4000-8000-0000000000b9", gone: "00000000-0000-4000-8000-000000000091" } as const;
+/** Pass ids: two whose directory is gone, one whose directory is (or comes back) present. */
+const ID = {
+  also: "00000000-0000-4000-8000-000000000092",
+  back: "00000000-0000-4000-8000-0000000000b9",
+  gone: "00000000-0000-4000-8000-000000000091",
+} as const;
 
 /** One answered plan pass, distinguished by its id and its summary. */
 const planRecord = ({ artifactId, summary }: { artifactId: string; summary: string }): CodexArtifactRecord => ({
@@ -245,7 +249,7 @@ describe.skipIf(ADMIN_URL === undefined)(
       const wrong = await importLeg({ expectRetired: 1 });
       expect(wrong.refused.map((refusal) => refusal.message)).toEqual([
         expect.stringContaining(
-          "--expect-retired 1, but 2 byte-less pass row(s) have no legacy directory; nothing was retired",
+          "--expect-retired 1, but 2 byte-less pass row(s) have no legacy directory; nothing was written",
         ),
       ]);
       expect(await stampOf({ artifactId: ID.gone })).toBe(undefined);
@@ -253,6 +257,34 @@ describe.skipIf(ADMIN_URL === undefined)(
 
       expect((await importLeg({ expectRetired: 2 })).refused).toEqual([]);
       expect(unwrap(await passPort().scan({ home: HOME })).records).toEqual([]);
+    });
+
+    it("writes nothing at all on a wrong expected count, not even the fill of a directory that is present", async () => {
+      await client.db
+        .insert(codexPassTable)
+        .values([
+          bytelessRow({ artifactId: ID.back, summary: "kept" }),
+          bytelessRow({ artifactId: ID.gone, summary: "gone" }),
+          bytelessRow({ artifactId: ID.also, summary: "also" }),
+        ]);
+      writePassDir({ artifactId: ID.back, summary: "kept", tree });
+
+      const wrong = await importLeg({ expectRetired: 1 });
+      expect(unwrapErr(await passPort().read({ artifactId: ID.back, home: HOME })).code).toBe(
+        "CODEX_PASS_IMPORT_REQUIRED",
+      );
+      expect([wrong.written, wrong.refused.map((refusal) => refusal.message)]).toEqual([
+        0,
+        [
+          expect.stringContaining(
+            "--expect-retired 1, but 2 byte-less pass row(s) have no legacy directory; nothing was written",
+          ),
+        ],
+      ]);
+      expect([await stampOf({ artifactId: ID.gone }), await stampOf({ artifactId: ID.also })]).toEqual([
+        undefined,
+        undefined,
+      ]);
     });
   },
 );
