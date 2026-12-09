@@ -32,16 +32,10 @@
  * and a picture of a provider page can carry an account name or a key's prefix.
  */
 import { sql } from "drizzle-orm";
-import { bigint, check, customType, integer, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { bigint, check, integer, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
+import { bytea } from "./bytea.js";
 import { storeTablePolicies } from "./rls.js";
-
-/** Postgres `bytea`, which Drizzle has no builder for. postgres.js returns it as a `Buffer`. */
-const bytea = customType<{ data: Buffer; driverData: Buffer }>({
-  dataType() {
-    return "bytea";
-  },
-});
 
 /** One line of the register: a posting, a settling, or a re-cut carrying both. */
 export const handStepEventTable = pgTable(

@@ -162,7 +162,10 @@ describe("confirmEmptyRead", () => {
   function rowsWith({
     marker,
   }: {
-    marker: Result<{ records: number; tableHasRows: boolean; observedRows?: number } | undefined, StoreStepFailure>;
+    marker: Result<
+      { records: number; tableHasRows: boolean; observedRows?: number; rowsDeletable?: true } | undefined,
+      StoreStepFailure
+    >;
   }): ImportOnceRows<string> {
     return {
       claim: () => Promise.resolve(err({ doing: "claim", reason: "never called here" })),
@@ -224,6 +227,15 @@ describe("confirmEmptyRead", () => {
       unavailable: ({ markerInconsistency }: StoreStepFailure) => markerInconsistency,
     });
     expect(unwrapErr(answer)).toEqual({ expected: 2, observed: 4 });
+  });
+
+  it("lets an empty read stand over a marker whose register deletes rows — every imported key released", async () => {
+    const answer = await confirmEmptyRead({
+      rowCount: 0,
+      rows: rowsWith({ marker: ok({ records: 3, rowsDeletable: true, tableHasRows: false }) }),
+      unavailable,
+    });
+    expect(unwrap(answer)).toBe(undefined);
   });
 
   it("refuses an empty read when the marker cannot be read again", async () => {

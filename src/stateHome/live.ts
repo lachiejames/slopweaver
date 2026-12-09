@@ -407,6 +407,11 @@ export interface LiveStateHomePaths {
        * (`batches/<batchId>.json`). `live/resync/propagationBatch.ts` holds the shapes.
        */
       readonly propagationDir: string;
+      /**
+       * `$home/live/recipe/finding-debt` — one `<finding>.json` per finding whose board row is still owed: the
+       * recipe, the argv that re-records it, and when it was owed (`live/automation/findingDebt.ts`).
+       */
+      readonly findingDebtDir: string;
     };
   };
 }
@@ -442,6 +447,7 @@ function recipeHomePaths({ home }: { home: string }): LiveStateHomePaths["live"]
     definitionRunsJson: join(home, "live", "recipe", "definition-runs.json"),
     definitionsDir: join(home, "live", "recipe", "definitions"),
     failureExplanationsJsonl: join(home, "live", "recipe", "failure-explanations.jsonl"),
+    findingDebtDir: join(home, "live", "recipe", "finding-debt"),
     metricsPushDir: join(home, "live", "recipe", "metrics-push"),
     ownRepositoriesJson: join(home, "live", "recipe", "own-repositories.json"),
     postingsDir: join(home, "live", "recipe", "postings"),

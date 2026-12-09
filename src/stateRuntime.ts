@@ -255,6 +255,12 @@ export interface LiveRuntimePaths {
    * expiring on its own (`./codex/passReservationStore.ts`).
    */
   readonly codexPassReservationsJson: string;
+  /**
+   * `<runtime>/detective-waves` — one `<askKey>/<wave>/` per running detective wave: the briefs it hands its detectives
+   * and the `report-*.md` each detective session writes with its own Write tool. Working material for a wave in
+   * flight; the wave's record is the `slack-detective-waves` store row.
+   */
+  readonly detectiveWavesDir: string;
   /** `<runtime>/fseventsd-onset` — the fseventsd onset monitor's own markers (`./monitor/fseventsdOnset/onset.ts`). */
   readonly fseventsdOnsetDir: string;
   /** How the standing Slack listener's CURRENT arm is run and watched (`./live/listen/supervise/store.ts`). */
@@ -266,6 +272,12 @@ export interface LiveRuntimePaths {
     /** `<runtime>/listener/logs` — one `<armId>.log` per arm. */
     readonly logsDir: string;
   };
+  /**
+   * `<runtime>/metrics-push` — one `<recipeId>/<utcDay>.json` series payload per metrics-push firing: the file
+   * `datadog produce --out` writes and `datadog submit --series` reads, handed between the two subprocesses. The
+   * durable copy of what was sent is the `recipe-metrics-push` store row.
+   */
+  readonly metricsPushHandoffDir: string;
   /**
    * `<runtime>/plan-connections` — one `<provider>.json` per plan sign-in the Settings modal started, and one
    * `<id>.cancel` marker while a Cancel is pending (`./plans/connectionStore.ts`).
@@ -285,6 +297,12 @@ export interface LiveRuntimePaths {
    * (`./live/standing/respawnStore.ts`).
    */
   readonly standingRespawnPendingJson: string;
+  /**
+   * `<runtime>/turn-drops` — one `<askKey>/` per Slack ask under review: the `packet.md` a reviewer session opens
+   * (rebuilt from the `slack-review-packets` row), the `verdict.json` it writes with its own Write tool, and the
+   * `verdict-claim-*` rename that claims it. A claimed verdict is ingested into `slack-review-verdicts` and removed.
+   */
+  readonly turnDropsDir: string;
 }
 
 /**
@@ -298,17 +316,20 @@ export function liveRuntimePathsUnder({ directory }: { directory: string }): Liv
     browserSessionsDir: join(directory, "browser-sessions"),
     claudeUsageSnapshotsDir: join(directory, "claude-usage"),
     codexPassReservationsJson: join(directory, "codex-pass-reservations.json"),
+    detectiveWavesDir: join(directory, "detective-waves"),
     fseventsdOnsetDir: join(directory, "fseventsd-onset"),
     listener: {
       armJson: join(directory, "listener", "arm.json"),
       heartbeatJson: join(directory, "listener", "heartbeat.json"),
       logsDir: join(directory, "listener", "logs"),
     },
+    metricsPushHandoffDir: join(directory, "metrics-push"),
     planConnectionsDir: join(directory, "plan-connections"),
     pollGateDir: join(directory, "poll-gate"),
     seatPassDir: join(directory, "seat-pass"),
     spawnBackoffJson: join(directory, "spawn-backoff.json"),
     standingRespawnPendingJson: join(directory, "respawn-pending.json"),
+    turnDropsDir: join(directory, "turn-drops"),
   };
 }
 

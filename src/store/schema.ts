@@ -120,9 +120,11 @@ export {
   storeImportQuestionTable,
   storeImportResolutionTable,
 } from "./schema/importStaging.js";
+export { KEYED_REGISTER_IDS, type KeyedRegisterId, keyedRegisterTable } from "./schema/keyedRegister.js";
 export { type KnowledgeDomainRow, knowledgeDomainTable } from "./schema/knowledgeDomain.js";
 export { type LandingPressRow, landingPressTable } from "./schema/landingPress.js";
 export { type LandingReadCursorRow, landingReadCursorTable } from "./schema/landingReadCursor.js";
+export { LEDGER_IDS, type LedgerId, ledgerLineTable } from "./schema/ledgerLine.js";
 export {
   AUTONOMY_REGISTER_ID,
   type AutonomyEventRecord,
