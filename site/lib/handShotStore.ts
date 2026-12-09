@@ -94,7 +94,7 @@ export async function handShotRowAt({
   try {
     const rows = await sql<{ body: Uint8Array; byte_length: number }[]>`select body, byte_length
       from public.hand_step_shot where sha256 = ${sha256}`;
-    const [row] = rows;
+    const row = rows.at(0);
     if (row === undefined) {
       return undefined;
     }

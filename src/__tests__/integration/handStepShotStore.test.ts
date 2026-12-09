@@ -238,7 +238,11 @@ describe.skipIf(PROOF_URL === undefined)("a hand step's picture in a real store"
 
     expect(unwrap(left)).toEqual(unwrap(right));
     expect(await heldShots()).toEqual([{ body: shot.body, sha256: shot.sha256 }]);
-    expect(markers.map((marker) => [marker.register, marker.sourceState, marker.records]).toSorted()).toEqual([
+    expect(
+      markers
+        .map((marker) => [marker.register, marker.sourceState, marker.records])
+        .toSorted((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
+    ).toEqual([
       ["hand-step-shots", "present", 1],
       ["hand-steps", "present", 1],
     ]);

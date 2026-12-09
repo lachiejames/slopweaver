@@ -198,7 +198,7 @@ function fakeRows({ store }: { store: FakeStore }): HandRegisterRows {
 /** The pictures the old directory holds for some digests, as the import's pure source sees them. */
 function oldShots({ files, digests }: { files: FakeFiles; digests: readonly string[] }): readonly FoundHandShot[] {
   return digests.map((sha256) => {
-    const held = files.shots === undefined ? undefined : files.shots.get(sha256);
+    const held = files.shots?.get(sha256);
     return { bytes: held === undefined ? null : held, sha256 };
   });
 }
