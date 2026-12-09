@@ -90,7 +90,6 @@ function file({ dir, hours, used }: { dir: string; hours: number; used: number }
     recordReading({
       by: "tick-1",
       document: JSON.stringify({ ceilings, hold: false }),
-      handRegister: fileHandRegister(),
       home: dir,
       nowIso: at({ hours }),
       observedAtIso: at({ hours }),
@@ -145,7 +144,6 @@ describe("readHostWeekRunsOut", () => {
       recordReading({
         by: "tick-1",
         document: JSON.stringify({ ceilings: { garbled: true }, hold: false }),
-        handRegister: fileHandRegister(),
         home: dir,
         nowIso: at({ hours: -54 }),
         observedAtIso: at({ hours: -54 }),

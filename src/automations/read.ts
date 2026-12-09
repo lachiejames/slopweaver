@@ -241,7 +241,7 @@ function cardOf({
   home: string;
   index: number;
   nowIso: string;
-  shared: ReturnType<typeof sharedStoresOf>;
+  shared: Awaited<ReturnType<typeof sharedStoresOf>>;
   syncRuns: ReturnType<typeof syncRunsReader>;
 }): AutomationCard {
   const { attempts, explanations, firingsGap, notes, readings, resync, runs, runsGap, silent, steers, verdicts } =

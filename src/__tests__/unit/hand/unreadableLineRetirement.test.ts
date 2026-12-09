@@ -168,7 +168,7 @@ describe("the reader and the apply", () => {
   const TEXTS = [GOOD_POSTED, badPosted({ id: BAD_ID }), settled({ id: BAD_ID }), "not json {"];
 
   it("carries a line an exactly-matching retirement holds over as retired, not unparsed", async () => {
-    const path = register({ texts: TEXTS });
+    register({ texts: TEXTS });
     const before = await readRegister();
     expect(skippedLines({ unparsed: before.unparsed })).toEqual([2, 4]);
     const candidate = planUnreadableLineRetirements({ lines: scanned({ texts: TEXTS }), retirements: [] }).eligible[0]!;
@@ -186,7 +186,7 @@ describe("the reader and the apply", () => {
   });
 
   it("reports the line again once its bytes no longer match the retirement", async () => {
-    const path = register({ texts: TEXTS });
+    register({ texts: TEXTS });
     const candidate = planUnreadableLineRetirements({ lines: scanned({ texts: TEXTS }), retirements: [] }).eligible[0]!;
     const row = buildLineRetirement({
       bySession: null,
@@ -269,7 +269,7 @@ describe("the reader and the apply", () => {
   });
 
   it("refuses an apply whose digest the register has moved past, writing nothing", async () => {
-    const path = register({ texts: TEXTS });
+    register({ texts: TEXTS });
     const stale = unwrap(await previewLineRetirements({ register: fileHandRegister(), home })).sourceSha256;
     register({ texts: [...TEXTS, settled({ id: "gcloud-signin" })] });
     const refused = unwrapErr(

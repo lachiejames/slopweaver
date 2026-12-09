@@ -15,6 +15,7 @@ import { readCardLandings } from "../../../../../talk/cardLandingStore.js";
 import type { RelayCardDisposition } from "../../../../../talk/relayChannelSteer.js";
 import { STILL_SPEAKING_HOLD } from "../../../../../talk/relayCutHold.js";
 import { formRelayDraft, type RelayDraft } from "../../../../../talk/relayDraft.js";
+import { fileHandRegister } from "../../../../handRegisterFixture.js";
 
 const CARD = "draft:voice-mark-draft";
 const SPLIT = "draft:split-oversized-files";
@@ -69,6 +70,7 @@ describe("landRelayCards", () => {
       draft: relayAbout({ about: CARD }),
       hold: undefined,
       home,
+      register: fileHandRegister(),
       workspace: undefined,
     });
     const rows = unwrap(readCardLandings({ home })).rows;
@@ -84,6 +86,7 @@ describe("landRelayCards", () => {
       draft: relayAbout({ about: CARD }),
       hold: undefined,
       home,
+      register: fileHandRegister(),
       workspace: undefined,
     });
     expect(unwrap(readCardLandings({ home })).rows).toEqual([]);
@@ -98,6 +101,7 @@ describe("landRelayCards", () => {
       draft: relayAbout({ about: "" }),
       hold: undefined,
       home,
+      register: fileHandRegister(),
       workspace: undefined,
     });
     expect(unwrap(readCardLandings({ home })).rows).toEqual([]);
@@ -134,6 +138,7 @@ describe("landRelayCards", () => {
       draft: relayAbout({ about: CARD, alsoAnswers: [SPLIT, WITHHELD], heard: "oversized files always split" }),
       hold: undefined,
       home,
+      register: fileHandRegister(),
       workspace: undefined,
     });
     const rows = unwrap(readCardLandings({ home })).rows;
@@ -149,6 +154,7 @@ describe("landRelayCards", () => {
       draft: relayAbout({ about: CARD, alsoAnswers: [SPLIT], heard: "oversized files always split" }),
       hold: undefined,
       home,
+      register: fileHandRegister(),
       workspace: undefined,
     });
     const rows = unwrap(readCardLandings({ home })).rows;
