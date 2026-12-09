@@ -21,7 +21,7 @@ import type { MonitorSubject } from "./types.js";
  * up), `err` with why it could not come up. Injected so the pass stays free of the macOS launch, and so a test
  * passes a plain function that records the step. `level` is the monitor's own {@link monitorNoteLevel}.
  */
-export type NoteRaiser = (options: { step: HandStep; level: NoteLevel }) => Result<string, string>;
+export type NoteRaiser = (options: { step: HandStep; level: NoteLevel }) => Promise<Result<string, string>>;
 
 /**
  * The window level a monitor's floating note draws at: its declared `noteLevel`, or the ordinary level every
@@ -193,7 +193,7 @@ async function postArrival({
  * @param step the step the append recorded
  * @returns the rows, in the order they happened
  */
-function recordedRows({
+async function recordedRows({
   definition,
   opened,
   raiseNote,
@@ -203,7 +203,7 @@ function recordedRows({
   opened: Result<string, string> | undefined;
   raiseNote: NoteRaiser;
   step: HandStep;
-}): readonly PassAction[] {
+}): Promise<readonly PassAction[]> {
   const monitorId = definition.id;
   const stepId = step.id;
   const posted: PassAction = { detail: step.what, kind: "posted", monitorId, stepId };
@@ -212,7 +212,7 @@ function recordedRows({
     return [posted, ...page];
   }
   // AFTER the append, never before: the record is the half that cannot be retried, the note the half that can.
-  const note = raiseNote({ level: monitorNoteLevel({ definition }), step });
+  const note = await raiseNote({ level: monitorNoteLevel({ definition }), step });
   if (note.isErr()) {
     return [
       posted,

@@ -9,7 +9,8 @@
  */
 import { type HandStepError, HandStepErrors } from "../hand/errors.js";
 import { type KindAnswerMarker, kindAnswerLabel, readHomeKindAnswerMarkers } from "../hand/kindAnswers.js";
-import { type NoteStanding, noteStanding } from "../hand/note/raise.js";
+import { type NoteStanding, noteStanding } from "../hand/note/standing.js";
+import type { HandHoldPorts } from "../hand/statePorts.js";
 import type { HandStep } from "../hand/step.js";
 import { err, ok, type Result } from "../lib/result.js";
 
@@ -89,7 +90,7 @@ function pendingPressFor({
  * @returns the gated raiser
  */
 export function keptDownRaiser({ home, raiseNote }: { home: string; raiseNote: NoteRaiser }): NoteRaiser {
-  return ({ step, level }) => {
+  return async ({ step, level }) => {
     const keptDown = noteKeptDown({ home, step });
     if (keptDown !== undefined) {
       return ok(keptDown);
@@ -105,19 +106,22 @@ export function keptDownRaiser({ home, raiseNote }: { home: string; raiseNote: N
  *
  * @param id the step's id
  * @param home the state home
+ * @param holds the Later and snooze stores {@link noteStanding} asks
  * @param clock the instant the note's beat is judged at
- * @returns the standing, or the failure to read the note's files
+ * @returns the standing, or the failure to read the note's files or stores
  */
-export function monitorNoteStanding({
+export async function monitorNoteStanding({
   id,
   home,
+  holds,
   clock,
 }: {
   id: string;
   home: string;
+  holds: HandHoldPorts;
   clock: () => string;
-}): Result<NoteStanding, HandStepError> {
-  const standing = noteStanding({ clock, home, id });
+}): Promise<Result<NoteStanding, HandStepError>> {
+  const standing = await noteStanding({ clock, holds, home, id });
   if (standing.isErr() || standing.value !== "absent") {
     return standing;
   }

@@ -35,6 +35,7 @@ import { createInterface } from "node:readline";
 import { writeFileAtomic } from "#lib/writeAtomic.js";
 
 import { handRegisterPort } from "../../../hand/registerStore.js";
+import { handStatePorts } from "../../../hand/statePorts.js";
 import { slopweaverHome } from "../../../homeDir.js";
 import { checkoutForRunningRepo } from "../../../live/checkout/checkoutForRepo.js";
 import { productionPublishPage } from "../../../pages/productionPublish.js";
@@ -350,6 +351,7 @@ async function ledgerHasTick({ home, tickId }: { home: string; tickId: string })
 export function productionSupervisorTickDeps(): SupervisorTickDeps {
   const record = productionSupervisorTickRecordDeps();
   const register = handRegisterPort();
+  const holds = handStatePorts();
   return {
     appendTick: ({ row, home }) =>
       appendSupervisorTick({ home, row }).mapErr((error) => supervisorCoreErrorLines({ error })),
@@ -381,11 +383,11 @@ export function productionSupervisorTickDeps(): SupervisorTickDeps {
     publish: async ({ home, fragment, nowIso }) =>
       (await productionPublishPage({ fragment, home, nowIso, slug: "fleet-briefing" })).map(({ url }) => ({ url })),
     readFleetHealth: ({ home, nowIso }) =>
-      readFleetHealthLive({ home, noteClock: () => new Date().toISOString(), nowIso, register }),
+      readFleetHealthLive({ holds, home, noteClock: () => new Date().toISOString(), nowIso, register }),
     readApprovedDrafts: record.readApprovedDrafts,
     readLanes: ({ home, nowIso }) => readLaneShapes({ home, nowIso, read: planRegisterPort().read }),
     readSteerRisk: ({ home, nowIso }) =>
-      readSteerRiskLive({ home, noteClock: () => new Date().toISOString(), nowIso, register }),
+      readSteerRiskLive({ holds, home, noteClock: () => new Date().toISOString(), nowIso, register }),
     readUnpickedSteers: record.readUnpickedSteers,
     readVoiceUnread: record.readVoiceUnread,
     render: renderInProcess,

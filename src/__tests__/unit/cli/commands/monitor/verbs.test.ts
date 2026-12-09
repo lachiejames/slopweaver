@@ -41,6 +41,7 @@ import {
 import { memoryPlanHealthPorts } from "../../../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../../../codexFleetCapFixture.js";
 import { fileHandRegister, unavailableHandRegister } from "../../../../handRegisterFixture.js";
+import { memoryHandStatePorts } from "../../../../handSingletonStoresFixture.js";
 import { memoryOrgHealthPort } from "../../../../orgHealthStoreFixture.js";
 import { memoryPlanRegisterPort } from "../../../../planRegisterFixture.js";
 import { NO_FSEVENTSD } from "../../../../processesFake.js";
@@ -86,6 +87,13 @@ afterEach(() => {
 
 /** The seams, with both output channels recorded instead of written, and the console at `consoleBase`. */
 function deps({ consoleBase = "http://localhost:3000" }: { consoleBase?: string } = {}): MonitorDeps {
+  // Both channels read the file's bindings at each write, so an array a case reassigned still receives it.
+  const writeDiagnostic = (line: string): void => {
+    diagnostics.push(line);
+  };
+  const writeOut = (line: string): void => {
+    out.push(line);
+  };
   return {
     claudeProjectsDir: join(home, "claude-projects"),
     fleetCapPort: memoryCodexFleetCapPort(),
@@ -96,6 +104,7 @@ function deps({ consoleBase = "http://localhost:3000" }: { consoleBase?: string 
     processes: NO_FSEVENTSD,
     cmuxConfigPath,
     hand: {
+      ...memoryHandStatePorts(),
       branchesDeclaring: () => [],
       consoleBase: () => consoleBase,
       lookAt: () => {
@@ -109,23 +118,15 @@ function deps({ consoleBase = "http://localhost:3000" }: { consoleBase?: string 
         commands.push(command);
         stampLiveAtNow();
       },
-      writeDiagnostic: (line) => {
-        diagnostics.push(line);
-      },
-      writeOut: (line) => {
-        out.push(line);
-      },
+      writeDiagnostic,
+      writeOut,
     },
     now: () => NOW,
     // No card these verb tests post carries a page to open, so an open reaching here is a failure.
     openPage: async ({ url }) => err(`no page opens in a verb test: ${url}`),
     platform: "darwin",
-    writeDiagnostic: (line) => {
-      diagnostics.push(line);
-    },
-    writeOut: (line) => {
-      out.push(line);
-    },
+    writeDiagnostic,
+    writeOut,
   };
 }
 

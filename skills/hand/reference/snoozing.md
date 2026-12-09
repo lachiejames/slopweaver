@@ -9,16 +9,19 @@ Australia/Melbourne on the next calendar day, DST included (`src/hand/snooze.ts`
 
 The answer writes `<runtime>/hand/dismiss/<id>.snooze-<choice>` (the home's runtime directory,
 [where the note's files sit](the-note-open-and-liveness.md#where-the-notes-files-sit)), and reconcile turns it into
-`<home>/hand-steps/snoozes/<id>.json` — `{ id, choice, pressedIso, untilIso }`, the wake time computed from the
-marker's own stamp, so a re-read records the same instant (`src/hand/snoozeStore.ts`); of several presses on one
-step, the latest stamp stands. A store it cannot write
+an entry of the store's `hand-snoozes` row — `{ id, choice, pressedIso, untilIso }`, the wake time computed from the
+marker's own stamp, so a re-read records the same instant (`src/hand/snoozeStorePort.ts`); of several presses on one
+step, the latest stamp stands. A store it cannot write, or one that will not answer,
 keeps the marker, so the owner's press is never lost; the note closes only once its marker landed, so a press it could
 not write leaves the note up to press again, and `hand snooze` refuses non-zero with the note still up. A snooze writes no register row: the step stays open throughout.
-A `later` marker, which no button writes, is read the same way, consumed with no row and kept in
-`<home>/hand-steps/later/<id>` for an open step (`src/hand/laterPresses.ts`).
+A `later` marker, which no button writes, is read the same way, consumed with no row and kept in the store's
+`hand-later-presses` row for an open step (`src/hand/laterPressStore.ts`) — one write for the whole pass, so a store
+that refuses keeps every `later` marker. The retired `hand-steps/snoozes` and `hand-steps/later` directories are read
+once, by each row's first import, and never written.
 
-Recording it also departs the step from the push ledger at the press, so its return is an arrival even with no
-push pass while it slept. While it holds — or while a marker the store could not record still stands — every
+Recording it also departs the step from the push lane's memory (the `hand-push-state` row) at the press, FIRST, so
+its return is an arrival even with no push pass while it slept; a snooze write that fails after that departure keeps
+the marker, so the next push may repeat a banner but never omits the step's return. While it holds — or while a marker the store could not record still stands — every
 raise reads the note as down, `hand push` leaves the step out of the outstanding set, and
 `hand list` prints `snoozed until Sat 09:00` (`snoozedUntil` in `--json`). A
 monitor that departs a card the owner snoozed settles it with the owner's snooze first, so `meeting-prep-due` holds it like the owner's
@@ -30,7 +33,8 @@ its snooze.
 Rule 2. The supervisor tick's `snooze-wake` reading runs `hand wake`, which raises each lapsed snooze's note
 KEEPING its own step's note already up and drawing beside any other step's, forgets the snooze once drawn —
 a raise that fails keeps it for the next tick — and exits 3 when nothing lapsed — 1 while a record will not read, since that
-step is held down with a wake time nobody can know. The push lane stays arrival-only: a lapsed step
+step is held down with a wake time nobody can know, and 1, waking nothing, while the store will not answer — as
+`hand push` and `hand list` refuse non-zero then, never reading every step as awake. The push lane stays arrival-only: a lapsed step
 re-enters the outstanding set, which is an arrival ([the push lane](the-push-lane.md)).
 
 ```bash

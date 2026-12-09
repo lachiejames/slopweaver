@@ -21,6 +21,7 @@ import { handRuntimePaths } from "../../../stateRuntime.js";
 import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
+import { memoryHandStatePorts } from "../../handSingletonStoresFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
@@ -38,7 +39,7 @@ let home = "";
 let landingPath = "";
 
 /** A raiser for the cases that are not about the note: it draws nothing and says so. */
-const quietRaiser: NoteRaiser = () => ok("not drawn in this case");
+const quietRaiser: NoteRaiser = async () => ok("not drawn in this case");
 
 /** An opener for the cases that are not about a page: no card they post carries one. */
 const quietOpener: PageOpener = async () => ok("not opened in this case");
@@ -107,6 +108,7 @@ async function pass({
     openPage: quietOpener,
     postedBy: "workspace:29",
     postedIds: openInRegister({ home }).postedIds,
+    holds: memoryHandStatePorts(),
     raiseNote: quietRaiser,
     stillHeld,
   });
@@ -295,6 +297,7 @@ describe("runMonitorPass", () => {
       openPage: quietOpener,
       postedBy: "workspace:29",
       postedIds: [],
+      holds: memoryHandStatePorts(),
       raiseNote: quietRaiser,
     });
     const refusal = outcome.actions.find((action) => action.monitorId === "prs-backed-up")!;
@@ -326,6 +329,7 @@ describe("runMonitorPass", () => {
       openPage: quietOpener,
       postedBy: "workspace:29",
       postedIds: [],
+      holds: memoryHandStatePorts(),
       raiseNote: quietRaiser,
     });
     // The roster's own order, pinned once in `registry.test.ts`: every declared monitor still answered.
@@ -354,7 +358,7 @@ describe("runMonitorPass — recipe-stopped", () => {
   let raised: string[] = [];
 
   /** Records each step it is asked to float, and answers as the real raise does for a first note. */
-  const recordingRaiser: NoteRaiser = ({ step }) => {
+  const recordingRaiser: NoteRaiser = async ({ step }) => {
     raised.push(step.id);
     return ok("floating, top right");
   };
@@ -404,6 +408,7 @@ describe("runMonitorPass — recipe-stopped", () => {
       openPage: quietOpener,
       postedBy: "workspace:29",
       postedIds,
+      holds: memoryHandStatePorts(),
       raiseNote,
     });
     return outcome.actions.filter((action) => monitorIds.includes(action.monitorId));
@@ -907,7 +912,7 @@ describe("runMonitorPass — recipe-stopped", () => {
   it("keeps the recorded step when its note cannot come up, and reports the failure as its own row", async () => {
     stampRecipeRuns({ home, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
 
-    const actions = await recipePass({ raiseNote: () => err("open: could not launch") });
+    const actions = await recipePass({ raiseNote: async () => err("open: could not launch") });
 
     expect(actions.map((action) => action.kind)).toEqual(["posted", "refused"]);
     expect(actions[1]!.detail).toBe("the floating note did not come up: open: could not launch");
@@ -940,6 +945,7 @@ describe("runMonitorPass — recipe-stopped", () => {
       openPage: quietOpener,
       postedBy: "workspace:29",
       postedIds: [],
+      holds: memoryHandStatePorts(),
       raiseNote: recordingRaiser,
     });
 

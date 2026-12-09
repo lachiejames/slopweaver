@@ -20,6 +20,7 @@ import { handRuntimePaths } from "../../../../../stateRuntime.js";
 import { memoryPlanHealthPorts } from "../../../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../../../handRegisterFixture.js";
+import { memoryHandStatePorts } from "../../../../handSingletonStoresFixture.js";
 import { memoryOrgHealthPort } from "../../../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../../../planRegisterFixture.js";
@@ -66,6 +67,7 @@ function deps(): MonitorDeps {
     ...memoryPlanHealthPorts(),
     cmuxConfigPath: join(home, "cmux.json"),
     hand: {
+      ...memoryHandStatePorts(),
       branchesDeclaring: () => [],
       consoleBase: () => "http://localhost:3000",
       lookAt: () => {

@@ -23,6 +23,7 @@ import { liveRuntimePaths } from "../../../stateRuntime.js";
 import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
+import { memoryHandStatePorts } from "../../handSingletonStoresFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
@@ -141,7 +142,8 @@ async function firedPass({
     postedBy: "workspace:29",
     postedIds: unwrap(await readOpenHandSteps({ home, register: fileHandRegister() })).postedIds,
     openPage: async () => ok("not opened in this case"),
-    raiseNote: () => ok("not drawn in this case"),
+    holds: memoryHandStatePorts(),
+    raiseNote: async () => ok("not drawn in this case"),
   });
   const outcome: PassOutcome = {
     ...passed,
@@ -193,7 +195,8 @@ describe("the fleet-health card through the pass", () => {
       postedBy: "workspace:29",
       postedIds: [],
       openPage: async () => ok("not opened in this case"),
-      raiseNote: () => ok("not drawn in this case"),
+      holds: memoryHandStatePorts(),
+      raiseNote: async () => ok("not drawn in this case"),
     });
     const held = heldPass.actions.filter((action) => action.kind === "held");
     expect(held).toEqual([

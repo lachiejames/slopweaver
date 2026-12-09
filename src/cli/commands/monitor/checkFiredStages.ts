@@ -4,6 +4,7 @@
  */
 import { macosOnly } from "../../../hand/note/raise.js";
 import type { HandRegisterPort } from "../../../hand/registerPort.js";
+import type { HandHoldPorts } from "../../../hand/statePorts.js";
 import type { HandStep } from "../../../hand/step.js";
 import { runFiredEscalations } from "../../../monitor/escalationStage.js";
 import { recordFleetHealthShown } from "../../../monitor/fleetHealthShown.js";
@@ -23,9 +24,11 @@ import type { PassAction } from "../../../monitor/passSettle.js";
  * @param rawRaiser the ungated raiser, for the escalation stage alone
  * @param register the hand register's door
  * @param stillHeld whether this pass still holds the fired-pass lease — an overtaken one judges no hold
+ * @param holds the Later and snooze stores a lost notice's standing asks
  * @returns the pass with the after-stages' rows appended, and whether the escalation stage met a failure
  */
 export async function withFiredStages({
+  holds,
   home,
   now,
   open,
@@ -37,6 +40,7 @@ export async function withFiredStages({
   stillHeld,
   writeDiagnostic,
 }: {
+  holds: HandHoldPorts;
   home: string;
   now: () => string;
   open: readonly HandStep[];
@@ -48,7 +52,7 @@ export async function withFiredStages({
   stillHeld: () => boolean;
   writeDiagnostic: (line: string) => void;
 }): Promise<{ outcome: PassOutcome; stageFaulted: boolean }> {
-  const reraised = reraisedNotices({ home, now, open, passed, platform, raiseNote });
+  const reraised = await reraisedNotices({ holds, home, now, open, passed, platform, raiseNote });
   const escalated = await runFiredEscalations({
     home,
     nowIso: now(),
@@ -80,9 +84,11 @@ export async function withFiredStages({
  * @param passed the fired pass
  * @param open the open steps read before it
  * @param raiseNote the pass's own raiser
+ * @param holds the Later and snooze stores each note's standing asks
  * @returns one row per note raised again or refused
  */
-function reraisedNotices({
+async function reraisedNotices({
+  holds,
   home,
   now,
   open,
@@ -90,19 +96,21 @@ function reraisedNotices({
   platform,
   raiseNote,
 }: {
+  holds: HandHoldPorts;
   home: string;
   now: () => string;
   open: readonly HandStep[];
   passed: PassOutcome;
   platform: string;
   raiseNote: NoteRaiser;
-}): readonly PassAction[] {
+}): Promise<readonly PassAction[]> {
   if (macosOnly({ platform }) !== undefined) {
     return [];
   }
   return reraiseLostNotices({
     owed: noticesToReraise({ open, outcome: passed }),
     raiseNote,
-    standing: ({ id }) => monitorNoteStanding({ clock: now, home, id }).mapErr((error) => error.message),
+    standing: async ({ id }) =>
+      (await monitorNoteStanding({ clock: now, holds, home, id })).mapErr((error) => error.message),
   });
 }

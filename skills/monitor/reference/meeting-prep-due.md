@@ -21,13 +21,13 @@ in front of the owner.
   one off macOS, where there is no note to lose.
 - **The owner's snooze holds until its time or the meeting's start, whichever comes first.** A notice that came back on
   the next tick would be a nag the owner could not stop. The first reader to consume the snooze marker (the console's
-  `hand list` poll, an earlier check in the tick) writes it to the snooze store, `hand-steps/snoozes`
-  (`src/hand/snoozeStore.ts`). A note's standing reads an active snooze as dismissed, so the re-raise leaves it
+  `hand list` poll, an earlier check in the tick) writes it to the snooze store, the `hand-snoozes` row
+  (`src/hand/snoozeStorePort.ts`). A note's standing reads an active snooze as dismissed, so the re-raise leaves it
   down, and `tick close` passes a fleet health note the owner put down the same way; `hand wake` brings it back once the
   snooze lapses, if the card is still open. `hand show` of the card forgets it. A card the owner snoozed that the pass
   moves off for a sooner meeting settles with the owner's snooze first, so `dismissedKeys` holds it like a Done rather
-  than bringing it back once the sooner meeting starts. A Later in the older ledger (`src/hand/laterPresses.ts`)
-  reads the same way.
+  than bringing it back once the sooner meeting starts. A Later in the store (`src/hand/laterPressStore.ts`)
+  reads the same way. Either store down settles no departed card and re-raises nothing: each is a refused row.
 - **The owner's Done holds until the meeting starts.** The meeting still reads due after the owner closes the note, so the
   card the owner settled is held off the register's history rather than re-posted on the next tick. A card the pass
   itself settled because a sooner meeting fell due is not held, so a later meeting in the same hour comes

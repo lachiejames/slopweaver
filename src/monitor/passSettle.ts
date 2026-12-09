@@ -7,11 +7,12 @@
  * holds its card while firing settles only that last one until it clears. `./pass.ts` decides WHEN each applies; this module writes them — and, for a
  * monitor that floats, takes the settled card's note down with it.
  */
-import { laterHeld } from "../hand/laterPresses.js";
+import type { HandStepError } from "../hand/errors.js";
 import { dismissHandNote } from "../hand/note/markers.js";
 import type { HandRegisterPort } from "../hand/registerPort.js";
-import { snoozeHeld } from "../hand/snoozeStore.js";
+import type { HandHoldPorts } from "../hand/statePorts.js";
 import { appendHandRow } from "../hand/store.js";
+import { err, ok, type Result } from "../lib/result.js";
 
 import {
   clearedBy,
@@ -45,6 +46,11 @@ interface SettleContext {
   readonly nowIso: string;
   readonly postedBy: string;
   readonly register: HandRegisterPort;
+}
+
+/** A settlement that may record the owner's own press: the Later and snooze stores a departed card's line reads. */
+interface DepartureContext extends SettleContext {
+  readonly holds: HandHoldPorts;
 }
 
 /**
@@ -225,7 +231,7 @@ function revisionsOf({
  * @param openByBase every open card, grouped by the base id it is an occurrence of
  * @param replacedBy the ids this pass posted
  * @param returned the bases that came back and were re-posted
- * @param settle what every settlement this monitor writes shares
+ * @param settle what every settlement this monitor writes shares, the Later and snooze stores among it
  * @returns one settlement per card
  */
 export async function settleReplaced({
@@ -241,17 +247,14 @@ export async function settleReplaced({
   reading: FiringReading | ClearReading | SteeredReading;
   replacedBy: readonly string[];
   returned: ReadonlySet<string>;
-  settle: SettleContext;
+  settle: DepartureContext;
 }): Promise<PassAction[]> {
   const { definition } = settle;
   const did = settledLine({ definition, reading, replacedBy });
-  // A card the owner put down — snoozed, or a Later from the ledger — says so FIRST, so a monitor that holds the owner's closes by
-  // what the row says (`./meetingPrepDue.ts` `dismissedKeys`) holds this one too: the entry is pruned once the card
-  // closes.
+  const departing = departed.flatMap((base) => openByBase.get(base)!);
   const actions: PassAction[] = [];
-  for (const stepId of departed.flatMap((base) => openByBase.get(base)!)) {
-    const line = putDownLine({ did, home: settle.home, stepId });
-    actions.push(await settleDeparture({ ...settle, did: line, stepId }));
+  if (departing.length > 0) {
+    actions.push(...(await settleDeparted({ departing, did, settle })));
   }
   for (const base of returned) {
     // A per-subject monitor settles while one subject's re-post is HELD (`./pass.ts`), so a returned base with no
@@ -269,17 +272,84 @@ export async function settleReplaced({
 }
 
 /**
+ * Settle every departed card, each line opened with the owner's own press when the owner had put its note down — snoozed,
+ * or a Later — so a monitor that holds the owner's closes by what the row says (`./meetingPrepDue.ts` `dismissedKeys`)
+ * holds this one too: the entry is pruned once the card closes.
+ *
+ * Both stores are read ONCE for the whole set. One that will not answer settles none of them and refuses each: a line
+ * missing the owner's press would let that monitor post again a card the owner put away.
+ *
+ * @param departing the departed cards' step ids
+ * @param did the line each departure records otherwise
+ * @param settle what every settlement this monitor writes shares, the Later and snooze stores among it
+ * @returns one settlement, or one refusal, per card
+ */
+async function settleDeparted({
+  departing,
+  did,
+  settle,
+}: {
+  departing: readonly string[];
+  did: string;
+  settle: DepartureContext;
+}): Promise<PassAction[]> {
+  const putDown = await putDownPresses({ holds: settle.holds, home: settle.home });
+  if (putDown.isErr()) {
+    const detail = `not settled — whether the owner put its note down could not be read: ${putDown.error.message}`;
+    return departing.map((stepId) => ({ detail, kind: "refused", monitorId: settle.definition.id, stepId }));
+  }
+  const actions: PassAction[] = [];
+  for (const stepId of departing) {
+    const line = putDownLine({ did, putDown: putDown.value, stepId });
+    actions.push(await settleDeparture({ ...settle, did: line, stepId }));
+  }
+  return actions;
+}
+
+/** Which steps the owner put down since their note was last raised: a snooze still on record, lapsed or not, or a Later. */
+interface PutDownPresses {
+  readonly snoozed: ReadonlySet<string>;
+  readonly later: ReadonlySet<string>;
+}
+
+/**
+ * Read both stores once. A snooze entry that will not read still stands: that it is on record is the press.
+ *
+ * @param holds the Later and snooze stores
+ * @returns the step ids each holds, or the first store's refusal
+ */
+async function putDownPresses({
+  holds,
+  home,
+}: {
+  holds: HandHoldPorts;
+  home: string;
+}): Promise<Result<PutDownPresses, HandStepError>> {
+  const snoozes = await holds.snoozes.read({ home });
+  if (snoozes.isErr()) {
+    return err(snoozes.error);
+  }
+  const later = await holds.laterPresses.read({ home });
+  if (later.isErr()) {
+    return err(later.error);
+  }
+  const snoozed = new Set([...snoozes.value.records.map((record) => record.id), ...snoozes.value.unreadable]);
+  return ok({ later: later.value, snoozed });
+}
+
+/**
  * A departed card's settle line, opened with the owner's own press when the owner had put its note down.
  *
  * @param did the line the departure records otherwise
+ * @param putDown the presses both stores hold
  * @param stepId the departed card
  * @returns the line the settled row records
  */
-function putDownLine({ did, home, stepId }: { did: string; home: string; stepId: string }): string {
-  if (snoozeHeld({ home, id: stepId })) {
+function putDownLine({ did, putDown, stepId }: { did: string; putDown: PutDownPresses; stepId: string }): string {
+  if (putDown.snoozed.has(stepId)) {
     return `${PUT_DOWN_SETTLE_OPENINGS.snoozed}${did}`;
   }
-  if (laterHeld({ home, id: stepId })) {
+  if (putDown.later.has(stepId)) {
     return `${PUT_DOWN_SETTLE_OPENINGS.later}${did}`;
   }
   return did;

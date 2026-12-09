@@ -14,12 +14,12 @@
  * ## `later` is not `done`, and that asymmetry is the rule
  *
  * A `later` marker closes the window and says NOTHING about whether the step happened, so it is consumed and
- * no row is written. Only `done` settles. A Later on an open step is kept in the Later ledger instead
- * (`./laterPresses.ts`), so a monitor raising a lost notice again can still see the owner put it down. A register that treated a dismissed note as finished work would
+ * no row is written. Only `done` settles. A Later on an open step is kept in the Later store instead
+ * (`./laterPressStore.ts`), so a monitor raising a lost notice again can still see the owner put it down. A register that treated a dismissed note as finished work would
  * be the "you just embarrassed me in public" failure `../live/turn/blockedOnHuman.ts` names.
  *
  * A `snooze-<choice>` marker is the note's answer in place of a bare Later: it writes no row either, and is
- * recorded with its wake instant in the snooze store (`./snoozeStore.ts`) before it is removed. The note
+ * recorded with its wake instant in the snooze store (`./snoozeStorePort.ts`) before it is removed. The note
  * itself never writes `later` any more; the arm stays for `dismissHandNote`'s close of a settled step and for
  * any marker an older note left.
  *
@@ -42,7 +42,6 @@ import { stateHomePaths } from "../stateHome.js";
 import { donePressSettleAt } from "./donePress.js";
 import { type HandStepError, HandStepErrors } from "./errors.js";
 import { evidenceRetractionVerdict } from "./evidence.js";
-import { rememberLaterPresses } from "./laterPresses.js";
 import { appendHandSettlements } from "./multiAppend.js";
 import { dismissHandNote, type NoteMarker, readNoteMarkers } from "./note/markers.js";
 import { handNoteDismissDir } from "./note/notePaths.js";
@@ -51,6 +50,7 @@ import type { HandRegisterPort } from "./registerPort.js";
 import { buildSettledRow, type SettledRow } from "./row.js";
 import { recordSnoozePresses } from "./snoozePresses.js";
 import type { SnoozeRecord } from "./snoozeStore.js";
+import type { HandStatePorts } from "./statePorts.js";
 import type { HandStep } from "./step.js";
 import { readOpenHandSteps } from "./store.js";
 
@@ -79,9 +79,12 @@ export interface ReconcileOutcome {
    * that would have settled the rest.
    */
   readonly unsettledMarkers: readonly { readonly id: string; readonly problem: HandStepError }[];
-  /** One entry per Later the ledger would not take or prune (`./laterPresses.ts`); an unrecorded one keeps its marker. */
+  /**
+   * The Later store's refusal, when it would not take this pass's presses or prune (`./laterPressStore.ts`). It is all or
+   * nothing, so a refusal keeps EVERY `later` marker this pass read, and the next pass records them.
+   */
   readonly unrecordedLaters: readonly HandStepError[];
-  /** Each snooze the owner pressed on an open step that this pass recorded (`./snoozeStore.ts`). */
+  /** Each snooze the owner pressed on an open step that this pass recorded (`./snoozeStorePort.ts`). */
   readonly snoozed: readonly SnoozeRecord[];
   /**
    * One entry per snooze the store would not take or prune. A write that failed keeps its marker, so the note
@@ -185,6 +188,46 @@ function doneSettlements({
 }
 
 /**
+ * Record this pass's Later presses on open steps and, on a register that read whole, prune the entries of steps that
+ * left it — one compare-and-set, so it either all lands or none does. A pass with no press and nothing it may prune asks
+ * the store nothing.
+ *
+ * @param laters the `later` markers this pass read
+ * @param open every step id the register carries open
+ * @param prune whether the register read with no skipped line
+ * @param nowIso the stamp each press is recorded with
+ * @param state the Later store
+ * @returns the store's refusal, or nothing when every press is recorded
+ */
+async function rememberLaters({
+  home,
+  laters,
+  nowIso,
+  open,
+  prune,
+  state,
+}: {
+  home: string;
+  laters: readonly NoteMarker[];
+  nowIso: string;
+  open: ReadonlySet<string>;
+  prune: boolean;
+  state: Pick<HandStatePorts, "laterPresses">;
+}): Promise<readonly HandStepError[]> {
+  if (laters.length === 0 && !prune) {
+    return [];
+  }
+  const remembered = await state.laterPresses.reconcile({
+    home,
+    nowIso,
+    open,
+    pressed: laters.map((marker) => marker.id),
+    prune,
+  });
+  return remembered.isErr() ? [remembered.error] : [];
+}
+
+/**
  * What a pass does once its append has landed: remove the markers it consumed, then tell each evidence-settled
  * step's floating note to close.
  *
@@ -193,22 +236,24 @@ function doneSettlements({
  * that would not close is reported beside a settling that already stands, rather than failing the list that
  * shows the owner their queue.
  *
- * A Later press on an open step is written to the Later ledger first (`./laterPresses.ts`), and one that would not
- * record keeps its marker, so the note still reads dismissed and the next pass records it.
+ * A Later press on an open step is recorded in the Later store first (`./laterPressStore.ts`), in one compare-and-set
+ * for the whole pass: a store that would not take it keeps EVERY `later` marker, so each note still reads dismissed and
+ * the next pass records them.
  *
  * @param markers the Done markers this pass consumed, pressed or dropped
- * @param laters the `later` markers this pass consumes once each is remembered
+ * @param laters the `later` markers this pass consumes once the store has them
  * @param snoozes the snooze markers this pass consumes once each is recorded
- * @param open the register's open read, which a Later must name and whose skipped lines stop the ledger pruning
+ * @param open the register's open read, which a Later must name and whose skipped lines stop the stores pruning
  * @param retracted the steps evidence settled this pass
  * @param nowIso the instant each close is stamped at
+ * @param state the Later and snooze stores, and the push lane's memory a recorded snooze departs its step from
  * A marker that will not come off disk — a directory under a marker's name, a permission — is reported rather
  * than thrown: the settling it recorded already stands.
  *
  * @returns one error per marker that stayed, per note that would not close and per Later or snooze that would
  *   not record, and each snooze recorded
  */
-function afterAppend({
+async function afterAppend({
   home,
   markers,
   laters,
@@ -216,6 +261,7 @@ function afterAppend({
   open,
   retracted,
   nowIso,
+  state,
 }: {
   home: string;
   markers: readonly NoteMarker[];
@@ -224,23 +270,19 @@ function afterAppend({
   open: { readonly steps: readonly HandStep[]; readonly unparsed: readonly unknown[] };
   retracted: readonly string[];
   nowIso: string;
-}): {
+  state: HandStatePorts;
+}): Promise<{
   unclosedNotes: HandStepError[];
   unrecordedLaters: readonly HandStepError[];
   unremovedMarkers: HandStepError[];
   snoozed: readonly SnoozeRecord[];
   unrecordedSnoozes: readonly HandStepError[];
-} {
+}> {
   const openIds = new Set(open.steps.map((step) => step.id));
-  const remembered = rememberLaterPresses({
-    home,
-    nowIso,
-    open: openIds,
-    pressed: laters.map((marker) => marker.id),
-    prune: open.unparsed.length === 0,
-  });
-  const slept = recordSnoozePresses({ home, open: openIds, prune: open.unparsed.length === 0, snoozes });
-  const consumed = [...markers, ...laters.filter((marker) => !remembered.unrecorded.has(marker.id)), ...slept.consumed];
+  const prune = open.unparsed.length === 0;
+  const unrecordedLaters = await rememberLaters({ home, laters, nowIso, open: openIds, prune, state });
+  const slept = await recordSnoozePresses({ home, open: openIds, ports: state, prune, snoozes });
+  const consumed = [...markers, ...(unrecordedLaters.length === 0 ? laters : []), ...slept.consumed];
   const unremovedMarkers = consumed.flatMap((marker) => {
     try {
       rmSync(marker.path, { force: true });
@@ -258,7 +300,7 @@ function afterAppend({
   return {
     snoozed: slept.snoozed,
     unclosedNotes,
-    unrecordedLaters: remembered.problems,
+    unrecordedLaters,
     unrecordedSnoozes: slept.problems,
     unremovedMarkers,
   };
@@ -341,6 +383,7 @@ async function writeSettlements({
  * @param register the register's door
  * @param nowIso the instant the settling rows are written at
  * @param bySession which session is reconciling, recorded as provenance
+ * @param state the Later and snooze stores the owner's presses are recorded in, and the push lane's memory
  * @returns what was settled, deferred, held and retracted by evidence, or the failure
  */
 export async function reconcileHandSteps({
@@ -348,17 +391,15 @@ export async function reconcileHandSteps({
   register,
   nowIso,
   bySession,
+  state,
 }: {
   home: string;
   register: HandRegisterPort;
   nowIso: string;
   bySession: string;
+  state: HandStatePorts;
 }): Promise<Result<ReconcileOutcome, HandStepError>> {
-  const markerDir = handNoteDismissDir({ home });
-  if (markerDir.isErr()) {
-    return err(markerDir.error);
-  }
-  const markers = readNoteMarkers({ markerDir: markerDir.value });
+  const markers = handNoteDismissDir({ home }).andThen((markerDir) => readNoteMarkers({ markerDir }));
   if (markers.isErr()) {
     return err(markers.error);
   }
@@ -383,7 +424,7 @@ export async function reconcileHandSteps({
     return err(settled.error);
   }
   const { doneMarkers, evidenceProblems, retracted, unsettledMarkers } = settled.value;
-  const after = afterAppend({
+  const after = await afterAppend({
     home,
     laters: grouped.defer,
     markers: [...doneMarkers, ...grouped.consume],
@@ -391,6 +432,7 @@ export async function reconcileHandSteps({
     open: open.value,
     retracted,
     snoozes: grouped.snooze,
+    state,
   });
   return ok({
     ...after,

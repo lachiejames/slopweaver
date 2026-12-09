@@ -19,6 +19,7 @@ import { ok, unwrap } from "../../../../../lib/result.js";
 import type { OrgIncident } from "../../../../../orgHealth/types.js";
 import { type ParkedSlackDraft, parkedDraftDigest } from "../../../../../outbound/slack/draftRegister.js";
 import { fileHandRegister } from "../../../../handRegisterFixture.js";
+import { memoryHandStatePorts } from "../../../../handSingletonStoresFixture.js";
 import {
   type MemoryOrgHealthStore,
   memoryOrgHealthPort,
@@ -118,6 +119,7 @@ function fakeDeps({ store }: { store: MemoryOrgHealthStore }): {
   const diag: string[] = [];
   return {
     deps: {
+      ...memoryHandStatePorts(),
       branchesDeclaring: () => [],
       consoleBase: () => "http://127.0.0.1:4321",
       lookAt: () => {

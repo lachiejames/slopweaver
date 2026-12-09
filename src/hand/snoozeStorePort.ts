@@ -16,8 +16,8 @@
  * ## A change: one read, one compare-and-set, never retried
  *
  * A conflict is `HAND_STATE_REVISION_CONFLICT`; an outage `HAND_STATE_STORE_UNAVAILABLE`, never "awake". Recording a
- * snooze does NOT depart the push ledger here: that is the caller's two-register order (departure first, then the
- * snooze), kept in `./snoozeStore.ts`'s `recordSnooze` and carried over when its callers move to these ports.
+ * snooze does NOT depart the push lane's memory here: that is the two-register order (departure first, then the
+ * snooze) every caller goes through, `./snoozeStore.ts`'s `recordSnooze`.
  */
 import { err, ok, type Result } from "#lib/result.js";
 

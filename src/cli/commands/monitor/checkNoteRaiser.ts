@@ -24,13 +24,14 @@ import type { HandDeps } from "../hand/deps.js";
  * @returns the raiser the pass calls once per newly posted floating step
  */
 export function monitorNoteRaiser({ hand, home }: { hand: HandDeps; home: string }): NoteRaiser {
-  return ({ step, level }) => {
+  return async ({ step, level }) => {
     const platform = macosOnly({ platform: hand.platform });
     if (platform !== undefined) {
       // A fact about the machine rather than a failed raise, reported exactly as `hand post` reports it.
       return ok(platform.message);
     }
-    const raised = raiseHandNote({
+    const raised = await raiseHandNote({
+      holds: hand,
       home,
       kindAnswers: kindAnswerOffer({ step }),
       level,

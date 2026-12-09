@@ -10,7 +10,7 @@
 import { macosOnly, raiseHandNote } from "../../../hand/note/raise.js";
 import { reconcileHandSteps } from "../../../hand/reconcile.js";
 import { snoozeActive } from "../../../hand/snooze.js";
-import { forgetSnooze, readSnoozes, type SnoozeRecord } from "../../../hand/snoozeStore.js";
+import type { SnoozeRead, SnoozeRecord } from "../../../hand/snoozeStore.js";
 import type { HandStep } from "../../../hand/step.js";
 import { readOpenHandSteps } from "../../../hand/store.js";
 import { noteKeptDown } from "../../../monitor/kindAnswerGate.js";
@@ -66,6 +66,7 @@ export async function runHandWake({ rest, deps }: { rest: readonly string[]; dep
     home,
     nowIso: deps.now(),
     register: deps.register,
+    state: deps,
   });
   if (reconciled.isErr()) {
     deps.writeDiagnostic(`hand wake: ${reconciled.error.message}`);
@@ -86,12 +87,10 @@ export async function runHandWake({ rest, deps }: { rest: readonly string[]; dep
       verb: "hand wake",
       writeDiagnostic: deps.writeDiagnostic,
     }) > 0;
-  // A record that will not read holds its step down with a wake time nobody can know, so it is never "nothing
-  // lapsed": the pass exits 1 while one stands, and the tick that runs it surfaces the fault instead of a quiet 3.
-  const snoozes = readSnoozes({ home });
-  snoozes.problems.forEach((problem) => {
-    deps.writeDiagnostic(`hand wake: ${problem.message}`);
-  });
+  const snoozes = await snoozesToWake({ deps, home });
+  if (snoozes === undefined) {
+    return EXIT_ERROR;
+  }
   return wakeSnoozes({
     deps,
     home,
@@ -103,6 +102,26 @@ export async function runHandWake({ rest, deps }: { rest: readonly string[]; dep
 }
 
 /**
+ * Every snooze the store holds, each entry that will not read named. A record that will not read holds its step down
+ * with a wake time nobody can know, so it is never "nothing lapsed": the pass exits 1 while one stands, and the tick
+ * that runs it surfaces the fault instead of a quiet 3.
+ *
+ * @returns what the store read, or undefined — named — when it will not answer: an outage wakes nothing, no snooze is
+ * read as lapsed or as absent
+ */
+async function snoozesToWake({ deps, home }: { deps: HandDeps; home: string }): Promise<SnoozeRead | undefined> {
+  const snoozes = await deps.snoozes.read({ home });
+  if (snoozes.isErr()) {
+    deps.writeDiagnostic(`hand wake: ${snoozes.error.message}`);
+    return undefined;
+  }
+  snoozes.value.problems.forEach((problem) => {
+    deps.writeDiagnostic(`hand wake: ${problem.message}`);
+  });
+  return snoozes.value;
+}
+
+/**
  * Wake every lapsed snooze on an open step and report the pass.
  *
  * @param records every snooze record that read
@@ -110,7 +129,7 @@ export async function runHandWake({ rest, deps }: { rest: readonly string[]; dep
  * @param storeFaulted whether a snooze record or a press failed to read — the pass then exits 1 whatever it woke
  * @returns the process exit code
  */
-function wakeSnoozes({
+async function wakeSnoozes({
   deps,
   home,
   json,
@@ -124,7 +143,7 @@ function wakeSnoozes({
   records: readonly SnoozeRecord[];
   steps: readonly HandStep[];
   storeFaulted: boolean;
-}): number {
+}): Promise<number> {
   const nowIso = deps.now();
   const byId = new Map(steps.map((step) => [step.id, step]));
   const held = records.filter((record) => byId.has(record.id));
@@ -139,7 +158,7 @@ function wakeSnoozes({
     deps.writeDiagnostic(`hand wake: ${platform.message}`);
     return EXIT_ERROR;
   }
-  const { failed, keptDown, woken } = raiseLapsed({ byId, deps, home, json, lapsed });
+  const { failed, keptDown, woken } = await raiseLapsed({ byId, deps, home, json, lapsed });
   const code = reportWake({ deps, json, report: { keptDown, sleeping, woken } });
   return failed || storeFaulted ? EXIT_ERROR : code;
 }
@@ -154,7 +173,7 @@ function wakeSnoozes({
  * @param json whether stdout is the one JSON line, so a kept-down step's sentence is not printed beside it
  * @returns the steps woken, the steps whose note the owner's kind answer keeps down, and whether any raise failed
  */
-function raiseLapsed({
+async function raiseLapsed({
   home,
   lapsed,
   byId,
@@ -166,11 +185,12 @@ function raiseLapsed({
   byId: ReadonlyMap<string, HandStep>;
   deps: HandDeps;
   json: boolean;
-}): { woken: readonly string[]; keptDown: readonly string[]; failed: boolean } {
-  const outcomes = lapsed.map((record) => ({
-    id: record.id,
-    ...wakeOne({ deps, home, json, step: byId.get(record.id)! }),
-  }));
+}): Promise<{ woken: readonly string[]; keptDown: readonly string[]; failed: boolean }> {
+  const outcomes: { id: string; kind: "kept" | "woken" | "unraised"; failed: boolean }[] = [];
+  // One at a time, in order: each raise reserves its own cascade slot and each forget is one compare-and-set.
+  for (const record of lapsed) {
+    outcomes.push({ id: record.id, ...(await wakeOne({ deps, home, json, step: byId.get(record.id)! })) });
+  }
   return {
     failed: outcomes.some((outcome) => outcome.failed),
     keptDown: outcomes.filter((outcome) => outcome.kind === "kept").map(({ id }) => id),
@@ -186,22 +206,33 @@ function raiseLapsed({
  * @param json whether stdout is the one JSON line, so a kept-down step's sentence is not printed beside it
  * @returns what became of the step, and whether a raise or a forget failed
  */
-function wakeOne({ deps, home, json, step }: { deps: HandDeps; home: string; json: boolean; step: HandStep }): {
+async function wakeOne({
+  deps,
+  home,
+  json,
+  step,
+}: {
+  deps: HandDeps;
+  home: string;
+  json: boolean;
+  step: HandStep;
+}): Promise<{
   kind: "kept" | "woken" | "unraised";
   failed: boolean;
-} {
+}> {
   // A lapsed snooze on a kind the owner has since muted, or a subject the owner holds until worse, is spent without a raise:
   // the later answer is the one that stands, and the card is still on the Queue.
   const kept = noteKeptDown({ home, step });
   if (kept !== undefined) {
-    // A snooze record that will not go still stands on disk: named, and the verb fails, never a clean spend.
-    const forgetFailed = forgetAndReport({ deps, home, id: step.id }) > 0;
+    // A snooze record the store would not forget still stands: named, and the verb fails, never a clean spend.
+    const forgetFailed = !(await forgetAndReport({ deps, home, id: step.id }));
     if (!json) {
       deps.writeOut(`hand wake: ${step.id}'s snooze lapsed, and its note is ${kept}`);
     }
     return { failed: forgetFailed, kind: "kept" };
   }
-  const raised = raiseHandNote({
+  const raised = await raiseHandNote({
+    holds: deps,
     home,
     kindAnswers: kindAnswerOffer({ step }),
     level: "ordinary",
@@ -214,21 +245,22 @@ function wakeOne({ deps, home, json, step }: { deps: HandDeps; home: string; jso
     deps.writeDiagnostic(`hand wake: ${step.id} — ${raised.error.message}`);
     return { failed: true, kind: "unraised" };
   }
-  return { failed: forgetAndReport({ deps, home, id: step.id }) > 0, kind: "woken" };
+  return { failed: !(await forgetAndReport({ deps, home, id: step.id })), kind: "woken" };
 }
 
 /**
- * Forget one spent snooze, naming each problem the store met.
+ * Forget one spent snooze, naming the store's refusal when it met one.
  *
  * @param id the step whose snooze is spent
- * @returns how many problems were named — non-zero means the record may still stand
+ * @returns true once no record stands; false, named, when the record may still stand
  */
-function forgetAndReport({ home, id, deps }: { home: string; id: string; deps: HandDeps }): number {
-  const problems = forgetSnooze({ home, id });
-  problems.forEach((problem) => {
-    deps.writeDiagnostic(`hand wake: ${problem.message}`);
-  });
-  return problems.length;
+async function forgetAndReport({ home, id, deps }: { home: string; id: string; deps: HandDeps }): Promise<boolean> {
+  const forgotten = await deps.snoozes.forget({ home, id });
+  if (forgotten.isErr()) {
+    deps.writeDiagnostic(`hand wake: ${forgotten.error.message}`);
+    return false;
+  }
+  return true;
 }
 
 /**

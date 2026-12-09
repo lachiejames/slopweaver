@@ -232,6 +232,7 @@ async function openCards({
       home,
       nowIso: deps.hand.now(),
       register: deps.hand.register,
+      state: deps.hand,
     });
     if (reconciled.isErr()) {
       deps.writeDiagnostic(`monitor check: ${reconciled.error.message}`);
@@ -287,6 +288,7 @@ async function firedOrRehearsed({
     consoleBase: deps.hand.consoleBase(),
     evidenceHolder,
     fire,
+    holds: deps.hand,
     inputs: passInputs({ deps, home, scope, values }),
     nowIso,
     openIds: open.map((step) => step.id),
@@ -301,6 +303,7 @@ async function firedOrRehearsed({
     return { outcome: passed, stageFaulted: false };
   }
   return withFiredStages({
+    holds: deps.hand,
     home,
     now: deps.hand.now,
     open,

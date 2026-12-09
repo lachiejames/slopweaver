@@ -24,6 +24,7 @@ import { stateHomePaths } from "../../../../../stateHome.js";
 import { callIndexPath } from "../../../../../talk/callStore.js";
 import { activeCardLandings } from "../../../../../talk/cardLanding.js";
 import { readCardLandings } from "../../../../../talk/cardLandingStore.js";
+import { memoryHandStatePorts } from "../../../../handSingletonStoresFixture.js";
 import {
   ANCHOR,
   DID,
@@ -116,6 +117,7 @@ describe("handover settle over a relay's open hand card", () => {
     expect(readFileSync(path, "utf8")).toContain('\ncardDispositionReason: "the owner asked what it means"\n');
     const out: string[] = [];
     const deps: HandDeps = {
+      ...memoryHandStatePorts(),
       branchesDeclaring: () => [],
       consoleBase: () => "http://localhost:3000",
       lookAt: () => {

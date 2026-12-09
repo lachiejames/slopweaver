@@ -20,6 +20,7 @@ import { buildHandStep, type HandStep } from "../../../hand/step.js";
 import { type HandRowsRead, readHandRegister } from "../../../hand/store.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
+import { memoryHandStatePorts } from "../../handSingletonStoresFixture.js";
 
 const NOW = "2026-11-17T01:00:00.000Z";
 const BAD_ID = "acme rework-review";
@@ -148,6 +149,7 @@ describe("the reader and the apply", () => {
 
   function deps(): HandDeps {
     return {
+      ...memoryHandStatePorts(),
       branchesDeclaring: () => [],
       consoleBase: () => "http://localhost:3000",
       lookAt: () => ({ kind: "seen", picture: undefined }),

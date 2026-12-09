@@ -2,7 +2,13 @@
  * The owner's Later presses over the store — the `hand-later-presses` row of `singleton_register`
  * (`../store/singletonRegister.ts`): every open step the owner pressed Later on, and when.
  *
- * The retired `hand-steps/later/<id>` directory (`./laterPresses.ts`) held one file per press, its body the instant,
+ * A `later` marker is consumed by the first reconcile that reads it and writes no register row (`./reconcile.ts`): Later
+ * says nothing about whether the step happened. But a monitor that raises a lost notice's note again
+ * (`../monitor/noticeReraise.ts`) has to tell "it went down by itself" from "the owner put it down", and by the time it
+ * runs another reader has usually consumed the marker, so the reconcile records the press here first. A raise that
+ * draws the step's note forgets it (`./note/raise.ts`).
+ *
+ * The retired `hand-steps/later/<id>` directory held one file per press, its body the instant,
  * and only the file's PRESENCE was ever read. The row keeps that: `{ entries: Record<stepId, pressedIso | null> }`,
  * where `null` is a press imported from a file whose instant would not read — it stands all the same, because what
  * holds a note down is that the press is on record, never its stamp.
@@ -15,7 +21,7 @@
  *
  * ## A change: one read, one compare-and-set, never retried
  *
- * `reconcile` keeps the semantics `rememberLaterPresses` has: a press on a step no longer open is the close a settle
+ * `reconcile` keeps the semantics the directory's writer had: a press on a step no longer open is the close a settle
  * leaves and is not recorded, and only a register that read whole prunes the entries of steps that left it. Unlike the
  * directory, it is all or nothing — one compare-and-set — so a failure leaves EVERY consumed marker for the caller to
  * keep. A reconcile that changes nothing writes nothing, so the console's poll never moves the row. An outage is

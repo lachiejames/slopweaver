@@ -45,6 +45,7 @@ import { steerRiskNoticesOf } from "../../../talk/steerRisk.js";
 import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
+import { memoryHandStatePorts } from "../../handSingletonStoresFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
@@ -143,6 +144,7 @@ function deps(): MonitorDeps {
     ...memoryPlanHealthPorts(),
     cmuxConfigPath: join(home, "cmux.json"),
     hand: {
+      ...memoryHandStatePorts(),
       branchesDeclaring: () => [],
       consoleBase: () => "http://localhost:3000",
       lookAt: () => {
@@ -187,7 +189,13 @@ async function steerCards(): Promise<readonly string[]> {
 async function gate(): Promise<readonly (readonly string[])[]> {
   return steerRiskRefusal({
     hatchIsOpen: () => false,
-    read: await readSteerRiskLive({ home, noteClock: () => TICK, nowIso: TICK, register: fileHandRegister() }),
+    read: await readSteerRiskLive({
+      holds: memoryHandStatePorts(),
+      home,
+      noteClock: () => TICK,
+      nowIso: TICK,
+      register: fileHandRegister(),
+    }),
   });
 }
 

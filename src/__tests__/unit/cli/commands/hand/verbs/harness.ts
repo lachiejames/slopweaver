@@ -16,7 +16,9 @@ import type { HandDeps } from "../../../../../../cli/commands/hand/deps.js";
 import type { HandPageLook } from "../../../../../../cli/commands/hand/pageLookRun.js";
 import type { NoteCommand } from "../../../../../../hand/note/raise.js";
 import type { RowPullRequests } from "../../../../../../hand/rowPullRequest.js";
+import type { HandStatePorts } from "../../../../../../hand/statePorts.js";
 import { fileHandRegister } from "../../../../../handRegisterFixture.js";
+import { memoryHandStatePorts } from "../../../../../handSingletonStoresFixture.js";
 import { NOW, UNLANDED_SECRET } from "./fixtures.js";
 
 /** The bindings one test file owns, which its case bodies reassign between runs of a verb. */
@@ -35,6 +37,8 @@ interface DepsOptions {
   nowIso?: string;
   look?: HandPageLook;
   pulls?: RowPullRequests;
+  /** Any hand-state store a case swaps — an unavailable one, say — over this file's in-memory ones. */
+  ports?: Partial<HandStatePorts>;
 }
 
 /**
@@ -50,8 +54,11 @@ function depsFor({
   nowIso = NOW,
   look = { kind: "seen", picture: undefined },
   pulls = { kind: "not-asked" },
+  ports = {},
 }: DepsOptions & { state: () => HandState }): HandDeps {
   return {
+    ...memoryHandStatePorts(),
+    ...ports,
     branchesDeclaring: ({ name }) => (name === UNLANDED_SECRET ? ["refs/heads/secops-atlas-connect"] : []),
     consoleBase: () => "http://localhost:3000",
     lookAt: ({ url }) => {

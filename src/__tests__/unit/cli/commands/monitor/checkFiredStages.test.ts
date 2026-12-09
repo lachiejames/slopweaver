@@ -12,6 +12,7 @@ import { ok } from "#lib/result.js";
 import { withFiredStages } from "../../../../../cli/commands/monitor/checkFiredStages.js";
 import type { NoteRaiser } from "../../../../../monitor/pass.js";
 import { fileHandRegister } from "../../../../handRegisterFixture.js";
+import { memoryHandStatePorts } from "../../../../handSingletonStoresFixture.js";
 
 const homes: string[] = [];
 
@@ -26,12 +27,13 @@ describe("withFiredStages", () => {
     const home = mkdtempSync(join(tmpdir(), "fired-stages-"));
     homes.push(home);
     const raised: string[] = [];
-    const raiser: NoteRaiser = ({ step }) => {
+    const raiser: NoteRaiser = async ({ step }) => {
       raised.push(step.id);
       return ok("raised");
     };
     const diagnostics: string[] = [];
     const result = await withFiredStages({
+      holds: memoryHandStatePorts(),
       home,
       now: () => "2026-11-05T00:00:00.000Z",
       open: [],

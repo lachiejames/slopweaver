@@ -66,6 +66,7 @@ export async function runHandShow({ rest, deps }: { rest: readonly string[]; dep
     home: resolvedHome,
     nowIso: deps.now(),
     register: deps.register,
+    state: deps,
   });
   if (reconciled.isErr()) {
     deps.writeDiagnostic(`hand show: ${reconciled.error.message}`);
@@ -104,7 +105,7 @@ export async function runHandShow({ rest, deps }: { rest: readonly string[]; dep
  * @param pressFaulted whether a press this run met could not be honoured — it fails the verb once the note is up
  * @returns the process exit code
  */
-function drawPicked({
+async function drawPicked({
   deps,
   home,
   json,
@@ -118,7 +119,7 @@ function drawPicked({
   named: string | undefined;
   open: readonly HandStep[];
   pressFaulted: boolean;
-}): number {
+}): Promise<number> {
   const step = stepToShow({ id: named, open });
   if (step === undefined) {
     if (named !== undefined) {
@@ -140,7 +141,7 @@ function drawPicked({
     });
     return EXIT_ERROR;
   }
-  const shown = showStep({ deps, home, json, step });
+  const shown = await showStep({ deps, home, json, step });
   return pressFaulted ? EXIT_ERROR : shown;
 }
 
@@ -178,9 +179,20 @@ function unrecordedPressesOf({ home, id }: { home: string; id: string }): readon
  * @param json print the raise as one JSON line instead of the sentence
  * @returns the exit code
  */
-function showStep({ step, home, json, deps }: { step: HandStep; home: string; json: boolean; deps: HandDeps }): number {
+async function showStep({
+  step,
+  home,
+  json,
+  deps,
+}: {
+  step: HandStep;
+  home: string;
+  json: boolean;
+  deps: HandDeps;
+}): Promise<number> {
   // Never gated by the owner's kind answers: the owner asked for this note by name, a muted kind's included.
-  const raised = raiseHandNote({
+  const raised = await raiseHandNote({
+    holds: deps,
     home,
     kindAnswers: kindAnswerOffer({ step }),
     level: "ordinary",

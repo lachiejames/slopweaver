@@ -98,7 +98,7 @@ export function judgeEscalation({
  * reading's: once it answers false the stage stops, and every hold not yet judged stays exactly where it was
  * @returns a row per hold that moved, every store failure met, and whether the fence stopped the stage
  */
-export function runEscalationStage({
+export async function runEscalationStage({
   home,
   readings,
   open,
@@ -112,7 +112,7 @@ export function runEscalationStage({
   nowIso: string;
   raiseNote: NoteRaiser;
   stillHeld: () => boolean;
-}): { actions: readonly PassAction[]; fenced: boolean; problems: readonly MonitorError[] } {
+}): Promise<{ actions: readonly PassAction[]; fenced: boolean; problems: readonly MonitorError[] }> {
   const read = readEscalationHolds({ home });
   const actions: PassAction[] = [];
   const problems: MonitorError[] = [...read.problems];
@@ -129,7 +129,7 @@ export function runEscalationStage({
     });
     // The note's launch takes real time: the lease, or the owner's answer, may move during it, so the forget asks again.
     const settles = (): boolean => stillHeld() && holdStillCurrent({ home, hold, problems });
-    actions.push(...actOnDecision({ decision, hold, home, nowIso, open, problems, raiseNote, settles }));
+    actions.push(...(await actOnDecision({ decision, hold, home, nowIso, open, problems, raiseNote, settles })));
   }
   return { actions, fenced: false, problems };
 }
@@ -178,7 +178,7 @@ export async function runFiredEscalations({
     writeDiagnostic(`monitor check: escalation holds not judged — ${open.error.message}`);
     return { actions: [], faulted: true };
   }
-  const staged = runEscalationStage({ home, nowIso, open: open.value.steps, raiseNote, readings, stillHeld });
+  const staged = await runEscalationStage({ home, nowIso, open: open.value.steps, raiseNote, readings, stillHeld });
   for (const problem of staged.problems) {
     writeDiagnostic(`monitor check: ${problem.message}`);
   }
@@ -235,7 +235,7 @@ function holdStillCurrent({
  * @param settles whether a raised note may still forget the hold: the lease held, and the owner's answer unchanged
  * @returns the rows the hold moved by, none when it only took a baseline or stayed put
  */
-function actOnDecision({
+async function actOnDecision({
   decision,
   hold,
   home,
@@ -253,7 +253,7 @@ function actOnDecision({
   problems: MonitorError[];
   raiseNote: NoteRaiser;
   settles: () => boolean;
-}): readonly PassAction[] {
+}): Promise<readonly PassAction[]> {
   const row = ({ kind, detail }: { kind: PassAction["kind"]; detail: string }): PassAction => ({
     detail,
     kind,
@@ -296,7 +296,7 @@ function actOnDecision({
  * newer answer
  * @returns the note's row
  */
-function raiseWorse({
+async function raiseWorse({
   decision,
   home,
   hold,
@@ -314,7 +314,7 @@ function raiseWorse({
   raiseNote: NoteRaiser;
   row: (options: { kind: PassAction["kind"]; detail: string }) => PassAction;
   settles: () => boolean;
-}): readonly PassAction[] {
+}): Promise<readonly PassAction[]> {
   const definition = monitorDefinition({ monitorId: hold.monitorId });
   const unit = definition.worsens === undefined ? "" : ` ${definition.worsens.unit}`;
   const step = open
@@ -342,7 +342,7 @@ function raiseWorse({
       }),
     ];
   }
-  const raised = raiseNote({ level: monitorNoteLevel({ definition }), step });
+  const raised = await raiseNote({ level: monitorNoteLevel({ definition }), step });
   if (raised.isErr()) {
     return [row({ detail: `it read worse, but the floating note did not come up: ${raised.error}`, kind: "refused" })];
   }

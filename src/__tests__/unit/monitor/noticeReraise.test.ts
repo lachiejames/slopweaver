@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { NoteLevel } from "../../../hand/note/panel.js";
-import type { NoteStanding } from "../../../hand/note/raise.js";
+import type { NoteStanding } from "../../../hand/note/standing.js";
 import { buildHandStep, type HandStep } from "../../../hand/step.js";
 import { err, ok, type Result, unwrap } from "../../../lib/result.js";
 import { composeHandStep } from "../../../monitor/card.js";
@@ -116,41 +116,47 @@ describe("noticesToReraise", () => {
 
 describe("reraiseLostNotices", () => {
   /* Raise every owed card whose note stands at `where`, recording each raise. */
-  function raiseAt({ where, level = "meeting-prep" }: { where: Result<NoteStanding, string>; level?: NoteLevel }): {
+  async function raiseAt({
+    where,
+    level = "meeting-prep",
+  }: {
+    where: Result<NoteStanding, string>;
+    level?: NoteLevel;
+  }): Promise<{
     rows: readonly { kind: string; detail: string }[];
     raised: readonly string[];
-  } {
+  }> {
     const raised: string[] = [];
-    const raiseNote: NoteRaiser = ({ step, level: drawnAt }) => {
+    const raiseNote: NoteRaiser = async ({ step, level: drawnAt }) => {
       raised.push(`${step.id} ${drawnAt}`);
       return ok("floating, top right");
     };
     const card = openCard();
-    const rows = reraiseLostNotices({
+    const rows = await reraiseLostNotices({
       owed: [{ level, monitorId: "meeting-prep-due", step: card }],
       raiseNote,
-      standing: () => where,
+      standing: async () => where,
     });
     return { raised, rows: rows.map((row) => ({ detail: row.detail, kind: row.kind })) };
   }
 
-  it("raises a note that went down without the owner's press, at its level", () => {
-    const { raised, rows } = raiseAt({ where: ok("absent") });
+  it("raises a note that went down without the owner's press, at its level", async () => {
+    const { raised, rows } = await raiseAt({ where: ok("absent") });
     expect(raised).toEqual([`${openCard().id} meeting-prep`]);
     expect(rows).toEqual([{ detail: "raised again, its note was not on screen — floating, top right", kind: "noted" }]);
   });
 
-  it("raises an ordinary notice at the ordinary level", () => {
-    expect(raiseAt({ level: "ordinary", where: ok("absent") }).raised).toEqual([`${openCard().id} ordinary`]);
+  it("raises an ordinary notice at the ordinary level", async () => {
+    expect((await raiseAt({ level: "ordinary", where: ok("absent") })).raised).toEqual([`${openCard().id} ordinary`]);
   });
 
-  it("leaves a note still up, and one the owner closed", () => {
-    expect(raiseAt({ where: ok("up") })).toEqual({ raised: [], rows: [] });
-    expect(raiseAt({ where: ok("dismissed") })).toEqual({ raised: [], rows: [] });
+  it("leaves a note still up, and one the owner closed", async () => {
+    expect(await raiseAt({ where: ok("up") })).toEqual({ raised: [], rows: [] });
+    expect(await raiseAt({ where: ok("dismissed") })).toEqual({ raised: [], rows: [] });
   });
 
-  it("refuses, naming why, when the note's files will not read", () => {
-    expect(raiseAt({ where: err("disk gone") })).toEqual({
+  it("refuses, naming why, when the note's files will not read", async () => {
+    expect(await raiseAt({ where: err("disk gone") })).toEqual({
       raised: [],
       rows: [{ detail: "its note could not be read: disk gone", kind: "refused" }],
     });

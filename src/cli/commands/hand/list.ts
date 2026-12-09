@@ -7,12 +7,15 @@
  *
  * Diagnostic and local: no door, no network, no model. Prints how long nothing.
  */
+
+import { err, ok, type Result } from "#lib/result.js";
+import type { HandStepError } from "../../../hand/errors.js";
 import { integrationOfStep } from "../../../hand/integration.js";
 import { placeGaps } from "../../../hand/placeLink.js";
 import { reconcileHandSteps } from "../../../hand/reconcile.js";
 import { pasteableSecrets } from "../../../hand/secretName.js";
 import { snoozeWakeLabel } from "../../../hand/snooze.js";
-import { activeSnoozes, readSnoozes } from "../../../hand/snoozeStore.js";
+import { activeSnoozes } from "../../../hand/snoozeStore.js";
 import { type HandStep, handStepTier, waitingHandSteps } from "../../../hand/step.js";
 import { readOpenHandSteps } from "../../../hand/store.js";
 import { keptReasons } from "../../../talk/cardLanding.js";
@@ -151,6 +154,7 @@ export async function runHandList({ rest, deps }: { rest: readonly string[]; dep
     home: resolvedHome,
     nowIso: deps.now(),
     register: deps.register,
+    state: deps,
   });
   if (reconciled.isErr()) {
     deps.writeDiagnostic(`hand list: ${reconciled.error.message}`);
@@ -175,14 +179,18 @@ export async function runHandList({ rest, deps }: { rest: readonly string[]; dep
     deps,
     home: resolvedHome,
   });
-  const snoozed = snoozedUntilOf({ deps, home: resolvedHome, nowIso: deps.now() });
+  const snoozed = await snoozedUntilOf({ deps, home: resolvedHome, nowIso: deps.now() });
+  if (snoozed.isErr()) {
+    deps.writeDiagnostic(`hand list: ${snoozed.error.message}`);
+    return EXIT_ERROR;
+  }
   if (values["json"] === true) {
     writeJsonLines({
       deps,
       evidenceProblems: reconciled.value.evidenceProblems,
       kept,
       ranked: values["ranked"] === true,
-      snoozed,
+      snoozed: snoozed.value,
       steps: open,
     });
     return EXIT_OK;
@@ -191,7 +199,7 @@ export async function runHandList({ rest, deps }: { rest: readonly string[]; dep
     deps.writeOut("hand list: nothing is waiting on the owner");
     return EXIT_OK;
   }
-  writeStepLines({ deps, kept, ranked: values["ranked"] === true, snoozed, steps: open });
+  writeStepLines({ deps, kept, ranked: values["ranked"] === true, snoozed: snoozed.value, steps: open });
   return EXIT_OK;
 }
 
@@ -220,12 +228,13 @@ function writeGaps({ deps, steps, json }: { deps: HandDeps; steps: readonly Hand
 
 /**
  * When each snoozed open step's note comes back. A record that will not read is said on stderr; the step it
- * names then reads as not snoozed, which shows the owner MORE, never less.
+ * names then reads as not snoozed, which shows the owner MORE, never less. A store that will not answer is the list's
+ * refusal: printing every card as awake would say nothing is snoozed.
  *
  * @param nowIso the instant a snooze is judged active at
- * @returns step id → wake instant, for every snooze still holding
+ * @returns step id → wake instant, for every snooze still holding, or the store's refusal
  */
-function snoozedUntilOf({
+async function snoozedUntilOf({
   deps,
   home,
   nowIso,
@@ -233,12 +242,16 @@ function snoozedUntilOf({
   deps: HandDeps;
   home: string;
   nowIso: string;
-}): ReadonlyMap<string, string> {
-  const read = readSnoozes({ home });
-  read.problems.forEach((problem) => {
+}): Promise<Result<ReadonlyMap<string, string>, HandStepError>> {
+  const read = await deps.snoozes.read({ home });
+  if (read.isErr()) {
+    return err(read.error);
+  }
+  read.value.problems.forEach((problem) => {
     deps.writeDiagnostic(`hand list: ${problem.message}`);
   });
-  return new Map([...activeSnoozes({ nowIso, records: read.records })].map(([id, record]) => [id, record.untilIso]));
+  const active = activeSnoozes({ nowIso, records: read.value.records });
+  return ok(new Map([...active].map(([id, record]) => [id, record.untilIso])));
 }
 
 /**

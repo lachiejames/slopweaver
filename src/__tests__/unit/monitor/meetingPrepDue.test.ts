@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CONSOLE_URL_ENV, consoleBaseFrom } from "../../../hand/consoleLink.js";
 import { buildSettledRow } from "../../../hand/row.js";
 import { recordSnooze } from "../../../hand/snoozeStore.js";
+import type { HandHoldPorts } from "../../../hand/statePorts.js";
 import { WHAT_CAP } from "../../../hand/step.js";
 import { appendHandRow } from "../../../hand/store.js";
 import { err, ok, unwrap } from "../../../lib/result.js";
@@ -35,6 +36,7 @@ import { PublishedPagesReadErrors } from "../../../store/publishedPages/readErro
 import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
+import { memoryHandStatePorts, unavailableHandSingletonPorts } from "../../handSingletonStoresFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
 import { NO_FSEVENTSD } from "../../processesFake.js";
@@ -263,7 +265,15 @@ describe("meeting-prep-due through the real pass", () => {
   }
 
   /* One fired pass of this monitor alone, returning each of its actions and how many notes it raised. */
-  async function fired({ nowIso, openIds }: { nowIso: string; openIds: readonly string[] }): Promise<{
+  async function fired({
+    nowIso,
+    openIds,
+    holds = memoryHandStatePorts(),
+  }: {
+    nowIso: string;
+    openIds: readonly string[];
+    holds?: HandHoldPorts;
+  }): Promise<{
     actions: readonly string[];
     raised: number;
   }> {
@@ -271,6 +281,7 @@ describe("meeting-prep-due through the real pass", () => {
     const outcome = await runMonitorPass({
       consoleBase: "http://localhost:3000",
       fire: true,
+      holds,
       inputs: {
         claudeProjectsDir: join(home, "claude-projects"),
         fleetCapPort: memoryCodexFleetCapPort(),
@@ -292,7 +303,7 @@ describe("meeting-prep-due through the real pass", () => {
       openPage: async () => ok("not opened in this case"),
       postedBy: "supervisor",
       postedIds: openInRegister({ home }).postedIds,
-      raiseNote: () => {
+      raiseNote: async () => {
         raised += 1;
         return ok("drawn");
       },
@@ -453,8 +464,9 @@ describe("meeting-prep-due through the real pass", () => {
     const later = `mon-prep-${meetingPrepKey({ tag: LATER })}`;
     expect((await fired({ nowIso: "2026-10-02T04:35:00.000Z", openIds: [] })).actions[0]).toBe(`posted ${later}`);
     unwrap(
-      recordSnooze({
+      await recordSnooze({
         home,
+        ports: memoryHandStatePorts(),
         record: {
           choice: "1h",
           id: later,
@@ -475,6 +487,22 @@ describe("meeting-prep-due through the real pass", () => {
       actions: [`settled ${soonerId}`],
       raised: 0,
     });
+  });
+
+  it("settles no departed card while the snooze store will not answer, so an unread snooze never lets it post again", async () => {
+    tagged({ tag: LATER });
+    const later = `mon-prep-${meetingPrepKey({ tag: LATER })}`;
+    expect((await fired({ nowIso: "2026-10-02T04:35:00.000Z", openIds: [] })).actions[0]).toBe(`posted ${later}`);
+    const sooner: MeetingTag = { ...TAG, taggedIso: "2026-10-02T04:40:00.000Z" };
+    tagged({ tag: sooner });
+    const soonerId = `mon-prep-${meetingPrepKey({ tag: sooner })}`;
+    const down = await fired({
+      holds: unavailableHandSingletonPorts(),
+      nowIso: "2026-10-02T04:45:00.000Z",
+      openIds: [later],
+    });
+    expect(down.actions).toEqual([`posted ${soonerId}`, `noted ${soonerId}`, `refused ${later}`]);
+    expect(openInRegister({ home }).steps.map((step) => step.id)).toContain(later);
   });
 
   it("settles a card whose meeting started even while the ledger cannot be read", async () => {

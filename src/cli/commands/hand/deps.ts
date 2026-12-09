@@ -18,6 +18,7 @@ import type { ReconcileOutcome } from "../../../hand/reconcile.js";
 import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import { handRegisterPort } from "../../../hand/registerStore.js";
 import type { RowPullRequests } from "../../../hand/rowPullRequest.js";
+import { type HandStatePorts, handStatePorts } from "../../../hand/statePorts.js";
 import { slopweaverHome } from "../../../homeDir.js";
 import { logger } from "../../../lib/logger.js";
 import { installedTreeRoot } from "../../../lib/pluginRoot.js";
@@ -27,8 +28,11 @@ import { type HandPageLook, lookAtHandUrl } from "./pageLookRun.js";
 /** How long either macOS call may block. Both are sub-second; this is a bound, not an expectation. */
 const HAND_COMMAND_TIMEOUT_MS = 5_000;
 
-/** Everything a `hand` verb touches outside itself. */
-export interface HandDeps {
+/**
+ * Everything a `hand` verb touches outside itself. The push lane's memory, the owner's snoozes and Later presses ride
+ * flat ({@link HandStatePorts}), so the deps object IS the ports a reconcile or a note raise is handed.
+ */
+export interface HandDeps extends HandStatePorts {
   /** The hand-step register's door — the store in production (`../../../hand/registerStore.ts`). */
   readonly register: HandRegisterPort;
   readonly now: () => string;
@@ -64,6 +68,7 @@ export interface HandDeps {
  */
 export function productionHandDeps(): HandDeps {
   return {
+    ...handStatePorts(),
     // This BUILD's tree, never cwd: the registry that refused the name is the one compiled into the running code. A
     // plugin mirror has no `.git`, so the lookup's git fault answers none there. A build in no plugin tree at all gets
     // `installedTreeRoot`'s cwd fallback — another checkout's refs, even when that is a plugin checkout — so a root not
@@ -136,7 +141,7 @@ export function reportReconciled({
     );
   });
   outcome.unrecordedLaters.forEach((problem) => {
-    deps.writeDiagnostic(`${verb}: the Later ledger did not update — ${problem.message}`);
+    deps.writeDiagnostic(`${verb}: the Later store did not update — ${problem.message}. Every Later marker is kept`);
   });
   outcome.unrecordedSnoozes.forEach((problem) => {
     deps.writeDiagnostic(`${verb}: a snooze did not record — ${problem.message}`);

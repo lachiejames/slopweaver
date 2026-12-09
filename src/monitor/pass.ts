@@ -31,6 +31,7 @@
  * each applies.
  */
 import type { HandRegisterPort } from "../hand/registerPort.js";
+import type { HandHoldPorts } from "../hand/statePorts.js";
 
 import { actThenEvidence, type DeferredEvidenceHolder } from "./deferredEvidence.js";
 import { foldOpenCards } from "./openCards.js";
@@ -64,6 +65,7 @@ const LEASE_LOST =
  * @param postedIds every posted hand-step id, open or settled, off that same read — the append guard refuses a card
  * beside an occurrence of it this read never saw (`./passPost.ts`)
  * @param raiseNote draws the note for a floating monitor's newly posted step — never called without `fire`
+ * @param holds the Later and snooze stores a departed card's settle line reads, to say the owner put its note down
  * @param openPage opens the page a newly posted step carries as `opened` — never called without `fire`
  * @param consoleBase the console origin every posted card's own link opens on (`hand/consoleLink.ts`)
  * @param stillHeld the fired-pass lease's fence, checked before each reading's writes: once a later pass took the
@@ -81,6 +83,7 @@ export async function runMonitorPass({
   openWithDecision,
   postedIds,
   raiseNote,
+  holds,
   openPage,
   consoleBase,
   stillHeld = () => true,
@@ -94,6 +97,7 @@ export async function runMonitorPass({
   openWithDecision: ReadonlySet<string>;
   postedIds: readonly string[];
   raiseNote: NoteRaiser;
+  holds: HandHoldPorts;
   openPage: PageOpener;
   consoleBase: string;
   stillHeld?: () => boolean;
@@ -104,6 +108,7 @@ export async function runMonitorPass({
   const shared = {
     consoleBase,
     fire,
+    holds,
     home: inputs.home,
     nowIso,
     openIds,
@@ -161,6 +166,7 @@ async function readingActions({
   reading,
   consoleBase,
   fire,
+  holds,
   home,
   nowIso,
   openIds,
@@ -174,6 +180,7 @@ async function readingActions({
   reading: MonitorReading;
   consoleBase: string;
   fire: boolean;
+  holds: HandHoldPorts;
   home: string;
   nowIso: string;
   openIds: readonly string[];
@@ -195,6 +202,7 @@ async function readingActions({
   const measured = {
     consoleBase,
     fire,
+    holds,
     home,
     nowIso,
     openPage,
@@ -318,6 +326,7 @@ export function readingShapeRefusal({
 async function measuredActions({
   consoleBase,
   fire,
+  holds,
   home,
   nowIso,
   openIds,
@@ -331,6 +340,7 @@ async function measuredActions({
 }: {
   consoleBase: string;
   fire: boolean;
+  holds: HandHoldPorts;
   home: string;
   nowIso: string;
   openIds: readonly string[];
@@ -343,7 +353,7 @@ async function measuredActions({
   register: HandRegisterPort;
 }): Promise<PassAction[]> {
   const definition = monitorDefinition({ monitorId: reading.monitorId });
-  const settle = { definition, fire, home, nowIso, postedBy, register };
+  const settle = { definition, fire, holds, home, nowIso, postedBy, register };
   const { folded, openByBase, returned } = foldOpenCards({ definition, openIds, openWithDecision, reading });
   const departing = new Set([...folded.departed, ...returned]);
   const actions = await settleDuplicates({ departed: departing, openByBase, settle });
@@ -351,27 +361,20 @@ async function measuredActions({
   const arrivals = await arrivalActions({ ...posting, arrived: folded.arrived, monitorId: reading.monitorId });
   actions.push(...arrivals);
   const replacedBy = arrivals.filter((action) => action.kind === "posted").map((action) => action.stepId);
-  const partial = reading.state === "firing" && reading.blindSpot !== undefined;
-  if (partial) {
-    actions.push({
-      detail: reading.blindSpot,
-      kind: "refused",
-      monitorId: reading.monitorId,
-      stepId: reading.monitorId,
-    });
+  const blindSpot = reading.state === "firing" ? reading.blindSpot : undefined;
+  if (blindSpot !== undefined) {
+    actions.push({ detail: blindSpot, kind: "refused", monitorId: reading.monitorId, stepId: reading.monitorId });
   }
   // Nothing departs when a card that should have gone up did not: a set that changed departs its old card
   // exactly when the new one is recorded, or a failed post leaves no card at all. A partial read departs
   // nothing unless a replacement went up in this same pass — a subject missing from it was never observed
   // clearing.
   const everyArrivalPosted = arrivalsAnswered({ arrivals, definition }) === folded.arrived.length;
-  if (!everyArrivalPosted || (partial && replacedBy.length === 0)) {
+  if (!everyArrivalPosted || (blindSpot !== undefined && replacedBy.length === 0)) {
     return actions;
   }
-  actions.push(
-    ...(await settleReplaced({ departed: folded.departed, openByBase, reading, replacedBy, returned, settle })),
-  );
-  return actions;
+  const { departed } = folded;
+  return [...actions, ...(await settleReplaced({ departed, openByBase, reading, replacedBy, returned, settle }))];
 }
 
 /**

@@ -21,6 +21,7 @@ import { unwrap } from "../../../../../lib/result.js";
 import { formRelayDraft } from "../../../../../talk/relayDraft.js";
 import { claimTurn, markRegistered } from "../../../../../talk/relayStore.js";
 import { fileHandRegister } from "../../../../handRegisterFixture.js";
+import { memoryHandStatePorts } from "../../../../handSingletonStoresFixture.js";
 
 const register = fileHandRegister();
 
@@ -127,6 +128,7 @@ describe("hand list reading the ledger a kept relay card wrote", () => {
     appendFileSync(ledger, `${JSON.stringify({ cardKey: "hand:abc-1", kind: "restored" })}\n`);
     const diagnostics: string[] = [];
     const deps: HandDeps = {
+      ...memoryHandStatePorts(),
       branchesDeclaring: () => [],
       consoleBase: () => "http://localhost:3000",
       lookAt: () => {

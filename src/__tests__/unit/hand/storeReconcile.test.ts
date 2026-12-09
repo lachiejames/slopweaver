@@ -4,7 +4,6 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { laterLedgerDir, laterPressed } from "../../../hand/laterPresses.js";
 import { dismissHandNote, markerPaths } from "../../../hand/note/markers.js";
 import { reconcileHandSteps } from "../../../hand/reconcile.js";
 import { handHomeFilePaths } from "../../../hand/registerHomeFiles.js";
@@ -14,8 +13,11 @@ import { unwrap } from "../../../lib/result.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { handRuntimePaths } from "../../../stateRuntime.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
+import { memoryHandStatePorts, unavailableHandSingletonPorts } from "../../handSingletonStoresFixture.js";
 
 const NOW = "2026-09-19T05:01:07.803Z";
+/** The three hand-state stores, one row per home this file mints. */
+const PORTS = memoryHandStatePorts();
 
 let home = "";
 
@@ -96,7 +98,13 @@ describe("reconcileHandSteps — the owner's click becomes a row", () => {
     unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
     marker({ answer: "done", id: "gcloud-signin", stamp: "2026-09-19 04:54:19 +0000\n" });
     const outcome = unwrap(
-      await reconcileHandSteps({ register: fileHandRegister(), bySession: "workspace:129", home, nowIso: NOW }),
+      await reconcileHandSteps({
+        register: fileHandRegister(),
+        bySession: "workspace:129",
+        home,
+        nowIso: NOW,
+        state: PORTS,
+      }),
     );
     expect(outcome.settled).toEqual(["gcloud-signin"]);
     expect(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps).toEqual([]);
@@ -110,7 +118,13 @@ describe("reconcileHandSteps — the owner's click becomes a row", () => {
     unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
     unwrap(dismissHandNote({ home, id: "gcloud-signin", nowIso: NOW }));
     const outcome = unwrap(
-      await reconcileHandSteps({ register: fileHandRegister(), bySession: "workspace:129", home, nowIso: NOW }),
+      await reconcileHandSteps({
+        register: fileHandRegister(),
+        bySession: "workspace:129",
+        home,
+        nowIso: NOW,
+        state: PORTS,
+      }),
     );
     expect(outcome.deferred).toEqual(["gcloud-signin"]);
     expect(outcome.settled).toEqual([]);
@@ -119,34 +133,63 @@ describe("reconcileHandSteps — the owner's click becomes a row", () => {
     ]);
   });
 
-  it("remembers a consumed Later in the ledger while the step is open, and drops it once the step settles", async () => {
+  it("remembers a consumed Later in the store while the step is open, and drops it once the step settles", async () => {
     unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
     unwrap(dismissHandNote({ home, id: "gcloud-signin", nowIso: NOW }));
-    unwrap(await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }));
-    expect([...unwrap(laterPressed({ home }))]).toEqual(["gcloud-signin"]);
+    unwrap(await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW, state: PORTS }));
+    expect([...unwrap(await PORTS.laterPresses.read({ home }))]).toEqual(["gcloud-signin"]);
     marker({ answer: "done", id: "gcloud-signin", stamp: "stamp\n" });
-    unwrap(await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }));
-    unwrap(await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }));
-    expect([...unwrap(laterPressed({ home }))]).toEqual([]);
+    unwrap(await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW, state: PORTS }));
+    unwrap(await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW, state: PORTS }));
+    expect([...unwrap(await PORTS.laterPresses.read({ home }))]).toEqual([]);
+    expect(existsSync(stateHomePaths({ home }).handLaterPressesDir)).toBe(false);
   });
 
-  it("keeps the `later` marker when the ledger will not take it, and names the failure once", async () => {
+  it("keeps EVERY `later` marker when the store will not take the pass's presses, and names the failure once", async () => {
     unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
-    unwrap(dismissHandNote({ home, id: "gcloud-signin", nowIso: NOW }));
-    writeFileSync(laterLedgerDir({ home }), "not a directory");
-    const outcome = unwrap(
-      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }),
+    unwrap(
+      await appendHandRow({
+        home,
+        register: fileHandRegister(),
+        row: { kind: "posted", step: step({ id: "second-step" }) },
+      }),
     );
-    expect(outcome.unrecordedLaters.map((problem) => problem.code)).toEqual(["LATER_LEDGER"]);
+    unwrap(dismissHandNote({ home, id: "gcloud-signin", nowIso: NOW }));
+    unwrap(dismissHandNote({ home, id: "second-step", nowIso: NOW }));
+    const outcome = unwrap(
+      await reconcileHandSteps({
+        bySession: "s",
+        home,
+        nowIso: NOW,
+        register: fileHandRegister(),
+        state: { ...PORTS, laterPresses: unavailableHandSingletonPorts().laterPresses },
+      }),
+    );
+    expect(outcome.unrecordedLaters.map((problem) => problem.code)).toEqual(["HAND_STATE_STORE_UNAVAILABLE"]);
     expect(existsSync(join(dismissDir(), "gcloud-signin.later"))).toBe(true);
+    expect(existsSync(join(dismissDir(), "second-step.later"))).toBe(true);
   });
 
   it("consumes each marker, so a second reconcile is a no-op", async () => {
     unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
     unwrap(dismissHandNote({ home, id: "gcloud-signin", nowIso: NOW }));
-    unwrap(await reconcileHandSteps({ register: fileHandRegister(), bySession: "workspace:129", home, nowIso: NOW }));
+    unwrap(
+      await reconcileHandSteps({
+        register: fileHandRegister(),
+        bySession: "workspace:129",
+        home,
+        nowIso: NOW,
+        state: PORTS,
+      }),
+    );
     const again = unwrap(
-      await reconcileHandSteps({ register: fileHandRegister(), bySession: "workspace:129", home, nowIso: NOW }),
+      await reconcileHandSteps({
+        register: fileHandRegister(),
+        bySession: "workspace:129",
+        home,
+        nowIso: NOW,
+        state: PORTS,
+      }),
     );
     expect(again.deferred).toEqual([]);
     expect(again.settled).toEqual([]);
@@ -155,7 +198,13 @@ describe("reconcileHandSteps — the owner's click becomes a row", () => {
   it("skips a `done` marker naming a step already settled in a terminal", async () => {
     marker({ answer: "done", id: "never-posted", stamp: "stamp\n" });
     const outcome = unwrap(
-      await reconcileHandSteps({ register: fileHandRegister(), bySession: "workspace:129", home, nowIso: NOW }),
+      await reconcileHandSteps({
+        register: fileHandRegister(),
+        bySession: "workspace:129",
+        home,
+        nowIso: NOW,
+        state: PORTS,
+      }),
     );
     expect(outcome.settled).toEqual([]);
     expect(outcome.deferred).toEqual([]);
@@ -176,7 +225,13 @@ describe("reconcileHandSteps — the owner's click becomes a row", () => {
 
   it("reports no markers on an install where the note has never run", async () => {
     const outcome = unwrap(
-      await reconcileHandSteps({ register: fileHandRegister(), bySession: "workspace:129", home, nowIso: NOW }),
+      await reconcileHandSteps({
+        register: fileHandRegister(),
+        bySession: "workspace:129",
+        home,
+        nowIso: NOW,
+        state: PORTS,
+      }),
     );
     expect(outcome.settled).toEqual([]);
     expect(outcome.deferred).toEqual([]);
@@ -190,7 +245,7 @@ describe("a done marker is HELD, never thrown away, while the register has a lin
     writeFileSync(registerPath(), `{not json}\n${good}\n`);
     marker({ answer: "done", id: "not-readable-yet", stamp: "stamp\n" });
     const outcome = unwrap(
-      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }),
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW, state: PORTS }),
     );
     expect(outcome.held).toEqual(["not-readable-yet"]);
     expect(outcome.settled).toEqual([]);
@@ -201,7 +256,7 @@ describe("a done marker is HELD, never thrown away, while the register has a lin
     unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
     marker({ answer: "done", id: "not-readable-yet", stamp: "stamp\n" });
     const outcome = unwrap(
-      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }),
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW, state: PORTS }),
     );
     expect(outcome.held).toEqual([]);
     expect(existsSync(join(dismissDir(), "not-readable-yet.done"))).toBe(false);
@@ -227,7 +282,7 @@ describe("one Done press that will not record never stops the others", () => {
     marker({ answer: "done", id: "a-step", stamp: "stamp\n" });
     marker({ answer: "done", id: "z-step", stamp: `${"x".repeat(DID_CAP)}\n` });
     const outcome = unwrap(
-      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }),
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW, state: PORTS }),
     );
     expect(outcome.settled).toEqual(["a-step"]);
     expect(outcome.unsettledMarkers.map((entry) => [entry.id, entry.problem.code])).toEqual([
@@ -245,7 +300,7 @@ describe("a marker that will not come off disk", () => {
   it("is reported beside the pass, never thrown out of it", async () => {
     mkdirSync(join(dismissDir(), "not-a-file.later"), { recursive: true });
     const outcome = unwrap(
-      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }),
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW, state: PORTS }),
     );
     expect(outcome.unremovedMarkers.map((problem) => problem.code)).toEqual(["STORE_UNREADABLE"]);
   });
@@ -262,7 +317,13 @@ describe("reconcileHandSteps — a card whose row finished leaves on evidence", 
       }),
     );
     const outcome = unwrap(
-      await reconcileHandSteps({ register: fileHandRegister(), bySession: "workspace:374", home, nowIso: NOW }),
+      await reconcileHandSteps({
+        register: fileHandRegister(),
+        bySession: "workspace:374",
+        home,
+        nowIso: NOW,
+        state: PORTS,
+      }),
     );
     expect(outcome.evidenceSettled).toEqual(["store-backup-lease"]);
     expect(outcome.evidenceProblems).toEqual([]);
@@ -285,7 +346,13 @@ describe("reconcileHandSteps — a card whose row finished leaves on evidence", 
     writeFileSync(registerPath(), `${readFileSync(registerPath(), "utf8")}${posting}\n`);
     boardRow({ closed: true, slug: ROW });
     const outcome = unwrap(
-      await reconcileHandSteps({ register: fileHandRegister(), bySession: "workspace:374", home, nowIso: NOW }),
+      await reconcileHandSteps({
+        register: fileHandRegister(),
+        bySession: "workspace:374",
+        home,
+        nowIso: NOW,
+        state: PORTS,
+      }),
     );
     expect(outcome.evidenceSettled).toEqual(["iso-drafts", "iso-reply"]);
     expect(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps).toEqual([]);
@@ -308,7 +375,7 @@ describe("reconcileHandSteps — a card whose row finished leaves on evidence", 
       }),
     );
     const outcome = unwrap(
-      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }),
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW, state: PORTS }),
     );
     expect(outcome.evidenceSettled).toEqual([]);
     expect(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps.map((s) => s.id)).toEqual([
@@ -326,7 +393,7 @@ describe("reconcileHandSteps — a card whose row finished leaves on evidence", 
       }),
     );
     const outcome = unwrap(
-      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }),
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW, state: PORTS }),
     );
     expect(outcome.evidenceSettled).toEqual([]);
     expect(outcome.evidenceProblems.map((problem) => problem.code)).toEqual(["ROW_MISSING"]);
@@ -344,11 +411,12 @@ describe("reconcileHandSteps — a card whose row finished leaves on evidence", 
         row: { kind: "posted", step: step({ id: "row-card", row: ROW }) },
       }),
     );
-    unwrap(await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }));
+    unwrap(await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW, state: PORTS }));
     const lines = registerLines().length;
     expect(
-      unwrap(await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }))
-        .evidenceSettled,
+      unwrap(
+        await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW, state: PORTS }),
+      ).evidenceSettled,
     ).toEqual([]);
     expect(registerLines().length).toBe(lines);
   });
@@ -364,7 +432,7 @@ describe("reconcileHandSteps — a card whose row finished leaves on evidence", 
     );
     marker({ answer: "done", id: "pressed", stamp: "stamp\n" });
     const outcome = unwrap(
-      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }),
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW, state: PORTS }),
     );
     expect(outcome.settled).toEqual(["pressed"]);
     expect(outcome.evidenceSettled).toEqual([]);

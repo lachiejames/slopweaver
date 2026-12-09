@@ -30,6 +30,7 @@ import {
 } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
+import { memoryHandStatePorts } from "../../handSingletonStoresFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort, unavailablePlanRegisterPort } from "../../planRegisterFixture.js";
@@ -314,7 +315,8 @@ describe("readClaudePlanUnusable", () => {
       openPage: async () => ok("no page in this case"),
       postedBy: "supervisor",
       postedIds: before.postedIds,
-      raiseNote: () => ok("not drawn in this case"),
+      holds: memoryHandStatePorts(),
+      raiseNote: async () => ok("not drawn in this case"),
     });
     const mine = outcome.actions.filter((action) => action.monitorId === "claude-plan-unusable");
     const open = openInRegister({ home }).steps.filter((card) => card.id.startsWith("mon-claude-"));

@@ -130,7 +130,7 @@ function card({ id }: { id: string }): HandStep {
 function raiser({ answer }: { answer: "up" | "fails" }): { raised: string[]; raiseNote: NoteRaiser } {
   const raised: string[] = [];
   return {
-    raiseNote: ({ step }) => {
+    raiseNote: async ({ step }) => {
       raised.push(step.id);
       return answer === "up" ? ok("the note is up") : err("open: the panel would not launch");
     },
@@ -139,10 +139,10 @@ function raiser({ answer }: { answer: "up" | "fails" }): { raised: string[]; rai
 }
 
 describe("runEscalationStage", () => {
-  it("records a pending hold's baseline as holding, raising nothing", () => {
+  it("records a pending hold's baseline as holding, raising nothing", async () => {
     unwrap(recordEscalationHold({ hold: PENDING, home }));
     const { raised, raiseNote } = raiser({ answer: "up" });
-    const ran = runEscalationStage({
+    const ran = await runEscalationStage({
       home,
       nowIso: NOW,
       open: [card({ id: "mon-fsev-97860" })],
@@ -157,10 +157,10 @@ describe("runEscalationStage", () => {
     ]);
   });
 
-  it("raises the subject's newest open card when it reads worse, and forgets the hold", () => {
+  it("raises the subject's newest open card when it reads worse, and forgets the hold", async () => {
     unwrap(recordEscalationHold({ hold: HOLDING, home }));
     const { raised, raiseNote } = raiser({ answer: "up" });
-    const ran = runEscalationStage({
+    const ran = await runEscalationStage({
       home,
       nowIso: NOW,
       open: [card({ id: "mon-fsev-97860.3" }), card({ id: "mon-fsev-97860.2" })],
@@ -184,13 +184,13 @@ describe("runEscalationStage", () => {
     expect(readEscalationHolds({ home }).records).toEqual([]);
   });
 
-  it("raises nothing when the subject reads worse but its kind is muted, and forgets the hold the mute covers", () => {
+  it("raises nothing when the subject reads worse but its kind is muted, and forgets the hold the mute covers", async () => {
     unwrap(recordEscalationHold({ hold: HOLDING, home }));
     unwrap(
       recordNoteMute({ home, mute: { from: { kind: "command" }, monitorId: "fseventsd-bloated", mutedIso: PRESSED } }),
     );
     const { raised, raiseNote } = raiser({ answer: "up" });
-    const ran = runEscalationStage({
+    const ran = await runEscalationStage({
       home,
       nowIso: NOW,
       open: [card({ id: "mon-fsev-97860" })],
@@ -211,10 +211,10 @@ describe("runEscalationStage", () => {
     expect(readEscalationHolds({ home }).records).toEqual([]);
   });
 
-  it("keeps the hold when the raise fails, so the next pass retries", () => {
+  it("keeps the hold when the raise fails, so the next pass retries", async () => {
     unwrap(recordEscalationHold({ hold: HOLDING, home }));
     const { raiseNote } = raiser({ answer: "fails" });
-    const ran = runEscalationStage({
+    const ran = await runEscalationStage({
       home,
       nowIso: NOW,
       open: [card({ id: "mon-fsev-97860" })],
@@ -233,10 +233,17 @@ describe("runEscalationStage", () => {
     expect(readEscalationHolds({ home }).records).toEqual([HOLDING]);
   });
 
-  it("forgets the hold when the monitor reads clear", () => {
+  it("forgets the hold when the monitor reads clear", async () => {
     unwrap(recordEscalationHold({ hold: HOLDING, home }));
     const { raised, raiseNote } = raiser({ answer: "up" });
-    const ran = runEscalationStage({ home, nowIso: NOW, open: [], raiseNote, readings: [CLEAR], stillHeld: HELD });
+    const ran = await runEscalationStage({
+      home,
+      nowIso: NOW,
+      open: [],
+      raiseNote,
+      readings: [CLEAR],
+      stillHeld: HELD,
+    });
     expect(raised).toEqual([]);
     expect(ran.actions).toEqual([
       {
@@ -249,11 +256,11 @@ describe("runEscalationStage", () => {
     expect(readEscalationHolds({ home }).records).toEqual([]);
   });
 
-  it("skips a hold the owner re-answered while the stage ran, so the newer pending hold survives", () => {
+  it("skips a hold the owner re-answered while the stage ran, so the newer pending hold survives", async () => {
     unwrap(recordEscalationHold({ hold: HOLDING, home }));
     const { raised, raiseNote } = raiser({ answer: "up" });
     const repressed: EscalationHold = { ...PENDING, pressedIso: NOW };
-    const ran = runEscalationStage({
+    const ran = await runEscalationStage({
       home,
       nowIso: NOW,
       open: [card({ id: "mon-fsev-97860" })],
@@ -268,15 +275,15 @@ describe("runEscalationStage", () => {
     expect(readEscalationHolds({ home }).records).toEqual([repressed]);
   });
 
-  it("raises, yet keeps a hold the owner re-answered while the note was launching", () => {
+  it("raises, yet keeps a hold the owner re-answered while the note was launching", async () => {
     unwrap(recordEscalationHold({ hold: HOLDING, home }));
     const repressed: EscalationHold = { ...PENDING, pressedIso: NOW };
     const raised: string[] = [];
-    const ran = runEscalationStage({
+    const ran = await runEscalationStage({
       home,
       nowIso: NOW,
       open: [card({ id: "mon-fsev-97860" })],
-      raiseNote: ({ step }) => {
+      raiseNote: async ({ step }) => {
         raised.push(step.id);
         unwrap(recordEscalationHold({ hold: repressed, home }));
         return ok("the note is up");
@@ -288,14 +295,14 @@ describe("runEscalationStage", () => {
     expect(readEscalationHolds({ home }).records).toEqual([repressed]);
   });
 
-  it("raises, yet leaves the hold to the new holder when the lease is taken over during the launch", () => {
+  it("raises, yet leaves the hold to the new holder when the lease is taken over during the launch", async () => {
     unwrap(recordEscalationHold({ hold: HOLDING, home }));
     let held = true;
-    const ran = runEscalationStage({
+    const ran = await runEscalationStage({
       home,
       nowIso: NOW,
       open: [card({ id: "mon-fsev-97860" })],
-      raiseNote: () => {
+      raiseNote: async () => {
         held = false;
         return ok("the note is up");
       },
@@ -306,14 +313,16 @@ describe("runEscalationStage", () => {
     expect(readEscalationHolds({ home }).records).toEqual([HOLDING]);
   });
 
-  it("leaves a hold untouched by a pass that did not read its monitor", () => {
+  it("leaves a hold untouched by a pass that did not read its monitor", async () => {
     unwrap(recordEscalationHold({ hold: HOLDING, home }));
     const { raiseNote } = raiser({ answer: "up" });
-    expect(runEscalationStage({ home, nowIso: NOW, open: [], raiseNote, readings: [], stillHeld: HELD })).toEqual({
-      actions: [],
-      fenced: false,
-      problems: [],
-    });
+    expect(await runEscalationStage({ home, nowIso: NOW, open: [], raiseNote, readings: [], stillHeld: HELD })).toEqual(
+      {
+        actions: [],
+        fenced: false,
+        problems: [],
+      },
+    );
     expect(readEscalationHolds({ home }).records).toEqual([HOLDING]);
   });
 });
@@ -328,7 +337,7 @@ function fenceAnswering({ answers }: { answers: readonly boolean[] }): () => boo
 }
 
 describe("runEscalationStage's reread", () => {
-  it("names a hold that turned unreadable between the stage's read and its reread, never skipping it silently", () => {
+  it("names a hold that turned unreadable between the stage's read and its reread, never skipping it silently", async () => {
     unwrap(recordEscalationHold({ hold: HOLDING, home }));
     const { raised, raiseNote } = raiser({ answer: "up" });
     const path = join(escalationDir({ home }), "mon-fsev-97860.json");
@@ -338,7 +347,7 @@ describe("runEscalationStage's reread", () => {
       return true;
     };
     try {
-      const ran = runEscalationStage({
+      const ran = await runEscalationStage({
         home,
         nowIso: NOW,
         open: [card({ id: "mon-fsev-97860" })],
@@ -355,7 +364,7 @@ describe("runEscalationStage's reread", () => {
     }
   });
 
-  it("names, once, a hold that appeared torn mid-stage beside one that still reads, though the loop never visits it", () => {
+  it("names, once, a hold that appeared torn mid-stage beside one that still reads, though the loop never visits it", async () => {
     unwrap(recordEscalationHold({ hold: HOLDING, home }));
     const { raised, raiseNote } = raiser({ answer: "up" });
     const torn = join(escalationDir({ home }), "mon-fsev-11111.json");
@@ -363,7 +372,7 @@ describe("runEscalationStage's reread", () => {
       writeFileSync(torn, "{");
       return true;
     };
-    const ran = runEscalationStage({
+    const ran = await runEscalationStage({
       home,
       nowIso: NOW,
       open: [card({ id: "mon-fsev-97860" })],

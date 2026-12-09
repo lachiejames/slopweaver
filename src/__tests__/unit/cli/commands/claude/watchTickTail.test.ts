@@ -25,6 +25,7 @@ import { memoryClaudePlanProbesPort } from "../../../../claudePlanProbesFixture.
 import { memoryCodexFleetCapPort } from "../../../../codexFleetCapFixture.js";
 import { memoryCodexSignInPort } from "../../../../codexSignInFixture.js";
 import { fileHandRegister } from "../../../../handRegisterFixture.js";
+import { memoryHandStatePorts } from "../../../../handSingletonStoresFixture.js";
 import { memoryOrgHealthPort } from "../../../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort, unavailablePlanRegisterPort } from "../../../../planRegisterFixture.js";
@@ -60,6 +61,7 @@ function deps(): MonitorDeps {
     drawdownPort: memoryClaudeDrawdownJournalPort(),
     fleetCapPort: memoryCodexFleetCapPort(),
     hand: {
+      ...memoryHandStatePorts(),
       branchesDeclaring: () => [],
       consoleBase: () => "http://localhost:3000",
       lookAt: () => {

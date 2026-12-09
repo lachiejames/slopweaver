@@ -34,7 +34,7 @@
  *
  * Pure: the read is the shell's (`src/cli/commands/supervisor/fleetHealthRead.ts`), taken once.
  */
-import type { NoteStanding } from "../hand/note/raise.js";
+import type { NoteStanding } from "../hand/note/standing.js";
 import type { PassOutcome } from "../monitor/pass.js";
 import type { MonitorId } from "../monitor/types.js";
 

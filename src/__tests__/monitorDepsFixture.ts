@@ -9,6 +9,7 @@ import { err } from "../lib/result.js";
 import { memoryPlanHealthPorts } from "./claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "./codexFleetCapFixture.js";
 import { fileHandRegister } from "./handRegisterFixture.js";
+import { memoryHandStatePorts } from "./handSingletonStoresFixture.js";
 import { memoryOrgHealthPort } from "./orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "./pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "./planRegisterFixture.js";
@@ -54,6 +55,7 @@ export function recordingMonitorDeps({
     ...memoryPlanHealthPorts(),
     cmuxConfigPath: "/nonexistent/.config/cmux/cmux.json",
     hand: {
+      ...memoryHandStatePorts(),
       branchesDeclaring: () => [],
       consoleBase: () => "http://localhost:3000",
       lookAt: () => {

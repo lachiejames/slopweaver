@@ -252,20 +252,9 @@ export const OPERATIONAL_SEAMS = {
   // something waiting on a person, never a provider write, and nothing in the module reaches a network. The
   // register is also the only thing the two macOS surfaces below read.
   "src/hand/store.ts": "local-state",
-  // The PUSH LEDGER beside it — one row per pass recording which subjects were outstanding and whether a
-  // banner went out, which is the whole of what makes the lane fire on ARRIVAL and never on age. Read and
-  // appended in the same directory as the register; the notification itself is `../hand/push/send.ts`, which
-  // is argv into `osascript` and holds no seam of its own.
-  "src/hand/push/ledger.ts": "local-state",
   // The note's DISMISS MARKERS — the file the owner's Done or snooze press leaves, consumed here and turned into a
   // register row or a snooze record. One `rmSync` of a marker this install wrote, under the home's runtime `hand/dismiss`.
   "src/hand/reconcile.ts": "local-state",
-  // The LATER LEDGER — one file per open step a legacy Later closed, written and removed under
-  // `$SLOPWEAVER_HOME/hand-steps/later` at `0700`/`0600`, so that Later outlives the marker the reconcile consumes.
-  "src/hand/laterPresses.ts": "local-state",
-  // The SNOOZE STORE — one `<id>.json` per open step the owner snoozed, naming when its note comes back, written and
-  // removed under `$SLOPWEAVER_HOME/hand-steps/snoozes` at `0700`/`0600`. Local, read by `hand wake`/`list`/`push`.
-  "src/hand/snoozeStore.ts": "local-state",
   // The note's KIND-ANSWER PRESSES — `<id>.mute-kind` / `<id>.when-worse` markers the owner's Never for this kind or When
   // it gets worse press leaves under the home's runtime `hand/dismiss`, listed and one `rmSync` once consumed.
   "src/hand/kindAnswers.ts": "local-state",

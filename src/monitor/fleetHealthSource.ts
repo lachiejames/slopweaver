@@ -14,7 +14,7 @@ import type { Result } from "#lib/result.js";
 
 import { readFileIfPresent } from "../atlas/atlasFile.js";
 import type { SignInProvider } from "../browser/signInPress.js";
-import { noteStanding } from "../hand/note/raise.js";
+import { noteUpNow } from "../hand/note/standing.js";
 import { readPlanEmails } from "../hand/planSignIn.js";
 import type { HandRegisterPort } from "../hand/registerPort.js";
 import { openHandSteps } from "../hand/row.js";
@@ -333,8 +333,8 @@ async function fatesOf({
  * @returns true only when the note reads as up
  */
 function cardNoteUp({ home, stepId }: { home: string; stepId: string }): boolean {
-  const standing = noteStanding({ clock: () => new Date().toISOString(), home, id: stepId });
-  return standing.isOk() && standing.value === "up";
+  const up = noteUpNow({ clock: () => new Date().toISOString(), home, id: stepId });
+  return up.isOk() && up.value;
 }
 
 /**
