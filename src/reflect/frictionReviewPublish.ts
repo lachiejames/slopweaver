@@ -8,8 +8,7 @@
  * `lib/jsonFile.ts` writer rather than owner-only `0600` treatment, the same call `codex/quotaCache.ts`
  * makes for its own small backstop record.
  */
-import { homeCachePaths } from "../homeCache.js";
-import { slopweaverHome } from "../homeDir.js";
+import { homeCachePathsFor } from "../homeCache.js";
 import { readJsonFile, writeJsonFile } from "../lib/jsonFile.js";
 import { isRecord } from "../lib/parsers.js";
 
@@ -42,7 +41,7 @@ function parseStamp({ value }: { value: unknown }): FrictionReviewPublishStamp |
  */
 export function readFrictionReviewPublishStamp({ home }: { home?: string } = {}):
   FrictionReviewPublishStamp | undefined {
-  const paths = homeCachePaths({ home: home === undefined ? slopweaverHome() : home });
+  const paths = homeCachePathsFor({ home });
   if (paths.isErr()) {
     // A stamp that cannot be located reads as never written: the cost is one republish, and the cache starts cold.
     return undefined;
@@ -79,7 +78,7 @@ export function writeFrictionReviewPublishStamp({
   stamp: FrictionReviewPublishStamp;
   home?: string;
 }): void {
-  const paths = homeCachePaths({ home: home === undefined ? slopweaverHome() : home });
+  const paths = homeCachePathsFor({ home });
   if (paths.isErr()) {
     // The stamp is a rebuildable hint: with no cache directory the next run republishes once more, nothing is lost.
     return;

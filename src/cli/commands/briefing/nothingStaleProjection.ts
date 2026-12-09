@@ -232,6 +232,65 @@ function readHygiene<T>({
 }
 
 /**
+ * Read the sweep board's findings and the census beside them from the home's cache directory.
+ *
+ * @param cache the resolved cache paths for the home, or why they are unavailable
+ * @param home the state home, named in an unreadable error
+ * @returns the findings read (with the digest of their lines) and the census read
+ */
+function readSweepPair({
+  cache,
+  home,
+}: {
+  readonly cache: Result<HomeCachePaths, HomeCacheError>;
+  readonly home: string;
+}): {
+  readonly findings: ReturnType<typeof readFindings>;
+  readonly census: TimedRead<SweepBoardCensus>;
+} {
+  const findings = readFindings({ cache, home });
+  const census = byMtime({
+    read: readHygiene({
+      cache,
+      home,
+      read: (paths) => readHygieneJson({ parse: parseSweepBoardCensus, path: paths.sweepBoardCensus }),
+    }),
+  });
+  return { census, findings };
+}
+
+/**
+ * Read the sweep board's findings with the digest of the lines parsed.
+ *
+ * @param cache the resolved cache paths for the home, or why they are unavailable
+ * @param home the state home, named in an unreadable error
+ * @returns the findings with their digest, timed by mtime
+ */
+function readFindings({
+  cache,
+  home,
+}: {
+  readonly cache: Result<HomeCachePaths, HomeCacheError>;
+  readonly home: string;
+}) {
+  return byMtime({
+    read: readHygiene({
+      cache,
+      home,
+      read: (paths) =>
+        readHygieneJsonLines({
+          parse: ({ lines }) =>
+            parseSweepBriefingDocument({ lines }).map((candidates) => ({
+              candidates,
+              digest: findingsDigest({ lines }),
+            })),
+          path: paths.sweepBoard,
+        }),
+    }),
+  });
+}
+
+/**
  * Read every document the section needs and project it.
  *
  * @param home the state home to read
@@ -261,28 +320,7 @@ export function gatherNothingStaleSection({
   const runs = landing.isOk()
     ? readRunReceipts({ rows: landing.value.document.rows, runsDir: homePaths.runs })
     : new Map<string, RunReceipt>();
-  const findings = byMtime({
-    read: readHygiene({
-      cache,
-      home,
-      read: (paths) =>
-        readHygieneJsonLines({
-          parse: ({ lines }) =>
-            parseSweepBriefingDocument({ lines }).map((candidates) => ({
-              candidates,
-              digest: findingsDigest({ lines }),
-            })),
-          path: paths.sweepBoard,
-        }),
-    }),
-  });
-  const census = byMtime({
-    read: readHygiene({
-      cache,
-      home,
-      read: (paths) => readHygieneJson({ parse: parseSweepBoardCensus, path: paths.sweepBoardCensus }),
-    }),
-  });
+  const { findings, census } = readSweepPair({ cache, home });
   const installed = installedRows({ home });
   return projectNothingStale({
     inputs: {

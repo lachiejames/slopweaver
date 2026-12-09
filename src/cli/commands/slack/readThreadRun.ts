@@ -9,8 +9,7 @@
 import { slackBotToken, slackUserToken } from "../../../config.js";
 import { makeSlackApi } from "../../../corpus/slack/api.js";
 import { resolveSlackReadToken } from "../../../corpus/slack/fetch.js";
-import { homeCachePaths } from "../../../homeCache.js";
-import { slopweaverHome } from "../../../homeDir.js";
+import { homeCachePathsFor } from "../../../homeCache.js";
 import { logger } from "../../../lib/logger.js";
 import type { Result } from "../../../lib/result.js";
 import { renderThreadJson, renderThreadText, type SlackThreadReadDocument } from "../../../live/slack/document.js";
@@ -138,8 +137,7 @@ export async function runSlackReadThread({
 export function productionSlackReadThreadDeps(): SlackReadThreadDeps {
   return {
     botToken: ({ home }) => slackBotToken(home !== undefined ? { home } : {}),
-    filesRoot: ({ home }) =>
-      homeCachePaths({ home: home !== undefined ? home : slopweaverHome() }).map((cache) => cache.slack.threadFiles),
+    filesRoot: ({ home }) => homeCachePathsFor({ home }).map((cache) => cache.slack.threadFiles),
     readThread: readSlackThread,
     userToken: ({ home }) => slackUserToken(home !== undefined ? { home } : {}),
     writeDiagnostic: (line) => {

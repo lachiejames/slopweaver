@@ -34,7 +34,7 @@ describe("consoleCacheRoot", () => {
   it("names the root the CLI names, for every platform and override", () => {
     expect(cases.length).toBeGreaterThan(0);
     for (const { env, platform } of cases) {
-      expect(consoleCacheRoot({ env, platform, userHome: "/Users/someone" })).toBe(
+      expect(consoleCacheRoot({ env, os: platform, userHome: "/Users/someone" })).toBe(
         slopweaverCacheRootOf({ env, platform, userHome: "/Users/someone" }),
       );
     }

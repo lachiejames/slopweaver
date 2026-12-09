@@ -88,38 +88,72 @@ export async function runHygieneSweepRow({
   }
   const path = cache.value.hygiene.githubLanding;
   const landed = await deps.runGithubLandingRead({ rest: plan.value.rest });
-  const kept = `${path} is unchanged`;
-  if (landed.exitCode !== EXIT_OK) {
-    return failedAfterRead({
-      base,
-      line: appendVerbFailureWhy({
-        diagnostics: landed.diagnostics,
-        line: `recipe ${recipeId} · READ FAILED · slopweaver ${read} · exit ${String(landed.exitCode)} · ${kept}`,
-      }),
-    });
+  const graded = gradeLandingRead({ base, kept: `${path} is unchanged`, landed, read, recipeId });
+  if ("outcome" in graded) {
+    return graded.outcome;
   }
-  const packet = landingPacketOf({ lines: landed.lines, recipeId });
-  if (packet.isErr()) {
-    // A zero exit with no packet is still the read's failure, so its stderr is still the cause.
-    return failedAfterRead({
-      base,
-      line: appendVerbFailureWhy({
-        diagnostics: landed.diagnostics,
-        line: `recipe ${recipeId} · NO PACKET · ${packet.error.message} · ${kept}`,
-      }),
-    });
-  }
-  const written = writeHygieneDocument({ chunks: [packet.value, "\n"], path });
+  const { packet } = graded;
+  const written = writeHygieneDocument({ chunks: [packet, "\n"], path });
   if (written.isErr()) {
     return failedAfterRead({ base, line: `recipe ${recipeId} · NOT PUBLISHED · ${written.error.join("; ")}` });
   }
-  deps.writeOut(packet.value);
+  deps.writeOut(packet);
   return {
     ...base,
     exitCode: EXIT_OK,
     line: `recipe ${recipeId} · ran · landing packet published to ${path} · work it by ${PROCEDURE}`,
     ran: true,
   };
+}
+
+/**
+ * Grade one landing read: its packet when it exited zero and carried one, else the failed outcome.
+ *
+ * @param base the shared not-yet-run outcome fields
+ * @param kept the sentence saying the published packet stands unchanged
+ * @param landed the collected landing read
+ * @param read the landing read as printed in a line
+ * @param recipeId the row's id
+ * @returns the packet to publish, or the failed outcome
+ */
+function gradeLandingRead({
+  base,
+  kept,
+  landed,
+  read,
+  recipeId,
+}: {
+  base: Omit<RowOutcome, "line">;
+  kept: string;
+  landed: CollectedLeg;
+  read: string;
+  recipeId: string;
+}): { readonly packet: string } | { readonly outcome: RowOutcome } {
+  if (landed.exitCode !== EXIT_OK) {
+    return {
+      outcome: failedAfterRead({
+        base,
+        line: appendVerbFailureWhy({
+          diagnostics: landed.diagnostics,
+          line: `recipe ${recipeId} · READ FAILED · slopweaver ${read} · exit ${String(landed.exitCode)} · ${kept}`,
+        }),
+      }),
+    };
+  }
+  const packet = landingPacketOf({ lines: landed.lines, recipeId });
+  if (packet.isErr()) {
+    // A zero exit with no packet is still the read's failure, so its stderr is still the cause.
+    return {
+      outcome: failedAfterRead({
+        base,
+        line: appendVerbFailureWhy({
+          diagnostics: landed.diagnostics,
+          line: `recipe ${recipeId} · NO PACKET · ${packet.error.message} · ${kept}`,
+        }),
+      }),
+    };
+  }
+  return { packet: packet.value };
 }
 
 /**

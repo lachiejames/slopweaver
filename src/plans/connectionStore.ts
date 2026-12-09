@@ -333,22 +333,7 @@ export function takeConnectionStartLock({
     if (!createLock({ path, stamp })) {
       return err(PlanConnectionErrors.starting());
     }
-    const stillHeld = (): boolean => {
-      try {
-        return lockContents({ path }) === stamp && lockGenerations({ dir, host }).every((n) => n <= generation);
-      } catch {
-        return false;
-      }
-    };
-    const release = (): void => {
-      try {
-        if (lockContents({ path }) === stamp) {
-          rmSync(path, { force: true });
-        }
-      } catch {
-        // A release that cannot reach its file leaves it to be passed as stale; it never throws.
-      }
-    };
+    const { release, stillHeld } = lockHandle({ dir, generation, host, path, stamp });
     if (!stillHeld()) {
       // A higher generation appeared between the listing and this create, so this one is not the lock.
       release();
@@ -359,6 +344,48 @@ export function takeConnectionStartLock({
   } catch (error: unknown) {
     return err(PlanConnectionErrors.unwritable({ cause: causeOf({ error }), path: dir }));
   }
+}
+
+/**
+ * One holder's `stillHeld` and `release`, over its own generation file.
+ *
+ * @param dir the connections directory
+ * @param generation this holder's generation number
+ * @param host whose record the lock guards
+ * @param path this holder's generation file
+ * @param stamp the contents this holder wrote, which proves the file is still its own
+ * @returns the lock's two operations
+ */
+function lockHandle({
+  dir,
+  generation,
+  host,
+  path,
+  stamp,
+}: {
+  dir: string;
+  generation: number;
+  host: PlanProvider;
+  path: string;
+  stamp: string;
+}): ConnectionLock {
+  const stillHeld = (): boolean => {
+    try {
+      return lockContents({ path }) === stamp && lockGenerations({ dir, host }).every((n) => n <= generation);
+    } catch {
+      return false;
+    }
+  };
+  const release = (): void => {
+    try {
+      if (lockContents({ path }) === stamp) {
+        rmSync(path, { force: true });
+      }
+    } catch {
+      // A release that cannot reach its file leaves it to be passed as stale; it never throws.
+    }
+  };
+  return { release, stillHeld };
 }
 
 /** Remove generations below the held one whose process has exited — nothing can still be acting on them. */

@@ -76,6 +76,53 @@ function newSession({
   });
 }
 
+/* Mint the session, prepare its workspace and client, and record it, all before the browser is touched. */
+function beginSession({
+  chromePinPath,
+  commandTimeoutMs,
+  home,
+  nowIso,
+  placement,
+  url,
+}: {
+  chromePinPath: string;
+  commandTimeoutMs: number | undefined;
+  home: string;
+  nowIso: string;
+  placement: WindowPlacement;
+  url: string;
+}): Result<{ session: InteractionSession; unheld: TerminalClientDeps }, OpenTabFailure> {
+  const untouched = (problems: readonly string[]): OpenTabFailure => ({
+    mayHoldTab: undefined,
+    navigated: false,
+    problems,
+  });
+  const made = newSession({ home, nowIso, placement, url });
+  if (made.isErr()) {
+    // Nothing has touched the browser yet, so no tab can be open.
+    return err(untouched([made.error]));
+  }
+  const session = made.value;
+  makeInteractionWorkspace({ workspace: session.workspace });
+  const prepared = prepareClientWorkspace({ workspace: session.workspace });
+  if (prepared.isErr()) {
+    return err(untouched([prepared.error.message]));
+  }
+  const resolved = clientDeps({ chromePinPath, home, session });
+  if (resolved.isErr()) {
+    return err(untouched(resolved.error));
+  }
+  let unheld: TerminalClientDeps = resolved.value;
+  if (commandTimeoutMs !== undefined) {
+    unheld = { ...unheld, commandTimeoutMs };
+  }
+  const recorded = writeInteractionSession({ home, stored: { observation: null, session } });
+  if (recorded.isErr()) {
+    return err(untouched([recorded.error.message]));
+  }
+  return ok({ session, unheld });
+}
+
 /**
  * Take a session on one page and leave its tab open: the shared half of `browser open` and `browser present`.
  *
@@ -112,29 +159,11 @@ export function openTab({
   chromePinPath: string;
 }): Result<{ elements: readonly string[]; observation: PageObservation; session: InteractionSession }, OpenTabFailure> {
   const nowIso = new Date().toISOString();
-  const made = newSession({ home, nowIso, placement, url });
-  if (made.isErr()) {
-    // Nothing has touched the browser yet, so no tab can be open.
-    return err({ mayHoldTab: undefined, navigated: false, problems: [made.error] });
+  const begun = beginSession({ chromePinPath, commandTimeoutMs, home, nowIso, placement, url });
+  if (begun.isErr()) {
+    return err(begun.error);
   }
-  const session = made.value;
-  makeInteractionWorkspace({ workspace: session.workspace });
-  const prepared = prepareClientWorkspace({ workspace: session.workspace });
-  if (prepared.isErr()) {
-    return err({ mayHoldTab: undefined, navigated: false, problems: [prepared.error.message] });
-  }
-  const resolved = clientDeps({ chromePinPath, home, session });
-  if (resolved.isErr()) {
-    return err({ mayHoldTab: undefined, navigated: false, problems: resolved.error });
-  }
-  let unheld: TerminalClientDeps = resolved.value;
-  if (commandTimeoutMs !== undefined) {
-    unheld = { ...unheld, commandTimeoutMs };
-  }
-  const recorded = writeInteractionSession({ home, stored: { observation: null, session } });
-  if (recorded.isErr()) {
-    return err({ mayHoldTab: undefined, navigated: false, problems: [recorded.error.message] });
-  }
+  const { session, unheld } = begun.value;
   // From the moment the record exists a reap can judge it, so the opening commands hold its lock and touch it
   // exactly as every later verb's do.
   const deps = keptAliveDeps({ deps: unheld, home, sessionId: session.id });

@@ -8,8 +8,7 @@ import { err, ok } from "#lib/result.js";
 import { slackBotToken, slackUserToken } from "../../../config.js";
 import { makeSlackApi } from "../../../corpus/slack/api.js";
 import { resolveSlackReadToken } from "../../../corpus/slack/fetch.js";
-import { homeCachePaths } from "../../../homeCache.js";
-import { slopweaverHome } from "../../../homeDir.js";
+import { homeCachePathsFor } from "../../../homeCache.js";
 import { downloadSlackFile } from "../../../live/slack/download.js";
 import type { SlackThreadTarget } from "../../../live/slack/permalink.js";
 import { readSlackThread } from "../../../live/slack/readThread.js";
@@ -39,7 +38,7 @@ export async function readReviewerMessage({
   if (token === undefined) {
     return err(GithubVerbErrors.slackTokenMissing());
   }
-  const cache = homeCachePaths({ home: home === undefined ? slopweaverHome() : home });
+  const cache = homeCachePathsFor({ home });
   if (cache.isErr()) {
     return err(GithubVerbErrors.upstreamRefused({ operation: "slack read-thread", reasons: [cache.error.message] }));
   }

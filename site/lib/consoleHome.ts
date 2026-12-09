@@ -33,24 +33,24 @@ export function consoleHome(): string {
  * `$XDG_CACHE_HOME/slopweaver` or `~/.cache/slopweaver` elsewhere.
  *
  * @param env the environment to read, this process's by default
- * @param platform the operating system, which picks the default
+ * @param os the operating system, which picks the default
  * @param userHome the user's own home directory
  * @returns the absolute cache root
  */
 export function consoleCacheRoot({
   env = process.env,
-  platform = process.platform,
+  os = process.platform,
   userHome = homedir(),
 }: {
   env?: Readonly<Record<string, string | undefined>>;
-  platform?: NodeJS.Platform;
+  os?: NodeJS.Platform;
   userHome?: string;
 } = {}): string {
   const override = env["SLOPWEAVER_CACHE_HOME"];
   if (override !== undefined && override.trim() !== "") {
     return resolve(override);
   }
-  if (platform === "darwin") {
+  if (os === "darwin") {
     return join(userHome, "Library", "Caches", "slopweaver");
   }
   const xdg = env["XDG_CACHE_HOME"];

@@ -24,7 +24,7 @@
 # bash 3.2 (macOS `/bin/bash`); every character class is spelled out, never a range, for the locale reason
 # `seat-pass.sh` gives.
 
-STATE_RUNTIME_HEX='0123456789abcdef'
+STATE_RUNTIME_HEX='0123456789'"abcdef"
 
 # state_runtime_resolve <home> — set STATE_RUNTIME_DIR to the home's runtime directory and exit 0, else exit 1 with
 # STATE_RUNTIME_DIR empty. A variable rather than output, so a caller pays no extra subshell for it.

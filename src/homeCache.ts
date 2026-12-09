@@ -18,6 +18,7 @@ import { errorMessage } from "#lib/errorMessage.js";
 import { err, ok, type Result } from "#lib/result.js";
 
 import { slopweaverCacheRoot } from "./cacheHome.js";
+import { slopweaverHome } from "./homeDir.js";
 import { type LiveHygienePaths, liveHygienePaths } from "./live/hygiene/paths.js";
 import { homeKeyOf } from "./stateRuntime.js";
 
@@ -118,7 +119,7 @@ export function homeCachePathsUnder({ directory }: { directory: string }): HomeC
  */
 export function homeCachePaths({
   home,
-  cacheRoot,
+  cacheRoot = slopweaverCacheRoot(),
 }: {
   home: string;
   cacheRoot?: string;
@@ -132,6 +133,20 @@ export function homeCachePaths({
       message: `the home cache directory is unavailable: the home ${home} has no real path: ${errorMessage({ error: cause })}`,
     });
   }
-  const root = cacheRoot === undefined ? slopweaverCacheRoot() : cacheRoot;
-  return ok(homeCachePathsUnder({ directory: join(root, "homes", homeKeyOf({ realHome })) }));
+  return ok(homeCachePathsUnder({ directory: join(cacheRoot, "homes", homeKeyOf({ realHome })) }));
+}
+
+/**
+ * {@link homeCachePaths} for a caller whose home is optional. An `if` that RETURNS rather than
+ * `home ?? slopweaverHome()`: the ambient home standing in for an unspecified one is a decision a reader must see
+ * (`no-silent-fallback`).
+ *
+ * @param home the Slopweaver home, or `undefined` for this process's own
+ * @returns the paths, or why the home's real path could not be read
+ */
+export function homeCachePathsFor({ home }: { home: string | undefined }): Result<HomeCachePaths, HomeCacheError> {
+  if (home === undefined) {
+    return homeCachePaths({ home: slopweaverHome() });
+  }
+  return homeCachePaths({ home });
 }
