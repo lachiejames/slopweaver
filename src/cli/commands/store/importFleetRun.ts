@@ -205,7 +205,12 @@ async function runLeg({
     return runRunsLeg({ client, runsDir: paths.runs });
   }
   if (leg === "codex") {
-    return runCodexLeg({ client, home: paths.root, orchestrationDir: preStorePassDir({ home: paths.root }) });
+    return runCodexLeg({
+      client,
+      expectRetired: args.expectRetired,
+      home: paths.root,
+      orchestrationDir: preStorePassDir({ home: paths.root }),
+    });
   }
   const homeRooted = HOME_ROOTED_LEGS[leg];
   if (homeRooted !== undefined) {

@@ -9,8 +9,9 @@
  * A row carries the record twice: `record_bytes`, its exact UTF-8, and `record`, a jsonb copy with each NUL stored
  * as U+FFFD for search (`../store/fleet/codexPass.ts`). Every read here decodes the bytes and never the copy. A row
  * whose bytes are NULL was imported before the column existed, so it refuses with `CODEX_PASS_IMPORT_REQUIRED`
- * naming the import that fills it, and a scan holding one refuses whole. Reading it as no pass would be the
- * false "no passes ran" this register exists to prevent.
+ * naming the import that judges it, and a scan holding one refuses whole. Reading it as no pass would be the
+ * false "no passes ran" this register exists to prevent — UNLESS that import found its directory gone and retired
+ * it (`../store/fleet/codexPassSourceGone.ts`): main never counted a removed directory, so neither does the scan.
  *
  * Every operation opens one connection and always closes it. A seam that rejects rather than answering a Result is
  * still a step that did not finish, so it is `CODEX_PASS_STORE_UNAVAILABLE`, never an empty ledger.
@@ -40,6 +41,12 @@ export interface StoredPassRow {
    * project (`../store/fleet/codexPassSentinel.ts`): unreadable whatever its bytes say, for any id.
    */
   readonly unprojectable: boolean;
+  /**
+   * Whether the legacy import retired this byte-less row because its `state:orchestration/<id>/` directory is gone
+   * (`../store/fleet/codexPassSourceGone.ts`): a pass main never counted, so the scan skips it and a read refuses
+   * with `CODEX_PASS_SOURCE_GONE`, naming no command. Absent on a row no import ever judged.
+   */
+  readonly sourceGone?: true;
 }
 
 /** The row operations one open connection offers, and the handle that closes it. */
@@ -106,7 +113,8 @@ async function withRows<T>({
 
 /**
  * Every stored pass folded into the ledger's scan: a record that will not decode, and every unreadable sentinel, is
- * counted unreadable, and a row awaiting import refuses the whole scan.
+ * counted unreadable, a byte-less row the import retired as source-gone is skipped as main skipped a removed
+ * directory, and a byte-less row the import has not judged refuses the whole scan.
  *
  * @param rows every stored pass
  * @returns the scan, or the first row that still needs the pre-store import
@@ -117,6 +125,9 @@ function scanStoredPasses({ rows }: { rows: readonly StoredPassRow[] }): Result<
   for (const row of rows) {
     if (row.unprojectable) {
       unreadable += 1;
+      continue;
+    }
+    if (row.recordBytes === null && row.sourceGone === true) {
       continue;
     }
     if (row.recordBytes === null) {
@@ -151,6 +162,9 @@ async function recordRow({
   if (found.value.unprojectable) {
     return err(CodexPassStoreErrors.recordUnreadable({ artifactId }));
   }
+  if (found.value.recordBytes === null && found.value.sourceGone === true) {
+    return err(CodexPassStoreErrors.sourceGone({ artifactId }));
+  }
   if (found.value.recordBytes === null) {
     return err(CodexPassStoreErrors.importRequired({ artifactId }));
   }
@@ -179,6 +193,9 @@ async function artifactRow({
   }
   if (found.value.unprojectable) {
     return err(CodexPassStoreErrors.recordUnreadable({ artifactId }));
+  }
+  if (found.value.recordBytes === null && found.value.sourceGone === true) {
+    return err(CodexPassStoreErrors.sourceGone({ artifactId }));
   }
   if (found.value.recordBytes === null) {
     return err(CodexPassStoreErrors.importRequired({ artifactId }));

@@ -88,6 +88,7 @@ describe("importFleetMeta", () => {
       "--codex-home",
       "--dictations",
       "--dry-run",
+      "--expect-retired",
       "--home",
       "--json",
       "--only",

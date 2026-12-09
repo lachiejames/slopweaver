@@ -155,6 +155,25 @@ describe("parseImportFleetArgs", () => {
       "--adopt-unmatched-door-lines cannot run with --dry-run, which opens no connection to find the unmatched lines",
     ]);
   });
+
+  it("reads --expect-retired as a count beside the codex leg, and leaves it unset without one", () => {
+    expect(unwrap(parseImportFleetArgs({ argv: ["--only", "codex", "--expect-retired", "15402"] })).expectRetired).toBe(
+      15402,
+    );
+    expect(unwrap(parseImportFleetArgs({ argv: ["--only", "codex"] })).expectRetired).toBe(undefined);
+  });
+
+  it("refuses --expect-retired that is not a whole number, beside no codex leg, or on a dry run", () => {
+    expect(unwrapErr(parseImportFleetArgs({ argv: ["--only", "codex", "--expect-retired", "-3"] }))).toEqual([
+      "--expect-retired needs a whole number of rows",
+    ]);
+    expect(unwrapErr(parseImportFleetArgs({ argv: ["--only", "board", "--expect-retired", "1"] }))).toEqual([
+      "--expect-retired counts what the codex leg retires, and that leg is not running",
+    ]);
+    expect(
+      unwrapErr(parseImportFleetArgs({ argv: ["--only", "codex", "--dry-run", "--expect-retired", "1"] })),
+    ).toEqual(["--expect-retired cannot run with --dry-run, which opens no connection to count the rows"]);
+  });
 });
 
 describe("importFleetLines", () => {

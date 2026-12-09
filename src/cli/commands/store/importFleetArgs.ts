@@ -6,7 +6,14 @@
  */
 import { err, ok, type Result } from "#lib/result.js";
 
-import { ADOPT_FLAG, CODEX_HOME_FLAG, DICTATIONS_FLAG, FLEET_LEGS, type FleetLeg } from "./importFleetUsage.js";
+import {
+  ADOPT_FLAG,
+  CODEX_HOME_FLAG,
+  DICTATIONS_FLAG,
+  EXPECT_RETIRED_FLAG,
+  FLEET_LEGS,
+  type FleetLeg,
+} from "./importFleetUsage.js";
 
 /** What the verb was asked to do. */
 export interface ImportFleetArgs {
@@ -26,6 +33,11 @@ export interface ImportFleetArgs {
   readonly dictations: string | undefined;
   /** The Codex home, when `--codex-home` named one. */
   readonly codexHome: string | undefined;
+  /**
+   * How many byte-less Codex passes the codex leg must find to retire, when `--expect-retired` named a count: any
+   * other count retires none.
+   */
+  readonly expectRetired: number | undefined;
 }
 
 /** The accumulator one pass over the tokens fills. Mutable by construction — see {@link applyToken}. */
@@ -38,6 +50,7 @@ interface TokenAccumulator {
   adoptUnmatchedDoorLines: boolean;
   dictations: string | undefined;
   codexHome: string | undefined;
+  expectRetired: number | undefined;
 }
 
 /** The flags that take a directory, and the accumulator field each fills. */
@@ -79,6 +92,7 @@ export function parseImportFleetArgs({ argv }: { argv: readonly string[] }): Res
     codexHome: undefined,
     dictations: undefined,
     dryRun: false,
+    expectRetired: undefined,
     home: undefined,
     json: false,
     legs: [],
@@ -102,6 +116,7 @@ export function parseImportFleetArgs({ argv }: { argv: readonly string[] }): Res
     codexHome: acc.codexHome,
     dictations: acc.dictations,
     dryRun: acc.dryRun,
+    expectRetired: acc.expectRetired,
     home: acc.home,
     json: acc.json,
     legs,
@@ -140,6 +155,13 @@ function applyToken({
     acc[DIRECTORY_FLAGS[token]] = value;
     return 1;
   }
+  if (token === EXPECT_RETIRED_FLAG) {
+    acc.problems.push(...expectRetiredProblem({ value }));
+    if (value !== undefined && /^\d+$/.test(value)) {
+      acc.expectRetired = Number(value);
+    }
+    return 1;
+  }
   if (token === "--only") {
     acc.problems.push(...legProblem({ value }));
     // A repeated leg runs once: two memory legs in one invocation would run the Claude memory mirror twice.
@@ -175,7 +197,26 @@ function combinationProblems({ acc, legs }: { acc: TokenAccumulator; legs: reado
   if (acc.codexHome !== undefined && !legs.includes("codex-messages")) {
     problems.push(`${CODEX_HOME_FLAG} names the codex-messages leg's source, and that leg is not running`);
   }
+  if (acc.expectRetired !== undefined && !legs.includes("codex")) {
+    problems.push(`${EXPECT_RETIRED_FLAG} counts what the codex leg retires, and that leg is not running`);
+  }
+  if (acc.expectRetired !== undefined && acc.dryRun) {
+    problems.push(`${EXPECT_RETIRED_FLAG} cannot run with --dry-run, which opens no connection to count the rows`);
+  }
   return problems;
+}
+
+/**
+ * What is wrong with `--expect-retired`'s value, if anything: it must be a count, a whole number of rows.
+ *
+ * @param value the token after the flag, or `undefined` when the flag was last
+ * @returns the problem to report, or an empty list when the value is a count
+ */
+function expectRetiredProblem({ value }: { value: string | undefined }): readonly string[] {
+  if (value !== undefined && /^\d+$/.test(value)) {
+    return [];
+  }
+  return [`${EXPECT_RETIRED_FLAG} needs a whole number of rows`];
 }
 
 /**

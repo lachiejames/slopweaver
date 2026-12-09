@@ -29,6 +29,16 @@ export interface CodexPassImportRequiredError {
   readonly artifactId: string;
 }
 
+/**
+ * A byte-less row the legacy import retired because its `state:orchestration/<id>/` directory is gone: no command
+ * can fill it, so the refusal names none (`../store/fleet/codexPassSourceGone.ts`).
+ */
+export interface CodexPassSourceGoneError {
+  readonly code: "CODEX_PASS_SOURCE_GONE";
+  readonly message: string;
+  readonly artifactId: string;
+}
+
 /** A record this register cannot turn into a row: it names no instant or no outcome. */
 export interface CodexPassUnprojectableError {
   readonly code: "CODEX_PASS_UNPROJECTABLE";
@@ -49,6 +59,7 @@ export type CodexPassStoreError =
   | CodexPassIdTakenError
   | CodexPassImportRequiredError
   | CodexPassRecordUnreadableError
+  | CodexPassSourceGoneError
   | CodexPassUnprojectableError;
 
 /** The legacy import that fills a row's exact bytes, named in every refusal that needs it. */
@@ -64,12 +75,17 @@ export const CodexPassStoreErrors = {
   importRequired: ({ artifactId }: { artifactId: string }): CodexPassImportRequiredError => ({
     artifactId,
     code: "CODEX_PASS_IMPORT_REQUIRED",
-    message: `Codex pass ${artifactId} has no exact record bytes in the store yet; run \`${CODEX_PASS_IMPORT_COMMAND}\``,
+    message: `Codex pass ${artifactId} has no exact record bytes in the store yet; run \`${CODEX_PASS_IMPORT_COMMAND}\`, which fills it from its legacy directory or retires it when that directory is gone`,
   }),
   recordUnreadable: ({ artifactId }: { artifactId: string }): CodexPassRecordUnreadableError => ({
     artifactId,
     code: "CODEX_PASS_RECORD_UNREADABLE",
     message: `Codex pass ${artifactId} is in the store but its record does not read as one`,
+  }),
+  sourceGone: ({ artifactId }: { artifactId: string }): CodexPassSourceGoneError => ({
+    artifactId,
+    code: "CODEX_PASS_SOURCE_GONE",
+    message: `Codex pass ${artifactId} was imported without its exact bytes and its legacy directory is gone, so nothing can fill it; no scan counts it`,
   }),
   storeUnavailable: ({ doing, reason }: { doing: string; reason: string }): CodexPassStoreUnavailableError => ({
     code: "CODEX_PASS_STORE_UNAVAILABLE",
