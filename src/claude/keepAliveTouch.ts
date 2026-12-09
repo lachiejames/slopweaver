@@ -4,8 +4,8 @@
  * The touch used to run `claude doctor` and record success whenever it exited 0. The CLI refreshes a token only
  * inside its last five minutes, so on a schedule of every 8/3 hours that command almost never refreshed anything,
  * and the record still said the store had been kept alive. MEASURED: a store recorded a touch and was refused by
- * the provider about an hour later. Reproduce by reading `keep-alive.json` beside the store's keychain `mdat` and
- * `expiresAt`.
+ * the provider about an hour later. Reproduce by reading the runtime `keep-alive.json` (`../stateRuntime.ts`'s
+ * `claudeWatchRuntimePaths`) beside the store's keychain `mdat` and `expiresAt`.
  *
  * So the touch now reads the store first (`touchVerdict`), runs the proven refresh primitive
  * (`runStoreRefresh`) only when the CLI will act, reads the store again, and counts only an expiry that moved

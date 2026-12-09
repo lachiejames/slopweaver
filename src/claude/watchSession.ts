@@ -15,6 +15,13 @@
  * So this is the artifact that makes the loop's own absence VISIBLE, which is what lets
  * `session standing` grade it beside the Slack loop and the recipe scheduler.
  *
+ * ## It lives in the runtime directory, never the home
+ *
+ * `watch-session.json` sits under `../stateRuntime.ts`'s `claudeWatchRuntimePaths`, beside the keep-alive
+ * record, because it means something only while the process it names runs. A reboot that clears it leaves
+ * exactly the right reading: no record, so no recorded watch, and the process table still says whether an
+ * unrecorded one is running (`watchSessionLiveness`'s `unrecorded`).
+ *
  * ## The check has to be able to fail
  *
  * `../live/listen/supervise/liveness.ts` carries the incident this discipline came from — a `pgrep` whose
@@ -53,9 +60,6 @@ import { type ClaudeError, ClaudeErrors } from "./claudeErrors.js";
  * `live/` never imports out of `cli/`.
  */
 export const KEEP_ALIVE_SESSION = "keep-alive";
-
-/** Where the loop's own record lives, relative to the Slopweaver home. */
-export const WATCH_SESSION_FILE = "claude-accounts/watch-session.json";
 
 /**
  * The path prefixes whose change makes a RUNNING keep-alive loop stale rather than merely behind.

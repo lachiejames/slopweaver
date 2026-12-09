@@ -176,3 +176,35 @@ export function userRuntimeLockDir(): Result<string, RuntimeDirectoryError> {
 export function runtimeCmuxDir({ home }: { home: string }): Result<string, RuntimeDirectoryError> {
   return homeRuntimeDir({ home }).map((directory) => join(directory, "cmux"));
 }
+
+/** The two records `claude watch` keeps about the current boot, each a path under `<runtime>/claude-watch`. */
+export interface ClaudeWatchRuntimePaths {
+  /** When each credential store was last refreshed, so the next tick knows which are due (`./claude/keepAlive.ts`). */
+  readonly keepAliveJson: string;
+  /** The running standing watch's own pid, checkout and last tick (`./claude/watchSession.ts`). */
+  readonly watchSessionJson: string;
+}
+
+/**
+ * Where `claude watch` keeps its two process-lifetime records: `<runtime>/claude-watch/keep-alive.json` and
+ * `watch-session.json`.
+ *
+ * Both are safe to lose, which is why they live here and not in the store. A missing watch-session record
+ * reads as "no recorded watch", and the process table stays the authority on whether one runs. A missing
+ * keep-alive record makes every store DUE for consideration, and a due store is still refreshed only when its
+ * own credential is inside its refresh window and the touch guard clears it (`./claude/keepAliveTouch.ts`,
+ * `./claude/watchTouchGuard.ts`), so a reboot costs one keychain read per store and nothing else.
+ *
+ * @param home the Slopweaver home the watch runs for
+ * @returns both paths (the directory is made by the first writer), or why the runtime directory is unavailable
+ */
+export function claudeWatchRuntimePaths({
+  home,
+}: {
+  home: string;
+}): Result<ClaudeWatchRuntimePaths, RuntimeDirectoryError> {
+  return homeRuntimeDir({ home }).map((directory) => ({
+    keepAliveJson: join(directory, "claude-watch", "keep-alive.json"),
+    watchSessionJson: join(directory, "claude-watch", "watch-session.json"),
+  }));
+}

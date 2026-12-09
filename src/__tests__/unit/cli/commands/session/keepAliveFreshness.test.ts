@@ -7,14 +7,14 @@
  * against its own sensitivity list, it never grows a `plugin-dir` tree it does not read, and a record naming
  * a dead run is not the answer while another watch is running.
  */
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { WATCH_SESSION_FILE } from "../../../../../claude/watchSession.js";
 import { keepAliveFreshness, mainCheckoutWords } from "../../../../../cli/commands/session/standingFreshness.js";
+import { unwrap } from "../../../../../lib/result.js";
 import {
   type ProcessSnapshot,
   type StandingInspectDeps,
@@ -22,6 +22,7 @@ import {
 } from "../../../../../live/standing/inspect.js";
 import type { ClaudeWatchProcess, ProcessRow } from "../../../../../live/standing/processes.js";
 import { keepAliveLiveness } from "../../../../../live/standing/sessionLiveness.js";
+import { claudeWatchRuntimePaths } from "../../../../../stateRuntime.js";
 
 const WATCH_TREE = "/wt/keep-alive";
 const NOW_ISO = "2026-09-10T12:00:00.000Z";
@@ -145,9 +146,16 @@ describe("keepAliveLiveness — the record, reconciled against one snapshot", ()
     return { argv: `node ${WATCH_TREE}/bin/../src/cli/index.ts claude watch --interval 5`, pid, ppid: 1 };
   }
 
+  /** The record's path in this home's runtime directory, its parent made so a test can write it directly. */
+  function recordPath(): string {
+    const path = unwrap(claudeWatchRuntimePaths({ home })).watchSessionJson;
+    mkdirSync(join(path, ".."), { recursive: true });
+    return path;
+  }
+
   function writeRecord({ pid }: { pid: number }): void {
     writeFileSync(
-      join(home, WATCH_SESSION_FILE),
+      recordPath(),
       JSON.stringify({
         cwd: WATCH_TREE,
         intervalMs: 300_000,
@@ -161,11 +169,31 @@ describe("keepAliveLiveness — the record, reconciled against one snapshot", ()
 
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "keepalive-"));
-    mkdirSync(join(home, "claude-accounts"), { recursive: true });
   });
 
   afterEach(() => {
     rmSync(home, { force: true, recursive: true });
+  });
+
+  // The record moved out of the home into the runtime directory: a record left at the retired home path is
+  // never read, and a reboot that clears the runtime directory reads exactly as a home with no record.
+  it("ignores a record at the retired home path, reading the runtime directory alone", () => {
+    mkdirSync(join(home, "claude-accounts"), { recursive: true });
+    writeFileSync(
+      join(home, "claude-accounts", "watch-session.json"),
+      JSON.stringify({
+        cwd: WATCH_TREE,
+        intervalMs: 300_000,
+        lastTickStartedAtIso: NOW_ISO,
+        pid: 4242,
+        startedAtIso: NOW_ISO,
+        watchId: "w1a2b3c4",
+      }),
+    );
+    const read = keepAliveLiveness({ home, nowMs: Date.parse(NOW_ISO), snapshot: EMPTY });
+    expect(read.liveness.state).toBe("never-started");
+    expect(read.watchId).toBe(undefined);
+    expect(existsSync(unwrap(claudeWatchRuntimePaths({ home })).watchSessionJson)).toBe(false);
   });
 
   it("grades a home with no record and no running watch as never-started", () => {
@@ -205,26 +233,26 @@ describe("keepAliveLiveness — the record, reconciled against one snapshot", ()
   // in production. A truncated record read as never-started sends an operator to start a loop instead of
   // to the file.
   it("grades a TRUNCATED record invalid, which the tolerant JSON read alone would call never-started", () => {
-    writeFileSync(join(home, WATCH_SESSION_FILE), "{");
+    writeFileSync(recordPath(), "{");
     const read = keepAliveLiveness({ home, nowMs: Date.parse(NOW_ISO), snapshot: EMPTY });
     expect(read.liveness.state).toBe("invalid");
     expect(read.live).toBe(false);
   });
 
   it("grades an empty record file invalid too", () => {
-    writeFileSync(join(home, WATCH_SESSION_FILE), "");
+    writeFileSync(recordPath(), "");
     expect(keepAliveLiveness({ home, nowMs: Date.parse(NOW_ISO), snapshot: EMPTY }).liveness.state).toBe("invalid");
   });
 
   // Valid JSON that is not a record. The file exists and decodes, so an existence check alone waves it
   // through — it has to be the PARSER that refuses a non-record, not the read.
   it("grades a record file holding literal null invalid, not never-started", () => {
-    writeFileSync(join(home, WATCH_SESSION_FILE), "null");
+    writeFileSync(recordPath(), "null");
     expect(keepAliveLiveness({ home, nowMs: Date.parse(NOW_ISO), snapshot: EMPTY }).liveness.state).toBe("invalid");
   });
 
   it("grades a record file holding a bare array invalid too", () => {
-    writeFileSync(join(home, WATCH_SESSION_FILE), "[]");
+    writeFileSync(recordPath(), "[]");
     expect(keepAliveLiveness({ home, nowMs: Date.parse(NOW_ISO), snapshot: EMPTY }).liveness.state).toBe("invalid");
   });
 
@@ -236,7 +264,7 @@ describe("keepAliveLiveness — the record, reconciled against one snapshot", ()
   // was part of. A case that can only be exercised by breaking the sandbox is not worth a flaky lane;
   // the error-code branch it drove is simple and its sibling cases below cover the same verdict.
   it("grades a record that decodes but fails a field check invalid, naming the field", () => {
-    writeFileSync(join(home, WATCH_SESSION_FILE), JSON.stringify({ cwd: WATCH_TREE, pid: 0 }));
+    writeFileSync(recordPath(), JSON.stringify({ cwd: WATCH_TREE, pid: 0 }));
     const read = keepAliveLiveness({ home, nowMs: Date.parse(NOW_ISO), snapshot: EMPTY });
     expect(read.liveness.state).toBe("invalid");
   });
