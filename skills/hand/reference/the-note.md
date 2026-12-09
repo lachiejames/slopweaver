@@ -1,10 +1,11 @@
 # The floating note — how it is drawn, and the two measurements that decided its shape
 
-The note is a generated application bundle under `$SLOPWEAVER_HOME/hand-steps/notes/<token>/note.app`, one
+The note is a generated application bundle under `<cache>/hand-note-apps/<home key>/<token>/note.app`, one
 per raise and never rewritten, launched with `open -n -a`. Everything that decides anything is pure
 (`src/hand/note/panel.ts` with its button band in `band.ts`, `src/hand/note/bundle.ts`,
 `src/hand/note/liveness.ts`); `src/hand/note/raise.ts` is the effectful edge that draws, and
 `src/hand/note/markers.ts` the one that writes and lists the answer markers a note, a settle or a snooze leaves.
+None of its files sit in the home: [where they sit](the-note-open-and-liveness.md#where-the-notes-files-sit).
 
 ## Why a bundle rather than a process
 
@@ -126,7 +127,7 @@ pbpaste                                   # => hello, so no registerSubclass han
 screencapture -x /tmp/n.png               # => the note, top right
 printf 'something else' | pbcopy          # the line flips within POLL_SECONDS
 # click the command, then Done
-ls "$H"/hand-steps/dismiss/               # => probe.done
+ls "/tmp/slopweaver-$(id -u)/$(printf %s "$(cd "$H" && pwd -P)" | shasum -a 256 | cut -c1-32)/hand/dismiss/"   # => probe.done
 slopweaver hand list --home "$H"          # => the step no longer listed as waiting
 ```
 
@@ -169,7 +170,7 @@ literal carrying a quote, a newline and a `});`, and asserts those bytes appear 
 ## The owner's click becomes a row, through a file
 
 The panel has no CLI of its own and must not hard-code a path to a worktree that gets removed constantly. So
-**Done** writes `<home>/hand-steps/dismiss/<id>.done` and a snooze answer writes `<id>.snooze-<choice>`, and
+**Done** writes `<runtime>/hand/dismiss/<id>.done` and a snooze answer writes `<id>.snooze-<choice>`, and
 every verb that reads the register reconciles first (`src/hand/reconcile.ts`). A `done` marker appends a
 settling row quoting the marker's own stamp; a snooze marker writes no row. That asymmetry is the rule: a
 register that treated a note taken down as finished work would report work that never happened. **Not now…**

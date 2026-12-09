@@ -5,7 +5,8 @@
  * `TMPDIR` and the runtime root are this file's own sandbox (`../setup-temp-root.ts`), so every directory made here is
  * removed with it.
  */
-import { chmodSync, mkdtempSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -15,6 +16,8 @@ import { acquireCmuxReviveLock, acquireFleetLock } from "../../fleet/locks.js";
 import { unwrap, unwrapErr } from "../../lib/result.js";
 import {
   claudeWatchRuntimePaths,
+  handRuntimePaths,
+  homeKeyOf,
   homeRuntimeDir,
   RUNTIME_ROOT_VAR,
   runtimeCmuxDir,
@@ -87,6 +90,30 @@ describe("homeRuntimeDir", () => {
       watchSessionJson: join(runtime, "claude-watch", "watch-session.json"),
     });
     expect(paths.keepAliveJson.startsWith(home)).toBe(false);
+  });
+
+  it("names the floating note's live, dismiss, triage and recheck paths under <runtime>/hand, keyed by the real home", () => {
+    const runtime = unwrap(homeRuntimeDir({ home }));
+    const paths = unwrap(handRuntimePaths({ home }));
+    expect(paths).toEqual({
+      dismissDir: join(runtime, "hand", "dismiss"),
+      liveDir: join(runtime, "hand", "live"),
+      recheckDir: join(runtime, "hand", "recheck"),
+      root: join(runtime, "hand"),
+      triageCommandsDir: join(runtime, "hand", "triage", "commands"),
+      triageStateJson: join(runtime, "hand", "triage", "state.json"),
+    });
+    expect(dirname(runtime).endsWith(`slopweaver-${String(process.getuid!())}`)).toBe(true);
+    expect(runtime.split("/").at(-1)).toBe(homeKeyOf({ realHome: realpathSync(home) }));
+    expect(paths.root.startsWith(realpathSync(home))).toBe(false);
+    expect(unwrapErr(handRuntimePaths({ home: join(home, "missing") })).code).toBe("RUNTIME_DIRECTORY_UNAVAILABLE");
+  });
+
+  it("keys a home by the first 32 hex of the SHA-256 of its real path", () => {
+    expect(homeKeyOf({ realHome: "/Users/someone/.slopweaver" })).toBe(
+      createHash("sha256").update("/Users/someone/.slopweaver", "utf8").digest("hex").slice(0, 32),
+    );
+    expect(homeKeyOf({ realHome: "/a" })).toHaveLength(32);
   });
 
   it("refuses claude watch's records for a home with no real path, never a path inside it", () => {

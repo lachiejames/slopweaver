@@ -8,14 +8,14 @@ import { type NoteMarker, readNoteMarkers } from "../../../hand/note/markers.js"
 import { pendingSnoozeRecords, recordSnoozePresses } from "../../../hand/snoozePresses.js";
 import { recordSnooze, snoozeOf } from "../../../hand/snoozeStore.js";
 import { unwrap } from "../../../lib/result.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import { handRuntimePaths } from "../../../stateRuntime.js";
 
 let home = "";
 let markerDir = "";
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "presses-"));
-  markerDir = stateHomePaths({ home }).handNoteDismiss;
+  markerDir = unwrap(handRuntimePaths({ home })).dismissDir;
   mkdirSync(markerDir, { recursive: true });
 });
 

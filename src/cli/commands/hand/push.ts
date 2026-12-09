@@ -10,6 +10,7 @@
  * Safe to run on a schedule, and that is the whole design: the decision reads no clock, so a set that has
  * not changed can be looked at every fifteen minutes forever and the owner is never pinged twice about it.
  */
+import { handNoteDismissDir } from "../../../hand/note/notePaths.js";
 import { macosOnly, raiseHandNote } from "../../../hand/note/raise.js";
 import { appendPushRow, readPushedBefore } from "../../../hand/push/ledger.js";
 import { buildPushNotice } from "../../../hand/push/notice.js";
@@ -124,10 +125,18 @@ function awakeHandSteps({
   snoozes.problems.forEach((problem) => {
     deps.writeDiagnostic(`hand push: ${problem.message}`);
   });
+  // A marker directory that cannot be named could hold any step's press, so every step stays down, named in the
+  // diagnostics, exactly as an unreadable record holds its own step.
+  const markerDir = handNoteDismissDir({ home });
+  if (markerDir.isErr()) {
+    deps.writeDiagnostic(`hand push: ${markerDir.error.message}`);
+    return [];
+  }
   const snoozed = activeSnoozes({ nowIso, records: snoozes.records });
   const unreadable = new Set(snoozes.unreadable);
   return waitingHandSteps({ steps }).filter(
-    (step) => !snoozed.has(step.id) && !unreadable.has(step.id) && !snoozePending({ home, id: step.id }),
+    (step) =>
+      !snoozed.has(step.id) && !unreadable.has(step.id) && !snoozePending({ id: step.id, markerDir: markerDir.value }),
   );
 }
 

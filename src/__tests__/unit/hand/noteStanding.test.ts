@@ -3,21 +3,31 @@
  * panel leave. The fleet health gate refuses a tripped tick on `absent`, so a failed raise must read as `absent`
  * and the owner's Later must not.
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { handNoteAppsDir } from "../../../cacheHome.js";
 import { NO_KIND_ANSWERS } from "../../../hand/kindAnswers.js";
 import { laterLedgerDir, rememberLaterPresses } from "../../../hand/laterPresses.js";
 import { CLOSED_BEAT } from "../../../hand/note/liveness.js";
 import { dismissHandNote } from "../../../hand/note/markers.js";
 import { handNotePanelBuild } from "../../../hand/note/panel.js";
-import { noteStanding, raiseHandNote } from "../../../hand/note/raise.js";
+import { noteStanding, type RaisedNote, raiseHandNote } from "../../../hand/note/raise.js";
 import { buildHandStep, type HandStep } from "../../../hand/step.js";
-import { unwrap } from "../../../lib/result.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import { unwrap, unwrapErr } from "../../../lib/result.js";
+import { type HandRuntimePaths, handRuntimePaths } from "../../../stateRuntime.js";
 
 const RAISED = "2026-09-29T16:00:00.000Z";
 const JUST_AFTER = "2026-09-29T16:00:05.000Z";
@@ -76,7 +86,16 @@ function raise({ launches }: { launches: boolean }): void {
     whenLive: "keep",
   });
   const at = new Date(RAISED);
-  utimesSync(join(stateHomePaths({ home }).handSteps, "live", `${ID}.want`), at, at);
+  utimesSync(join(runtime().liveDir, `${ID}.want`), at, at);
+}
+
+/**
+ * The home's note runtime paths, where a raise writes its want and a panel its beat.
+ *
+ * @returns the paths
+ */
+function runtime(): HandRuntimePaths {
+  return unwrap(handRuntimePaths({ home }));
 }
 
 /**
@@ -86,7 +105,7 @@ function raise({ launches }: { launches: boolean }): void {
  * @param build the program the panel runs — this checkout's unless a case says, or the closed marker
  */
 function beat({ at, build = handNotePanelBuild() }: { at: string; build?: string }): void {
-  const live = join(stateHomePaths({ home }).handSteps, "live");
+  const live = runtime().liveDir;
   const token = readFileSync(join(live, `${ID}.want`), "utf8").trim();
   const path = join(live, `${ID}.${token}.beat`);
   writeFileSync(path, build);
@@ -137,7 +156,7 @@ describe("noteStanding", () => {
   it("judges a beat at whole milliseconds, so one written inside the clock's own millisecond is not its future", () => {
     raise({ launches: true });
     beat({ at: "2026-09-29T16:00:04.000Z" });
-    const live = join(stateHomePaths({ home }).handSteps, "live");
+    const live = runtime().liveDir;
     const token = readFileSync(join(live, `${ID}.want`), "utf8").trim();
     // utimes takes seconds; 0.6ms past the clock's own millisecond.
     const withinTheMillisecond = Date.parse("2026-09-29T16:00:04.000Z") / 1000 + 0.0006;
@@ -168,7 +187,7 @@ describe("noteStanding", () => {
     raise({ launches: true });
     unwrap(dismissHandNote({ home, id: ID, nowIso: JUST_AFTER }));
     rememberLaterPresses({ home, nowIso: JUST_AFTER, open: new Set([ID]), pressed: [ID], prune: true });
-    rmSync(join(stateHomePaths({ home }).handNoteDismiss, `${ID}.later`));
+    rmSync(join(runtime().dismissDir, `${ID}.later`));
   }
 
   it("reads a Later a reconcile already consumed as dismissed, off the ledger", () => {
@@ -191,7 +210,53 @@ describe("noteStanding", () => {
     expect(unwrap(raised).kind).toBe("launched");
     expect(existsSync(join(laterLedgerDir({ home }), ID))).toBe(false);
     const at = new Date(LONG_AFTER);
-    utimesSync(join(stateHomePaths({ home }).handSteps, "live", `${ID}.want`), at, at);
+    utimesSync(join(runtime().liveDir, `${ID}.want`), at, at);
     expect(unwrap(noteStanding({ clock: () => "2026-09-29T17:00:00.000Z", home, id: ID }))).toBe("absent");
+  });
+
+  it("refuses, typed, when the home has no real path, rather than reading or writing anything in its place", () => {
+    const missing = join(home, "not-made");
+    expect(unwrapErr(noteStanding({ clock: () => JUST_AFTER, home: missing, id: ID })).code).toBe(
+      "NOTE_FILES_UNAVAILABLE",
+    );
+    const raised = raiseHandNote({
+      home: missing,
+      kindAnswers: NO_KIND_ANSWERS,
+      level: "ordinary",
+      nowIso: RAISED,
+      run: () => {},
+      step: step(),
+      whenLive: "keep",
+    });
+    expect(unwrapErr(raised).code).toBe("NOTE_FILES_UNAVAILABLE");
+    expect(existsSync(missing)).toBe(false);
+  });
+});
+
+describe("the raised note's files", () => {
+  it("draws a panel program naming the runtime and cache paths, and nothing under the home", () => {
+    const raised = unwrap(
+      raiseHandNote({
+        home,
+        kindAnswers: NO_KIND_ANSWERS,
+        level: "ordinary",
+        nowIso: RAISED,
+        run: () => {},
+        step: step(),
+        whenLive: "keep",
+      }),
+    );
+    expect(raised.kind).toBe("launched");
+    const launched = raised as Extract<RaisedNote, { kind: "launched" }>;
+    const paths = runtime();
+    expect(dirname(dirname(launched.bundlePath))).toBe(unwrap(handNoteAppsDir({ home })));
+    const source = readFileSync(join(launched.bundlePath, "Contents", "Resources", "panel.js"), "utf8");
+    for (const path of [paths.liveDir, paths.dismissDir, paths.triageStateJson, paths.triageCommandsDir]) {
+      expect(source).toContain(path);
+    }
+    expect(source).not.toContain(home);
+    expect(source).not.toContain(realpathSync(home));
+    expect(source).not.toContain("/hand-steps/");
+    expect(readdirSync(home)).toEqual([]);
   });
 });

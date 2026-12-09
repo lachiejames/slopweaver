@@ -7,7 +7,8 @@ Australia/Melbourne on the next calendar day, DST included (`src/hand/snooze.ts`
 
 ## The press, recorded
 
-The answer writes `<home>/hand-steps/dismiss/<id>.snooze-<choice>`, and reconcile turns it into
+The answer writes `<runtime>/hand/dismiss/<id>.snooze-<choice>` (the home's runtime directory,
+[where the note's files sit](the-note-open-and-liveness.md#where-the-notes-files-sit)), and reconcile turns it into
 `<home>/hand-steps/snoozes/<id>.json` — `{ id, choice, pressedIso, untilIso }`, the wake time computed from the
 marker's own stamp, so a re-read records the same instant (`src/hand/snoozeStore.ts`); of several presses on one
 step, the latest stamp stands. A store it cannot write
@@ -46,7 +47,7 @@ id. **Never for this kind** is offered unless the monitor is a notice, whose not
 gets worse** only where the monitor declares `worsens` — today `fseventsd-bloated` (its footprint in bytes) and
 `fleet-unhealthy` (its failing automations). Any other step draws exactly the two pages above.
 
-Each writes `<home>/hand-steps/dismiss/<id>.mute-kind` or `.when-worse`. These are not snooze or Done markers: the
+Each writes `<runtime>/hand/dismiss/<id>.mute-kind` or `.when-worse`. These are not snooze or Done markers: the
 reconcile never reads them; `monitor check --fire`, `hand push`, `hand wake`, `hand show` and `hand mute` record
 them before any raise (`src/monitor/kindAnswerPresses.ts`), and a store that will not write keeps the marker.
 

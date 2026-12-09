@@ -16,6 +16,7 @@ import { MONITOR_WITNESS } from "../../../../../../hand/step.js";
 import { appendHandRow } from "../../../../../../hand/store.js";
 import { unwrap } from "../../../../../../lib/result.js";
 import { recordNoteMute } from "../../../../../../monitor/noteMutes.js";
+import { handRuntimePaths } from "../../../../../../stateRuntime.js";
 import { fileHandRegister } from "../../../../../handRegisterFixture.js";
 import { NOW } from "./fixtures.js";
 import { freshHand, handHarness } from "./harness.js";
@@ -50,7 +51,7 @@ describe("hand wake", () => {
   });
 
   it("exits 1, never a quiet 3, after meeting a kind-answer press it could not read", async () => {
-    const marker = join(home, "hand-steps", "dismiss", "mon-chair-unpinned.mute-kind");
+    const marker = join(unwrap(handRuntimePaths({ home })).dismissDir, "mon-chair-unpinned.mute-kind");
     mkdirSync(join(marker, "inside"), { recursive: true });
     expect(await runHandWake({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_ERROR);
     expect(diagnostics.some((line) => line.includes("the press would not read"))).toBe(true);

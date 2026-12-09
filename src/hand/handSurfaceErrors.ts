@@ -1,7 +1,8 @@
 /**
  * The hand-step failures of the surfaces and ledgers around the register: a machine that cannot raise a floating
  * note or a notification, a note or notification macOS would not take, the Later ledger and the snooze store
- * failing, and a snooze marker with no wake time this register can trust.
+ * failing, a snooze marker with no wake time this register can trust, and a note whose runtime or cache directory
+ * is unavailable.
  *
  * `./errors.ts` composes this sub-union with the posting and register groups into the one `HandStepError`, and
  * spreads this factory into the one `HandStepErrors`. A new surface, platform or ledger failure goes here.
@@ -53,9 +54,25 @@ export interface InvalidSnoozeError {
   readonly why: string;
 }
 
+/**
+ * The runtime or cache directory the floating note's process-lifetime files sit in could not be named or trusted
+ * (`../stateRuntime.ts` `handRuntimePaths`, `../cacheHome.ts` `handNoteAppsDir`). Its own kind because nothing falls
+ * back to the home: a note that cannot find those directories is refused, and the step is still recorded.
+ */
+export interface NoteFilesUnavailableError {
+  readonly code: "NOTE_FILES_UNAVAILABLE";
+  readonly message: string;
+  readonly cause: string;
+}
+
 /** Every failure of the hand-step surfaces and the ledgers beside the register. */
 export type HandSurfaceError =
-  NotThisPlatformError | SurfaceFailedError | LaterLedgerError | SnoozeStoreError | InvalidSnoozeError;
+  | NotThisPlatformError
+  | SurfaceFailedError
+  | LaterLedgerError
+  | SnoozeStoreError
+  | InvalidSnoozeError
+  | NoteFilesUnavailableError;
 
 /** Constructors for {@link HandSurfaceError}, spread into `HandStepErrors` by `./errors.ts`. */
 export const HandSurfaceErrors = {
@@ -89,5 +106,10 @@ export const HandSurfaceErrors = {
     id,
     message: `the snooze on ${id} has no wake time this register can trust: ${why}`,
     why,
+  }),
+  noteFilesUnavailable: ({ cause }: { cause: string }): NoteFilesUnavailableError => ({
+    cause,
+    code: "NOTE_FILES_UNAVAILABLE",
+    message: `the floating note's files have nowhere to go: ${cause} — refusing rather than writing them into the home`,
   }),
 } as const;

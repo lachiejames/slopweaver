@@ -258,7 +258,7 @@ export const OPERATIONAL_SEAMS = {
   // is argv into `osascript` and holds no seam of its own.
   "src/hand/push/ledger.ts": "local-state",
   // The note's DISMISS MARKERS — the file the owner's Done or snooze press leaves, consumed here and turned into a
-  // register row or a snooze record. One `rmSync` of a marker this install wrote, under `$SLOPWEAVER_HOME/hand-steps`.
+  // register row or a snooze record. One `rmSync` of a marker this install wrote, under the home's runtime `hand/dismiss`.
   "src/hand/reconcile.ts": "local-state",
   // The LATER LEDGER — one file per open step a legacy Later closed, written and removed under
   // `$SLOPWEAVER_HOME/hand-steps/later` at `0700`/`0600`, so that Later outlives the marker the reconcile consumes.
@@ -267,7 +267,7 @@ export const OPERATIONAL_SEAMS = {
   // removed under `$SLOPWEAVER_HOME/hand-steps/snoozes` at `0700`/`0600`. Local, read by `hand wake`/`list`/`push`.
   "src/hand/snoozeStore.ts": "local-state",
   // The note's KIND-ANSWER PRESSES — `<id>.mute-kind` / `<id>.when-worse` markers the owner's Never for this kind or When
-  // it gets worse press leaves under `$SLOPWEAVER_HOME/hand-steps/dismiss`, listed and one `rmSync` once consumed.
+  // it gets worse press leaves under the home's runtime `hand/dismiss`, listed and one `rmSync` once consumed.
   "src/hand/kindAnswers.ts": "local-state",
   // A step's PICTURE — the PNG `hand post --shot` names, stored by its own SHA-256 under
   // `$SLOPWEAVER_HOME/hand-steps/shots` at `0700`/`0600`. The one `rmSync` takes back a blob this same post
@@ -280,16 +280,16 @@ export const OPERATIONAL_SEAMS = {
   // The incident SEEN ledger — one JSON line appended per channel a sweep has registered or found registered,
   // under `$SLOPWEAVER_HOME/incidents`, so a later sweep does not judge the same channel twice.
   "src/incident/seen.ts": "local-state",
-  // Writing the note's application bundle and handing it to LaunchServices. Every write lands inside
-  // `$SLOPWEAVER_HOME/hand-steps/HandNote.app` at `0700`/`0600`, the `rmSync` clears this install's own stale
-  // markers, and the ONE process it starts is `open -n -a <that bundle>` — a window on the owner's own screen that
+  // Writing the note's application bundle and handing it to LaunchServices. Every write lands inside the cache's
+  // `hand-note-apps/<home key>/<token>/note.app` or the home's runtime `hand/` at `0700`/`0600`, the `rmSync`
+  // clears this install's own stale markers and bundles, and the ONE process it starts is `open -n -a <that bundle>` — a window on the owner's own screen that
   // runs no model and reaches nothing. Why a bundle rather than a spawn, and why `no-headless` is satisfied
   // rather than dodged: `skills/hand/reference/the-note.md`.
   "src/hand/note/raise.ts": "local-state",
   // The note's ANSWER MARKERS — `<id>.later` a settle leaves and `<id>.snooze-<choice>` a snooze from another
-  // surface leaves, written under `$SLOPWEAVER_HOME/hand-steps/dismiss` at `0700`/`0600` and listed back.
+  // surface leaves, written under the home's runtime `hand/dismiss` at `0700`/`0600` and listed back.
   "src/hand/note/markers.ts": "local-state",
-  // The note's CASCADE SLOTS — `<token>.slot` written per raise under `$SLOPWEAVER_HOME/hand-steps/live` at `0600`,
+  // The note's CASCADE SLOTS — `<token>.slot` written per raise under the home's runtime `hand/live` at `0600`,
   // the `slot.lock` directory made and removed around the pick, and reservations whose note has gone swept.
   "src/hand/note/slots.ts": "local-state",
   // Composes those bundle bytes and nothing else — it performs no seam at all, and is named here because its

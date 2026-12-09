@@ -16,10 +16,16 @@ import { unwrap } from "../../../../../../lib/result.js";
 import { escalationHeld, recordEscalationHold } from "../../../../../../monitor/escalationHolds.js";
 import { noteKeptDown } from "../../../../../../monitor/kindAnswerGate.js";
 import { kindMuted } from "../../../../../../monitor/noteMutes.js";
+import { handRuntimePaths } from "../../../../../../stateRuntime.js";
 import { NOW } from "./fixtures.js";
 import { freshHand, handHarness } from "./harness.js";
 
 let home = "";
+
+/** The runtime directory the note's presses land in, for the current home. */
+function dismissDir(): string {
+  return unwrap(handRuntimePaths({ home })).dismissDir;
+}
 let out: string[] = [];
 let diagnostics: string[] = [];
 let commands: NoteCommand[] = [];
@@ -114,7 +120,7 @@ describe("hand mute", () => {
   });
 
   it("records a Never press the note left before it lists, even once the card has settled", async () => {
-    const dismiss = join(home, "hand-steps", "dismiss");
+    const dismiss = dismissDir();
     mkdirSync(dismiss, { recursive: true });
     writeFileSync(join(dismiss, "mon-chair-unpinned.mute-kind"), `${NOW}\n`);
     expect(await runHandMute({ deps: deps(), rest: ["list", "--home", home] })).toBe(EXIT_OK);
@@ -174,11 +180,12 @@ describe("hand mute", () => {
   });
 
   it("names a press the mute store would not take, and discards it by the step id it was pressed on", async () => {
-    const dismiss = join(home, "hand-steps", "dismiss");
+    const dismiss = dismissDir();
     mkdirSync(dismiss, { recursive: true });
     const marker = join(dismiss, "mon-chair-unpinned.mute-kind");
     writeFileSync(marker, `${NOW}\n`);
     // A regular file where the mute store's directory belongs: the press cannot be recorded, so its marker stays.
+    mkdirSync(join(home, "hand-steps"), { recursive: true });
     writeFileSync(join(home, "hand-steps", "mutes"), "not a directory");
     expect(await runHandMute({ deps: deps(), rest: ["list", "--home", home] })).toBe(EXIT_ERROR);
     expect(out).toEqual([
@@ -199,7 +206,7 @@ describe("hand mute", () => {
   });
 
   it("lists a DIRECTORY at a press path, and the remove it prints takes it", async () => {
-    const marker = join(home, "hand-steps", "dismiss", "mon-chair-unpinned.mute-kind");
+    const marker = join(dismissDir(), "mon-chair-unpinned.mute-kind");
     mkdirSync(join(marker, "inside"), { recursive: true });
     expect(await runHandMute({ deps: deps(), rest: ["list", "--home", home] })).toBe(EXIT_ERROR);
     expect(out).toEqual([
@@ -211,7 +218,7 @@ describe("hand mute", () => {
   });
 
   it("removes a press by the id it is listed under, however its file is named", async () => {
-    const marker = join(home, "hand-steps", "dismiss", "mon-chair-unpinned.bad.mute-kind");
+    const marker = join(dismissDir(), "mon-chair-unpinned.bad.mute-kind");
     mkdirSync(join(marker, "inside"), { recursive: true });
     expect(await runHandMute({ deps: deps(), rest: ["list", "--home", home] })).toBe(EXIT_ERROR);
     expect(out).toEqual([
@@ -225,7 +232,7 @@ describe("hand mute", () => {
   });
 
   it("lists an upper-cased press under the lower-case id that names it, and removes it by that id", async () => {
-    const dismiss = join(home, "hand-steps", "dismiss");
+    const dismiss = dismissDir();
     mkdirSync(dismiss, { recursive: true });
     const marker = join(dismiss, "MON-CHAIR-UNPINNED.MUTE-KIND");
     mkdirSync(join(marker, "inside"), { recursive: true });
@@ -239,7 +246,7 @@ describe("hand mute", () => {
   });
 
   it("reads a file named for no step as no press, keeping nothing down", async () => {
-    const marker = join(home, "hand-steps", "dismiss", "mon-chair-bad id.mute-kind");
+    const marker = join(dismissDir(), "mon-chair-bad id.mute-kind");
     mkdirSync(join(marker, "inside"), { recursive: true });
     const chair = {
       id: "mon-chair-unpinned",
@@ -259,7 +266,7 @@ describe("hand mute", () => {
   });
 
   it("names a press that will not go as a failure with exit 1, never a release", async () => {
-    const dismiss = join(home, "hand-steps", "dismiss");
+    const dismiss = dismissDir();
     mkdirSync(dismiss, { recursive: true });
     const marker = join(dismiss, "mon-chair-unpinned.mute-kind");
     writeFileSync(marker, `${NOW}\n`);
@@ -281,7 +288,7 @@ describe("hand mute", () => {
   });
 
   it("never says a kind is not muted while an unrecorded press of it stands — names it and exits 1", async () => {
-    const marker = join(home, "hand-steps", "dismiss", "mon-chair-unpinned.mute-kind");
+    const marker = join(dismissDir(), "mon-chair-unpinned.mute-kind");
     mkdirSync(join(marker, "inside"), { recursive: true });
     expect(await runHandMute({ deps: deps(), rest: ["remove", "chair-off-fable", "--home", home] })).toBe(EXIT_ERROR);
     expect(out).toEqual([]);
@@ -292,7 +299,7 @@ describe("hand mute", () => {
   });
 
   it("adds a mute, yet exits 1 naming a press of another subject that still keeps its note down", async () => {
-    const marker = join(home, "hand-steps", "dismiss", "mon-fsev-97860.when-worse");
+    const marker = join(dismissDir(), "mon-fsev-97860.when-worse");
     mkdirSync(join(marker, "inside"), { recursive: true });
     expect(await runHandMute({ deps: deps(), rest: ["add", "chair-off-fable", "--home", home] })).toBe(EXIT_ERROR);
     expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(true);
@@ -302,7 +309,7 @@ describe("hand mute", () => {
   });
 
   it("never says a released press's note comes back while the mute it was recorded as still stands", async () => {
-    const dismiss = join(home, "hand-steps", "dismiss");
+    const dismiss = dismissDir();
     mkdirSync(dismiss, { recursive: true });
     const marker = join(dismiss, "mon-chair-unpinned.mute-kind");
     writeFileSync(marker, `${NOW}\n`);
@@ -356,8 +363,8 @@ describe("hand mute", () => {
   });
 
   it("discards the press it names before recording any, so the remove `list` printed never mints that mute", async () => {
-    const marker = join(home, "hand-steps", "dismiss", "mon-chair-unpinned.mute-kind");
-    mkdirSync(join(home, "hand-steps", "dismiss"), { recursive: true });
+    const marker = join(dismissDir(), "mon-chair-unpinned.mute-kind");
+    mkdirSync(dismissDir(), { recursive: true });
     // Left while the store would not write; it writes again now, so recording first would turn it into a mute.
     writeFileSync(marker, `${NOW}\n`);
     expect(await runHandMute({ deps: deps(), rest: ["remove", "mon-chair-unpinned", "--home", home] })).toBe(EXIT_OK);
@@ -379,7 +386,7 @@ describe("hand mute", () => {
   });
 
   it("never says nothing is muted after a press it could not read", async () => {
-    const dismiss = join(home, "hand-steps", "dismiss");
+    const dismiss = dismissDir();
     mkdirSync(dismiss, { recursive: true });
     // An empty marker reads as no stamp — the same answer an unreadable one gives — so the press is refused.
     writeFileSync(join(dismiss, "mon-chair-unpinned.mute-kind"), "");

@@ -11,10 +11,9 @@ import { join } from "node:path";
 /** The sessions area's fields of {@link ../stateHome.StateHomePaths}. */
 export interface SessionsStateHomePaths {
   /**
-   * `$home/hand-steps` — the HAND-STEP register and the floating note it draws.
-   *
-   * Its own directory rather than a file under `ledgers/`: the register is one file, but the note is an
-   * application bundle written beside it, and a bundle is not a ledger.
+   * `$home/hand-steps` — the HAND-STEP register's own files: the snoozes, Later presses, mutes, holds, push ledger,
+   * shots and fleet-health memory beside it. The note's process-lifetime files live in the runtime directory and
+   * its bundles in the cache (`../hand/note/notePaths.ts`).
    */
   readonly handSteps: string;
   /**
@@ -30,16 +29,6 @@ export interface SessionsStateHomePaths {
    * SHA-256 and sharded two characters deep (`../hand/shotStore.ts`). Owner-only; the console serves it by hash.
    */
   readonly handShots: string;
-  /**
-   * `$home/hand-steps/notes` — one generated application bundle per raise, at `<token>/note.app`.
-   *
-   * Never one shared `note.app`: two raises close together rewrote it before either launched process had
-   * read its program, so both could draw the SAME step with the same token. A bundle
-   * is written once and never rewritten; `../hand/note/raise.ts` sweeps the old ones.
-   */
-  readonly handNoteApps: string;
-  /** `$home/hand-steps/dismiss` — the directory a running note polls; a marker in it closes that note. */
-  readonly handNoteDismiss: string;
   /**
    * `$home/hand-steps/fleet-health-shown.json` — what the last `fleet-unhealthy` note showed: its rows, the
    * listener, and when it went up. The pass diffs against it so a note says what CHANGED and one with no change is
@@ -279,8 +268,6 @@ export function sessionsStateHomePaths({ home }: { home: string }): SessionsStat
     handStepsJsonl: join(home, "hand-steps", "steps.jsonl"),
     handPushedJsonl: join(home, "hand-steps", "pushed.jsonl"),
     handShots: join(home, "hand-steps", "shots"),
-    handNoteApps: join(home, "hand-steps", "notes"),
-    handNoteDismiss: join(home, "hand-steps", "dismiss"),
     fleetHealthShownJson: join(home, "hand-steps", "fleet-health-shown.json"),
     cmuxNotificationFilterSh: join(home, "hooks", "cmux-notification-filter.sh"),
     cmuxNotificationDecisionsJsonl: join(home, "hooks", "cmux-notification-decisions.jsonl"),

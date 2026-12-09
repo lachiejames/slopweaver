@@ -2,10 +2,9 @@
  * `hand mute list` — every mute, every hold until worse, every record that would not read and every press a store
  * would not take, each named with the remove that reverses it. The verb's other actions live in `./mute.ts`.
  */
-import { kindAnswerLabel, readKindAnswerMarkers } from "../../../hand/kindAnswers.js";
+import { kindAnswerLabel, readHomeKindAnswerMarkers } from "../../../hand/kindAnswers.js";
 import { type EscalationHold, readEscalationHolds } from "../../../monitor/escalationHolds.js";
 import { type NoteMute, readNoteMutes } from "../../../monitor/noteMutes.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
 
 import type { HandDeps } from "./deps.js";
@@ -31,7 +30,7 @@ export function listMutes({
 }): number {
   const mutes = readNoteMutes({ home });
   const holds = readEscalationHolds({ home });
-  const pending = readKindAnswerMarkers({ markerDir: stateHomePaths({ home }).handNoteDismiss });
+  const pending = readHomeKindAnswerMarkers({ home });
   if (pending.isErr()) {
     deps.writeDiagnostic(`hand mute: ${pending.error.message}`);
     return EXIT_ERROR;

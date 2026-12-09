@@ -40,6 +40,7 @@ import { handHomeFilePaths } from "../../../hand/registerHomeFiles.js";
 import { readOpenHandSteps } from "../../../hand/store.js";
 import { err, unwrap } from "../../../lib/result.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import { handRuntimePaths } from "../../../stateRuntime.js";
 import { steerRiskNoticesOf } from "../../../talk/steerRisk.js";
 import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
@@ -121,7 +122,7 @@ function world({ lines, slug = SLUG }: { lines: readonly Record<string, unknown>
  * note raised reads as still starting — notes stack, and none displaces another.
  */
 function stampLiveAtTick(): void {
-  const liveDir = join(stateHomePaths({ home }).handSteps, "live");
+  const liveDir = unwrap(handRuntimePaths({ home })).liveDir;
   if (!existsSync(liveDir)) {
     return;
   }
@@ -238,7 +239,7 @@ describe("the SUP-4293 hold, with the owner's steer on the row", () => {
     world({ lines: [STARTED, LAUNCHED, DISPATCHED, STEER, AMENDED, CLOCK_PARK] });
     world({ lines: [STARTED, LAUNCHED, DISPATCHED, STEER, AMENDED, CLOCK_PARK], slug: "sup-4294-second-steered-row" });
     expect(await fire()).toBe(EXIT_OK);
-    const liveDir = join(stateHomePaths({ home }).handSteps, "live");
+    const liveDir = unwrap(handRuntimePaths({ home })).liveDir;
     const firstWant = readdirSync(liveDir).find((name) => name.endsWith(".want"))!;
     utimesSync(join(liveDir, firstWant), new Date(0), new Date(0));
     expect((await gate()).length).toBe(1);

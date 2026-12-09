@@ -8,9 +8,8 @@
  * `hand wake` — and by `hand mute`, so a press is honoured before any of them asks whether to raise.
  */
 import type { HandStepError } from "../hand/errors.js";
-import { consumeKindAnswerMarker, type KindAnswerMarker, readKindAnswerMarkers } from "../hand/kindAnswers.js";
+import { consumeKindAnswerMarker, type KindAnswerMarker, readHomeKindAnswerMarkers } from "../hand/kindAnswers.js";
 import type { HandStep } from "../hand/step.js";
-import { stateHomePaths } from "../stateHome.js";
 
 import { type MonitorError, MonitorErrors } from "./errors.js";
 import { recordEscalationHold } from "./escalationHolds.js";
@@ -44,7 +43,7 @@ export interface KindPressReport {
  * @returns what each press came to
  */
 export function recordKindAnswerPresses({ home, open }: { home: string; open: readonly HandStep[] }): KindPressReport {
-  const markers = readKindAnswerMarkers({ markerDir: stateHomePaths({ home }).handNoteDismiss });
+  const markers = readHomeKindAnswerMarkers({ home });
   if (markers.isErr()) {
     return { outcomes: [], problems: [markers.error] };
   }

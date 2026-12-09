@@ -11,11 +11,13 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { type HandStep, MONITOR_WITNESS } from "../../../hand/step.js";
+import { unwrap } from "../../../lib/result.js";
 import { MonitorErrors } from "../../../monitor/errors.js";
 import { escalationDir, readEscalationHolds } from "../../../monitor/escalationHolds.js";
 import { recordKindAnswerPresses } from "../../../monitor/kindAnswerPresses.js";
 import { kindMuted, readNoteMutes } from "../../../monitor/noteMutes.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import { handRuntimePaths } from "../../../stateRuntime.js";
 
 const PRESSED = "2026-11-05T01:00:00.000Z";
 
@@ -36,7 +38,7 @@ function card({ id, witness = MONITOR_WITNESS }: { id: string; witness?: string 
 
 /** Leave the press the note would: `<id>.<answer>` stamped with `stamp`. */
 function pressed({ id, answer, stamp = PRESSED }: { id: string; answer: string; stamp?: string }): string {
-  const dir = stateHomePaths({ home }).handNoteDismiss;
+  const dir = unwrap(handRuntimePaths({ home })).dismissDir;
   mkdirSync(dir, { recursive: true });
   const path = join(dir, `${id}.${answer}`);
   writeFileSync(path, `${stamp}\n`);
@@ -139,6 +141,7 @@ describe("recordKindAnswerPresses", () => {
   it("keeps the marker when the store will not write, so the press is retried next pass", () => {
     const marker = pressed({ answer: "mute-kind", id: "mon-chair-unpinned" });
     // A FILE where the store's directory belongs: every write under it fails.
+    mkdirSync(stateHomePaths({ home }).handSteps, { recursive: true });
     writeFileSync(join(stateHomePaths({ home }).handSteps, "mutes"), "");
     const report = recordKindAnswerPresses({ home, open: [card({ id: "mon-chair-unpinned" })] });
     expect(report.outcomes).toEqual([]);
@@ -160,7 +163,7 @@ describe("recordKindAnswerPresses", () => {
   });
 
   it("keeps a press that is a FIFO, unread, rather than hanging on it", () => {
-    const dir = stateHomePaths({ home }).handNoteDismiss;
+    const dir = unwrap(handRuntimePaths({ home })).dismissDir;
     mkdirSync(dir, { recursive: true });
     const marker = join(dir, "mon-chair-unpinned.mute-kind");
     execFileSync("mkfifo", [marker]);
@@ -175,6 +178,6 @@ describe("recordKindAnswerPresses", () => {
   it("leaves every other marker in the directory alone", () => {
     pressed({ answer: "done", id: "gcloud-signin" });
     expect(recordKindAnswerPresses({ home, open: [] })).toEqual({ outcomes: [], problems: [] });
-    expect(readdirSync(stateHomePaths({ home }).handNoteDismiss)).toEqual(["gcloud-signin.done"]);
+    expect(readdirSync(unwrap(handRuntimePaths({ home })).dismissDir)).toEqual(["gcloud-signin.done"]);
   });
 });

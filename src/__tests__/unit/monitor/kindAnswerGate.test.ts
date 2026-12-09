@@ -14,6 +14,7 @@ import { recordEscalationHold } from "../../../monitor/escalationHolds.js";
 import { keptDownRaiser, monitorNoteStanding, noteKeptDown } from "../../../monitor/kindAnswerGate.js";
 import { recordNoteMute } from "../../../monitor/noteMutes.js";
 import type { NoteRaiser } from "../../../monitor/passPost.js";
+import { handRuntimePaths } from "../../../stateRuntime.js";
 
 const PRESSED = "2026-11-05T01:00:00.000Z";
 const MUTED_PHRASE =
@@ -79,7 +80,7 @@ describe("noteKeptDown", () => {
 
 describe("a press no store has taken yet", () => {
   it("keeps down every card of its kind for a Never, and every card of its subject for a When it gets worse", () => {
-    const dismiss = join(home, "hand-steps", "dismiss");
+    const dismiss = unwrap(handRuntimePaths({ home })).dismissDir;
     mkdirSync(dismiss, { recursive: true });
     writeFileSync(join(dismiss, "mon-chair-unpinned.mute-kind"), `${PRESSED}\n`);
     writeFileSync(join(dismiss, "mon-fsev-97860.when-worse"), `${PRESSED}\n`);
@@ -147,7 +148,7 @@ describe("monitorNoteStanding", () => {
   });
 
   it("names a marker directory that will not list, where a press may stand", () => {
-    const dismiss = join(home, "hand-steps", "dismiss");
+    const dismiss = unwrap(handRuntimePaths({ home })).dismissDir;
     mkdirSync(dismiss, { recursive: true });
     // A Never pressed on ANOTHER card of the kind: only a listing finds it, never a lookup by this step's own name.
     writeFileSync(join(dismiss, "mon-health-9f8e7d.mute-kind"), `${PRESSED}\n`);
@@ -163,5 +164,15 @@ describe("monitorNoteStanding", () => {
     } finally {
       chmodSync(dismiss, 0o700);
     }
+  });
+
+  it("keeps a note down, and names why, when the home's runtime directory cannot be named", () => {
+    const missing = join(home, "not-made");
+    expect(unwrapErr(monitorNoteStanding({ clock, home: missing, id: "mon-health-0a1b2c" })).code).toBe(
+      "NOTE_FILES_UNAVAILABLE",
+    );
+    expect(noteKeptDown({ home: missing, step: card({ id: "mon-health-0a1b2c" }) })).toContain(
+      "the floating note's files have nowhere to go",
+    );
   });
 });

@@ -17,10 +17,17 @@
  * a cache directory that survives a reboot costs nothing those readers do not already handle.
  *
  * `scripts/docs-site.sh` resolves the same root in bash; `docs-site.sh --print-cache-paths` prints what it resolved
- * and a subprocess test holds the two to agreement. Pure: it computes paths, never creates one.
+ * and a subprocess test holds the two to agreement. It computes paths and never creates one; {@link handNoteAppsDir}
+ * alone reads the filesystem, for a home's real path.
  */
+import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+
+import { errorMessage } from "#lib/errorMessage.js";
+import { err, ok, type Result } from "#lib/result.js";
+
+import { homeKeyOf } from "./stateRuntime.js";
 
 /** The variable that moves the whole cache root — a test sandbox, or an install that wants it elsewhere. */
 export const CACHE_HOME_VAR = "SLOPWEAVER_CACHE_HOME";
@@ -71,6 +78,29 @@ export interface CachePaths {
    * the package cache's old mtimes; `.noindex` so Spotlight skips its `node_modules` (`src/worktree/location.ts`).
    */
   readonly lapTrees: string;
+  /**
+   * `<cache>/hand-note-apps` — the parent of one directory per state home, keyed like the runtime directory
+   * (`./stateRuntime.ts` `homeKeyOf`), holding each floating-note raise's own `<token>/note.app` bundle. A bundle is
+   * read once, at launch, and a raise sweeps the old ones, so every one of them is rebuildable
+   * (`src/hand/note/raise.ts`). {@link handNoteAppsDir} names the per-home child.
+   */
+  readonly handNoteApps: string;
+}
+
+/** The one way naming a per-home cache child fails, carrying what was attempted and why it stopped. */
+export interface CacheHomeError {
+  readonly code: "CACHE_HOME_UNAVAILABLE";
+  readonly message: string;
+}
+
+/**
+ * The refusal, in one spelling.
+ *
+ * @param why what went wrong, finishing "the cache directory is unavailable: …"
+ * @returns the typed error
+ */
+function cacheUnavailable({ why }: { why: string }): CacheHomeError {
+  return { code: "CACHE_HOME_UNAVAILABLE", message: `the cache directory is unavailable: ${why}` };
 }
 
 /**
@@ -183,7 +213,64 @@ export function cachePaths({ root = slopweaverCacheRoot() }: { root?: string } =
     desktopLastUpdateJson: join(root, "desktop", "last-update.json"),
     docsSite: join(root, "docs-site"),
     execStore: join(root, "exec-store"),
+    handNoteApps: join(root, "hand-note-apps"),
     lapTrees: join(root, "lap-trees.noindex"),
     root,
   };
+}
+
+/**
+ * A path's real spelling through its nearest existing ancestor: the cache root need not exist yet, but a link
+ * anywhere above it still decides where it really lands.
+ *
+ * @param path an absolute path
+ * @returns the real path of its deepest existing ancestor, with the rest of the path joined back on
+ */
+function realThroughAncestors({ path }: { path: string }): string {
+  const missing: string[] = [];
+  let current = path;
+  for (;;) {
+    try {
+      return join(realpathSync(current), ...missing.toReversed());
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) {
+        return path;
+      }
+      missing.push(basename(current));
+      current = parent;
+    }
+  }
+}
+
+/**
+ * The directory one state home's floating-note bundles go in: `<cache>/hand-note-apps/<home key>`, the key taken
+ * from the home's REAL path so two spellings of one home share it. Names it and creates nothing.
+ *
+ * Refused when the home has no real path, which would otherwise hash whatever string arrived, and when the cache
+ * root resolves inside the home: an override there would put the home's own rebuildable files back into it.
+ *
+ * @param home the state home whose notes are meant
+ * @param root the cache root; this process's own when omitted
+ * @returns the per-home directory, or why it cannot be named
+ */
+export function handNoteAppsDir({ home, root }: { home: string; root?: string }): Result<string, CacheHomeError> {
+  let realHome: string;
+  try {
+    realHome = realpathSync(home);
+  } catch (cause) {
+    return err(cacheUnavailable({ why: `the home ${home} has no real path: ${errorMessage({ error: cause })}` }));
+  }
+  let paths: CachePaths;
+  try {
+    paths = root === undefined ? cachePaths() : cachePaths({ root });
+  } catch (cause) {
+    return err(cacheUnavailable({ why: errorMessage({ error: cause }) }));
+  }
+  // Measured by `relative`, never a prefix, so a home of `/` contains everything.
+  const fromHome = relative(realHome, realThroughAncestors({ path: resolve(paths.root) }));
+  if (fromHome === "" || (!fromHome.startsWith("..") && !isAbsolute(fromHome))) {
+    return err(cacheUnavailable({ why: `${paths.root} is inside the home ${realHome}` }));
+  }
+  return ok(join(paths.handNoteApps, homeKeyOf({ realHome })));
 }

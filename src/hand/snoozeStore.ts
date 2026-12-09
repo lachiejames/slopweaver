@@ -97,12 +97,14 @@ export function recordSnooze({ home, record }: { home: string; record: SnoozeRec
  * failure kept. The press stands from the moment the owner made it, so a reader that leaves a snoozed step out asks
  * this beside the store.
  *
- * @param home the state home
+ * The caller resolves the marker directory (`./note/notePaths.ts` `handNoteDismissDir`) and decides what an
+ * unavailable one means, so a refusal there is never read as "no press waiting".
+ *
+ * @param markerDir the home's resolved note marker directory
  * @param id the step's id
  * @returns true while such a marker stands
  */
-export function snoozePending({ home, id }: { home: string; id: string }): boolean {
-  const markerDir = stateHomePaths({ home }).handNoteDismiss;
+export function snoozePending({ markerDir, id }: { markerDir: string; id: string }): boolean {
   return SNOOZE_MARKER_SUFFIXES.some((suffix) => existsSync(join(markerDir, `${id}.${suffix}`)));
 }
 

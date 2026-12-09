@@ -5,13 +5,12 @@
  * pick by any other key would be a priority, and a wait on a person has none.
  */
 import { HandStepErrors } from "../../../hand/errors.js";
-import { kindAnswerLabel, readKindAnswerMarkers } from "../../../hand/kindAnswers.js";
+import { kindAnswerLabel, readHomeKindAnswerMarkers } from "../../../hand/kindAnswers.js";
 import { macosOnly, raiseHandNote } from "../../../hand/note/raise.js";
 import { reconcileHandSteps } from "../../../hand/reconcile.js";
 import type { HandStep } from "../../../hand/step.js";
 import { readOpenHandSteps } from "../../../hand/store.js";
 import { kindAnswerOffer } from "../../../monitor/noteAnswers.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 
@@ -156,7 +155,7 @@ function drawPicked({
  * @returns one line per press still standing on that step, or why the directory would not list; empty when none
  */
 function unrecordedPressesOf({ home, id }: { home: string; id: string }): readonly string[] {
-  const pending = readKindAnswerMarkers({ markerDir: stateHomePaths({ home }).handNoteDismiss });
+  const pending = readHomeKindAnswerMarkers({ home });
   if (pending.isErr()) {
     return [`${pending.error.message} — a press there may still keep ${id}'s note down, so it is not redrawn over`];
   }

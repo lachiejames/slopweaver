@@ -10,8 +10,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { recordAndReportKindPresses } from "../../../../../cli/commands/hand/kindPresses.js";
 import { type HandStep, MONITOR_WITNESS } from "../../../../../hand/step.js";
+import { unwrap } from "../../../../../lib/result.js";
 import { MonitorErrors } from "../../../../../monitor/errors.js";
-import { stateHomePaths } from "../../../../../stateHome.js";
+import { handRuntimePaths } from "../../../../../stateRuntime.js";
 
 const PRESSED = "2026-11-05T01:00:00.000Z";
 
@@ -32,7 +33,7 @@ function card({ id, witness = MONITOR_WITNESS }: { id: string; witness?: string 
 
 /** Leave the press the note would: `<id>.<answer>`. */
 function pressed({ id, answer }: { id: string; answer: string }): void {
-  const dir = stateHomePaths({ home }).handNoteDismiss;
+  const dir = unwrap(handRuntimePaths({ home })).dismissDir;
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, `${id}.${answer}`), `${PRESSED}\n`);
 }

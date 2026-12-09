@@ -29,6 +29,7 @@ import { MONITORS } from "../../../../../monitor/registry.js";
 import type { MeetingTag } from "../../../../../pages/meetingTag.js";
 import { appendMeetingTag } from "../../../../../pages/meetingTagStore.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { handRuntimePaths } from "../../../../../stateRuntime.js";
 import { supervisorTickStatsOf } from "../../../../../supervisor/tickSchema.js";
 import { supervisorTickLedgerPath, supervisorTickLine } from "../../../../../supervisor/tickStore.js";
 import {
@@ -70,7 +71,7 @@ beforeEach(() => {
  * launcher stands in for it — exactly the stand-in `unit/cli/commands/hand/verbs/harness.ts` gives.
  */
 function stampLiveAtNow(): void {
-  const liveDir = join(stateHomePaths({ home }).handSteps, "live");
+  const liveDir = unwrap(handRuntimePaths({ home })).liveDir;
   if (!existsSync(liveDir)) {
     return;
   }
@@ -242,7 +243,7 @@ describe("runMonitorCheck — the owner's Done lands before a fired pass judges"
   it("keeps the card the owner closed closed when a sooner meeting falls due before any hand verb ran", async () => {
     const later = taggedMeeting({ slug: "later", startIso: "2026-09-19T06:30:00.000Z" });
     expect(await postedAt({ nowIso: NOW })).toEqual([later]);
-    const dismissDir = stateHomePaths({ home }).handNoteDismiss;
+    const dismissDir = unwrap(handRuntimePaths({ home })).dismissDir;
     mkdirSync(dismissDir, { recursive: true });
     writeFileSync(join(dismissDir, `${later}.done`), `${NOW}\n`);
     const sooner = taggedMeeting({ slug: "sooner", startIso: "2026-09-19T06:15:00.000Z" });
@@ -253,7 +254,7 @@ describe("runMonitorCheck — the owner's Done lands before a fired pass judges"
   it("keeps it closed when the owner's Done is stamped in the same millisecond the sooner card goes up", async () => {
     const later = taggedMeeting({ slug: "later", startIso: "2026-09-19T06:30:00.000Z" });
     expect(await postedAt({ nowIso: "2026-09-19T05:45:00.000Z" })).toEqual([later]);
-    const dismissDir = stateHomePaths({ home }).handNoteDismiss;
+    const dismissDir = unwrap(handRuntimePaths({ home })).dismissDir;
     mkdirSync(dismissDir, { recursive: true });
     writeFileSync(join(dismissDir, `${later}.done`), `${NOW}\n`);
     const sooner = taggedMeeting({ slug: "sooner", startIso: "2026-09-19T06:15:00.000Z" });
@@ -265,7 +266,7 @@ describe("runMonitorCheck — the owner's Done lands before a fired pass judges"
   it("holds the owner's Later like their Done when a sooner meeting moves the card off and then starts", async () => {
     const later = taggedMeeting({ slug: "later", startIso: "2026-09-19T06:30:00.000Z" });
     expect(await postedAt({ nowIso: "2026-09-19T05:45:00.000Z" })).toEqual([later]);
-    const dismissDir = stateHomePaths({ home }).handNoteDismiss;
+    const dismissDir = unwrap(handRuntimePaths({ home })).dismissDir;
     mkdirSync(dismissDir, { recursive: true });
     writeFileSync(join(dismissDir, `${later}.later`), `${NOW}\n`);
     const sooner = taggedMeeting({ slug: "sooner", startIso: "2026-09-19T06:15:00.000Z" });
@@ -279,7 +280,7 @@ describe("runMonitorCheck — the owner's Done lands before a fired pass judges"
     const sooner = taggedMeeting({ slug: "sooner", startIso: "2026-09-19T06:15:00.000Z" });
     expect(await postedAt({ nowIso: "2026-09-19T06:05:00.000Z" })).toEqual([sooner]);
     expect(await postedAt({ nowIso: "2026-09-19T06:16:00.000Z" })).toEqual([`${later}.2`]);
-    const dismissDir = stateHomePaths({ home }).handNoteDismiss;
+    const dismissDir = unwrap(handRuntimePaths({ home })).dismissDir;
     mkdirSync(dismissDir, { recursive: true });
     // The hand clock reads NOW, 06:00, so the owner's Done carries an instant before the 06:05 departure.
     writeFileSync(join(dismissDir, `${later}.2.done`), `${NOW}\n`);
@@ -337,7 +338,7 @@ describe("runMonitorCheck — a meeting note gone without the owner's press come
 
   it("holds the owner's Later on every later pass, though an earlier check in the tick consumed its marker", async () => {
     const card = await postedMeeting();
-    const dismissDir = stateHomePaths({ home }).handNoteDismiss;
+    const dismissDir = unwrap(handRuntimePaths({ home })).dismissDir;
     mkdirSync(dismissDir, { recursive: true });
     writeFileSync(join(dismissDir, `${card}.later`), `${NOW}\n`);
     const first = atHome({ tail: ["--fire", "--only", "fleet-runs-dry", "--now", "2026-09-19T05:50:00.000Z"] });

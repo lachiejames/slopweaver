@@ -34,7 +34,14 @@ const REGISTER_KEYS = [
   "registerIncomplete",
   "storeUnreadable",
 ];
-const SURFACE_KEYS = ["notThisPlatform", "surfaceFailed", "laterLedger", "snoozeStore", "invalidSnooze"];
+const SURFACE_KEYS = [
+  "notThisPlatform",
+  "surfaceFailed",
+  "laterLedger",
+  "snoozeStore",
+  "invalidSnooze",
+  "noteFilesUnavailable",
+];
 
 describe("HandPostingErrors", () => {
   it("declares the posting-time refusals, in their register order", () => {
@@ -95,6 +102,16 @@ describe("HandSurfaceErrors", () => {
       why: "no answer instant",
     });
   });
+
+  it("builds an unavailable note-files refusal that says nothing falls back to the home", () => {
+    expect(HandSurfaceErrors.noteFilesUnavailable({ cause: "the runtime directory is unavailable: no uid" })).toEqual({
+      cause: "the runtime directory is unavailable: no uid",
+      code: "NOTE_FILES_UNAVAILABLE",
+      message:
+        "the floating note's files have nowhere to go: the runtime directory is unavailable: no uid — refusing " +
+        "rather than writing them into the home",
+    });
+  });
 });
 
 describe("HandStepErrors", () => {
@@ -134,6 +151,7 @@ describe("HandStepErrors", () => {
       HandStepErrors.laterLedger({ cause: "disk full", path: "/tmp/sw-home/later.jsonl" }).code,
       HandStepErrors.snoozeStore({ cause: "disk full", path: "/tmp/sw-home/snooze.jsonl" }).code,
       HandStepErrors.invalidSnooze({ id: "pick", why: "no instant" }).code,
+      HandStepErrors.noteFilesUnavailable({ cause: "no user id" }).code,
     ]).toEqual([
       "INVALID_FIELD",
       "INVALID_ID",
@@ -159,6 +177,7 @@ describe("HandStepErrors", () => {
       "LATER_LEDGER",
       "SNOOZE_STORE",
       "INVALID_SNOOZE",
+      "NOTE_FILES_UNAVAILABLE",
     ]);
   });
 });

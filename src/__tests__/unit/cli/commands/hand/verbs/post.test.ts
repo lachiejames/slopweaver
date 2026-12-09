@@ -7,10 +7,12 @@ import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { handNoteAppsDir } from "../../../../../../cacheHome.js";
 import { runHandList } from "../../../../../../cli/commands/hand/list.js";
 import { runHandPost } from "../../../../../../cli/commands/hand/post.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../../cli/exitCodes.js";
 import type { NoteCommand } from "../../../../../../hand/note/raise.js";
+import { unwrap } from "../../../../../../lib/result.js";
 import { freshHand, handHarness } from "./harness.js";
 
 let home = "";
@@ -36,7 +38,7 @@ describe("hand post", () => {
     expect(commands[0]!.file).toBe("open");
     expect(commands[0]!.args.slice(0, 2)).toEqual(["-n", "-a"]);
     // One bundle per raise, named for its token, so two raises close together can never share a program.
-    expect(dirname(dirname(commands[0]!.args[2]!))).toBe(join(home, "hand-steps", "notes"));
+    expect(dirname(dirname(commands[0]!.args[2]!))).toBe(unwrap(handNoteAppsDir({ home })));
     expect(commands[0]!.args[2]!.endsWith("/note.app")).toBe(true);
     expect(out[0]).toBe("hand post: gcloud-signin recorded — Sign in to Google Cloud so the monitor deploy can finish");
   });

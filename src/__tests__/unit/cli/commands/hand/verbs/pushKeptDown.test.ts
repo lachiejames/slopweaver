@@ -13,6 +13,7 @@ import { MONITOR_WITNESS } from "../../../../../../hand/step.js";
 import { appendHandRow } from "../../../../../../hand/store.js";
 import { unwrap } from "../../../../../../lib/result.js";
 import { recordNoteMute } from "../../../../../../monitor/noteMutes.js";
+import { handRuntimePaths } from "../../../../../../stateRuntime.js";
 import { fileHandRegister } from "../../../../../handRegisterFixture.js";
 import { NOW } from "./fixtures.js";
 import { freshHand, handHarness, tokenOf } from "./harness.js";
@@ -57,7 +58,10 @@ function drawnIds(): readonly string[] {
   return commands
     .filter((command) => command.file === "open")
     .map((command) => {
-      const slot = readFileSync(join(home, "hand-steps", "live", `${tokenOf({ command })}.slot`), "utf8");
+      const slot = readFileSync(
+        join(unwrap(handRuntimePaths({ home })).liveDir, `${tokenOf({ command })}.slot`),
+        "utf8",
+      );
       return slot.split(" ")[0]!;
     });
 }
@@ -65,7 +69,9 @@ function drawnIds(): readonly string[] {
 describe("hand push, with a kind the owner muted among the arrivals", () => {
   it("still pushes the arrival, and exits 1, after meeting a kind-answer press it could not read", async () => {
     await postBoth();
-    mkdirSync(join(home, "hand-steps", "dismiss", "mon-chair-unpinned.mute-kind", "inside"), { recursive: true });
+    mkdirSync(join(unwrap(handRuntimePaths({ home })).dismissDir, "mon-chair-unpinned.mute-kind", "inside"), {
+      recursive: true,
+    });
     expect(await runHandPush({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_ERROR);
     expect(diagnostics.some((line) => line.includes("the press would not read"))).toBe(true);
     // The unreadable press keeps the chair's note down, so the slot goes to the next arrival.

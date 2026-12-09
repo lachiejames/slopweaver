@@ -14,6 +14,8 @@ import { runHandSnooze } from "../../../../../../cli/commands/hand/snooze.js";
 import { runHandWake } from "../../../../../../cli/commands/hand/wake.js";
 import { EXIT_ERROR, EXIT_OK } from "../../../../../../cli/exitCodes.js";
 import type { NoteCommand } from "../../../../../../hand/note/raise.js";
+import { unwrap } from "../../../../../../lib/result.js";
+import { handRuntimePaths } from "../../../../../../stateRuntime.js";
 import { NOW } from "./fixtures.js";
 import { freshHand, handHarness } from "./harness.js";
 
@@ -83,13 +85,14 @@ describe("hand push", () => {
     await runHandPost({ deps: deps(), rest: post({ tail: ["--quiet"] }) });
     expect(await runHandPush({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
     writeFileSync(join(home, "hand-steps", "snoozes"), "not a directory\n");
-    writeFileSync(join(home, "hand-steps", "dismiss", "gcloud-signin.snooze-1h"), `${NOW}\n`);
+    const press = join(unwrap(handRuntimePaths({ home })).dismissDir, "gcloud-signin.snooze-1h");
+    writeFileSync(press, `${NOW}\n`);
     out = [];
     commands = [];
     expect(await runHandPush({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
     expect(out[0]).toBe("hand push: nothing is waiting on the owner");
     expect(commands).toEqual([]);
-    expect(existsSync(join(home, "hand-steps", "dismiss", "gcloud-signin.snooze-1h"))).toBe(true);
+    expect(existsSync(press)).toBe(true);
   });
 
   it("holds a step out while its snooze record stands but will not read, naming the file", async () => {

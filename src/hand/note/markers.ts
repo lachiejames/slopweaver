@@ -1,6 +1,6 @@
 /**
- * THE NOTE'S ANSWERS ON DISK — the marker files a floating note, a settle or another surface leaves in
- * `hand-steps/dismiss/`, written and read back as values. `../reconcile.ts` decides what each one does; this
+ * THE NOTE'S ANSWERS ON DISK — the marker files a floating note, a settle or another surface leaves in the
+ * home's runtime `hand/dismiss/` (`./notePaths.ts`), written and read back as values. `../reconcile.ts` decides what each one does; this
  * module only names, writes and lists them.
  *
  * A marker is `<id>.done`, `<id>.later` or `<id>.snooze-<choice>`, carrying the instant it was written; any other
@@ -13,10 +13,11 @@ import { join } from "node:path";
 import { errorMessage } from "../../lib/errorMessage.js";
 import { isRecord } from "../../lib/parsers.js";
 import { err, ok, type Result } from "../../lib/result.js";
-import { stateHomePaths } from "../../stateHome.js";
 import { type HandStepError, HandStepErrors } from "../errors.js";
 import { KIND_ANSWERS } from "../kindAnswers.js";
 import { SNOOZE_MARKER_SUFFIXES, type SnoozeChoice, snoozeChoiceOfSuffix, snoozeMarkerSuffix } from "../snooze.js";
+
+import { handNoteDismissDir } from "./notePaths.js";
 
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
@@ -58,7 +59,11 @@ function writeMarker({
   name: string;
   nowIso: string;
 }): Result<string, HandStepError> {
-  const markerDir = stateHomePaths({ home }).handNoteDismiss;
+  const resolved = handNoteDismissDir({ home });
+  if (resolved.isErr()) {
+    return err(resolved.error);
+  }
+  const markerDir = resolved.value;
   const path = join(markerDir, name);
   try {
     mkdirSync(markerDir, { mode: DIR_MODE, recursive: true });

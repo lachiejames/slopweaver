@@ -33,11 +33,21 @@ opens it as a new tab in front — bar a Queue address, which goes to the Queue'
 (`deepLinkTarget`). With no handler, another app's, or a link off the console, the link
 itself opens in the owner's browser exactly as before.
 
+## Where the note's files sit
+
+None of them sit in the home: each is process-lifetime or rebuildable. The liveness files, answer markers, triage
+pair and recheck scratch are under the home's runtime directory, `<runtime>/hand/{live,dismiss,triage,recheck}`,
+where `<runtime>` is `/tmp/slopweaver-<uid>/<home key>` (`src/stateRuntime.ts` `handRuntimePaths`); the desktop shell
+spells the triage pair itself (`desktop/src/triageRuntime.ts`). The bundles are in the cache,
+`<cache>/hand-note-apps/<home key>/<token>/note.app` (`src/cacheHome.ts` `handNoteAppsDir`). The home key is the
+first 32 hex of the SHA-256 of the home's real path. A directory that cannot be named or trusted refuses the raise
+(`NOTE_FILES_UNAVAILABLE`); nothing falls back to the home.
+
 ## One note per step — the per-step half
 
 Two copies of one note once stood at once: `hand post` raised it and `hand push` raised it again
 for the same arrival, twelve seconds later. `src/hand/note/liveness.ts` is the protocol; who writes what is
-the design:
+the design (every `live/` path below is `<runtime>/hand/live`, [where the note's files sit](#where-the-notes-files-sit)):
 
 - **The raiser alone writes `live/<id>.want`**, the newest raise's token, before it launches. A panel reads
   it before it touches the clipboard or draws, and every poll after: a different token closes it with no

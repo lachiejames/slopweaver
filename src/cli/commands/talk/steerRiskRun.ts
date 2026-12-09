@@ -8,6 +8,7 @@
  */
 import { laterPressed } from "../../../hand/laterPresses.js";
 import { readNoteMarkers } from "../../../hand/note/markers.js";
+import { handNoteDismissDir } from "../../../hand/note/notePaths.js";
 import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import { handRegisterPort } from "../../../hand/registerStore.js";
 import { pendingSnoozeRecords } from "../../../hand/snoozePresses.js";
@@ -17,7 +18,6 @@ import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { openIdsForMonitor } from "../../../monitor/openCards.js";
 import { monitorDefinition } from "../../../monitor/registry.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { answeredStepIds, steerRiskNoticesOf } from "../../../talk/steerRisk.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
@@ -122,7 +122,7 @@ const AnsweredReadErrors = {
  * @returns the held step ids, or which store would not read
  */
 function readAnswered({ home }: { home: string }): Result<ReadonlySet<string>, AnsweredReadError> {
-  const markers = readNoteMarkers({ markerDir: stateHomePaths({ home }).handNoteDismiss });
+  const markers = handNoteDismissDir({ home }).andThen((markerDir) => readNoteMarkers({ markerDir }));
   if (markers.isErr()) {
     return err(AnsweredReadErrors.noteAnswers({ why: markers.error.message }));
   }

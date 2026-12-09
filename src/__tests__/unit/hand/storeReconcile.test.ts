@@ -12,11 +12,17 @@ import { buildHandStep, DID_CAP, type HandStep, type HandStepDraft } from "../..
 import { appendHandRow, readOpenHandSteps } from "../../../hand/store.js";
 import { unwrap } from "../../../lib/result.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import { handRuntimePaths } from "../../../stateRuntime.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
 
 const NOW = "2026-09-19T05:01:07.803Z";
 
 let home = "";
+
+/** Where the note's markers land for this home: its runtime `hand/dismiss`. */
+function dismissDir(): string {
+  return unwrap(handRuntimePaths({ home })).dismissDir;
+}
 
 /** The file the test port (`fileHandRegister`) keeps this home's register in. */
 function registerPath(): string {
@@ -57,7 +63,7 @@ function step(over: Partial<HandStepDraft> = {}): HandStep {
  * @param stamp the bytes the panel wrote, which the reconcile quotes back
  */
 function marker({ id, answer, stamp }: { id: string; answer: "done" | "later"; stamp: string }): void {
-  const markerDir = stateHomePaths({ home }).handNoteDismiss;
+  const markerDir = dismissDir();
   mkdirSync(markerDir, { recursive: true });
   const path = join(markerDir, `${id}.${answer}`);
   writeFileSync(path, stamp);
@@ -132,7 +138,7 @@ describe("reconcileHandSteps — the owner's click becomes a row", () => {
       await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }),
     );
     expect(outcome.unrecordedLaters.map((problem) => problem.code)).toEqual(["LATER_LEDGER"]);
-    expect(existsSync(join(stateHomePaths({ home }).handNoteDismiss, "gcloud-signin.later"))).toBe(true);
+    expect(existsSync(join(dismissDir(), "gcloud-signin.later"))).toBe(true);
   });
 
   it("consumes each marker, so a second reconcile is a no-op", async () => {
@@ -164,7 +170,7 @@ describe("reconcileHandSteps — the owner's click becomes a row", () => {
 
   it("writes a `later` and never a `done` when a verb takes the note down", () => {
     const path = unwrap(dismissHandNote({ home, id: "gcloud-signin", nowIso: NOW }));
-    expect(path).toBe(join(stateHomePaths({ home }).handNoteDismiss, "gcloud-signin.later"));
+    expect(path).toBe(join(dismissDir(), "gcloud-signin.later"));
     expect(readFileSync(path, "utf8")).toBe(`${NOW}\n`);
   });
 
@@ -188,7 +194,7 @@ describe("a done marker is HELD, never thrown away, while the register has a lin
     );
     expect(outcome.held).toEqual(["not-readable-yet"]);
     expect(outcome.settled).toEqual([]);
-    expect(existsSync(join(stateHomePaths({ home }).handNoteDismiss, "not-readable-yet.done"))).toBe(true);
+    expect(existsSync(join(dismissDir(), "not-readable-yet.done"))).toBe(true);
   });
 
   it("CONSUMES the same marker once the register reads clean, because then the id really is absent", async () => {
@@ -198,7 +204,7 @@ describe("a done marker is HELD, never thrown away, while the register has a lin
       await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }),
     );
     expect(outcome.held).toEqual([]);
-    expect(existsSync(join(stateHomePaths({ home }).handNoteDismiss, "not-readable-yet.done"))).toBe(false);
+    expect(existsSync(join(dismissDir(), "not-readable-yet.done"))).toBe(false);
   });
 });
 
@@ -230,14 +236,14 @@ describe("one Done press that will not record never stops the others", () => {
     expect(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps.map((s) => s.id)).toEqual([
       "z-step",
     ]);
-    expect(existsSync(join(stateHomePaths({ home }).handNoteDismiss, "a-step.done"))).toBe(false);
-    expect(existsSync(join(stateHomePaths({ home }).handNoteDismiss, "z-step.done"))).toBe(true);
+    expect(existsSync(join(dismissDir(), "a-step.done"))).toBe(false);
+    expect(existsSync(join(dismissDir(), "z-step.done"))).toBe(true);
   });
 });
 
 describe("a marker that will not come off disk", () => {
   it("is reported beside the pass, never thrown out of it", async () => {
-    mkdirSync(join(stateHomePaths({ home }).handNoteDismiss, "not-a-file.later"), { recursive: true });
+    mkdirSync(join(dismissDir(), "not-a-file.later"), { recursive: true });
     const outcome = unwrap(
       await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }),
     );
@@ -262,7 +268,7 @@ describe("reconcileHandSteps — a card whose row finished leaves on evidence", 
     expect(outcome.evidenceProblems).toEqual([]);
     expect(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps).toEqual([]);
     expect(JSON.parse(registerLines()[1]!).did).toBe(`retracted by evidence — row ${ROW} is done, no hand touched it`);
-    expect(existsSync(join(stateHomePaths({ home }).handNoteDismiss, "store-backup-lease.later"))).toBe(true);
+    expect(existsSync(join(dismissDir(), "store-backup-lease.later"))).toBe(true);
   });
 
   it("takes down both halves of a re-cut cut short before its settling, once the row they name finishes", async () => {

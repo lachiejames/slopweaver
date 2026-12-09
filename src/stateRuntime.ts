@@ -103,12 +103,13 @@ function userRuntimeRoot(): Result<string, RuntimeDirectoryError> {
 }
 
 /**
- * The key one home's per-home directories are named by: the first 32 hex characters of the SHA-256 of its real path,
- * so two homes never share one and two spellings of one home always do. `hooks/lib/state-runtime.sh` computes the
- * same key in bash.
+ * The key one home's per-home directories are named by: the first 32 hex characters of the SHA-256 of its REAL path,
+ * so two homes never share one and two spellings of one home always do. Shared with `./cacheHome.ts`'s per-home
+ * children; `hooks/lib/state-runtime.sh` computes the same key in bash, and `desktop/src/triageRuntime.ts` mirrors it
+ * under a contract test that holds the two to agreement.
  *
  * @param realHome the home's real path, already resolved through every link
- * @returns the 32-character key
+ * @returns the 32-character hex key
  */
 export function homeKeyOf({ realHome }: { realHome: string }): string {
   return createHash("sha256").update(realHome, "utf8").digest("hex").slice(0, 32);
@@ -310,4 +311,42 @@ export function claudeWatchRuntimePaths({
     keepAliveJson: join(directory, "claude-watch", "keep-alive.json"),
     watchSessionJson: join(directory, "claude-watch", "watch-session.json"),
   }));
+}
+
+/** Where the floating note's process-lifetime files sit, each a path under `<runtime>/hand`. */
+export interface HandRuntimePaths {
+  /** `<runtime>/hand`, the parent of everything below. */
+  readonly root: string;
+  /** Each step's `.want`, each panel's `.beat` and `.beat.pid`, each raise's `.slot` and `.failed`, and `slot.lock/`. */
+  readonly liveDir: string;
+  /** The answers a note, a settle or a CLI press leaves (`./hand/note/markers.ts`), kind answers included. */
+  readonly dismissDir: string;
+  /** The desktop shell's triage projection, which a note's Pause timer and Triage off buttons read. */
+  readonly triageStateJson: string;
+  /** Where a note's triage press lands for the desktop shell to take. */
+  readonly triageCommandsDir: string;
+  /** The browser relay's scratch for a recheck probe (`./hand/recheckProbes.ts`). */
+  readonly recheckDir: string;
+}
+
+/**
+ * Where the floating note keeps what only means something while its panels and the processes raising them run:
+ * `<runtime>/hand/{live,dismiss,triage/state.json,triage/commands,recheck}`. A reboot ends every panel, so losing
+ * any of it takes nothing a running note still needs. `desktop/src/triageRuntime.ts` spells the triage half itself.
+ *
+ * @param home the Slopweaver home the notes belong to
+ * @returns every path (each directory is made by its first writer), or why the runtime directory is unavailable
+ */
+export function handRuntimePaths({ home }: { home: string }): Result<HandRuntimePaths, RuntimeDirectoryError> {
+  return homeRuntimeDir({ home }).map((directory) => {
+    const root = join(directory, "hand");
+    return {
+      dismissDir: join(root, "dismiss"),
+      liveDir: join(root, "live"),
+      recheckDir: join(root, "recheck"),
+      root,
+      triageCommandsDir: join(root, "triage", "commands"),
+      triageStateJson: join(root, "triage", "state.json"),
+    };
+  });
 }

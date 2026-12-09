@@ -17,7 +17,7 @@ import { raiseHandNote } from "../../../../../hand/note/raise.js";
 import { buildHandStep, type HandStep } from "../../../../../hand/step.js";
 import { appendHandRow } from "../../../../../hand/store.js";
 import { unwrap } from "../../../../../lib/result.js";
-import { stateHomePaths } from "../../../../../stateHome.js";
+import { handRuntimePaths } from "../../../../../stateRuntime.js";
 import { fileHandRegister } from "../../../../handRegisterFixture.js";
 
 /** The tick's own instant: taken when the close began, before its slower reads. */
@@ -76,7 +76,7 @@ async function postAndBeat(): Promise<void> {
       whenLive: "keep",
     }),
   );
-  const live = join(stateHomePaths({ home }).handSteps, "live");
+  const live = unwrap(handRuntimePaths({ home })).liveDir;
   const wantPath = join(live, `${ID}.want`);
   utimesSync(wantPath, new Date(TICK), new Date(TICK));
   const beatPath = join(live, `${ID}.${readFileSync(wantPath, "utf8").trim()}.beat`);

@@ -8,11 +8,10 @@
  * asked for by name. Nothing here touches the card: it is posted, on the Queue and in `hand list` either way.
  */
 import { type HandStepError, HandStepErrors } from "../hand/errors.js";
-import { type KindAnswerMarker, kindAnswerLabel, readKindAnswerMarkers } from "../hand/kindAnswers.js";
+import { type KindAnswerMarker, kindAnswerLabel, readHomeKindAnswerMarkers } from "../hand/kindAnswers.js";
 import { type NoteStanding, noteStanding } from "../hand/note/raise.js";
 import type { HandStep } from "../hand/step.js";
 import { err, ok, type Result } from "../lib/result.js";
-import { stateHomePaths } from "../stateHome.js";
 
 import { escalationHeld, readEscalationHolds } from "./escalationHolds.js";
 import { monitorOfStep, monitorOfStepId } from "./noteAnswers.js";
@@ -59,7 +58,8 @@ export function noteKeptDown({ home, step }: { home: string; step: HandStep }): 
  * @param home the state home
  * @param monitorId the note's monitor kind
  * @param base the note's occurrence base
- * @returns the press, undefined when none waits, or why the marker directory would not list — one may stand there
+ * @returns the press, undefined when none waits, or why the marker directory is unavailable or would not list — one
+ * may stand there
  */
 function pendingPressFor({
   home,
@@ -70,7 +70,7 @@ function pendingPressFor({
   monitorId: MonitorId;
   base: string;
 }): Result<KindAnswerMarker | undefined, HandStepError> {
-  return readKindAnswerMarkers({ markerDir: stateHomePaths({ home }).handNoteDismiss }).map((markers) =>
+  return readHomeKindAnswerMarkers({ home }).map((markers) =>
     markers.find((marker) => {
       if (marker.answer === "mute-kind") {
         return monitorOfStepId({ id: marker.id })?.id === monitorId;

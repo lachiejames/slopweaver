@@ -19,6 +19,7 @@ import type { HandStep } from "../../../../../hand/step.js";
 import { appendHandRow, readHandRegister, readOpenHandSteps } from "../../../../../hand/store.js";
 import { err, ok, unwrap } from "../../../../../lib/result.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { handRuntimePaths } from "../../../../../stateRuntime.js";
 import { memoryClaudeDrawdownJournalPort } from "../../../../claudeDrawdownJournalFixture.js";
 import { memoryClaudePlanProbesPort } from "../../../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../../../codexFleetCapFixture.js";
@@ -40,7 +41,7 @@ let monitorDeps: MonitorDeps | undefined;
 
 /** Stamp every liveness file a raise wrote at {@link NOW}, so the note reads as started on the fake clock. */
 function stampLiveAtNow(): void {
-  const liveDir = join(stateHomePaths({ home }).handSteps, "live");
+  const liveDir = unwrap(handRuntimePaths({ home })).liveDir;
   if (!existsSync(liveDir)) {
     return;
   }

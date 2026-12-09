@@ -14,8 +14,6 @@
  * **A channel** is `conversations.info` + `conversations.members` under the owner's own Slack token
  * (`../corpus/slack/writeApi.ts`'s membership reader), matched against the owner's recorded Slack user id.
  */
-import { join } from "node:path";
-
 import { relayDepsAt } from "../atlas/kit/walkTransport.js";
 import { createPlaywrightCliTransport } from "../browser/playwrightCli.js";
 import { type RecordedProfilePort, recordedProfilePort } from "../browser/recordedProfile.js";
@@ -23,9 +21,9 @@ import { slackUserToken } from "../config.js";
 import { makeSlackMembershipReader } from "../corpus/slack/writeApi.js";
 import { logger } from "../lib/logger.js";
 import { ownerUserIdFromProfile } from "../profileStore.js";
-import { stateHomePaths } from "../stateHome.js";
 import { realWaitClock } from "../wait/loop.js";
 
+import { handNoteRuntime } from "./note/notePaths.js";
 import type { RecheckObservation } from "./recheck.js";
 import { browserSessionVerdict, sessionProbeVisit } from "./sessionProbes.js";
 
@@ -64,12 +62,17 @@ async function liveBrowserSession({
   if (visit === undefined) {
     return { kind: "unread", why: `no atlas reads the sign-in at ${origin}` };
   }
+  // The relay's scratch lives as long as this one visit, so it goes in the home's runtime directory, never the home.
+  const runtime = handNoteRuntime({ home });
+  if (runtime.isErr()) {
+    return { kind: "unread", why: runtime.error.message };
+  }
   const deps = await relayDepsAt({
     home,
     origins: visit.leaseOrigins,
     platform: `hand-recheck:${visit.platform}`,
     profiles,
-    scratchDir: join(stateHomePaths({ home }).handSteps, "recheck"),
+    scratchDir: runtime.value.recheckDir,
   });
   if (deps.isErr()) {
     return { kind: "unread", why: deps.error.join("; ") };

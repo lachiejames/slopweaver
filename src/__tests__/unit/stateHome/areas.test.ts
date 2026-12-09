@@ -352,8 +352,6 @@ describe("sessionsStateHomePaths", () => {
       "fleetResumeJsonl",
       "grantJournalJsonl",
       "grants",
-      "handNoteApps",
-      "handNoteDismiss",
       "handPushedJsonl",
       "handShots",
       "handSteps",

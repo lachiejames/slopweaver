@@ -7,7 +7,7 @@
  * store would not take, and reverses each. A mute keeps a kind's NOTE down and nothing else
  * (`../../../monitor/noteMutes.ts`).
  */
-import { consumeKindAnswerMarker, kindAnswerLabel, readKindAnswerMarkers } from "../../../hand/kindAnswers.js";
+import { consumeKindAnswerMarker, kindAnswerLabel, readHomeKindAnswerMarkers } from "../../../hand/kindAnswers.js";
 import { isHandStepId } from "../../../hand/step.js";
 import { readOpenHandSteps } from "../../../hand/store.js";
 import { forgetEscalationHold, readEscalationHolds } from "../../../monitor/escalationHolds.js";
@@ -15,7 +15,6 @@ import { monitorOfStepId } from "../../../monitor/noteAnswers.js";
 import { forgetNoteMute, type NoteMute, readNoteMutes, recordNoteMute } from "../../../monitor/noteMutes.js";
 import { isMonitorId, monitorDefinition, occurrenceBase } from "../../../monitor/registry.js";
 import type { MonitorId } from "../../../monitor/types.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 
@@ -194,8 +193,8 @@ function residualSuppressions({ home }: { home: string }): readonly string[] {
  * @param home the state home
  * @returns the presses, or why the marker directory would not list
  */
-function pendingPresses({ home }: { home: string }): ReturnType<typeof readKindAnswerMarkers> {
-  return readKindAnswerMarkers({ markerDir: stateHomePaths({ home }).handNoteDismiss });
+function pendingPresses({ home }: { home: string }): ReturnType<typeof readHomeKindAnswerMarkers> {
+  return readHomeKindAnswerMarkers({ home });
 }
 
 /**

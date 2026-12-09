@@ -17,6 +17,7 @@ import { heldWhileFiring, lapsedSettlements, type PassAction } from "../../../mo
 import { MONITORS, monitorDefinition } from "../../../monitor/registry.js";
 import type { MonitorSubject } from "../../../monitor/types.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import { handRuntimePaths } from "../../../stateRuntime.js";
 import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
@@ -512,7 +513,7 @@ describe("runMonitorPass — recipe-stopped", () => {
       expect(openRecipeSteps().map((step) => step.what)).toEqual([
         "Seat a repair for vulnfix-digest-acme-admin — it stopped firing and no seat has it",
       ]);
-      expect(readFileSync(join(stateHomePaths({ home }).handNoteDismiss, `${note!.id}.later`), "utf8")).toBe(
+      expect(readFileSync(join(unwrap(handRuntimePaths({ home })).dismissDir, `${note!.id}.later`), "utf8")).toBe(
         `${NOW_ISO}\n`,
       );
     });

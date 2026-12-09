@@ -23,7 +23,7 @@ import {
 import { buildHandStep, type HandStep } from "../../../hand/step.js";
 import { appendHandRow, readOpenHandSteps } from "../../../hand/store.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import { handRuntimePaths } from "../../../stateRuntime.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
 
 /** 15:01 in Melbourne, AEST (+10). */
@@ -62,7 +62,7 @@ function step(): HandStep {
  * @param stamp the bytes the panel wrote: the press instant
  */
 function snoozeMarker({ suffix, stamp }: { suffix: string; stamp: string }): string {
-  const markerDir = stateHomePaths({ home }).handNoteDismiss;
+  const markerDir = unwrap(handRuntimePaths({ home })).dismissDir;
   mkdirSync(markerDir, { recursive: true });
   const path = join(markerDir, `gcloud-signin.${suffix}`);
   writeFileSync(path, stamp);

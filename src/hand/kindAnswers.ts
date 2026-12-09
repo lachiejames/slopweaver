@@ -16,6 +16,7 @@ import { isRecord } from "../lib/parsers.js";
 import { err, ok, type Result } from "../lib/result.js";
 
 import { type HandStepError, HandStepErrors } from "./errors.js";
+import { handNoteDismissDir } from "./note/notePaths.js";
 import { isHandStepId } from "./step.js";
 
 /** Every kind answer, as the marker suffix the note writes. */
@@ -70,12 +71,26 @@ export interface KindAnswerMarker {
 }
 
 /**
+ * Every kind-answer press waiting for one state home, in its note marker directory (`./note/notePaths.ts`).
+ *
+ * @param home the state home the notes belong to
+ * @returns the presses, or why the marker directory is unavailable or would not list
+ */
+export function readHomeKindAnswerMarkers({
+  home,
+}: {
+  home: string;
+}): Result<readonly KindAnswerMarker[], HandStepError> {
+  return handNoteDismissDir({ home }).andThen((markerDir) => readKindAnswerMarkers({ markerDir }));
+}
+
+/**
  * Every kind-answer press currently in the marker directory, sorted by step id. An absent directory is none.
  *
  * @param markerDir where the note writes its answers
  * @returns the presses, or why the directory would not list
  */
-export function readKindAnswerMarkers({
+function readKindAnswerMarkers({
   markerDir,
 }: {
   markerDir: string;
