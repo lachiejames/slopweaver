@@ -7,12 +7,30 @@
  * The store is append-only and shared by every branch, so it holds abandoned attempts: a record declared against
  * an earlier base, a record whose reason was wrong and was re-declared, a subset of what a later change loosens.
  * A pull request clears when EVERY row it loosens is declared by at least one ELIGIBLE record that has a
- * qualifying Codex witness, and no eligible record carries a CURRENT, unretired BROKEN review. Requiring every
- * applicable record to be witnessed would let one abandoned record hold every later change that happens to
- * loosen the same rows; it buys no safety, since an unwitnessed record covers nothing.
+ * qualifying Codex witness on this head, and every eligible record a CURRENT, unretired BROKEN review contradicts
+ * has each row it declares covered that way too. Requiring every applicable record to be witnessed would let one
+ * abandoned record hold every later change that happens to loosen the same rows; it buys no safety, since an
+ * unwitnessed record covers nothing.
  *
  * A multi-row record is witnessed as a whole or not at all: its claim names every row, so one witness answers for
  * all of them, and an unwitnessed one covers none.
+ *
+ * ## A BROKEN review is set aside only by a CLEAN one covering every row it declares
+ *
+ * Rows carry no author, and a policy-file row is always `<file> policy null -> null`, so a record another branch
+ * declared weeks ago applies to every later change touching that file. Its witness command, run on this pull
+ * request's head, rightly comes back BROKEN — its reason describes the other change — and that review is CURRENT
+ * here. Refusing on it whatever else stands would hold the pull request forever, with no acknowledgement and no
+ * hatch, while a record of its own already carries a reason Codex judged justified on this exact diff.
+ *
+ * So a contradicted record refuses while ANY row it declares is left without an eligible record witnessed CLEAN on
+ * this head, and is SET ASIDE once every one has one ({@link setAsideLines} names both records and both passes,
+ * and the landing verbs print and journal them). Whose record it is plays no part: reconstructing which branch a
+ * record belongs to from reflogs had too many unknowns to fail closed on. The promise kept is the guard's own —
+ * every loosened row is covered by a reason Codex judged justified on this diff. The stated residue, ruled by the
+ * supervisor chair: an author whose record was judged BROKEN may declare another over the same rows with a
+ * different reason, and it lands if THAT reason is witnessed CLEAN on this diff. The per-run witness cap and the
+ * chair's `codex extend` bound how many readings that can buy.
  *
  * ## Which records count
  *
@@ -76,46 +94,70 @@ export interface JudgedRecord {
   /** Why it covers nothing — its own-base mismatch or a disproved widening row; empty when it is eligible. */
   readonly ineligible: readonly string[];
   /**
-   * The witness verdict for an eligible record: `witnessed`, or the detail line naming what was found instead and
-   * whether a CURRENT BROKEN review contradicts it. `undefined` for an ineligible one, which is never asked.
+   * The witness verdict for an eligible record: `witnessed` with the CLEAN pass that witnessed it on this head, or
+   * the detail line naming what was found instead and every CURRENT BROKEN pass that contradicts it. `undefined`
+   * for an ineligible one, which is never asked.
    */
   readonly witness:
-    | { readonly kind: "witnessed" }
-    | { readonly kind: "unwitnessed"; readonly detail: string; readonly contradicted: boolean }
+    | { readonly kind: "witnessed"; readonly by: string }
+    | { readonly kind: "unwitnessed"; readonly detail: string; readonly contradictedBy: readonly string[] }
     | undefined;
 }
 
 /**
  * Resolve each placed record against the witness read: an ineligible one is never asked, and an eligible one is
- * witnessed unless the read named it without a qualifying witness. Pure.
+ * witnessed only when the read found no fault in it AND named the CLEAN pass that witnessed it — a witnessed record
+ * with no such pass is an unknown, so it is read as unwitnessed and covers nothing. Pure.
  *
  * @param placed every applicable record that is not inert, with why it covers nothing
  * @param unwitnessed the eligible records the witness read found unwitnessed, keyed by record path
- * @returns the records as {@link coverageRefusalLines} judges them
+ * @param cleanWitnesses the CLEAN pass witnessing each eligible record on this head, keyed by record path
+ * @returns the records as {@link coverageRefusalLines} and {@link setAsideLines} judge them
  */
 export function judgeRecords({
   placed,
   unwitnessed,
+  cleanWitnesses,
 }: {
   placed: readonly { readonly record: BumpRecord; readonly ineligible: readonly string[] }[];
   unwitnessed: ReadonlyMap<string, UnwitnessedManifest>;
+  cleanWitnesses: ReadonlyMap<string, string>;
 }): readonly JudgedRecord[] {
   return placed.map(({ ineligible, record }): JudgedRecord => {
-    const found = unwitnessed.get(record.path);
     if (ineligible.length > 0) {
       return { ineligible, record, witness: undefined };
     }
+    const found = unwitnessed.get(record.path);
+    const by = cleanWitnesses.get(record.path);
+    if (found === undefined && by !== undefined) {
+      return { ineligible, record, witness: { by, kind: "witnessed" } };
+    }
     if (found === undefined) {
-      return { ineligible, record, witness: { kind: "witnessed" } };
+      const detail = `${record.path}: its witness read named no CLEAN pass, so it covers nothing`;
+      return { ineligible, record, witness: { contradictedBy: [], detail, kind: "unwitnessed" } };
     }
     const detail = unwitnessedDetail({ unwitnessed: found });
-    return {
-      ineligible,
-      record,
-      witness: { contradicted: found.contradictedBy.length > 0, detail, kind: "unwitnessed" },
-    };
+    return { ineligible, record, witness: { contradictedBy: found.contradictedBy, detail, kind: "unwitnessed" } };
   });
 }
+
+/** Every loosened row a record declares, by {@link rowKey}. */
+const keysOf = ({ one }: { one: JudgedRecord }): readonly string[] =>
+  one.record.manifest.loosenings.map((row) => rowKey({ row }));
+
+/** The records that cover rows — eligible, and witnessed CLEAN on this head — each with the pass that witnessed it. */
+const coveringRecords = ({
+  judged,
+}: {
+  judged: readonly JudgedRecord[];
+}): readonly { readonly one: JudgedRecord; readonly by: string }[] =>
+  judged.flatMap((one) =>
+    one.ineligible.length === 0 && one.witness?.kind === "witnessed" ? [{ by: one.witness.by, one }] : [],
+  );
+
+/** Whether a record is contradicted by a CURRENT BROKEN review. */
+const isContradicted = ({ one }: { one: JudgedRecord }): boolean =>
+  one.witness?.kind === "unwitnessed" && one.witness.contradictedBy.length > 0;
 
 /**
  * Render one uncovered row. Pure.
@@ -134,13 +176,13 @@ function uncoveredLine({ row, declared }: { row: Loosening; declared: boolean })
 /**
  * Every line the landing refuses on, or none when the change may land. Pure.
  *
- * Ordered: each eligible record a CURRENT BROKEN review contradicts, then each uncovered row in the order the
- * comparison computed it, then — once each, in record order — why every applicable record declaring an
- * uncovered row could not cover it.
+ * Ordered: each eligible record a CURRENT BROKEN review contradicts while a row it declares has no CLEAN-witnessed
+ * cover, then each uncovered row in the order the comparison computed it, then — once each, in record order — why
+ * every applicable record declaring an uncovered row could not cover it.
  *
  * @param loosened every row the change loosened against main
  * @param judged every applicable record, resolved
- * @returns the indented refusal lines; empty when every row is covered and nothing is contradicted
+ * @returns the indented refusal lines; empty when every row, and every row a contradicted record declares, is covered
  */
 export function coverageRefusalLines({
   loosened,
@@ -149,28 +191,56 @@ export function coverageRefusalLines({
   loosened: readonly Loosening[];
   judged: readonly JudgedRecord[];
 }): readonly string[] {
+  const covering = new Set(coveringRecords({ judged }).flatMap(({ one }) => keysOf({ one })));
   const contradicted = judged.flatMap((one) =>
-    one.witness?.kind === "unwitnessed" && one.witness.contradicted ? [`  ${one.witness.detail}`] : [],
+    one.witness?.kind === "unwitnessed" && isContradicted({ one }) && keysOf({ one }).some((key) => !covering.has(key))
+      ? [`  ${one.witness.detail}`]
+      : [],
   );
-  const keysOf = ({ one }: { one: JudgedRecord }): ReadonlySet<string> =>
-    new Set(one.record.manifest.loosenings.map((row) => rowKey({ row })));
-  const covering = new Set(
-    judged.filter((one) => one.witness?.kind === "witnessed").flatMap((one) => [...keysOf({ one })]),
-  );
-  const declaring = new Set(judged.flatMap((one) => [...keysOf({ one })]));
+  const declaring = new Set(judged.flatMap((one) => keysOf({ one })));
   const uncovered = loosened.filter((row) => !covering.has(rowKey({ row })));
   const uncoveredKeys = new Set(uncovered.map((row) => rowKey({ row })));
   const reasons = judged
-    .filter((one) => [...keysOf({ one })].some((key) => uncoveredKeys.has(key)))
+    .filter((one) => keysOf({ one }).some((key) => uncoveredKeys.has(key)))
     .flatMap((one) => {
       if (one.ineligible.length > 0) {
         return one.ineligible;
       }
-      return one.witness?.kind === "unwitnessed" && !one.witness.contradicted ? [`  ${one.witness.detail}`] : [];
+      return one.witness?.kind === "unwitnessed" && !isContradicted({ one }) ? [`  ${one.witness.detail}`] : [];
     });
   return [
     ...contradicted,
     ...uncovered.map((row) => uncoveredLine({ declared: declaring.has(rowKey({ row })), row })),
     ...reasons,
   ];
+}
+
+/**
+ * One line per CURRENT BROKEN review a landing sets aside, naming the contradicted record and its BROKEN passes,
+ * then every CLEAN-witnessed record covering a row it declares and the pass that witnessed each. Only a record
+ * whose every row is covered is set aside; one with an uncovered row refuses instead ({@link coverageRefusalLines}).
+ * The landing verbs print these and write them into the door ledger, so an override is never silent. Pure.
+ *
+ * @param judged every applicable record, resolved
+ * @returns the lines, in record order; empty when nothing was set aside
+ */
+export function setAsideLines({ judged }: { judged: readonly JudgedRecord[] }): readonly string[] {
+  const covering = coveringRecords({ judged });
+  const coveredKeys = new Set(covering.flatMap((cover) => keysOf({ one: cover.one })));
+  return judged.flatMap((one) => {
+    if (one.witness?.kind !== "unwitnessed" || !isContradicted({ one })) {
+      return [];
+    }
+    const keys = keysOf({ one });
+    if (keys.some((key) => !coveredKeys.has(key))) {
+      return [];
+    }
+    const by = covering
+      .filter((cover) => keysOf({ one: cover.one }).some((key) => keys.includes(key)))
+      .map((cover) => `${cover.one.record.path} (CLEAN ${cover.by})`);
+    return [
+      `${one.record.path} (CURRENT BROKEN ${one.witness.contradictedBy.join(", ")}) set aside: every row it ` +
+        `declares is covered by ${by.join(", ")}`,
+    ];
+  });
 }

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runGithubEnqueue } from "../../../../../../cli/commands/github/enqueueRun.js";
 import type { BaselineBumpVerdict } from "../../../../../../codex/baselineBumpWitnessRun.js";
 import type { PullRequestHead } from "../../../../../../codex/landingGate.js";
+import { memoryDoorLedger } from "../../../../../doorLedgerFixture.js";
 import { MID, pr } from "./fixtures.js";
 import { api, depsFor, noCalls, removeHomes, scratchHome } from "./harness.js";
 
@@ -123,6 +124,30 @@ describe("runGithubEnqueue and the ratchet-bump witness", () => {
     expect(diagnostic[0]).toBe(
       `${BUMP_REFUSAL}ledgers/baseline-bumps/widen.json has no Codex witness (no review); take it with: slopweaver codex review`,
     );
+  });
+
+  it("presses past a BROKEN review the witness set aside, printing it and recording it in the door ledger", async () => {
+    const line =
+      "ledgers/baseline-bumps/foreign.json (CURRENT BROKEN a10b279a) set aside: every row it declares is covered " +
+      "by ledgers/baseline-bumps/own.json (CLEAN 2ad4beb3)";
+    const diagnostic: string[] = [];
+    const door = memoryDoorLedger();
+    const queued = pr({ entry: { estimatedSecondsToMerge: undefined, position: 1, state: "QUEUED" } });
+    const code = await runGithubEnqueue({
+      deps: depsFor({
+        bump: { kind: "clear", setAside: [line] },
+        diagnostic,
+        door: door.port,
+        home: scratchHome({ label: "bump-set-aside" }),
+        out: [],
+        surface: api({ calls: noCalls(), reads: [pr(), queued] }),
+      }),
+      rest: ["--pr", "9", "--repo", "acme/widget"],
+    });
+
+    expect(code).toBe(0);
+    expect(diagnostic).toContain(`note: baseline-bump-unwitnessed: ${line}`);
+    expect(door.records().at(-1)!["bumpSetAside"]).toEqual([line]);
   });
 
   it("never reads the witness to leave a queue", async () => {

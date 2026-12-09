@@ -98,6 +98,13 @@ export interface DoorRequest {
    * always wrote.
    */
   readonly acknowledgements?: readonly DoorAcknowledgement[];
+  /**
+   * Every CURRENT BROKEN ratchet-bump review a landing set aside because CLEAN-witnessed records cover every row
+   * its record declares (`../codex/baselineBumpCoverage.ts`), one line each naming both records and both passes.
+   * Not a waiver — nobody chose it, the rule did — but recorded so the override is never silent. Absent when
+   * nothing was set aside, so every other request writes the record it always wrote.
+   */
+  readonly bumpSetAside?: readonly string[];
 }
 
 /** Fields every finding shares — structured so the agent can SELF-CORRECT (not prose-only). */

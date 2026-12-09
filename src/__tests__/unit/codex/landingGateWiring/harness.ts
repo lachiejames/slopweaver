@@ -246,7 +246,7 @@ export function enqueueDeps({
     sweepPrivateTerms: () => ({ accepted: 0, binaryFiles: 0, kind: "clean", terms: [], textFiles: 1 }),
     out: (line) => out.push(line),
     readCodexLoop: () => codexLoop,
-    readBumpWitness: () => ({ kind: "clear" }),
+    readBumpWitness: () => ({ kind: "clear", setAside: [] }),
     token: () => "token",
     walkthrough: noWalkthroughs({ headOid: HEAD_SHA }),
     writeDiagnostic: (line) => out.push(line),

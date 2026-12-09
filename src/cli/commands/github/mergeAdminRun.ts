@@ -119,7 +119,8 @@ async function mergeThroughDoor({
   // would land the merge with no reason in the ledger — which is exactly what the canon promises it has.
   // A regression introduced by the re-read above and caught by the next Codex review of it.
   const doorRequest = adminMergeDoorRequest({
-    acknowledgement: recheck.value,
+    acknowledgement: recheck.value.acknowledgement,
+    bumpSetAside: recheck.value.bumpSetAside,
     home,
     number: pr.number,
     repo: slug,

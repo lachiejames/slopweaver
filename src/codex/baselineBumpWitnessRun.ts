@@ -40,11 +40,11 @@ import type { BaselineComparison } from "../devLint/baselineComparison.js";
 import { gitLines } from "../devLint/gitAtCommit.js";
 import { stateHomePaths } from "../stateHome.js";
 import { type CandidateCheckoutRoots, candidateCheckoutRoots } from "./baselineBumpCheckouts.js";
-import { coverageRefusalLines, judgeRecords, recordApplies } from "./baselineBumpCoverage.js";
+import { coverageRefusalLines, judgeRecords, recordApplies, setAsideLines } from "./baselineBumpCoverage.js";
 import { readBaselineBumpCarryEvidence } from "./baselineBumpFloor.js";
 import { measureLanding } from "./baselineBumpLanding.js";
 import { placeRecords } from "./baselineBumpPlacement.js";
-import { type UnwitnessedManifest, unwitnessedManifests } from "./baselineBumpWitness.js";
+import { cleanWitnessesOf, type UnwitnessedManifest, unwitnessedManifests } from "./baselineBumpWitness.js";
 import { type BumpRecord, readBumpRecords } from "./bumpRecordStore.js";
 import { committedBumpManifests, landingBumpRecords } from "./committedBumpManifests.js";
 import { reviewBaseRefs } from "./diffCarry.js";
@@ -60,9 +60,14 @@ import type { SupersessionPort } from "./supersessionPort.js";
 import { supersessionPort } from "./supersessionStore.js";
 import type { CodexArtifactRecord } from "./types.js";
 
-/** What the witness read concluded for one pull request. */
+/**
+ * What the witness read concluded for one pull request. A `clear` carries one line per CURRENT BROKEN review it
+ * set aside because CLEAN-witnessed records cover every row that record declares (`./baselineBumpCoverage.ts`), so
+ * the landing verbs print and journal every override rather than passing it silently.
+ */
 export type BaselineBumpVerdict =
-  { readonly kind: "clear" } | { readonly kind: "refused"; readonly details: readonly string[] };
+  | { readonly kind: "clear"; readonly setAside: readonly string[] }
+  | { readonly kind: "refused"; readonly details: readonly string[] };
 
 /**
  * A landing verb's seam onto {@link readBaselineBumpWitness}; a test hands it a plain function. `landingBranch`
@@ -156,7 +161,7 @@ export async function readBaselineBumpWitness({
     return refused({ detail: `could not read the pull request's bump manifests: ${committed.error.message}` });
   }
   if (comparison.loosened.length === 0) {
-    return { kind: "clear" };
+    return { kind: "clear", setAside: [] };
   }
   const stored = readBumpRecords({ home });
   if (stored.isErr()) {
@@ -227,12 +232,14 @@ async function judgeLanding({
   if (witnessed.kind === "refused") {
     return witnessed;
   }
-  const lines = coverageRefusalLines({
-    judged: judgeRecords({ placed: placement.records, unwitnessed: witnessed.byPath }),
-    loosened: comparison.loosened,
+  const judged = judgeRecords({
+    cleanWitnesses: witnessed.cleanBy,
+    placed: placement.records,
+    unwitnessed: witnessed.byPath,
   });
+  const lines = coverageRefusalLines({ judged, loosened: comparison.loosened });
   if (lines.length === 0) {
-    return { kind: "clear" };
+    return { kind: "clear", setAside: setAsideLines({ judged }) };
   }
   return {
     details: [
@@ -282,6 +289,13 @@ function qualifiedLedger({
   });
 }
 
+/* Each eligible record's witness read: the unwitnessed by path, and the CLEAN pass naming each witnessed one. */
+type WitnessJudgement = {
+  readonly kind: "judged";
+  readonly byPath: ReadonlyMap<string, UnwitnessedManifest>;
+  readonly cleanBy: ReadonlyMap<string, string>;
+};
+
 /**
  * Which eligible records have no Codex witness on the pass ledger, read across every checkout holding the head
  * commit that has a pass record on the branch — the only ones whose ledger this fold counts, since it passes
@@ -312,12 +326,9 @@ async function unwitnessedOf({
   root: string;
   scan: LedgerScan;
   supersessions: SupersessionPort;
-}): Promise<
-  | Extract<BaselineBumpVerdict, { kind: "refused" }>
-  | { readonly kind: "judged"; readonly byPath: ReadonlyMap<string, UnwitnessedManifest> }
-> {
+}): Promise<Extract<BaselineBumpVerdict, { kind: "refused" }> | WitnessJudgement> {
   if (eligible.length === 0) {
-    return { byPath: new Map(), kind: "judged" };
+    return { byPath: new Map(), cleanBy: new Map(), kind: "judged" };
   }
   if (scan.unreadable > 0) {
     return refused({
@@ -350,5 +361,9 @@ async function unwitnessedOf({
     manifests: eligible,
     records,
   });
-  return { byPath: new Map(unwitnessed.map((one) => [one.path, one])), kind: "judged" };
+  return {
+    byPath: new Map(unwitnessed.map((one) => [one.path, one])),
+    cleanBy: cleanWitnessesOf({ entries: ledger.entries, evidence, manifests: eligible, records }),
+    kind: "judged",
+  };
 }

@@ -9,7 +9,7 @@ import type { DoorAcknowledgement, DoorRequest } from "../../../admit/types.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import type { AdminMergePr } from "../../../outbound/github/adminMerge.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
-import { baselineBumpRefusal } from "./baselineBumpGate.js";
+import { baselineBumpRefusal, bumpSetAsideNotice } from "./baselineBumpGate.js";
 import { adminMergeDoorRefusalLines, adminMergeHeadOf } from "./mergeAdminCore.js";
 import type { AdminMergeExecution, AdminMergeRequest, GithubAdminMergeDeps } from "./mergeAdminTypes.js";
 import { judgeCodexPairingFloor } from "./mergeAdminVerdicts.js";
@@ -63,10 +63,10 @@ async function clearBeforeMerge({
 /**
  * Everything that must still hold at the moment before the mutation: the Codex floor re-read, the ratchet-bump
  * witness (a hold: no acknowledgement reaches it, `./baselineBumpGate.ts`), then the owner's own self-review notes
- * cleared.
+ * cleared. Every BROKEN bump review the witness set aside is printed here and returned for the door to record.
  *
  * @param repo the repository half of the slug, for the self-review step
- * @returns the floor's acknowledgement to record, or the exit code to stop on
+ * @returns the floor's acknowledgement and the set-aside bump reviews to record, or the exit code to stop on
  */
 export async function recheckBeforeMerge({
   deps,
@@ -82,7 +82,7 @@ export async function recheckBeforeMerge({
   pr: AdminMergePr;
   repo: string;
   request: AdminMergeRequest;
-}): Promise<Result<DoorAcknowledgement | undefined, number>> {
+}): Promise<Result<{ acknowledgement: DoorAcknowledgement | undefined; bumpSetAside: readonly string[] }, number>> {
   // Re-read the floor immediately before the mutation: `proceedToMerge` refused on it once already, BEFORE the
   // privileged reads, but those reads are AWAITED and a review finishing BROKEN in that window would otherwise
   // merge behind a floor that had since become unmet. Found by a Codex review. Narrowed, never closed — the
@@ -99,13 +99,14 @@ export async function recheckBeforeMerge({
     landingBranch: undefined,
     read: deps.readBumpWitness,
   });
-  if (bump.length > 0) {
-    return err(refuseAdminMerge({ deps, lines: bump }));
+  if (bump.refusal.length > 0) {
+    return err(refuseAdminMerge({ deps, lines: bump.refusal }));
   }
+  for (const line of bump.setAside) deps.out({ line: bumpSetAsideNotice({ line }) });
   if (!(await clearBeforeMerge({ deps, execution: request.execution, home, owner, pr, repo }))) {
     return err(EXIT_ERROR);
   }
-  return ok(recheck.acknowledgement);
+  return ok({ acknowledgement: recheck.acknowledgement, bumpSetAside: bump.setAside });
 }
 
 /**

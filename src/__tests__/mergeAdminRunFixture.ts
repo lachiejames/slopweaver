@@ -175,7 +175,7 @@ export function adminMergeHarness({
     readCodexLoop: recorded({ name: "readCodexLoop", order, value: PAIRED_CHECKOUT }),
     readBumpWitness: ({ head }) => {
       bumpHeads.push(head);
-      return { kind: "clear" };
+      return { kind: "clear", setAside: [] };
     },
     makeApi: recorded({ name: "makeApi", order, value: api }),
     measureBaseFreshness: ({ baseBranch }) => {

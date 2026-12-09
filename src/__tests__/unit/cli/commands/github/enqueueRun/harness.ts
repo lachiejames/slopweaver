@@ -259,7 +259,7 @@ export function depsFor({
   holds = [],
   codexLoop = pairedCheckout(),
   walkthrough = noWalkthroughs({ headOid: "cafe1234" }),
-  bump = { kind: "clear" },
+  bump = { kind: "clear", setAside: [] },
   bumpHeads = [],
   bumpBranches = [],
   measurement = FETCHED_MAIN,

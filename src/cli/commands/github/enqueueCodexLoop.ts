@@ -23,7 +23,7 @@ import {
 } from "../../../codex/landingGate.js";
 import type { LocalCodexLoopReader } from "../../../codex/landingGateRun.js";
 import type { MergeQueuePrState } from "../../../live/github/mergeQueue.js";
-import { baselineBumpRefusal } from "./baselineBumpGate.js";
+import { baselineBumpRefusal, bumpSetAsideNotice } from "./baselineBumpGate.js";
 import type { GithubEnqueueArgs } from "./enqueueArgs.js";
 // Type-only, so it is erased at runtime and the pair is not a module cycle: `./enqueueFindings.ts` imports
 // this module's `codexLoopFindingFor` as a VALUE, and this one takes only its finding shape back.
@@ -149,14 +149,15 @@ export async function floorInspection({
  * A native-stack member above the bottom is judged against the tip of the branch the WHOLE stack lands on,
  * never its own base: GitHub lands it together with every unmerged member below it, so a bump a lower member
  * carries is part of this press. A tip that cannot be read leaves the base unknown, which
- * the reader refuses.
+ * the reader refuses. Every BROKEN review a clear read set aside is printed here and returned for the door.
  *
  * @param deps the injectable edges: where the verb runs from, the witness reader and the diagnostic channel
  * @param home the state home holding the pass records
  * @param pr the pull request being landed, its base commit and stack included
- * @returns whether the press is refused, its refusal already printed
+ * @returns the set-aside bump reviews, already printed, or `undefined` when the press is refused, its refusal
+ *   already printed
  */
-export async function refusedByBump({
+export async function bumpGateBeforePress({
   args,
   deps,
   home,
@@ -170,17 +171,21 @@ export async function refusedByBump({
   };
   home: string;
   pr: MergeQueuePrState;
-}): Promise<boolean> {
+}): Promise<readonly string[] | undefined> {
   const head = pullRequestHeadOf({ args, pr });
-  const lines = await baselineBumpRefusal({
+  const bump = await baselineBumpRefusal({
     cwd: deps.cwd(),
     head,
     home,
     landingBranch: stackLandingBranch({ pr }),
     read: deps.readBumpWitness,
   });
-  for (const line of lines) deps.writeDiagnostic(`refused: ${line}`);
-  return lines.length > 0;
+  for (const line of bump.refusal) deps.writeDiagnostic(`refused: ${line}`);
+  if (bump.refusal.length > 0) {
+    return undefined;
+  }
+  for (const line of bump.setAside) deps.writeDiagnostic(bumpSetAsideNotice({ line }));
+  return bump.setAside;
 }
 
 /**

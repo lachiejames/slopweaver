@@ -189,7 +189,7 @@ describe("readBaselineBumpWitness reads records from the state home only", { tim
       supersessions: memorySupersessionPort(),
     });
 
-    expect(verdict).toEqual({ kind: "clear" });
+    expect(verdict).toEqual({ kind: "clear", setAside: [] });
   });
 
   it("clears on a witness from a DELETED worktree only when its origin binding is this repository", async () => {

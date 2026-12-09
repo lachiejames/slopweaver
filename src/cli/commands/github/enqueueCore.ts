@@ -451,21 +451,25 @@ function queuedLines({ pr, target }: { pr: MergeQueuePrState; target: EnqueueTar
  * @param args the parsed repository, pull-request identity and direction
  * @param home the Slopweaver state home whose door records the write
  * @param acknowledgements every finding this invocation waived, when any were needed and given
+ * @param bumpSetAside every CURRENT BROKEN bump review the witness set aside, for the door ledger to record
  * @returns the exact external-write request admitted by the door
  */
 export function enqueueDoorRequest({
   args,
   home,
   acknowledgements,
+  bumpSetAside = [],
 }: {
   args: GithubEnqueueArgs;
   home: string;
   acknowledgements: readonly DoorAcknowledgement[];
+  bumpSetAside?: readonly string[];
 }): DoorRequest {
   return {
     action: { kind: "verb", noun: "github", verb: args.dequeue ? "enqueue --dequeue" : "enqueue" },
     artifact: { id: `${args.owner}/${args.repo}#${String(args.number)}` },
     meta: { createsWorkItem: false, effect: "external-write", home, requiresApproval: false },
     ...(acknowledgements.length === 0 ? {} : { acknowledgements }),
+    ...(bumpSetAside.length === 0 ? {} : { bumpSetAside }),
   };
 }

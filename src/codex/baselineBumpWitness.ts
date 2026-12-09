@@ -22,9 +22,12 @@
  *  - **the property id {@link witnessPropertyId} names, and a statement byte-equal to {@link witnessClaim}.**
  *    Both are rendered from the manifest's digest, so whoever runs the review cannot soften the claim.
  *
- * A CURRENT, unretired `BROKEN` review under the manifest's property id also refuses, whatever claim it judged
- * and whatever else stands beside it: a re-run until something says CLEAN would otherwise bury the finding the
- * first review made. The property id carries the manifest's digest, so only a review of THIS bump can hold it.
+ * A CURRENT, unretired `BROKEN` review under the manifest's property id also lands the manifest here, whatever
+ * claim it judged and whatever else stands beside it: a re-run until something says CLEAN would otherwise bury
+ * the finding the first review made. The property id carries the manifest's digest, so only a review of THIS bump
+ * can hold it. This reports the contradiction; `./baselineBumpCoverage.ts` decides whether it refuses: it does
+ * while any row the manifest declares has no other eligible manifest witnessed CLEAN on this head, and is set
+ * aside, by name, once every one has.
  *
  * ## A stale witness is carried only when its patch AND its floor are unchanged
  *
@@ -331,6 +334,46 @@ export function unwitnessedManifests({
     if (contradictedBy.length > 0 || !candidates.some((candidate) => candidate.rejections.length === 0)) {
       const command = witnessCommand({ base: baseSha, manifest });
       out.push({ candidates, command, contradictedBy, digest: manifest.digest, path, propertyId });
+    }
+  }
+  return out;
+}
+
+/**
+ * The CLEAN pass that witnesses each manifest on this head — the first row under its property id that
+ * {@link witnessRejections} finds nothing wrong with, the same test {@link unwitnessedManifests} applies — so a
+ * landing that sets a BROKEN review aside can name the pass that covered it. Pure.
+ *
+ * @param manifests every bump manifest new against the pull request's base
+ * @param entries the pull request's ledger rows, judged against its head
+ * @param records every pass record read, which the rows are joined back to by artifact id
+ * @param evidence the pinned bases, the landing patch and each manifest's held floor
+ * @returns the witnessing pass's artifact id by manifest path; a manifest with none is absent
+ */
+export function cleanWitnessesOf({
+  manifests,
+  entries,
+  records,
+  evidence,
+}: {
+  manifests: readonly NewManifest[];
+  entries: readonly LedgerEntry[];
+  records: readonly CodexArtifactRecord[];
+  evidence: BaselineBumpCarryEvidence;
+}): ReadonlyMap<string, string> {
+  const byId = recordsByUniqueId({ records });
+  const out = new Map<string, string>();
+  for (const { path, manifest } of manifests) {
+    const propertyId = witnessPropertyId({ digest: manifest.digest });
+    const claim = witnessClaim({ manifest });
+    const judging = judgingFor({ digest: manifest.digest, evidence });
+    const clean = entries.find(
+      (entry) =>
+        entry.propertyId === propertyId &&
+        witnessRejections({ claim, entry, judging, record: byId.get(entry.artifactId) }).length === 0,
+    );
+    if (clean !== undefined) {
+      out.set(path, clean.artifactId);
     }
   }
   return out;

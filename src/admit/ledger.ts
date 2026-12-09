@@ -129,6 +129,11 @@ export function doorDecisionRecord({
     request.acknowledgements.length > 0
       ? { acknowledgements: request.acknowledgements }
       : {}),
+    // Same spelling and the same `hasOwn` read: a landing that set a BROKEN bump review aside records which, and
+    // every other request writes the record it always wrote.
+    ...(Object.hasOwn(request, "bumpSetAside") && request.bumpSetAside !== undefined && request.bumpSetAside.length > 0
+      ? { bumpSetAside: request.bumpSetAside }
+      : {}),
   };
 }
 

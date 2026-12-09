@@ -26,8 +26,6 @@ import { gitInTemp, REAL_GIT_TIMEOUT_MS } from "../../tempGitRepo.js";
 
 const SIZE = ".baselines/file-size-baseline.json";
 
-// deleted-with-code: declaredLoosenings, misbasedLines
-
 const ROW: BumpRow = { cause: "widening", entry: "offenders:tools/gen.ts", file: SIZE, from: null, to: 319 };
 const NOWHERE = "f".repeat(40);
 
@@ -275,7 +273,7 @@ describe("readBaselineBumpWitness", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
 
     const verdict = await readFor({ base: commits.base, headSha: commits.quiet, home });
 
-    expect(verdict).toEqual({ kind: "clear" });
+    expect(verdict).toEqual({ kind: "clear", setAside: [] });
   });
 
   it("refuses a loosening when a stored record will not read, since the unread one may be the one that bears on it", async () => {
@@ -297,7 +295,7 @@ describe("readBaselineBumpWitness", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
   it("judges the merge landing would make, so a head forked before main moved is not read as undoing main", async () => {
     const verdict = await readFor({ base: commits.mainMoved, headSha: commits.quiet });
 
-    expect(verdict).toEqual({ kind: "clear" });
+    expect(verdict).toEqual({ kind: "clear", setAside: [] });
   });
 
   it("passes over a record declared against a commit not in main's history, as history and never a cover", async () => {
@@ -414,7 +412,7 @@ describe("readBaselineBumpWitness", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
     });
 
     expect(gitInTemp({ args: ["rev-parse", "--is-shallow-repository"], cwd: shallow })).toBe("true");
-    expect(verdict).toEqual({ kind: "clear" });
+    expect(verdict).toEqual({ kind: "clear", setAside: [] });
   });
 
   it("refuses when the only checkout is shallow, rather than judging a merge its missing history cannot compute", async () => {

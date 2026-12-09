@@ -42,4 +42,17 @@ describe("enqueueDoorRequest", () => {
       Object.hasOwn(enqueueDoorRequest({ acknowledgements: [], args: args(), home: "/tmp/home" }), "acknowledgements"),
     ).toBe(false);
   });
+
+  it("carries every set-aside BROKEN bump review, and omits the key when none was set aside", () => {
+    const line = "a.json (CURRENT BROKEN p1) set aside: every row it declares is covered by b.json (CLEAN p2)";
+    expect(
+      enqueueDoorRequest({ acknowledgements: [], args: args(), bumpSetAside: [line], home: "/tmp/home" }).bumpSetAside,
+    ).toEqual([line]);
+    expect(
+      Object.hasOwn(
+        enqueueDoorRequest({ acknowledgements: [], args: args(), bumpSetAside: [], home: "/tmp/home" }),
+        "bumpSetAside",
+      ),
+    ).toBe(false);
+  });
 });
