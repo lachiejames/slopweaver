@@ -179,11 +179,19 @@ function cached({ payload = PAYLOAD, env = {} }: { payload?: string; env?: Recor
  * @param target the home to resolve
  * @returns its exit status and exactly what it printed
  */
-function resolveInBash({ target }: { target: string }): { readonly status: number; readonly stdout: string } {
+function resolveInBash({
+  target,
+  cwd = scratch,
+  env = {},
+}: {
+  target: string;
+  cwd?: string;
+  env?: Record<string, string>;
+}): { readonly status: number; readonly stdout: string } {
   const result = spawnSync(
     "/bin/bash",
     ["-c", 'set -euo pipefail; source "$1"; state_runtime_dir "$2"', "_", RUNTIME_HELPER, target],
-    { encoding: "utf8", env: seatEnv() },
+    { cwd, encoding: "utf8", env: { ...seatEnv(), ...env } },
   );
   return { status: result.status!, stdout: result.stdout };
 }
@@ -511,9 +519,38 @@ describe("state_runtime_dir, the bash twin of homeRuntimeDir", () => {
     expect(readdirSync(dirname(runtimeDir)).toSorted()).toStrictEqual(before);
   });
 
-  it("misses on a home with no real path, and on a relative one", () => {
+  it("misses on a home with no real path, relative or absolute", () => {
     expect(resolveInBash({ target: join(scratch, "absent") })).toStrictEqual({ status: 1, stdout: "" });
     expect(resolveInBash({ target: "relative/home" })).toStrictEqual({ status: 1, stdout: "" });
+  });
+
+  it("resolves a relative home against the working directory, as realpathSync does", () => {
+    const relative = home.split("/").at(-1)!;
+    expect(resolveInBash({ cwd: dirname(home), target: relative })).toStrictEqual({
+      status: 0,
+      stdout: `${runtimeDir}\n`,
+    });
+  });
+
+  it("misses when the per-user root is open to group or other, which the TypeScript refuses", () => {
+    const root = dirname(runtimeDir);
+    chmodSync(root, 0o750);
+    const opened = resolveInBash({ target: home });
+    const typescript = homeRuntimeDir({ home });
+    chmodSync(root, 0o700);
+    expect([opened, typescript.isErr()]).toStrictEqual([{ status: 1, stdout: "" }, true]);
+  });
+
+  it("misses when the runtime root sits inside the home, which the TypeScript refuses", () => {
+    const inside = join(home, "runtime-inside");
+    mkdirSync(join(inside, `slopweaver-${String(process.getuid!())}`, runtimeDir.split("/").at(-1)!), {
+      mode: 0o700,
+      recursive: true,
+    });
+    chmodSync(join(inside, `slopweaver-${String(process.getuid!())}`), 0o700);
+    const answered = resolveInBash({ env: { [RUNTIME_ROOT_VAR]: inside }, target: home });
+    rmSync(inside, { force: true, recursive: true });
+    expect(answered).toStrictEqual({ status: 1, stdout: "" });
   });
 });
 
