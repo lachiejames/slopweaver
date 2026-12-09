@@ -191,12 +191,46 @@ export function keyedRegisterImportOf<T, Problem>({
   if (read.problems.length !== read.unreadable.length) {
     return err(read.problems[read.unreadable.length]!);
   }
-  const entries: [string, KeyedRegisterEntry][] = [
-    ...read.records.map((record): [string, KeyedRegisterEntry] => [keyOf(record), { value: record }]),
-    ...read.unreadable.map((key, index): [string, KeyedRegisterEntry] => [
-      key,
-      { unreadable: whyOf(read.problems[index]!) },
-    ]),
-  ];
-  return ok({ entries: Object.fromEntries(entries) });
+  const byKey = new Map<string, KeyedRegisterEntry[]>();
+  const file = ({ key, entry }: { key: string; entry: KeyedRegisterEntry }): void => {
+    const held = byKey.get(key);
+    if (held === undefined) {
+      byKey.set(key, [entry]);
+      return;
+    }
+    held.push(entry);
+  };
+  for (const record of read.records) {
+    file({ entry: { value: record }, key: keyOf(record) });
+  }
+  for (const [index, key] of read.unreadable.entries()) {
+    file({ entry: { unreadable: whyOf(read.problems[index]!) }, key });
+  }
+  return ok({
+    entries: Object.fromEntries(
+      [...byKey].map(([key, held]): [string, KeyedRegisterEntry] => [key, mergedImportEntry({ held, key })]),
+    ),
+  });
+}
+
+/**
+ * One key's imported entry. Two retired files can name one key — on a case-sensitive volume, two spellings of one
+ * file name — and neither may be dropped or silently chosen: the key stands as UNREADABLE, naming every one, so it
+ * still holds its step or note down and the conflict is shown rather than resolved by whichever was listed last.
+ *
+ * @param key the key every entry was filed under
+ * @param held every entry the retired files gave it, in listing order
+ * @returns the one entry, or an unreadable entry naming them all
+ */
+function mergedImportEntry({ key, held }: { key: string; held: readonly KeyedRegisterEntry[] }): KeyedRegisterEntry {
+  const [only] = held;
+  if (held.length === 1 && only !== undefined) {
+    return only;
+  }
+  const each = held.map((entry) =>
+    "value" in entry ? `a record ${JSON.stringify(entry.value)}` : `an unreadable file (${entry.unreadable})`,
+  );
+  return {
+    unreadable: `${String(held.length)} retired files name the key ${key}, so none was chosen: ${each.join("; ")}`,
+  };
 }

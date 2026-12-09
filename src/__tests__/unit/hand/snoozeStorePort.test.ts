@@ -129,6 +129,31 @@ describe("the snooze store's port", () => {
     ]);
   });
 
+  it("keeps the conflict, never an outage, when the connection then fails to close", async () => {
+    const home = freshHome();
+    const store = memorySingletonStore();
+    store.rows.set(home, { document: { entries: {} }, revision: 1 });
+    const racing = racingSingletonRegisterSeams({
+      ...snoozeStoreDomainSeams(),
+      interloper: { entries: { other: { value: snooze({ id: "other" }) } } },
+      store,
+    });
+    const port = snoozeStorePortOver({
+      register: singletonRegister({
+        seams: {
+          ...racing,
+          // The read's connection closes cleanly; only the compare-and-set's (the second opened) fails to close.
+          connect: async (request) =>
+            (await racing.connect(request)).map((rows) =>
+              store.opened < 2 ? rows : { ...rows, close: () => Promise.reject(new Error("the socket went away")) },
+            ),
+        },
+      }),
+    });
+    const written = await port.record({ home, record: snooze({ id: "sign-in" }) });
+    expect(unwrapErr(written).code).toBe("HAND_STATE_REVISION_CONFLICT");
+  });
+
   it("refuses a stored document whose envelope is not a keyed one", async () => {
     const home = freshHome();
     const store = memorySingletonStore();

@@ -15,7 +15,7 @@
  */
 import { createHash } from "node:crypto";
 import { chmodSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { err, ok, type Result } from "neverthrow";
 
@@ -51,6 +51,43 @@ export function triageHomeKeyOf({ realHome }: { realHome: string }): string {
  */
 function causeText({ cause }: { cause: unknown }): string {
   return cause instanceof Error ? cause.message : String(cause);
+}
+
+/**
+ * Whether a path is an outer directory or anything under it — `src/stateRuntime.ts` `isWithin`, restated. Measured
+ * by `relative`, never a prefix, so a home of `/` contains everything.
+ *
+ * @param outer the containing directory's real path
+ * @param path the real path judged
+ * @returns true when `path` is `outer` or below it
+ */
+function isWithin({ outer, path }: { outer: string; path: string }): boolean {
+  const fromOuter = relative(outer, path);
+  return fromOuter === "" || (!fromOuter.startsWith("..") && !isAbsolute(fromOuter));
+}
+
+/**
+ * The real path a directory would have once made — `src/stateRuntime.ts` `plannedRealPath`, restated: its nearest
+ * existing ancestor resolved through every link, with the missing tail appended. Nothing is created.
+ *
+ * @param path the directory, absent or present
+ * @returns its real path as it would be
+ */
+function plannedRealPath({ path }: { path: string }): string {
+  const missing: string[] = [];
+  let probe = resolve(path);
+  for (;;) {
+    try {
+      return join(realpathSync(probe), ...missing.toReversed());
+    } catch {
+      const up = dirname(probe);
+      if (up === probe) {
+        return resolve(path);
+      }
+      missing.push(basename(probe));
+      probe = up;
+    }
+  }
 }
 
 /**
@@ -107,13 +144,16 @@ function homeRuntimeDir({
     return err("this platform has no user id to key it by");
   }
   const parent = runtimeRoot !== undefined && runtimeRoot !== "" ? runtimeRoot : "/tmp";
+  // Judged BEFORE the root is made, so a refusal never follows a directory already written into the home.
+  if (isWithin({ outer: real, path: plannedRealPath({ path: parent }) })) {
+    return err(`${parent} is inside the home ${real}`);
+  }
   const root = userRuntimeRoot({ parent, uid });
   if (root.isErr()) {
     return err(root.error);
   }
-  // Measured by `relative`, never a prefix, so a home of `/` contains everything.
-  const fromHome = relative(real, realpathSync(root.value));
-  if (fromHome === "" || (!fromHome.startsWith("..") && !isAbsolute(fromHome))) {
+  // Judged again on what now exists, so a link planted at the root is caught too.
+  if (isWithin({ outer: real, path: realpathSync(root.value) })) {
     return err(`${root.value} is inside the home ${real}`);
   }
   const directory = join(root.value, triageHomeKeyOf({ realHome: real }));

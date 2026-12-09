@@ -3,7 +3,7 @@
  * only what the pass can do now, and a note's press is taken only when it is one and fresh. The notes' file and inbox
  * sit exactly where the CLI's `src/stateRuntime.ts` names them, which a real home in a scratch directory proves.
  */
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -209,6 +209,14 @@ describe("triagePathsOf", () => {
     expect(triagePathsOf({ envHome: home, runtimeRoot, uid: undefined, userHome: "/u" })._unsafeUnwrapErr()).toBe(
       "the runtime directory is unavailable: this platform has no user id to key it by",
     );
+  });
+
+  it("refuses a root inside the home before making anything there", () => {
+    const refused = triagePathsOf({ envHome: home, runtimeRoot: join(home, "hand-steps"), uid, userHome: "/u" });
+    expect([refused._unsafeUnwrapErr(), readdirSync(home)]).toEqual([
+      `the runtime directory is unavailable: ${join(home, "hand-steps")} is inside the home ${realpathSync(home)}`,
+      [],
+    ]);
   });
 
   it("refuses a per-user root open to other users", () => {

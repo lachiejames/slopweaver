@@ -91,6 +91,26 @@ describe("keyedRegisterImportOf", () => {
     });
   });
 
+  it("keeps a key two retired files name standing as unreadable, naming both, never choosing one", () => {
+    const read = {
+      problems: ["torn"],
+      records: [
+        { id: "a", n: 1 },
+        { id: "a", n: 2 },
+      ],
+      unreadable: ["a"],
+    };
+    expect(unwrap(keyedRegisterImportOf({ keyOf, read, whyOf }))).toEqual({
+      entries: {
+        a: {
+          unreadable:
+            '3 retired files name the key a, so none was chosen: a record {"id":"a","n":1}; ' +
+            'a record {"id":"a","n":2}; an unreadable file (torn)',
+        },
+      },
+    });
+  });
+
   it("imports an empty read as the empty document", () => {
     const read = { problems: [], records: [], unreadable: [] };
     expect(unwrap(keyedRegisterImportOf({ keyOf, read, whyOf }))).toEqual(emptyKeyedRegisterDocument());

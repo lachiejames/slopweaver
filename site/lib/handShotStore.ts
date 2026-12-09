@@ -4,8 +4,9 @@
  *
  * Every check before a byte is sent is `./mediaResponse.ts`'s — the name is a SHA-256, the bytes hash to it — plus
  * this table's own: the row's recorded length is the length read, and the bytes are a PNG, the one type a step's
- * picture is. ANY failure, a store that cannot be reached or selected included, is the same plain 404: the card
- * branches only on whether it drew, and the Queue's store-health signal reports the outage on its own.
+ * picture is. A picture the store does not hold, or holds wrong, is a plain 404; a store that cannot be reached or
+ * selected is a 503 saying so, never "no picture". The card branches only on whether it drew, so both leave it
+ * undrawn, but a reader of the response can tell an outage from an absence.
  *
  * The store is selected exactly as the Queue's listener selects it (`./storeQueuePostgres.ts`'s
  * `selectConsoleStoreUrl`), so the console never reads a store off this machine, and the connection string is never
@@ -54,7 +55,7 @@ export function handShotResponse({ sha256, row }: { sha256: string; row: HandSho
  *
  * @param sha256 the requested name
  * @param readRow the store lookup, which may throw for an outage
- * @returns the PNG, or the plain 404 naming the hash for every failure, an outage included
+ * @returns the PNG, the plain 404 naming the hash for a picture not held, or a 503 when the store could not answer
  */
 export async function serveHandShot({
   sha256,
@@ -71,9 +72,23 @@ export async function serveHandShot({
   try {
     row = await readRow({ sha256 });
   } catch {
-    return mediaNotServed({ sha256, what: WHAT });
+    return storeUnavailable({ sha256 });
   }
   return handShotResponse({ row, sha256 });
+}
+
+/**
+ * The response when the store could not answer: a 503 that names the hash and says the store, not the picture, is
+ * what is missing. The cause is never answered, so no connection string can leak.
+ *
+ * @param sha256 the requested name
+ * @returns the plain-text 503
+ */
+function storeUnavailable({ sha256 }: { sha256: string }): Response {
+  return new Response(`the store could not be read for ${WHAT} ${sha256}`, {
+    headers: { "cache-control": "no-store", "content-type": "text/plain; charset=utf-8" },
+    status: 503,
+  });
 }
 
 /**
@@ -106,7 +121,7 @@ export async function handShotRowAt({
 
 /**
  * The route's row reader: this console's selected store, or a throw when none can be selected — which
- * {@link serveHandShot} answers as its plain 404.
+ * {@link serveHandShot} answers as its 503.
  *
  * @param sha256 the requested name
  * @returns the row, or `undefined` when none is held

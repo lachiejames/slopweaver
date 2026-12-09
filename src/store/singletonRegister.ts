@@ -226,7 +226,8 @@ async function commit<Document, Failure>({
  *
  * A seam that rejects rather than answering a Result is still a step that did not finish, so it is the same
  * store refusal; a close that fails after a write committed refuses too — the caller retrying meets a revision
- * conflict, which is visible, never a lost change.
+ * conflict, which is visible, never a lost change. An operation that already failed keeps its own failure through a
+ * failed close, so a revision conflict is never renamed an outage.
  */
 async function withRows<Document, Failure, Answer>({
   body,
@@ -257,6 +258,9 @@ async function withRows<Document, Failure, Answer>({
   try {
     await rows.value.close();
   } catch (cause) {
+    if (answer.isErr()) {
+      return answer;
+    }
     return err(unavailable({ cause, doing: "close its connection" }));
   }
   return answer;

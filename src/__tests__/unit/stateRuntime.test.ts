@@ -6,7 +6,7 @@
  * removed with it.
  */
 import { createHash } from "node:crypto";
-import { chmodSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -146,6 +146,18 @@ describe("homeRuntimeDir", () => {
     expect([refused.code, refused.message]).toEqual([
       "RUNTIME_UNAVAILABLE",
       expect.stringContaining("is inside the home"),
+    ]);
+  });
+
+  it("refuses a runtime root planned inside the home before making anything there", () => {
+    const inherited = process.env[RUNTIME_ROOT_VAR];
+    const inside = join(home, "hand-steps");
+    process.env[RUNTIME_ROOT_VAR] = inside;
+    const refused = unwrapErr(homeRuntimeDir({ home }));
+    process.env[RUNTIME_ROOT_VAR] = inherited;
+    expect([refused.message, readdirSync(home)]).toEqual([
+      `the runtime directory is unavailable: ${inside} is inside the home ${realpathSync(home)}`,
+      [],
     ]);
   });
 

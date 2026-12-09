@@ -76,14 +76,16 @@ describe("serveHandShot", () => {
     expect(asked).toEqual([]);
   });
 
-  it("answers a store that cannot be reached with the same plain 404, never a 500", async () => {
+  it("answers a store that cannot be reached with a 503 naming the store, never 'no picture' or the cause", async () => {
     const response = await serveHandShot({
       readRow: async () => {
-        throw new Error("connection refused");
+        throw new Error("connect ECONNREFUSED 127.0.0.1:54322");
       },
       sha256: sha({ bytes: PNG }),
     });
-    expect(response.status).toBe(404);
-    expect(await response.text()).toBe(`no hand-step picture ${sha({ bytes: PNG })}`);
+    expect([response.status, await response.text()]).toEqual([
+      503,
+      `the store could not be read for hand-step picture ${sha({ bytes: PNG })}`,
+    ]);
   });
 });
