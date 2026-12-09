@@ -147,8 +147,10 @@ export async function clearStaleSentinels({
 }
 
 /**
- * The rows a retirement would stamp: both byte columns NULL, no stamp in the import's own shape yet, and no UUID
- * directory in the tree read. A malformed key of the stamp's name is overwritten by the real stamp.
+ * The rows a retirement would stamp: both byte columns NULL, a `record` that is a JSON OBJECT, no stamp in the import's
+ * own shape yet, and no UUID directory in the tree read. A malformed key of the stamp's name is overwritten by the real
+ * stamp. Only an object can take one: `||` appends to an array and wraps a scalar, so a non-object row would be counted
+ * as retired while no scan could recognise it; left out, it keeps refusing `CODEX_PASS_IMPORT_REQUIRED`.
  *
  * @param present the pass ids the tree holds a directory for, lowercased
  * @returns the predicate the stamping transaction both counts and updates by
@@ -157,6 +159,7 @@ function sourceGoneCandidates({ present }: { present: readonly string[] }): SQL 
   const byteless = and(
     isNull(codexPassTable.recordBytes),
     isNull(codexPassTable.artifactBytes),
+    sql`jsonb_typeof(${codexPassTable.record}) = 'object'`,
     sql`NOT ${sql.raw(SOURCE_GONE_STAMPED_SQL)}`,
   );
   if (present.length === 0) {

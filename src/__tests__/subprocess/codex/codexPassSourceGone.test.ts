@@ -367,8 +367,76 @@ describe.skipIf(ADMIN_URL === undefined)(
         await watcher.close();
       }
     });
+
+    it("agrees on every record shape: the import stamps exactly what the scan then skips and the clear then removes", async () => {
+      const shapes = RECORD_SHAPES.map((shape, index) => ({ ...shape, id: shapeId({ index }) }));
+      await client.db
+        .insert(codexPassTable)
+        .values(shapes.map(({ id }) => bytelessRow({ artifactId: id, summary: "shape" })));
+      for (const { id, json } of shapes) {
+        await client.db.execute(sql`UPDATE codex_pass SET record = ${json}::jsonb WHERE id = ${id}::uuid`);
+      }
+      const codes = async (): Promise<string[]> =>
+        Promise.all(
+          shapes.map(async ({ id }) => unwrapErr(await passPort().read({ artifactId: id, home: HOME })).code),
+        );
+      const recordsOf = async (): Promise<unknown[]> =>
+        Promise.all(shapes.filter((shape) => !shape.object).map(async ({ id }) => storedRecordOf({ id })));
+      const nonObjectsBefore = await recordsOf();
+
+      const imported = await importLeg({ expectRetired: undefined });
+      const retired = shapes.filter((shape) => shape.object && !shape.stamped).length;
+      expect([imported.refused, imported.notes]).toEqual([[], [RETIRED_NOTE.replace(/^1 /, `${String(retired)} `)]]);
+      expect(await codes()).toEqual(shapes.map((shape) => (shape.object ? SOURCE_GONE : IMPORT_REQUIRED)));
+      expect(await recordsOf()).toEqual(nonObjectsBefore);
+
+      await client.db.execute(sql.raw(CLEAR_SOURCE_GONE_STAMPS_SQL));
+      expect(await codes()).toEqual(shapes.map(() => IMPORT_REQUIRED));
+      expect(await recordsOf()).toEqual(nonObjectsBefore);
+    });
+
+    /** One row's whole `record` jsonb, as stored. */
+    const storedRecordOf = async ({ id }: { id: string }): Promise<unknown> => {
+      const [row] = await client.db
+        .select({ record: codexPassTable.record })
+        .from(codexPassTable)
+        .where(eq(codexPassTable.id, id));
+      return row!.record;
+    };
   },
 );
+
+const SOURCE_GONE = "CODEX_PASS_SOURCE_GONE";
+const IMPORT_REQUIRED = "CODEX_PASS_IMPORT_REQUIRED";
+const STAMP = `{"home":"${HOME}","judgedAtIso":"2026-12-09T00:00:00.000Z"}`;
+
+/**
+ * Every shape a byte-less row's `record` jsonb can take, none with a legacy directory: whether it is an object (the
+ * only kind a stamp can be merged into) and whether it already holds a stamp in the import's exact shape. SQL NULL is
+ * absent because the column is NOT NULL.
+ */
+const RECORD_SHAPES: readonly { json: string; object: boolean; stamped: boolean }[] = [
+  { json: "[]", object: false, stamped: false },
+  { json: `[${STAMP}]`, object: false, stamped: false },
+  { json: '"text"', object: false, stamped: false },
+  { json: "7", object: false, stamped: false },
+  { json: "true", object: false, stamped: false },
+  { json: "null", object: false, stamped: false },
+  { json: "{}", object: true, stamped: false },
+  { json: '{"sourceGone":false}', object: true, stamped: false },
+  { json: '{"sourceGone":"gone"}', object: true, stamped: false },
+  { json: '{"sourceGone":[]}', object: true, stamped: false },
+  { json: '{"sourceGone":null}', object: true, stamped: false },
+  { json: `{"sourceGone":{"home":"${HOME}"}}`, object: true, stamped: false },
+  { json: `{"sourceGone":{"home":"${HOME}","judgedAtIso":7}}`, object: true, stamped: false },
+  { json: `{"sourceGone":{"home":"${HOME}","judgedAtIso":"x","extra":1}}`, object: true, stamped: false },
+  { json: `{"sourceGone":${STAMP}}`, object: true, stamped: true },
+];
+
+/** A distinct pass id per record shape, clear of the named ids above. */
+function shapeId({ index }: { index: number }): string {
+  return `00000000-0000-4000-8000-${String(200 + index).padStart(12, "0")}`;
+}
 
 /** Wait until some session on this database is waiting on a lock, bounded so a missed wait fails rather than hangs. */
 async function untilBlockedOnALock({ watcher }: { watcher: StoreClient }): Promise<void> {
