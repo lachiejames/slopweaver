@@ -121,7 +121,7 @@ export function consoleTranscriptWrites({ callId }: { callId: string }): {
  *
  * @param home the state home, given only by a test that writes into a throwaway one
  * @returns the pages directory (`src/pages/publish.ts`), the draft-media store (`src/admit/slackDraftMediaStore.ts`),
- *   the hand-step picture store (`src/hand/shotStore.ts`), and the console sync failure ledger the monitor sweep reads
+ *   and the console sync failure ledger the monitor sweep reads
  *   (`src/live/consoleSyncFailureStore.ts`) with its fallback at the home root for a row that ledger refused, both
  *   written by `./consoleSyncFailureAppend.ts` because the failure they record can be the CLI itself not starting;
  *   and the owner's private-terms file with its waiting proposals (`src/hygiene/privateTermsStore.ts`), read only by
@@ -131,7 +131,6 @@ export function consoleTranscriptWrites({ callId }: { callId: string }): {
 export function consoleHomePaths({ home = consoleHome() }: { home?: string } = {}): {
   readonly pages: string;
   readonly draftMedia: string;
-  readonly handShots: string;
   readonly consoleSyncFailures: string;
   readonly consoleSyncFailureAppendFailures: string;
   readonly privateTerms: string;
@@ -141,7 +140,6 @@ export function consoleHomePaths({ home = consoleHome() }: { home?: string } = {
     consoleSyncFailureAppendFailures: join(home, "console-sync-failure-append-failures.jsonl"),
     consoleSyncFailures: join(home, "live", "console-sync-failures.jsonl"),
     draftMedia: join(home, "queue", "slack-draft-media"),
-    handShots: join(home, "hand-steps", "shots"),
     pages: join(home, "pages"),
     privateTermProposals: join(home, "hygiene", "private-term-proposals"),
     privateTerms: join(home, "hygiene", "private-terms.tsv"),
@@ -149,9 +147,9 @@ export function consoleHomePaths({ home = consoleHome() }: { home?: string } = {
 }
 
 /**
- * The secret holding the store's connection string, which the Queue's store listener reads when
- * `SLOPWEAVER_STORE_URL` is empty (`./storeQueuePostgres.ts`) — `src/store/config.ts`'s `STORE_URL_SECRET` under the
- * home's `secrets/`.
+ * The secret holding the store's connection string, which the Queue's store listener and the hand-step picture read
+ * use when `SLOPWEAVER_STORE_URL` is empty (`./storeQueuePostgres.ts`, `./handShotStore.ts`) — `src/store/config.ts`'s
+ * `STORE_URL_SECRET` under the home's `secrets/`.
  *
  * @param home the home it sits under; this console's own by default
  * @returns the absolute path of `secrets/store-url`

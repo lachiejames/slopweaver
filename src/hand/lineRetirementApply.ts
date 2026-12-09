@@ -115,7 +115,7 @@ function decideLineRetirements({
   if (persisting.length > 0) {
     return err(LineRetireErrors.gapPersists({ lineNumbers: persisting }));
   }
-  return ok({ answer: { plan, unparsedAfter: after.unparsed.length, written }, lines: [], retirements });
+  return ok({ answer: { plan, unparsedAfter: after.unparsed.length, written }, lines: [], retirements, shots: [] });
 }
 
 /**

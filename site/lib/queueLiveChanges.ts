@@ -66,7 +66,8 @@ const QUEUE_SOURCES: Readonly<Record<QueueLiveSlug, readonly QueueChangeSource[]
   board: ["files", "store"],
   "currency-reading": ["files"],
   drafts: ["files"],
-  hands: ["files"],
+  // The register, its pictures and its six singleton rows are the store's; a kept card's reason is still a file's.
+  hands: ["files", "store"],
   "import-questions": ["store"],
   "landing-reading": ["files"],
   "queue-deferred": ["files"],
@@ -99,7 +100,6 @@ const QUEUE_PATH_RULES: readonly QueuePathRule[] = [
   { kind: "tree", path: "atlas/vanta", slugs: ["board"] },
   { kind: "file", path: "secrets/vanta-tenant-slug", slugs: ["board"] },
   { kind: "file", path: "queue/withheld.jsonl", slugs: ["drafts"] },
-  { kind: "tree", path: "hand-steps", slugs: ["hands"] },
   { kind: "tree", path: "readings/github-landing", slugs: ["landing-reading", "reviewers"] },
   { kind: "file", path: "queue/github-review-drafts.jsonl", slugs: ["review-drafts"] },
   { kind: "file", path: "queue/slack-drafts.jsonl", slugs: ["slack-drafts"] },

@@ -269,10 +269,6 @@ export const OPERATIONAL_SEAMS = {
   // The note's KIND-ANSWER PRESSES — `<id>.mute-kind` / `<id>.when-worse` markers the owner's Never for this kind or When
   // it gets worse press leaves under the home's runtime `hand/dismiss`, listed and one `rmSync` once consumed.
   "src/hand/kindAnswers.ts": "local-state",
-  // A step's PICTURE — the PNG `hand post --shot` names, stored by its own SHA-256 under
-  // `$SLOPWEAVER_HOME/hand-steps/shots` at `0700`/`0600`. The one `rmSync` takes back a blob this same post
-  // created when the register then refused the append, so a refused post leaves nothing behind.
-  "src/hand/shotStore.ts": "local-state",
   // The incident CLAIM — one `<channelId>` file under `$SLOPWEAVER_HOME/incidents/claims`, created `wx` at
   // `0600` before a sweep probes or registers, and unlinked when that sweep registers nothing or the claim is
   // stale. Local exclusion between overlapping sweeps, never a provider write.

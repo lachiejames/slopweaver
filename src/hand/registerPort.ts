@@ -8,6 +8,10 @@
  * `ensureWitnessedImport`): every later operation reads the old paths again, and a file changed since the import
  * refuses with `REGISTER_HOME_FILE_CHANGED` rather than silently losing what an old build appended there.
  *
+ * The pictures its postings name live beside it in `hand_step_shot`: written only through a write's `shots`, in the
+ * same transaction as the posting, and the old `hand-steps/shots/` blobs the register names imported once, under
+ * their own marker, right after the register's own import (`./shotHomeImport.ts`).
+ *
  * ## Never an empty answer for a failure
  *
  * This register's readers are a floating note and a push notification, so a store that cannot be reached is
@@ -27,6 +31,7 @@ import { err, ok, type Result } from "#lib/result.js";
 
 import {
   type ImportOnceRows,
+  type ImportSource,
   type MarkedSource,
   overConnection,
   type StoreStepFailure,
@@ -40,7 +45,14 @@ import {
   handHomeFilePaths,
   handImportSource,
 } from "./registerHomeFiles.js";
+import { ensureHandShotsImported } from "./shotHomeImport.js";
 import type { StoredHandRegister } from "./storedRegister.js";
+
+/** A step's picture a write records: its exact bytes, named by their lowercase-hex SHA-256. */
+export interface HandShotWrite {
+  readonly sha256: string;
+  readonly body: Buffer;
+}
 
 /** What a write inserts, beside the answer its caller gets back. */
 export interface HandRegisterWrite<Answer> {
@@ -49,6 +61,11 @@ export interface HandRegisterWrite<Answer> {
   readonly lines: readonly string[];
   /** Retirement lines to record, in order. */
   readonly retirements: readonly string[];
+  /**
+   * Pictures to record in the same transaction as the lines, so a posting never names one that is not there. One
+   * already held under its digest with exactly these bytes is kept; one held with any other bytes refuses the write.
+   */
+  readonly shots: readonly HandShotWrite[];
 }
 
 /** The decision a write makes against the register as the lock holds it. */
@@ -73,11 +90,13 @@ export interface HandRegisterRows extends ImportOnceRows<HandImportRecord> {
   readonly readAll: () => Promise<Result<StoredHandRegister, StoreStepFailure>>;
   /**
    * One locked read-decide-insert transaction: the outer result is the store's, the inner the decision's own — a
-   * refused decision inserts nothing.
+   * refused decision inserts nothing, and neither does a picture held under its digest with other bytes.
    */
   readonly write: <Answer, E>(request: {
     readonly decide: HandRegisterDecision<Answer, E>;
-  }) => Promise<Result<Result<Answer, E>, StoreStepFailure>>;
+  }) => Promise<Result<Result<Answer, E | HandStepError>, StoreStepFailure>>;
+  /** The old pictures' one-time import marker, and its claim (`./shotHomeImport.ts`). */
+  readonly shotImport: ImportOnceRows<HandShotWrite>;
   readonly close: () => Promise<void>;
 }
 
@@ -87,6 +106,11 @@ export interface HandRegisterSeams {
   readonly connect: (request: { readonly home: string }) => Promise<Result<HandRegisterRows, HandStepError>>;
   /** The strict read of the old files: for their import, and again for their witness. */
   readonly readHomeFiles: (request: { readonly home: string }) => Result<HomeFileHandRegister, HandStepError>;
+  /** The old pictures the register names, read for their one import: a missing or corrupt one is simply absent. */
+  readonly readHomeShots: (request: {
+    readonly home: string;
+    readonly digests: readonly string[];
+  }) => Result<ImportSource<HandShotWrite>, HandStepError>;
 }
 
 /**
@@ -131,6 +155,31 @@ async function ensureHandRegisterImported({
 }
 
 /**
+ * Make the store whole before any operation: the register's import and witness first, then the old pictures that
+ * register names — so a store PR 1 imported before pictures moved still gains them, on its next operation.
+ *
+ * @param home whose old files are the import source
+ * @param rows the open connection
+ * @param seams where the old files are read from
+ * @returns nothing once the store is the whole register, or the refusal
+ */
+async function ensureHandStoreReady({
+  home,
+  rows,
+  seams,
+}: {
+  home: string;
+  rows: HandRegisterRows;
+  seams: HandRegisterSeams;
+}): Promise<Result<undefined, HandStepError>> {
+  const ready = await ensureHandRegisterImported({ home, rows, seams });
+  if (ready.isErr()) {
+    return ready;
+  }
+  return ensureHandShotsImported({ home, rows, seams, unavailable: handStoreStepFailure });
+}
+
+/**
  * A hand-step register port whose authority is the store, over whichever seams it is handed.
  *
  * @param seams the effects — production's are `./registerStore.ts`'s
@@ -141,7 +190,7 @@ export function storeHandRegisterPort({ seams }: { seams: HandRegisterSeams }): 
     commit: <Answer, E>({ home, decide }: { home: string; decide: HandRegisterDecision<Answer, E> }) =>
       overConnection<HandRegisterRows, Answer, E | HandStepError>({
         body: async (rows) => {
-          const ready = await ensureHandRegisterImported({ home, rows, seams });
+          const ready = await ensureHandStoreReady({ home, rows, seams });
           if (ready.isErr()) {
             return err(ready.error);
           }
@@ -157,7 +206,7 @@ export function storeHandRegisterPort({ seams }: { seams: HandRegisterSeams }): 
     read: ({ home }) =>
       overConnection({
         body: async (rows: HandRegisterRows) => {
-          const ready = await ensureHandRegisterImported({ home, rows, seams });
+          const ready = await ensureHandStoreReady({ home, rows, seams });
           if (ready.isErr()) {
             return err(ready.error);
           }

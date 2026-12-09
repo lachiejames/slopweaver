@@ -19,18 +19,21 @@
  *   reshape leaves the picture behind rather than lending it to a different question (`openQuestion.ts`).
  * - A registered ask with no run behind it: `shot:` in its front matter, one JSON line.
  *
- * Either way the PNG is stored once by its SHA-256 in the hand-shot store, BEFORE the row names it, so a row never
- * names a picture that is not there. It needs no claim on the run: it moves no phase and touches neither the question,
+ * Either way the PNG is recorded once by its SHA-256 in the store's `hand_step_shot`, BEFORE the row names it, so a
+ * row never names a picture that is not there. It needs no claim on the run: it moves no phase and touches neither the question,
  * its shape nor its clock, and what it writes is drawn on the card where the owner reads it.
  */
+import type { HandStepError } from "../../../hand/errors.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import { checkedShot, type HandShot, parseBoxFlag } from "../../../hand/shot.js";
-import { type ReadShot, readHandShot, storeHandShot } from "../../../hand/shotStore.js";
+import { handShotWriteOf, type ReadShot, readHandShot } from "../../../hand/shotStore.js";
 import { sameAskShot } from "../../../handover/askShot.js";
 import type { BoardModel } from "../../../handover/boardTypes.js";
 import { OWNER_WAIT_KIND } from "../../../handover/ownerWait.js";
 import { applyRowEvent } from "../../../handover/rowEvent.js";
 import { isSafeSlug } from "../../../handover/runStore.js";
 import { logger } from "../../../lib/logger.js";
+import { ok, type Result } from "../../../lib/result.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
@@ -171,6 +174,28 @@ function pictureOf({
 }
 
 /**
+ * Record an ask's picture in the store the hand steps' pictures live in, through the hand register's one write —
+ * a write appending no line, whose only effect is the picture — so the console serves it by digest exactly as it
+ * serves a step's.
+ *
+ * @param home the state home whose store is selected
+ * @param read the checked picture
+ * @returns nothing once it is held, or the refusal
+ */
+async function recordAskShot({
+  home,
+  read,
+}: {
+  home: string;
+  read: ReadShot;
+}): Promise<Result<undefined, HandStepError>> {
+  return handRegisterPort().commit({
+    decide: () => ok({ answer: undefined, lines: [], retirements: [], shots: [handShotWriteOf({ read })] }),
+    home,
+  });
+}
+
+/**
  * Give one open ask its boxed picture.
  *
  * @param argv the full process argv
@@ -217,9 +242,9 @@ export async function runHandoverShot(argv: readonly string[]): Promise<number> 
       problem: `${slug} is not an ask open on the owner (${published.wait.kind}) — done cards are left alone`,
     });
   }
-  // Stored before the row names it, so a row never points at a picture that is not there. Identical bytes are held
-  // once, so a refused write below leaves at most a blob another row may already share.
-  const stored = storeHandShot({ home, shot: picture.read });
+  // Recorded before the row names it, so a row never points at a picture that is not there. Identical bytes are held
+  // once, so a refused write below leaves at most a picture another row may already share.
+  const stored = await recordAskShot({ home, read: picture.read });
   if (stored.isErr()) {
     return refused({ problem: stored.error.message });
   }

@@ -1,16 +1,16 @@
 /**
  * The picture half of `slopweaver hand post`: `--shot` and its `--box` flags read into the draft's `shot`, and the
- * order the picture is stored in relative to the row that names it.
+ * picture handed to the register's write with the row that names it.
  *
- * Two orderings are the design. The picture is read and checked before the step is built and stored only after
- * admission, so a refusal decided before the append writes nothing. And it is stored BEFORE the row is appended,
- * so a row never names a picture that is not there — with a refused append taking back a picture this post created.
+ * The picture is read and checked before the step is built, so a refusal decided before the append writes nothing,
+ * and it is recorded in the store in the SAME transaction as the posting (`../../../hand/registerStore.ts`), so a
+ * row never names a picture that is not there and a refused append records neither.
  */
 import type { HandStepError } from "../../../hand/errors.js";
 import { appendHandPost, type HandPostReceipt } from "../../../hand/multiAppend.js";
 import { type HandShot, parseBoxFlag, type ShotBox } from "../../../hand/shot.js";
 import type { HandShotError } from "../../../hand/shotErrors.js";
-import { discardHandShot, type ReadShot, readHandShot, storeHandShot } from "../../../hand/shotStore.js";
+import { handShotWriteOf, type ReadShot, readHandShot } from "../../../hand/shotStore.js";
 import type { HandStep } from "../../../hand/step.js";
 import type { RowAdmission } from "../../../hand/store.js";
 import { err, ok, type Result } from "../../../lib/result.js";
@@ -82,11 +82,12 @@ export function shotDraftOf({
 }
 
 /**
- * Store the step's picture, then append the row that names it — so a row never names a picture that is not there —
- * and take a picture this post created back out when the append refuses, so a refused post leaves nothing behind.
+ * Append the row with the picture it names, in ONE transaction: the register records the picture only beside a
+ * posting it newly appends, so a row never names a picture that is not there and a refused post leaves nothing
+ * behind — no blob to take back out.
  *
- * @param deps the diagnostic channel every refusal is written to
- * @param home the state home the store and the register live under
+ * @param deps the diagnostic channel every refusal is written to, and the register's door
+ * @param home the state home the register's store is selected from
  * @param nowIso the instant the append is stamped with
  * @param read the checked picture, or `undefined` for a step without one
  * @param step the admitted step
@@ -111,23 +112,11 @@ export async function appendWithPicture({
   supersedes: string | undefined;
   admitRow: RowAdmission;
 }): Promise<HandPostReceipt | undefined> {
-  let stored: { path: string; created: boolean } | undefined;
-  if (read !== undefined) {
-    const kept = storeHandShot({ home, shot: read });
-    if (kept.isErr()) {
-      deps.writeDiagnostic(`hand post: ${kept.error.message}`);
-      return undefined;
-    }
-    stored = kept.value;
-  }
-  const written = await appendHandPost({ admitRow, home, nowIso, register: deps.register, step, supersedes });
+  const shot = read === undefined ? undefined : handShotWriteOf({ read });
+  const written = await appendHandPost({ admitRow, home, nowIso, register: deps.register, shot, step, supersedes });
   if (written.isOk()) {
     return written.value;
   }
   deps.writeDiagnostic(`hand post: ${written.error.message}`);
-  const left = stored === undefined ? undefined : discardHandShot({ stored });
-  if (left !== undefined) {
-    deps.writeDiagnostic(`  the picture it stored could not be taken back out — ${left}`);
-  }
   return undefined;
 }

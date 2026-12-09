@@ -1,7 +1,8 @@
 /**
- * The console server's store connection for the Queue's change push: the one module in `site/` that opens Postgres.
- * It selects the store exactly as the CLI does (`./storeQueueCore.ts`), opens a Postgres.js client in this process,
- * and runs the listen loop (`./storeQueueWatch.ts`) over it until the broker aborts or the store stops answering.
+ * The console server's store connection for the Queue's change push. It selects the store exactly as the CLI does
+ * (`./storeQueueCore.ts`, {@link selectConsoleStoreUrl} — which the hand-step picture read, `./handShotStore.ts`, the
+ * one other module in `site/` that opens Postgres, shares), opens a Postgres.js client in this process, and runs the
+ * listen loop (`./storeQueueWatch.ts`) over it until the broker aborts or the store stops answering.
  *
  * In-process rather than a `slopweaver store watch-queue` child on purpose: the console server holds no long-lived
  * child process (AGENTS.md rule 2, the `no-headless` gate). The connection string is read here, handed to the driver,
@@ -17,6 +18,7 @@ import {
   STORE_QUEUE_CHANNEL,
   STORE_QUEUE_HEARTBEAT_MS,
   type StoreQueueEvent,
+  type StoreQueueSelectionError,
   selectStoreQueueUrl,
 } from "./storeQueueCore";
 import { type ConsoleStoreQueueError, StoreSecretErrors, type StoreSecretUnreadableError } from "./storeQueueFailure";
@@ -38,6 +40,26 @@ function readStoreUrlSecret({ path }: { path: string }): Result<string | undefin
     }
     return err(StoreSecretErrors.unreadable({ cause }));
   }
+}
+
+/**
+ * The store this console reads: `SLOPWEAVER_STORE_URL`, else the home's `store-url` secret, and never one off this
+ * machine (`./storeQueueCore.ts`'s `selectStoreQueueUrl`). The connection string is handed back only to be given to
+ * the driver, never logged or returned to a page.
+ *
+ * @param home the state home whose secret is read; this console's own by default
+ * @returns the connection string, or why there is none to use
+ */
+export function selectConsoleStoreUrl({
+  home,
+}: {
+  home: string | undefined;
+}): Result<string, StoreSecretUnreadableError | StoreQueueSelectionError> {
+  const secret = readStoreUrlSecret({ path: consoleStoreUrlSecret(home === undefined ? {} : { home }) });
+  if (secret.isErr()) {
+    return err(secret.error);
+  }
+  return selectStoreQueueUrl({ environmentValue: process.env["SLOPWEAVER_STORE_URL"], secretValue: secret.value });
 }
 
 /** Wait `ms`, or less when `signal` aborts first. */
@@ -74,14 +96,7 @@ export async function watchConsoleStoreQueue({
   emit: (event: StoreQueueEvent) => void;
   home?: string;
 }): Promise<Result<null, ConsoleStoreQueueError>> {
-  const secret = readStoreUrlSecret({ path: consoleStoreUrlSecret(home === undefined ? {} : { home }) });
-  if (secret.isErr()) {
-    return err(secret.error);
-  }
-  const selected = selectStoreQueueUrl({
-    environmentValue: process.env["SLOPWEAVER_STORE_URL"],
-    secretValue: secret.value,
-  });
+  const selected = selectConsoleStoreUrl({ home });
   if (selected.isErr()) {
     return err(selected.error);
   }

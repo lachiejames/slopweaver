@@ -23,6 +23,7 @@ export const STORE_QUEUE_HEARTBEAT_MS = 15_000;
 export const STORE_QUEUE_SLUGS = [
   "autonomy",
   "board",
+  "hands",
   "import-questions",
   "reviewers",
   "standing-asks",
@@ -49,13 +50,24 @@ const WHOLE_TABLES: readonly { table: string; slug: StoreQueueSlug }[] = [
   { slug: "autonomy", table: "autonomy_event" },
   { slug: "autonomy", table: "autonomy_register" },
   { slug: "board", table: "owner_profile" },
+  { slug: "hands", table: "hand_step_event" },
+  { slug: "hands", table: "hand_step_line_retirement" },
+  { slug: "hands", table: "hand_step_shot" },
 ];
 
-/** Every shared table a register reads one row of, with a row trigger and a truncate trigger each. */
-const KEYED_TABLES: readonly { table: string; slug: StoreQueueSlug }[] = [
-  { slug: "reviewers", table: "singleton_register" },
-  { slug: "board", table: "singleton_register" },
-  { slug: "standing-asks", table: "home_file_import" },
+/**
+ * Every shared table a register reads rows of, with a row trigger per row it reads — named by the row's key where
+ * the register reads more than one — and one truncate trigger.
+ */
+const KEYED_TABLES: readonly { table: string; slug: StoreQueueSlug; rowKeys: readonly string[] }[] = [
+  { rowKeys: [""], slug: "reviewers", table: "singleton_register" },
+  { rowKeys: [""], slug: "board", table: "singleton_register" },
+  { rowKeys: [""], slug: "standing-asks", table: "home_file_import" },
+  {
+    rowKeys: ["push_state", "snoozes", "later_presses", "note_mutes", "escalation_holds", "fleet_health_shown"],
+    slug: "hands",
+    table: "singleton_register",
+  },
 ];
 
 /** A trigger's name, spelled exactly as the store's declaration spells it. */
@@ -66,8 +78,8 @@ function triggerName({ table, slug, suffix }: { table: string; slug: StoreQueueS
 /** Every notify trigger a store must carry, enabled ALWAYS, for its `LISTEN` to hear every store-kept register. */
 export const STORE_QUEUE_TRIGGERS: readonly { readonly table: string; readonly name: string }[] = [
   ...WHOLE_TABLES.map(({ table, slug }) => ({ name: triggerName({ slug, suffix: "", table }), table })),
-  ...KEYED_TABLES.flatMap(({ table, slug }) => [
-    { name: triggerName({ slug, suffix: "", table }), table },
+  ...KEYED_TABLES.flatMap(({ table, slug, rowKeys }) => [
+    ...rowKeys.map((key) => ({ name: triggerName({ slug, suffix: key === "" ? "" : `_${key}`, table }), table })),
     { name: triggerName({ slug, suffix: "_truncate", table }), table },
   ]),
 ];

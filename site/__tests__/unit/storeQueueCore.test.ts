@@ -117,7 +117,7 @@ describe("storeEventEffect", () => {
     const again = storeEventEffect({ event: { kind: "ready" } });
     expect(first).toEqual({
       alive: true,
-      slugs: ["autonomy", "board", "import-questions", "reviewers", "standing-asks", "workstreams"],
+      slugs: ["autonomy", "board", "hands", "import-questions", "reviewers", "standing-asks", "workstreams"],
       up: true,
     });
     expect(again).toEqual(first);

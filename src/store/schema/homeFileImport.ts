@@ -23,6 +23,10 @@
  * witnessed bytes, and the store answers; anything else refuses, so an append made after the import by a build
  * from before it is never silently dropped.
  *
+ * `hand-step-shots` keeps a digest by the same CHECK but is never re-read: its source is no one file but the
+ * old pictures the register names, and its digest frames each name with the bytes found under it, so the marker
+ * states exactly what its one import considered (`../../hand/shotHomeImport.ts`).
+ *
  * The marker and the rows it imported commit in ONE transaction (`../registerImport.ts`), so no reader can
  * see a marker whose rows are missing. A file that cannot be read or decoded writes neither.
  */
@@ -43,6 +47,7 @@ export const HOME_FILE_IMPORT_REGISTERS = [
   "claude-drawdown",
   "hand-steps",
   "browser-break-glass",
+  "hand-step-shots",
 ] as const;
 
 /** One register's name on the marker row. */
@@ -75,7 +80,7 @@ export const homeFileImportTable = pgTable(
     check("home_file_import_witness_present", sql`source_state = 'present' or source_sha256 is null`),
     check(
       "home_file_import_witness_required",
-      sql`register not in ('standing-asks', 'steer-measurements', 'hand-steps') or source_state = 'absent' or source_sha256 is not null`,
+      sql`register not in ('standing-asks', 'steer-measurements', 'hand-steps', 'hand-step-shots') or source_state = 'absent' or source_sha256 is not null`,
     ),
     ...storeTablePolicies({ botRead: sql`false`, table: "home_file_import" }),
   ],

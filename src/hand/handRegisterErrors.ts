@@ -106,10 +106,21 @@ export interface RegisterHomeFileChangedError {
   readonly path: string;
 }
 
+/**
+ * The store already holds a picture under this digest whose bytes are not the ones offered — a row changed out of
+ * band. Never overwritten: the posting that names it is refused, and nothing it would have written is.
+ */
+export interface RegisterShotCorruptError {
+  readonly code: "REGISTER_SHOT_CORRUPT";
+  readonly message: string;
+  readonly sha256: string;
+}
+
 /** Every failure of the hand-step register and its row store. */
 export type HandRegisterError =
   | RegisterStoreUnavailableError
   | RegisterHomeFileChangedError
+  | RegisterShotCorruptError
   | CorruptRowError
   | UnwritableRowError
   | UnknownStepError
@@ -135,6 +146,13 @@ export const HandRegisterErrors = {
       "before the move wrote to it — refusing, because that write is a step the store will never show. " +
       "Re-post what it wrote with the current build, then move the old file aside",
     path,
+  }),
+  registerShotCorrupt: ({ sha256 }: { sha256: string }): RegisterShotCorruptError => ({
+    code: "REGISTER_SHOT_CORRUPT",
+    message:
+      `the store already holds a picture named ${sha256} whose bytes are not that picture's — refusing the posting ` +
+      "rather than overwriting it, so nothing was written. The stored row was changed outside Slopweaver",
+    sha256,
   }),
   corruptRow: ({ lineNumber, why }: { lineNumber: number; why: string }): CorruptRowError => ({
     code: "CORRUPT_ROW",

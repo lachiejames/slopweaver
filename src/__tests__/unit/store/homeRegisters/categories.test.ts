@@ -38,6 +38,13 @@ describe("home register categories", () => {
       "cmux event cursor",
       "hand-step register",
       "browser break-glass grants",
+      "hand-step pictures",
+      "hand-step push ledger",
+      "hand-step snoozes",
+      "hand-step Later presses",
+      "monitor note mutes",
+      "escalation holds",
+      "fleet-health note memory",
       "fleet capacity",
       "fleet recovery journal",
       "cmux revive journal",
@@ -99,6 +106,6 @@ describe("home register categories", () => {
       ...CORPUS_REGISTERS,
       ...DECLARED_ONLY_REGISTERS,
     ]);
-    expect(HOME_REGISTERS.length).toBe(43);
+    expect(HOME_REGISTERS.length).toBe(50);
   });
 });

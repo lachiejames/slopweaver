@@ -216,6 +216,7 @@ describe("the generated migration is not stale", () => {
       "grant_row",
       "hand_step_event",
       "hand_step_line_retirement",
+      "hand_step_shot",
       "home_file_import",
       "knowledge_domain",
       "landing_press",

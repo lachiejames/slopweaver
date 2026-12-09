@@ -352,8 +352,12 @@ describe("sessionsStateHomePaths", () => {
       "fleetResumeJsonl",
       "grantJournalJsonl",
       "grants",
+      "handEscalationHoldsDir",
+      "handLaterPressesDir",
+      "handNoteMutesDir",
       "handPushedJsonl",
       "handShots",
+      "handSnoozesDir",
       "handSteps",
       "handStepsJsonl",
       "handoverArchive",
@@ -377,6 +381,14 @@ describe("sessionsStateHomePaths", () => {
       "voiceBriefReceipts",
     ]);
     expect(area.grantJournalJsonl).toBe("/tmp/sw-home/grants/journal.jsonl");
+    expect([area.handSnoozesDir, area.handLaterPressesDir, area.handNoteMutesDir, area.handEscalationHoldsDir]).toEqual(
+      [
+        "/tmp/sw-home/hand-steps/snoozes",
+        "/tmp/sw-home/hand-steps/later",
+        "/tmp/sw-home/hand-steps/mutes",
+        "/tmp/sw-home/hand-steps/escalations",
+      ],
+    );
     expect(area.typedIntakeJsonl).toBe("/tmp/sw-home/sessions/typed-intake.jsonl");
   });
 

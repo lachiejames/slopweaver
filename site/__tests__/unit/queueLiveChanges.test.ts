@@ -72,8 +72,13 @@ describe("queueSlugsForHomePath", () => {
   });
 
   it("reads either separator and a trailing slash the same", () => {
-    expect(queueSlugsForHomePath({ relativePath: "hand-steps\\one.json" })).toEqual(["hands"]);
-    expect(queueSlugsForHomePath({ relativePath: "./hand-steps/" })).toEqual(["hands"]);
+    expect(queueSlugsForHomePath({ relativePath: "talk\\card-landings.jsonl" })).toEqual(["hands", "talk-cards"]);
+    expect(queueSlugsForHomePath({ relativePath: "./handovers/" })).toEqual(["board"]);
+  });
+
+  it("moves nothing for the retired hand-step tree, whose register and pictures are the store's", () => {
+    expect(queueSlugsForHomePath({ relativePath: "hand-steps/steps.jsonl" })).toEqual([]);
+    expect(queueSlugsForHomePath({ relativePath: "hand-steps/shots/ab/abcd" })).toEqual([]);
   });
 
   it("moves every file-kept register when the watcher named no file", () => {
@@ -88,10 +93,11 @@ describe("queueSlugsForHomePath", () => {
 });
 
 describe("queueSlugsForSource", () => {
-  it("feeds the store only to the six registers read from it", () => {
+  it("feeds the store only to the seven registers read from it", () => {
     expect(queueSlugsForSource({ source: "store" })).toEqual([
       "autonomy",
       "board",
+      "hands",
       "import-questions",
       "reviewers",
       "standing-asks",
@@ -118,7 +124,6 @@ describe("queueWatchRoots", () => {
       { dir: "corpus/members", recursive: true },
       { dir: "corpus/silver/index", recursive: false },
       { dir: "datadog/catalogue", recursive: false },
-      { dir: "hand-steps", recursive: true },
       { dir: "handovers", recursive: true },
       { dir: "judgement", recursive: false },
       { dir: "ledgers", recursive: false },

@@ -99,6 +99,7 @@ const UNCLASSIFIED_TABLE_GROUPS: readonly UnclassifiedTableGroup[] = [
       "grant_row",
       "hand_step_event",
       "hand_step_line_retirement",
+      "hand_step_shot",
       "knowledge_domain",
       "measurement_blob",
       "measurement_location",

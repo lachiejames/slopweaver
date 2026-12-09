@@ -14,28 +14,34 @@
  * answer. Only a composition root calls {@link handRegisterPort}: `SLOPWEAVER_STORE_URL` overrides the home's own
  * selection, so a test that forgot to inject a port could otherwise reach a real store.
  */
-import { asc, count, isNotNull, sql } from "drizzle-orm";
+import { asc, count, eq, isNotNull, sql } from "drizzle-orm";
 
 import { err, ok, type Result } from "#lib/result.js";
 
 import { connectStore, type StoreClient, type StoreReader, type StoreWriter } from "../store/client.js";
-import { storeStep } from "../store/registerImport.js";
-import { importOnceRegisterOver, markedSourceOf } from "../store/registerImportRows.js";
-import { handStepEventTable, handStepLineRetirementTable } from "../store/schema/handSteps.js";
+import { type StoreStepFailure, storeStep } from "../store/registerImport.js";
+import { importOnceRegisterOver, importOnceRowsOver, markedSourceOf } from "../store/registerImportRows.js";
+import { handStepEventTable, handStepLineRetirementTable, handStepShotTable } from "../store/schema/handSteps.js";
 import type { HomeFileImportRegister } from "../store/schema/homeFileImport.js";
 
 import { type HandStepError, HandStepErrors } from "./errors.js";
 import { type HandImportRecord, readHomeFileHandRegister } from "./registerHomeFiles.js";
 import {
+  type HandRegisterDecision,
   type HandRegisterPort,
   type HandRegisterRows,
   type HandRegisterSeams,
+  type HandShotWrite,
   storeHandRegisterPort,
 } from "./registerPort.js";
+import { readHomeHandShots } from "./shotHomeImport.js";
 import { numberedHandLines, type StoredHandRegister } from "./storedRegister.js";
 
 /** The `home_file_import` marker this register's one-time import writes. */
 const HAND_STEPS_REGISTER: HomeFileImportRegister = "hand-steps";
+
+/** The separate marker the old pictures' one-time import writes (`./shotHomeImport.ts`). */
+const HAND_STEP_SHOTS_REGISTER: HomeFileImportRegister = "hand-step-shots";
 
 /**
  * The advisory-lock key every hand-step write takes: one fixed bigint, so it names this register and nothing else
@@ -126,6 +132,67 @@ async function insertImported({
 }
 
 /**
+ * Thrown inside a write's transaction when a picture is already held under its digest with other bytes, so the
+ * transaction rolls back whole — a posting is never recorded naming bytes it did not post. Caught at the write and
+ * returned as the typed refusal; never escapes this module.
+ */
+class ShotHeldDifferently extends Error {
+  readonly sha256: string;
+
+  constructor({ sha256 }: { sha256: string }) {
+    super(`the store holds other bytes under the picture ${sha256}`);
+    this.sha256 = sha256;
+  }
+}
+
+/**
+ * Record a write's pictures in its own transaction: an exact copy already held is kept, one held with other bytes
+ * throws {@link ShotHeldDifferently}. Read back after the insert rather than before, so a concurrent importer's row
+ * committed in between is judged too — under `read committed` each statement sees what committed before it.
+ *
+ * @param tx the write's transaction
+ * @param shots the pictures the decision emitted
+ */
+async function insertShots({ tx, shots }: { tx: StoreWriter; shots: readonly HandShotWrite[] }): Promise<void> {
+  for (const { sha256, body } of shots) {
+    await tx
+      .insert(handStepShotTable)
+      .values({ body, byteLength: body.length, sha256 })
+      .onConflictDoNothing({ target: handStepShotTable.sha256 });
+    const [held] = await tx
+      .select({ body: handStepShotTable.body, byteLength: handStepShotTable.byteLength })
+      .from(handStepShotTable)
+      .where(eq(handStepShotTable.sha256, sha256))
+      .limit(1);
+    if (held === undefined || held.byteLength !== body.length || !held.body.equals(body)) {
+      throw new ShotHeldDifferently({ sha256 });
+    }
+  }
+}
+
+/**
+ * Insert the old pictures the import found, inside its own transaction. A digest already held is kept: the import
+ * runs before any write on its connection, so only a racing importer's identical copy can be there.
+ *
+ * @param tx the transaction that won the marker
+ * @param records the valid pictures, in register order
+ */
+async function insertImportedShots({
+  tx,
+  records,
+}: {
+  tx: StoreWriter;
+  records: readonly HandShotWrite[];
+}): Promise<void> {
+  for (const { sha256, body } of records) {
+    await tx
+      .insert(handStepShotTable)
+      .values({ body, byteLength: body.length, sha256 })
+      .onConflictDoNothing({ target: handStepShotTable.sha256 });
+  }
+}
+
+/**
  * The message of whatever a transaction threw.
  *
  * @param cause what was thrown
@@ -164,31 +231,58 @@ function handRegisterRowsOver({ client }: { client: StoreClient }): HandRegister
         statement: () =>
           client.db.transaction(async (tx) => readRegisterOver({ reader: { db: tx } }), HAND_STEPS_READ_SNAPSHOT),
       }),
-    write: async ({ decide }) => {
-      try {
-        return ok(
-          await client.db.transaction(async (tx) => {
-            // Spelled as a literal: a constant of this module, never input, and a bigint the driver need not bind.
-            await tx.execute(sql`select pg_advisory_xact_lock(${sql.raw(HAND_STEPS_WRITE_LOCK.toString())})`);
-            const decided = decide(await readRegisterOver({ reader: { db: tx } }));
-            if (decided.isErr()) {
-              return err(decided.error);
-            }
-            const { answer, lines, retirements } = decided.value;
-            if (lines.length > 0) {
-              await tx.insert(handStepEventTable).values(lines.map((line) => ({ line: Buffer.from(line, "utf8") })));
-            }
-            if (retirements.length > 0) {
-              await tx.insert(handStepLineRetirementTable).values(retirements.map((body) => ({ body })));
-            }
-            return ok(answer);
-          }),
-        );
-      } catch (cause) {
-        return err({ doing: "record a hand-step write", reason: thrownReason({ cause }) });
-      }
-    },
+    shotImport: importOnceRowsOver<HandShotWrite>({
+      client,
+      insertRecords: insertImportedShots,
+      register: HAND_STEP_SHOTS_REGISTER,
+      table: handStepShotTable,
+    }),
+    write: <Answer, E>({ decide }: { decide: HandRegisterDecision<Answer, E> }) => writeOver({ client, decide }),
   };
+}
+
+/**
+ * One locked read-decide-insert transaction over an open client: the lock, the read, the decision, then its lines,
+ * retirements and pictures — all or nothing.
+ *
+ * @param client the open store connection
+ * @param decide the decision made against the register as the lock holds it
+ * @returns the decision's own result, the corruption refusal, or the store's failure
+ */
+async function writeOver<Answer, E>({
+  client,
+  decide,
+}: {
+  client: StoreClient;
+  decide: HandRegisterDecision<Answer, E>;
+}): Promise<Result<Result<Answer, E | HandStepError>, StoreStepFailure>> {
+  try {
+    return ok(
+      await client.db.transaction(async (tx): Promise<Result<Answer, E | HandStepError>> => {
+        // Spelled as a literal: a constant of this module, never input, and a bigint the driver need not bind.
+        await tx.execute(sql`select pg_advisory_xact_lock(${sql.raw(HAND_STEPS_WRITE_LOCK.toString())})`);
+        const decided = decide(await readRegisterOver({ reader: { db: tx } }));
+        if (decided.isErr()) {
+          return err(decided.error);
+        }
+        const { answer, lines, retirements, shots } = decided.value;
+        if (lines.length > 0) {
+          await tx.insert(handStepEventTable).values(lines.map((line) => ({ line: Buffer.from(line, "utf8") })));
+        }
+        if (retirements.length > 0) {
+          await tx.insert(handStepLineRetirementTable).values(retirements.map((body) => ({ body })));
+        }
+        await insertShots({ shots, tx });
+        return ok(answer);
+      }),
+    );
+  } catch (cause) {
+    if (cause instanceof ShotHeldDifferently) {
+      // The transaction rolled back whole: the lines it inserted before the picture went with it.
+      return ok(err(HandStepErrors.registerShotCorrupt({ sha256: cause.sha256 })));
+    }
+    return err({ doing: "record a hand-step write", reason: thrownReason({ cause }) });
+  }
 }
 
 /**
@@ -211,7 +305,11 @@ async function connectHandRegisterRows({ home }: { home: string }): Promise<Resu
  * @returns the seams {@link handRegisterPort} runs over
  */
 export function productionHandRegisterSeams(): HandRegisterSeams {
-  return { connect: connectHandRegisterRows, readHomeFiles: readHomeFileHandRegister };
+  return {
+    connect: connectHandRegisterRows,
+    readHomeFiles: readHomeFileHandRegister,
+    readHomeShots: readHomeHandShots,
+  };
 }
 
 /**

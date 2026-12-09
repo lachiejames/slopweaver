@@ -12,12 +12,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   directoriesBelow,
   draftMediaPath,
-  inlineMediaTypeOf,
   type PdfTextOf,
   serveDraftMedia,
   serveDraftMediaText,
   utf8TextOf,
 } from "../../lib/draftMediaServe";
+import { inlineMediaTypeOf } from "../../lib/mediaResponse";
 
 /** A PNG's signature and a few bytes past it — enough to be typed, not decoded. */
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]);
