@@ -8,10 +8,12 @@
  * - **The mirror ends with that page**: a reload or crash of the voice's window stops the pass there
  *   (`site/components/voice/useTriageWalk.ts`), so `retireTriage` turns the countdown off with it. A same-document move
  *   — the Queue opening each card — is not a new page and leaves it standing.
- * - **The notes read a file, never the shell**: `hand-steps/triage/state.json`, rewritten every tick while triage is
- *   on, so a shell that died leaves a file the note reads as stale. A note's press is a file in
- *   `hand-steps/triage/commands/`, taken only once the voice's page has reported, and removed once sent; that page's
- *   preload holds it until the page's listener takes it (`preload.ts` `onTriageCommand`).
+ * - **The notes read a file, never the shell**: the home's runtime `hand/triage/state.json` (`triageRuntime.ts`),
+ *   rewritten every tick while triage is on, so a shell that died leaves a file the note reads as stale. A note's press
+ *   is a file in `hand/triage/commands/` beside it, taken only once the voice's page has reported, and removed once
+ *   sent; that page's preload holds it until the page's listener takes it (`preload.ts` `onTriageCommand`).
+ * - **No runtime directory, no note buttons**: when it cannot be named or trusted the shell writes no file and reads no
+ *   inbox, and the menu says why. The countdown and the menu's own items still work; nothing falls back to the home.
  */
 import { mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -26,11 +28,11 @@ import {
   type TriageCommand,
   triageCommandFile,
   triageMenuItems,
-  triagePathsOf,
   triageProjectionText,
   triageTicking,
   triageTitle,
 } from "./triageClock";
+import { shellTriagePaths, type TriagePaths } from "./triageRuntime";
 
 /** How often, while triage is on, the countdown is redrawn, the notes' file rewritten and their presses read. */
 const TRIAGE_TICK_MS = 500;
@@ -58,21 +60,28 @@ let pendingStart = false;
 let inboxProblem: string | undefined;
 /** Why the notes' file could not be written, shown in the menu until a write works again. */
 let projectionProblem: string | undefined;
-const paths = triagePathsOf({ envHome: process.env["SLOPWEAVER_HOME"], userHome: homedir() });
+/** The notes' file and inbox, once the shell started and the runtime directory was named; `undefined` otherwise. */
+let paths: TriagePaths | undefined;
+/** Why the runtime directory could not be named, shown in the menu for as long as the shell runs. */
+let pathsProblem: string | undefined;
 
 /**
  * Write the notes' file from the report now, atomically, readable by the owner alone. Their inbox exists only while triage is
- * on, so nothing dropped while it is off waits there.
+ * on, so nothing dropped while it is off waits there. With no runtime directory there is no file to write.
  */
 function writeProjection(): void {
-  const temporary = `${paths.state}.${String(process.pid)}.tmp`;
+  const target = paths;
+  if (target === undefined) {
+    return;
+  }
+  const temporary = `${target.state}.${String(process.pid)}.tmp`;
   try {
-    mkdirSync(dirname(paths.state), { mode: 0o700, recursive: true });
+    mkdirSync(dirname(target.state), { mode: 0o700, recursive: true });
     if (report.on) {
-      mkdirSync(paths.commands, { mode: 0o700, recursive: true });
+      mkdirSync(target.commands, { mode: 0o700, recursive: true });
     }
     writeFileSync(temporary, triageProjectionText({ nowMs: Date.now(), report }), { encoding: "utf8", mode: 0o600 });
-    renameSync(temporary, paths.state);
+    renameSync(temporary, target.state);
     if (projectionProblem !== undefined) {
       projectionProblem = undefined;
       host?.redrawTray();
@@ -112,9 +121,13 @@ const handed = new Set<string>();
 
 /** Take every fresh note press waiting, in the order pressed; a stale, foreign or already handed file is removed unread. */
 function takeNotePresses(): void {
+  const inbox = paths?.commands;
+  if (inbox === undefined) {
+    return;
+  }
   let names: string[];
   try {
-    names = readdirSync(paths.commands).toSorted();
+    names = readdirSync(inbox).toSorted();
   } catch (cause) {
     // No inbox yet is expected, as no note has been pressed since it was made; anything else is shown in the menu.
     const missing = cause instanceof Error && "code" in cause && cause.code === "ENOENT";
@@ -140,7 +153,7 @@ function takeNotePresses(): void {
       }
       handed.add(name);
     }
-    const problem = removeProblem({ path: join(paths.commands, name) });
+    const problem = removeProblem({ path: join(inbox, name) });
     if (problem !== undefined) {
       removalProblem = problem;
     }
@@ -178,7 +191,11 @@ function showInboxProblem({ problem }: { problem: string | undefined }): void {
 
 /** Remove the notes' inbox and everything in it; a failure is shown in the menu, never thrown. */
 function emptyInbox(): void {
-  showInboxProblem({ problem: removeProblem({ path: paths.commands }) });
+  const inbox = paths?.commands;
+  if (inbox === undefined) {
+    return;
+  }
+  showInboxProblem({ problem: removeProblem({ path: inbox }) });
 }
 
 /** One tick: the countdown, the notes' file and the notes' presses. */
@@ -224,6 +241,12 @@ function applyReport({ next }: { next: TriageClockReport }): void {
  */
 export function startTriageShell({ triageHost }: { triageHost: TriageHost }): void {
   host = triageHost;
+  const resolved = shellTriagePaths({ userHome: homedir() });
+  if (resolved.isErr()) {
+    pathsProblem = `Triage buttons on notes are off: ${resolved.error}`;
+  } else {
+    paths = resolved.value;
+  }
   emptyInbox();
   writeProjection();
   ipcMain.on("slopweaver:triage-clock", (event, value: unknown) => {
@@ -275,8 +298,8 @@ export function triageTrayTicking(): boolean {
 }
 
 /**
- * The menu bar menu's triage items: start while off, pause or resume and off while on, and a line when the notes'
- * file cannot be written.
+ * The menu bar menu's triage items: start while off, pause or resume and off while on, and a line when the runtime
+ * directory could not be named or the notes' file cannot be written.
  *
  * @returns the items, in menu order
  */
@@ -294,7 +317,7 @@ export function triageTrayItems(): MenuItemConstructorOptions[] {
     },
     label,
   }));
-  for (const problem of [projectionProblem, inboxProblem]) {
+  for (const problem of [pathsProblem, projectionProblem, inboxProblem]) {
     if (problem !== undefined) {
       items.push({ enabled: false, label: problem });
     }

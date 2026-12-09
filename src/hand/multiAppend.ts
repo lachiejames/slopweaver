@@ -12,13 +12,14 @@ import { err, ok, type Result } from "../lib/result.js";
 import { type HandStepError, HandStepErrors } from "./errors.js";
 import { type PlanEmail, readPlanEmails } from "./planSignIn.js";
 import { postingOrRowRefusal, skippedLines } from "./postingChecks.js";
-import type { HandRegisterPort, HandRegisterWrite } from "./registerPort.js";
+import type { HandRegisterPort, HandRegisterWrite, HandShotWrite } from "./registerPort.js";
 import { buildSettledRow, type HandRow, isSettledRow, openHandSteps, type SettledRow } from "./row.js";
 import type { HandStep } from "./step.js";
 import {
   alreadyHeld,
   appendHandRow,
   type HandAppendReceipt,
+  postingShots,
   type RowAdmission,
   readBackOf,
   rowAdmissionRefusal,
@@ -51,6 +52,8 @@ export interface HandPostReceipt extends HandAppendReceipt {
  * @param home the state home (defaults to the resolved home)
  * @param register the register's door
  * @param admitRow what a write opening a new row-backed card must pass, judged under the lock
+ * @param shot the checked picture the step names, recorded in the same transaction only beside a newly appended
+ *   posting — a retry of a posting already held records nothing, since that posting's own write recorded it
  * @returns what was written and what it replaced, or the failure — and nothing written on a failure
  */
 export async function appendHandPost({
@@ -60,6 +63,7 @@ export async function appendHandPost({
   home = slopweaverHome(),
   register,
   admitRow,
+  shot,
 }: {
   step: HandStep;
   supersedes: string | undefined;
@@ -67,9 +71,10 @@ export async function appendHandPost({
   home?: string;
   register: HandRegisterPort;
   admitRow?: RowAdmission | undefined;
+  shot?: HandShotWrite | undefined;
 }): Promise<Result<HandPostReceipt, HandStepError>> {
   if (supersedes === undefined) {
-    const posted = await appendHandRow({ admitRow, home, register, row: { kind: "posted", step } });
+    const posted = await appendHandRow({ admitRow, home, register, row: { kind: "posted", step }, shot });
     return posted.map((receipt) => ({ ...receipt, superseded: undefined }));
   }
   if (supersedes === step.id) {
@@ -83,7 +88,7 @@ export async function appendHandPost({
   }
   const plans = await readPlanEmails({ home });
   return register.commit({
-    decide: (stored) => decideSupersede({ admitRow, plans, settled: settling.value, step, stored }),
+    decide: (stored) => decideSupersede({ admitRow, plans, settled: settling.value, shot, step, stored }),
     home,
   });
 }
@@ -262,6 +267,7 @@ function retriedPlan({
  * @param plans every registered plan's alias and cached address, read before the lock
  * @param step the new posting's step
  * @param settled the old step's settling
+ * @param shot the picture the new step names, recorded only beside the re-cut line this decision appends
  * @param stored the register as the lock holds it
  * @returns what to insert and the receipt, or the failure
  */
@@ -269,12 +275,14 @@ function decideSupersede({
   admitRow,
   plans,
   settled,
+  shot,
   step: offered,
   stored,
 }: {
   admitRow: RowAdmission | undefined;
   plans: readonly PlanEmail[];
   settled: SettledRow;
+  shot: HandShotWrite | undefined;
   step: HandStep;
   stored: StoredHandRegister;
 }): Result<HandRegisterWrite<HandPostReceipt>, HandStepError> {
@@ -292,24 +300,23 @@ function decideSupersede({
   if (plan.isErr()) {
     return err(plan.error);
   }
-  // Only a write that opens the new card meets the row: finishing a cut-short re-cut opens none.
-  if (plan.value.kind === "both") {
-    const refusedRow = rowAdmissionRefusal({ admitRow, step });
-    if (refusedRow.isErr()) {
-      return err(refusedRow.error);
-    }
-  }
   const answer = { appended: plan.value.kind === "both", id: step.id, superseded: oldId, unparsed };
   if (plan.value.kind === "already-whole") {
-    return ok({ answer, lines: [], retirements: [] });
+    return ok({ answer, lines: [], retirements: [], shots: [] });
   }
   if (plan.value.kind === "settling-only") {
+    // The posting is already held, so its own write recorded its picture; finishing the re-cut adds none.
     const owed = plan.value.settling === undefined ? settling : serialised({ row: plan.value.settling });
-    return ok({ answer, lines: [owed], retirements: [] });
+    return ok({ answer, lines: [owed], retirements: [], shots: [] });
+  }
+  // Only a write that opens the new card meets the row: finishing a cut-short re-cut opens none.
+  const shots = rowAdmissionRefusal({ admitRow, step }).andThen(() => postingShots({ shot, step }));
+  if (shots.isErr()) {
+    return err(shots.error);
   }
   // The plain settling follows the re-cut, the shape a two-line re-cut always had: to a reader folding one row per
   // line it is a second settling of a settled id, which changes nothing.
-  return ok({ answer, lines: [recut, settling], retirements: [] });
+  return ok({ answer, lines: [recut, settling], retirements: [], shots: shots.value });
 }
 
 /**
@@ -436,5 +443,6 @@ function decideSettleBatch({
     answer: { ids, skipped, unparsed: held.unparsed },
     lines: kept.map(({ line }) => line),
     retirements: [],
+    shots: [],
   });
 }

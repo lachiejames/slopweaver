@@ -6,7 +6,7 @@
  *
  * OPT-IN, and never in CI: it needs a real, migrated local store, and there is none in any lane. Point it at a
  * THROWAWAY database in the running stack — never `postgres`, which is the live fleet's. This file deletes every
- * row of both `hand_step_*` tables, and the `hand-steps` import marker, before and after every case:
+ * row of the three `hand_step_*` tables, and both hand-step import markers, before and after every case:
  *
  *   createdb -h 127.0.0.1 -p 55322 -U postgres hand_steps_proof
  *   SLOPWEAVER_STORE_URL=postgresql://postgres:postgres@127.0.0.1:55322/hand_steps_proof slopweaver store push
@@ -17,7 +17,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { HandStepErrors } from "../../hand/errors.js";
@@ -27,7 +27,7 @@ import { productionHandRegisterSeams } from "../../hand/registerStore.js";
 import { handRowsReadOf } from "../../hand/storedRegister.js";
 import { err, ok, unwrap, unwrapErr } from "../../lib/result.js";
 import { openStore, STORE_URL_ENV, type StoreClient } from "../../store/client.js";
-import { handStepEventTable, handStepLineRetirementTable } from "../../store/schema/handSteps.js";
+import { handStepEventTable, handStepLineRetirementTable, handStepShotTable } from "../../store/schema/handSteps.js";
 import { homeFileImportTable } from "../../store/schema/homeFileImport.js";
 import { refuseLiveStore } from "../proofStoreUrl.js";
 
@@ -53,7 +53,10 @@ describe.skipIf(PROOF_URL === undefined)("the hand-step register in a real store
   const clearTheRegister = async (): Promise<void> => {
     await client.db.delete(handStepLineRetirementTable);
     await client.db.delete(handStepEventTable);
-    await client.db.delete(homeFileImportTable).where(eq(homeFileImportTable.register, "hand-steps"));
+    await client.db.delete(handStepShotTable);
+    await client.db
+      .delete(homeFileImportTable)
+      .where(inArray(homeFileImportTable.register, ["hand-steps", "hand-step-shots"]));
   };
 
   /** Write the old register under the case's home. */
@@ -112,7 +115,12 @@ describe.skipIf(PROOF_URL === undefined)("the hand-step register in a real store
     const decideOnce = ({ tag }: { tag: string }) =>
       port.commit({
         decide: (stored) =>
-          ok({ answer: `${tag}:${String(stored.lines.length)}`, lines: [settledLine({ id: tag })], retirements: [] }),
+          ok({
+            answer: `${tag}:${String(stored.lines.length)}`,
+            lines: [settledLine({ id: tag })],
+            retirements: [],
+            shots: [],
+          }),
         home,
       });
 
@@ -151,7 +159,10 @@ describe.skipIf(PROOF_URL === undefined)("the hand-step register in a real store
     appendFileSync(handHomeFilePaths({ home }).register, `${settledLine({ id: "late" })}\n`);
 
     const read = await port.read({ home });
-    const write = await port.commit({ decide: () => ok({ answer: 1, lines: ["{}"], retirements: [] }), home });
+    const write = await port.commit({
+      decide: () => ok({ answer: 1, lines: ["{}"], retirements: [], shots: [] }),
+      home,
+    });
 
     expect(unwrapErr(read).code).toBe("REGISTER_HOME_FILE_CHANGED");
     expect(unwrapErr(write).code).toBe("REGISTER_HOME_FILE_CHANGED");

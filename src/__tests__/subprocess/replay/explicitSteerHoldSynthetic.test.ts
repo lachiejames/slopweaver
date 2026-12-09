@@ -40,10 +40,12 @@ import { handHomeFilePaths } from "../../../hand/registerHomeFiles.js";
 import { readOpenHandSteps } from "../../../hand/store.js";
 import { err, unwrap } from "../../../lib/result.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import { handRuntimePaths } from "../../../stateRuntime.js";
 import { steerRiskNoticesOf } from "../../../talk/steerRisk.js";
 import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
+import { memoryHandStatePorts } from "../../handSingletonStoresFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
@@ -121,7 +123,7 @@ function world({ lines, slug = SLUG }: { lines: readonly Record<string, unknown>
  * note raised reads as still starting — notes stack, and none displaces another.
  */
 function stampLiveAtTick(): void {
-  const liveDir = join(stateHomePaths({ home }).handSteps, "live");
+  const liveDir = unwrap(handRuntimePaths({ home })).liveDir;
   if (!existsSync(liveDir)) {
     return;
   }
@@ -142,6 +144,7 @@ function deps(): MonitorDeps {
     ...memoryPlanHealthPorts(),
     cmuxConfigPath: join(home, "cmux.json"),
     hand: {
+      ...memoryHandStatePorts(),
       branchesDeclaring: () => [],
       consoleBase: () => "http://localhost:3000",
       lookAt: () => {
@@ -186,7 +189,13 @@ async function steerCards(): Promise<readonly string[]> {
 async function gate(): Promise<readonly (readonly string[])[]> {
   return steerRiskRefusal({
     hatchIsOpen: () => false,
-    read: await readSteerRiskLive({ home, noteClock: () => TICK, nowIso: TICK, register: fileHandRegister() }),
+    read: await readSteerRiskLive({
+      holds: memoryHandStatePorts(),
+      home,
+      noteClock: () => TICK,
+      nowIso: TICK,
+      register: fileHandRegister(),
+    }),
   });
 }
 
@@ -238,7 +247,7 @@ describe("the SUP-4293 hold, with the owner's steer on the row", () => {
     world({ lines: [STARTED, LAUNCHED, DISPATCHED, STEER, AMENDED, CLOCK_PARK] });
     world({ lines: [STARTED, LAUNCHED, DISPATCHED, STEER, AMENDED, CLOCK_PARK], slug: "sup-4294-second-steered-row" });
     expect(await fire()).toBe(EXIT_OK);
-    const liveDir = join(stateHomePaths({ home }).handSteps, "live");
+    const liveDir = unwrap(handRuntimePaths({ home })).liveDir;
     const firstWant = readdirSync(liveDir).find((name) => name.endsWith(".want"))!;
     utimesSync(join(liveDir, firstWant), new Date(0), new Date(0));
     expect((await gate()).length).toBe(1);

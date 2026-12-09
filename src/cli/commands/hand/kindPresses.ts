@@ -5,9 +5,8 @@
  * problem here: a press it could not honour may still keep a note down.
  */
 import type { HandStep } from "../../../hand/step.js";
-import { readEscalationHolds } from "../../../monitor/escalationHolds.js";
 import { type KindPressOutcome, recordKindAnswerPresses } from "../../../monitor/kindAnswerPresses.js";
-import { readNoteMutes } from "../../../monitor/noteMutes.js";
+import type { KindAnswerPorts } from "../../../monitor/statePorts.js";
 
 /**
  * One press's line.
@@ -32,23 +31,26 @@ function pressLine({ outcome }: { outcome: KindPressOutcome }): string | undefin
  * Record every waiting kind-answer press and write one line per press and per problem.
  *
  * @param home the state home
+ * @param kindAnswers the registers each press is recorded into
  * @param open every step the register carries open, read after the reconcile
  * @param verb the verb's name, which opens each line
  * @param writeDiagnostic where the lines go — stderr, beside the reconcile's own report
  * @returns how many problems were met, so a caller can choose its exit
  */
-export function recordAndReportKindPresses({
+export async function recordAndReportKindPresses({
   home,
+  kindAnswers,
   open,
   verb,
   writeDiagnostic,
 }: {
   home: string;
+  kindAnswers: KindAnswerPorts;
   open: readonly HandStep[];
   verb: string;
   writeDiagnostic: (line: string) => void;
-}): number {
-  const report = recordKindAnswerPresses({ home, open });
+}): Promise<number> {
+  const report = await recordKindAnswerPresses({ home, kindAnswers, open });
   for (const outcome of report.outcomes) {
     const line = pressLine({ outcome });
     if (line !== undefined) {
@@ -62,32 +64,57 @@ export function recordAndReportKindPresses({
 }
 
 /**
- * Record the owner's presses as {@link recordAndReportKindPresses} does, then read both kind-answer stores and name every
- * failure met there. A store that will not list, or a record that will not read, may hold a note down that this verb
- * would otherwise go on as if absent — so each one counts against the verb's exit. `hand mute` lists the stores
- * itself and calls {@link recordAndReportKindPresses} alone.
+ * Record the owner's presses as {@link recordAndReportKindPresses} does, then read both kind-answer registers and name
+ * every failure met there. A register that will not answer, or an entry that will not read, may hold a note down that
+ * this verb would otherwise go on as if absent — so each one counts against the verb's exit. `hand mute` lists the
+ * registers itself and calls {@link recordAndReportKindPresses} alone.
  *
  * @param home the state home
+ * @param kindAnswers the registers the presses go into and are then read from
  * @param open every step the register carries open, read after the reconcile
  * @param verb the verb's name, which opens each line
  * @param writeDiagnostic where the lines go
- * @returns how many problems were met, presses and stores together
+ * @returns how many problems were met, presses and registers together
  */
-export function recordKindPressesAndCheckStores({
+export async function recordKindPressesAndCheckStores({
   home,
+  kindAnswers,
   open,
   verb,
   writeDiagnostic,
 }: {
   home: string;
+  kindAnswers: KindAnswerPorts;
   open: readonly HandStep[];
   verb: string;
   writeDiagnostic: (line: string) => void;
-}): number {
-  const pressProblems = recordAndReportKindPresses({ home, open, verb, writeDiagnostic });
-  const storeProblems = [...readNoteMutes({ home }).problems, ...readEscalationHolds({ home }).problems];
-  for (const problem of storeProblems) {
-    writeDiagnostic(`${verb}: ${problem.message}`);
+}): Promise<number> {
+  const pressProblems = await recordAndReportKindPresses({ home, kindAnswers, open, verb, writeDiagnostic });
+  const storeProblems = await kindAnswerStoreProblems({ home, kindAnswers });
+  for (const message of storeProblems) {
+    writeDiagnostic(`${verb}: ${message}`);
   }
   return pressProblems + storeProblems.length;
+}
+
+/**
+ * Every failure reading the two kind-answer registers meets: a register that would not answer, or an entry that would
+ * not read — each a message naming it.
+ *
+ * @param home the state home
+ * @param kindAnswers the two registers
+ * @returns one message per failure, empty when both read whole
+ */
+export async function kindAnswerStoreProblems({
+  home,
+  kindAnswers,
+}: {
+  home: string;
+  kindAnswers: KindAnswerPorts;
+}): Promise<readonly string[]> {
+  const mutes = await kindAnswers.noteMutes.read({ home });
+  const holds = await kindAnswers.escalationHolds.read({ home });
+  const muteMessages = mutes.isErr() ? [mutes.error.message] : mutes.value.problems.map((problem) => problem.message);
+  const holdMessages = holds.isErr() ? [holds.error.message] : holds.value.problems.map((problem) => problem.message);
+  return [...muteMessages, ...holdMessages];
 }

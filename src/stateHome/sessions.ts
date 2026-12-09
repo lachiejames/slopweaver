@@ -11,10 +11,10 @@ import { join } from "node:path";
 /** The sessions area's fields of {@link ../stateHome.StateHomePaths}. */
 export interface SessionsStateHomePaths {
   /**
-   * `$home/hand-steps` — the HAND-STEP register and the floating note it draws.
-   *
-   * Its own directory rather than a file under `ledgers/`: the register is one file, but the note is an
-   * application bundle written beside it, and a bundle is not a ledger.
+   * `$home/hand-steps` — IMPORT-ONLY, written by nothing: where a checkout before the store kept the HAND-STEP
+   * register's files — the steps, snoozes, Later presses, mutes, holds, push ledger, shots and fleet-health memory —
+   * each now read once by its store row's import. The note's process-lifetime files live in the runtime directory and
+   * its bundles in the cache (`../hand/note/notePaths.ts`).
    */
   readonly handSteps: string;
   /**
@@ -23,28 +23,41 @@ export interface SessionsStateHomePaths {
    * `unreadable-retirements.jsonl` sidecar are imported once, witnessed, and never written.
    */
   readonly handStepsJsonl: string;
-  /** `$home/hand-steps/pushed.jsonl` — one row per notification sent, so nothing is ever pushed twice. */
+  /**
+   * `$home/hand-steps/pushed.jsonl` — IMPORT-ONLY: the push ledger, one row per notification sent, a checkout before
+   * the store appended. Its last row is imported once into the `hand-push-state` singleton row.
+   */
   readonly handPushedJsonl: string;
   /**
-   * `$home/hand-steps/shots` — the provider-page screenshot a step's card draws its red boxes on, named by its
-   * SHA-256 and sharded two characters deep (`../hand/shotStore.ts`). Owner-only; the console serves it by hash.
+   * `$home/hand-steps/shots` — IMPORT-ONLY, never written: the provider-page screenshots a checkout before the store
+   * kept, named by SHA-256 and sharded two characters deep. The `hand_step_shot` table is the authority; the pictures
+   * the register names are imported from here once (`../hand/shotHomeImport.ts`).
    */
   readonly handShots: string;
   /**
-   * `$home/hand-steps/notes` — one generated application bundle per raise, at `<token>/note.app`.
-   *
-   * Never one shared `note.app`: two raises close together rewrote it before either launched process had
-   * read its program, so both could draw the SAME step with the same token. A bundle
-   * is written once and never rewritten; `../hand/note/raise.ts` sweeps the old ones.
+   * `$home/hand-steps/snoozes` — IMPORT-ONLY: one `<id>.json` per snoozed step, imported once into the
+   * `hand-snoozes` singleton row.
    */
-  readonly handNoteApps: string;
-  /** `$home/hand-steps/dismiss` — the directory a running note polls; a marker in it closes that note. */
-  readonly handNoteDismiss: string;
+  readonly handSnoozesDir: string;
   /**
-   * `$home/hand-steps/fleet-health-shown.json` — what the last `fleet-unhealthy` note showed: its rows, the
-   * listener, and when it went up. The pass diffs against it so a note says what CHANGED and one with no change is
-   * never posted (`../monitor/fleetHealthDelta.ts`); `monitor check --fire` writes it after a post and removes it
-   * when the fleet reads clear.
+   * `$home/hand-steps/later` — IMPORT-ONLY: one file per step the owner's Later press put off, imported once into the
+   * `hand-later-presses` singleton row.
+   */
+  readonly handLaterPressesDir: string;
+  /**
+   * `$home/hand-steps/mutes` — IMPORT-ONLY: one `<key>.json` per muted monitor kind, imported once into the
+   * `hand-note-mutes` singleton row.
+   */
+  readonly handNoteMutesDir: string;
+  /**
+   * `$home/hand-steps/escalations` — IMPORT-ONLY: one `<key>.json` per escalation held until it gets worse, imported
+   * once into the `hand-escalation-holds` singleton row.
+   */
+  readonly handEscalationHoldsDir: string;
+  /**
+   * `$home/hand-steps/fleet-health-shown.json` — IMPORT-ONLY: what the last `fleet-unhealthy` note showed (its
+   * rows, the listener, and when it went up), imported once into the `hand-fleet-health-shown` singleton row, which
+   * the pass diffs against so a note says what CHANGED (`../monitor/fleetHealthDelta.ts`).
    */
   readonly fleetHealthShownJson: string;
   /**
@@ -279,8 +292,10 @@ export function sessionsStateHomePaths({ home }: { home: string }): SessionsStat
     handStepsJsonl: join(home, "hand-steps", "steps.jsonl"),
     handPushedJsonl: join(home, "hand-steps", "pushed.jsonl"),
     handShots: join(home, "hand-steps", "shots"),
-    handNoteApps: join(home, "hand-steps", "notes"),
-    handNoteDismiss: join(home, "hand-steps", "dismiss"),
+    handSnoozesDir: join(home, "hand-steps", "snoozes"),
+    handLaterPressesDir: join(home, "hand-steps", "later"),
+    handNoteMutesDir: join(home, "hand-steps", "mutes"),
+    handEscalationHoldsDir: join(home, "hand-steps", "escalations"),
     fleetHealthShownJson: join(home, "hand-steps", "fleet-health-shown.json"),
     cmuxNotificationFilterSh: join(home, "hooks", "cmux-notification-filter.sh"),
     cmuxNotificationDecisionsJsonl: join(home, "hooks", "cmux-notification-decisions.jsonl"),

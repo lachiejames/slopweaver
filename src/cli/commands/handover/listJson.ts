@@ -240,7 +240,7 @@ export interface BoardJsonRow extends PublishedSettlement, PublishedSeat {
   /**
    * The picture the card shows, boxed where the owner should read (`../../../handover/askShot.ts`) —
    * the RUN's when a run is parked on the owner, otherwise the doc's own, for the reason {@link examples} picks one source.
-   * The PNG is served by its hash from the hand-shot store; the boxes are in image pixels.
+   * The PNG is served by its hash from the store's `hand_step_shot` table; the boxes are in image pixels.
    */
   readonly shot: HandShot | undefined;
   /**

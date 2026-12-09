@@ -423,7 +423,7 @@ function decideCardEffect({
   if (line.isErr()) {
     return ok(writingNothing({ answer: err(line.error) }));
   }
-  return ok({ answer: ok("applied"), lines: [line.value], retirements: [] });
+  return ok({ answer: ok("applied"), lines: [line.value], retirements: [], shots: [] });
 }
 
 /** A decision that appends nothing. */
@@ -432,7 +432,7 @@ function writingNothing({
 }: {
   answer: Result<CardDecision, SettleCardError>;
 }): HandRegisterWrite<Result<CardDecision, SettleCardError>> {
-  return { answer, lines: [], retirements: [] };
+  return { answer, lines: [], retirements: [], shots: [] };
 }
 
 /** The `done` settling's line, read back exactly as the register will read it. */

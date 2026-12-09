@@ -109,7 +109,13 @@ async function reconciledFirst({
   if (dryRun) {
     return true;
   }
-  const reconciled = await reconcileHandSteps({ bySession: by, home, nowIso: deps.now(), register: deps.register });
+  const reconciled = await reconcileHandSteps({
+    bySession: by,
+    home,
+    nowIso: deps.now(),
+    register: deps.register,
+    state: deps,
+  });
   if (reconciled.isErr()) {
     deps.writeDiagnostic(`hand recheck: ${reconciled.error.message}`);
     return false;

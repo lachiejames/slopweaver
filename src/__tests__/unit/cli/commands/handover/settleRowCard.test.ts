@@ -29,6 +29,7 @@ import { callIndexPath } from "../../../../../talk/callStore.js";
 import { formRelayDraft } from "../../../../../talk/relayDraft.js";
 import { claimTurn, markRegistered } from "../../../../../talk/relayStore.js";
 import { fileHandRegister, unavailableHandRegister } from "../../../../handRegisterFixture.js";
+import { memoryHandStatePorts } from "../../../../handSingletonStoresFixture.js";
 
 const register = fileHandRegister();
 /** The test home's own register file, which {@link register} reads and appends. */
@@ -128,6 +129,7 @@ const recovery = (): readonly string[] => ["iso-drafts", "--did", "<what was don
 /** The `hand` verbs' seams, with every macOS and network call a plain no-op, and diagnostics collected. */
 function handDeps({ diagnostics }: { diagnostics: string[] }): HandDeps {
   return {
+    ...memoryHandStatePorts(),
     branchesDeclaring: () => [],
     consoleBase: () => "http://localhost:3000",
     lookAt: () => ({ kind: "seen", picture: undefined }),

@@ -247,32 +247,17 @@ export const OPERATIONAL_SEAMS = {
   // lane, on purpose — a merge below gold is never delayed by it
   // (`src/__tests__/unit/goldDebt/notAMergeBlocker.test.ts` is the guard).
   "src/goldDebt/store.ts": "local-state",
-  // The HAND-STEP REGISTER — the narrow set of steps only the owner's hands can take, appended one line at a time at
-  // `0700`/`0600` under `$SLOPWEAVER_HOME/hand-steps`. Same class as the ledgers above: a local record of
-  // something waiting on a person, never a provider write, and nothing in the module reaches a network. The
-  // register is also the only thing the two macOS surfaces below read.
+  // The HAND-STEP REGISTER — the narrow set of steps only the owner's hands can take, recorded in the local store's
+  // `hand_step_event` table. Same class as the ledgers above: a local record of something waiting on a person, never
+  // a provider write, and nothing in the module reaches a network. The register is also the only thing the two macOS
+  // surfaces below read.
   "src/hand/store.ts": "local-state",
-  // The PUSH LEDGER beside it — one row per pass recording which subjects were outstanding and whether a
-  // banner went out, which is the whole of what makes the lane fire on ARRIVAL and never on age. Read and
-  // appended in the same directory as the register; the notification itself is `../hand/push/send.ts`, which
-  // is argv into `osascript` and holds no seam of its own.
-  "src/hand/push/ledger.ts": "local-state",
   // The note's DISMISS MARKERS — the file the owner's Done or snooze press leaves, consumed here and turned into a
-  // register row or a snooze record. One `rmSync` of a marker this install wrote, under `$SLOPWEAVER_HOME/hand-steps`.
+  // register row or a snooze record. One `rmSync` of a marker this install wrote, under the home's runtime `hand/dismiss`.
   "src/hand/reconcile.ts": "local-state",
-  // The LATER LEDGER — one file per open step a legacy Later closed, written and removed under
-  // `$SLOPWEAVER_HOME/hand-steps/later` at `0700`/`0600`, so that Later outlives the marker the reconcile consumes.
-  "src/hand/laterPresses.ts": "local-state",
-  // The SNOOZE STORE — one `<id>.json` per open step the owner snoozed, naming when its note comes back, written and
-  // removed under `$SLOPWEAVER_HOME/hand-steps/snoozes` at `0700`/`0600`. Local, read by `hand wake`/`list`/`push`.
-  "src/hand/snoozeStore.ts": "local-state",
   // The note's KIND-ANSWER PRESSES — `<id>.mute-kind` / `<id>.when-worse` markers the owner's Never for this kind or When
-  // it gets worse press leaves under `$SLOPWEAVER_HOME/hand-steps/dismiss`, listed and one `rmSync` once consumed.
+  // it gets worse press leaves under the home's runtime `hand/dismiss`, listed and one `rmSync` once consumed.
   "src/hand/kindAnswers.ts": "local-state",
-  // A step's PICTURE — the PNG `hand post --shot` names, stored by its own SHA-256 under
-  // `$SLOPWEAVER_HOME/hand-steps/shots` at `0700`/`0600`. The one `rmSync` takes back a blob this same post
-  // created when the register then refused the append, so a refused post leaves nothing behind.
-  "src/hand/shotStore.ts": "local-state",
   // The incident CLAIM — one `<channelId>` file under `$SLOPWEAVER_HOME/incidents/claims`, created `wx` at
   // `0600` before a sweep probes or registers, and unlinked when that sweep registers nothing or the claim is
   // stale. Local exclusion between overlapping sweeps, never a provider write.
@@ -280,16 +265,16 @@ export const OPERATIONAL_SEAMS = {
   // The incident SEEN ledger — one JSON line appended per channel a sweep has registered or found registered,
   // under `$SLOPWEAVER_HOME/incidents`, so a later sweep does not judge the same channel twice.
   "src/incident/seen.ts": "local-state",
-  // Writing the note's application bundle and handing it to LaunchServices. Every write lands inside
-  // `$SLOPWEAVER_HOME/hand-steps/HandNote.app` at `0700`/`0600`, the `rmSync` clears this install's own stale
-  // markers, and the ONE process it starts is `open -n -a <that bundle>` — a window on the owner's own screen that
+  // Writing the note's application bundle and handing it to LaunchServices. Every write lands inside the cache's
+  // `hand-note-apps/<home key>/<token>/note.app` or the home's runtime `hand/` at `0700`/`0600`, the `rmSync`
+  // clears this install's own stale markers and bundles, and the ONE process it starts is `open -n -a <that bundle>` — a window on the owner's own screen that
   // runs no model and reaches nothing. Why a bundle rather than a spawn, and why `no-headless` is satisfied
   // rather than dodged: `skills/hand/reference/the-note.md`.
   "src/hand/note/raise.ts": "local-state",
   // The note's ANSWER MARKERS — `<id>.later` a settle leaves and `<id>.snooze-<choice>` a snooze from another
-  // surface leaves, written under `$SLOPWEAVER_HOME/hand-steps/dismiss` at `0700`/`0600` and listed back.
+  // surface leaves, written under the home's runtime `hand/dismiss` at `0700`/`0600` and listed back.
   "src/hand/note/markers.ts": "local-state",
-  // The note's CASCADE SLOTS — `<token>.slot` written per raise under `$SLOPWEAVER_HOME/hand-steps/live` at `0600`,
+  // The note's CASCADE SLOTS — `<token>.slot` written per raise under the home's runtime `hand/live` at `0600`,
   // the `slot.lock` directory made and removed around the pick, and reservations whose note has gone swept.
   "src/hand/note/slots.ts": "local-state",
   // Composes those bundle bytes and nothing else — it performs no seam at all, and is named here because its
@@ -304,13 +289,6 @@ export const OPERATIONAL_SEAMS = {
   // one write outside the state home, and it backs up whatever stood there first. Local machine state
   // exclusively; nothing here reaches a provider, and cmux's config is never rewritten.
   "src/monitor/filterInstall.ts": "local-state",
-  // The FLEET-HEALTH NOTE'S MEMORY — what the last posted `fleet-unhealthy` card showed, one JSON file beside the
-  // register under `$SLOPWEAVER_HOME/hand-steps`, written atomically after a fired post and one `rmSync` when the
-  // fleet reads clear. Local state exclusively; nothing in the module reaches a provider.
-  "src/monitor/fleetHealthShown.ts": "local-state",
-  // The KIND-ANSWER STORES' file half — one `<key>.json` per muted monitor kind or held-until-worse note, written
-  // atomically under `$SLOPWEAVER_HOME/hand-steps/<store>` at `0700`/`0600` and removed by `hand mute remove`.
-  "src/monitor/kindAnswerFiles.ts": "local-state",
   // The PROPOSAL QUEUE — candidate beliefs of the owner's, read out of their own recorded words and appended one
   // line at a time beside the register. Same class and same reasons as the register above, and it is a
   // SEPARATE file for the reason its own header gives: a proposal owes no evidence, tier or verdict, so it

@@ -19,11 +19,13 @@ import type { HandStep } from "../../../../../hand/step.js";
 import { appendHandRow, readHandRegister, readOpenHandSteps } from "../../../../../hand/store.js";
 import { err, ok, unwrap } from "../../../../../lib/result.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { handRuntimePaths } from "../../../../../stateRuntime.js";
 import { memoryClaudeDrawdownJournalPort } from "../../../../claudeDrawdownJournalFixture.js";
 import { memoryClaudePlanProbesPort } from "../../../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../../../codexFleetCapFixture.js";
 import { memoryCodexSignInPort } from "../../../../codexSignInFixture.js";
 import { fileHandRegister } from "../../../../handRegisterFixture.js";
+import { memoryHandStatePorts } from "../../../../handSingletonStoresFixture.js";
 import { memoryOrgHealthPort } from "../../../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort, unavailablePlanRegisterPort } from "../../../../planRegisterFixture.js";
@@ -40,7 +42,7 @@ let monitorDeps: MonitorDeps | undefined;
 
 /** Stamp every liveness file a raise wrote at {@link NOW}, so the note reads as started on the fake clock. */
 function stampLiveAtNow(): void {
-  const liveDir = join(stateHomePaths({ home }).handSteps, "live");
+  const liveDir = unwrap(handRuntimePaths({ home })).liveDir;
   if (!existsSync(liveDir)) {
     return;
   }
@@ -59,6 +61,7 @@ function deps(): MonitorDeps {
     drawdownPort: memoryClaudeDrawdownJournalPort(),
     fleetCapPort: memoryCodexFleetCapPort(),
     hand: {
+      ...memoryHandStatePorts(),
       branchesDeclaring: () => [],
       consoleBase: () => "http://localhost:3000",
       lookAt: () => {

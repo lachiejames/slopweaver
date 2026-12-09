@@ -11,6 +11,7 @@ import type { RecheckProbeDeps } from "../../../../../hand/recheckProbes.js";
 import { readOpenHandSteps } from "../../../../../hand/store.js";
 import { unwrap } from "../../../../../lib/result.js";
 import { fileHandRegister } from "../../../../handRegisterFixture.js";
+import { memoryHandStatePorts } from "../../../../handSingletonStoresFixture.js";
 
 const NOW = "2026-10-07T01:00:00.000Z";
 const CLERK = "https://dashboard.clerk.com";
@@ -24,6 +25,7 @@ let reads: string[] = [];
 /** The hand seams, with output recorded and no note ever drawn. */
 function deps(): HandDeps {
   return {
+    ...memoryHandStatePorts(),
     branchesDeclaring: () => [],
     consoleBase: () => "http://localhost:3000",
     lookAt: () => ({ kind: "seen", picture: undefined }),

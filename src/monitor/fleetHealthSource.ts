@@ -1,20 +1,20 @@
 /**
  * `fleet-unhealthy`'s shell: read every slot attempt started inside the window, probe each holder pid, take the
- * pass's listener heartbeat read and read the arm record beside it, the repairs in hand and what the last note showed (`./fleetHealthShown.ts`), and hand them to
- * the pure verdict (`./fleetHealth.ts`).
+ * pass's listener heartbeat read and read the arm record beside it (`./fleetHealthListener.ts`), the repairs in hand and
+ * what the last note showed (`./fleetHealthShownStore.ts`), and hand them to the pure verdict (`./fleetHealth.ts`).
  *
  * The ledger is one small file per firing, named by a hash, so nothing can be filtered by name: a file whose mtime is
  * older than the window cannot hold an attempt started inside it, and is skipped before it is parsed (653 files by
  * `ls ~/.slopweaver/live/recipe/slot-attempts | wc -l`).
  */
-import { lstatSync, readdirSync, statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Result } from "#lib/result.js";
 
 import { readFileIfPresent } from "../atlas/atlasFile.js";
 import type { SignInProvider } from "../browser/signInPress.js";
-import { noteStanding } from "../hand/note/raise.js";
+import { noteUpNow } from "../hand/note/standing.js";
 import { readPlanEmails } from "../hand/planSignIn.js";
 import type { HandRegisterPort } from "../hand/registerPort.js";
 import { openHandSteps } from "../hand/row.js";
@@ -29,16 +29,15 @@ import { type ProcessAlive, recipeHolderAlive } from "../live/automation/holderL
 import { attemptOf } from "../live/automation/slotAttemptCodec.js";
 import type { ListenerStateError } from "../live/listen/supervise/errors.js";
 import type { ListenerHeartbeat } from "../live/listen/supervise/heartbeat.js";
-import { readListenerArm } from "../live/listen/supervise/store.js";
 import { readActiveResyncStates } from "../live/resync/activeState.js";
 import { stateHomePaths } from "../stateHome.js";
-import { liveRuntimePaths } from "../stateRuntime.js";
 
-import { evaluateFleetUnhealthy, listenerNeverArmed, tallyAttempts } from "./fleetHealth.js";
+import { evaluateFleetUnhealthy, tallyAttempts } from "./fleetHealth.js";
 import { FLEET_HEALTH_WINDOW_MS, type ProbedAttempt } from "./fleetHealthAttempts.js";
 import { type RowFate, rowFatesOf } from "./fleetHealthFate.js";
 import { fleetNoteUp, yourSteps } from "./fleetHealthHand.js";
-import { readFleetHealthShown } from "./fleetHealthShown.js";
+import { neverArmedOn } from "./fleetHealthListener.js";
+import type { FleetHealthShownPort } from "./fleetHealthShownStore.js";
 import { hostOf, signInWallRows } from "./resyncSignedOut.js";
 import { readRepairs } from "./stoppedSource.js";
 import type { MonitorReading } from "./types.js";
@@ -162,63 +161,6 @@ function liveWindowAttempts({ home, nowIso }: { home: string; nowIso: string }):
 }
 
 /**
- * Whether no supervised listener ever armed on this home, judged off the pass's ONE heartbeat read — never a second,
- * since a re-read could find absent what `bot-off-the-air` found unreadable — beside the arm record and the arm
- * journal, so a listener that armed and was cleared before its first beat is never excused as one that never armed.
- * The journal is measured in raw bytes rather than through `readListenerArmEvents`, which drops a line that will not
- * decode: a torn `armed` line, or anything else a writer left, is still a listener that existed. Nothing past the heartbeat is read unless
- * that heartbeat read absent, and neither file is opened unless it is absent or a regular file, so a pass that
- * reported a blind spot before this exception existed still reaches it without a read that could block.
- *
- * @param heartbeat the heartbeat read `bot-off-the-air` judged this pass
- * @param home the Slopweaver home
- * @returns the never-armed verdict
- */
-function neverArmedOn({
-  heartbeat,
-  home,
-}: {
-  heartbeat: Result<ListenerHeartbeat | undefined, ListenerStateError>;
-  home: string;
-}): boolean {
-  const { armsJsonl } = stateHomePaths({ home }).live.listener;
-  const runtime = liveRuntimePaths({ home });
-  if (runtime.isErr()) {
-    // No runtime directory means no arm record can be read either, so an arm cannot be ruled out.
-    return false;
-  }
-  const { armJson } = runtime.value.listener;
-  const candidate = heartbeat.isOk() && heartbeat.value === undefined;
-  if (!candidate || !absentOrRegular({ path: armJson }) || !absentOrRegular({ path: armsJsonl })) {
-    return false;
-  }
-  // The REVERSE of the writer's order (arm, then journal, then the first beat — `listen/selfRecord.ts`), so a
-  // registration racing this pass can never read as three absences: any write it lands first is read here last.
-  const journalBytes = readFileIfPresent({ path: armsJsonl }).map((text) =>
-    text === null ? 0 : Buffer.byteLength(text, "utf8"),
-  );
-  const arm = readListenerArm({ home });
-  return listenerNeverArmed({ arm, heartbeat, journalBytes });
-}
-
-/**
- * Whether a path is safe to read whole: absent, or a regular file. A FIFO, a socket or a directory there is not
- * a listener state file at all, and a blocking read of a writerless FIFO would hang the pass. `lstat`, never
- * `stat`: a symlink, dangling or not, is something that is there, and following one would read a dangling link as
- * an absence.
- *
- * @param path the listener state file about to be read
- * @returns false for anything that exists and is not a regular file, or that would not even stat
- */
-function absentOrRegular({ path }: { path: string }): boolean {
-  try {
-    return lstatSync(path).isFile();
-  } catch (error: unknown) {
-    return error !== null && typeof error === "object" && "code" in error && error.code === "ENOENT";
-  }
-}
-
-/**
  * Read and evaluate `fleet-unhealthy`.
  *
  * @param home the Slopweaver home
@@ -226,15 +168,18 @@ function absentOrRegular({ path }: { path: string }): boolean {
  * @param listener `bot-off-the-air`'s reading this same pass, so the listener is read once, and the raw heartbeat
  *   read it was judged from, which with the arm record and journal says never-armed
  * @param handRegister the hand register's door
- * @returns the reading — unmeasurable only when the ledger itself would not list
+ * @param fleetHealthShown the register holding what the last note showed
+ * @returns the reading — unmeasurable only when the ledger would not list or the memory's register would not answer
  */
 export async function readFleetUnhealthy({
+  fleetHealthShown,
   home,
   nowIso,
   listener,
   signIn,
   handRegister,
 }: {
+  fleetHealthShown: FleetHealthShownPort;
   home: string;
   nowIso: string;
   handRegister: HandRegisterPort;
@@ -252,23 +197,24 @@ export async function readFleetUnhealthy({
   const { read, definitionProblem } = live;
   const tally = tallyAttempts({ attempts: read.attempts, nowIso });
   const repairs = readRepairs({ home, stopped: new Set([...tally.failing, ...tally.died]) });
-  const unreadSpot =
-    read.unread.length === 0 ? [] : [`${String(read.unread.length)} slot-attempt file(s) did not read`];
-  const repairSpot = repairs.problem === undefined ? [] : [repairs.problem];
-  // An unreadable memory is read as none — every failing row is then news, so nothing is swallowed — and the next
-  // fired post overwrites it.
-  const memory = readFleetHealthShown({ home });
-  const memorySpot = memory.problem === undefined ? [] : [memory.problem];
+  // A memory register that will not answer is no "first ever note": the reading is unmeasurable, named, so no row is
+  // passed off as news or as already shown.
+  const memory = await fleetHealthShown.read({ home });
+  if (memory.isErr()) {
+    return { because: memory.error.message, monitorId: "fleet-unhealthy", state: "unmeasurable" };
+  }
   // An unreadable register joins no card, so every row falls to what the fleet is doing — named, never guessed.
   const register = await readHandRegister({ home, register: handRegister });
-  const registerSpot = register.isErr() ? [`the hand register did not read: ${register.error.message}`] : [];
-  const definitionSpot = definitionProblem === null ? [] : [definitionProblem];
-  const spots = [...unreadSpot, ...definitionSpot, ...repairSpot, ...memorySpot, ...registerSpot];
   const openSteps = register.isErr() ? [] : openHandSteps({ rows: register.value.rows });
   return evaluateFleetUnhealthy({
     inputs: {
       attempts: read.attempts,
-      blindSpot: spots.length === 0 ? undefined : spots.join("; "),
+      blindSpot: blindSpotOf({
+        definitionProblem,
+        registerProblem: register.isErr() ? register.error.message : undefined,
+        repairProblem: repairs.problem,
+        unreadFiles: read.unread.length,
+      }),
       bot: listener.reading,
       fates: await fatesOf({
         failing: [...new Set([...tally.failing, ...tally.died])],
@@ -280,10 +226,40 @@ export async function readFleetUnhealthy({
       listenerNeverArmed: neverArmedOn({ heartbeat: listener.heartbeat, home }),
       noteUp: fleetNoteUp({ openSteps, showing: (stepId) => cardNoteUp({ home, stepId }) }),
       repairing: repairs.taken.size,
-      shown: memory.shown,
+      shown: memory.value,
     },
     nowIso,
   });
+}
+
+/**
+ * Everything the reading could not see, as one blind spot: slot-attempt files that did not read, a roster that could
+ * not say which rows exist, repairs that would not read, and a hand register that would not read.
+ *
+ * @param unreadFiles how many slot-attempt files did not read
+ * @param definitionProblem why the roster could not say which rows exist, or null
+ * @param repairProblem why the repairs in hand would not read
+ * @param registerProblem why the hand register would not read
+ * @returns the blind spot, or undefined when every source read whole
+ */
+function blindSpotOf({
+  unreadFiles,
+  definitionProblem,
+  repairProblem,
+  registerProblem,
+}: {
+  unreadFiles: number;
+  definitionProblem: string | null;
+  repairProblem: string | undefined;
+  registerProblem: string | undefined;
+}): string | undefined {
+  const spots = [
+    ...(unreadFiles === 0 ? [] : [`${String(unreadFiles)} slot-attempt file(s) did not read`]),
+    ...(definitionProblem === null ? [] : [definitionProblem]),
+    ...(repairProblem === undefined ? [] : [repairProblem]),
+    ...(registerProblem === undefined ? [] : [`the hand register did not read: ${registerProblem}`]),
+  ];
+  return spots.length === 0 ? undefined : spots.join("; ");
 }
 
 /**
@@ -333,8 +309,8 @@ async function fatesOf({
  * @returns true only when the note reads as up
  */
 function cardNoteUp({ home, stepId }: { home: string; stepId: string }): boolean {
-  const standing = noteStanding({ clock: () => new Date().toISOString(), home, id: stepId });
-  return standing.isOk() && standing.value === "up";
+  const up = noteUpNow({ clock: () => new Date().toISOString(), home, id: stepId });
+  return up.isOk() && up.value;
 }
 
 /**

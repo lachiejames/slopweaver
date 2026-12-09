@@ -28,7 +28,7 @@
  */
 import { createHash } from "node:crypto";
 import { chmodSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { errorMessage } from "#lib/errorMessage.js";
 import { err, ok, type Result } from "#lib/result.js";
@@ -103,12 +103,50 @@ function userRuntimeRoot(): Result<string, RuntimeDirectoryError> {
 }
 
 /**
- * The key one home's per-home directories are named by: the first 32 hex characters of the SHA-256 of its real path,
- * so two homes never share one and two spellings of one home always do. `hooks/lib/state-runtime.sh` computes the
- * same key in bash.
+ * Whether a path is an outer directory or anything under it. Measured by `relative`, never a prefix, so a home of `/`
+ * contains everything.
+ *
+ * @param outer the containing directory's real path
+ * @param path the real path judged
+ * @returns true when `path` is `outer` or below it
+ */
+function isWithin({ outer, path }: { outer: string; path: string }): boolean {
+  const fromOuter = relative(outer, path);
+  return fromOuter === "" || (!fromOuter.startsWith("..") && !isAbsolute(fromOuter));
+}
+
+/**
+ * The real path a directory would have once made: its nearest existing ancestor resolved through every link, with
+ * the missing tail appended. Nothing is created.
+ *
+ * @param path the directory, absent or present
+ * @returns its real path as it would be
+ */
+function plannedRealPath({ path }: { path: string }): string {
+  const missing: string[] = [];
+  let probe = resolve(path);
+  for (;;) {
+    try {
+      return join(realpathSync(probe), ...missing.toReversed());
+    } catch {
+      const up = dirname(probe);
+      if (up === probe) {
+        return resolve(path);
+      }
+      missing.push(basename(probe));
+      probe = up;
+    }
+  }
+}
+
+/**
+ * The key one home's per-home directories are named by: the first 32 hex characters of the SHA-256 of its REAL path,
+ * so two homes never share one and two spellings of one home always do. Shared with `./cacheHome.ts`'s per-home
+ * children; `hooks/lib/state-runtime.sh` computes the same key in bash, and `desktop/src/triageRuntime.ts` mirrors it
+ * under a contract test that holds the two to agreement.
  *
  * @param realHome the home's real path, already resolved through every link
- * @returns the 32-character key
+ * @returns the 32-character hex key
  */
 export function homeKeyOf({ realHome }: { realHome: string }): string {
   return createHash("sha256").update(realHome, "utf8").digest("hex").slice(0, 32);
@@ -127,14 +165,18 @@ export function homeRuntimeDir({ home }: { home: string }): Result<string, Runti
   } catch (cause) {
     return err(unavailable({ why: `the home ${home} has no real path: ${errorMessage({ error: cause })}` }));
   }
+  // An override inside the home would put the home's process-lifetime state back in it, so the parent is judged
+  // BEFORE the root is made — refusing after `mkdir` would already have written into the home.
+  const parent = runtimeParent();
+  if (isWithin({ outer: real, path: plannedRealPath({ path: parent }) })) {
+    return err(unavailable({ why: `${parent} is inside the home ${real}` }));
+  }
   const root = userRuntimeRoot();
   if (root.isErr()) {
     return err(root.error);
   }
-  // An override inside the home would put the home's process-lifetime state back in it.
-  // Measured by `relative`, never a prefix, so a home of `/` contains everything.
-  const fromHome = relative(real, realpathSync(root.value));
-  if (fromHome === "" || (!fromHome.startsWith("..") && !isAbsolute(fromHome))) {
+  // Judged again on what now exists, so a link planted at the root is caught too.
+  if (isWithin({ outer: real, path: realpathSync(root.value) })) {
     return err(unavailable({ why: `${root.value} is inside the home ${real}` }));
   }
   const directory = join(root.value, homeKeyOf({ realHome: real }));
@@ -310,4 +352,42 @@ export function claudeWatchRuntimePaths({
     keepAliveJson: join(directory, "claude-watch", "keep-alive.json"),
     watchSessionJson: join(directory, "claude-watch", "watch-session.json"),
   }));
+}
+
+/** Where the floating note's process-lifetime files sit, each a path under `<runtime>/hand`. */
+export interface HandRuntimePaths {
+  /** `<runtime>/hand`, the parent of everything below. */
+  readonly root: string;
+  /** Each step's `.want`, each panel's `.beat` and `.beat.pid`, each raise's `.slot` and `.failed`, and `slot.lock/`. */
+  readonly liveDir: string;
+  /** The answers a note, a settle or a CLI press leaves (`./hand/note/markers.ts`), kind answers included. */
+  readonly dismissDir: string;
+  /** The desktop shell's triage projection, which a note's Pause timer and Triage off buttons read. */
+  readonly triageStateJson: string;
+  /** Where a note's triage press lands for the desktop shell to take. */
+  readonly triageCommandsDir: string;
+  /** The browser relay's scratch for a recheck probe (`./hand/recheckProbes.ts`). */
+  readonly recheckDir: string;
+}
+
+/**
+ * Where the floating note keeps what only means something while its panels and the processes raising them run:
+ * `<runtime>/hand/{live,dismiss,triage/state.json,triage/commands,recheck}`. A reboot ends every panel, so losing
+ * any of it takes nothing a running note still needs. `desktop/src/triageRuntime.ts` spells the triage half itself.
+ *
+ * @param home the Slopweaver home the notes belong to
+ * @returns every path (each directory is made by its first writer), or why the runtime directory is unavailable
+ */
+export function handRuntimePaths({ home }: { home: string }): Result<HandRuntimePaths, RuntimeDirectoryError> {
+  return homeRuntimeDir({ home }).map((directory) => {
+    const root = join(directory, "hand");
+    return {
+      dismissDir: join(root, "dismiss"),
+      liveDir: join(root, "live"),
+      recheckDir: join(root, "recheck"),
+      root,
+      triageCommandsDir: join(root, "triage", "commands"),
+      triageStateJson: join(root, "triage", "state.json"),
+    };
+  });
 }

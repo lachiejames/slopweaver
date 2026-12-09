@@ -4,7 +4,7 @@
  * The same answer the note's Not now… band gives, for every surface that is not the note: the console, a
  * terminal. There is no bare dismiss — the owner never presses one, because a more
  * specific button already answers that question. So the verb records the snooze straight into the store
- * (`../../../hand/snoozeStore.ts`) AND writes the note's own marker, which is what closes a running panel; the
+ * (`../../../hand/snoozeStorePort.ts`) AND writes the note's own marker, which is what closes a running panel; the
  * next reconcile reads that marker and records the same snooze again, idempotently. It writes no register row:
  * the step stays open, and `hand wake` raises its note once the time passes.
  */
@@ -59,17 +59,24 @@ function snoozeTarget({
  * leave every list unaware it was snoozed until the next reconcile, while a record with no marker is a snooze whose
  * note is still up — visible, honest.
  *
- * What this does NOT close: two of these racing on one step write the same two paths unlocked, so the slower one's
- * earlier instant can stand — a wake off by the gap between the two presses, never a lost snooze. A per-step lock
- * around both writes would close it; review judged it not worth one.
+ * What this does NOT close: two of these racing on one step each compare-and-set the store's row, so the slower one
+ * meets a revision conflict and refuses rather than standing over the faster one — the owner presses again.
  *
  * @param home the state home
  * @param record the snooze to store
- * @param deps the verb's seams, for the diagnostic a failed write prints
+ * @param deps the verb's seams: the push lane's memory and the snooze store, and the diagnostic a failed write prints
  * @returns true once both landed
  */
-function writeSnooze({ home, record, deps }: { home: string; record: SnoozeRecord; deps: HandDeps }): boolean {
-  const recorded = recordSnooze({ home, record });
+async function writeSnooze({
+  home,
+  record,
+  deps,
+}: {
+  home: string;
+  record: SnoozeRecord;
+  deps: HandDeps;
+}): Promise<boolean> {
+  const recorded = await recordSnooze({ home, ports: deps, record });
   if (recorded.isErr()) {
     deps.writeDiagnostic(`hand snooze: ${recorded.error.message}`);
     return false;
@@ -128,7 +135,7 @@ export async function runHandSnooze({ rest, deps }: { rest: readonly string[]; d
     deps.writeDiagnostic(`hand snooze: ${until.error.message}`);
     return EXIT_ERROR;
   }
-  if (!writeSnooze({ deps, home, record: { choice, id, pressedIso, untilIso: until.value } })) {
+  if (!(await writeSnooze({ deps, home, record: { choice, id, pressedIso, untilIso: until.value } }))) {
     return EXIT_ERROR;
   }
   if (values["json"] === true) {

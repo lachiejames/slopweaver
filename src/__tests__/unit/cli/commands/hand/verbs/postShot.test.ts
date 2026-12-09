@@ -2,15 +2,16 @@
  * `hand post --shot` and `--box`: the picture a step carries, stored and published with its boxes, and the
  * pairings and boxes it refuses.
  */
-import { existsSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import { runHandList } from "../../../../../../cli/commands/hand/list.js";
 import { runHandPost } from "../../../../../../cli/commands/hand/post.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../../cli/exitCodes.js";
 import type { NoteCommand } from "../../../../../../hand/note/raise.js";
+import { fileHandShot } from "../../../../../handRegisterFixture.js";
 import { freshHand, handHarness } from "./harness.js";
 
 let home = "";
@@ -86,16 +87,36 @@ describe("hand post", () => {
       expect(existsSync(join(home, "hand-steps", "shots"))).toBe(false);
     });
 
-    it("takes the picture back out when the append itself refuses the post", async () => {
+    it("records no picture when the append itself refuses the post", async () => {
       expect(await runHandPost({ deps: deps(), rest: post({ tail: ["--quiet"] }) })).toBe(EXIT_OK);
       diagnostics = [];
-      // The same id again, now carrying a picture: the register refuses the changed re-post at the append.
+      // The same id again, now carrying a picture: the register refuses the changed re-post at the append, and the
+      // picture rides that same write, so it is recorded nowhere.
       const tail = ["--quiet", "--shot", png(), "--box", "40,120,320,36=Personal API keys"];
       expect(await runHandPost({ deps: deps(), rest: post({ tail }) })).toBe(EXIT_ERROR);
       expect(diagnostics[0]).toContain("shot");
-      expect(readdirSync(join(home, "hand-steps", "shots"), { recursive: true })).toEqual([
-        expect.stringMatching(/^[0-9a-f]{2}$/u),
-      ]);
+      expect(existsSync(join(home, "hand-steps", "shots"))).toBe(false);
+    });
+
+    it("records the picture with the posting through the register's write, the exact bytes posted", async () => {
+      const source = png();
+      const tail = ["--quiet", "--shot", source, "--box", "40,120,320,36=Personal API keys"];
+      expect(await runHandPost({ deps: deps(), rest: post({ tail }) })).toBe(EXIT_OK);
+      const sha256 = createHash("sha256").update(readFileSync(source)).digest("hex");
+      expect(fileHandShot({ home, sha256 })).toEqual(readFileSync(source));
+    });
+
+    it("refuses the post, recording neither line nor picture, when the store holds other bytes under its name", async () => {
+      const source = png();
+      const sha256 = createHash("sha256").update(readFileSync(source)).digest("hex");
+      const blob = join(home, "hand-steps", "shots", sha256.slice(0, 2), sha256);
+      mkdirSync(dirname(blob), { recursive: true });
+      writeFileSync(blob, "not these bytes");
+      const tail = ["--quiet", "--shot", source, "--box", "40,120,320,36=Personal API keys"];
+      expect(await runHandPost({ deps: deps(), rest: post({ tail }) })).toBe(EXIT_ERROR);
+      expect(diagnostics[0]).toContain(`hand post: the store already holds a picture named ${sha256}`);
+      expect(existsSync(join(home, "hand-steps", "steps.jsonl"))).toBe(false);
+      expect(readFileSync(blob, "utf8")).toBe("not these bytes");
     });
   });
 });

@@ -2,17 +2,22 @@
  * Raising and taking down the floating note — the one effectful edge of `./panel.ts`, `./bundle.ts` and
  * `./liveness.ts`.
  *
- * Everything that decides anything is pure and sits in those files. This reads what is on disk for a step,
- * asks `./liveness.ts` whether to draw, writes the bundle and hands it to `open`, which is the only synchronous
+ * Everything that decides anything is pure and sits in those files. This reads what is on disk for a step (through
+ * `./standing.ts`, the read side, which also answers where a note stands), asks `./liveness.ts` whether to draw, writes
+ * the bundle and hands it to `open`, which is the only synchronous
  * primitive that starts something outliving this process (see `./bundle.ts` for why that matters and why it is
  * not a way around `no-headless`).
  *
  * ## One bundle per raise, never one shared bundle
  *
- * Each raise writes its own `notes/<token>/note.app` and never touches another. With one shared `note.app`, two
- * raises close together rewrote the program before either launched process had read it, so both could draw
- * the same step under the same token and each believe it was the one wanted. A
- * bundle is only read at launch, so {@link sweepOldNotes} removes the ones past {@link BUNDLE_SWEEP_MS}.
+ * Each raise writes its own `<token>/note.app` in the home's cache bundle directory (`./notePaths.ts`) and never
+ * touches another. With one shared `note.app`, two raises close together rewrote the program before either
+ * launched process had read it, so both could draw the same step under the same token and each believe it was the
+ * one wanted. A bundle is only read at launch, so {@link sweepOldNotes} removes the ones past {@link BUNDLE_SWEEP_MS}.
+ *
+ * Every path is resolved once, by `./notePaths.ts`, and handed to `./panel.ts` as plain paths: the liveness files,
+ * markers and triage pair in the home's runtime directory, the bundles in the cache. A directory that cannot be
+ * named is the raise's refusal, never a fall back to the home.
  *
  * ## Best effort, with the failure reported rather than thrown
  *
@@ -21,28 +26,26 @@
  * register either way, and a verb that could not draw the note still tells the owner where to read it.
  */
 import { randomUUID } from "node:crypto";
-import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { errorMessage } from "../../lib/errorMessage.js";
 import { err, ok, type Result } from "../../lib/result.js";
-import { stateHomePaths } from "../../stateHome.js";
 import { CONSOLE_URL_ENV, consoleBaseFrom } from "../consoleLink.js";
 import { type HandStepError, HandStepErrors } from "../errors.js";
 import type { KindAnswerOffer } from "../kindAnswers.js";
-import { laterHeld, laterLedgerDir } from "../laterPresses.js";
-import { snoozeActive } from "../snooze.js";
-import { forgetSnooze, snoozeOf } from "../snoozeStore.js";
+import type { HandHoldPorts } from "../statePorts.js";
 import type { HandStep } from "../step.js";
 
 import { handNoteBundleFiles } from "./bundle.js";
-import { decideNoteRaise, type NoteObservation, noteShowing, raiseToken, type WhenLive } from "./liveness.js";
+import { decideNoteRaise, raiseToken, type WhenLive } from "./liveness.js";
 import { markerPaths } from "./markers.js";
+import { type HandNotePaths, handNotePaths } from "./notePaths.js";
 import { handNotePanelBuild, handNotePanelSource, type NoteLevel } from "./panel.js";
 import { NEVER_LAUNCHED, reserveSlot, sweepReservations } from "./slots.js";
-import { triageNotePaths } from "./triagePaths.js";
+import { beatPath, failedPath, type LivePaths, livePaths, observe } from "./standing.js";
 
-/** Owner-only permissions, matching the register the bundle is written beside. */
+/** Owner-only permissions, as every note directory and file is, in the runtime directory and the cache alike. */
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
 const EXECUTABLE_MODE = 0o700;
@@ -85,101 +88,6 @@ export type RaisedNote =
     }
   | { readonly kind: "kept" };
 
-/** The files one step's liveness protocol reads and writes. See `./liveness.ts` for who writes which. */
-interface LivePaths {
-  /** The newest raise's token, written by the raiser alone. */
-  readonly wantPath: string;
-  /** The live directory, where every panel's `<id>.<token>.beat` and every raise's `<token>.slot` sits. */
-  readonly liveDir: string;
-}
-
-/**
- * The liveness files for one step, under `$home/hand-steps/live` — the protocol is `./liveness.ts`.
- *
- * @param home the state home
- * @param id the step's id — a validated slug, so it is a safe file name
- * @returns where its wanted token lives, and the directory its beats sit in
- */
-function livePaths({ home, id }: { home: string; id: string }): LivePaths {
-  const liveDir = join(stateHomePaths({ home }).handSteps, "live");
-  return { liveDir, wantPath: join(liveDir, `${id}.want`) };
-}
-
-/**
- * The beat file one panel of one step writes.
- *
- * @param liveDir the live directory
- * @param id the step's id
- * @param token the panel's raise token
- * @returns the beat's path
- */
-function beatPath({ liveDir, id, token }: { liveDir: string; id: string; token: string }): string {
-  return join(liveDir, `${id}.${token}.beat`);
-}
-
-/**
- * Read one file's text and modification time, or `undefined` when it is not there.
- *
- * Only a MISSING file is absence. Any other failure — a permission, a directory where a file should be — is
- * thrown, and {@link raiseHandNote} reports it: reading it as "no note is up" would draw a second one over it.
- *
- * @param path the file
- * @returns its trimmed text and mtime, or `undefined`
- */
-function readStamped({ path }: { path: string }): { text: string; atMs: number } | undefined {
-  try {
-    // Whole milliseconds, like every instant it is judged against: an ISO clock read in the same millisecond as a
-    // write would otherwise put that write a fraction of a millisecond in its future, which `fresh` refuses.
-    return { atMs: Math.floor(statSync(path).mtimeMs), text: readFileSync(path, "utf8").trim() };
-  } catch (cause) {
-    if (cause instanceof Error && "code" in cause && cause.code === "ENOENT") {
-      return undefined;
-    }
-    throw cause;
-  }
-}
-
-/**
- * The tombstone a failed raise leaves for its own token, in place of deleting what it wrote.
- *
- * @param liveDir the live directory
- * @param token the failed raise's token
- * @returns `<liveDir>/<token>.failed`
- */
-function failedPath({ liveDir, token }: { liveDir: string; token: string }): string {
-  return join(liveDir, `${token}.failed`);
-}
-
-/**
- * Whether the raise that wrote a token failed — its want is then read as never written.
- *
- * @param liveDir the live directory
- * @param token the token a want names
- * @returns true when that raise left a tombstone
- */
-function raiseFailed({ liveDir, token }: { liveDir: string; token: string }): boolean {
-  return readStamped({ path: failedPath({ liveDir, token }) }) !== undefined;
-}
-
-/**
- * What is on disk for one step: whether a raise is wanted, and whether that raise's panel is beating.
- *
- * @param paths the step's liveness files
- * @param id the step's id
- * @returns the observation `./liveness.ts` decides over
- */
-function observe({ paths, id }: { paths: LivePaths; id: string }): NoteObservation {
-  const want = readStamped({ path: paths.wantPath });
-  if (want === undefined || want.text.length === 0 || raiseFailed({ liveDir: paths.liveDir, token: want.text })) {
-    return { kind: "absent" };
-  }
-  const beat = readStamped({ path: beatPath({ id, liveDir: paths.liveDir, token: want.text }) });
-  if (beat === undefined) {
-    return { kind: "wanted", wantedAtMs: want.atMs };
-  }
-  return { beat: { atMs: beat.atMs, build: beat.text }, kind: "wanted", wantedAtMs: want.atMs };
-}
-
 /**
  * The command that launches a written bundle.
  *
@@ -212,6 +120,7 @@ export function macosOnly({ platform }: { platform: string }): HandStepError | u
  * Everything a raise that draws writes before it launches: its slot reservation, the bundle, then the want.
  *
  * @param bundlePath where this raise's app bundle goes
+ * @param paths the home's resolved note directories, which the panel is handed as plain paths
  * @param live the step's live paths
  * @param nowMs the instant old bundles and slots are swept against
  * @param token this raise's fresh token
@@ -221,27 +130,26 @@ export function macosOnly({ platform }: { platform: string }): HandStepError | u
  */
 function writeRaise({
   bundlePath,
-  home,
   kindAnswers,
   level,
   live,
   nowMs,
+  paths,
   step,
   token,
 }: {
   bundlePath: string;
-  home: string;
   kindAnswers: KindAnswerOffer;
   level: NoteLevel;
   live: LivePaths;
   nowMs: number;
+  paths: HandNotePaths;
   step: HandStep;
   token: string;
 }): number {
-  const paths = stateHomePaths({ home });
-  mkdirSync(paths.handNoteDismiss, { mode: DIR_MODE, recursive: true });
-  sweepOldNotes({ appsDir: paths.handNoteApps, liveDir: live.liveDir, nowMs });
-  clearMarkers({ id: step.id, markerDir: paths.handNoteDismiss });
+  mkdirSync(paths.dismissDir, { mode: DIR_MODE, recursive: true });
+  sweepOldNotes({ appsDir: paths.appsDir, liveDir: live.liveDir, nowMs });
+  clearMarkers({ id: step.id, markerDir: paths.dismissDir });
   const slot = reserveSlot({ id: step.id, level, liveDir: live.liveDir, nowMs, token });
   writeBundle({
     bundlePath,
@@ -251,11 +159,11 @@ function writeRaise({
       kindAnswers,
       level,
       liveDir: live.liveDir,
-      markerDir: paths.handNoteDismiss,
+      markerDir: paths.dismissDir,
       slot,
       step,
       token,
-      triage: triageNotePaths({ home }),
+      triage: paths.triage,
       wantPath: live.wantPath,
     }),
   });
@@ -285,11 +193,13 @@ function writeRaise({
  * @param level the window level the note floats at — a meeting's prep note draws above ordinary notes
  * @param nowIso the instant the liveness check judges at
  * @param kindAnswers which kind answers its More… page offers — `NO_KIND_ANSWERS` for a step no monitor speaks for
- * @returns what the raise did, or the failure
+ * @param holds the Later and snooze stores a launched note releases
+ * @returns what the raise did, or the failure — a launched note whose holds would not release among them
  */
-export function raiseHandNote({
+export async function raiseHandNote({
   step,
   home,
+  holds,
   run,
   whenLive,
   level,
@@ -298,23 +208,25 @@ export function raiseHandNote({
 }: {
   step: HandStep;
   home: string;
+  holds: HandHoldPorts;
   run: NoteRun;
   whenLive: WhenLive;
   level: NoteLevel;
   nowIso: string;
   kindAnswers: KindAnswerOffer;
-}): Result<RaisedNote, HandStepError> {
-  const paths = stateHomePaths({ home });
-  const live = livePaths({ home, id: step.id });
+}): Promise<Result<RaisedNote, HandStepError>> {
+  // Resolved once, before anything is claimed: a refusal here leaves nothing to withdraw.
+  const resolved = handNotePaths({ home });
+  if (resolved.isErr()) {
+    return err(resolved.error);
+  }
+  const paths = resolved.value;
+  const live = livePaths({ id: step.id, liveDir: paths.liveDir });
   const nowMs = Date.parse(nowIso);
   const token = raiseToken({ atMs: Date.now(), unique: randomUUID() });
-  const bundlePath = join(paths.handNoteApps, token, NOTE_APP);
-  // Every failure past this point takes back whatever this raise claimed, on BOTH paths: a want or a slot left
-  // naming a note that was never drawn reads as one still starting for the startup window — a raise of its step
-  // kept, a slot held — that the owner cannot see the cause of.
-  const withdrawClaims = ({ launched }: { launched: boolean }): void => {
-    markRaiseFailed({ launched, liveDir: live.liveDir, token });
-  };
+  const bundlePath = join(paths.appsDir, token, NOTE_APP);
+  // Every failure past this point takes back whatever this raise claimed (`markRaiseFailed`), on BOTH paths: a want
+  // or a slot left naming a note never drawn reads as one still starting, a raise kept and a slot held, unexplained.
   let slot: number;
   try {
     mkdirSync(live.liveDir, { mode: DIR_MODE, recursive: true });
@@ -327,23 +239,20 @@ export function raiseHandNote({
     if (decision === "keep") {
       return ok({ kind: "kept" });
     }
-    slot = writeRaise({ bundlePath, home, kindAnswers, level, live, nowMs, step, token });
+    slot = writeRaise({ bundlePath, kindAnswers, level, live, nowMs, paths, step, token });
   } catch (cause) {
-    withdrawClaims({ launched: false });
+    markRaiseFailed({ launched: false, liveDir: live.liveDir, token });
     return err(HandStepErrors.surfaceFailed({ cause: errorMessage({ error: cause }), surface: "note" }));
   }
   const command = openNoteCommand({ bundlePath });
   try {
     run(command);
   } catch (cause) {
-    withdrawClaims({ launched: true });
+    markRaiseFailed({ launched: true, liveDir: live.liveDir, token });
     return err(HandStepErrors.surfaceFailed({ cause: errorMessage({ error: cause }), surface: "note" }));
   }
-  const released = releaseHolds({ home, id: step.id });
-  if (released !== undefined) {
-    return err(released);
-  }
-  return ok({ bundlePath, command, kind: "launched", slot, token });
+  const released = await releaseHolds({ holds, home, id: step.id });
+  return released.map((): RaisedNote => ({ bundlePath, command, kind: "launched", slot, token }));
 }
 
 /**
@@ -352,71 +261,25 @@ export function raiseHandNote({
  * Only once the launch went through is the note back up, so only then does either stop holding it down:
  * forgotten before, a failed launch would erase a lapsed snooze `hand wake` retries next tick.
  *
+ * @param holds the Later and snooze stores
  * @param home the state home
  * @param id the step whose note was raised
- * @returns the first failure, or undefined when both are gone
+ * @returns nothing once both are gone, or the first store's refusal
  */
-function releaseHolds({ home, id }: { home: string; id: string }): HandStepError | undefined {
-  try {
-    rmSync(join(laterLedgerDir({ home }), id), { force: true });
-  } catch (cause) {
-    return HandStepErrors.laterLedger({ cause: errorMessage({ error: cause }), path: laterLedgerDir({ home }) });
-  }
-  return forgetSnooze({ home, id })[0];
-}
-
-/** Where one step's note stands: on the owner's screen or starting, taken down by them or a settle, or neither. */
-export type NoteStanding = "up" | "dismissed" | "absent";
-
-/**
- * Where one step's note stands now — on screen by {@link noteShowing}, on whatever build drew it — plus the two
- * markers a panel or a settle leaves, and the owner's Later once a reconcile has consumed its marker (`../laterPresses.ts`).
- * `absent` is the case no register row shows: a raise that failed, a panel that died, or a machine that restarted
- * under it. A note of another step never takes this one down, so `absent` is never "another note is up".
- *
- * Two false `absent`s this avoids, both of which refused `tick close` while the note was in front of the owner.
- * The instant is taken AFTER the files are read, so a live panel's beat — re-written about once a second —
- * can never land in its future; judged before the read, a beat written in between read as a clock stepped back. And
- * the build is not asked: a note drawn by the program before this checkout's last `panel.ts` change is still up,
- * though the next raise replaces it.
- *
- * @param id the step's id
- * @param home the state home
- * @param clock the instant the note's beat is judged at, read once the note's files have been
- * @returns the standing, or the failure to read the files it sits in
- */
-export function noteStanding({
-  id,
+async function releaseHolds({
+  holds,
   home,
-  clock,
+  id,
 }: {
-  id: string;
+  holds: HandHoldPorts;
   home: string;
-  clock: () => string;
-}): Result<NoteStanding, HandStepError> {
-  try {
-    const observation = observe({ id, paths: livePaths({ home, id }) });
-    if (noteShowing({ nowMs: Date.parse(clock()), observation })) {
-      return ok("up");
-    }
-    const marked = markerPaths({ id, markerDir: stateHomePaths({ home }).handNoteDismiss }).some(
-      (path) => readStamped({ path }) !== undefined,
-    );
-    // The ledger AFTER the marker: a reconcile writes the owner's Later there before it removes the marker, so a marker
-    // gone at the first read is already a ledger entry at the second, and that Later never reads as absent. The
-    // snooze store is read after the marker for the same reason, and holds the note down only until it lapses.
-    if (marked || laterHeld({ home, id })) {
-      return ok("dismissed");
-    }
-    const snoozed = snoozeOf({ home, id });
-    if (snoozed.isErr()) {
-      return err(snoozed.error);
-    }
-    const held = snoozed.value !== undefined && snoozeActive({ nowIso: clock(), untilIso: snoozed.value.untilIso });
-    return ok(held ? "dismissed" : "absent");
-  } catch (cause) {
-    return err(HandStepErrors.surfaceFailed({ cause: errorMessage({ error: cause }), surface: "note" }));
+  id: string;
+}): Promise<Result<void, HandStepError>> {
+  const later = await holds.laterPresses.forget({ home, id });
+  if (later.isErr()) {
+    return err(later.error);
   }
+  return (await holds.snoozes.forget({ home, id })).map(() => undefined);
 }
 
 /**

@@ -17,7 +17,9 @@
  * a cache directory that survives a reboot costs nothing those readers do not already handle.
  *
  * `scripts/docs-site.sh` resolves the same root in bash; `docs-site.sh --print-cache-paths` prints what it resolved
- * and a subprocess test holds the two to agreement. Pure: it computes paths, never creates one.
+ * and a subprocess test holds the two to agreement. Pure: it computes paths, never creates one. The console imports
+ * it, so it reaches nothing but `node:` modules; a per-home child that needs a home's real path lives with its reader
+ * (`./hand/note/noteAppsDir.ts`).
  */
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
@@ -71,6 +73,13 @@ export interface CachePaths {
    * the package cache's old mtimes; `.noindex` so Spotlight skips its `node_modules` (`src/worktree/location.ts`).
    */
   readonly lapTrees: string;
+  /**
+   * `<cache>/hand-note-apps` — the parent of one directory per state home, keyed like the runtime directory
+   * (`./stateRuntime.ts` `homeKeyOf`), holding each floating-note raise's own `<token>/note.app` bundle. A bundle is
+   * read once, at launch, and a raise sweeps the old ones, so every one of them is rebuildable
+   * (`src/hand/note/raise.ts`). `src/hand/note/noteAppsDir.ts` names the per-home child.
+   */
+  readonly handNoteApps: string;
 }
 
 /**
@@ -183,6 +192,7 @@ export function cachePaths({ root = slopweaverCacheRoot() }: { root?: string } =
     desktopLastUpdateJson: join(root, "desktop", "last-update.json"),
     docsSite: join(root, "docs-site"),
     execStore: join(root, "exec-store"),
+    handNoteApps: join(root, "hand-note-apps"),
     lapTrees: join(root, "lap-trees.noindex"),
     root,
   };

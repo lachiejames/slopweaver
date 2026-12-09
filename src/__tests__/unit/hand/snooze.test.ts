@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { noteStanding } from "../../../hand/note/raise.js";
+import { noteStanding } from "../../../hand/note/standing.js";
 import { reconcileHandSteps } from "../../../hand/reconcile.js";
 import {
   isSnoozeChoice,
@@ -12,22 +12,19 @@ import {
   snoozeChoiceOfSuffix,
   snoozeUntil,
 } from "../../../hand/snooze.js";
-import {
-  activeSnoozes,
-  pruneSnoozes,
-  readSnoozes,
-  recordSnooze,
-  snoozeOf,
-  snoozeStoreDir,
-} from "../../../hand/snoozeStore.js";
+import { activeSnoozes, readSnoozes, recordSnooze } from "../../../hand/snoozeStore.js";
 import { buildHandStep, type HandStep } from "../../../hand/step.js";
 import { appendHandRow, readOpenHandSteps } from "../../../hand/store.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import { handRuntimePaths } from "../../../stateRuntime.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
+import { memoryHandStatePorts, unavailableHandSingletonPorts } from "../../handSingletonStoresFixture.js";
 
 /** 15:01 in Melbourne, AEST (+10). */
 const PRESSED = "2026-09-19T05:01:07.803Z";
+/** The three hand-state stores, one row per home this file mints. */
+const PORTS = memoryHandStatePorts();
 
 let home = "";
 
@@ -62,7 +59,7 @@ function step(): HandStep {
  * @param stamp the bytes the panel wrote: the press instant
  */
 function snoozeMarker({ suffix, stamp }: { suffix: string; stamp: string }): string {
-  const markerDir = stateHomePaths({ home }).handNoteDismiss;
+  const markerDir = unwrap(handRuntimePaths({ home })).dismissDir;
   mkdirSync(markerDir, { recursive: true });
   const path = join(markerDir, `gcloud-signin.${suffix}`);
   writeFileSync(path, stamp);
@@ -126,36 +123,60 @@ describe("the snooze store", () => {
     untilIso: "2026-09-19T06:01:07.803Z",
   } as const;
 
-  it("round-trips a record, and reads an absent store as none", () => {
-    expect(readSnoozes({ home })).toEqual({ problems: [], records: [], unreadable: [] });
-    unwrap(recordSnooze({ home, record }));
-    expect(readSnoozes({ home })).toEqual({ problems: [], records: [record], unreadable: [] });
-    expect(unwrap(snoozeOf({ home, id: "gcloud-signin" }))).toEqual(record);
-    expect(unwrap(snoozeOf({ home, id: "other" }))).toBe(undefined);
+  it("round-trips a record through the store, and reads an absent one as none", async () => {
+    expect(unwrap(await PORTS.snoozes.read({ home }))).toEqual({ problems: [], records: [], unreadable: [] });
+    unwrap(await recordSnooze({ home, ports: PORTS, record }));
+    expect(unwrap(await PORTS.snoozes.read({ home }))).toEqual({ problems: [], records: [record], unreadable: [] });
+    expect(unwrap(await PORTS.snoozes.find({ home, id: "gcloud-signin" }))).toEqual(record);
+    expect(unwrap(await PORTS.snoozes.find({ home, id: "other" }))).toBe(undefined);
+    expect(existsSync(stateHomePaths({ home }).handSnoozesDir)).toBe(false);
   });
 
-  it("names a torn record rather than reading it as not snoozed", () => {
-    mkdirSync(snoozeStoreDir({ home }), { recursive: true });
-    writeFileSync(join(snoozeStoreDir({ home }), "gcloud-signin.json"), '{"id":"gcloud-signin","choice":"1d"}');
+  it("departs the step from the push lane's memory BEFORE recording, so its return is an arrival", async () => {
+    unwrap(
+      await PORTS.pushLedger.record({
+        home,
+        row: { atIso: PRESSED, outstanding: ["hand:gcloud-signin", "hand:other"], sent: true },
+      }),
+    );
+    unwrap(await recordSnooze({ home, ports: PORTS, record }));
+    expect(unwrap(await PORTS.pushLedger.read({ home })).ids).toEqual(["hand:other"]);
+  });
+
+  it("records no snooze while the push lane's memory will not answer, so no step wakes into 'already told'", async () => {
+    const error = unwrapErr(
+      await recordSnooze({ home, ports: { ...PORTS, pushLedger: unavailableHandSingletonPorts().pushLedger }, record }),
+    );
+    expect(error.code).toBe("HAND_STATE_STORE_UNAVAILABLE");
+    expect(unwrap(await PORTS.snoozes.read({ home })).records).toEqual([]);
+  });
+
+  it("names a torn retired record, carried into the store as an entry that still holds its step", async () => {
+    mkdirSync(stateHomePaths({ home }).handSnoozesDir, { recursive: true });
+    writeFileSync(
+      join(stateHomePaths({ home }).handSnoozesDir, "gcloud-signin.json"),
+      '{"id":"gcloud-signin","choice":"1d"}',
+    );
     const read = readSnoozes({ home });
     expect(read.records).toEqual([]);
     expect(read.problems.map((problem) => problem.code)).toEqual(["SNOOZE_STORE"]);
     expect(read.problems[0]!.message).toContain('"1d" is not a snooze choice');
     expect(read.unreadable).toEqual(["gcloud-signin"]);
+    expect(unwrap(await PORTS.snoozes.read({ home })).unreadable).toEqual(["gcloud-signin"]);
   });
 
-  it("names a dangling record link as unreadable, by the step its entry is for", () => {
-    mkdirSync(snoozeStoreDir({ home }), { recursive: true });
-    symlinkSync(join(home, "nowhere.json"), join(snoozeStoreDir({ home }), "gcloud-signin.json"));
+  it("names a dangling retired record link as unreadable, by the step its entry is for", () => {
+    mkdirSync(stateHomePaths({ home }).handSnoozesDir, { recursive: true });
+    symlinkSync(join(home, "nowhere.json"), join(stateHomePaths({ home }).handSnoozesDir, "gcloud-signin.json"));
     const read = readSnoozes({ home });
     expect(read.records).toEqual([]);
     expect(read.unreadable).toEqual(["gcloud-signin"]);
     expect(read.problems.map((problem) => problem.code)).toEqual(["SNOOZE_STORE"]);
   });
 
-  it("refuses a record naming another step than its file, rather than waking the wrong one", () => {
-    mkdirSync(snoozeStoreDir({ home }), { recursive: true });
-    writeFileSync(join(snoozeStoreDir({ home }), "a.json"), JSON.stringify({ ...record, id: "b" }));
+  it("refuses a retired record naming another step than its file, rather than waking the wrong one", () => {
+    mkdirSync(stateHomePaths({ home }).handSnoozesDir, { recursive: true });
+    writeFileSync(join(stateHomePaths({ home }).handSnoozesDir, "a.json"), JSON.stringify({ ...record, id: "b" }));
     const read = readSnoozes({ home });
     expect(read.records).toEqual([]);
     expect(read.problems[0]!.message).toContain('the record names step "b", not the one its file is for');
@@ -165,14 +186,6 @@ describe("the snooze store", () => {
     const active = activeSnoozes({ nowIso: "2026-09-19T06:00:00.000Z", records: [record] });
     expect([...active.keys()]).toEqual(["gcloud-signin"]);
     expect([...activeSnoozes({ nowIso: "2026-09-19T07:00:00.000Z", records: [record] }).keys()]).toEqual([]);
-  });
-
-  it("prunes a record whose step is no longer open", () => {
-    unwrap(recordSnooze({ home, record }));
-    expect(pruneSnoozes({ home, open: new Set(["gcloud-signin"]) })).toEqual([]);
-    expect(readSnoozes({ home }).records).toEqual([record]);
-    expect(pruneSnoozes({ home, open: new Set() })).toEqual([]);
-    expect(readSnoozes({ home }).records).toEqual([]);
   });
 });
 
@@ -186,6 +199,7 @@ describe("a snooze marker, reconciled", () => {
         bySession: "workspace:129",
         home,
         nowIso: "2026-09-19T07:00:00.000Z",
+        state: PORTS,
       }),
     );
     expect(outcome.snoozed).toEqual([
@@ -203,48 +217,70 @@ describe("a snooze marker, reconciled", () => {
   it("consumes a snooze on a step no longer open and keeps no record of it", async () => {
     const path = snoozeMarker({ stamp: `${PRESSED}\n`, suffix: "snooze-1h" });
     const outcome = unwrap(
-      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: PRESSED }),
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: PRESSED, state: PORTS }),
     );
     expect(outcome.snoozed).toEqual([]);
     expect(existsSync(path)).toBe(false);
-    expect(readSnoozes({ home }).records).toEqual([]);
+    expect(unwrap(await PORTS.snoozes.read({ home })).records).toEqual([]);
   });
 
   it("consumes a press whose instant will not read, so the step comes BACK, and names why", async () => {
     unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
     const path = snoozeMarker({ stamp: "", suffix: "snooze-1h" });
     const outcome = unwrap(
-      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: PRESSED }),
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: PRESSED, state: PORTS }),
     );
     expect(outcome.snoozed).toEqual([]);
     expect(outcome.unrecordedSnoozes.map((problem) => problem.code)).toEqual(["INVALID_SNOOZE"]);
     expect(existsSync(path)).toBe(false);
   });
 
-  it("keeps the marker when the store will not take the record, so the note still reads put down", async () => {
+  it("keeps the marker when the store will not answer, so the note still reads put down", async () => {
     unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
     const path = snoozeMarker({ stamp: `${PRESSED}\n`, suffix: "snooze-1h" });
-    writeFileSync(snoozeStoreDir({ home }), "not a directory");
     const outcome = unwrap(
-      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: PRESSED }),
+      await reconcileHandSteps({
+        bySession: "s",
+        home,
+        nowIso: PRESSED,
+        register: fileHandRegister(),
+        state: { ...PORTS, snoozes: unavailableHandSingletonPorts().snoozes },
+      }),
     );
-    expect(outcome.unrecordedSnoozes.map((problem) => problem.code)).toEqual(["SNOOZE_STORE"]);
+    expect(outcome.unrecordedSnoozes.map((problem) => problem.code)).toEqual(["HAND_STATE_STORE_UNAVAILABLE"]);
     expect(existsSync(path)).toBe(true);
-    expect(unwrap(noteStanding({ clock: () => PRESSED, home, id: "gcloud-signin" }))).toBe("dismissed");
+    expect(unwrap(await noteStanding({ clock: () => PRESSED, holds: PORTS, home, id: "gcloud-signin" }))).toBe(
+      "dismissed",
+    );
   });
 });
 
 describe("where a snoozed note stands", () => {
-  it("reads put down while the snooze holds, and absent once it lapses, so a re-raise brings it back", () => {
+  it("reads put down while the snooze holds, and absent once it lapses, so a re-raise brings it back", async () => {
     unwrap(
-      recordSnooze({
+      await recordSnooze({
         home,
+        ports: PORTS,
         record: { choice: "1h", id: "gcloud-signin", pressedIso: PRESSED, untilIso: "2026-09-19T06:01:07.803Z" },
       }),
     );
-    expect(unwrap(noteStanding({ clock: () => "2026-09-19T06:00:00.000Z", home, id: "gcloud-signin" }))).toBe(
-      "dismissed",
+    expect(
+      unwrap(await noteStanding({ clock: () => "2026-09-19T06:00:00.000Z", holds: PORTS, home, id: "gcloud-signin" })),
+    ).toBe("dismissed");
+    expect(
+      unwrap(await noteStanding({ clock: () => "2026-09-19T06:01:07.803Z", holds: PORTS, home, id: "gcloud-signin" })),
+    ).toBe("absent");
+  });
+
+  it("refuses, never reading absent, while the snooze store will not answer", async () => {
+    const error = unwrapErr(
+      await noteStanding({
+        clock: () => PRESSED,
+        holds: { ...PORTS, snoozes: unavailableHandSingletonPorts().snoozes },
+        home,
+        id: "gcloud-signin",
+      }),
     );
-    expect(unwrap(noteStanding({ clock: () => "2026-09-19T06:01:07.803Z", home, id: "gcloud-signin" }))).toBe("absent");
+    expect(error.code).toBe("HAND_STATE_STORE_UNAVAILABLE");
   });
 });

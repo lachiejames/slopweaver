@@ -63,7 +63,7 @@ export function snoozeMarkerSuffix({ choice }: { choice: SnoozeChoice }): string
   return `snooze-${choice}`;
 }
 
-/** Every snooze marker suffix, the set a reader of `hand-steps/dismiss/` recognises. */
+/** Every snooze marker suffix, the set a reader of the note's `hand/dismiss/` recognises. */
 export const SNOOZE_MARKER_SUFFIXES: readonly string[] = SNOOZE_CHOICES.map((choice) => snoozeMarkerSuffix({ choice }));
 
 /**

@@ -93,7 +93,7 @@ not prove about the remote side.
   it, its countdown drawn beside the menu bar item, and `triage_clock` only pauses or restarts that timer. The one
   argument either takes past that, `minutes`, is a whole number the page checks against the owner's own words
   (`site/lib/clockMinutesGuard.ts`); it sets a page timer's length and reaches no server, line or provider. A press of
-  Pause timer or Turn triage off — the menu bar, the overlay, or a floating note's file in `hand-steps/triage/commands/`
+  Pause timer or Turn triage off — the menu bar, the overlay, or a floating note's file in the runtime `hand/triage/commands/`
   — carries a command name and nothing else: on a call it is said as one of four fixed sentences
   (`TRIAGE_COMMAND_WORDS`), and the shell takes a note's file only by its exact name shape, fresh, from a directory it
   keeps `0700`. `triage-due` answers 403 for any visit but the one a successful `triage_next` answer

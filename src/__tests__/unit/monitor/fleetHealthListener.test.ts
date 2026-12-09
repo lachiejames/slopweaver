@@ -3,14 +3,20 @@
  * install (arm record, heartbeat and arm journal all read, the journal empty) is an INFO line on the note rather than the blind spot that
  * would refuse every `--fire`; any other unmeasurable listener stays a blind spot.
  */
-import { describe, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
 
 import { err, ok } from "../../../lib/result.js";
 import { ListenerStateErrors } from "../../../live/listen/supervise/errors.js";
 import type { ListenerHeartbeat } from "../../../live/listen/supervise/heartbeat.js";
 import type { ListenerArm } from "../../../live/listen/supervise/liveness.js";
 import { evaluateFleetUnhealthy, listenerNeverArmed, NEVER_ARMED_LINE } from "../../../monitor/fleetHealth.js";
+import { neverArmedOn } from "../../../monitor/fleetHealthListener.js";
 import type { MonitorReading } from "../../../monitor/types.js";
+import { stateHomePaths } from "../../../stateHome.js";
 
 import { BOT_CLEAR, DIED_BY_LEASE, many, NO_FATES, NOW, subjectOf } from "./fleetHealthFixtures.js";
 
@@ -177,5 +183,42 @@ describe("listenerNeverArmed", () => {
       listenerNeverArmed({ arm: ok(undefined), heartbeat: ok(undefined), journalBytes }),
     );
     expect(verdicts).toEqual([true, false, false, false]);
+  });
+});
+
+describe("neverArmedOn, over a real home", () => {
+  const homes: string[] = [];
+  afterEach(() => {
+    for (const home of homes.splice(0)) {
+      rmSync(home, { force: true, recursive: true });
+    }
+  });
+  const freshHome = (): string => {
+    const home = mkdtempSync(join(tmpdir(), "sw-never-armed-"));
+    homes.push(home);
+    return home;
+  };
+  const unreadableBeat = err(ListenerStateErrors.unreadable({ cause: "EACCES", path: "/home/live/listener/x.json" }));
+
+  it("is true on a home where nothing was ever armed, journalled or beaten", () => {
+    expect(neverArmedOn({ heartbeat: ok(undefined), home: freshHome() })).toBe(true);
+  });
+
+  it("is false once the arm journal holds a byte, even with no arm record and no beat", () => {
+    const home = freshHome();
+    const { armsJsonl } = stateHomePaths({ home }).live.listener;
+    mkdirSync(dirname(armsJsonl), { recursive: true });
+    writeFileSync(armsJsonl, "{");
+    expect(neverArmedOn({ heartbeat: ok(undefined), home })).toBe(false);
+  });
+
+  it("is false when the journal path is not a regular file, never read as an absence", () => {
+    const home = freshHome();
+    mkdirSync(stateHomePaths({ home }).live.listener.armsJsonl, { recursive: true });
+    expect(neverArmedOn({ heartbeat: ok(undefined), home })).toBe(false);
+  });
+
+  it("is false when the heartbeat did not read, without looking further", () => {
+    expect(neverArmedOn({ heartbeat: unreadableBeat, home: freshHome() })).toBe(false);
   });
 });

@@ -10,9 +10,11 @@
  * owed on its own.
  */
 import type { HandRegisterPort } from "../../../hand/registerPort.js";
+import type { HandHoldPorts } from "../../../hand/statePorts.js";
 import { hatchFor } from "../../../hatch/lookup.js";
 import { hatchOpen } from "../../../hatch/open.js";
 import { hatchRefusalLines } from "../../../hatch/render.js";
+import type { MonitorStatePorts } from "../../../monitor/statePorts.js";
 import type { MonitorId } from "../../../monitor/types.js";
 import {
   type EscalationRead,
@@ -43,20 +45,24 @@ export function steerRiskHatchOpen(): boolean {
  * @param nowIso the tick's own instant, which every steered row is judged at
  * @param noteClock the wall clock each open card's note is judged at, read once its files have been
  * @param register the hand register's door
+ * @param holds the Later, snooze, mute and hold-until-worse registers each card's note standing asks, and the
+ *   fleet-health note's memory the rehearsal is handed
  * @returns the pass, or why it could not run
  */
 export async function readSteerRiskLive({
+  holds,
   home,
   nowIso,
   noteClock,
   register,
 }: {
+  holds: HandHoldPorts & MonitorStatePorts;
   home: string;
   nowIso: string;
   noteClock: () => string;
   register: HandRegisterPort;
 }): Promise<EscalationRead> {
-  return readEscalationLive({ home, monitorId: STEER_RISK_MONITOR, noteClock, nowIso, register });
+  return readEscalationLive({ holds, home, monitorId: STEER_RISK_MONITOR, noteClock, nowIso, register });
 }
 
 /**

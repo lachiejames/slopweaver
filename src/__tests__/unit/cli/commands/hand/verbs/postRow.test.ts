@@ -3,7 +3,6 @@
  * closes, and a re-cut replaces the card it supersedes, whole or not at all.
  *
  * The cut-short re-cut retry cases went with the torn-tail mend: a store transaction cannot leave half a line.
- * deleted-with-code: findTailMend, unreadBesideTornTail
  */
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,6 +13,8 @@ import { runHandList } from "../../../../../../cli/commands/hand/list.js";
 import { runHandPost } from "../../../../../../cli/commands/hand/post.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../../cli/exitCodes.js";
 import type { NoteCommand } from "../../../../../../hand/note/raise.js";
+import { unwrap } from "../../../../../../lib/result.js";
+import { handRuntimePaths } from "../../../../../../stateRuntime.js";
 import { freshHand, handHarness } from "./harness.js";
 
 let home = "";
@@ -127,7 +128,7 @@ describe("hand post — a card names its board row, and a re-cut replaces the ca
       }),
     ).toBe(EXIT_OK);
     expect(out[2]).toBe("  supersedes iso-drafts, settled on the same register line");
-    expect(existsSync(join(home, "hand-steps", "dismiss", "iso-drafts.later"))).toBe(true);
+    expect(existsSync(join(unwrap(handRuntimePaths({ home })).dismissDir, "iso-drafts.later"))).toBe(true);
     out = [];
     expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
     expect(out.map((line) => JSON.parse(line).id)).toEqual(["iso-reply"]);

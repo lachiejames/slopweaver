@@ -1,6 +1,6 @@
 /**
  * The hand-step register — every step posted for the owner's own hands and every settling of one — as two
- * insert-only tables.
+ * insert-only tables, beside a third holding the pictures its postings name.
  *
  * `src/hand/registerPort.ts` owns every decision; these tables are only where the register LIVES. The old
  * `hand-steps/steps.jsonl` and its `unreadable-retirements.jsonl` sidecar are imported once, witnessed
@@ -22,7 +22,14 @@
  * it still matches both lines it names (`src/hand/lineRetirement.ts`), so an ineffective one is kept exactly as
  * the sidecar kept it and stays ineffective.
  *
- * The bot is denied both tables: a row quotes a credential prompt, an address and a literal the owner pastes.
+ * ## A step's picture is a row too
+ *
+ * {@link handStepShotTable} holds each picture a posting names, by its bytes' SHA-256. The old
+ * `hand-steps/shots/` blobs a register line names are imported once (`src/hand/shotHomeImport.ts`, the
+ * `hand-step-shots` marker) and never read again.
+ *
+ * The bot is denied all three tables: a row quotes a credential prompt, an address and a literal the owner pastes,
+ * and a picture of a provider page can carry an account name or a key's prefix.
  */
 import { sql } from "drizzle-orm";
 import { bigint, check, customType, integer, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
@@ -74,5 +81,32 @@ export const handStepLineRetirementTable = pgTable(
   ],
 );
 
-/** A register line as the database returns it. */
-export type HandStepEventRow = typeof handStepEventTable.$inferSelect;
+/** The largest picture a step carries, in bytes — `src/hand/shotStore.ts`'s cap, held by the CHECK too. */
+const HAND_STEP_SHOT_BYTES_CAP = 16 * 1024 * 1024;
+
+/**
+ * A step's picture, by the SHA-256 of its exact bytes — what a posting's `shot.sha256` names and the console's
+ * `/api/hand-shot/<sha256>` serves.
+ *
+ * Bytes in the row, not an object store beside it: the posting and its picture commit in ONE transaction
+ * (`src/hand/registerStore.ts`), so a row never names a picture that is not there and a refused posting leaves
+ * none behind. Identical bytes are one row backing every step that shows them. The digest is checked by the
+ * application before the insert and again before serving, so Postgres needs no digest extension for it.
+ */
+export const handStepShotTable = pgTable(
+  "hand_step_shot",
+  {
+    /** The lowercase-hex SHA-256 of {@link handStepShotTable.body}. */
+    sha256: text("sha256").primaryKey(),
+    /** The PNG's exact bytes. */
+    body: bytea("body").notNull(),
+    byteLength: integer("byte_length").notNull(),
+    recordedAt: timestamp("recorded_at", { mode: "date", precision: 3, withTimezone: true }).defaultNow().notNull(),
+  },
+  () => [
+    check("hand_step_shot_sha256_shape", sql`sha256 ~ '^[0-9a-f]{64}$'`),
+    check("hand_step_shot_byte_length_matches", sql`byte_length = octet_length(body)`),
+    check("hand_step_shot_byte_length_range", sql.raw(`byte_length between 1 and ${String(HAND_STEP_SHOT_BYTES_CAP)}`)),
+    ...storeTablePolicies({ botRead: sql`false`, table: "hand_step_shot" }),
+  ],
+);

@@ -24,6 +24,7 @@ import { EXIT_OK } from "../../../../../cli/exitCodes.js";
 import { readOpenHandSteps } from "../../../../../hand/store.js";
 import { unwrap } from "../../../../../lib/result.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { handRuntimePaths } from "../../../../../stateRuntime.js";
 import { fileHandRegister } from "../../../../handRegisterFixture.js";
 import { type RecordingMonitorDeps, recordingMonitorDeps } from "../../../../monitorDepsFixture.js";
 
@@ -80,7 +81,7 @@ function world({ lines }: { lines: readonly Record<string, unknown>[] }): void {
 
 /** Stamp every liveness file a raise wrote at {@link NOW}, so the note reads as started on the fake clock. */
 function stampLiveAtNow(): void {
-  const liveDir = join(stateHomePaths({ home }).handSteps, "live");
+  const liveDir = unwrap(handRuntimePaths({ home })).liveDir;
   if (!existsSync(liveDir)) {
     return;
   }

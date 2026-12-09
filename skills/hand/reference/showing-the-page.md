@@ -55,16 +55,17 @@ look's different bytes never read as a conflicting post.
 
 ## What happens to the picture
 
-`hand post` reads the PNG and checks every box against its size BEFORE anything is written, so a refused step
-leaves no file behind. Once the step is admitted, the bytes are stored once under
-`$SLOPWEAVER_HOME/hand-steps/shots/<first two hex>/<sha256>` — `0600` in a `0700` directory, never under a symbolic
-link out of the home (`src/hand/shotStore.ts`) — and the register row carries only `{ sha256, width, height,
-boxes }`. `hand list --json` publishes that as the step's `shot`.
+`hand post` reads the PNG and checks every box against its size BEFORE anything is written. Once the step is
+admitted, the bytes are recorded once, by their SHA-256, in the store's `hand_step_shot` table IN THE SAME
+TRANSACTION as the posting (`src/hand/registerStore.ts`), so a refused post records neither and a row never names a
+picture that is not there; the register row carries only `{ sha256, width, height, boxes }`. `hand list --json`
+publishes that as the step's `shot`. Pictures an older checkout kept under `hand-steps/shots/` are imported once and
+never written again (`src/hand/shotHomeImport.ts`).
 
-The console serves the blob from `/api/hand-shot/<sha256>` behind the same guard as a draft's media
-(`site/lib/draftMediaServe.ts`): a 64-hex name, inside the store, a regular file — the same store and route an ask's
-`handover shot` picture uses. The card draws it above the step's paste fields (`site/components/console/HandShot.tsx`, coordinates from `site/lib/handShot.ts`); a picture
-the store no longer holds reads as one line listing the boxes, never a broken image.
+The console serves the picture from `/api/hand-shot/<sha256>` (`site/lib/handShotStore.ts`): a 64-hex name, the bytes
+re-hashed to it, a PNG — the same table and route an ask's `handover shot` picture uses. The card draws it above the
+step's paste fields (`site/components/console/HandShot.tsx`, coordinates from `site/lib/handShot.ts`); a picture the
+store does not hold, or a store it cannot reach, reads as one line listing the boxes, never a broken image.
 
 ## What not to photograph
 

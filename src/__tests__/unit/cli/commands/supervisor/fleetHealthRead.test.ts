@@ -17,8 +17,9 @@ import { raiseHandNote } from "../../../../../hand/note/raise.js";
 import { buildHandStep, type HandStep } from "../../../../../hand/step.js";
 import { appendHandRow } from "../../../../../hand/store.js";
 import { unwrap } from "../../../../../lib/result.js";
-import { stateHomePaths } from "../../../../../stateHome.js";
+import { handRuntimePaths } from "../../../../../stateRuntime.js";
 import { fileHandRegister } from "../../../../handRegisterFixture.js";
+import { memoryHandStatePorts } from "../../../../handSingletonStoresFixture.js";
 
 /** The tick's own instant: taken when the close began, before its slower reads. */
 const TICK = "2026-09-30T06:08:00.000Z";
@@ -66,7 +67,8 @@ function step(): HandStep {
 async function postAndBeat(): Promise<void> {
   unwrap(await appendHandRow({ home, register: fileHandRegister(), row: { kind: "posted", step: step() } }));
   unwrap(
-    raiseHandNote({
+    await raiseHandNote({
+      holds: memoryHandStatePorts(),
       home,
       kindAnswers: NO_KIND_ANSWERS,
       level: "ordinary",
@@ -76,7 +78,7 @@ async function postAndBeat(): Promise<void> {
       whenLive: "keep",
     }),
   );
-  const live = join(stateHomePaths({ home }).handSteps, "live");
+  const live = unwrap(handRuntimePaths({ home })).liveDir;
   const wantPath = join(live, `${ID}.want`);
   utimesSync(wantPath, new Date(TICK), new Date(TICK));
   const beatPath = join(live, `${ID}.${readFileSync(wantPath, "utf8").trim()}.beat`);
@@ -92,6 +94,7 @@ async function postAndBeat(): Promise<void> {
  */
 async function notesAt({ noteClock }: { noteClock: string }): Promise<readonly { stepId: string; standing: string }[]> {
   const read = await readFleetHealthLive({
+    holds: memoryHandStatePorts(),
     home,
     noteClock: () => noteClock,
     nowIso: TICK,

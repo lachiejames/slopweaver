@@ -102,6 +102,53 @@ export function memorySingletonRegisterSeams<Document, Failure>({
   };
 }
 
+/**
+ * The domain's seams over an in-memory store where another writer lands between every read and compare-and-set: each
+ * update first moves the row to `interloper` at the next revision, then runs — so a writer pinned to the revision it
+ * read meets a conflict, and a test proves the port returns it once rather than retrying.
+ *
+ * @param store the in-memory store the connection addresses
+ * @param interloper the document the other writer lands
+ * @param readImport the domain's real retired-file read
+ * @param decodeStored the domain's real decoder
+ * @param errors the domain's real failure factories
+ * @returns the seams
+ */
+export function racingSingletonRegisterSeams<Document, Failure>({
+  decodeStored,
+  errors,
+  interloper,
+  readImport,
+  store,
+}: {
+  decodeStored: SingletonRegisterSeams<Document, Failure>["decodeStored"];
+  errors: SingletonRegisterSeams<Document, Failure>["errors"];
+  interloper: unknown;
+  readImport: SingletonRegisterSeams<Document, Failure>["readImport"];
+  store: MemorySingletonStore;
+}): SingletonRegisterSeams<Document, Failure> {
+  return {
+    connect: ({ home }) => {
+      store.opened += 1;
+      const rows = memoryRevisionRows<Failure>({ home, store });
+      return Promise.resolve(
+        ok({
+          ...rows,
+          update: (request) => {
+            const landed = store.rows.get(home);
+            const revision = landed === undefined ? 1 : landed.revision + 1;
+            store.rows.set(home, { document: structuredClone(interloper), revision });
+            return rows.update(request);
+          },
+        }),
+      );
+    },
+    decodeStored,
+    errors,
+    readImport,
+  };
+}
+
 /** The reason every fixture outage carries, so a test can assert it reached the message. */
 export const FIXTURE_OUTAGE_REASON = "connect ECONNREFUSED 127.0.0.1:54322 (a fixture outage)";
 

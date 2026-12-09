@@ -1,8 +1,14 @@
 /**
  * Rapid triage in the menu bar: the report is parsed exactly, the countdown reads as you would say it, the menu offers
- * only what the pass can do now, and a note's press is taken only when it is one and fresh.
+ * only what the pass can do now, and a note's press is taken only when it is one and fresh. The notes' file and inbox
+ * sit exactly where the CLI's `src/stateRuntime.ts` names them, which a real home in a scratch directory proves.
  */
-import { describe, expect, it } from "vitest";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { Result } from "neverthrow";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
   parseTriageClockReport,
@@ -10,11 +16,11 @@ import {
   TRIAGE_OFF,
   triageCommandFile,
   triageMenuItems,
-  triagePathsOf,
   triageProjectionText,
   triageTicking,
   triageTitle,
 } from "../../src/triageClock";
+import { triageHomeKeyOf, triagePathsOf } from "../../src/triageRuntime";
 
 const RUNNING = { deadlineMs: 1_120_000, on: true, phase: "running" } as const;
 const PRESS = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
@@ -130,23 +136,95 @@ describe("triageMenuItems", () => {
   });
 });
 
+/** The CLI's runtime paths, as `src/stateRuntime.ts` exports them; bound before any case runs. */
+let handRuntimePaths: (input: {
+  home: string;
+}) => Result<{ readonly triageStateJson: string; readonly triageCommandsDir: string }, { readonly message: string }>;
+/** The CLI's home key, as `src/stateRuntime.ts` exports it. */
+let homeKeyOf: (input: { realHome: string }) => string;
+
+beforeAll(async () => {
+  // The shell is its own project and cannot import `src/` statically, so the CLI's module is loaded at run time.
+  const path = join(__dirname, "..", "..", "..", "src", "stateRuntime.ts");
+  const cli = (await import(path)) as { handRuntimePaths: typeof handRuntimePaths; homeKeyOf: typeof homeKeyOf };
+  handRuntimePaths = cli.handRuntimePaths;
+  homeKeyOf = cli.homeKeyOf;
+});
+
 describe("triagePathsOf", () => {
-  it("puts the files under the home the console reads", () => {
-    expect(triagePathsOf({ envHome: "/tmp/sw-home", userHome: "/Users/someone" })).toEqual({
-      commands: "/tmp/sw-home/hand-steps/triage/commands",
-      dir: "/tmp/sw-home/hand-steps/triage",
-      state: "/tmp/sw-home/hand-steps/triage/state.json",
-    });
+  const RUNTIME_ROOT_VAR = "SLOPWEAVER_RUNTIME_ROOT";
+  let scratch: string;
+  let laneRoot: string | undefined;
+  let runtimeRoot: string;
+  let home: string;
+  const uid = process.getuid?.();
+
+  beforeEach(() => {
+    scratch = mkdtempSync(join(tmpdir(), "sw-triage-"));
+    runtimeRoot = join(scratch, "runtime");
+    home = join(scratch, "home");
+    mkdirSync(home);
+    laneRoot = process.env[RUNTIME_ROOT_VAR];
+    process.env[RUNTIME_ROOT_VAR] = runtimeRoot;
+  });
+  afterEach(() => {
+    if (laneRoot === undefined) {
+      delete process.env[RUNTIME_ROOT_VAR];
+    } else {
+      process.env[RUNTIME_ROOT_VAR] = laneRoot;
+    }
+    rmSync(scratch, { force: true, recursive: true });
   });
 
-  it("falls to ~/.slopweaver when the home is unset or blank", () => {
-    expect([
-      triagePathsOf({ envHome: undefined, userHome: "/Users/someone" }).state,
-      triagePathsOf({ envHome: "  ", userHome: "/Users/someone" }).state,
-    ]).toEqual([
-      "/Users/someone/.slopweaver/hand-steps/triage/state.json",
-      "/Users/someone/.slopweaver/hand-steps/triage/state.json",
+  it("names exactly the CLI's triage paths, for the home as spelled and through a symlink", () => {
+    const link = join(scratch, "link");
+    symlinkSync(home, link);
+    const cli = handRuntimePaths({ home })._unsafeUnwrap();
+    for (const spelling of [home, link]) {
+      const shell = triagePathsOf({ envHome: spelling, runtimeRoot, uid, userHome: "/Users/someone" })._unsafeUnwrap();
+      expect({ commands: shell.commands, state: shell.state }).toEqual({
+        commands: cli.triageCommandsDir,
+        state: cli.triageStateJson,
+      });
+    }
+    expect(handRuntimePaths({ home: link })._unsafeUnwrap()).toEqual(cli);
+  });
+
+  it("puts them under slopweaver-<uid>/<key of the real home>/hand/triage, never in the home", () => {
+    const shell = triagePathsOf({ envHome: home, runtimeRoot, uid, userHome: "/Users/someone" })._unsafeUnwrap();
+    const key = triageHomeKeyOf({ realHome: realpathSync(home) });
+    expect(shell.dir).toBe(join(runtimeRoot, `slopweaver-${String(uid)}`, key, "hand", "triage"));
+    expect(key).toBe(homeKeyOf({ realHome: realpathSync(home) }));
+    expect(shell.state.startsWith(join(realpathSync(home), ""))).toBe(false);
+  });
+
+  it("refuses a home with no real path, a root inside the home, and a platform with no user id", () => {
+    expect(
+      triagePathsOf({ envHome: join(scratch, "absent"), runtimeRoot, uid, userHome: "/u" })._unsafeUnwrapErr(),
+    ).toContain(`the runtime directory is unavailable: the home ${join(scratch, "absent")} has no real path`);
+    expect(
+      triagePathsOf({ envHome: home, runtimeRoot: join(home, "run"), uid, userHome: "/u" })._unsafeUnwrapErr(),
+    ).toContain("is inside the home");
+    expect(triagePathsOf({ envHome: home, runtimeRoot, uid: undefined, userHome: "/u" })._unsafeUnwrapErr()).toBe(
+      "the runtime directory is unavailable: this platform has no user id to key it by",
+    );
+  });
+
+  it("refuses a root inside the home before making anything there", () => {
+    const refused = triagePathsOf({ envHome: home, runtimeRoot: join(home, "hand-steps"), uid, userHome: "/u" });
+    expect([refused._unsafeUnwrapErr(), readdirSync(home)]).toEqual([
+      `the runtime directory is unavailable: ${join(home, "hand-steps")} is inside the home ${realpathSync(home)}`,
+      [],
     ]);
+  });
+
+  it("refuses a per-user root open to other users", () => {
+    const root = join(runtimeRoot, `slopweaver-${String(uid)}`);
+    mkdirSync(root, { recursive: true });
+    chmodSync(root, 0o755);
+    expect(triagePathsOf({ envHome: home, runtimeRoot, uid, userHome: "/u" })._unsafeUnwrapErr()).toBe(
+      `the runtime directory is unavailable: ${root} is open to other users (mode 755)`,
+    );
   });
 });
 

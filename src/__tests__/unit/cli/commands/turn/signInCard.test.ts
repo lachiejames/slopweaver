@@ -16,9 +16,11 @@ import { ok, unwrap } from "../../../../../lib/result.js";
 import { appendAskLifecycleEvent } from "../../../../../live/ask/store.js";
 import { signInSubjectKey } from "../../../../../monitor/resyncSignedOut.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { handRuntimePaths } from "../../../../../stateRuntime.js";
 import { memoryPlanHealthPorts } from "../../../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../../../handRegisterFixture.js";
+import { memoryHandStatePorts } from "../../../../handSingletonStoresFixture.js";
 import { memoryOrgHealthPort } from "../../../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../../../planRegisterFixture.js";
@@ -45,7 +47,7 @@ afterEach(() => {
 
 /** Stamp every liveness file a raise wrote at {@link NOW}, so the note reads as started on the fake clock. */
 function stampLiveAtNow(): void {
-  const liveDir = join(stateHomePaths({ home }).handSteps, "live");
+  const liveDir = unwrap(handRuntimePaths({ home })).liveDir;
   if (!existsSync(liveDir)) {
     return;
   }
@@ -65,6 +67,7 @@ function deps(): MonitorDeps {
     ...memoryPlanHealthPorts(),
     cmuxConfigPath: join(home, "cmux.json"),
     hand: {
+      ...memoryHandStatePorts(),
       branchesDeclaring: () => [],
       consoleBase: () => "http://localhost:3000",
       lookAt: () => {

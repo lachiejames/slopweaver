@@ -47,6 +47,7 @@ import { readCodexPlanSignedOut } from "./codexSource.js";
 import { evaluateConsoleSyncFailed } from "./consoleSyncFailed.js";
 import { type MonitorRead, observeInOrder } from "./deferredEvidence.js";
 import { evaluateBotOffTheAir } from "./evaluate.js";
+import type { FleetHealthShownPort } from "./fleetHealthShownStore.js";
 import { readFleetUnhealthy } from "./fleetHealthSource.js";
 import { readFleetRunsDry } from "./fleetRunsDrySource.js";
 import { type FseventsdSeams, readFseventsdBloated } from "./fseventsdBloatedSource.js";
@@ -130,6 +131,11 @@ export interface MonitorInputs {
    * Required for the same reason as {@link MonitorInputs.registerPort}.
    */
   readonly handRegister: HandRegisterPort;
+  /**
+   * Where `fleet-unhealthy` reads what its last note showed — `deps.hand.fleetHealthShown` from the verb, an in-memory
+   * port in a test. Required for the same reason as {@link MonitorInputs.registerPort}.
+   */
+  readonly fleetHealthShown: FleetHealthShownPort;
   /**
    * The one monitor to run, or absent for all of them. A standing recipe row runs one monitor on its own
    * cadence; every other monitor's cards are untouched, because the pass settles per reading.
@@ -293,11 +299,7 @@ export async function readAllMonitors({ inputs }: { inputs: MonitorInputs }): Pr
           stepPrefix: `${MONITOR_STEP_PREFIX}${HOST_WEEK_RUNS_OUT.prefix}-`,
         }),
     },
-    {
-      id: "fleet-unhealthy",
-      read: async () =>
-        readFleetUnhealthy({ handRegister, home, listener: listener(), nowIso, signIn: await signIn() }),
-    },
+    fleetUnhealthyRead({ inputs, listener, signIn }),
     { id: "console-sync-failed", read: () => readConsoleSyncFailed({ home, nowIso }) },
     { id: "org-health", read: () => readOrgHealth({ home, nowMs, port: orgHealthPort, register: handRegister }) },
     {
@@ -311,4 +313,35 @@ export async function readAllMonitors({ inputs }: { inputs: MonitorInputs }): Pr
   ];
   // One read at a time, in the registry's order, so `bot` and `signIn` are each read by whichever asks first.
   return observeInOrder({ only, reads });
+}
+
+/**
+ * `fleet-unhealthy`'s read, over the pass's one listener read and one sign-in read.
+ *
+ * @param inputs what the pass reads from, the memory's register among them
+ * @param listener the pass's shared `bot-off-the-air` read
+ * @param signIn the pass's shared `resync-signed-out` read
+ * @returns the monitor's read
+ */
+function fleetUnhealthyRead({
+  inputs,
+  listener,
+  signIn,
+}: {
+  inputs: MonitorInputs;
+  listener: () => ReturnType<typeof readBotOffTheAir>;
+  signIn: () => Promise<MonitorReading>;
+}): MonitorRead {
+  return {
+    id: "fleet-unhealthy",
+    read: async () =>
+      readFleetUnhealthy({
+        fleetHealthShown: inputs.fleetHealthShown,
+        handRegister: inputs.handRegister,
+        home: inputs.home,
+        listener: listener(),
+        nowIso: inputs.nowIso,
+        signIn: await signIn(),
+      }),
+  };
 }

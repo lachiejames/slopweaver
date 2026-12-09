@@ -21,6 +21,7 @@ import type { OnsetCaptureSeams } from "../../../../../monitor/fseventsdOnset/ca
 import { memoryPlanHealthPorts } from "../../../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../../../handRegisterFixture.js";
+import { memoryHandStatePorts } from "../../../../handSingletonStoresFixture.js";
 import { memoryOrgHealthPort } from "../../../../orgHealthStoreFixture.js";
 import { memoryPlanRegisterPort } from "../../../../planRegisterFixture.js";
 
@@ -50,6 +51,7 @@ function deps({ processes }: { processes: FseventsdSeams }): MonitorDeps {
     ...memoryPlanHealthPorts(),
     processes,
     hand: {
+      ...memoryHandStatePorts(),
       branchesDeclaring: () => [],
       consoleBase: () => "http://localhost:3000",
       lookAt: () => {

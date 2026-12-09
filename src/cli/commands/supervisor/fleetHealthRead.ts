@@ -10,19 +10,23 @@ import { claudePlanProbesPort } from "../../../claude/planProbes.js";
 import { codexFleetCapPort } from "../../../codex/fleetCapPort.js";
 import { codexSignInPort } from "../../../codex/signInPort.js";
 import { CONSOLE_URL_ENV, consoleBaseFrom } from "../../../hand/consoleLink.js";
-import type { NoteStanding } from "../../../hand/note/raise.js";
+import type { NoteStanding } from "../../../hand/note/standing.js";
 import type { HandRegisterPort } from "../../../hand/registerPort.js";
+import type { HandHoldPorts } from "../../../hand/statePorts.js";
 import { type HandRegisterRead, readOpenHandSteps } from "../../../hand/store.js";
 import { hatchFor } from "../../../hatch/lookup.js";
 import { hatchOpen } from "../../../hatch/open.js";
 import { hatchRefusalLines } from "../../../hatch/render.js";
 import { parseIsoMs } from "../../../lib/date.js";
 import { err, ok, type Result } from "../../../lib/result.js";
+import type { FleetHealthShownPort } from "../../../monitor/fleetHealthShownStore.js";
 import { productionFseventsdSeams } from "../../../monitor/fseventsdBloatedSource.js";
 import { monitorNoteStanding } from "../../../monitor/kindAnswerGate.js";
 import { openIdsForMonitor } from "../../../monitor/openCards.js";
 import { runMonitorPass } from "../../../monitor/pass.js";
 import { monitorDefinition } from "../../../monitor/registry.js";
+import type { MonitorInputs } from "../../../monitor/sources.js";
+import type { KindAnswerPorts, MonitorStatePorts } from "../../../monitor/statePorts.js";
 import type { MonitorId } from "../../../monitor/types.js";
 import { orgHealthPort } from "../../../orgHealth/port.js";
 import { pagePublishedInStore } from "../../../pages/published.js";
@@ -57,20 +61,24 @@ export function fleetHealthHatchOpen(): boolean {
  * @param nowIso the tick's own instant, which the verdict is judged at
  * @param noteClock the wall clock each open card's note is judged at
  * @param register the hand register's door
+ * @param holds the Later, snooze, mute and hold-until-worse registers each card's note standing asks, and the
+ *   fleet-health note's memory the rehearsal reads
  * @returns the pass, or why it could not run
  */
 export async function readFleetHealthLive({
+  holds,
   home,
   nowIso,
   noteClock,
   register,
 }: {
+  holds: HandHoldPorts & MonitorStatePorts;
   home: string;
   nowIso: string;
   noteClock: () => string;
   register: HandRegisterPort;
 }): Promise<EscalationRead> {
-  return readEscalationLive({ home, monitorId: FLEET_HEALTH_MONITOR, noteClock, nowIso, register });
+  return readEscalationLive({ holds, home, monitorId: FLEET_HEALTH_MONITOR, noteClock, nowIso, register });
 }
 
 /**
@@ -83,15 +91,19 @@ export async function readFleetHealthLive({
  * @param noteClock the wall clock each open card's note is judged at, read once its files have been: a live panel
  *   beats about once a second, so judged at the tick's instant — taken before the close's slower reads — its newest
  *   beat is in the future, which the liveness check rightly refuses, and every note on the owner's screen reads as gone
+ * @param holds the Later, snooze, mute and hold-until-worse registers each card's note standing asks — one down is the
+ *   read's unreadable verdict — and the fleet-health note's memory the rehearsal reads
  * @returns the pass, or why it could not run
  */
 export async function readEscalationLive({
+  holds,
   home,
   monitorId,
   nowIso,
   noteClock,
   register: port,
 }: {
+  holds: HandHoldPorts & MonitorStatePorts;
   home: string;
   monitorId: MonitorId;
   nowIso: string;
@@ -109,30 +121,15 @@ export async function readEscalationLive({
   const open = register.steps;
   const openIds = open.map((step) => step.id);
   const cards = openIdsForMonitor({ openIds, prefix: monitorDefinition({ monitorId }).prefix });
-  const notes = readNoteStandings({ clock: noteClock, home, stepIds: cards });
+  const notes = await readNoteStandings({ clock: noteClock, holds, home, stepIds: cards });
   if (notes.isErr()) {
     return { kind: "unreadable", why: noteUnreadable(notes.error) };
   }
   const outcome = await runMonitorPass({
     consoleBase: consoleBaseFrom({ configured: process.env[CONSOLE_URL_ENV] }),
     fire: false,
-    inputs: {
-      claudeProbesPort: claudePlanProbesPort(),
-      claudeProjectsDir: claudeProjectsDir(),
-      drawdownPort: claudeDrawdownJournalPort(),
-      fleetCapPort: codexFleetCapPort(),
-      handRegister: port,
-      home,
-      landingPath: undefined,
-      nowIso,
-      nowMs,
-      only: monitorId,
-      orgHealthPort: orgHealthPort(),
-      pagePublished: pagePublishedInStore,
-      processes: productionFseventsdSeams({ home }),
-      registerPort: planRegisterPort(),
-      signInPort: codexSignInPort(),
-    },
+    holds,
+    inputs: liveInputs({ fleetHealthShown: holds.fleetHealthShown, home, monitorId, nowIso, nowMs, register: port }),
     nowIso,
     openIds,
     openWithDecision: new Set(open.filter((step) => step.decision !== undefined).map((step) => step.id)),
@@ -140,9 +137,52 @@ export async function readEscalationLive({
     postedIds: register.postedIds,
     // A rehearsal never posts, so it never raises a note.
     openPage: () => Promise.resolve(err("a rehearsal opens no page")),
-    raiseNote: () => err("a rehearsal raises no note"),
+    raiseNote: () => Promise.resolve(err("a rehearsal raises no note")),
   });
   return { kind: "read", notes: notes.value, outcome };
+}
+
+/**
+ * What the rehearsal's one monitor reads: the live stores and seams, at the tick's instant.
+ *
+ * @param monitorId the escalating monitor the pass reads alone
+ * @param register the hand register's door
+ * @param fleetHealthShown the register holding what the last fleet-health note showed
+ * @returns the pass's inputs
+ */
+function liveInputs({
+  fleetHealthShown,
+  home,
+  monitorId,
+  nowIso,
+  nowMs,
+  register,
+}: {
+  fleetHealthShown: FleetHealthShownPort;
+  home: string;
+  monitorId: MonitorId;
+  nowIso: string;
+  nowMs: number;
+  register: HandRegisterPort;
+}): MonitorInputs {
+  return {
+    claudeProbesPort: claudePlanProbesPort(),
+    claudeProjectsDir: claudeProjectsDir(),
+    drawdownPort: claudeDrawdownJournalPort(),
+    fleetCapPort: codexFleetCapPort(),
+    fleetHealthShown,
+    handRegister: register,
+    home,
+    landingPath: undefined,
+    nowIso,
+    nowMs,
+    only: monitorId,
+    orgHealthPort: orgHealthPort(),
+    pagePublished: pagePublishedInStore,
+    processes: productionFseventsdSeams({ home }),
+    registerPort: planRegisterPort(),
+    signInPort: codexSignInPort(),
+  };
 }
 
 /**
@@ -177,22 +217,25 @@ async function readWholeRegister({
  * Read where each card's note stands, stopping at the first that will not read.
  *
  * @param clock the wall clock each note is judged at
+ * @param holds the Later, snooze, mute and hold-until-worse registers each standing asks
  * @returns each card's standing, or the note that would not read and why
  */
-function readNoteStandings({
+async function readNoteStandings({
   clock,
+  holds,
   home,
   stepIds,
 }: {
   clock: () => string;
+  holds: HandHoldPorts & KindAnswerPorts;
   home: string;
   stepIds: Iterable<string>;
-}): Result<{ stepId: string; standing: NoteStanding }[], { stepId: string; message: string }> {
+}): Promise<Result<{ stepId: string; standing: NoteStanding }[], { stepId: string; message: string }>> {
   const notes: { stepId: string; standing: NoteStanding }[] = [];
   for (const stepId of stepIds) {
     // A muted kind's note, or one the owner holds until worse, reads dismissed: they took it down, so tick close must not
     // refuse forever over its absence.
-    const standing = monitorNoteStanding({ clock, home, id: stepId });
+    const standing = await monitorNoteStanding({ clock, holds, home, id: stepId });
     if (standing.isErr()) {
       return err({ message: standing.error.message, stepId });
     }

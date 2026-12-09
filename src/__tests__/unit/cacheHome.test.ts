@@ -1,6 +1,6 @@
 /**
- * The cache-root contract: which directory each platform and override resolves to, and the paths under it. Pure —
- * every input is injected, so no case reads this machine's own environment.
+ * The cache-root contract: which directory each platform and override resolves to, and the paths under it. The root
+ * cases inject every input, so none reads this machine's own environment.
  */
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -84,6 +84,7 @@ describe("cachePaths", () => {
       desktopLastUpdateJson: "/c/desktop/last-update.json",
       docsSite: "/c/docs-site",
       execStore: "/c/exec-store",
+      handNoteApps: "/c/hand-note-apps",
       lapTrees: "/c/lap-trees.noindex",
       root: "/c",
     });

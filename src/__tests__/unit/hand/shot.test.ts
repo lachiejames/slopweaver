@@ -1,19 +1,13 @@
 /*
  * A hand step's picture: one red box per thing to grab, in the PNG's own pixels, checked by the one rule posting and
  * reading share — so a box past the picture's edge is refused at `hand post` and read as a corrupt row afterwards.
+ *
+ * The file store's write, take-back and link cases left with the writer itself, now that a picture is a store row
+ * committed with its posting (`src/hand/registerStore.ts`); the link case lives on in `./shotHomeImport.test.ts`.
+ * deleted-with-code: storeHandShot, discardHandShot
  */
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  truncateSync,
-  writeFileSync,
-} from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readdirSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -22,7 +16,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { parseHandLine } from "../../../hand/row.js";
 import { checkedShot, parseBoxFlag, pngSize } from "../../../hand/shot.js";
 import { HandShotErrors } from "../../../hand/shotErrors.js";
-import { discardHandShot, handShotPath, readHandShot, storeHandShot } from "../../../hand/shotStore.js";
+import {
+  checkedHandShotBytes,
+  handShotPath,
+  handShotWriteOf,
+  isHandShotDigest,
+  readHandShot,
+} from "../../../hand/shotStore.js";
 import { buildHandStep, type HandStepDraft } from "../../../hand/step.js";
 import { checkedAttachments } from "../../../hand/stepAttachments.js";
 import { unwrap } from "../../../lib/result.js";
@@ -194,21 +194,25 @@ describe("the picture store", () => {
     return dir;
   };
 
-  it("stores the bytes 0600 under their SHA-256, in a 0700 shard", () => {
+  it("reads the bytes, names them by their SHA-256, and writes nothing", () => {
     const dir = scratch();
-    const home = join(dir, "home");
     const source = join(dir, "page.png");
     writeFileSync(source, pngBytes({ height: 900, width: 1440 }));
     const read = unwrap(readHandShot({ path: source }));
-    const stored = unwrap(storeHandShot({ home, shot: read }));
-    expect(stored.created).toBe(true);
-    const blob = stored.path;
-    expect(blob).toBe(handShotPath({ home, sha256: read.sha256 }));
-    expect(blob).toBe(join(home, "hand-steps", "shots", read.sha256.slice(0, 2), read.sha256));
-    expect(readFileSync(blob).equals(pngBytes({ height: 900, width: 1440 }))).toBe(true);
-    expect(lstatSync(blob).mode & 0o777).toBe(0o600);
-    expect(lstatSync(join(blob, "..")).mode & 0o777).toBe(0o700);
+    expect(read.sha256).toBe(
+      createHash("sha256")
+        .update(pngBytes({ height: 900, width: 1440 }))
+        .digest("hex"),
+    );
+    expect(read.bytes.equals(pngBytes({ height: 900, width: 1440 }))).toBe(true);
     expect({ height: read.height, width: read.width }).toEqual({ height: 900, width: 1440 });
+    expect(handShotWriteOf({ read })).toEqual({ body: read.bytes, sha256: read.sha256 });
+    expect(readdirSync(dir)).toEqual(["page.png"]);
+  });
+
+  it("names where a checkout before the store kept a picture, sharded on its first two characters", () => {
+    const sha256 = "ab".repeat(32);
+    expect(handShotPath({ home: "/tmp/sw-home", sha256 })).toBe(`/tmp/sw-home/hand-steps/shots/ab/${sha256}`);
   });
 
   it("refuses a file that is not a PNG, naming the path", () => {
@@ -218,19 +222,39 @@ describe("the picture store", () => {
     expect(readHandShot({ path: source })._unsafeUnwrapErr().message).toContain("is not a PNG");
   });
 
-  it("takes back only a picture this post created — one already stored is another step's too", () => {
-    const dir = scratch();
-    const home = join(dir, "home");
-    const source = join(dir, "page.png");
-    writeFileSync(source, pngBytes({ height: 900, width: 1440 }));
-    const read = unwrap(readHandShot({ path: source }));
-    const first = unwrap(storeHandShot({ home, shot: read }));
-    const again = unwrap(storeHandShot({ home, shot: read }));
-    expect(again).toEqual({ created: false, path: first.path });
-    expect(discardHandShot({ stored: again })).toBeUndefined();
-    expect(existsSync(first.path)).toBe(true);
-    expect(discardHandShot({ stored: first })).toBeUndefined();
-    expect(existsSync(first.path)).toBe(false);
+  it("checks bytes as the picture a digest names: within the cap, a PNG, hashing to exactly that name", () => {
+    const bytes = pngBytes({ height: 900, width: 1440 });
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    expect(unwrap(checkedHandShotBytes({ bytes, sha256 }))).toEqual({ body: bytes, sha256 });
+    expect(
+      [
+        checkedHandShotBytes({ bytes, sha256: sha256.toUpperCase() }),
+        checkedHandShotBytes({ bytes: Buffer.alloc(0), sha256 }),
+        checkedHandShotBytes({ bytes: Buffer.from("not a png at all, just some text bytes"), sha256 }),
+        checkedHandShotBytes({ bytes, sha256: "0".repeat(64) }),
+      ].map((checked) => checked._unsafeUnwrapErr().reason),
+    ).toEqual(["not-a-digest", "out-of-range", "not-a-png", "hash-mismatch"]);
+    expect(
+      [
+        checkedHandShotBytes({ bytes, sha256: sha256.toUpperCase() }),
+        checkedHandShotBytes({ bytes: Buffer.alloc(0), sha256 }),
+        checkedHandShotBytes({ bytes: Buffer.from("not a png at all, just some text bytes"), sha256 }),
+        checkedHandShotBytes({ bytes, sha256: "0".repeat(64) }),
+      ].map((checked) => checked._unsafeUnwrapErr().message),
+    ).toEqual([
+      "is not named by a lowercase-hex SHA-256",
+      "is 0 bytes, outside 1 to 16777216",
+      "is not a PNG",
+      "does not hash to its name",
+    ]);
+  });
+
+  it("tells a picture's name from anything else", () => {
+    expect([isHandShotDigest("ab".repeat(32)), isHandShotDigest("AB".repeat(32)), isHandShotDigest(42)]).toEqual([
+      true,
+      false,
+      false,
+    ]);
   });
 
   it("refuses a file past 16 MiB by its size, before reading it", () => {
@@ -253,23 +277,5 @@ describe("the picture store", () => {
     expect(read._unsafeUnwrapErr().message).toBe(
       `the step's picture at ${missing} could not be read — nothing was posted`,
     );
-  });
-
-  it("refuses to follow a symbolic link out of the home, and writes nothing through it", () => {
-    const dir = scratch();
-    const home = join(dir, "home");
-    const elsewhere = join(dir, "elsewhere");
-    const source = join(dir, "page.png");
-    writeFileSync(source, pngBytes({ height: 10, width: 10 }));
-    mkdirSync(home);
-    mkdirSync(elsewhere);
-    // `hand-steps` itself is the link, so following it would store the picture under `elsewhere`.
-    symlinkSync(elsewhere, join(home, "hand-steps"));
-    const stored = storeHandShot({ home, shot: unwrap(readHandShot({ path: source })) });
-    expect(stored._unsafeUnwrapErr().code).toBe("SHOT_STORE");
-    expect(stored._unsafeUnwrapErr().message).toBe(
-      `the step's picture at ${join(home, "hand-steps")} is a symbolic link, so the store would leave the home — nothing was posted`,
-    );
-    expect(readdirSync(elsewhere)).toEqual([]);
   });
 });

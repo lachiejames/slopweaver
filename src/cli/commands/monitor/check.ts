@@ -178,15 +178,16 @@ async function passBody({
   }
   const { postedIds, steps } = open;
   // The owner's "Never for this kind" and "When it gets worse" presses, recorded before anything below asks whether to raise a
-  // note. A store failure keeps the press on disk, its note reads dismissed until the next pass, and the pass exits 1.
+  // note. A register failure keeps the press on disk, its note reads dismissed until the next pass, and the pass exits 1.
   const pressFaulted =
     fire &&
-    recordKindPressesAndCheckStores({
+    (await recordKindPressesAndCheckStores({
       home,
+      kindAnswers: deps.hand,
       open: steps,
       verb: "monitor check",
       writeDiagnostic: deps.writeDiagnostic,
-    }) > 0;
+    })) > 0;
   const { outcome, stageFaulted } = await firedOrRehearsed({
     deps,
     evidenceHolder,
@@ -232,6 +233,7 @@ async function openCards({
       home,
       nowIso: deps.hand.now(),
       register: deps.hand.register,
+      state: deps.hand,
     });
     if (reconciled.isErr()) {
       deps.writeDiagnostic(`monitor check: ${reconciled.error.message}`);
@@ -282,11 +284,12 @@ async function firedOrRehearsed({
   const rawRaiser = monitorNoteRaiser({ hand: deps.hand, home });
   // Every automatic raise asks the owner's kind answers first; only the escalation stage raises past them, because a held
   // subject reading worse is exactly what the hold waited for.
-  const raiseNote = keptDownRaiser({ home, raiseNote: rawRaiser });
+  const raiseNote = keptDownRaiser({ home, kindAnswers: deps.hand, raiseNote: rawRaiser });
   const passed = await runMonitorPass({
     consoleBase: deps.hand.consoleBase(),
     evidenceHolder,
     fire,
+    holds: deps.hand,
     inputs: passInputs({ deps, home, scope, values }),
     nowIso,
     openIds: open.map((step) => step.id),
@@ -301,6 +304,8 @@ async function firedOrRehearsed({
     return { outcome: passed, stageFaulted: false };
   }
   return withFiredStages({
+    fleetHealthShown: deps.hand.fleetHealthShown,
+    holds: deps.hand,
     home,
     now: deps.hand.now,
     open,
@@ -331,6 +336,7 @@ function passInputs({
     claudeProjectsDir: deps.claudeProjectsDir,
     drawdownPort: deps.drawdownPort,
     fleetCapPort: deps.fleetCapPort,
+    fleetHealthShown: deps.hand.fleetHealthShown,
     handRegister: deps.hand.register,
     home,
     landingPath: flag({ name: "landing", values }),

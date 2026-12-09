@@ -11,7 +11,6 @@
  * not changed can be looked at every fifteen minutes forever and the owner is never pinged twice about it.
  */
 import { macosOnly, raiseHandNote } from "../../../hand/note/raise.js";
-import { appendPushRow, readPushedBefore } from "../../../hand/push/ledger.js";
 import { buildPushNotice } from "../../../hand/push/notice.js";
 import {
   decidePush,
@@ -22,14 +21,14 @@ import {
 } from "../../../hand/push/select.js";
 import { sendPushNotice } from "../../../hand/push/send.js";
 import { reconcileHandSteps } from "../../../hand/reconcile.js";
-import { activeSnoozes, readSnoozes, snoozePending } from "../../../hand/snoozeStore.js";
-import { type HandStep, waitingHandSteps } from "../../../hand/step.js";
+import type { HandStep } from "../../../hand/step.js";
 import { readOpenHandSteps } from "../../../hand/store.js";
 import { foldAskLifecycle, parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
 import { readAskLifecycleText } from "../../../live/ask/store.js";
 import { blockedAsks } from "../../../live/turn/blockedOnHuman.js";
 import { noteKeptDown } from "../../../monitor/kindAnswerGate.js";
 import { kindAnswerOffer } from "../../../monitor/noteAnswers.js";
+import type { KindAnswerPorts } from "../../../monitor/statePorts.js";
 import { rankWaiting } from "../../../waiting/rank.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
@@ -44,7 +43,7 @@ import {
   reportUnparsed,
   resolvedHomeOf,
 } from "./deps.js";
-import { recordKindPressesAndCheckStores } from "./kindPresses.js";
+import { pushPassInputs } from "./pushAwake.js";
 
 /**
  * Every ask standing `waiting` on the owner, as this lane's own premise.
@@ -91,69 +90,6 @@ export function outstandingSubjects({
     items: [...steps.map((step) => handStepSubject({ step })), ...asks.map((ask) => waitingAskSubject({ ask }))],
     tierOf: (subject) => subject.tier,
   });
-}
-
-/**
- * The open steps this lane may push: every waiting step the owner has not snoozed.
- *
- * A notice waits on nobody: its own floating note is the whole of it, never a "waiting on you" banner. A step
- * the owner snoozed is out of the set until its time comes, and then ARRIVES again: the clock is read in the snooze
- * filter, never in the decision, so the lane stays arrival-only. A press a store failure left as a bare marker
- * is a snooze too: the owner made it, and the reconcile already said it could not record it. So is a record
- * that stands but will not read — its wake time is unknown, so the step stays down, named in the diagnostics,
- * exactly as the note's own raise refuses on it (`noteStanding`).
- *
- * @param home the state home whose snooze store is read
- * @param nowIso the instant a snooze is judged at
- * @param steps the open steps the register read
- * @param deps the verb's seams, for the diagnostics a record that will not read writes
- * @returns the steps the lane decides over
- */
-function awakeHandSteps({
-  home,
-  nowIso,
-  steps,
-  deps,
-}: {
-  home: string;
-  nowIso: string;
-  steps: readonly HandStep[];
-  deps: HandDeps;
-}): readonly HandStep[] {
-  const snoozes = readSnoozes({ home });
-  snoozes.problems.forEach((problem) => {
-    deps.writeDiagnostic(`hand push: ${problem.message}`);
-  });
-  const snoozed = activeSnoozes({ nowIso, records: snoozes.records });
-  const unreadable = new Set(snoozes.unreadable);
-  return waitingHandSteps({ steps }).filter(
-    (step) => !snoozed.has(step.id) && !unreadable.has(step.id) && !snoozePending({ home, id: step.id }),
-  );
-}
-
-/**
- * The owner's kind-answer presses recorded first, so a mute or hold stands before anything is raised, then the steps the
- * lane decides over ({@link awakeHandSteps}), and whether a press met a problem — one that may still keep a note
- * down fails the pass.
- */
-function pressedThenAwake({
-  home,
-  nowIso,
-  steps,
-  deps,
-}: {
-  home: string;
-  nowIso: string;
-  steps: readonly HandStep[];
-  deps: HandDeps;
-}): { pressFaulted: boolean; steps: readonly HandStep[] } {
-  const problems = recordKindPressesAndCheckStores({
-    home,
-    open: steps,
-    verb: "hand push",
-    writeDiagnostic: deps.writeDiagnostic,
-  });
-  return { pressFaulted: problems > 0, steps: awakeHandSteps({ deps, home, nowIso, steps }) };
 }
 
 /**
@@ -207,6 +143,7 @@ async function pushPass({ rest, deps }: { rest: readonly string[]; deps: HandDep
     home: resolvedHome,
     nowIso,
     register: deps.register,
+    state: deps,
   });
   if (reconciled.isErr()) {
     deps.writeDiagnostic(`hand push: ${reconciled.error.message}`);
@@ -218,30 +155,31 @@ async function pushPass({ rest, deps }: { rest: readonly string[]; deps: HandDep
     deps.writeDiagnostic(`hand push: ${read.error.message}`);
     return EXIT_ERROR;
   }
-  const before = readPushedBefore({ home: resolvedHome });
-  if (before.isErr()) {
-    deps.writeDiagnostic(`hand push: ${before.error.message}`);
+  reportUnparsed({ deps, unparsed: read.value.unparsed, verb: "hand push" });
+  // Either store down is the pass's refusal before anything is sent (`./pushAwake.ts`).
+  const inputs = await pushPassInputs({ deps, home: resolvedHome, nowIso, steps: read.value.steps });
+  if (inputs.isErr()) {
+    deps.writeDiagnostic(`hand push: ${inputs.error.message}`);
     return EXIT_ERROR;
   }
-  reportUnparsed({ deps, unparsed: read.value.unparsed, verb: "hand push" });
-  const { pressFaulted, steps } = pressedThenAwake({ deps, home: resolvedHome, nowIso, steps: read.value.steps });
+  const { before, pressFaulted, steps } = inputs.value;
   const faulted = ({ code }: { code: number }): number => (pressFaulted ? EXIT_ERROR : code);
   const outstanding = outstandingSubjects({ asks: waitingAskPremises({ home: resolvedHome }), steps });
-  const decision = decidePush({ before: before.value, outstanding });
+  const decision = decidePush({ before, outstanding });
   if (values["dry-run"] === true) {
     return faulted({
       code: report({ decision, delivery: { line: "not sent (--dry-run)", posted: false }, deps, values }),
     });
   }
   const delivery = decision.send
-    ? deliver({ decision, deps, home: resolvedHome, steps })
+    ? await deliver({ decision, deps, home: resolvedHome, steps })
     : { line: "nothing new", posted: false };
   // An arrival the owner was never actually shown must NOT enter the ledger: `before` is "what the owner has been told
   // about", so recording a failed banner would retire that subject silently and the owner would never hear about it
   // again. A pass that only cleared members still records — nothing was owed to the owner there.
   if (decision.record && (delivery.posted || !decision.send)) {
     const row = { atIso: nowIso, outstanding: outstanding.map((subject) => subject.id), sent: delivery.posted };
-    const recorded = appendPushRow({ home: resolvedHome, row });
+    const recorded = await deps.pushLedger.record({ home: resolvedHome, row });
     if (recorded.isErr()) {
       deps.writeDiagnostic(`hand push: ${recorded.error.message}`);
       return EXIT_ERROR;
@@ -268,15 +206,27 @@ interface PushDelivery {
 /**
  * The arrival whose note this push raises: the first one the owner's kind answers leave free, else the first one — whose
  * raise then reports it kept down. A kind the owner muted, or a subject the owner held, never takes the note's one slot from an
- * arrival of another kind.
+ * arrival of another kind. An arrival whose answers could not be read is never "free": its raise then names the register
+ * that would not answer.
  *
  * @param arrivals the open steps that arrived, in arrival order
+ * @param kindAnswers the owner's mutes and holds until worse
  * @returns the step to raise, or `undefined` when nothing arrived
  */
-function noteStepOf({ arrivals, home }: { arrivals: readonly HandStep[]; home: string }): HandStep | undefined {
-  const free = arrivals.find((open) => noteKeptDown({ home, step: open }) === undefined);
-  if (free !== undefined) {
-    return free;
+async function noteStepOf({
+  arrivals,
+  home,
+  kindAnswers,
+}: {
+  arrivals: readonly HandStep[];
+  home: string;
+  kindAnswers: KindAnswerPorts;
+}): Promise<HandStep | undefined> {
+  for (const open of arrivals) {
+    const keptDown = await noteKeptDown({ home, kindAnswers, step: open });
+    if (keptDown.isOk() && keptDown.value === undefined) {
+      return open;
+    }
   }
   return arrivals[0];
 }
@@ -299,7 +249,7 @@ function noteStepOf({ arrivals, home }: { arrivals: readonly HandStep[]; home: s
  * @param deps the verb's seams
  * @returns whether the banner posted, and one phrase saying what was delivered
  */
-function deliver({
+async function deliver({
   decision,
   steps,
   home,
@@ -309,7 +259,7 @@ function deliver({
   steps: readonly HandStep[];
   home: string;
   deps: HandDeps;
-}): PushDelivery {
+}): Promise<PushDelivery> {
   const platform = macosOnly({ platform: deps.platform });
   if (platform !== undefined) {
     return { line: platform.message, posted: false };
@@ -317,8 +267,8 @@ function deliver({
   const arrivals = decision.arrived
     .map((subject) => steps.find((open) => subject.id === `hand:${open.id}`))
     .filter((open) => open !== undefined);
-  const step = noteStepOf({ arrivals, home });
-  const note = step === undefined ? undefined : raiseForArrival({ deps, home, step });
+  const step = await noteStepOf({ arrivals, home, kindAnswers: deps });
+  const note = step === undefined ? undefined : await raiseForArrival({ deps, home, step });
   const noteShown = note?.shown === true && decision.arrived[0]?.id === `hand:${note.id}`;
   const notice = buildPushNotice({
     arrived: decision.arrived,
@@ -346,17 +296,22 @@ function deliver({
  * @param deps the verb's seams
  * @returns the step's id, whether its note is on screen now, and one phrase
  */
-function raiseForArrival({ step, home, deps }: { step: HandStep; home: string; deps: HandDeps }): {
+async function raiseForArrival({ step, home, deps }: { step: HandStep; home: string; deps: HandDeps }): Promise<{
   id: string;
   shown: boolean;
   line: string;
-} {
+}> {
   // The owner's mute of the kind, or their hold until it reads worse, keeps the NOTE down; the banner still names the card.
-  const keptDown = noteKeptDown({ home, step });
-  if (keptDown !== undefined) {
-    return { id: step.id, line: `${step.id}'s note is ${keptDown}`, shown: false };
+  const keptDown = await noteKeptDown({ home, kindAnswers: deps, step });
+  // A register that will not answer draws nothing over an answer it could not read, and says so.
+  if (keptDown.isErr()) {
+    return { id: step.id, line: `the note did not come up: ${keptDown.error.message}`, shown: false };
   }
-  const raised = raiseHandNote({
+  if (keptDown.value !== undefined) {
+    return { id: step.id, line: `${step.id}'s note is ${keptDown.value}`, shown: false };
+  }
+  const raised = await raiseHandNote({
+    holds: deps,
     home,
     kindAnswers: kindAnswerOffer({ step }),
     level: "ordinary",

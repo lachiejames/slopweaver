@@ -9,13 +9,11 @@
  *
  * What makes this safe to serve from the console:
  *
- * - **The address IS the content.** Only exactly 64 lowercase hex characters is a name, so no request can spell a
- *   path; no directory between the state home and the blob may be a link and the file is opened `O_NOFOLLOW`, so
- *   nothing outside the owner-only store is read; and the bytes are hashed again and must match the name before one byte is
- *   sent, so a blob swapped or corrupted under the store is refused rather than shown as the one the owner approves.
- * - **Pictures and videos only, as bytes.** The type is read off the bytes — never a filename or a query — and only
- *   a PNG, JPEG, GIF, WebP, BMP or MP4/QuickTime container is answered, with `nosniff` and a sandbox policy, so
- *   nothing the store holds can be served as a document the browser would run.
+ * - **The address IS the content, read from the owner-only store alone.** No directory between the state home and the
+ *   blob may be a link and the file is opened `O_NOFOLLOW`, so nothing outside the store is read; the name and the
+ *   re-hash are `./mediaResponse.ts`'s, the byte half every content-addressed picture the console serves meets.
+ * - **Pictures and videos only, as bytes** — `./mediaResponse.ts` again, so a hand-step picture read from the
+ *   database (`./handShotStore.ts`) is answered under exactly the same rule.
  * - **A document's words, as JSON.** `serveDraftMediaText` (`/api/draft-media/<sha256>/text`; the owner cannot react to a
  *   document whose text they cannot see) answers UTF-8 text or a PDF's extracted text inside a JSON body
  *   the card draws as text nodes, so markdown and HTML reach the owner as their source and never as a page.
@@ -26,7 +24,6 @@
  *
  * Every failure is the same plain 404 naming the hash, because the card branches on nothing but whether it drew.
  */
-import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
@@ -34,6 +31,7 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { consoleHome, consoleHomeCacheDir, consoleHomePaths } from "./consoleHome";
 import type { DraftMediaText } from "./draftMediaText";
 import { PAGE_CSP } from "./localPageServe";
+import { inlineMediaResponse, isMediaName, mediaMatchesName, mediaNotServed } from "./mediaResponse";
 
 /**
  * The draft-media store under the home this console was started with.
@@ -42,16 +40,6 @@ import { PAGE_CSP } from "./localPageServe";
  */
 export function draftMediaStoreDir(): string {
   return consoleHomePaths().draftMedia;
-}
-
-/**
- * The store a hand step's picture lives in (`src/hand/shotStore.ts`), under the home this console was started with.
- * Same naming, sharding and modes as the draft-media store, so {@link serveDraftMedia} serves it with every check.
- *
- * @returns the absolute store directory
- */
-export function handShotStoreDir(): string {
-  return consoleHomePaths().handShots;
 }
 
 /**
@@ -76,9 +64,6 @@ export function slackChannelMediaStoreDir({ home, cacheRoot }: { home?: string; 
   return { storeDir: join(directory, "slack", "channel-media"), top: dirname(directory) };
 }
 
-/** A stored blob's name: its lowercase-hex SHA-256. */
-const SHA256 = /^[0-9a-f]{64}$/u;
-
 /**
  * Where one blob lives in the store, or `undefined` when the name is not a SHA-256.
  *
@@ -87,43 +72,10 @@ const SHA256 = /^[0-9a-f]{64}$/u;
  * @returns the blob's path
  */
 export function draftMediaPath({ storeDir, sha256 }: { storeDir: string; sha256: string }): string | undefined {
-  if (!SHA256.test(sha256)) {
+  if (!isMediaName({ sha256 })) {
     return undefined;
   }
   return join(storeDir, sha256.slice(0, 2), sha256);
-}
-
-/** Leading bytes → the picture type they open, matched at offset 0. */
-const SIGNATURES: readonly { readonly type: string; readonly magic: readonly number[] }[] = [
-  { magic: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], type: "image/png" },
-  { magic: [0xff, 0xd8, 0xff], type: "image/jpeg" },
-  { magic: [0x47, 0x49, 0x46, 0x38], type: "image/gif" },
-  { magic: [0x42, 0x4d], type: "image/bmp" },
-];
-
-/**
- * The picture or video type bytes open with, or `undefined` for anything else — a document, a TIFF, an unknown.
- *
- * @param bytes the whole blob
- * @returns the content type to serve it as
- */
-export function inlineMediaTypeOf({ bytes }: { bytes: Uint8Array }): string | undefined {
-  const opens = SIGNATURES.find(({ magic }) => magic.every((byte, index) => bytes[index] === byte));
-  if (opens !== undefined) {
-    return opens.type;
-  }
-  if (fourCc({ at: 0, bytes }) === "RIFF" && fourCc({ at: 8, bytes }) === "WEBP") {
-    return "image/webp";
-  }
-  if (fourCc({ at: 4, bytes }) === "ftyp") {
-    return fourCc({ at: 8, bytes }) === "qt  " ? "video/quicktime" : "video/mp4";
-  }
-  return undefined;
-}
-
-/** The four bytes at `at`, as characters — a RIFF or ISO-BMFF box field. */
-function fourCc({ bytes, at }: { bytes: Uint8Array; at: number }): string {
-  return String.fromCodePoint(...bytes.subarray(at, at + 4));
 }
 
 /**
@@ -169,10 +121,7 @@ export function directoriesBelow({ top, dir }: { top: string; dir: string }): re
  * @returns the response
  */
 function notServed({ sha256 }: { sha256: string }): Response {
-  return new Response(`no draft attachment ${sha256}`, {
-    headers: { "cache-control": "no-store", "content-type": "text/plain; charset=utf-8" },
-    status: 404,
-  });
+  return mediaNotServed({ sha256, what: "draft attachment" });
 }
 
 /**
@@ -213,7 +162,7 @@ async function readVerifiedBlob({
   } catch {
     return undefined;
   }
-  if (createHash("sha256").update(bytes).digest("hex") !== sha256) {
+  if (!mediaMatchesName({ bytes, sha256 })) {
     return undefined;
   }
   return bytes;
@@ -240,20 +189,7 @@ export async function serveDraftMedia({
   if (bytes === undefined) {
     return notServed({ sha256 });
   }
-  const type = inlineMediaTypeOf({ bytes });
-  if (type === undefined) {
-    return notServed({ sha256 });
-  }
-  return new Response(new Uint8Array(bytes), {
-    headers: {
-      // Content-addressed: these bytes can never change under this name.
-      "cache-control": "private, max-age=31536000, immutable",
-      "content-security-policy": "sandbox; default-src 'none'",
-      "content-type": type,
-      "x-content-type-options": "nosniff",
-    },
-    status: 200,
-  });
+  return inlineMediaResponse({ bytes, onlyType: undefined, sha256, what: "draft attachment" });
 }
 
 /** How an HTML document opens, once a byte-order mark and leading whitespace are gone: a doctype or the root tag. */
@@ -261,7 +197,7 @@ const HTML_OPENING = /^(?:<!doctype html[\s>]|<html[\s>])/iu;
 
 /**
  * Whether bytes are an HTML document: UTF-8 text that opens with `<!doctype html` or `<html`. Typed by the bytes,
- * never by the attachment's name, exactly as {@link inlineMediaTypeOf} types a picture.
+ * never by the attachment's name, exactly as `./mediaResponse.ts`'s `inlineMediaTypeOf` types a picture.
  *
  * @param bytes the whole blob
  * @returns the document's text, or `undefined` for anything else

@@ -2,20 +2,26 @@
  * `hand push`: one banner per arrival, silence once the owner knows, a snoozed step left out until it arrives again, and
  * a failed banner retried rather than retired.
  */
-import { existsSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { runHandList } from "../../../../../../cli/commands/hand/list.js";
 import { runHandPost } from "../../../../../../cli/commands/hand/post.js";
 import { runHandPush } from "../../../../../../cli/commands/hand/push.js";
 import { runHandSnooze } from "../../../../../../cli/commands/hand/snooze.js";
 import { runHandWake } from "../../../../../../cli/commands/hand/wake.js";
 import { EXIT_ERROR, EXIT_OK } from "../../../../../../cli/exitCodes.js";
 import type { NoteCommand } from "../../../../../../hand/note/raise.js";
+import { unwrap } from "../../../../../../lib/result.js";
+import { stateHomePaths } from "../../../../../../stateHome.js";
+import { handRuntimePaths } from "../../../../../../stateRuntime.js";
+import { memoryHandStatePorts, unavailableHandSingletonPorts } from "../../../../../handSingletonStoresFixture.js";
 import { NOW } from "./fixtures.js";
 import { freshHand, handHarness } from "./harness.js";
+
+/** The same in-memory stores every `deps()` this file builds is handed, read back here. */
+const STORES = memoryHandStatePorts();
 
 let home = "";
 let out: string[] = [];
@@ -79,25 +85,40 @@ describe("hand push", () => {
     expect(commands.filter((command) => command.file === "osascript").length).toBe(1);
   });
 
-  it("leaves out a step whose snooze press the store could not record, rather than pushing it", async () => {
+  it("sends no banner and exits 1 while the snooze store will not answer, keeping the owner's press", async () => {
     await runHandPost({ deps: deps(), rest: post({ tail: ["--quiet"] }) });
-    expect(await runHandPush({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
-    writeFileSync(join(home, "hand-steps", "snoozes"), "not a directory\n");
-    writeFileSync(join(home, "hand-steps", "dismiss", "gcloud-signin.snooze-1h"), `${NOW}\n`);
+    const press = join(unwrap(handRuntimePaths({ home })).dismissDir, "gcloud-signin.snooze-1h");
+    mkdirSync(dirname(press), { recursive: true });
+    writeFileSync(press, `${NOW}\n`);
     out = [];
+    diagnostics = [];
     commands = [];
-    expect(await runHandPush({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
-    expect(out[0]).toBe("hand push: nothing is waiting on the owner");
+    const down = deps({ ports: { snoozes: unavailableHandSingletonPorts().snoozes } });
+    expect(await runHandPush({ deps: down, rest: ["--home", home] })).toBe(EXIT_ERROR);
     expect(commands).toEqual([]);
-    expect(existsSync(join(home, "hand-steps", "dismiss", "gcloud-signin.snooze-1h"))).toBe(true);
+    expect(out).toEqual([]);
+    expect(diagnostics.at(-1)).toContain("the store could not be opened for the hand-snoozes register");
+    expect(existsSync(press)).toBe(true);
+    expect(unwrap(await STORES.pushLedger.read({ home })).ids).toEqual([]);
   });
 
-  it("holds a step out while its snooze record stands but will not read, naming the file", async () => {
+  it("sends no banner and exits 1 while the push lane's memory will not answer, never re-pushing everything", async () => {
     await runHandPost({ deps: deps(), rest: post({ tail: ["--quiet"] }) });
-    expect(await runHandPush({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
-    await runHandSnooze({ deps: deps(), rest: ["gcloud-signin", "--for", "1h", "--home", home] });
-    await runHandList({ deps: deps(), rest: ["--home", home] });
-    writeFileSync(join(home, "hand-steps", "snoozes", "gcloud-signin.json"), "{ torn\n");
+    out = [];
+    diagnostics = [];
+    commands = [];
+    const down = deps({ ports: { pushLedger: unavailableHandSingletonPorts().pushLedger } });
+    expect(await runHandPush({ deps: down, rest: ["--home", home] })).toBe(EXIT_ERROR);
+    expect(commands).toEqual([]);
+    expect(out).toEqual([]);
+    expect(diagnostics.at(-1)).toContain("the store could not be opened for the hand-push-state register");
+  });
+
+  it("holds a step out while its snooze entry stands but will not read, naming it", async () => {
+    const retired = stateHomePaths({ home }).handSnoozesDir;
+    mkdirSync(retired, { recursive: true });
+    writeFileSync(join(retired, "gcloud-signin.json"), "{ torn\n");
+    await runHandPost({ deps: deps(), rest: post({ tail: ["--quiet"] }) });
     out = [];
     diagnostics = [];
     commands = [];
@@ -133,7 +154,7 @@ describe("hand push", () => {
     expect(diagnostics[0]).toBe(
       "hand push: the banner did not go out, so nothing was recorded — the next pass retries it",
     );
-    expect(existsSync(join(home, "hand-steps", "pushed.jsonl"))).toBe(false);
+    expect(unwrap(await STORES.pushLedger.read({ home })).ids).toEqual([]);
 
     out = [];
     commands = [];

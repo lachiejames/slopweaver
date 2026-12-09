@@ -4,24 +4,23 @@
  *
  * The note's More… page records a mute by marker (`../../../monitor/kindAnswerPresses.ts`); this verb records the
  * same answer from a terminal or the console, names every mute, every "When it gets worse" hold and every press a
- * store would not take, and reverses each. A mute keeps a kind's NOTE down and nothing else
- * (`../../../monitor/noteMutes.ts`).
+ * register would not take, and reverses each. A mute keeps a kind's NOTE down and nothing else
+ * (`../../../monitor/noteMutes.ts`). Both answers live in their registers (`../../../monitor/kindAnswerStore.ts`),
+ * reached through the ports on {@link HandDeps}; a register that will not answer fails the verb, never reads as none.
  */
-import { consumeKindAnswerMarker, kindAnswerLabel, readKindAnswerMarkers } from "../../../hand/kindAnswers.js";
+import { consumeKindAnswerMarker, kindAnswerLabel, readHomeKindAnswerMarkers } from "../../../hand/kindAnswers.js";
 import { isHandStepId } from "../../../hand/step.js";
 import { readOpenHandSteps } from "../../../hand/store.js";
-import { forgetEscalationHold, readEscalationHolds } from "../../../monitor/escalationHolds.js";
 import { monitorOfStepId } from "../../../monitor/noteAnswers.js";
-import { forgetNoteMute, type NoteMute, readNoteMutes, recordNoteMute } from "../../../monitor/noteMutes.js";
+import type { NoteMute } from "../../../monitor/noteMutes.js";
 import { isMonitorId, monitorDefinition, occurrenceBase } from "../../../monitor/registry.js";
 import type { MonitorId } from "../../../monitor/types.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 
 import { MUTE_USAGE, parseHandMuteArgs, VERB_ARG_OFFSET } from "./core.js";
 import { type HandDeps, productionHandDeps, reportUnparsed, resolvedHomeOf } from "./deps.js";
-import { recordAndReportKindPresses } from "./kindPresses.js";
+import { kindAnswerStoreProblems, recordAndReportKindPresses } from "./kindPresses.js";
 import { listMutes } from "./muteList.js";
 
 /** What the positionals asked for. */
@@ -113,12 +112,13 @@ export async function runHandMute({ rest, deps }: { rest: readonly string[]; dep
   reportUnparsed({ deps, unparsed: open.value.unparsed, verb: "hand mute" });
   // A release DISCARDS its subject's unrecorded presses — the remove `list` prints for one — so it runs before this
   // run records presses: recorded first, the press it names would become the very mute it was asked to discard.
-  const released = action.kind === "release" ? releaseHold({ base: action.base, deps, home, json }) : undefined;
+  const released = action.kind === "release" ? await releaseHold({ base: action.base, deps, home, json }) : undefined;
   if (released === EXIT_ERROR) {
     return released;
   }
-  const pressProblems = recordAndReportKindPresses({
+  const pressProblems = await recordAndReportKindPresses({
     home,
+    kindAnswers: deps,
     open: open.value.steps,
     verb: "hand mute",
     writeDiagnostic: deps.writeDiagnostic,
@@ -127,12 +127,12 @@ export async function runHandMute({ rest, deps }: { rest: readonly string[]; dep
     return listMutes({ deps, home, json, pressProblems });
   }
   // A release already ran above, before the presses were recorded, so `released` is set exactly when it is one.
-  const code = action.kind === "release" ? released! : actOnMute({ action, deps, home, json });
+  const code = action.kind === "release" ? released! : await actOnMute({ action, deps, home, json });
   if (code === EXIT_ERROR) {
     return code;
   }
   // Read AFTER the act, so a remove that reversed the suppression it names leaves nothing here and keeps its exit.
-  const residual = residualSuppressions({ home });
+  const residual = await residualSuppressions({ deps, home });
   residual.forEach((line) => {
     deps.writeDiagnostic(`hand mute: ${line}`);
   });
@@ -146,7 +146,7 @@ export async function runHandMute({ rest, deps }: { rest: readonly string[]; dep
  * @param json print one JSON line instead of the sentence
  * @returns the action's own exit code
  */
-function actOnMute({
+async function actOnMute({
   action,
   deps,
   home,
@@ -156,7 +156,7 @@ function actOnMute({
   deps: HandDeps;
   home: string;
   json: boolean;
-}): number {
+}): Promise<number> {
   switch (action.kind) {
     case "add":
       return addMute({ deps, home, json, monitorId: action.monitorId });
@@ -167,13 +167,13 @@ function actOnMute({
 
 /**
  * Whatever may still hold a note down that `hand mute list` cannot show whole once an act is done: a press no pass
- * could honour (every honoured one is consumed, so any left is one), a store failure, or a marker directory that will
- * not list. Each is one line naming it; empty when nothing stands.
+ * could honour (every honoured one is consumed, so any left is one), a register failure, or a marker directory that
+ * will not list. Each is one line naming it; empty when nothing stands.
  *
  * @param home the state home
  * @returns one line per residual suppression or failure
  */
-function residualSuppressions({ home }: { home: string }): readonly string[] {
+async function residualSuppressions({ deps, home }: { deps: HandDeps; home: string }): Promise<readonly string[]> {
   const pending = pendingPresses({ home });
   const pressLines = pending.isErr()
     ? [`${pending.error.message} — a press there may still keep a note down`]
@@ -181,8 +181,8 @@ function residualSuppressions({ home }: { home: string }): readonly string[] {
         (marker) =>
           `${kindAnswerLabel({ answer: marker.answer })} on ${marker.id} is not recorded and still keeps its note down — \`slopweaver hand mute remove ${marker.id}\` discards it`,
       );
-  const storeLines = [...readNoteMutes({ home }).problems, ...readEscalationHolds({ home }).problems].map(
-    (problem) => `${problem.message} — \`slopweaver hand mute list\` names what it holds down`,
+  const storeLines = (await kindAnswerStoreProblems({ home, kindAnswers: deps })).map(
+    (message) => `${message} — \`slopweaver hand mute list\` names what it holds down`,
   );
   return [...pressLines, ...storeLines];
 }
@@ -194,8 +194,8 @@ function residualSuppressions({ home }: { home: string }): readonly string[] {
  * @param home the state home
  * @returns the presses, or why the marker directory would not list
  */
-function pendingPresses({ home }: { home: string }): ReturnType<typeof readKindAnswerMarkers> {
-  return readKindAnswerMarkers({ markerDir: stateHomePaths({ home }).handNoteDismiss });
+function pendingPresses({ home }: { home: string }): ReturnType<typeof readHomeKindAnswerMarkers> {
+  return readHomeKindAnswerMarkers({ home });
 }
 
 /**
@@ -206,7 +206,7 @@ function pendingPresses({ home }: { home: string }): ReturnType<typeof readKindA
  * @param json print one JSON line instead of the sentence
  * @returns 0 when a hold or a press was released, 3 when that subject had neither
  */
-function releaseHold({
+async function releaseHold({
   base,
   deps,
   home,
@@ -216,14 +216,14 @@ function releaseHold({
   deps: HandDeps;
   home: string;
   json: boolean;
-}): number {
+}): Promise<number> {
   const pending = pendingPresses({ home });
   if (pending.isErr()) {
     deps.writeDiagnostic(`hand mute: ${pending.error.message}`);
     return EXIT_ERROR;
   }
   const presses = pending.value.filter((marker) => occurrenceBase({ id: marker.id }) === base);
-  const forgotten = forgetEscalationHold({ base, home });
+  const forgotten = await deps.escalationHolds.forget({ home, key: base });
   if (forgotten.isErr()) {
     deps.writeDiagnostic(`hand mute: ${forgotten.error.message}`);
     return EXIT_ERROR;
@@ -240,7 +240,7 @@ function releaseHold({
   }
   const released = forgotten.value || presses.length > 0;
   // A press whose mute was recorded but whose marker would not go leaves BOTH: discarding the marker lifts nothing.
-  const kindLines = released ? kindStillDown({ base, home }) : [];
+  const kindLines = released ? await kindStillDown({ base, deps, home }) : [];
   if (kindLines.length > 0) {
     kindLines.forEach((line) => {
       deps.writeDiagnostic(`hand mute: ${line}`);
@@ -262,18 +262,30 @@ function releaseHold({
 }
 
 /**
- * Why a released subject's note may still stay down for its KIND: the kind's own mute, or a mute store that will not
- * read, so whether one stands cannot be told — each named, never a store failure passed off as a mute.
+ * Why a released subject's note may still stay down for its KIND: the kind's own mute, or a mutes register that will
+ * not answer or read, so whether one stands cannot be told — each named, never a register failure passed off as a mute.
  *
  * @param base the released subject
  * @returns one line per reason; empty when its kind is no monitor's or stands unmuted
  */
-function kindStillDown({ base, home }: { base: string; home: string }): readonly string[] {
+async function kindStillDown({
+  base,
+  deps,
+  home,
+}: {
+  base: string;
+  deps: HandDeps;
+  home: string;
+}): Promise<readonly string[]> {
   const kind = monitorOfStepId({ id: base });
   if (kind === undefined) {
     return [];
   }
-  const mutes = readNoteMutes({ home });
+  const read = await deps.noteMutes.read({ home });
+  if (read.isErr()) {
+    return [`${base} is released, but ${read.error.message} — a mute of ${kind.id} there may still keep its note down`];
+  }
+  const mutes = read.value;
   const problems = mutes.problems.map(
     (problem) =>
       `${base} is released, but ${problem.message} — a mute of ${kind.id} there may still keep its note down`,
@@ -291,7 +303,7 @@ function kindStillDown({ base, home }: { base: string; home: string }): readonly
  * @param json print one JSON line instead of the sentence
  * @returns the exit code
  */
-function addMute({
+async function addMute({
   deps,
   home,
   json,
@@ -301,7 +313,7 @@ function addMute({
   home: string;
   json: boolean;
   monitorId: MonitorId;
-}): number {
+}): Promise<number> {
   if (monitorDefinition({ monitorId }).notice !== undefined) {
     deps.writeDiagnostic(
       `hand mute: ${monitorId} is a notice — it appears on no list, so its note is its only delivery and it is never muted`,
@@ -309,7 +321,7 @@ function addMute({
     return EXIT_ERROR;
   }
   const mute: NoteMute = { from: { kind: "command" }, monitorId, mutedIso: deps.now() };
-  const written = recordNoteMute({ home, mute });
+  const written = await deps.noteMutes.record({ home, key: monitorId, value: mute });
   if (written.isErr()) {
     deps.writeDiagnostic(`hand mute: ${written.error.message}`);
     return EXIT_ERROR;
@@ -331,7 +343,7 @@ function addMute({
  * @param json print one JSON line instead of the sentence
  * @returns 0 when a mute was removed, 3 when the kind was not muted
  */
-function removeMute({
+async function removeMute({
   deps,
   home,
   json,
@@ -341,8 +353,8 @@ function removeMute({
   home: string;
   json: boolean;
   monitorId: MonitorId;
-}): number {
-  const removed = forgetNoteMute({ home, monitorId });
+}): Promise<number> {
+  const removed = await deps.noteMutes.forget({ home, key: monitorId });
   if (removed.isErr()) {
     deps.writeDiagnostic(`hand mute: ${removed.error.message}`);
     return EXIT_ERROR;

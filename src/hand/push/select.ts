@@ -78,7 +78,7 @@ export interface WaitingAskPremise {
 
 /**
  * The ledger id a hand step pushes under — one spelling, shared with the snooze that departs it
- * (`./ledger.ts` § `departPushedSubject`).
+ * (`./ledgerStore.ts`'s `depart`).
  *
  * @param id the step's own id
  * @returns `hand:<id>`

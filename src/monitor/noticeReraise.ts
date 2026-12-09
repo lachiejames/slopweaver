@@ -15,11 +15,12 @@
  * The owner's presses are not undone. Done settles the card in the check's reconcile, before the pass reads it. A snooze
  * holds until its time: a notice that came back on the next tick would be a nag the owner could not stop. Whichever reader
  * consumes the snooze marker first — the console's `hand list` poll, an earlier fired check in the same tick —
- * writes the press to the snooze store (`../hand/snoozeStore.ts`), and the note's standing reads an active snooze,
- * like an entry in the older Later ledger (`../hand/laterPresses.ts`), as `dismissed`.
+ * writes the press to the snooze store (`../hand/snoozeStorePort.ts`), and the note's standing reads an active snooze,
+ * like an entry in the older Later store (`../hand/laterPressStore.ts`), as `dismissed`. Either store down is a refused
+ * row, never a raise.
  */
 import type { NoteLevel } from "../hand/note/panel.js";
-import type { NoteStanding } from "../hand/note/raise.js";
+import type { NoteStanding } from "../hand/note/standing.js";
 import type { HandStep } from "../hand/step.js";
 import type { Result } from "../lib/result.js";
 
@@ -71,36 +72,63 @@ export function noticesToReraise({
  * @param raiseNote draws the note at the level each owed card carries
  * @returns one row per note raised or refused; nothing for a note still up or one the owner closed with Done or Later
  */
-export function reraiseLostNotices({
+export async function reraiseLostNotices({
   owed,
   standing,
   raiseNote,
 }: {
   owed: readonly { monitorId: string; step: HandStep; level: NoteLevel }[];
-  standing: (options: { id: string }) => Result<NoteStanding, string>;
+  standing: (options: { id: string }) => Promise<Result<NoteStanding, string>>;
   raiseNote: NoteRaiser;
-}): readonly PassAction[] {
-  return owed.flatMap(({ monitorId, step, level }): PassAction[] => {
-    const where = standing({ id: step.id });
-    if (where.isErr()) {
-      return [{ detail: `its note could not be read: ${where.error}`, kind: "refused", monitorId, stepId: step.id }];
-    }
-    if (where.value !== "absent") {
-      return [];
-    }
-    const raised = raiseNote({ level, step });
-    if (raised.isErr()) {
-      return [
-        { detail: `the floating note did not come back: ${raised.error}`, kind: "refused", monitorId, stepId: step.id },
-      ];
-    }
+}): Promise<readonly PassAction[]> {
+  const actions: PassAction[] = [];
+  // One at a time, in order: each raise reserves its own cascade slot.
+  for (const { monitorId, step, level } of owed) {
+    actions.push(...(await reraiseOne({ level, monitorId, raiseNote, standing, step })));
+  }
+  return actions;
+}
+
+/**
+ * Raise one owed notice again when its note reads `absent`, and say what happened. A standing that would not read —
+ * a Later or snooze store down among them — raises nothing: it is refused, never read as gone.
+ *
+ * @param standing where one step's note stands now, or why it could not be read
+ * @param raiseNote draws the note at the level the owed card carries
+ * @returns the row, or none for a note still up or put down
+ */
+async function reraiseOne({
+  monitorId,
+  step,
+  level,
+  standing,
+  raiseNote,
+}: {
+  monitorId: string;
+  step: HandStep;
+  level: NoteLevel;
+  standing: (options: { id: string }) => Promise<Result<NoteStanding, string>>;
+  raiseNote: NoteRaiser;
+}): Promise<readonly PassAction[]> {
+  const where = await standing({ id: step.id });
+  if (where.isErr()) {
+    return [{ detail: `its note could not be read: ${where.error}`, kind: "refused", monitorId, stepId: step.id }];
+  }
+  if (where.value !== "absent") {
+    return [];
+  }
+  const raised = await raiseNote({ level, step });
+  if (raised.isErr()) {
     return [
-      {
-        detail: `raised again, its note was not on screen — ${raised.value}`,
-        kind: "noted",
-        monitorId,
-        stepId: step.id,
-      },
+      { detail: `the floating note did not come back: ${raised.error}`, kind: "refused", monitorId, stepId: step.id },
     ];
-  });
+  }
+  return [
+    {
+      detail: `raised again, its note was not on screen — ${raised.value}`,
+      kind: "noted",
+      monitorId,
+      stepId: step.id,
+    },
+  ];
 }

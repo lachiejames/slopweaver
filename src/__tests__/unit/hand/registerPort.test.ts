@@ -2,6 +2,8 @@
  * The hand-step register port's orchestration over plain fake seams — an in-memory table and a settable pair of old
  * files — so every branch of the import, the witness and the outage refusal runs without a database.
  */
+import { createHash } from "node:crypto";
+
 import { describe, expect, it } from "vitest";
 
 import { HandStepErrors } from "../../../hand/errors.js";
@@ -10,8 +12,11 @@ import {
   type HandRegisterDecision,
   type HandRegisterRows,
   type HandRegisterSeams,
+  type HandShotWrite,
   storeHandRegisterPort,
 } from "../../../hand/registerPort.js";
+import { type FoundHandShot, handShotImportSource } from "../../../hand/shotHomeImport.js";
+import { buildHandStep } from "../../../hand/step.js";
 import type { StoredHandLine } from "../../../hand/storedRegister.js";
 import { unsetFieldAsNull } from "../../../lib/absent.js";
 import { err, ok, unwrap, unwrapErr } from "../../../lib/result.js";
@@ -33,6 +38,41 @@ const RETIREMENT = JSON.stringify({
   stepId: "gcloud-signin",
 });
 
+/** A PNG header declaring 1440x900 — all a picture's checks read — and its name. */
+const PICTURE = (() => {
+  const bytes = Buffer.alloc(40);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]).copy(
+    bytes,
+  );
+  bytes.writeUInt32BE(1440, 16);
+  bytes.writeUInt32BE(900, 20);
+  return { body: bytes, sha256: createHash("sha256").update(bytes).digest("hex") };
+})();
+
+/** A real posting carrying {@link PICTURE}, as a register line. */
+const PICTURED_LINE = JSON.stringify({
+  kind: "posted",
+  step: unwrap(
+    buildHandStep({
+      draft: {
+        id: "gcloud-signin",
+        postedBy: "workspace:129",
+        postedIso: "2026-11-02T08:50:27.957Z",
+        shot: {
+          boxes: [{ height: 36, label: "Sign in", width: 320, x: 40, y: 120 }],
+          height: 900,
+          sha256: PICTURE.sha256,
+          width: 1440,
+        },
+        unblocks: "handover run datadog-monitor-deploy",
+        url: "https://console.cloud.google.com/",
+        what: "Sign in to Google Cloud so the monitor deploy can finish",
+        witness: "slopweaver hand done gcloud-signin",
+      },
+    }),
+  ),
+});
+
 /** What the fake store holds, and how often it was touched. */
 interface FakeStore {
   marked: MarkedSource | undefined;
@@ -42,22 +82,66 @@ interface FakeStore {
   claims: number;
   closes: number;
   opens: number;
+  /** The pictures table, by digest. */
+  shots: Map<string, Buffer>;
+  /** How many pictures the shot import's marker claims, `undefined` before it ran. */
+  shotMarker: number | undefined;
+  /** Each set of digests the old pictures were read for. */
+  shotReads: string[][];
 }
 
 /** The old files the fake `readHomeFiles` reads — reassignable between operations, as the real files are. */
 interface FakeFiles {
   register: Buffer | null;
   sidecar: Buffer | null;
+  /** The old pictures directory, by digest. */
+  shots?: Map<string, Buffer>;
 }
 
 /** A store with nothing in it and nothing yet done. */
 function emptyStore(): FakeStore {
-  return { claims: 0, closes: 0, imported: 0, lines: [], marked: undefined, opens: 0, retirements: [] };
+  return {
+    claims: 0,
+    closes: 0,
+    imported: 0,
+    lines: [],
+    marked: undefined,
+    opens: 0,
+    retirements: [],
+    shotMarker: undefined,
+    shotReads: [],
+    shots: new Map(),
+  };
+}
+
+/** The shot import's marker rows over `store`. */
+function fakeShotImport({ store }: { store: FakeStore }): HandRegisterRows["shotImport"] {
+  return {
+    claim: async ({ source }: { source: ImportSource<HandShotWrite> }) => {
+      if (store.shotMarker !== undefined) {
+        return ok(false);
+      }
+      const records = source.state === "present" ? source.records : [];
+      store.shotMarker = records.length;
+      for (const { sha256, body } of records) {
+        store.shots.set(sha256, body);
+      }
+      return ok(true);
+    },
+    marker: async () => {
+      if (store.shotMarker === undefined) {
+        return ok(undefined);
+      }
+      const marker: ImportMarker = { records: store.shotMarker, tableHasRows: store.shots.size > 0 };
+      return ok(marker);
+    },
+  };
 }
 
 /** The rows one open connection offers, over `store`. */
 function fakeRows({ store }: { store: FakeStore }): HandRegisterRows {
   return {
+    shotImport: fakeShotImport({ store }),
     claim: async ({ source }: { source: ImportSource<HandImportRecord> }) => {
       if (store.marked !== undefined) {
         return ok(false);
@@ -103,9 +187,23 @@ function fakeRows({ store }: { store: FakeStore }): HandRegisterRows {
         store.lines.push({ line: Buffer.from(line), lineNumber: store.lines.length + 1 });
       }
       store.retirements.push(...write.retirements);
+      for (const { sha256, body } of write.shots) {
+        store.shots.set(sha256, body);
+      }
       return ok(ok(write.answer));
     },
   };
+}
+
+/** The pictures the old directory holds for some digests, as the import's pure source sees them. */
+function oldShots({ files, digests }: { files: FakeFiles; digests: readonly string[] }): readonly FoundHandShot[] {
+  return digests.map((sha256) => {
+    const held = files.shots?.get(sha256);
+    if (held === undefined) {
+      return { bytes: null, sha256 };
+    }
+    return { bytes: held, sha256 };
+  });
 }
 
 /** The seams over a store and a pair of old files. */
@@ -116,6 +214,10 @@ function seamsOver({ store, files }: { store: FakeStore; files: FakeFiles }): Ha
       return ok(fakeRows({ store }));
     },
     readHomeFiles: () => ok(homeFileHandRegisterOf({ register: files.register, sidecar: files.sidecar })),
+    readHomeShots: ({ digests }) => {
+      store.shotReads.push([...digests]);
+      return ok(handShotImportSource({ found: oldShots({ digests, files }) }));
+    },
   };
 }
 
@@ -157,7 +259,7 @@ describe("storeHandRegisterPort — the import", () => {
 
     const answer = unwrap(
       await port.commit({
-        decide: () => ok({ answer: "wrote", lines: [LINE_TWO], retirements: [] }),
+        decide: () => ok({ answer: "wrote", lines: [LINE_TWO], retirements: [], shots: [] }),
         home: "/h",
       }),
     );
@@ -192,7 +294,10 @@ describe("storeHandRegisterPort — the witness", () => {
 
     files.sidecar = Buffer.from(`${RETIREMENT}\n`);
     const error = unwrapErr(
-      await port.commit({ decide: () => ok({ answer: "wrote", lines: [LINE_TWO], retirements: [] }), home: "/h" }),
+      await port.commit({
+        decide: () => ok({ answer: "wrote", lines: [LINE_TWO], retirements: [], shots: [] }),
+        home: "/h",
+      }),
     );
 
     expect(error.code).toBe("REGISTER_HOME_FILE_CHANGED");
@@ -217,6 +322,7 @@ describe("storeHandRegisterPort — a store that cannot be reached", () => {
     connect: async () =>
       err(HandStepErrors.registerStoreUnavailable({ doing: "be opened", reason: "connection refused" })),
     readHomeFiles: () => ok(homeFileHandRegisterOf({ register: null, sidecar: null })),
+    readHomeShots: () => ok({ state: "absent" }),
   };
 
   it("refuses a read REGISTER_STORE_UNAVAILABLE and never answers an empty register", async () => {
@@ -231,7 +337,7 @@ describe("storeHandRegisterPort — a store that cannot be reached", () => {
     const result = await storeHandRegisterPort({ seams: unreachable }).commit({
       decide: () => {
         decided += 1;
-        return ok({ answer: "wrote", lines: [LINE_ONE], retirements: [] });
+        return ok({ answer: "wrote", lines: [LINE_ONE], retirements: [], shots: [] });
       },
       home: "/h",
     });
@@ -246,6 +352,7 @@ describe("storeHandRegisterPort — a store that cannot be reached", () => {
         throw new Error("socket closed");
       },
       readHomeFiles: unreachable.readHomeFiles,
+      readHomeShots: unreachable.readHomeShots,
     };
 
     const error = unwrapErr(await storeHandRegisterPort({ seams: throwing }).read({ home: "/h" }));
@@ -266,7 +373,7 @@ describe("storeHandRegisterPort — a write", () => {
       await port.commit({
         decide: (stored) => {
           seen = stored.lines.length;
-          return ok({ answer: "ok", lines: [LINE_TWO], retirements: [RETIREMENT] });
+          return ok({ answer: "ok", lines: [LINE_TWO], retirements: [RETIREMENT], shots: [] });
         },
         home: "/h",
       }),
@@ -290,5 +397,84 @@ describe("storeHandRegisterPort — a write", () => {
 
     expect(unwrapErr(result)).toEqual(HandStepErrors.unknownStep({ id: "gone" }));
     expect(store.lines).toEqual([]);
+  });
+
+  it("records the pictures a decision emits beside its lines", async () => {
+    const store = emptyStore();
+    const port = storeHandRegisterPort({ seams: seamsOver({ files: { register: null, sidecar: null }, store }) });
+
+    unwrap(
+      await port.commit({
+        decide: () => ok({ answer: "ok", lines: [PICTURED_LINE], retirements: [], shots: [PICTURE] }),
+        home: "/h",
+      }),
+    );
+
+    expect([...store.shots.entries()]).toEqual([[PICTURE.sha256, PICTURE.body]]);
+  });
+});
+
+describe("storeHandRegisterPort — the old pictures", () => {
+  it("imports a picture the register names once, after the register, and never reads the directory again", async () => {
+    const store = emptyStore();
+    const files: FakeFiles = {
+      register: Buffer.from(`${PICTURED_LINE}\n`),
+      shots: new Map([[PICTURE.sha256, PICTURE.body]]),
+      sidecar: null,
+    };
+    const port = storeHandRegisterPort({ seams: seamsOver({ files, store }) });
+
+    unwrap(await port.read({ home: "/h" }));
+    unwrap(await port.read({ home: "/h" }));
+
+    expect(store.shotReads).toEqual([[PICTURE.sha256]]);
+    expect([...store.shots.entries()]).toEqual([[PICTURE.sha256, PICTURE.body]]);
+    expect(store.shotMarker).toBe(1);
+  });
+
+  it("imports the pictures of a register an earlier build already imported, on its next operation", async () => {
+    const store = emptyStore();
+    store.marked = { state: "absent" };
+    store.lines.push({ line: Buffer.from(PICTURED_LINE), lineNumber: 1 });
+    const files: FakeFiles = {
+      register: null,
+      shots: new Map([[PICTURE.sha256, PICTURE.body]]),
+      sidecar: null,
+    };
+
+    unwrap(await storeHandRegisterPort({ seams: seamsOver({ files, store }) }).read({ home: "/h" }));
+
+    expect(store.claims).toBe(0);
+    expect([...store.shots.keys()]).toEqual([PICTURE.sha256]);
+  });
+
+  it("imports nothing for a named picture that is missing or corrupt, and the register still reads", async () => {
+    const store = emptyStore();
+    const files: FakeFiles = {
+      register: Buffer.from(`${PICTURED_LINE}\n`),
+      shots: new Map([[PICTURE.sha256, Buffer.from("not the posted bytes")]]),
+      sidecar: null,
+    };
+
+    const stored = unwrap(await storeHandRegisterPort({ seams: seamsOver({ files, store }) }).read({ home: "/h" }));
+
+    expect(stored.lines.length).toBe(1);
+    expect(store.shots.size).toBe(0);
+    expect(store.shotMarker).toBe(0);
+  });
+
+  it("refuses an operation when the old pictures will not read, settling nothing", async () => {
+    const store = emptyStore();
+    const files: FakeFiles = { register: Buffer.from(`${PICTURED_LINE}\n`), sidecar: null };
+    const seams: HandRegisterSeams = {
+      ...seamsOver({ files, store }),
+      readHomeShots: ({ home }) =>
+        err(HandStepErrors.storeUnreadable({ cause: "EACCES", path: `${home}/hand-steps/shots` })),
+    };
+
+    const error = unwrapErr(await storeHandRegisterPort({ seams }).read({ home: "/h" }));
+
+    expect(error.code).toBe("STORE_UNREADABLE");
+    expect(store.shotMarker).toBe(undefined);
   });
 });

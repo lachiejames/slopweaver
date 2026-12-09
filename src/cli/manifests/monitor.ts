@@ -3,8 +3,8 @@
  * ledgers, each firing the floating card the hand register already draws.
  *
  * `effect: "local-state"` for `check` and `filter` (`list` only prints its declaration, so it is `none`): every
- * read is a file on this machine and every write lands in
- * `$SLOPWEAVER_HOME/hand-steps/` or `$SLOPWEAVER_HOME/hooks/`. No network, no model. `monitor filter
+ * read is this machine's own files or local store, and every write lands in the local store (the hand register and
+ * its small registers) or `$SLOPWEAVER_HOME/hooks/`. No network, no model. `monitor filter
  * install` writes one file outside the state home — the shim at the path cmux's own config already names —
  * and backs up what was there.
  */

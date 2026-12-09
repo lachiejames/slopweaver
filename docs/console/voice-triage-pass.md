@@ -16,9 +16,11 @@ voice's overlay carry **Pause timer** and **Turn triage off**.
   cards, and nothing while triage is off; its menu reads Start triage, or Pause timer / Resume timer and Turn triage
   off (`desktop/src/triageClock.ts`). The voice's window is the one authority: it reports the clock, the shell draws it
   (`desktop/src/triageShell.ts`), and a reload of that window ends the countdown with the pass.
-- **A floating note** reads the shell's `hand-steps/triage/state.json`, rewritten every half second while triage is on,
-  and shows its two buttons only while that file is fresh; a press is one file in `hand-steps/triage/commands/` the
-  shell hands the voice's window (`src/hand/note/triage.ts`).
+- **A floating note** reads the shell's `hand/triage/state.json` in the home's runtime directory
+  (`desktop/src/triageRuntime.ts`, `src/stateRuntime.ts`), rewritten every half second while triage is on, and shows
+  its two buttons only while that file is fresh; a press is one file in `hand/triage/commands/` beside it, which the
+  shell hands the voice's window (`src/hand/note/triage.ts`). A runtime directory the shell cannot trust turns the
+  note buttons off and says why in the menu.
 - **Every press on a call is said into it as the owner's words** ("Pause the triage timer.", "Turn triage off.",
   `site/components/voice/triageCommandRun.ts`), so the model calls `triage_clock` or `triage_end` and the server's view
   of the card in front of the owner moves with it. Off a call the page runs the same tools itself, and starting sends "It's

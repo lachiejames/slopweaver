@@ -8,6 +8,7 @@ import { NO_KIND_ANSWERS } from "../../../hand/kindAnswers.js";
 import { handNotePanelSource } from "../../../hand/note/panel.js";
 import { TRIAGE_JS, TRIAGE_STATE_FRESH_MS } from "../../../hand/note/triage.js";
 import { triageNotePaths } from "../../../hand/note/triagePaths.js";
+import type { HandRuntimePaths } from "../../../stateRuntime.js";
 
 /** One drawn button: its title, whether it shows, and whether a click has latched it. */
 interface Button {
@@ -38,7 +39,16 @@ interface Note {
   readonly service: () => void;
 }
 
-const PATHS = triageNotePaths({ home: "/home" });
+/** A home's runtime paths as `handRuntimePaths` names them, fixed so the program's text is exact. */
+const RUNTIME: HandRuntimePaths = {
+  dismissDir: "/run/key/hand/dismiss",
+  liveDir: "/run/key/hand/live",
+  recheckDir: "/run/key/hand/recheck",
+  root: "/run/key/hand",
+  triageCommandsDir: "/run/key/hand/triage/commands",
+  triageStateJson: "/run/key/hand/triage/state.json",
+};
+const PATHS = triageNotePaths({ runtime: RUNTIME });
 const NOW = 1_800_000_000_000;
 
 function button(): Button {
@@ -242,10 +252,10 @@ describe("TRIAGE_JS", () => {
 });
 
 describe("triageNotePaths", () => {
-  it("puts the state file and the commands directory under hand-steps/triage", () => {
-    expect(triageNotePaths({ home: "/home" })).toEqual({
-      commandsDir: "/home/hand-steps/triage/commands",
-      statePath: "/home/hand-steps/triage/state.json",
+  it("takes the state file and the commands directory from the home's runtime triage paths", () => {
+    expect(triageNotePaths({ runtime: RUNTIME })).toEqual({
+      commandsDir: "/run/key/hand/triage/commands",
+      statePath: "/run/key/hand/triage/state.json",
     });
   });
 });

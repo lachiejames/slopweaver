@@ -6,19 +6,33 @@
  */
 
 import type { stateHomePaths } from "../../../stateHome.js";
-import type { HomeRegister } from "../../../store/homeRegisters.js";
+import type { HomeRegister, HomeRegisterPathKey } from "../../../store/homeRegisters.js";
 
 /** The path keys {@link treePathOf} resolves: the trees and artifact directories, after every record file. */
-type TreePathKey =
-  | "corpusBronze"
-  | "atlasRoot"
-  | "publishedPages"
-  | "bakeoff"
-  | "datadogShotsDir"
-  | "evidenceDir"
-  | "proofDir"
-  | "datadogHits"
-  | "datadogCatalogueRoot";
+const TREE_PATH_KEYS = [
+  "corpusBronze",
+  "atlasRoot",
+  "publishedPages",
+  "bakeoff",
+  "datadogShotsDir",
+  "evidenceDir",
+  "proofDir",
+  "datadogHits",
+  "datadogCatalogueRoot",
+] as const satisfies readonly HomeRegisterPathKey[];
+
+/** One key {@link treePathOf} resolves. */
+type TreePathKey = (typeof TREE_PATH_KEYS)[number];
+
+/**
+ * Whether a key is a tree's, so {@link registerPathOf} hands it to {@link treePathOf} before its own switch.
+ *
+ * @param key a register's path key
+ * @returns true for a tree's key
+ */
+function isTreePathKey(key: HomeRegisterPathKey): key is TreePathKey {
+  return (TREE_PATH_KEYS as readonly string[]).includes(key);
+}
 
 /** The path keys {@link recordPathOf} resolves: the identity, plan, Codex, landing and knowledge-domain record files. */
 type RecordPathKey =
@@ -38,11 +52,35 @@ type RecordPathKey =
   | "claudeRotationStateImportJson"
   | "claudeDrawdownImportJsonl";
 
+/** The path keys {@link handPathOf} resolves: the hand-step register's import-only files and directories. */
+const HAND_PATH_KEYS = [
+  "handStepsJsonl",
+  "handShots",
+  "handPushedJsonl",
+  "handSnoozesDir",
+  "handLaterPressesDir",
+  "handNoteMutesDir",
+  "handEscalationHoldsDir",
+  "fleetHealthShownJson",
+] as const satisfies readonly HomeRegisterPathKey[];
+
+/** One key {@link handPathOf} resolves. */
+type HandPathKey = (typeof HAND_PATH_KEYS)[number];
+
+/**
+ * Whether a key is the hand-step register's, so {@link registerPathOf} hands it to {@link handPathOf} first.
+ *
+ * @param key a register's path key
+ * @returns true for a hand-step key
+ */
+function isHandPathKey(key: HomeRegisterPathKey): key is HandPathKey {
+  return (HAND_PATH_KEYS as readonly string[]).includes(key);
+}
+
 /** The path keys {@link fleetPathOf} resolves: the cmux, fleet, org-health and singleton record files. */
 type FleetPathKey =
   | "cmuxSessionActivityJson"
   | "cmuxEventCursorJson"
-  | "handStepsJsonl"
   | "fleetConfigJson"
   | "fleetResumeJsonl"
   | "cmuxReviveJsonl"
@@ -80,6 +118,15 @@ export function registerPathOf({
   paths: ReturnType<typeof stateHomePaths>;
 }): string | undefined {
   const { pathKey } = register;
+  if (pathKey === undefined) {
+    return undefined;
+  }
+  if (isHandPathKey(pathKey)) {
+    return handPathOf({ pathKey, paths });
+  }
+  if (isTreePathKey(pathKey)) {
+    return treePathOf({ pathKey, paths });
+  }
   switch (pathKey) {
     case "handovers":
       return paths.handovers;
@@ -101,7 +148,6 @@ export function registerPathOf({
       return recordPathOf({ pathKey, paths });
     case "cmuxSessionActivityJson":
     case "cmuxEventCursorJson":
-    case "handStepsJsonl":
     case "fleetConfigJson":
     case "fleetResumeJsonl":
     case "cmuxReviveJsonl":
@@ -114,18 +160,6 @@ export function registerPathOf({
     case "staleSeatNoticesJson":
     case "browserBreakGlassJsonl":
       return fleetPathOf({ pathKey, paths });
-    case undefined:
-      return undefined;
-    case "corpusBronze":
-    case "atlasRoot":
-    case "publishedPages":
-    case "bakeoff":
-    case "datadogShotsDir":
-    case "evidenceDir":
-    case "proofDir":
-    case "datadogHits":
-    case "datadogCatalogueRoot":
-      return treePathOf({ pathKey, paths });
     default: {
       const exhaustive: never = pathKey;
       return exhaustive;
@@ -198,8 +232,6 @@ function fleetPathOf({ pathKey, paths }: { pathKey: FleetPathKey; paths: ReturnT
       return paths.cmuxSessionActivityJson;
     case "cmuxEventCursorJson":
       return paths.cmuxEventCursorJson;
-    case "handStepsJsonl":
-      return paths.handStepsJsonl;
     case "fleetConfigJson":
       return paths.fleetConfigJson;
     case "fleetResumeJsonl":
@@ -222,6 +254,38 @@ function fleetPathOf({ pathKey, paths }: { pathKey: FleetPathKey; paths: ReturnT
       return paths.staleSeatNoticesJson;
     case "browserBreakGlassJsonl":
       return paths.browserBreakGlassJsonl;
+    default: {
+      const exhaustive: never = pathKey;
+      return exhaustive;
+    }
+  }
+}
+
+/**
+ * The hand-step half of {@link registerPathOf}: the register's import-only files and directories under `hand-steps`.
+ *
+ * @param pathKey a hand key the main switch names and hands over, so a key added to neither fails to compile
+ * @param paths the resolved state-home contract
+ * @returns its absolute path
+ */
+function handPathOf({ pathKey, paths }: { pathKey: HandPathKey; paths: ReturnType<typeof stateHomePaths> }): string {
+  switch (pathKey) {
+    case "handStepsJsonl":
+      return paths.handStepsJsonl;
+    case "handShots":
+      return paths.handShots;
+    case "handPushedJsonl":
+      return paths.handPushedJsonl;
+    case "handSnoozesDir":
+      return paths.handSnoozesDir;
+    case "handLaterPressesDir":
+      return paths.handLaterPressesDir;
+    case "handNoteMutesDir":
+      return paths.handNoteMutesDir;
+    case "handEscalationHoldsDir":
+      return paths.handEscalationHoldsDir;
+    case "fleetHealthShownJson":
+      return paths.fleetHealthShownJson;
     default: {
       const exhaustive: never = pathKey;
       return exhaustive;

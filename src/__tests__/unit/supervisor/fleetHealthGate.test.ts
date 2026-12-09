@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import { fleetHealthRefusalLines } from "../../../cli/commands/supervisor/fleetHealthRead.js";
-import type { NoteStanding } from "../../../hand/note/raise.js";
+import type { NoteStanding } from "../../../hand/note/standing.js";
 import type { PassOutcome } from "../../../monitor/pass.js";
 import type { MonitorReading } from "../../../monitor/types.js";
 import { type EscalationRead, judgeFleetHealthEscalation } from "../../../supervisor/fleetHealthGate.js";

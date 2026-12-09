@@ -14,6 +14,7 @@ import type { NoteCommand } from "../../../../../../hand/note/raise.js";
 import { MONITOR_WITNESS } from "../../../../../../hand/step.js";
 import { appendHandRow } from "../../../../../../hand/store.js";
 import { unwrap } from "../../../../../../lib/result.js";
+import { handRuntimePaths } from "../../../../../../stateRuntime.js";
 import { fileHandRegister } from "../../../../../handRegisterFixture.js";
 import { NOW } from "./fixtures.js";
 import { freshHand, handHarness } from "./harness.js";
@@ -55,7 +56,7 @@ async function postBoth(): Promise<void> {
 
 /** A press that will not read as a regular file: a directory at the marker path. */
 function unreadablePress(): string {
-  const marker = join(home, "hand-steps", "dismiss", "mon-chair-unpinned.mute-kind");
+  const marker = join(unwrap(handRuntimePaths({ home })).dismissDir, "mon-chair-unpinned.mute-kind");
   mkdirSync(join(marker, "inside"), { recursive: true });
   return marker;
 }

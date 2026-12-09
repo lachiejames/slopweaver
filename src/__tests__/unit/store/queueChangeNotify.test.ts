@@ -28,19 +28,48 @@ describe("the Queue's store notify triggers", () => {
     expect(new Set(names).size).toBe(names.length);
   });
 
+  it("keep every name within the 63 bytes Postgres keeps, so none is cut to a name the check never finds", () => {
+    expect(QUEUE_CHANGE_TRIGGERS.length).toBeGreaterThan(0);
+    expect(QUEUE_CHANGE_TRIGGERS.filter((trigger) => Buffer.byteLength(trigger.name) > 63)).toEqual([]);
+  });
+
   it("notify once per statement, except a keyed row's table, which has a row trigger and a truncate one", () => {
     const perRow = QUEUE_CHANGE_TRIGGERS.filter((trigger) => trigger.fires.includes("for each row"));
-    expect(perRow.map((trigger) => [trigger.table, trigger.slug])).toEqual([
-      ["singleton_register", "reviewers"],
-      ["singleton_register", "board"],
-      ["home_file_import", "standing-asks"],
+    expect(perRow.map((trigger) => [trigger.table, trigger.slug, trigger.name])).toEqual([
+      ["singleton_register", "reviewers", "trg_singleton_register_reviewers_queue_change"],
+      ["singleton_register", "board", "trg_singleton_register_board_queue_change"],
+      ["home_file_import", "standing-asks", "trg_home_file_import_standing_asks_queue_change"],
+      ["singleton_register", "hands", "trg_singleton_register_hands_queue_change_push_state"],
+      ["singleton_register", "hands", "trg_singleton_register_hands_queue_change_snoozes"],
+      ["singleton_register", "hands", "trg_singleton_register_hands_queue_change_later_presses"],
+      ["singleton_register", "hands", "trg_singleton_register_hands_queue_change_note_mutes"],
+      ["singleton_register", "hands", "trg_singleton_register_hands_queue_change_escalation_holds"],
+      ["singleton_register", "hands", "trg_singleton_register_hands_queue_change_fleet_health_shown"],
     ]);
     const truncates = QUEUE_CHANGE_TRIGGERS.filter((trigger) => trigger.name.endsWith("_truncate"));
     expect(truncates.map((trigger) => trigger.fires)).toEqual([
       "after truncate on public.singleton_register for each statement execute function public.queue_change_notify('reviewers')",
       "after truncate on public.singleton_register for each statement execute function public.queue_change_notify('board')",
       "after truncate on public.home_file_import for each statement execute function public.queue_change_notify('standing-asks')",
+      "after truncate on public.singleton_register for each statement execute function public.queue_change_notify('hands')",
     ]);
+  });
+
+  it("pick each of the hands' six singleton rows by its id", () => {
+    const trigger = QUEUE_CHANGE_TRIGGERS.find(
+      (one) => one.name === "trg_singleton_register_hands_queue_change_snoozes",
+    )!;
+    expect(trigger.fires).toBe(
+      "after insert or update or delete on public.singleton_register for each row execute function public.queue_change_notify_row('id', 'hand-snoozes', 'hands')",
+    );
+  });
+
+  it("notify the hands for every hand-step table, the pictures included", () => {
+    expect(
+      QUEUE_CHANGE_TRIGGERS.filter(
+        (trigger) => trigger.slug === "hands" && trigger.fires.includes("or truncate on"),
+      ).map((trigger) => trigger.table),
+    ).toEqual(["hand_step_event", "hand_step_line_retirement", "hand_step_shot"]);
   });
 
   it("pick the standing asks' import marker by its register column", () => {

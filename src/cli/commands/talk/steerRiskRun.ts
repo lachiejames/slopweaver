@@ -6,18 +6,17 @@
  * same thing. The rules are `src/talk/steerRisk.ts`'s; nothing is written. A register line that will not read is
  * counted in the answer, never dropped silently: it may be the very note the voice was owed.
  */
-import { laterPressed } from "../../../hand/laterPresses.js";
 import { readNoteMarkers } from "../../../hand/note/markers.js";
+import { handNoteDismissDir } from "../../../hand/note/notePaths.js";
 import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import { handRegisterPort } from "../../../hand/registerStore.js";
 import { pendingSnoozeRecords } from "../../../hand/snoozePresses.js";
-import { readSnoozes } from "../../../hand/snoozeStore.js";
+import { type HandHoldPorts, handStatePorts } from "../../../hand/statePorts.js";
 import { readOpenHandSteps } from "../../../hand/store.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { openIdsForMonitor } from "../../../monitor/openCards.js";
 import { monitorDefinition } from "../../../monitor/registry.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { answeredStepIds, steerRiskNoticesOf } from "../../../talk/steerRisk.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
@@ -54,9 +53,18 @@ export function parseTalkSteerRiskArgs({ rest }: { rest: readonly string[] }): R
  *
  * @param rest argv after `talk steer-risk`
  * @param register the hand register's door
+ * @param holds the Later and snooze stores the owner's answers are read from
  * @returns the process exit code
  */
-async function steerRisk({ rest, register }: { rest: readonly string[]; register: HandRegisterPort }): Promise<number> {
+async function steerRisk({
+  rest,
+  register,
+  holds,
+}: {
+  rest: readonly string[];
+  register: HandRegisterPort;
+  holds: HandHoldPorts;
+}): Promise<number> {
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: TALK_STEER_RISK_USAGE });
     return EXIT_OK;
@@ -72,7 +80,7 @@ async function steerRisk({ rest, register }: { rest: readonly string[]; register
   const home = resolveHome({ named: typeof homeFlag === "string" ? homeFlag : undefined });
   // Their answers are read BEFORE the register: a reconcile removes a marker only once what it settled has landed, so
   // a Done whose marker this read missed is already off the register read after it.
-  const answered = readAnswered({ home });
+  const answered = await readAnswered({ holds, home });
   if (answered.isErr()) {
     logger.error({ msg: `talk steer-risk: ${answered.error.message}` });
     return EXIT_ERROR;
@@ -117,34 +125,41 @@ const AnsweredReadErrors = {
 
 /**
  * Every step whose note answer still holds, read without writing: this verb settles nothing, so it reads the
- * unreconciled markers beside the Later ledger and the snooze store a reconcile would have written them into.
+ * unreconciled markers beside the Later and snooze stores a reconcile would have written them into.
  *
+ * @param holds the Later and snooze stores — either down is the refusal, never "nothing answered"
  * @returns the held step ids, or which store would not read
  */
-function readAnswered({ home }: { home: string }): Result<ReadonlySet<string>, AnsweredReadError> {
-  const markers = readNoteMarkers({ markerDir: stateHomePaths({ home }).handNoteDismiss });
+async function readAnswered({
+  home,
+  holds,
+}: {
+  home: string;
+  holds: HandHoldPorts;
+}): Promise<Result<ReadonlySet<string>, AnsweredReadError>> {
+  const markers = handNoteDismissDir({ home }).andThen((markerDir) => readNoteMarkers({ markerDir }));
   if (markers.isErr()) {
     return err(AnsweredReadErrors.noteAnswers({ why: markers.error.message }));
   }
   // Each store is read AFTER the markers it is reconciled from, for the same reason: a marker gone by its stamp's
   // read was written into the store first.
   const pending = pendingSnoozeRecords({ snoozes: markers.value });
-  const later = laterPressed({ home });
+  const later = await holds.laterPresses.read({ home });
   if (later.isErr()) {
     return err(AnsweredReadErrors.laterLedger({ why: later.error.message }));
   }
-  const snoozes = readSnoozes({ home });
-  // An entry that will not read is held down by its id; a store that will not even list names none, so it refuses.
-  if (snoozes.problems.length > 0 && snoozes.unreadable.length === 0) {
-    return err(AnsweredReadErrors.snoozeStore({ why: snoozes.problems.map((problem) => problem.message).join("; ") }));
+  // An entry that will not read is held down by its id.
+  const snoozes = await holds.snoozes.read({ home });
+  if (snoozes.isErr()) {
+    return err(AnsweredReadErrors.snoozeStore({ why: snoozes.error.message }));
   }
   return ok(
     answeredStepIds({
       laterIds: later.value,
       markers: markers.value,
       nowIso: new Date().toISOString(),
-      snoozes: [...snoozes.records, ...pending],
-      unreadableSnoozes: snoozes.unreadable,
+      snoozes: [...snoozes.value.records, ...pending],
+      unreadableSnoozes: snoozes.value.unreadable,
     }),
   );
 }
@@ -156,7 +171,7 @@ function readAnswered({ home }: { home: string }): Result<ReadonlySet<string>, A
  * @returns the exit code
  */
 async function runTalkSteerRisk(argv: readonly string[]): Promise<number> {
-  return steerRisk({ register: handRegisterPort(), rest: argv.slice(VERB_ARG_OFFSET) });
+  return steerRisk({ holds: handStatePorts(), register: handRegisterPort(), rest: argv.slice(VERB_ARG_OFFSET) });
 }
 
 /** `slopweaver talk steer-risk`. */

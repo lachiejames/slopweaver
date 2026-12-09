@@ -22,6 +22,7 @@ import { incidentRegisterArgv, incidentRowSlug } from "../../../../../incident/r
 import { ok, unwrap } from "../../../../../lib/result.js";
 import { type ParkedSlackDraft, parkedDraftDigest } from "../../../../../outbound/slack/draftRegister.js";
 import { fileHandRegister } from "../../../../handRegisterFixture.js";
+import { memoryHandStatePorts } from "../../../../handSingletonStoresFixture.js";
 import { ACME_ORGANISATION } from "../../../../organisationFixture.js";
 import { gitInTemp } from "../../../../tempGitRepo.js";
 
@@ -104,6 +105,7 @@ function fakeDeps(): { deps: IncidentNoteDeps; out: string[]; diag: string[] } {
   const diag: string[] = [];
   return {
     deps: {
+      ...memoryHandStatePorts(),
       branchesDeclaring: () => [],
       consoleBase: () => "http://127.0.0.1:4321",
       lookAt: () => {

@@ -6,11 +6,9 @@
  *
  * The voice's page is the one authority on the pass and its clock (`site/lib/triageClockReport.ts`); the shell only
  * mirrors what that page last reported and routes the owner's presses back to it. The site's half of these shapes is
- * `site/lib/desktopShell.ts` — a separate project, so each side parses what it receives. Pure.
+ * `site/lib/desktopShell.ts` — a separate project, so each side parses what it receives. Where the notes' file and
+ * inbox sit is `triageRuntime.ts`'s. Pure.
  */
-import { join } from "node:path";
-
-import { shellHomeOf } from "./pageReveal";
 
 /** What the voice's page says of its triage pass. */
 export type TriageClockReport =
@@ -138,27 +136,6 @@ export function triageMenuItems({ report }: { report: TriageClockReport }): read
     return [{ command: "resume", label: "Resume timer" }, off];
   }
   return [{ command: "pause", label: "Pause timer" }, off];
-}
-
-/** The triage files under a home: the state the notes read, and the inbox their presses land in. */
-export interface TriagePaths {
-  readonly dir: string;
-  readonly state: string;
-  readonly commands: string;
-}
-
-/**
- * The triage files under the home the console reads, resolved as `pageReveal.ts` resolves pages:
- * `<home>/hand-steps/triage/state.json` and `<home>/hand-steps/triage/commands/`. The note's own half is
- * `src/hand/note/triagePaths.ts`.
- *
- * @param envHome the shell's `SLOPWEAVER_HOME`, as set
- * @param userHome the owner's own home directory
- * @returns the paths
- */
-export function triagePathsOf({ envHome, userHome }: { envHome: string | undefined; userHome: string }): TriagePaths {
-  const dir = join(shellHomeOf({ envHome, userHome }), "hand-steps", "triage");
-  return { commands: join(dir, "commands"), dir, state: join(dir, "state.json") };
 }
 
 /** What a floating note reads: the page's report, and the instant the shell last wrote it. */

@@ -9,9 +9,9 @@ import { monitorNoteRaiser } from "../../../../../cli/commands/monitor/checkNote
 import { unwrap } from "../../../../../lib/result.js";
 
 describe("monitorNoteRaiser", () => {
-  it("answers the platform fact as a success when this is not macOS", () => {
+  it("answers the platform fact as a success when this is not macOS", async () => {
     const raise = monitorNoteRaiser({ hand: { ...productionHandDeps(), platform: "linux" }, home: "/unused" });
-    const raised = raise({
+    const raised = await raise({
       level: "ordinary",
       step: {
         id: "a-step",

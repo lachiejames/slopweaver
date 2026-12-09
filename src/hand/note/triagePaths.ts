@@ -1,12 +1,11 @@
 /**
  * Where a floating note and the desktop shell meet over rapid triage: the shell writes whether
  * triage is on to `state.json` while it runs, and a note's Pause timer and Triage off buttons each drop one file into
- * `commands/`, which the shell takes and hands the voice's page. The shell spells the same two paths itself
- * (`desktop/src/triageClock.ts` § triagePathsOf), since it is its own project and imports nothing from here.
+ * `commands/`, which the shell takes and hands the voice's page. Both sit in the home's runtime directory
+ * (`../../stateRuntime.ts` `handRuntimePaths`); the shell spells the same two paths itself
+ * (`desktop/src/triageRuntime.ts`), since it is its own project and imports nothing from here.
  */
-import { join } from "node:path";
-
-import { stateHomePaths } from "../../stateHome.js";
+import type { HandRuntimePaths } from "../../stateRuntime.js";
 
 /** The two places a note reads and writes for triage. */
 export interface TriageNotePaths {
@@ -17,12 +16,11 @@ export interface TriageNotePaths {
 }
 
 /**
- * The triage paths under one state home.
+ * The triage paths out of a home's resolved runtime paths.
  *
- * @param home the state home
- * @returns `<home>/hand-steps/triage/state.json` and `<home>/hand-steps/triage/commands`
+ * @param runtime the home's note runtime paths, already resolved
+ * @returns `<runtime>/hand/triage/state.json` and `<runtime>/hand/triage/commands`
  */
-export function triageNotePaths({ home }: { home: string }): TriageNotePaths {
-  const dir = join(stateHomePaths({ home }).handSteps, "triage");
-  return { commandsDir: join(dir, "commands"), statePath: join(dir, "state.json") };
+export function triageNotePaths({ runtime }: { runtime: HandRuntimePaths }): TriageNotePaths {
+  return { commandsDir: runtime.triageCommandsDir, statePath: runtime.triageStateJson };
 }

@@ -24,7 +24,7 @@ function recordingEffects(): { calls: string[]; openPage: PageOpener; raiseNote:
       calls.push(`open ${url}`);
       return err("not opened in a unit test");
     },
-    raiseNote: ({ step }) => {
+    raiseNote: async ({ step }) => {
       calls.push(`raise ${step.id}`);
       return err("not raised in a unit test");
     },

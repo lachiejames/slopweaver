@@ -4,7 +4,90 @@
  *
  * Spread second into `HOME_REGISTERS` (`../homeRegisters.ts`); a new row of this category goes here.
  */
-import type { HomeRegister } from "../homeRegisters.js";
+import type { HomeRegister, HomeRegisterPathKey, HomeShape } from "../homeRegisters.js";
+
+/**
+ * One of the six hand-step files whose store home is one `singleton_register` row: imported once, then inert, still
+ * measured while it is on disk.
+ *
+ * @param kind what a reader calls it
+ * @param pathKey which `stateHomePaths()` field holds it
+ * @param relativePath where it sits under the home, for display
+ * @param shape how its records are counted
+ * @param id the singleton row it is imported into
+ * @returns the register row
+ */
+function handSingletonRegister({
+  kind,
+  pathKey,
+  relativePath,
+  shape,
+  id,
+}: {
+  kind: string;
+  pathKey: HomeRegisterPathKey;
+  relativePath: string;
+  shape: HomeShape;
+  id: string;
+}): HomeRegister {
+  return {
+    kind,
+    measure: "walk",
+    pathKey,
+    relativePath,
+    rowFilter: { column: "id", value: id },
+    shape,
+    table: "singleton_register",
+    tier: "durable",
+    unmirroredBecause: undefined,
+  };
+}
+
+/** The hand-step files beside the register whose store home is a singleton row each (`../schema/singletonRegister.ts`). */
+const HAND_SINGLETON_REGISTERS: readonly HomeRegister[] = [
+  handSingletonRegister({
+    id: "hand-push-state",
+    kind: "hand-step push ledger",
+    pathKey: "handPushedJsonl",
+    relativePath: "hand-steps/pushed.jsonl",
+    shape: "jsonl",
+  }),
+  handSingletonRegister({
+    id: "hand-snoozes",
+    kind: "hand-step snoozes",
+    pathKey: "handSnoozesDir",
+    relativePath: "hand-steps/snoozes",
+    shape: "directory",
+  }),
+  handSingletonRegister({
+    id: "hand-later-presses",
+    kind: "hand-step Later presses",
+    pathKey: "handLaterPressesDir",
+    relativePath: "hand-steps/later",
+    shape: "directory",
+  }),
+  handSingletonRegister({
+    id: "hand-note-mutes",
+    kind: "monitor note mutes",
+    pathKey: "handNoteMutesDir",
+    relativePath: "hand-steps/mutes",
+    shape: "directory",
+  }),
+  handSingletonRegister({
+    id: "hand-escalation-holds",
+    kind: "escalation holds",
+    pathKey: "handEscalationHoldsDir",
+    relativePath: "hand-steps/escalations",
+    shape: "directory",
+  }),
+  handSingletonRegister({
+    id: "hand-fleet-health-shown",
+    kind: "fleet-health note memory",
+    pathKey: "fleetHealthShownJson",
+    relativePath: "hand-steps/fleet-health-shown.json",
+    shape: "file",
+  }),
+];
 
 /** The runtime registers, in the order `HOME_REGISTERS` reports them. */
 export const RUNTIME_REGISTERS: readonly HomeRegister[] = [
@@ -142,6 +225,19 @@ export const RUNTIME_REGISTERS: readonly HomeRegister[] = [
     tier: "durable",
     unmirroredBecause: undefined,
   },
+  {
+    // The pictures the register names, imported once by digest (`src/hand/shotHomeImport.ts`) into the table that
+    // commits each beside its posting; nothing writes the directory again.
+    kind: "hand-step pictures",
+    measure: "walk",
+    pathKey: "handShots",
+    relativePath: "hand-steps/shots",
+    shape: "directory",
+    table: "hand_step_shot",
+    tier: "durable",
+    unmirroredBecause: undefined,
+  },
+  ...HAND_SINGLETON_REGISTERS,
   {
     // The three fleet registers are pre-store files: the store rows are the authority, the two journals imported once
     // and the capacity file never read, and nothing projects back (`src/fleet/port.ts`). Still measured, because a

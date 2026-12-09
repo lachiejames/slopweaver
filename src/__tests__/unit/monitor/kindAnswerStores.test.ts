@@ -1,6 +1,12 @@
 /**
- * The two kind-answer stores — note mutes and escalation holds: a round trip, removal, and FAIL CLOSED, so a torn or
- * mismatched record still keeps its note down and is named as unreadable rather than silently dropped.
+ * The two kind answers — note mutes and escalation holds — as their registers keep them, and the RETIRED directories
+ * each register's one-time import reads. FAIL CLOSED throughout: a torn, irregular or mismatched retired record is
+ * named as unreadable by key, imported as an entry that still STANDS, and removable by the key it is listed under;
+ * a record round-trips through the register and its forget says whether one stood.
+ *
+ * deleted-with-code: recordNoteMute, forgetNoteMute, kindMuted, noteMuteDir, recordEscalationHold, forgetEscalationHold, escalationHeld, escalationDir
+ * — the file writers these cases once drove are gone; nothing writes the retired directories any more, so the cases
+ * that proved a write's mode or an unwritable directory's refusal left with them.
  */
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -11,16 +17,16 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { unwrap, unwrapErr } from "../../../lib/result.js";
 import { MonitorErrors } from "../../../monitor/errors.js";
-import {
-  escalationDir,
-  escalationHeld,
-  forgetEscalationHold,
-  readEscalationHolds,
-  recordEscalationHold,
-} from "../../../monitor/escalationHolds.js";
-import { forgetNoteMute, kindMuted, noteMuteDir, readNoteMutes, recordNoteMute } from "../../../monitor/noteMutes.js";
+import { readEscalationHolds } from "../../../monitor/escalationHolds.js";
+import { ESCALATION_HOLD_ANSWERS, NOTE_MUTE_ANSWERS } from "../../../monitor/kindAnswerStore.js";
+import { readNoteMutes } from "../../../monitor/noteMutes.js";
+import { stateHomePaths } from "../../../stateHome.js";
+import { memoryKindAnswerStorePort } from "../../handSingletonStoresFixture.js";
 
 const PRESSED = "2026-11-05T01:00:00.000Z";
+/** The mutes and holds registers, each over this file's own in-memory row per home. */
+const MUTES = memoryKindAnswerStorePort({ domain: NOTE_MUTE_ANSWERS });
+const HOLDS = memoryKindAnswerStorePort({ domain: ESCALATION_HOLD_ANSWERS });
 
 let home = "";
 
@@ -32,120 +38,131 @@ afterEach(() => {
   rmSync(home, { force: true, recursive: true });
 });
 
-describe("note mutes", () => {
-  it("round-trips a mute pressed on a note, and reads the kind muted until it is removed", () => {
+/** The retired mute directory, created. */
+function muteDir(): string {
+  const dir = stateHomePaths({ home }).handNoteMutesDir;
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/** Whether the mutes register holds one kind, imported or recorded. */
+async function muted({ monitorId }: { monitorId: string }): Promise<boolean> {
+  return unwrap(await MUTES.stands({ home, key: monitorId }));
+}
+
+describe("the note-mute register", () => {
+  it("round-trips a mute pressed on a note, and reads the kind muted until it is removed", async () => {
     const mute = {
       from: { kind: "note", stepId: "mon-chair-unpinned" },
       monitorId: "chair-off-fable",
       mutedIso: PRESSED,
     } as const;
-    unwrap(recordNoteMute({ home, mute }));
-    expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(true);
-    expect(kindMuted({ home, monitorId: "fseventsd-bloated" })).toBe(false);
-    expect(readNoteMutes({ home })).toEqual({ problems: [], records: [mute], unreadable: [] });
-    expect(unwrap(forgetNoteMute({ home, monitorId: "chair-off-fable" }))).toBe(true);
-    expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(false);
-    expect(unwrap(forgetNoteMute({ home, monitorId: "chair-off-fable" }))).toBe(false);
+    unwrap(await MUTES.record({ home, key: mute.monitorId, value: mute }));
+    expect(await muted({ monitorId: "chair-off-fable" })).toBe(true);
+    expect(await muted({ monitorId: "fseventsd-bloated" })).toBe(false);
+    expect(unwrap(await MUTES.read({ home }))).toEqual({ problems: [], records: [mute], unreadable: [] });
+    expect(unwrap(await MUTES.forget({ home, key: "chair-off-fable" }))).toBe(true);
+    expect(await muted({ monitorId: "chair-off-fable" })).toBe(false);
+    expect(unwrap(await MUTES.forget({ home, key: "chair-off-fable" }))).toBe(false);
   });
 
-  it("reads an absent store as no mutes", () => {
+  it("reads an absent register as no mutes", async () => {
+    expect(unwrap(await MUTES.read({ home }))).toEqual({ problems: [], records: [], unreadable: [] });
+  });
+});
+
+describe("the retired note-mute directory", () => {
+  it("reads a mute pressed on a note back, and the import keeps it", async () => {
+    const mute = {
+      from: { kind: "note", stepId: "mon-chair-unpinned" },
+      monitorId: "chair-off-fable",
+      mutedIso: PRESSED,
+    } as const;
+    writeFileSync(join(muteDir(), "chair-off-fable.json"), `${JSON.stringify(mute)}\n`);
+    expect(readNoteMutes({ home })).toEqual({ problems: [], records: [mute], unreadable: [] });
+    expect(unwrap(await MUTES.read({ home })).records).toEqual([mute]);
+  });
+
+  it("reads an absent directory as no mutes", () => {
     expect(readNoteMutes({ home })).toEqual({ problems: [], records: [], unreadable: [] });
   });
 
-  it("keeps a torn record's kind muted, and names it unreadable", () => {
-    mkdirSync(noteMuteDir({ home }), { recursive: true });
-    const path = join(noteMuteDir({ home }), "chair-off-fable.json");
+  it("keeps a torn record's kind muted through the import, and names it unreadable", async () => {
+    const path = join(muteDir(), "chair-off-fable.json");
     writeFileSync(path, "{not json");
-    expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(true);
     const read = readNoteMutes({ home });
     expect(read.records).toEqual([]);
     expect(read.unreadable).toEqual(["chair-off-fable"]);
     expect(read.problems.map((problem) => problem.path)).toEqual([path]);
+    expect(await muted({ monitorId: "chair-off-fable" })).toBe(true);
+    expect(unwrap(await MUTES.read({ home })).unreadable).toEqual(["chair-off-fable"]);
   });
 
-  it("keeps a kind muted while a DIRECTORY stands at its record path, and the remove the list prints takes it", () => {
-    const path = join(noteMuteDir({ home }), "chair-off-fable.json");
-    mkdirSync(join(path, "inside"), { recursive: true });
-    expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(true);
+  it("keeps a kind muted while a DIRECTORY stood at its record path, and the remove the list prints takes it", async () => {
+    mkdirSync(join(muteDir(), "chair-off-fable.json", "inside"), { recursive: true });
     expect(readNoteMutes({ home }).unreadable).toEqual(["chair-off-fable"]);
-    expect(unwrap(forgetNoteMute({ home, monitorId: "chair-off-fable" }))).toBe(true);
-    expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(false);
+    expect(await muted({ monitorId: "chair-off-fable" })).toBe(true);
+    expect(unwrap(await MUTES.forget({ home, key: "chair-off-fable" }))).toBe(true);
+    expect(await muted({ monitorId: "chair-off-fable" })).toBe(false);
   });
 
-  it("keeps a kind muted while a DANGLING symlink stands at its record path, and forgetting it says it stood", () => {
-    mkdirSync(noteMuteDir({ home }), { recursive: true });
-    symlinkSync(join(home, "nowhere"), join(noteMuteDir({ home }), "chair-off-fable.json"));
-    expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(true);
+  it("keeps a kind muted while a DANGLING symlink stood at its record path, and forgetting it says it stood", async () => {
+    symlinkSync(join(home, "nowhere"), join(muteDir(), "chair-off-fable.json"));
     expect(readNoteMutes({ home }).unreadable).toEqual(["chair-off-fable"]);
-    expect(unwrap(forgetNoteMute({ home, monitorId: "chair-off-fable" }))).toBe(true);
-    expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(false);
+    expect(await muted({ monitorId: "chair-off-fable" })).toBe(true);
+    expect(unwrap(await MUTES.forget({ home, key: "chair-off-fable" }))).toBe(true);
+    expect(await muted({ monitorId: "chair-off-fable" })).toBe(false);
   });
 
-  it("keeps a kind muted while a FIFO stands at its record path, and lists it unread rather than hanging", () => {
-    mkdirSync(noteMuteDir({ home }), { recursive: true });
-    const path = join(noteMuteDir({ home }), "chair-off-fable.json");
+  it("keeps a kind muted while a FIFO stood at its record path, and lists it unread rather than hanging", async () => {
+    const path = join(muteDir(), "chair-off-fable.json");
     execFileSync("mkfifo", [path]);
-    expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(true);
     expect(readNoteMutes({ home })).toEqual({
       problems: [MonitorErrors.kindAnswerStore({ cause: "the record is no regular file", path })],
       records: [],
       unreadable: ["chair-off-fable"],
     });
-    expect(unwrap(forgetNoteMute({ home, monitorId: "chair-off-fable" }))).toBe(true);
-    expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(false);
+    expect(await muted({ monitorId: "chair-off-fable" })).toBe(true);
+    expect(unwrap(await MUTES.forget({ home, key: "chair-off-fable" }))).toBe(true);
+    expect(await muted({ monitorId: "chair-off-fable" })).toBe(false);
   });
 
-  it("lists a record whose suffix is upper-cased, which a case-insensitive volume reads as standing", () => {
-    mkdirSync(noteMuteDir({ home }), { recursive: true });
-    writeFileSync(join(noteMuteDir({ home }), "chair-off-fable.JSON"), "{torn");
+  it("lists a record whose suffix is upper-cased, which a case-insensitive volume read as standing", async () => {
+    writeFileSync(join(muteDir(), "chair-off-fable.JSON"), "{torn");
     expect(readNoteMutes({ home }).unreadable).toEqual(["chair-off-fable"]);
+    expect(await muted({ monitorId: "chair-off-fable" })).toBe(true);
   });
 
-  it("lists an upper-cased record under the lower-case key every verb accepts", () => {
-    mkdirSync(noteMuteDir({ home }), { recursive: true });
-    writeFileSync(join(noteMuteDir({ home }), "CHAIR-OFF-FABLE.json"), "{torn");
+  it("lists an upper-cased record under the lower-case key every verb accepts", async () => {
+    writeFileSync(join(muteDir(), "CHAIR-OFF-FABLE.json"), "{torn");
     expect(readNoteMutes({ home }).unreadable).toEqual(["chair-off-fable"]);
+    expect(await muted({ monitorId: "chair-off-fable" })).toBe(true);
   });
 
-  it("keeps a kind muted, and names the failure as an error, when its store cannot be searched", () => {
-    unwrap(
-      recordNoteMute({ home, mute: { from: { kind: "command" }, monitorId: "chair-off-fable", mutedIso: PRESSED } }),
-    );
-    chmodSync(noteMuteDir({ home }), 0o000);
-    try {
-      expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(true);
-      const forgotten = forgetNoteMute({ home, monitorId: "chair-off-fable" });
-      expect(unwrapErr(forgotten).path).toBe(join(noteMuteDir({ home }), "chair-off-fable.json"));
-    } finally {
-      chmodSync(noteMuteDir({ home }), 0o700);
-    }
-  });
-
-  it("reads a record file named for no kind as no record, keeping nothing down", () => {
-    const dir = noteMuteDir({ home });
-    mkdirSync(join(dir, "chair-off-fable x.json"), { recursive: true });
+  it("reads a record file named for no kind as no record, keeping nothing down", async () => {
+    mkdirSync(join(muteDir(), "chair-off-fable x.json"), { recursive: true });
     expect(readNoteMutes({ home })).toEqual({ problems: [], records: [], unreadable: [] });
-    expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(false);
+    expect(await muted({ monitorId: "chair-off-fable" })).toBe(false);
   });
 
-  it("names a store that lists but cannot be searched, never reading it as empty", () => {
-    const dir = noteMuteDir({ home });
-    mkdirSync(dir, { recursive: true });
-    // Readable, never searchable: the listing answers empty while every lookup under it fails closed.
+  it("names a directory that lists but cannot be searched, and refuses the import rather than reading it empty", async () => {
+    const dir = muteDir();
+    // Readable, never searchable: the listing answers empty while every record under it stays unread.
     chmodSync(dir, 0o400);
     try {
-      expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(true);
       const read = readNoteMutes({ home });
       expect(read.records).toEqual([]);
       expect(read.problems.map((problem) => problem.path)).toEqual([dir]);
+      const imported = unwrapErr(await MUTES.stands({ home, key: "chair-off-fable" }));
+      expect(imported.code).toBe("KIND_ANSWER_STORE");
+      expect(imported.message).toContain(dir);
     } finally {
       chmodSync(dir, 0o700);
     }
   });
 
-  it("refuses a record naming a kind other than its file's, applying it to neither", () => {
-    mkdirSync(noteMuteDir({ home }), { recursive: true });
-    const path = join(noteMuteDir({ home }), "chair-off-fable.json");
+  it("refuses a record naming a kind other than its file's, applying it to neither", async () => {
+    const path = join(muteDir(), "chair-off-fable.json");
     writeFileSync(
       path,
       JSON.stringify({ from: { kind: "command" }, monitorId: "fseventsd-bloated", mutedIso: PRESSED }),
@@ -160,7 +177,8 @@ describe("note mutes", () => {
       records: [],
       unreadable: ["chair-off-fable"],
     });
-    expect(kindMuted({ home, monitorId: "fseventsd-bloated" })).toBe(false);
+    expect(await muted({ monitorId: "fseventsd-bloated" })).toBe(false);
+    expect(await muted({ monitorId: "chair-off-fable" })).toBe(true);
   });
 });
 
@@ -173,24 +191,48 @@ describe("escalation holds", () => {
     stepId: "mon-fsev-97860.2",
   } as const;
 
-  it("round-trips a holding hold keyed by the occurrence base, and forgets it", () => {
-    unwrap(recordEscalationHold({ hold, home }));
-    expect(escalationHeld({ base: "mon-fsev-97860", home })).toBe(true);
-    expect(readEscalationHolds({ home })).toEqual({ problems: [], records: [hold], unreadable: [] });
-    expect(unwrap(forgetEscalationHold({ base: "mon-fsev-97860", home }))).toBe(true);
-    expect(escalationHeld({ base: "mon-fsev-97860", home })).toBe(false);
+  /** The retired hold directory, created. */
+  function holdDir(): string {
+    const dir = stateHomePaths({ home }).handEscalationHoldsDir;
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  /** Whether the holds register holds one subject. */
+  async function held({ base }: { base: string }): Promise<boolean> {
+    return unwrap(await HOLDS.stands({ home, key: base }));
+  }
+
+  it("round-trips a holding hold keyed by the occurrence base through the register, and forgets it", async () => {
+    unwrap(await HOLDS.record({ home, key: hold.base, value: hold }));
+    expect(await held({ base: "mon-fsev-97860" })).toBe(true);
+    expect(unwrap(await HOLDS.read({ home }))).toEqual({ problems: [], records: [hold], unreadable: [] });
+    expect(unwrap(await HOLDS.forget({ home, key: "mon-fsev-97860" }))).toBe(true);
+    expect(await held({ base: "mon-fsev-97860" })).toBe(false);
   });
 
-  it("round-trips a pending hold, which carries no number yet", () => {
+  it("round-trips a pending hold, which carries no number yet", async () => {
     const pending = { ...hold, state: { kind: "pending" } } as const;
-    unwrap(recordEscalationHold({ hold: pending, home }));
+    unwrap(await HOLDS.record({ home, key: pending.base, value: pending }));
+    expect(unwrap(await HOLDS.read({ home })).records).toEqual([pending]);
+  });
+
+  it("reads a retired holding hold keyed by the occurrence base, and the import keeps it", async () => {
+    writeFileSync(join(holdDir(), "mon-fsev-97860.json"), JSON.stringify(hold));
+    expect(readEscalationHolds({ home })).toEqual({ problems: [], records: [hold], unreadable: [] });
+    expect(await held({ base: "mon-fsev-97860" })).toBe(true);
+  });
+
+  it("reads a retired pending hold, which carries no number yet", () => {
+    const pending = { ...hold, state: { kind: "pending" } } as const;
+    writeFileSync(join(holdDir(), "mon-fsev-97860.json"), JSON.stringify(pending));
     expect(readEscalationHolds({ home }).records).toEqual([pending]);
   });
 
-  it("keeps a torn hold's note down, and names it unreadable", () => {
-    mkdirSync(escalationDir({ home }), { recursive: true });
-    writeFileSync(join(escalationDir({ home }), "mon-fsev-97860.json"), "");
-    expect(escalationHeld({ base: "mon-fsev-97860", home })).toBe(true);
+  it("keeps a torn retired hold's note down through the import, and names it unreadable", async () => {
+    writeFileSync(join(holdDir(), "mon-fsev-97860.json"), "");
     expect(readEscalationHolds({ home }).unreadable).toEqual(["mon-fsev-97860"]);
+    expect(await held({ base: "mon-fsev-97860" })).toBe(true);
+    expect(unwrap(await HOLDS.read({ home })).unreadable).toEqual(["mon-fsev-97860"]);
   });
 });

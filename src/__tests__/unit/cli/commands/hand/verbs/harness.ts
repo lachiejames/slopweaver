@@ -16,7 +16,10 @@ import type { HandDeps } from "../../../../../../cli/commands/hand/deps.js";
 import type { HandPageLook } from "../../../../../../cli/commands/hand/pageLookRun.js";
 import type { NoteCommand } from "../../../../../../hand/note/raise.js";
 import type { RowPullRequests } from "../../../../../../hand/rowPullRequest.js";
+import type { HandStatePorts } from "../../../../../../hand/statePorts.js";
+import type { MonitorStatePorts } from "../../../../../../monitor/statePorts.js";
 import { fileHandRegister } from "../../../../../handRegisterFixture.js";
+import { type HandSingletonPorts, memoryHandStatePorts } from "../../../../../handSingletonStoresFixture.js";
 import { NOW, UNLANDED_SECRET } from "./fixtures.js";
 
 /** The bindings one test file owns, which its case bodies reassign between runs of a verb. */
@@ -28,6 +31,21 @@ interface HandState {
   readonly out: string[];
 }
 
+/**
+ * The six registers every `deps()` in one test file shares, keyed by each case's own home, so a case reads what a
+ * verb wrote back through {@link handPorts}.
+ */
+const HAND_PORTS = memoryHandStatePorts();
+
+/**
+ * The registers every `deps()` this harness builds is handed.
+ *
+ * @returns the in-memory ports, shared across the file's verb runs
+ */
+export function handPorts(): HandSingletonPorts {
+  return HAND_PORTS;
+}
+
 /** What a case may vary about the seams. */
 interface DepsOptions {
   platform?: string;
@@ -35,6 +53,8 @@ interface DepsOptions {
   nowIso?: string;
   look?: HandPageLook;
   pulls?: RowPullRequests;
+  /** Any hand-state or kind-answer register a case swaps — an unavailable one, say — over this file's in-memory ones. */
+  ports?: Partial<HandStatePorts & MonitorStatePorts>;
 }
 
 /**
@@ -50,8 +70,11 @@ function depsFor({
   nowIso = NOW,
   look = { kind: "seen", picture: undefined },
   pulls = { kind: "not-asked" },
+  ports = {},
 }: DepsOptions & { state: () => HandState }): HandDeps {
   return {
+    ...HAND_PORTS,
+    ...ports,
     branchesDeclaring: ({ name }) => (name === UNLANDED_SECRET ? ["refs/heads/secops-atlas-connect"] : []),
     consoleBase: () => "http://localhost:3000",
     lookAt: ({ url }) => {

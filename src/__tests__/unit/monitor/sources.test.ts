@@ -24,6 +24,7 @@ import { stateHomePaths } from "../../../stateHome.js";
 import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort, unavailableCodexFleetCapPort } from "../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
+import { memoryFleetHealthShownPort } from "../../handSingletonStoresFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
@@ -55,6 +56,7 @@ async function readAll({
       fleetCapPort,
       orgHealthPort: memoryOrgHealthPort(),
       pagePublished: memoryPagesPublished(),
+      fleetHealthShown: memoryFleetHealthShownPort(),
       handRegister: fileHandRegister(),
       registerPort: memoryPlanRegisterPort(),
       ...memoryPlanHealthPorts(),
@@ -108,6 +110,7 @@ describe("readAllMonitors", () => {
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
         pagePublished: memoryPagesPublished(),
+        fleetHealthShown: memoryFleetHealthShownPort(),
         handRegister: fileHandRegister(),
         registerPort: memoryPlanRegisterPort(),
         ...memoryPlanHealthPorts(),
@@ -134,6 +137,7 @@ describe("readAllMonitors", () => {
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
         pagePublished: memoryPagesPublished(),
+        fleetHealthShown: memoryFleetHealthShownPort(),
         handRegister: fileHandRegister(),
         registerPort: memoryPlanRegisterPort(),
         ...memoryPlanHealthPorts(),
@@ -250,6 +254,7 @@ describe("readAllMonitors — secret-absent", () => {
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
         pagePublished: memoryPagesPublished(),
+        fleetHealthShown: memoryFleetHealthShownPort(),
         handRegister: fileHandRegister(),
         registerPort: memoryPlanRegisterPort(),
         ...memoryPlanHealthPorts(),

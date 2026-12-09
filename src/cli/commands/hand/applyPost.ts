@@ -9,13 +9,14 @@
  */
 import type { HandPostReceipt } from "../../../hand/multiAppend.js";
 import { dismissHandNote } from "../../../hand/note/markers.js";
+import { handNoteDismissDir } from "../../../hand/note/notePaths.js";
 import { macosOnly, raiseHandNote } from "../../../hand/note/raise.js";
 import { postingRefusal } from "../../../hand/posting.js";
 import { seatPostVerdict } from "../../../hand/seatPost.js";
 import { declaringBranchLine } from "../../../hand/secretName.js";
 import type { ReadShot } from "../../../hand/shotStore.js";
 import { snoozeActive, snoozeWakeLabel } from "../../../hand/snooze.js";
-import { snoozeOf, snoozePending } from "../../../hand/snoozeStore.js";
+import { snoozePending } from "../../../hand/snoozeStore.js";
 import type { HandStep } from "../../../hand/step.js";
 import { kindAnswerOffer } from "../../../monitor/noteAnswers.js";
 import { readSupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
@@ -196,36 +197,41 @@ function closeSupersededNote({
  * @param home the state home
  * @param nowIso the instant the liveness check judges at
  * @param deps the verb's seams
- * @returns one phrase saying what the note did
+ * @returns one phrase saying what the note did — a snooze store that will not answer draws nothing, and says why
  */
-function raised({
+async function raised({
   step,
   home,
   nowIso,
   deps,
 }: {
-  step: Parameters<typeof raiseHandNote>[0]["step"];
+  step: HandStep;
   home: string;
   nowIso: string;
   deps: HandDeps;
-}): string {
+}): Promise<string> {
   const platform = macosOnly({ platform: deps.platform });
   if (platform !== undefined) {
     return platform.message;
   }
   // A re-post of a step the owner snoozed is the same step restated, never a reason to draw it early: only `hand show`
   // and `hand wake` bring a snoozed note back, and a raise here would forget the owner's snooze as well.
-  if (snoozePending({ home, id: step.id })) {
+  const markerDir = handNoteDismissDir({ home });
+  if (markerDir.isErr()) {
+    return markerDir.error.message;
+  }
+  if (snoozePending({ id: step.id, markerDir: markerDir.value })) {
     return "snoozed — the owner's press is on record, so no note was drawn";
   }
-  const snooze = snoozeOf({ home, id: step.id });
+  const snooze = await deps.snoozes.find({ home, id: step.id });
   if (snooze.isErr()) {
     return snooze.error.message;
   }
   if (snooze.value !== undefined && snoozeActive({ nowIso, untilIso: snooze.value.untilIso })) {
     return `snoozed until ${snoozeWakeLabel({ untilIso: snooze.value.untilIso })} — its note comes back then`;
   }
-  const outcome = raiseHandNote({
+  const outcome = await raiseHandNote({
+    holds: deps,
     home,
     kindAnswers: kindAnswerOffer({ step }),
     level: "ordinary",
@@ -307,7 +313,7 @@ export async function recordHandStep({
   if (superseded !== undefined) {
     closeSupersededNote({ deps, home, nowIso, superseded });
   }
-  const drawn = quiet ? "not drawn (--quiet)" : raised({ deps, home, nowIso, step });
+  const drawn = quiet ? "not drawn (--quiet)" : await raised({ deps, home, nowIso, step });
   reportPost({ deps, drawn, json, receipt: written, step });
   return EXIT_OK;
 }

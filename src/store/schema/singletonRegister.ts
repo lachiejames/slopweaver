@@ -40,6 +40,12 @@ import { storeTablePolicies } from "./rls.js";
  * - `alignment-board-projection` — every board row's placement fields, the console's Alignment count's cache
  *   (`src/handover/alignmentBoardProjectionStore.ts`).
  * - `claude-watch-state` — `claude watch`'s rotation record and every store's last-known account (`src/claude/watchState.ts`).
+ * - `hand-push-state` — the last notification `hand push` sent, so nothing is pushed twice (`src/hand/push/ledgerStore.ts`).
+ * - `hand-snoozes` — every hand step the owner snoozed, and until when (`src/hand/snoozeStorePort.ts`).
+ * - `hand-later-presses` — every hand step whose note the owner put off with Later (`src/hand/laterPressStore.ts`).
+ * - `hand-note-mutes` — every kind of monitor note the owner muted (`src/monitor/kindAnswerStore.ts`).
+ * - `hand-escalation-holds` — every escalation the owner held back (`src/monitor/kindAnswerStore.ts`).
+ * - `hand-fleet-health-shown` — the fleet-health reading the last note showed (`src/monitor/fleetHealthShownStore.ts`).
  */
 export const SINGLETON_REGISTER_IDS = [
   "browser-profile",
@@ -49,6 +55,12 @@ export const SINGLETON_REGISTER_IDS = [
   "claude-plan-probes",
   "alignment-board-projection",
   "claude-watch-state",
+  "hand-push-state",
+  "hand-snoozes",
+  "hand-later-presses",
+  "hand-note-mutes",
+  "hand-escalation-holds",
+  "hand-fleet-health-shown",
 ] as const;
 
 /**

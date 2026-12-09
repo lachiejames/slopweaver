@@ -40,7 +40,7 @@ import { type HandStepError, HandStepErrors } from "./errors.js";
 import type { RetiredHandLine } from "./lineRetirementSidecar.js";
 import { type PlanEmail, readPlanEmails } from "./planSignIn.js";
 import { postingOrRowRefusal } from "./postingChecks.js";
-import type { HandRegisterPort, HandRegisterWrite } from "./registerPort.js";
+import type { HandRegisterPort, HandRegisterWrite, HandShotWrite } from "./registerPort.js";
 import { conflictingField, type HandRow, isSettledRow, openHandSteps, parseHandLine } from "./row.js";
 import type { HandStep } from "./step.js";
 import { handRowsReadOf, type StoredHandRegister } from "./storedRegister.js";
@@ -239,6 +239,7 @@ function rowId({ row }: { row: HandRow }): string {
  * @param authoredSignInText the fixed fragments a monitor wrote into the posting's sign-in sentences, so an ordinary
  *   word of its own template is never read as a registered plan's alias (`./planSignIn.ts`); never persisted, and
  *   absent for a posting whose every word is its author's
+ * @param shot the picture a posting names, recorded in the same transaction only when the posting is newly appended
  * @returns what was written, or the failure
  */
 export async function appendHandRow({
@@ -248,6 +249,7 @@ export async function appendHandRow({
   admitRow,
   admitPosting,
   authoredSignInText = [],
+  shot,
 }: {
   row: HandRow;
   home?: string;
@@ -255,15 +257,43 @@ export async function appendHandRow({
   admitRow?: RowAdmission | undefined;
   admitPosting?: PostingAdmission | undefined;
   authoredSignInText?: readonly string[];
+  shot?: HandShotWrite | undefined;
 }): Promise<Result<HandAppendReceipt, HandStepError>> {
   let plans: readonly PlanEmail[] = [];
   if (!isSettledRow(row)) {
     plans = await readPlanEmails({ home });
   }
   return register.commit({
-    decide: (stored) => decideAppend({ admitPosting, admitRow, authoredSignInText, plans, row, stored }),
+    decide: (stored) => decideAppend({ admitPosting, admitRow, authoredSignInText, plans, row, shot, stored }),
     home,
   });
+}
+
+/**
+ * The pictures a newly appended posting records beside its line: none without one, or exactly the picture the step
+ * names — a picture whose digest the step does not carry is refused rather than recorded under a posting that
+ * would never draw it.
+ *
+ * @param step the posting's step, as read back
+ * @param shot the picture offered with it
+ * @returns the pictures to insert, or the refusal
+ */
+export function postingShots({
+  step,
+  shot,
+}: {
+  step: HandStep;
+  shot: HandShotWrite | undefined;
+}): Result<readonly HandShotWrite[], HandStepError> {
+  if (shot === undefined) {
+    return ok([]);
+  }
+  if (step.shot?.sha256 !== shot.sha256) {
+    return err(
+      HandStepErrors.unwritableRow({ why: `the picture ${shot.sha256} offered is not the one the step names` }),
+    );
+  }
+  return ok([shot]);
 }
 
 /**
@@ -277,6 +307,7 @@ export async function appendHandRow({
  * @param authoredSignInText the fixed fragments a monitor wrote into the posting's sign-in sentences
  * @param plans every registered plan's alias and cached address, read before the lock
  * @param row the row to write
+ * @param shot the picture a posting names, recorded only beside a posting this decision appends
  * @param stored the register as the lock holds it
  * @returns what to insert and the receipt, or the failure
  */
@@ -286,6 +317,7 @@ function decideAppend({
   authoredSignInText,
   plans,
   row: offered,
+  shot,
   stored,
 }: {
   admitPosting: PostingAdmission | undefined;
@@ -293,6 +325,7 @@ function decideAppend({
   authoredSignInText: readonly string[];
   plans: readonly PlanEmail[];
   row: HandRow;
+  shot: HandShotWrite | undefined;
   stored: StoredHandRegister;
 }): Result<HandRegisterWrite<HandAppendReceipt>, HandStepError> {
   // Serialised ONCE, and every check below runs on that line as the register will read it back — never on the
@@ -314,20 +347,23 @@ function decideAppend({
     return err(duplicate.error);
   }
   if (duplicate.value) {
-    return ok({ answer: { appended: false, id, unparsed }, lines: [], retirements: [] });
+    // A posting already held recorded its picture in the transaction that appended it.
+    return ok({ answer: { appended: false, id, unparsed }, lines: [], retirements: [], shots: [] });
+  }
+  if (isSettledRow(row)) {
+    return ok({ answer: { appended: true, id, unparsed }, lines: [line], retirements: [], shots: [] });
   }
   // The posting form, here and not only at the two known writers: a caller of this function that is not
   // `hand post` is exactly how context-free cards reached the owner's queue (`./posting.ts`). After the duplicate
   // check, so re-posting a row already recorded stays the no-op it was.
-  if (!isSettledRow(row)) {
-    const refused = postingOrRowRefusal({ authoredSignInText, plans, rows, step: row.step, unparsed })
-      .andThen(() => rowAdmissionRefusal({ admitRow, step: row.step }))
-      .andThen(() => postingAdmissionRefusal({ admitPosting, id, rows }));
-    if (refused.isErr()) {
-      return err(refused.error);
-    }
+  const shots = postingOrRowRefusal({ authoredSignInText, plans, rows, step: row.step, unparsed })
+    .andThen(() => rowAdmissionRefusal({ admitRow, step: row.step }))
+    .andThen(() => postingAdmissionRefusal({ admitPosting, id, rows }))
+    .andThen(() => postingShots({ shot, step: row.step }));
+  if (shots.isErr()) {
+    return err(shots.error);
   }
-  return ok({ answer: { appended: true, id, unparsed }, lines: [line], retirements: [] });
+  return ok({ answer: { appended: true, id, unparsed }, lines: [line], retirements: [], shots: shots.value });
 }
 
 /** The writer's {@link PostingAdmission}, asked against every posting in what the lock-held read found. */

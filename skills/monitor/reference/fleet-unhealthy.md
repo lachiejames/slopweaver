@@ -52,8 +52,9 @@ lot if something is broken. `src/monitor/fleetHealthDelta.ts` decides:
 
 - **No news, no note.** News is a row newly failing or recovered, a job signal (`syncs`, `deaths`) tripping or
   clearing, or the bot going down or coming back — diffed against what the last POSTED note showed
-  (`hand-steps/fleet-health-shown.json`, written only by a FIRED pass after a post, removed when the fleet reads
-  clear). The same rows failing again is never news. **A card of the owner's moving is** (`handMoved`), because a note's
+  (the store's `hand-fleet-health-shown` row, written only by a FIRED pass after a post, forgotten when the fleet
+  reads clear; a store that will not answer makes the reading unmeasurable, never a first-ever note). The same rows
+  failing again is never news. **A card of the owner's moving is** (`handMoved`), because a note's
   Details are frozen when it goes up: a row now waiting on a card the last note gave no button to, or — only while
   that note is still on the owner's screen — a button whose card has closed. Once the owner has put the note away, with Done or
   a snooze, a closed card raises nothing.

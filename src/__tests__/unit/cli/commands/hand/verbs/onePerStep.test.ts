@@ -14,10 +14,17 @@ import { runHandShow } from "../../../../../../cli/commands/hand/show.js";
 import { EXIT_ERROR, EXIT_OK } from "../../../../../../cli/exitCodes.js";
 import { CLOSED_BEAT } from "../../../../../../hand/note/liveness.js";
 import type { NoteCommand } from "../../../../../../hand/note/raise.js";
+import { unwrap } from "../../../../../../lib/result.js";
+import { handRuntimePaths } from "../../../../../../stateRuntime.js";
 import { NOW, UNLANDED_SECRET } from "./fixtures.js";
 import { freshHand, handHarness, stampAtNow, tokenOf } from "./harness.js";
 
 let home = "";
+
+/** The directory the note's liveness files live in, for the current home. */
+function liveDir(): string {
+  return unwrap(handRuntimePaths({ home })).liveDir;
+}
 let out: string[] = [];
 let diagnostics: string[] = [];
 let commands: NoteCommand[] = [];
@@ -35,7 +42,7 @@ afterEach(() => {
 
 /** The step's wanted-token file, which only a raise writes. */
 function wantPath(): string {
-  return join(home, "hand-steps", "live", "gcloud-signin.want");
+  return join(liveDir(), "gcloud-signin.want");
 }
 
 describe("one note per step", () => {
@@ -58,7 +65,7 @@ describe("one note per step", () => {
     const token = tokenOf({ command: commands[0]! });
     const panel = readFileSync(join(commands[0]!.args[2]!, "Contents", "Resources", "panel.js"), "utf8");
     const build = (JSON.parse(panel.split("\n")[0]!.slice("const STEP = ".length, -1)) as { build: string }).build;
-    const beat = join(home, "hand-steps", "live", `gcloud-signin.${token}.beat`);
+    const beat = join(liveDir(), `gcloud-signin.${token}.beat`);
     writeFileSync(beat, build);
     stampAtNow({ path: beat });
     stampAtNow({ path: wantPath() });
@@ -71,7 +78,7 @@ describe("one note per step", () => {
 
   it("draws again at once after a note closed seconds after its raise — its tombstone is not a starting note", async () => {
     await runHandPost({ deps: deps(), rest: post() });
-    const beat = join(home, "hand-steps", "live", `gcloud-signin.${tokenOf({ command: commands[0]! })}.beat`);
+    const beat = join(liveDir(), `gcloud-signin.${tokenOf({ command: commands[0]! })}.beat`);
     // What the panel writes as it closes on Later, Done or dismiss, five seconds in.
     writeFileSync(beat, CLOSED_BEAT);
     stampAtNow({ path: beat });
@@ -105,7 +112,7 @@ describe("one note per step", () => {
   it("a launch that throws marks its own token failed, so it cannot suppress the next raise", async () => {
     expect(await runHandPost({ deps: deps({ throws: true }), rest: post() })).toBe(EXIT_OK);
     const token = readFileSync(wantPath(), "utf8").trim();
-    expect(existsSync(join(home, "hand-steps", "live", `${token}.failed`))).toBe(true);
+    expect(existsSync(join(liveDir(), `${token}.failed`))).toBe(true);
     commands = [];
     expect(await runHandPost({ deps: deps(), rest: post() })).toBe(EXIT_OK);
     expect(commands.filter((command) => command.file === "open").length).toBe(1);
