@@ -22,6 +22,7 @@ type TreePathKey =
 
 /** The path keys {@link recordPathOf} resolves: the identity, plan, Codex, landing and knowledge-domain record files. */
 type RecordPathKey =
+  | "knowledgeLessonsJsonl"
   | "identityJson"
   | "profileJson"
   | "plansJson"
@@ -83,7 +84,6 @@ export function registerPathOf({
     case "runs":
       return paths.runs;
     case "knowledgeLessonsJsonl":
-      return paths.knowledgeLessonsJsonl;
     case "identityJson":
     case "profileJson":
     case "plansJson":
@@ -146,6 +146,8 @@ function recordPathOf({
   paths: ReturnType<typeof stateHomePaths>;
 }): string {
   switch (pathKey) {
+    case "knowledgeLessonsJsonl":
+      return paths.knowledgeLessonsJsonl;
     case "identityJson":
       return paths.identityJson;
     case "profileJson":

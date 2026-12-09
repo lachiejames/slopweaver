@@ -280,10 +280,7 @@ export async function readAllMonitors({ inputs }: { inputs: MonitorInputs }): Pr
     { id: "chair-off-fable", read: () => readChairOffFable({ home }) },
     { id: "fseventsd-bloated", read: () => readFseventsdBloated({ home, nowMs, processes }) },
     { id: "store-rehearsal-failed", read: () => evaluateStoreRehearsal({ record: readRehearsalRecord({ home }) }) },
-    {
-      id: "fleet-runs-dry",
-      read: () => readFleetRunsDry({ home, nowIso, port: registerPort }),
-    },
+    { id: "fleet-runs-dry", read: () => readFleetRunsDry({ home, nowIso, port: registerPort }) },
     {
       id: "host-week-runs-out",
       read: () =>
