@@ -175,10 +175,10 @@ admission, before any spend: an answer it could not keep would be lost with the 
 Records from before the store live under `$SLOPWEAVER_HOME/orchestration/`, which nothing writes;
 `store import-fleet --only codex` reads them once.
 
-**A row stored without exact bytes refuses every scan until that import judges it**: it fills the row from its
-directory, or stamps it `sourceGone` when the directory is gone, which a scan skips and a read refuses as
-`CODEX_PASS_SOURCE_GONE`. A later fill drops the stamp; a run given `--expect-retired <n>`, which needs `--only codex` alone, fills
-and migrates nothing and stamps exactly n in one transaction or writes nothing; why, and the one statement clearing every stamp: `src/store/fleet/codexPassSourceGone.ts`.
+**A row stored without exact bytes refuses every scan until that import fills it from its directory**, unless its
+`record` carries a `sourceGone` stamp in one exact shape: the scan skips that row, as main skipped a removed directory,
+and a read refuses it as `CODEX_PASS_SOURCE_GONE`. Nothing here writes a stamp; why, where the existing ones came from,
+and the one statement clearing every stamp: `src/store/fleet/codexPassSourceGone.ts`.
 
 **A review artifact records the base sha, the HEAD sha and the sha256 of the exact diff judged.** Capture is
 sequential across several git commands and cannot be made atomic, so those hashes buy detectability rather

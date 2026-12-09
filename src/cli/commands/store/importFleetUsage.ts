@@ -35,13 +35,10 @@ export const DICTATIONS_FLAG = "--dictations";
 /** The flag naming the Codex home for the `codex-messages` leg. */
 export const CODEX_HOME_FLAG = "--codex-home";
 
-/** The flag naming how many byte-less Codex passes the operator expects the codex leg to retire as source-gone. */
-export const EXPECT_RETIRED_FLAG = "--expect-retired";
-
 /** The usage text, quoted by the manifest and printed by the verb. */
 export const IMPORT_FLEET_USAGE =
   `usage: slopweaver store import-fleet [--only ${FLEET_LEGS.join("|")}] [--dry-run] [--home <dir>] [--json]\n` +
-  `         [${DICTATIONS_FLAG} <dir>] [${CODEX_HOME_FLAG} <dir>] [${EXPECT_RETIRED_FLAG} <n>]\n` +
+  `         [${DICTATIONS_FLAG} <dir>] [${CODEX_HOME_FLAG} <dir>]\n` +
   `       slopweaver store import-fleet --only door ${ADOPT_FLAG} [--home <dir>] [--json]\n` +
   "  Projects the board, the run journals, the Codex passes, the owner's speech-to-text dictations and interactive\n" +
   "  Codex messages (each with the instant it was said), the ledgers, the owner-turn files, the Claude fallback requests and\n" +
@@ -61,8 +58,4 @@ export const IMPORT_FLEET_USAGE =
   "  is listed or opened, and it does not fail the run. A protect list that cannot be read refuses the leg.\n" +
   "  --dry-run projects and counts without opening a connection.\n" +
   `  ${ADOPT_FLAG} (with --only door, never --dry-run): once the door import is marked, insert the file lines\n` +
-  "  that have no row, but only when every other comparison is clean; nothing stored is ever overwritten.\n" +
-  `  codex: a byte-less pass row whose state:orchestration/<id>/ directory is gone is RETIRED as source-gone, as main\n` +
-  `  never counted a removed directory; the scan skips it. ${EXPECT_RETIRED_FLAG} <n> (--only codex alone, once,\n` +
-  "  never --dry-run) makes the run retire-only: it fills nothing, migrates nothing, and stamps exactly n rows in\n" +
-  "  one transaction or writes nothing.";
+  "  that have no row, but only when every other comparison is clean; nothing stored is ever overwritten.";

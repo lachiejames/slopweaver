@@ -6,14 +6,7 @@
  */
 import { err, ok, type Result } from "#lib/result.js";
 
-import {
-  ADOPT_FLAG,
-  CODEX_HOME_FLAG,
-  DICTATIONS_FLAG,
-  EXPECT_RETIRED_FLAG,
-  FLEET_LEGS,
-  type FleetLeg,
-} from "./importFleetUsage.js";
+import { ADOPT_FLAG, CODEX_HOME_FLAG, DICTATIONS_FLAG, FLEET_LEGS, type FleetLeg } from "./importFleetUsage.js";
 
 /** What the verb was asked to do. */
 export interface ImportFleetArgs {
@@ -33,11 +26,6 @@ export interface ImportFleetArgs {
   readonly dictations: string | undefined;
   /** The Codex home, when `--codex-home` named one. */
   readonly codexHome: string | undefined;
-  /**
-   * How many byte-less Codex passes the codex leg must find to retire, when `--expect-retired` named a count: any
-   * other count retires none.
-   */
-  readonly expectRetired: number | undefined;
 }
 
 /** The accumulator one pass over the tokens fills. Mutable by construction — see {@link applyToken}. */
@@ -50,9 +38,6 @@ interface TokenAccumulator {
   adoptUnmatchedDoorLines: boolean;
   dictations: string | undefined;
   codexHome: string | undefined;
-  expectRetired: number | undefined;
-  /** Whether `--expect-retired` was already read, so a second one is refused rather than silently winning. */
-  expectRetiredGiven: boolean;
 }
 
 /** The flags that take a directory, and the accumulator field each fills. */
@@ -94,8 +79,6 @@ export function parseImportFleetArgs({ argv }: { argv: readonly string[] }): Res
     codexHome: undefined,
     dictations: undefined,
     dryRun: false,
-    expectRetired: undefined,
-    expectRetiredGiven: false,
     home: undefined,
     json: false,
     legs: [],
@@ -119,23 +102,10 @@ export function parseImportFleetArgs({ argv }: { argv: readonly string[] }): Res
     codexHome: acc.codexHome,
     dictations: acc.dictations,
     dryRun: acc.dryRun,
-    expectRetired: acc.expectRetired,
     home: acc.home,
     json: acc.json,
     legs,
   });
-}
-
-/**
- * How the verb opens its store connection. A run given an expected count writes nothing but the counted stamps, so it
- * never migrates a store that is behind on the way in: `catchUp` is off, the connection refuses, and the operator
- * catches the store up first.
- *
- * @param args the parsed arguments
- * @returns the options `connectStore` takes
- */
-export function storeConnectOptions({ args }: { args: ImportFleetArgs }): { catchUp: boolean; home?: string } {
-  return { catchUp: args.expectRetired === undefined, ...(args.home === undefined ? {} : { home: args.home }) };
 }
 
 /**
@@ -170,10 +140,6 @@ function applyToken({
     acc[DIRECTORY_FLAGS[token]] = value;
     return 1;
   }
-  if (token === EXPECT_RETIRED_FLAG) {
-    applyExpectRetired({ acc, value });
-    return 1;
-  }
   if (token === "--only") {
     acc.problems.push(...legProblem({ value }));
     // A repeated leg runs once: two memory legs in one invocation would run the Claude memory mirror twice.
@@ -185,25 +151,6 @@ function applyToken({
   }
   acc.problems.push(`unexpected argument: ${token}`);
   return 0;
-}
-
-/**
- * Read one `--expect-retired`: a second one is refused rather than letting the last count win, and a value that is not
- * a whole number is refused and sets nothing.
- *
- * @param acc the accumulator, mutated in place
- * @param value the token after the flag, or `undefined` when the flag was last
- */
-function applyExpectRetired({ acc, value }: { acc: TokenAccumulator; value: string | undefined }): void {
-  if (acc.expectRetiredGiven) {
-    acc.problems.push(`${EXPECT_RETIRED_FLAG} was given twice; name one count`);
-    return;
-  }
-  acc.expectRetiredGiven = true;
-  acc.problems.push(...expectRetiredProblem({ value }));
-  if (value !== undefined && /^\d+$/.test(value)) {
-    acc.expectRetired = Number(value);
-  }
 }
 
 /**
@@ -228,30 +175,7 @@ function combinationProblems({ acc, legs }: { acc: TokenAccumulator; legs: reado
   if (acc.codexHome !== undefined && !legs.includes("codex-messages")) {
     problems.push(`${CODEX_HOME_FLAG} names the codex-messages leg's source, and that leg is not running`);
   }
-  // Exactly the codex leg: legs run one after another with no transaction spanning them, so any other leg (every leg,
-  // when no --only was given) would commit before the count could refuse, and the run would not write nothing.
-  if (acc.expectRetired !== undefined && (legs.length !== 1 || legs[0] !== "codex")) {
-    problems.push(
-      `${EXPECT_RETIRED_FLAG} needs --only codex and no other leg: any other leg would commit before the count could refuse`,
-    );
-  }
-  if (acc.expectRetired !== undefined && acc.dryRun) {
-    problems.push(`${EXPECT_RETIRED_FLAG} cannot run with --dry-run, which opens no connection to count the rows`);
-  }
   return problems;
-}
-
-/**
- * What is wrong with `--expect-retired`'s value, if anything: it must be a count, a whole number of rows.
- *
- * @param value the token after the flag, or `undefined` when the flag was last
- * @returns the problem to report, or an empty list when the value is a count
- */
-function expectRetiredProblem({ value }: { value: string | undefined }): readonly string[] {
-  if (value !== undefined && /^\d+$/.test(value)) {
-    return [];
-  }
-  return [`${EXPECT_RETIRED_FLAG} needs a whole number of rows`];
 }
 
 /**

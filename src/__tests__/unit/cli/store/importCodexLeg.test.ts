@@ -9,7 +9,6 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { runCodexLeg } from "../../../../cli/commands/store/importCodexLeg.js";
-import { presentPassIds } from "../../../../cli/commands/store/importCodexRetire.js";
 import { passRecordText } from "../../../../codex/passStorePort.js";
 import { fixtureCodexRecord } from "../../../pageReviewFixture.js";
 
@@ -23,7 +22,6 @@ const SENTINEL_NOTE =
   "1 finished pass(es) whose record will not project, or whose directory is not named by a pass id, held as " +
   "unreadable sentinel rows, which every witness read refuses on until the legacy record is fixed or removed and the " +
   "import rerun";
-const DRY_NOTE = "a dry run retires no byte-less pass row: judging one reads the store, which a dry run never opens";
 const dirs: string[] = [];
 
 afterEach(() => {
@@ -55,31 +53,8 @@ function preStoreTree({
 describe("runCodexLeg, dry", () => {
   it("states a tree that was never written as absent, not as a failure", async () => {
     const missing = join(tmpdir(), "codex-leg-no-such-tree");
-    const outcome = await runCodexLeg({
-      client: undefined,
-      expectRetired: undefined,
-      home: "/h/leg",
-      orchestrationDir: missing,
-    });
+    const outcome = await runCodexLeg({ client: undefined, home: "/h/leg", orchestrationDir: missing });
     expect([outcome.absentSource, outcome.projected, outcome.refused]).toEqual([missing, 0, []]);
-  });
-
-  it("refuses an expected count over a tree that was never written, before any write: it judges nothing", async () => {
-    const missing = join(tmpdir(), "codex-leg-no-such-tree");
-    const outcome = await runCodexLeg({
-      client: undefined,
-      expectRetired: 3,
-      home: "/h/leg",
-      orchestrationDir: missing,
-    });
-    expect([outcome.written, outcome.refused.map((refusal) => refusal.message)]).toEqual([
-      0,
-      [
-        expect.stringContaining(
-          "--expect-retired 3, but there is no legacy tree to judge against; nothing was written",
-        ),
-      ],
-    ]);
   });
 
   it("projects a well-formed pass, refuses a malformed one by id and holds it as a sentinel, and skips a scratch sibling", async () => {
@@ -91,15 +66,10 @@ describe("runCodexLeg, dry", () => {
         [`${ID.good}.scratch`]: "not json either",
       },
     });
-    const outcome = await runCodexLeg({
-      client: undefined,
-      expectRetired: undefined,
-      home: "/h/leg",
-      orchestrationDir: root,
-    });
+    const outcome = await runCodexLeg({ client: undefined, home: "/h/leg", orchestrationDir: root });
     expect([outcome.projected, outcome.written, outcome.refused.length]).toEqual([1, 0, 1]);
     expect(outcome.refused[0]!.message).toContain(ID.bad);
-    expect(outcome.notes).toEqual([SENTINEL_NOTE, DRY_NOTE]);
+    expect(outcome.notes).toEqual([SENTINEL_NOTE]);
   });
 
   it("holds a FINISHED directory not named by a pass id as a sentinel, and skips an unfinished one", async () => {
@@ -113,17 +83,11 @@ describe("runCodexLeg, dry", () => {
       },
       unpublished: ["not-a-uuid-either"],
     });
-    const outcome = await runCodexLeg({
-      client: undefined,
-      expectRetired: undefined,
-      home: "/h/leg",
-      orchestrationDir: root,
-    });
+    const outcome = await runCodexLeg({ client: undefined, home: "/h/leg", orchestrationDir: root });
     expect([outcome.projected, outcome.refused.length]).toEqual([1, 0]);
     expect(outcome.notes).toEqual([
       "1 unfinished director(ies) not named by a pass id (a UUID) skipped and left in place, imported nowhere",
       SENTINEL_NOTE,
-      DRY_NOTE,
     ]);
   });
 
@@ -134,16 +98,10 @@ describe("runCodexLeg, dry", () => {
       passes: { [ID.good]: passRecordText({ record: good }), [ID.nul]: passRecordText({ record: half }) },
       unpublished: [ID.nul],
     });
-    const outcome = await runCodexLeg({
-      client: undefined,
-      expectRetired: undefined,
-      home: "/h/leg",
-      orchestrationDir: root,
-    });
+    const outcome = await runCodexLeg({ client: undefined, home: "/h/leg", orchestrationDir: root });
     expect([outcome.projected, outcome.refused.length]).toEqual([1, 0]);
     expect(outcome.notes).toEqual([
       "1 pass director(ies) with no artifact.md, a pass that never finished publishing, skipped and left in place",
-      DRY_NOTE,
     ]);
   });
 
@@ -151,36 +109,10 @@ describe("runCodexLeg, dry", () => {
     const record = fixtureCodexRecord({ artifactId: ID.nul });
     const withNul = { ...record, outcome: { ...record.outcome, rawFinalResponse: `a${NUL}b` } };
     const root = preStoreTree({ passes: { [ID.nul]: passRecordText({ record: withNul }) } });
-    const outcome = await runCodexLeg({
-      client: undefined,
-      expectRetired: undefined,
-      home: "/h/leg",
-      orchestrationDir: root,
-    });
+    const outcome = await runCodexLeg({ client: undefined, home: "/h/leg", orchestrationDir: root });
     expect(outcome.projected).toBe(1);
     expect(outcome.notes).toEqual([
       "1 NUL(s) in 1 pass(es) stored as U+FFFD in the searchable columns, which neither Postgres text nor jsonb can hold; the exact bytes keep them",
-      DRY_NOTE,
     ]);
-  });
-});
-
-describe("presentPassIds", () => {
-  it("lists every UUID-named directory, finished or not, lowercased, and nothing else", () => {
-    const root = mkdtempSync(join(tmpdir(), "codex-present-"));
-    dirs.push(root);
-    mkdirSync(join(root, ID.good));
-    mkdirSync(join(root, ID.bad.toUpperCase()));
-    mkdirSync(join(root, `${ID.nul}.scratch`));
-    mkdirSync(join(root, "not-a-uuid"));
-    writeFileSync(join(root, ID.nul), "a file, not a pass directory");
-
-    expect(presentPassIds({ orchestrationDir: root }).toSorted()).toEqual([ID.good, ID.bad].toSorted());
-  });
-
-  it("answers an empty list for an empty tree", () => {
-    const root = mkdtempSync(join(tmpdir(), "codex-present-"));
-    dirs.push(root);
-    expect(presentPassIds({ orchestrationDir: root })).toEqual([]);
   });
 });

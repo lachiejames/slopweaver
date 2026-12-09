@@ -1,12 +1,13 @@
 /**
- * The legacy Codex import RETIRING a byte-less `codex_pass` row whose `state:orchestration/<id>/` directory is gone
- * (`src/store/fleet/codexPassSourceGone.ts`), over a REAL store: the facts the in-memory port cannot prove — the
- * stamp written only on a row with both byte columns NULL and no UUID directory, the scan skipping exactly that
- * stamp, a later fill dropping it, the expected count refusing before any write, and the one clear statement putting
- * the store back.
+ * The Codex pass scan READING a source-gone stamp (`src/store/fleet/codexPassSourceGone.ts`) over a REAL store: the
+ * facts the in-memory port cannot prove — a byte-less row stamped in the one exact shape skipped by the scan and
+ * refused as `CODEX_PASS_SOURCE_GONE` on a read, every other shape and every byte-bearing row read as before, the
+ * unchanged import filling a stamped row whose directory comes back, and the one clear statement putting it all back.
  *
- * Before this, the store-backed scan refused WHOLE on the first such row, naming an import that had no source to fill
- * it. No test of that scan seeded a byte-less row whose directory was gone, which is why the first case starts there.
+ * Nothing in the repository writes a stamp, so each case seeds one by SQL, in the shape the owner's store holds.
+ * Before the reader, the store-backed scan refused WHOLE on the first byte-less row whose directory was gone, naming an
+ * import that had no source to fill it. No test of that scan seeded such a row, which is why the first case starts
+ * there.
  *
  * Each case runs over a throwaway migrated database (`../proofDatabase.ts`). REQUIRED in CI, where the subprocess job
  * names `STORE_PROOF_ADMIN_URL`; opt-in locally:
@@ -25,24 +26,22 @@ import { runCodexLeg } from "../../../cli/commands/store/importCodexLeg.js";
 import { passRecordText, storeCodexPassPort } from "../../../codex/passStorePort.js";
 import { codexPassRowsOver } from "../../../codex/passStoreRows.js";
 import type { CodexArtifactRecord } from "../../../codex/types.js";
-import { ok, type Result, unwrap, unwrapErr } from "../../../lib/result.js";
+import { ok, unwrap, unwrapErr } from "../../../lib/result.js";
 import { openStore, type StoreClient } from "../../../store/client.js";
-import type { StoreError } from "../../../store/errors.js";
 import { projectCodexPass } from "../../../store/fleet/codexPass.js";
-import { retireSourceGone, type SourceGoneRetirement } from "../../../store/fleet/codexPassImport.js";
 import { CLEAR_SOURCE_GONE_STAMPS_SQL, SOURCE_GONE_KEY } from "../../../store/fleet/codexPassSourceGone.js";
 import { codexPassTable } from "../../../store/schema/runs.js";
 import { openProofTemplate, type ProofDatabase, type ProofTemplate, proofAdminUrl } from "../proofDatabase.js";
 
 const ADMIN_URL = proofAdminUrl();
 const HOME = "/h/codex-source-gone-proof";
-const RETIRED_NOTE =
-  "1 byte-less pass row(s) whose state:orchestration/ directory is gone retired as source-gone; every scan skips them, as main never counted a removed directory";
+const SOURCE_GONE = "CODEX_PASS_SOURCE_GONE";
+const IMPORT_REQUIRED = "CODEX_PASS_IMPORT_REQUIRED";
 const FILLED_NOTE = "1 pass(es) stored without exact bytes, or as an unreadable sentinel, filled from their files";
-const RETIRE_ONLY_NOTE =
-  "--expect-retired made this run retire-only: it filled nothing, which a run without the flag does";
+/** The stamp in the one shape the reader accepts, as the owner's store holds it. */
+const STAMP = { home: HOME, judgedAtIso: "2026-12-09T00:00:00.000Z" };
 
-/** Pass ids: two whose directory is gone, one whose directory is (or comes back) present. */
+/** Pass ids: a gone one, a second gone one, and one whose directory is (or comes back) present. */
 const ID = {
   also: "00000000-0000-4000-8000-000000000092",
   back: "00000000-0000-4000-8000-0000000000b9",
@@ -102,6 +101,12 @@ const bytelessRow = ({ artifactId, summary }: { artifactId: string; summary: str
   recordBytes: null,
 });
 
+/** A byte-less row carrying the stamp, as the owner's store holds 15402 of them. */
+const stampedRow = ({ artifactId, summary }: { artifactId: string; summary: string }) => {
+  const row = bytelessRow({ artifactId, summary });
+  return { ...row, record: { ...row.record, [SOURCE_GONE_KEY]: STAMP } };
+};
+
 /** Write a finished legacy pass directory for one id. */
 const writePassDir = ({ tree, artifactId, summary }: { tree: string; artifactId: string; summary: string }) => {
   mkdirSync(join(tree, artifactId));
@@ -109,345 +114,169 @@ const writePassDir = ({ tree, artifactId, summary }: { tree: string; artifactId:
   writeFileSync(join(tree, artifactId, "record.json"), passRecordText({ record: planRecord({ artifactId, summary }) }));
 };
 
-describe.skipIf(ADMIN_URL === undefined)(
-  "retiring Codex passes whose legacy directory is gone, over a real store",
-  () => {
-    // Built in the hooks, never at collection: `skipIf` still runs this body.
-    let template: ProofTemplate;
-    let database: ProofDatabase;
-    let client: StoreClient;
-    let tree: string;
+describe.skipIf(ADMIN_URL === undefined)("reading source-gone Codex pass stamps, over a real store", () => {
+  // Built in the hooks, never at collection: `skipIf` still runs this body.
+  let template: ProofTemplate;
+  let database: ProofDatabase;
+  let client: StoreClient;
+  let tree: string;
 
-    /** The production pass port, each operation on its own connection to this case's database. */
-    const passPort = () =>
-      storeCodexPassPort({
-        seams: {
-          connect: () => Promise.resolve(ok(codexPassRowsOver({ client: openStore({ url: database.storeUrl }) }))),
-        },
-      });
-
-    /** The source-gone stamp a row's `record` carries, or `undefined`. */
-    const stampOf = async ({ artifactId }: { artifactId: string }): Promise<unknown> => {
-      const [row] = await client.db
-        .select({ record: codexPassTable.record })
-        .from(codexPassTable)
-        .where(eq(codexPassTable.id, artifactId));
-      return row!.record[SOURCE_GONE_KEY];
-    };
-
-    /** The import leg over this case's tree. */
-    const importLeg = ({ expectRetired }: { expectRetired: number | undefined }) =>
-      runCodexLeg({ client, expectRetired, home: HOME, orchestrationDir: tree });
-
-    beforeAll(async () => {
-      template = await openProofTemplate({ adminUrl: ADMIN_URL!, prefix: "codex_source_gone_proof" });
-    }, 120_000);
-
-    afterAll(async () => {
-      await template.drop();
+  /** The production pass port, each operation on its own connection to this case's database. */
+  const passPort = () =>
+    storeCodexPassPort({
+      seams: {
+        connect: () => Promise.resolve(ok(codexPassRowsOver({ client: openStore({ url: database.storeUrl }) }))),
+      },
     });
 
-    beforeEach(async () => {
-      database = await template.open();
-      client = openStore({ url: database.storeUrl });
-      tree = mkdtempSync(join(tmpdir(), "codex-gone-"));
-    }, 60_000);
+  /** One row's whole `record` jsonb, as stored. */
+  const storedRecordOf = async ({ id }: { id: string }): Promise<Readonly<Record<string, unknown>>> => {
+    const [row] = await client.db
+      .select({ record: codexPassTable.record })
+      .from(codexPassTable)
+      .where(eq(codexPassTable.id, id));
+    return row!.record;
+  };
 
-    afterEach(async () => {
-      rmSync(tree, { force: true, recursive: true });
-      await client.close();
-      await database.drop();
-    });
+  beforeAll(async () => {
+    template = await openProofTemplate({ adminUrl: ADMIN_URL!, prefix: "codex_source_gone_proof" });
+  }, 120_000);
 
-    it("refuses the scan on a byte-less row whose directory is gone until the import retires it, filling the one still present", async () => {
-      await client.db
-        .insert(codexPassTable)
-        .values([
-          bytelessRow({ artifactId: ID.gone, summary: "gone" }),
-          bytelessRow({ artifactId: ID.back, summary: "kept" }),
-        ]);
-      writePassDir({ artifactId: ID.back, summary: "kept", tree });
+  afterAll(async () => {
+    await template.drop();
+  });
 
-      expect(unwrapErr(await passPort().scan({ home: HOME })).code).toBe("CODEX_PASS_IMPORT_REQUIRED");
-      expect(unwrapErr(await passPort().read({ artifactId: ID.back, home: HOME })).code).toBe(
-        "CODEX_PASS_IMPORT_REQUIRED",
-      );
+  beforeEach(async () => {
+    database = await template.open();
+    client = openStore({ url: database.storeUrl });
+    tree = mkdtempSync(join(tmpdir(), "codex-gone-"));
+  }, 60_000);
 
-      const imported = await importLeg({ expectRetired: undefined });
-      expect([imported.refused, imported.notes]).toEqual([[], [FILLED_NOTE, RETIRED_NOTE]]);
-      const scan = unwrap(await passPort().scan({ home: HOME }));
-      expect([scan.records.map((read) => read.artifactId), scan.unreadable]).toEqual([[ID.back], 0]);
-      const read = unwrapErr(await passPort().read({ artifactId: ID.gone, home: HOME }));
-      expect([read.code, read.message.includes("import-fleet")]).toEqual(["CODEX_PASS_SOURCE_GONE", false]);
-      expect(((await stampOf({ artifactId: ID.gone })) as { home: string }).home).toBe(HOME);
+  afterEach(async () => {
+    rmSync(tree, { force: true, recursive: true });
+    await client.close();
+    await database.drop();
+  });
 
-      const rerun = await importLeg({ expectRetired: undefined });
-      expect([rerun.refused, rerun.notes]).toEqual([[], undefined]);
-    });
-
-    it("un-retires a source-gone row once its directory comes back, filling it and dropping the stamp", async () => {
-      await client.db.insert(codexPassTable).values([bytelessRow({ artifactId: ID.gone, summary: "returned" })]);
-      await importLeg({ expectRetired: 1 });
-      expect(unwrapErr(await passPort().read({ artifactId: ID.gone, home: HOME })).code).toBe("CODEX_PASS_SOURCE_GONE");
-
-      writePassDir({ artifactId: ID.gone, summary: "returned", tree });
-      const refilled = await importLeg({ expectRetired: undefined });
-      expect([refilled.refused, refilled.notes]).toEqual([[], [FILLED_NOTE]]);
-      const record = planRecord({ artifactId: ID.gone, summary: "returned" });
-      expect(unwrap(await passPort().read({ artifactId: ID.gone, home: HOME }))).toEqual(record);
-      expect(await stampOf({ artifactId: ID.gone })).toBe(undefined);
-    });
-
-    it("puts the store back as it was before any retirement with the one clear-every-stamp statement", async () => {
-      await client.db.insert(codexPassTable).values([bytelessRow({ artifactId: ID.gone, summary: "gone" })]);
-      await importLeg({ expectRetired: 1 });
-      expect(unwrap(await passPort().scan({ home: HOME })).records).toEqual([]);
-
-      await client.db.execute(sql.raw(CLEAR_SOURCE_GONE_STAMPS_SQL));
-      expect(await stampOf({ artifactId: ID.gone })).toBe(undefined);
-      expect(unwrapErr(await passPort().scan({ home: HOME })).code).toBe("CODEX_PASS_IMPORT_REQUIRED");
-    });
-
-    it("never retires a row whose UUID directory is present but unfinished, nor lets a scratch sibling protect one", async () => {
-      await client.db
-        .insert(codexPassTable)
-        .values([
-          bytelessRow({ artifactId: ID.back, summary: "bare" }),
-          bytelessRow({ artifactId: ID.gone, summary: "gone" }),
-        ]);
-      mkdirSync(join(tree, ID.back));
-      mkdirSync(join(tree, `${ID.gone}.scratch`));
-
-      expect((await importLeg({ expectRetired: 1 })).refused).toEqual([]);
-      expect(unwrapErr(await passPort().read({ artifactId: ID.back, home: HOME })).code).toBe(
-        "CODEX_PASS_IMPORT_REQUIRED",
-      );
-      expect(unwrapErr(await passPort().read({ artifactId: ID.gone, home: HOME })).code).toBe("CODEX_PASS_SOURCE_GONE");
-    });
-
-    it("ignores a source-gone stamp on a row that holds bytes, so no evidence is ever hidden by one", async () => {
-      const held = legacyRow({ artifactId: ID.back, summary: "held" });
-      const half = legacyRow({ artifactId: ID.gone, summary: "half" });
-      const stamp = { [SOURCE_GONE_KEY]: { home: HOME, judgedAtIso: "2026-12-09T00:00:00.000Z" } };
-      await client.db.insert(codexPassTable).values([
-        { ...held, record: { ...held.record, ...stamp } },
-        { ...half, record: { ...half.record, ...stamp }, recordBytes: null },
+  it("refuses the scan on an unstamped byte-less row, and skips a stamped one beside a readable pass", async () => {
+    await client.db
+      .insert(codexPassTable)
+      .values([
+        bytelessRow({ artifactId: ID.gone, summary: "gone" }),
+        legacyRow({ artifactId: ID.back, summary: "kept" }),
       ]);
+    const refused = unwrapErr(await passPort().scan({ home: HOME }));
+    expect([refused.code, refused.message.includes(ID.gone)]).toEqual([IMPORT_REQUIRED, true]);
 
-      expect(unwrapErr(await passPort().scan({ home: HOME })).message).toContain(ID.gone);
-      const record = planRecord({ artifactId: ID.back, summary: "held" });
-      expect(unwrap(await passPort().read({ artifactId: ID.back, home: HOME }))).toEqual(record);
-      expect(unwrapErr(await passPort().read({ artifactId: ID.gone, home: HOME })).code).toBe(
-        "CODEX_PASS_IMPORT_REQUIRED",
-      );
-    });
+    await client.db.execute(
+      sql`UPDATE codex_pass SET record = record || ${JSON.stringify({ [SOURCE_GONE_KEY]: STAMP })}::jsonb WHERE id = ${ID.gone}::uuid`,
+    );
+    const scan = unwrap(await passPort().scan({ home: HOME }));
+    expect([scan.records.map((read) => read.artifactId), scan.unreadable]).toEqual([[ID.back], 0]);
+    const read = unwrapErr(await passPort().read({ artifactId: ID.gone, home: HOME }));
+    expect([read.code, read.message.includes("import-fleet")]).toEqual([SOURCE_GONE, false]);
+    expect(unwrap(await passPort().read({ artifactId: ID.back, home: HOME }))).toEqual(
+      planRecord({ artifactId: ID.back, summary: "kept" }),
+    );
+  });
 
-    it("retires nothing when the expected count is wrong, naming both numbers", async () => {
-      await client.db
-        .insert(codexPassTable)
-        .values([
-          bytelessRow({ artifactId: ID.gone, summary: "gone" }),
-          bytelessRow({ artifactId: ID.back, summary: "back" }),
-        ]);
+  it("reads a stamped row again once its directory comes back and the unchanged import leg fills it", async () => {
+    await client.db.insert(codexPassTable).values([stampedRow({ artifactId: ID.gone, summary: "returned" })]);
+    expect(unwrapErr(await passPort().read({ artifactId: ID.gone, home: HOME })).code).toBe(SOURCE_GONE);
 
-      const wrong = await importLeg({ expectRetired: 1 });
-      expect(wrong.refused.map((refusal) => refusal.message)).toEqual([
-        expect.stringContaining(
-          "--expect-retired 1, but 2 byte-less pass row(s) have no legacy directory; nothing was written",
-        ),
+    writePassDir({ artifactId: ID.gone, summary: "returned", tree });
+    const refilled = await runCodexLeg({ client, home: HOME, orchestrationDir: tree });
+    expect([refilled.refused, refilled.notes]).toEqual([[], [FILLED_NOTE]]);
+    expect(unwrap(await passPort().read({ artifactId: ID.gone, home: HOME }))).toEqual(
+      planRecord({ artifactId: ID.gone, summary: "returned" }),
+    );
+    expect((await storedRecordOf({ id: ID.gone }))[SOURCE_GONE_KEY]).toBe(undefined);
+    const scan = unwrap(await passPort().scan({ home: HOME }));
+    expect(scan.records.map((record) => record.artifactId)).toEqual([ID.gone]);
+  });
+
+  it("ignores a stamp on a row that holds either byte column, so no evidence is ever hidden by one", async () => {
+    const held = legacyRow({ artifactId: ID.back, summary: "held" });
+    const half = legacyRow({ artifactId: ID.gone, summary: "half" });
+    await client.db.insert(codexPassTable).values([
+      { ...held, record: { ...held.record, [SOURCE_GONE_KEY]: STAMP } },
+      { ...half, record: { ...half.record, [SOURCE_GONE_KEY]: STAMP }, recordBytes: null },
+    ]);
+
+    expect(unwrapErr(await passPort().scan({ home: HOME })).message).toContain(ID.gone);
+    expect(unwrap(await passPort().read({ artifactId: ID.back, home: HOME }))).toEqual(
+      planRecord({ artifactId: ID.back, summary: "held" }),
+    );
+    expect(unwrapErr(await passPort().read({ artifactId: ID.gone, home: HOME })).code).toBe(IMPORT_REQUIRED);
+  });
+
+  it("puts the store back with the one clear statement, leaving a byte-bearing row's key alone", async () => {
+    const held = legacyRow({ artifactId: ID.back, summary: "held" });
+    await client.db
+      .insert(codexPassTable)
+      .values([
+        stampedRow({ artifactId: ID.gone, summary: "gone" }),
+        stampedRow({ artifactId: ID.also, summary: "also" }),
+        { ...held, record: { ...held.record, [SOURCE_GONE_KEY]: STAMP } },
       ]);
-      expect(await stampOf({ artifactId: ID.gone })).toBe(undefined);
-      expect(unwrapErr(await passPort().scan({ home: HOME })).code).toBe("CODEX_PASS_IMPORT_REQUIRED");
+    expect(unwrap(await passPort().scan({ home: HOME })).records.map((read) => read.artifactId)).toEqual([ID.back]);
 
-      expect((await importLeg({ expectRetired: 2 })).refused).toEqual([]);
-      expect(unwrap(await passPort().scan({ home: HOME })).records).toEqual([]);
-    });
+    await client.db.execute(sql.raw(CLEAR_SOURCE_GONE_STAMPS_SQL));
+    expect((await storedRecordOf({ id: ID.gone }))[SOURCE_GONE_KEY]).toBe(undefined);
+    expect((await storedRecordOf({ id: ID.also }))[SOURCE_GONE_KEY]).toBe(undefined);
+    expect((await storedRecordOf({ id: ID.back }))[SOURCE_GONE_KEY]).toEqual(STAMP);
+    expect(unwrapErr(await passPort().scan({ home: HOME })).code).toBe(IMPORT_REQUIRED);
+  });
 
-    it("writes nothing at all on a wrong expected count, not even the fill of a directory that is present", async () => {
-      await client.db
-        .insert(codexPassTable)
-        .values([
-          bytelessRow({ artifactId: ID.back, summary: "kept" }),
-          bytelessRow({ artifactId: ID.gone, summary: "gone" }),
-          bytelessRow({ artifactId: ID.also, summary: "also" }),
-        ]);
-      writePassDir({ artifactId: ID.back, summary: "kept", tree });
+  it("agrees on every record shape: the scan skips, and the clear removes, exactly the one stamp shape", async () => {
+    const shapes = RECORD_SHAPES.map((shape, index) => ({ ...shape, id: shapeId({ index }) }));
+    await client.db
+      .insert(codexPassTable)
+      .values(shapes.map(({ id }) => bytelessRow({ artifactId: id, summary: "shape" })));
+    for (const { id, json } of shapes) {
+      await client.db.execute(sql`UPDATE codex_pass SET record = ${json}::jsonb WHERE id = ${id}::uuid`);
+    }
+    const codes = async (): Promise<string[]> =>
+      Promise.all(shapes.map(async ({ id }) => unwrapErr(await passPort().read({ artifactId: id, home: HOME })).code));
+    const unstamped = shapes.filter((shape) => !shape.stamped);
+    const unstampedBefore = await Promise.all(unstamped.map(async ({ id }) => storedRecordOf({ id })));
 
-      const wrong = await importLeg({ expectRetired: 1 });
-      expect(unwrapErr(await passPort().read({ artifactId: ID.back, home: HOME })).code).toBe(
-        "CODEX_PASS_IMPORT_REQUIRED",
-      );
-      expect([wrong.written, wrong.refused.map((refusal) => refusal.message)]).toEqual([
-        0,
-        [
-          expect.stringContaining(
-            "--expect-retired 1, but 2 byte-less pass row(s) have no legacy directory; nothing was written",
-          ),
-        ],
-      ]);
-      expect([await stampOf({ artifactId: ID.gone }), await stampOf({ artifactId: ID.also })]).toEqual([
-        undefined,
-        undefined,
-      ]);
-    });
+    expect(await codes()).toEqual(shapes.map((shape) => (shape.stamped ? SOURCE_GONE : IMPORT_REQUIRED)));
+    expect(unwrapErr(await passPort().scan({ home: HOME })).code).toBe(IMPORT_REQUIRED);
 
-    it("only retires on a run given the expected count: it stamps exactly the counted set and fills nothing", async () => {
-      await client.db
-        .insert(codexPassTable)
-        .values([
-          bytelessRow({ artifactId: ID.gone, summary: "gone" }),
-          bytelessRow({ artifactId: ID.back, summary: "kept" }),
-        ]);
-      writePassDir({ artifactId: ID.back, summary: "kept", tree });
+    await client.db.execute(sql.raw(CLEAR_SOURCE_GONE_STAMPS_SQL));
+    expect(await codes()).toEqual(shapes.map(() => IMPORT_REQUIRED));
+    expect(await Promise.all(unstamped.map(async ({ id }) => storedRecordOf({ id })))).toEqual(unstampedBefore);
+    expect(await storedRecordOf({ id: shapes.find((shape) => shape.stamped)!.id })).toEqual({});
+  });
+});
 
-      const retireOnly = await importLeg({ expectRetired: 1 });
-      expect(unwrapErr(await passPort().read({ artifactId: ID.back, home: HOME })).code).toBe(
-        "CODEX_PASS_IMPORT_REQUIRED",
-      );
-      expect([retireOnly.refused, retireOnly.notes]).toEqual([[], [RETIRED_NOTE, RETIRE_ONLY_NOTE]]);
-      expect(unwrapErr(await passPort().read({ artifactId: ID.gone, home: HOME })).code).toBe("CODEX_PASS_SOURCE_GONE");
-
-      const filled = await importLeg({ expectRetired: undefined });
-      expect([filled.refused, filled.notes]).toEqual([[], [FILLED_NOTE]]);
-      expect(unwrap(await passPort().scan({ home: HOME })).records.map((read) => read.artifactId)).toEqual([ID.back]);
-    });
-
-    it("counts only a stamp in the import's own shape, and a fill strips a source record's same-named key", async () => {
-      // The record's own top-level key of the same name, which no import wrote: present directory, so never retired.
-      const foreign = { ...planRecord({ artifactId: ID.back, summary: "kept" }), [SOURCE_GONE_KEY]: false };
-      const held = bytelessRow({ artifactId: ID.back, summary: "kept" });
-      const malformed = bytelessRow({ artifactId: ID.gone, summary: "gone" });
-      await client.db.insert(codexPassTable).values([
-        { ...held, record: { ...held.record, [SOURCE_GONE_KEY]: false } },
-        { ...malformed, record: { ...malformed.record, [SOURCE_GONE_KEY]: { home: HOME } } },
-      ]);
-      mkdirSync(join(tree, ID.back));
-      writeFileSync(join(tree, ID.back, "artifact.md"), "# kept\n");
-      writeFileSync(join(tree, ID.back, "record.json"), passRecordText({ record: foreign }));
-
-      expect(unwrapErr(await passPort().scan({ home: HOME })).code).toBe("CODEX_PASS_IMPORT_REQUIRED");
-      expect(unwrapErr(await passPort().read({ artifactId: ID.back, home: HOME })).code).toBe(
-        "CODEX_PASS_IMPORT_REQUIRED",
-      );
-      expect(unwrapErr(await passPort().read({ artifactId: ID.gone, home: HOME })).code).toBe(
-        "CODEX_PASS_IMPORT_REQUIRED",
-      );
-
-      const imported = await importLeg({ expectRetired: undefined });
-      expect([imported.refused, imported.notes]).toEqual([[], [FILLED_NOTE, RETIRED_NOTE]]);
-      expect(await stampOf({ artifactId: ID.back })).toBe(undefined);
-      const stamp = (await stampOf({ artifactId: ID.gone })) as { home: string; judgedAtIso: string };
-      expect([Object.keys(stamp).toSorted(), stamp.home]).toEqual([["home", "judgedAtIso"], HOME]);
-      expect(unwrap(await passPort().scan({ home: HOME })).records.map((read) => read.artifactId)).toEqual([ID.back]);
-    });
-
-    it("stamps nothing when another import fills a counted row while the retirement waits on it", async () => {
-      await client.db.insert(codexPassTable).values([bytelessRow({ artifactId: ID.gone, summary: "gone" })]);
-      const filled = legacyRow({ artifactId: ID.gone, summary: "gone" });
-      const filler = openStore({ url: database.storeUrl });
-      const watcher = openStore({ url: database.storeUrl });
-      try {
-        const retirements: Promise<Result<SourceGoneRetirement, StoreError>>[] = [];
-        await filler.db.transaction(async (tx) => {
-          await tx
-            .update(codexPassTable)
-            .set({ artifactBytes: filled.artifactBytes, recordBytes: filled.recordBytes })
-            .where(eq(codexPassTable.id, ID.gone));
-          // Counted from a snapshot that cannot see the uncommitted fill, then blocked on its row lock.
-          retirements.push(
-            retireSourceGone({ client, expected: 1, home: HOME, judgedAtIso: "2026-12-10T00:00:00.000Z", present: [] }),
-          );
-          await untilBlockedOnALock({ watcher });
-        });
-        const retired = unwrapErr(await retirements[0]!);
-        expect([retired.code, retired.message.includes("could not serialize")]).toEqual(["STORE_QUERY_FAILED", true]);
-        expect(await stampOf({ artifactId: ID.gone })).toBe(undefined);
-      } finally {
-        await filler.close();
-        await watcher.close();
-      }
-    });
-
-    it("agrees on every record shape: the import stamps exactly what the scan then skips and the clear then removes", async () => {
-      const shapes = RECORD_SHAPES.map((shape, index) => ({ ...shape, id: shapeId({ index }) }));
-      await client.db
-        .insert(codexPassTable)
-        .values(shapes.map(({ id }) => bytelessRow({ artifactId: id, summary: "shape" })));
-      for (const { id, json } of shapes) {
-        await client.db.execute(sql`UPDATE codex_pass SET record = ${json}::jsonb WHERE id = ${id}::uuid`);
-      }
-      const codes = async (): Promise<string[]> =>
-        Promise.all(
-          shapes.map(async ({ id }) => unwrapErr(await passPort().read({ artifactId: id, home: HOME })).code),
-        );
-      const recordsOf = async (): Promise<unknown[]> =>
-        Promise.all(shapes.filter((shape) => !shape.object).map(async ({ id }) => storedRecordOf({ id })));
-      const nonObjectsBefore = await recordsOf();
-
-      const imported = await importLeg({ expectRetired: undefined });
-      const retired = shapes.filter((shape) => shape.object && !shape.stamped).length;
-      expect([imported.refused, imported.notes]).toEqual([[], [RETIRED_NOTE.replace(/^1 /, `${String(retired)} `)]]);
-      expect(await codes()).toEqual(shapes.map((shape) => (shape.object ? SOURCE_GONE : IMPORT_REQUIRED)));
-      expect(await recordsOf()).toEqual(nonObjectsBefore);
-
-      await client.db.execute(sql.raw(CLEAR_SOURCE_GONE_STAMPS_SQL));
-      expect(await codes()).toEqual(shapes.map(() => IMPORT_REQUIRED));
-      expect(await recordsOf()).toEqual(nonObjectsBefore);
-    });
-
-    /** One row's whole `record` jsonb, as stored. */
-    const storedRecordOf = async ({ id }: { id: string }): Promise<unknown> => {
-      const [row] = await client.db
-        .select({ record: codexPassTable.record })
-        .from(codexPassTable)
-        .where(eq(codexPassTable.id, id));
-      return row!.record;
-    };
-  },
-);
-
-const SOURCE_GONE = "CODEX_PASS_SOURCE_GONE";
-const IMPORT_REQUIRED = "CODEX_PASS_IMPORT_REQUIRED";
-const STAMP = `{"home":"${HOME}","judgedAtIso":"2026-12-09T00:00:00.000Z"}`;
+const STAMP_JSON = JSON.stringify(STAMP);
 
 /**
- * Every shape a byte-less row's `record` jsonb can take, none with a legacy directory: whether it is an object (the
- * only kind a stamp can be merged into) and whether it already holds a stamp in the import's exact shape. SQL NULL is
- * absent because the column is NOT NULL.
+ * Every shape a byte-less row's `record` jsonb can take, none with a legacy directory, and whether it is the one
+ * stamp shape the reader accepts. SQL NULL is absent because the column is NOT NULL.
  */
-const RECORD_SHAPES: readonly { json: string; object: boolean; stamped: boolean }[] = [
-  { json: "[]", object: false, stamped: false },
-  { json: `[${STAMP}]`, object: false, stamped: false },
-  { json: '"text"', object: false, stamped: false },
-  { json: "7", object: false, stamped: false },
-  { json: "true", object: false, stamped: false },
-  { json: "null", object: false, stamped: false },
-  { json: "{}", object: true, stamped: false },
-  { json: '{"sourceGone":false}', object: true, stamped: false },
-  { json: '{"sourceGone":"gone"}', object: true, stamped: false },
-  { json: '{"sourceGone":[]}', object: true, stamped: false },
-  { json: '{"sourceGone":null}', object: true, stamped: false },
-  { json: `{"sourceGone":{"home":"${HOME}"}}`, object: true, stamped: false },
-  { json: `{"sourceGone":{"home":"${HOME}","judgedAtIso":7}}`, object: true, stamped: false },
-  { json: `{"sourceGone":{"home":"${HOME}","judgedAtIso":"x","extra":1}}`, object: true, stamped: false },
-  { json: `{"sourceGone":${STAMP}}`, object: true, stamped: true },
+const RECORD_SHAPES: readonly { json: string; stamped: boolean }[] = [
+  { json: "[]", stamped: false },
+  { json: `[${STAMP_JSON}]`, stamped: false },
+  { json: `[{"sourceGone":${STAMP_JSON}}]`, stamped: false },
+  { json: '"text"', stamped: false },
+  { json: "7", stamped: false },
+  { json: "true", stamped: false },
+  { json: "null", stamped: false },
+  { json: "{}", stamped: false },
+  { json: '{"sourceGone":false}', stamped: false },
+  { json: '{"sourceGone":"gone"}', stamped: false },
+  { json: '{"sourceGone":[]}', stamped: false },
+  { json: '{"sourceGone":null}', stamped: false },
+  { json: `{"sourceGone":{"home":"${HOME}"}}`, stamped: false },
+  { json: `{"sourceGone":{"home":"${HOME}","judgedAtIso":7}}`, stamped: false },
+  { json: `{"sourceGone":{"home":"${HOME}","judgedAtIso":"x","extra":1}}`, stamped: false },
+  { json: `{"sourceGone":${STAMP_JSON}}`, stamped: true },
 ];
 
 /** A distinct pass id per record shape, clear of the named ids above. */
 function shapeId({ index }: { index: number }): string {
   return `00000000-0000-4000-8000-${String(200 + index).padStart(12, "0")}`;
-}
-
-/** Wait until some session on this database is waiting on a lock, bounded so a missed wait fails rather than hangs. */
-async function untilBlockedOnALock({ watcher }: { watcher: StoreClient }): Promise<void> {
-  for (let attempt = 0; attempt < 500; attempt += 1) {
-    const [row] = await watcher.db.execute<{ waiting: number }>(
-      sql`SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`,
-    );
-    if (row!.waiting > 0) {
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error("the retirement never blocked on the uncommitted fill");
 }

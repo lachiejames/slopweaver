@@ -30,8 +30,8 @@ export interface CodexPassImportRequiredError {
 }
 
 /**
- * A byte-less row the legacy import retired because its `state:orchestration/<id>/` directory is gone: no command
- * can fill it, so the refusal names none (`../store/fleet/codexPassSourceGone.ts`).
+ * A byte-less row stamped source-gone, its `state:orchestration/<id>/` directory gone: no command can fill it, so
+ * the refusal names none (`../store/fleet/codexPassSourceGone.ts`).
  */
 export interface CodexPassSourceGoneError {
   readonly code: "CODEX_PASS_SOURCE_GONE";
@@ -75,7 +75,7 @@ export const CodexPassStoreErrors = {
   importRequired: ({ artifactId }: { artifactId: string }): CodexPassImportRequiredError => ({
     artifactId,
     code: "CODEX_PASS_IMPORT_REQUIRED",
-    message: `Codex pass ${artifactId} has no exact record bytes in the store yet; run \`${CODEX_PASS_IMPORT_COMMAND}\`, which fills it from its legacy directory or retires it when that directory is gone`,
+    message: `Codex pass ${artifactId} has no exact record bytes in the store yet; run \`${CODEX_PASS_IMPORT_COMMAND}\``,
   }),
   recordUnreadable: ({ artifactId }: { artifactId: string }): CodexPassRecordUnreadableError => ({
     artifactId,
@@ -85,7 +85,7 @@ export const CodexPassStoreErrors = {
   sourceGone: ({ artifactId }: { artifactId: string }): CodexPassSourceGoneError => ({
     artifactId,
     code: "CODEX_PASS_SOURCE_GONE",
-    message: `Codex pass ${artifactId} was imported without its exact bytes and its legacy directory is gone, so nothing can fill it; no scan counts it`,
+    message: `Codex pass ${artifactId} has no exact bytes and is stamped source-gone, its legacy directory removed, so nothing can fill it; no scan counts it`,
   }),
   storeUnavailable: ({ doing, reason }: { doing: string; reason: string }): CodexPassStoreUnavailableError => ({
     code: "CODEX_PASS_STORE_UNAVAILABLE",

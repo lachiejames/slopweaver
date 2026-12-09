@@ -304,19 +304,19 @@ describe.skipIf(ADMIN_URL === undefined)("Codex passes over a real store", () =>
       writeFileSync(join(dir, "artifact.md"), "# a finished pass\n");
       writeFileSync(join(dir, "record.json"), "{ not json");
 
-      const broken = await runCodexLeg({ client, expectRetired: undefined, home: HOME, orchestrationDir: tree });
+      const broken = await runCodexLeg({ client, home: HOME, orchestrationDir: tree });
       expect([broken.refused.length, broken.written]).toEqual([1, 1]);
       expect(unwrap(await passPort().scan({ home: HOME })).unreadable).toBe(1);
       expect(unwrapErr(await passPort().read({ artifactId: ID.sentinel, home: HOME })).code).toBe(
         "CODEX_PASS_RECORD_UNREADABLE",
       );
-      const rerun = await runCodexLeg({ client, expectRetired: undefined, home: HOME, orchestrationDir: tree });
+      const rerun = await runCodexLeg({ client, home: HOME, orchestrationDir: tree });
       expect([rerun.refused.length, rerun.written]).toEqual([1, 0]);
       expect(unwrap(await passPort().scan({ home: HOME })).unreadable).toBe(1);
 
       const record = planRecord({ artifactId: ID.sentinel, summary: "fixed" });
       writeFileSync(join(dir, "record.json"), passRecordText({ record }));
-      const fixed = await runCodexLeg({ client, expectRetired: undefined, home: HOME, orchestrationDir: tree });
+      const fixed = await runCodexLeg({ client, home: HOME, orchestrationDir: tree });
       expect([fixed.refused.length, fixed.written]).toEqual([0, 0]);
       const scan = unwrap(await passPort().scan({ home: HOME }));
       expect([scan.records.map((read) => read.artifactId), scan.unreadable]).toEqual([[ID.sentinel], 0]);
@@ -333,18 +333,18 @@ describe.skipIf(ADMIN_URL === undefined)("Codex passes over a real store", () =>
       mkdirSync(join(tree, ID.fresh));
       writeFileSync(join(tree, ID.fresh, "artifact.md"), "# clean\n");
       writeFileSync(join(tree, ID.fresh, "record.json"), passRecordText({ record: good }));
-      const clean = await runCodexLeg({ client, expectRetired: undefined, home: HOME, orchestrationDir: tree });
+      const clean = await runCodexLeg({ client, home: HOME, orchestrationDir: tree });
       expect([clean.refused.length, clean.written]).toEqual([0, 1]);
       expect(unwrap(await passPort().scan({ home: HOME })).unreadable).toBe(0);
 
       mkdirSync(join(tree, "renamed-by-hand"));
       writeFileSync(join(tree, "renamed-by-hand", "artifact.md"), "# finished, then renamed\n");
       writeFileSync(join(tree, "renamed-by-hand", "record.json"), passRecordText({ record: good }));
-      await runCodexLeg({ client, expectRetired: undefined, home: HOME, orchestrationDir: tree });
+      await runCodexLeg({ client, home: HOME, orchestrationDir: tree });
       expect(unwrap(await passPort().scan({ home: HOME })).unreadable).toBe(1);
 
       rmSync(join(tree, "renamed-by-hand"), { force: true, recursive: true });
-      const cleared = await runCodexLeg({ client, expectRetired: undefined, home: HOME, orchestrationDir: tree });
+      const cleared = await runCodexLeg({ client, home: HOME, orchestrationDir: tree });
       expect(cleared.notes).toContain("1 unreadable sentinel row(s) cleared, their legacy directory fixed or gone");
       const scan = unwrap(await passPort().scan({ home: HOME }));
       expect([scan.records.map((read) => read.artifactId), scan.unreadable]).toEqual([[ID.fresh], 0]);
@@ -362,15 +362,15 @@ describe.skipIf(ADMIN_URL === undefined)("Codex passes over a real store", () =>
       mkdirSync(join(treeB, "renamed-by-hand"));
       writeFileSync(join(treeB, "renamed-by-hand", "artifact.md"), "# finished, then renamed\n");
       writeFileSync(join(treeB, "renamed-by-hand", "record.json"), "{ not json");
-      await runCodexLeg({ client, expectRetired: undefined, home: homeB, orchestrationDir: treeB });
+      await runCodexLeg({ client, home: homeB, orchestrationDir: treeB });
       expect(unwrap(await passPort().scan({ home: homeA })).unreadable).toBe(1);
 
-      const fromA = await runCodexLeg({ client, expectRetired: undefined, home: homeA, orchestrationDir: treeA });
+      const fromA = await runCodexLeg({ client, home: homeA, orchestrationDir: treeA });
       expect(fromA.notes).toBeUndefined();
       expect(unwrap(await passPort().scan({ home: homeA })).unreadable).toBe(1);
 
       rmSync(join(treeB, "renamed-by-hand"), { force: true, recursive: true });
-      const fromB = await runCodexLeg({ client, expectRetired: undefined, home: homeB, orchestrationDir: treeB });
+      const fromB = await runCodexLeg({ client, home: homeB, orchestrationDir: treeB });
       expect(fromB.notes).toEqual(["1 unreadable sentinel row(s) cleared, their legacy directory fixed or gone"]);
       expect(unwrap(await passPort().scan({ home: homeA })).unreadable).toBe(0);
     } finally {

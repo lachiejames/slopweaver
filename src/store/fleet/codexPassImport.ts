@@ -8,7 +8,7 @@
  * on neither side, because a gate reads those bytes and two different documents under one id is a question for a
  * person, not a merge. The rest of the fleet's writes, and why every one is batched, are in `./store.ts`.
  */
-import { and, eq, inArray, isNull, notInArray, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 
 import { err, ok, type Result } from "../../lib/result.js";
 import type { StoreClient } from "../client.js";
@@ -16,7 +16,6 @@ import { type StoreError, StoreErrors } from "../errors.js";
 import { codexPassTable, type NewCodexPassRecord } from "../schema/runs.js";
 
 import { UNPROJECTABLE_PASS_OUTCOME } from "./codexPassSentinel.js";
-import { SOURCE_GONE_KEY, SOURCE_GONE_STAMPED_SQL } from "./codexPassSourceGone.js";
 import { batched } from "./store.js";
 
 /** What one Codex import wrote, filled and refused to call the same pass. */
@@ -95,8 +94,7 @@ async function upsertBatch({
         pass: sql`excluded.pass`,
         property: sql`excluded.property`,
         propertyId: sql`excluded.property_id`,
-        // The source record's own key of the stamp's name never survives a fill, so a fill always removes a stamp.
-        record: sql`excluded.record - ${sql.raw(`'${SOURCE_GONE_KEY}'`)}`,
+        record: sql`excluded.record`,
         recordBytes: sql`excluded.record_bytes`,
         repoRoot: sql`excluded.repo_root`,
       },
@@ -143,93 +141,6 @@ export async function clearStaleSentinels({
     return ok(deleted.length);
   } catch (cause) {
     return err(StoreErrors.queryFailed({ cause, what: "clear stale Codex pass sentinels" }));
-  }
-}
-
-/**
- * The rows a retirement would stamp: both byte columns NULL, a `record` that is a JSON OBJECT, no stamp in the import's
- * own shape yet, and no UUID directory in the tree read. A malformed key of the stamp's name is overwritten by the real
- * stamp. Only an object can take one: `||` appends to an array and wraps a scalar, so a non-object row would be counted
- * as retired while no scan could recognise it; left out, it keeps refusing `CODEX_PASS_IMPORT_REQUIRED`.
- *
- * @param present the pass ids the tree holds a directory for, lowercased
- * @returns the predicate the stamping transaction both counts and updates by
- */
-function sourceGoneCandidates({ present }: { present: readonly string[] }): SQL | undefined {
-  const byteless = and(
-    isNull(codexPassTable.recordBytes),
-    isNull(codexPassTable.artifactBytes),
-    sql`jsonb_typeof(${codexPassTable.record}) = 'object'`,
-    sql`NOT ${sql.raw(SOURCE_GONE_STAMPED_SQL)}`,
-  );
-  if (present.length === 0) {
-    return byteless;
-  }
-  // One text parameter however many directories there are, so the statement never outgrows a bind-parameter limit.
-  // Compared as text, so an id that is somehow not a UUID can never fail a cast and abort the import.
-  return and(byteless, sql`NOT (${codexPassTable.id}::text = ANY(string_to_array(${present.join(",")}, ',')))`);
-}
-
-/** What one retirement did: rows stamped, or a count that did not match the operator's and so wrote nothing. */
-export type SourceGoneRetirement =
-  | { readonly kind: "retired"; readonly retired: number }
-  | { readonly kind: "mismatch"; readonly expected: number; readonly found: number };
-
-/**
- * Retire every byte-less row this home's legacy tree holds no directory for: stamp it source-gone
- * (`./codexPassSourceGone.ts`), naming this home and the instant it judged. Only a row with BOTH byte columns NULL and
- * no stamp yet is touched, so a rerun stamps nothing new and a filled row is never retired. A row whose directory is
- * present is left for the fill, which replaces its `record` whole and so drops any stamp it carried.
- *
- * @param client an open store connection
- * @param home the importing home, recorded in the stamp
- * @param judgedAtIso when the import judged the rows, recorded in the stamp
- * @param present the pass ids this home's tree holds a directory for, finished or not
- * @param expected the count the operator expects, from `--expect-retired`: the candidates are counted inside the
- *   same transaction first, and on any other count nothing is written
- * @returns how many rows were retired, or the count that did not match with nothing written, or the typed failure
- */
-export async function retireSourceGone({
-  client,
-  expected,
-  home,
-  judgedAtIso,
-  present,
-}: {
-  client: StoreClient;
-  expected: number | undefined;
-  home: string;
-  judgedAtIso: string;
-  present: readonly string[];
-}): Promise<Result<SourceGoneRetirement, StoreError>> {
-  const stamp = JSON.stringify({ [SOURCE_GONE_KEY]: { home, judgedAtIso } });
-  const candidates = sourceGoneCandidates({ present });
-  try {
-    return ok(
-      await client.db.transaction(
-        async (tx): Promise<SourceGoneRetirement> => {
-          const [counted] = await tx
-            .select({ n: sql<number>`count(*)::int` })
-            .from(codexPassTable)
-            .where(candidates);
-          const found = counted!.n;
-          if (expected !== undefined && found !== expected) {
-            return { expected, found, kind: "mismatch" };
-          }
-          const retired = await tx
-            .update(codexPassTable)
-            .set({ record: sql`coalesce(${codexPassTable.record}, '{}'::jsonb) || ${stamp}::jsonb` })
-            .where(candidates)
-            .returning({ id: codexPassTable.id });
-          return { kind: "retired", retired: retired.length };
-        },
-        // One snapshot for the count and the update: a row inserted after it is neither counted nor stamped, and a
-        // concurrent fill of a counted row aborts the retirement, so it commits exactly the counted set or nothing.
-        { isolationLevel: "repeatable read" },
-      ),
-    );
-  } catch (cause) {
-    return err(StoreErrors.queryFailed({ cause, what: "retire Codex passes whose legacy directory is gone" }));
   }
 }
 

@@ -10,8 +10,9 @@
  * as U+FFFD for search (`../store/fleet/codexPass.ts`). Every read here decodes the bytes and never the copy. A row
  * whose bytes are NULL was imported before the column existed, so it refuses with `CODEX_PASS_IMPORT_REQUIRED`
  * naming the import that judges it, and a scan holding one refuses whole. Reading it as no pass would be the
- * false "no passes ran" this register exists to prevent — UNLESS that import found its directory gone and retired
- * it (`../store/fleet/codexPassSourceGone.ts`): main never counted a removed directory, so neither does the scan.
+ * false "no passes ran" this register exists to prevent — UNLESS it
+ * carries a source-gone stamp (`../store/fleet/codexPassSourceGone.ts`): main never counted a removed directory, so
+ * neither does the scan.
  *
  * Every operation opens one connection and always closes it. A seam that rejects rather than answering a Result is
  * still a step that did not finish, so it is `CODEX_PASS_STORE_UNAVAILABLE`, never an empty ledger.
@@ -42,7 +43,7 @@ export interface StoredPassRow {
    */
   readonly unprojectable: boolean;
   /**
-   * Whether the legacy import retired this byte-less row because its `state:orchestration/<id>/` directory is gone
+   * Whether this byte-less row carries a source-gone stamp, marking its `state:orchestration/<id>/` directory gone
    * (`../store/fleet/codexPassSourceGone.ts`): a pass main never counted, so the scan skips it and a read refuses
    * with `CODEX_PASS_SOURCE_GONE`, naming no command. Set only on a row whose byte columns are BOTH NULL
    * (`./passStoreRows.ts` decides it in SQL): a stamp on a byte-bearing row never hides it.
