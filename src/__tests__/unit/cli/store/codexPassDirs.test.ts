@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { codexPassDirs, readIfPresent } from "../../../../cli/commands/store/codexPassDirs.js";
+import { codexPassDirs, readBytesIfPresent } from "../../../../cli/commands/store/codexPassDirs.js";
 
 const dirs: string[] = [];
 
@@ -40,12 +40,19 @@ describe("codexPassDirs", () => {
   });
 });
 
-describe("readIfPresent", () => {
-  it("reads a file that is there and answers undefined for one that is not", () => {
+describe("readBytesIfPresent", () => {
+  it("reads a file that is there and answers null for one that is not", () => {
     const root = freshDir();
     writeFileSync(join(root, "artifact.md"), "# found\n");
 
-    expect(readIfPresent({ path: join(root, "artifact.md") })).toBe("# found\n");
-    expect(readIfPresent({ path: join(root, "missing.md") })).toBe(undefined);
+    expect(readBytesIfPresent({ path: join(root, "artifact.md") })!.toString("utf8")).toBe("# found\n");
+    expect(readBytesIfPresent({ path: join(root, "missing.md") })).toBe(null);
+  });
+
+  it("keeps a byte that is not UTF-8, which a text read would have replaced", () => {
+    const root = freshDir();
+    writeFileSync(join(root, "record.json"), Buffer.from([0x7b, 0xff, 0x7d]));
+
+    expect([...readBytesIfPresent({ path: join(root, "record.json") })!]).toEqual([0x7b, 0xff, 0x7d]);
   });
 });

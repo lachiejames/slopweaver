@@ -30,7 +30,7 @@ function attemptChain({ attempts }: { attempts: readonly CodexAttempt[] }): stri
  * A bounded summary of what was observed before a no-verdict stop — counts only, never the salvaged prose.
  *
  * `salvage` is typed as required on `CodexPassOutcome`, but a real sidecar written before that field existed
- * has no such guarantee at runtime — `scanPassRecords`' decoder only checks shallow fields, so `codex status`
+ * has no such guarantee at runtime — `decodePassRecord` only checks shallow fields, so `codex status`
  * scanning one of those legacy records would otherwise dereference a missing property and crash the whole
  * command (found by an adversarial review of this diff, against a real reachable disk shape).
  *
@@ -59,11 +59,11 @@ function salvageClause({ salvage }: { salvage: PassSalvage | null | undefined })
  *
  * Every field this reads (`answer.blockers`, `answer.propertyId`) is trusted per its type — an array, a
  * string equal to the caller-validated, path-safe property id `parseReviewAnswer` already checked before
- * `writeCodexArtifact` ever persisted the record. `safeOutcomeContext` (ledger.ts) degrades any THROW this
+ * the pass port ever published the record. `safeOutcomeContext` (ledger.ts) degrades any THROW this
  * produces against a legacy disk record missing a field entirely. A field present but actively wrong —
  * wrong-typed, or content that could never have passed that write-time check — requires a record.json
  * hand-edited outside any real path here, and defending against that is the general decoder-hardening
- * project `scanPassRecords`/`ledgerStore.ts` would need, not a fix that belongs in this formatter.
+ * project `decodePassRecord`/`ledgerStore.ts` would need, not a fix that belongs in this formatter.
  *
  * @param answer the validated plan or review answer
  * @param attempts the pass's recorded attempts, for the READY/CLEAN recovery check

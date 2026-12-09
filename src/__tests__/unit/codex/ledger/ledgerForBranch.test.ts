@@ -140,8 +140,8 @@ describe("ledgerForBranch", () => {
     expect(entries[0]!.outcomeContext).toBeUndefined();
   });
 
-  it("degrades rather than crashes on a legacy record scanPassRecords accepted with a field missing", () => {
-    // `scanPassRecords` only checks that `outcome` is an object, so a shallow-decoded legacy record can
+  it("degrades rather than crashes on a stored record the shallow decoder accepted with a field missing", () => {
+    // `decodePassRecord` only checks that `outcome` is an object, so a shallow-decoded legacy record can
     // have `answer.blockers` genuinely absent at runtime. Found by adversarial review: this used to throw
     // reading `.length` and would have crashed the whole `codex status` / `codex status --check` command on
     // this ONE malformed row, before the unrelated CLEAN reviews on the branch were ever considered.

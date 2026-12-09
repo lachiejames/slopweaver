@@ -163,8 +163,20 @@ export interface UnreadableGitBundleError {
   readonly reason: string;
 }
 
+/**
+ * A legacy pass directory whose exact bytes differ from the ones its `codex_pass` row already holds. The row is the
+ * only copy a gate reads, so the import refuses to call the two the same pass rather than overwrite either.
+ */
+export interface CodexPassDivergedError {
+  readonly code: "CODEX_PASS_DIVERGED";
+  readonly message: string;
+  readonly id: string;
+  readonly path: string;
+}
+
 /** Every way projecting the home's record-shaped files into store rows, or reading them back, can fail. */
 export type FleetImportError =
+  | CodexPassDivergedError
   | AutonomyImportDivergedError
   | AutonomyLineRefusedError
   | DoorImportDivergedError
@@ -188,6 +200,22 @@ export type FleetImportError =
 
 /** The factories the projections and their tests both build failures with. */
 export const FleetImportErrors = {
+  codexPassDiverged: ({
+    id,
+    path,
+    columns,
+  }: {
+    id: string;
+    path: string;
+    columns: readonly string[];
+  }): CodexPassDivergedError => ({
+    code: "CODEX_PASS_DIVERGED",
+    id,
+    message:
+      `the stored pass ${id} holds different ${columns.join(" and ")} than ${path} — neither was overwritten; ` +
+      "compare the two before deciding which is the pass",
+    path,
+  }),
   missingField: ({
     path,
     lineNumber,

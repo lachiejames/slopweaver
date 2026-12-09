@@ -145,7 +145,7 @@ describe("ledgerForBranch with a retired no-tree record", () => {
   });
 
   it("prints an unretired record with the verb, and a retired one with its reason", () => {
-    const base = { branch: "feature", entries: [], headSha: HEAD, unattributed: 1, unreadable: 0, withoutSidecar: 0 };
+    const base = { branch: "feature", entries: [], headSha: HEAD, unattributed: 1, unreadable: 0 };
     expect(renderLedger({ ...base, unplaceable: [NO_TREE_PLAN] })).toContain(
       "NO TREE: e0000047  p2  READY  2026-09-27T13:55:03.688Z — blocks --check and landing from this checkout; " +
         "once a later plan on this branch captured a tree: " +

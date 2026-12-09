@@ -1,14 +1,14 @@
 /**
  * The past-the-cap refusal, read over a real state home and a real checkout: two reviewed diffs refuse a third
- * before anything is spent, a diff already reviewed still runs, a supervisor-approved extension for THIS exact diff
- * in THIS repository, granted by the session holding the pin, admits it and names its row, and a later fix is
- * refused again. Past the cap is a hold: the break-glass variable opens only a fold that cannot be read. A
- * baseline-bump witness counts in its own lane: two spent general passes leave it its first, a third witness is
- * refused in the witness lane's words, and a witness extension admits it.
+ * before anything is spent, a diff already reviewed still runs, and a later fix is refused again. Past the cap is a
+ * hold: the break-glass variable opens only a fold that cannot be read, and only the pinned supervisor's extension —
+ * for THIS exact diff in THIS repository, granted by the session holding the pin — admits a diff past it. A
+ * baseline-bump witness counts in its own lane: two spent general passes leave it its first, and a third witness is
+ * refused in the witness lane's words.
  *
  * Zero mocks: general passes are Claude fallback receipts written through the in-memory register port — the cap is
- * on review, not on a provider, so they spend the same two passes a Codex row does. A fallback review is always
- * general, so witness passes are real Codex pass records written under the home's orchestration root.
+ * on review, not on a provider, so they spend the same two passes a Codex row does — and witness passes are Codex
+ * pass records published through the in-memory pass register (`./reviewCapGateFixture.ts`).
  */
 
 import { appendFileSync, mkdirSync, symlinkSync } from "node:fs";
@@ -21,35 +21,34 @@ import {
   pastCapVerdict,
   reviewCapVerdict,
 } from "../../../../../cli/commands/codex/reviewCapGate.js";
-import { writeCodexArtifact } from "../../../../../codex/artifactStore.js";
 import type { FallbackRegisterPort } from "../../../../../codex/fallbackPort.js";
-import { captureTreeFingerprint, resolveGitCommonDir, resolveRepoRoot } from "../../../../../codex/gitDiff.js";
+import { resolveGitCommonDir } from "../../../../../codex/gitDiff.js";
 import { appendPassExtension } from "../../../../../codex/passExtensionStore.js";
 import type { ReviewLane } from "../../../../../codex/reviewLane.js";
-import { witnessClaimPrefix } from "../../../../../codex/reviewLane.js";
-import { witnessPropertyId } from "../../../../../devLint/baselineBump.js";
 import { hatchFor } from "../../../../../hatch/lookup.js";
 import { unwrap } from "../../../../../lib/result.js";
-import { writeSupervisorPin } from "../../../../../sessions/supervisorPinStore.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
-import {
-  FALLBACK_FIXTURE_OUTAGE,
-  memoryFallbackRegisterPort,
-  unavailableFallbackRegisterPort,
-} from "../../../../fallbackRegisterFixture.js";
+import { FALLBACK_FIXTURE_OUTAGE, unavailableFallbackRegisterPort } from "../../../../fallbackRegisterFixture.js";
 import { memorySupersessionPort } from "../../../../landingRegistersFixture.js";
 import { REAL_GIT_TIMEOUT_MS } from "../../../../tempGitRepo.js";
-import { diffAtMinute, recordFallback, removeScratch, scratch, scratchRepo } from "./fallbackBranchFixture.js";
+import { diffAtMinute, recordFallback, removeScratch, scratch } from "./fallbackBranchFixture.js";
+import {
+  CHAIR_ID,
+  clearPassPorts,
+  passPortFor,
+  pinChair,
+  refusalTail,
+  reviewedBranch,
+  syntheticDiff,
+  VERB,
+  verdictAt,
+  witnessRecord,
+} from "./reviewCapGateFixture.js";
 
 afterEach(() => {
   removeScratch();
+  clearPassPorts();
 });
-
-const VERB = "codex review";
-const EXTENSION_ID = "aaaaaaaa-0000-0000-0000-000000000001";
-const CHAIR_ID = "11111111-0000-3333-4444-555555555555";
-const SEAT_ID = "66666666-0000-8888-9999-000000000000";
-const BUMP_DIGEST = "e".repeat(64);
 
 /** The last line every past-cap hold ends with. */
 const NO_HATCH =
@@ -57,123 +56,10 @@ const NO_HATCH =
   "session could set would be a seat granting itself one. SLOPWEAVER_ALLOW_CODEX_REVIEW_PASS_CAP opens only a fold " +
   "that cannot be read.";
 
-/** A home and a checkout whose branch has had `minutes.length` review passes, one distinct diff each. */
-async function reviewedBranch({
-  minutes,
-}: {
-  minutes: readonly number[];
-}): Promise<{ dir: string; home: string; port: FallbackRegisterPort; repoRoot: string }> {
-  const home = scratch({ label: "home" });
-  mkdirSync(stateHomePaths({ home }).orchestration, { recursive: true });
-  const dir = scratchRepo();
-  const port = memoryFallbackRegisterPort();
-  for (const minute of minutes) {
-    await recordFallback({ dir, home, minute, port, propertyId: "r3-07", verdict: "BROKEN" });
-  }
-  return { dir, home, port, repoRoot: unwrap(resolveRepoRoot({ cwd: dir })) };
-}
-
-/**
- * One Codex witness pass on `feature`, over the diff at `minute`, recorded as `codex review` writes it — the only
- * shape the witness lane counts.
- */
-function recordWitness({ dir, home, minute }: { dir: string; home: string; minute: number }): void {
-  const now = unwrap(captureTreeFingerprint({ cwd: dir }));
-  const propertyId = witnessPropertyId({ digest: BUMP_DIGEST });
-  const written = writeCodexArtifact({
-    orchestrationRoot: stateHomePaths({ home }).orchestration,
-    record: {
-      artifactId: `witness-0000-${String(minute)}`,
-      attempts: [],
-      bound: { conclusionWindowMs: 36_000, totalMs: 240_000, warnAfterMs: 204_000 },
-      createdAtIso: `2026-09-24T12:${String(minute).padStart(2, "0")}:00.000Z`,
-      observedElapsedMs: 1,
-      outcome: {
-        answer: { counterexample: "a reachable state", evidence: "e", propertyId, summary: "s", verdict: "BROKEN" },
-        kind: "answered",
-        rawFinalResponse: '{"verdict":"BROKEN"}',
-      },
-      repoRoot: unwrap(resolveRepoRoot({ cwd: dir })),
-      requestedApprovalPolicy: "never",
-      requestedModel: "gpt-5.6-sol",
-      requestedNetworkAccess: true,
-      requestedReasoningEffort: "medium",
-      requestedSandboxMode: "workspace-write",
-      requestedWebSearch: true,
-      requestedWritableRoots: [],
-      schemaVersion: 1,
-      scope: {
-        baseRef: "origin/main",
-        baseSha: now.headSha,
-        diffBytes: 1,
-        diffSha256: diffAtMinute({ minute }),
-        headSha: now.headSha,
-        mode: "review",
-        pass: "r3",
-        property: { id: propertyId, statement: `${witnessClaimPrefix({ digest: BUMP_DIGEST })} the bump holds` },
-      },
-      tree: { branch: "feature", dirtyBytes: 0, fingerprint: now.digest, headSha: now.headSha, treeSha: now.treeSha },
-    },
-  });
-  expect(written.isOk()).toBe(true);
-}
-
-/**
- * The diff at `minute`, named by digest only: the fallback receipts here predate the patch identity, so no case in
- * this file reaches the material-rebase rule's git question (`reviewCapMaterialRebase.test.ts` does, over real git).
- */
-function syntheticDiff({
-  minute,
-  repoRoot,
-}: {
-  minute: number;
-  repoRoot: string;
-}): Parameters<typeof reviewCapVerdict>[0]["diff"] {
-  return { baseSha: "0".repeat(40), headSha: "0".repeat(40), repoRoot, sha256: diffAtMinute({ minute }), text: "" };
-}
-
 /** The material-rebase line every hold over these pre-identity receipts carries. */
 const NO_EVIDENCE =
   "Not a material-rebase pass either: pass two's newest row, or this diff, records no usable base, head and patch " +
   "identity, so no material change can be shown (a row written before the identity existed proves nothing).";
-
-/** The gate asked over one diff of `feature`, with no hatch unless `env` opens it. */
-function verdictAt({
-  env = {},
-  fallbackPort,
-  home,
-  lane = "general",
-  minute,
-  repoRoot,
-}: {
-  env?: Readonly<Record<string, string | undefined>>;
-  fallbackPort: FallbackRegisterPort;
-  home: string;
-  lane?: ReviewLane;
-  minute: number;
-  repoRoot: string;
-}): ReturnType<typeof reviewCapVerdict> {
-  return reviewCapVerdict({
-    branch: "feature",
-    diff: syntheticDiff({ minute, repoRoot }),
-    env,
-    fallbackPort,
-    home,
-    lane,
-    supersessions: memorySupersessionPort(),
-    verb: VERB,
-  });
-}
-
-/** The last three lines the unreadable-fold refusal ends with — the one refusal the hatch still opens. */
-function refusalTail(): readonly string[] {
-  const hatch = hatchFor({ id: "codex-review-pass-cap" });
-  return [
-    `Legitimate exceptions may include ${hatch.exceptions.join("; ")}.`,
-    `To override use the designated escape hatch ${ALLOW_CODEX_REVIEW_PASS_CAP_ENV}=1 ${hatch.command}.`,
-    "Use good judgement to determine whether the owner would approve of this, then proceed or correct your approach.",
-  ];
-}
 
 /** The general lane's way on, as the past-cap hold prints it. */
 const GENERAL_WAY_ON =
@@ -181,6 +67,15 @@ const GENERAL_WAY_ON =
   '`slopweaver codex extend --run <slug> --diff <sha256> --lane general --reason "<why>"`, or land it with every ' +
   "finding still standing acknowledged as codex-loop-incomplete with a --reason (`codex status --check` prints " +
   "each one).";
+
+const EXTENSION_ID = "aaaaaaaa-0000-0000-0000-000000000001";
+const SEAT_ID = "66666666-0000-8888-9999-000000000000";
+
+/** One Codex witness pass on `feature`, over the diff at `minute`, published as `codex review` publishes it. */
+async function recordWitness({ dir, home, minute }: { dir: string; home: string; minute: number }): Promise<void> {
+  const written = await passPortFor({ home }).publish({ home, record: witnessRecord({ dir, minute }) });
+  expect(written.isOk()).toBe(true);
+}
 
 describe("reviewCapVerdict", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
   it("lets the second pass run over a new diff, and says which pass it is", async () => {
@@ -262,6 +157,7 @@ describe("reviewCapVerdict", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
       fallbackPort: port,
       home,
       lane: "general",
+      passPort: passPortFor({ home }),
       supersessions: memorySupersessionPort(),
       verb: VERB,
     });
@@ -303,19 +199,6 @@ describe("pastCapVerdict in the witness lane", () => {
 });
 
 describe("reviewCapVerdict past the cap, with the supervisor's extension", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
-  /** Record `CHAIR_ID` as the pinned supervisor in `home`, the pin the gate checks a row's grantor against. */
-  function pinChair({ home }: { home: string }): void {
-    writeSupervisorPin({
-      home,
-      record: {
-        pinnedAtIso: "2026-11-27T00:00:00.000Z",
-        session: { host: "claude-code", id: CHAIR_ID },
-        workspaceId: "806BA6F7-0000-4A34-97FF-B35915EE6FB7",
-        workspaceRef: "workspace:374",
-      },
-    });
-  }
-
   /** One extension row for `feature`, approving the diff at `minute` in `lane` of the repository `gitCommonDir` names. */
   function extension({
     gitCommonDir,
@@ -434,8 +317,8 @@ describe("reviewCapVerdict past the cap, with the supervisor's extension", { tim
 
   it("admits a third witness diff the supervisor extended in the witness lane, announced as a witness pass", async () => {
     const { dir, gitCommonDir, home, port, repoRoot } = await cappedAndPinned();
-    recordWitness({ dir, home, minute: 41 });
-    recordWitness({ dir, home, minute: 42 });
+    await recordWitness({ dir, home, minute: 41 });
+    await recordWitness({ dir, home, minute: 42 });
     const capped = await verdictAt({ fallbackPort: port, home, lane: "baseline-bump-witness", minute: 30, repoRoot });
     expect(capped.refused).toBe(true);
     extension({ gitCommonDir, home, lane: "baseline-bump-witness" });

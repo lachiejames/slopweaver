@@ -5,7 +5,7 @@
  * Zero mocks: every edge is a plain function the harness writes, per `.claude/rules/testing.md`.
  */
 
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,7 +15,7 @@ import { validateFallbackReview } from "../../../../codex/fallbackReview.js";
 import { resolveRepoRoot } from "../../../../codex/gitDiff.js";
 import { readLocalCodexLoop } from "../../../../codex/landingGateRun.js";
 import { unwrap } from "../../../../lib/result.js";
-import { stateHomePaths } from "../../../../stateHome.js";
+import { memoryCodexPassPort } from "../../../codexPassFixture.js";
 import { memoryCodexSignInPort } from "../../../codexSignInFixture.js";
 import {
   memoryFallbackRegisterPort,
@@ -52,7 +52,6 @@ describe("readLocalCodexLoop reads Claude fallback receipts through the same flo
   /** A stored receipt that will not parse — a row no verb here writes, so it can only be a defect or an edit. */
   it("reports unreadable when a receipt will not parse, rather than judging the survivors", async () => {
     const home = scratchHome({ label: "bad-receipt" });
-    mkdirSync(stateHomePaths({ home }).orchestration, { recursive: true });
     const store = memoryFallbackStore();
     store.rows.set("req-x", { receiptText: "{ not json", requestId: "req-x", requestText: "{}" });
 
@@ -62,6 +61,7 @@ describe("readLocalCodexLoop reads Claude fallback receipts through the same flo
       fallbackPort: memoryFallbackRegisterPort({ store }),
       head: headOf({ cwd: dir }),
       home,
+      passPort: memoryCodexPassPort(),
       signInPort: memoryCodexSignInPort(),
       supersessions: memorySupersessionPort(),
     });
@@ -75,7 +75,6 @@ describe("readLocalCodexLoop reads Claude fallback receipts through the same flo
   /** The witness can fire: a real prepare/record pair over this checkout becomes a review row on the floor. */
   it("counts a bound, CURRENT receipt as the review half of the floor", async () => {
     const home = scratchHome({ label: "good-receipt" });
-    mkdirSync(stateHomePaths({ home }).orchestration, { recursive: true });
     const dir = scratchRepo({ label: "good-receipt" });
     const now = unwrapFingerprint({ cwd: dir });
     const request = {
@@ -125,6 +124,7 @@ describe("readLocalCodexLoop reads Claude fallback receipts through the same flo
       fallbackPort,
       head: headOf({ cwd: dir }),
       home,
+      passPort: memoryCodexPassPort(),
       signInPort: memoryCodexSignInPort(),
       supersessions: memorySupersessionPort(),
     });

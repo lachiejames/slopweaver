@@ -24,6 +24,7 @@ import { fallbackLedgerEntries } from "../../../codex/fallbackPlan.js";
 import { type FallbackRegisterPort, fallbackRegisterPort } from "../../../codex/fallbackPort.js";
 import { captureTreeFingerprint } from "../../../codex/gitDiff.js";
 import { type BranchLedger, type LedgerEntry, ledgerForBranch } from "../../../codex/ledger.js";
+import { type CodexPassPort, codexPassPort } from "../../../codex/passPort.js";
 import { foreignReceiptScanReason, unreadableScanReason } from "../../../codex/scanReasons.js";
 import {
   replacementFor,
@@ -92,24 +93,32 @@ function stringFlag({ parsed, name }: { parsed: ParsedFlags; name: string }): st
  * @returns the process exit code
  */
 export async function runCodexSupersede(argv: readonly string[]): Promise<number> {
-  return runCodexSupersedeOver({ argv, fallbackPort: fallbackRegisterPort(), supersessions: supersessionPort() });
+  return runCodexSupersedeOver({
+    argv,
+    fallbackPort: fallbackRegisterPort(),
+    passPort: codexPassPort(),
+    supersessions: supersessionPort(),
+  });
 }
 
 /**
- * Run the verb over injected registers, so a test reads its receipts and retirements from memory ports.
+ * Run the verb over injected registers, so a test reads its passes, receipts and retirements from memory ports.
  *
  * @param argv the whole process argv
  * @param fallbackPort where the Claude fallback receipts the ledger folds in are read; an outage refuses
+ * @param passPort where the Codex pass records the ledger folds are read; an outage refuses
  * @param supersessions the register read for what is already retired, and appended to
  * @returns the process exit code
  */
 export async function runCodexSupersedeOver({
   argv,
   fallbackPort,
+  passPort,
   supersessions,
 }: {
   argv: readonly string[];
   fallbackPort: FallbackRegisterPort;
+  passPort: CodexPassPort;
   supersessions: SupersessionPort;
 }): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
@@ -143,10 +152,37 @@ export async function runCodexSupersedeOver({
     branchFlag: stringFlag({ name: "branch", parsed: parsed.value }),
     fallbackPort,
     home,
+    passPort,
     reason,
     repoRoot: repoRoot.value,
     supersessions,
   });
+}
+
+/**
+ * Fail closed on an UNREADABLE record or receipt, or a newer build's answer on this branch (either could be the
+ * pass named or its replacement), never on a no-tree one: this verb retires those, so not `incompleteScanReason`.
+ */
+function refuseUnsafeScan({
+  branch,
+  receipts,
+  repoRoot,
+  scan,
+}: {
+  branch: string;
+  receipts: Parameters<typeof unreadableScanReason>[0]["receipts"];
+  repoRoot: string;
+  scan: Parameters<typeof unreadableScanReason>[0]["scan"];
+}): number | undefined {
+  const unreadable = unreadableScanReason({ receipts, scan });
+  const foreign = foreignReceiptScanReason({ branch, receipts, repoRoots: new Set([repoRoot]) });
+  for (const scanRefusal of [unreadable, foreign]) {
+    if (scanRefusal !== undefined) {
+      logger.error({ msg: `codex supersede: ${scanRefusal}` });
+      return EXIT_ERROR;
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -160,6 +196,7 @@ export async function runCodexSupersedeOver({
 async function retire({
   artifactId,
   fallbackPort,
+  passPort,
   reason,
   home,
   repoRoot,
@@ -168,6 +205,7 @@ async function retire({
 }: {
   artifactId: string;
   fallbackPort: FallbackRegisterPort;
+  passPort: CodexPassPort;
   reason: string;
   home: string;
   repoRoot: string;
@@ -179,7 +217,7 @@ async function retire({
     logger.error({ msg: "codex supersede: HEAD is detached and no --branch was given" });
     return EXIT_USAGE;
   }
-  const evidence = await readSupersedeEvidence({ branch, fallbackPort, home, repoRoot, supersessions });
+  const evidence = await readSupersedeEvidence({ branch, fallbackPort, home, passPort, repoRoot, supersessions });
   if (evidence.isErr()) {
     logger.error({ msg: `codex supersede: ${evidence.error}` });
     return EXIT_ERROR;
@@ -196,15 +234,9 @@ async function retire({
     repoRoot,
     supersessions: retired,
   });
-  // Fail closed on an UNREADABLE record or receipt, or a newer build's answer on this branch (either could be the
-  // pass named or its replacement), never on a no-tree one: this verb retires those, so not `incompleteScanReason`.
-  const unreadable = unreadableScanReason({ receipts, scan });
-  const foreign = foreignReceiptScanReason({ branch, receipts, repoRoots: new Set([repoRoot]) });
-  for (const scanRefusal of [unreadable, foreign]) {
-    if (scanRefusal !== undefined) {
-      logger.error({ msg: `codex supersede: ${scanRefusal}` });
-      return EXIT_ERROR;
-    }
+  const scanRefused = refuseUnsafeScan({ branch, receipts, repoRoot, scan });
+  if (scanRefused !== undefined) {
+    return scanRefused;
   }
   const alreadyRetired = new Set(retired.keys());
   if (ledger.unplaceable.some((each) => each.artifactId === artifactId)) {

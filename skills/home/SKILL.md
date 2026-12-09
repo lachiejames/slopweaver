@@ -24,9 +24,10 @@ appends a ledger row. `reclaimed` reads that ledger back.
 
 One root, `codex-scratch` (the home's `orchestration/` directory), and one class inside it: the whole
 `<passId>.scratch` workspace of a pass that has FINISHED — the clones, installs and builds it ran to check a claim.
-The pass's output is its record directory, `<passId>/` (`record.json` and `artifact.md`, mirrored into the store as a
-`codex_pass` row), and nothing opens the scratch once that exists: store import, the pass ledger and this verb skip
-`.scratch` by name. Measured: `orchestration` at 56 GB, of which taking only package and build trees freed
+Nothing writes this root any more: a pass's record is a `codex_pass` row in the store and its scratch lives under the
+runtime directory, so the tree is what checkouts before the store left behind. Its record directories, `<passId>/`
+(`record.json` and `artifact.md`), are what `store import-fleet --only codex` reads once, and nothing opens a scratch:
+that import and this verb skip `.scratch` by name. Measured: `orchestration` at 56 GB, of which taking only package and build trees freed
 4.2 GB; the rest was repository clones with their own object stores, caches under other names and a desktop build.
 
 `src/home/reclaim/roots.ts` is an **allowlist**, and that is a design decision rather than caution.
@@ -39,8 +40,8 @@ rebuildable, content-addressed: junk by every heuristic, and the dedup mechanism
 Never taken, each for its own reason:
 
 - **A pass that has not finished.** A scratch is entered only where the sibling `<passId>/artifact.md`
-  exists, which `src/codex/artifactStore.ts` writes LAST. That conservatism costs 21 directories and 2.9 MB,
-  measured. (A pass running now works under the runtime directory, so this root holds only older scratch.)
+  exists, which the pre-store writer wrote LAST. That conservatism costs 21 directories and 2.9 MB, measured.
+  (A pass running now works under the runtime directory, so this root holds only older scratch.)
 - **The pass's record.** `<passId>/` is never a candidate; it is what the witness re-checks. Nor is a
   `.scratch`-named directory holding a `record.json` or `artifact.md`: that is a record whose id ends so.
 - **A kept file it cannot `lstat`.** Only a file that vanished mid-walk is passed over; any other failure

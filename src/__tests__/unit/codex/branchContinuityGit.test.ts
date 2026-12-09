@@ -89,7 +89,7 @@ function draftScan({ repoRoot, branch = DRAFT }: { repoRoot: string; branch?: st
     }),
     repoRoot,
   };
-  return { records: [record], unreadable: 0, withoutSidecar: 0 };
+  return { records: [record], unreadable: 0 };
 }
 
 describe("readBranchContinuity over real git", REAL_GIT_SUITE, () => {
@@ -326,7 +326,7 @@ describe("readBranchEvidence over real git", REAL_GIT_SUITE, () => {
   it(
     "asks no git when no row names another branch, so a root that is no repository still reads",
     () => {
-      const scan: LedgerScan = { records: [], unreadable: 0, withoutSidecar: 0 };
+      const scan: LedgerScan = { records: [], unreadable: 0 };
       const evidence = unwrap(readBranchEvidence({ branch: TARGET, cwd: freshDir(), receipts: NO_RECEIPTS, scan }));
       expect(evidence.scan).toBe(scan);
     },

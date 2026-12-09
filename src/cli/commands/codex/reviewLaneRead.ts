@@ -23,6 +23,7 @@ import { err, ok, type Result } from "#lib/result.js";
 import { readBumpRecords } from "../../../codex/bumpRecordStore.js";
 import type { FallbackRegisterPort } from "../../../codex/fallbackPort.js";
 import type { ReviewDiff } from "../../../codex/gitDiff.js";
+import type { CodexPassPort } from "../../../codex/passPort.js";
 import { isReservedWitnessPropertyId, type ReviewLane, reviewLaneAdmission } from "../../../codex/reviewLane.js";
 import type { SupersessionPort } from "../../../codex/supersessionPort.js";
 import type { ReviewPassId, ReviewProperty } from "../../../codex/types.js";
@@ -98,6 +99,7 @@ export function readReviewLane({
  * @param env the environment the cap's hatch is read from — never this module's refusals
  * @param fallbackPort where the Claude fallback receipts are read
  * @param pass the review profile the invocation runs
+ * @param passPort where the Codex pass records are read
  * @param properties every property the invocation would fan out over
  * @param supersessions the register of retired passes
  * @param verb the verb asking, so every line it prints names it
@@ -110,6 +112,7 @@ export async function refusedByLaneOrCap({
   fallbackPort,
   home,
   pass,
+  passPort,
   properties,
   supersessions,
   verb,
@@ -120,6 +123,7 @@ export async function refusedByLaneOrCap({
   fallbackPort: FallbackRegisterPort;
   home: string;
   pass: ReviewPassId;
+  passPort: CodexPassPort;
   properties: readonly ReviewProperty[];
   supersessions: SupersessionPort;
   verb: string;
@@ -129,7 +133,17 @@ export async function refusedByLaneOrCap({
     logger.error({ msg: `${verb}: refused: ${lane.error.message}` });
     return true;
   }
-  return refusedByReviewCap({ branch, diff, env, fallbackPort, home, lane: lane.value, supersessions, verb });
+  return refusedByReviewCap({
+    branch,
+    diff,
+    env,
+    fallbackPort,
+    home,
+    lane: lane.value,
+    passPort,
+    supersessions,
+    verb,
+  });
 }
 
 /**
@@ -140,7 +154,7 @@ export async function refusedByLaneOrCap({
  * @param branch the branch the diff's tree was captured on, when one was
  * @param concurrency the fan-out's parallelism, which the announce names
  * @param pass the review profile, which admission reads with the WHOLE property list
- * @param ports the fallback and supersession stores both reads consult
+ * @param ports the fallback, pass and supersession stores both reads consult
  * @returns true when admission or the cap refused the review and nothing may run
  */
 export async function refusedBeforeReviewSpend({
@@ -149,7 +163,7 @@ export async function refusedBeforeReviewSpend({
   diff,
   home,
   pass,
-  ports: { fallbackPort, supersessions },
+  ports: { fallbackPort, passPort, supersessions },
   properties,
 }: {
   branch: string | null | undefined;
@@ -157,12 +171,17 @@ export async function refusedBeforeReviewSpend({
   diff: ReviewDiff;
   home: string;
   pass: ReviewPassId;
-  ports: { readonly fallbackPort: FallbackRegisterPort; readonly supersessions: SupersessionPort };
+  ports: {
+    readonly fallbackPort: FallbackRegisterPort;
+    readonly passPort: CodexPassPort;
+    readonly supersessions: SupersessionPort;
+  };
   properties: readonly ReviewProperty[];
 }): Promise<boolean> {
   const verb = "codex review";
   const env = process.env;
-  if (await refusedByLaneOrCap({ branch, diff, env, fallbackPort, home, pass, properties, supersessions, verb })) {
+  const gate = { branch, diff, env, fallbackPort, home, pass, passPort, properties, supersessions, verb };
+  if (await refusedByLaneOrCap(gate)) {
     return true;
   }
   for (const line of await reviewAnnounceLines({
@@ -172,6 +191,7 @@ export async function refusedBeforeReviewSpend({
     diff,
     fallbackPort,
     home,
+    passPort,
     propertyIds: properties.map((property) => property.id),
     supersessions,
   })) {

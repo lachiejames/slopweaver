@@ -140,7 +140,7 @@ function judgedAttemptOf({
 /**
  * Replay one record through this checkout's tripwire.
  *
- * @param record a pass record as `readPassRecord` returns it
+ * @param record a pass record as the pass port's `read` returns it
  * @param evidenceRoots where the passes' records live, watched exactly as a live pass's tripwire watches them
  * @returns the replay, or why this record cannot be replayed
  */

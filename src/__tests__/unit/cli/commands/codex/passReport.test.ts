@@ -32,6 +32,7 @@ function cleanPass({ scratchReclaim }: { scratchReclaim: ScratchReclaimOutcome }
     scope: { mode: "review", pass: "r1", property: { id: "r1-01", statement: "s" } },
   } as unknown as CodexArtifactRecord;
   return {
+    cacheError: undefined,
     location: { artifactPath: "/x/artifact.md", runDir: "/x" },
     persistError: undefined,
     record,

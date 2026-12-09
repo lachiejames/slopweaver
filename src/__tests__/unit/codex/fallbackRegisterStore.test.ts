@@ -31,7 +31,7 @@ import {
 } from "../../fallbackRegisterFixture.js";
 
 /** A pass-record scan that skipped nothing, so only the fallback receipts can make a read incomplete. */
-const CLEAN_RECORDS = { withoutSidecar: 0, records: [], unreadable: 0 };
+const CLEAN_RECORDS = { records: [], unreadable: 0 };
 /** A branch ledger that skipped nothing, for the same reason. */
 const CLEAN_LEDGER = { entries: [], unattributed: 0, unknowable: 0, unplaceable: [] };
 /** The branch and checkout every request below names, judged. */

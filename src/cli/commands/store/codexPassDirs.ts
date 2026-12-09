@@ -30,18 +30,19 @@ export function codexPassDirs({ orchestrationDir }: { orchestrationDir: string }
 }
 
 /**
- * A file's text when it is there.
+ * A file's exact bytes when it is there — bytes, not text, because the store keeps a pass's files byte for byte and
+ * a decode would turn an invalid sequence into U+FFFD before anything could compare it.
  *
  * A named function rather than a ternary, because `prefer-nullish-coalescing` rewrites the ternary into a
  * `??` that `no-silent-fallback` then refuses — see `../../../store/fleet/codexPass.ts`'s `orNull` for the
  * same pair of gates.
  *
  * @param path the file to read
- * @returns its contents, or `undefined` when it does not exist
+ * @returns its bytes, or `null` when it does not exist — the nullable column's own absence
  */
-export function readIfPresent({ path }: { path: string }): string | undefined {
+export function readBytesIfPresent({ path }: { path: string }): Buffer | null {
   if (!existsSync(path)) {
-    return undefined;
+    return null;
   }
-  return readFileSync(path, "utf8");
+  return readFileSync(path);
 }

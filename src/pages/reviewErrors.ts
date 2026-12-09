@@ -64,7 +64,7 @@ export interface ReviewWrongPageError {
   readonly reviewId: string;
 }
 
-/** The fallback store could not be read, so a cited receipt can be neither found nor ruled out. */
+/** The store could not be read, so a cited pass or receipt can be neither found nor ruled out. */
 export interface ReviewStoreUnavailableError {
   readonly code: "REVIEW_STORE_UNAVAILABLE";
   readonly message: string;
@@ -138,6 +138,11 @@ export const PageReviewErrors = {
   reviewWrongPage: ({ reviewId, why }: { reviewId: string; why: string }): ReviewWrongPageError => ({
     code: "REVIEW_WRONG_PAGE",
     message: `--review ${reviewId} did not review this page: ${why}`,
+    reviewId,
+  }),
+  passStoreUnavailable: ({ reviewId, detail }: { reviewId: string; detail: string }): ReviewStoreUnavailableError => ({
+    code: "REVIEW_STORE_UNAVAILABLE",
+    message: `--review ${reviewId} cannot be looked up as a Codex pass, because the store cannot be read: ${detail}`,
     reviewId,
   }),
   reviewStoreUnavailable: ({

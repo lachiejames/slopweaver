@@ -111,7 +111,9 @@ app-server` under its own `CODEX_HOME` and asks it two questions, `account/read`
 - **The artifact discloses the policy it ran under**, including the sandbox mode, network access, web search
   and the exact writable roots. Those are what was REQUESTED; the SDK reports neither the sandbox actually
   applied nor the model actually selected.
-- **Artifacts are owner-only.** Each pass writes one immutable `artifact.md` in an exclusively-created
-  directory under `$SLOPWEAVER_HOME/orchestration`, mode `0700` for directories and `0600` for files. They
-  are deliberately never written into the repository, where they would dirty the very diff under review and
-  could be committed by accident.
+- **Artifacts are owner-only.** Each pass's record and artifact are one immutable `codex_pass` row in the
+  local store, and the `artifact.md` a session reads is rendered from it into the home cache
+  (`<cache>/codex-artifacts/<id>/`), mode `0700` for directories and `0600` for files. They are deliberately
+  never written into the repository, where they would dirty the very diff under review and could be
+  committed by accident. The cache tree and the legacy `$SLOPWEAVER_HOME/orchestration` are both evidence roots
+  the off-track tripwire watches: a pass reading another pass's verdict has lost its task.

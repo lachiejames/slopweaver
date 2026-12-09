@@ -1,8 +1,8 @@
 # Why planning passes did not converge
 
-Measured over every pass record in `$SLOPWEAVER_HOME/orchestration`. Reproduce before trusting
-any number here — the population grows every time anyone runs a pass, and two records appeared mid-measurement
-from another session.
+Measured over every pass record then under `$SLOPWEAVER_HOME/orchestration`, where a checkout before the store
+kept them; they are `codex_pass` rows now. Reproduce before trusting any number here — the population grows every
+time anyone runs a pass, and two records appeared mid-measurement from another session.
 
 **The headline: the planning arm's excess failure was not the model, and not concurrency. It was our own
 tripwire aborting correct passes at about 30 seconds, on evidence that was not evidence.**

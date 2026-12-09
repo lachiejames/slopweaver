@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { logger } from "#lib/logger.js";
 import { err, ok } from "#lib/result.js";
 
-import { scanPassRecords } from "../../../codex/ledgerStore.js";
+import { codexPassPort } from "../../../codex/passPort.js";
 import { scanThreadPlans } from "../../../codex/threadPlanLookup.js";
 import { readEveryReceipt } from "../../../outbound/github/descriptionReviewReceiptListing.js";
 import { preparationsDirectory, readPreparationRecord } from "../../../outbound/github/descriptionReviewStore.js";
@@ -42,7 +42,7 @@ export function productionSessionAttributeDeps(): SessionAttributeDeps {
     lookupThreads: scanThreadPlans,
     nowIso: () => new Date().toISOString(),
     readLedger: ({ home }) => readSessionLogTextChecked({ home }),
-    readPasses: scanPassRecords,
+    readPasses: ({ home }) => codexPassPort().scan({ home }),
     readPlans: async ({ home }) => {
       const read = await readOnlyPlanRegisterPort().read({ home });
       return read.map((snapshot) => snapshot.plans);

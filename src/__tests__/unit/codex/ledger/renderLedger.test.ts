@@ -1,7 +1,8 @@
 /**
  * `renderLedger`: every loop pass is listed, the ones that never ran included, with the missing passes stated
- * as a sentence, the outcome context on a non-clean row, and a corrupt record told apart from a legacy one.
+ * as a sentence, the outcome context on a non-clean row, and a corrupt record counted.
  */
+// deleted-with-code: withoutSidecar
 import { describe, expect, it } from "vitest";
 
 import { treeFingerprint } from "../../../../codex/fingerprint.js";
@@ -26,7 +27,6 @@ describe("renderLedger", () => {
       branch: "feature",
       entries: [],
       headSha: HEAD,
-      withoutSidecar: 0,
       unattributed: 0,
       unplaceable: [],
       unreadable: 0,
@@ -49,7 +49,6 @@ describe("renderLedger", () => {
       branch: "feature",
       entries,
       headSha: HEAD,
-      withoutSidecar: 0,
       unattributed: 0,
       unplaceable: [],
       unreadable: 0,
@@ -67,7 +66,6 @@ describe("renderLedger", () => {
         branch: "feature",
         entries,
         headSha: HEAD,
-        withoutSidecar: 0,
         unattributed: 0,
         unplaceable: [],
         unreadable: 0,
@@ -90,7 +88,6 @@ describe("renderLedger", () => {
       branch: "feature",
       entries,
       headSha: HEAD,
-      withoutSidecar: 0,
       unattributed: 0,
       unplaceable: [],
       unreadable: 0,
@@ -111,7 +108,6 @@ describe("renderLedger", () => {
       branch: "feature",
       entries,
       headSha: HEAD,
-      withoutSidecar: 0,
       unattributed: 0,
       unplaceable: [],
       unreadable: 0,
@@ -120,18 +116,16 @@ describe("renderLedger", () => {
     expect(lines.some((line) => line.includes("  p1  ") && line.includes("—"))).toBe(false);
   });
 
-  it("separates a corrupt record from a pass that merely predates provenance", () => {
+  it("reports a corrupt record by count", () => {
     const lines = renderLedger({
       branch: "feature",
       entries: [],
       headSha: HEAD,
-      withoutSidecar: 242,
       unattributed: 0,
       unplaceable: [],
       unreadable: 3,
     });
 
     expect(lines.some((line) => line.startsWith("CORRUPT: 3 finished pass(es)"))).toBe(true);
-    expect(lines.some((line) => line.startsWith("(242 older pass(es) predate"))).toBe(true);
   });
 });

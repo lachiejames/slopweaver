@@ -10,6 +10,7 @@ import { EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import type { CodexDestination } from "../../../../../codex/destinations.js";
 import type { DeadlineRuntime } from "../../../../../codex/runPass.js";
 import { err } from "../../../../../lib/result.js";
+import { memoryCodexPassPort, memoryReviewAttemptPort } from "../../../../codexPassFixture.js";
 import { testReservationPort } from "../../../../codexPassReservationFixture.js";
 import { memoryFallbackRegisterPort } from "../../../../fallbackRegisterFixture.js";
 import { memorySupersessionPort } from "../../../../landingRegistersFixture.js";
@@ -28,11 +29,13 @@ const RUNTIME: DeadlineRuntime = {
  */
 function recordingDeps({ asked }: { asked: CodexDestination[] }): CodexDeps {
   return {
+    attemptPort: memoryReviewAttemptPort(),
     clientFor: ({ destination }) => {
       asked.push(destination);
       return err("a Codex thread launch blocked because the test never runs a pass");
     },
     fallbackPort: memoryFallbackRegisterPort(),
+    passPort: memoryCodexPassPort(),
     reservationPort: testReservationPort(),
     runtime: RUNTIME,
     supersessions: memorySupersessionPort(),

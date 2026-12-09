@@ -233,9 +233,9 @@ export const WORKSPACE_SEAMS = {
   // `desktop e2e`'s on-call hold: one `osascript` asking AVFoundation whether another app holds a microphone, and
   // the console call leases read off this Mac's disk. A read of this Mac's own state; nothing reaches a provider.
   "src/cli/commands/desktop/onCallRead.ts": "local-state",
-  // The Codex artifact writer: creates one exclusively-owned directory per pass under $SLOPWEAVER_HOME and
-  // renames a temp file into place. Local state only — the model call it records is a READ of the repo, and
-  // the artifact never touches the repository (a repo-local one would dirty the diff under review).
+  // The Codex review packet: writes one owner-only file into the pass's own scratch under the home's runtime
+  // directory. Local state only — the packet never touches the repository (a repo-local one would dirty the diff
+  // under review).
   "src/codex/artifactStore.ts": "local-state",
   // A Codex pass's scratch: mints one owner-only directory per pass under the home's runtime directory and removes
   // that exact directory once the pass's artifact exists. Local state only; nothing reaches a provider.
@@ -260,9 +260,6 @@ export const WORKSPACE_SEAMS = {
   // The review-pass extension register: one append-only JSONL under $SLOPWEAVER_HOME/codex-pass-extensions that
   // the pinned supervisor's `codex extend` writes and the pass-cap gate reads. Local state only; it reaches no provider.
   "src/codex/passExtensionStore.ts": "local-state",
-  // The ledger-contracted review's attempt register: one claim file per slot under
-  // $SLOPWEAVER_HOME/orchestration/review-attempts, created exclusively, settled or removed. Local state only.
-  "src/codex/reviewAttemptStore.ts": "local-state",
   // The browser door's probe: ONE `spawnSync` of `codex mcp list --json` with the launch's own binary, home
   // and overrides. The listing starts no stdio server and no model. Its network is OAuth-discovery GETs for
   // each enabled REMOTE server — the server and the metadata it names, reads the

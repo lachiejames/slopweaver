@@ -156,7 +156,6 @@ describe("renderLedger", () => {
       unattributed: 0,
       unplaceable: [],
       unreadable: 0,
-      withoutSidecar: 0,
     });
     expect(lines.at(-2)).toBe(
       "CHASE: r1-docs (r1) came back BROKEN on its last 3 of 3 run(s) on this branch — each fix met a new counterexample",

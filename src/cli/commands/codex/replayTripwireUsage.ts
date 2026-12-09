@@ -3,8 +3,8 @@ export const CODEX_REPLAY_TRIPWIRE_USAGE =
   "usage: slopweaver codex replay-tripwire <artifact-id> [--home <dir>]\n" +
   "\n" +
   "Replay ONE recorded Codex pass through this checkout's off-track tripwire and print its verdict, the paths it\n" +
-  "counts as sweeps outside the workspace and the repo, and its reasons. Read-only: it reads one pass record\n" +
-  "under <home>/orchestration and writes nothing.\n" +
+  "counts as sweeps outside the workspace and the repo, and its reasons. Read-only: it reads one stored pass\n" +
+  "record and writes nothing.\n" +
   "\n" +
   "A record does not say which command failed or when, so the early-window rule is judged from the judged\n" +
   "attempt's total elapsed time and failure count: the policy-retry attempt when there is one, else the initial.\n" +

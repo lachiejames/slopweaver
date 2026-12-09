@@ -261,7 +261,6 @@ describe("the review floor with a Claude fallback receipt", () => {
       branch: BRANCH,
       entries: ledger.entries,
       headSha: HEAD,
-      withoutSidecar: 0,
       unattributed: 0,
       unplaceable: [],
       unreadable: 0,

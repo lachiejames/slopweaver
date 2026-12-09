@@ -306,11 +306,27 @@ function persistFailure({ pass }: { pass: CompletedPass }): string | null {
   return persistError;
 }
 
-/** A pass's human-line destination: the artifact path, or NOT PERSISTED with the recorded reason or `unknown`. */
+/** Why a stored pass's artifact file was not written — `null` unless the store kept it and the cache write failed. */
+function cacheFailure({ pass }: { pass: CompletedPass }): string | null {
+  const cacheError = pass.cacheError;
+  if (cacheError === undefined) {
+    return null;
+  }
+  return cacheError;
+}
+
+/**
+ * A pass's human-line destination: the artifact path; STORED with the command that writes the file again when only
+ * the cache write failed; or NOT PERSISTED with the recorded reason or `unknown`.
+ */
 function passDestination({ pass }: { pass: CompletedPass }): string {
   const artifactPath = publishedArtifactPath({ pass });
   if (artifactPath !== null) {
     return artifactPath;
+  }
+  const cached = cacheFailure({ pass });
+  if (cached !== null) {
+    return `STORED, artifact file NOT WRITTEN (${cached}) — slopweaver codex artifact ${pass.record.artifactId}`;
   }
   const failure = persistFailure({ pass });
   if (failure === null) {
@@ -342,7 +358,9 @@ export function codexResultJson({
 }): string {
   return JSON.stringify({
     passes: passes.map((pass) => ({
+      artifactId: pass.record.artifactId,
       artifactPath: publishedArtifactPath({ pass }),
+      cacheError: cacheFailure({ pass }),
       pass: pass.record.scope.pass,
       persistError: persistFailure({ pass }),
       property: pass.record.scope.mode === "review" ? pass.record.scope.property.id : null,

@@ -128,7 +128,8 @@ const REGISTER_CHILD_TABLES: ReadonlySet<string> = new Set([
  * fleet read (`src/codex/fleetCapPort.ts`) and never imported from a file. `codex_fallback_request` and
  * `codex_fallback_receipt` are written by `codex plan-fallback` and `codex review-fallback`
  * (`src/codex/fallbackPort.ts`) — a legacy `codex-fallback/` directory is imported once and then removable, so it
- * is no register this page measures. `grant_row` is the same: `grant record`, `perform` and `refuse` write it
+ * is no register this page measures. `codex_review_attempt` is written only by the review-attempt claim and its
+ * settlement (`src/codex/reviewAttemptStorePort.ts`), with no file imported. `grant_row` is the same: `grant record`, `perform` and `refuse` write it
  * (`src/grants/port.ts`), and a legacy `grants/journal.jsonl` is imported once. `autonomy_event` too: every
  * autonomy act and steer is written through `src/autonomy/port.ts`, and a legacy `ledgers/autonomy.jsonl` is
  * imported once, `autonomy_register` recording that it was. `door_event` and `door_register` are the same shape:
@@ -154,6 +155,7 @@ const DERIVED_TABLES: ReadonlySet<string> = new Set([
   "codex_fallback_receipt",
   "codex_fallback_request",
   "codex_fleet_cap",
+  "codex_review_attempt",
   "door_event",
   "door_register",
   "grant_row",

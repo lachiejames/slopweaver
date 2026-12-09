@@ -8,9 +8,9 @@
  *
  * ## Why it asks several checkouts, and not the one it is running in
  *
- * Pass records live under `$SLOPWEAVER_HOME/orchestration`, which every worktree on the machine shares, and
+ * Pass records live in the store's `codex_pass` table, which every worktree on the machine shares, and
  * each record names the `repoRoot` it was taken in. The authoring session's evidence has therefore always
- * been on disk and readable — the old reader simply refused to look at it, because it only ever asked the
+ * been readable — the old reader simply refused to look at it, because it only ever asked the
  * checkout the verb happened to be running in. A session dispatched to press someone else's pull request
  * failed that check by construction. See `./landingGate.ts`'s header for the finding and the argument that
  * this is not a loosening.
@@ -42,7 +42,6 @@
 
 import { originRepositoryOf } from "../config.js";
 import { planRegisterPort } from "../plans/port.js";
-import { stateHomePaths } from "../stateHome.js";
 import { readCodexAccountsLive } from "./accountLive.js";
 import { partitionCandidateRoots } from "./branchEvidenceRoots.js";
 import { candidateRepoRoots } from "./candidateRepoRoots.js";
@@ -58,9 +57,10 @@ import { landingBranchEvidence } from "./landingBranchEvidence.js";
 import type { PullRequestHead } from "./landingGate.js";
 import type { LocalCodexLoopRead } from "./landingGateTypes.js";
 import { assessCodexLoop, ledgerForBranch } from "./ledger.js";
-import { type LedgerScan, scanPassRecords } from "./ledgerStore.js";
+import type { LedgerScan } from "./ledgerStore.js";
 import { unionLedger } from "./ledgerUnion.js";
 import { reprovedLandingEvidence } from "./orphanedEvidenceProbes.js";
+import { type CodexPassPort, codexPassPort } from "./passPort.js";
 import type { CodexQuotaEvidence } from "./quotaTypes.js";
 import { incompleteScanReason } from "./scanReasons.js";
 import { type CodexSignInPort, codexSignInPort } from "./signInPort.js";
@@ -88,9 +88,11 @@ export type LocalCodexLoopReader = (args: {
  */
 export function productionLocalCodexLoopReader(): LocalCodexLoopReader {
   const fallbackPort = fallbackRegisterPort();
+  const passPort = codexPassPort();
   const signInPort = codexSignInPort();
   const supersessions = supersessionPort();
-  return ({ cwd, head, home }) => readLocalCodexLoop({ cwd, fallbackPort, head, home, signInPort, supersessions });
+  return ({ cwd, head, home }) =>
+    readLocalCodexLoop({ cwd, fallbackPort, head, home, passPort, signInPort, supersessions });
 }
 
 /**
@@ -98,8 +100,9 @@ export function productionLocalCodexLoopReader(): LocalCodexLoopReader {
  *
  * @param cwd the checkout the landing verb is running in — considered alongside every checkout named by a
  *   record, and in no way privileged over them
- * @param home the state home whose `orchestration` directory holds the pass records
+ * @param home the Slopweaver home whose store holds the pass records
  * @param head the pull request being landed
+ * @param passPort where the Codex pass records are read — the store, whose outage refuses the read
  * @param fallbackPort where the Claude fallback receipts are read — the store, whose outage refuses the read
  *   rather than landing on the pass records alone
  * @param signInPort where the fleet read behind the cap files and reads the Codex sign-in observations — required,
@@ -113,6 +116,7 @@ export async function readLocalCodexLoop({
   fallbackPort,
   home,
   head,
+  passPort,
   supersessions,
   signInPort,
 }: {
@@ -120,10 +124,11 @@ export async function readLocalCodexLoop({
   fallbackPort: FallbackRegisterPort;
   home: string;
   head: PullRequestHead;
+  passPort: CodexPassPort;
   supersessions: SupersessionPort;
   signInPort: CodexSignInPort;
 }): Promise<LocalCodexLoopRead> {
-  const scan = scanPassRecords({ orchestrationRoot: stateHomePaths({ home }).orchestration });
+  const scan = await passPort.scan({ home });
   if (scan.isErr()) {
     return { kind: "unreadable", reason: `could not read the pass records: ${scan.error.message}` };
   }
@@ -147,6 +152,41 @@ export async function readLocalCodexLoop({
   // A deleted worktree's evidence, re-proved into a qualifying checkout or left out (`./orphanedEvidence.ts`).
   const scanned = { receipts: receipts.value, scan: scan.value };
   const placed = reprovedLandingEvidence({ evidence: evidence.value, qualified, scanned, subject: head });
+  return floorOverRegister({
+    evidence: evidence.value,
+    first,
+    head,
+    home,
+    ownRoot,
+    placed,
+    qualified,
+    signInPort,
+    supersessions,
+  });
+}
+
+/** Read the supersession register and judge the pull request's floor over the evidence placed in its checkouts. */
+async function floorOverRegister({
+  evidence,
+  first,
+  head,
+  home,
+  ownRoot,
+  placed,
+  qualified,
+  signInPort,
+  supersessions,
+}: {
+  evidence: { readonly scan: LedgerScan };
+  first: QualifyingCheckout;
+  head: PullRequestHead;
+  home: string;
+  ownRoot: Parameters<typeof readPullRequestFloor>[0]["ownRoot"];
+  placed: ReturnType<typeof reprovedLandingEvidence>;
+  qualified: readonly QualifyingCheckout[];
+  signInPort: CodexSignInPort;
+  supersessions: SupersessionPort;
+}): Promise<LocalCodexLoopRead> {
   // Fail closed: a register that cannot be read leaves which passes are retired UNKNOWN, never "none".
   const retired = await supersessions.read({ home });
   if (retired.isErr()) {
@@ -164,7 +204,7 @@ export async function readLocalCodexLoop({
     receipts: placed.receipts,
     retired: retired.value,
     roots: qualified.map((checkout) => checkout.root),
-    scan: { ...evidence.value.scan, records: placed.records },
+    scan: { ...evidence.scan, records: placed.records },
     signInPort,
   });
 }

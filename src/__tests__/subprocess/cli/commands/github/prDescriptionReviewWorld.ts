@@ -28,6 +28,7 @@ import {
 } from "../../../../../outbound/github/descriptionReviewTypes.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
 import { PERMITTED_ATTACH_UPLOAD } from "../../../../attachRunFixture.js";
+import { memoryReviewAttemptPort } from "../../../../codexPassFixture.js";
 import { gitInTemp } from "../../../../tempGitRepo.js";
 import {
   type BrokenCheck,
@@ -271,6 +272,8 @@ function worldDeps({
 }): GithubPrDescriptionReviewDeps {
   return {
     attachUploadStanding: () => world().attachUpload,
+    // No world here takes a Codex attempt over a description, so the register is an empty one.
+    attemptPort: memoryReviewAttemptPort(),
     cwd: paths.repo,
     env: { CLAUDE_CODE_SESSION_ID: session },
     installedRulesRoot: paths.rules,
@@ -286,7 +289,7 @@ function worldDeps({
       world().commentsAskedFor.push(number);
       return Promise.resolve(ok({ comments: world().onThePr, pullRequestId: "PR_7" }));
     },
-    readPass: ({ artifactId }) => ok(world().passes.get(artifactId)),
+    readPass: ({ artifactId }) => Promise.resolve(ok(world().passes.get(artifactId))),
     releasePreparation: worldRelease({ poolParent: paths.poolParent, world }),
     scanFallback: () => Promise.resolve(ok(scanOf({ receipts: [...fallbacks] }))),
     writeDiagnostic: ({ line }) => {

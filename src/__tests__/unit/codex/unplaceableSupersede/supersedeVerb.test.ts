@@ -6,7 +6,7 @@
  * unable to land without a hatch because nothing could retire the first.
  */
 
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -16,10 +16,11 @@ import { runCodexSupersedeOver } from "../../../../cli/commands/codex/supersedeR
 import { EXIT_ERROR, EXIT_OK } from "../../../../cli/exitCodes.js";
 import { captureTreeFingerprint, resolveRepoRoot } from "../../../../codex/gitDiff.js";
 import { readLocalCodexLoop } from "../../../../codex/landingGateRun.js";
+import type { CodexPassPort } from "../../../../codex/passPort.js";
 import type { SupersessionPort } from "../../../../codex/supersessionPort.js";
 import type { CodexArtifactRecord, CodexPassTree } from "../../../../codex/types.js";
 import { unwrap, unwrapErr } from "../../../../lib/result.js";
-import { stateHomePaths } from "../../../../stateHome.js";
+import { memoryCodexPassPort, putPasses } from "../../../codexPassFixture.js";
 import { memoryCodexSignInPort } from "../../../codexSignInFixture.js";
 import { memoryFallbackRegisterPort } from "../../../fallbackRegisterFixture.js";
 import {
@@ -44,10 +45,13 @@ const REAL_GIT = { timeout: REAL_GIT_TIMEOUT_MS };
  */
 describe("codex supersede beside a no-tree record", REAL_GIT, () => {
   const dirs: string[] = [];
+  /** One in-memory pass register per scratch home, so a home's passes are only that home's. */
+  const passPorts = new Map<string, CodexPassPort>();
   afterEach(() => {
     for (const dir of dirs.splice(0)) {
       rmSync(dir, { force: true, recursive: true });
     }
+    passPorts.clear();
   });
 
   /** A throwaway directory this block owns. */
@@ -102,12 +106,20 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
     gitInTemp({ args: ["commit", "-m", "first"], cwd: dir });
   }
 
-  /** Write one FINISHED pass where `scanPassRecords` reads it: the artifact is what marks a run finished. */
-  function writeRecord({ home, record }: { home: string; record: CodexArtifactRecord }): void {
-    const runDir = join(stateHomePaths({ home }).orchestration, record.artifactId);
-    mkdirSync(runDir, { recursive: true });
-    writeFileSync(join(runDir, "record.json"), JSON.stringify(record));
-    writeFileSync(join(runDir, "artifact.md"), "# artifact\n");
+  /** The in-memory pass register standing for `home`'s store, created on first use. */
+  function passPortFor({ home }: { home: string }): CodexPassPort {
+    const existing = passPorts.get(home);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const created = memoryCodexPassPort();
+    passPorts.set(home, created);
+    return created;
+  }
+
+  /** Publish one FINISHED pass into `home`'s register, exactly as a finished pass does. */
+  function writeRecord({ home, record }: { home: string; record: CodexArtifactRecord }): Promise<void> {
+    return putPasses({ home, port: passPortFor({ home }), records: [record] });
   }
 
   /** A pass record in `repoRoot`: a plan or an r1 review, with the captured tree or none. */
@@ -184,7 +196,7 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
    * A checkout, a home, the tree the checkout stands on, a no-tree plan recorded in it, and an empty
    * supersession register.
    */
-  function setup(): {
+  async function setup(): Promise<{
     dir: string;
     home: string;
     repoRoot: string;
@@ -192,10 +204,9 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
     headSha: string;
     store: MemorySupersessionStore;
     supersessions: SupersessionPort;
-  } {
+  }> {
     const dir = scratchRepo();
     const home = scratch({ label: "home" });
-    mkdirSync(stateHomePaths({ home }).orchestration, { recursive: true });
     const repoRoot = unwrap(resolveRepoRoot({ cwd: dir }));
     const now = unwrap(captureTreeFingerprint({ cwd: dir }));
     const tree: CodexPassTree = {
@@ -205,7 +216,7 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
       headSha: now.headSha,
       treeSha: now.treeSha,
     };
-    writeRecord({
+    await writeRecord({
       home,
       record: passRecord({
         artifactId: "e0000047",
@@ -256,14 +267,15 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
         dir,
       ],
       fallbackPort: memoryFallbackRegisterPort(),
+      passPort: passPortFor({ home }),
       supersessions,
     });
   }
 
   it("still retires a wording in a checkout holding a no-tree record", async () => {
-    const { dir, home, repoRoot, store, supersessions, tree } = setup();
+    const { dir, home, repoRoot, store, supersessions, tree } = await setup();
     const at = { mode: "review", repoRoot, tree } as const;
-    writeRecord({
+    await writeRecord({
       home,
       record: passRecord({
         ...at,
@@ -272,7 +284,7 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
         verdict: "BROKEN",
       }),
     });
-    writeRecord({
+    await writeRecord({
       home,
       record: passRecord({ ...at, artifactId: "clean-1", createdAtIso: "2026-09-27T16:10:00.000Z", verdict: "CLEAN" }),
     });
@@ -282,7 +294,7 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
   });
 
   it("refuses the no-tree record while nothing later captured a tree, and the landing read stays unreadable", async () => {
-    const { dir, headSha, home, store, supersessions } = setup();
+    const { dir, headSha, home, store, supersessions } = await setup();
 
     expect(await supersede({ artifactId: "e0000047", dir, home, supersessions })).toBe(EXIT_ERROR);
     expect(store.rows.size).toBe(0);
@@ -291,6 +303,7 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
       fallbackPort: memoryFallbackRegisterPort(),
       head: { baseSha: undefined, branch: "feature", headSha, repository: "acme/widget" },
       home,
+      passPort: passPortFor({ home }),
       signInPort: memoryCodexSignInPort(),
       supersessions,
     });
@@ -298,15 +311,15 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
   });
 
   it("refuses to retire anything while the register cannot be read, so nothing is written past an outage", async () => {
-    const { dir, home } = setup();
+    const { dir, home } = await setup();
     expect(await supersede({ artifactId: "e0000047", dir, home, supersessions: unavailableSupersessionPort() })).toBe(
       EXIT_ERROR,
     );
   });
 
   it("retires it beside a later placed plan, and the landing floor stops failing closed on it", async () => {
-    const { dir, headSha, home, repoRoot, supersessions, tree } = setup();
-    writeRecord({
+    const { dir, headSha, home, repoRoot, supersessions, tree } = await setup();
+    await writeRecord({
       home,
       record: passRecord({
         artifactId: "224c5d1c",
@@ -335,6 +348,7 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
       fallbackPort: memoryFallbackRegisterPort(),
       head: { baseSha: undefined, branch: "feature", headSha, repository: "acme/widget" },
       home,
+      passPort: passPortFor({ home }),
       signInPort: memoryCodexSignInPort(),
       supersessions,
     });
@@ -342,8 +356,16 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
   });
 
   /** The later placed p2 on `feature` that the no-tree record is retired beside. */
-  function writeReplacement({ home, repoRoot, tree }: { home: string; repoRoot: string; tree: CodexPassTree }): void {
-    writeRecord({
+  function writeReplacement({
+    home,
+    repoRoot,
+    tree,
+  }: {
+    home: string;
+    repoRoot: string;
+    tree: CodexPassTree;
+  }): Promise<void> {
+    return writeRecord({
       home,
       record: passRecord({
         artifactId: "224c5d1c",
@@ -385,14 +407,15 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
       fallbackPort: memoryFallbackRegisterPort(),
       head: { baseSha: undefined, branch, headSha, repository: "acme/widget" },
       home,
+      passPort: passPortFor({ home }),
       signInPort: memoryCodexSignInPort(),
       supersessions,
     });
   }
 
   it("stops failing a child branch's landing read closed once the row was taken on the branch it was cut from", async () => {
-    const { dir, headSha, home, repoRoot, store, supersessions, tree } = setup();
-    writeReplacement({ home, repoRoot, tree });
+    const { dir, headSha, home, repoRoot, store, supersessions, tree } = await setup();
+    await writeReplacement({ home, repoRoot, tree });
     expect(await supersede({ artifactId: "e0000047", dir, home, supersessions })).toBe(EXIT_OK);
     cutFollowUp({ dir });
 
@@ -403,8 +426,8 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
   });
 
   it("retires it from a child branch beside the replacement its parent carries onto it", async () => {
-    const { dir, headSha, home, repoRoot, supersessions, tree } = setup();
-    writeReplacement({ home, repoRoot, tree });
+    const { dir, headSha, home, repoRoot, supersessions, tree } = await setup();
+    await writeReplacement({ home, repoRoot, tree });
     cutFollowUp({ dir });
 
     expect(await supersede({ artifactId: "e0000047", dir, home, supersessions })).toBe(EXIT_OK);
@@ -424,7 +447,7 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
   });
 
   it("fails the landing read closed when the register cannot be read, rather than counting nothing retired", async () => {
-    const { dir, headSha, home } = setup();
+    const { dir, headSha, home } = await setup();
     const supersessions = unavailableSupersessionPort();
     const outage = unwrapErr(await supersessions.read({ home }));
     const read = await readLocalCodexLoop({
@@ -432,6 +455,7 @@ describe("codex supersede beside a no-tree record", REAL_GIT, () => {
       fallbackPort: memoryFallbackRegisterPort(),
       head: { baseSha: undefined, branch: "feature", headSha, repository: "acme/widget" },
       home,
+      passPort: passPortFor({ home }),
       signInPort: memoryCodexSignInPort(),
       supersessions,
     });

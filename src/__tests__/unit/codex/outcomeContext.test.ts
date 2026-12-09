@@ -203,7 +203,7 @@ describe("formatPassOutcomeContext", () => {
   });
 
   it("does not crash on a legacy no-verdict record that predates the salvage field entirely", () => {
-    // `salvage` is typed required on `CodexPassOutcome`, but `scanPassRecords` only shallow-decodes disk
+    // `salvage` is typed required on `CodexPassOutcome`, but `decodePassRecord` only shallow-decodes stored
     // JSON — a real sidecar written before this field existed has it genuinely `undefined` at runtime, not
     // `null`. Found by adversarial review: this used to throw reading `salvage.fileChanges` and would have
     // crashed `codex status` (and `codex status --check`) on encountering exactly this record.

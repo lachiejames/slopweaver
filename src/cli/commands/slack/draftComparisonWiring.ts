@@ -9,7 +9,9 @@
 import { makePassBound } from "../../../codex/bounds.js";
 import { fallbackRegisterPort } from "../../../codex/fallbackPort.js";
 import { codexFleetCapPort } from "../../../codex/fleetCapPort.js";
+import { codexPassPort } from "../../../codex/passPort.js";
 import { CODEX_MODEL } from "../../../codex/profiles.js";
+import { reviewAttemptPort } from "../../../codex/reviewAttemptStoreRows.js";
 import { systemDeadlineRuntime } from "../../../codex/runPass.js";
 import { codexSignInPort } from "../../../codex/signInPort.js";
 import { runSlackDraftPass, SLACK_DRAFT_PASS_SECONDS } from "../../../codex/slackDraftPass.js";
@@ -35,8 +37,10 @@ export function liveDraftComparisonDeps(): DraftComparisonDeps {
       const routed = await routedCodexPass({
         bound: bound.value,
         deps: {
+          attemptPort: reviewAttemptPort(),
           clientFor: productionCodexClientFor({ posture: "sealed" }),
           fallbackPort: fallbackRegisterPort(),
+          passPort: codexPassPort(),
           reservationPort: productionCodexPassReservationPort({
             fleetCap: codexFleetCapPort(),
             port: planRegisterPort(),

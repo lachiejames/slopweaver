@@ -21,8 +21,8 @@
  * `./statusRun.ts` is the sibling this copies; both read what the spending verbs wrote.
  */
 
-import { scanPassRecords } from "../../../codex/ledgerStore.js";
 import type { MarginalTarget } from "../../../codex/marginalYield.js";
+import { codexPassPort } from "../../../codex/passPort.js";
 import type { CodexRateCard } from "../../../codex/pricing.js";
 import type { CodexPricingError } from "../../../codex/pricingErrors.js";
 import { readCodexRateCard } from "../../../codex/pricingStore.js";
@@ -31,7 +31,6 @@ import { buildCodexUsageReport } from "../../../codex/usageReport.js";
 import { logger } from "../../../lib/logger.js";
 import { ok, type Result } from "../../../lib/result.js";
 import { safeJsonStringify } from "../../../lib/safeJson.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
@@ -159,7 +158,7 @@ export async function runCodexUsage(argv: readonly string[]): Promise<number> {
  * @param repoRoot the checkout whose passes are counted
  * @returns the process exit code
  */
-function reportUsage({
+async function reportUsage({
   diffSha256,
   home,
   json,
@@ -171,9 +170,9 @@ function reportUsage({
   json: boolean;
   rateCard: CodexRateCard | undefined;
   repoRoot: string;
-}): number {
+}): Promise<number> {
   const resolvedHome = resolveHome({ named: home });
-  const scan = scanPassRecords({ orchestrationRoot: stateHomePaths({ home: resolvedHome }).orchestration });
+  const scan = await codexPassPort().scan({ home: resolvedHome });
   if (scan.isErr()) {
     logger.error({ msg: `codex usage: ${scan.error.message}` });
     return EXIT_ERROR;

@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { scanFallbackDocuments } from "../../../codex/fallbackDocuments.js";
 import { foreignReceiptScanReason, incompleteScanReason } from "../../../codex/scanReasons.js";
 
-const CLEAN_RECORDS = { records: [], unreadable: 0, withoutSidecar: 0 };
+const CLEAN_RECORDS = { records: [], unreadable: 0 };
 const CLEAN_LEDGER = { entries: [], unattributed: 0, unknowable: 0, unplaceable: [] };
 
 function triage({ branch, repoRoot }: { branch: string | null; repoRoot: string }): string {

@@ -47,7 +47,6 @@ function freshnessToken({ freshness }: { freshness: PassFreshness }): string {
  * @param entries the passes found for it, newest first
  * @param unreadable how many finished passes could not be parsed
  * @param headSha the current HEAD, for the header line
- * @param withoutSidecar how many passes predate branch attribution
  * @param unattributed how many recorded passes captured no branch at all — surfaced because a `NOT RUN`
  *   row above may be wrong when this is non-zero
  * @param unplaceable the checkout's passes that recorded no tree, retired ones included — each NAMED, because
@@ -58,7 +57,6 @@ export function renderLedger({
   branch,
   entries,
   unreadable,
-  withoutSidecar,
   unattributed,
   unplaceable,
   headSha,
@@ -66,7 +64,6 @@ export function renderLedger({
   branch: string;
   entries: readonly LedgerEntry[];
   unreadable: number;
-  withoutSidecar: number;
   unattributed: number;
   unplaceable: readonly UnplaceableRecord[];
   headSha: string | undefined;
@@ -76,7 +73,7 @@ export function renderLedger({
   for (const pass of LOOP_PASSES) {
     lines.push(...passLines({ entries, pass }));
   }
-  lines.push("", ...summaryLines({ entries, withoutSidecar, unattributed, unreadable }));
+  lines.push("", ...summaryLines({ entries, unattributed, unreadable }));
   lines.push(...unplaceableLines({ unplaceable }));
   // Last, so it is the line a reader deciding on another run is left looking at (./propertyChase.ts).
   lines.push(...chaseLines({ chases: propertyChases({ entries }) }));
@@ -145,12 +142,10 @@ function passLines({ entries, pass }: { entries: readonly LedgerEntry[]; pass: C
 function summaryLines({
   entries,
   unreadable,
-  withoutSidecar,
   unattributed,
 }: {
   entries: readonly LedgerEntry[];
   unreadable: number;
-  withoutSidecar: number;
   unattributed: number;
 }): readonly string[] {
   const ran = new Set(entries.map((entry) => entry.pass));
@@ -185,11 +180,6 @@ function summaryLines({
   if (unreadable > 0) {
     lines.push(
       `CORRUPT: ${String(unreadable)} finished pass(es) have an unparseable record and are absent from this table`,
-    );
-  }
-  if (withoutSidecar > 0) {
-    lines.push(
-      `(${String(withoutSidecar)} older pass(es) predate pass provenance and cannot be attributed to any branch)`,
     );
   }
   return lines;

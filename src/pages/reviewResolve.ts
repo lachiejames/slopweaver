@@ -1,9 +1,9 @@
 /**
  * Resolve the reviews a `page publish --review` cites back to evidence that each one judged THIS page.
  *
- * An id is tried as a Codex pass first (`../codex/ledgerStore.ts`'s `readPassRecord`, a local read), and only an id
- * that names no pass reaches the Claude fallback store (`../codex/fallbackPort.ts`), so a Codex review never takes on
- * the store's availability. Every id must resolve: one false citation refuses the whole publish rather than letting
+ * An id is tried as a Codex pass first (a `codex_pass` row, `../codex/passPort.ts`), and only an id that names no pass
+ * reaches the Claude fallback receipts (`../codex/fallbackPort.ts`). Both are store reads, so an unreachable store
+ * refuses the citation rather than reading as "no such review". Every id must resolve: one false citation refuses the whole publish rather than letting
  * the valid subset through, because a page claiming two checks that ran one is the overclaim this gate exists for.
  *
  * The reads are injected, so a unit test passes plain values rather than mocks.
@@ -12,7 +12,6 @@ import type { FallbackReceiptScan } from "../codex/fallbackDocuments.js";
 import type { FallbackStoreError } from "../codex/fallbackStoreErrors.js";
 import type { CodexArtifactRecord } from "../codex/types.js";
 import { err, ok, type Result } from "../lib/result.js";
-import { stateHomePaths } from "../stateHome.js";
 import {
   bindPageReview,
   candidateFromCodexRecord,
@@ -31,9 +30,9 @@ export interface PageReviewReads {
    * cannot be read, so a corrupt pass is never mistaken for an absent one.
    */
   readonly readPass: (args: {
-    orchestrationRoot: string;
+    home: string;
     artifactId: string;
-  }) => Result<CodexArtifactRecord | undefined, PageReviewError>;
+  }) => Promise<Result<CodexArtifactRecord | undefined, PageReviewError>>;
   /** Every bound Claude fallback receipt in the store. */
   readonly scanFallback: (args: { home: string }) => Promise<Result<FallbackReceiptScan, FallbackStoreError>>;
   /**
@@ -87,7 +86,7 @@ async function candidateFor({
   reads: PageReviewReads;
   fallback: { scan?: Result<FallbackReceiptScan, FallbackStoreError> };
 }): Promise<Result<{ readonly candidate: PageReviewCandidate; readonly review: string }, PageReviewError>> {
-  const read = reads.readPass({ artifactId: id, orchestrationRoot: stateHomePaths({ home }).orchestration });
+  const read = await reads.readPass({ artifactId: id, home });
   if (read.isErr()) {
     return err(read.error);
   }

@@ -95,6 +95,10 @@ import { type LedgersStateHomePaths, ledgersStateHomePaths } from "./stateHome/l
 import { type LiveStateHomePaths, liveStateHomePaths } from "./stateHome/live.js";
 import { type ProvidersStateHomePaths, providersStateHomePaths } from "./stateHome/providers.js";
 import { type SessionsStateHomePaths, sessionsStateHomePaths } from "./stateHome/sessions.js";
+
+// Not an area: the pre-store Codex tree is named only for its two readers, the import and the tripwire.
+export { passEvidenceRoots, preStorePassDir } from "./stateHome/preStorePassTree.js";
+
 import { type WorkstreamsStateHomePaths, workstreamsStateHomePaths } from "./stateHome/workstreams.js";
 
 /** The on-disk layout version. Bump only with a migration; init stamps it, doctor reports it. */

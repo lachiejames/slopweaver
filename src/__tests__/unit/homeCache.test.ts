@@ -40,6 +40,7 @@ describe("homeCachePathsUnder", () => {
   it("names every rebuildable file under the directory it is handed", () => {
     expect(homeCachePathsUnder({ directory: "/c/h" })).toEqual({
       chatgptConversations: "/c/h/chatgpt-conversations",
+      codexArtifacts: "/c/h/codex-artifacts",
       devLintGateSecondsJson: "/c/h/dev-lint-gate-seconds.json",
       fathomDir: "/c/h/fathom",
       frictionReviewPublishedJson: "/c/h/friction-review-published.json",

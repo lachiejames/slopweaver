@@ -73,6 +73,7 @@ export {
   codexFleetCapTable,
   type NewCodexFleetCapRow,
 } from "./schema/codexFleetCap.js";
+export { codexReviewAttemptTable } from "./schema/codexReviewAttempt.js";
 export { type CodexSignInObservationRow, codexSignInObservationTable } from "./schema/codexSignInObservation.js";
 export { type CodexSupersessionRow, codexSupersessionTable } from "./schema/codexSupersession.js";
 export { type ContainerRow, containerTable, type NewContainerRow } from "./schema/container.js";

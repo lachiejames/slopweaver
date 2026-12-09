@@ -28,6 +28,7 @@ import type { FallbackRegisterPort } from "./fallbackPort.js";
 import { runGitChecked } from "./gitRun.js";
 import { associateCodexLoop, codexLoopFinding, type PullRequestHead } from "./landingGate.js";
 import { readLocalCodexLoop } from "./landingGateRun.js";
+import type { CodexPassPort } from "./passPort.js";
 import type { ReviewLeftover } from "./reviewLeftovers.js";
 import type { CodexSignInPort } from "./signInPort.js";
 import type { SupersessionPort } from "./supersessionPort.js";
@@ -83,6 +84,7 @@ function unjudged({ failure, headSha }: { failure: string; headSha: string | und
  * @param home the state home holding the pass records and receipts
  * @param branch the branch being reported on
  * @param fallbackPort where the Claude fallback receipts are read
+ * @param passPort where the Codex pass records are read
  * @param signInPort where the fleet cap read files and reads the Codex sign-in observations
  * @param supersessions the register of retired passes, handed through to the landing reader
  * @returns the commit judged and the landing verbs' own failure lines for it
@@ -92,6 +94,7 @@ export async function checkoutLandingFloor({
   fallbackPort,
   home,
   branch,
+  passPort,
   supersessions,
   signInPort,
 }: {
@@ -99,6 +102,7 @@ export async function checkoutLandingFloor({
   fallbackPort: FallbackRegisterPort;
   home: string;
   branch: string;
+  passPort: CodexPassPort;
   supersessions: SupersessionPort;
   signInPort: CodexSignInPort;
 }): Promise<CheckoutLandingFloor> {
@@ -128,6 +132,7 @@ export async function checkoutLandingFloor({
       fallbackPort,
       head,
       home,
+      passPort,
       signInPort,
       supersessions,
     }),

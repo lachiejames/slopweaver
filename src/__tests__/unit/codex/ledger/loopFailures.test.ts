@@ -208,7 +208,7 @@ describe("loopFailures", () => {
   });
 
   /**
-   * A record's `scope.mode` decides which arm it is, never its pass id. `scanPassRecords` shallow-decodes disk
+   * A record's `scope.mode` decides which arm it is, never its pass id. `decodePassRecord` shallow-decodes stored
    * JSON, so a record pairing `pass: "p1"` with `mode: "review"` parses fine — and the prefix test this
    * replaced counted it as the plan the floor requires. Found by a Codex review of this gate.
    */

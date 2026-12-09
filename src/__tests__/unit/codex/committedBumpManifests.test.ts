@@ -15,6 +15,7 @@ import { readBaselineBumpWitness } from "../../../codex/baselineBumpWitnessRun.j
 import { committedBumpManifests, landingBumpRecords } from "../../../codex/committedBumpManifests.js";
 import { type BumpManifest, type BumpRow, digestOf } from "../../../devLint/baselineBump.js";
 import { BaselineComparisonErrors } from "../../../devLint/baselineComparison.js";
+import { memoryCodexPassPort } from "../../codexPassFixture.js";
 import { memorySupersessionPort } from "../../landingRegistersFixture.js";
 import { gitInTemp, REAL_GIT_TIMEOUT_MS } from "../../tempGitRepo.js";
 
@@ -132,6 +133,7 @@ describe("committedBumpManifests", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
       cwd: root,
       head: { baseSha: base, branch: "feature", headSha: malformedOnly, repository: "acme/widget" },
       home,
+      passPort: memoryCodexPassPort(),
       supersessions: memorySupersessionPort(),
     });
 
@@ -152,6 +154,7 @@ describe("committedBumpManifests", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
       cwd: root,
       head: { baseSha: base, branch: "feature", headSha: declared, repository: "acme/widget" },
       home,
+      passPort: memoryCodexPassPort(),
       supersessions: memorySupersessionPort(),
     });
 

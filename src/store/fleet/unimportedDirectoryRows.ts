@@ -94,7 +94,7 @@ export const OTHER_CLASS_DIRECTORY_ROWS: readonly HomeDirectoryClassification[] 
     name: "ledgers",
   }),
   exact({
-    because: "the codex leg reads its pass records; the rest is the scratch tier",
+    because: "a checkout before the store's pass records, which the codex leg reads once; nothing writes it",
     directoryClass: "other-class",
     name: "orchestration",
   }),

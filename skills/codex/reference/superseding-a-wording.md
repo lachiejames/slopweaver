@@ -51,8 +51,8 @@ never retire a CURRENT `BROKEN` receipt, and would shut the landing floor for as
 a CLEAN replacement receipt standing beside it (measured).
 
 The register is the store's `codex_supersession` table, insert-only and keyed by artifact id: re-running the
-same retirement succeeds, a DIFFERENT one of an already-retired pass is refused. The run directories under
-`orchestration/` stay immutable — a retirement is a row beside them, never an edit to one, so the pass is
+same retirement succeeds, a DIFFERENT one of an already-retired pass is refused. The `codex_pass` rows stay
+immutable — a retirement is a row beside them, never an edit to one, so the pass is
 still there to read and the retirement is still there to see. The old `codex-supersessions.jsonl` is imported
 once, on the first operation. A store that cannot be reached, or a row that will not decode, fails every
 reader CLOSED — `codex supersede`, `codex status --check` and both landing verbs refuse rather than judge a

@@ -14,13 +14,13 @@ import { describe, expect, it } from "vitest";
 import { treeFingerprint } from "../../../../codex/fingerprint.js";
 import { commitTreeFingerprint, resolveRepoRoot } from "../../../../codex/gitDiff.js";
 import { readLocalCodexLoop } from "../../../../codex/landingGateRun.js";
+import type { CodexArtifactRecord } from "../../../../codex/types.js";
 import { unwrap } from "../../../../lib/result.js";
-import { stateHomePaths } from "../../../../stateHome.js";
 import { memoryCodexSignInPort } from "../../../codexSignInFixture.js";
 import { memoryFallbackRegisterPort } from "../../../fallbackRegisterFixture.js";
 import { memorySupersessionPort } from "../../../landingRegistersFixture.js";
 import { gitInTemp } from "../../../tempGitRepo.js";
-import { BASE_SHA, homes, REAL_GIT, REPO, scratchHome, unwrapFingerprint } from "./harness.js";
+import { BASE_SHA, homes, passPortFor, REAL_GIT, REPO, recordPass, scratchHome, unwrapFingerprint } from "./harness.js";
 
 /**
  * The shape the finding is actually about: one session plans and implements in its own worktree, another is
@@ -56,8 +56,8 @@ describe("readLocalCodexLoop folds every checkout that holds the pull request's 
     return { authoring, headSha: unwrapFingerprint({ cwd: authoring }).headSha, landing };
   }
 
-  /** Write one pass record where a real pass would have left it — an `artifact.md` beside a `record.json`. */
-  function writeRecord({
+  /** Publish one pass record where a real pass would have left it — the home's store. */
+  async function writeRecord({
     home,
     id,
     mode,
@@ -71,15 +71,12 @@ describe("readLocalCodexLoop folds every checkout that holds the pull request's 
     repoRoot: string;
     tree: { branch: string; dirtyBytes: number; fingerprint: string; headSha: string; treeSha: string };
     verdict: string;
-  }): void {
-    const run = join(stateHomePaths({ home }).orchestration, id);
-    mkdirSync(run, { recursive: true });
-    writeFileSync(join(run, "artifact.md"), `# ${id}\n`);
+  }): Promise<void> {
     const scope =
       mode === "plan" ? { mode, pass: "p1" } : { mode, pass: "r1", property: { id: "r1-01", statement: "s" } };
-    writeFileSync(
-      join(run, "record.json"),
-      JSON.stringify({
+    return recordPass({
+      home,
+      record: {
         artifactId: id,
         attempts: [],
         bound: { conclusionWindowMs: 150, totalMs: 1000, warnAfterMs: 850 },
@@ -101,8 +98,8 @@ describe("readLocalCodexLoop folds every checkout that holds the pull request's 
         schemaVersion: 1,
         scope,
         tree,
-      }),
-    );
+      } as unknown as CodexArtifactRecord,
+    });
   }
 
   it("clears the floor when the plan and the review were recorded in DIFFERENT checkouts", async () => {
@@ -113,7 +110,7 @@ describe("readLocalCodexLoop folds every checkout that holds the pull request's 
     // The plan read the tree BEFORE the work, so it is STALE against the head — which is what the plan half
     // requires, and the one thing on the record saying the work came after it.
     const before = treeFingerprint({ dirtyPatch: "", headSha, treeSha: `${"9".repeat(38)}ab` });
-    writeRecord({
+    await writeRecord({
       home,
       id: "plan-in-authoring",
       mode: "plan",
@@ -129,7 +126,7 @@ describe("readLocalCodexLoop folds every checkout that holds the pull request's 
     });
     // The review read the code being landed, so it is CURRENT against the head — recorded in the OTHER
     // checkout, which is precisely what the old reader could not see.
-    writeRecord({
+    await writeRecord({
       home,
       id: "review-in-landing",
       mode: "review",
@@ -150,6 +147,7 @@ describe("readLocalCodexLoop folds every checkout that holds the pull request's 
       fallbackPort: memoryFallbackRegisterPort(),
       head,
       home,
+      passPort: passPortFor({ home }),
       signInPort: memoryCodexSignInPort(),
       supersessions: memorySupersessionPort(),
     });
@@ -172,7 +170,7 @@ describe("readLocalCodexLoop folds every checkout that holds the pull request's 
     const before = treeFingerprint({ dirtyPatch: "", headSha, treeSha: `${"9".repeat(38)}ab` });
     const authoringRoot = unwrap(resolveRepoRoot({ cwd: authoring }));
     const atTree = { dirtyBytes: 0, fingerprint: atHead.digest, headSha, treeSha: atHead.treeSha };
-    writeRecord({
+    await writeRecord({
       home,
       id: "plan-in-authoring",
       mode: "plan",
@@ -180,7 +178,7 @@ describe("readLocalCodexLoop folds every checkout that holds the pull request's 
       tree: { branch: "feature", dirtyBytes: 0, fingerprint: before.digest, headSha, treeSha: before.treeSha },
       verdict: "READY",
     });
-    writeRecord({
+    await writeRecord({
       home,
       id: "review-in-authoring",
       mode: "review",
@@ -189,7 +187,7 @@ describe("readLocalCodexLoop folds every checkout that holds the pull request's 
       verdict: "CLEAN",
     });
     // A pass on ANOTHER branch, so the bystander is a candidate the old read asked and this one does not.
-    writeRecord({
+    await writeRecord({
       home,
       id: "review-in-bystander",
       mode: "review",
@@ -203,6 +201,7 @@ describe("readLocalCodexLoop folds every checkout that holds the pull request's 
       fallbackPort: memoryFallbackRegisterPort(),
       head: { baseSha: BASE_SHA, branch: "feature", headSha, repository: REPO },
       home,
+      passPort: passPortFor({ home }),
       signInPort: memoryCodexSignInPort(),
       supersessions: memorySupersessionPort(),
     });
@@ -222,7 +221,7 @@ describe("readLocalCodexLoop folds every checkout that holds the pull request's 
     const home = scratchHome({ label: "fleet-half" });
     const { authoring, landing, headSha } = twoCheckouts({ label: "fleet-half" });
     const before = treeFingerprint({ dirtyPatch: "", headSha, treeSha: `${"9".repeat(38)}ab` });
-    writeRecord({
+    await writeRecord({
       home,
       id: "plan-only",
       mode: "plan",
@@ -236,6 +235,7 @@ describe("readLocalCodexLoop folds every checkout that holds the pull request's 
       fallbackPort: memoryFallbackRegisterPort(),
       head: { baseSha: BASE_SHA, branch: "feature", headSha, repository: REPO },
       home,
+      passPort: passPortFor({ home }),
       signInPort: memoryCodexSignInPort(),
       supersessions: memorySupersessionPort(),
     });

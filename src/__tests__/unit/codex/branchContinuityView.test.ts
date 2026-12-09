@@ -54,7 +54,7 @@ function recordOn({
 
 /** A pass-record scan holding exactly `records`. */
 function scanOf({ records }: { records: readonly CodexArtifactRecord[] }): LedgerScan {
-  return { records, unreadable: 0, withoutSidecar: 0 };
+  return { records, unreadable: 0 };
 }
 
 /** The branch every record of a viewed scan is folded under, in order. */

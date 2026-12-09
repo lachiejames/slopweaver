@@ -7,7 +7,7 @@
  * Measured over one day's store: all 18 BROKEN passes went unrecorded and only the 4 CLEAN ones were kept, so no
  * fresh pass ever had a source, and a seat fixing one finding met a fresh finding on a unit an earlier pass had held.
  *
- * Each preparation's verdict is found through the attempt register (`../../../codex/reviewAttemptStore.ts`), keyed by
+ * Each preparation's verdict is found through the attempt register (`../../../codex/reviewAttemptStorePort.ts`), keyed by
  * the packet diff's digest, which `packetCommitFacts` reproduces exactly as `review-record` checks it, and recorded
  * through the same `recordDescriptionReview` the verb runs, so binding, ledger checks, the carry and the receipt write
  * are never duplicated. Nothing here refuses the prepare: a pass that cannot be recorded is named and skipped.
@@ -19,7 +19,6 @@
  */
 import { join } from "node:path";
 
-import { readConcludedReviewAttempt } from "../../../codex/reviewAttemptStore.js";
 import type { ConcludedReviewAttempt } from "../../../codex/reviewAttempts.js";
 import { readEveryReceipt } from "../../../outbound/github/descriptionReviewReceiptListing.js";
 import {
@@ -35,7 +34,6 @@ import {
   readStoredPreparations,
   unrecordedBranchPreparations,
 } from "../../../outbound/github/descriptionReviewUnrecorded.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { type GithubPrDescriptionReviewDeps, recordDescriptionReview } from "./prDescriptionReviewRun.js";
 
 /** What happened to one earlier preparation on the branch. */
@@ -91,9 +89,9 @@ async function recordOnePreparation({
   if (facts.isErr()) {
     return { kind: "unrecordable", preparationId, reason: facts.error.message };
   }
-  const attempt = readConcludedReviewAttempt({
+  const attempt = await deps.attemptPort.readConcluded({
+    home,
     key: { diffSha256: facts.value.diffSha256, propertyId: DESCRIPTION_REVIEW_PROPERTY_ID },
-    orchestrationRoot: stateHomePaths({ home }).orchestration,
   });
   if (attempt.isErr()) {
     return { kind: "unrecordable", preparationId, reason: attempt.error.message };

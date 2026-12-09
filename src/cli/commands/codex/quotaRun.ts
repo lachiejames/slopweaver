@@ -15,11 +15,9 @@
  * every refusal and usage line goes to stderr.
  */
 
-import { existsSync } from "node:fs";
-
 import { readCodexAccountsLive } from "../../../codex/accountLive.js";
 import { type CodexDestination, codexDestinationFor } from "../../../codex/destinations.js";
-import { scanPassRecords } from "../../../codex/ledgerStore.js";
+import { codexPassPort } from "../../../codex/passPort.js";
 import {
   codexQuotaCacheStanding,
   listCodexQuotaCaches,
@@ -36,7 +34,6 @@ import { logger } from "../../../lib/logger.js";
 import type { Result } from "../../../lib/result.js";
 import type { PlanRegisterError } from "../../../plans/errors.js";
 import { type PlanRegisterPort, planRegisterPort } from "../../../plans/port.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { talkPlanRefusal } from "../../../talk/planRoute.js";
 import { decideTalkSeat } from "../../../talk/talkSeat.js";
 import { defineCommand } from "../../defineCommand.js";
@@ -163,19 +160,18 @@ export function parseCodexQuotaArgs({ rest }: { rest: readonly string[] }): Resu
  * the spend cap. A scan that failed or skipped records says so — "could not read the records" must never
  * print the same thing as "no pass has run".
  *
- * @param home the state home whose `orchestration` directory holds the pass records
+ * @param home the Slopweaver home whose store holds the pass records
  * @returns the report plus the scan's unreadable count, or a stated absence
  */
-function newestPassSection({ home }: { home: string }): Record<string, unknown> {
-  const orchestrationRoot = stateHomePaths({ home }).orchestration;
-  if (!existsSync(orchestrationRoot)) {
-    return { newest: null, note: "no pass has run under this home" };
-  }
-  const scan = scanPassRecords({ orchestrationRoot });
+async function newestPassSection({ home }: { home: string }): Promise<Record<string, unknown>> {
+  const scan = await codexPassPort().scan({ home });
   if (scan.isErr()) {
     return { newest: null, note: `the pass records could not be read: ${scan.error.message}` };
   }
   const newest = newestPassReport({ records: scan.value.records });
+  if (newest === undefined && scan.value.records.length === 0) {
+    return { newest: null, note: "no pass has run under this home", unreadable: scan.value.unreadable };
+  }
   if (newest === undefined) {
     return { newest: null, unreadable: scan.value.unreadable };
   }
@@ -260,7 +256,7 @@ function runQuotaClear({ alias, home }: { alias: string; home: string | undefine
  * @param deadlineAtMs the instant the live read must be over by — `--routed`'s one command deadline — if any
  * @returns the process exit code
  */
-function runQuotaShow({
+async function runQuotaShow({
   deadlineAtMs,
   destination,
   home,
@@ -270,7 +266,8 @@ function runQuotaShow({
   destination: CodexDestination;
   home: string | undefined;
   resolvedHome: string;
-}): number {
+}): Promise<number> {
+  const pass = await newestPassSection({ home: resolvedHome });
   const homeArg = home === undefined ? {} : { home };
   const cached = readCodexQuotaCache({ alias: destination.alias, ...homeArg });
   const fresh = readLatestCodexQuotaEvidence({ codexHome: destination.codexHome });
@@ -293,7 +290,7 @@ function runQuotaShow({
       decision,
       fresh: quotaEvidenceJson({ evidence: fresh }),
       live,
-      pass: newestPassSection({ home: resolvedHome }),
+      pass,
     }),
   });
   return EXIT_OK;

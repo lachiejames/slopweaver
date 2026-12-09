@@ -81,30 +81,31 @@ function depsOf({
     nowIso: () => "2026-12-07T11:00:00.000Z",
     readLedger: () => ok(LEDGER),
     readPasses: () =>
-      ok({
-        records: [
-          passAt({
-            artifactId: "p1",
-            createdAtIso: "2026-12-05T10:00:00.000Z",
-            repoRoot: A,
-            threads: [{ id: "th-1", measured: true }],
-          }),
-          passAt({
-            artifactId: "p2",
-            createdAtIso: "2026-12-05T11:00:00.000Z",
-            repoRoot: SNAPSHOT,
-            threads: [{ id: "th-2", measured: true }],
-          }),
-          passAt({
-            artifactId: "p3",
-            createdAtIso: "2026-11-01T10:00:00.000Z",
-            repoRoot: A,
-            threads: [{ id: "th-old", measured: true }],
-          }),
-        ],
-        unreadable: 0,
-        withoutSidecar: 0,
-      }),
+      Promise.resolve(
+        ok({
+          records: [
+            passAt({
+              artifactId: "p1",
+              createdAtIso: "2026-12-05T10:00:00.000Z",
+              repoRoot: A,
+              threads: [{ id: "th-1", measured: true }],
+            }),
+            passAt({
+              artifactId: "p2",
+              createdAtIso: "2026-12-05T11:00:00.000Z",
+              repoRoot: SNAPSHOT,
+              threads: [{ id: "th-2", measured: true }],
+            }),
+            passAt({
+              artifactId: "p3",
+              createdAtIso: "2026-11-01T10:00:00.000Z",
+              repoRoot: A,
+              threads: [{ id: "th-old", measured: true }],
+            }),
+          ],
+          unreadable: 0,
+        }),
+      ),
     readPlans: async () => {
       calls.plans += 1;
       const plans: readonly RegisteredPlan[] = [];
@@ -195,7 +196,7 @@ describe("session attribute", () => {
       calls: { plans: 0, receipts: 0, threadIds: [] },
       errs: [],
       out,
-      over: { readPasses: () => ok({ records: [], unreadable: 2, withoutSidecar: 0 }) },
+      over: { readPasses: () => Promise.resolve(ok({ records: [], unreadable: 2 })) },
     });
     expect(await run({ deps, tail: ["--by", "worktree"] })).toBe(EXIT_OK);
     expect(out[1]).toBe(

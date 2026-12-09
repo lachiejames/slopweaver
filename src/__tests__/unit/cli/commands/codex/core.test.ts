@@ -276,6 +276,7 @@ function passWith({
     scope: { mode: "review", pass: "r1", property: { id: "r1-01", statement: "s" } },
   } as unknown as CodexArtifactRecord;
   const pass: CompletedPass = {
+    cacheError: undefined,
     location: artifactPath === undefined ? undefined : { artifactPath, runDir: "/dir" },
     persistError: artifactPath === undefined ? "disk full" : undefined,
     record,

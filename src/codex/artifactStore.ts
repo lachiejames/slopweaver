@@ -1,66 +1,19 @@
 /**
- * Publishing an artifact durably. The effectful half of {@link ./artifact}.
+ * The review packet a pass reads: the diff and its one property, written into that pass's own scratch workspace.
  *
- * THE PUBLICATION PROCEDURE, and why each step is there:
+ * A finished pass is not published here. Its record is a `codex_pass` row (`./passStorePort.ts`) and the artifact a
+ * session reads is a rendering of that row in the home cache (`./artifactCache.ts`).
  *
- *  1. The run directory is created with `recursive: false` — EXCLUSIVELY. If the id already exists the
- *     create fails rather than joining someone else's directory, so two concurrent writers cannot collide
- *     and an id reused by a test cannot overwrite a real result.
- *  2. The artifact is written to a temporary sibling with flag `wx` (fail if it exists) and mode `0600`.
- *  3. The temporary file is FSYNCED, then renamed to `artifact.md`, then the directory is fsynced. Rename is
- *     atomic within a directory, so `artifact.md` never exists in a partial state — but atomicity is not
- *     durability, and without the fsyncs a crash could leave the rename while losing the bytes. A `.tmp`
- *     file that looked "complete enough" to a human is the other trap this avoids.
- *  4. Only after the rename succeeds is the path printed. A path on stdout is therefore a promise that the
- *     file behind it is whole.
- *
- * There is deliberately NO aggregate ledger file. An artifact plus a separate index is a two-file
- * transaction that cannot be made atomic: publish-then-crash leaves an artifact no index knows about, and
- * index-then-crash leaves an index entry pointing at nothing. One immutable directory per pass IS the
- * record. Nothing needs to be reconciled because nothing can disagree.
- *
- * Each run directory holds TWO files — `artifact.md` for a human, `record.json` for a machine — and that is
- * not a retreat from the paragraph above. There is still no shared mutable index, so concurrent passes still
- * cannot collide, and the ledger `codex status` prints is DERIVED by scanning these directories rather than
- * maintained anywhere. The two files are ordered rather than transacted: the sidecar is renamed into place
- * first, so `artifact.md` existing continues to mean the whole directory is complete.
- *
- * Modes are tight (`0700` directories, `0600` files) because an artifact contains a review of private
- * source, a diff hash, and the model's full response. This lives under `$SLOPWEAVER_HOME`, never in the
- * repository — a repo-local artifact would dirty the very diff under review and could be committed by
- * accident.
- *
- * THE THREAT MODEL, stated because the guarantee above is easy to over-read. "A reader finds a complete
- * artifact or finds nothing" holds against a crash, against a concurrent slopweaver run, and against a
- * reader that polls the directory. It does NOT hold against a hostile process running AS THE SAME USER: such
- * a process can hard-link or rewrite anything this one can, and `0700` is no defence against the owner. That
- * is not a gap worth closing here, because a same-user attacker can already read the finished artifact, edit
- * the source under review, and read `~/.codex/auth.json`. The temporary name is randomised anyway, since it
- * costs nothing and removes the easiest version of the race — but the honest boundary is: same-UID
- * adversaries are out of scope for every filesystem guarantee in this module.
+ * THE THREAT MODEL, stated because a mode is easy to over-read: `0600` holds against another user, never against a
+ * hostile process running AS THE SAME USER, which can already read the source under review and Codex's own sign-in.
+ * Same-UID adversaries are out of scope for every filesystem guarantee here.
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { IngestError } from "../lib/ingestError.js";
 import type { Result } from "../lib/result.js";
 import { safeFs } from "../lib/safeBoundary.js";
-import { writeFileAtomic } from "../lib/writeAtomic.js";
-import { renderCodexArtifact } from "./artifact.js";
-import type { CodexArtifactRecord } from "./types.js";
-
-/** Directory mode: owner-only. An artifact holds a review of private source. */
-const DIR_MODE = 0o700;
-/** File mode: owner read/write only. */
-const FILE_MODE = 0o600;
-
-/** Where an artifact landed. */
-export interface ArtifactLocation {
-  /** The absolute path to the complete artifact. Its existence means the write finished. */
-  readonly artifactPath: string;
-  /** The exclusively-created directory holding it. */
-  readonly runDir: string;
-}
 
 /**
  * Write the review diff into the pass's scratch workspace and return its absolute path.
@@ -113,68 +66,5 @@ export function writePassDiff({
       return path;
     },
     operation: "codex.writePassDiff",
-  });
-}
-
-/** The machine-readable sidecar. Exported so the reader and the writer cannot drift apart. */
-export const RECORD_FILENAME = "record.json";
-
-/**
- * Write one pass artifact atomically under the orchestration root.
- *
- * @param orchestrationRoot `$SLOPWEAVER_HOME/orchestration`
- * @param record the complete pass record
- * @returns where the artifact landed, or a typed io error
- */
-export function writeCodexArtifact({
-  orchestrationRoot,
-  record,
-}: {
-  orchestrationRoot: string;
-  record: CodexArtifactRecord;
-}): Result<ArtifactLocation, IngestError> {
-  const runDir = join(orchestrationRoot, record.artifactId);
-  const artifactPath = join(runDir, "artifact.md");
-  const recordPath = join(runDir, RECORD_FILENAME);
-  return safeFs({
-    execute: (): ArtifactLocation => {
-      // The parent may not exist yet; the RUN dir itself is created exclusively below.
-      mkdirSync(orchestrationRoot, { mode: DIR_MODE, recursive: true });
-      // recursive:false is the collision guard — an existing id throws EEXIST rather than being joined.
-      mkdirSync(runDir, { mode: DIR_MODE, recursive: false });
-      // The machine-readable sidecar goes FIRST, and the order is the whole guarantee.
-      //
-      // `codex status` answers "which passes ran on this branch, and are they still current?" across hundreds
-      // of run directories. Re-parsing prose out of the markdown would promote a display format to a
-      // load-bearing contract: a reflowed heading would silently empty the ledger, and an empty ledger reads
-      // as "no passes ran" — the exact false statement this feature exists to prevent.
-      //
-      // Writing it before `artifact.md` keeps the module's existing promise intact rather than weakening it.
-      // The header says a two-file transaction cannot be made atomic, and that is true — but it can be
-      // ORDERED. Because `artifact.md` lands last, its existence still implies a complete directory, so "the
-      // artifact exists" remains the one completion signal and no reader has to reconcile anything. A crash
-      // between the two leaves a sidecar with no artifact, which every reader here already treats as "no
-      // pass" because it keys on `artifact.md`.
-      //
-      // Each write is atomic AND flushed to the device, including the directory entry — `writeFileAtomic`
-      // carries the reasoning this module first worked out, plus the unguessable temp name that stops a
-      // same-user process hard-linking an in-progress inode to the final path. It does NOT make a same-user
-      // attacker harmless — see the header.
-      writeFileAtomic({
-        contents: `${JSON.stringify(record, null, 2)}\n`,
-        dirMode: DIR_MODE,
-        fileMode: FILE_MODE,
-        path: recordPath,
-      });
-      writeFileAtomic({
-        contents: renderCodexArtifact({ record }),
-        dirMode: DIR_MODE,
-        fileMode: FILE_MODE,
-        path: artifactPath,
-      });
-      return { artifactPath, runDir };
-    },
-    operation: "codex.writeArtifact",
-    path: artifactPath,
   });
 }

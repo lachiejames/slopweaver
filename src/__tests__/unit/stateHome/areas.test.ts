@@ -366,7 +366,6 @@ describe("sessionsStateHomePaths", () => {
       "handovers",
       "hatchGrantsJsonl",
       "intakeMarksJsonl",
-      "orchestration",
       "reachGrantsJsonl",
       "recoveryScratch",
       "runs",

@@ -9,6 +9,7 @@
  * planning and reviewing, and those differ in whether a diff exists at all. Making the caller name one is
  * the same discipline as requiring an explicit bound.
  */
+import { CODEX_ARTIFACT_USAGE } from "../commands/codex/artifactUsage.js";
 import { CODEX_REPLAY_TRIPWIRE_USAGE } from "../commands/codex/replayTripwireUsage.js";
 import { lazy, type VerbManifestEntry } from "../manifest.js";
 
@@ -49,6 +50,14 @@ const statusMeta = {
   example: "slopweaver codex status",
   summary: "Show which Codex passes have run in THIS checkout for a branch, and whether each is still current",
   usage: "usage: slopweaver codex status [--check] [--branch <name>] [--repo <dir>] [--home <dir>]",
+} as const;
+
+const artifactMeta = {
+  ...sharedMeta,
+  diagnostic: true,
+  example: "slopweaver codex artifact <artifact-id>",
+  summary: "Write ONE stored Codex pass's artifact back into the home cache and print its path",
+  usage: CODEX_ARTIFACT_USAGE,
 } as const;
 
 const replayTripwireMeta = {
@@ -258,6 +267,10 @@ const signinMeta = {
  * `local-state`, because `--trust` has Codex write its own config and one meta covers both forms.
  */
 export const codexManifest: Readonly<Record<string, VerbManifestEntry>> = {
+  artifact: lazy({
+    load: () => import("../commands/codex/artifactRun.js").then((m) => m.codexArtifactCommand),
+    meta: artifactMeta,
+  }),
   burn: lazy({
     load: () => import("../commands/codex/burnRun.js").then((m) => m.codexBurnCommand),
     meta: burnMeta,

@@ -92,13 +92,11 @@ export interface PassStratum {
 /**
  * Why a reading cannot claim to have seen the whole history.
  *
- * Reported rather than silently absorbed: a ledger scan counts sidecar-less and unparseable run directories,
- * and an ordinal computed without them is a RECORDED ordinal — the position among passes that left a record —
+ * Reported rather than silently absorbed: a ledger scan counts stored passes whose record will not decode, and an
+ * ordinal computed without them is a RECORDED ordinal — the position among passes that left a readable record —
  * which is a weaker claim than the position among passes that ran.
  */
 export interface HistoryGap {
-  /** Finished passes written before the sidecar existed — ordinary, not a fault. */
-  readonly withoutSidecar: number;
   readonly unreadable: number;
 }
 

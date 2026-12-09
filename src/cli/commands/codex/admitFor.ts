@@ -5,11 +5,12 @@
 import type { ExactPassKey } from "../../../codex/duplicate.js";
 import {
   ALLOW_DUPLICATE_CODEX_PASS_ENV,
-  admitCodexPass,
+  admitFromLedger,
   duplicateHatchOpen,
   type PassAdmission,
-  reportAdmission,
+  readAdmissionLedger,
 } from "../../../codex/passAdmission.js";
+import type { CodexPassPort } from "../../../codex/passPort.js";
 
 /**
  * Ask admission whether a pass may run, at the moment it is about to.
@@ -19,9 +20,11 @@ import {
  * published while it was waiting. Asked before routing, the scratch workspace, the snapshot and the model
  * turn (`./passRoute.ts`), so a refusal costs nothing — not even a fleet read.
  *
- * A zero-parameter callback, so the shape carries no argument order to get wrong.
+ * A zero-parameter callback, so the shape carries no argument order to get wrong. It awaits the store's ledger and
+ * answers the SYNCHRONOUS decision, which the caller makes in the same step that starts the pass, so no await sits
+ * between keying the pass and its tree freeze.
  */
-export type PassAdmit = () => PassAdmission;
+export type PassAdmit = () => Promise<() => PassAdmission>;
 
 /**
  * The admission callback a pass asks when it starts — reading the ledger fresh each time.
@@ -36,35 +39,30 @@ export type PassAdmit = () => PassAdmission;
  * commit. Building the key when admission is asked closes it. The review arm passes a constant thunk, and
  * correctly so: a review is keyed to a diff that was frozen before any of this.
  *
+ * @param home the Slopweaver home whose store holds the ledger
  * @param keyAt builds the pass's exact key AT admission time, or returns undefined when it cannot be keyed
- * @param orchestrationRoot `$SLOPWEAVER_HOME/orchestration`
+ * @param passPort the pass register the ledger is read from
  * @param repoRoot the checkout whose records count
- * @returns a zero-argument callback returning the admission decision
+ * @returns a zero-argument callback that reads the ledger and answers the synchronous decision
  */
 export function admitFor({
+  home,
   keyAt,
-  orchestrationRoot,
+  passPort,
   repoRoot,
 }: {
+  home: string;
   keyAt: () => ExactPassKey | undefined;
-  orchestrationRoot: string;
+  passPort: CodexPassPort;
   repoRoot: string;
 }): PassAdmit {
-  return () => {
-    const admission = admitCodexPass({
-      hatchOpen: duplicateHatchOpen({ env: process.env[ALLOW_DUPLICATE_CODEX_PASS_ENV], flag: false }),
-      key: keyAt(),
-      orchestrationRoot,
-      repoRoot,
-    });
-    // An `unchecked` admission is reported HERE, at the moment it is made, and that is not tidiness. It does
-    // not refuse, so nothing downstream ever sees it: `passRoute.ts` returns `refused` only for a duplicate,
-    // and `reportInvocations` only reports refusals — so a Codex review found the module header promising a
-    // loud stderr warning that no production path emitted. Logging belongs in this CLI shell rather than in
-    // `orchestrate.ts`, which stays quiet by design.
-    if (admission.kind === "unchecked") {
-      reportAdmission({ admission });
-    }
-    return admission;
+  return async () => {
+    const ledger = await readAdmissionLedger({ home, passPort, repoRoot });
+    return () =>
+      admitFromLedger({
+        hatchOpen: duplicateHatchOpen({ env: process.env[ALLOW_DUPLICATE_CODEX_PASS_ENV], flag: false }),
+        key: keyAt(),
+        ledger,
+      });
   };
 }

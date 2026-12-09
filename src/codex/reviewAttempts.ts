@@ -41,6 +41,11 @@ export interface ReviewAttemptClaim {
   readonly reviewer: "codex" | "claude-fallback";
   readonly claimedAtIso: string;
   /**
+   * This claim's own id, so a settle or release matches the claim it took and never a later one at the same address;
+   * absent only on a claim written before it existed.
+   */
+  readonly claimId?: string;
+  /**
    * The process holding a Codex attempt while it runs; null for a fallback attempt, which is prepared by one process
    * and recorded by another, so it stays pending until its record settles it.
    */
@@ -65,10 +70,17 @@ export type ReviewAttemptError =
   | { readonly code: "RETRY_NOT_NAMED"; readonly message: string; readonly incompleteId: string }
   | { readonly code: "NOTHING_TO_RETRY"; readonly message: string }
   | { readonly code: "ATTEMPTS_SPENT"; readonly message: string; readonly attemptIds: readonly string[] }
-  | { readonly code: "ATTEMPT_STATE_UNREADABLE"; readonly message: string; readonly path: string };
+  | { readonly code: "ATTEMPT_STATE_UNREADABLE"; readonly message: string; readonly path: string }
+  | { readonly code: "ATTEMPT_STORE_UNAVAILABLE"; readonly message: string }
+  | { readonly code: "ATTEMPT_CLAIM_LOST"; readonly message: string; readonly slot: ReviewAttemptSlot };
 
 /** The {@link ReviewAttemptError} factories. */
 export const ReviewAttemptErrors = {
+  claimLost: ({ slot }: { slot: ReviewAttemptSlot }): ReviewAttemptError => ({
+    code: "ATTEMPT_CLAIM_LOST",
+    message: `the ${slot} claim this attempt held is no longer in the register — already settled or released, or replaced by a later claim — so nothing was changed`,
+    slot,
+  }),
   concluded: ({ attemptId }: { attemptId: string }): ReviewAttemptError => ({
     attemptId,
     code: "ATTEMPT_CONCLUDED",
@@ -93,6 +105,10 @@ export const ReviewAttemptErrors = {
     attemptIds,
     code: "ATTEMPTS_SPENT",
     message: `both attempts over this diff and property are spent (${attemptIds.join(", ")}); a changed description is a new packet`,
+  }),
+  storeUnavailable: ({ doing, reason }: { doing: string; reason: string }): ReviewAttemptError => ({
+    code: "ATTEMPT_STORE_UNAVAILABLE",
+    message: `the store could not ${doing} (${reason}), so no attempt is admitted until it can`,
   }),
   unreadable: ({ path, why }: { path: string; why: string }): ReviewAttemptError => ({
     code: "ATTEMPT_STATE_UNREADABLE",

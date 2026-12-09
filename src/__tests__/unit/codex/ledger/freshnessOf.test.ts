@@ -90,7 +90,7 @@ describe("freshnessOf", () => {
   });
 
   /**
-   * `scanPassRecords` shallow-decodes disk JSON, so a record with no digest parses fine and would compare
+   * `decodePassRecord` shallow-decodes stored JSON, so a record with no digest parses fine and would compare
    * unequal — printing STALE, which asserts drift nobody measured. Harmless while STALE only meant "do not
    * cite this"; the plan floor made STALE a positive REQUIREMENT. Found by a Codex review of that gate.
    */
@@ -229,7 +229,6 @@ describe("freshnessOf and a review whose diff did not move", () => {
       unattributed: 0,
       unplaceable: [],
       unreadable: 0,
-      withoutSidecar: 0,
     });
 
     expect(lines).toContain(

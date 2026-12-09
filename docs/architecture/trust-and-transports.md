@@ -15,10 +15,10 @@ and that is the whole of the guarantee. `docs/constraints/coupled-claims.md` car
 place that description has to change with the policy, this paragraph included.
 
 A pass reads a **frozen snapshot** of the tree rather than the live repository, so the agent can keep
-writing while it runs and neither can affect the other. Each pass writes one immutable artifact under
-`$SLOPWEAVER_HOME/orchestration/<id>/` at `0700`/`0600` — never into the repository, where it would dirty
+writing while it runs and neither can affect the other. Each pass stores one immutable `codex_pass` row and
+renders its artifact into the home cache at `0700`/`0600` — never into the repository, where it would dirty
 the diff under review — recording the branch, a tree fingerprint and which copy it read.
-`slopweaver codex status` derives from those directories which passes ran on a branch, which are stale, and
+`slopweaver codex status` derives from those rows which passes ran on a branch, which are stale, and
 which never ran at all. Usage is a union that cannot render absence as zero, so an aborted pass reports
 `-` with a reason rather than a false `0`. It sends prompts, repository reads and diffs to OpenAI; see
 [security/codex-boundary.md](../security/codex-boundary.md) and [codex-orchestration.md](../codex-orchestration.md).

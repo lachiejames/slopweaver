@@ -31,13 +31,11 @@ picking areas falls to edge cases and builds a worse product. The tells, the cou
 
 ## Read the ARTIFACT, never the terminal
 
-Every pass writes one immutable artifact under `$SLOPWEAVER_HOME/orchestration/<id>/artifact.md` and prints
-its path in the stdout JSON. **Read that file.** Do not work from the terminal output, and never re-run a
-pass because you think you missed some of its output — the artifact is complete by construction, written
-once and atomically after the pass finished.
-
-This is the fix for the failure that motivated the whole capability: answers getting truncated, or lost
-with the process. If the path is printed, the file behind it is whole.
+Every pass stores one immutable `codex_pass` row, then renders its artifact into the home cache and prints that
+path in the stdout JSON. **Read that file**, never the terminal, and never re-run a pass you think you misread.
+If the path is printed, the file behind it is whole; `STORED, artifact file NOT WRITTEN` means run `slopweaver
+codex artifact <id>` (also for a cleared cache) — [reading a pass](reference/reading-a-pass.md). An unreachable
+store stops a pass before any spend: its answer would have nowhere to go.
 
 ## Do NOT branch on the exit code
 

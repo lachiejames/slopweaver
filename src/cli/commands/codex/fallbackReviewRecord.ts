@@ -25,10 +25,9 @@ import {
   validateFallbackReview,
 } from "../../../codex/fallbackReview.js";
 import { captureTreeFingerprint } from "../../../codex/gitDiff.js";
-import { settleClaimedReviewAttempt } from "../../../codex/reviewAttemptStore.js";
+import { reviewAttemptPort } from "../../../codex/reviewAttemptStoreRows.js";
 import { isIncompleteLedger } from "../../../codex/reviewEvidenceLedger.js";
 import { logger } from "../../../lib/logger.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
 
 /**
@@ -139,11 +138,11 @@ export async function recordFallbackReview({
       logger.error({ msg: `codex review-fallback record: REFUSED — ${problem}` });
     }
     if (isIncompleteLedger({ problems: receipt.error })) {
-      settledAttempt({ home, outcome: "incomplete", request: read.request });
+      await settledAttempt({ home, outcome: "incomplete", request: read.request });
     }
     return EXIT_ERROR;
   }
-  if (!settledAttempt({ home, outcome: "conclusive", request: read.request })) {
+  if (!(await settledAttempt({ home, outcome: "conclusive", request: read.request }))) {
     return EXIT_ERROR;
   }
   return persistReceipt({ home, json, port, receipt: receipt.value });
@@ -156,7 +155,7 @@ export async function recordFallbackReview({
  *
  * @returns false when the slot could not be settled and no receipt may be written
  */
-function settledAttempt({
+async function settledAttempt({
   home,
   outcome,
   request,
@@ -164,15 +163,15 @@ function settledAttempt({
   home: string;
   outcome: "conclusive" | "incomplete";
   request: ClaudeFallbackReviewRequest;
-}): boolean {
+}): Promise<boolean> {
   if (request.attemptSlot === undefined) {
     return true;
   }
-  const settled = settleClaimedReviewAttempt({
+  const settled = await reviewAttemptPort().settleClaimed({
     atIso: new Date().toISOString(),
     attemptId: request.requestId,
+    home,
     key: { diffSha256: request.diffSha256, propertyId: request.property.id },
-    orchestrationRoot: stateHomePaths({ home }).orchestration,
     outcome,
     slot: request.attemptSlot,
   });

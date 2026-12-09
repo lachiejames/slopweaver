@@ -15,12 +15,10 @@ import { makePassBound } from "../../../codex/bounds.js";
 import { refusalMessage } from "../../../codex/diff.js";
 import { type ExactPassKey, planPassKey } from "../../../codex/duplicate.js";
 import { capturePassTree, captureReviewDiffWithProvenance } from "../../../codex/gitDiff.js";
-import { codexPassRuntimePaths } from "../../../codex/passRuntimePaths.js";
 import { runPlanPass } from "../../../codex/planPass.js";
 import { type PassProfile, passProfile } from "../../../codex/profiles.js";
 import type { PassBound, PlanPassId } from "../../../codex/types.js";
 import { logger } from "../../../lib/logger.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
@@ -35,6 +33,7 @@ import {
 } from "./core.js";
 import { reviewPoolReclaim } from "./descriptionReviewPoolReclaim.js";
 import { type CodexDeps, productionDeps, watchFor } from "./passDeps.js";
+import { passPlacement, passPlacementLine } from "./passPlacement.js";
 import { reportInvocations } from "./passReport.js";
 import { admittedRoutedPass } from "./passRoute.js";
 import { propertiesOrExit } from "./properties.js";
@@ -159,11 +158,10 @@ export async function runCodexPlanWithDeps({
   }
   const { bound, options, profile, repo, task } = checked;
   const home = resolveHome({ named: options.home });
-  const orchestrationRoot = stateHomePaths({ home }).orchestration;
-  // Resolved before admission, so a runtime directory that cannot be trusted stops the pass before any spend.
-  const runtimePaths = codexPassRuntimePaths({ home });
-  if (runtimePaths.isErr()) {
-    logger.error({ msg: `codex plan: no scratch for the pass: ${runtimePaths.error.message}` });
+  // Resolved before admission, so a directory that cannot be trusted stops the pass before any spend.
+  const placement = passPlacement({ deps, home });
+  if (placement.isErr()) {
+    logger.error({ msg: passPlacementLine({ error: placement.error, verb: "codex plan" }) });
     return EXIT_ERROR;
   }
   // Every argument the pass needs bar admission's proof and the client is read BEFORE admission, as main read
@@ -171,10 +169,10 @@ export async function runCodexPlanWithDeps({
   // the pass's tree freeze (a Codex review found each one could move the tree there).
   const pass = {
     bound,
-    orchestrationRoot,
     profile,
+    publication: placement.value.publication,
     repoRoot: repo,
-    scratchRoot: runtimePaths.value.scratchRoot,
+    scratchRoot: placement.value.scratchRoot,
     runtime: deps.runtime,
     task,
     ...(deps.newId !== undefined ? { newId: deps.newId } : {}),
@@ -188,8 +186,9 @@ export async function runCodexPlanWithDeps({
       // on the old one's record is a refusal of something that has not run (found by a Codex review). The
       // pass captures its own provenance separately at its real start, and THAT is what the artifact
       // records; these two reads must not be conflated.
+      home,
       keyAt: () => stablePlanKey({ pass: profile.id, repo }),
-      orchestrationRoot,
+      passPort: deps.passPort,
       repoRoot: repo,
     }),
     route: { bound, deps, home, model: options.model },

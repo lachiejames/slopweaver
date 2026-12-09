@@ -1,15 +1,12 @@
 /**
  * {@link planPassKey}, {@link reviewPassKey}, {@link conclusivePass}, {@link findExactDuplicate} and
- * {@link admitPass} — the exact-duplicate refusal.
+ * {@link admitPass} — the exact-duplicate refusal — and the store-read half admission now sits on.
  *
  * Every case here turns one field of a key and asserts the answer flips, because the whole value of an EXACT
  * key is that it cannot fire on a pass that has not run. A gate that refuses something new is worse than no
  * gate: it teaches people to set the hatch permanently.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { admitFor } from "../../../cli/commands/codex/admitFor.js";
 import {
   conclusivePass,
@@ -20,8 +17,20 @@ import {
   reviewPassKey,
   sameExactPass,
 } from "../../../codex/duplicate.js";
-import { admitCodexPass, admitPass, admittedPass, reportAdmission } from "../../../codex/passAdmission.js";
+import {
+  admitFromLedger,
+  admitPass,
+  admittedPass,
+  readAdmissionLedger,
+  reportAdmission,
+} from "../../../codex/passAdmission.js";
 import type { CodexArtifactRecord, PlanPassId, ReviewPassId } from "../../../codex/types.js";
+import {
+  CODEX_PASS_FIXTURE_OUTAGE,
+  memoryCodexPassPort,
+  putPasses,
+  unavailableCodexPassPort,
+} from "../../codexPassFixture.js";
 
 const REPO = "/w/repo";
 const HEAD = "06e12d9aa1b2c3d4e5f60718293a4b5c6d7e8f90";
@@ -382,82 +391,52 @@ describe("duplicatePassDetail", () => {
   });
 });
 
-describe("admitPass when the ledger itself could not be read", () => {
+/** The home every port here is asked about; the in-memory ports never touch it. */
+const HOME = "/h/slopweaver";
+
+describe("admission when the store cannot be read", () => {
   const key = planPassKey({ branch: "feature", headSha: HEAD, pass: "p2" })!;
 
-  it("does NOT refuse a first-ever pass — a scan that failed established no duplicate", () => {
-    // A Codex review supplied this exact counterexample: no pass had ever run for the repository, the
-    // orchestration root was a regular file, and `ENOTDIR` refused a pass with no duplicate anywhere on the
-    // machine. This gate refuses an EXACT REPEAT; the absence of evidence is not one.
-    const admission = admitCodexPass({
-      hatchOpen: false,
-      key,
-      orchestrationRoot: notADirectory(),
-      repoRoot: REPO,
-    });
+  it("stops the pass, because a store that cannot answer could not keep the answer either", async () => {
+    const ledger = await readAdmissionLedger({ home: HOME, passPort: unavailableCodexPassPort(), repoRoot: REPO });
+    const admission = admitFromLedger({ hatchOpen: false, key, ledger });
 
-    expect(admission.kind).toBe("unchecked");
-    expect(reportAdmission({ admission })).toBe(false);
+    expect(admission.kind).toBe("unreadable");
+    expect(reportAdmission({ admission })).toBe(true);
+    expect(admittedPass({ admission })).toBe(undefined);
   });
 
-  it("reports the unread ledger as its own state, never as a clean allowed", () => {
-    const admission = admitCodexPass({
-      hatchOpen: false,
-      key,
-      orchestrationRoot: notADirectory(),
-      repoRoot: REPO,
-    });
+  it("names the store's own failure, never a clean allowed", async () => {
+    const ledger = await readAdmissionLedger({ home: HOME, passPort: unavailableCodexPassPort(), repoRoot: REPO });
+    const admission = admitFromLedger({ hatchOpen: false, key, ledger });
 
-    expect(admission.kind === "unchecked" ? admission.reason : "").toContain("no duplicate could be established");
+    expect(admission).toEqual({
+      kind: "unreadable",
+      reason: `the pass ledger could not be read: ${CODEX_PASS_FIXTURE_OUTAGE.message}`,
+    });
   });
 
-  it("is unchanged by the hatch, because there is nothing here to escape", () => {
-    const admission = admitCodexPass({
-      hatchOpen: true,
-      key,
-      orchestrationRoot: notADirectory(),
-      repoRoot: REPO,
-    });
+  it("is unchanged by the hatch, because the hatch overrides a duplicate and this is not one", async () => {
+    const ledger = await readAdmissionLedger({ home: HOME, passPort: unavailableCodexPassPort(), repoRoot: REPO });
 
-    expect(admission.kind).toBe("unchecked");
+    expect(admitFromLedger({ hatchOpen: true, key, ledger }).kind).toBe("unreadable");
   });
 
-  it("allows when the root has never existed — that is knowledge, not a read failure", () => {
-    const admission = admitCodexPass({
-      hatchOpen: false,
-      key,
-      orchestrationRoot: join(mkdtempSync(join(tmpdir(), "codex-admit-")), "never-created"),
-      repoRoot: REPO,
+  it("allows on a store no pass has been written to — that is knowledge, not a read failure", async () => {
+    const ledger = await readAdmissionLedger({ home: HOME, passPort: memoryCodexPassPort(), repoRoot: REPO });
+
+    expect(admitFromLedger({ hatchOpen: false, key, ledger })).toEqual({
+      kind: "allowed",
+      reason: "no conclusive record exists for this exact pass",
     });
-
-    expect(admission.kind).toBe("allowed");
-    expect(admission.kind === "allowed" ? admission.reason : "").toContain(
-      "no conclusive record exists for this exact pass",
-    );
   });
-});
 
-const admitTempDirs: string[] = [];
+  it("counts only this checkout's records, so another worktree's pass is never a duplicate here", async () => {
+    const passPort = memoryCodexPassPort();
+    await putPasses({ home: HOME, port: passPort, records: [{ ...planRecord(), repoRoot: "/w/other" }] });
+    const ledger = await readAdmissionLedger({ home: HOME, passPort, repoRoot: REPO });
 
-/**
- * A path that EXISTS and is not a directory, so a ledger scan fails with `ENOTDIR` rather than `ENOENT`.
- *
- * The two errnos mean opposite things here — "the root is corrupt" versus "no pass has ever run" — and this
- * builds the first, which is the shape a Codex review used to show the refusal had no way out.
- *
- * @returns the path to a regular file standing where an orchestration root should be
- */
-function notADirectory(): string {
-  const dir = mkdtempSync(join(tmpdir(), "codex-admit-"));
-  admitTempDirs.push(dir);
-  const path = join(dir, "orchestration");
-  writeFileSync(path, "not a directory", "utf8");
-  return path;
-}
-
-afterEach(() => {
-  admitTempDirs.splice(0).forEach((dir) => {
-    rmSync(dir, { force: true, recursive: true });
+    expect(admitFromLedger({ hatchOpen: false, key, ledger }).kind).toBe("allowed");
   });
 });
 
@@ -465,16 +444,11 @@ describe("the admission key is built when admission is ASKED, never before the p
   // A Codex review's counterexample: the plan key names a HEAD, and it was captured before `runPlanPass`
   // ran. Another process advancing the branch in between left the closure refusing the pass at the NEW HEAD
   // on the OLD HEAD's record — a refusal of a pass that has never run.
-  const emptyRoot = (): string => {
-    const dir = mkdtempSync(join(tmpdir(), "codex-admit-key-"));
-    admitTempDirs.push(dir);
-    return join(dir, "orchestration-never-created");
-  };
-
-  it("calls its key builder on every admission, so a moved HEAD is the one that is keyed", () => {
+  it("calls its key builder on every admission, so a moved HEAD is the one that is keyed", async () => {
     const heads = [HEAD, OTHER_HEAD];
     let asked = 0;
     const admit = admitFor({
+      home: HOME,
       keyAt: () => {
         const headSha = heads[asked];
         if (headSha === undefined) {
@@ -483,59 +457,78 @@ describe("the admission key is built when admission is ASKED, never before the p
         asked += 1;
         return planPassKey({ branch: "feature", headSha, pass: "p2" });
       },
-      orchestrationRoot: emptyRoot(),
+      passPort: memoryCodexPassPort(),
       repoRoot: REPO,
     });
 
-    admit();
-    admit();
+    (await admit())();
+    (await admit())();
 
     expect(asked).toBe(2);
   });
 
-  it("refuses a duplicate at the head the builder reports, and allows once that head moves", () => {
-    const root = mkdtempSync(join(tmpdir(), "codex-admit-ledger-"));
-    admitTempDirs.push(root);
-    const runDir = join(root, "run-1");
-    mkdirSync(runDir, { recursive: true });
-    writeFileSync(join(runDir, "artifact.md"), "# artifact", "utf8");
-    writeFileSync(join(runDir, "record.json"), JSON.stringify(planRecord({ headSha: HEAD })), "utf8");
-    let headSha = HEAD;
+  it("keys only when the decision is taken, never while the ledger is being read", async () => {
+    let asked = 0;
     const admit = admitFor({
-      keyAt: () => planPassKey({ branch: "feature", headSha, pass: "p2" }),
-      orchestrationRoot: root,
+      home: HOME,
+      keyAt: () => {
+        asked += 1;
+        return planPassKey({ branch: "feature", headSha: HEAD, pass: "p2" });
+      },
+      passPort: memoryCodexPassPort(),
       repoRoot: REPO,
     });
 
-    expect(admit().kind).toBe("duplicate");
+    const decide = await admit();
+    expect(asked).toBe(0);
+    decide();
+    expect(asked).toBe(1);
+  });
+
+  it("refuses a duplicate at the head the builder reports, and allows once that head moves", async () => {
+    const passPort = memoryCodexPassPort();
+    await putPasses({ home: HOME, port: passPort, records: [planRecord({ headSha: HEAD })] });
+    let headSha = HEAD;
+    const admit = admitFor({
+      home: HOME,
+      keyAt: () => planPassKey({ branch: "feature", headSha, pass: "p2" }),
+      passPort,
+      repoRoot: REPO,
+    });
+
+    expect((await admit())().kind).toBe("duplicate");
 
     headSha = OTHER_HEAD;
 
-    expect(admit().kind).toBe("allowed");
+    expect((await admit())().kind).toBe("allowed");
+  });
+
+  it("sees a record published after the closure was built, because each admission reads the store afresh", async () => {
+    const passPort = memoryCodexPassPort();
+    const admit = admitFor({
+      home: HOME,
+      keyAt: () => planPassKey({ branch: "feature", headSha: HEAD, pass: "p2" }),
+      passPort,
+      repoRoot: REPO,
+    });
+
+    expect((await admit())().kind).toBe("allowed");
+
+    await putPasses({ home: HOME, port: passPort, records: [planRecord()] });
+
+    expect((await admit())().kind).toBe("duplicate");
   });
 });
 
-describe("an unreadable ledger reaches the PRODUCTION admission path, not just the reporter", () => {
-  // A Codex review found `unchecked` unreachable in practice: `passRoute.ts` returns `refused` only for a
-  // duplicate and `reportInvocations` reports only refusals, so the module header promised a stderr warning
-  // no production path emitted. `admitFor` — the closure the verbs actually pass — now reports it itself.
-  it("returns unchecked from admitFor, the closure both verbs hand to a pass", () => {
-    const admission = admitFor({
+describe("an unreadable store reaches the PRODUCTION admission path, not just the reporter", () => {
+  it("returns unreadable from admitFor, the closure both verbs hand to a pass", async () => {
+    const admit = admitFor({
+      home: HOME,
       keyAt: () => planPassKey({ branch: "feature", headSha: HEAD, pass: "p2" }),
-      orchestrationRoot: notADirectory(),
+      passPort: unavailableCodexPassPort(),
       repoRoot: REPO,
-    })();
+    });
 
-    expect(admission.kind).toBe("unchecked");
-  });
-
-  it("does not stop the caller, so a damaged orchestration root never blocks a pass", () => {
-    const admission = admitFor({
-      keyAt: () => planPassKey({ branch: "feature", headSha: HEAD, pass: "p2" }),
-      orchestrationRoot: notADirectory(),
-      repoRoot: REPO,
-    })();
-
-    expect(reportAdmission({ admission })).toBe(false);
+    expect((await admit())().kind).toBe("unreadable");
   });
 });

@@ -17,8 +17,10 @@
  * - `door_event`, `autonomy_event` and `grant_row` upsert on `import_key`, which is the hash of one
  *   physical LINE plus its position (`./importKey.ts`). In an append-only file that key is stable across
  *   every later append, so a grown ledger writes only what is new.
- * - `door_event` is a ledger itself too, and its one-time import is the one `DO UPDATE` on that list: it fills
- *   the `record` of a row an earlier mirror pass wrote without one, and nothing else ({@link importDoorRecords}).
+ * - `door_event` is a ledger itself too, and its one-time import is a `DO UPDATE` that only fills: the `record` of
+ *   a row an earlier mirror pass wrote without one, and nothing else ({@link importDoorRecords}). `codex_pass` is
+ *   the other: it fills the exact bytes of a row imported before those columns existed, then reads every row
+ *   back and names one whose bytes differ, never overwriting it (`./codexPassImport.ts`).
  * - `autonomy_event` and `grant_row` are the ledgers THEMSELVES, so their import runs once: an untargeted
  *   `DO NOTHING`, then a read-back the leg compares line by line, and never a delete or an overwrite. The
  *   autonomy leg then writes `./autonomyStore.ts`'s `markAutonomyImported`, after which no ledger read touches the home's file:
@@ -50,7 +52,7 @@ import {
   type NewDoorEventRecord,
   type NewGrantRowRecord,
 } from "../schema/ledgers.js";
-import { codexPassTable, type NewCodexPassRecord, runEventTable, runTable } from "../schema/runs.js";
+import { runEventTable, runTable } from "../schema/runs.js";
 
 import { DOOR_WRITTEN_KEY_PREFIX, type StoredDoorImportRow } from "./doorImport.js";
 import type { StoredGrantImportRow } from "./grantRow.js";
@@ -228,42 +230,6 @@ export async function importRun({
     return ok(written);
   } catch (cause) {
     return err(StoreErrors.queryFailed({ cause, what: `import run ${projected.run.slug}` }));
-  }
-}
-
-/**
- * Write Codex passes, keyed on the artifact id a pass already has.
- *
- * `DoNothing`: a pass's record is written once when the pass ends and never edited, so a conflict means
- * the store already holds it.
- *
- * @param client an open store connection
- * @param rows every projected pass
- * @returns how many rows were written, or the typed database failure
- */
-export async function importCodexPasses({
-  client,
-  rows,
-}: {
-  client: StoreClient;
-  rows: readonly NewCodexPassRecord[];
-}): Promise<Result<number, StoreError>> {
-  if (rows.length === 0) {
-    return ok(0);
-  }
-  try {
-    let written = 0;
-    for (const batch of batched({ rows })) {
-      const inserted = await client.db
-        .insert(codexPassTable)
-        .values([...batch])
-        .onConflictDoNothing({ target: codexPassTable.id })
-        .returning({ id: codexPassTable.id });
-      written += inserted.length;
-    }
-    return ok(written);
-  } catch (cause) {
-    return err(StoreErrors.queryFailed({ cause, what: `import ${String(rows.length)} Codex pass(es)` }));
   }
 }
 

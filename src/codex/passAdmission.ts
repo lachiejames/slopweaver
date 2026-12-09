@@ -9,21 +9,24 @@
  * routing read, the scratch workspace, the snapshot and the model turn. A refusal that fires after the
  * snapshot has been cut has already paid for most of what it was refusing.
  *
- * ## Three outcomes, and the third one PROCEEDS
+ * ## Three outcomes, and the third one STOPS the pass as a fact
  *
- * `allowed` and `duplicate` are the obvious pair. `unchecked` is the third: a scan that could not read the
- * orchestration root has established nothing about whether a duplicate exists. It is kept apart from
- * `allowed` — treating "we could not look" as "there is none" is the substitution this repository rejects
- * everywhere else — but it **does not refuse**, and that is a correction.
+ * `allowed` and `duplicate` are the obvious pair. `unreadable` is the third: the `codex_pass` rows could not be
+ * read, so nothing is established about a duplicate. It is kept apart from `allowed`, because treating "we could
+ * not look" as "there is none" is the substitution this repository rejects everywhere else.
  *
- * It refused, and a Codex review of that version supplied the counterexample: no pass had ever run for a
- * repository, `$SLOPWEAVER_HOME/orchestration` was a regular file rather than a directory, and the scan's
- * `ENOTDIR` refused a first-ever pass with no duplicate anywhere on the machine. This gate exists to stop an
- * EXACT REPEAT of a conclusive pass; refusing on the absence of evidence inverts it into a gate that blocks
- * all Codex work whenever one directory is damaged, which is far more expensive than the duplicate spend it
- * was built to save. So the fault is reported loudly on stderr and the pass runs. A MISSING root is
- * different again and reads as `allowed` — no runs have ever happened here, which is knowledge rather than
- * its absence.
+ * It stops the pass, and the reason is not the duplicate check at all. The same rows are where the finished
+ * pass is published (`./passPersist.ts`), so a store that cannot be read is a store that cannot keep the answer:
+ * running would spend a model turn on a verdict nothing records. That is a FACT about the store, not a policy, so
+ * it carries no escape hatch and is never written in the registered four-line shape. When the ledger lived in a
+ * home directory a damaged one refused every first-ever pass, which is why this outcome once proceeded; a store
+ * row has no such state, and a row still awaiting the legacy import names the command that fixes it.
+ *
+ * ## The read is awaited; the decision is not
+ *
+ * {@link readAdmissionLedger} awaits the store, and {@link admitFromLedger} decides synchronously from what it
+ * read. The CLI shell keys the pass and decides in the same synchronous step that starts it
+ * (`cli/commands/codex/passRoute.ts`), so no await separates the key's HEAD from the pass's own tree freeze.
  *
  * ## The hatch is OR-ed with the caller's flag, never read as a default
  *
@@ -36,7 +39,7 @@ import { hatchFor } from "../hatch/lookup.js";
 import { hatchRefusalLines } from "../hatch/render.js";
 import { logger } from "../lib/logger.js";
 import { duplicatePassDetail, type ExactPassKey, findExactDuplicate } from "./duplicate.js";
-import { scanPassRecords } from "./ledgerStore.js";
+import type { CodexPassPort } from "./passPort.js";
 import type { CodexArtifactRecord } from "./types.js";
 
 /**
@@ -68,26 +71,21 @@ export type PassAdmission =
       readonly duplicate: CodexArtifactRecord;
       readonly refusal: readonly string[];
     }
-  /**
-   * The ledger could not be read, so nothing was established either way — and the pass runs anyway.
-   *
-   * Separate from `allowed` so a caller can say which of the two it is, never so it can refuse. See the
-   * module header for the counterexample that made this proceed rather than block.
-   */
-  | { readonly kind: "unchecked"; readonly reason: string };
+  /** The ledger could not be read, so the pass could not be kept either — it stops, as a fact (module header). */
+  | { readonly kind: "unreadable"; readonly reason: string };
 
 /** Mints {@link AdmittedPass}; declared and never exported, so no other module can spell the brand. */
 declare const ADMITTED: unique symbol;
 
 /**
  * An admission that let a pass through, as only {@link admittedPass} can produce it. `runPlanPass` and
- * `runReviewProperty` require one, so no caller can run a pass without first asking admission — and a
- * `duplicate` cannot become one at all.
+ * `runReviewProperty` require one, so no caller can run a pass without first asking admission — and neither a
+ * `duplicate` nor an `unreadable` ledger can become one at all.
  */
-export type AdmittedPass = Exclude<PassAdmission, { kind: "duplicate" }> & { readonly [ADMITTED]: true };
+export type AdmittedPass = Extract<PassAdmission, { kind: "allowed" }> & { readonly [ADMITTED]: true };
 
 /**
- * The admission as proof a pass may run, or nothing when it is an exact conclusive duplicate.
+ * The admission as proof a pass may run, or nothing when it is a duplicate or the ledger could not be read.
  *
  * @returns the branded admission for a pass admission let through, else undefined
  */
@@ -99,10 +97,10 @@ export function admittedPass({ admission }: { admission: PassAdmission }): Admit
  * Whether admission let the pass through — the one place the brand is granted, kept private to this module.
  *
  * @param admission the decision admission made
- * @returns true for every kind but `duplicate`
+ * @returns true only for `allowed`
  */
 function letThrough(admission: PassAdmission): admission is AdmittedPass {
-  return admission.kind !== "duplicate";
+  return admission.kind === "allowed";
 }
 
 /**
@@ -148,60 +146,74 @@ export function admitPass({
   };
 }
 
+/** This checkout's pass records as admission read them, or why they could not be read. */
+export type AdmissionLedger =
+  | { readonly kind: "read"; readonly records: readonly CodexArtifactRecord[] }
+  | { readonly kind: "unreadable"; readonly reason: string };
+
 /**
- * Read this checkout's records and decide whether the pass may run.
+ * Read the records admission decides over: every stored pass of this checkout.
  *
- * @param hatchOpen whether the escape hatch is open (build it with {@link duplicateHatchOpen})
- * @param key the pass about to run, or undefined when it cannot be keyed
- * @param orchestrationRoot `$SLOPWEAVER_HOME/orchestration`
+ * @param home the Slopweaver home whose store is read
+ * @param passPort the pass register
  * @param repoRoot the checkout whose records count — a worktree has its own root
- * @returns the admission decision; a scan failure is `unchecked` — loud, but never a refusal
+ * @returns the records, or why the store could not answer
  */
-export function admitCodexPass({
-  hatchOpen,
-  key,
-  orchestrationRoot,
+export async function readAdmissionLedger({
+  home,
+  passPort,
   repoRoot,
 }: {
-  hatchOpen: boolean;
-  key: ExactPassKey | undefined;
-  orchestrationRoot: string;
+  home: string;
+  passPort: CodexPassPort;
   repoRoot: string;
-}): PassAdmission {
-  const scan = scanPassRecords({ orchestrationRoot });
+}): Promise<AdmissionLedger> {
+  const scan = await passPort.scan({ home });
   if (scan.isErr()) {
-    // A root that has never existed never lands here: `scanPassRecords` reads it as an empty ledger.
-    // No hatch branch here, and its absence is the point: there is nothing to escape, because this outcome
-    // does not refuse. An earlier version returned a refusal releasable by the duplicate hatch, which meant a
-    // damaged orchestration root blocked every first-ever pass until an operator discovered a variable.
-    return {
-      kind: "unchecked",
-      reason: `the pass ledger could not be read, so no duplicate could be established either way: ${scan.error.message}`,
-    };
+    return { kind: "unreadable", reason: `the pass ledger could not be read: ${scan.error.message}` };
   }
-  return admitPass({
-    hatchOpen,
-    key,
-    records: scan.value.records.filter((record) => record.repoRoot === repoRoot),
-  });
+  return { kind: "read", records: scan.value.records.filter((record) => record.repoRoot === repoRoot) };
 }
 
 /**
- * Print an admission's refusal or its warning, whichever it carries.
+ * Decide admission from a ledger already read. Pure, and synchronous so it can sit beside the pass's own start.
  *
- * @param admission what {@link admitCodexPass} decided
- * @returns true only for a `duplicate` — the ONE outcome that stops the caller
+ * @param hatchOpen whether the escape hatch is open (build it with {@link duplicateHatchOpen})
+ * @param key the pass about to run, or undefined when it cannot be keyed
+ * @param ledger what {@link readAdmissionLedger} read
+ * @returns the admission decision; an unreadable ledger is `unreadable`, never `allowed`
+ */
+export function admitFromLedger({
+  hatchOpen,
+  key,
+  ledger,
+}: {
+  hatchOpen: boolean;
+  key: ExactPassKey | undefined;
+  ledger: AdmissionLedger;
+}): PassAdmission {
+  if (ledger.kind === "unreadable") {
+    return { kind: "unreadable", reason: ledger.reason };
+  }
+  return admitPass({ hatchOpen, key, records: ledger.records });
+}
+
+/**
+ * Print why admission stopped a pass, whichever stop it was.
+ *
+ * @param admission what {@link admitFromLedger} decided
+ * @returns true when the pass is stopped — a duplicate or an unreadable ledger
  */
 export function reportAdmission({ admission }: { admission: PassAdmission }): boolean {
   if (admission.kind === "allowed") {
     return false;
   }
-  if (admission.kind === "unchecked") {
-    // A fact, not a policy refusal, and it does not stop anything — so it carries no escape hatch and must
-    // not be written in the registered four-line shape, which would claim a rule caught this pass.
+  if (admission.kind === "unreadable") {
+    // A fact, not a policy refusal, so it carries no escape hatch and is never written in the registered four-line
+    // shape, which would claim a rule caught this pass.
     logger.error({ msg: `codex: ${admission.reason}` });
-    logger.error({ msg: "codex: running WITHOUT the duplicate check — fix the orchestration root to restore it." });
-    return false;
+    logger.error({ msg: "codex: no pass runs while its answer could not be kept — the store must answer first." });
+    return true;
   }
   for (const line of admission.refusal) {
     logger.error({ msg: line });

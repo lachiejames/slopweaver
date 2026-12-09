@@ -44,7 +44,7 @@ const WAIVED_FOLD = renderPageReviewFold({
 function reviewReads({ passes = {} }: { passes?: Record<string, CodexArtifactRecord> } = {}): PageReviewReads {
   return {
     commitFacts: preparedCommitFacts,
-    readPass: ({ artifactId }) => ok(passes[artifactId]),
+    readPass: ({ artifactId }) => Promise.resolve(ok(passes[artifactId])),
     readPreparation: readPreparationAt,
     scanFallback: async () =>
       err(FallbackStoreErrors.storeUnavailable({ doing: "scan receipts", reason: "no store in this test" })),

@@ -11,7 +11,7 @@
  * Two halves, and both are needed: the fold marks a receipt retired (pure), and the VERB reaches one
  * end-to-end over a real checkout, real receipts in an in-memory fallback store and the real register.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -33,7 +33,7 @@ import { renderLedger } from "../../../codex/ledgerRender.js";
 import type { Supersession } from "../../../codex/supersession.js";
 import type { SupersessionPort } from "../../../codex/supersessionPort.js";
 import { unwrap } from "../../../lib/result.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import { memoryCodexPassPort } from "../../codexPassFixture.js";
 import { memoryCodexSignInPort } from "../../codexSignInFixture.js";
 import {
   type MemoryFallbackStore,
@@ -163,13 +163,9 @@ async function recordReceipt({
   await putFallbackReceipt({ home, port, receipt });
 }
 
-/**
- * A home with the orchestration root present, so the pass-record scan reads an empty directory not a gap, and
- * its own empty fallback store.
- */
+/** A home with its own empty fallback store. */
 function scratchHome({ label }: { label: string }): string {
   const home = scratch({ label });
-  mkdirSync(stateHomePaths({ home }).orchestration, { recursive: true });
   stores.set(home, memoryFallbackStore());
   return home;
 }
@@ -206,6 +202,7 @@ function supersede({
       repoRoot,
     ],
     fallbackPort,
+    passPort: memoryCodexPassPort(),
     supersessions,
   });
 }
@@ -296,7 +293,6 @@ describe("the ledger fold marks a retired fallback receipt", () => {
       branch: BRANCH,
       entries: fold({ supersessions: new Map([[row.artifactId, row]]) }).entries,
       headSha: HEAD,
-      withoutSidecar: 0,
       unattributed: 0,
       unplaceable: [],
       unreadable: 0,
@@ -341,6 +337,7 @@ describe("codex supersede reaches a Claude fallback receipt", REAL_GIT, () => {
       fallbackPort: portFor({ home }),
       head: { baseSha: undefined, branch: BRANCH, headSha: now.headSha, repository: "acme/widget" },
       home,
+      passPort: memoryCodexPassPort(),
       signInPort: memoryCodexSignInPort(),
       supersessions,
     });
@@ -386,6 +383,7 @@ describe("codex supersede reaches a Claude fallback receipt", REAL_GIT, () => {
       fallbackPort: portFor({ home }),
       head: { baseSha: undefined, branch: BRANCH, headSha: now.headSha, repository: "acme/widget" },
       home,
+      passPort: memoryCodexPassPort(),
       signInPort: memoryCodexSignInPort(),
       supersessions,
     });

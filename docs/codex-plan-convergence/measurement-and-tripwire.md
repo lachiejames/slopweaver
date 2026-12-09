@@ -2,8 +2,8 @@
 
 Part of [Why planning passes did not converge](../codex-plan-convergence.md).
 
-Every pass writes `$SLOPWEAVER_HOME/orchestration/<id>/artifact.md` and the machine-readable `record.json`.
-The 277 directories from before `record.json` existed carry only the artifact, so they were parsed from
+When this was measured every pass wrote `$SLOPWEAVER_HOME/orchestration/<id>/artifact.md` and the machine-readable
+`record.json`; a pass now stores both as one `codex_pass` row. The 277 directories from before `record.json` existed carry only the artifact, so they were parsed from
 its rendered `## Outcome` heading rather than skipped — which matters, because they are
 the only evidence that the mode asymmetry predates the window `record.json` covers.
 

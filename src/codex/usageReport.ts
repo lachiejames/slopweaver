@@ -84,9 +84,7 @@ export interface PassKindRow {
 export interface ScanCoverage {
   /** Pass records that parsed and are in scope. */
   readonly records: number;
-  /** Finished passes written before the sidecar existed — ordinary, not a fault. */
-  readonly withoutSidecar: number;
-  /** Finished passes whose sidecar will not parse — a fault, and kept apart from {@link withoutSidecar}. */
+  /** Stored passes whose record will not decode — a fault. */
   readonly unreadable: number;
 }
 
@@ -312,12 +310,12 @@ export function buildCodexUsageReport({
     rows.set(record.scope.pass, foldRecord({ rateCard, record, row, summary }));
   }
   return {
-    coverage: { withoutSidecar: scan.withoutSidecar, records: inScope.length, unreadable: scan.unreadable },
+    coverage: { records: inScope.length, unreadable: scan.unreadable },
     marginal:
       target === undefined
         ? undefined
         : marginalPassReading({
-            historyGap: { withoutSidecar: scan.withoutSidecar, unreadable: scan.unreadable },
+            historyGap: { unreadable: scan.unreadable },
             records: scan.records,
             target,
           }),

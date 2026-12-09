@@ -29,6 +29,7 @@ import { passProfile } from "../../../codex/profiles.js";
 import type { DeadlineRuntime, ScheduledTask } from "../../../codex/runPass.js";
 import type { CodexArtifactRecord, CodexPassTree, ReviewProperty } from "../../../codex/types.js";
 import { ok, unwrap } from "../../../lib/result.js";
+import { memoryCodexPassPort } from "../../codexPassFixture.js";
 import { gitInTemp, REAL_GIT_TIMEOUT_MS } from "../../tempGitRepo.js";
 
 /** Everything this file mints, removed whatever a test did. */
@@ -140,9 +141,9 @@ async function completeOnePass({
     diff,
     diffTree,
     newId: () => artifactId,
-    orchestrationRoot: root,
     profile,
     property: PROPERTY,
+    publication: { artifactRoot: root, home: "/memory-home", passPort: memoryCodexPassPort() },
     runtime: new FixedRuntime(),
     scratchRoot: scratchRootFor({ root }),
   });
@@ -243,8 +244,11 @@ describe("runReviewProperty — the record names the tree the DIFF came from", {
     expect(pass.scratchReclaim.kind).toBe("reclaimed");
     expect(existsSync(scratch)).toBe(false);
     expect(readdirSync(scratchRootFor({ root }))).toEqual([]);
-    expect(readdirSync(root)).toEqual(["reclaims-own"]);
-    expect(readdirSync(join(root, "reclaims-own")).toSorted()).toEqual(["artifact.md", "record.json"]);
+    // The record went to the store; only the artifact's cache rendering is written under the artifact root.
+    expect(pass.persistError).toBeUndefined();
+    expect(pass.cacheError).toBeUndefined();
+    expect(readdirSync(root).toSorted()).toEqual(["reclaims-own"]);
+    expect(readdirSync(join(root, "reclaims-own"))).toEqual(["artifact.md"]);
   });
 
   /**

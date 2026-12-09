@@ -7,11 +7,12 @@
  * written, no network, no model. The decision is pure in `../../../codex/tripwireReplay.ts`; this is the shell.
  */
 
-import { readPassRecord } from "../../../codex/ledgerStore.js";
+import { passArtifactRoot } from "../../../codex/artifactCache.js";
+import { codexPassPort } from "../../../codex/passPort.js";
 import { renderTripwireReplay, replayTripwire } from "../../../codex/tripwireReplay.js";
 import { logger } from "../../../lib/logger.js";
 import type { Result } from "../../../lib/result.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import { passEvidenceRoots } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
@@ -59,7 +60,7 @@ function refuseUsage({ problems }: { problems: readonly string[] }): number {
  * @returns `EXIT_OK` with the replay printed, `EXIT_USAGE` on bad arguments, `EXIT_ERROR` when the record cannot
  *   be read or replayed
  */
-export function runCodexReplayTripwire(argv: readonly string[]): number {
+export async function runCodexReplayTripwire(argv: readonly string[]): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: CODEX_REPLAY_TRIPWIRE_USAGE });
@@ -75,13 +76,23 @@ export function runCodexReplayTripwire(argv: readonly string[]): number {
   }
   const homeFlag = parsed.value.values["home"];
   const home = resolveHome({ named: typeof homeFlag === "string" ? homeFlag : undefined });
-  const orchestrationRoot = stateHomePaths({ home }).orchestration;
-  const record = readPassRecord({ artifactId, orchestrationRoot });
-  if (record === undefined) {
-    logger.error({ msg: `codex replay-tripwire: no readable pass record for ${artifactId} under ${home}` });
+  const artifactRoot = passArtifactRoot({ home });
+  if (artifactRoot.isErr()) {
+    logger.error({ msg: `codex replay-tripwire: ${artifactRoot.error.message}` });
     return EXIT_ERROR;
   }
-  const replay = replayTripwire({ evidenceRoots: [orchestrationRoot], record });
+  const read = await codexPassPort().read({ artifactId, home });
+  if (read.isErr()) {
+    logger.error({ msg: `codex replay-tripwire: ${read.error.message}` });
+    return EXIT_ERROR;
+  }
+  const record = read.value;
+  if (record === undefined) {
+    logger.error({ msg: `codex replay-tripwire: no stored pass record for ${artifactId}` });
+    return EXIT_ERROR;
+  }
+  const evidenceRoots = passEvidenceRoots({ artifactRoot: artifactRoot.value, home });
+  const replay = replayTripwire({ evidenceRoots, record });
   if (replay.isErr()) {
     logger.error({ msg: `codex replay-tripwire: ${replay.error.message}` });
     return EXIT_ERROR;

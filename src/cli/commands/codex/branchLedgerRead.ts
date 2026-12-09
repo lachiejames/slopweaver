@@ -11,11 +11,10 @@ import { readBranchEvidence } from "../../../codex/branchContinuityGit.js";
 import { fallbackLedgerEntries } from "../../../codex/fallbackPlan.js";
 import type { FallbackRegisterPort } from "../../../codex/fallbackPort.js";
 import { type LedgerEntry, ledgerForBranch } from "../../../codex/ledger.js";
-import { scanPassRecords } from "../../../codex/ledgerStore.js";
+import type { CodexPassPort } from "../../../codex/passPort.js";
 import { incompleteScanReason } from "../../../codex/scanReasons.js";
 import type { SupersessionPort } from "../../../codex/supersessionPort.js";
 import { err, ok, type Result } from "../../../lib/result.js";
-import { stateHomePaths } from "../../../stateHome.js";
 
 /** Which of the three sources the fold reads could not be read, so a caller can say which. */
 export interface BranchLedgerReadError {
@@ -57,7 +56,8 @@ const BranchLedgerReadErrors = {
  *
  * @param branch the branch the diff's tree was captured on
  * @param fallbackPort where the Claude fallback receipts are read
- * @param home the state home holding the pass records
+ * @param home the Slopweaver home whose store holds every register read here
+ * @param passPort where the Codex pass records are read
  * @param repoRoot the checkout the diff came from, so another clone's branch of the same name stays out
  * @param supersessions the register of retired passes
  * @returns the branch's entries newest first, or the one line naming which read failed
@@ -66,16 +66,18 @@ export async function readBranchLedger({
   branch,
   fallbackPort,
   home,
+  passPort,
   repoRoot,
   supersessions,
 }: {
   branch: string;
   fallbackPort: FallbackRegisterPort;
   home: string;
+  passPort: CodexPassPort;
   repoRoot: string;
   supersessions: SupersessionPort;
 }): Promise<Result<readonly LedgerEntry[], BranchLedgerReadError>> {
-  const scan = scanPassRecords({ orchestrationRoot: stateHomePaths({ home }).orchestration });
+  const scan = await passPort.scan({ home });
   if (scan.isErr()) {
     return err(BranchLedgerReadErrors.passRecordsUnreadable({ cause: scan.error.message }));
   }

@@ -39,7 +39,7 @@ function reads({
   return {
     reads: {
       commitFacts: () => ok({ diffSha256: FIXTURE_DIFF_SHA, fragmentSha256: FIXTURE_FRAGMENT_SHA }),
-      readPass: ({ artifactId }) => ok(passes[artifactId]),
+      readPass: ({ artifactId }) => Promise.resolve(ok(passes[artifactId])),
       readPreparation: () => ok(preparation),
       scanFallback: async () => {
         scans.count += 1;

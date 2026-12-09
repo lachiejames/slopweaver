@@ -58,6 +58,7 @@
 import type { FallbackRegisterPort } from "../../../codex/fallbackPort.js";
 import type { ReviewDiff } from "../../../codex/gitDiff.js";
 import type { CodexPassExtension } from "../../../codex/passExtension.js";
+import type { CodexPassPort } from "../../../codex/passPort.js";
 import type { ReviewLane } from "../../../codex/reviewLane.js";
 import { type CapRefusal, LANE_PASS_CAP, reviewCapDecision } from "../../../codex/reviewPassCap.js";
 import type { SupersessionPort } from "../../../codex/supersessionPort.js";
@@ -97,6 +98,7 @@ const PASS_NOUN: Readonly<Record<ReviewLane, string>> = {
  * @param env the environment {@link ALLOW_CODEX_REVIEW_PASS_CAP_ENV} is read from — `process.env` in the verbs
  * @param fallbackPort where the Claude fallback receipts are read — they spend the same two passes
  * @param home the state home holding the pass records and the supervisor-approved extensions
+ * @param passPort where the Codex pass records are read — each one spends a pass
  * @param supersessions the register of retired passes, read with the fold (a retirement spends no pass back)
  * @param verb the verb asking, so every line it prints names it
  * @returns refused with the four-line refusal, or allowed with the line saying which pass this is
@@ -108,6 +110,7 @@ export async function reviewCapVerdict({
   fallbackPort,
   home,
   lane,
+  passPort,
   supersessions,
   verb,
 }: {
@@ -117,13 +120,15 @@ export async function reviewCapVerdict({
   fallbackPort: FallbackRegisterPort;
   home: string;
   lane: ReviewLane;
+  passPort: CodexPassPort;
   supersessions: SupersessionPort;
   verb: string;
 }): Promise<ReviewCapVerdict> {
   if (branch == null) {
     return { lines: [], refused: false };
   }
-  const ledger = await readBranchLedger({ branch, fallbackPort, home, repoRoot: diff.repoRoot, supersessions });
+  const ledgerRequest = { branch, fallbackPort, home, passPort, repoRoot: diff.repoRoot, supersessions };
+  const ledger = await readBranchLedger(ledgerRequest);
   const hatchOpen = env[ALLOW_CODEX_REVIEW_PASS_CAP_ENV] === "1";
   // Read before the fold's failure is judged: an extension for THIS diff admits it whatever pass it would be.
   const approval = readApproval({ branch, diffSha256: diff.sha256, home, lane, repoRoot: diff.repoRoot });
@@ -131,13 +136,32 @@ export async function reviewCapVerdict({
     const reason = ledger.error.message;
     return unreadableFoldOutcome({ approval, branch, diffSha256: diff.sha256, hatchOpen, reason, verb });
   }
+  return decidedVerdict({ approval, branch, diff, entries: ledger.value, lane, verb });
+}
+
+/** The verdict the cap decision gives once the branch's ledger folded cleanly. */
+function decidedVerdict({
+  approval,
+  branch,
+  diff,
+  entries,
+  lane,
+  verb,
+}: {
+  approval: ReturnType<typeof readApproval>;
+  branch: string;
+  diff: Pick<ReviewDiff, "baseSha" | "headSha" | "repoRoot" | "sha256" | "text">;
+  entries: Parameters<typeof reviewCapDecision>[0]["entries"];
+  lane: ReviewLane;
+  verb: string;
+}): ReviewCapVerdict {
   const decision = reviewCapDecision({
     approvedPastCap: approval.row !== undefined,
     // Asked only once every recorded fact for a material rebase already holds: at most three git calls, never per row.
     ancestry: ancestryIn({ repoRoot: diff.repoRoot }),
     candidateDiffSha256: diff.sha256,
     candidatePatch: candidatePatchOf({ diff }),
-    entries: ledger.value,
+    entries,
     lane,
   });
   if (decision.kind === "capped") {

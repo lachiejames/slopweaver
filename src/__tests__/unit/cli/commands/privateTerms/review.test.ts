@@ -114,7 +114,7 @@ function depsOf({
       out: ({ line }) => {
         out.push(line);
       },
-      readPass: ({ artifactId }) => ok(passes[artifactId]),
+      readPass: ({ artifactId }) => Promise.resolve(ok(passes[artifactId])),
       scanFallback: async () =>
         ok({
           foreign: 0,

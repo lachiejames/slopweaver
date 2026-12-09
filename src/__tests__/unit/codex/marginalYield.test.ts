@@ -7,7 +7,7 @@ const REPO = "/w/repo";
 const OTHER_REPO = "/w/other";
 const DIFF = "d".repeat(64);
 const OTHER_DIFF = "e".repeat(64);
-const NO_GAP = { withoutSidecar: 0, unreadable: 0 };
+const NO_GAP = { unreadable: 0 };
 
 /** An attempt whose only load-bearing field here is when it STARTED — that is what the ordinal sorts on. */
 function startedAt({ iso }: { iso: string }): CodexAttempt {
@@ -353,12 +353,12 @@ describe("marginalPassReading", () => {
 
   it("carries the scan's incomplete history through, so the ordinal can say it is a RECORDED one", () => {
     const reading = marginalPassReading({
-      historyGap: { withoutSidecar: 277, unreadable: 2 },
+      historyGap: { unreadable: 2 },
       records: [],
       target: { diffSha256: DIFF, repoRoot: REPO },
     });
 
-    expect(reading.historyGap).toStrictEqual({ withoutSidecar: 277, unreadable: 2 });
+    expect(reading.historyGap).toStrictEqual({ unreadable: 2 });
   });
 
   it("carries the recorded counterexample when there is one, and the summary when there is not", () => {
