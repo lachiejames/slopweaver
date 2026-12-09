@@ -20,7 +20,7 @@ const CLEAN: CodexPassOutcome = {
 };
 
 const FAILED_RECLAIM: ScratchReclaimOutcome = {
-  error: HomeReclaimErrors.passScratchNotReclaimable({ artifactId: "pass-1", reason: "record-shaped-scratch" }),
+  error: HomeReclaimErrors.passScratchNotReclaimable({ artifactId: "pass-1", reason: "workspace-mismatch" }),
   kind: "failed",
 };
 
@@ -74,8 +74,8 @@ describe("scratchReclaimFailureLines", () => {
   it("names the pass, the failure and the report verb for a failed reclaim", () => {
     expect(scratchReclaimFailureLines({ passes: [cleanPass({ scratchReclaim: FAILED_RECLAIM })] })).toEqual([
       "r1 scratch not reclaimed for pass pass-1 (PASS_SCRATCH_NOT_RECLAIMABLE: pass pass-1's scratch was left in " +
-        "place: the scratch holds a record.json or artifact.md at its top, so it may be a record) — the verdict " +
-        "stands; `slopweaver home reclaim --root codex-scratch` reports what is left",
+        "place: the path is not the one this pass's own scratch was created at) — the verdict stands; it is " +
+        "under the runtime directory, which the next reboot empties",
     ]);
   });
 

@@ -15,7 +15,8 @@ import { makePassBound } from "../../../codex/bounds.js";
 import { refusalMessage } from "../../../codex/diff.js";
 import { type ExactPassKey, planPassKey } from "../../../codex/duplicate.js";
 import { capturePassTree, captureReviewDiffWithProvenance } from "../../../codex/gitDiff.js";
-import { runPlanPass } from "../../../codex/orchestrate.js";
+import { codexPassRuntimePaths } from "../../../codex/passRuntimePaths.js";
+import { runPlanPass } from "../../../codex/planPass.js";
 import { type PassProfile, passProfile } from "../../../codex/profiles.js";
 import type { PassBound, PlanPassId } from "../../../codex/types.js";
 import { logger } from "../../../lib/logger.js";
@@ -158,7 +159,13 @@ export async function runCodexPlanWithDeps({
   }
   const { bound, options, profile, repo, task } = checked;
   const home = resolveHome({ named: options.home });
-  const { homeReclaimLedgerJsonl: reclaimLedgerPath, orchestration: orchestrationRoot } = stateHomePaths({ home });
+  const orchestrationRoot = stateHomePaths({ home }).orchestration;
+  // Resolved before admission, so a runtime directory that cannot be trusted stops the pass before any spend.
+  const runtimePaths = codexPassRuntimePaths({ home });
+  if (runtimePaths.isErr()) {
+    logger.error({ msg: `codex plan: no scratch for the pass: ${runtimePaths.error.message}` });
+    return EXIT_ERROR;
+  }
   // Every argument the pass needs bar admission's proof and the client is read BEFORE admission, as main read
   // them, so no seam of this verb's own — the watcher, a getter on `deps` — runs between the last admission and
   // the pass's tree freeze (a Codex review found each one could move the tree there).
@@ -166,8 +173,8 @@ export async function runCodexPlanWithDeps({
     bound,
     orchestrationRoot,
     profile,
-    reclaimLedgerPath,
     repoRoot: repo,
+    scratchRoot: runtimePaths.value.scratchRoot,
     runtime: deps.runtime,
     task,
     ...(deps.newId !== undefined ? { newId: deps.newId } : {}),

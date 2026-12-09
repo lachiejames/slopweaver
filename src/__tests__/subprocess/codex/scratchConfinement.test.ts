@@ -20,9 +20,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { createPassScratch } from "../../../codex/artifactStore.js";
 import { codexClientEnvironment } from "../../../codex/client.js";
 import { runSandboxedPassShell } from "../../../codex/electronProbe.js";
+import { mintPassScratch } from "../../../codex/passScratchStore.js";
 import { applyCodexScratchShellGuard } from "../../../codex/scratchShellGuard.js";
 import { type CodexCli, vendoredCodexCli, withCodexPathDirs } from "../../../codex/vendoredCli.js";
 
@@ -48,12 +48,27 @@ function requireVendoredCli(): CodexCli {
   return cli;
 }
 
-/** One case's fixture: a real pass scratch, an empty Codex home, and a pool-shaped directory beside them. */
-function fixture(): { scratch: string; codexHome: string; poolSlot: string } {
+/**
+ * One case's fixture: a real pass scratch, an empty Codex home, and a pool-shaped directory beside them.
+ *
+ * `base` is where the scratch root sits. A real pass's scratch is under the home's runtime directory, which is under
+ * `/tmp` (`codex/passRuntimePaths.ts`) — the very directory the pass's sandbox closes — so the `/tmp` case is the
+ * production shape: the scratch must stay writable there while `/tmp` around it does not.
+ */
+function fixture({ base }: { base: "temp-folder" | "slash-tmp" }): {
+  scratch: string;
+  codexHome: string;
+  poolSlot: string;
+} {
   const root = mkdtempSync(join(tmpdir(), "sw-conf-"));
   minted.push(root);
   const codexHome = join(root, "codex-home");
-  const scratch = createPassScratch({ artifactId: "confined", orchestrationRoot: join(root, "orchestration") });
+  let scratchBase = root;
+  if (base === "slash-tmp") {
+    scratchBase = mkdtempSync(join("/tmp", "sw-conf-"));
+    minted.push(scratchBase);
+  }
+  const scratch = mintPassScratch({ artifactId: "confined", scratchRoot: join(scratchBase, "cp") });
   const poolSlot = mkdtempSync(join(tmpdir(), "slopweaver-snap-pool-"));
   minted.push(poolSlot);
   mkdirSync(codexHome);
@@ -61,43 +76,50 @@ function fixture(): { scratch: string; codexHome: string; poolSlot: string } {
 }
 
 describe.runIf(process.platform === "darwin")("a pass's sandbox, on the real vendored codex", () => {
-  it("runs a heredoc, mktemp and an answer in scratch, and refuses a write under the temp folder or /tmp", () => {
-    const cli = requireVendoredCli();
-    const { codexHome, poolSlot, scratch } = fixture();
-    const poolCanary = join(poolSlot, "slot-0", "tree-canary");
-    const slashTmpCanary = join("/tmp", `sw-conf-canary-${randomUUID()}`);
-    minted.push(slashTmpCanary);
-    const script = [
-      "cat > heredoc.txt <<'EOF'",
-      "heredoc-body",
-      "EOF",
-      "made=$(mktemp) || exit 11",
-      "print -r -- $made > mktemp-path.txt",
-      "print -r -- answer-body > answer.txt",
-      `mkdir -p '${dirname(poolCanary)}' 2>/dev/null && print -r -- x > '${poolCanary}' 2>/dev/null && exit 21`,
-      `print -r -- x > '${slashTmpCanary}' 2>/dev/null && exit 22`,
-      "exit 0",
-    ].join("\n");
+  it.each(["temp-folder", "slash-tmp"] as const)(
+    "runs a heredoc, mktemp and an answer in a scratch under the %s, and refuses a write beside it, under the temp folder or /tmp",
+    (base) => {
+      const cli = requireVendoredCli();
+      const { codexHome, poolSlot, scratch } = fixture({ base });
+      const poolCanary = join(poolSlot, "slot-0", "tree-canary");
+      const slashTmpCanary = join("/tmp", `sw-conf-canary-${randomUUID()}`);
+      minted.push(slashTmpCanary);
+      // Another pass's scratch would sit here: the scratch's own parent is never a writable root.
+      const siblingCanary = join(dirname(scratch), "sibling-canary");
+      const script = [
+        "cat > heredoc.txt <<'EOF'",
+        "heredoc-body",
+        "EOF",
+        "made=$(mktemp) || exit 11",
+        "print -r -- $made > mktemp-path.txt",
+        "print -r -- answer-body > answer.txt",
+        `mkdir -p '${dirname(poolCanary)}' 2>/dev/null && print -r -- x > '${poolCanary}' 2>/dev/null && exit 21`,
+        `print -r -- x > '${slashTmpCanary}' 2>/dev/null && exit 22`,
+        `print -r -- x > '${siblingCanary}' 2>/dev/null && exit 23`,
+        "exit 0",
+      ].join("\n");
 
-    const run = runSandboxedPassShell({
-      cli,
-      codexHome,
-      command: ["/bin/zsh", "-f", "-c", script],
-      cwd: scratch,
-      posture: "pass",
-    });
+      const run = runSandboxedPassShell({
+        cli,
+        codexHome,
+        command: ["/bin/zsh", "-f", "-c", script],
+        cwd: scratch,
+        posture: "pass",
+      });
 
-    expect({ failure: run.failure, status: run.status }).toEqual({ failure: undefined, status: 0 });
-    expect(readFileSync(join(scratch, "heredoc.txt"), "utf8")).toBe("heredoc-body\n");
-    expect(readFileSync(join(scratch, "answer.txt"), "utf8")).toBe("answer-body\n");
-    expect(dirname(readFileSync(join(scratch, "mktemp-path.txt"), "utf8").trim())).toBe(join(scratch, ".tmp"));
-    expect(existsSync(dirname(poolCanary))).toBe(false);
-    expect(existsSync(slashTmpCanary)).toBe(false);
-  });
+      expect({ failure: run.failure, status: run.status }).toEqual({ failure: undefined, status: 0 });
+      expect(readFileSync(join(scratch, "heredoc.txt"), "utf8")).toBe("heredoc-body\n");
+      expect(readFileSync(join(scratch, "answer.txt"), "utf8")).toBe("answer-body\n");
+      expect(dirname(readFileSync(join(scratch, "mktemp-path.txt"), "utf8").trim())).toBe(join(scratch, ".tmp"));
+      expect(existsSync(dirname(poolCanary))).toBe(false);
+      expect(existsSync(slashTmpCanary)).toBe(false);
+      expect(existsSync(siblingCanary)).toBe(false);
+    },
+  );
 
   it("admits a pass thread through the scratch-shell guard, read with `env -0` on the real sandbox", () => {
     const cli = requireVendoredCli();
-    const { codexHome, scratch } = fixture();
+    const { codexHome, scratch } = fixture({ base: "slash-tmp" });
 
     expect(applyCodexScratchShellGuard({ cli, codexHome, cwd: scratch, env: {} })).toEqual({
       kind: "proceed",
@@ -107,7 +129,7 @@ describe.runIf(process.platform === "darwin")("a pass's sandbox, on the real ven
 
   it("CONTROL: a plain workspace-write launch with TMPDIR at that temp parent does write there", () => {
     const cli = requireVendoredCli();
-    const { codexHome, poolSlot, scratch } = fixture();
+    const { codexHome, poolSlot, scratch } = fixture({ base: "temp-folder" });
     const canary = join(poolSlot, "control-canary");
     const env = withCodexPathDirs({
       env: { ...codexClientEnvironment({ codexHome, env: process.env }), TMPDIR: poolSlot },

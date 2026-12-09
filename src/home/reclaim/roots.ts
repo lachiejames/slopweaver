@@ -38,18 +38,17 @@
  *
  * ## Why a finished pass's scratch goes whole
  *
- * A Codex pass leaves two siblings under `orchestration`: `<passId>/`, its record (`record.json` and
+ * A Codex pass once left two siblings under `orchestration`: `<passId>/`, its record (`record.json` and
  * `artifact.md`, the pass's whole conclusion, mirrored into the store as a `codex_pass` row by
  * `../../cli/commands/store/codexPassDirs.ts`), and `<passId>.scratch/`, the working directory its sandbox
  * may write. The scratch is a WORKSPACE, not an output: once the artifact exists the pass is over, and nothing
  * opens its scratch again — the store import, the pass ledger (`../../codex/ledgerStore.ts`) and this verb
  * all skip `.scratch` by name, and the pass's conclusion is its artifact, never a file left on the bench.
  *
- * Two entry points take this one class. The pass itself, the moment its artifact is written, removes its OWN
- * scratch and nothing else (`./passScratch.ts`, called from `../../codex/passPersist.ts`), so a finished pass
- * no longer waits for somebody to run a verb. `home reclaim --root codex-scratch` stays the bulk and fallback
- * path: a pass that crashed before persisting, a self-reclaim that was refused, and every scratch from before
- * the pass did this. Both write the same ledger row; the pass's carries `pass:<passId>` as its session.
+ * A pass no longer makes its scratch here at all: it works under the home's runtime directory and removes its own
+ * scratch the moment its artifact is written (`../../codex/passScratchStore.ts`), so nothing writes a new
+ * `<passId>.scratch` into the home. What this root still takes is the residue from before that: every scratch an
+ * older pass left beside its record.
  *
  * MEASURED, and why taking only package trees stopped being enough: `orchestration` stood at 56 GB
  * (28 GB earlier), and a reclaim that took only `node_modules`, `dist`, `.next` and the Yarn caches would
@@ -58,7 +57,7 @@
  * packs up to 328 MB), caches under names no list anticipated, and a desktop build (repro: `find
  * $SLOPWEAVER_HOME/orchestration -mindepth 2 -maxdepth 3 -name .git -type d | head`). A local commit in such a
  * clone is a pass's experiment, and what it showed is in the artifact. A name list chases what passes happen
- * to build; the scratch boundary is the one line `../../codex/artifactStore.ts` itself draws.
+ * to build; the scratch boundary is the one line `../../codex/passScratchStore.ts` itself draws.
  *
  * ## Why there is no age anywhere in this file
  *
@@ -106,9 +105,9 @@ export const RECLAIM_ROOTS: readonly ReclaimRoot[] = [
   {
     because:
       "Codex runs under a workspace-write sandbox with the repository deliberately unwritable and absent " +
-      "from additionalDirectories, so the one place a pass may write is the scratch this home mints for " +
-      "it (codex/artifactStore.ts createPassScratch) — which is why the clones, installs and builds a pass " +
-      "ran to check a claim land in a user-level home, and why they are spent once its artifact exists",
+      "from additionalDirectories, so the one place a pass may write is its scratch — which once sat here, " +
+      "so the clones, installs and builds an older pass ran to check a claim landed in a user-level home, " +
+      "spent once its artifact exists (a pass now works under the runtime directory: codex/passScratchStore.ts)",
     homeSegment: "orchestration",
     name: "codex-scratch",
     takes: "finished-scratch",

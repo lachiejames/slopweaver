@@ -14,7 +14,7 @@ const REPO = "/w/personal/slopweaver";
 
 /** Assess against the standard roots, so each test states only what it is varying. */
 function assess({ activity, elapsedMs }: { activity: CodexActivity; elapsedMs: number }) {
-  return assessPassActivity({ activity, elapsedMs, repoRoot: REPO, workspaceRoot: WORKSPACE });
+  return assessPassActivity({ activity, elapsedMs, evidenceRoots: [], repoRoot: REPO, workspaceRoot: WORKSPACE });
 }
 
 /** Fold a run of command results into an activity, as the stream would. */

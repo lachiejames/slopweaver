@@ -16,7 +16,7 @@
  * Codex applies after `inherit` and every exclude, so an ambient value cannot undo them. A home whose
  * `shell_environment_policy.include_only` drops them is refused per thread (`./scratchShellGuard.ts`).
  *
- * `./artifactStore.ts`'s `createPassScratch` mints `.tmp` with the scratch, and `./client.ts` mints it again,
+ * `./passScratchStore.ts`'s `mintPassScratch` mints `.tmp` with the scratch, and `./client.ts` mints it again,
  * idempotently, on every pass thread it builds, so a caller that makes its own scratch (`eval/turnProvider.ts`)
  * cannot launch with a temp that does not exist. Whatever removes the scratch removes `.tmp` with it, so no new
  * cleanup owner exists. The values are absolute and per scratch, which is why the client builds its

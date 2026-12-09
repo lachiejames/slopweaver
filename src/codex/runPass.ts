@@ -111,6 +111,7 @@ export interface BoundedPassResult<TAnswer = PlanAnswer | ReviewAnswer> {
  * @param onEvent receives each step of the pass as it happens; omit to run blind
  * @param repoRoot the repository the pass was pointed at — reads there are the job, reads far outside it
  *   are the alarm the tripwire watches for
+ * @param evidenceRoots where other passes' records live; a pass reading there has lost its task (`./tripwire.ts`)
  * @param kind which attempt the first turn records as — `policy-retry` only from `./policyRetryPass.ts`
  * @param anchorMs the instant the deadline and warn count from, when that is not this call's own start
  * @returns every attempt, the outcome, and the wall-clock actually consumed
@@ -128,6 +129,7 @@ export async function runBoundedPass<TAnswer = PlanAnswer | ReviewAnswer>({
   validate,
   onEvent,
   repoRoot,
+  evidenceRoots,
   kind = "initial",
   // A retry arms against its first thread's start; a pass on its own, against its own.
   anchorMs = runtime.nowMs(),
@@ -136,6 +138,8 @@ export async function runBoundedPass<TAnswer = PlanAnswer | ReviewAnswer>({
   workingDirectory: string;
   /** The repository the pass was pointed at. Reads there are the job; reads far outside it are the alarm. */
   repoRoot: string;
+  /** Where other passes' records live: a read there is the pass prying, never the job. */
+  evidenceRoots: readonly string[];
   prompt: string;
   outputSchema: unknown;
   bound: PassBound;
@@ -152,7 +156,14 @@ export async function runBoundedPass<TAnswer = PlanAnswer | ReviewAnswer>({
   const attempts: CodexAttempt[] = [];
   const armed = armBound({ anchorMs, bound, runtime });
   const { initialAbort, deadlineTask, warnTask } = armed;
-  const watch = armTripwire({ onEvent, repoRoot, runtime, startedAtMs, workspaceRoot: workingDirectory });
+  const watch = armTripwire({
+    evidenceRoots,
+    onEvent,
+    repoRoot,
+    runtime,
+    startedAtMs,
+    workspaceRoot: workingDirectory,
+  });
 
   const initial = await runOneTurn({
     input: prompt,

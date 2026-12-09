@@ -94,10 +94,10 @@ export function toArtifactRecord({
   scope: CodexPassScope;
   tree: CodexPassTree | undefined;
   /**
-   * The workspace PREPARED for the pass, as `createPassScratch` resolved it — never rebuilt here.
+   * The workspace PREPARED for the pass, as `mintPassScratch` resolved it — never rebuilt here.
    *
    * Rebuilding it was a real defect: this reconstructed the path by string interpolation while
-   * `createPassScratch` built it with `join`, so a non-normalised `orchestrationRoot` produced a disclosed
+   * the scratch was built with `join`, so a non-normalised root produced a disclosed
    * root that named a different directory from the one written to. A disclosure that can drift from the
    * thing it discloses is worse than none.
    *

@@ -16,21 +16,21 @@
 import { randomUUID } from "node:crypto";
 import type { IngestError } from "../lib/ingestError.js";
 import { createConcurrencyLimiter } from "../lib/resilience.js";
-import type { Result } from "../lib/result.js";
-import { createPassScratch, writePassDiff } from "./artifactStore.js";
+import { writePassDiff } from "./artifactStore.js";
 import type { LockedCodexClient } from "./client.js";
 import { scratchUnavailable } from "./fatalOutcome.js";
 import { capturePassTree, type ReviewDiff } from "./gitDiff.js";
-import { PLAN_OUTPUT_SCHEMA, parseContractedReviewAnswer, parsePlanAnswer, REVIEW_OUTPUT_SCHEMA } from "./output.js";
+import { parseContractedReviewAnswer, REVIEW_OUTPUT_SCHEMA } from "./output.js";
 import type { AdmittedPass } from "./passAdmission.js";
 import { type CompletedPass, persistPass } from "./passPersist.js";
 import { reviewPassProvenance, stableTree, withSnapshotCommit } from "./passProvenance.js";
-import { planScope, reviewScope } from "./passRecord.js";
+import { reviewScope } from "./passRecord.js";
+import { mintPassScratch } from "./passScratchStore.js";
 import { runReviewPassWithPolicyRetry } from "./policyRetryPass.js";
 import type { PassProfile } from "./profiles.js";
-import { buildPlanPrompt, buildReviewPrompt } from "./prompt.js";
+import { buildReviewPrompt } from "./prompt.js";
 import type { ReviewEvidenceContract } from "./reviewEvidenceLedger.js";
-import { type BoundedPassResult, type DeadlineRuntime, runBoundedPass } from "./runPass.js";
+import type { BoundedPassResult, DeadlineRuntime } from "./runPass.js";
 import { captureContentTree, type TreeSnapshot } from "./snapshot.js";
 import { freezeForPass } from "./snapshotPool.js";
 import type { CodexEventSink, CodexPassTree, PassBound, ReviewProperty } from "./types.js";
@@ -102,117 +102,6 @@ export function freezeWithProvenance({ repoRoot }: { repoRoot: string }): {
   };
 }
 
-/** Run the bounded pass itself, releasing the frozen snapshot however it exits — answer, timeout, or throw. */
-async function runPlanTurn({
-  bound,
-  client,
-  frozen,
-  onEvent,
-  prompt,
-  readRoot,
-  runtime,
-  scratch,
-}: {
-  bound: PassBound;
-  client: LockedCodexClient;
-  frozen: TreeSnapshot | undefined;
-  onEvent: CodexEventSink | undefined;
-  prompt: string;
-  readRoot: string;
-  runtime: DeadlineRuntime;
-  scratch: Result<string, IngestError>;
-}): Promise<BoundedPassResult> {
-  try {
-    return scratch.isErr()
-      ? scratchUnavailable({ error: scratch.error })
-      : await runBoundedPass({
-          bound,
-          client,
-          onEvent,
-          outputSchema: PLAN_OUTPUT_SCHEMA,
-          prompt,
-          repoRoot: readRoot,
-          runtime,
-          validate: parsePlanAnswer,
-          workingDirectory: scratch.value,
-        });
-  } finally {
-    frozen?.release();
-  }
-}
-
-/**
- * Run one planning pass (p1/p2/p3) and persist its artifact.
- *
- * Takes ALREADY ADMITTED, ALREADY ROUTED work: the client is the routed destination's, built after the
- * duplicate gate let this pass through, so no route can be taken for a pass admission would refuse. The
- * `admitted` field enforces it — only `admittedPass` mints one, and never for a duplicate.
- *
- * @param admitted admission's proof this pass may run, never bound: its presence is the guarantee
- * @param client the locked Codex client for the destination this pass was routed to
- * @param profile the plan pass profile
- * @param task the task description being planned
- * @param bound the explicit bound
- * @param repoRoot the repository the pass reads
- * @param runtime the clock/timer seam
- * @param orchestrationRoot `$SLOPWEAVER_HOME/orchestration`
- * @param reclaimLedgerPath the reclaim ledger the pass journals its own scratch's removal into
- * @param newId an id generator (injected so tests are deterministic)
- * @param onEvent receives each step of the pass as it happens; omit to run blind
- * @returns the completed pass
- */
-export async function runPlanPass({
-  client,
-  profile,
-  task,
-  bound,
-  repoRoot,
-  runtime,
-  orchestrationRoot,
-  reclaimLedgerPath,
-  onEvent,
-  newId = () => randomUUID(),
-}: {
-  admitted: AdmittedPass;
-  client: LockedCodexClient;
-  profile: PassProfile & { readonly mode: "plan" };
-  task: string;
-  bound: PassBound;
-  repoRoot: string;
-  runtime: DeadlineRuntime;
-  orchestrationRoot: string;
-  reclaimLedgerPath: string;
-  /** Receives each step of the pass as it happens. Omit to run blind. */
-  onEvent?: CodexEventSink | undefined;
-  newId?: () => string;
-}): Promise<CompletedPass> {
-  const artifactId = newId();
-  // The workspace is a scratch directory, NOT the repository. That is the entire write boundary: the sandbox
-  // permits writes inside the working directory, so pointing it away from the repo is what stops Codex and
-  // the code-writing agent treading on each other. A failure here is fatal rather than degraded — running
-  // the pass with the repo as its workspace would silently hand back exactly that write access.
-  const scratch = createPassScratch({ artifactId, orchestrationRoot });
-  const { frozen, readRoot, tree } = freezeWithProvenance({ repoRoot });
-  const prompt = buildPlanPrompt({ profile, repoRoot: readRoot, task });
-  const passResult = await runPlanTurn({ bound, client, frozen, onEvent, prompt, readRoot, runtime, scratch });
-  const scope = planScope({ profile, prompt });
-  return persistPass({
-    fields: {
-      artifactId,
-      bound,
-      passResult,
-      repoRoot,
-      requestedModel: client.model,
-      runtime,
-      scope,
-      tree,
-      workspace: scratch.isErr() ? null : scratch.value,
-    },
-    orchestrationRoot,
-    reclaimLedgerPath,
-  });
-}
-
 /** The review prompt's arguments, gathered in one place so the turn stays a thin sequence. Pure. */
 function reviewPrompt({
   contract,
@@ -266,6 +155,7 @@ async function runReviewTurn({
   profile,
   property,
   runtime,
+  scratchRoot,
 }: {
   artifactId: string;
   bound: PassBound;
@@ -277,13 +167,14 @@ async function runReviewTurn({
   profile: PassProfile;
   property: ReviewProperty;
   runtime: DeadlineRuntime;
+  scratchRoot: string;
 }): Promise<{
   readonly passResult: BoundedPassResult;
   readonly workspace: string | null;
   readonly snapshotCommit: string | undefined;
   readonly snapshotPoolRoot: string | undefined;
 }> {
-  const scratch = createPassScratch({ artifactId, orchestrationRoot });
+  const scratch = mintPassScratch({ artifactId, scratchRoot });
   if (scratch.isErr()) {
     return noScratchTurn({ error: scratch.error });
   }
@@ -302,6 +193,7 @@ async function runReviewTurn({
   const passResult = await runReviewPassWithPolicyRetry({
     bound,
     client,
+    evidenceRoots: [orchestrationRoot],
     onEvent,
     outputSchema: REVIEW_OUTPUT_SCHEMA,
     prompt: reviewPrompt({ contract, diff, diffPath: diffFile.value, profile, property, repoRoot: readRoot }),
@@ -316,7 +208,7 @@ async function runReviewTurn({
 /**
  * Run ONE review property as its own pass and persist its artifact.
  *
- * Takes ALREADY ADMITTED, ALREADY ROUTED work, exactly as {@link runPlanPass} does: the fan-out admits and
+ * Takes ALREADY ADMITTED, ALREADY ROUTED work, exactly as `./planPass.ts`'s `runPlanPass` does: the fan-out admits and
  * routes each property when its own slot opens, then hands this the client that property was routed to.
  *
  * @param admitted admission's proof this property may run, never bound: its presence is the guarantee
@@ -330,8 +222,9 @@ async function runReviewTurn({
  * @param baseRef the base ref the diff came from
  * @param bound the explicit bound
  * @param runtime the clock/timer seam
- * @param orchestrationRoot `$SLOPWEAVER_HOME/orchestration`
- * @param reclaimLedgerPath the reclaim ledger the pass journals its own scratch's removal into
+ * @param orchestrationRoot `$SLOPWEAVER_HOME/orchestration`, where the record is published — and where the
+ *   tripwire treats a read as the pass prying into other passes' verdicts
+ * @param scratchRoot `<runtime>/cp`, where the pass's own scratch is made and, once its record is published, removed
  * @param newId an id generator
  * @param onEvent receives each step of the pass as it happens; omit to run blind
  * @returns the completed pass, carrying the snapshot pool root: the slot was released when the turn settled, so the
@@ -347,7 +240,7 @@ export async function runReviewProperty({
   bound,
   runtime,
   orchestrationRoot,
-  reclaimLedgerPath,
+  scratchRoot,
   onEvent,
   contract,
   newId = () => randomUUID(),
@@ -363,23 +256,13 @@ export async function runReviewProperty({
   bound: PassBound;
   runtime: DeadlineRuntime;
   orchestrationRoot: string;
-  reclaimLedgerPath: string;
+  scratchRoot: string;
   onEvent?: CodexEventSink | undefined;
   newId?: () => string;
 }): Promise<CompletedPass> {
   const artifactId = newId();
-  const turn = await runReviewTurn({
-    artifactId,
-    bound,
-    client,
-    contract,
-    diff,
-    onEvent,
-    orchestrationRoot,
-    profile,
-    property,
-    runtime,
-  });
+  const turnArgs = { artifactId, bound, client, contract, diff, onEvent, orchestrationRoot, profile, property };
+  const turn = await runReviewTurn({ ...turnArgs, runtime, scratchRoot });
   const completed = persistPass({
     fields: {
       artifactId,
@@ -393,7 +276,7 @@ export async function runReviewProperty({
       workspace: turn.workspace,
     },
     orchestrationRoot,
-    reclaimLedgerPath,
+    scratchRoot,
   });
   return { ...completed, snapshotPoolRoot: turn.snapshotPoolRoot };
 }

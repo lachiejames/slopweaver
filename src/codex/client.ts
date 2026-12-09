@@ -536,7 +536,7 @@ export function productionCodexClient({
   // the routed home, the credential filter, the binary and the model are the client's, identical for each.
   // The ChatGPT app's browser and computer-use servers are switched off for every pass, an Electron its shell
   // starts runs as Node, and the temp folder is closed to its writes (`./capabilities.ts`). A pass's shell temp
-  // is minted HERE, not only by `createPassScratch`: a caller that makes its own scratch (`eval/turnProvider.ts`
+  // is minted HERE, not only by `mintPassScratch`: a caller that makes its own scratch (`eval/turnProvider.ts`
   // makes one with `mkdtemp`) would otherwise launch with TMPDIR naming a directory that does not exist, and
   // its `mktemp` and heredocs would fail. A throw lands in the start/resume catch as a poisoned thread.
   // The inherited environment is copied ONCE, here, exactly as the single construction read it: read per thread,

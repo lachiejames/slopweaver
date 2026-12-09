@@ -40,7 +40,7 @@ Never taken, each for its own reason:
 
 - **A pass that has not finished.** A scratch is entered only where the sibling `<passId>/artifact.md`
   exists, which `src/codex/artifactStore.ts` writes LAST. That conservatism costs 21 directories and 2.9 MB,
-  measured.
+  measured. (A pass running now works under the runtime directory, so this root holds only older scratch.)
 - **The pass's record.** `<passId>/` is never a candidate; it is what the witness re-checks. Nor is a
   `.scratch`-named directory holding a `record.json` or `artifact.md`: that is a record whose id ends so.
 - **A kept file it cannot `lstat`.** Only a file that vanished mid-walk is passed over; any other failure
@@ -70,19 +70,15 @@ The other half of the owner's ask, and it is a rail rather than an oversight.
 
 Codex runs under a `workspace-write` sandbox: the repository is deliberately NOT writable and deliberately
 NOT in `additionalDirectories`, which is the only reason a pass can run arbitrary commands while the checkout
-stays safe from it. The one directory a pass may write is the scratch this home mints for it,
-`createPassScratch` in `src/codex/artifactStore.ts`. So a pass that installs a dependency, builds a mutant or
-reproduces a bug has exactly one place to put the result: `$SLOPWEAVER_HOME/orchestration/<passId>.scratch`.
+stays safe from it. The one directory a pass may write is the scratch minted for it, `mintPassScratch` in
+`src/codex/passScratchStore.ts`. So a pass that installs a dependency, builds a mutant or reproduces a bug has
+exactly one place to put the result — which once was `$SLOPWEAVER_HOME/orchestration/<passId>.scratch`.
 
-The `node_modules` in the home is the shadow of the repo-unwritable rail. The scratch is the bench a pass
-worked at, and what the work showed is in its artifact, so once that exists the whole bench goes.
-
-**The pass clears its own bench.** Right after it writes its artifact, a `codex plan` or `codex review` pass
-removes its OWN `<passId>.scratch` — the exact path it was given, never a sibling — under the same checks and
-witness, and appends the same ledger row with `pass:<passId>` as its session
-(`src/home/reclaim/passScratch.ts`). A refused or failed removal leaves the verdict and the exit code alone
-and prints one line. So `home reclaim` is the **bulk and fallback** path: a pass that died before its
-artifact, a refused self-reclaim, and anything older.
+The `node_modules` in the home is the shadow of the repo-unwritable rail, and it no longer grows: a pass's
+scratch now lives under the home's RUNTIME directory (`<runtime>/cp/<hash>`, `src/codex/passRuntimePaths.ts`),
+never the home, and the pass removes it itself right after it writes its artifact — the exact path it was given,
+never a sibling. A refused or failed removal leaves the verdict and the exit code alone and prints one line, and
+a reboot empties the runtime directory. So `home reclaim` takes only what older passes left in the home.
 
 `supervisor-scratch` is the other large tree, and nothing grows it: `carry.ts` carries a seat forward on a
 three-file allowlist. This verb cannot touch it.
@@ -119,7 +115,6 @@ computed, which printed would read as a claim nothing survived.
 | `src/home/reclaim/finishedScratch.ts` | the pure rule: is this scratch finished                                       |
 | `src/home/reclaim/scan.ts`            | the effectful half — walk, remove, re-stat; `lstat` never `stat`              |
 | `src/home/reclaim/run.ts`             | one root's reclaim, and the witness                                           |
-| `src/home/reclaim/passScratch.ts`     | a finished pass removing its own scratch, one exact path                      |
 | `src/home/reclaim/journalRow.ts`      | the ledger row's shape and how it renders                                     |
 | `src/home/reclaim/journalStore.ts`    | reading and appending it; an unreadable ledger is a failure, not an empty one |
 | `src/cli/commands/home/`              | the thin verb shell, usage text and flag specs                                |

@@ -1,8 +1,11 @@
 /**
  * The durable per-pass heartbeat log.
  *
- * A local-state writer under `$SLOPWEAVER_HOME/orchestration`, which is why it is a sanctioned seam rather
- * than an open one — it never touches the repository and never leaves the machine.
+ * A local-state writer under the home's runtime directory (`./passRuntimePaths.ts`, `<runtime>/codex-stream`), which
+ * is why it is a sanctioned seam rather than an open one — it never touches the repository and never leaves the
+ * machine. Never the home: the log is a tail for a reader watching a backgrounded pass, worthless once the pass and
+ * its reader are gone, so a runtime directory a reboot empties is where it belongs. When that directory is
+ * unavailable the pass runs without a log rather than writing one into the home.
  *
  * WHY IT EXISTS, measured rather than assumed. stderr alone is not enough: the harness caps a foreground
  * command at 600 seconds, so every real planning pass gets backgrounded, and a backgrounded pass's stderr
@@ -14,23 +17,24 @@
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { absentAs } from "#lib/absent.js";
 import { appendLines } from "#lib/appendSeparator.js";
 import { slopweaverHome } from "../config.js";
 import { type Logger, logger } from "../lib/logger.js";
-import { stateHomePaths } from "../stateHome.js";
+import { codexPassRuntimePaths } from "./passRuntimePaths.js";
 import type { CodexActivity } from "./progress.js";
 import type { CodexPassId } from "./types.js";
 
 /**
- * The two effects opening a stream log reaches: where the state home is, and where the path announcement goes.
+ * The two effects opening a stream log reaches: which home's runtime directory it lands in, and where the path
+ * announcement goes.
  *
  * Both are FUNCTIONS rather than values, so the home is still resolved at the moment the path is built and the
  * announcement still lands after the file is created — a test swaps them without moving either effect.
  */
 export interface StreamLogDeps {
-  /** Resolve the state home the log is written under. */
+  /** Resolve the state home whose runtime directory the log is written under. */
   readonly home: () => string;
   /** Where the one-line "streaming to <path>" announcement goes. */
   readonly diagnostic: Logger["error"];
@@ -61,9 +65,14 @@ export function openStreamLog({
   pass: CodexPassId;
   deps?: StreamLogDeps;
 }): (line: { activity: CodexActivity; elapsedMs: number }) => void {
-  const path = join(stateHomePaths({ home: deps.home() }).orchestration, `stream-${pass}-${String(process.pid)}.log`);
+  const runtime = codexPassRuntimePaths({ home: deps.home() });
+  if (runtime.isErr()) {
+    return () => {};
+  }
+  const { streamRoot } = runtime.value;
+  const path = join(streamRoot, `stream-${pass}-${String(process.pid)}.log`);
   try {
-    mkdirSync(dirname(path), { mode: 0o700, recursive: true });
+    mkdirSync(streamRoot, { mode: 0o700, recursive: true });
     writeFileSync(path, `# codex ${pass} — live heartbeat, appended per event\n`, { mode: 0o600 });
   } catch {
     return () => {};

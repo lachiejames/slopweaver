@@ -32,9 +32,9 @@ export function scratchReclaimJson({ outcome }: { outcome: ScratchReclaimOutcome
 }
 
 /**
- * One stderr line per pass whose scratch reclaim FAILED, naming the pass, the failure, and the verb that takes
- * a finished scratch later. A reclaimed or not-attempted pass prints nothing, so a clean run stays as terse as
- * it was.
+ * One stderr line per pass whose scratch reclaim FAILED, naming the pass, the failure, and what removes the scratch
+ * later: it sits under the home's runtime directory (`../../../codex/passRuntimePaths.ts`), which a reboot empties. A
+ * reclaimed or not-attempted pass prints nothing, so a clean run stays as terse as it was.
  *
  * @param passes every completed pass in this invocation
  * @returns the diagnostic lines, empty when no reclaim failed
@@ -48,7 +48,7 @@ export function scratchReclaimFailureLines({ passes }: { passes: readonly Comple
     return [
       `${pass.record.scope.pass} scratch not reclaimed for pass ${pass.record.artifactId} ` +
         `(${outcome.error.code}: ${outcome.error.message}) — the verdict stands; ` +
-        "`slopweaver home reclaim --root codex-scratch` reports what is left",
+        "it is under the runtime directory, which the next reboot empties",
     ];
   });
 }

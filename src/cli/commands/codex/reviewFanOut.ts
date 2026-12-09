@@ -12,10 +12,13 @@ import { reviewPassKey } from "../../../codex/duplicate.js";
 import type { ReviewDiff } from "../../../codex/gitDiff.js";
 import { type CompletedPass, runReviewProperty } from "../../../codex/orchestrate.js";
 import type { AdmittedPass } from "../../../codex/passAdmission.js";
+import { codexPassRuntimePaths } from "../../../codex/passRuntimePaths.js";
 import type { PassProfile } from "../../../codex/profiles.js";
 import type { ReviewEvidenceContract } from "../../../codex/reviewEvidenceLedger.js";
 import type { CodexPassTree, PassBound, ReviewProperty } from "../../../codex/types.js";
+import { logger } from "../../../lib/logger.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import { EXIT_ERROR } from "../../exitCodes.js";
 import { admitFor } from "./admitFor.js";
 import type { CodexReviewOptions } from "./core.js";
 import { type CodexDeps, watchFor } from "./passDeps.js";
@@ -49,15 +52,16 @@ async function runOneProperty({
   client,
   contract,
   property,
+  scratchRoot,
   inputs: { bound, deps, home, options, profile, scoped },
 }: {
   admitted: AdmittedPass;
   client: LockedCodexClient;
   contract: ReviewEvidenceContract | undefined;
   property: ReviewProperty;
+  scratchRoot: string;
   inputs: FanOutInputs;
 }): Promise<CompletedPass> {
-  const paths = stateHomePaths({ home });
   return runReviewProperty({
     admitted,
     baseRef: options.base,
@@ -66,11 +70,11 @@ async function runOneProperty({
     contract,
     diff: scoped.diff,
     diffTree: scoped.tree,
-    orchestrationRoot: paths.orchestration,
+    orchestrationRoot: stateHomePaths({ home }).orchestration,
     profile,
     property,
-    reclaimLedgerPath: paths.homeReclaimLedgerJsonl,
     runtime: deps.runtime,
+    scratchRoot,
     ...(deps.newId !== undefined ? { newId: deps.newId } : {}),
     ...watchFor({ boundMs: bound.totalMs, deps, pass: options.pass }),
   });
@@ -86,6 +90,14 @@ async function runOneProperty({
 export async function ledgeredReviewFanOut({ inputs }: { inputs: FanOutInputs }): Promise<FannedOut | number> {
   const { bound, deps, home, options, profile, properties, scoped } = inputs;
   const orchestrationRoot = stateHomePaths({ home }).orchestration;
+  // Resolved before the attempt is claimed, so a runtime directory that cannot be trusted stops the review before
+  // any claim or spend.
+  const runtimePaths = codexPassRuntimePaths({ home });
+  if (runtimePaths.isErr()) {
+    logger.error({ msg: `codex review: no scratch for the passes: ${runtimePaths.error.message}` });
+    return EXIT_ERROR;
+  }
+  const { scratchRoot } = runtimePaths.value;
   const ledger = ledgerAttemptOrExit({
     diffSha256: scoped.diff.sha256,
     flags: options,
@@ -109,7 +121,7 @@ export async function ledgeredReviewFanOut({ inputs }: { inputs: FanOutInputs })
     properties,
     route: { bound, deps, home, model: options.model },
     run: ({ admitted, client, property }) =>
-      runOneProperty({ admitted, client, contract: ledger.contract, inputs, property }),
+      runOneProperty({ admitted, client, contract: ledger.contract, inputs, property, scratchRoot }),
   });
   settleHeldAttempt({ held: ledger.held, nowIso: deps.runtime.nowIso(), passes });
   return passes;

@@ -43,7 +43,7 @@ describe("passes the tripwire used to kill for reading their own repository", ()
         }),
       initialCodexActivity(),
     );
-    return assessPassActivity({ activity, elapsedMs: 58_000, repoRoot, workspaceRoot });
+    return assessPassActivity({ activity, elapsedMs: 58_000, evidenceRoots: [], repoRoot, workspaceRoot });
   }
 
   /**

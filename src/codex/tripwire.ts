@@ -101,16 +101,20 @@ function observedReasons({
  * @param elapsedMs how long it has been running
  * @param workspaceRoot the scratch directory the pass may write to
  * @param repoRoot the repository it was pointed at — reads here are the whole job, never suspicious
+ * @param evidenceRoots where other passes' records live — a read there is never the job
  * @returns the assessment; a single signal never aborts on its own, since every one of them is a heuristic
  */
 export function assessPassActivity({
   activity,
   elapsedMs,
+  evidenceRoots,
   workspaceRoot,
   repoRoot,
 }: {
   activity: CodexActivity;
   elapsedMs: number;
+  /** Where other passes' records live. A read here is the pass prying into previous verdicts. */
+  evidenceRoots: readonly string[];
   /** The scratch directory the pass may write to. */
   workspaceRoot: string;
   /** The repository it was pointed at. Reads here are the whole job. */
@@ -119,7 +123,7 @@ export function assessPassActivity({
   const early = elapsedMs <= EARLY_WINDOW_MS;
   const { commands, failedCommands } = activity;
   const sweeps = outsideSweeps({ commands: activity.recentCommands, repoRoot, workspaceRoot });
-  const pried = orchestrationPries({ commands: activity.recentCommands, workspaceRoot });
+  const pried = orchestrationPries({ commands: activity.recentCommands, evidenceRoots, repoRoot, workspaceRoot });
   if (failedCommands === 0 && sweeps.length === 0 && pried.length === 0) {
     return { reasons: [], verdict: "ok" };
   }
@@ -292,49 +296,72 @@ function outsideIn({
 }
 
 /**
- * Every absolute-path-shaped token in one command line. A command that names no absolute path — `ls`, `rg -n x
- * src` — has no match, so it offers the orchestration-root test no token at all; a no-match is never a parse failure.
- */
-function absolutePathTokens({ command }: { command: string }): readonly string[] {
-  const tokens = command.match(/\/[A-Za-z0-9._\-/]+/g);
-  if (tokens === null) {
-    return [];
-  }
-  return tokens;
-}
-
-/**
- * Commands that reached into the orchestration tree outside this pass's own workspace.
+ * Commands that reached into another pass's records or scratch, outside this pass's own workspace.
  *
- * The workspace is `<orchestrationRoot>/<id>.scratch`, so the orchestration root is its parent — derived
- * rather than threaded through four call sites, which keeps the one place that knows the layout in
- * `artifactStore` and gives this module nothing new to be told.
+ * Two kinds of root are watched. The records live where the caller says (`evidenceRoots`): they once shared a
+ * parent with every scratch, which is why this used to derive them from the workspace, and a scratch now lives under
+ * the home's runtime directory (`./passRuntimePaths.ts`) while the records do not. The workspace's own parent is
+ * still watched, because every OTHER pass's scratch sits beside this one there.
+ *
+ * A pry is the ENTRY directly below a watched root — one other pass's record or scratch — so two files of one
+ * record are one pry and `cat a b` over two records is two, however often it repeats. The root is found as a
+ * literal occurrence in every spelling of the line ({@link spellingsOf}), never as a path token, because a root
+ * holding a space splits into two tokens and would match nothing; a pass id never holds one. The entry that IS
+ * this pass's workspace, and one that holds or sits inside the repository under review, are never pries.
+ *
+ * It sees only `recentCommands`, the activity fold's last window, so two reads further apart than that window are
+ * never judged together — a limit of the fold, not of this test.
  *
  * @param commands the command lines observed so far
+ * @param evidenceRoots where other passes' records live
  * @param workspaceRoot this pass's own scratch directory, which it may read freely
- * @returns the offending paths, deduplicated
+ * @param repoRoot the repository the pass reads, which may sit beside the scratch
+ * @returns the entries pried into, deduplicated
  */
 function orchestrationPries({
   commands,
+  evidenceRoots,
   workspaceRoot,
+  repoRoot,
 }: {
   commands: readonly string[];
+  evidenceRoots: readonly string[];
   workspaceRoot: string;
+  repoRoot: string;
 }): readonly string[] {
-  const orchestrationRoot = workspaceRoot.slice(0, workspaceRoot.lastIndexOf("/"));
-  if (orchestrationRoot.length === 0) {
-    return [];
-  }
+  const siblingRoot = workspaceRoot.slice(0, workspaceRoot.lastIndexOf("/"));
+  const watched = [siblingRoot, ...evidenceRoots].filter((root) => root.length > 0);
+  // The repository is never prying in either direction: an entry holding it, or an entry inside it.
+  const own = ({ entry }: { entry: string }): boolean =>
+    entry === workspaceRoot ||
+    repoRoot === entry ||
+    repoRoot.startsWith(`${entry}/`) ||
+    entry.startsWith(`${repoRoot}/`);
   const found = new Set<string>();
-  for (const command of commands) {
-    for (const token of absolutePathTokens({ command })) {
-      if (token.startsWith(orchestrationRoot) && !token.startsWith(workspaceRoot)) {
-        found.add(token);
-        break;
+  for (const spelling of commands.flatMap((command) => spellingsOf({ word: command }))) {
+    for (const root of watched) {
+      for (const name of entriesBelow({ root, text: spelling })) {
+        const entry = `${root}/${name}`;
+        if (!own({ entry })) {
+          found.add(entry);
+        }
       }
     }
   }
   return [...found];
+}
+
+/** The name of every entry the text names directly below `root`, in the order they appear. */
+function entriesBelow({ root, text }: { root: string; text: string }): readonly string[] {
+  const names: string[] = [];
+  const prefix = `${root}/`;
+  for (let at = text.indexOf(prefix); at !== -1; at = text.indexOf(prefix, at + 1)) {
+    const name = /^[A-Za-z0-9._-]+/u.exec(text.slice(at + prefix.length))?.[0];
+    if (name !== undefined && name !== "." && name !== "..") {
+      names.push(name);
+    }
+  }
+  return names;
 }
 
 /**

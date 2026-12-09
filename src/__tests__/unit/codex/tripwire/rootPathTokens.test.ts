@@ -39,7 +39,7 @@ describe("a root whose own path the token class cannot capture in full", () => {
       initialCodexActivity(),
     );
     return {
-      assessment: assessPassActivity({ activity, elapsedMs: 30_000, repoRoot, workspaceRoot }),
+      assessment: assessPassActivity({ activity, elapsedMs: 30_000, evidenceRoots: [], repoRoot, workspaceRoot }),
       sweeps: outsideSweeps({ commands: activity.recentCommands, repoRoot, workspaceRoot }),
     };
   }

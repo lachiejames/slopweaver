@@ -53,8 +53,9 @@ app-server` under its own `CODEX_HOME` and asks it two questions, `account/read`
   `additionalDirectories`, and `approvalPolicy: "never"` — re-applied identically on `resumeThread`, and the
   approval, sandbox and web search read from `src/codex/capabilities.ts`, the one source the console voice's
   read-only delegate reads them from too. The
-  working directory is a **per-pass scratch directory** under `$SLOPWEAVER_HOME/orchestration`, never your
-  repository. Codex may write freely inside that scratch directory and nowhere else, because the repository
+  working directory is a **per-pass scratch directory** under the home's runtime directory
+  (`/tmp/slopweaver-<uid>/<home key>/cp/<hash>`, `src/codex/passRuntimePaths.ts`), never your repository and
+  never the home. Codex may write freely inside that scratch directory and nowhere else, because the repository
   is neither the workspace nor an additional directory — and because `workspace-write` ALSO opens `$TMPDIR`
   and `/tmp` unless told not to. That default once let review passes write into the snapshot pool slot they
   were reading, which lives under the OS temp folder, so every pass now carries
@@ -62,7 +63,9 @@ app-server` under its own `CODEX_HOME` and asks it two questions, `account/read`
   its shell temp (`TMPDIR`, zsh's `TMPPREFIX`) moves into the scratch's own `.tmp`. A sandboxed `env` with the
   thread's own launch must show both inside that `.tmp`, or the thread is refused (`codex-scratch-shell-guard`,
   `SLOPWEAVER_ALLOW_CODEX_SCRATCH_SHELL_GUARD=1`, which degrades that pass's shell and never widens what it
-  writes). The kernel proof runs the vendored `codex sandbox` on darwin, no model call:
+  writes). The scratch sitting under `/tmp` does not reopen it: the working directory is a writable root of its
+  own, while `/tmp` around it and the scratch's own parent stay closed. The kernel proof runs the vendored
+  `codex sandbox` on darwin, no model call, over a scratch under the temp folder and one under `/tmp`:
   `yarn vitest run --config config/vitest/subprocess.ts src/__tests__/subprocess/codex/scratchConfinement.test.ts`.
   Measured: from a scratch workspace a
   pass read the repository successfully and a write into the repository was refused, with the file absent
@@ -99,11 +102,12 @@ app-server` under its own `CODEX_HOME` and asks it two questions, `account/read`
   so it is deliberately not used and not claimed as a control.
 - **Codex keeps its own session files** under the routed home's `sessions/` so threads can be resumed.
   Prompts and diffs therefore also persist locally, in that plan home.
-- **Scratch directories are owner-only, and spent once the pass finishes.** Alongside each artifact directory
-  sits a `<id>.scratch` directory at mode `0700` — the workspace that pass wrote into. Its contents are
-  whatever Codex chose to write, so treat it as untrusted output. It persists after the run until
-  `slopweaver home reclaim` removes it, which it does only once the sibling `artifact.md` exists; the
-  artifact's writable-roots line may then name a path that is gone.
+- **Scratch directories are owner-only, and spent once the pass finishes.** Each pass's scratch is a `0700`
+  directory under the runtime directory — the workspace that pass wrote into. Its contents are whatever Codex
+  chose to write, so treat it as untrusted output. The pass removes it itself once its artifact is published
+  (`src/codex/passScratchStore.ts`), and a reboot empties the runtime directory, so the artifact's
+  writable-roots line names a path that is usually gone. An older pass's `<id>.scratch` beside its artifact
+  directory is removed by `slopweaver home reclaim`.
 - **The artifact discloses the policy it ran under**, including the sandbox mode, network access, web search
   and the exact writable roots. Those are what was REQUESTED; the SDK reports neither the sandbox actually
   applied nor the model actually selected.

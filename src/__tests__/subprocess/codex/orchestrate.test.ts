@@ -12,8 +12,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { makePassBound } from "../../../codex/bounds.js";
 import type { LockedCodexClient } from "../../../codex/client.js";
-import { runPlanPass } from "../../../codex/orchestrate.js";
 import { admitPass, admittedPass } from "../../../codex/passAdmission.js";
+import { runPlanPass } from "../../../codex/planPass.js";
 import { passProfile } from "../../../codex/profiles.js";
 import type { DeadlineRuntime, ScheduledTask } from "../../../codex/runPass.js";
 import { unwrap } from "../../../lib/result.js";
@@ -98,9 +98,9 @@ describe(
           newId: () => "test-artifact",
           orchestrationRoot,
           profile,
-          reclaimLedgerPath: join(orchestrationRoot, "never-written-ledger.jsonl"),
           repoRoot,
           runtime: new InertRuntime(),
+          scratchRoot: join(orchestrationRoot, "cp"),
           task: "prove the finally runs",
         }),
       ).rejects.toThrow("sandbox rejected the working directory");

@@ -60,7 +60,7 @@ function record({
 
 describe("replayTripwire", () => {
   it("aborts a recorded pass that failed once and swept two outside paths inside the first minute", () => {
-    const replay = unwrap(replayTripwire({ record: record() }));
+    const replay = unwrap(replayTripwire({ evidenceRoots: [], record: record() }));
     expect(replay.assessment.verdict).toBe("abort");
     expect(replay.sweeps).toEqual(["/home/other/notes.md", "/srv/data"]);
     expect(replay.recordedOutcome).toBe("no-verdict (off-track)");
@@ -69,13 +69,16 @@ describe("replayTripwire", () => {
 
   it("only suspects the same commands once the initial attempt ran past the early window", () => {
     const replay = unwrap(
-      replayTripwire({ record: record({ attempts: [attempt({ elapsedMs: 90_000, kind: "initial" })] }) }),
+      replayTripwire({
+        evidenceRoots: [],
+        record: record({ attempts: [attempt({ elapsedMs: 90_000, kind: "initial" })] }),
+      }),
     );
     expect(replay.assessment.verdict).toBe("suspect");
   });
 
   it("judges a single initial attempt on its own clock", () => {
-    const replay = unwrap(replayTripwire({ record: record() }));
+    const replay = unwrap(replayTripwire({ evidenceRoots: [], record: record() }));
     expect(replay.judgedAttempt).toBe("initial");
     expect(replay.elapsedMs).toBe(30_000);
   });
@@ -85,7 +88,7 @@ describe("replayTripwire", () => {
       attempt({ elapsedMs: 5_000, kind: "initial" }),
       attempt({ elapsedMs: 90_000, kind: "policy-retry" }),
     ];
-    const replay = unwrap(replayTripwire({ record: record({ attempts }) }));
+    const replay = unwrap(replayTripwire({ evidenceRoots: [], record: record({ attempts }) }));
     expect(replay.judgedAttempt).toBe("policy-retry");
     expect(replay.elapsedMs).toBe(90_000);
     expect(replay.assessment.verdict).toBe("suspect");
@@ -96,26 +99,26 @@ describe("replayTripwire", () => {
       attempt({ elapsedMs: 30_000, kind: "initial" }),
       attempt({ elapsedMs: 120_000, kind: "conclusion" }),
     ];
-    expect(unwrapErr(replayTripwire({ record: record({ attempts }) }))).toEqual(
+    expect(unwrapErr(replayTripwire({ evidenceRoots: [], record: record({ attempts }) }))).toEqual(
       TripwireReplayErrors.conclusionFolded({ artifactId: "artifact-1" }),
     );
   });
 
   it("refuses a record that kept no salvage", () => {
     const outcome = { kind: "no-verdict", rawFinalResponse: null, reason: "off-track", salvage: null } as const;
-    expect(unwrapErr(replayTripwire({ record: record({ outcome }) }))).toEqual(
+    expect(unwrapErr(replayTripwire({ evidenceRoots: [], record: record({ outcome }) }))).toEqual(
       TripwireReplayErrors.noSalvage({ artifactId: "artifact-1" }),
     );
   });
 
   it("refuses a record that names no writable scratch directory", () => {
-    expect(unwrapErr(replayTripwire({ record: record({ writableRoots: [] }) }))).toEqual(
+    expect(unwrapErr(replayTripwire({ evidenceRoots: [], record: record({ writableRoots: [] }) }))).toEqual(
       TripwireReplayErrors.noWorkspace({ artifactId: "artifact-1" }),
     );
   });
 
   it("refuses a record with no attempts", () => {
-    expect(unwrapErr(replayTripwire({ record: record({ attempts: [] }) }))).toEqual(
+    expect(unwrapErr(replayTripwire({ evidenceRoots: [], record: record({ attempts: [] }) }))).toEqual(
       TripwireReplayErrors.unexpectedAttempts({ artifactId: "artifact-1", kinds: [] }),
     );
   });
@@ -125,21 +128,21 @@ describe("replayTripwire", () => {
       attempt({ elapsedMs: 90_000, kind: "policy-retry" }),
       attempt({ elapsedMs: 30_000, kind: "initial" }),
     ];
-    expect(unwrapErr(replayTripwire({ record: record({ attempts }) }))).toEqual(
+    expect(unwrapErr(replayTripwire({ evidenceRoots: [], record: record({ attempts }) }))).toEqual(
       TripwireReplayErrors.unexpectedAttempts({ artifactId: "artifact-1", kinds: ["policy-retry", "initial"] }),
     );
   });
 
   it("refuses a policy retry with no initial attempt before it", () => {
     const attempts = [attempt({ elapsedMs: 90_000, kind: "policy-retry" })];
-    expect(unwrapErr(replayTripwire({ record: record({ attempts }) }))).toEqual(
+    expect(unwrapErr(replayTripwire({ evidenceRoots: [], record: record({ attempts }) }))).toEqual(
       TripwireReplayErrors.unexpectedAttempts({ artifactId: "artifact-1", kinds: ["policy-retry"] }),
     );
   });
 
   it("refuses a repeated initial attempt", () => {
     const attempts = [attempt({ elapsedMs: 30_000, kind: "initial" }), attempt({ elapsedMs: 40_000, kind: "initial" })];
-    expect(unwrapErr(replayTripwire({ record: record({ attempts }) }))).toEqual(
+    expect(unwrapErr(replayTripwire({ evidenceRoots: [], record: record({ attempts }) }))).toEqual(
       TripwireReplayErrors.unexpectedAttempts({ artifactId: "artifact-1", kinds: ["initial", "initial"] }),
     );
   });
@@ -150,7 +153,7 @@ describe("replayTripwire", () => {
       attempt({ elapsedMs: 90_000, kind: "policy-retry" }),
       attempt({ elapsedMs: 95_000, kind: "policy-retry" }),
     ];
-    expect(unwrapErr(replayTripwire({ record: record({ attempts }) }))).toEqual(
+    expect(unwrapErr(replayTripwire({ evidenceRoots: [], record: record({ attempts }) }))).toEqual(
       TripwireReplayErrors.unexpectedAttempts({
         artifactId: "artifact-1",
         kinds: ["initial", "policy-retry", "policy-retry"],
@@ -161,7 +164,7 @@ describe("replayTripwire", () => {
 
 describe("renderTripwireReplay", () => {
   it("prints the verdict first, then the sweeps, the reasons and the stated limit, and no root path", () => {
-    const lines = renderTripwireReplay({ replay: unwrap(replayTripwire({ record: record() })) });
+    const lines = renderTripwireReplay({ replay: unwrap(replayTripwire({ evidenceRoots: [], record: record() })) });
     expect(lines).toEqual([
       "codex replay-tripwire artifact-1: abort under this checkout's tripwire",
       "  recorded outcome: no-verdict (off-track)",
@@ -179,7 +182,9 @@ describe("renderTripwireReplay", () => {
   it("prints none when no command swept outside both roots", () => {
     const salvage: PassSalvage = { ...SALVAGE, recentCommands: ["/bin/zsh -lc 'rg x src'"] };
     const outcome = { kind: "no-verdict", rawFinalResponse: null, reason: "off-track", salvage } as const;
-    const lines = renderTripwireReplay({ replay: unwrap(replayTripwire({ record: record({ outcome }) })) });
+    const lines = renderTripwireReplay({
+      replay: unwrap(replayTripwire({ evidenceRoots: [], record: record({ outcome }) })),
+    });
     expect(lines[2]).toBe("  sweeps outside the workspace and the repo: none");
   });
 });

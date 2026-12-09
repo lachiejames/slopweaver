@@ -51,11 +51,11 @@ export interface WitnessFailedError {
 }
 
 /** Why a finished pass's own scratch was refused before anything was removed. */
-export type PassScratchRefusal = "workspace-mismatch" | "record-missing" | "artifact-missing" | "record-shaped-scratch";
+export type PassScratchRefusal = "workspace-mismatch";
 
 /**
- * A pass asked to reclaim its own scratch and a check refused it BEFORE any removal, so the scratch is still
- * there. `home reclaim --root codex-scratch` applies the same checks later, so a refusal here is one to inspect.
+ * A pass asked to reclaim its own scratch (`../../codex/passScratchStore.ts`) and a check refused it BEFORE any
+ * removal, so the scratch is still there until the runtime directory is emptied by a reboot.
  */
 export interface PassScratchNotReclaimableError {
   readonly code: "PASS_SCRATCH_NOT_RECLAIMABLE";
@@ -75,9 +75,6 @@ export type HomeReclaimError =
 
 /** What each refusal means, in the words the message carries. */
 const PASS_SCRATCH_REFUSAL_WHY: Readonly<Record<PassScratchRefusal, string>> = {
-  "artifact-missing": "its artifact.md is not there, so the pass is not finished",
-  "record-missing": "its record.json is not there, so the record the witness checks is incomplete",
-  "record-shaped-scratch": "the scratch holds a record.json or artifact.md at its top, so it may be a record",
   "workspace-mismatch": "the path is not the one this pass's own scratch was created at",
 };
 

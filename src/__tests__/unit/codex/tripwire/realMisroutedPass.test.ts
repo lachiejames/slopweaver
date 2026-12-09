@@ -47,6 +47,7 @@ describe("the real misrouted pass", () => {
     return assessPassActivity({
       activity: realActivity({ upTo }),
       elapsedMs,
+      evidenceRoots: [],
       repoRoot: REAL_REPO,
       workspaceRoot: REAL_SCRATCH,
     });
