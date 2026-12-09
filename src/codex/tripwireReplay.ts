@@ -141,12 +141,15 @@ function judgedAttemptOf({
  * Replay one record through this checkout's tripwire.
  *
  * @param record a pass record as `readPassRecord` returns it
+ * @param evidenceRoots where the passes' records live, watched exactly as a live pass's tripwire watches them
  * @returns the replay, or why this record cannot be replayed
  */
 export function replayTripwire({
   record,
+  evidenceRoots,
 }: {
   record: CodexArtifactRecord;
+  evidenceRoots: readonly string[];
 }): Result<TripwireReplay, TripwireReplayError> {
   const { artifactId, outcome } = record;
   if (outcome.kind === "answered" || outcome.salvage === null) {
@@ -179,7 +182,7 @@ export function replayTripwire({
   const { repoRoot } = record;
   return ok({
     artifactId,
-    assessment: assessPassActivity({ activity, elapsedMs: judged.elapsedMs, repoRoot, workspaceRoot }),
+    assessment: assessPassActivity({ activity, elapsedMs: judged.elapsedMs, evidenceRoots, repoRoot, workspaceRoot }),
     commands: salvage.commands,
     elapsedMs: judged.elapsedMs,
     failedCommands: salvage.failedCommands,

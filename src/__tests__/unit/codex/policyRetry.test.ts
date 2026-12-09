@@ -168,6 +168,7 @@ async function run({ behaviours, retry }: { behaviours: readonly Behaviour[]; re
     client: queue.client,
     outputSchema: {},
     prompt: PROMPT,
+    evidenceRoots: [],
     repoRoot: "/repo",
     runtime,
     validate: acceptAll,

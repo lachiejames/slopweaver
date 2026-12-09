@@ -21,7 +21,7 @@ function failedCommand({ index }: { index: number }): CodexObservedEvent {
   };
 }
 
-const ROOTS = { repoRoot: "/repo", startedAtMs: 0, workspaceRoot: "/scratch" };
+const ROOTS = { evidenceRoots: [], repoRoot: "/repo", startedAtMs: 0, workspaceRoot: "/scratch" };
 
 describe("armTripwire", () => {
   it("relays every event to the caller and folds it", () => {

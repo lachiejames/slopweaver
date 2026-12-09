@@ -86,6 +86,8 @@ export async function runSlackDraftPass({
     const result = await runBoundedPass({
       bound: bound.value,
       client,
+      // A draft pass reads a prompt and nothing else, and publishes no record: it names no record root to pry into.
+      evidenceRoots: [],
       onEvent,
       outputSchema: SLACK_DRAFT_OUTPUT_SCHEMA,
       prompt: slackDraftPrompt({ brief }),

@@ -75,12 +75,13 @@ export function runCodexReplayTripwire(argv: readonly string[]): number {
   }
   const homeFlag = parsed.value.values["home"];
   const home = resolveHome({ named: typeof homeFlag === "string" ? homeFlag : undefined });
-  const record = readPassRecord({ artifactId, orchestrationRoot: stateHomePaths({ home }).orchestration });
+  const orchestrationRoot = stateHomePaths({ home }).orchestration;
+  const record = readPassRecord({ artifactId, orchestrationRoot });
   if (record === undefined) {
     logger.error({ msg: `codex replay-tripwire: no readable pass record for ${artifactId} under ${home}` });
     return EXIT_ERROR;
   }
-  const replay = replayTripwire({ record });
+  const replay = replayTripwire({ evidenceRoots: [orchestrationRoot], record });
   if (replay.isErr()) {
     logger.error({ msg: `codex replay-tripwire: ${replay.error.message}` });
     return EXIT_ERROR;

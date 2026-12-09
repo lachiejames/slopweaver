@@ -150,7 +150,7 @@ function keptPathWitness({
  * running as the same user that races the root is out of scope here for the reason
  * `../../codex/artifactStore.ts`'s threat model gives — it can already delete the home outright.
  *
- * `./passScratch.ts` asks the same of a pass's own record and scratch directories.
+ * `../../codex/passScratchStore.ts` asks the same of a pass's own scratch root and scratch directory.
  *
  * @param absolute `$SLOPWEAVER_HOME/<segment>`, or one directory directly below it
  * @returns true when the root is a real directory, or the refusal naming it
@@ -265,7 +265,7 @@ function findSpentScratch({
  * @param directory the absolute candidate
  * @returns whether a `record.json` or an `artifact.md` stands directly inside it
  */
-export function isRecordShaped({ directory }: { directory: string }): boolean {
+function isRecordShaped({ directory }: { directory: string }): boolean {
   return stillExists({ path: join(directory, "record.json") }) || stillExists({ path: join(directory, "artifact.md") });
 }
 

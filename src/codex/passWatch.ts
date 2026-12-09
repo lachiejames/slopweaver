@@ -43,12 +43,15 @@ interface PassWatch {
  * @returns the watch whose sink relays and folds every event and whose controller the tripwire aborts
  */
 export function armTripwire({
+  evidenceRoots,
   onEvent,
   runtime,
   startedAtMs,
   workspaceRoot,
   repoRoot,
 }: {
+  /** Where other passes' records live, handed to the assessment unchanged. */
+  evidenceRoots: readonly string[];
   onEvent: CodexEventSink | undefined;
   runtime: DeadlineRuntime;
   startedAtMs: number;
@@ -83,12 +86,8 @@ export function armTripwire({
       if (assessment !== undefined || sealed) {
         return;
       }
-      const verdict = assessPassActivity({
-        activity,
-        elapsedMs: runtime.nowMs() - startedAtMs,
-        repoRoot,
-        workspaceRoot,
-      });
+      const elapsedMs = runtime.nowMs() - startedAtMs;
+      const verdict = assessPassActivity({ activity, elapsedMs, evidenceRoots, repoRoot, workspaceRoot });
       if (verdict.verdict === "abort") {
         assessment = verdict;
         abort.abort();

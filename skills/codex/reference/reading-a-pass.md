@@ -39,8 +39,9 @@ from anywhere else it plans over whatever tree that directory belongs to.
 percentage, an ETA and a rising command count; only the heartbeat's FAILED count tells them apart. MEASURED:
 a P1 pass pointed at an empty directory ran 13 minutes and 90 commands, every one failed, and
 returned nothing usable; the same pass over the real tree reported zero failed and caught a live canon defect.
-Read the failed count once, early, in `$SLOPWEAVER_HOME/orchestration/stream-<pass>-<pid>.log`: zero failed
-in the first minute is what a correctly aimed pass looks like.
+Read the failed count once, early, in the stream log the pass announces on its first line
+(`<runtime>/codex-stream/stream-<pass>-<pid>.log`, under the home's runtime directory, never the home): zero
+failed in the first minute is what a correctly aimed pass looks like.
 
 Tool calls are EXPECTED: the diff is a file, so reading it takes one, and web search is available. What
 matters is what a pass touches, not how often — it streams every command, so watch the paths. The prompt tells

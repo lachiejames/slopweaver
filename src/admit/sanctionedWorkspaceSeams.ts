@@ -241,6 +241,9 @@ export const WORKSPACE_SEAMS = {
   // renames a temp file into place. Local state only — the model call it records is a READ of the repo, and
   // the artifact never touches the repository (a repo-local one would dirty the diff under review).
   "src/codex/artifactStore.ts": "local-state",
+  // A Codex pass's scratch: mints one owner-only directory per pass under the home's runtime directory and removes
+  // that exact directory once the pass's artifact exists. Local state only; nothing reaches a provider.
+  "src/codex/passScratchStore.ts": "local-state",
   // The git runner `codex/gitDiff.ts` shells `git` through to compute the review diff. A read-only tool,
   // exactly like the residue scanners: those reads are rev-parse/merge-base/diff/ls-files. The snapshot
   // modules' worktree writes reach it too, each sanctioned as `local-state` on its own row below.

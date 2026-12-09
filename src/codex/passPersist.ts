@@ -1,24 +1,21 @@
 /**
  * The end of every pass: publish its record, then reclaim its own scratch workspace.
  *
- * In that order, because a scratch is spent only once its artifact exists (`../home/reclaim/roots.ts`'s
- * `finished-scratch`). Nothing ran `home reclaim`, so a pass that cloned, installed or built in its scratch
- * left that tree behind for good, and finished scratch built up until the disk filled. The pass is the one
- * process that knows which workspace is its own, so it takes that one directory itself, through
- * `../home/reclaim/passScratch.ts`, which applies `home reclaim`'s own criterion, checks, witness and ledger
- * to that single entry.
+ * In that order, because a scratch is spent only once its artifact exists: a publish that failed leaves the scratch
+ * untouched, so the working tree of a pass whose answer was not kept is still there to inspect. So does a pass that
+ * never got a scratch, since a directory under its name would then be another pass's. The scratch lives under the
+ * home's runtime directory (`./passScratchStore.ts`), so a scratch left behind is removed by the next reboot at the
+ * latest, and nothing about removing it is written into the home.
  *
  * The reclaim outcome sits beside the verdict and never inside it. The answer of record is the artifact, and
  * a scratch left behind is disk, not a wrong answer, so a reclaim failure changes neither the verdict,
- * `persistError` nor the exit code. A publish that failed leaves the scratch untouched, because the pass is
- * not finished by that criterion. So does a pass that never got a workspace, since a directory under its name
- * would then be another pass's.
+ * `persistError` nor the exit code.
  */
 import type { HomeReclaimError } from "../home/reclaim/errors.js";
-import { reclaimFinishedPassScratch } from "../home/reclaim/passScratch.js";
 import { type ArtifactLocation, writeCodexArtifact } from "./artifactStore.js";
 import { liveOriginRepositoryField } from "./originBindingLive.js";
 import { toArtifactRecord } from "./passRecord.js";
+import { reclaimPassScratch } from "./passScratchStore.js";
 import type { CodexArtifactRecord } from "./types.js";
 
 /** What became of the pass's own scratch workspace once its artifact was written. */
@@ -47,18 +44,18 @@ export interface CompletedPass {
  * Publish a pass's record, then reclaim the scratch workspace that pass was given.
  *
  * @param fields everything the record is built from, the scratch path the pass was given included
- * @param orchestrationRoot `$SLOPWEAVER_HOME/orchestration`
- * @param reclaimLedgerPath the reclaim ledger the scratch's removal is journalled into
+ * @param orchestrationRoot `$SLOPWEAVER_HOME/orchestration`, where the record is published
+ * @param scratchRoot `<runtime>/cp`, the root the pass's scratch was created under
  * @returns the completed pass, carrying where its artifact landed and what became of its scratch
  */
 export function persistPass({
   fields,
   orchestrationRoot,
-  reclaimLedgerPath,
+  scratchRoot,
 }: {
   fields: Omit<Parameters<typeof toArtifactRecord>[0], "originRepository">;
   orchestrationRoot: string;
-  reclaimLedgerPath: string;
+  scratchRoot: string;
 }): CompletedPass {
   // Read here, while the checkout exists: the one binding that re-proves this record once it is deleted.
   const record = toArtifactRecord({ ...fields, ...liveOriginRepositoryField({ repoRoot: fields.repoRoot }) });
@@ -75,13 +72,7 @@ export function persistPass({
     location: written.value,
     persistError: undefined,
     record,
-    scratchReclaim: reclaimOwnScratch({
-      artifactId: fields.artifactId,
-      nowIso: () => fields.runtime.nowIso(),
-      orchestrationRoot,
-      reclaimLedgerPath,
-      workspace: fields.workspace,
-    }),
+    scratchReclaim: reclaimOwnScratch({ artifactId: fields.artifactId, scratchRoot, workspace: fields.workspace }),
   };
 }
 
@@ -89,34 +80,23 @@ export function persistPass({
  * Reclaim the one workspace this pass was given, folding the result into an outcome that never throws.
  *
  * @param artifactId the pass id whose artifact was just published
- * @param nowIso the clock the ledger row is stamped with
- * @param orchestrationRoot `$SLOPWEAVER_HOME/orchestration`
- * @param reclaimLedgerPath the reclaim ledger the removal is journalled into
- * @param workspace the scratch path `createPassScratch` returned to this pass, or null when it had none
+ * @param scratchRoot the root the scratch was created under
+ * @param workspace the scratch path `mintPassScratch` returned to this pass, or null when it had none
  * @returns reclaimed with the bytes freed, not-attempted with why, or failed with the typed error
  */
 function reclaimOwnScratch({
   artifactId,
-  nowIso,
-  orchestrationRoot,
-  reclaimLedgerPath,
+  scratchRoot,
   workspace,
 }: {
   artifactId: string;
-  nowIso: () => string;
-  orchestrationRoot: string;
-  reclaimLedgerPath: string;
+  scratchRoot: string;
   workspace: string | null;
 }): ScratchReclaimOutcome {
   if (workspace === null) {
     return { kind: "not-attempted", reason: "workspace-unavailable" };
   }
-  const reclaimed = reclaimFinishedPassScratch({
-    artifactId,
-    deps: { ledgerPath: reclaimLedgerPath, nowIso },
-    orchestrationRoot,
-    scratchPath: workspace,
-  });
+  const reclaimed = reclaimPassScratch({ artifactId, scratchPath: workspace, scratchRoot });
   if (reclaimed.isErr()) {
     return { error: reclaimed.error, kind: "failed" };
   }

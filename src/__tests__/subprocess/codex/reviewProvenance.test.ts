@@ -13,7 +13,7 @@
  * real `git commit`, and every assertion is on the record the shipped recorder persisted.
  */
 
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -24,6 +24,7 @@ import { captureReviewDiffWithProvenance, captureTreeFingerprint, type ReviewDif
 import { freshnessOf } from "../../../codex/ledger.js";
 import { type CompletedPass, runReviewProperty } from "../../../codex/orchestrate.js";
 import { admitPass, admittedPass } from "../../../codex/passAdmission.js";
+import { passScratchPath } from "../../../codex/passRuntimePaths.js";
 import { passProfile } from "../../../codex/profiles.js";
 import type { DeadlineRuntime, ScheduledTask } from "../../../codex/runPass.js";
 import type { CodexArtifactRecord, CodexPassTree, ReviewProperty } from "../../../codex/types.js";
@@ -55,11 +56,16 @@ function repoWithADiff(): string {
   return dir;
 }
 
-/** A fresh orchestration root for one case, and the ledger directory beside it. */
+/** A fresh orchestration root for one case, and the scratch root beside it, standing in for the runtime directory. */
 function orchestrationRoot(): string {
   const dir = mkdtempSync(join(tmpdir(), "slopweaver-rev-prov-orch-"));
-  mintedDirs.push(dir, `${dir}-ledgers`);
+  mintedDirs.push(dir, `${dir}-runtime`);
   return dir;
+}
+
+/** The scratch root a case's passes work in — beside its orchestration root, never inside it. */
+function scratchRootFor({ root }: { root: string }): string {
+  return `${root}-runtime/cp`;
 }
 
 /** Advance the checkout the way a writer does while a queued property waits for its slot. */
@@ -137,14 +143,9 @@ async function completeOnePass({
     orchestrationRoot: root,
     profile,
     property: PROPERTY,
-    reclaimLedgerPath: ledgerPathFor({ root }),
     runtime: new FixedRuntime(),
+    scratchRoot: scratchRootFor({ root }),
   });
-}
-
-/** The reclaim ledger a case's passes journal into — beside its orchestration root, never inside it. */
-function ledgerPathFor({ root }: { root: string }): string {
-  return `${root}-ledgers/home-reclaim.jsonl`;
 }
 
 /** The tree a record carries, where the caller has already established there is one. */
@@ -222,10 +223,10 @@ describe("runReviewProperty — the record names the tree the DIFF came from", {
   });
 
   /**
-   * The pass reclaims its OWN scratch once its artifact is written. Nothing ran `home reclaim`, so every
-   * finished pass's workspace — a whole checkout when the pass built or installed there — stayed forever.
+   * The pass works in a scratch under the runtime directory and reclaims it once its artifact is written, so the
+   * only thing a pass leaves under the orchestration root is its record — never its working tree.
    */
-  it("removes its own scratch after publishing, keeps the record, and journals the removal", async () => {
+  it("works outside the orchestration root, removes its own scratch after publishing, and keeps the record", async () => {
     const repoRoot = repoWithADiff();
     const root = orchestrationRoot();
     const scoped = unwrap(captureReviewDiffWithProvenance({ base: "main", cwd: repoRoot, maxBytes: 1_000_000 }));
@@ -237,19 +238,13 @@ describe("runReviewProperty — the record names the tree the DIFF came from", {
       root,
     });
 
+    const scratch = passScratchPath({ artifactId: "reclaims-own", scratchRoot: scratchRootFor({ root }) });
+    expect(pass.record.requestedWritableRoots).toEqual([scratch]);
     expect(pass.scratchReclaim.kind).toBe("reclaimed");
-    expect(existsSync(join(root, "reclaims-own.scratch"))).toBe(false);
-    expect(existsSync(join(root, "reclaims-own", "artifact.md"))).toBe(true);
-    expect(existsSync(join(root, "reclaims-own", "record.json"))).toBe(true);
-    const rows = readFileSync(ledgerPathFor({ root }), "utf8").trim().split("\n");
-    expect(rows).toHaveLength(1);
-    expect(JSON.parse(rows[0]!)).toMatchObject({
-      removedEntries: 1,
-      root: "codex-scratch",
-      session: "pass:reclaims-own",
-      takes: "finished-scratch",
-      witnessHeld: true,
-    });
+    expect(existsSync(scratch)).toBe(false);
+    expect(readdirSync(scratchRootFor({ root }))).toEqual([]);
+    expect(readdirSync(root)).toEqual(["reclaims-own"]);
+    expect(readdirSync(join(root, "reclaims-own")).toSorted()).toEqual(["artifact.md", "record.json"]);
   });
 
   /**

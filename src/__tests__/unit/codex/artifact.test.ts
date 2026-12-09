@@ -1,9 +1,11 @@
+// A scratch beside the record directory is gone; the scratch under the runtime directory is `passScratchStore.test.ts`'s.
+// deleted-with-code: createPassScratch
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { fenceFor, formatItems, renderCodexArtifact } from "../../../codex/artifact.js";
-import { createPassScratch, writeCodexArtifact } from "../../../codex/artifactStore.js";
+import { writeCodexArtifact } from "../../../codex/artifactStore.js";
 import type { CodexArtifactRecord, CodexAttempt, CodexPassOutcome, CodexUsage } from "../../../codex/types.js";
 
 const USAGE: CodexUsage = {
@@ -411,46 +413,6 @@ describe("writeCodexArtifact", () => {
     writeCodexArtifact({ orchestrationRoot: root, record: recordWith({ artifactId: "one", outcome: CLEAN }) });
     writeCodexArtifact({ orchestrationRoot: root, record: recordWith({ artifactId: "two", outcome: CLEAN }) });
     expect(readdirSync(root).toSorted()).toEqual(["one", "two"]);
-  });
-});
-
-// `home reclaim` takes a whole scratch once its sibling `artifact.md` exists, so a scratch minted beside an
-// existing record would be deleted under a running pass. Both refusals are what keep that structural.
-describe("createPassScratch", () => {
-  it("mints an owner-only scratch for a fresh id, creating the orchestration root it sits in", () => {
-    const root = mkdtempSync(join(tmpdir(), "codex-scratch-"));
-    fixtureDirs.push(root);
-    const scratch = createPassScratch({ artifactId: "fresh", orchestrationRoot: join(root, "orchestration") });
-    expect(scratch.isOk()).toBe(true);
-    expect(scratch._unsafeUnwrap()).toBe(join(root, "orchestration", "fresh.scratch"));
-    expect(statSync(scratch._unsafeUnwrap()).mode & 0o777).toBe(0o700);
-  });
-
-  it("mints the pass's owner-only shell temp inside it, the only temp its sandbox may write", () => {
-    const root = mkdtempSync(join(tmpdir(), "codex-scratch-"));
-    fixtureDirs.push(root);
-    const scratch = createPassScratch({ artifactId: "temp", orchestrationRoot: root })._unsafeUnwrap();
-    expect(readdirSync(scratch)).toEqual([".tmp"]);
-    expect(statSync(join(scratch, ".tmp")).mode & 0o777).toBe(0o700);
-  });
-
-  it("refuses an id whose record directory already exists", () => {
-    const root = mkdtempSync(join(tmpdir(), "codex-scratch-"));
-    fixtureDirs.push(root);
-    writeCodexArtifact({ orchestrationRoot: root, record: recordWith({ artifactId: "spent", outcome: CLEAN }) });
-    const scratch = createPassScratch({ artifactId: "spent", orchestrationRoot: root });
-    expect(scratch.isErr()).toBe(true);
-    expect(scratch._unsafeUnwrapErr().message).toContain("already has a record directory");
-    expect(readdirSync(root)).toEqual(["spent"]);
-  });
-
-  it("refuses a second scratch for the same id, so two passes never share one workspace", () => {
-    const root = mkdtempSync(join(tmpdir(), "codex-scratch-"));
-    fixtureDirs.push(root);
-    expect(createPassScratch({ artifactId: "same", orchestrationRoot: root }).isOk()).toBe(true);
-    const second = createPassScratch({ artifactId: "same", orchestrationRoot: root });
-    expect(second.isErr()).toBe(true);
-    expect(second._unsafeUnwrapErr().message).toContain("EEXIST");
   });
 });
 

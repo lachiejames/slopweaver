@@ -40,14 +40,13 @@
  * adversaries are out of scope for every filesystem guarantee in this module.
  */
 
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { IngestError } from "../lib/ingestError.js";
 import type { Result } from "../lib/result.js";
 import { safeFs } from "../lib/safeBoundary.js";
 import { writeFileAtomic } from "../lib/writeAtomic.js";
 import { renderCodexArtifact } from "./artifact.js";
-import { passTempDirectory } from "./passWorkspace.js";
 import type { CodexArtifactRecord } from "./types.js";
 
 /** Directory mode: owner-only. An artifact holds a review of private source. */
@@ -61,56 +60,6 @@ export interface ArtifactLocation {
   readonly artifactPath: string;
   /** The exclusively-created directory holding it. */
   readonly runDir: string;
-}
-
-/**
- * Create the per-pass SCRATCH directory and return its absolute path.
- *
- * This is the whole write boundary. The sandbox is `workspace-write`, so Codex may write freely inside its
- * working directory — and this is that directory. The repository is not it, and is not in
- * `additionalDirectories` either, which is why the repo stays unwritable while Codex is otherwise
- * free to run commands and save its own intermediate work. `workspace-write` would ALSO open `$TMPDIR` and
- * `/tmp`, where the snapshot pool a review reads lives, so the pass's overrides close both and its shell temp
- * moves to the `.tmp` minted here, inside this directory (`./passWorkspace.ts`).
- *
- * A SIBLING of the artifact directory rather than a child, deliberately: {@link writeCodexArtifact} creates
- * the artifact directory with `recursive: false` as a collision guard, and pre-creating it here would disarm
- * that guard.
- *
- * The scratch does not outlive the pass that made it: once {@link writeCodexArtifact} has published the
- * record, `./passPersist.ts` removes this exact directory (`../home/reclaim/passScratch.ts`), so nothing a pass
- * leaves here is durable output — what it showed belongs in the artifact.
- *
- * Created EXCLUSIVELY too, and refused when the sibling `<id>/` already exists, because `home reclaim`
- * (`../home/reclaim/roots.ts`) removes a whole scratch once its sibling `artifact.md` is there. A scratch
- * recreated beside an old record — an id reused after its workspace was reclaimed — would read as finished
- * and be deleted under a running pass, and two same-id passes would share one workspace. Ids are
- * `randomUUID()`s, so this makes "never reused" structural rather than probable.
- *
- * @param orchestrationRoot `$SLOPWEAVER_HOME/orchestration`
- * @param artifactId the pass id, so the scratch sorts next to the artifact it belongs to
- * @returns the absolute scratch path, or a typed io error
- */
-export function createPassScratch({
-  orchestrationRoot,
-  artifactId,
-}: {
-  orchestrationRoot: string;
-  artifactId: string;
-}): Result<string, IngestError> {
-  const scratch = join(orchestrationRoot, `${artifactId}.scratch`);
-  return safeFs({
-    execute: () => {
-      mkdirSync(orchestrationRoot, { mode: DIR_MODE, recursive: true });
-      if (existsSync(join(orchestrationRoot, artifactId))) {
-        throw new Error(`pass id ${artifactId} already has a record directory; a scratch is never minted beside one`);
-      }
-      mkdirSync(scratch, { mode: DIR_MODE, recursive: false });
-      mkdirSync(passTempDirectory({ workingDirectory: scratch }), { mode: DIR_MODE, recursive: false });
-      return scratch;
-    },
-    operation: "codex.createPassScratch",
-  });
 }
 
 /**
