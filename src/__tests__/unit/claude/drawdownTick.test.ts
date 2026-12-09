@@ -95,7 +95,18 @@ function recorder({
   const deps: DrawdownTickDeps = {
     appendJournal: ({ events }) => {
       appended.push(...events);
-      return ok(undefined);
+      return Promise.resolve(ok(undefined));
+    },
+    // The claim's uniqueness, as the store's unique attempt index has it: one attempt per incident, ever.
+    claimInvestigation: ({ event }) => {
+      const taken = [...history, ...appended].some(
+        (entry) => entry.kind === "investigation-attempted" && entry.incidentId === event.incidentId,
+      );
+      if (taken) {
+        return Promise.resolve(ok("already-claimed" as const));
+      }
+      appended.push(event);
+      return Promise.resolve(ok("claimed" as const));
     },
     openInvestigation: () => {
       state.openCalls += 1;
@@ -104,9 +115,11 @@ function recorder({
       );
     },
     readJournal: (): ReturnType<DrawdownTickDeps["readJournal"]> =>
-      readFails
-        ? err(["the drawdown journal could not be read: EACCES"])
-        : ok({ events: history, unreadable: 0 } satisfies DrawdownJournalRead),
+      Promise.resolve(
+        readFails
+          ? err(["the drawdown journal could not be read: EACCES"])
+          : ok({ events: history, unreadable: 0 } satisfies DrawdownJournalRead),
+      ),
   };
   return {
     appended,

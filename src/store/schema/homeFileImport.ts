@@ -39,6 +39,7 @@ export const HOME_FILE_IMPORT_REGISTERS = [
   "standing-asks",
   "steer-measurements",
   "knowledge-domains",
+  "claude-drawdown",
 ] as const;
 
 /** One register's name on the marker row. */

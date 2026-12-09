@@ -368,6 +368,7 @@ function passInputs({
   return {
     claudeProbesPort: deps.claudeProbesPort,
     claudeProjectsDir: deps.claudeProjectsDir,
+    drawdownPort: deps.drawdownPort,
     fleetCapPort: deps.fleetCapPort,
     home,
     landingPath: flag({ name: "landing", values }),

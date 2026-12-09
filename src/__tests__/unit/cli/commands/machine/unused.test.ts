@@ -4,10 +4,12 @@
  * through the pure `capacity/unused.ts` and `capacity/unusedRender.ts` tests instead, per the house style of
  * not reaching into ambient state a unit test cannot pin down.
  */
+
 import { describe, expect, it } from "vitest";
 import { MACHINE_UNUSED_USAGE, runMachineUnusedWithDeps } from "../../../../../cli/commands/machine/unused.js";
 import { EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import type { Logger } from "../../../../../lib/logger.js";
+import { memoryClaudeDrawdownJournalPort } from "../../../../claudeDrawdownJournalFixture.js";
 import { memoryPlanRegisterPort } from "../../../../planRegisterFixture.js";
 
 /** A logger that records what the verb printed, by stream. */
@@ -34,6 +36,7 @@ async function run({ tail, log }: { tail: readonly string[]; log: Pick<Logger, "
     argv: ["node", "slopweaver", "machine", "unused", ...tail],
     log,
     nowIso: "2026-09-28T00:00:00.000Z",
+    drawdownPort: memoryClaudeDrawdownJournalPort(),
     port: memoryPlanRegisterPort(),
   });
 }

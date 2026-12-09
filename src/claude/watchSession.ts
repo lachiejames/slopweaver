@@ -5,7 +5,7 @@
  * ## Why the keep-alive loop needs a record of its own
  *
  * Every other artifact this loop writes is about the STORES — `keep-alive.json` says when each was last
- * touched, `rotation-state.json` says which plan was last selected. Neither names a pid, and neither can
+ * touched, the store's `claude-watch-state` row says which plan was last selected. Neither names a pid, and neither can
  * distinguish "the loop is running and nothing was due" from "no loop has run since Friday". MEASURED
  * over several days on the owner's machine, that is not a hypothetical: `keep-alive.json` sat
  * untouched, three plans expired eight hours after their sign-ins, and

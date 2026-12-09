@@ -16,7 +16,8 @@
  * numbers. Left in, each series counts the other plan's draw twice: it was the whole of the 3-hour spells that
  * an affected forecast showed. Every plan's week resets at its own instant, so two aliases
  * sharing one window's reset instant is one account read twice, and the alias with fewer samples on it is the
- * misread one ({@link withoutMisreadSeries}). Repro, the three pairs it drops (fewer samples first):
+ * misread one ({@link withoutMisreadSeries}). Repro, the three pairs it drops (fewer samples first), over the retired
+ * journal file the measurement was taken on (the journal is the store's `claude_drawdown_event` table now):
  * `jq -r 'select(.window=="seven-day")|"\(.resetAtIso) \(.planAlias)"' ~/.slopweaver/claude-accounts/drawdown.jsonl | sort | uniq -c`
  * — each line is a reset instant shared by two aliases, such as plan-one/plan-four, plan-four/plan-one and
  * plan-five/plan-one.

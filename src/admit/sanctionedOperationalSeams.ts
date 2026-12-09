@@ -346,21 +346,15 @@ export const OPERATIONAL_SEAMS = {
   // for thirty minutes. What the grant later ADMITS may reach a provider — and that send is itself routed
   // through the door, which is where it is gated. Recording the decision is not the send.
   "src/hatch/grantStore.ts": "local-state",
-  // The plan-drawdown journal: every gauge sample the watch has taken, and every investigation it opened
-  // because of one. An append-only local record under `$SLOPWEAVER_HOME/claude-accounts`, in the same class
-  // and with the same `0700`/`0600` treatment as the grant journals above. The readings it records came from
-  // a provider, but they arrived through `claude/probeStore.ts`, which is already classified; writing them
-  // down is not a second provider call.
-  "src/claude/drawdownJournalStore.ts": "local-state",
   // The sign-in log: which plan store the owner signed in, and when the vendor's own login exited cleanly.
-  // Its sibling in every respect — append-only, under the same `$SLOPWEAVER_HOME/claude-accounts` with the
-  // same `0700`/`0600` treatment. It records that a login happened; it neither performs one nor reaches a
+  // An append-only local record under `$SLOPWEAVER_HOME/claude-accounts`, in the same class and with the
+  // same `0700`/`0600` treatment as the grant journals above. It records that a login happened; it neither performs one nor reaches a
   // provider. The login itself is `signinRun.ts`'s `launchLogin`, already classified above; this file writes
   // down that it exited cleanly, and a clock.
   "src/claude/signInLog.ts": "local-state",
   // The Codex burn journal and its episode claims: every rate-limit reading the watch has taken, every
   // investigation it opened, and the exclusive claim that makes at most one of those automatic. Same class
-  // and same `0700`/`0600` treatment as its Claude twin above, under `$SLOPWEAVER_HOME/codex-burn`. The
+  // and same `0700`/`0600` treatment as the sign-in log above, under `$SLOPWEAVER_HOME/codex-burn`. The
   // readings came from a provider, but they arrived through Codex's OWN rollout log on disk rather than
   // through any call this repository makes (`codex/gauge.ts` § Why this is not a probe), so writing them
   // down is not a second provider call — it is not even a first one.

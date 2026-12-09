@@ -18,7 +18,8 @@
  * deciding and recording open a fresh workspace on every tick, which is the failure mode that turns a
  * helpful watch into a workspace flood.
  *
- * Pure: lines in, events out. The file lives in `./drawdownJournalStore.ts`.
+ * Pure: lines in, events out. The journal is the store's `claude_drawdown_event` table, reached through
+ * `./drawdownJournalStore.ts`.
  */
 import { absentAs } from "#lib/absent.js";
 import { parseStrictIsoInstantMs } from "#lib/date.js";
@@ -196,15 +197,26 @@ export function parseDrawdownJournalLine({ line }: { line: string }): Result<Dra
   } catch {
     return err(ClaudeErrors.drawdownLineNotJson());
   }
-  if (!isRecord(parsed)) {
+  return decodeDrawdownJournalEvent({ value: parsed });
+}
+
+/**
+ * Decode one already-parsed value as a journal event — a parsed line, or a stored row's `jsonb` document, so the
+ * store's rows are judged by exactly the rules a journal line was.
+ *
+ * @param value the decoded JSON
+ * @returns the event it holds, or why it is not one
+ */
+export function decodeDrawdownJournalEvent({ value }: { value: unknown }): Result<DrawdownJournalEvent, ClaudeError> {
+  if (!isRecord(value)) {
     return err(ClaudeErrors.drawdownLineNotObject());
   }
-  const kind = stringAt({ name: "kind", record: parsed });
+  const kind = stringAt({ name: "kind", record: value });
   if (kind === "sample") {
-    return parseSample({ record: parsed });
+    return parseSample({ record: value });
   }
   if (kind === "investigation-attempted" || kind === "investigation-opened" || kind === "investigation-failed") {
-    return parseInvestigation({ kind, record: parsed });
+    return parseInvestigation({ kind, record: value });
   }
   return err(ClaudeErrors.drawdownKindUnknown({ kind }));
 }

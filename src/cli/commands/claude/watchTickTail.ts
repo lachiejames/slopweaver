@@ -16,7 +16,9 @@
  * to finish, and fires the pass bare ({@link firePlanHealth}) so the register card still goes up; `--dry-run` fires
  * nothing there either.
  */
+
 import type { ClaudeAccountGauge } from "../../../claude/contracts.js";
+import type { ClaudeDrawdownJournalPort } from "../../../claude/drawdownJournalStore.js";
 import { type DrawdownTickMode, processDrawdownTick } from "../../../claude/drawdownTick.js";
 import { type ClaudePlanProbesPort, claudePlanProbesPort } from "../../../claude/planProbes.js";
 import { recordPlanUsageSnapshots } from "../../../claude/planUsageSnapshotStore.js";
@@ -24,7 +26,7 @@ import { recordPlanProbes, type SweptPlanProbe } from "../../../claude/recordPla
 import { logger } from "../../../lib/logger.js";
 import { runMonitorCheck } from "../monitor/check.js";
 import { hostedPassDeps, type MonitorDeps, productionMonitorDeps } from "../monitor/deps.js";
-import { PRODUCTION_DRAWDOWN_DEPS } from "./drawdownDeps.js";
+import { drawdownTickDeps } from "./drawdownDeps.js";
 
 /**
  * Record each plan's probe, then run the `claude-plan-unusable` pass once over the result.
@@ -130,6 +132,7 @@ function drawdownModeFor({ dryRun, once }: { dryRun: boolean; once: boolean }): 
  * Only the recurring foreground loop may open a drawdown investigation: `--dry-run` writes nothing and `--once`
  * records the sample without spawning, so neither a report nor a probe opens a workspace as a side effect.
  *
+ * @param drawdownPort where the drawdown journal is read and written — one port for the whole run
  * @param dryRun whether this tick reports without touching anything
  * @param gauges the readings this tick took
  * @param home the state home the journal, the probe records and the hand register live under
@@ -140,6 +143,7 @@ function drawdownModeFor({ dryRun, once }: { dryRun: boolean; once: boolean }): 
  * @returns nothing
  */
 export async function finishWatchTick({
+  drawdownPort,
   dryRun,
   gauges,
   home,
@@ -148,6 +152,7 @@ export async function finishWatchTick({
   probes,
   wantsJson,
 }: {
+  drawdownPort: ClaudeDrawdownJournalPort;
   dryRun: boolean;
   gauges: readonly ClaudeAccountGauge[];
   home: string;
@@ -157,7 +162,7 @@ export async function finishWatchTick({
   wantsJson: boolean;
 }): Promise<void> {
   const drawdown = await processDrawdownTick({
-    deps: PRODUCTION_DRAWDOWN_DEPS,
+    deps: drawdownTickDeps({ port: drawdownPort }),
     gauges,
     home,
     mode: drawdownModeFor({ dryRun, once }),

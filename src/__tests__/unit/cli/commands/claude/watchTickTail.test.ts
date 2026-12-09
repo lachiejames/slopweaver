@@ -4,10 +4,10 @@
  * counting function: a signed-out plan raises ONE note, a second tick seeing the same fault raises none, a probe that
  * reads the plan settles the card, and the fault coming back is a new card.
  */
+
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ClaudeRotationErrors } from "../../../../../claude/errors.js";
 import type { ClaudePlanProbesPort } from "../../../../../claude/planProbes.js";
@@ -18,6 +18,7 @@ import { EXIT_OK } from "../../../../../cli/exitCodes.js";
 import { appendHandRow, handRegisterPath, readHandRows, readOpenHandSteps } from "../../../../../hand/store.js";
 import { err, ok, unwrap } from "../../../../../lib/result.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { memoryClaudeDrawdownJournalPort } from "../../../../claudeDrawdownJournalFixture.js";
 import { memoryClaudePlanProbesPort } from "../../../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../../../codexFleetCapFixture.js";
 import { memoryCodexSignInPort } from "../../../../codexSignInFixture.js";
@@ -53,6 +54,7 @@ function deps(): MonitorDeps {
     claudeProbesPort: probesPort,
     claudeProjectsDir: join(home, "claude-projects"),
     cmuxConfigPath: join(home, "cmux.json"),
+    drawdownPort: memoryClaudeDrawdownJournalPort(),
     fleetCapPort: memoryCodexFleetCapPort(),
     hand: {
       branchesDeclaring: () => [],

@@ -11,7 +11,7 @@ import { existsSync } from "node:fs";
 import { err, type Result } from "#lib/result.js";
 import { unpausedAccounts } from "../claude/config.js";
 import { samplesOf } from "../claude/drawdownJournal.js";
-import { readDrawdownJournal } from "../claude/drawdownJournalStore.js";
+import { claudeDrawdownJournalPort } from "../claude/drawdownJournalStore.js";
 import { readClaudeFleet } from "../claude/spawnAccounts.js";
 import { readJsonlLines } from "../corpus/corpusStore.js";
 import { isRecord } from "../lib/parsers.js";
@@ -93,7 +93,7 @@ function seatTicks({ home, problems }: { home: string; problems: string[] }): re
  * Read every source and measure the span ending at `nowIso`.
  *
  * This IS the production reader — `automation`'s row-runner deps and `fleet ceiling` hand it over by reference,
- * and every test hands those a plain fake instead — so it names the production register port itself.
+ * and every test hands those a plain fake instead — so it names the production register and drawdown journal ports itself.
  *
  * @param home the Slopweaver home the journal, accounts and tick ledger live under
  * @param days how many days back the span reaches
@@ -117,7 +117,7 @@ export async function readFleetCeilingReport({
   if (accounts === undefined) {
     return err(["no Claude plans are configured on this install, so there is no plan usage to measure"]);
   }
-  const journal = readDrawdownJournal({ home });
+  const journal = await claudeDrawdownJournalPort().read({ home });
   if (journal.isErr()) {
     return err([`the drawdown journal could not be read — ${journal.error.message}`]);
   }

@@ -92,6 +92,8 @@ export type HomeRegisterPathKey =
   | "landingPressesJsonl"
   | "landingReadsJson"
   | "codexSupersessionsJsonl"
+  | "claudeRotationStateImportJson"
+  | "claudeDrawdownImportJsonl"
   | "knowledgeDomainsJson"
   | "ownerDirectivesJson"
   | "standingAsksJsonl"

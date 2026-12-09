@@ -20,7 +20,8 @@ slopweaver claude forecast --weeks 12 --json    # the whole forecast as a docume
 
 ## What it measures, and from where
 
-Everything is read from `$SLOPWEAVER_HOME/claude-accounts/drawdown.jsonl`, the drawdown watch's samples. No
+Everything is read from the store's `claude_drawdown_event` table, the drawdown watch's samples (imported once from the
+retired `claude-accounts/drawdown.jsonl`, never read again). No
 gauge is probed and nothing is sent to a provider.
 
 - **A misread alias is dropped first.** Three times an alias read another account for a day or so, carrying
