@@ -199,7 +199,10 @@ function fakeRows({ store }: { store: FakeStore }): HandRegisterRows {
 function oldShots({ files, digests }: { files: FakeFiles; digests: readonly string[] }): readonly FoundHandShot[] {
   return digests.map((sha256) => {
     const held = files.shots?.get(sha256);
-    return { bytes: held === undefined ? null : held, sha256 };
+    if (held === undefined) {
+      return { bytes: null, sha256 };
+    }
+    return { bytes: held, sha256 };
   });
 }
 

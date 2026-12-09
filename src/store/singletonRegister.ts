@@ -32,6 +32,7 @@ import { err, ok, type Result } from "#lib/result.js";
 
 import { connectStore, type StoreClient } from "./client.js";
 import { type SingletonRegisterId, singletonRegisterTable } from "./schema/singletonRegister.js";
+import { withStoreConnection } from "./withConnection.js";
 
 /** One stored row as the store returned it: the raw document, undecoded, and its revision. */
 export interface StoredSingletonRegister {
@@ -222,7 +223,8 @@ async function commit<Document, Failure>({
 }
 
 /**
- * Run one operation over a connection this function opens and always closes.
+ * Run one operation over a connection this function opens and always closes — `./withConnection.ts`'s
+ * {@link withStoreConnection}, which every store port shares.
  *
  * A seam that rejects rather than answering a Result is still a step that did not finish, so it is the same
  * store refusal; a close that fails after a write committed refuses too — the caller retrying meets a revision
@@ -238,32 +240,11 @@ async function withRows<Document, Failure, Answer>({
   home: string;
   seams: SingletonRegisterSeams<Document, Failure>;
 }): Promise<Result<Answer, Failure>> {
-  const unavailable = ({ cause, doing }: { cause: unknown; doing: string }): Failure =>
-    seams.errors.storeUnavailable({ doing, reason: describeStoreCause({ cause }) });
-  let rows: Result<SingletonRegisterRows<Failure>, Failure>;
-  try {
-    rows = await seams.connect({ home });
-  } catch (cause) {
-    return err(unavailable({ cause, doing: "be opened" }));
-  }
-  if (rows.isErr()) {
-    return err(rows.error);
-  }
-  let answer: Result<Answer, Failure>;
-  try {
-    answer = await body(rows.value);
-  } catch (cause) {
-    answer = err(unavailable({ cause, doing: "finish the operation" }));
-  }
-  try {
-    await rows.value.close();
-  } catch (cause) {
-    if (answer.isErr()) {
-      return answer;
-    }
-    return err(unavailable({ cause, doing: "close its connection" }));
-  }
-  return answer;
+  return withStoreConnection({
+    body,
+    connect: () => seams.connect({ home }),
+    unavailable: ({ cause, doing }) => seams.errors.storeUnavailable({ doing, reason: describeStoreCause({ cause }) }),
+  });
 }
 
 /**
