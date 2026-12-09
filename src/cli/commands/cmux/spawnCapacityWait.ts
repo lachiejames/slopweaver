@@ -38,7 +38,7 @@ import type { GradeReason } from "../../../live/machine/capacityVerdict.js";
 import {
   loadavgSysctlText,
   type MachineCapacityDeps,
-  productionMachineCapacityDeps,
+  productionDisklessCapacityDeps,
   READ_TIMEOUT_MS,
 } from "../../../live/machine/read.js";
 import {
@@ -247,7 +247,7 @@ export function spawnDeferralRefusal({ attempt }: { attempt: SpawnAttempt }): st
  */
 export function productionSpawnAdmissionDeps({ home: named }: { home: string | undefined }): SpawnAdmissionDeps {
   const home = resolveHome({ named });
-  const capacity = productionMachineCapacityDeps({ home, topN: DEFAULT_TOP_N });
+  const capacity = productionDisklessCapacityDeps({ home, topN: DEFAULT_TOP_N });
   return {
     clock: realWaitClock(),
     env: process.env,

@@ -67,8 +67,8 @@ call, and a non-zero exit when anything is behind. It holds itself to `refresh -
 purpose: reading every entity of every atlas, which is what `atlas doctor` deliberately does, would make the
 window cost more than the thing it watches.
 
-**The scheduled row lives in the IN-REPO definition store**, which is call 3:
-`$SLOPWEAVER_HOME/live/recipe/definitions`. `slopweaver automation run-due` is its executor — it loads the store, decides
+**The scheduled row lives in the definition store**, which is call 3:
+the store's `recipe-definitions` register. `slopweaver automation run-due` is its executor — it loads the store, decides
 due-ness from each row's cron `cadence` against the WATERMARK — the last cadence slot a run covered — in
 the store's `recipe-definition-runs` register (`live/automation/definitionRunPort.ts`), and runs each due
 `verb-run` row's verb in a child of the same CLI, through `cli/main.ts`, awaiting it before the next row

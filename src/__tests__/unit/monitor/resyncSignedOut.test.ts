@@ -29,6 +29,7 @@ import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
 import { memoryFleetHealthShownPort, memoryHandStatePorts } from "../../handSingletonStoresFixture.js";
+import { memoryMonitorStorePorts } from "../../monitorStorePortsFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
@@ -430,6 +431,7 @@ describe("resync-signed-out through the pass", () => {
       consoleBase: "http://localhost:3000",
       fire: true,
       inputs: {
+        ...memoryMonitorStorePorts({ now: () => new Date(0) }),
         claudeProjectsDir: join(home, "claude-projects"),
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),

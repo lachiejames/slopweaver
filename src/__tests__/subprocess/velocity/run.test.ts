@@ -6,6 +6,10 @@
  * `$SLOPWEAVER_HOME`, built with the SAME writers production code uses (`appendRunEvent`,
  * `appendAskLifecycleEvent`) rather than hand-typed JSON, so the fixture can never drift from what a real
  * run/ask actually writes.
+ *
+ * The ask lifecycle is a store ledger, so each case copies a migrated proof database and selects it for its home
+ * (`../../replayStore.ts`): the in-process writer and the spawned verb both reach it through the home's own
+ * `secrets/store-url`. REQUIRED in CI (the subprocess job names `STORE_PROOF_ADMIN_URL`), skipped locally without one.
  */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -17,8 +21,11 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { absentAsNumber } from "#lib/absent.js";
 import { appendRunEvent } from "../../../handover/runStore.js";
+import { unwrap } from "../../../lib/result.js";
+import { slackAskLedgers } from "../../../live/ask/ports.js";
 import { appendAskLifecycleEvent } from "../../../live/ask/store.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
+import { replayStoreAbsent, replayStoreLane } from "../../replayStore.js";
 import { gitInTemp, REAL_GIT_TIMEOUT_MS } from "../../tempGitRepo.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -69,10 +76,14 @@ function runVelocityBin({ args }: { args: readonly string[] }): { status: number
   };
 }
 
-describe("bin/slopweaver velocity", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
-  it("wires git merges, a clean doc landing and an ask's turns into one --json report", () => {
+describe.skipIf(replayStoreAbsent())("bin/slopweaver velocity", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
+  const store = replayStoreLane({ prefix: "velocity_run_proof" });
+
+  it("wires git merges, a clean doc landing and an ask's turns into one --json report", async () => {
     const repo = freshRepo();
     const home = freshDir({ prefix: "slopweaver-velocity-run-home-" });
+    await store.select({ home });
+    const asks = slackAskLedgers().asks;
 
     const nowMs = Date.now();
     const startedIso = new Date(nowMs - 3 * 60 * 60 * 1000).toISOString();
@@ -89,33 +100,42 @@ describe("bin/slopweaver velocity", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
     });
 
     const identity = { channel: "C1", messageTs: "1.1", threadTs: "1.1" };
-    appendAskLifecycleEvent({
-      event: { ...identity, kind: "captured", surface: "channel", tsIso: startedIso, userId: "U1" },
-      home,
-    });
-    appendAskLifecycleEvent({
-      event: {
-        ...identity,
-        decision: {
-          confidence: "high",
-          needs: [],
-          rationale: "context alone",
-          response: "respond",
-          schemaVersion: 1,
+    unwrap(
+      await appendAskLifecycleEvent({
+        asks,
+        event: { ...identity, kind: "captured", surface: "channel", tsIso: startedIso, userId: "U1" },
+        home,
+      }),
+    );
+    unwrap(
+      await appendAskLifecycleEvent({
+        asks,
+        event: {
+          ...identity,
+          decision: {
+            confidence: "high",
+            needs: [],
+            rationale: "context alone",
+            response: "respond",
+            schemaVersion: 1,
+            tier: "inline",
+            truthMode: "none",
+          },
+          kind: "dispatched",
+          leaseExpiresAt: finishedIso,
           tier: "inline",
-          truthMode: "none",
+          tsIso: startedIso,
         },
-        kind: "dispatched",
-        leaseExpiresAt: finishedIso,
-        tier: "inline",
-        tsIso: startedIso,
-      },
-      home,
-    });
-    appendAskLifecycleEvent({
-      event: { ...identity, answerTs: "9999.1", kind: "answered", tsIso: finishedIso },
-      home,
-    });
+        home,
+      }),
+    );
+    unwrap(
+      await appendAskLifecycleEvent({
+        asks,
+        event: { ...identity, answerTs: "9999.1", kind: "answered", tsIso: finishedIso },
+        home,
+      }),
+    );
 
     // --days 2, not 1: `startedIso`/`finishedIso` are hours before "now", which can fall on the PREVIOUS
     // UTC calendar day when the test runs soon after UTC midnight — a 1-day window would then miss them.
@@ -132,9 +152,10 @@ describe("bin/slopweaver velocity", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
     expect(report["askSampleSize"]).toBe(1);
   });
 
-  it("reports zeros over a home with no journals or asks yet, without writing anything into it", () => {
+  it("reports zeros over a home with no journals or asks yet, without writing anything into it", async () => {
     const repo = freshRepo();
     const home = freshDir({ prefix: "slopweaver-velocity-run-empty-home-" });
+    await store.select({ home });
 
     const result = runVelocityBin({ args: ["velocity", "--repo", repo, "--home", home, "--days", "1", "--json"] });
 
@@ -142,12 +163,14 @@ describe("bin/slopweaver velocity", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
     const report = JSON.parse(result.stdout) as Record<string, unknown>;
     expect(report["docsLandedTotal"]).toBe(0);
     expect(report["askSampleSize"]).toBe(0);
-    expect(readdirSync(home)).toEqual([]);
+    // The store selection this case wrote is the only entry: the verb wrote nothing.
+    expect(readdirSync(home)).toEqual(["secrets"]);
   });
 
-  it("prints the human report, carrying the caution, on the bare (non-JSON) form", () => {
+  it("prints the human report, carrying the caution, on the bare (non-JSON) form", async () => {
     const repo = freshRepo();
     const home = freshDir({ prefix: "slopweaver-velocity-run-human-home-" });
+    await store.select({ home });
 
     const result = runVelocityBin({ args: ["velocity", "--repo", repo, "--home", home, "--days", "1"] });
 

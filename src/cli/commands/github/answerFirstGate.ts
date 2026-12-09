@@ -26,7 +26,8 @@
  *
  * ## One ordering consequence worth knowing before you read a refusal
  *
- * This gate runs from `stackPushLocalGatesRefused`, which `../github/stackPushRun.ts` calls BEFORE the
+ * This gate runs from `stackPushLocalGatesRefused` (over the push's own turn stores, `./stackPushGates.ts`), which
+ * `../github/stackPushRun.ts` calls BEFORE the
  * locus reservation that detects an already-open pull request. So it refuses a RE-push of a branch whose
  * pull request is already open, not only a first creation. That is the right side to err on — the
  * measured incident is exactly a worker pushing more onto a pull request it had already opened while the
@@ -41,7 +42,7 @@ import { err, ok, type Result } from "../../../lib/result.js";
 import { askIdentityOf } from "../../../live/ask/identity.js";
 import { foldAskLifecycle, parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
 import { type AnswerFirstAsk, answerFirstDetail, answerFirstVerdict } from "../../../live/turn/answerFirst.js";
-import { type TurnStores, turnStores } from "../../../live/turn/ports.js";
+import type { TurnStores } from "../../../live/turn/ports.js";
 import type { TurnStoreError } from "../../../live/turn/turnRecordErrors.js";
 import { currentGenerationWorkerSession } from "../../../live/turn/workerSessionStore.js";
 import { detectSupervisorSession } from "../../../supervisor/session.js";
@@ -78,7 +79,11 @@ export async function answerFirstAsksFrom({
     const dispatched = entry.activeDispatch !== undefined;
     let workerSessionId: string | undefined;
     if (dispatched) {
-      const worker = await currentGenerationWorkerSession({ askIdentity: askIdentityOf({ source: entry }), home, stores });
+      const worker = await currentGenerationWorkerSession({
+        askIdentity: askIdentityOf({ source: entry }),
+        home,
+        stores,
+      });
       if (worker.isErr()) {
         return err(worker.error);
       }
@@ -95,30 +100,6 @@ export async function answerFirstAsksFrom({
     });
   }
   return ok(asks);
-}
-
-/**
- * Whether the creation door must refuse this push because the session opening it owes a public thread an answer
- * first — against the production store, built here because this gate is the effectful shell the push calls.
- *
- * @param env the environment, read only for the hatch
- * @param home the resolved state home the store is selected under
- * @param nowIso the instant the refusal's elapsed clause is measured against
- * @param out where to print each line
- * @returns `true` when the caller must refuse, `false` when it may proceed
- */
-export function answerFirstGateRefused({
-  env,
-  home,
-  nowIso = new Date().toISOString(),
-  out,
-}: {
-  env: Readonly<Record<string, string | undefined>>;
-  home: string;
-  nowIso?: string;
-  out: (args: { line: string }) => void;
-}): Promise<boolean> {
-  return answerFirstGateRefusedOver({ env, home, nowIso, openStores: turnStores, out });
 }
 
 /**

@@ -1,9 +1,11 @@
 /**
  * Effects a SYNCHRONOUS caller starts and cannot await, held so the process shell waits for them before it exits.
  *
- * One caller needs it: `../cmux/sidebar.ts`'s `realCmuxCli` runs `cmux` with `execFileSync` inside a synchronous
- * contract some twenty verbs share, and a timeout there journals the dialog decline into the store, which is
- * asynchronous. Turning that contract async across every verb would move far more than the one write. The shell
+ * Three callers need it, each a synchronous edge whose write moved into the store. `../cmux/sidebar.ts`'s `realCmuxCli`
+ * runs `cmux` with `execFileSync` inside a synchronous contract some twenty verbs share, and a timeout there journals
+ * the dialog decline. `github attach` publishes its supervisor event (`../cli/commands/github/attachDeps.ts`), and
+ * `github merge --admin` publishes its hold alert and releases its own hold (`../cli/commands/github/mergeAdminDeps.ts`).
+ * Turning each contract async across every caller would move far more than the one write. The shell
  * (`../cli/main.ts`'s `runCliProcess`) calls {@link settlePendingEffects} before it closes TypeScript, drains and
  * exits, because `process.exit` would otherwise cut the write off mid-flight.
  *

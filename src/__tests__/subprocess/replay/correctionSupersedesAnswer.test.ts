@@ -38,7 +38,7 @@ import type {
   SupersessionIntent,
   SupersessionResult,
 } from "../../../live/turn/supersession/journal.js";
-import { readSupersessionLog } from "../../../live/turn/supersession/store.js";
+import type { SupersessionLogPort } from "../../../live/turn/supersession/port.js";
 import { liveSupersession } from "../../../live/turn/supersession/wiring.js";
 import type { AnswerFormAnswer } from "../../../outbound/assistant/answerForm.js";
 import { ASSISTANT_ANSWER_EVENT_TYPE_V2 } from "../../../outbound/assistant/answerMessage.js";
@@ -46,6 +46,7 @@ import type { OwnedDeleteTransport } from "../../../outbound/slack/deleteOwnedMe
 import type { ReadSlackMessage, SlackSelfIdentity } from "../../../outbound/slack/lifecycleGuards.js";
 import { memoryDoorLedger } from "../../doorLedgerFixture.js";
 import { materialiseFixture } from "../../replayFixture.js";
+import { inMemorySupersessionLog } from "../../supersessionLogFake.js";
 
 const SLUG = "correction-supersedes-answer-22sep";
 
@@ -191,9 +192,11 @@ function threadPoster({ channel, thread }: { channel: string; thread: Thread }):
  */
 async function runCorrection({ verdict }: { verdict: ReviewVerdict }): Promise<{
   readonly completion: TurnCompletion;
+  readonly journal: SupersessionLogPort;
   readonly thread: Thread;
 }> {
   const manifest = materialiseFixture({ into: home, slug: SLUG });
+  const journal = inMemorySupersessionLog();
   const thread: Thread = { deleted: [], standing: new Set([SUPERSEDED_TS]) };
   const transport = threadTransport({ thread });
   const mention: Mention = {
@@ -217,6 +220,7 @@ async function runCorrection({ verdict }: { verdict: ReviewVerdict }): Promise<{
       supersession: liveSupersession({
         doorLedger: memoryDoorLedger().port,
         home,
+        log: journal,
         nowIso: () => manifest.replayNowIso,
         transport,
         verdict,
@@ -225,7 +229,7 @@ async function runCorrection({ verdict }: { verdict: ReviewVerdict }): Promise<{
       uploads: [],
     }),
   );
-  return { completion, thread };
+  return { completion, journal, thread };
 }
 
 /** The intent row, narrowed here so no assertion below carries a branch. */
@@ -271,9 +275,9 @@ describe(`replay: ${SLUG}`, () => {
   });
 
   it("journals an intent then a result, naming the FROZEN turn whose answer came down", async () => {
-    await runCorrection({ verdict: WARRANTED });
+    const { journal } = await runCorrection({ verdict: WARRANTED });
 
-    const rows = readSupersessionLog({ home }).events;
+    const rows = unwrap(await journal.read({ home })).events;
     expect(rows.map((row) => row.kind)).toEqual(["supersession-intended", "supersession-settled"]);
     expect(intentOf({ rows })).toEqual({
       answerTs: CORRECTION_TS,

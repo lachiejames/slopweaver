@@ -27,6 +27,7 @@ import type { MergeQueuePrState } from "../../../../live/github/mergeQueue.js";
 import type { GithubMergeQueueApi } from "../../../../outbound/github/mergeQueue.js";
 import { type MemoryDoorLedger, memoryDoorLedger } from "../../../doorLedgerFixture.js";
 import { FILLED_PROOF_BODY, NO_ORGANISATION } from "../../../landingProofFixture.js";
+import { memoryMergeHoldDeps } from "../../../mergeHoldFake.js";
 import { REAL_GIT_TIMEOUT_MS } from "../../../tempGitRepo.js";
 import { noWalkthroughs } from "../../../walkthroughFake.js";
 
@@ -202,17 +203,11 @@ export function queuedApi(): GithubMergeQueueApi {
  * @returns hold dependencies that hold no pull request and write nothing.
  */
 function holdDeps(): MergeHoldDeps {
-  return {
-    appendLedgerRow: () => ok(undefined),
-    holderLive: () => ({ known: false, why: "not measured in this suite" }),
-    nowIso: () => "2026-09-09T00:00:00.000Z",
-    out: () => undefined,
-    publish: () => undefined,
-    readHolds: () => [],
-    readLedgerRows: () => [],
-    sessionId: () => "a-session",
-    writeHolds: () => ok(undefined),
-  };
+  return memoryMergeHoldDeps({
+    home: "/landing-gate/hold-home",
+    nowIso: "2026-09-09T00:00:00.000Z",
+    sessionId: "a-session",
+  }).deps;
 }
 
 /**

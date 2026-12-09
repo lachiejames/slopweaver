@@ -42,7 +42,7 @@ export function hookScriptStem({ name }: { name: string }): string {
  * @param argv the full process argv
  * @returns the process exit code
  */
-export function runPerfHook(argv: readonly string[]): number {
+export async function runPerfHook(argv: readonly string[]): Promise<number> {
   const rest = argv.slice(HOOK_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: PERF_HOOK_USAGE });
@@ -64,7 +64,7 @@ export function runPerfHook(argv: readonly string[]): number {
   }
   let reading;
   try {
-    reading = perfReading({ windowMinutes: windowMinutesOf({ values: parsed.value.values }) });
+    reading = await perfReading({ windowMinutes: windowMinutesOf({ values: parsed.value.values }) });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     logger.error({ msg: `perf hook: the machine or the cmux event log could not be read — ${detail}` });

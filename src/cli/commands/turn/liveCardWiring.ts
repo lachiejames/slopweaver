@@ -65,16 +65,19 @@ function mentionFromBrief({ brief }: { brief: TurnRoutingBrief }): Mention {
  * Post this ask's first card frame through the same wiring capture uses, resolving the token and the
  * supervisor only now, at the moment a post is genuinely needed.
  *
+ * @param asks the ask lifecycle the card's post records its working ref in
  * @param brief the routing brief the card hangs off and whose question it quotes
  * @param home the resolved state home
  * @param turnId the id `./ensureCard.ts` minted for this card
  * @returns the ts the card landed on
  */
 async function postFirstCard({
+  asks,
   brief,
   home,
   turnId,
 }: {
+  asks: AskLifecyclePort;
   brief: TurnRoutingBrief;
   home: string;
   turnId: string;
@@ -85,6 +88,7 @@ async function postFirstCard({
   }
   const detection = detectSupervisorSession({ env: process.env });
   const checklist = liveCapturedChecklistDeps({
+    asks,
     doorLedger: doorLedgerPort(),
     home,
     log: ({ line }) => {
@@ -233,7 +237,7 @@ export function liveCardDeps({
     persistStarted: ({ started }) => {
       writeBrief({ brief: { ...brief, started }, path: briefPath });
     },
-    postCard: ({ brief: target, turnId }) => postFirstCard({ brief: target, home, turnId }),
+    postCard: ({ brief: target, turnId }) => postFirstCard({ asks, brief: target, home, turnId }),
     readCard: ({ brief: target, started }) => cardStandsByRead({ brief: target, home, started }),
     recordChecklistPosted: ({ askIdentity, started }) =>
       appendAskLifecycleEvent({

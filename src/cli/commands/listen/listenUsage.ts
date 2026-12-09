@@ -40,7 +40,7 @@ export const LISTEN_ARM_USAGE =
   "                  `listen arm` without the flag, not letting the arm die.\n" +
   "  --dm-only       arm a listener that acts ONLY on 1:1 DM tags: prove the bot privately before going public.\n" +
   "                  Either scope is recorded on the arm, so `listen supervise` re-arms inside it after a death.\n" +
-  "  The printed line always carries `--queue`: captured tags are recorded in the store's listener-captures ledger.";
+  "  The printed listen line always records every captured tag in the store's listener-captures ledger.";
 
 /** `slopweaver listen status`'s usage line. */
 export const LISTEN_STATUS_USAGE =

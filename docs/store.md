@@ -21,6 +21,28 @@ report rather than left to be inferred: how many top-level entries under the hom
 which scratch tier is named and never walked, because walking it costs more than the measurement is worth.
 The codebase atlas page renders it live.
 
+**Every durable record that lived under `$SLOPWEAVER_HOME/live/` is a store row.** Nothing writes under `live/`; each
+retired file is read once, by its register's one-time import (`src/stateHome/live.ts` maps each path to its
+register), and process-lifetime and rebuildable state sit in the home's runtime and cache directories instead. The
+records share three generic tables, each row tagged with its register:
+
+- `singleton_register`, one document per install: `machine-disk-limits`, `github-merge-holds`, `listener-connections`,
+  `slack-witness-state`, `slack-recovery-sweep`, `vuln-reviewers`, `vuln-not-a-bump`, `recipe-definition-runs`,
+  `recipe-resync-owned`, `recipe-team-repositories`, `recipe-own-repositories` and `recipe-retirements`.
+- `keyed_register`, one document per key: `supervisor-event-cursors`, `gmail-board-draft-receipts`,
+  `gmail-board-draft-claims`, `gmail-triage-cards`, `slack-dispatches`, `slack-turn-markers`,
+  `slack-worker-sessions`, `slack-checkpoint-drafts`, `slack-review-records`, `slack-review-packets`,
+  `slack-review-verdicts`, `slack-reviewed-answers`, `slack-detective-waves` and the `recipe-definitions`,
+  `-slot-attempts`, `-postings`, `-metrics-push`, `-resync-state`, `-propagation-records`, `-propagation-batches` and
+  `-finding-debts` registers.
+- `ledger_line`, append-only lines: `supervisor-events`, `sync-runs`, `console-sync-failures`, `machine-dispatches`,
+  `github-hold-ledger`, `listener-arms`, `listener-captures`, `slack-asks`, `slack-ignored-asks`,
+  `slack-ignored-conversations`, `slack-supersessions`, `slack-placements`, `slack-witness-outcomes`,
+  `slack-checkpoint-log`, `slack-progress`, `slack-turn-journal`, `recipe-repairs`, `recipe-failure-explanations` and
+  `recipe-switches`.
+
+A store that cannot be reached is every reader's refusal, never an empty register.
+
 - [What is here](./store/overview-and-local-stack.md)
   - [Where the local stack is, and how to open Studio](./store/overview-and-local-stack.md#where-the-local-stack-is-and-how-to-open-studio)
 - [The lifecycle, leg by leg against the archive's](./store/lifecycle-and-schema.md)

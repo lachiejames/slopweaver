@@ -29,6 +29,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { type ClaudeWatchLiveness, type ClaudeWatchLiveSet, watchLivenessLine } from "../../../claude/watchSession.js";
+import { supervisorEventPort } from "../../../events/store.js";
 import { logger } from "../../../lib/logger.js";
 import type { StandingFreshnessGrade } from "../../../live/standing/freshness.js";
 import {
@@ -451,7 +452,7 @@ export async function runSessionStanding(argv: readonly string[]): Promise<numbe
     renderSnapshot({ snapshot });
   }
   reportProblems({ prefix: "session standing", problems: snapshot.problems });
-  publishTransitions({ home, nowMs, snapshot });
+  await publishTransitions({ events: supervisorEventPort(), home, nowMs, snapshot });
   return standingIsClear({ snapshot }) ? EXIT_OK : EXIT_EXPECTED_EMPTY;
 }
 

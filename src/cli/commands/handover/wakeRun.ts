@@ -50,7 +50,7 @@ import { originRepositoryOf } from "../../../config.js";
 import { handRegisterPort } from "../../../hand/registerStore.js";
 import { type WakeCandidate, wakeCandidates } from "../../../handover/wakeCandidates.js";
 import { DEFAULT_TOP_N } from "../../../live/machine/capacity.js";
-import { productionMachineCapacityDeps } from "../../../live/machine/read.js";
+import { productionDisklessCapacityDeps } from "../../../live/machine/read.js";
 import { recentBoots } from "../../../live/machine/recentBoots.js";
 import { spawnWindow } from "../../../live/machine/spawnBackoff.js";
 import { readSpawnBackoffState } from "../../../live/machine/spawnBackoffStore.js";
@@ -399,7 +399,7 @@ export function productionWakeDeps(): HandoverWakeDeps {
     mergeProof: productionMergeProof,
     probeTreeOf: productionProbeTree,
     bootsInFlight: ({ home }) => {
-      const capacity = productionMachineCapacityDeps({ home, topN: DEFAULT_TOP_N });
+      const capacity = productionDisklessCapacityDeps({ home, topN: DEFAULT_TOP_N });
       return recentBoots({ elapsedRows: capacity.elapsed(), sessions: capacity.sessions() }).boots.length;
     },
     retryAfter: productionRetryAfter,

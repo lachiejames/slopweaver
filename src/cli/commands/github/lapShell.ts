@@ -25,6 +25,7 @@ import {
   realLapDeadlineTimer,
   withLapDeadline,
 } from "../../../outbound/github/lapApiDeadline.js";
+import { mergeHoldPort } from "../../../outbound/github/mergeHoldStore.js";
 import { githubWritePrivacy } from "../../../outbound/github/writePrivacy.js";
 import { isAncestor, resolveCommitSha } from "./gitAncestry.js";
 import { lapBatchSeams } from "./lapBatchShell.js";
@@ -300,7 +301,8 @@ export function productionGithubLapDeps(): GithubLapDeps {
     planSourcesDiffering: cliPlanSourcesSeam({ cwd }),
     release: (at) => runLapVerb({ args: ["github", "release", ...holdArgs(at)], input: "" }),
     runStep: runLapStep,
-    standingHold: ({ args, home }) => readStandingHold({ home, slug: `${args.owner}/${args.repo}` }),
+    standingHold: ({ args, home }) =>
+      readStandingHold({ holds: mergeHoldPort(), home, slug: `${args.owner}/${args.repo}` }),
     startStore: ({ register }) => startLapStore({ cwd, register }),
     token: ({ home }) => githubToken({ home }),
     toolCaches: toolCachesUnder({ exists: existsSync, osHome: homedir() }),

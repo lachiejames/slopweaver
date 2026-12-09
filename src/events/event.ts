@@ -60,7 +60,7 @@ export type ListenerEventKind = (typeof LISTENER_EVENT_KINDS)[number];
  * `slopweaver events tail --source recipe-scheduler --json | wc -l`.
  *
  * Do not add a publisher back. A row that has quietly stopped running is read from `automation due` and
- * `live/recipe/resync-state/`, at a supervisor pass — `skills/automation/SKILL.md` carries why.
+ * the store's `recipe-resync-state` register, at a supervisor pass — `skills/automation/SKILL.md` carries why.
  */
 const RECIPE_EVENT_KINDS = [
   "slot-started",

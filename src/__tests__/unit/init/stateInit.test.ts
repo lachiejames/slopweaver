@@ -55,7 +55,6 @@ describe("runInit", () => {
       p.knowledge,
       p.ledgers,
       p.secrets,
-      p.live.recipe.root,
     ]) {
       expect(existsSync(dir)).toBe(true);
     }
@@ -75,10 +74,11 @@ describe("runInit", () => {
     expect(statSync(p.secrets).mode & 0o777).toBe(0o700);
   });
 
-  it("makes live/recipe owner-only — the automation store names this install's own estate", () => {
+  it("creates no live/ directory — every record that lived there is a store row", () => {
     runInit({ home });
-    const p = stateHomePaths({ home });
-    expect(statSync(p.live.recipe.root).mode & 0o777).toBe(0o700);
+    // The witness that the layout was scaffolded at all, so the absence below is not a run that did nothing.
+    expect(existsSync(stateHomePaths({ home }).secrets)).toBe(true);
+    expect(existsSync(join(home, "live"))).toBe(false);
   });
 
   it("tightens a pre-existing loose secrets dir to 0700 on re-run", () => {

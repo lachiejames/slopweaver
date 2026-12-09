@@ -8,7 +8,7 @@
  * somebody else's question had the same hole with no fix at all — the root is a person's, so the sweep registers it
  * only if its history window happens to show it. No frozen turn holds that reply (it was never captured, which is
  * the defect), so this world is built from shipped writers: the answer is posted through the placement guard, which
- * journals where it landed through the PRODUCTION append into a throwaway home; the next scheduled sweep's starting
+ * journals where it landed through the PRODUCTION append into the real `slack-placements` port (its database in memory); the next scheduled sweep's starting
  * inventory is computed by the shipped `startingCheckpoints`, planned by `planRecoveryThreadChecks`, and the thread
  * it reads is filtered by `recoveryReplyRows` and read into a candidate by `candidateFromMessage` — the same chain
  * the sweep runs.
@@ -27,7 +27,9 @@ import { candidateFromMessage, UNREAD_THREAD } from "../../../live/listen/recove
 import type { RecoverySweepState, RecoveryWindow } from "../../../live/listen/recoverSchedule.js";
 import { planRecoveryThreadChecks } from "../../../live/listen/recoverThreadPlan.js";
 import { recoveryReplyRows } from "../../../live/listen/recoverThreads.js";
+import type { PlacementJournalPort } from "../../../live/slack/placementJournal.js";
 import { placementWorld } from "../../placementWorldFake.js";
+import { perHomeRecoverPorts } from "../../recoverPortsFake.js";
 
 const CHANNEL = "CFIXTUREAA";
 /** A person's question, a day before the sweep. */
@@ -51,18 +53,25 @@ const PREVIOUS: RecoverySweepState = {
 };
 
 let home: string;
+let placements: PlacementJournalPort;
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "slop-replay-followup-"));
+  placements = perHomeRecoverPorts().placements;
 });
 afterEach(() => {
   rmSync(home, { force: true, recursive: true });
 });
 
 describe("replay (synthetic): a reply under the bot's answer after the root left every window", () => {
-  it("binds: without the journal the next sweep's inventory does not hold the thread", () => {
-    expect(Object.keys(startingCheckpoints({ home, migrating: false, previous: PREVIOUS, window: WINDOW }))).toEqual([
-      "COTHER:1789000000.000100",
-    ]);
+  it("binds: without the journal the next sweep's inventory does not hold the thread", async () => {
+    const inventory = await startingCheckpoints({
+      home,
+      migrating: false,
+      placements,
+      previous: PREVIOUS,
+      window: WINDOW,
+    });
+    expect(Object.keys(inventory)).toEqual(["COTHER:1789000000.000100"]);
   });
 
   it("registers the answered thread from the journal, polls it, and reads the later reply as a candidate", async () => {
@@ -71,7 +80,7 @@ describe("replay (synthetic): a reply under the bot's answer after the root left
     });
     const seams = {
       ...world.seams,
-      appendRow: productionPlacementSeams({ home, token: "xoxb-never-called" }).appendRow,
+      appendRow: productionPlacementSeams({ home, placements, token: "xoxb-never-called" }).appendRow,
     };
     const posted = await guardPlacement({ seams, transport: world.transport }).postDripMessage({
       channel: CHANNEL,
@@ -80,7 +89,13 @@ describe("replay (synthetic): a reply under the bot's answer after the root left
     });
     expect(posted.ts).toBe(ANSWER);
 
-    const inventory = startingCheckpoints({ home, migrating: false, previous: PREVIOUS, window: WINDOW });
+    const inventory = await startingCheckpoints({
+      home,
+      migrating: false,
+      placements,
+      previous: PREVIOUS,
+      window: WINDOW,
+    });
     expect(inventory[`${CHANNEL}:${ROOT}`]).toEqual({ cursorTs: ANSWER });
 
     const plan = planRecoveryThreadChecks({

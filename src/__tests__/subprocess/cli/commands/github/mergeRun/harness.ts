@@ -6,8 +6,8 @@
 import { GithubVerbErrors } from "../../../../../../cli/commands/github/errors.js";
 import type { GithubMergeDeps } from "../../../../../../cli/commands/github/mergeRun.js";
 import { err, ok } from "../../../../../../lib/result.js";
-import { unmeasurable } from "../../../../../../measurement/status.js";
 import { memoryDoorLedger } from "../../../../../doorLedgerFixture.js";
+import { memoryMergeHoldDeps } from "../../../../../mergeHoldFake.js";
 
 export const VERB_ARGV: readonly string[] = [
   "node",
@@ -101,24 +101,14 @@ export const UNREACHABLE_ADMIN_DEPS: GithubMergeDeps["admin"] = {
   },
 };
 
-/** A home with no hold document at all — the ordinary state, and the one every report test starts from. */
-export const NO_HOLD_DEPS: GithubMergeDeps["hold"] = {
-  appendLedgerRow: () => {
-    throw new Error("no hold stands, so nothing is journalled");
-  },
-  holderLive: () => unmeasurable<boolean>({ why: "no hold stands, so no holder is asked about" }),
-  nowIso: () => "2026-08-28T00:00:00.000Z",
-  out: () => undefined,
-  publish: () => {
-    throw new Error("no hold stands, so nothing is published");
-  },
-  readHolds: () => [],
-  readLedgerRows: () => [],
-  sessionId: () => undefined,
-  writeHolds: () => {
-    throw new Error("a read that found no hold must not write one");
-  },
-};
+/**
+ * A home whose hold register holds nothing — the ordinary state, and the one every report test starts from. The register
+ * is in memory, so no case reaches the store the environment selects.
+ */
+export const NO_HOLD_DEPS: GithubMergeDeps["hold"] = memoryMergeHoldDeps({
+  home: "/nonexistent/no-hold-home",
+  nowIso: "2026-08-28T00:00:00.000Z",
+}).deps;
 
 /** The two commits every injected measurement claims to have been taken between. */
 export const BASE_SHA = "1111111111111111111111111111111111111111";

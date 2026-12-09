@@ -169,7 +169,7 @@ describe("liveListenerBeatIfSupervised", () => {
   it("journals the armed line in the store and records the arm when the append lands", async () => {
     const home = freshHome();
     const { ports } = memoryListenerPorts({ now });
-    const { lines, log } = recordingLog();
+    const { log } = recordingLog();
 
     const beat = await liveListenerBeatIfSupervised({
       armId: "arm-3",

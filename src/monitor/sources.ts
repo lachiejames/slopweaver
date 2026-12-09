@@ -27,9 +27,16 @@ import type { ClaudePlanProbesPort } from "../claude/planProbes.js";
 import { type CodexFleetCapPort, readCodexFleetCapRecord } from "../codex/fleetCapPort.js";
 import type { CodexSignInPort } from "../codex/signInPort.js";
 import type { HandRegisterPort } from "../hand/registerPort.js";
-import { readConsoleSyncAppendFailures, readConsoleSyncFailures } from "../live/consoleSyncFailureStore.js";
+import type { SlackAskLedgers } from "../live/ask/ports.js";
+import type { RecipeStorePorts } from "../live/automation/ports.js";
+import {
+  type ConsoleSyncFailurePort,
+  readConsoleSyncAppendFailures,
+  readConsoleSyncFailures,
+} from "../live/consoleSyncFailureStore.js";
 import type { ListenerStateError } from "../live/listen/supervise/errors.js";
 import type { ListenerHeartbeat } from "../live/listen/supervise/heartbeat.js";
+import type { ListenerPorts } from "../live/listen/supervise/ports.js";
 import { readListenerHeartbeat } from "../live/listen/supervise/store.js";
 import type { OrgHealthPort } from "../orgHealth/port.js";
 import type { PagePublished } from "../pages/published.js";
@@ -137,6 +144,20 @@ export interface MonitorInputs {
    */
   readonly fleetHealthShown: FleetHealthShownPort;
   /**
+   * Where `turn-signed-out` reads the ask lifecycle — `slackAskLedgers()` from the verb, a seam in a test. Required for the
+   * same reason as {@link MonitorInputs.registerPort}.
+   */
+  readonly askLedgers: SlackAskLedgers;
+  /** Where `console-sync-failed` reads the console's failed-refresh ledger — `consoleSyncFailurePort()` from the verb. */
+  readonly consoleSyncFailures: ConsoleSyncFailurePort;
+  /** Where `fleet-unhealthy` reads the listener's arm journal — `listenerPorts()` from the verb. */
+  readonly listener: ListenerPorts;
+  /**
+   * The recipe registers `automation-held-on-you`, the stopped rows, `resync-signed-out` and `fleet-unhealthy` read —
+   * `recipeStorePorts()` from the verb.
+   */
+  readonly recipe: RecipeStorePorts;
+  /**
    * The one monitor to run, or absent for all of them. A standing recipe row runs one monitor on its own
    * cadence; every other monitor's cards are untouched, because the pass settles per reading.
    */
@@ -203,10 +224,18 @@ function readOnce<T>({ read }: { read: () => T }): () => T {
 }
 
 /** `console-sync-failed`: the console's failed-refresh ledger and its fallback under this home, judged at this instant. */
-function readConsoleSyncFailed({ home, nowIso }: { home: string; nowIso: string }): MonitorReading {
+async function readConsoleSyncFailed({
+  consoleSyncFailures,
+  home,
+  nowIso,
+}: {
+  consoleSyncFailures: ConsoleSyncFailurePort;
+  home: string;
+  nowIso: string;
+}): Promise<MonitorReading> {
   return evaluateConsoleSyncFailed({
     appendFailures: readConsoleSyncAppendFailures({ home }),
-    ledger: readConsoleSyncFailures({ home }),
+    ledger: await readConsoleSyncFailures({ consoleSyncFailures, home }),
     nowIso,
   });
 }
@@ -250,6 +279,23 @@ function planHealthReads({ inputs }: { inputs: MonitorInputs }): readonly Monito
   ];
 }
 
+/** `host-week-runs-out`, over the drawdown journal and the plan register, its cards under its own step prefix. */
+function hostWeekRunsOutRead({ inputs }: { inputs: MonitorInputs }): MonitorRead {
+  const { drawdownPort, handRegister, home, nowIso, registerPort } = inputs;
+  return {
+    id: "host-week-runs-out",
+    read: () =>
+      readHostWeekRunsOut({
+        drawdownPort,
+        handRegister,
+        home,
+        nowIso,
+        port: registerPort,
+        stepPrefix: `${MONITOR_STEP_PREFIX}${HOST_WEEK_RUNS_OUT.prefix}-`,
+      }),
+  };
+}
+
 /**
  * Run every monitor once, in the registry's order — or only the one named.
  *
@@ -262,17 +308,20 @@ function planHealthReads({ inputs }: { inputs: MonitorInputs }): readonly Monito
  */
 export async function readAllMonitors({ inputs }: { inputs: MonitorInputs }): Promise<readonly MonitorObservation[]> {
   const { claudeProjectsDir, home, nowMs, nowIso, landingPath, only, processes, registerPort } = inputs;
-  const { fleetCapPort, handRegister, orgHealthPort, pagePublished } = inputs;
+  const { askLedgers, consoleSyncFailures, fleetCapPort, handRegister, orgHealthPort, pagePublished, recipe } = inputs;
   // The listener is read once a pass, by whichever of `fleet-unhealthy` and `bot-off-the-air` asks first.
   const listener = readOnce({ read: () => readBotOffTheAir({ home, nowMs }) });
   // Likewise the sign-in walls, by `resync-signed-out` and by `fleet-unhealthy`'s line for each row it stopped.
-  const signIn = readOnce({ read: () => readResyncSignedOut({ home, register: handRegister }) });
+  const signIn = readOnce({ read: () => readResyncSignedOut({ home, recipe, register: handRegister }) });
   const reads: readonly MonitorRead[] = [
-    { id: "automation-held-on-you", read: () => readAutomationHeldOnYou({ home, register: handRegister }) },
-    ...stoppedRowReads({ home, nowIso, register: handRegister }),
+    {
+      id: "automation-held-on-you",
+      read: () => readAutomationHeldOnYou({ definitions: recipe.definitions, home, register: handRegister }),
+    },
+    ...stoppedRowReads({ home, nowIso, recipe, register: handRegister }),
     ...planHealthReads({ inputs }),
     { id: "secret-absent", read: () => readSecretAbsent({ home }) },
-    { id: "turn-signed-out", read: () => readTurnSignedOut({ home, register: handRegister }) },
+    { id: "turn-signed-out", read: () => readTurnSignedOut({ asks: askLedgers.asks, home, register: handRegister }) },
     { id: "resync-signed-out", read: signIn },
     { id: "publication-leak", read: () => readPublicationLeak({ home }) },
     {
@@ -287,20 +336,9 @@ export async function readAllMonitors({ inputs }: { inputs: MonitorInputs }): Pr
     { id: "fseventsd-bloated", read: () => readFseventsdBloated({ home, nowMs, processes }) },
     { id: "store-rehearsal-failed", read: () => evaluateStoreRehearsal({ record: readRehearsalRecord({ home }) }) },
     { id: "fleet-runs-dry", read: () => readFleetRunsDry({ home, nowIso, port: registerPort }) },
-    {
-      id: "host-week-runs-out",
-      read: () =>
-        readHostWeekRunsOut({
-          drawdownPort: inputs.drawdownPort,
-          handRegister,
-          home,
-          nowIso,
-          port: registerPort,
-          stepPrefix: `${MONITOR_STEP_PREFIX}${HOST_WEEK_RUNS_OUT.prefix}-`,
-        }),
-    },
+    hostWeekRunsOutRead({ inputs }),
     fleetUnhealthyRead({ inputs, listener, signIn }),
-    { id: "console-sync-failed", read: () => readConsoleSyncFailed({ home, nowIso }) },
+    { id: "console-sync-failed", read: () => readConsoleSyncFailed({ consoleSyncFailures, home, nowIso }) },
     { id: "org-health", read: () => readOrgHealth({ home, nowMs, port: orgHealthPort, register: handRegister }) },
     {
       id: "profile-unloaded",
@@ -318,7 +356,7 @@ export async function readAllMonitors({ inputs }: { inputs: MonitorInputs }): Pr
 /**
  * `fleet-unhealthy`'s read, over the pass's one listener read and one sign-in read.
  *
- * @param inputs what the pass reads from, the memory's register among them
+ * @param inputs what the pass reads from, the memory's register, the recipe registers and the arm journal among them
  * @param listener the pass's shared `bot-off-the-air` read
  * @param signIn the pass's shared `resync-signed-out` read
  * @returns the monitor's read
@@ -339,8 +377,9 @@ function fleetUnhealthyRead({
         fleetHealthShown: inputs.fleetHealthShown,
         handRegister: inputs.handRegister,
         home: inputs.home,
-        listener: listener(),
+        listener: { ...listener(), arms: inputs.listener.arms },
         nowIso: inputs.nowIso,
+        recipe: inputs.recipe,
         signIn: await signIn(),
       }),
   };

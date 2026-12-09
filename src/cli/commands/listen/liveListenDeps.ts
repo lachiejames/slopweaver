@@ -11,6 +11,7 @@ import { doorLedgerPort } from "../../../admit/doorLedgerPort.js";
 import { makeSlackWriteTransport } from "../../../corpus/slack/writeApi.js";
 import type { SlackWriteTransport } from "../../../corpus/slack/writeTransport.js";
 import { logger } from "../../../lib/logger.js";
+import { slackAskLedgers } from "../../../live/ask/ports.js";
 import { openSocketTicket } from "../../../live/listen/appsConnections.js";
 import { liveChunkedWait } from "../../../live/listen/chunkedWait.js";
 import type { MentionHandler } from "../../../live/listen/mention.js";
@@ -170,6 +171,7 @@ export async function buildLiveListenDeps({
     allowMultipleConnections,
     beat,
     handler: capturingHandler({
+      askLedgers: slackAskLedgers(),
       captures: ports.captures,
       deadlineMode,
       emit,

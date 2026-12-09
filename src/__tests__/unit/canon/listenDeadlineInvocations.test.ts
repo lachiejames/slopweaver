@@ -243,7 +243,7 @@ describe("deadlineArgvFor", () => {
 
   it("drops a flag that takes a VALUE — a value is never a mode a validator branches on", () => {
     expect(
-      deadlineArgvFor({ contract: LISTEN_CONTRACT, invocation: invocation({ flags: ["queue", "deadline-ms"] }) }),
+      deadlineArgvFor({ contract: LISTEN_CONTRACT, invocation: invocation({ flags: ["heartbeat", "deadline-ms"] }) }),
     ).toEqual(["--emit", "--json", "--deadline-ms", DEADLINE]);
   });
 });

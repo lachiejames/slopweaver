@@ -65,7 +65,6 @@ import {
 import { makeSlackApi } from "./api.js";
 import {
   canonicalAddress,
-  causeText,
   conversationTsOf,
   dmMemberOf,
   finish,

@@ -33,6 +33,7 @@ import { type MemoryDoorLedger, memoryDoorLedger } from "../../../../doorLedgerF
 import { fakeFileSource } from "../../../../githubPrHarness.js";
 import { homeDeclaringNoPrivateTerms } from "../../../../privateTermsFixture.js";
 import { UNREACHED_PROTECTION_READ } from "../../../../protectionReadFixture.js";
+import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 
 const HTTP_ERROR = { kind: "http" as const, message: "unreachable", operation: "x" };
 const LOCAL_SHA = "1111111111111111111111111111111111111111";
@@ -211,6 +212,7 @@ function harnessDeps({ api, files = {} }: { api: GithubWriteApi; files?: Readonl
   return {
     deps: {
       autonomy: memoryAutonomyLedgerPort(),
+      openTurnStores: () => inMemoryTurnStores({ now: () => new Date(0) }).stores,
       captureAmendTree: () => ok(PINNED_TREE),
       cwd: () => "/repo",
       descriptionReview: clearDescriptionReview,

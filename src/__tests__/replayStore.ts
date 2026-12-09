@@ -31,8 +31,14 @@ import type { AskIdentity } from "../live/ask/identity.js";
 import { type TurnStores, turnStores } from "../live/turn/ports.js";
 import { turnMarkersImport } from "../live/turn/turnRecordHomeImport.js";
 import { askKeyOf, productionTurnKeyed } from "../live/turn/turnRecordStore.js";
+import { stateHomePaths } from "../stateHome.js";
 import { STORE_URL_SECRET } from "../store/config.js";
-import { type ProofDatabase, type ProofTemplate, openProofTemplate, proofAdminUrl } from "./subprocess/proofDatabase.js";
+import {
+  openProofTemplate,
+  type ProofDatabase,
+  type ProofTemplate,
+  proofAdminUrl,
+} from "./subprocess/proofDatabase.js";
 
 /**
  * The production turn stores, for a case's in-process reads: they resolve the database through the home's own
@@ -120,11 +126,13 @@ export function replayStoreLane({ prefix }: { prefix: string }): ReplayStoreLane
   return {
     select: async ({ home }) => {
       if (template === undefined) {
-        throw new Error("replayStoreLane.select ran with no proof template — the describe must skipIf(replayStoreAbsent())");
+        throw new Error(
+          "replayStoreLane.select ran with no proof template — the describe must skipIf(replayStoreAbsent())",
+        );
       }
       const database = await template.open();
       open.push(database);
-      const secrets = join(home, "secrets");
+      const { secrets } = stateHomePaths({ home });
       mkdirSync(secrets, { mode: 0o700, recursive: true });
       const path = join(secrets, STORE_URL_SECRET);
       writeFileSync(path, database.storeUrl, { mode: 0o600 });

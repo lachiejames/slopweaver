@@ -327,7 +327,7 @@ export function depsFor({
     planSourcesDiffering: () => ok(differing),
     readReceipts: () => receipts,
     runStep: fakeRunStep({ observed, red }),
-    standingHold: () => holder,
+    standingHold: () => Promise.resolve(holder),
     startStore: fakeStartStore({ observed, storeFails }),
   };
 }

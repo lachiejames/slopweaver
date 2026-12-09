@@ -15,6 +15,7 @@ import { err, ok } from "../../../../../../lib/result.js";
 import { memoryAutonomyLedgerPort } from "../../../../../autonomyLedgerFixture.js";
 import { type MemoryDoorLedger, memoryDoorLedger } from "../../../../../doorLedgerFixture.js";
 import { homeDeclaringNoPrivateTerms } from "../../../../../privateTermsFixture.js";
+import { inMemoryTurnStores } from "../../../../../turnStoresFake.js";
 import { AMENDED_SHA, EDITED_TREE, HEAD_TREE, LINEAGE, LOCAL_SHA, PINNED_TREE, RACED_SHA } from "./fixtures.js";
 
 // Every fixture directory this file has minted, so `afterEach` can remove them.
@@ -218,6 +219,7 @@ function depsFor({
   const { measureAlreadyLanded, measureBaseFreshness } = gates;
   return {
     autonomy: memoryAutonomyLedgerPort(),
+    openTurnStores: () => inMemoryTurnStores({ now: () => new Date(0) }).stores,
     captureAmendTree: ({ repoRoot }) => {
       pins.push(repoRoot);
       return ok(PINNED_TREE);

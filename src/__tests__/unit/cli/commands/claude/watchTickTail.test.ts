@@ -26,6 +26,7 @@ import { memoryCodexFleetCapPort } from "../../../../codexFleetCapFixture.js";
 import { memoryCodexSignInPort } from "../../../../codexSignInFixture.js";
 import { fileHandRegister } from "../../../../handRegisterFixture.js";
 import { memoryHandStatePorts } from "../../../../handSingletonStoresFixture.js";
+import { memoryMonitorStorePorts } from "../../../../monitorStorePortsFixture.js";
 import { memoryOrgHealthPort } from "../../../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort, unavailablePlanRegisterPort } from "../../../../planRegisterFixture.js";
@@ -55,6 +56,7 @@ function stampLiveAtNow(): void {
 function deps(): MonitorDeps {
   const quiet = (): void => undefined;
   return {
+    ...memoryMonitorStorePorts({ now: () => new Date(NOW) }),
     claudeProbesPort: probesPort,
     claudeProjectsDir: join(home, "claude-projects"),
     cmuxConfigPath: join(home, "cmux.json"),

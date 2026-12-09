@@ -297,6 +297,33 @@ export function productionMachineCapacityDeps({
   let diskRead = false;
   let cached: DiskReading | undefined;
   return {
+    ...productionDisklessCapacityDeps({ home, topN }),
+    disk: () => {
+      if (!diskRead) {
+        diskRead = true;
+        cached = readDisk({ home, setting });
+      }
+      return cached;
+    },
+  };
+}
+
+/**
+ * Every real seam but the disk — for a caller that paces on processes, boots and sessions and never judges the
+ * volume, so it has no owner's disk-limit setting to read from the store first.
+ *
+ * @param topN how many processes `top` is asked to report
+ * @param home the state home whose supervisor pin names the chair session
+ * @returns every production capacity seam except the disk reading
+ */
+export function productionDisklessCapacityDeps({
+  topN,
+  home,
+}: {
+  topN: number;
+  home: string;
+}): Omit<MachineCapacityDeps, "disk"> {
+  return {
     ...processTableSeams(),
     ...topSeams({ topN }),
     chairSessionId: () => {
@@ -315,13 +342,6 @@ export function productionMachineCapacityDeps({
       // subprocess. An empty array (it can be one on a constrained host) is `undefined`, not zero cores.
       const count = cpus().length;
       return count > 0 ? count : undefined;
-    },
-    disk: () => {
-      if (!diskRead) {
-        diskRead = true;
-        cached = readDisk({ home, setting });
-      }
-      return cached;
     },
     sessions: () =>
       scanSessions({ sessionsDir: defaultSessionsDir() }).records.map((record): ClaudeSession => ({

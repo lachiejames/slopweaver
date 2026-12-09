@@ -3,9 +3,9 @@
  * install (arm record, heartbeat and arm journal all read, the journal empty) is an INFO line on the note rather than the blind spot that
  * would refuse every `--fire`; any other unmeasurable listener stays a blind spot.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -16,7 +16,7 @@ import type { ListenerArm } from "../../../live/listen/supervise/liveness.js";
 import { evaluateFleetUnhealthy, listenerNeverArmed, NEVER_ARMED_LINE } from "../../../monitor/fleetHealth.js";
 import { neverArmedOn } from "../../../monitor/fleetHealthListener.js";
 import type { MonitorReading } from "../../../monitor/types.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import { memoryListenerPorts } from "../../listenerPortsFixture.js";
 
 import { BOT_CLEAR, DIED_BY_LEASE, many, NO_FATES, NOW, subjectOf } from "./fleetHealthFixtures.js";
 
@@ -162,7 +162,7 @@ describe("listenerNeverArmed", () => {
     const arms = [ok(undefined), ok(arm), unreadable] as const;
     const beats = [ok(undefined), ok(beat), unreadable] as const;
     const pairs = arms.flatMap((one) => beats.map((other) => ({ arm: one, heartbeat: other })));
-    expect(pairs.map((pair) => listenerNeverArmed({ ...pair, journalBytes: ok(0) }))).toEqual([
+    expect(pairs.map((pair) => listenerNeverArmed({ ...pair, journalLines: ok(0) }))).toEqual([
       true,
       false,
       false,
@@ -175,12 +175,12 @@ describe("listenerNeverArmed", () => {
     ]);
   });
 
-  it("is false over two absent files when the journal holds any byte, or would not read", () => {
+  it("is false over two absent records when the journal holds any line, or would not read", () => {
     // A supervised listener that armed, lost its first beat, died and was cleared leaves both
     // current files absent — only the journal still says it armed.
-    const journals = [ok(0), ok(1), ok(240), err(["arms.jsonl could not be read: EACCES"])] as const;
-    const verdicts = journals.map((journalBytes) =>
-      listenerNeverArmed({ arm: ok(undefined), heartbeat: ok(undefined), journalBytes }),
+    const journals = [ok(0), ok(1), ok(240), err(["the listener-arms ledger could not be read"])] as const;
+    const verdicts = journals.map((journalLines) =>
+      listenerNeverArmed({ arm: ok(undefined), heartbeat: ok(undefined), journalLines }),
     );
     expect(verdicts).toEqual([true, false, false, false]);
   });
@@ -200,25 +200,26 @@ describe("neverArmedOn, over a real home", () => {
   };
   const unreadableBeat = err(ListenerStateErrors.unreadable({ cause: "EACCES", path: "/home/live/listener/x.json" }));
 
-  it("is true on a home where nothing was ever armed, journalled or beaten", () => {
-    expect(neverArmedOn({ heartbeat: ok(undefined), home: freshHome() })).toBe(true);
+  const now = (): Date => new Date(NOW);
+
+  it("is true on a home where nothing was ever armed, journalled or beaten", async () => {
+    const { ports } = memoryListenerPorts({ now });
+    expect(await neverArmedOn({ arms: ports.arms, heartbeat: ok(undefined), home: freshHome() })).toBe(true);
   });
 
-  it("is false once the arm journal holds a byte, even with no arm record and no beat", () => {
-    const home = freshHome();
-    const { armsJsonl } = stateHomePaths({ home }).live.listener;
-    mkdirSync(dirname(armsJsonl), { recursive: true });
-    writeFileSync(armsJsonl, "{");
-    expect(neverArmedOn({ heartbeat: ok(undefined), home })).toBe(false);
+  it("is false once the arm journal holds a line that will not decode, even with no arm record and no beat", async () => {
+    const { ports } = memoryListenerPorts({ armSeed: ["{"], now });
+    expect(await neverArmedOn({ arms: ports.arms, heartbeat: ok(undefined), home: freshHome() })).toBe(false);
   });
 
-  it("is false when the journal path is not a regular file, never read as an absence", () => {
-    const home = freshHome();
-    mkdirSync(stateHomePaths({ home }).live.listener.armsJsonl, { recursive: true });
-    expect(neverArmedOn({ heartbeat: ok(undefined), home })).toBe(false);
+  it("is false when the arm journal will not read, never read as an absence", async () => {
+    const listener = memoryListenerPorts({ now });
+    listener.arms.failNext({ code: "storeUnavailable" });
+    expect(await neverArmedOn({ arms: listener.ports.arms, heartbeat: ok(undefined), home: freshHome() })).toBe(false);
   });
 
-  it("is false when the heartbeat did not read, without looking further", () => {
-    expect(neverArmedOn({ heartbeat: unreadableBeat, home: freshHome() })).toBe(false);
+  it("is false when the heartbeat did not read, without looking further", async () => {
+    const { ports } = memoryListenerPorts({ now });
+    expect(await neverArmedOn({ arms: ports.arms, heartbeat: unreadableBeat, home: freshHome() })).toBe(false);
   });
 });

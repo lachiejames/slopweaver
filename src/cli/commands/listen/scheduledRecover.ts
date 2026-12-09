@@ -58,8 +58,8 @@ import { admitResponder, type ResponderWhitelist } from "../../../live/listen/wh
 import type { SupervisorSession } from "../../../supervisor/session.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
 import { ownerUserIdFromProfile } from "../slack/wiring.js";
-import type { RecoverPorts } from "./recoverPorts.js";
 import { liveCaptureDeps } from "./liveCapture.js";
+import type { RecoverPorts } from "./recoverPorts.js";
 import { responderRefusalHandler } from "./responderRefusal.js";
 import { classifyWorkspace } from "./scheduledClassify.js";
 import { finishSweep, log, type ScheduledRecoverOutput } from "./scheduledFinish.js";
@@ -104,7 +104,14 @@ async function captureSurvivors({
   transport: SlackWriteTransport;
   verdicts: readonly RecoveryVerdict[];
 }): Promise<readonly EmittedMention[]> {
-  const { checklist, reaction } = liveCaptureDeps({ doorLedger, home, log, supervisor, transport });
+  const { checklist, reaction } = liveCaptureDeps({
+    asks: askLedgers.asks,
+    doorLedger,
+    home,
+    log,
+    supervisor,
+    transport,
+  });
   const refuseResponder = responderRefusalHandler({
     deps: {
       doorLedger,

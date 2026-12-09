@@ -66,10 +66,12 @@ import type { UpdateArtifact } from "../../outbound/artifact/types.js";
 import type { AnswerFormAnswer } from "../../outbound/assistant/answerForm.js";
 import { renderAssistantMessage } from "../../outbound/assistant/answerMessage.js";
 import type { SlackCardChrome, TurnChrome } from "../../outbound/slack/types.js";
+import { inMemoryAskLedgers } from "../askLedgersFake.js";
 import { memoryDoorLedger } from "../doorLedgerFixture.js";
 import { admitAll } from "../imageAdmitFake.js";
 import { REPEAT_GUARD_OUT_OF_SCOPE } from "../repeatGuardOutOfScope.js";
 import { activePolly } from "../setup-polly.js";
+import { inMemorySupersessionLog } from "../supersessionLogFake.js";
 
 const RECORD = process.env["POLLY_MODE"] === "record";
 
@@ -241,9 +243,11 @@ describe("turn inline completion (integration — real Slack via Polly cassette)
     };
 
     const delivered = await answerMention({
+      asks: inMemoryAskLedgers().ledgers.asks,
       chrome: CARD_CHROME,
       documents: [],
       doorLedger: memoryDoorLedger().port,
+      earlierCards: [],
       home: inlineHome,
       identityRoster: { records: [], retiredFile: undefined, revision: null },
       judge: whitelistJudgement({ openOverride: false, whitelist: { identities: [mention.userId], kind: "list" } }),
@@ -252,6 +256,7 @@ describe("turn inline completion (integration — real Slack via Polly cassette)
       provenance: { modelId: "integration-test" },
       query: fixedTurnQuery({ answer: ANSWER }),
       readiness: liveReadiness({ token }),
+      supersessionLog: inMemorySupersessionLog(),
       tier: "inline",
       transport,
       turnChrome: TURN_CHROME,
@@ -333,12 +338,19 @@ describe("turn inline completion (integration — real Slack via Polly cassette)
     // The SAME completion, projected through this handover's pure lifecycle projection, folds to `answered`.
     const home = mkdtempSync(join(tmpdir(), "slopweaver-turn-inline-lifecycle-"));
     fixtureDirs.push(home);
-    ensureCapturedAskLifecycle({ askIdentity: mention, home, surface: "dm", userId: mention.userId });
-    appendAskLifecycleEvent({
-      event: lifecycleEventForCompletion({ completion, tsIso: "2026-08-13T00:00:00.000Z" }),
-      home,
-    });
-    const folded = foldAskLifecycle({ events: parseAskLifecycleLog({ text: readAskLifecycleText({ home }) }).events });
+    const asks = inMemoryAskLedgers().ledgers.asks;
+    unwrap(
+      await ensureCapturedAskLifecycle({ askIdentity: mention, asks, home, surface: "dm", userId: mention.userId }),
+    );
+    unwrap(
+      await appendAskLifecycleEvent({
+        asks,
+        event: lifecycleEventForCompletion({ completion, tsIso: "2026-08-13T00:00:00.000Z" }),
+        home,
+      }),
+    );
+    const text = unwrap(await readAskLifecycleText({ asks, home }));
+    const folded = foldAskLifecycle({ events: parseAskLifecycleLog({ text }).events });
     const entry = folded.get(JSON.stringify([mention.channel, mention.messageTs]));
     expect(entry?.state).toBe("answered");
     expect(entry?.lastEvent.kind === "answered" ? entry.lastEvent.answerTs : undefined).toBe(answerTs);
@@ -366,9 +378,11 @@ describe("turn inline completion (integration — real Slack via Polly cassette)
     };
 
     const delivered = await answerMention({
+      asks: inMemoryAskLedgers().ledgers.asks,
       chrome: CARD_CHROME,
       documents: [],
       doorLedger: memoryDoorLedger().port,
+      earlierCards: [],
       home: refusedHome,
       identityRoster: { records: [], retiredFile: undefined, revision: null },
       judge: whitelistJudgement({ openOverride: false, whitelist: { identities: [mention.userId], kind: "list" } }),
@@ -377,6 +391,7 @@ describe("turn inline completion (integration — real Slack via Polly cassette)
       provenance: { modelId: "integration-test" },
       query: fixedTurnQuery({ answer: ANSWER }),
       readiness: liveReadiness({ token }),
+      supersessionLog: inMemorySupersessionLog(),
       tier: "inline",
       transport,
       turnChrome: TURN_CHROME,

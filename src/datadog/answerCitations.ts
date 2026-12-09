@@ -5,7 +5,7 @@
  * ## The measured failure this exists for
  *
  * Review verdicts classify CLAIMS, never citations: a reviewer re-derives every number through the API, and
- * nobody clicks the links. The verdicts sit under `$SLOPWEAVER_HOME/live/slack/reviews/<thread>/`. So a bad
+ * nobody clicks the links. The verdicts are rows of the store's `slack-review-verdicts` register. So a bad
  * claim is caught by adding review rounds and a bad citation is invariant to them — which is why the owner's
  * rule, that the ways the reviewers were catching be made structurally impossible, lands here rather than on
  * one more round.

@@ -220,7 +220,7 @@ describe("runGithubMerge", () => {
 
   it("always states plainly that it reports rather than merges", async () => {
     const captured = capturingOut();
-    runGithubMerge({ argv: [...VERB_ARGV], deps: depsWith({ out: captured.out }) });
+    await runGithubMerge({ argv: [...VERB_ARGV], deps: depsWith({ out: captured.out }) });
     expect(captured.lines.some((line) => line.includes("REPORTS ONLY"))).toBe(true);
     expect(captured.lines.some((line) => line.includes("gh pr merge"))).toBe(true);
   });

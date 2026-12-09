@@ -77,7 +77,7 @@ export async function pushBaseFreshness({
     moved && deps.readQueueGate !== undefined
       ? await deps.readQueueGate({ branch: plan.defaultBranch, home, repo: plan.repo })
       : undefined;
-  const lane = readBaseMovedLane({ deps: holdDepsOf({ deps }), home, repo: plan.repo });
+  const lane = await readBaseMovedLane({ deps: holdDepsOf({ deps }), home, repo: plan.repo });
   return {
     baseSha: freshness.isOk() ? freshness.value.baseSha : undefined,
     refused: printBaseFreshnessPermit({ acknowledgement, lane, measurement: freshness, out: deps.out, queueGate }),

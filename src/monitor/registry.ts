@@ -359,8 +359,7 @@ export const MONITORS: readonly MonitorDefinition[] = [
     plainWhat: "A stopped recipe is being repaired by a seat — both are named below",
     prefix: "repairing",
     resolves: "the recipe fires again, or the repair row is done, cancelled or rejected, or its run closes",
-    source:
-      "the store's `recipe-repairs` register against the stopped rows and each repair row's doc and run journal",
+    source: "the store's `recipe-repairs` register against the stopped rows and each repair row's doc and run journal",
     unblocks: ({ subject }) =>
       fitLine({ cap: UNBLOCKS_CAP, text: `nothing — in hand: ${subject.label}`.replaceAll(/\s+/g, " ") }),
     what: ({ subject }) => repairingWhat({ subject }),
@@ -509,7 +508,7 @@ export const MONITORS: readonly MonitorDefinition[] = [
     prefix: "console-sync",
     resolves: "the failed run leaves the 24-hour action window",
     source:
-      "$SLOPWEAVER_HOME/live/console-sync-failures.jsonl, and $SLOPWEAVER_HOME/console-sync-failure-append-failures.jsonl for a row it refused",
+      "the store's console-sync-failures ledger, and $SLOPWEAVER_HOME/console-sync-failure-append-failures.jsonl for a row it refused",
     // Fixed words, never the subject's label: the label carries a failed verb's own stderr, and the posting gates
     // that read `unblocks` refuse a proof word or a machine id in it, which would keep the card off the Queue.
     unblocks: () => CONSOLE_SYNC_UNBLOCKS,

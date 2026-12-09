@@ -14,9 +14,9 @@ import type { QueueGate } from "../../../../../../cli/commands/github/baseFreshn
 import type { GithubVerbResult } from "../../../../../../cli/commands/github/errors.js";
 import type { GithubPushDeps } from "../../../../../../cli/commands/github/pushRun.js";
 import { err, ok, type Result } from "../../../../../../lib/result.js";
-import { unmeasurable } from "../../../../../../measurement/status.js";
 import type { MergeHold } from "../../../../../../outbound/github/mergeHold.js";
 import { type MemoryDoorLedger, memoryDoorLedger } from "../../../../../doorLedgerFixture.js";
+import { memoryMergeHoldDeps } from "../../../../../mergeHoldFake.js";
 
 // Every fixture directory this file has minted, so `afterEach` can remove them.
 export const fixtureDirs: string[] = [];
@@ -266,18 +266,20 @@ function holdFake({
   lines: string[];
   sessionId: string | undefined;
 }): GithubPushDeps["hold"] {
+  // A case names its home only on the argv, so every hold operation addresses one fixed key the seed was placed under.
+  const memory = memoryMergeHoldDeps({ holds, home: HOLD_HOME, nowIso: "2026-09-03T00:10:00.000Z", sessionId });
   return {
-    appendLedgerRow: () => ok(undefined),
-    holderLive: () => unmeasurable<boolean>({ why: "this fake asks no registry" }),
-    nowIso: () => "2026-09-03T00:10:00.000Z",
+    ...memory.deps,
+    holds: {
+      read: () => memory.deps.holds.read({ home: HOLD_HOME }),
+      replace: (request) => memory.deps.holds.replace({ ...request, home: HOLD_HOME }),
+    },
     out: ({ line }) => lines.push(line),
-    publish: () => undefined,
-    readHolds: () => holds,
-    readLedgerRows: () => [],
-    sessionId: () => sessionId,
-    writeHolds: () => ok(undefined),
   };
 }
+
+/** The one key every hold operation in this harness addresses. */
+const HOLD_HOME = "/push-harness/hold-home";
 
 /**
  * One standing hold over the fixture repository, placed ten minutes before the harness clock.

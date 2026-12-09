@@ -10,6 +10,7 @@ import { memoryPlanHealthPorts } from "./claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "./codexFleetCapFixture.js";
 import { fileHandRegister } from "./handRegisterFixture.js";
 import { memoryHandStatePorts } from "./handSingletonStoresFixture.js";
+import { memoryMonitorStorePorts } from "./monitorStorePortsFixture.js";
 import { memoryOrgHealthPort } from "./orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "./pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "./planRegisterFixture.js";
@@ -53,6 +54,7 @@ export function recordingMonitorDeps({
     pagePublished: memoryPagesPublished(),
     registerPort: memoryPlanRegisterPort(),
     ...memoryPlanHealthPorts(),
+    ...memoryMonitorStorePorts({ now: () => new Date(nowIso) }),
     cmuxConfigPath: "/nonexistent/.config/cmux/cmux.json",
     hand: {
       ...memoryHandStatePorts(),

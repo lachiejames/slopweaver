@@ -13,9 +13,9 @@ import { EXIT_ERROR, EXIT_OK } from "../../../../../cli/exitCodes.js";
 import type { GithubStack } from "../../../../../corpus/github/stack.js";
 import type { GithubWriteApi, WrittenPr } from "../../../../../corpus/github/write.js";
 import { err, ok } from "../../../../../lib/result.js";
-import { unmeasurable } from "../../../../../measurement/status.js";
 import { registerStackMember } from "../../../../../outbound/github/stackLedger.js";
 import { memoryDoorLedger, unreachableDoorLedger } from "../../../../doorLedgerFixture.js";
+import { memoryMergeHoldDeps } from "../../../../mergeHoldFake.js";
 import { homeDeclaringNoPrivateTerms } from "../../../../privateTermsFixture.js";
 import { UNREACHED_PROTECTION_READ } from "../../../../protectionReadFixture.js";
 import { HOME_WITHOUT_PUSH_ROOTS } from "../../../../pushRootFixture.js";
@@ -234,15 +234,12 @@ function harness({
         newPrivateRef: () => "refs/slopweaver/fetch/base-freshness",
       },
       hold: {
-        appendLedgerRow: () => ok(undefined),
-        holderLive: () => unmeasurable<boolean>({ why: "this fake asks no registry" }),
-        nowIso: () => "2026-09-07T00:10:00.000Z",
+        ...memoryMergeHoldDeps({
+          home: "/stack-carry/hold-home",
+          nowIso: "2026-09-07T00:10:00.000Z",
+          sessionId: "this-session",
+        }).deps,
         out: ({ line }) => lines.push(line),
-        publish: () => undefined,
-        readHolds: () => [],
-        readLedgerRows: () => [],
-        sessionId: () => "this-session",
-        writeHolds: () => ok(undefined),
       },
     },
     lines,

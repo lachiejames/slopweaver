@@ -36,6 +36,6 @@ export function backfillAsk({ backfill }: { backfill: number }): string {
     line({ name: "shell-quote", number: 1084 }),
     line({ name: "find-my-way", number: 842 }),
     "",
-    "Left out as already ruled not a bump (live/vuln/not-a-bump.json): @fastify/reply-from, fastify.",
+    "Left out as already ruled not a bump (the store's vuln-not-a-bump register): @fastify/reply-from, fastify.",
   ].join("\n");
 }

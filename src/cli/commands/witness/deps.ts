@@ -163,7 +163,9 @@ export function productionWitnessHelpDeps({
   return {
     append: journal.append,
     capture: async ({ mention }) => {
+      const askLedgers = slackAskLedgers();
       const { checklist, reaction } = liveCaptureDeps({
+        asks: askLedgers.asks,
         doorLedger: doorLedgerPort(),
         home,
         log,
@@ -173,7 +175,7 @@ export function productionWitnessHelpDeps({
       let emitted: EmittedMention | undefined;
       const handler = capturedMentionHandler({
         checklist,
-        lifecycle: { askLedgers: slackAskLedgers(), home, log },
+        lifecycle: { askLedgers, home, log },
         reaction,
         sink: async (captured) => {
           emitted = emittedMention({ mention: captured });

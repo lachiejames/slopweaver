@@ -149,7 +149,7 @@ export const GMAIL_FLAG_NAMES: Readonly<Record<string, readonly string[]>> = {
   "card-mail": ["--fetch", "--home", "--json", "--message"],
   "clear-meeting-notes": ["--audit", "--dry-run", "--home", "--limit"],
   connect: ["--grant", "--home", "--json", "--revoke", "--status"],
-  draft: ["--board", "--dry-run", "--expect", "--form", "--home", "--json", "--reply-to"],
+  draft: ["--board", "--clear-abandoned-claim", "--dry-run", "--expect", "--form", "--home", "--json", "--reply-to"],
   label: ["--add", "--dry-run", "--home", "--json", "--remove", "--thread"],
   labels: ["--home", "--json"],
   list: ["--home", "--json", "--label", "--limit", "--query"],

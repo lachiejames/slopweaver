@@ -55,6 +55,7 @@
  */
 import { randomUUID } from "node:crypto";
 
+import { type SupervisorEventPort, supervisorEventPort } from "../../../events/store.js";
 import { currentSessionId, runOwnership } from "../../../handover/runOwner.js";
 import { readRunJournal } from "../../../handover/runStore.js";
 import { logger } from "../../../lib/logger.js";
@@ -263,7 +264,12 @@ function respawnArguments({
  * @returns the process exit code
  */
 export async function runSessionRespawn(argv: readonly string[]): Promise<number> {
-  return runSessionRespawnOver({ argv, askLedgers: slackAskLedgers(), inspect: productionStandingInspectDeps() });
+  return runSessionRespawnOver({
+    argv,
+    askLedgers: slackAskLedgers(),
+    events: supervisorEventPort(),
+    inspect: productionStandingInspectDeps(),
+  });
 }
 
 /**
@@ -272,16 +278,19 @@ export async function runSessionRespawn(argv: readonly string[]): Promise<number
  *
  * @param argv the full process argv
  * @param askLedgers the Slack ask ledgers the in-flight gate counts asks over
+ * @param events the supervisor event stream a `--confirm` reads the successor's boot from
  * @param inspect the git and process-table reads the freshness gate measures through
  * @returns the process exit code
  */
 export async function runSessionRespawnOver({
   argv,
   askLedgers,
+  events,
   inspect,
 }: {
   readonly argv: readonly string[];
   readonly askLedgers: SlackAskLedgers;
+  readonly events: SupervisorEventPort;
   readonly inspect: StandingInspectDeps;
 }): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
@@ -298,7 +307,7 @@ export async function runSessionRespawnOver({
   const home = resolveHome({ named: namedHome });
   const nowMs = Date.now();
   if (resolved.confirm) {
-    return confirmLoopRespawn({ home, nowMs });
+    return confirmLoopRespawn({ events, home, nowMs });
   }
   const successor = stringFlag({ name: "successor", parsed });
   const measured = await measureGates({ askLedgers, home, inspect, nowMs, successor });

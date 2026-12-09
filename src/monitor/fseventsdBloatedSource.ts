@@ -13,7 +13,7 @@ import { liveCallLeases } from "../desktop/buildStamp.js";
 import { type CallLeaseSeams, readCallLeases } from "../desktop/callLeases.js";
 import { logger } from "../lib/logger.js";
 import { parseTopMemReport } from "../live/machine/capacityParse.js";
-import { type MachineCapacityDeps, productionMachineCapacityDeps } from "../live/machine/read.js";
+import { type MachineCapacityDeps, productionProcessSeams } from "../live/machine/read.js";
 
 import {
   evaluateFseventsdBloated,
@@ -84,13 +84,13 @@ export function readLiveCalls({
 }
 
 /**
- * The real process reads: `ps` and `top`, through `machine capacity`'s own seams, and the onset capture's.
+ * The real process reads: `ps` and `top`, through `machine capacity`'s own process seams (this monitor never reads
+ * the disk), and the onset capture's.
  *
- * @param home the state home, which `machine capacity`'s seams take for a disk read this monitor never makes
  * @returns the footprint seams and the onset capture's
  */
-export function productionFseventsdSeams({ home }: { home: string }): FseventsdSeams {
-  const { comms, watchedTopReport } = productionMachineCapacityDeps({ home, topN: 1 });
+export function productionFseventsdSeams(): FseventsdSeams {
+  const { comms, watchedTopReport } = productionProcessSeams({ topN: 1 });
   return { comms, onset: productionOnsetSeams(), watchedTopReport };
 }
 

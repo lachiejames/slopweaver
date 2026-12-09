@@ -8,8 +8,9 @@
 import type { AutonomyLedgerPort } from "../../../autonomy/port.js";
 import type { GithubWriteApi } from "../../../corpus/github/write.js";
 import type { Result } from "../../../lib/result.js";
+import type { TurnStores } from "../../../live/turn/ports.js";
 import type { PrTarget } from "../../../outbound/github/types.js";
-import { answerFirstGateRefused } from "./answerFirstGate.js";
+import { answerFirstGateRefusedOver } from "./answerFirstGate.js";
 import type { AlreadyLanded, BaseFreshness, BaseFreshnessAcknowledgement } from "./baseFreshnessCore.js";
 import { createBaseGatesRefused } from "./createBaseFreshness.js";
 import type { GithubVerbResult } from "./errors.js";
@@ -35,6 +36,11 @@ export interface StackPushGateDeps {
   readonly readQueueGate?: ReadQueueGate | undefined;
   /** The autonomy ledger the internal finding door records its act in (`./findingRulingGate.ts`). */
   readonly autonomy: AutonomyLedgerPort;
+  /**
+   * The turn stores the answer-first gate reads this session's asks from (`./answerFirstGate.ts`), opened only past
+   * its hatch.
+   */
+  readonly openTurnStores: () => TurnStores;
 }
 
 /**
@@ -82,7 +88,14 @@ export async function stackPushLocalGatesRefused({
   if (await createBaseGatesRefused({ args, deps, home, target })) {
     return true;
   }
-  if (answerFirstGateRefused({ env: process.env, home, out: deps.out })) {
+  const answerFirst = await answerFirstGateRefusedOver({
+    env: process.env,
+    home,
+    nowIso: new Date().toISOString(),
+    openStores: deps.openTurnStores,
+    out: deps.out,
+  });
+  if (answerFirst) {
     return true;
   }
   return createFindingGateRefused({

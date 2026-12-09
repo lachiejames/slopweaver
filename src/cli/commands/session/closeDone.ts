@@ -8,10 +8,11 @@
  * the ask-lifecycle log — that last one because the bot loop's own ask workers and answer reviewers answer to
  * no doc, and the only thing that says their turn is over is the ask's own history.
  *
- * A fourth read is per-child rather than once: `reviewPostureFor` asks `../../../live/turn/reviewPosture.ts`
- * whether the ask a REVIEW child belongs to still has a reviewer mid-verdict. It is the same reader
- * `turn dispatch --sweep` uses, deliberately, because the two verbs judging one state from two readers is
- * the finding that put it there (`../../../sessions/dispatchDoneEvidence.ts`).
+ * A fourth read is per-child rather than once: `reviewPostureReader` asks `../../../live/turn/reviewPosture.ts`,
+ * before the planner runs, whether the ask each REVIEW child belongs to still has a reviewer mid-verdict, and a
+ * review the store cannot give is kept as one that does. It is the same reader `turn dispatch --sweep` uses,
+ * deliberately, because the two verbs judging one state from two readers is the finding that put it there
+ * (`../../../sessions/dispatchDoneEvidence.ts`).
  *
  * A second sweep closes what no ledger row names: a finished `fleet resume` tab (`./closeDoneShells.ts`), judged
  * against the fleet recovery journal, the one more log it reads. Before it, the sweep journals each seat the newest
@@ -32,6 +33,9 @@
  * One connection for the whole sweep: the inventory, every candidate's screen, and every close go over the
  * same client, so a fleet of fifty rows costs one socket rather than fifty.
  */
+
+import { err, ok, type Result } from "#lib/result.js";
+import type { CmuxWorkspaceSummary } from "../../../cmux/client.js";
 import { githubToken } from "../../../config.js";
 import { type FleetPort, fleetPort } from "../../../fleet/port.js";
 import { readProcessStarts } from "../../../fleet/processStarts.js";
@@ -41,12 +45,13 @@ import { readRowPullRequests } from "../../../handover/rowPullRequestsRead.js";
 import { type StandingSessionRuling, standingSessionRuling } from "../../../handover/standingSession.js";
 import { scanBoard } from "../../../handover/store.js";
 import { logger } from "../../../lib/logger.js";
-import { parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
-import { err, ok, type Result } from "#lib/result.js";
 import type { AskLedgerError } from "../../../live/ask/errors.js";
+import { type AskLifecycleEvent, askLifecycleKey, parseAskLifecycleLog } from "../../../live/ask/lifecycle.js";
 import { type AskLifecyclePort, slackAskLedgers } from "../../../live/ask/ports.js";
 import { githubReadGraphql } from "../../../live/github/read.js";
 import { readProcessTableWhole } from "../../../live/standing/inspect.js";
+import type { ReviewPosture } from "../../../live/turn/leaseJudgement.js";
+import { type TurnRecordPorts, turnRecordPorts } from "../../../live/turn/ports.js";
 import { reviewPostureOf } from "../../../live/turn/reviewPosture.js";
 import { codexThreadObserver } from "../../../measurement/codexOpenFiles.js";
 import { type CmuxHostSurface, withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
@@ -55,11 +60,13 @@ import type { AppCloseDoneOutcome } from "../../../sessions/appCloseDone.js";
 import { planCloseDone } from "../../../sessions/closeDone.js";
 import type { OpenRunsAtWorktree } from "../../../sessions/closeDoneCandidateHold.js";
 import { type CloseDoneOutcome, countCloseDone } from "../../../sessions/closeDoneOutcome.js";
+import type { DispatchChild } from "../../../sessions/dispatchChildren.js";
 import type { DoneEvidence } from "../../../sessions/dispatchDoneEvidence.js";
 import { doneEvidenceOf } from "../../../sessions/doneEvidence.js";
 import type { WatchTable } from "../../../sessions/keepAliveSeatClose.js";
 import { scanSessions } from "../../../sessions/liveSessionStore.js";
-import { foldSessions, parseSessionLog } from "../../../sessions/session.js";
+import { heldReviewPosture, reviewChildrenToJudge } from "../../../sessions/reviewChildren.js";
+import { foldSessions, parseSessionLog, type SessionItem } from "../../../sessions/session.js";
 import { readSessionLogText } from "../../../sessions/sessionStore.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { claudeHomeDir } from "../../../supervisor/chairRead.js";
@@ -86,6 +93,8 @@ import { boolFlag, parseSessionArgs, sessionUsage, stringFlag, VERB_ARG_OFFSET }
 export interface CloseDoneDeps {
   /** The ask-lifecycle ledger the sweep reads each seat's ask from. */
   readonly asks: AskLifecyclePort;
+  /** The review and turn-journal records each review child's posture is read from, before the sweep plans. */
+  readonly turnRecords: TurnRecordPorts;
   readonly client: CmuxHostSurface;
   /** The state home holding the session ledger and the run journals. */
   readonly home: string;
@@ -241,6 +250,54 @@ async function readCloseDoneLedgers({ asks: asksPort, home }: { asks: AskLifecyc
 }
 
 /**
+ * Read, from the store and before planning, the review posture of every review child the planner can ask about,
+ * and hand back the synchronous lookup it takes. A posture the store cannot give is said on stderr and reads as a
+ * reviewer mid-verdict (`heldReviewPosture`), so an outage keeps a seat rather than reaping a live reviewer.
+ *
+ * @param askEvents every parsed ask-lifecycle event
+ * @param deps the sweep's home, clock and turn-record ports
+ * @param rows the folded session ledger
+ * @param workspaces every live workspace
+ * @returns the planner's `reviewPostureFor`
+ */
+async function reviewPostureReader({
+  askEvents,
+  deps,
+  rows,
+  workspaces,
+}: {
+  askEvents: readonly AskLifecycleEvent[];
+  deps: Pick<CloseDoneDeps, "home" | "nowIso" | "turnRecords">;
+  rows: readonly SessionItem[];
+  workspaces: readonly CmuxWorkspaceSummary[];
+}): Promise<(args: { readonly child: DispatchChild }) => ReviewPosture> {
+  const postures = new Map<string, ReviewPosture>();
+  for (const child of reviewChildrenToJudge({ askEvents, rows, workspaces })) {
+    const key = askLifecycleKey({ askIdentity: child.lifecycle });
+    const read = await reviewPostureOf({
+      askIdentity: child.lifecycle,
+      home: deps.home,
+      postedDigest: child.lifecycle.firstAnswer?.answerDigest,
+      turnRecords: deps.turnRecords,
+    });
+    if (read.isErr()) {
+      logger.error({
+        msg: `session close-done: ${key}'s review could not be read, so its reviewer is kept — ${read.error.message}`,
+      });
+      continue;
+    }
+    postures.set(key, read.value);
+  }
+  return ({ child }) => {
+    const posture = postures.get(askLifecycleKey({ askIdentity: child.lifecycle }));
+    if (posture === undefined) {
+      return heldReviewPosture({ nowIso: deps.nowIso });
+    }
+    return posture;
+  };
+}
+
+/**
  * Run the whole sweep over an already-connected client: plan from the ledger and the live inventory, read
  * each candidate's screen, close what is idle, and return every row's outcome in ledger order.
  *
@@ -282,12 +339,7 @@ export async function closeDoneWithClient({
     nowIso: deps.nowIso,
     openRunsIn,
     ownWorkspaceId: deps.ownWorkspaceId,
-    reviewPostureFor: ({ child }) =>
-      reviewPostureOf({
-        askIdentity: child.lifecycle,
-        home: deps.home,
-        postedDigest: child.lifecycle.firstAnswer?.answerDigest,
-      }),
+    reviewPostureFor: await reviewPostureReader({ askEvents: asks.events, deps, rows, workspaces: workspaces.value }),
     rows,
     standingFor,
     workspaces: workspaces.value,
@@ -419,6 +471,7 @@ export async function runSessionCloseDone(argv: readonly string[]): Promise<numb
       closeDoneWithClient({
         deps: {
           asks: slackAskLedgers().asks,
+          turnRecords: turnRecordPorts(),
           client: host,
           dryRun,
           fleet: fleetPort(),

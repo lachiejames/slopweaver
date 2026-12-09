@@ -18,9 +18,12 @@ import { type ClaudePlanProbesPort, claudePlanProbesPort } from "../../../claude
 import { type CodexFleetCapPort, codexFleetCapPort } from "../../../codex/fleetCapPort.js";
 import { type CodexSignInPort, codexSignInPort } from "../../../codex/signInPort.js";
 import { WITNESS_CAP } from "../../../hand/step.js";
-import { slopweaverHome } from "../../../homeDir.js";
 import { logger } from "../../../lib/logger.js";
 import { type Result } from "../../../lib/result.js";
+import { type SlackAskLedgers, slackAskLedgers } from "../../../live/ask/ports.js";
+import { type RecipeStorePorts, recipeStorePorts } from "../../../live/automation/ports.js";
+import { type ConsoleSyncFailurePort, consoleSyncFailurePort } from "../../../live/consoleSyncFailureStore.js";
+import { type ListenerPorts, listenerPorts } from "../../../live/listen/supervise/ports.js";
 import { type FseventsdSeams, productionFseventsdSeams } from "../../../monitor/fseventsdBloatedSource.js";
 import { type OrgHealthPort, orgHealthPort } from "../../../orgHealth/port.js";
 import { type PagePublished, pagePublishedInStore } from "../../../pages/published.js";
@@ -30,6 +33,14 @@ import { flag, type HandDeps, productionHandDeps } from "../hand/deps.js";
 
 /** Everything a `monitor` verb touches outside itself. */
 export interface MonitorDeps {
+  /** The Slack ask ledgers `turn-signed-out` and the push lane read — a seam so a test never opens a store. */
+  readonly askLedgers: SlackAskLedgers;
+  /** The console's failed-refresh ledger `console-sync-failed` reads — a seam for the same reason. */
+  readonly consoleSyncFailures: ConsoleSyncFailurePort;
+  /** The listener's ports, of which `fleet-unhealthy` reads the arm journal — a seam for the same reason. */
+  readonly listener: ListenerPorts;
+  /** The recipe registers every automation monitor reads — a seam for the same reason. */
+  readonly recipe: RecipeStorePorts;
   /** Where Claude Code keeps transcripts — a seam so a test never judges the machine's own sessions. */
   readonly claudeProjectsDir: string;
   /**
@@ -76,18 +87,22 @@ export interface MonitorDeps {
 export function productionMonitorDeps(): MonitorDeps {
   const profiles = recordedProfilePort();
   return {
+    askLedgers: slackAskLedgers(),
     claudeProbesPort: claudePlanProbesPort(),
+    consoleSyncFailures: consoleSyncFailurePort(),
     drawdownPort: claudeDrawdownJournalPort(),
     claudeProjectsDir: claudeProjectsDir(),
     cmuxConfigPath: join(homedir(), ".config", "cmux", "cmux.json"),
     fleetCapPort: codexFleetCapPort(),
     hand: productionHandDeps(),
+    listener: listenerPorts(),
     now: () => new Date().toISOString(),
     openPage: ({ home, url }) => openInWorkChrome({ home, profiles, url }),
     orgHealthPort: orgHealthPort(),
     pagePublished: pagePublishedInStore,
     platform: process.platform,
-    processes: productionFseventsdSeams({ home: slopweaverHome() }),
+    processes: productionFseventsdSeams(),
+    recipe: recipeStorePorts(),
     registerPort: planRegisterPort(),
     signInPort: codexSignInPort(),
     writeDiagnostic: (line) => {

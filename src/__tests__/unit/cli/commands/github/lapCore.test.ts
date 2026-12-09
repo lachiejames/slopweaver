@@ -21,7 +21,6 @@ import {
   lapStepKey,
   presentUnderExactName,
   standingHolderOf,
-  standingHoldOf,
 } from "../../../../../cli/commands/github/lapVerdict.js";
 import { OFFLOADED_COMMANDS } from "../../../../../devLint/ciOffloadCommands.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
@@ -489,44 +488,6 @@ describe("presentUnderExactName", () => {
 
   it("answers false for a case-renamed DIRECTORY component too", () => {
     expect(presentUnderExactName({ entriesOf, relative: ".GitHub/workflows/CI.yml" })).toBe(false);
-  });
-});
-
-describe("standingHoldOf", () => {
-  const path = "/h/live/github/merge-hold.json";
-  const hold = {
-    atIso: "2026-11-11T00:00:00.000Z",
-    holder: "claude-code:other-session",
-    pr: 99,
-    repo: "Acme/Widget",
-    why: "landing #99",
-  };
-
-  it("names the holder of a decodable hold under another casing", () => {
-    expect(standingHoldOf({ path, raw: { holds: [hold], version: 1 }, slug: "acme/widget" })).toEqual({
-      holder: "claude-code:other-session",
-      kind: "held",
-    });
-  });
-
-  it("answers clear for a decodable document holding nothing for that repository", () => {
-    expect(standingHoldOf({ path, raw: { holds: [hold], version: 1 }, slug: "acme/other" })).toEqual({
-      kind: "clear",
-    });
-  });
-
-  it("answers unreadable, never clear, for a document that is not a hold document", () => {
-    expect(standingHoldOf({ path, raw: "garbage", slug: "acme/widget" })).toEqual({
-      kind: "unreadable",
-      path,
-      why: "it is not a hold document",
-    });
-  });
-
-  it("answers unreadable when any entry cannot be decoded, even another repository's", () => {
-    expect(
-      standingHoldOf({ path, raw: { holds: [hold, { repo: "acme/widget" }], version: 1 }, slug: "acme/other" }),
-    ).toEqual({ kind: "unreadable", path, why: "it carries an entry no hold verb can decode" });
   });
 });
 

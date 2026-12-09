@@ -13,6 +13,7 @@ import { fireTurnSignedOut } from "../../../../../cli/commands/turn/signInCard.j
 import { EXIT_OK } from "../../../../../cli/exitCodes.js";
 import { readHandRegister } from "../../../../../hand/store.js";
 import { ok, unwrap } from "../../../../../lib/result.js";
+import type { SlackAskLedgers } from "../../../../../live/ask/ports.js";
 import { appendAskLifecycleEvent } from "../../../../../live/ask/store.js";
 import { signInSubjectKey } from "../../../../../monitor/resyncSignedOut.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
@@ -21,6 +22,8 @@ import { memoryPlanHealthPorts } from "../../../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../../../handRegisterFixture.js";
 import { memoryHandStatePorts } from "../../../../handSingletonStoresFixture.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
+import { memoryMonitorStorePorts } from "../../../../monitorStorePortsFixture.js";
 import { memoryOrgHealthPort } from "../../../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../../../planRegisterFixture.js";
@@ -34,9 +37,12 @@ const IDENTITY = { channel: "C1", messageTs: "1785000000.000100", threadTs: "178
 let home = "";
 let opened: string[] = [];
 let launches = 0;
+// The ask ledgers a case appends its turn to and the pass reads it from — one per case, never a store.
+let askLedgers: SlackAskLedgers = inMemoryAskLedgers().ledgers;
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "sign-in-card-"));
+  askLedgers = inMemoryAskLedgers().ledgers;
   opened = [];
   launches = 0;
 });
@@ -65,6 +71,8 @@ function deps(): MonitorDeps {
     pagePublished: memoryPagesPublished(),
     registerPort: memoryPlanRegisterPort(),
     ...memoryPlanHealthPorts(),
+    ...memoryMonitorStorePorts({ now: () => new Date(0) }),
+    askLedgers,
     cmuxConfigPath: join(home, "cmux.json"),
     hand: {
       ...memoryHandStatePorts(),
@@ -104,11 +112,13 @@ async function postedSteps(): Promise<readonly string[]> {
 
 describe("fireTurnSignedOut", () => {
   it("posts the one login card, opens the page in the owner's work Chrome and raises the note, exiting 0", async () => {
-    appendAskLifecycleEvent({
+    await appendAskLifecycleEvent({
+      asks: askLedgers.asks,
       event: { ...IDENTITY, kind: "captured", surface: "channel", tsIso: "2026-09-29T04:10:00.000Z", userId: "U1" },
       home,
     });
-    appendAskLifecycleEvent({
+    await appendAskLifecycleEvent({
+      asks: askLedgers.asks,
       event: {
         ...IDENTITY,
         kind: "blocked-on-human",

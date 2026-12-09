@@ -10,9 +10,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { classifyWorkspace } from "../../../../../cli/commands/listen/scheduledClassify.js";
 import { finishSweep } from "../../../../../cli/commands/listen/scheduledFinish.js";
+import type { WorkspaceScan } from "../../../../../cli/commands/listen/scheduledScan.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK } from "../../../../../cli/exitCodes.js";
 import type { SlackApi } from "../../../../../corpus/slack/fetch.js";
 import { unwrap } from "../../../../../lib/result.js";
+import type { RecoveryReport } from "../../../../../live/listen/recover.js";
+import type { ClassificationContext } from "../../../../../live/listen/recoverForegroundMessages.js";
 import { recoveryWindow } from "../../../../../live/listen/recoverSchedule.js";
 import { BASE_OPTIONS, BOT, listOnlyC1, NOW_MS } from "./scheduledRecoverFakes.js";
 
@@ -56,7 +59,11 @@ describe("scheduled sweep stages", () => {
   }: {
     api: Pick<SlackApi, "history" | "replies" | "listChannels">;
     channels: readonly string[];
-  }): Promise<Awaited<ReturnType<typeof classifyWorkspace>>["value"]> {
+  }): Promise<{
+    readonly classification: ClassificationContext;
+    readonly report: RecoveryReport;
+    readonly scan: WorkspaceScan;
+  }> {
     const classified = await classifyWorkspace({
       askLedgers: BASE_OPTIONS.ports.askLedgers,
       api,
@@ -69,7 +76,7 @@ describe("scheduled sweep stages", () => {
       threadCheckpoints: {},
       window: WINDOW,
     });
-    return classified._unsafeUnwrap();
+    return unwrap(classified);
   }
 
   it("classifies a tag in an allowed channel as recoverable, on a complete scan", async () => {

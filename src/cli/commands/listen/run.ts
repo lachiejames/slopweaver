@@ -77,10 +77,12 @@ import { listenPreflight } from "../../../live/listen/preflight.js";
 import { responderHatchOpenNow } from "../../../live/listen/responderHatch.js";
 import { type ListenScope, parseListenScope } from "../../../live/listen/scope.js";
 import type { ListenLog } from "../../../live/listen/socket.js";
-import { parseThreadReplyChannels } from "../../../live/listen/threadReply.js";
 import { listenerPorts } from "../../../live/listen/supervise/ports.js";
+import { parseThreadReplyChannels } from "../../../live/listen/threadReply.js";
 import { loadResponderWhitelist } from "../../../live/listen/whitelistStore.js";
 import type { WitnessIdentityError, WitnessStateError } from "../../../live/listen/witnessErrors.js";
+import { witnessStatePort } from "../../../live/listen/witnessStateStore.js";
+import { witnessJournalPort } from "../../../live/witness/journalStore.js";
 import { readProfile } from "../../../profileStore.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
@@ -273,7 +275,7 @@ function acceptListenArgs({ rest }: { rest: readonly string[] }): Result<{
  * one-shot listener never reads its config or state: a broken witness snapshot must not stop a turn that would
  * never witness anything. `--check` still reads it, to report it.
  */
-function witnessAndPreflight({
+async function witnessAndPreflight({
   checks,
   home,
   read,
@@ -281,17 +283,19 @@ function witnessAndPreflight({
   checks: Omit<Parameters<typeof listenPreflight>[0], "witness">;
   home: string;
   read: boolean;
-}): {
+}): Promise<{
   readonly report: ReturnType<typeof listenPreflight>;
   readonly witness: Result<WitnessSetup | undefined, WitnessIdentityError | WitnessStateError>;
-} {
+}> {
   const witness: Result<WitnessSetup | undefined, WitnessIdentityError | WitnessStateError> = read
-    ? loadWitnessSetup({
+    ? await loadWitnessSetup({
         home,
         profile: checks.profile.isOk() ? checks.profile.value : null,
         warn: ({ line }) => {
           logger.error({ msg: line });
         },
+        witnessJournal: witnessJournalPort(),
+        witnessState: witnessStatePort(),
       })
     : ok(undefined);
   const bots = witness.map((setup) => (setup === undefined ? [] : setup.bots));
@@ -336,7 +340,7 @@ export async function runListen(argv: readonly string[]): Promise<number> {
   const responderWhitelist = loadResponderWhitelist({ home });
   const responderHatchOpen = (): boolean => responderHatchOpenNow({ home });
   const profile = readProfile({ home });
-  const { report, witness } = witnessAndPreflight({
+  const { report, witness } = await witnessAndPreflight({
     checks: { appToken, botToken, profile, responderAllowOpen: responderHatchOpen(), responderWhitelist },
     home,
     read: options.follow || options.check,

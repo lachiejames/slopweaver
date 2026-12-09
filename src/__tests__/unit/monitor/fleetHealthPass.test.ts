@@ -24,6 +24,7 @@ import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
 import { memoryFleetHealthShownPort, memoryHandStatePorts } from "../../handSingletonStoresFixture.js";
 import { memoryListenerPorts } from "../../listenerPortsFixture.js";
+import { memoryMonitorStorePorts } from "../../monitorStorePortsFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
@@ -83,9 +84,7 @@ async function ledger({ failing }: { failing: readonly string[] }): Promise<void
     attempt({ failed: false, recipeId: "healthy" }),
   ];
   for (const row of rows) {
-    const stored = unwrap(
-      await recipe.slotAttempts.read({ home, recipeId: row.recipeId, slotIso: row.slotIso }),
-    );
+    const stored = unwrap(await recipe.slotAttempts.read({ home, recipeId: row.recipeId, slotIso: row.slotIso }));
     const expectedRevision = stored === undefined ? null : stored.revision;
     unwrap(await recipe.slotAttempts.compareAndSet({ attempt: row, expectedRevision, home }));
   }
@@ -140,6 +139,7 @@ async function firedPass({
     consoleBase: "http://localhost:3000",
     fire: true,
     inputs: {
+      ...memoryMonitorStorePorts({ now: () => new Date(0) }),
       claudeProjectsDir: join(home, "claude-projects"),
       fleetCapPort: memoryCodexFleetCapPort(),
       orgHealthPort: memoryOrgHealthPort(),
@@ -196,6 +196,7 @@ describe("the fleet-health card through the pass", () => {
       consoleBase: "http://localhost:3000",
       fire: false,
       inputs: {
+        ...memoryMonitorStorePorts({ now: () => new Date(0) }),
         claudeProjectsDir: join(home, "claude-projects"),
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),

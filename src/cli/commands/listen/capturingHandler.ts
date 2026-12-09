@@ -11,6 +11,7 @@
 import { doorLedgerPort } from "../../../admit/doorLedgerPort.js";
 import type { SlackWriteTransport } from "../../../corpus/slack/writeTransport.js";
 import { logger } from "../../../lib/logger.js";
+import type { SlackAskLedgers } from "../../../live/ask/ports.js";
 import {
   withCapturedChecklist,
   withCapturedLifecycle,
@@ -103,6 +104,7 @@ function buildHandler({ emitJson, wrapped }: { emitJson: boolean; wrapped: boole
  * branch here that could answer. `--follow` forces JSON regardless of `--emit`/`--json`: the whole point of
  * continuous mode is a machine-parseable stream, so there is no readable-lines variant of it.
  *
+ * @param askLedgers the ask ledgers the ignore check, the lifecycle rows and the checklist poster read and write
  * @param captures the store's capture ledger, used when `queue` is set
  * @param emit whether the mention is emitted as JSON
  * @param follow whether the listener stays connected across mentions
@@ -114,6 +116,7 @@ function buildHandler({ emitJson, wrapped }: { emitJson: boolean; wrapped: boole
  * @returns the wrapped handler
  */
 export function capturingHandler({
+  askLedgers,
   captures,
   deadlineMode,
   emit,
@@ -125,6 +128,7 @@ export function capturingHandler({
   supervisor,
   transport,
 }: {
+  askLedgers: SlackAskLedgers;
   captures: ListenerCapturePort;
   deadlineMode: boolean;
   emit: boolean;
@@ -136,13 +140,20 @@ export function capturingHandler({
   supervisor: SupervisorSession | undefined;
   transport: SlackWriteTransport;
 }): MentionHandler {
-  const { checklist, reaction } = liveCaptureDeps({ doorLedger: doorLedgerPort(), home, log, supervisor, transport });
+  const { checklist, reaction } = liveCaptureDeps({
+    asks: askLedgers.asks,
+    doorLedger: doorLedgerPort(),
+    home,
+    log,
+    supervisor,
+    transport,
+  });
   const withSlackEffects = withCaptureReaction({
     deps: reaction,
     handler: withCapturedChecklist({
       deps: checklist,
       handler: withChecklistPostedLifecycle({
-        deps: { home, log },
+        deps: { askLedgers, home, log },
         handler: buildHandler({ emitJson: follow || (emit && json), wrapped: deadlineMode }),
       }),
     }),
@@ -151,7 +162,7 @@ export function capturingHandler({
     ? withCaptureLedger({ captures, handler: withSlackEffects, home, log })
     : withSlackEffects;
   return withIgnoreCheck({
-    deps: { home, log },
-    handler: withCapturedLifecycle({ deps: { home, log }, handler: withDurability }),
+    deps: { askLedgers, home, log },
+    handler: withCapturedLifecycle({ deps: { askLedgers, home, log }, handler: withDurability }),
   });
 }

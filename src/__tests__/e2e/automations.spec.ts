@@ -2,12 +2,14 @@
  * The Automations page draws each automation in the one context its definition states, and the sidebar's switch moves
  * the page between them. Three synthetic rows sit in the worker's own throwaway home: one stating `team`, one stating
  * `self`, and one stating neither, which the `self` context draws marked as a finding.
+ *
+ * The rows are written through the store's `recipe-definitions` register, against the run's store, rather than as
+ * files: a retired definition file is imported once, and a page an earlier spec opened on this worker may already have
+ * claimed that import.
  */
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-
-import { safeJsonStringify } from "../../lib/safeJson.js";
-import { stateHomePaths } from "../../stateHome.js";
+import { unwrap } from "../../lib/result.js";
+import { recipeDefinitionPort } from "../../live/automation/definitionPort.js";
+import { againstRunStore, RUN_STORE_URL_ENV } from "./fixtures/consoleSeed.js";
 import { expect, LIVE_READ_TIMEOUT_MS, test } from "./fixtures/test.js";
 
 /** The row the team context draws. */
@@ -58,21 +60,47 @@ const DEFINITIONS: readonly Record<string, unknown>[] = [
   },
 ];
 
+/**
+ * The run's store, which global setup named for the workers.
+ *
+ *  its URL
+ */
+function runStoreUrl(): string {
+  const url = process.env[RUN_STORE_URL_ENV];
+  if (url === undefined || url === "") {
+    throw new Error(`${RUN_STORE_URL_ENV} is unset: global setup did not start the run's store`);
+  }
+  return url;
+}
+
 test.describe("the Automations page", () => {
-  test.beforeAll(({ console }) => {
-    const directory = stateHomePaths({ home: console.home }).live.recipe.definitionsDir;
-    mkdirSync(directory, { recursive: true });
-    for (const definition of DEFINITIONS) {
-      const id = String(definition["recipeId"]);
-      writeFileSync(join(directory, `${id}.json`), `${safeJsonStringify({ label: id, value: definition })}\n`);
-    }
+  test.beforeAll(async ({ console }) => {
+    await againstRunStore({
+      run: async () => {
+        const definitions = recipeDefinitionPort();
+        for (const definition of DEFINITIONS) {
+          const recipeId = String(definition["recipeId"]);
+          unwrap(await definitions.create({ document: definition, home: console.home, recipeId }));
+        }
+      },
+      storeUrl: runStoreUrl(),
+    });
   });
 
-  test.afterAll(({ console }) => {
-    const directory = stateHomePaths({ home: console.home }).live.recipe.definitionsDir;
-    for (const definition of DEFINITIONS) {
-      rmSync(join(directory, `${String(definition["recipeId"])}.json`), { force: true });
-    }
+  test.afterAll(async ({ console }) => {
+    await againstRunStore({
+      run: async () => {
+        const definitions = recipeDefinitionPort();
+        for (const definition of DEFINITIONS) {
+          const recipeId = String(definition["recipeId"]);
+          const stored = unwrap(await definitions.get({ home: console.home, recipeId }));
+          if (stored !== undefined) {
+            unwrap(await definitions.remove({ expectedRevision: stored.revision, home: console.home, recipeId }));
+          }
+        }
+      },
+      storeUrl: runStoreUrl(),
+    });
   });
 
   test("the team context draws only the row stating team, and says the other context holds two", async ({ page }) => {

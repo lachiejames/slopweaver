@@ -37,7 +37,7 @@ describe("stateHomePaths", () => {
     expect(p.zeroReferencesProofDir).toBe("/tmp/sw-home/proof/zero-references");
     expect(p.githubExposureReports).toBe("/tmp/sw-home/evidence/github-exposure");
     expect(p.publicationAuditReports).toBe("/tmp/sw-home/evidence/publication-audit");
-    expect(p.live.recipe.root).toBe("/tmp/sw-home/live/recipe");
+    expect(p.live.recipe.findingDebtDir).toBe("/tmp/sw-home/live/recipe/finding-debt");
     expect(p.live.recipe.teamRepositoriesJson).toBe("/tmp/sw-home/live/recipe/team-repositories.json");
     expect(p.live.slack.asksJsonl).toBe("/tmp/sw-home/live/slack/asks.jsonl");
     expect(p.live.slack.placementsJsonl).toBe("/tmp/sw-home/live/slack/placements.jsonl");

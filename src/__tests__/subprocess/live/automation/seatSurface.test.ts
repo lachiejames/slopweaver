@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { accountSandboxChildEnv } from "../../../accountHomeSandboxChild.js";
+import { replayStoreAbsent, replayStoreLane } from "../../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -138,9 +139,17 @@ describe("bin/slopweaver automation — nothing on the shipped surface dispatche
     expect(printed).toContain("--limit");
     expect(printed).toContain("--model");
   });
+});
 
-  it("exits 3 on a home with nothing to seat — a status, not a fault", () => {
-    const result = runRecipe({ args: ["seat", "--limit", "1", "--model", "sonnet", "--home", emptyHome()] });
+// `seat` reads the recipe registers, which are store rows: each case copies a migrated proof database and selects it for
+// its home (`../../../replayStore.ts`). REQUIRED in CI (the subprocess job names `STORE_PROOF_ADMIN_URL`).
+describe.skipIf(replayStoreAbsent())("bin/slopweaver automation seat — over a real store", () => {
+  const store = replayStoreLane({ prefix: "seat_surface_proof" });
+
+  it("exits 3 on a home with nothing to seat — a status, not a fault", async () => {
+    const home = emptyHome();
+    await store.select({ home });
+    const result = runRecipe({ args: ["seat", "--limit", "1", "--model", "sonnet", "--home", home] });
 
     expect(result.status).toBe(EXIT_EXPECTED_EMPTY);
     expect(`${result.stdout}${result.stderr}`).toContain("nothing needs a session");

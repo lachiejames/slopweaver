@@ -13,7 +13,6 @@ import type { DoorRequest } from "../../../admit/types.js";
 import { planCannotProtectNote } from "../../../corpus/github/protectionRead.js";
 import type { BranchProtection } from "../../../corpus/github/write.js";
 import type { CommitStatus } from "../../../corpus/github/writeStatus.js";
-import { parseMergeHolds } from "../../../outbound/github/mergeHold.js";
 import { type GithubLapArgs, LAP_CONTEXTS, type LapStep } from "./lapCore.js";
 import type { LapStepOutcome } from "./lapStatuses.js";
 import { trainSplitVerdict } from "./lapTrainPreflight.js";
@@ -396,30 +395,3 @@ export type StandingHold =
   | { readonly kind: "clear" }
   | { readonly kind: "held"; readonly holder: string }
   | { readonly kind: "unreadable"; readonly path: string; readonly why: string };
-
-/**
- * The lap's FAIL-CLOSED reading of the hold document. The shared store's own read is tolerant (an unreadable or
- * undecodable document is "nothing held", which `github merge` relies on), so a lap reading through it would
- * take, merge under and then release a hold over one it could not see. Here a document
- * that is not a hold document, or carries any entry no hold verb can decode, is `unreadable` and never `clear`.
- *
- * @param raw the parsed document; the caller answers a missing file `clear` before ever calling this
- * @param path the document's path, named in the refusal
- * @param slug the `owner/repo` the lap was invoked on, in whatever case the caller typed
- * @returns whether the repository is clear, held and by whom, or unreadable and why
- */
-export function standingHoldOf({ raw, path, slug }: { raw: unknown; path: string; slug: string }): StandingHold {
-  const entries = typeof raw === "object" && raw !== null && "holds" in raw ? raw.holds : undefined;
-  if (!Array.isArray(entries)) {
-    return { kind: "unreadable", path, why: "it is not a hold document" };
-  }
-  const holds = parseMergeHolds({ raw });
-  if (holds.length !== entries.length) {
-    return { kind: "unreadable", path, why: "it carries an entry no hold verb can decode" };
-  }
-  const holder = standingHolderOf({ holds, slug });
-  if (holder === undefined) {
-    return { kind: "clear" };
-  }
-  return { holder, kind: "held" };
-}

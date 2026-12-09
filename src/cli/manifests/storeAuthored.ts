@@ -3,7 +3,8 @@
  *
  * Split out of `./store.ts` the way `./atlasEstate.ts` left `./atlas.ts`: that manifest crossed its
  * `file-size-ratchet` cap when these landed. They belong together on a property the other `store` rows do not
- * share — all four read only what `store import-fleet`'s `memory` and `authored` legs wrote, and never the disk copy.
+ * share — all four read the store and never the disk copy: the three `authored-*` rows what `store import-fleet`'s
+ * `memory` and `authored` legs wrote, and `slack-asks` the `slack-asks` ledger the bot appends to.
  */
 import {
   AUTHORED_LIST_USAGE,
@@ -55,7 +56,7 @@ const authoredRestoreMeta = {
   usage: AUTHORED_RESTORE_USAGE,
 } as const;
 
-/** `store slack-asks` — the ask ledger's stored bytes, folded: which asks were answered and which stranded. */
+/** `store slack-asks` — the `slack-asks` ledger, folded: which asks were answered and which stranded. */
 const slackAsksMeta = {
   createsWorkItem: false,
   diagnostic: true,
@@ -65,7 +66,7 @@ const slackAsksMeta = {
   example: "slopweaver store slack-asks --stranded",
   parseRejectIsIoFree: true,
   summary:
-    "Which Slack asks the bot answered and which it stranded, folded from the stored ask ledger — reads the store only",
+    "Which Slack asks the bot answered and which it stranded, folded from the store's slack-asks ledger — reads the store only",
   usage: SLACK_ASKS_USAGE,
 } as const;
 

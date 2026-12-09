@@ -19,6 +19,7 @@ import type { LiveSessionStart } from "../../../../../fleet/goneSeats.js";
 import type { FleetPort } from "../../../../../fleet/port.js";
 import { appendRunEvent } from "../../../../../handover/runStore.js";
 import { ok, type Result } from "../../../../../lib/result.js";
+import type { AskLifecyclePort } from "../../../../../live/ask/ports.js";
 import type { CodexThreadObserver } from "../../../../../measurement/codexSessions.js";
 import type { CloseDoneOutcome } from "../../../../../sessions/closeDoneOutcome.js";
 import type { WatchTable } from "../../../../../sessions/keepAliveSeatClose.js";
@@ -26,12 +27,12 @@ import type { SessionRecord } from "../../../../../sessions/liveSessions.js";
 import { foldSessions, parseSessionLog } from "../../../../../sessions/session.js";
 import { appendSessionEvent, readSessionLogText } from "../../../../../sessions/sessionStore.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
 import { memoryFleetPort } from "../../../../fleetStoreFixture.js";
 import { recordingMonitorDeps } from "../../../../monitorDepsFixture.js";
+import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 import { hostOverFake } from "../../../sessionHarness/fakeCmux.js";
 import { fakeResidue } from "./closeDoneFakeCmux.js";
-import { inMemoryAskLedgers } from "../../../../askLedgersFake.js";
-import type { AskLifecyclePort } from "../../../../../live/ask/ports.js";
 
 /** Every fixture directory the file under test has minted, so its `afterEach(removeFixtureDirs)` can remove them. */
 const fixtureDirs: string[] = [];
@@ -199,6 +200,15 @@ export function asksOf({ home }: { home: string }): AskLifecyclePort {
 }
 
 /**
+ * The two store ports one sweep reads: this home's shared ask ledger, and fresh in-memory turn records.
+ *
+ * @returns the `asks` and `turnRecords` deps
+ */
+function sweepStoresOf({ home }: { home: string }): Pick<CloseDoneDeps, "asks" | "turnRecords"> {
+  return { asks: asksOf({ home }), turnRecords: inMemoryTurnStores({ now: () => new Date(NOW) }).stores.turnRecords };
+}
+
+/**
  * The deps one sweep needs, over a fake client handed in as the cmux host surface production builds.
  *
  * `keepWorktrees` defaults to TRUE here and nowhere else: these cases are about which chats close, and a
@@ -207,7 +217,6 @@ export function asksOf({ home }: { home: string }): AskLifecyclePort {
  *
  * @returns the sweep's deps.
  */
-
 export function deps({
   client,
   fixture,
@@ -251,7 +260,7 @@ export function deps({
 }): CloseDoneDeps {
   return {
     app,
-    asks: asksOf({ home: fixture.home }),
+    ...sweepStoresOf({ home: fixture.home }),
     client: hostOverFake({ client }),
     dryRun,
     fleet: fixture.fleet,

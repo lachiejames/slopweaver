@@ -44,7 +44,7 @@ Reproduce the shape of it:
 
 ```bash
 slopweaver automation due | tail -1
-grep -ho '"kind": "[^"]*"' "$SLOPWEAVER_HOME"/live/recipe/definitions/resync-*.json | sort | uniq -c
+psql "$SLOPWEAVER_STORE_URL" -c "select document->>'kind', count(*) from keyed_register where register = 'recipe-definitions' and key like 'resync-%' group by 1"
 ```
 
 **Never ask a doc whether this install's rows are on a seated kind. Read the count.** A doc asserting it is

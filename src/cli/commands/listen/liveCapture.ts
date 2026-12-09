@@ -8,6 +8,7 @@ import { whitelistJudgement } from "../../../admit/withhold.js";
 import type { SlackWriteTransport, UploadReadiness } from "../../../corpus/slack/writeTransport.js";
 import { type Result } from "../../../lib/result.js";
 import { askIdentityOf } from "../../../live/ask/identity.js";
+import type { AskLifecyclePort } from "../../../live/ask/ports.js";
 import type { CapturedChecklistDeps, CaptureReactionDeps } from "../../../live/listen/capture.js";
 import type { Mention } from "../../../live/listen/mention.js";
 import { responderHatchOpenNow } from "../../../live/listen/responderHatch.js";
@@ -58,6 +59,7 @@ const CAPTURE_HAS_NO_ROSTER: IdentityRosterSnapshot = { records: [], retiredFile
  * Exported because `../turn/liveCardWiring.ts` builds the SAME poster for the card a dispatch stands up when
  * capture's own post never landed — one wiring, so the two paths cannot draw two shapes.
  *
+ * @param asks the ask lifecycle the working post records its card ref in
  * @param doorLedger where the poster's door decisions are recorded before they are performed
  * @param home the state home the chrome reads
  * @param log where a failed post or status call is reported
@@ -66,12 +68,14 @@ const CAPTURE_HAS_NO_ROSTER: IdentityRosterSnapshot = { records: [], retiredFile
  * @returns the seams `withCapturedChecklist` drives
  */
 export function liveCapturedChecklistDeps({
+  asks,
   doorLedger,
   home,
   log,
   supervisor,
   transport,
 }: {
+  asks: AskLifecyclePort;
   doorLedger: DoorLedgerPort;
   home: string;
   log: ListenLog;
@@ -97,6 +101,7 @@ export function liveCapturedChecklistDeps({
     postChecklist: ({ mention, steps, task, turnId }) =>
       liveTurnPoster({
         askIdentity: askIdentityOf({ source: mention }),
+        asks,
         // No verdict at CAPTURE time: nothing has been composed yet, so nothing could have been reviewed.
         // The gate refuses on `undefined`, which is what makes "capture posted an answer" impossible rather
         // than merely unlikely — this path acknowledges and queues, it never answers. No freshness note for
@@ -157,6 +162,7 @@ async function setCaptureStatus({
 /**
  * Build the real reaction and checklist/status seams `capturedMentionHandler` needs, on one transport.
  *
+ * @param asks the ask lifecycle the checklist poster records its card ref in
  * @param doorLedger where the checklist poster's door decisions are recorded before they are performed
  * @param home the state home the reaction emoji and chrome are configured in
  * @param log where a failed capture effect is reported
@@ -165,12 +171,14 @@ async function setCaptureStatus({
  * @returns the checklist and reaction deps, ready for `capturedMentionHandler`
  */
 export function liveCaptureDeps({
+  asks,
   doorLedger,
   home,
   log,
   supervisor,
   transport,
 }: {
+  asks: AskLifecyclePort;
   doorLedger: DoorLedgerPort;
   home: string;
   log: ListenLog;
@@ -189,7 +197,7 @@ export function liveCaptureDeps({
   const removeReaction = ({ channel, name, ts }: { channel: string; name: string; ts: string }): Promise<boolean> =>
     transport.removeReaction({ name, posted: { channel, ts } });
   return {
-    checklist: liveCapturedChecklistDeps({ doorLedger, home, log, supervisor, transport }),
+    checklist: liveCapturedChecklistDeps({ asks, doorLedger, home, log, supervisor, transport }),
     reaction: { addReaction, emoji: captureReactionEmojiFromProfile({ home }), lifecycle, log, removeReaction },
   };
 }

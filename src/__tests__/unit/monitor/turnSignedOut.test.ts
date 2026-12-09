@@ -14,7 +14,6 @@ import { appendHandRow } from "../../../hand/store.js";
 import { ok, unwrap } from "../../../lib/result.js";
 import type { BlockedOnHumanEvent, CapturedEvent, UnblockedEvent } from "../../../live/ask/lifecycle.js";
 import { appendAskLifecycleEvent } from "../../../live/ask/store.js";
-import { inMemoryAskLedgers } from "../../askLedgersFake.js";
 import type { BlockedAsk } from "../../../live/turn/blockedOnHuman.js";
 import { buildArrival } from "../../../monitor/card.js";
 import { runMonitorPass } from "../../../monitor/pass.js";
@@ -25,10 +24,12 @@ import { TURN_SIGNED_OUT } from "../../../monitor/turnSignedOutDefinition.js";
 import { readTurnSignedOut } from "../../../monitor/turnSignedOutSource.js";
 import type { MonitorReading } from "../../../monitor/types.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import { inMemoryAskLedgers } from "../../askLedgersFake.js";
 import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
 import { memoryFleetHealthShownPort, memoryHandStatePorts } from "../../handSingletonStoresFixture.js";
+import { memoryMonitorStorePorts } from "../../monitorStorePortsFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
@@ -295,6 +296,7 @@ describe("readTurnSignedOut, over a real ask log", () => {
       consoleBase: "http://localhost:3000",
       fire: true,
       inputs: {
+        ...memoryMonitorStorePorts({ now: () => new Date(0) }),
         askLedgers: fake.ledgers,
         claudeProjectsDir: join(home, "claude-projects"),
         fleetCapPort: memoryCodexFleetCapPort(),

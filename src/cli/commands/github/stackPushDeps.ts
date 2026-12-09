@@ -16,6 +16,7 @@ import { githubToken } from "../../../config.js";
 import { type GithubWriteApi, makeGithubWriteApi } from "../../../corpus/github/write.js";
 import { logger } from "../../../lib/logger.js";
 import type { Result } from "../../../lib/result.js";
+import { turnStores } from "../../../live/turn/ports.js";
 import { withholdingCredentialWriter } from "../../../outbound/github/descriptionWords.js";
 import {
   type InstallationIdentifiersReader,
@@ -74,6 +75,7 @@ export interface GithubStackPushDeps extends StackPushGateDeps {
 export function productionGithubStackPushDeps(): GithubStackPushDeps {
   return {
     autonomy: autonomyLedgerPort(),
+    openTurnStores: turnStores,
     captureAmendTree: ({ repoRoot }) => captureStagedContentTree({ repoRoot }).mapErr((error) => error.message),
     cwd: DEFAULT_PR_DEPS.cwd,
     descriptionReview: DEFAULT_PR_DEPS.descriptionReview,

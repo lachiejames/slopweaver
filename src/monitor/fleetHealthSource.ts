@@ -23,6 +23,7 @@ import type { RecipeStorePorts } from "../live/automation/ports.js";
 import type { RecipeSlotAttemptPort } from "../live/automation/slotAttemptPort.js";
 import type { ListenerStateError } from "../live/listen/supervise/errors.js";
 import type { ListenerHeartbeat } from "../live/listen/supervise/heartbeat.js";
+import type { ListenerArmPort } from "../live/listen/supervise/ports.js";
 import { readActiveResyncStates } from "../live/resync/activeState.js";
 
 import { evaluateFleetUnhealthy, tallyAttempts } from "./fleetHealth.js";
@@ -138,8 +139,8 @@ async function liveWindowAttempts({
  *
  * @param home the Slopweaver home
  * @param nowIso the instant to judge at
- * @param listener `bot-off-the-air`'s reading this same pass, so the listener is read once, and the raw heartbeat
- *   read it was judged from, which with the arm record and journal says never-armed
+ * @param listener `bot-off-the-air`'s reading this same pass, so the listener is read once, the raw heartbeat
+ *   read it was judged from, and the arm journal, which with the arm record says never-armed
  * @param handRegister the hand register's door
  * @param fleetHealthShown the register holding what the last note showed
  * @param recipe the recipe registers, of which the slot attempts, repairs, resync records and definitions are read
@@ -160,6 +161,7 @@ export async function readFleetUnhealthy({
   handRegister: HandRegisterPort;
   recipe: RecipeStorePorts;
   listener: {
+    readonly arms: ListenerArmPort;
     readonly reading: MonitorReading;
     readonly heartbeat: Result<ListenerHeartbeat | undefined, ListenerStateError>;
   };
@@ -204,7 +206,7 @@ export async function readFleetUnhealthy({
         repairing: repairs.taken,
         signIn,
       }),
-      listenerNeverArmed: neverArmedOn({ heartbeat: listener.heartbeat, home }),
+      listenerNeverArmed: await neverArmedOn({ arms: listener.arms, heartbeat: listener.heartbeat, home }),
       noteUp: fleetNoteUp({ openSteps, showing: (stepId) => cardNoteUp({ home, stepId }) }),
       repairing: repairs.taken.size,
       shown: memory.value,
