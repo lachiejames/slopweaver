@@ -22,11 +22,15 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { absentAsNumber } from "#lib/absent.js";
 
+import { STORE_URL_ENV } from "../../../../../store/config.js";
 import { accountSandboxChildEnv } from "../../../../accountHomeSandboxChild.js";
 import { grantedEnv } from "../../../../hatchGrantFixture.js";
+import { openProofTemplate, type ProofDatabase, type ProofTemplate, proofAdminUrl } from "../../../proofDatabase.js";
+
+const ADMIN_URL = proofAdminUrl();
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -103,8 +107,10 @@ afterEach(() => {
  * `spawnSync` rather than `execFileSync` because BOTH streams matter here: the page goes to stdout and the
  * gate's own report goes to stderr, and `execFileSync` returns only the first while letting the second
  * escape into the test runner's own output.
+ *
+ * @param storeUrl the case's own proof store, for a verb that reads one; without it no database is selected
  */
-function run({ args, stdin }: { args: readonly string[]; stdin: string }): {
+function run({ args, stdin, storeUrl }: { args: readonly string[]; stdin: string; storeUrl?: string }): {
   status: number;
   stdout: string;
   stderr: string;
@@ -112,7 +118,13 @@ function run({ args, stdin }: { args: readonly string[]; stdin: string }): {
   const result = spawnSync(BIN, args, {
     cwd: home,
     encoding: "utf8",
-    env: { ...grantEnv, HOME: home, PATH: process.env["PATH"]!, ...accountSandboxChildEnv() },
+    env: {
+      ...grantEnv,
+      HOME: home,
+      PATH: process.env["PATH"]!,
+      ...accountSandboxChildEnv(),
+      ...(storeUrl === undefined ? {} : { [STORE_URL_ENV]: storeUrl }),
+    },
     input: stdin,
     maxBuffer: 8 * 1024 * 1024,
   });
@@ -123,13 +135,36 @@ function run({ args, stdin }: { args: readonly string[]; stdin: string }): {
   };
 }
 
-describe("bin/slopweaver briefing render, then check", () => {
+// `briefing check` reads the slack-asks ledger for its blocked-on-the-owner leg, which lives in the store, so the
+// case that expects the gate to pass runs over a real one.
+describe.skipIf(ADMIN_URL === undefined)("bin/slopweaver briefing render, then check, over a real store", () => {
+  // Built in the hooks, never at collection: `skipIf` still runs this body.
+  let template: ProofTemplate;
+  let database: ProofDatabase;
+
+  beforeAll(async () => {
+    template = await openProofTemplate({ adminUrl: ADMIN_URL!, prefix: "briefing_check_proof" });
+  }, 120_000);
+
+  afterAll(async () => {
+    await template.drop();
+  });
+
+  beforeEach(async () => {
+    database = await template.open();
+  }, 60_000);
+
+  afterEach(async () => {
+    await database.drop();
+  });
+
   it("renders the fixture form and the shipped gate passes the page", { timeout: 60_000 }, () => {
     const page = join(home, "fleet-briefing.html");
 
     const rendered = run({
       args: ["briefing", "render", "--form", "-", "--out", page, "--home", home],
       stdin: readFileSync(FORM, "utf8"),
+      storeUrl: database.storeUrl,
     });
     expect(rendered.status).toBe(0);
     expect(rendered.stderr).toContain(
@@ -137,7 +172,11 @@ describe("bin/slopweaver briefing render, then check", () => {
         "directing you elsewhere, 1 recent block(s), 2 folded section(s)",
     );
 
-    const checked = run({ args: ["briefing", "check", page, "--home", home], stdin: "" });
+    const checked = run({
+      args: ["briefing", "check", page, "--home", home],
+      stdin: "",
+      storeUrl: database.storeUrl,
+    });
     expect(checked.status).toBe(0);
     expect(checked.stdout.trim().split("\n")).toEqual([
       "1 card(s) checked under react-now, no defects",
@@ -157,7 +196,9 @@ describe("bin/slopweaver briefing render, then check", () => {
       "live premises: no card names a pull request, or the freshness leg did not run",
     ]);
   });
+});
 
+describe("bin/slopweaver briefing render, then check", () => {
   it("refuses a wall before it writes anything, so no page reaches disk", { timeout: 60_000 }, () => {
     const page = join(home, "refused.html");
     const form = JSON.parse(readFileSync(FORM, "utf8")) as { reactNow: { teamFacing: { what: unknown }[] } };

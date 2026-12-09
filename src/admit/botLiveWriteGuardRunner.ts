@@ -25,7 +25,7 @@
 import { hatchFor } from "../hatch/lookup.js";
 import { hatchRefusal } from "../hatch/render.js";
 import { slopweaverHomeOf } from "../homeDir.js";
-import { type TurnStores, turnStores } from "../live/turn/ports.js";
+import type { TurnStores } from "../live/turn/ports.js";
 import { ownerUserIdFromProfile } from "../profileStore.js";
 import { readShellSessionCommand } from "./bashToolCommandPayload.js";
 import { type BotTurnAsk, botTurnAskForSession } from "./botTurnAsk.js";
@@ -107,7 +107,9 @@ function botTurnStateUnreadableHold({
 
 /**
  * Run the guard over one `PreToolUse` payload against the production store — the composition root the hook registry
- * calls. The turn stores are built only after a command classifies as a live write, so a read opens no connection.
+ * calls. The turn stores are built only after a command classifies as a live write, so a read opens no connection,
+ * and their module is IMPORTED only then: its static closure reaches the integration registry, which a tool call
+ * that is not a live write must never pay to load (`unit/integrations/manifestLaziness.test.ts`).
  *
  * @param env the hook process's environment — the hatch and the state home are read from it
  * @param readStdin reads the raw payload
@@ -123,7 +125,8 @@ export async function runBotLiveWriteGuard({
   readStdin: () => Promise<string>;
   writeError: (line: string) => void;
 }): Promise<number> {
-  return runBotLiveWriteGuardOver({ env, openStores: turnStores, readStdin, writeError });
+  const openStores = async (): Promise<TurnStores> => (await import("../live/turn/ports.js")).turnStores();
+  return runBotLiveWriteGuardOver({ env, openStores, readStdin, writeError });
 }
 
 /**
@@ -144,14 +147,14 @@ export async function runBotLiveWriteGuardOver({
   env: Readonly<Record<string, string | undefined>>;
   readStdin: () => Promise<string>;
   writeError: (line: string) => void;
-  openStores: () => TurnStores;
+  openStores: () => Promise<TurnStores>;
 }): Promise<number> {
   const call = await readShellSessionCommand({ readStdin });
   if (call === undefined) return EXIT_ALLOW;
   const verdict = classifyLiveWrite({ command: call.command });
   if (verdict.kind === "allowed") return EXIT_ALLOW;
   const home = slopweaverHomeOf({ env });
-  const match = await botTurnAskForSession({ home, sessionId: call.sessionId, stores: openStores() });
+  const match = await botTurnAskForSession({ home, sessionId: call.sessionId, stores: await openStores() });
   if (match.kind === "not-bot-turn") return EXIT_ALLOW;
   if (match.kind === "unreadable") {
     writeError(`${botTurnStateUnreadableHold({ finding: verdict, what: match.what })}\n`);

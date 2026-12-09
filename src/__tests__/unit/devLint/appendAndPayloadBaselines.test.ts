@@ -98,9 +98,9 @@ describe("parseWholeFileJsonBaseline", () => {
 describe("the committed whole-file-json baseline", () => {
   const sites = unwrap(parseWholeFileJsonBaseline({ text: committed({ file: "whole-file-json-baseline.json" }) }));
 
-  it("records twenty-two sites: twenty-one whole .jsonl reads and the one whole corpus payload", () => {
-    expect(sites.length).toBe(22);
-    expect(sites.filter((site) => site.shape === "jsonl-read-whole").length).toBe(21);
+  it("records seventeen sites: sixteen whole .jsonl reads and the one whole corpus payload", () => {
+    expect(sites.length).toBe(17);
+    expect(sites.filter((site) => site.shape === "jsonl-read-whole").length).toBe(16);
     expect(sites.filter((site) => site.shape === "corpus-payload-whole").map((site) => site.path)).toEqual([
       "src/silver/derive/pipeline.ts",
     ]);

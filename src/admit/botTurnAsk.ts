@@ -32,7 +32,6 @@
 import { askIdentityOf } from "../live/ask/identity.js";
 import { foldAskLifecycle, parseAskLifecycleLog } from "../live/ask/lifecycle.js";
 import type { TurnStores } from "../live/turn/ports.js";
-import { currentGenerationWorkerSession } from "../live/turn/workerSessionStore.js";
 
 /** One ask this session is the dispatched worker for. */
 export interface BotTurnAsk {
@@ -100,6 +99,9 @@ export async function botTurnAskForSession({
   if (parsed.unreadable.length > 0 && (await namedAsWorker({ home, sessionId, stores }))) {
     return { kind: "unreadable", what: `the slack-asks ledger line ${parsed.unreadable.join(", ")}` };
   }
+  // Loaded here, never at the top: its module reaches the store client and through it the integration registry, and
+  // this file sits on the `PreToolUse` hook's eager path (`unit/integrations/manifestLaziness.test.ts`).
+  const { currentGenerationWorkerSession } = await import("../live/turn/workerSessionStore.js");
   const asks: BotTurnAsk[] = [];
   for (const entry of foldAskLifecycle({ events: parsed.events }).values()) {
     if (entry.activeDispatch === undefined) continue;

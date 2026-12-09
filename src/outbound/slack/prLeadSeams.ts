@@ -216,7 +216,7 @@ export const PR_LEAD_PRODUCERS: Readonly<Record<string, PrLeadProducer>> = {
     proofCase: "HOLDS a poll whose question opens on a pull request, and posts nothing",
   },
   "src/cli/commands/listen/liveCapture.ts": TURN,
-  "src/cli/commands/listen/liveListenDeps.ts": LISTEN_NOTICE,
+  "src/cli/commands/listen/responderRefusal.ts": LISTEN_NOTICE,
   "src/cli/commands/listen/run.ts": LISTEN_NOTICE,
   "src/cli/commands/listen/scheduledRecover.ts": LISTEN_NOTICE,
   "src/cli/commands/queue/queueReleaseDoor.ts": {

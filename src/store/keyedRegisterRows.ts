@@ -8,7 +8,7 @@
  * means the same thing on every install whatever its database locale, and the in-memory fake
  * (`src/__tests__/keyedRegisterFake.ts`) can order exactly as Postgres does.
  */
-import { and, asc, eq, gt, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, gt, type SQL, sql, TransactionRollbackError } from "drizzle-orm";
 
 import type { Result } from "#lib/result.js";
 
@@ -38,7 +38,7 @@ export interface KeyedImportRecord {
 }
 
 /** What one {@link KeyedRegisterRows.move} did: moved to one named key, or left the row exactly where it stood. */
-export type KeyedMove =
+type KeyedMove =
   { readonly kind: "moved"; readonly toKey: string } | { readonly kind: "conflict" } | { readonly kind: "taken" };
 
 /** The two document fields a register is looked up by, each behind its own partial index (`./schema/keyedRegister.ts`). */
@@ -305,7 +305,6 @@ function moveStatement({
       storeStep({
         doing: `move a row within the ${register} register`,
         statement: async (): Promise<KeyedMove> => {
-          let allTaken = false;
           try {
             return await client.db.transaction(async (tx): Promise<KeyedMove> => {
               const removed = await tx
@@ -326,13 +325,13 @@ function moveStatement({
                   return { kind: "moved", toKey };
                 }
               }
-              allTaken = true;
-              // Throws drizzle's own rollback error, so the delete above never commits.
+              // Throws drizzle's own rollback error, so the delete above never commits. Nothing else in this
+              // transaction rolls back, so that error is exactly "every key is taken".
               tx.rollback();
               return { kind: "taken" };
             });
           } catch (cause) {
-            if (allTaken) {
+            if (cause instanceof TransactionRollbackError) {
               return { kind: "taken" };
             }
             throw cause;

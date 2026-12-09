@@ -112,22 +112,22 @@ describe("parseEditArgs", () => {
   });
 
   it("refuses no change, an unanchored approval, two anchors, half an anchor, and an anchor with nothing to anchor", () => {
-    const why = (rest: string[]): string =>
+    const why = (...rest: string[]): string =>
       unwrapErr(parseEditArgs({ defaultHome: "/h", rest: [RECIPE, ...rest] })).message;
-    expect(why([])).toBe(
+    expect(why()).toBe(
       "automation edit asks for no change: give --set, --unset, --approve-channel, --revoke-channel or --clear-hold",
     );
-    expect(why(["--approve-channel", "C0TEAM"])).toBe(
+    expect(why("--approve-channel", "C0TEAM")).toBe(
       "automation edit needs the anchor of the owner's word: --run-slug for their Queue answer, or --dm-channel and " +
         "--ts for their message",
     );
-    expect(why(["--clear-hold", "--run-slug", "a", "--ts", "1.2"])).toBe(
+    expect(why("--clear-hold", "--run-slug", "a", "--ts", "1.2")).toBe(
       "automation edit names two anchors: --run-slug, or --dm-channel and --ts, never both",
     );
-    expect(why(["--clear-hold", "--dm-channel", "D0OWNER"])).toBe(
+    expect(why("--clear-hold", "--dm-channel", "D0OWNER")).toBe(
       "automation edit needs both --dm-channel and --ts to name one message",
     );
-    expect(why(["--set", "params.a=1", "--run-slug", "a"])).toBe(
+    expect(why("--set", "params.a=1", "--run-slug", "a")).toBe(
       "automation edit was given an anchor and nothing to anchor: it goes with --approve-channel or --clear-hold",
     );
   });

@@ -166,7 +166,7 @@ export function scriptedLauncher({ outcome }: { outcome: Result<HarnessOpenedSes
       acts.push(act);
       // Like a real launcher, resolve the initial message just before the send, over the session it prepared.
       if (resolveInitialMessage !== undefined) {
-        resolveInitialMessage({ address: preparedAddress({ outcome }) });
+        await resolveInitialMessage({ address: preparedAddress({ outcome }) });
       }
       return outcome;
     };

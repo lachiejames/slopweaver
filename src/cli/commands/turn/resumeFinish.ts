@@ -36,30 +36,31 @@ async function finishEntrance({
   context: ResumeContext;
 }): Promise<{ readonly askIdentity: AskIdentity; readonly record: FreshDispatchRecord } | undefined> {
   const { dispatchId, home, stores } = context;
-  const failed = (reason: string): void => {
+  const failed = ({ reason }: { reason: string }): void => {
     logger.out({ line: `${TURN_FAILED_MARKER} ${JSON.stringify({ dispatchId, reason })}` });
   };
   const askIdentity = askIdentityFromDispatchId({ dispatchId });
   if (askIdentity === undefined) {
-    failed("not a token this build minted");
+    failed({ reason: "not a token this build minted" });
     return undefined;
   }
   const ignored = await ignoredNow({ askIdentity, home, stores });
   if (ignored.isErr()) {
-    failed(ignored.error);
+    failed({ reason: ignored.error });
     return undefined;
   }
   if (ignored.value !== undefined) {
-    failed(
-      ignored.value.kind === "ask"
-        ? "this exact ask is now permanently ignored"
-        : "this conversation is now permanently ignored",
-    );
+    failed({
+      reason:
+        ignored.value.kind === "ask"
+          ? "this exact ask is now permanently ignored"
+          : "this conversation is now permanently ignored",
+    });
     return undefined;
   }
   const record = await currentRecordOrReason({ askIdentity, context });
   if (record.isErr()) {
-    failed(record.error);
+    failed({ reason: record.error });
     return undefined;
   }
   return { askIdentity, record: record.value };

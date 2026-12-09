@@ -65,7 +65,7 @@ const runGuard = async ({
     openStores: () => {
       const before = opens.get(home);
       opens.set(home, before === undefined ? 1 : before + 1);
-      return storesFor({ home }).stores;
+      return Promise.resolve(storesFor({ home }).stores);
     },
     readStdin: () => Promise.resolve(payload),
     writeError: (line) => {

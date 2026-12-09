@@ -27,15 +27,19 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { HOOK_BUILD_DIR } from "../../../admit/hookBundleBuild.js";
 import { writeAgentToolBan } from "../../../sessions/agentToolBanStore.js";
 import { writeSupervisorPin } from "../../../sessions/supervisorPinStore.js";
+import { STORE_URL_ENV } from "../../../store/config.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { seedProfileDelivered } from "../../profileDeliveredFixture.js";
 import { relayFixture } from "../../relayWordsFixture.js";
 import { dispatchAsk, ENGINEER, freshHome, OWNER } from "../../unit/admit/botTurnFixture.js";
+import { openProofTemplate, type ProofDatabase, type ProofTemplate, proofAdminUrl } from "../proofDatabase.js";
+
+const ADMIN_URL = proofAdminUrl();
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const SHIM = join(repoRoot, "scripts", "pretooluse.sh");
@@ -163,15 +167,21 @@ function tempDir({ prefix }: { prefix: string }): string {
   return dir;
 }
 
-/** Run a shipped shim with a payload on stdin, in an isolated home and an empty plugin config. */
+/**
+ * Run a shipped shim with a payload on stdin, in an isolated home and an empty plugin config.
+ *
+ * @param storeUrl the case's own proof store, for a check that reads one; without it the hook selects no database
+ */
 function runHook({
   payload,
   home = tempDir({ prefix: "sw-folded-home-" }),
   shim = SHIM,
+  storeUrl,
 }: {
   payload: unknown;
   home?: string;
   shim?: string;
+  storeUrl?: string;
 }): {
   status: number | null;
   stderr: string;
@@ -188,6 +198,7 @@ function runHook({
       HOME: process.env["HOME"]!,
       PATH: process.env["PATH"]!,
       SLOPWEAVER_HOME: home,
+      ...(storeUrl === undefined ? {} : { [STORE_URL_ENV]: storeUrl }),
     },
     input: JSON.stringify(payload),
     timeout: HOOK_TIMEOUT_MS,
@@ -199,15 +210,63 @@ function bash({ command }: { command: string }): Record<string, unknown> {
   return { session_id: SESSION, tool_input: { command }, tool_name: "Bash" };
 }
 
-describe("every folded check still refuses through the one shim", { timeout: HOOK_TIMEOUT_MS }, () => {
-  it("bot-live-write-guard: holds a colleague's bot turn rerunning a production migration", () => {
-    const home = freshHome({ dirs, ownerUserId: OWNER });
-    dispatchAsk({ announcedAs: SESSION, asker: ENGINEER, home, messageTs: "1791000001.000100" });
-    const { status, stderr } = runHook({ home, payload: bash({ command: "yarn prisma migrate deploy" }) });
-    expect(status).toBe(2);
-    expect(stderr).toContain(`this turn was asked by <@${ENGINEER}>, not the owner`);
-  });
+/*
+ * The bot-live-write guard tells whose turn this is from the ask ledger and the dispatch records, which live in the
+ * store, so its two cases run over a real one: each case's fresh database imports the retired `live/slack/` files
+ * `dispatchAsk` writes, exactly as a hook pointed at a fresh store does.
+ */
+describe.skipIf(ADMIN_URL === undefined)(
+  "the bot-live-write guard, over a real store",
+  { timeout: HOOK_TIMEOUT_MS },
+  () => {
+    // Built in the hooks, never at collection: `skipIf` still runs this body.
+    let template: ProofTemplate;
+    let database: ProofDatabase;
 
+    beforeAll(async () => {
+      template = await openProofTemplate({ adminUrl: ADMIN_URL!, prefix: "folded_hook_proof" });
+    }, 120_000);
+
+    afterAll(async () => {
+      await template.drop();
+    });
+
+    beforeEach(async () => {
+      database = await template.open();
+    }, 60_000);
+
+    afterEach(async () => {
+      await database.drop();
+    });
+
+    it("bot-live-write-guard: holds a colleague's bot turn rerunning a production migration", () => {
+      const home = freshHome({ dirs, ownerUserId: OWNER });
+      dispatchAsk({ announcedAs: SESSION, asker: ENGINEER, home, messageTs: "1791000001.000100" });
+      const { status, stderr } = runHook({
+        home,
+        payload: bash({ command: "yarn prisma migrate deploy" }),
+        storeUrl: database.storeUrl,
+      });
+      expect(status).toBe(2);
+      expect(stderr).toContain(`this turn was asked by <@${ENGINEER}>, not the owner`);
+    });
+
+    it("gives a bot turn the owner's live-write ruling, not the raw-tool refusal and the hatches that one offers", () => {
+      const home = freshHome({ dirs, ownerUserId: OWNER });
+      dispatchAsk({ announcedAs: SESSION, asker: ENGINEER, home, messageTs: "1791000002.000100" });
+      const { status, stderr } = runHook({
+        home,
+        payload: bash({ command: "kubectl -n production delete pod api-7d9" }),
+        storeUrl: database.storeUrl,
+      });
+      expect(status).toBe(2);
+      expect(stderr).toContain("held because a bot turn never runs or reruns a migration");
+      expect(stderr).not.toContain("SLOPWEAVER_ALLOW_RAW");
+    });
+  },
+);
+
+describe("every folded check still refuses through the one shim", { timeout: HOOK_TIMEOUT_MS }, () => {
   it("admit: refuses a Python interpreter", () => {
     const { status, stderr } = runHook({ payload: bash({ command: "python3 -V" }) });
     expect(status).toBe(2);
@@ -381,18 +440,6 @@ describe("the order the ten were registered in still decides which refusal a cal
     expect(status).toBe(2);
     expect(stderr).toContain("Python interpreter");
     expect(stderr).not.toContain("poll-gate:");
-  });
-
-  it("gives a bot turn the owner's live-write ruling, not the raw-tool refusal and the hatches that one offers", () => {
-    const home = freshHome({ dirs, ownerUserId: OWNER });
-    dispatchAsk({ announcedAs: SESSION, asker: ENGINEER, home, messageTs: "1791000002.000100" });
-    const { status, stderr } = runHook({
-      home,
-      payload: bash({ command: "kubectl -n production delete pod api-7d9" }),
-    });
-    expect(status).toBe(2);
-    expect(stderr).toContain("held because a bot turn never runs or reruns a migration");
-    expect(stderr).not.toContain("SLOPWEAVER_ALLOW_RAW");
   });
 });
 

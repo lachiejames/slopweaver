@@ -19,12 +19,9 @@ const TURN = "src/live/turn";
 export const PR_LEAD_CALL_SITES: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> =
   {
     [`${LISTEN}/liveCapture.ts`]: { setCaptureStatus: { ".setAssistantStatus": 1 } },
-    [`${LISTEN}/liveListenDeps.ts`]: { "liveRefusalHandler/postReply": { ".postDripMessage": 1 } },
+    [`${LISTEN}/responderRefusal.ts`]: { "transportRefusalHandler/postReply": { ".postDripMessage": 1 } },
     [`${LISTEN}/run.ts`]: { "stubAcknowledgeHandler/perform": { ".postDripMessage": 1 } },
-    [`${LISTEN}/scheduledRecover.ts`]: {
-      "captureSurvivors/postReply": { ".postDripMessage": 1 },
-      "sweepNow/postReply": { ".postDripMessage": 1 },
-    },
+    [`${LISTEN}/scheduledRecover.ts`]: { "sweepNow/postReply": { ".postDripMessage": 1 } },
     "src/cli/commands/queue/queueReleaseDoor.ts": { "postReleasedPayload/perform": { runAssistantCompositeSend: 1 } },
     [`${SLACK}/canvasRun.ts`]: {
       createCanvas: { ".createCanvas": 1, ".createChannelCanvas": 1 },
