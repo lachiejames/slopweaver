@@ -70,7 +70,7 @@ describe(
       const { repo, verdict } = seedDetached();
       const headSha = gitInTemp({ args: ["rev-parse", "HEAD"], cwd: verdict.path });
 
-      expect(remoteStillCarries({ git: realGit, headSha, repoRoot: repo })).toBe(true);
+      expect(remoteStillCarries({ git: realGit, headSha, remote: "origin", repoRoot: repo })).toBe(true);
       const outcome = applyVerdict({ repoRoot: repo, verdict });
       expect(outcome.treeRemoved).toBe(true);
       expect(existsSync(verdict.path)).toBe(false);
@@ -106,7 +106,7 @@ describe(
       expect(gitInTemp({ args: ["branch", "--remotes", "--contains", headSha], cwd: repo }).trim()).toBe(
         "origin/feature",
       );
-      expect(remoteStillCarries({ git: realGit, headSha, repoRoot: repo })).toBe(false);
+      expect(remoteStillCarries({ git: realGit, headSha, remote: "origin", repoRoot: repo })).toBe(false);
       const outcome = applyVerdict({ repoRoot: repo, verdict });
       expect(outcome.treeRemoved).toBe(false);
       expect(gitInTemp({ args: ["for-each-ref", PINNED_DETACHED], cwd: repo })).toBe("");
@@ -123,7 +123,7 @@ describe(
       gitInTemp({ args: ["update-ref", "refs/heads/feature", mainSha], cwd: origin });
       const headSha = gitInTemp({ args: ["rev-parse", "HEAD"], cwd: verdict.path });
 
-      expect(remoteStillCarries({ git: realGit, headSha, repoRoot: repo })).toBe(false);
+      expect(remoteStillCarries({ git: realGit, headSha, remote: "origin", repoRoot: repo })).toBe(false);
     });
 
     it("keeps it when only ANOTHER remote carries its HEAD, because origin is the one backup prune trusts", () => {
@@ -140,7 +140,7 @@ describe(
       expect(gitInTemp({ args: ["branch", "--remotes", "--contains", headSha], cwd: repo }).trim()).toBe(
         "archive/feature",
       );
-      expect(remoteStillCarries({ git: realGit, headSha, repoRoot: repo })).toBe(false);
+      expect(remoteStillCarries({ git: realGit, headSha, remote: "origin", repoRoot: repo })).toBe(false);
       expect(detachedHead({ path: verdict.path, repoRoot: repo })).toEqual({ headOnRemoteRef: null, headSha });
       expect(applyVerdict({ repoRoot: repo, verdict }).treeRemoved).toBe(false);
       expect(existsSync(join(verdict.path, "work.txt"))).toBe(true);
@@ -151,7 +151,7 @@ describe(
       rmSync(origin, { force: true, recursive: true });
       const headSha = gitInTemp({ args: ["rev-parse", "HEAD"], cwd: verdict.path });
 
-      expect(remoteStillCarries({ git: realGit, headSha, repoRoot: repo })).toBe(false);
+      expect(remoteStillCarries({ git: realGit, headSha, remote: "origin", repoRoot: repo })).toBe(false);
       expect(applyVerdict({ repoRoot: repo, verdict }).treeRemoved).toBe(false);
     });
   },

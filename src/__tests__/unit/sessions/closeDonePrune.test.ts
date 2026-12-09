@@ -85,6 +85,20 @@ describe("decideSeatPrune", () => {
     expect(keepReason({ decision })).toBe("3 commit(s) origin does not carry");
   });
 
+  it("leaves an archived pre-cut tree to the hourly prune, which asks both remotes over the wire before removing", () => {
+    const decision = decideSeatPrune({
+      facts: facts({
+        archivedBy: { branch: "refs/heads/main", head: "86144d588", remote: "archive" },
+        foreignHistory: true,
+        mergedIntoTrunk: false,
+        unbackedCommits: 1,
+      }),
+      nowMs: NOW_MS,
+    });
+    expect(keepReason({ decision })).toContain("— left to the daily `worktree prune`, which has the whole picture");
+    expect(keepReason({ decision })).toContain("its HEAD 86144d58 on archive/main");
+  });
+
   it("KEEPS a tree holding an ignored file no build writes again, or a stash made from it", () => {
     expect(keepReason({ decision: decideSeatPrune({ facts: facts({ stashes: 1 }), nowMs: NOW_MS }) })).toBe(
       "1 stash(es) made from it",

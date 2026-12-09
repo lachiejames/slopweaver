@@ -215,7 +215,7 @@ function rootsWithinTrunk({
     return err(SalvageTrunkErrors.historyUnreadable({ cause: new Error("git listed no root commit"), sha }));
   }
   const foreign = reached.filter((root) => !trunkRoots.has(root));
-  return foreign.length > 0 ? err(SalvageTrunkErrors.foreignRoot({ remote, roots: foreign })) : ok(undefined);
+  return foreign.length > 0 ? err(SalvageTrunkErrors.foreignRoot({ remote, roots: foreign, sha })) : ok(undefined);
 }
 
 /**

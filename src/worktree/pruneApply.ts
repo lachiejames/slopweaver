@@ -74,15 +74,18 @@
 import { execFileSync } from "node:child_process";
 
 import { absentAs } from "#lib/absent.js";
-
+import type { GithubPushEdges } from "../admit/githubPush.js";
 import { parseDfKib, type VolumeReading } from "../live/machine/diskFootprint.js";
+import { archivedPinFor } from "./pruneArchived.js";
 import { deleteBranchInTrunk } from "./pruneBranchDelete.js";
 import type { PruneVerdict } from "./pruneClassify.js";
+import { realGit } from "./pruneGit.js";
 import { pinLap } from "./pruneLapPin.js";
 import { changedSinceScan, lockHoldNow, pinDetached, pinSnapshot } from "./pruneRecheck.js";
 import { REMOVE_MAX_BUFFER, REMOVE_TIMEOUT_MS, refusalOf } from "./pruneRefusal.js";
 import { finishResidue, judgeRemoval, readAfterRemoval } from "./pruneRemoved.js";
 import { removeWithBulkAside } from "./reclaimTrash.js";
+import type { HostJudge } from "./salvageDestination.js";
 
 /** What happened to one worktree when a plan was applied. */
 export interface PruneOutcome {
@@ -116,12 +119,24 @@ export interface PruneOutcome {
 export type SalvageSeam = (input: { verdict: PruneVerdict }) => { branch: string | null; declined: string | null };
 
 /**
+ * The edges an `archived` tree's live proof reads through (`./pruneArchived.ts`'s `archivedPinFor`): the git reader the
+ * salvage's history check takes, and the host judge origin's url must pass. EDGES, never an answer: the apply runs the
+ * proof itself, so a caller cannot hand it a sha in place of one. Optional for the salvage seam's reason: a caller that
+ * wired none keeps every such tree.
+ */
+export interface ArchivedEdges {
+  readonly deps: GithubPushEdges;
+  readonly host: HostJudge;
+}
+
+/**
  * Apply one verdict: capture first where the class calls for it, remove the tree, then delete the branch where
  * the verdict says to and the trunk carries its tip.
  *
  * @param verdict the classified worktree to act on
  * @param repoRoot the repository holding it
  * @param salvage how a `salvaged` tree's work reaches a remote; absent, that class is declined untouched
+ * @param archive the edges an `archived` tree's live proof reads through; absent, that class is declined
  * @param bulkTrash the reclaim trash a tree's ignored `node_modules` is renamed into before git removes the
  *   rest (`./reclaimTrash.ts`), which both `worktree prune` and `session close-done` pass and then empty at
  *   background priority; absent, git deletes it in place at full speed
@@ -135,6 +150,7 @@ export function applyVerdict({
   verdict,
   repoRoot,
   salvage,
+  archive,
   bulkTrash,
   recyclePool,
   lockHeld,
@@ -142,36 +158,64 @@ export function applyVerdict({
   verdict: PruneVerdict;
   repoRoot: string;
   salvage?: SalvageSeam | undefined;
+  archive?: ArchivedEdges | undefined;
   bulkTrash?: string | undefined;
   recyclePool?: string | undefined;
   lockHeld?: (() => boolean) | undefined;
 }): PruneOutcome {
-  const remove = { bulkTrash, lockHeld, recyclePool, repoRoot, salvagedTo: null, verdict };
-  if (verdict.cls === "detached") {
-    const pin = pinDetached({ path: verdict.path, repoRoot });
-    if ("declined" in pin) {
-      return { ...keptOutcome({ verdict }), declined: pin.declined };
-    }
-    return removeTree({ ...remove, pinnedHead: pin.headSha });
-  }
-  if (verdict.cls === "snapshot") {
-    const pin = pinSnapshot({ nowMs: Date.now(), path: verdict.path, repoRoot, scannedHead: verdict.scannedHead });
-    if ("declined" in pin) {
-      return { ...keptOutcome({ verdict }), declined: pin.declined };
-    }
-    return removeTree({ ...remove, pinnedHead: pin.headSha });
-  }
-  if (verdict.cls === "lap") {
-    const pin = pinLap({ evidence: verdict.lap, path: verdict.path, repoRoot, scannedHead: verdict.scannedHead });
-    if ("declined" in pin) {
-      return { ...keptOutcome({ verdict }), declined: pin.declined };
-    }
-    return removeTree({ ...remove, pinnedHead: pin.headSha });
-  }
   if (verdict.cls === "salvaged") {
     return applySalvaged({ bulkTrash, lockHeld, recyclePool, repoRoot, salvage, verdict });
   }
-  return removeTree(remove);
+  const remove = { bulkTrash, lockHeld, recyclePool, repoRoot, salvagedTo: null, verdict };
+  const pin = pinFor({ archive, repoRoot, verdict });
+  if (pin === null) {
+    return removeTree(remove);
+  }
+  if ("declined" in pin) {
+    return { ...keptOutcome({ verdict }), declined: pin.declined };
+  }
+  // A pinned class never deletes a branch, whatever a hand-built verdict says: the trunk the deletion judges against
+  // is origin's, and an archived tree's branch is exactly the history origin does not carry (the r2 Codex review).
+  return removeTree({ ...remove, pinnedHead: pin.headSha, verdict: { ...verdict, deleteBranch: false } });
+}
+
+/**
+ * Keep the HEAD of a tree no branch backstops under a local ref, once its own witness is read again — or say why the
+ * tree stays. `detached`, `snapshot`, `lap` and `archived` pin; every other class answers `null`, nothing to pin.
+ *
+ * @param verdict the classified worktree about to be removed
+ * @param repoRoot the repository the ref is written into
+ * @param archive the edges an `archived` tree's live proof reads through; absent, that class is kept
+ * @returns the pinned sha, why the tree stays, or `null` for a class that pins nothing
+ */
+function pinFor({
+  archive,
+  repoRoot,
+  verdict,
+}: {
+  archive: ArchivedEdges | undefined;
+  repoRoot: string;
+  verdict: PruneVerdict;
+}): { headSha: string } | { declined: string } | null {
+  switch (verdict.cls) {
+    case "archived":
+      return archive === undefined
+        ? { declined: "this caller wired no live proof of its carrier — kept" }
+        : archivedPinFor({ deps: archive.deps, git: realGit, host: archive.host, repoRoot, verdict });
+    case "detached":
+      return pinDetached({ path: verdict.path, repoRoot });
+    case "snapshot":
+      return pinSnapshot({ nowMs: Date.now(), path: verdict.path, repoRoot, scannedHead: verdict.scannedHead });
+    case "lap":
+      return pinLap({ evidence: verdict.lap, path: verdict.path, repoRoot, scannedHead: verdict.scannedHead });
+    case "gone":
+    case "hold":
+    case "interrupted":
+    case "merged":
+    case "pushed":
+    case "salvaged":
+      return null;
+  }
 }
 
 /**
