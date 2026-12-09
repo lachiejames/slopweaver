@@ -18,8 +18,8 @@ import {
   witnessStateDomainSeams,
   witnessStatePortOver,
 } from "../../../../live/listen/witnessStateStore.js";
-import { singletonRegister } from "../../../../store/singletonRegister.js";
 import { stateHomePaths } from "../../../../stateHome.js";
+import { singletonRegister } from "../../../../store/singletonRegister.js";
 import {
   type MemorySingletonStore,
   memorySingletonRegisterSeams,

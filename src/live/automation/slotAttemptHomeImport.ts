@@ -11,7 +11,7 @@
  *
  * ## One rotten file neither blocks a register nor vanishes
  *
- * A file that is not JSON imports as `{ legacyUnparseable: <reason> }`, which every decoder here rejects, so it
+ * A file that is not JSON imports as `{ unparseableImport: <reason> }`, which every decoder here rejects, so it
  * surfaces later as that one key's unreadable row — a slot row exactly as a corrupt file did: a REFUSAL, never "never
  * attempted". A file that will not READ at all refuses the whole import, because its bytes cannot be carried.
  * The file's modification time becomes the row's `updated_at`.
@@ -28,7 +28,7 @@ import type { KeyedImportRecord } from "../../store/keyedRegister.js";
 import type { ImportSource } from "../../store/registerImport.js";
 
 /** The field a file that was not JSON imports under; every decoder of these registers rejects a document carrying it. */
-export const LEGACY_UNPARSEABLE_FIELD = "legacyUnparseable";
+export const UNPARSEABLE_IMPORT_FIELD = "unparseableImport";
 
 /** Why a directory, or one file in it, would not read. */
 export interface DirectoryImportProblem {
@@ -45,12 +45,12 @@ function jsonDocument({ bytes }: { bytes: Buffer }): unknown {
   try {
     text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch (error) {
-    return { [LEGACY_UNPARSEABLE_FIELD]: `not UTF-8: ${errorMessage({ error })}` };
+    return { [UNPARSEABLE_IMPORT_FIELD]: `not UTF-8: ${errorMessage({ error })}` };
   }
   try {
     return JSON.parse(text);
   } catch (error) {
-    return { [LEGACY_UNPARSEABLE_FIELD]: `not JSON: ${errorMessage({ error })}` };
+    return { [UNPARSEABLE_IMPORT_FIELD]: `not JSON: ${errorMessage({ error })}` };
   }
 }
 
@@ -60,7 +60,11 @@ function jsonDocument({ bytes }: { bytes: Buffer }): unknown {
  * @param directory the directory
  * @returns the entry names sorted, undefined when absent, or why it would not list
  */
-function listedNames({ directory }: { directory: string }): Result<readonly string[] | undefined, DirectoryImportProblem> {
+function listedNames({
+  directory,
+}: {
+  directory: string;
+}): Result<readonly string[] | undefined, DirectoryImportProblem> {
   try {
     return ok(readdirSync(directory).toSorted());
   } catch (error) {
@@ -83,7 +87,7 @@ function fileRecord({ path, key }: { path: string; key: string }): Result<KeyedI
   try {
     const stats = lstatSync(path);
     if (!stats.isFile()) {
-      return ok({ key, updatedAt: stats.mtime, value: { [LEGACY_UNPARSEABLE_FIELD]: "not a regular file" } });
+      return ok({ key, updatedAt: stats.mtime, value: { [UNPARSEABLE_IMPORT_FIELD]: "not a regular file" } });
     }
     return ok({ key, updatedAt: stats.mtime, value: jsonDocument({ bytes: readFileSync(path) }) });
   } catch (error) {
@@ -172,23 +176,36 @@ export function readMetricsPushImport({
   }
   const records: KeyedImportRecord[] = [];
   for (const recipeId of recipes.value) {
-    const directory = join(root, recipeId);
-    let isDirectory: boolean;
-    try {
-      isDirectory = statSync(directory).isDirectory();
-    } catch (error) {
-      return err({ detail: errorMessage({ error }), source: directory });
-    }
-    if (!isDirectory) {
-      continue;
-    }
-    const recipe = jsonDirectoryImport({ directory, keyPrefix: `${recipeId}/` });
+    const recipe = recipeMetricsRecords({ recipeId, root });
     if (recipe.isErr()) {
       return err(recipe.error);
     }
-    if (recipe.value.state === "present") {
-      records.push(...recipe.value.records);
+    for (const record of recipe.value) {
+      records.push(record);
     }
   }
   return ok({ records, state: "present" });
+}
+
+/** One recipe's retired payloads, none when its entry is not a directory, or the first that would not read. */
+function recipeMetricsRecords({
+  root,
+  recipeId,
+}: {
+  root: string;
+  recipeId: string;
+}): Result<readonly KeyedImportRecord[], DirectoryImportProblem> {
+  const directory = join(root, recipeId);
+  let isDirectory: boolean;
+  try {
+    isDirectory = statSync(directory).isDirectory();
+  } catch (error) {
+    return err({ detail: errorMessage({ error }), source: directory });
+  }
+  if (!isDirectory) {
+    return ok([]);
+  }
+  return jsonDirectoryImport({ directory, keyPrefix: `${recipeId}/` }).map((recipe) =>
+    recipe.state === "present" ? recipe.records : [],
+  );
 }

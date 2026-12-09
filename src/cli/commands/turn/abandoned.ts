@@ -48,9 +48,9 @@ import { askIdentityOf } from "../../../live/ask/identity.js";
 import type { AskLifecycle, DispatchedEvent } from "../../../live/ask/lifecycle.js";
 import type { AskLifecyclePort } from "../../../live/ask/ports.js";
 import type { TerminalSweepAction } from "../../../live/turn/dispatch.js";
-import type { TurnStores } from "../../../live/turn/ports.js";
 import { inlineReviewHold } from "../../../live/turn/inlineReviewHold.js";
 import type { ReviewPosture } from "../../../live/turn/leaseJudgement.js";
+import type { TurnStores } from "../../../live/turn/ports.js";
 import { undispatchedSweepAction, unroutedSweepNotice } from "../../../live/turn/undispatchedSweep.js";
 import {
   inReviewLine,
@@ -160,7 +160,13 @@ export async function settleUndispatched({
   if (action === undefined) {
     return;
   }
-  const recorded = await recordUndispatchedAsk({ asks: stores.askLedgers.asks, entry, home, nowIso, reason: action.reason });
+  const recorded = await recordUndispatchedAsk({
+    asks: stores.askLedgers.asks,
+    entry,
+    home,
+    nowIso,
+    reason: action.reason,
+  });
   if (recorded.isErr()) {
     refusedRecord({ entry, error: recorded.error });
     return;
@@ -246,7 +252,7 @@ export async function settleSweptTerminal({
  * @param nowIso the instant this finding was reached
  * @returns nothing, or the ask ledger's refusal (and then nothing was finalised)
  */
-function recordTerminal({
+async function recordTerminal({
   action,
   asks,
   dispatched,

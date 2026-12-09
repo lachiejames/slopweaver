@@ -144,7 +144,9 @@ describe("writeAutomationRetirements", () => {
     const retirements = memoryRetirementPort();
     unwrap(await writeAutomationRetirements({ entries: [], expectedRevision: undefined, home, retirements }));
     expect(
-      unwrapErr(await writeAutomationRetirements({ entries: [entry()], expectedRevision: undefined, home, retirements })),
+      unwrapErr(
+        await writeAutomationRetirements({ entries: [entry()], expectedRevision: undefined, home, retirements }),
+      ),
     ).toEqual(AutomationRetirementStoreErrors.revisionConflict({ expectedRevision: 0 }));
   });
 });

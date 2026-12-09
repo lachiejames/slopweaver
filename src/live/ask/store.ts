@@ -29,7 +29,7 @@ import type { AskLifecyclePort } from "./ports.js";
  * @param home the state home
  * @returns nothing once the event is stored, or the ledger's refusal
  */
-export function appendAskLifecycleEvent({
+export async function appendAskLifecycleEvent({
   asks,
   event,
   home,
@@ -49,7 +49,7 @@ export function appendAskLifecycleEvent({
  * @param home the state home
  * @returns the log's text, or the ledger's refusal
  */
-export function readAskLifecycleText({
+export async function readAskLifecycleText({
   asks,
   home,
 }: {
@@ -80,7 +80,7 @@ export function readAskLifecycleText({
  * @param home the state home
  * @returns whether this call created the event, or the ledger's refusal
  */
-export function ensureCapturedAskLifecycle({
+export async function ensureCapturedAskLifecycle({
   asks,
   askIdentity,
   surface,

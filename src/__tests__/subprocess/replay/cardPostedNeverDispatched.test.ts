@@ -37,7 +37,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { absentAsNumber } from "#lib/absent.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
-import { replayAskLogText, replayStoreAbsent, replayStoreLane } from "../../replayStore.js";
+import { replayAskLogText, replayStoreLane } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -84,7 +84,7 @@ function runSlopweaver({ args }: { args: readonly string[] }): { status: number;
   };
 }
 
-describe.skipIf(replayStoreAbsent())("replay: card-posted-never-dispatched", () => {
+describe("replay: card-posted-never-dispatched", () => {
   const lane = replayStoreLane({ prefix: "replay_never_dispatched" });
 
   /** Materialise the fixture and select this case's fresh store for its home. */
@@ -140,30 +140,34 @@ describe.skipIf(replayStoreAbsent())("replay: card-posted-never-dispatched", () 
     );
   });
 
-  it("scopes to one ask with --ask, which is how a backlog is corrected a card at a time", { timeout: 60_000 }, async () => {
-    // Why the flag exists: a sweep FINALISES what it finds, and this install carried 23 asks in exactly this
-    // state — the oldest 17 days — when the arm was written, so the first unscoped run would have posted into
-    // 23 threads at once.
-    const manifest = await materialise();
-    const result = runSlopweaver({
-      args: [
-        "turn",
-        "dispatch",
-        "--sweep",
-        "--ask",
-        `${manifest.ask.channel}/${manifest.ask.messageTs}`,
-        "--home",
-        home,
-        "--now",
-        SIX_HOURS_LATER,
-      ],
-    });
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain(
-      "sweep: 0 UNROUTED, 1 NEVER-DISPATCHED — 1 ask(s) above need routing NOW; 0 ready, 0 still working, 0 in-review, " +
-        "0 worker-failed, 0 phantom, 0 lease-expired, 0 checklist-update-failed, 0 ignored",
-    );
-  });
+  it(
+    "scopes to one ask with --ask, which is how a backlog is corrected a card at a time",
+    { timeout: 60_000 },
+    async () => {
+      // Why the flag exists: a sweep FINALISES what it finds, and this install carried 23 asks in exactly this
+      // state — the oldest 17 days — when the arm was written, so the first unscoped run would have posted into
+      // 23 threads at once.
+      const manifest = await materialise();
+      const result = runSlopweaver({
+        args: [
+          "turn",
+          "dispatch",
+          "--sweep",
+          "--ask",
+          `${manifest.ask.channel}/${manifest.ask.messageTs}`,
+          "--home",
+          home,
+          "--now",
+          SIX_HOURS_LATER,
+        ],
+      });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain(
+        "sweep: 0 UNROUTED, 1 NEVER-DISPATCHED — 1 ask(s) above need routing NOW; 0 ready, 0 still working, 0 in-review, " +
+          "0 worker-failed, 0 phantom, 0 lease-expired, 0 checklist-update-failed, 0 ignored",
+      );
+    },
+  );
 
   it(
     "refuses an --ask this home carries no record of, rather than reporting a healthy empty sweep",

@@ -43,7 +43,12 @@ export function occupantOf({ row }: { readonly row: StoredRecipeDefinitionRow | 
   if (row.definition.isErr()) {
     return { kind: "unreadable", revision: row.revision };
   }
-  return { definition: row.definition.value, kind: "row", recipeId: row.definition.value.recipeId, revision: row.revision };
+  return {
+    definition: row.definition.value,
+    kind: "row",
+    recipeId: row.definition.value.recipeId,
+    revision: row.revision,
+  };
 }
 
 /** What the pass read under the lock, every part newer than whatever the plan was decided against. */

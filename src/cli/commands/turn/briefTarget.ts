@@ -175,13 +175,7 @@ async function recordedTextFor({
  * @param home the resolved state home
  * @returns the two folded registries, or the exit code
  */
-async function ignoreRegistries({
-  askLedgers,
-  home,
-}: {
-  askLedgers: SlackAskLedgers;
-  home: string;
-}): Promise<
+async function ignoreRegistries({ askLedgers, home }: { askLedgers: SlackAskLedgers; home: string }): Promise<
   | {
       readonly ignoredAsks: ReadonlyMap<string, IgnoredAsk>;
       readonly ignoredConversations: ReadonlyMap<string, IgnoredConversation>;
@@ -241,18 +235,7 @@ export async function admittedTargetOrRefusal({
     return { code: EXIT_EXPECTED_EMPTY };
   }
   if (!("target" in built)) {
-    for (const problem of built.missing) {
-      logger.error({ msg: problem.startsWith("--surface must") ? problem : `${problem} is required` });
-    }
-    if (built.missing.includes("--text")) {
-      // Said out loud, because the fallback that would normally cover this one is silent when it fires.
-      logger.error({
-        msg:
-          "turn brief: --text could not be recovered either — this ask has no `captured` ledger row, or it " +
-          "was captured before that row recorded the question. Pass the message text.",
-      });
-    }
-    logger.error({ msg: TURN_BRIEF_USAGE });
+    reportMissingFlags({ missing: built.missing });
     return { code: EXIT_USAGE };
   }
   const registries = await ignoreRegistries({ askLedgers, home });
@@ -263,15 +246,29 @@ export async function admittedTargetOrRefusal({
   if (ignoredVerdict !== undefined) {
     // Same code as a responder refusal, for the same reason: a well-formed invocation reporting an
     // expected denial, not a mistake — no routing, brief write or Slack call happens past this point.
+    const what = ignoredVerdict.kind === "ask" ? "this exact ask" : "this conversation";
     logger.error({
-      msg:
-        ignoredVerdict.kind === "ask"
-          ? `turn brief: this exact ask is permanently ignored — ${built.target.channel}/${built.target.messageTs}`
-          : `turn brief: this conversation is permanently ignored — ${built.target.channel}/${built.target.messageTs}`,
+      msg: `turn brief: ${what} is permanently ignored — ${built.target.channel}/${built.target.messageTs}`,
     });
     return { code: EXIT_EXPECTED_EMPTY };
   }
   return confirmedHighStakesThread({ home, target: built.target });
+}
+
+/** Name every flag a brief could not be built without, then the usage line. */
+function reportMissingFlags({ missing }: { missing: readonly string[] }): void {
+  for (const problem of missing) {
+    logger.error({ msg: problem.startsWith("--surface must") ? problem : `${problem} is required` });
+  }
+  if (missing.includes("--text")) {
+    // Said out loud, because the fallback that would normally cover this one is silent when it fires.
+    logger.error({
+      msg:
+        "turn brief: --text could not be recovered either — this ask has no `captured` ledger row, or it " +
+        "was captured before that row recorded the question. Pass the message text.",
+    });
+  }
+  logger.error({ msg: TURN_BRIEF_USAGE });
 }
 
 /** The target once its thread is confirmed in a high-stakes channel, or the exit code the logged refusal earns. */

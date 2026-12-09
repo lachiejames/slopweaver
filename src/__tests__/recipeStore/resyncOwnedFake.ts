@@ -2,7 +2,11 @@
  * The resync ownership port over an in-memory store, for unit tests: the REAL port and register orchestration with the
  * REAL one-time import of `live/recipe/resync-owned.json`, the database alone swapped (`../singletonRegisterFixture.ts`).
  */
-import { type ResyncOwnedPort, resyncOwnedDomainSeams, resyncOwnedPortOver } from "../../live/resync/resyncOwnedPort.js";
+import {
+  type ResyncOwnedPort,
+  resyncOwnedDomainSeams,
+  resyncOwnedPortOver,
+} from "../../live/resync/resyncOwnedPort.js";
 import { singletonRegister } from "../../store/singletonRegister.js";
 import {
   type MemorySingletonStore,

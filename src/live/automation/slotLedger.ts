@@ -65,7 +65,7 @@ export type StoredSlotAttempt = StoredKeyedDocument<RecipeSlotAttempt>;
  * @param slotIso the firing being asked about
  * @returns the stored row, `undefined` when the firing has never been attempted, or why it could not be read
  */
-export function readSlotRow({
+export async function readSlotRow({
   slotAttempts,
   home,
   recipeId,
@@ -150,7 +150,7 @@ export async function writeSlotRow({
  * @param nowIso the instant the attempt is judged at, for the lock's own staleness check
  * @returns the held lock, or the last refusal after every attempt
  */
-export function acquireLedgerLock({ home, nowIso }: { home: string; nowIso: string }): OperationLockResult {
+function acquireLedgerLock({ home, nowIso }: { home: string; nowIso: string }): OperationLockResult {
   return acquireWaitingLock({ home, key: RECIPE_SLOT_ATTEMPTS_LOCK_KEY, nowIso });
 }
 
@@ -228,7 +228,9 @@ interface SlotTakeRequest {
  *   dead in-process holder reads abandoned
  * @returns the attempt now held, the verdict that refused it, or why the ledger could not be reached
  */
-export function beginSlotAttempt(request: SlotTakeRequest): Promise<Result<SlotAttemptTake, RecipeSlotAttemptError>> {
+export async function beginSlotAttempt(
+  request: SlotTakeRequest,
+): Promise<Result<SlotAttemptTake, RecipeSlotAttemptError>> {
   const { slotAttempts, home, recipeId, slotIso, nowIso, processAlive } = request;
   return underLedgerLock({
     body: async () => {
@@ -299,7 +301,7 @@ async function takeAs({
  *   under this call's own lock
  * @returns the attempt now held, the verdict that refused it, or why the ledger could not be reached
  */
-export function retakeAbandonedSlot(
+export async function retakeAbandonedSlot(
   request: SlotTakeRequest,
 ): Promise<Result<SlotAttemptTake, RecipeSlotAttemptError>> {
   const { slotAttempts, home, recipeId, slotIso, nowIso, processAlive } = request;
@@ -353,7 +355,7 @@ interface SlotGiveBackRequest {
  *   caller took the attempt under, and the reference instant
  * @returns nothing on success, or why the firing was not this caller's to give back
  */
-export function releaseSlotAttempt(request: SlotGiveBackRequest): Promise<Result<null, RecipeSlotAttemptError>> {
+export async function releaseSlotAttempt(request: SlotGiveBackRequest): Promise<Result<null, RecipeSlotAttemptError>> {
   const { slotAttempts, home, recipeId, slotIso, holderToken, nowIso } = request;
   return underLedgerLock({
     body: async () => {
@@ -365,9 +367,7 @@ export function releaseSlotAttempt(request: SlotGiveBackRequest): Promise<Result
         return ok(null);
       }
       if (stored.value.document.holderToken !== holderToken) {
-        return err(
-          RecipeSlotAttemptErrors.tokenMismatch({ holder: stored.value.document.holder, recipeId, slotIso }),
-        );
+        return err(RecipeSlotAttemptErrors.tokenMismatch({ holder: stored.value.document.holder, recipeId, slotIso }));
       }
       const removed = await slotAttempts.release({ expectedRevision: stored.value.revision, home, recipeId, slotIso });
       if (removed.isErr()) {
@@ -398,7 +398,7 @@ export function releaseSlotAttempt(request: SlotGiveBackRequest): Promise<Result
  *   caller took the attempt under, and the reference instant
  * @returns `given-back` when the row was removed (or was already gone), `started` when its run began first
  */
-export function giveBackUnstartedAttempt(
+export async function giveBackUnstartedAttempt(
   request: SlotGiveBackRequest,
 ): Promise<
   Result<{ readonly kind: "given-back" } | { readonly kind: "started"; readonly at: string }, RecipeSlotAttemptError>

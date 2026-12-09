@@ -439,7 +439,19 @@ async function freezeAsk({
       logger.error({ msg: `turn freeze: ${staged.error.message}` });
       return EXIT_ERROR;
     }
-    return writeScanned({ home, identity, incident, notAfter, out, recordSet, regresses, selected, skipped, slug, through });
+    return writeScanned({
+      home,
+      identity,
+      incident,
+      notAfter,
+      out,
+      recordSet,
+      regresses,
+      selected,
+      skipped,
+      slug,
+      through,
+    });
   } finally {
     rmSync(recordSet, { force: true, recursive: true });
   }

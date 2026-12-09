@@ -12,6 +12,7 @@ import { readSupervisorEventsTail, type SupervisorEventPort } from "../../../eve
 import { logger } from "../../../lib/logger.js";
 import { type ListenScope, UNSCOPED } from "../../../live/listen/scope.js";
 import type { ListenerLiveness } from "../../../live/listen/supervise/liveness.js";
+import type { ListenerArmPort } from "../../../live/listen/supervise/ports.js";
 import {
   escalationStanding,
   type ListenerDeathReason,
@@ -19,7 +20,6 @@ import {
   rearmDecision,
 } from "../../../live/listen/supervise/rearm.js";
 import { listenerGrade } from "../../../live/listen/supervise/report.js";
-import type { ListenerArmPort } from "../../../live/listen/supervise/ports.js";
 import { clearListenerArm, listenerLogsDir, readListenerArm } from "../../../live/listen/supervise/store.js";
 import {
   listenerDegradedEvent,

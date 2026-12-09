@@ -97,7 +97,30 @@ describe("readTeamRepositories, importing the retired file once", () => {
         Buffer.from('"}]}', "utf8"),
       ]),
     });
-    expect(unwrapErr(await readFresh()).code).toBe("TEAM_REPOSITORIES_MALFORMED");
+    const error = unwrapErr(await readFresh());
+    expect(error.code).toBe("TEAM_REPOSITORIES_MALFORMED");
+    expect(error.message).toContain(`the team repository registry at ${registryPath()} is malformed: `);
+  });
+
+  it("refuses a schema-2 registration still carrying an actor", async () => {
+    seed({ text: '{"schemaVersion":2,"repositories":[{"repository":"acme/widgets","author":"someone"}]}' });
+    const error = unwrapErr(await readFresh());
+    expect(error.code).toBe("TEAM_REPOSITORIES_MALFORMED");
+    expect(error.message).toContain("repositories.0");
+  });
+
+  it("refuses a key the strict schema does not know", async () => {
+    seed({ text: '{"schemaVersion":2,"repositories":[{"repository":"acme/widgets","colour":"blue"}]}' });
+    const error = unwrapErr(await readFresh());
+    expect(error.code).toBe("TEAM_REPOSITORIES_MALFORMED");
+    expect(error.message).toContain("repositories.0");
+  });
+
+  it("refuses a retired path it cannot read as a file, never reading it as absent", async () => {
+    mkdirSync(registryPath(), { recursive: true });
+    const error = unwrapErr(await readFresh());
+    expect(error.code).toBe("TEAM_REPOSITORIES_UNREADABLE");
+    expect(error.message).toContain(`cannot read the team repository registry at ${registryPath()}: `);
   });
 
   it("refuses a schema version this build does not read", async () => {
@@ -115,7 +138,10 @@ describe("readTeamRepositories, importing the retired file once", () => {
   it("refuses two repositories sharing the name their recipe ids are keyed on", async () => {
     seed({ text: JSON.stringify({ repositories: [WIDGETS, { repository: "other/widgets" }], schemaVersion: 2 }) });
     expect(unwrapErr(await readFresh())).toEqual(
-      TeamRepositoryStoreErrors.idCollision({ repositories: ["acme/widgets", "other/widgets"], repositoryName: "widgets" }),
+      TeamRepositoryStoreErrors.idCollision({
+        repositories: ["acme/widgets", "other/widgets"],
+        repositoryName: "widgets",
+      }),
     );
   });
 
@@ -128,7 +154,9 @@ describe("readTeamRepositories, importing the retired file once", () => {
   it("refuses a special file at the retired path before reading it, so a FIFO cannot block the read", async () => {
     mkdirSync(dirname(registryPath()), { recursive: true });
     symlinkSync("/dev/null", registryPath());
-    expect(unwrapErr(await readFresh()).message).toContain("not a regular file");
+    const error = unwrapErr(await readFresh());
+    expect(error.code).toBe("TEAM_REPOSITORIES_UNREADABLE");
+    expect(error.message).toContain("not a regular file");
   });
 });
 
@@ -144,7 +172,14 @@ describe("readTeamRepositories over a store that is down", () => {
 describe("writeTeamRepositories", () => {
   it("creates the row when none exists, which the reader reads back", async () => {
     const port = memoryTeamRepositoryPort();
-    unwrap(await writeTeamRepositories({ expectedRevision: undefined, home, repositories: [ACME, WIDGETS], teamRepositories: port }));
+    unwrap(
+      await writeTeamRepositories({
+        expectedRevision: undefined,
+        home,
+        repositories: [ACME, WIDGETS],
+        teamRepositories: port,
+      }),
+    );
     expect(unwrap(await readTeamRepositories({ home, teamRepositories: port }))).toEqual({
       kind: "present",
       repositories: [ACME, WIDGETS],
@@ -156,11 +191,17 @@ describe("writeTeamRepositories", () => {
     const store = memorySingletonStore();
     const first = memoryTeamRepositoryPort({ store });
     const second = memoryTeamRepositoryPort({ store });
-    unwrap(await writeTeamRepositories({ expectedRevision: undefined, home, repositories: [ACME], teamRepositories: first }));
-    unwrap(await writeTeamRepositories({ expectedRevision: 1, home, repositories: [WIDGETS], teamRepositories: second }));
+    unwrap(
+      await writeTeamRepositories({ expectedRevision: undefined, home, repositories: [ACME], teamRepositories: first }),
+    );
+    unwrap(
+      await writeTeamRepositories({ expectedRevision: 1, home, repositories: [WIDGETS], teamRepositories: second }),
+    );
     const opened = store.opened;
     expect(
-      unwrapErr(await writeTeamRepositories({ expectedRevision: 1, home, repositories: [ACME], teamRepositories: first })),
+      unwrapErr(
+        await writeTeamRepositories({ expectedRevision: 1, home, repositories: [ACME], teamRepositories: first }),
+      ),
     ).toEqual(TeamRepositoryStoreErrors.revisionConflict({ expectedRevision: 1 }));
     expect(store.opened).toBe(opened + 1);
     expect(store.rows.get(home)).toEqual({ document: { repositories: [WIDGETS], schemaVersion: 2 }, revision: 2 });

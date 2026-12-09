@@ -51,10 +51,14 @@ describe("firingPostingPortOver", () => {
   it("imports the retired posting once, and a later change to the file is never read", async () => {
     writeRetired({ posting: POSTING });
     const postings = firingPostingPortOver({ register: memoryPostingRegister() });
-    const first = unwrap(await readFiringPosting({ home, postings, recipeId: POSTING.recipeId, slotIso: POSTING.slotIso }));
+    const first = unwrap(
+      await readFiringPosting({ home, postings, recipeId: POSTING.recipeId, slotIso: POSTING.slotIso }),
+    );
     expect(first).toEqual(POSTING);
     writeRetired({ posting: { ...POSTING, ts: "1789560999.000100" } });
-    const second = unwrap(await readFiringPosting({ home, postings, recipeId: POSTING.recipeId, slotIso: POSTING.slotIso }));
+    const second = unwrap(
+      await readFiringPosting({ home, postings, recipeId: POSTING.recipeId, slotIso: POSTING.slotIso }),
+    );
     expect(second).toEqual(POSTING);
   });
 

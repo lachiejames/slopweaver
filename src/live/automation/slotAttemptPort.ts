@@ -33,7 +33,7 @@ import { slotAttemptKey } from "./slotKey.js";
 const SCAN_PAGE_SIZE = 500;
 
 /** One scanned row: its key and its decoded attempt, or why that one row would not read. */
-export interface ScannedSlotAttempt {
+interface ScannedSlotAttempt {
   readonly key: string;
   readonly attempt: Result<RecipeSlotAttempt, RecipeSlotAttemptError>;
 }
@@ -63,7 +63,9 @@ export interface RecipeSlotAttemptPort {
     readonly expectedRevision: number;
   }) => Promise<Result<void, RecipeSlotAttemptError>>;
   /** Every row, in key order, each decoded on its own so one bad row is reported beside the good ones. */
-  readonly scan: (request: { readonly home: string }) => Promise<Result<readonly ScannedSlotAttempt[], RecipeSlotAttemptError>>;
+  readonly scan: (request: {
+    readonly home: string;
+  }) => Promise<Result<readonly ScannedSlotAttempt[], RecipeSlotAttemptError>>;
 }
 
 /** The register operations the port is written over. */
@@ -84,7 +86,7 @@ function storedField({ value, field, absent }: { value: unknown; field: string; 
  * @param value the stored document
  * @returns the attempt, or `SLOT_UNREADABLE` naming the row
  */
-export function decodeStoredSlotAttempt({
+function decodeStoredSlotAttempt({
   key,
   value,
 }: {
@@ -120,7 +122,10 @@ export function decodeStoredSlotAttempt({
  *
  * @returns the import read, decoder and error factories
  */
-export function slotAttemptDomainSeams(): Omit<KeyedRegisterSeams<RecipeSlotAttempt, RecipeSlotAttemptError>, "connect"> {
+export function slotAttemptDomainSeams(): Omit<
+  KeyedRegisterSeams<RecipeSlotAttempt, RecipeSlotAttemptError>,
+  "connect"
+> {
   return {
     decodeStored: decodeStoredSlotAttempt,
     errors: {

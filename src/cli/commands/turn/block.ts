@@ -54,8 +54,8 @@ import { appendAskLifecycleEvent } from "../../../live/ask/store.js";
 import { askerDisplayNames } from "../../../live/turn/askerNames.js";
 import { turnBlockedForm } from "../../../live/turn/blockedForm.js";
 import { blockedCardDetail, blockedStepText } from "../../../live/turn/blockedOnHuman.js";
-import { liveChecklistAdvancer, liveNoticePoster, ownerTag } from "../../../live/turn/poster.js";
 import { type TurnStores, turnStores } from "../../../live/turn/ports.js";
+import { liveChecklistAdvancer, liveNoticePoster, ownerTag } from "../../../live/turn/poster.js";
 import { progressChecklistSteps } from "../../../live/turn/progressCard.js";
 import {
   appendProgressLogEvent,
@@ -192,7 +192,13 @@ async function readyBlock({
   if (log.isErr()) {
     return { code: refuseWith({ code: EXIT_ERROR, errors: [log.error.message] }) };
   }
-  const modelId = await cardAuthorLabel({ askIdentity, home, modelOverride: str({ key: "model", values }), stores, supervisor });
+  const modelId = await cardAuthorLabel({
+    askIdentity,
+    home,
+    modelOverride: str({ key: "model", values }),
+    stores,
+    supervisor,
+  });
   if (modelId.isErr()) {
     return { code: refuseWith({ code: EXIT_ERROR, errors: [modelId.error.message] }) };
   }
@@ -392,7 +398,9 @@ async function showBlockedCard({ ready }: { ready: ReadyBlock }): Promise<boolea
       });
   if (written.isErr()) {
     // The card shows the block; only the trail behind it is short. Said, never thrown.
-    logger.error({ msg: `turn block: the card shows the block, but its progress row was not recorded — ${written.error.message}` });
+    logger.error({
+      msg: `turn block: the card shows the block, but its progress row was not recorded — ${written.error.message}`,
+    });
   }
   return true;
 }

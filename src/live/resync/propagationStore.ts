@@ -27,12 +27,12 @@ import {
   productionKeyedRegisterSeams,
 } from "../../store/keyedRegister.js";
 import {
-  LEGACY_UNPARSEABLE_FIELD,
   type PropagationBatch,
   type PropagationRecord,
   parsePropagationBatch,
   parsePropagationRecord,
   type StoredPropagationBatch,
+  UNPARSEABLE_IMPORT_FIELD,
 } from "./propagationBatch.js";
 import { type PropagationError, PropagationErrors } from "./propagationErrors.js";
 import { propagationBatchesImport, propagationRecordsImport } from "./propagationHomeImport.js";
@@ -86,9 +86,9 @@ function rowSource({ register, key }: { register: string; key: string }): string
 }
 
 /** A stored document the import marked unparseable, as the reason it is; `undefined` for any other document. */
-function legacyReason({ value }: { value: unknown }): string | undefined {
-  if (isRecord(value) && typeof value[LEGACY_UNPARSEABLE_FIELD] === "string") {
-    return value[LEGACY_UNPARSEABLE_FIELD];
+function unparseableImportReason({ value }: { value: unknown }): string | undefined {
+  if (isRecord(value) && typeof value[UNPARSEABLE_IMPORT_FIELD] === "string") {
+    return value[UNPARSEABLE_IMPORT_FIELD];
   }
   return undefined;
 }
@@ -100,7 +100,7 @@ function legacyReason({ value }: { value: unknown }): string | undefined {
  * @param value the stored document
  * @returns the record, or why it is not one
  */
-export function decodeStoredPropagationRecord({
+function decodeStoredPropagationRecord({
   key,
   value,
 }: {
@@ -108,9 +108,9 @@ export function decodeStoredPropagationRecord({
   value: unknown;
 }): Result<PropagationRecord, PropagationError> {
   const path = rowSource({ key, register: "recipe-propagation-records" });
-  const legacy = legacyReason({ value });
-  if (legacy !== undefined) {
-    return err(PropagationErrors.fileInvalid({ path, reasons: [legacy] }));
+  const unparseable = unparseableImportReason({ value });
+  if (unparseable !== undefined) {
+    return err(PropagationErrors.fileInvalid({ path, reasons: [unparseable] }));
   }
   const parsed = parsePropagationRecord({ value });
   if (parsed.isErr()) {
@@ -129,7 +129,7 @@ export function decodeStoredPropagationRecord({
  * @param value the stored document
  * @returns the batch, or why it is not one
  */
-export function decodeStoredPropagationBatch({
+function decodeStoredPropagationBatch({
   key,
   value,
 }: {
@@ -137,9 +137,9 @@ export function decodeStoredPropagationBatch({
   value: unknown;
 }): Result<StoredPropagationBatch, PropagationError> {
   const path = rowSource({ key, register: "recipe-propagation-batches" });
-  const legacy = legacyReason({ value });
-  if (legacy !== undefined) {
-    return err(PropagationErrors.fileInvalid({ path, reasons: [legacy] }));
+  const unparseable = unparseableImportReason({ value });
+  if (unparseable !== undefined) {
+    return err(PropagationErrors.fileInvalid({ path, reasons: [unparseable] }));
   }
   if (!isRecord(value)) {
     return err(PropagationErrors.fileInvalid({ path, reasons: ["not a JSON object"] }));
@@ -168,7 +168,8 @@ function sharedErrors({
 }): Pick<KeyedRegisterErrorFactories<PropagationError>, "importUnreadable" | "invalid" | "storeUnavailable"> {
   return {
     importUnreadable: ({ source, detail }) => PropagationErrors.importUnreadable({ detail, source }),
-    invalid: ({ key, detail }) => PropagationErrors.fileInvalid({ path: rowSource({ key, register }), reasons: [detail] }),
+    invalid: ({ key, detail }) =>
+      PropagationErrors.fileInvalid({ path: rowSource({ key, register }), reasons: [detail] }),
     storeUnavailable: ({ doing, reason }) => PropagationErrors.storeUnavailable({ doing, reason }),
   };
 }
@@ -178,7 +179,10 @@ function sharedErrors({
  *
  * @returns the import read, decoder and error factories
  */
-export function propagationRecordDomainSeams(): Omit<KeyedRegisterSeams<PropagationRecord, PropagationError>, "connect"> {
+export function propagationRecordDomainSeams(): Omit<
+  KeyedRegisterSeams<PropagationRecord, PropagationError>,
+  "connect"
+> {
   const register = "recipe-propagation-records";
   return {
     decodeStored: ({ key, value }) => decodeStoredPropagationRecord({ key, value }),
@@ -337,10 +341,16 @@ export function propagationPort(): PropagationPort {
   return propagationPortOver({
     registers: {
       batches: keyedRegister({
-        seams: productionKeyedRegisterSeams({ ...propagationBatchDomainSeams(), register: "recipe-propagation-batches" }),
+        seams: productionKeyedRegisterSeams({
+          ...propagationBatchDomainSeams(),
+          register: "recipe-propagation-batches",
+        }),
       }),
       records: keyedRegister({
-        seams: productionKeyedRegisterSeams({ ...propagationRecordDomainSeams(), register: "recipe-propagation-records" }),
+        seams: productionKeyedRegisterSeams({
+          ...propagationRecordDomainSeams(),
+          register: "recipe-propagation-records",
+        }),
       }),
     },
   });

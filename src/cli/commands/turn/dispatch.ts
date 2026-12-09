@@ -51,7 +51,7 @@ const VERB_ARG_OFFSET = 4;
  * @param argv the FULL process argv — the router passes it whole, and the tail starts at {@link VERB_ARG_OFFSET}
  * @returns the process exit code
  */
-export function runTurnDispatch(argv: readonly string[]): Promise<number> {
+export async function runTurnDispatch(argv: readonly string[]): Promise<number> {
   return runTurnDispatchWith({ argv, stores: turnStores() });
 }
 

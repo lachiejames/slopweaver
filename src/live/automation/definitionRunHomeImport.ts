@@ -32,7 +32,9 @@ export function readRetiredDefinitionRuns({
   const path = stateHomePaths({ home }).live.recipe.definitionRunsJson;
   const read = readStrictFileIfPresent({ operation: "read the retired definition-runs file", path });
   if (read.isErr()) {
-    return err(recipeStoreErrors({ register: "definition-runs" }).importUnreadable({ detail: read.error.message, source: path }));
+    return err(
+      recipeStoreErrors({ register: "definition-runs" }).importUnreadable({ detail: read.error.message, source: path }),
+    );
   }
   if (read.value === null) {
     return ok(undefined);

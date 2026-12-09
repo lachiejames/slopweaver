@@ -42,7 +42,13 @@ describe("botTurnAskForSession", () => {
   it("holds when the ask ledger's store cannot be reached, never reading it as no bot turn", async () => {
     const home = freshHome({ dirs, ownerUserId: OWNER });
     const { stores, fakes } = inMemoryTurnStores({ now });
-    await dispatchAskInto({ announcedAs: WORKER_SESSION, asker: ENGINEER, home, messageTs: "1791000008.000100", stores });
+    await dispatchAskInto({
+      announcedAs: WORKER_SESSION,
+      asker: ENGINEER,
+      home,
+      messageTs: "1791000008.000100",
+      stores,
+    });
     fakes.asks.failNext({ code: "storeUnavailable" });
 
     expect(await botTurnAskForSession({ home, sessionId: WORKER_SESSION, stores })).toStrictEqual({
@@ -58,7 +64,13 @@ describe("botTurnAskForSession", () => {
   it("holds when the worker-session store cannot be reached, never reading it as no bot turn", async () => {
     const home = freshHome({ dirs, ownerUserId: OWNER });
     const { stores, fakes } = inMemoryTurnStores({ now });
-    await dispatchAskInto({ announcedAs: WORKER_SESSION, asker: ENGINEER, home, messageTs: "1791000009.000100", stores });
+    await dispatchAskInto({
+      announcedAs: WORKER_SESSION,
+      asker: ENGINEER,
+      home,
+      messageTs: "1791000009.000100",
+      stores,
+    });
     fakes.workerSessions.failNext({ code: "storeUnavailable" });
 
     expect(await botTurnAskForSession({ home, sessionId: WORKER_SESSION, stores })).toStrictEqual({
@@ -74,7 +86,13 @@ describe("botTurnAskForSession", () => {
   it("holds a named worker on a torn ask-ledger line, and leaves a session no worker row names alone", async () => {
     const home = freshHome({ dirs, ownerUserId: OWNER });
     const { stores, fakes } = inMemoryTurnStores({ now });
-    await dispatchAskInto({ announcedAs: WORKER_SESSION, asker: ENGINEER, home, messageTs: "1791000010.000100", stores });
+    await dispatchAskInto({
+      announcedAs: WORKER_SESSION,
+      asker: ENGINEER,
+      home,
+      messageTs: "1791000010.000100",
+      stores,
+    });
     unwrap(await fakes.asks.append({ home, line: '{"kind":"dispatched","torn', stream: "", uniqueKey: undefined }));
 
     expect(await botTurnAskForSession({ home, sessionId: WORKER_SESSION, stores })).toStrictEqual({
@@ -89,7 +107,13 @@ describe("botTurnAskForSession", () => {
   it("names the asker of the ask this session announced itself as the worker for", async () => {
     const home = freshHome({ dirs, ownerUserId: OWNER });
     const { stores } = inMemoryTurnStores({ now });
-    await dispatchAskInto({ announcedAs: WORKER_SESSION, asker: ENGINEER, home, messageTs: "1791000001.000100", stores });
+    await dispatchAskInto({
+      announcedAs: WORKER_SESSION,
+      asker: ENGINEER,
+      home,
+      messageTs: "1791000001.000100",
+      stores,
+    });
 
     expect(await botTurnAskForSession({ home, sessionId: WORKER_SESSION, stores })).toStrictEqual({
       asks: [{ askerUserId: ENGINEER, channel: "C0SYNDEPLOYS01", messageTs: "1791000001.000100", text: undefined }],
@@ -111,7 +135,13 @@ describe("botTurnAskForSession", () => {
   it("does not claim another session's turn, nor one whose worker never announced itself", async () => {
     const home = freshHome({ dirs, ownerUserId: OWNER });
     const { stores } = inMemoryTurnStores({ now });
-    await dispatchAskInto({ announcedAs: "another-session", asker: ENGINEER, home, messageTs: "1791000002.000100", stores });
+    await dispatchAskInto({
+      announcedAs: "another-session",
+      asker: ENGINEER,
+      home,
+      messageTs: "1791000002.000100",
+      stores,
+    });
     await dispatchAskInto({ announcedAs: undefined, asker: ENGINEER, home, messageTs: "1791000003.000100", stores });
 
     expect(await botTurnAskForSession({ home, sessionId: WORKER_SESSION, stores })).toStrictEqual({
@@ -123,7 +153,13 @@ describe("botTurnAskForSession", () => {
     const home = freshHome({ dirs, ownerUserId: OWNER });
     const { stores } = inMemoryTurnStores({ now });
     await dispatchAskInto({ announcedAs: WORKER_SESSION, asker: OWNER, home, messageTs: "1791000004.000100", stores });
-    await dispatchAskInto({ announcedAs: WORKER_SESSION, asker: ENGINEER, home, messageTs: "1791000005.000100", stores });
+    await dispatchAskInto({
+      announcedAs: WORKER_SESSION,
+      asker: ENGINEER,
+      home,
+      messageTs: "1791000005.000100",
+      stores,
+    });
 
     expect(await botTurnAskForSession({ home, sessionId: WORKER_SESSION, stores })).toStrictEqual({
       asks: [

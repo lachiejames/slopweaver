@@ -7,7 +7,6 @@ import { err, ok } from "../../../../lib/result.js";
 import { type Measured, measured, unmeasurable } from "../../../../measurement/status.js";
 import {
   baseMovedRemedy,
-  decodeMergeHoldDocument,
   DEFAULT_HOLD_STALE_MINUTES,
   type HoldReport,
   holdAgeMinutes,
@@ -18,14 +17,15 @@ import {
   holdReport,
   holdStatusJson,
   holdStatusLines,
-  markStaleHolds,
   type MergeHold,
+  markStaleHolds,
   mergeHoldDocument,
   mergeHoldGate,
   parseMergeHolds,
   staleHoldEvent,
   withStaleWarned,
 } from "../../../../outbound/github/mergeHold.js";
+import { decodeMergeHoldDocument } from "../../../../outbound/github/mergeHoldDecode.js";
 
 const PLACED = "2026-08-28T01:00:00.000Z";
 
@@ -57,9 +57,9 @@ describe("decodeMergeHoldDocument", () => {
   });
 
   it("refuses a document carrying any entry no hold verb can decode, rather than reading fewer holds", () => {
-    expect(decodeMergeHoldDocument({ value: { holds: [hold(), { ...hold(), atIso: "whenever" }], version: 1 } })).toEqual(
-      err("it carries an entry no hold verb can decode (1 of 2)"),
-    );
+    expect(
+      decodeMergeHoldDocument({ value: { holds: [hold(), { ...hold(), atIso: "whenever" }], version: 1 } }),
+    ).toEqual(err("it carries an entry no hold verb can decode (1 of 2)"));
   });
 });
 
@@ -67,7 +67,10 @@ describe("markStaleHolds", () => {
   it("marks a hold past its threshold and owes exactly one warning about it as it stood", () => {
     const nowIso = "2026-08-28T02:00:00.000Z";
 
-    const marked = markStaleHolds({ holds: [hold(), hold({ atIso: "2026-08-28T01:50:00.000Z", repo: "o/fresh" })], nowIso });
+    const marked = markStaleHolds({
+      holds: [hold(), hold({ atIso: "2026-08-28T01:50:00.000Z", repo: "o/fresh" })],
+      nowIso,
+    });
 
     expect(marked.holds).toEqual([
       hold({ staleWarnedAtIso: nowIso }),

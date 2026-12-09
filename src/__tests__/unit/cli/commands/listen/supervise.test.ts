@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { armPlan, planArm } from "../../../../../cli/commands/listen/armPlan.js";
+import { listenReconcileCommandOver } from "../../../../../cli/commands/listen/listenReconcile.js";
 import {
   LISTEN_ARM_USAGE,
   LISTEN_DISARM_USAGE,
@@ -10,7 +11,6 @@ import {
   LISTEN_STATUS_USAGE,
   LISTEN_SUPERVISE_USAGE,
 } from "../../../../../cli/commands/listen/listenUsage.js";
-import { listenReconcileCommandOver } from "../../../../../cli/commands/listen/listenReconcile.js";
 import {
   LISTEN_ARM_FLAG_NAMES,
   LISTEN_RECONCILE_FLAG_NAMES,

@@ -44,15 +44,7 @@ function harness({ holds, nowIso }: { holds: readonly MergeHold[]; nowIso: strin
 }
 
 /** Run the step for `#number` on `owner/name`, its output sent where the harness records it. */
-function step({
-  h,
-  dryRun,
-  number,
-}: {
-  h: MemoryMergeHoldDeps;
-  dryRun: boolean;
-  number: number;
-}): Promise<boolean> {
+function step({ h, dryRun, number }: { h: MemoryMergeHoldDeps; dryRun: boolean; number: number }): Promise<boolean> {
   return refusedByHold({
     args: { dryRun, number, repo: "owner/name" },
     deps: { hold: h.deps, out: h.deps.out },

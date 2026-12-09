@@ -46,7 +46,10 @@ describe("readStandingHold", () => {
   it("names the holder of a standing hold, matching the slug in any case", async () => {
     const { port } = inMemoryMergeHolds({ seed: { holds: [HOLD], home } });
 
-    expect(await readStandingHold({ holds: port, home, slug: "Acme/Widget" })).toEqual({ holder: "other", kind: "held" });
+    expect(await readStandingHold({ holds: port, home, slug: "Acme/Widget" })).toEqual({
+      holder: "other",
+      kind: "held",
+    });
   });
 
   it("answers unreadable, never clear, on a store outage — though a clear retired file is in place", async () => {

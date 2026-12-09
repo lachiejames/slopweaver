@@ -1,3 +1,6 @@
+// The cases that ordered the two records by the byte sizes and generations each row recorded of the other file went
+// out with that machinery; the store's ledger needs no recorded size to order its own rows.
+// deleted-with-code: recordedSizeApplies
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

@@ -76,7 +76,7 @@ export interface SupersessionReport {
 }
 
 /** Every attempt the journal holds, or why it could not be read — an unreadable ledger is a refusal, never empty. */
-export interface SupersessionAttempts {
+interface SupersessionAttempts {
   readonly attempts: readonly SupersessionAttempt[];
   readonly readFailure: string | undefined;
 }
@@ -280,7 +280,7 @@ async function deleteAndRecord({
  * caller's locals: the decision already resolved which thread, which target and which superseded turn, and a
  * row rebuilt from the inputs beside it could disagree with the act it claims to record.
  */
-function recordIntent({
+async function recordIntent({
   deps,
   eligible,
   postedAnswerTs,

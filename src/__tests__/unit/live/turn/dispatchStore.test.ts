@@ -132,7 +132,11 @@ describe("the dispatch port", () => {
     const read = await readDispatchRecord({ askIdentity: RECORD, home, turnRecords: stores.turnRecords });
 
     expect(unwrapErr(read)).toEqual(
-      TurnRecordErrors.storeUnavailable({ doing: "be opened", reason: KEYED_FAKE_OUTAGE_REASON, register: "slack-dispatches" }),
+      TurnRecordErrors.storeUnavailable({
+        doing: "be opened",
+        reason: KEYED_FAKE_OUTAGE_REASON,
+        register: "slack-dispatches",
+      }),
     );
     expect(fakes.dispatches.store.marker).toBeUndefined();
   });
@@ -143,7 +147,10 @@ describe("the dispatch port", () => {
     const writesBefore = fakes.dispatches.store.writes;
     fakes.dispatches.failNext({ code: "revisionConflict" });
 
-    const written = await stores.turnRecords.dispatches.write({ home, record: { ...RECORD, dispatchId: "dispatch-2" } });
+    const written = await stores.turnRecords.dispatches.write({
+      home,
+      record: { ...RECORD, dispatchId: "dispatch-2" },
+    });
 
     expect(unwrapErr(written)).toEqual(
       TurnRecordErrors.revisionConflict({ key: "C1-1785000000.000100", register: "slack-dispatches" }),
@@ -157,7 +164,14 @@ describe("the dispatch port", () => {
       home,
       value: {
         ...RECORD,
-        session: { endpointHandle: "", endpointId: "id-", handle: "", harness: "cmux", host: "claude-code", sessionId: "id-" },
+        session: {
+          endpointHandle: "",
+          endpointId: "id-",
+          handle: "",
+          harness: "cmux",
+          host: "claude-code",
+          sessionId: "id-",
+        },
       },
     });
 

@@ -294,7 +294,7 @@ export async function intend<A>({
   engagement: readonly string[];
   detail: string;
 }): Promise<string | undefined> {
-  return await journal({
+  return journal({
     row: {
       act,
       detail,

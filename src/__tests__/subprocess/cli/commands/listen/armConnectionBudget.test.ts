@@ -14,8 +14,11 @@
  * what is proved is both the import and the read. `HOME` and `SLOPWEAVER_HOME` are an isolated temp directory, so a
  * passing run reads nothing from, and writes nothing to, the machine's own state.
  *
- * REQUIRED in CI (the subprocess job names `STORE_PROOF_ADMIN_URL`), opt-in locally; the command is in
- * `../../../proofDatabase.ts`.
+ * REQUIRED everywhere, never skipped: without a store the verb cannot read the reading at all, so a run without the
+ * admin connection fails naming it rather than switching the suite off. Locally:
+ *
+ *   STORE_PROOF_ADMIN_URL=postgresql://postgres:postgres@127.0.0.1:55322/postgres \
+ *     yarn vitest run --config config/vitest/subprocess.ts src/__tests__/subprocess/cli/commands/listen/armConnectionBudget.test.ts
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -28,27 +31,34 @@ import { STORE_URL_ENV } from "../../../../../store/config.js";
 import { accountSandboxChildEnv } from "../../../../accountHomeSandboxChild.js";
 import { openProofTemplate, type ProofDatabase, type ProofTemplate, proofAdminUrl } from "../../../proofDatabase.js";
 
-const ADMIN_URL = proofAdminUrl();
-
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
 
-describe.skipIf(ADMIN_URL === undefined)("listen arm's connection budget, over a real store", () => {
-  // Built in the hooks, never at collection: `skipIf` still runs this body.
-  let template: ProofTemplate;
+describe("listen arm's connection budget, over a real store", () => {
+  // Built in the hooks, never at collection.
+  let template: ProofTemplate | undefined;
   let database: ProofDatabase;
   let isolatedHome: string;
 
   beforeAll(async () => {
-    template = await openProofTemplate({ adminUrl: ADMIN_URL!, prefix: "listen_arm_budget_proof" });
+    const adminUrl = proofAdminUrl();
+    if (adminUrl === undefined) {
+      throw new Error(
+        "STORE_PROOF_ADMIN_URL is unset: `listen arm` reads the connection budget from the store, so this suite needs a throwaway store to run against",
+      );
+    }
+    template = await openProofTemplate({ adminUrl, prefix: "listen_arm_budget_proof" });
   }, 120_000);
 
   afterAll(async () => {
-    await template.drop();
+    // Absent only when `beforeAll` refused for want of a store, which has already failed the suite.
+    if (template !== undefined) {
+      await template.drop();
+    }
   });
 
   beforeEach(async () => {
-    database = await template.open();
+    database = await template!.open();
     isolatedHome = mkdtempSync(join(tmpdir(), "slop-armbudget-"));
   }, 60_000);
 

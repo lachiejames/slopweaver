@@ -46,7 +46,7 @@ import {
 const STREAM = "";
 
 /** How many of the newest lines {@link SupervisorEventPort.readTail} callers ask for: the last handful of events. */
-export const SUPERVISOR_TAIL_LINES = 200;
+const SUPERVISOR_TAIL_LINES = 200;
 
 /** One decoded event, and the seq a reader that consumed it resumes after. */
 export interface SupervisorStreamEntry {
@@ -55,7 +55,7 @@ export interface SupervisorStreamEntry {
 }
 
 /** What one read found. */
-export interface SupervisorStreamRead {
+interface SupervisorStreamRead {
   /** Every decodable event read, in seq order. */
   readonly entries: readonly SupervisorStreamEntry[];
   /** How many lines read would not decode. Dropped, per `./event.ts`, but counted. */
@@ -67,7 +67,7 @@ export interface SupervisorStreamRead {
 }
 
 /** A named cursor as stored: its position, and the revision a writer pins to. */
-export interface SupervisorCursorPosition {
+interface SupervisorCursorPosition {
   readonly afterSeq: number;
   readonly revision: number;
 }
@@ -132,7 +132,7 @@ export const SUPERVISOR_CURSOR_ERRORS = {
  * @param startSeq the position the read started after
  * @returns the read
  */
-export function decodeSupervisorLines({
+function decodeSupervisorLines({
   lines,
   gap,
   startSeq,

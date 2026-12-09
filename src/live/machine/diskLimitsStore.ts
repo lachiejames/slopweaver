@@ -45,7 +45,7 @@ export interface DiskLimitDocument {
 }
 
 /** The setting as it stands, and the revision a writer pins to (`undefined` when no row backs it). */
-export interface DiskLimitSnapshot {
+interface DiskLimitSnapshot {
   readonly setting: DiskLimitSetting | null;
   readonly revision: number | undefined;
 }
@@ -141,14 +141,14 @@ export function diskLimitPortOver({
     home: string;
     revision: number | undefined;
     setting: DiskLimitSetting | null;
-  }): Promise<Result<void, DiskLimitSettingStoreError>> =>
-    (
-      await register.compareAndSet({
-        document: { setting, version: 1 },
-        expectedRevision: revision === undefined ? null : revision,
-        home,
-      })
-    ).map(() => undefined);
+  }): Promise<Result<void, DiskLimitSettingStoreError>> => {
+    let expectedRevision: number | null = null;
+    if (revision !== undefined) {
+      expectedRevision = revision;
+    }
+    const written = await register.compareAndSet({ document: { setting, version: 1 }, expectedRevision, home });
+    return written.map(() => undefined);
+  };
   return {
     clear: async ({ home }) => {
       const current = await read({ home });

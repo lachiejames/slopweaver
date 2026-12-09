@@ -27,7 +27,13 @@ import { askKeyOf } from "./turnRecordStore.js";
  * @param identity the ask
  * @returns `<runtime>/turn-drops/<channel>-<messageTs>`, or why the runtime directory is unavailable
  */
-export function turnDropDir({ home, identity }: { home: string; identity: AskIdentity }): Result<string, TurnRecordError> {
+export function turnDropDir({
+  home,
+  identity,
+}: {
+  home: string;
+  identity: AskIdentity;
+}): Result<string, TurnRecordError> {
   const paths = liveRuntimePaths({ home });
   if (paths.isErr()) {
     return err(TurnRecordErrors.dropUnavailable({ reason: paths.error.message }));

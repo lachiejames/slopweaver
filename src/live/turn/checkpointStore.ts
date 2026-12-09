@@ -36,7 +36,7 @@ import {
   resumingFromCheckpointDetail,
 } from "./checkpoint.js";
 import { currentGenerationDispatchRecord, type DispatchStores } from "./dispatchStore.js";
-import { readReviewRecord, type ReviewStores } from "./reviewStore.js";
+import { type ReviewStores, readReviewRecord } from "./reviewStore.js";
 import { materialiseInDrop } from "./turnDrop.js";
 import type { TurnRecordError, TurnStoreError } from "./turnRecordErrors.js";
 import {
@@ -55,7 +55,7 @@ const CHECKPOINT_LOG_SCHEMA_VERSION = 1;
 const CHECKPOINT_DROP = "checkpoint";
 
 /** One stored draft: its file name, its bytes and when the row was last written. */
-export interface StoredDraft {
+interface StoredDraft {
   readonly fileName: string;
   readonly text: string;
   readonly updatedAt: Date;
@@ -255,7 +255,9 @@ export async function readCheckpointRounds({
     return err(record.error);
   }
   const standing =
-    record.value === undefined ? undefined : { reviewer: record.value.reviewer.sessionId, spawnedAt: record.value.spawnedAt };
+    record.value === undefined
+      ? undefined
+      : { reviewer: record.value.reviewer.sessionId, spawnedAt: record.value.spawnedAt };
   const textOf = new Map(verdicts.value.map((file) => [file.fileName, file.document]));
   const rounds = checkpointRounds({ entries: [...textOf.keys()], standing });
   return ok(
@@ -329,7 +331,12 @@ export async function materialiseCheckpointSet({
   ];
   let dir: string | undefined;
   for (const file of files) {
-    const placed = materialiseInDrop({ home, identity: askIdentity, name: join(CHECKPOINT_DROP, file.name), text: file.text });
+    const placed = materialiseInDrop({
+      home,
+      identity: askIdentity,
+      name: join(CHECKPOINT_DROP, file.name),
+      text: file.text,
+    });
     if (placed.isErr()) {
       return err(placed.error);
     }

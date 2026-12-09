@@ -126,7 +126,9 @@ describe("turn dispatch — continuous-drain refuses read-only-subagent, then re
     ]);
 
     expect(code).toBe(EXIT_OK);
-    const logged = (await lastLifecycleEvent<{ kind: string; tier: string; channel: string; messageTs: string }>({ home }))!;
+    const logged = (await lastLifecycleEvent<{ kind: string; tier: string; channel: string; messageTs: string }>({
+      home,
+    }))!;
     expect(logged.kind).toBe("dispatched");
     expect(logged.tier).toBe("inline");
     expect(logged.channel).toBe("C1");

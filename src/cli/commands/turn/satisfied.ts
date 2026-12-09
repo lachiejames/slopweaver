@@ -262,7 +262,7 @@ async function settleSatisfiedAsk({
  * @param argv the FULL process argv — the router passes it whole, and the tail starts at {@link VERB_ARG_OFFSET}
  * @returns the process exit code
  */
-export function runTurnSatisfied(argv: readonly string[]): Promise<number> {
+export async function runTurnSatisfied(argv: readonly string[]): Promise<number> {
   return runTurnSatisfiedWith({ argv, asks: slackAskLedgers().asks });
 }
 

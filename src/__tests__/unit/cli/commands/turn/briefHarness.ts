@@ -27,7 +27,7 @@ const portsByHome = new Map<string, BriefPorts>();
  * @param home the throwaway home
  * @returns its ports
  */
-export function briefPortsOf({ home }: { home: string }): BriefPorts {
+function briefPortsOf({ home }: { home: string }): BriefPorts {
   const known = portsByHome.get(home);
   if (known !== undefined) {
     return known;
@@ -45,7 +45,7 @@ export function briefPortsOf({ home }: { home: string }): BriefPorts {
  * @param ownerJudgement the owner-directive door
  * @returns the exit code
  */
-export function briefIn({
+export async function briefIn({
   argv,
   ownerJudgement = ownerJudgementFake().port,
 }: {

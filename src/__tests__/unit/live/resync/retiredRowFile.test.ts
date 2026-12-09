@@ -3,7 +3,7 @@
  * registrar recorded writing it, releasing that ownership, and leaves anything else where it stands — over the
  * definitions and resync-ownership registers' in-memory stores, seeded through their real one-time import.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -133,6 +133,7 @@ describe("settleRetiredResyncFile", () => {
     expect(why).toContain(`whether \`register-resyncs\` wrote ${RECIPE}.json is unknown — left in place`);
     expect(why).not.toContain("somebody's row");
     expect(await storedRow({ box })).toEqual(JSON.parse(JSON.stringify(row)));
+    expect(readFileSync(box.ownedPath, "utf8")).toBe("{ not json");
   });
 
   it("releases an owned id whose row is already gone, so a repeat retirement converges", async () => {

@@ -92,7 +92,9 @@ function writeRefused({ deps }: { deps: MergeHoldDeps }): MergeHoldDeps {
       read: deps.holds.read,
       replace: () =>
         Promise.resolve(
-          err(MergeHoldStoreErrors.storeUnavailable({ doing: "write the github-merge-holds register", reason: "down" })),
+          err(
+            MergeHoldStoreErrors.storeUnavailable({ doing: "write the github-merge-holds register", reason: "down" }),
+          ),
         ),
     },
   };

@@ -18,7 +18,6 @@ import {
   singletonRegister,
 } from "../../store/singletonRegister.js";
 import { type WitnessStateError, WitnessStateErrors } from "./witnessErrors.js";
-import { readRetiredWitnessState } from "./witnessStateHomeImport.js";
 import {
   emptyWitnessState,
   observeWitnessMessage,
@@ -28,11 +27,12 @@ import {
   type WitnessVerdict,
 } from "./witnessState.js";
 import { decodeWitnessState } from "./witnessStateDecode.js";
+import { readRetiredWitnessState } from "./witnessStateHomeImport.js";
 
 export { parseWitnessState } from "./witnessStateDecode.js";
 
 /** The snapshot as it stands, with the revision the next save pins to. */
-export interface WitnessStateRead {
+interface WitnessStateRead {
   /** `undefined` when nothing was ever witnessed. */
   readonly state: WitnessState | undefined;
   /** `undefined` when no row backs the state. */
@@ -65,17 +65,18 @@ export function witnessStatePortOver({ register }: { register: WitnessStateRegis
       if (read.isErr()) {
         return err(read.error);
       }
-      return ok({
-        revision: read.value.revision === null ? undefined : read.value.revision,
-        state: read.value.document,
-      });
+      let revision: number | undefined;
+      if (read.value.revision !== null) {
+        revision = read.value.revision;
+      }
+      return ok({ revision, state: read.value.document });
     },
     save: async ({ home, state, expectedRevision }) => {
-      const written = await register.compareAndSet({
-        document: state,
-        expectedRevision: expectedRevision === undefined ? null : expectedRevision,
-        home,
-      });
+      let pinned: number | null = null;
+      if (expectedRevision !== undefined) {
+        pinned = expectedRevision;
+      }
+      const written = await register.compareAndSet({ document: state, expectedRevision: pinned, home });
       return written.isErr() ? err(written.error) : ok({ revision: written.value.revision });
     },
   };
@@ -192,9 +193,9 @@ export async function openWitnessGate({
   if (read.isErr()) {
     return err(read.error);
   }
-  let initial = read.value.state;
-  if (initial === undefined) {
-    initial = emptyWitnessState();
+  let initial = emptyWitnessState();
+  if (read.value.state !== undefined) {
+    initial = read.value.state;
   }
   return ok(
     witnessGateOver({

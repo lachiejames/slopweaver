@@ -33,7 +33,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
-import { replayAskLogText, replayStoreAbsent, replayStoreLane } from "../../replayStore.js";
+import { replayAskLogText, replayStoreLane } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -73,9 +73,7 @@ beforeEach(async () => {
   writeFileSync(decisionPath, JSON.stringify(record.decision), "utf8");
   // The frozen files were read above while they are still the store's starting state; the verb's first store
   // operation imports them.
-  if (!replayStoreAbsent()) {
-    await lane.select({ home });
-  }
+  await lane.select({ home });
 });
 
 afterEach(() => {
@@ -115,7 +113,7 @@ async function lifecycleKinds(): Promise<readonly string[]> {
     .map((line) => (JSON.parse(line) as { kind: string }).kind);
 }
 
-describe.skipIf(replayStoreAbsent())("replay: dispatched-with-no-live-card-21sep", () => {
+describe("replay: dispatched-with-no-live-card-21sep", () => {
   it("REFUSES the whole dispatch when no card exists and none can be posted", { timeout: 60_000 }, async () => {
     const result = runSlopweaver({
       args: ["turn", "dispatch", "--home", home, "--brief", briefPath, "--decision", decisionPath],

@@ -9,9 +9,6 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { unwrap, unwrapErr } from "../../../../lib/result.js";
-import { recipeStoreErrors } from "../../../../live/automation/storeErrors.js";
-import { LEDGER_FAKE_OUTAGE_REASON } from "../../../ledgerFake.js";
-import { memoryRepairTakeLedger, memoryRepairTakePort } from "../../../recipeStore/repairTakeFake.js";
 import {
   appendRepairTake,
   liveRepairRows,
@@ -21,7 +18,10 @@ import {
   repairingTakeIsos,
   repairRowLiveness,
 } from "../../../../live/automation/repairTake.js";
+import { recipeStoreErrors } from "../../../../live/automation/storeErrors.js";
 import { stateHomePaths } from "../../../../stateHome.js";
+import { LEDGER_FAKE_OUTAGE_REASON } from "../../../ledgerFake.js";
+import { memoryRepairTakeLedger, memoryRepairTakePort } from "../../../recipeStore/repairTakeFake.js";
 
 const NOW_ISO = "2026-09-27T15:00:00.000Z";
 const LATER_ISO = "2026-09-27T16:00:00.000Z";
@@ -79,7 +79,10 @@ function seedRetired({ text }: { text: string | Buffer }): void {
 
 describe("appendRepairTake and readRepairTakes", () => {
   it("reads an empty register, with no retired file, as no take ever written", async () => {
-    expect(unwrap(await readRepairTakes({ home, repairs: memoryRepairTakePort() }))).toEqual({ takes: [], unparsed: [] });
+    expect(unwrap(await readRepairTakes({ home, repairs: memoryRepairTakePort() }))).toEqual({
+      takes: [],
+      unparsed: [],
+    });
   });
 
   it("round-trips takes in order", async () => {
@@ -134,7 +137,10 @@ describe("appendRepairTake and readRepairTakes", () => {
     ledger.failNext({ code: "storeUnavailable" });
     const read = await readRepairTakes({ home, repairs: memoryRepairTakePort({ ledger }) });
     expect(unwrapErr(read)).toEqual(
-      recipeStoreErrors({ register: "repairs" }).storeUnavailable({ doing: "be opened", reason: LEDGER_FAKE_OUTAGE_REASON }),
+      recipeStoreErrors({ register: "repairs" }).storeUnavailable({
+        doing: "be opened",
+        reason: LEDGER_FAKE_OUTAGE_REASON,
+      }),
     );
     expect(ledger.store.lines).toEqual([]);
   });

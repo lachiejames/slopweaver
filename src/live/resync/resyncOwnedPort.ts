@@ -87,9 +87,13 @@ export function resyncOwnedPortOver({
       return ok({ recipeIds: read.value.document.recipeIds, revision: read.value.revision });
     },
     replace: async ({ home, recipeIds, expectedRevision }) => {
+      let pinned: number | null = null;
+      if (expectedRevision !== undefined) {
+        pinned = expectedRevision;
+      }
       const set = await register.compareAndSet({
         document: ownedDocumentOf({ recipeIds }),
-        expectedRevision: expectedRevision === undefined ? null : expectedRevision,
+        expectedRevision: pinned,
         home,
       });
       return set.map(() => undefined);

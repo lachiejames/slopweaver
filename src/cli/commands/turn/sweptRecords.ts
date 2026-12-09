@@ -259,7 +259,10 @@ export async function recordFollowThroughStopped({
         report: sweepReporter(),
         state: {
           kind: "failed",
-          readerReason: recoveryCardReason({ context: "follow-through-stopped", reason: FOLLOW_THROUGH_STOPPED_FINDING }),
+          readerReason: recoveryCardReason({
+            context: "follow-through-stopped",
+            reason: FOLLOW_THROUGH_STOPPED_FINDING,
+          }),
           reason: recoveryCardReason({ context: "follow-through-stopped", reason }),
         },
         steps: turnStepsForTier({ tier: dispatched.tier }),

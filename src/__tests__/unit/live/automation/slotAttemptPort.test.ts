@@ -119,7 +119,9 @@ describe("recipeSlotAttemptPortOver — writes are one statement, never retried"
 
   it("refuses a create over a firing another writer already took, as a revision conflict", async () => {
     const port = recipeSlotAttemptPortOver({ register: memorySlotAttemptRegister() });
-    unwrap(await port.compareAndSet({ attempt: attemptHeldBy({ holderToken: "tok-1" }), expectedRevision: null, home }));
+    unwrap(
+      await port.compareAndSet({ attempt: attemptHeldBy({ holderToken: "tok-1" }), expectedRevision: null, home }),
+    );
     const lost = unwrapErr(
       await port.compareAndSet({ attempt: attemptHeldBy({ holderToken: "tok-2" }), expectedRevision: null, home }),
     );
@@ -128,7 +130,9 @@ describe("recipeSlotAttemptPortOver — writes are one statement, never retried"
 
   it("removes a row only at the revision it names", async () => {
     const port = recipeSlotAttemptPortOver({ register: memorySlotAttemptRegister() });
-    unwrap(await port.compareAndSet({ attempt: attemptHeldBy({ holderToken: "tok-1" }), expectedRevision: null, home }));
+    unwrap(
+      await port.compareAndSet({ attempt: attemptHeldBy({ holderToken: "tok-1" }), expectedRevision: null, home }),
+    );
     const stale = unwrapErr(await port.release({ expectedRevision: 2, home, recipeId: RECIPE, slotIso: SLOT }));
     expect(stale.code).toBe("SLOT_REVISION_CONFLICT");
     unwrap(await port.release({ expectedRevision: 1, home, recipeId: RECIPE, slotIso: SLOT }));

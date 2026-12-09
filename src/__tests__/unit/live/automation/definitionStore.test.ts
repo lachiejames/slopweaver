@@ -75,11 +75,22 @@ describe("loadRecipeDefinitions", () => {
     expect(roster.rejected).toEqual([]);
   });
 
+  it("answers an empty roster for an empty retired directory", async () => {
+    const roster = await load();
+
+    expect(roster.definitions).toEqual([]);
+    expect(roster.rejected).toEqual([]);
+  });
+
   it("refuses, rather than answering an empty roster, when the store will not answer", async () => {
     const register = memoryRecipeDefinitionRegister();
     register.failNext({ code: "storeUnavailable" });
 
-    const roster = await loadRecipeDefinitions({ board: null, definitions: memoryRecipeDefinitionPort({ register }), home });
+    const roster = await loadRecipeDefinitions({
+      board: null,
+      definitions: memoryRecipeDefinitionPort({ register }),
+      home,
+    });
 
     expect(roster._unsafeUnwrapErr().code).toBe("RECIPE_DEFINITIONS_STORE_UNAVAILABLE");
   });
@@ -87,11 +98,18 @@ describe("loadRecipeDefinitions", () => {
   it("refuses the whole import, naming the file, when a retired file is not JSON", async () => {
     write({ body: row({ recipeId: "good-one" }), name: "a-good.json" });
     write({ body: "{ this is not json", name: "b-broken.json" });
+    const register = memoryRecipeDefinitionRegister();
 
-    const roster = await loadRecipeDefinitions({ board: null, definitions: memoryRecipeDefinitionPort(), home });
+    const roster = await loadRecipeDefinitions({
+      board: null,
+      definitions: memoryRecipeDefinitionPort({ register }),
+      home,
+    });
 
     expect(roster._unsafeUnwrapErr().code).toBe("RECIPE_DEFINITIONS_IMPORT_UNREADABLE");
     expect(roster._unsafeUnwrapErr().message).toContain("b-broken.json");
+    // Refused whole: not even the good file's row was stored ahead of the broken one.
+    expect(register.store.rows.size).toBe(0);
   });
 
   it("keeps every good row when one names an unregistered kind", async () => {

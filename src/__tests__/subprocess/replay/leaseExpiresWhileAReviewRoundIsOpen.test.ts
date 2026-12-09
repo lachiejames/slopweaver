@@ -53,7 +53,7 @@ import { markReviewerReleased, reviewPaths, writeReview } from "../../../live/tu
 import { RUNTIME_ROOT_VAR } from "../../../stateRuntime.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
-import { replayStoreAbsent, replayStoreLane, replayStores } from "../../replayStore.js";
+import { replayStoreLane, replayStores } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -250,7 +250,7 @@ async function postureOf({ askIdentity }: { askIdentity: AskIdentity }): Promise
   return unwrap(await reviewPostureOf({ askIdentity, home, turnRecords: replayStores().turnRecords }));
 }
 
-describe.skipIf(replayStoreAbsent())("replay: lease-expires-while-a-review-round-is-open", () => {
+describe("replay: lease-expires-while-a-review-round-is-open", () => {
   const lane = replayStoreLane({ prefix: "lease_expires_review_open" });
 
   /** Materialise the fixture, select a fresh store for it, and hand back the ask every verb below is addressed by. */

@@ -158,7 +158,7 @@ export type PropagationBatch = z.output<typeof batchSchema>;
 export type StoredPropagationBatch = PropagationBatch & { readonly retiredAtIso: string | null };
 
 /** The field a retired file that was not a JSON object imports under; every propagation decoder rejects it. */
-export const LEGACY_UNPARSEABLE_FIELD = "legacyUnparseable";
+export const UNPARSEABLE_IMPORT_FIELD = "unparseableImport";
 
 /**
  * Validate one propagation record read off disk.

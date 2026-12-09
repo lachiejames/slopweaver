@@ -103,11 +103,23 @@ async function storedWith({
   return { home, stores };
 }
 
-async function outgoingOf({ home, stores }: { home: string; stores: TurnStores }): ReturnType<typeof readOutgoingRound> {
+async function outgoingOf({
+  home,
+  stores,
+}: {
+  home: string;
+  stores: TurnStores;
+}): ReturnType<typeof readOutgoingRound> {
   return readOutgoingRound({ askIdentity: ASK, home, turnRecords: stores.turnRecords });
 }
 
-async function refusalFor({ home, stores }: { home: string; stores: TurnStores }): Promise<readonly string[] | undefined> {
+async function refusalFor({
+  home,
+  stores,
+}: {
+  home: string;
+  stores: TurnStores;
+}): Promise<readonly string[] | undefined> {
   const refusal = outgoingRoundRefusal({ askIdentity: ASK, outgoing: await outgoingOf({ home, stores }) });
   return refusal === undefined ? undefined : turnCommandErrorLines({ error: refusal });
 }
@@ -211,6 +223,7 @@ describe("claimReviewOpen", () => {
     expect(first.isOk()).toBe(true);
 
     const second = claimReviewOpen({ askIdentity: ASK, home, nowIso });
+    expect(second.isErr()).toBe(true);
     expect(unwrapErr(second).code).toBe("REVIEW_OPEN_LOCKED");
     expect(unwrapErr(second).message).toContain("another turn review is opening a reviewer on this ask");
 

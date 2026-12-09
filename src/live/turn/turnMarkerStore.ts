@@ -27,8 +27,8 @@ import type { StoredKeyedDocument } from "../../store/keyedRegister.js";
 import type { AskIdentity } from "../ask/identity.js";
 import type { FreshScreenTruth } from "./dispatch.js";
 import { currentGenerationDispatchRecord, type DispatchStores } from "./dispatchStore.js";
-import { askKeyOf, legacyUnparseableReason, overwriteKeyed, type TurnKeyedOps } from "./turnRecordStore.js";
 import { type TurnRecordError, TurnRecordErrors, type TurnStoreError } from "./turnRecordErrors.js";
+import { askKeyOf, overwriteKeyed, type TurnKeyedOps, unparseableImportReason } from "./turnRecordStore.js";
 
 /**
  * The durable completion signal for one `fresh-visible-session` dispatch — the same payload `turn resume`
@@ -101,8 +101,11 @@ export function turnMarkerPortOver({ register }: { register: TurnKeyedOps }): Tu
         return ok(undefined);
       }
       if (!isDurableTurnMarker(row.document)) {
-        const unparseable = legacyUnparseableReason({ value: row.document });
-        const detail = unparseable === undefined ? "not a turn marker" : unparseable;
+        const unparseable = unparseableImportReason({ value: row.document });
+        let detail = "not a turn marker";
+        if (unparseable !== undefined) {
+          detail = unparseable;
+        }
         return err(TurnRecordErrors.invalid({ detail, key: row.key, register: "slack-turn-markers" }));
       }
       return ok({ ...row, document: row.document });
@@ -123,7 +126,7 @@ export function turnMarkerPortOver({ register }: { register: TurnKeyedOps }): Tu
  * @param turnRecords the turn records the marker port sits in
  * @returns nothing, or the store's refusal
  */
-export function writeTurnMarker({
+export async function writeTurnMarker({
   askIdentity,
   home,
   marker,

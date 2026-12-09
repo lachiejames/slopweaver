@@ -9,7 +9,7 @@
  *
  * ## One rotten file neither blocks a register nor vanishes
  *
- * A per-key file that is not JSON imports as `{ legacyUnparseable: <reason> }`, which every turn decoder rejects, so it
+ * A per-key file that is not JSON imports as `{ unparseableImport: <reason> }`, which every turn decoder rejects, so it
  * surfaces later as that one key's `TURN_RECORD_INVALID` — exactly as the corrupt file surfaced for its own ask. A
  * file that will not READ at all (a permission error) refuses the whole import, because its bytes cannot be carried.
  *
@@ -37,7 +37,7 @@ import { type TurnRecordError, TurnRecordErrors, type TurnRecordRegister } from 
  * whose fixture keeps this layout as its export format so a committed fixture never has to be re-frozen. A replay
  * materialises the fixture as a home, and the store imports it from exactly these paths.
  */
-export interface LegacyTurnLayout {
+export interface RetiredTurnLayout {
   readonly asksJsonl: string;
   readonly dispatches: string;
   readonly turnMarkers: string;
@@ -52,7 +52,7 @@ export interface LegacyTurnLayout {
  * @param home the root — a live home for an import, a freeze's staging directory for an export
  * @returns each retired directory (and the retired ask log) under it
  */
-export function legacyTurnLayout({ home }: { home: string }): LegacyTurnLayout {
+export function retiredTurnLayout({ home }: { home: string }): RetiredTurnLayout {
   const slack = stateHomePaths({ home }).live.slack;
   return {
     asksJsonl: slack.asksJsonl,
@@ -77,7 +77,7 @@ interface KeyedFile {
 }
 
 /** The field a per-key file that was not JSON imports under; every turn decoder rejects a document carrying it. */
-export const LEGACY_UNPARSEABLE_FIELD = "legacyUnparseable";
+export const UNPARSEABLE_IMPORT_FIELD = "unparseableImport";
 
 /** The current verdict and every superseded one a review directory holds. */
 const VERDICT_FILE = /^verdict(?:-superseded-.+)?\.json$/u;
@@ -90,13 +90,13 @@ const DRAFT_FILE = /^draft-.+\.json$/u;
  * A file's text as the JSON value it holds, or the stand-in its decoder rejects.
  *
  * @param text the file's text
- * @returns the parsed value, or `{ legacyUnparseable: <reason> }`
+ * @returns the parsed value, or `{ unparseableImport: <reason> }`
  */
 function jsonDocument({ text }: { text: string }): unknown {
   try {
     return JSON.parse(text);
   } catch (error) {
-    return { [LEGACY_UNPARSEABLE_FIELD]: `not JSON: ${errorMessage({ error })}` };
+    return { [UNPARSEABLE_IMPORT_FIELD]: `not JSON: ${errorMessage({ error })}` };
   }
 }
 
@@ -210,7 +210,15 @@ function recordsOf({
  * @param home the state home
  * @returns the records, or the refusal
  */
-function flatJsonImport({ dir, register, home }: { dir: string; register: TurnRecordRegister; home: string }): KeyedImport {
+function flatJsonImport({
+  dir,
+  register,
+  home,
+}: {
+  dir: string;
+  register: TurnRecordRegister;
+  home: string;
+}): KeyedImport {
   const names = entriesOf({ dir, home, register });
   if (names.isErr()) {
     return err(names.error);
@@ -524,7 +532,11 @@ export function turnJournalImportFiles({
 }: {
   home: string;
 }): Result<readonly LedgerImportFile[], TurnRecordError> {
-  return perAskJsonlFiles({ dir: stateHomePaths({ home }).live.slack.turnJournal, home, register: "slack-turn-journal" });
+  return perAskJsonlFiles({
+    dir: stateHomePaths({ home }).live.slack.turnJournal,
+    home,
+    register: "slack-turn-journal",
+  });
 }
 
 /**

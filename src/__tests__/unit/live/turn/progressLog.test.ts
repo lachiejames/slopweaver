@@ -139,7 +139,12 @@ describe("readProgressLog", () => {
     const reading = stage({ text: "reading the thread", tsIso: "2026-08-29T09:55:56.595Z" });
     unwrap(await appendProgressLogEvent({ askIdentity: ASK, event: reading, home, turnRecords }));
     unwrap(
-      await appendProgressLogEvent({ askIdentity: ASK, event: write({ tsIso: "2026-08-29T09:56:00.000Z" }), home, turnRecords }),
+      await appendProgressLogEvent({
+        askIdentity: ASK,
+        event: write({ tsIso: "2026-08-29T09:56:00.000Z" }),
+        home,
+        turnRecords,
+      }),
     );
     const log = unwrap(await readProgressLog({ askIdentity: ASK, home, turnRecords }));
     expect(log.stages.map((s) => s.text)).toEqual(["reading the thread"]);
@@ -175,13 +180,20 @@ describe("readProgressLog", () => {
 
   it("refuses a store outage as TURN_STORE_UNAVAILABLE rather than an empty log, and never reads the file", async () => {
     const { home, stores, fakes } = freshWorld();
-    seedLegacyLog({ home, lines: [JSON.stringify(stage({ text: "only on disk", tsIso: "2026-08-29T09:00:00.000Z" }))] });
+    seedLegacyLog({
+      home,
+      lines: [JSON.stringify(stage({ text: "only on disk", tsIso: "2026-08-29T09:00:00.000Z" }))],
+    });
     fakes.progress.failNext({ code: "storeUnavailable" });
 
     const read = await readProgressLog({ askIdentity: ASK, home, turnRecords: stores.turnRecords });
 
     expect(unwrapErr(read)).toEqual(
-      TurnRecordErrors.storeUnavailable({ doing: "be opened", reason: LEDGER_FAKE_OUTAGE_REASON, register: "slack-progress" }),
+      TurnRecordErrors.storeUnavailable({
+        doing: "be opened",
+        reason: LEDGER_FAKE_OUTAGE_REASON,
+        register: "slack-progress",
+      }),
     );
     expect(fakes.progress.store.marker).toBe(undefined);
   });
@@ -200,9 +212,9 @@ describe("readProgressLog", () => {
     );
 
     expect(unwrap(await readProgressLog({ askIdentity: ASK, home, turnRecords })).stages).toEqual([]);
-    expect(unwrap(await readProgressLog({ askIdentity: sibling, home, turnRecords })).stages.map((s) => s.text)).toEqual(
-      ["sibling"],
-    );
+    expect(
+      unwrap(await readProgressLog({ askIdentity: sibling, home, turnRecords })).stages.map((s) => s.text),
+    ).toEqual(["sibling"]);
   });
 });
 

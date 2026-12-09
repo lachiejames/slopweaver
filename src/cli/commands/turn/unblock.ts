@@ -30,8 +30,8 @@ import type { AskLifecycle, UnblockedEvent } from "../../../live/ask/lifecycle.j
 import { appendAskLifecycleEvent, capturedAskFor } from "../../../live/ask/store.js";
 import { resumedCardDetail } from "../../../live/turn/blockedOnHuman.js";
 import { readBrief } from "../../../live/turn/briefStore.js";
-import { liveChecklistAdvancer } from "../../../live/turn/poster.js";
 import { type TurnStores, turnStores } from "../../../live/turn/ports.js";
+import { liveChecklistAdvancer } from "../../../live/turn/poster.js";
 import { nowLine, progressChecklistSteps, stillWorkingLead } from "../../../live/turn/progressCard.js";
 import { appendProgressLogEvent, type ProgressStageEvent, readProgressLog } from "../../../live/turn/progressLog.js";
 import { turnTaskLabel } from "../../../live/turn/taskLabel.js";

@@ -239,7 +239,7 @@ async function storeDraft({
       ? JSON.stringify({ outcome: routed.result.value, stored: true }, undefined, 2)
       : renderGmailDraftOutcomeText({ outcome: routed.result.value }),
   );
-  return await recordBoardReceipt({ board, deps, draftId: routed.result.value.draftId, home });
+  return recordBoardReceipt({ board, deps, draftId: routed.result.value.draftId, home });
 }
 
 /** Print a door refusal in the one shape every refusal in this repo carries ({@link ../../../admit/doorRefusal}). */

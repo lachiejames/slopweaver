@@ -32,7 +32,7 @@ import { tickNowLine } from "../../../cli/commands/turn/watchNowLine.js";
 import { unwrap } from "../../../lib/result.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
-import { replayStoreAbsent, replayStoreLane, replayStores } from "../../replayStore.js";
+import { replayStoreLane, replayStores } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -60,9 +60,7 @@ beforeEach(async () => {
     .map((line) => JSON.parse(line) as { kind: string; decision?: unknown })
     .find((event) => event.kind === "dispatched")!;
   writeFileSync(decisionPath, JSON.stringify(dispatched.decision), "utf8");
-  if (!replayStoreAbsent()) {
-    await lane.select({ home });
-  }
+  await lane.select({ home });
 });
 
 afterEach(() => {
@@ -91,7 +89,7 @@ function runSlopweaver({ args }: { args: readonly string[] }): { status: number;
   return { status: result.status!, stderr: result.stderr, stdout: result.stdout };
 }
 
-describe.skipIf(replayStoreAbsent())("replay: inline-turn-silent-card-19sep", () => {
+describe("replay: inline-turn-silent-card-19sep", () => {
   it("the inline handoff starts the card's ticker before it asks for an answer", { timeout: 60_000 }, () => {
     const result = runSlopweaver({
       args: ["turn", "dispatch", "--home", home, "--brief", briefPath, "--decision", decisionPath],

@@ -14,19 +14,17 @@
  *   store outside code review has to be built against, because nothing gates what lands here.
  */
 import { err, ok, type Result } from "../../lib/result.js";
-import { RecipeDefinitionErrors, type RecipeDefinition } from "./definition.js";
+import { type RecipeDefinition, RecipeDefinitionErrors } from "./definition.js";
 import type { RecipeDefinitionPort, RejectedRecipeDefinition } from "./definitionPort.js";
 import type { RecipeError } from "./errors.js";
 import { type RecipeBoard, recipeBoardOf, withFindingState } from "./failureHoldStore.js";
+import type { RetirementPort } from "./retirementPort.js";
 import {
   type AutomationRetirementRead,
   type AutomationRetirementStoreError,
   readAutomationRetirements,
   retiredRecipeIds,
 } from "./retirementStore.js";
-import type { RetirementPort } from "./retirementPort.js";
-
-export type { RejectedRecipeDefinition } from "./definitionPort.js";
 
 /** Everything one read of the definitions register found — the runnable rows, and the ones that were not. */
 export interface RecipeDefinitionRoster {

@@ -72,32 +72,59 @@ export function readRetiredSupervisorCursors({
   }
   const records: LedgerOffsetCursor[] = [];
   for (const file of names) {
-    const name = RETIRED_CURSOR_FILE.exec(file)?.[1];
-    if (name === undefined) {
-      continue;
-    }
-    const path = join(paths.cursorsDir, file);
-    const source = relative(home, path);
-    const text = readStrictFileIfPresent({ operation: "read a retired supervisor stream cursor", path });
-    if (text.isErr()) {
-      return err(SupervisorEventStoreErrors.importUnreadable({ detail: text.error.message, source }));
-    }
-    if (text.value === null) {
-      continue;
-    }
-    const record = decodeCursorRecord({ positionKey: "offset", text: text.value });
+    const record = retiredCursorOf({ file, home, streamRelative });
     if (record.isErr()) {
-      return err(SupervisorEventStoreErrors.importUnreadable({ detail: record.error.join("; "), source }));
+      return err(record.error);
     }
-    const { position, recordedAtIso } = record.value;
-    records.push({
-      document: recordedAtIso === undefined ? {} : { recordedAtIso },
-      key: name,
-      offset: position,
-      relativePath: streamRelative,
-    });
+    if (record.value !== undefined) {
+      records.push(record.value);
+    }
   }
   return ok({ records, state: "present" });
+}
+
+/**
+ * One file of the retired cursor directory as the cursor it imports as, or `undefined` for a file that names no
+ * cursor or is gone.
+ *
+ * @param home the Slopweaver home
+ * @param file the file's name in the cursor directory
+ * @param streamRelative the retired stream file's path relative to the home, which every offset is into
+ * @returns the cursor, `undefined`, or the refusal naming the file
+ */
+function retiredCursorOf({
+  home,
+  file,
+  streamRelative,
+}: {
+  home: string;
+  file: string;
+  streamRelative: string;
+}): Result<LedgerOffsetCursor | undefined, SupervisorEventStoreError> {
+  const name = RETIRED_CURSOR_FILE.exec(file)?.[1];
+  if (name === undefined) {
+    return ok(undefined);
+  }
+  const path = join(stateHomePaths({ home }).live.events.cursorsDir, file);
+  const source = relative(home, path);
+  const text = readStrictFileIfPresent({ operation: "read a retired supervisor stream cursor", path });
+  if (text.isErr()) {
+    return err(SupervisorEventStoreErrors.importUnreadable({ detail: text.error.message, source }));
+  }
+  if (text.value === null) {
+    return ok(undefined);
+  }
+  const record = decodeCursorRecord({ positionKey: "offset", text: text.value });
+  if (record.isErr()) {
+    return err(SupervisorEventStoreErrors.importUnreadable({ detail: record.error.join("; "), source }));
+  }
+  const { position, recordedAtIso } = record.value;
+  return ok({
+    document: recordedAtIso === undefined ? {} : { recordedAtIso },
+    key: name,
+    offset: position,
+    relativePath: streamRelative,
+  });
 }
 
 /**

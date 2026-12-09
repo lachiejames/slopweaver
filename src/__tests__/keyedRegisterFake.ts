@@ -37,7 +37,7 @@ export interface MemoryKeyedStore {
 export const KEYED_FAKE_OUTAGE_REASON = "connect ECONNREFUSED 127.0.0.1:54322 (a keyed-register fake outage)";
 
 /** What `failNext` can make the next operation meet. */
-export type KeyedFakeFailure = "revisionConflict" | "storeUnavailable";
+type KeyedFakeFailure = "revisionConflict" | "storeUnavailable";
 
 /** The fake: the register's real operations, the store under them, and the one-shot failure seam. */
 export interface InMemoryKeyedRegister<Document, Failure> extends KeyedRegisterOperations<Document, Failure> {
@@ -158,7 +158,7 @@ function memoryMarker({
  * @param missNext whether the next write misses, consumed by that write
  * @returns the statements
  */
-export function memoryKeyedRows({
+function memoryKeyedRows({
   store,
   now,
   missNext,

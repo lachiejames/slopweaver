@@ -196,7 +196,7 @@ export async function recordDispatchNeverLanded({
  * @param stores the turn stores the lifecycle sits in
  * @returns nothing, or the ask ledger's refusal
  */
-export function recordDispatchUnwitnessed({
+export async function recordDispatchUnwitnessed({
   askIdentity,
   home,
   session,

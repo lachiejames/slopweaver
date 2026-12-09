@@ -14,8 +14,9 @@
  *
  * A firing from before this record existed has none, and the page says so rather than guessing.
  */
-import type { Result } from "../../lib/result.js";
+
 import { isRecord } from "../../lib/parsers.js";
+import type { Result } from "../../lib/result.js";
 import type { RecipeError } from "./errors.js";
 import type { FiringPostingPort } from "./postingPort.js";
 
@@ -63,7 +64,7 @@ export function postingOf({ value }: { value: unknown }): FiringPosting | undefi
  * @param posting what was posted, where and when
  * @returns nothing on success, or why the record could not be written
  */
-export function recordFiringPosting({
+export async function recordFiringPosting({
   postings,
   home,
   posting,
@@ -85,7 +86,7 @@ export function recordFiringPosting({
  * @param slotIso the firing
  * @returns the posting, none, or the reason
  */
-export function readFiringPosting({
+export async function readFiringPosting({
   postings,
   home,
   recipeId,

@@ -33,7 +33,7 @@ import { isBlankLine, parseSupersessionLine } from "./store.js";
 import { supersessionImportFiles } from "./supersessionHomeImport.js";
 
 /** The journal read back: the rows that decoded, and the 1-indexed positions of the lines that did not. */
-export interface SupersessionLog {
+interface SupersessionLog {
   readonly events: readonly SupersessionEvent[];
   readonly unreadable: readonly number[];
 }

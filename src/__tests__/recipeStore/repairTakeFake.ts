@@ -2,9 +2,14 @@
  * The repairs register over an in-memory ledger, for unit tests: the REAL port and ledger orchestration with the real
  * retired-file listing, the database alone swapped (`../ledgerFake.ts`).
  */
-import { type RepairTakePort, repairTakeDomainSeams, repairTakePortOver } from "../../live/automation/repairTakePort.js";
-import { type InMemoryLedger, inMemoryLedger } from "../ledgerFake.js";
+
 import type { RecipeError } from "../../live/automation/errors.js";
+import {
+  type RepairTakePort,
+  repairTakeDomainSeams,
+  repairTakePortOver,
+} from "../../live/automation/repairTakePort.js";
+import { type InMemoryLedger, inMemoryLedger } from "../ledgerFake.js";
 
 /** A fixed clock, so a stamped line reads the same on every run. */
 const FIXED_NOW = (): Date => new Date("2026-09-08T12:00:00.000Z");

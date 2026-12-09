@@ -25,14 +25,14 @@ import {
 import { byteOrder, importedAt, type MemoryKeyedStore } from "./keyedRegisterFake.js";
 
 /** One stored line, with the two columns a reader never sees but the store keeps. */
-export interface MemoryLedgerLine extends StoredLedgerLine {
+interface MemoryLedgerLine extends StoredLedgerLine {
   /** The at-most-once key the line took; undefined where the column is null. */
   readonly uniqueKey: string | undefined;
   readonly importSource: string | null;
 }
 
 /** The in-memory lines of one ledger, its import marker, and counts a test can assert on. */
-export interface MemoryLedgerStore {
+interface MemoryLedgerStore {
   readonly lines: MemoryLedgerLine[];
   marker: { readonly records: number } | undefined;
   /** The next seq handed out; shared ledgers in Postgres share one identity, one fake needs only its own. */
@@ -166,6 +166,60 @@ function memoryReads({
 }
 
 /**
+ * The write and import statements over the store, with Postgres's semantics: a unique key appended twice is the
+ * no-op the `on conflict do nothing` insert is.
+ *
+ * @param store the in-memory store
+ * @param now the clock every line is stamped with
+ * @param companion the companion keyed register the import fills, with the store it fills
+ * @returns `append`, `claimImport`, `close`, `marker` and `seqOfUniqueKey`
+ */
+function memoryWrites<Failure>({
+  store,
+  now,
+  companion,
+}: {
+  store: MemoryLedgerStore;
+  now: () => Date;
+  companion: (LedgerImportCompanion<Failure> & { readonly into: MemoryKeyedStore }) | undefined;
+}): Pick<LedgerRows, "append" | "claimImport" | "close" | "marker" | "seqOfUniqueKey"> {
+  return {
+    append: ({ stream, line, uniqueKey }) => {
+      if (uniqueKey !== undefined && store.lines.some((each) => each.uniqueKey === uniqueKey)) {
+        return Promise.resolve(ok(undefined));
+      }
+      const stored = push({
+        line: { importLineNumber: null, importSource: null, line, recordedAt: now(), stream, uniqueKey },
+        store,
+      });
+      return Promise.resolve(ok({ seq: stored.seq }));
+    },
+    claimImport: ({ source, companion: claim }) =>
+      Promise.resolve(
+        ok(
+          claimImport({
+            companion: claim === undefined || companion === undefined ? undefined : { ...claim, into: companion.into },
+            now,
+            source,
+            store,
+          }),
+        ),
+      ),
+    close: () => Promise.resolve(),
+    marker: () =>
+      Promise.resolve(
+        ok(
+          store.marker === undefined
+            ? undefined
+            : { records: store.marker.records, tableHasRows: store.lines.length > 0 },
+        ),
+      ),
+    seqOfUniqueKey: ({ uniqueKey }) =>
+      Promise.resolve(ok(store.lines.find((line) => line.uniqueKey === uniqueKey)?.seq)),
+  };
+}
+
+/**
  * One ledger over an in-memory store, running the real orchestration.
  *
  * @param errors the domain's real failure factories
@@ -204,41 +258,7 @@ export function inMemoryLedger<Failure>({
     });
   }
   let outageNext = false;
-  const rows: LedgerRows = {
-    ...memoryReads({ store }),
-    append: ({ stream, line, uniqueKey }) => {
-      if (uniqueKey !== undefined && store.lines.some((each) => each.uniqueKey === uniqueKey)) {
-        return Promise.resolve(ok(undefined));
-      }
-      const stored = push({
-        line: { importLineNumber: null, importSource: null, line, recordedAt: now(), stream, uniqueKey },
-        store,
-      });
-      return Promise.resolve(ok({ seq: stored.seq }));
-    },
-    claimImport: ({ source, companion: claim }) =>
-      Promise.resolve(
-        ok(
-          claimImport({
-            companion: claim === undefined || companion === undefined ? undefined : { ...claim, into: companion.into },
-            now,
-            source,
-            store,
-          }),
-        ),
-      ),
-    close: () => Promise.resolve(),
-    marker: () =>
-      Promise.resolve(
-        ok(
-          store.marker === undefined
-            ? undefined
-            : { records: store.marker.records, tableHasRows: store.lines.length > 0 },
-        ),
-      ),
-    seqOfUniqueKey: ({ uniqueKey }) =>
-      Promise.resolve(ok(store.lines.find((line) => line.uniqueKey === uniqueKey)?.seq)),
-  };
+  const rows: LedgerRows = { ...memoryReads({ store }), ...memoryWrites({ companion, now, store }) };
   const connect = (): Promise<Result<LedgerRows, Failure>> => {
     if (outageNext) {
       outageNext = false;

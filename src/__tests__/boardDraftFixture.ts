@@ -2,6 +2,8 @@
  * The Gmail board-draft port over in-memory registers, for unit tests: the REAL port, the REAL decoders and the REAL
  * retired-directory import, with only the database swapped (`./keyedRegisterFake.ts`).
  */
+
+import type { GmailBoardDraftError } from "../cli/commands/gmail/boardDraft.js";
 import {
   type BoardDraftClaimRecord,
   type BoardDraftPort,
@@ -10,7 +12,6 @@ import {
   boardDraftPortOver,
   boardDraftReceiptDomainSeams,
 } from "../cli/commands/gmail/boardDraftStore.js";
-import type { GmailBoardDraftError } from "../cli/commands/gmail/boardDraft.js";
 import { type InMemoryKeyedRegister, inMemoryKeyedRegister } from "./keyedRegisterFake.js";
 
 /** The port, and the in-memory registers a test seeds, fails and reads back. */

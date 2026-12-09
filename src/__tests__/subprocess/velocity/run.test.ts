@@ -25,7 +25,7 @@ import { unwrap } from "../../../lib/result.js";
 import { slackAskLedgers } from "../../../live/ask/ports.js";
 import { appendAskLifecycleEvent } from "../../../live/ask/store.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
-import { replayStoreAbsent, replayStoreLane } from "../../replayStore.js";
+import { replayStoreLane } from "../../replayStore.js";
 import { gitInTemp, REAL_GIT_TIMEOUT_MS } from "../../tempGitRepo.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -76,7 +76,7 @@ function runVelocityBin({ args }: { args: readonly string[] }): { status: number
   };
 }
 
-describe.skipIf(replayStoreAbsent())("bin/slopweaver velocity", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
+describe("bin/slopweaver velocity", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
   const store = replayStoreLane({ prefix: "velocity_run_proof" });
 
   it("wires git merges, a clean doc landing and an ask's turns into one --json report", async () => {

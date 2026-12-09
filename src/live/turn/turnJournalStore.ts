@@ -67,7 +67,7 @@ export function turnJournalPortOver({ ledger }: { ledger: TurnLedgerOps }): Turn
  * @param turnRecords the turn records the journal port sits in
  * @returns nothing, or the store's refusal
  */
-export function appendTurnJournalRow({
+export async function appendTurnJournalRow({
   askIdentity,
   home,
   row,
@@ -91,7 +91,7 @@ export function appendTurnJournalRow({
  * @param turnRecords the turn records the journal port sits in
  * @returns every row that parsed, in stream order, or the outage
  */
-export function readTurnJournal({
+export async function readTurnJournal({
   askIdentity,
   home,
   turnRecords,

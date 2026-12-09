@@ -23,7 +23,7 @@ import { parseRecoverySweepState, type RecoverySweepState } from "./recoverSched
 import { readRetiredRecoverySweep } from "./recoverSweepHomeImport.js";
 
 /** The cadence state as it stands, with the revision a write pins to. */
-export interface RecoverySweepRead {
+interface RecoverySweepRead {
   /** `undefined` when no sweep has ever run. */
   readonly state: RecoverySweepState | undefined;
   /** `undefined` when no row backs the state. */
@@ -56,17 +56,18 @@ export function recoverySweepPortOver({ register }: { register: RecoverySweepReg
       if (read.isErr()) {
         return err(read.error);
       }
-      return ok({
-        revision: read.value.revision === null ? undefined : read.value.revision,
-        state: read.value.document,
-      });
+      let revision: number | undefined;
+      if (read.value.revision !== null) {
+        revision = read.value.revision;
+      }
+      return ok({ revision, state: read.value.document });
     },
     write: async ({ home, state, expectedRevision }) => {
-      const written = await register.compareAndSet({
-        document: state,
-        expectedRevision: expectedRevision === undefined ? null : expectedRevision,
-        home,
-      });
+      let pinned: number | null = null;
+      if (expectedRevision !== undefined) {
+        pinned = expectedRevision;
+      }
+      const written = await register.compareAndSet({ document: state, expectedRevision: pinned, home });
       return written.isErr() ? err(written.error) : ok(undefined);
     },
   };

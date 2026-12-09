@@ -40,7 +40,7 @@ import type { RecipeSlotAttemptPort } from "./slotAttemptPort.js";
  * @param recipeId the row being asked about
  * @returns the open attempt, `null` when this row has none, or why the ledger could not be read
  */
-export function findOpenSlotAttempt({
+export async function findOpenSlotAttempt({
   slotAttempts,
   home,
   recipeId,
@@ -73,7 +73,7 @@ export function findOpenSlotAttempt({
  * @param holderToken the token the seat minted for the session asking
  * @returns the open attempt that token holds, `null` when none on this row carries it, or why the ledger failed
  */
-export function findAttemptHeldBy({
+export async function findAttemptHeldBy({
   slotAttempts,
   home,
   recipeId,

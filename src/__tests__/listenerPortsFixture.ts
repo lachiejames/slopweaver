@@ -16,13 +16,13 @@ import {
 } from "../live/listen/supervise/ports.js";
 import { singletonRegister } from "../store/singletonRegister.js";
 import { type InMemoryLedger, inMemoryLedger } from "./ledgerFake.js";
-import { type InMemorySupervisorEvents, inMemorySupervisorEvents } from "./supervisorEventFake.js";
 import {
   type MemorySingletonStore,
   memorySingletonRegisterSeams,
   memorySingletonStore,
   unavailableSingletonRegisterSeams,
 } from "./singletonRegisterFixture.js";
+import { type InMemorySupervisorEvents, inMemorySupervisorEvents } from "./supervisorEventFake.js";
 
 /** The ports, and the in-memory stores a test seeds and reads back. */
 export interface MemoryListenerPorts {

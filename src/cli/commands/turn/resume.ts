@@ -273,7 +273,10 @@ async function printTrailingSections({
   if (checkpoint.isErr()) {
     return refuse({ code: EXIT_ERROR, errors: [checkpoint.error.message] });
   }
-  const dir = checkpoint.value.dir === undefined ? "" : checkpoint.value.dir;
+  let dir = "";
+  if (checkpoint.value.dir !== undefined) {
+    dir = checkpoint.value.dir;
+  }
   for (const line of checkpointResumeLines({ checkpointDir: dir, reviewDir: dir, set: checkpoint.value.set })) {
     logger.out({ line });
   }
@@ -332,28 +335,31 @@ async function finishEntrance({
   context: ResumeContext;
 }): Promise<{ readonly askIdentity: AskIdentity; readonly record: FreshDispatchRecord } | undefined> {
   const { dispatchId, home, stores } = context;
-  const failed = (reason: string): undefined => {
+  const failed = (reason: string): void => {
     logger.out({ line: `${TURN_FAILED_MARKER} ${JSON.stringify({ dispatchId, reason })}` });
-    return undefined;
   };
   const askIdentity = askIdentityFromDispatchId({ dispatchId });
   if (askIdentity === undefined) {
-    return failed("not a token this build minted");
+    failed("not a token this build minted");
+    return undefined;
   }
   const ignored = await ignoredNow({ askIdentity, home, stores });
   if (ignored.isErr()) {
-    return failed(ignored.error);
+    failed(ignored.error);
+    return undefined;
   }
   if (ignored.value !== undefined) {
-    return failed(
+    failed(
       ignored.value.kind === "ask"
         ? "this exact ask is now permanently ignored"
         : "this conversation is now permanently ignored",
     );
+    return undefined;
   }
   const record = await currentRecordOrReason({ askIdentity, context });
   if (record.isErr()) {
-    return failed(record.error);
+    failed(record.error);
+    return undefined;
   }
   return { askIdentity, record: record.value };
 }
@@ -530,7 +536,7 @@ export async function runTurnResumeWith({
  * @param argv the FULL process argv — the router passes it whole, and the tail starts at {@link VERB_ARG_OFFSET}
  * @returns the process exit code
  */
-export function runTurnResume(argv: readonly string[]): Promise<number> {
+export async function runTurnResume(argv: readonly string[]): Promise<number> {
   return runTurnResumeWith({ argv, stores: turnStores() });
 }
 

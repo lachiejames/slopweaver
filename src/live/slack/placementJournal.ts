@@ -178,7 +178,7 @@ export function placementJournalPortOver({
             const row = text === undefined ? undefined : parsePlacementLine({ line: text });
             if (row !== undefined) {
               rows.push(row);
-            } else if (text === undefined || text.trim() !== "") {
+            } else if (text?.trim() !== "") {
               unreadable.push(position);
             }
           }

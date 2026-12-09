@@ -4,7 +4,7 @@
  * never against the plan's earlier read. A row "seeded" here is put straight into the definitions register, exactly as
  * a person's edit or another tool's write would have left it between the plan and the lock.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -198,6 +198,7 @@ describe("applyResyncRegistration, at the moment of writing", () => {
     await seed({ box, document: derivedDocument() });
 
     const applied = unwrap(await apply({ box, plan: createPlan }));
+    expect(applied.created).toEqual([]);
     expect(applied.refused.map((row) => row.recipeId)).toEqual(["resync-atlas-airtable"]);
     expect(await stored({ box })).toEqual(derivedDocument());
   });
@@ -211,6 +212,7 @@ describe("applyResyncRegistration, at the moment of writing", () => {
     expect(applied.updated).toEqual([]);
     expect(applied.refused.map((row) => row.recipeId)).toEqual(["resync-atlas-airtable"]);
     expect(await stored({ box })).toEqual(THEIRS);
+    expect(await owned({ box })).toEqual(["resync-atlas-airtable"]);
   });
 
   it("refuses a delisting when the row at an owned id has been replaced with another recipe", async () => {
@@ -462,6 +464,7 @@ describe("applyResyncRegistration, against the ownership record read under the l
     expect(refusal[0]).toContain("the ownership record could not be read (");
     expect(refusal[0]).toContain("— nothing written");
     expect(await stored({ box })).toBe(undefined);
+    expect(readFileSync(ownedPath, "utf8")).toBe("{ not json");
   });
 
   it("adopts an unowned unchanged row while the row under the lock still reads as the plan read it", async () => {

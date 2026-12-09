@@ -9,14 +9,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { unwrap, unwrapErr } from "#lib/result.js";
-
-import type { RecipeSlotAttemptPort } from "../../../../../live/automation/slotAttemptPort.js";
-import { memoryRecipeSlotAttemptPort } from "../../../../recipeStore/slotAttemptFake.js";
-
 import { attemptOf } from "../../../../../live/automation/slotAttemptCodec.js";
+import type { RecipeSlotAttemptPort } from "../../../../../live/automation/slotAttemptPort.js";
 import { readSlotAttempt, retakeAbandonedSlot, slotAttemptKey } from "../../../../../live/automation/slotLedger.js";
 import { retireSlot, settleSlotAttempt } from "../../../../../live/automation/slotSettlement.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { memoryRecipeSlotAttemptPort } from "../../../../recipeStore/slotAttemptFake.js";
 import { LEASE, RECIPE, SLOT, takeSlot } from "./harness.js";
 
 let home: string;
@@ -184,6 +182,7 @@ describe("retireSlot over an existing attempt", () => {
       "utf8",
     );
     const read = await readSlotAttempt({ home, recipeId: RECIPE, slotAttempts, slotIso: SLOT });
+    expect(read.isErr()).toBe(true);
     expect(unwrapErr(read).code).toBe("SLOT_UNREADABLE");
   });
 

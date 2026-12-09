@@ -16,7 +16,7 @@ import { parseResyncState } from "./outcomeParse.js";
 import type { ResyncStatePort } from "./resyncStatePort.js";
 
 /** The field a retired record that was not JSON imports under (`./resyncStateHomeImport.ts`); decoded as corrupt. */
-export const LEGACY_UNPARSEABLE_FIELD = "legacyUnparseable";
+export const UNPARSEABLE_IMPORT_FIELD = "unparseableImport";
 
 /**
  * Where a stored row is said to live, in a refusal.
@@ -44,8 +44,8 @@ export function decodeStoredResyncState({
 }): Result<ResyncState, ResyncError> {
   const corrupt = ({ detail }: { readonly detail: string }): Result<never, ResyncError> =>
     err(ResyncErrors.stateCorrupt({ detail, path: resyncStateSource({ recipeId: key }), recipeId: key }));
-  if (isRecord(value) && typeof value[LEGACY_UNPARSEABLE_FIELD] === "string") {
-    return corrupt({ detail: value[LEGACY_UNPARSEABLE_FIELD] });
+  if (isRecord(value) && typeof value[UNPARSEABLE_IMPORT_FIELD] === "string") {
+    return corrupt({ detail: value[UNPARSEABLE_IMPORT_FIELD] });
   }
   const parsed = parseResyncState({ value });
   if (parsed.isErr()) {

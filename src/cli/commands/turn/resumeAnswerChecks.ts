@@ -12,7 +12,7 @@ import { answerEditGate, answerEditRefusalLines } from "../../../live/turn/answe
 import { answerableProjectionOf, validateAnswerForDispatch } from "../../../live/turn/briefAnswerable.js";
 import { readBrief } from "../../../live/turn/briefStore.js";
 import type { FreshDispatchRecord } from "../../../live/turn/dispatch.js";
-import { readReviewRecord, readVerdictFile, type ReviewStores } from "../../../live/turn/reviewStore.js";
+import { type ReviewStores, readReviewRecord, readVerdictFile } from "../../../live/turn/reviewStore.js";
 import { appendTurnJournalRow, type TurnJournalPort } from "../../../live/turn/turnJournalStore.js";
 import { type AnswerFormAnswer, parseAnswerArm } from "../../../outbound/assistant/answerForm.js";
 import { botAnswerBareRefContext } from "../../bareRefContext.js";

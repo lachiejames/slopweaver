@@ -31,8 +31,8 @@ import {
   readRecipeDefinitionRuns,
 } from "../../../../../live/automation/definitionRunStore.js";
 import { failureFindingSlug } from "../../../../../live/automation/failureHold.js";
-import type { RecipeSlotAttempt } from "../../../../../live/automation/slotAttempt.js";
 import type { RecipeStorePorts } from "../../../../../live/automation/ports.js";
+import type { RecipeSlotAttempt } from "../../../../../live/automation/slotAttempt.js";
 import { beginSlotAttempt, readSlotAttempt } from "../../../../../live/automation/slotLedger.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
 import { memoryRecipeStorePorts } from "../../../../recipeStorePortsFake.js";
@@ -232,7 +232,11 @@ describe("openRunDueSignalTrap", () => {
     expect(settlement).toEqual({ failed: true, line });
     expect(deps.diag).toEqual([line]);
     expect(fake.exits).toEqual([143]);
-    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome).toEqual({
+    expect(
+      unwrap(
+        await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }),
+      )!.outcome,
+    ).toEqual({
       detail: SIGTERM_DETAIL,
       kind: "dead",
       reason: "KILLED_BY_SIGNAL",
@@ -273,7 +277,11 @@ describe("openRunDueSignalTrap", () => {
     );
     expect(deps.diag[1]).toBe(line);
     expect(fake.exits).toEqual([143]);
-    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome!.kind).toBe("dead");
+    expect(
+      unwrap(
+        await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }),
+      )!.outcome!.kind,
+    ).toBe("dead");
   });
 
   it("gives a NESTED arm an inert guard, so one signal retires only the outermost attempt and exits once", async () => {
@@ -320,7 +328,11 @@ describe("openRunDueSignalTrap", () => {
     await guard.chooseSettlement();
 
     expect(fake.exits).toEqual([130]);
-    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome).toEqual({
+    expect(
+      unwrap(
+        await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }),
+      )!.outcome,
+    ).toEqual({
       detail: SIGTERM_DETAIL.replace("received SIGTERM", "received SIGINT"),
       kind: "dead",
       reason: "KILLED_BY_SIGNAL",
@@ -361,7 +373,11 @@ describe("openRunDueSignalTrap", () => {
     expect(fake.diag).toEqual([insistedSignalLine({ signal: "SIGINT" })]);
     // The ledger half of the first retirement runs before its registration, so the registration that never settles
     // leaves the attempt already retired.
-    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome!.kind).toBe("dead");
+    expect(
+      unwrap(
+        await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }),
+      )!.outcome!.kind,
+    ).toBe("dead");
   });
 
   it("requests no second exit when a retirement finishes after an insisted exit", async () => {
@@ -394,7 +410,11 @@ describe("openRunDueSignalTrap", () => {
     expect(fake.exits).toEqual([143]);
     expect(fake.diag).toEqual([lateSignalLine({ signal: "SIGTERM" })]);
     expect(deps.registered).toEqual([]);
-    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome).toBe(null);
+    expect(
+      unwrap(
+        await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }),
+      )!.outcome,
+    ).toBe(null);
   });
 
   it("exits at once on a SECOND signal while an ordinary settlement is still writing, never touching the ledger", async () => {
@@ -412,7 +432,11 @@ describe("openRunDueSignalTrap", () => {
     expect(fake.exits).toEqual([129]);
     expect(fake.diag).toEqual([insistedSignalLine({ signal: "SIGHUP" })]);
     expect(deps.registered).toEqual([]);
-    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome).toBe(null);
+    expect(
+      unwrap(
+        await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }),
+      )!.outcome,
+    ).toBe(null);
   });
 
   it("SIGKILLs the verb child before the retirement is written, once, however many signals follow", async () => {
@@ -431,7 +455,11 @@ describe("openRunDueSignalTrap", () => {
 
     expect(fake.childEnds).toEqual([{ kind: "killed", pid: 4242, scope: "group" }]);
     expect(fake.exits).toEqual([130]);
-    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome).toEqual({
+    expect(
+      unwrap(
+        await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }),
+      )!.outcome,
+    ).toEqual({
       detail: SIGTERM_DETAIL.replace(
         "no verb child was running, so the effect ran in this process",
         "its verb child (pid 4242) and that child's process group were sent SIGKILL",

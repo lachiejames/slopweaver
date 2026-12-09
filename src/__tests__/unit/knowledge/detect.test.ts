@@ -209,9 +209,7 @@ describe("writeWaveRecord", () => {
         { briefPath: join(out, "detective-1.md"), reportPath: join(out, "report-1.md"), term: "staging" },
         { briefPath: join(out, "detective-2.md"), reportPath: join(out, "report-2.md"), term: null },
       ]);
-      const stored = unwrap(
-        await stores.turnRecords.detectiveWaves.listForAsk({ home: out, identity: ASK.identity }),
-      );
+      const stored = unwrap(await stores.turnRecords.detectiveWaves.listForAsk({ home: out, identity: ASK.identity }));
       expect(stored).toEqual([{ updatedAt: NOW, wave: onDisk, waveName: "recall-1789600000000" }]);
     } finally {
       rmSync(out, { force: true, recursive: true });

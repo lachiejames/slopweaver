@@ -6,7 +6,7 @@
  *
  * ## One rotten record neither blocks the register nor vanishes
  *
- * A record that is not JSON imports as `{ legacyUnparseable: <reason> }`, which the resync decoder rejects, so it
+ * A record that is not JSON imports as `{ unparseableImport: <reason> }`, which the resync decoder rejects, so it
  * surfaces later as that one target's `RESYNC_STATE_CORRUPT` — exactly as the corrupt file surfaced for its own row.
  * A file or directory that will not READ at all (a permission error) refuses the whole import, because its bytes
  * cannot be carried. Each record keeps its file's modification time as the row's `updated_at`.
@@ -23,20 +23,20 @@ import { stateHomePaths } from "../../stateHome.js";
 import type { KeyedImportRecord } from "../../store/keyedRegister.js";
 import type { ImportSource } from "../../store/registerImport.js";
 import { type ResyncError, ResyncErrors } from "./outcome.js";
-import { LEGACY_UNPARSEABLE_FIELD } from "./outcomeStore.js";
+import { UNPARSEABLE_IMPORT_FIELD } from "./outcomeStore.js";
 
 /**
  * A file's text as the JSON value it holds, or the stand-in the decoder rejects.
  *
  * @param text the file's text
  * @param label what the text is, for the parse's own refusal
- * @returns the parsed value, or `{ legacyUnparseable: <reason> }`
+ * @returns the parsed value, or `{ unparseableImport: <reason> }`
  */
 function jsonDocument({ text, label }: { text: string; label: string }): unknown {
   try {
     return safeJsonParse({ label, text });
   } catch (error) {
-    return { [LEGACY_UNPARSEABLE_FIELD]: `not JSON: ${errorMessage({ error })}` };
+    return { [UNPARSEABLE_IMPORT_FIELD]: `not JSON: ${errorMessage({ error })}` };
   }
 }
 
@@ -46,11 +46,7 @@ function jsonDocument({ text, label }: { text: string; label: string }): unknown
  * @param home the state home
  * @returns every record, `absent` when there were none, or the refusal naming the path that would not read
  */
-export function resyncStateImport({
-  home,
-}: {
-  home: string;
-}): Result<ImportSource<KeyedImportRecord>, ResyncError> {
+export function resyncStateImport({ home }: { home: string }): Result<ImportSource<KeyedImportRecord>, ResyncError> {
   const dir = stateHomePaths({ home }).live.recipe.resyncStateDir;
   const refuse = ({ error, path }: { error: unknown; path: string }): Result<never, ResyncError> =>
     err(
@@ -77,7 +73,11 @@ export function resyncStateImport({
     try {
       const text = readFileSync(path, "utf8");
       const key = name.slice(0, -".json".length);
-      records.push({ key, updatedAt: statSync(path).mtime, value: jsonDocument({ label: `resync state ${key}`, text }) });
+      records.push({
+        key,
+        updatedAt: statSync(path).mtime,
+        value: jsonDocument({ label: `resync state ${key}`, text }),
+      });
     } catch (error) {
       return refuse({ error, path });
     }

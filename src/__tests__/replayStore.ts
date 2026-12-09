@@ -12,11 +12,11 @@
  * layout, so the verb's first store operation IMPORTS it through the same one-time import production uses: no fixture is
  * re-frozen, and none is hand-edited.
  *
- * ## Required in CI, skipped locally without a server
+ * ## Required everywhere, never skipped
  *
- * {@link replayStoreAbsent} is `proofAdminUrl() === undefined`, and `proofAdminUrl` THROWS when `CI=true` and
- * `STORE_PROOF_ADMIN_URL` is unset — the subprocess job and `github lap` both provide it — so the lane can never pass
- * in CI by skipping. Locally:
+ * Without a store the verb a case spawns cannot read its own records, so a run without the admin connection FAILS in
+ * the lane's `beforeAll`, naming it, rather than switching the file off — the subprocess job and `github lap` both
+ * provide `STORE_PROOF_ADMIN_URL`, and `proofAdminUrl` throws in CI without it. Locally:
  *
  *   STORE_PROOF_ADMIN_URL=postgresql://postgres:postgres@127.0.0.1:55322/postgres \
  *     yarn vitest run --config config/vitest/subprocess.ts src/__tests__/subprocess/replay/<file>
@@ -90,30 +90,24 @@ export interface ReplayStoreLane {
 }
 
 /**
- * Whether this run has no proof server — true only off CI, because {@link proofAdminUrl} throws in CI without one.
- * A replay file's `describe.skipIf` reads it at collection.
- *
- * @returns whether to skip the file's store-backed cases
- */
-export function replayStoreAbsent(): boolean {
-  return proofAdminUrl() === undefined;
-}
-
-/**
  * Register one replay file's store hooks and hand back how its cases select a database. Called inside the file's
- * `describe`, so the hooks are that block's.
+ * `describe` (or at its top level), so the hooks are that block's. With no admin connection the `beforeAll` throws,
+ * which fails every case in the block rather than skipping it.
  *
  * @param prefix the databases' name prefix, a lower-case identifier naming the file
  * @returns the lane
  */
 export function replayStoreLane({ prefix }: { prefix: string }): ReplayStoreLane {
-  const adminUrl = proofAdminUrl();
   let template: ProofTemplate | undefined;
   const open: ProofDatabase[] = [];
   beforeAll(async () => {
-    if (adminUrl !== undefined) {
-      template = await openProofTemplate({ adminUrl, prefix });
+    const adminUrl = proofAdminUrl();
+    if (adminUrl === undefined) {
+      throw new Error(
+        "STORE_PROOF_ADMIN_URL is unset: every live/ record a replayed verb reads is a store row, so this file needs a throwaway store to run against",
+      );
     }
+    template = await openProofTemplate({ adminUrl, prefix });
   }, 120_000);
   afterEach(async () => {
     for (const database of open.splice(0)) {
@@ -121,13 +115,16 @@ export function replayStoreLane({ prefix }: { prefix: string }): ReplayStoreLane
     }
   });
   afterAll(async () => {
-    await template?.drop();
+    // Absent only when `beforeAll` refused for want of a store, which has already failed the file.
+    if (template !== undefined) {
+      await template.drop();
+    }
   });
   return {
     select: async ({ home }) => {
       if (template === undefined) {
         throw new Error(
-          "replayStoreLane.select ran with no proof template — the describe must skipIf(replayStoreAbsent())",
+          "replayStoreLane.select ran with no proof template — the lane's beforeAll refused or never ran",
         );
       }
       const database = await template.open();

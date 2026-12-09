@@ -23,9 +23,9 @@ describe("turn resume --dispatch (LOAD mode)", () => {
   it("refuses a token this build never minted", async () => {
     const home = mkdtempSync(join(tmpdir(), "slopweaver-turn-resume-badtoken-"));
     fixtureDirs.push(home);
-    expect(await runTurnResume(["node", "slopweaver", "turn", "resume", "--dispatch", "not json", "--home", home])).toBe(
-      EXIT_ERROR,
-    );
+    expect(
+      await runTurnResume(["node", "slopweaver", "turn", "resume", "--dispatch", "not json", "--home", home]),
+    ).toBe(EXIT_ERROR);
   });
 
   it("refuses an ask the permanent ignore registry names", async () => {
@@ -38,35 +38,35 @@ describe("turn resume --dispatch (LOAD mode)", () => {
       }),
     );
 
-    expect(await runTurnResume(["node", "slopweaver", "turn", "resume", "--dispatch", DISPATCH_ID, "--home", home])).toBe(
-      EXIT_ERROR,
-    );
+    expect(
+      await runTurnResume(["node", "slopweaver", "turn", "resume", "--dispatch", DISPATCH_ID, "--home", home]),
+    ).toBe(EXIT_ERROR);
   });
 
   it("refuses when no dispatch record exists at all", async () => {
     const { home } = await dispatchedFixture();
 
-    expect(await runTurnResume(["node", "slopweaver", "turn", "resume", "--dispatch", DISPATCH_ID, "--home", home])).toBe(
-      EXIT_ERROR,
-    );
+    expect(
+      await runTurnResume(["node", "slopweaver", "turn", "resume", "--dispatch", DISPATCH_ID, "--home", home]),
+    ).toBe(EXIT_ERROR);
   });
 
   it("refuses when the durable record belongs to a PRIOR dispatch generation — a different lease", async () => {
     const { briefPath, home } = await dispatchedFixture({ leaseExpiresAt: "2099-01-01T00:00:00.000Z" });
     await writeRecord({ briefPath, home, leaseExpiresAt: "2020-01-01T00:00:00.000Z" });
 
-    expect(await runTurnResume(["node", "slopweaver", "turn", "resume", "--dispatch", DISPATCH_ID, "--home", home])).toBe(
-      EXIT_ERROR,
-    );
+    expect(
+      await runTurnResume(["node", "slopweaver", "turn", "resume", "--dispatch", DISPATCH_ID, "--home", home]),
+    ).toBe(EXIT_ERROR);
   });
 
   it("loads and prints the brief's question and the CURRENT generation's decision", async () => {
     const { briefPath, home } = await dispatchedFixture();
     await writeRecord({ briefPath, home });
 
-    expect(await runTurnResume(["node", "slopweaver", "turn", "resume", "--dispatch", DISPATCH_ID, "--home", home])).toBe(
-      EXIT_OK,
-    );
+    expect(
+      await runTurnResume(["node", "slopweaver", "turn", "resume", "--dispatch", DISPATCH_ID, "--home", home]),
+    ).toBe(EXIT_OK);
   });
 
   // The worker half of the structural guarantee: `turn dispatch` proves a card before it hands a
@@ -76,9 +76,9 @@ describe("turn resume --dispatch (LOAD mode)", () => {
     const { briefPath, home } = await dispatchedFixture({ started: null });
     await writeRecord({ briefPath, home });
 
-    expect(await runTurnResume(["node", "slopweaver", "turn", "resume", "--dispatch", DISPATCH_ID, "--home", home])).toBe(
-      EXIT_ERROR,
-    );
+    expect(
+      await runTurnResume(["node", "slopweaver", "turn", "resume", "--dispatch", DISPATCH_ID, "--home", home]),
+    ).toBe(EXIT_ERROR);
   });
 
   // The other half of that gate, and the one it would otherwise get WRONG: a brief rebuilt for this ask
@@ -101,9 +101,9 @@ describe("turn resume --dispatch (LOAD mode)", () => {
       }),
     );
 
-    expect(await runTurnResume(["node", "slopweaver", "turn", "resume", "--dispatch", DISPATCH_ID, "--home", home])).toBe(
-      EXIT_OK,
-    );
+    expect(
+      await runTurnResume(["node", "slopweaver", "turn", "resume", "--dispatch", DISPATCH_ID, "--home", home]),
+    ).toBe(EXIT_OK);
   });
 });
 

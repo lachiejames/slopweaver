@@ -277,7 +277,7 @@ export function removeAutomationRetirement({
  * @param retirements the registry's port
  * @returns nothing on success, or why the write was refused
  */
-export function writeAutomationRetirements({
+export async function writeAutomationRetirements({
   home,
   entries,
   expectedRevision,

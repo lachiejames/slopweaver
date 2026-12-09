@@ -96,8 +96,16 @@ describe("readActiveResyncStates", () => {
   beforeEach(async () => {
     home = mkdtempSync(join(tmpdir(), "active-state-"));
     resyncState = memoryResyncStatePort();
-    unwrap(await resyncState.write({ expectedRevision: undefined, home, state: walled({ recipeId: "resync-atlas-trelica" }) }));
-    unwrap(await resyncState.write({ expectedRevision: undefined, home, state: walled({ recipeId: "resync-atlas-xero" }) }));
+    unwrap(
+      await resyncState.write({
+        expectedRevision: undefined,
+        home,
+        state: walled({ recipeId: "resync-atlas-trelica" }),
+      }),
+    );
+    unwrap(
+      await resyncState.write({ expectedRevision: undefined, home, state: walled({ recipeId: "resync-atlas-xero" }) }),
+    );
   });
 
   afterEach(() => {
@@ -129,13 +137,18 @@ describe("readActiveResyncStates", () => {
 
     expect([...read.states.keys()].toSorted()).toEqual(["resync-atlas-trelica", "resync-atlas-xero"]);
     expect(read.definitionProblem).toContain("would not parse and may name any row");
+    expect(read.isLive({ recipeId: "resync-atlas-xero" })).toBe(true);
   });
 
   it("keeps every state, and says why, when the definitions register cannot be read", async () => {
     const register = memoryRecipeDefinitionRegister();
     register.failNext({ code: "storeUnavailable" });
 
-    const read = await readActiveResyncStates({ definitions: memoryRecipeDefinitionPort({ register }), home, resyncState });
+    const read = await readActiveResyncStates({
+      definitions: memoryRecipeDefinitionPort({ register }),
+      home,
+      resyncState,
+    });
 
     expect([...read.states.keys()].toSorted()).toEqual(["resync-atlas-trelica", "resync-atlas-xero"]);
     expect(read.definitionProblem).toContain("the store could not");

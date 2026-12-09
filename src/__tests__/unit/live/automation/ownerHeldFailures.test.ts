@@ -91,7 +91,15 @@ async function settled({
       ? { detail: "exit 1", kind: "dead", reason: "ATTEMPTS_EXHAUSTED", settledAtIso }
       : { exitCode: 0, kind: "succeeded", settledAtIso };
   unwrap(
-    await settleSlotAttempt({ holderToken: "tok", home, nowIso: settledAtIso, outcome, recipeId, slotAttempts, slotIso }),
+    await settleSlotAttempt({
+      holderToken: "tok",
+      home,
+      nowIso: settledAtIso,
+      outcome,
+      recipeId,
+      slotAttempts,
+      slotIso,
+    }),
   );
 }
 
@@ -129,7 +137,11 @@ describe("ownerHeldFailures", () => {
       settledAtIso: "2026-10-13T03:05:00.000Z",
       slotIso: "2026-10-13T02:00:00.000Z",
     });
-    await settled({ recipeId: "notion", settledAtIso: "2026-10-13T03:05:00.000Z", slotIso: "2026-10-13T02:00:00.000Z" });
+    await settled({
+      recipeId: "notion",
+      settledAtIso: "2026-10-13T03:05:00.000Z",
+      slotIso: "2026-10-13T02:00:00.000Z",
+    });
     const failureHold: RecipeHold = { ...OWNER_HOLD, finding: "recipe-failing-notion-a1" };
 
     const read = await ownerHeldFailures({
@@ -162,9 +174,9 @@ describe("ownerHeldFailures", () => {
       clearedBy: { atIso: "2026-10-13T04:00:00.000Z", runSlug: "owner-answer" },
     };
 
-    expect(await ownerHeldFailures({ definitions: [row({ hold: cleared, recipeId: "vanta" })], home, slotAttempts })).toEqual(
-      { failures: [], unread: [] },
-    );
+    expect(
+      await ownerHeldFailures({ definitions: [row({ hold: cleared, recipeId: "vanta" })], home, slotAttempts }),
+    ).toEqual({ failures: [], unread: [] });
   });
 
   it("names a ledger row that will not read while an owner hold stands", async () => {
@@ -220,7 +232,10 @@ describe("ownerHeldFailures", () => {
   it("names a retired row carrying an invalid UTF-8 byte rather than importing a repaired one", async () => {
     const dir = stateHomePaths({ home }).live.recipe.slotAttemptsDir;
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "bad-byte.json"), Buffer.concat([Buffer.from('{"recipeId":"v'), Buffer.from([0x80]), Buffer.from('"}')]));
+    writeFileSync(
+      join(dir, "bad-byte.json"),
+      Buffer.concat([Buffer.from('{"recipeId":"v'), Buffer.from([0x80]), Buffer.from('"}')]),
+    );
 
     expect(
       await ownerHeldFailures({ definitions: [row({ hold: OWNER_HOLD, recipeId: "vanta" })], home, slotAttempts }),

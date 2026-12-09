@@ -17,7 +17,8 @@ import { safeJsonParse } from "#lib/safeJson.js";
 
 import { stateHomePaths } from "../../stateHome.js";
 import type { LedgerImportFile } from "../../store/ledgerRegister.js";
-import { decodeMergeHoldDocument, type MergeHoldDocument } from "./mergeHold.js";
+import type { MergeHoldDocument } from "./mergeHold.js";
+import { decodeMergeHoldDocument } from "./mergeHoldDecode.js";
 import { type MergeHoldStoreError, MergeHoldStoreErrors } from "./mergeHoldErrors.js";
 
 /**

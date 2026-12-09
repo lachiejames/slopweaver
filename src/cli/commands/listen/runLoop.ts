@@ -13,6 +13,7 @@ import { logger } from "../../../lib/logger.js";
 import { type ListenScope, scopeLine } from "../../../live/listen/scope.js";
 import type { ListenLog } from "../../../live/listen/socket.js";
 import type { ListenerBeatWriter } from "../../../live/listen/supervise/beatWriter.js";
+import type { ListenerPorts } from "../../../live/listen/supervise/ports.js";
 import { THREAD_REPLY_DAILY_CAP } from "../../../live/listen/threadReply.js";
 import { type ResponderWhitelist, whitelistSummary } from "../../../live/listen/whitelist.js";
 import { detectSupervisorSession, type SupervisorSession } from "../../../supervisor/session.js";
@@ -22,7 +23,6 @@ import { type ListenerOwnership, listenerOwnership, refuseUnownedListener } from
 import { buildLiveListenDeps, progressLogFor } from "./liveListenDeps.js";
 import { type ListenDeps, runListenLoop, WORK_ARM_GRACE_MS } from "./loop.js";
 import { liveListenerBeatIfSupervised } from "./selfRecord.js";
-import type { ListenerPorts } from "../../../live/listen/supervise/ports.js";
 import { guardStopSignals, nodeStopSignalProcess } from "./stopSignal.js";
 import { type WitnessSetup, withWitnessTap } from "./witnessWiring.js";
 

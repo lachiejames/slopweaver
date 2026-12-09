@@ -176,7 +176,9 @@ export function definitionRunPortOver({
     record: async ({ home, nowIso, recipeId, run }) => {
       const lock = acquireRunsLock({ home, nowIso });
       if (lock.isErr()) {
-        return err(errors.storeUnavailable({ doing: `take the ${RECIPE_DEFINITION_RUNS_LOCK_KEY} lock`, reason: lock.error }));
+        return err(
+          errors.storeUnavailable({ doing: `take the ${RECIPE_DEFINITION_RUNS_LOCK_KEY} lock`, reason: lock.error }),
+        );
       }
       try {
         return await recordUnderLock({ home, recipeId, register, run });

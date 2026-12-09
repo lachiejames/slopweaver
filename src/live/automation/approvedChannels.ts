@@ -18,8 +18,8 @@
  * refuses a scheduled post naming it rather than reporting the channel unapproved.
  */
 import { err, ok, type Result } from "../../lib/result.js";
-import { loadRecipeDefinitions } from "./definitionStore.js";
 import type { RecipeDefinitionPort } from "./definitionPort.js";
+import { loadRecipeDefinitions } from "./definitionStore.js";
 
 /**
  * Every channel any parsable recipe row records the owner's approval for, deduped, in sorted order.

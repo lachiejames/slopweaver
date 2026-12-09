@@ -139,7 +139,14 @@ async function handleInline({
   leaseExpiresAt: string;
   stores: TurnStores;
 }): Promise<number> {
-  const refused = await recordHandedBackDispatch({ askIdentity, decision, home, leaseExpiresAt, stores, tier: "inline" });
+  const refused = await recordHandedBackDispatch({
+    askIdentity,
+    decision,
+    home,
+    leaseExpiresAt,
+    stores,
+    tier: "inline",
+  });
   if (refused !== undefined) {
     return refused;
   }

@@ -138,7 +138,10 @@ describe("releaseReviewerWorkspace", () => {
 
     expect(failure).toBeUndefined();
     expect(trace).toEqual(["close cmux workspace-id-2", "clock"]);
-    expect(unwrap(await readReviewRecord({ askIdentity: RECORD, home, turnRecords }))).toEqual({ ...RECORD, releasedAt: RELEASED_AT });
+    expect(unwrap(await readReviewRecord({ askIdentity: RECORD, home, turnRecords }))).toEqual({
+      ...RECORD,
+      releasedAt: RELEASED_AT,
+    });
     expect(ledgerEvents()).toEqual([CLOSED_ROW]);
   });
 
@@ -157,7 +160,10 @@ describe("releaseReviewerWorkspace", () => {
 
     expect(failure).toBe("workspace not found");
     expect(trace).toEqual(["close cmux workspace-id-2", "clock"]);
-    expect(unwrap(await readReviewRecord({ askIdentity: RECORD, home, turnRecords }))).toEqual({ ...RECORD, releasedAt: RELEASED_AT });
+    expect(unwrap(await readReviewRecord({ askIdentity: RECORD, home, turnRecords }))).toEqual({
+      ...RECORD,
+      releasedAt: RELEASED_AT,
+    });
     expect(ledgerEvents()).toEqual([CLOSED_ROW]);
   });
 
@@ -176,7 +182,10 @@ describe("releaseReviewerWorkspace", () => {
 
     expect(failure).toBeUndefined();
     expect(trace).toEqual(["clock"]);
-    expect(unwrap(await readReviewRecord({ askIdentity: RECORD, home, turnRecords }))).toEqual({ ...RECORD, releasedAt: RELEASED_AT });
+    expect(unwrap(await readReviewRecord({ askIdentity: RECORD, home, turnRecords }))).toEqual({
+      ...RECORD,
+      releasedAt: RELEASED_AT,
+    });
     expect(ledgerEvents()).toEqual([CLOSED_ROW]);
   });
 

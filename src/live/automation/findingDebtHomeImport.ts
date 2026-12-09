@@ -16,9 +16,9 @@ import { errorMessage } from "../../lib/errorMessage.js";
 import { isAbsentError, nonBlockingFileBytes } from "../../lib/presentFile.js";
 import { err, ok, type Result } from "../../lib/result.js";
 import { safeJsonParse } from "../../lib/safeJson.js";
+import { stateHomePaths } from "../../stateHome.js";
 import type { KeyedImportRecord } from "../../store/keyedRegister.js";
 import type { ImportSource } from "../../store/registerImport.js";
-import { stateHomePaths } from "../../stateHome.js";
 import type { RecipeError } from "./errors.js";
 import { recipeStoreErrors } from "./storeErrors.js";
 

@@ -34,7 +34,7 @@ import {
   redactJsonLines,
 } from "../../../live/turn/freeze/redact.js";
 import { checkpointWindow, entriesOf, readStringField, writtenAfter } from "../../../live/turn/freeze/window.js";
-import { legacyTurnLayout } from "../../../live/turn/turnRecordHomeImport.js";
+import { retiredTurnLayout } from "../../../live/turn/turnRecordHomeImport.js";
 
 export type { FrozenFile } from "../../../live/turn/freeze/manifest.js";
 
@@ -105,7 +105,7 @@ function answerPathOf({
   recordSet: string;
   skipped: string[];
 }): string | undefined {
-  const layout = legacyTurnLayout({ home: recordSet });
+  const layout = retiredTurnLayout({ home: recordSet });
   const key = `${askIdentity.channel}-${askIdentity.messageTs}`;
   const candidates = [`${layout.turnMarkers}/${key}.json`, `${layout.reviews}/${key}/record.json`];
   for (const candidate of candidates) {
@@ -210,7 +210,7 @@ export function collectFrozenFiles({
   skipped: string[];
   withheldKinds: readonly string[];
 }): readonly FrozenFile[] {
-  const layout = legacyTurnLayout({ home: recordSet });
+  const layout = retiredTurnLayout({ home: recordSet });
   const key = `${askIdentity.channel}-${askIdentity.messageTs}`;
   const checkpoints = checkpointWindow({ dir: `${layout.checkpoints}/${key}`, notAfterIso });
   const askLog = relativeToHome({ home: recordSet, path: layout.asksJsonl });

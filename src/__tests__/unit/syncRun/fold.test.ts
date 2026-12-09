@@ -1,3 +1,6 @@
+// The file store's cases left with its writer: the runs are a store stream now, and `./store.test.ts` holds them down
+// over the real port.
+// deleted-with-code: appendSyncRunEvent, syncRunDir
 import { describe, expect, it } from "vitest";
 
 import { parseSyncRunEvent, type SyncRunEvent, syncRunEventLine } from "../../../syncRun/event.js";

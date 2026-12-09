@@ -120,14 +120,18 @@ async function unwitnessedWorld(): Promise<{ home: string; stores: TurnStores }>
   for (const event of [captured, DISPATCHED, UNWITNESSED]) {
     unwrap(await appendAskLifecycleEvent({ asks, event, home }));
   }
-  unwrap(await stores.turnRecords.dispatches.write({ home, record: { ...RECORD, briefPath: join(home, "brief.json") } }));
+  unwrap(
+    await stores.turnRecords.dispatches.write({ home, record: { ...RECORD, briefPath: join(home, "brief.json") } }),
+  );
   return { home, stores };
 }
 
 /** The ask's folded lifecycle as the stores hold it. */
 async function entryOf({ home, stores }: { home: string; stores: TurnStores }) {
   const text = unwrap(await readAskLifecycleText({ asks: stores.askLedgers.asks, home }));
-  return foldAskLifecycle({ events: parseAskLifecycleLog({ text }).events }).get(askLifecycleKey({ askIdentity: ASK }))!;
+  return foldAskLifecycle({ events: parseAskLifecycleLog({ text }).events }).get(
+    askLifecycleKey({ askIdentity: ASK }),
+  )!;
 }
 
 /** The sweep's effects, with only the two a given case actually exercises supplied. */

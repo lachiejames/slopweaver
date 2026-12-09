@@ -78,7 +78,9 @@ describe("propagation records", () => {
     unwrap(await port.writeRecord({ home, record: RECORD }));
     unwrap(await port.writeRecord({ home, record: RECORD }));
     expect(registers.records.store.writes).toBe(1);
-    const error = unwrapErr(await port.writeRecord({ home, record: { ...RECORD, propagatedAtIso: "2026-09-28T00:00:00.000Z" } }));
+    const error = unwrapErr(
+      await port.writeRecord({ home, record: { ...RECORD, propagatedAtIso: "2026-09-28T00:00:00.000Z" } }),
+    );
     expect(error.code).toBe("FILE_INVALID");
     expect(error.message).toContain("already recorded with different content");
   });
@@ -102,7 +104,12 @@ describe("the open batch", () => {
     const port = memoryPropagationPort();
     unwrap(await port.writeActiveBatch({ batch: OPENED, expectedRevision: null, home }));
     unwrap(
-      await port.retireActiveBatch({ batch: { ...OPENED, doneThrough: 1 }, expectedRevision: 1, home, retiredAtIso: NOW }),
+      await port.retireActiveBatch({
+        batch: { ...OPENED, doneThrough: 1 },
+        expectedRevision: 1,
+        home,
+        retiredAtIso: NOW,
+      }),
     );
     expect(unwrap(await port.readActiveBatch({ home }))).toBe(undefined);
   });

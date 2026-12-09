@@ -52,7 +52,10 @@ describe("reviewAfterCleanRefusal", () => {
     expect(lines[0]).toBe(`round 1 of review for this ask came back CLEAN, bound to ${DIGEST}.`);
     expect(text).toContain("- `/lead` — changed");
     expect(text).toContain(
-      join(unwrap(reviewPaths({ askIdentity: ASK, home: world.home })).dir, `answer-reviewed-sha256-${"b".repeat(64)}.json`),
+      join(
+        unwrap(reviewPaths({ askIdentity: ASK, home: world.home })).dir,
+        `answer-reviewed-sha256-${"b".repeat(64)}.json`,
+      ),
     );
     expect(text).toContain("slopweaver turn review --answer blocked because the previous reviewer round");
     expect(text).toContain("SLOPWEAVER_ALLOW_REVIEW_AFTER_CLEAN=1");

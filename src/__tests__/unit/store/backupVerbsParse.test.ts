@@ -26,6 +26,7 @@ import {
 } from "../../../cli/commands/store/backupCore.js";
 import { runStoreRestore } from "../../../cli/commands/store/restoreRun.js";
 import { EXIT_OK, EXIT_USAGE } from "../../../cli/exitCodes.js";
+import { isRecord } from "../../../lib/parsers.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
 import { parseRecipeDefinition } from "../../../live/automation/definition.js";
 import type { RecipeDefinitionPort } from "../../../live/automation/definitionPort.js";
@@ -205,9 +206,7 @@ describe("the daily recipe row", () => {
         definitions,
       }),
     ).toBe(EXIT_OK);
-    expect(await storedDocument({ definitions, home, recipeId: BACKUP_RECIPE_ID })).toMatchObject({
-      cadence: "30 2 * * *",
-    });
+    expect((await storedDocument({ definitions, home, recipeId: BACKUP_RECIPE_ID }))["cadence"]).toBe("30 2 * * *");
   });
 
   it("keeps a hold standing on the row when it re-registers, rather than writing a fresh row over it", async () => {
@@ -220,10 +219,9 @@ describe("the daily recipe row", () => {
     await placeHold({ definitions, hold, home, recipeId: BACKUP_RECIPE_ID });
 
     expect(await runStoreBackupRegisterOver({ argv: [...argv, "--cadence", "30 2 * * *"], definitions })).toBe(EXIT_OK);
-    expect(await storedDocument({ definitions, home, recipeId: BACKUP_RECIPE_ID })).toMatchObject({
-      cadence: "30 2 * * *",
-      hold,
-    });
+    const written = await storedDocument({ definitions, home, recipeId: BACKUP_RECIPE_ID });
+    expect(written["cadence"]).toBe("30 2 * * *");
+    expect(written["hold"]).toEqual(hold);
   });
 });
 
@@ -251,13 +249,11 @@ describe("the hourly sweep row", () => {
         definitions,
       }),
     ).toBe(EXIT_OK);
-    expect(await storedDocument({ definitions, home, recipeId: BACKUP_RECIPE_ID })).toMatchObject({
-      cadence: "30 2 * * *",
-    });
-    expect(await storedDocument({ definitions, home, recipeId: BACKUP_SWEEP_RECIPE_ID })).toMatchObject({
-      cadence: "30 * * * *",
-      params: { argv: ["store", "backup", "--sweep-only"] },
-    });
+    const daily = await storedDocument({ definitions, home, recipeId: BACKUP_RECIPE_ID });
+    const sweep = await storedDocument({ definitions, home, recipeId: BACKUP_SWEEP_RECIPE_ID });
+    expect(daily["cadence"]).toBe("30 2 * * *");
+    expect(sweep["cadence"]).toBe("30 * * * *");
+    expect(sweep["params"]).toEqual({ argv: ["store", "backup", "--sweep-only"] });
   });
 
   it("keeps a hold standing on the sweep row when it re-registers", async () => {
@@ -270,7 +266,7 @@ describe("the hourly sweep row", () => {
     await placeHold({ definitions, hold, home, recipeId: BACKUP_SWEEP_RECIPE_ID });
 
     expect(await runStoreBackupRegisterOver({ argv, definitions })).toBe(EXIT_OK);
-    expect(await storedDocument({ definitions, home, recipeId: BACKUP_SWEEP_RECIPE_ID })).toMatchObject({ hold });
+    expect((await storedDocument({ definitions, home, recipeId: BACKUP_SWEEP_RECIPE_ID }))["hold"]).toEqual(hold);
   });
 });
 
@@ -283,8 +279,12 @@ async function storedDocument({
   definitions: RecipeDefinitionPort;
   home: string;
   recipeId: string;
-}): Promise<unknown> {
-  return unwrap(await definitions.get({ home, recipeId }))!.document;
+}): Promise<Readonly<Record<string, unknown>>> {
+  const document = unwrap(await definitions.get({ home, recipeId }))!.document;
+  if (!isRecord(document)) {
+    throw new Error(`the stored ${recipeId} row is not an object`);
+  }
+  return document;
 }
 
 /** Write a hold onto a stored row, as a failed firing does. */

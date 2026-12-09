@@ -45,7 +45,7 @@ export function storesFor({ home }: { home: string }): TurnStores {
  * @param argv the full argv, as the router passes it
  * @returns the exit code
  */
-export function runTurnDispatch(argv: readonly string[]): Promise<number> {
+export async function runTurnDispatch(argv: readonly string[]): Promise<number> {
   const at = argv.indexOf("--home");
   const home = at === -1 ? undefined : argv[at + 1];
   const stores = home === undefined ? inMemoryTurnStores({ now: () => new Date() }).stores : storesFor({ home });

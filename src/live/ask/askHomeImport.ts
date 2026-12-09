@@ -20,7 +20,7 @@ import type { AskLedgerError } from "./errors.js";
  * @param path the legacy file's absolute path
  * @returns the file to import, or none when this home never wrote one
  */
-export function singleFileImport({ home, path }: { home: string; path: string }): readonly LedgerImportFile[] {
+function singleFileImport({ home, path }: { home: string; path: string }): readonly LedgerImportFile[] {
   if (!existsSync(path)) {
     return [];
   }

@@ -1,3 +1,6 @@
+// The arm journal and the Socket Mode connection reading left this file's module for the store; their cases are the
+// port's own, over the in-memory registers, in `./ports.test.ts`.
+// deleted-with-code: readSocketConnectionObservation, writeSocketConnectionObservation, appendListenerArmEvent, readListenerArmEvents
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";

@@ -8,13 +8,13 @@ import type { SupervisorEventPort } from "../../../events/store.js";
 import { logger } from "../../../lib/logger.js";
 import { currentLiveness } from "../../../live/listen/supervise/currentLiveness.js";
 import type { ListenerLiveness } from "../../../live/listen/supervise/liveness.js";
+import { type ListenerArmPort, type ListenerPorts, listenerPorts } from "../../../live/listen/supervise/ports.js";
 import { type ListenerArmEvent, REARM_WINDOW_MS } from "../../../live/listen/supervise/rearm.js";
 import {
   deathLowerBoundIso,
   type ObservedListenerDeath,
   reconciledDeaths,
 } from "../../../live/listen/supervise/reconcile.js";
-import { type ListenerArmPort, type ListenerPorts, listenerPorts } from "../../../live/listen/supervise/ports.js";
 import {
   listenerLogPath,
   listenerLogsDir,

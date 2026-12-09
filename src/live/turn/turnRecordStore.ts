@@ -38,8 +38,8 @@ import {
 import type { KeyedRegisterId } from "../../store/schema/keyedRegister.js";
 import type { LedgerId } from "../../store/schema/ledgerLine.js";
 import type { AskIdentity } from "../ask/identity.js";
-import { LEGACY_UNPARSEABLE_FIELD } from "./turnRecordHomeImport.js";
 import { type TurnRecordError, TurnRecordErrors, type TurnRecordRegister } from "./turnRecordErrors.js";
+import { UNPARSEABLE_IMPORT_FIELD } from "./turnRecordHomeImport.js";
 
 /** One per-key turn register: raw documents, decoded by the port that reads them. */
 export type TurnKeyedOps = KeyedRegisterOperations<unknown, TurnRecordError>;
@@ -87,7 +87,11 @@ export function turnKeyedFactories({
  * @param register which ledger
  * @returns factories building {@link TurnRecordError}s that name it
  */
-export function turnLedgerFactories({ register }: { register: TurnRecordRegister }): LedgerErrorFactories<TurnRecordError> {
+export function turnLedgerFactories({
+  register,
+}: {
+  register: TurnRecordRegister;
+}): LedgerErrorFactories<TurnRecordError> {
   return {
     alreadyAppended: ({ uniqueKey }) => TurnRecordErrors.alreadyExists({ key: uniqueKey, register }),
     importUnreadable: ({ detail, source }) => TurnRecordErrors.importUnreadable({ detail, register, source }),
@@ -112,11 +116,11 @@ export function rawTurnDocument({ value }: { readonly key: string; readonly valu
  * @param value the stored document
  * @returns the import's reason, or undefined
  */
-export function legacyUnparseableReason({ value }: { value: unknown }): string | undefined {
-  if (typeof value !== "object" || value === null || !(LEGACY_UNPARSEABLE_FIELD in value)) {
+export function unparseableImportReason({ value }: { value: unknown }): string | undefined {
+  if (typeof value !== "object" || value === null || !(UNPARSEABLE_IMPORT_FIELD in value)) {
     return undefined;
   }
-  const reason: unknown = Reflect.get(value, LEGACY_UNPARSEABLE_FIELD);
+  const reason: unknown = Reflect.get(value, UNPARSEABLE_IMPORT_FIELD);
   return typeof reason === "string" ? reason : "the retired file was not JSON";
 }
 

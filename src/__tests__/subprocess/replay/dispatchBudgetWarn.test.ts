@@ -25,7 +25,7 @@ import { isRecord } from "../../../lib/parsers.js";
 import { unwrap } from "../../../lib/result.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
-import { replayAskLogText, replayStoreAbsent, replayStoreLane, replayStores } from "../../replayStore.js";
+import { replayAskLogText, replayStoreLane, replayStores } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -94,7 +94,7 @@ async function warnRows({
     .filter((row) => row["kind"] === "warn");
 }
 
-describe.skipIf(replayStoreAbsent())("replay: long-dispatch-no-warn-12sep", () => {
+describe("replay: long-dispatch-no-warn-12sep", () => {
   const lane = replayStoreLane({ prefix: "dispatch_budget_warn" });
 
   /** Materialise the fixture and select a fresh store for its home, which imports the frozen files on first use. */
@@ -136,46 +136,54 @@ describe.skipIf(replayStoreAbsent())("replay: long-dispatch-no-warn-12sep", () =
     ]);
   });
 
-  it("posts nothing into the thread when the warn is raised, and the ask stays dispatched", { timeout: 60_000 }, async () => {
-    const manifest = await materialise();
-    const asksBefore = await replayAskLogText({ home });
-    const result = runSlopweaver({ args: ["turn", "dispatch", "--sweep", "--now", PAST_MARK] });
-    // Positive half first, so the absence below is read against a sweep that demonstrably did its work.
-    expect(result.stdout).toContain(
-      "sweep: 0 ready, 1 still working, 0 in-review, 0 worker-failed, 0 phantom, 0 lease-expired",
-    );
-    expect((await warnRows(manifest.ask)).length).toBe(1);
-    expect(`${result.stdout}${result.stderr}`).not.toContain("could not finalise its indicators");
-    expect(await replayAskLogText({ home })).toBe(asksBefore);
-  });
+  it(
+    "posts nothing into the thread when the warn is raised, and the ask stays dispatched",
+    { timeout: 60_000 },
+    async () => {
+      const manifest = await materialise();
+      const asksBefore = await replayAskLogText({ home });
+      const result = runSlopweaver({ args: ["turn", "dispatch", "--sweep", "--now", PAST_MARK] });
+      // Positive half first, so the absence below is read against a sweep that demonstrably did its work.
+      expect(result.stdout).toContain(
+        "sweep: 0 ready, 1 still working, 0 in-review, 0 worker-failed, 0 phantom, 0 lease-expired",
+      );
+      expect((await warnRows(manifest.ask)).length).toBe(1);
+      expect(`${result.stdout}${result.stderr}`).not.toContain("could not finalise its indicators");
+      expect(await replayAskLogText({ home })).toBe(asksBefore);
+    },
+  );
 
-  it("records the loop's one witness note locally, and it suppresses the later clock warn", { timeout: 60_000 }, async () => {
-    const manifest = await materialise();
-    const ask = `${manifest.ask.channel}/${manifest.ask.messageTs}`;
-    const note = runSlopweaver({
-      args: [
-        "turn",
-        "dispatch",
-        "--sweep",
-        "--ask",
-        ask,
-        "--warn",
-        "stages stopped naming anything new",
-        "--warn-dispatched",
-        DISPATCHED,
-        "--now",
-        BEFORE_MARK,
-      ],
-    });
-    expect(note.status).toBe(0);
-    expect(note.stdout).toBe(`budget warn recorded (witness): ${ask} — dispatched ${DISPATCHED}\n`);
-    const later = runSlopweaver({ args: ["turn", "dispatch", "--sweep", "--now", PAST_MARK] });
-    expect(later.stdout).not.toContain("budget warn raised (clock)");
-    expect(later.stdout).toContain(`warn: witness ${BEFORE_MARK}`);
-    expect((await warnRows(manifest.ask)).map((row) => [row["source"], row["note"]])).toEqual([
-      ["witness", "stages stopped naming anything new"],
-    ]);
-  });
+  it(
+    "records the loop's one witness note locally, and it suppresses the later clock warn",
+    { timeout: 60_000 },
+    async () => {
+      const manifest = await materialise();
+      const ask = `${manifest.ask.channel}/${manifest.ask.messageTs}`;
+      const note = runSlopweaver({
+        args: [
+          "turn",
+          "dispatch",
+          "--sweep",
+          "--ask",
+          ask,
+          "--warn",
+          "stages stopped naming anything new",
+          "--warn-dispatched",
+          DISPATCHED,
+          "--now",
+          BEFORE_MARK,
+        ],
+      });
+      expect(note.status).toBe(0);
+      expect(note.stdout).toBe(`budget warn recorded (witness): ${ask} — dispatched ${DISPATCHED}\n`);
+      const later = runSlopweaver({ args: ["turn", "dispatch", "--sweep", "--now", PAST_MARK] });
+      expect(later.stdout).not.toContain("budget warn raised (clock)");
+      expect(later.stdout).toContain(`warn: witness ${BEFORE_MARK}`);
+      expect((await warnRows(manifest.ask)).map((row) => [row["source"], row["note"]])).toEqual([
+        ["witness", "stages stopped naming anything new"],
+      ]);
+    },
+  );
 
   it("refuses a second witness note and leaves the log unchanged", { timeout: 60_000 }, async () => {
     const manifest = await materialise();

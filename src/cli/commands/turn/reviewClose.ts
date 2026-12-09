@@ -7,8 +7,8 @@
  */
 import { logger } from "../../../lib/logger.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
-import type { ReviewStores } from "../../../live/turn/reviewStore.js";
 import { reviewPollClosure, reviewPollLines } from "../../../live/turn/reviewPoll.js";
+import type { ReviewStores } from "../../../live/turn/reviewStore.js";
 import { sessionWhere } from "../../../live/turn/tier.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
 import { turnCommandErrorLines } from "./errors.js";

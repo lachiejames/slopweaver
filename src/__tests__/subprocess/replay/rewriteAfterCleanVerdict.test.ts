@@ -55,13 +55,13 @@ import type { ReviewRecord } from "../../../live/turn/review.js";
 import { reviewPaths, writeReview } from "../../../live/turn/reviewStore.js";
 import type { AnswerEditedRow } from "../../../live/turn/turnJournal.js";
 import { readTurnJournal } from "../../../live/turn/turnJournalStore.js";
-import { legacyTurnLayout } from "../../../live/turn/turnRecordHomeImport.js";
+import { retiredTurnLayout } from "../../../live/turn/turnRecordHomeImport.js";
 import { askKeyOf } from "../../../live/turn/turnRecordStore.js";
 import { parseAnswerArm } from "../../../outbound/assistant/answerForm.js";
 import { RUNTIME_ROOT_VAR } from "../../../stateRuntime.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
-import { replayRemoveTurnMarker, replayStoreAbsent, replayStoreLane, replayStores } from "../../replayStore.js";
+import { replayRemoveTurnMarker, replayStoreLane, replayStores } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -198,7 +198,7 @@ function materialiseAtDispatch({ into }: { into: string }): {
   };
   // The marker is still the retired file here: the store imports it on the first operation, so removing the file
   // BEFORE any verb runs is removing it from the store's starting state, and the fixture itself is untouched.
-  const markerPath = join(legacyTurnLayout({ home: into }).turnMarkers, `${askKeyOf({ identity: askIdentity })}.json`);
+  const markerPath = join(retiredTurnLayout({ home: into }).turnMarkers, `${askKeyOf({ identity: askIdentity })}.json`);
   if (existsSync(markerPath)) {
     rmSync(markerPath);
   }
@@ -358,7 +358,7 @@ function validateAnswer({
   return { output: `${result.stdout}${result.stderr}`, status: result.status };
 }
 
-describe.skipIf(replayStoreAbsent())("replay: rewrite-after-clean-verdict-loses-the-lease", () => {
+describe("replay: rewrite-after-clean-verdict-loses-the-lease", () => {
   const lane = replayStoreLane({ prefix: "rewrite_after_clean" });
 
   /** The fixture at its dispatch, with a fresh store selected for the home. */
@@ -396,7 +396,7 @@ describe.skipIf(replayStoreAbsent())("replay: rewrite-after-clean-verdict-loses-
     expect(rewritten.output).toContain("a new digest needs a new verdict");
     expect(rewritten.output).toContain("this edit costs another review round");
     // Nothing was journalled: a refused edit is not an edit.
-    expect((await journalOf({ askIdentity }))).toEqual([]);
+    expect(await journalOf({ askIdentity })).toEqual([]);
   });
 
   it("lets the same rewrite through once its author says why, and journals the reason", async () => {
@@ -415,7 +415,7 @@ describe.skipIf(replayStoreAbsent())("replay: rewrite-after-clean-verdict-loses-
 
     expect(rewritten.status).toBe(0);
     expect(rewritten.output).toContain("SLOPWEAVER_TURN_READY");
-    const journal = (await journalOf({ askIdentity }));
+    const journal = await journalOf({ askIdentity });
     expect(journal.length).toBe(1);
     const row = journal[0]!;
     expect(row.kind).toBe("answer-edited");
@@ -438,7 +438,7 @@ describe.skipIf(replayStoreAbsent())("replay: rewrite-after-clean-verdict-loses-
 
     expect(fixed.status).toBe(0);
     expect(fixed.output).toContain("SLOPWEAVER_TURN_READY");
-    expect((await journalOf({ askIdentity }))).toEqual([]);
+    expect(await journalOf({ askIdentity })).toEqual([]);
   });
 
   it("abandons the turn at the dispatched lease when no review ever held the clock", async () => {

@@ -4,7 +4,11 @@
  * (`../keyedRegisterFake.ts`). A test that seeds record files under its throwaway home sees them imported once.
  */
 import type { ResyncError, ResyncState } from "../../live/resync/outcome.js";
-import { type ResyncStatePort, resyncStateDomainSeams, resyncStatePortOver } from "../../live/resync/resyncStatePort.js";
+import {
+  type ResyncStatePort,
+  resyncStateDomainSeams,
+  resyncStatePortOver,
+} from "../../live/resync/resyncStatePort.js";
 import { type InMemoryKeyedRegister, inMemoryKeyedRegister } from "../keyedRegisterFake.js";
 
 /** The fixed instant a fake row is stamped with when the test names none. */

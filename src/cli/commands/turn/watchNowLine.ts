@@ -91,7 +91,10 @@ export async function tickNowLine({
   const record = read.value;
   const inFlight =
     record !== undefined &&
-    reviewRoundInFlight({ record, verdictRead: await readVerdictFile({ home, record, turnRecords: stores.turnRecords }) });
+    reviewRoundInFlight({
+      record,
+      verdictRead: await readVerdictFile({ home, record, turnRecords: stores.turnRecords }),
+    });
   if (record !== undefined && inFlight) {
     return ok(reviewNowLine({ nowIso, record, turnClock }));
   }

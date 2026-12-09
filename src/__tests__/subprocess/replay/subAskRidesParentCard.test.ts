@@ -32,7 +32,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
-import { replayAskLogText, replayStoreAbsent, replayStoreLane } from "../../replayStore.js";
+import { replayAskLogText, replayStoreLane } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -98,9 +98,7 @@ beforeEach(async () => {
   });
   // Every row above, and any a case appends before it dispatches, is part of the retired file the verb's first
   // store operation imports — the starting state, not an edit of the committed fixture.
-  if (!replayStoreAbsent()) {
-    await lane.select({ home });
-  }
+  await lane.select({ home });
 });
 
 afterEach(() => {
@@ -145,7 +143,7 @@ function dispatch(): { status: number; stdout: string; stderr: string } {
   });
 }
 
-describe.skipIf(replayStoreAbsent())("replay: sub-ask-posted-a-second-card-23sep", () => {
+describe("replay: sub-ask-posted-a-second-card-23sep", () => {
   it(
     "reaches the incident's own path — a post of a second card — when the brief rides nothing",
     { timeout: 60_000 },

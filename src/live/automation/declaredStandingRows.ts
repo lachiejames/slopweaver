@@ -11,8 +11,8 @@
 import { err, ok, type Result } from "../../lib/result.js";
 import { originSlugOf } from "../checkout/checkoutForRepo.js";
 import { type OwnRepositoryDeclaration, ownRepositoryDeclaration } from "./ownRepository.js";
-import type { RecipeStorePorts } from "./ports.js";
 import type { OwnRepositoryStoreError } from "./ownRepositoryStore.js";
+import type { RecipeStorePorts } from "./ports.js";
 import { type AutomationRetirementStoreError, readAutomationRetirements } from "./retirementStore.js";
 import {
   BUMP_DRIVE_OWN_RECIPE_ID,

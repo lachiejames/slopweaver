@@ -26,8 +26,8 @@ import type { RecipeDefinition, RecipeHold } from "./definition.js";
 import type { RecipeDefinitionPort, StoredRecipeDefinitionRow } from "./definitionPort.js";
 import { type RecipeError, RecipeErrors } from "./errors.js";
 import { type FailureFindingState, failureFindingState, holdStands } from "./failureHold.js";
-import { readAutomationRetirements, retiredRecipeIds } from "./retirementStore.js";
 import type { RetirementPort } from "./retirementPort.js";
+import { readAutomationRetirements, retiredRecipeIds } from "./retirementStore.js";
 import { acquireWaitingLock } from "./waitingLock.js";
 
 /** The one lock key serialising every write of a definition's `hold`, whichever row it is about. */

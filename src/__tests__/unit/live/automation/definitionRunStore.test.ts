@@ -7,8 +7,10 @@
  * used to merge the row into a map its CALLER had read, so a stamp written between that read and this write
  * was erased — and an erased stamp makes the row due again, which for an `alert-summary` row is a second
  * card in a channel. Each case below is written so it goes RED against that shape.
+ *
+ * deleted-with-code: runsFileUnreadable
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -58,6 +60,33 @@ describe("readRecipeDefinitionRuns", () => {
   it("reads no row and no retired file as an empty map rather than a failure", async () => {
     const runs = unwrap(await readRecipeDefinitionRuns({ definitionRuns: memoryDefinitionRunPort(), home: sandbox() }));
     expect(runs).toEqual({});
+  });
+
+  it("reads back what was recorded", async () => {
+    const home = sandbox();
+    const definitionRuns = memoryDefinitionRunPort();
+    const run = { exitCode: 0, lastRunAtIso: "2026-09-08T12:05:00.000Z", watermarkIso: "2026-09-08T12:00:00.000Z" };
+    unwrap(
+      await recordRecipeDefinitionRun({ definitionRuns, home, nowIso: AT, recipeId: "atlas-rolling-window", run }),
+    );
+    const runs = unwrap(await readRecipeDefinitionRuns({ definitionRuns, home }));
+    expect(runs["atlas-rolling-window"]).toEqual({ ...run, firstSucceededIso: "2026-09-08T12:05:00.000Z" });
+  });
+
+  it("refuses a retired entry it cannot read rather than dropping it", async () => {
+    const home = sandbox();
+    const path = retiredRunsFile({
+      home,
+      text: JSON.stringify({
+        runs: { one: { exitCode: "zero", lastRunAtIso: "2026-09-08T12:05:00.000Z" } },
+        schemaVersion: RECIPE_DEFINITION_RUNS_SCHEMA_VERSION,
+      }),
+    });
+    const read = await readRecipeDefinitionRuns({ definitionRuns: memoryDefinitionRunPort(), home });
+    expect(unwrapErr(read)).toEqual(
+      recipeErrorLines({ error: RecipeErrors.runEntryUnreadable({ path, recipeId: "one" }) }),
+    );
+    expect(unwrapErr(read)[0]).toContain("unreadable entry for recipe 'one'");
   });
 
   it("reads back a dead firing's cause, so it outlives the ledger row it was settled from", async () => {
@@ -120,7 +149,9 @@ describe("readRecipeDefinitionRuns", () => {
       }),
     });
     const read = await readRecipeDefinitionRuns({ definitionRuns: memoryDefinitionRunPort(), home });
-    expect(unwrapErr(read)).toEqual(recipeErrorLines({ error: RecipeErrors.runEntryUnreadable({ path, recipeId: "one" }) }));
+    expect(unwrapErr(read)).toEqual(
+      recipeErrorLines({ error: RecipeErrors.runEntryUnreadable({ path, recipeId: "one" }) }),
+    );
     expect(unwrapErr(read)[0]).toContain("unreadable entry for recipe 'one'");
   });
 
@@ -240,6 +271,21 @@ describe("recordRecipeDefinitionRun", () => {
       lastRunAtIso: "2026-09-15T13:02:00.000Z",
       watermarkIso: "2026-09-15T13:00:00.000Z",
     });
+  });
+
+  it("refuses rather than recording over a retired runs file it cannot import, and leaves the file as it was", async () => {
+    const home = sandbox();
+    const definitionRuns = memoryDefinitionRunPort();
+    const path = retiredRunsFile({ home, text: "{not json" });
+    const written = await recordRecipeDefinitionRun({
+      definitionRuns,
+      home,
+      nowIso: AT,
+      recipeId: "knock-alerts",
+      run: { exitCode: 0, lastRunAtIso: "2026-09-15T03:08:00.000Z", watermarkIso: "2026-09-15T03:08:00.000Z" },
+    });
+    expect(unwrapErr(written)[0]).toContain("is not valid JSON");
+    expect(readFileSync(path, "utf8")).toBe("{not json");
   });
 
   it("reports a stamp it could not take the runs lock for, rather than writing without it", async () => {

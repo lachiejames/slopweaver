@@ -11,8 +11,8 @@
  *
  * ## A rotten file neither blocks a register nor vanishes
  *
- * A receipt that is not JSON imports as `{ legacyUnparseable }`, which the decoder rejects, so it surfaces as that one
- * key's `BOARD_DRAFT_INVALID`. A claim that cannot be read or parsed imports as `{ claimId: "legacy-unreadable", pid:
+ * A receipt that is not JSON imports as `{ unparseableImport }`, which the decoder rejects, so it surfaces as that one
+ * key's `BOARD_DRAFT_INVALID`. A claim that cannot be read or parsed imports as `{ claimId: "unreadable-import", pid:
  * null }`, which reads as an abandoned claim and refuses the press, the outcome the retired `CLAIM_UNWRITTEN` gave. A
  * file that will not READ at all refuses the import, because its bytes cannot be carried. A name that is not a
  * regular file (a directory called `x.json`, a fifo) is skipped. The file's modification time becomes the row's
@@ -31,13 +31,13 @@ import type { ImportSource } from "../../../store/registerImport.js";
 import { type GmailBoardDraftError, GmailBoardDraftErrors } from "./boardDraft.js";
 
 /** The field a receipt that was not JSON imports under; the receipt decoder rejects a document carrying it. */
-export const LEGACY_UNPARSEABLE_FIELD = "legacyUnparseable";
+const UNPARSEABLE_IMPORT_FIELD = "unparseableImport";
 
 /** The claim id a claim file that could not be read or parsed imports under. */
-export const LEGACY_UNREADABLE_CLAIM_ID = "legacy-unreadable";
+const UNREADABLE_IMPORT_CLAIM_ID = "unreadable-import";
 
 /** The stored shape of a claim whose file said nothing usable: the holder is unknown, so it reads as abandoned. */
-const UNREADABLE_CLAIM = { claimId: LEGACY_UNREADABLE_CLAIM_ID, pid: null } as const;
+const UNREADABLE_CLAIM = { claimId: UNREADABLE_IMPORT_CLAIM_ID, pid: null } as const;
 
 /**
  * Every `<key><suffix>` regular file in the board-drafts directory as an import record.
@@ -107,7 +107,7 @@ export function readBoardDraftReceiptImport({
       try {
         return JSON.parse(text);
       } catch (error: unknown) {
-        return { [LEGACY_UNPARSEABLE_FIELD]: `not JSON: ${errorMessage({ error })}` };
+        return { [UNPARSEABLE_IMPORT_FIELD]: `not JSON: ${errorMessage({ error })}` };
       }
     },
   });

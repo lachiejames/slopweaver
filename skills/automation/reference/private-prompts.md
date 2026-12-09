@@ -30,7 +30,7 @@ then an italic `automation · <recipeId>` line.
 ## Enforced by the SCHEMA, twice — schema, not review
 
 **At plan time.** `planInvestigate` (`src/live/automation/investigate.ts`) refuses before anything is posted,
-with `PROMPT_CHANNEL_PUBLIC`. The refusal names the row's own definition file and the exact edit, so a
+with `PROMPT_CHANNEL_PUBLIC`. The refusal names the row's own store row and the exact `automation edit` command, so a
 session reading it does not have to work out what to change. It fails CLOSED: an install with no
 `slackBot.promptChannel` configured refuses every investigate row rather than guessing at a private
 conversation.

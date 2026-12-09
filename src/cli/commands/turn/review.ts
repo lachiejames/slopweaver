@@ -264,7 +264,7 @@ async function runMode({
  * @param argv the FULL process argv — the router passes it whole, and the tail starts at {@link VERB_ARG_OFFSET}
  * @returns the process exit code
  */
-export function runTurnReview(argv: readonly string[]): Promise<number> {
+export async function runTurnReview(argv: readonly string[]): Promise<number> {
   return runTurnReviewWith({ argv, stores: turnStores() });
 }
 

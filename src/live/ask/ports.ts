@@ -95,7 +95,7 @@ export function askLedgerFactories({ ledger }: { ledger: AskLedgerName }): Ledge
  * @param ledger the `slack-asks` ledger's operations
  * @returns the port
  */
-export function askLifecyclePortOver({ ledger }: { ledger: AskLedgerOperations }): AskLifecyclePort {
+function askLifecyclePortOver({ ledger }: { ledger: AskLedgerOperations }): AskLifecyclePort {
   const readAll: AskLifecyclePort["readAll"] = ({ home }) => readLedgerText({ home, ledger });
   return {
     append: async ({ home, event }) => {
@@ -153,7 +153,7 @@ export function askLifecyclePortOver({ ledger }: { ledger: AskLedgerOperations }
  * @param ledger the registry's ledger operations
  * @returns the port
  */
-export function ignoreLedgerPortOver({ ledger }: { ledger: AskLedgerOperations }): IgnoreLedgerPort {
+function ignoreLedgerPortOver({ ledger }: { ledger: AskLedgerOperations }): IgnoreLedgerPort {
   return {
     append: async ({ home, line }) => {
       const appended = await ledger.append({ home, line, stream: "", uniqueKey: undefined });

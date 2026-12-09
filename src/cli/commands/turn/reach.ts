@@ -198,7 +198,9 @@ async function actOnReach({
     home,
   });
   if (recorded.isErr()) {
-    logger.error({ msg: `turn reach: every origin is signed in, but the receipt was not written — ${recorded.error.message}` });
+    logger.error({
+      msg: `turn reach: every origin is signed in, but the receipt was not written — ${recorded.error.message}`,
+    });
     return EXIT_ERROR;
   }
   return EXIT_OK;

@@ -5,8 +5,8 @@
  *
  * Each `<card-slug>.json` becomes the row keyed by its slug, with the file's modification time as the row's
  * `updated_at`. An entry that is not a regular file — a directory called `x.json`, a fifo, a link — is SKIPPED, never
- * read: a fifo would block the import forever, and `pinTriageCard` only ever wrote regular files. A file that is not
- * JSON imports as `{ legacyUnparseable }`, which the decoder rejects, so it surfaces later as that one slug's
+ * read: a fifo would block the import forever, and the retired pin writer only ever wrote regular files. A file that is not
+ * JSON imports as `{ unparseableImport }`, which the decoder rejects, so it surfaces later as that one slug's
  * `CARD_MALFORMED` — exactly as a corrupt pin did — rather than blocking every other card. A file that will not READ
  * at all refuses the import, because its bytes cannot be carried.
  */
@@ -22,7 +22,7 @@ import type { KeyedImportRecord } from "../../store/keyedRegister.js";
 import type { ImportSource } from "../../store/registerImport.js";
 
 /** The field a pin that was not JSON imports under; the card decoder rejects a document carrying it. */
-export const LEGACY_UNPARSEABLE_FIELD = "legacyUnparseable";
+const UNPARSEABLE_IMPORT_FIELD = "unparseableImport";
 
 const PIN_SUFFIX = ".json";
 
@@ -75,6 +75,6 @@ function jsonOrStandIn({ text }: { text: string }): unknown {
   try {
     return JSON.parse(text);
   } catch (error: unknown) {
-    return { [LEGACY_UNPARSEABLE_FIELD]: `not JSON: ${errorMessage({ error })}` };
+    return { [UNPARSEABLE_IMPORT_FIELD]: `not JSON: ${errorMessage({ error })}` };
   }
 }

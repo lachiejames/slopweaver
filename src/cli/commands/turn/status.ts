@@ -449,7 +449,12 @@ async function recordLanded({
 }): Promise<number | undefined> {
   for (const event of ready.events) {
     const turnRecords = stores.turnRecords;
-    const appended = await appendProgressLogEvent({ askIdentity: ready.askIdentity, event, home: ready.home, turnRecords });
+    const appended = await appendProgressLogEvent({
+      askIdentity: ready.askIdentity,
+      event,
+      home: ready.home,
+      turnRecords,
+    });
     if (appended.isErr()) {
       return refuseWith({
         code: EXIT_ERROR,
@@ -479,7 +484,7 @@ async function recordLanded({
  * @param argv the FULL process argv — the router passes it whole, and the tail starts at {@link VERB_ARG_OFFSET}
  * @returns the process exit code
  */
-export function runTurnStatus(argv: readonly string[]): Promise<number> {
+export async function runTurnStatus(argv: readonly string[]): Promise<number> {
   return runTurnStatusWith({ argv, stores: turnStores() });
 }
 

@@ -4,12 +4,7 @@
  * print what passes the filters, and move the named cursor only past what was consumed.
  */
 import type { SupervisorEventStoreError } from "../../../events/errors.js";
-import {
-  meetsSeverity,
-  renderSupervisorEventLine,
-  type SupervisorEvent,
-  severityOf,
-} from "../../../events/event.js";
+import { meetsSeverity, renderSupervisorEventLine, type SupervisorEvent, severityOf } from "../../../events/event.js";
 import type { SupervisorEventPort, SupervisorStreamEntry } from "../../../events/store.js";
 import { deferred } from "../../../lib/deferred.js";
 import { logger } from "../../../lib/logger.js";
@@ -104,6 +99,25 @@ function printBatch({
   return { afterSeq: seqAfter, alerted, exhausted: false, printed };
 }
 
+/** Say on stderr what one page lost: a reset the reader restarts over, and lines that would not decode. */
+function narratePage({ gap, unreadable }: { gap: boolean; unreadable: number }): void {
+  if (gap) {
+    logger.error({
+      msg:
+        "events tail: GAP — the recorded position is past the end of the stream, so the store was reset " +
+        "under this reader and everything between is gone. Restarting from the beginning of the stream.",
+    });
+  }
+  if (unreadable > 0) {
+    logger.error({ msg: `events tail: dropped ${String(unreadable)} line(s) that would not decode` });
+  }
+}
+
+/** How many more events a `--limit` lets this pass print, or `undefined` when none was asked for. */
+function remainingBudget({ limit, printed }: { limit: number | undefined; printed: number }): number | undefined {
+  return limit === undefined ? undefined : limit - printed;
+}
+
 /**
  * Read from a seq to the end of the stream, page by page, print what passes, and report where to resume.
  *
@@ -130,24 +144,16 @@ export async function onePass({
     if (read.isErr()) {
       return err(read.error);
     }
-    if (read.value.gap) {
-      gap = true;
-      logger.error({
-        msg:
-          "events tail: GAP — the recorded position is past the end of the stream, so the store was reset " +
-          "under this reader and everything between is gone. Restarting from the beginning of the stream.",
-      });
-    }
+    narratePage({ gap: read.value.gap, unreadable: 0 });
+    gap = gap || read.value.gap;
     const batch = printBatch({
-      budget: request.limit === undefined ? undefined : request.limit - printed,
+      budget: remainingBudget({ limit: request.limit, printed }),
       entries: read.value.entries,
       request,
       seqAfter: read.value.lastSeq,
       startSeq: read.value.gap ? 0 : afterSeq,
     });
-    if (read.value.unreadable > 0) {
-      logger.error({ msg: `events tail: dropped ${String(read.value.unreadable)} line(s) that would not decode` });
-    }
+    narratePage({ gap: false, unreadable: read.value.unreadable });
     afterSeq = batch.afterSeq;
     printed += batch.printed;
     alerted = alerted || batch.alerted;

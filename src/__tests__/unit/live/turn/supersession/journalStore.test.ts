@@ -9,14 +9,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-
+import type { SupersessionError } from "../../../../../live/turn/supersession/errors.js";
 import {
   supersessionAttempts,
   supersessionEventLine,
   supersessionIntent,
   supersessionSettled,
 } from "../../../../../live/turn/supersession/journal.js";
-import type { SupersessionError } from "../../../../../live/turn/supersession/errors.js";
 import {
   SUPERSESSION_LEDGER_ERRORS,
   type SupersessionLogPort,

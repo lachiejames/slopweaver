@@ -42,7 +42,7 @@ import { readSlotRow, type SlotAttemptTake, underLedgerLock, writeSlotRow } from
  * @param nowIso the reference instant
  * @returns the attempt this process now holds, or why it may not run
  */
-export function startSeatedRun({
+export async function startSeatedRun({
   slotAttempts,
   home,
   recipeId,

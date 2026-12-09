@@ -24,11 +24,11 @@ import { unwrap } from "../../../lib/result.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import { dispatchIdOf } from "../../../live/turn/dispatch.js";
 import { type DurableTurnMarker, readCurrentGenerationTurnMarker } from "../../../live/turn/turnMarkerStore.js";
-import { legacyTurnLayout } from "../../../live/turn/turnRecordHomeImport.js";
+import { retiredTurnLayout } from "../../../live/turn/turnRecordHomeImport.js";
 import { askKeyOf } from "../../../live/turn/turnRecordStore.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
-import { replayStoreAbsent, replayStoreLane, replayStores } from "../../replayStore.js";
+import { replayStoreLane, replayStores } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -132,7 +132,7 @@ function materialiseAtDispatch({ into }: { into: string }): {
   };
   // The marker is still the retired file here: the store imports it on the first operation, so removing the file
   // BEFORE any verb runs is removing it from the store's starting state, and the fixture itself is untouched.
-  const markerPath = join(legacyTurnLayout({ home: into }).turnMarkers, `${askKeyOf({ identity: askIdentity })}.json`);
+  const markerPath = join(retiredTurnLayout({ home: into }).turnMarkers, `${askKeyOf({ identity: askIdentity })}.json`);
   if (existsSync(markerPath)) {
     rmSync(markerPath);
   }
@@ -149,7 +149,7 @@ async function currentMarker({ askIdentity }: { askIdentity: AskIdentity }): Pro
   return unwrap(await readCurrentGenerationTurnMarker({ askIdentity, home, stores: replayStores() }));
 }
 
-describe.skipIf(replayStoreAbsent())("replay: validate-refusal-finalised", () => {
+describe("replay: validate-refusal-finalised", () => {
   const lane = replayStoreLane({ prefix: "validate_refusal_finalised" });
 
   /** The fixture at its dispatch, with a fresh store selected for the home. */

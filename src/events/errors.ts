@@ -68,7 +68,13 @@ export const SupervisorEventStoreErrors = {
       "reader drained it; re-run to resume from where that one stopped",
     name,
   }),
-  importUnreadable: ({ source, detail }: { source: string; detail: string }): SupervisorEventsImportUnreadableError => ({
+  importUnreadable: ({
+    source,
+    detail,
+  }: {
+    source: string;
+    detail: string;
+  }): SupervisorEventsImportUnreadableError => ({
     code: "SUPERVISOR_EVENTS_IMPORT_UNREADABLE",
     message:
       `the supervisor stream's one-time import could not read ${source} (${detail}) — repair or remove that ` +

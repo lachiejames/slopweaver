@@ -22,8 +22,8 @@ import {
   type RecipeDefinitionRuns,
   readRecipeDefinitionRuns,
 } from "../../../../../../live/automation/definitionRunStore.js";
-import type { RecipeStorePorts } from "../../../../../../live/automation/ports.js";
 import { placeFailureHold } from "../../../../../../live/automation/failureHoldStore.js";
+import type { RecipeStorePorts } from "../../../../../../live/automation/ports.js";
 import { beginSlotAttempt, readSlotAttempt } from "../../../../../../live/automation/slotLedger.js";
 import { settleSlotAttempt } from "../../../../../../live/automation/slotSettlement.js";
 import { stateHomePaths } from "../../../../../../stateHome.js";
@@ -219,7 +219,7 @@ export function holdAtNextRead({ home, recipeId }: { home: string; recipeId: str
  * @param slotIso the firing
  * @returns the row, `null` when never attempted, or why it would not read
  */
-export function slotRow({
+export async function slotRow({
   home,
   recipeId,
   slotIso,

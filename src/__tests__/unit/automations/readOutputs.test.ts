@@ -32,6 +32,14 @@ function freshHome(): string {
 }
 
 describe("a row's dates", () => {
+  it("knows no dates for a row that is not there", async () => {
+    const roster = unwrap(
+      await loadRecipeDefinitions({ board: null, definitions: memoryRecipeDefinitionPort(), home: freshHome() }),
+    );
+
+    expect(roster.rowDates).toEqual([]);
+  });
+
   it("carries a retired row file's last write over as its row's updatedAt, so a card's edited instant survives the move", async () => {
     const home = freshHome();
     const directory = stateHomePaths({ home }).live.recipe.definitionsDir;

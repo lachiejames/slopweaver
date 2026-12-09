@@ -25,7 +25,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
-import { replayStoreAbsent, replayStoreLane } from "../../replayStore.js";
+import { replayStoreLane } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -70,7 +70,7 @@ function runSlopweaver({ args }: { args: readonly string[] }): { status: number;
   return { status: run.status, stderr: run.stderr, stdout: run.stdout };
 }
 
-describe.skipIf(replayStoreAbsent())(`replay: ${SLUG}`, () => {
+describe(`replay: ${SLUG}`, () => {
   const lane = replayStoreLane({ prefix: "self_recovery_warning" });
 
   /** Materialise the fixture and select a fresh store for its home, which imports the frozen files on first use. */
@@ -90,28 +90,36 @@ describe.skipIf(replayStoreAbsent())(`replay: ${SLUG}`, () => {
     expect(output).toContain(`reaction: ${manifest.ask.channel}/${manifest.ask.messageTs} — expected :eyes: (working)`);
   });
 
-  it("never expects the warning the frozen dispatch-failed row would once have earned", { timeout: 60_000 }, async () => {
-    const manifest = await materialise();
-    const result = runSlopweaver({
-      args: ["turn", "dispatch", "--sweep", "--home", home, "--now", manifest.replayNowIso],
-    });
-    const output = `${result.stdout}${result.stderr}`;
-    // The sweep RAN — the absence below is evidence only over a sweep that judged the ask.
-    expect(result.status).toBe(0);
-    // The input CARRIES the failure this calls absent — `asks.jsonl` holds the 06:12:14.344Z
-    // `dispatch-failed` row — so this is a check on the decision, not on silence.
-    expect(output).not.toContain("expected :warning:");
-  });
+  it(
+    "never expects the warning the frozen dispatch-failed row would once have earned",
+    { timeout: 60_000 },
+    async () => {
+      const manifest = await materialise();
+      const result = runSlopweaver({
+        args: ["turn", "dispatch", "--sweep", "--home", home, "--now", manifest.replayNowIso],
+      });
+      const output = `${result.stdout}${result.stderr}`;
+      // The sweep RAN — the absence below is evidence only over a sweep that judged the ask.
+      expect(result.status).toBe(0);
+      // The input CARRIES the failure this calls absent — `asks.jsonl` holds the 06:12:14.344Z
+      // `dispatch-failed` row — so this is a check on the decision, not on silence.
+      expect(output).not.toContain("expected :warning:");
+    },
+  );
 
-  it("still sweeps the re-dispatched worker as running, so the assertion cost it nothing", { timeout: 60_000 }, async () => {
-    const manifest = await materialise();
-    const result = runSlopweaver({
-      args: ["turn", "dispatch", "--sweep", "--home", home, "--now", manifest.replayNowIso],
-    });
-    expect(result.stdout).toContain(
-      "sweep: 0 ready, 1 still working, 0 in-review, 0 worker-failed, 0 phantom, 0 lease-expired, 0 never-dispatched, 0 checklist-update-failed, 0 ignored",
-    );
-  });
+  it(
+    "still sweeps the re-dispatched worker as running, so the assertion cost it nothing",
+    { timeout: 60_000 },
+    async () => {
+      const manifest = await materialise();
+      const result = runSlopweaver({
+        args: ["turn", "dispatch", "--sweep", "--home", home, "--now", manifest.replayNowIso],
+      });
+      expect(result.stdout).toContain(
+        "sweep: 0 ready, 1 still working, 0 in-review, 0 worker-failed, 0 phantom, 0 lease-expired, 0 never-dispatched, 0 checklist-update-failed, 0 ignored",
+      );
+    },
+  );
 
   it("froze the state at the self-recovery, and says which event it withheld", () => {
     const manifest = materialiseFixture({ into: home, slug: SLUG });

@@ -202,6 +202,7 @@ describe("retireAutomation", () => {
 
       expect(await chaseStored()).toBe(true);
       expect((await retirements()).kind).toBe("absent");
+      expect(edge.out).toEqual([]);
       expect(edge.diagnostics[0]).toContain("not its own place in this home — nothing changed");
     } finally {
       rmSync(other, { force: true, recursive: true });
@@ -291,6 +292,7 @@ describe("retireAutomation", () => {
     expect(await retireChase({ deps: { ...edge.deps, recipe } })).toBe(1);
 
     expect(await chaseStored()).toBe(true);
+    expect((await retirements()).kind).toBe("absent");
     expect(edge.diagnostics).toEqual([`automation retire · ${refusal.message} — nothing retired`]);
   });
 

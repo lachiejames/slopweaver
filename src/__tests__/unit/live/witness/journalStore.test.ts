@@ -3,11 +3,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { unwrap, unwrapErr } from "../../../../lib/result.js";
-import { type WitnessJournalError, WitnessJournalErrors } from "../../../../live/witness/errors.js";
-import { type WitnessJournalPort, witnessJournalPortOver } from "../../../../live/witness/journalStore.js";
 import { type WitnessSettledEvent, witnessIdOf } from "../../../../live/witness/types.js";
-import { witnessJournalImportFiles } from "../../../../live/witness/witnessJournalHomeImport.js";
-import { type InMemoryLedger, inMemoryLedger } from "../../../ledgerFake.js";
+import { memoryWitnessJournal } from "../../../witnessJournalFake.js";
 
 const KEY = { channel: "C0SYN000000001", messageTs: "1789000000.000200", threadTs: "1789000000.000100" };
 
@@ -30,26 +27,7 @@ afterEach(() => {
   rmSync(home, { force: true, recursive: true });
 });
 
-/** The witness journal's real port over a fresh in-memory `slack-witness-outcomes` ledger. */
-function memoryJournal(): {
-  readonly journal: WitnessJournalPort;
-  readonly ledger: InMemoryLedger<WitnessJournalError>;
-} {
-  const ledger = inMemoryLedger({
-    errors: {
-      alreadyAppended: ({ uniqueKey }) =>
-        WitnessJournalErrors.writeFailed({ cause: `key ${uniqueKey} is taken`, path: "store:slack-witness-outcomes" }),
-      importUnreadable: WitnessJournalErrors.importUnreadable,
-      lineInvalid: ({ detail }) =>
-        WitnessJournalErrors.writeFailed({ cause: detail, path: "store:slack-witness-outcomes" }),
-      storeUnavailable: WitnessJournalErrors.storeUnavailable,
-    },
-    importFiles: witnessJournalImportFiles,
-    now: () => new Date("2026-12-01T00:00:00.000Z"),
-    seed: [],
-  });
-  return { journal: witnessJournalPortOver({ ledger }), ledger };
-}
+const memoryJournal = memoryWitnessJournal;
 
 /** Write the retired journal under the home, as an install from before the move had it. */
 function writeRetiredJournal({ text }: { text: string }): void {

@@ -9,9 +9,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { unwrap, unwrapErr } from "#lib/result.js";
-
-import type { RecipeSlotAttemptError } from "../../../../../live/automation/slotAttemptErrors.js";
 import type { RecipeSlotAttempt } from "../../../../../live/automation/slotAttempt.js";
+import type { RecipeSlotAttemptError } from "../../../../../live/automation/slotAttemptErrors.js";
 import type { RecipeSlotAttemptPort } from "../../../../../live/automation/slotAttemptPort.js";
 import { readSlotAttempt, slotAttemptKey } from "../../../../../live/automation/slotLedger.js";
 import { settleSlotAttempt } from "../../../../../live/automation/slotSettlement.js";
@@ -41,6 +40,7 @@ describe("beginSlotAttempt", () => {
     const first = await take({ holderToken: "tok-1", nowIso: "2026-09-16T12:01:00.000Z" });
     const second = await take({ holderToken: "tok-2", nowIso: "2026-09-16T12:01:00.000Z" });
     expect(unwrap(first).kind).toBe("taken");
+    expect(unwrap(second).kind).toBe("refused");
     expect(unwrap(second)).toMatchObject({ kind: "refused", verdict: { kind: "held" } });
   });
 
@@ -69,6 +69,7 @@ describe("beginSlotAttempt", () => {
       }),
     );
     const again = unwrap(await take({ holderToken: "tok-3", nowIso: "2026-09-16T12:03:00.000Z" }));
+    expect(again.kind).toBe("refused");
     expect(again).toMatchObject({ kind: "refused", verdict: { kind: "settled" } });
   });
 
@@ -92,12 +93,14 @@ describe("beginSlotAttempt", () => {
       }),
     );
     const retried = unwrap(await take({ holderToken: "tok-2", nowIso: "2026-09-16T12:04:00.000Z" }));
+    expect(retried.kind).toBe("taken");
     expect(retried).toMatchObject({ attempt: { attempt: 2 }, kind: "taken" });
   });
 
   it("refuses a firing an ABANDONED attempt holds, leaving the retry judgement to the caller", async () => {
     unwrap(await take({ holderToken: "tok-1", nowIso: "2026-09-16T12:01:00.000Z" }));
     const later = unwrap(await take({ holderToken: "tok-2", nowIso: "2026-09-18T00:00:00.000Z" }));
+    expect(later.kind).toBe("refused");
     expect(later).toMatchObject({ kind: "refused", verdict: { kind: "abandoned" } });
   });
 
@@ -178,12 +181,14 @@ describe("a DEFERRED firing", () => {
     });
 
     const retaken = unwrap(await take({ holderToken: "tok-2", nowIso: "2026-09-16T12:02:00.000Z" }));
+    expect(retaken.kind).toBe("taken");
     expect(retaken).toMatchObject({ attempt: { attempt: 1 }, kind: "taken" });
   });
 
   it("does not spend an attempt however often it defers, so three real failures are still available", async () => {
     for (const nth of [1, 2, 3, 4, 5]) {
       const taken = unwrap(await take({ holderToken: `tok-${String(nth)}`, nowIso: SLOT }));
+      expect(taken.kind).toBe("taken");
       expect(taken).toMatchObject({ attempt: { attempt: 1 }, kind: "taken" });
       const settled = await settleSlotAttempt({
         holderToken: `tok-${String(nth)}`,

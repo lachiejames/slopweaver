@@ -13,7 +13,7 @@ import {
 import { type InMemoryLedger, inMemoryLedger } from "./ledgerFake.js";
 
 /** The fixed instant every fake line is stamped with. */
-export const CONSOLE_SYNC_FAILURE_FAKE_NOW = new Date("2026-12-09T00:00:00.000Z");
+const CONSOLE_SYNC_FAILURE_FAKE_NOW = new Date("2026-12-09T00:00:00.000Z");
 
 /** The port, and the in-memory ledger under it so a test can inspect or break it. */
 export interface InMemoryConsoleSyncFailures {

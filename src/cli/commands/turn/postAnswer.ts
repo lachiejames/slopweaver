@@ -21,8 +21,8 @@ import { resolveAnswerMentionsFromSnapshot } from "../../../live/turn/answerMent
 import type { AnswerableBrief } from "../../../live/turn/briefAnswerable.js";
 import { earlierCardsForAsk } from "../../../live/turn/earlierCards.js";
 import { followThroughAdmissible } from "../../../live/turn/firstAnswer.js";
-import { answerMention } from "../../../live/turn/poster.js";
 import type { TurnStores } from "../../../live/turn/ports.js";
+import { answerMention } from "../../../live/turn/poster.js";
 import type { PostedRef, TurnQuery } from "../../../live/turn/run.js";
 import { supersessionLogPort } from "../../../live/turn/supersession/port.js";
 import type { RespondDecision } from "../../../live/turn/tier.js";

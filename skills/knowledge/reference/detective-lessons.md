@@ -30,7 +30,7 @@ somewhere — has one answer per kind of thing:
 - **A lesson or a trace** lands in the `memories` table through `knowledge record` / `knowledge trace`, and
   the next wave's `knowledge detect` reads it back.
 - **A wave's record** joins the TURN'S RECORD SET when the verb is given the turn: `store detect … --ask
-  <channel>/<messageTs>` (and `knowledge detect` the same) stores its `wave.json` as the turn's
+<channel>/<messageTs>` (and `knowledge detect` the same) stores its `wave.json` as the turn's
   `slack-detective-waves` store row. Its briefs and reports are working files for the running wave, under the home's
   runtime directory (`<runtime>/detective-waves/<channel>-<messageTs>/<store|recall>-<ms>/`) — read the reports
   while the wave runs; record what they found with `knowledge record`/`trace`. A wave passed `--out` into the session

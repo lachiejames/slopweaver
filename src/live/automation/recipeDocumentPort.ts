@@ -42,11 +42,17 @@ export function recipeDocumentPortOver<Doc, E>({
       if (read.isErr()) {
         return err(read.error);
       }
-      const revision = read.value.revision === null ? undefined : read.value.revision;
+      let revision: number | undefined;
+      if (read.value.revision !== null) {
+        revision = read.value.revision;
+      }
       return ok({ document: read.value.document, revision });
     },
     replace: async ({ home, document, expectedRevision }) => {
-      const pinned = expectedRevision === undefined ? null : expectedRevision;
+      let pinned: number | null = null;
+      if (expectedRevision !== undefined) {
+        pinned = expectedRevision;
+      }
       const set = await register.compareAndSet({ document, expectedRevision: pinned, home });
       if (set.isErr()) {
         return err(set.error);

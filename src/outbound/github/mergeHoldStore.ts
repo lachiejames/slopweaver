@@ -32,7 +32,8 @@ import {
   type SingletonRegisterSeams,
   singletonRegister,
 } from "../../store/singletonRegister.js";
-import { decodeMergeHoldDocument, type MergeHold, type MergeHoldDocument, mergeHoldDocument } from "./mergeHold.js";
+import { type MergeHold, type MergeHoldDocument, mergeHoldDocument } from "./mergeHold.js";
+import { decodeMergeHoldDocument } from "./mergeHoldDecode.js";
 import { type MergeHoldStoreError, MergeHoldStoreErrors } from "./mergeHoldErrors.js";
 import { readRetiredMergeHolds } from "./mergeHoldHomeImport.js";
 
@@ -99,12 +100,24 @@ export function mergeHoldPortOver({
         return err(read.error);
       }
       const { document, revision } = read.value;
-      return ok({ holds: document === undefined ? [] : document.holds, revision: revision === null ? undefined : revision });
+      let holds: readonly MergeHold[] = [];
+      if (document !== undefined) {
+        holds = document.holds;
+      }
+      let pinned: number | undefined;
+      if (revision !== null) {
+        pinned = revision;
+      }
+      return ok({ holds, revision: pinned });
     },
     replace: async ({ home, holds, expectedRevision }) => {
+      let expected: number | null = null;
+      if (expectedRevision !== undefined) {
+        expected = expectedRevision;
+      }
       const set = await register.compareAndSet({
         document: mergeHoldDocument({ holds }),
-        expectedRevision: expectedRevision === undefined ? null : expectedRevision,
+        expectedRevision: expected,
         home,
       });
       return set.isErr() ? err(set.error) : ok(undefined);

@@ -305,7 +305,8 @@ export function outputsAndSteering({
   const { recipeId } = definition;
   const views = firingViewsOf({ attempts: firings });
   const actor = recipeActor({ recipeId });
-  const postingFor = ({ slotIso }: { slotIso: string }): PostingLookup => postingLookup({ postings, recipeId, slotIso });
+  const postingFor = ({ slotIso }: { slotIso: string }): PostingLookup =>
+    postingLookup({ postings, recipeId, slotIso });
   const outputGaps = [readings.gap, notes.gap].filter((gap): gap is string => gap !== null);
   const outputs = automationOutputs({
     findingFor: ({ firing }) => findingLookup({ firing, home, recipeId }),

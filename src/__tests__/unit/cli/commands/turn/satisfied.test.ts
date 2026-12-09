@@ -271,9 +271,9 @@ describe("the satisfied verb's surface", () => {
   it("exits expected-empty over a store holding no capture for the ask, writing nothing", async () => {
     const home = tempHome();
     const { stores, fakes } = inMemoryTurnStores({ now: () => new Date("2026-09-21T03:00:00.000Z") });
-    await expect(
-      runTurnSatisfiedWith({ argv: satisfiedArgv({ home }), asks: stores.askLedgers.asks }),
-    ).resolves.toBe(EXIT_EXPECTED_EMPTY);
+    await expect(runTurnSatisfiedWith({ argv: satisfiedArgv({ home }), asks: stores.askLedgers.asks })).resolves.toBe(
+      EXIT_EXPECTED_EMPTY,
+    );
     expect(fakes.asks.store.lines).toEqual([]);
   });
 

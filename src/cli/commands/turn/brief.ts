@@ -395,7 +395,12 @@ async function compose({
     logger.error({ msg: TURN_BRIEF_USAGE });
     return EXIT_USAGE;
   }
-  const reconciledStarted = await resolvedStarted({ asks: askLedgers.asks, flagsStarted: started.started, home, target });
+  const reconciledStarted = await resolvedStarted({
+    asks: askLedgers.asks,
+    flagsStarted: started.started,
+    home,
+    target,
+  });
   if (reconciledStarted.isErr()) {
     logger.error({ msg: reconciledStarted.error.message });
     return EXIT_ERROR;

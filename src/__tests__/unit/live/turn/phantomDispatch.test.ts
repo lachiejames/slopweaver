@@ -21,12 +21,12 @@ import { type DispatchSweepDeps, sweepDispatchedAsks } from "../../../../cli/com
 import { liveScreenRead } from "../../../../cli/commands/turn/liveScreenRead.js";
 import { CmuxErrors } from "../../../../cmux/errors.js";
 import { classifyWorkspaceLiveness, isWorkspaceNotFound, workspaceGone } from "../../../../cmux/liveness.js";
+import { ok, unwrap } from "../../../../lib/result.js";
 import { activeAsks } from "../../../../live/ask/burst.js";
 import type { AskIdentity } from "../../../../live/ask/identity.js";
 import type { AppendableDispatchedEvent } from "../../../../live/ask/lifecycle.js";
 import { askLifecycleKey, foldAskLifecycle, parseAskLifecycleLog } from "../../../../live/ask/lifecycle.js";
 import { appendAskLifecycleEvent, readAskLifecycleText } from "../../../../live/ask/store.js";
-import { ok, unwrap } from "../../../../lib/result.js";
 import type { FreshDispatchRecord } from "../../../../live/turn/dispatch.js";
 import { dispatchIdOf, sweepDecision, uncarriedAnswerDetail } from "../../../../live/turn/dispatch.js";
 import type { TurnStores } from "../../../../live/turn/ports.js";
@@ -559,7 +559,9 @@ describe("recordDispatchNeverLanded — the dispatch side of the same defect", (
         home,
       }),
     );
-    unwrap(await recordDispatchNeverLanded({ askIdentity: ASK, home, reason: "the workspace was never opened", stores }));
+    unwrap(
+      await recordDispatchNeverLanded({ askIdentity: ASK, home, reason: "the workspace was never opened", stores }),
+    );
     const events = await eventsOf({ home, stores });
     expect(foldAskLifecycle({ events }).get(askLifecycleKey({ askIdentity: ASK }))!.state).toBe("dispatch-failed");
   });

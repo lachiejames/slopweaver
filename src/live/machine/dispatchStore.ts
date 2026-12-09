@@ -58,7 +58,7 @@ export function dispatchRowAddress({ id }: { id: string }): string {
 }
 
 /** What one whole-register read found. */
-export interface MachineDispatchRead {
+interface MachineDispatchRead {
   /** Every row, folded by id, NEWEST OBSERVATION FIRST. */
   readonly rows: readonly DispatchRow[];
   /** How many lines would not decode into a row — skipped, never failing the read, but counted. */
@@ -160,20 +160,6 @@ function dispatchFolder(): DispatchFolder {
       foldRow({ byId, row });
     },
   };
-}
-
-/**
- * Fold the register's lines, in seq order, into its rows — the whole fold over lines already in hand.
- *
- * @param lines the stored lines, in seq order
- * @returns the rows, newest observation first, and how many lines were unreadable
- */
-export function foldDispatchLines({ lines }: { lines: readonly StoredLedgerLine[] }): MachineDispatchRead {
-  const folder = dispatchFolder();
-  for (const line of lines) {
-    folder.visit(line);
-  }
-  return folder.read();
 }
 
 /**

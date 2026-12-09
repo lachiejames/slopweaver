@@ -9,8 +9,8 @@ import {
   productionLedgerSeams,
 } from "../../store/ledgerRegister.js";
 import type { RecipeError } from "./errors.js";
-import { recipeLedgerErrors, recipeLedgerOver, type RecipeLedgerPort } from "./recipeLedgerPort.js";
-import { type RepairTake, parseRepairTake } from "./repairTake.js";
+import { type RecipeLedgerPort, recipeLedgerErrors, recipeLedgerOver } from "./recipeLedgerPort.js";
+import { parseRepairTake, type RepairTake } from "./repairTake.js";
 import { repairTakeImportFiles } from "./repairTakeHomeImport.js";
 
 /** The repairs register's port: append a take, read every take with the lines that did not read as one. */

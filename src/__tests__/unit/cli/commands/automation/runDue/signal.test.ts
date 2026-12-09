@@ -288,6 +288,6 @@ describe("recipe run-due killed by a signal while its effect runs", () => {
 
     expect(code).toBe(0);
     expect(fake.installed).toEqual([]);
-    expect((await storedSlot({ home, recipeId: "store-backup-daily", slotIso }))).toBe(null);
+    expect(await storedSlot({ home, recipeId: "store-backup-daily", slotIso })).toBe(null);
   });
 });

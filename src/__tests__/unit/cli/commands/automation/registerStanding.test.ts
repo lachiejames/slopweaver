@@ -138,7 +138,9 @@ describe("registerStandingRows over a store holding the daily worktree-prune row
         files: stored.definitionFiles,
       }),
     ).toEqual([]);
-    expect(out).toContain("wrote worktree-prune · recipe-definitions/worktree-prune · over an earlier build's untouched row");
+    expect(out).toContain(
+      "wrote worktree-prune · recipe-definitions/worktree-prune · over an earlier build's untouched row",
+    );
   });
 
   it("names the daily row as superseded before the pass — the parsed store matches the earlier shape", async () => {
@@ -245,7 +247,12 @@ describe("automation register-standing and this install's own repository", () =>
     writeFileSync(stateHomePaths({ home }).live.recipe.retirementsJson, "{", "utf8");
     const diagnostics: string[] = [];
     const exit = await registerPass({
-      deps: { originOf: ORIGINS, recipe: store, writeDiagnostic: (line) => diagnostics.push(line), writeOut: () => undefined },
+      deps: {
+        originOf: ORIGINS,
+        recipe: store,
+        writeDiagnostic: (line) => diagnostics.push(line),
+        writeOut: () => undefined,
+      },
       options: { dryRun: false, home, json: false },
     });
     expect(exit).toBe(1);

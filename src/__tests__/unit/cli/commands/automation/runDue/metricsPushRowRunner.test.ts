@@ -165,7 +165,9 @@ describe("runMetricsPushRow — the metrics-push runner, called directly", () =>
       slotIso: "2026-09-08T03:00:00.000Z",
     });
     expect(
-      unwrap(await recipeStore().metricsPush.read({ home: "/tmp/home", recipeId: "delivery-metrics", utcDay: "2026-09-08" })),
+      unwrap(
+        await recipeStore().metricsPush.read({ home: "/tmp/home", recipeId: "delivery-metrics", utcDay: "2026-09-08" }),
+      ),
     ).toEqual(HANDED_OFF_PAYLOAD);
     expect(edges.dispatched.map((argv) => argv.slice(2, 6))).toEqual([
       ["datadog", "produce", "--producer", "daily-delivery"],
@@ -206,7 +208,9 @@ describe("runMetricsPushRow — the metrics-push runner, called directly", () =>
       slotIso: "2026-09-08T03:00:00.000Z",
     });
     expect(
-      unwrap(await recipeStore().metricsPush.read({ home: "/tmp/home", recipeId: "delivery-metrics", utcDay: "2026-09-08" })),
+      unwrap(
+        await recipeStore().metricsPush.read({ home: "/tmp/home", recipeId: "delivery-metrics", utcDay: "2026-09-08" }),
+      ),
     ).toBe(undefined);
   });
 

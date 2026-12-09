@@ -64,7 +64,7 @@ function isFilled(field: unknown): field is string {
  * @param repairs the register's port
  * @returns ok, or why the append failed
  */
-export function appendRepairTake({
+export async function appendRepairTake({
   home,
   take,
   repairs,

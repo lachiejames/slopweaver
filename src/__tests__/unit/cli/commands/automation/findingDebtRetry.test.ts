@@ -15,11 +15,7 @@ import { activeFindingDebts, retryOwedFindings } from "../../../../../cli/comman
 import { err, unwrap } from "../../../../../lib/result.js";
 import type { RecipeDefinition } from "../../../../../live/automation/definition.js";
 import { failureFindingSlug } from "../../../../../live/automation/failureHold.js";
-import {
-  type FindingDebt,
-  readFindingDebts,
-  recordFindingDebt,
-} from "../../../../../live/automation/findingDebt.js";
+import { type FindingDebt, readFindingDebts, recordFindingDebt } from "../../../../../live/automation/findingDebt.js";
 import type { RecipeStorePorts } from "../../../../../live/automation/ports.js";
 import { writeAutomationRetirements } from "../../../../../live/automation/retirementStore.js";
 import { beginSlotAttempt } from "../../../../../live/automation/slotLedger.js";
@@ -126,7 +122,7 @@ describe("retryOwedFindings", () => {
       { failed: false, line: `recipe vanta · owed finding ${FINDING} registered on retry` },
     ]);
     expect(edge.calls).toEqual([debt.argv]);
-    expect((await owedDebts())).toEqual([]);
+    expect(await owedDebts()).toEqual([]);
   });
 
   it("clears a finding whose row landed though the registrar exited non-zero — a mirror failure", async () => {
@@ -136,7 +132,7 @@ describe("retryOwedFindings", () => {
     const outcomes = await retryOwedFindings({ definitions: [], deps: edge, dryRun: false, home });
 
     expect(outcomes.map((outcome) => outcome.failed)).toEqual([false]);
-    expect((await owedDebts())).toEqual([]);
+    expect(await owedDebts()).toEqual([]);
   });
 
   it("clears a debt whose row is already on the board without registering again", async () => {
@@ -163,7 +159,7 @@ describe("retryOwedFindings", () => {
       { failed: false, line: `recipe vanta · owed finding ${FINDING} is on the board — paid` },
     ]);
     expect(edge.calls).toEqual([]);
-    expect((await owedDebts())).toEqual([]);
+    expect(await owedDebts()).toEqual([]);
   });
 
   it("fails a finding still not on the board, and keeps it owed for the next tick", async () => {

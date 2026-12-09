@@ -10,10 +10,10 @@ import { err, ok, type Result } from "#lib/result.js";
 
 import type { AskIdentity } from "../ask/identity.js";
 import type { TurnRecordError } from "./turnRecordErrors.js";
-import { askKeyOf, keyedRowsWithPrefix, legacyUnparseableReason, type TurnKeyedOps } from "./turnRecordStore.js";
+import { askKeyOf, keyedRowsWithPrefix, type TurnKeyedOps, unparseableImportReason } from "./turnRecordStore.js";
 
 /** One stored wave: its directory name, its record and when the record was written. */
-export interface StoredDetectiveWave {
+interface StoredDetectiveWave {
   readonly waveName: string;
   readonly wave: unknown;
   readonly updatedAt: Date;
@@ -48,12 +48,16 @@ export function detectiveWavePortOver({ register }: { register: TurnKeyedOps }):
       const rows = await keyedRowsWithPrefix({ home, keyPrefix: `${askKey}/`, register });
       return rows.map((stored) =>
         stored
-          .filter((row) => legacyUnparseableReason({ value: row.document }) === undefined)
+          .filter((row) => unparseableImportReason({ value: row.document }) === undefined)
           .map((row) => ({ updatedAt: row.updatedAt, wave: row.document, waveName: row.key.slice(askKey.length + 1) })),
       );
     },
     record: async ({ home, identity, waveName, wave }) => {
-      const written = await register.insertIfAbsent({ document: wave, home, key: `${askKeyOf({ identity })}/${waveName}` });
+      const written = await register.insertIfAbsent({
+        document: wave,
+        home,
+        key: `${askKeyOf({ identity })}/${waveName}`,
+      });
       return written.isErr() ? err(written.error) : ok(undefined);
     },
   };

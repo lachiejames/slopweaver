@@ -130,7 +130,9 @@ describe("ownRepositoryDeclaration", () => {
   it("refuses a history it cannot read on a resolved home, rather than leaving a moved row reading as somebody's edit", async () => {
     const originOf = declareOrigins({ slugs: ["acme/slopweaver"] });
     const path = writeHistory({ text: "not json" });
-    const refused = unwrapErr(await ownRepositoryDeclaration({ home, originOf, ownRepositories: memoryOwnRepositoryPort() }));
+    const refused = unwrapErr(
+      await ownRepositoryDeclaration({ home, originOf, ownRepositories: memoryOwnRepositoryPort() }),
+    );
     expect(refused.code).toBe("OWN_REPOSITORIES_MALFORMED");
     expect(refused.message).toContain(path);
   });
@@ -211,9 +213,9 @@ describe("the own-repository history", () => {
         return ownRepositories.replace(request);
       },
     };
-    expect(unwrapErr(await recordOwnRepository({ home, ownRepositories: racing, repository: "other/slopweaver" }))).toEqual(
-      OwnRepositoryStoreErrors.revisionConflict({ expectedRevision: 1 }),
-    );
+    expect(
+      unwrapErr(await recordOwnRepository({ home, ownRepositories: racing, repository: "other/slopweaver" })),
+    ).toEqual(OwnRepositoryStoreErrors.revisionConflict({ expectedRevision: 1 }));
     expect(unwrap(await readOwnRepositories({ home, ownRepositories }))).toEqual([
       "acme/slopweaver",
       "widgets/slopweaver",

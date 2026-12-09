@@ -206,7 +206,12 @@ describe("liveScreenRead — durable marker checked before cmux", () => {
       await writeTurnMarker({
         askIdentity: ASK_IDENTITY,
         home,
-        marker: { answerPath: "/tmp/answer.json", dispatchId: DISPATCH_ID, kind: "ready", leaseExpiresAt: CURRENT_LEASE },
+        marker: {
+          answerPath: "/tmp/answer.json",
+          dispatchId: DISPATCH_ID,
+          kind: "ready",
+          leaseExpiresAt: CURRENT_LEASE,
+        },
         turnRecords: storesFor({ home }).turnRecords,
       }),
     );

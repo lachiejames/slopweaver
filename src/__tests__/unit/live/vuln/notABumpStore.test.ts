@@ -1,6 +1,8 @@
 /**
  * The not-a-bump domain: what decodes as a ruling document and what is refused, how a ruling matches a package,
  * and what an upsert leaves behind. The store port over it is `./notABumpPort.test.ts`.
+ *
+ * deleted-with-code: readNotABumpRulings, recordNotABumpRuling
  */
 import { describe, expect, it } from "vitest";
 

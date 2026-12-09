@@ -20,7 +20,7 @@ import { judgeRecipeTolerance } from "../../../live/automation/definitionToleran
 import { recipeBoardOf } from "../../../live/automation/failureHoldStore.js";
 import type { RecipeStorePorts } from "../../../live/automation/ports.js";
 import { ResyncErrors, type ResyncState, type ResyncStateReadError } from "../../../live/resync/outcome.js";
-import { readAllResyncState, type ResyncStateReport } from "../../../live/resync/outcomeStore.js";
+import { type ResyncStateReport, readAllResyncState } from "../../../live/resync/outcomeStore.js";
 import type { ResyncPolicy } from "../../../live/resync/policy.js";
 import { rowRunsTarget } from "../../../live/resync/registrationPlan.js";
 import { readResyncRoster } from "../../../live/resync/roster.js";
@@ -211,11 +211,14 @@ async function scheduledOf({
     });
     return { ...schedulingState({ definitions: [], nowIso, policies: roster.policies }), unreadable: [unreadable] };
   }
-  return { ...schedulingState({ definitions: loaded.value.definitions, nowIso, policies: roster.policies }), unreadable: [] };
+  return {
+    ...schedulingState({ definitions: loaded.value.definitions, nowIso, policies: roster.policies }),
+    unreadable: [],
+  };
 }
 
 /** Each target's recorded resync outcome, and every record (or the register) that could not be believed. */
-function recordedOutcomes({
+async function recordedOutcomes({
   home,
   recipe,
 }: {

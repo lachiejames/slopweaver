@@ -45,7 +45,7 @@ import { CronExpressionParser } from "cron-parser";
 import { err, ok, type Result } from "#lib/result.js";
 
 import { holderAliveFor, type ProcessAlive } from "./holderLiveness.js";
-import { judgeSlotAttempt, type RecipeSlotVerdict } from "./slotAttempt.js";
+import { judgeSlotAttempt, type RecipeSlotAttempt, type RecipeSlotVerdict } from "./slotAttempt.js";
 import type { RecipeSlotAttemptError } from "./slotAttemptErrors.js";
 import type { RecipeSlotAttemptPort } from "./slotAttemptPort.js";
 import { readSlotAttempt } from "./slotLedger.js";
@@ -159,20 +159,45 @@ export async function findStrandedAttempt({
     if (stored.isErr() || stored.value === null) {
       continue;
     }
-    if (coveredBeforeIso !== null && Date.parse(stored.value.startedAtIso) < Date.parse(coveredBeforeIso)) {
-      continue;
-    }
-    const holderAlive = holderAliveFor({ processAlive, stored: stored.value });
-    // A holder still running past its lease reads abandoned too. It is a long run, not a dead one — the
-    // lease is never renewed mid-run (`AGENTS.md` rule 2) — so it is passed over rather than killed, and a
-    // later take finds it once it is gone.
-    if (holderAlive === true) {
-      continue;
-    }
-    const verdict = judgeSlotAttempt({ holderAlive, nowIso, stored: stored.value });
-    if (verdict.kind === "abandoned" && verdict.ran) {
-      return ok({ slotIso: firingIso, verdict });
+    const stranded = strandedVerdictOf({ coveredBeforeIso, nowIso, processAlive, stored: stored.value });
+    if (stranded !== undefined) {
+      return ok({ slotIso: firingIso, verdict: stranded });
     }
   }
   return ok(null);
+}
+
+/**
+ * One stored attempt's verdict when it is a stranded one — abandoned after its run started, by a holder no longer
+ * alive, and not answered already by a lifted hold — or `undefined`.
+ *
+ * @param stored the attempt as the ledger holds it
+ * @param coveredBeforeIso when the row's lifted failure hold was placed, or `null` when it carries none
+ * @param processAlive probes the attempt's holder pid
+ * @param nowIso the reference instant
+ * @returns the abandoned verdict, or `undefined` when this attempt is not the stranded one
+ */
+function strandedVerdictOf({
+  stored,
+  coveredBeforeIso,
+  processAlive,
+  nowIso,
+}: {
+  readonly stored: RecipeSlotAttempt;
+  readonly coveredBeforeIso: string | null;
+  readonly processAlive: ProcessAlive;
+  readonly nowIso: string;
+}): StrandedAttempt["verdict"] | undefined {
+  if (coveredBeforeIso !== null && Date.parse(stored.startedAtIso) < Date.parse(coveredBeforeIso)) {
+    return undefined;
+  }
+  const holderAlive = holderAliveFor({ processAlive, stored });
+  // A holder still running past its lease reads abandoned too. It is a long run, not a dead one — the
+  // lease is never renewed mid-run (`AGENTS.md` rule 2) — so it is passed over rather than killed, and a
+  // later take finds it once it is gone.
+  if (holderAlive === true) {
+    return undefined;
+  }
+  const verdict = judgeSlotAttempt({ holderAlive, nowIso, stored });
+  return verdict.kind === "abandoned" && verdict.ran ? verdict : undefined;
 }

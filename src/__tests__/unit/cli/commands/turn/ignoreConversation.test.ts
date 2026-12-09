@@ -125,7 +125,7 @@ describe("runTurnIgnoreConversation — add", () => {
     ]);
 
     expect(code).toBe(EXIT_OK);
-    const ignored = (await conversationsIn({ home }));
+    const ignored = await conversationsIn({ home });
     expect(ignored.size).toBe(1);
     const entry = ignored.get("D0SYN000001")!;
     expect(entry.channel).toBe("D0SYN000001");

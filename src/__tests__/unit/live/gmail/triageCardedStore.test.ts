@@ -1,3 +1,6 @@
+// The cases that held down how the pin DIRECTORY was scanned — a FIFO entry, an entry named `.json`, a link to a
+// valid pin, a directory that will not list — went out with the file writer; a pin is a store row now.
+// deleted-with-code: pinTriageCard
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -121,7 +124,7 @@ describe("readCardedKeys — which of the reading's keys an open card already st
     await pin({ slug: CARD });
     cards.register.store.rows.set("inbox-triage-20261029-broken", {
       createdAt: new Date(),
-      document: { legacyUnparseable: "not JSON" },
+      document: { unparseableImport: "not JSON" },
       key: "inbox-triage-20261029-broken",
       revision: 1,
       updatedAt: new Date(),

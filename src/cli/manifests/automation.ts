@@ -26,6 +26,7 @@ import { RECIPE_REPOINT_USAGE } from "../commands/automation/repointUsage.js";
 import { RECIPE_RETIRE_USAGE } from "../commands/automation/retireUsage.js";
 import { RECIPE_STATUS_USAGE } from "../commands/automation/statusUsage.js";
 import { lazy, type VerbManifestEntry } from "../manifest.js";
+import { automationEditManifest } from "./automationEdit.js";
 import { automationSwitchManifest } from "./automationSwitch.js";
 
 export const automationManifest: Readonly<Record<string, VerbManifestEntry>> = {
@@ -84,6 +85,7 @@ export const automationManifest: Readonly<Record<string, VerbManifestEntry>> = {
     },
   }),
   ...automationSwitchManifest,
+  ...automationEditManifest,
   explain: lazy({
     load: () => import("../commands/automation/explain.js").then((m) => m.recipeExplainCommand),
     meta: {

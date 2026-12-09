@@ -11,12 +11,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { unwrap, unwrapErr } from "#lib/result.js";
 
 import type { RecipeSlotAttemptPort } from "../../../../../live/automation/slotAttemptPort.js";
-import { memoryRecipeSlotAttemptPort, memorySlotAttemptRegister } from "../../../../recipeStore/slotAttemptFake.js";
-
 import { beginSlotAttempt } from "../../../../../live/automation/slotLedger.js";
 import { findAttemptHeldBy, findOpenSlotAttempt } from "../../../../../live/automation/slotLedgerScan.js";
 import { settleSlotAttempt } from "../../../../../live/automation/slotSettlement.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { memoryRecipeSlotAttemptPort, memorySlotAttemptRegister } from "../../../../recipeStore/slotAttemptFake.js";
 import { LEASE, RECIPE, SLOT, takeSlot } from "./harness.js";
 
 let home: string;

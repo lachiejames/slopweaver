@@ -20,8 +20,8 @@
  * decides what a row IS and whether anyone is on it, with the verb left holding only its own surface.
  */
 
+import { err, ok, type Result } from "#lib/result.js";
 import { shellCommandLine } from "#lib/shellCommandLine.js";
-
 import type { CmuxWorkspaceSummary } from "../../../cmux/client.js";
 import { settledAskOf } from "../../../handover/askRow.js";
 import { isClosedBoardSection } from "../../../handover/boardRefusal.js";
@@ -36,7 +36,6 @@ import { standingOf } from "../../../handover/rowStanding.js";
 import { isSafeSlug } from "../../../handover/runStore.js";
 import type { SupervisorSupersession } from "../../../handover/supervisorSupersession.js";
 import { trunkMovedLines } from "../../../handover/trunkMoved.js";
-import { err, ok, type Result } from "#lib/result.js";
 import { readAskContext } from "../../../live/ask/askContext.js";
 import { activeAsks } from "../../../live/ask/burst.js";
 import type { AskLedgerError } from "../../../live/ask/errors.js";

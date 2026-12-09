@@ -155,7 +155,9 @@ function fakeLauncher({ steps }: { steps: string[] }): SessionLauncher {
     const resolved = await resolveInitialMessage!({ address: APP_ADDRESS });
     if (resolved.isErr()) {
       steps.push("aborted");
-      return err(SessionHarnessErrors.launchFailed({ message: `nothing was sent: ${resolved.error}`, operation: "open" }));
+      return err(
+        SessionHarnessErrors.launchFailed({ message: `nothing was sent: ${resolved.error}`, operation: "open" }),
+      );
     }
     steps.push(`sent: ${resolved.value.text}`);
     return ok({

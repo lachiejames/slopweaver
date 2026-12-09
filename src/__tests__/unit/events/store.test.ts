@@ -157,11 +157,16 @@ describe("the one-time import of the retired files", () => {
     const dir = home();
     const one = `${supervisorEventLine({ event: listener() })}\n`;
     retired({
-      cursors: { supervisor: JSON.stringify({ offset: Buffer.byteLength(one), recordedAtIso: "2026-08-23T03:05:00Z" }) },
+      cursors: {
+        supervisor: JSON.stringify({ offset: Buffer.byteLength(one), recordedAtIso: "2026-08-23T03:05:00Z" }),
+      },
       dir,
       stream: `${one}${supervisorEventLine({ event: recipe() })}\n`,
     });
-    expect(unwrap(await port.readCursor({ home: dir, name: "supervisor" }))).toStrictEqual({ afterSeq: 1, revision: 1 });
+    expect(unwrap(await port.readCursor({ home: dir, name: "supervisor" }))).toStrictEqual({
+      afterSeq: 1,
+      revision: 1,
+    });
     expect(unwrap(await port.readAfter({ afterSeq: 1, home: dir, limit: 10 })).entries).toStrictEqual([
       { event: recipe(), seq: 2 },
     ]);
@@ -230,7 +235,10 @@ describe("named cursors", () => {
     expect(
       unwrap(await port.advanceCursor({ afterSeq: 5, expectedRevision: 1, home: dir, name: "supervisor" })),
     ).toStrictEqual({ revision: 2 });
-    expect(unwrap(await port.readCursor({ home: dir, name: "supervisor" }))).toStrictEqual({ afterSeq: 5, revision: 2 });
+    expect(unwrap(await port.readCursor({ home: dir, name: "supervisor" }))).toStrictEqual({
+      afterSeq: 5,
+      revision: 2,
+    });
   });
 
   it("a conflict is returned once and never retried", async () => {
@@ -243,7 +251,10 @@ describe("named cursors", () => {
       unwrapErr(await port.advanceCursor({ afterSeq: 4, expectedRevision: 1, home: dir, name: "supervisor" })),
     ).toStrictEqual(SupervisorEventStoreErrors.cursorRevisionConflict({ name: "supervisor" }));
     expect(cursors.store.writes).toBe(writesBefore + 1);
-    expect(unwrap(await port.readCursor({ home: dir, name: "supervisor" }))).toStrictEqual({ afterSeq: 3, revision: 1 });
+    expect(unwrap(await port.readCursor({ home: dir, name: "supervisor" }))).toStrictEqual({
+      afterSeq: 3,
+      revision: 1,
+    });
   });
 
   it("a first write that finds the name already recorded is a conflict, not an overwrite", async () => {

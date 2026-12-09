@@ -30,7 +30,7 @@ import { foldAskLifecycle, parseAskLifecycleLog } from "../../../live/ask/lifecy
 import { liveLineOf } from "../../../live/turn/progressCard.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
-import { replayStoreAbsent, replayStoreLane } from "../../replayStore.js";
+import { replayStoreLane } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -82,7 +82,7 @@ function runSlopweaver({ args }: { args: readonly string[] }): { status: number;
   }
 }
 
-describe.skipIf(replayStoreAbsent())("replay: rc-live-status", () => {
+describe("replay: rc-live-status", () => {
   const lane = replayStoreLane({ prefix: "rc_live_status" });
 
   it("sweeps the frozen in-flight ask as still working", { timeout: 60_000 }, async () => {

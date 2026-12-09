@@ -364,7 +364,7 @@ export async function readProgressLog({
  * @param turnRecords the turn records the progress port sits in
  * @returns nothing, or the store's refusal
  */
-export function appendProgressLogEvent({
+export async function appendProgressLogEvent({
   askIdentity,
   event,
   home,

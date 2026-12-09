@@ -13,7 +13,7 @@ import { logger } from "../../../lib/logger.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import type { ReviewRecord } from "../../../live/turn/review.js";
 import { reviewerReaping, reviewerReapLine } from "../../../live/turn/reviewRelease.js";
-import { markReviewerReleased, readReviewRecord, type ReviewStores } from "../../../live/turn/reviewStore.js";
+import { markReviewerReleased, type ReviewStores, readReviewRecord } from "../../../live/turn/reviewStore.js";
 import { closeDispatchedSession } from "../../../live/turn/sessionLedger.js";
 import { type RecordedSessionCloser, recordedSessionCloser } from "./sessionClose.js";
 

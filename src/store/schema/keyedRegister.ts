@@ -111,6 +111,3 @@ export const keyedRegisterTable = pgTable(
     ...storeTablePolicies({ botRead: sql`false`, table: "keyed_register" }),
   ],
 );
-
-/** One keyed row as the database returns it. */
-export type KeyedRegisterRow = typeof keyedRegisterTable.$inferSelect;

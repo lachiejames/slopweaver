@@ -438,9 +438,7 @@ describe("turn brief refusals", () => {
   it("carries no owner directives when the store answers an empty authority", async () => {
     const home = homeAdmittingU0Owner();
 
-    expect(
-      await briefIn({ argv: queueQuestionArgv({ home }), ownerJudgement: ownerJudgementFake().port }),
-    ).toBe(0);
+    expect(await briefIn({ argv: queueQuestionArgv({ home }), ownerJudgement: ownerJudgementFake().port })).toBe(0);
     const brief = JSON.parse(
       readFileSync(
         defaultBriefPath({ askIdentity: { channel: "C1", messageTs: "1.1", threadTs: "1.1" }, home }),

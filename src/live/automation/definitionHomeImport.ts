@@ -32,14 +32,8 @@ interface ImportedFile {
   readonly record: KeyedImportRecord;
 }
 
-/**
- * The key one file's row takes: the recipe id it carries, else its filename stem.
- *
- * @param file the file's name in the directory
- * @param value the file's parsed JSON
- * @returns the register key
- */
-export function definitionImportKey({ file, value }: { file: string; value: unknown }): string {
+/** The key one file's row takes: the recipe id it carries, else its filename stem. */
+function definitionImportKey({ file, value }: { file: string; value: unknown }): string {
   if (isRecord(value) && typeof value["recipeId"] === "string" && value["recipeId"] !== "") {
     return value["recipeId"];
   }
@@ -68,25 +62,17 @@ function importedFile({ directory, file }: { directory: string; file: string }):
   return ok({ file, record: { key: definitionImportKey({ file, value }), updatedAt: modified, value } });
 }
 
-/**
- * Every record of the retired definitions directory, refused whole when two files claim one recipe id.
- *
- * @param directory the retired directory
- * @returns absent when the directory is not there, every record keyed by recipe id, or the refusal
- */
-export function readDefinitionImportDirectory({
-  directory,
-}: {
-  directory: string;
-}): Result<ImportSource<KeyedImportRecord>, RecipeError> {
-  let names: readonly string[];
+/** The retired directory's `.json` names in order, `undefined` when it is not there, or why it would not list. */
+function definitionFileNames({ directory }: { directory: string }): Result<readonly string[] | undefined, RecipeError> {
   try {
-    names = readdirSync(directory)
-      .filter((name) => name.endsWith(".json"))
-      .toSorted();
+    return ok(
+      readdirSync(directory)
+        .filter((name) => name.endsWith(".json"))
+        .toSorted(),
+    );
   } catch (cause) {
     if (isRecord(cause) && cause["code"] === "ENOENT") {
-      return ok({ state: "absent" });
+      return ok(undefined);
     }
     return err(
       recipeStoreErrors({ register: "definitions" }).importUnreadable({
@@ -95,25 +81,53 @@ export function readDefinitionImportDirectory({
       }),
     );
   }
+}
+
+/** One record per recipe id, or the refusal naming every file when two files claim one id. */
+function uniquelyKeyed({
+  files,
+}: {
+  files: readonly ImportedFile[];
+}): Result<readonly KeyedImportRecord[], RecipeError> {
   const byKey = new Map<string, ImportedFile[]>();
-  for (const file of names) {
+  for (const file of files) {
+    const claimed = byKey.get(file.record.key);
+    if (claimed === undefined) {
+      byKey.set(file.record.key, [file]);
+    } else {
+      claimed.push(file);
+    }
+  }
+  for (const [recipeId, claims] of byKey) {
+    if (claims.length > 1) {
+      return err(RecipeStoreErrors.definitionsImportAmbiguous({ files: claims.map((entry) => entry.file), recipeId }));
+    }
+  }
+  return ok([...byKey.values()].map((claims) => claims[0]!.record));
+}
+
+/** Every record of the retired definitions directory, refused whole when two files claim one recipe id. */
+function readDefinitionImportDirectory({
+  directory,
+}: {
+  directory: string;
+}): Result<ImportSource<KeyedImportRecord>, RecipeError> {
+  const names = definitionFileNames({ directory });
+  if (names.isErr()) {
+    return err(names.error);
+  }
+  if (names.value === undefined) {
+    return ok({ state: "absent" });
+  }
+  const files: ImportedFile[] = [];
+  for (const file of names.value) {
     const read = importedFile({ directory, file });
     if (read.isErr()) {
       return err(read.error);
     }
-    const claimed = byKey.get(read.value.record.key);
-    if (claimed === undefined) {
-      byKey.set(read.value.record.key, [read.value]);
-    } else {
-      claimed.push(read.value);
-    }
+    files.push(read.value);
   }
-  for (const [recipeId, files] of byKey) {
-    if (files.length > 1) {
-      return err(RecipeStoreErrors.definitionsImportAmbiguous({ files: files.map((entry) => entry.file), recipeId }));
-    }
-  }
-  return ok({ records: [...byKey.values()].map((files) => files[0]!.record), state: "present" });
+  return uniquelyKeyed({ files }).map((records) => ({ records, state: "present" as const }));
 }
 
 /**

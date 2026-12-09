@@ -167,7 +167,13 @@ describe("readSilentRecipeRows", () => {
       nowIso: NOW,
       run: { exitCode: 0, lastRunAtIso: STALE, watermarkIso: STALE },
     }).slotIso!;
-    const slot = { home, nowIso: NOW, recipeId: "vulnfix-digest-acme-admin", slotAttempts: recipe.slotAttempts, slotIso };
+    const slot = {
+      home,
+      nowIso: NOW,
+      recipeId: "vulnfix-digest-acme-admin",
+      slotAttempts: recipe.slotAttempts,
+      slotIso,
+    };
     unwrap(
       await beginSlotAttempt({
         ...slot,
@@ -251,8 +257,11 @@ describe("readSilentRecipeRows", () => {
       const directory = stateHomePaths({ home }).live.recipe.definitionsDir;
       writeFileSync(join(directory, "a-second-copy.json"), JSON.stringify(dailyRow({ cadence: "30 9 * * *" })));
 
-      const failure = unwrapErr(await read({ processAlive: () => true })).join(" ");
+      const lines = unwrapErr(await read({ processAlive: () => true }));
+      const failure = lines.join(" ");
 
+      // One refusal, never a roster read past the ambiguity: the ledger cannot say whose firing it holds.
+      expect(lines.length).toBe(1);
       expect(failure).toContain("a-second-copy.json");
       expect(failure).toContain("vulnfix-digest-acme-admin.json");
     });

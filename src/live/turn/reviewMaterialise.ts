@@ -11,7 +11,7 @@ import { err, ok, type Result } from "#lib/result.js";
 
 import type { AskIdentity } from "../ask/identity.js";
 import { CURRENT_VERDICT_FILE } from "./checkpoint.js";
-import { reviewedAnswerFileName, type ReviewStores } from "./reviewStore.js";
+import { type ReviewStores, reviewedAnswerFileName } from "./reviewStore.js";
 import { materialiseInDrop } from "./turnDrop.js";
 import type { TurnRecordError } from "./turnRecordErrors.js";
 import { askKeyOf } from "./turnRecordStore.js";

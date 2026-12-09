@@ -18,8 +18,8 @@ import { writeFileAtomic } from "../../../lib/writeAtomic.js";
 import type { AskIdentity } from "../../ask/identity.js";
 import type { TurnRecordPorts } from "../ports.js";
 import { ingestWaitingVerdict } from "../reviewStore.js";
-import { legacyTurnLayout } from "../turnRecordHomeImport.js";
 import type { TurnRecordError } from "../turnRecordErrors.js";
+import { retiredTurnLayout } from "../turnRecordHomeImport.js";
 import { askKeyOf } from "../turnRecordStore.js";
 import type { AskFileKey } from "./plan.js";
 
@@ -64,7 +64,7 @@ async function documentFiles({
   turnRecords: TurnRecordPorts;
   skipped: string[];
 }): Promise<Result<readonly StagedFile[], TurnRecordError>> {
-  const layout = legacyTurnLayout({ home: into });
+  const layout = retiredTurnLayout({ home: into });
   const key = askKeyOf({ identity });
   const reads = [
     { path: `${layout.dispatches}/${key}.json`, read: await turnRecords.dispatches.read({ home, identity }) },
@@ -107,7 +107,7 @@ async function listedFiles({
   into: string;
   turnRecords: TurnRecordPorts;
 }): Promise<Result<readonly StagedFile[], TurnRecordError>> {
-  const layout = legacyTurnLayout({ home: into });
+  const layout = retiredTurnLayout({ home: into });
   const askKey = askKeyOf({ identity });
   const reviewDir = `${layout.reviews}/${askKey}`;
   const checkpointDir = `${layout.checkpoints}/${askKey}`;

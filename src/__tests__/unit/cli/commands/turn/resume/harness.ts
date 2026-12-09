@@ -15,7 +15,10 @@ import type { StartedChecklist } from "../../../../../../live/ask/checklist.js";
 import { appendAskLifecycleEvent, ensureCapturedAskLifecycle } from "../../../../../../live/ask/store.js";
 import { buildTurnRoutingBrief } from "../../../../../../live/turn/brief.js";
 import type { RespondDecision } from "../../../../../../live/turn/tier.js";
-import { type DurableTurnMarker, readCurrentGenerationTurnMarker } from "../../../../../../live/turn/turnMarkerStore.js";
+import {
+  type DurableTurnMarker,
+  readCurrentGenerationTurnMarker,
+} from "../../../../../../live/turn/turnMarkerStore.js";
 import { fixtureDirs, storesFor } from "../dispatch/harness.js";
 import { ASK_IDENTITY, DECISION, DISPATCH_ID, RESUME_CARD, ROUTING_INPUT } from "./fixtures.js";
 
@@ -25,7 +28,7 @@ import { ASK_IDENTITY, DECISION, DISPATCH_ID, RESUME_CARD, ROUTING_INPUT } from 
  * @param argv the full argv, as the router passes it
  * @returns the exit code
  */
-export function runTurnResume(argv: readonly string[]): Promise<number> {
+export async function runTurnResume(argv: readonly string[]): Promise<number> {
   const home = argv[argv.indexOf("--home") + 1]!;
   return runTurnResumeWith({ argv, stores: storesFor({ home }) });
 }

@@ -8,21 +8,38 @@
 import { logger } from "#lib/logger.js";
 import { witnessResumeInstructions } from "../../../live/witness/instructions.js";
 import { foldWitnessJournal } from "../../../live/witness/journal.js";
-import { slopweaverHome } from "../../../config.js";
-import { witnessJournalPort } from "../../../live/witness/journalStore.js";
+import { type WitnessJournalPort, witnessJournalPort } from "../../../live/witness/journalStore.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
+import { resolveHome } from "../../optionParsers.js";
 import { parseWitnessResumeArgs, VERB_ARG_OFFSET } from "./args.js";
 import { WITNESS_RESUME_USAGE } from "./usage.js";
 
 /**
- * Run `witness resume`.
+ * Run `witness resume` over the store's witness journal.
  *
  * @param argv the full process argv
  * @returns the process exit code — `EXIT_OK` for a live witness and for an already-settled one (there is
  *   nothing left to do, which is not a fault), `EXIT_ERROR` for an id the journal does not hold
  */
 export async function runWitnessResume(argv: readonly string[]): Promise<number> {
+  return runWitnessResumeOver({ argv, journal: witnessJournalPort() });
+}
+
+/**
+ * Run `witness resume` over a given witness journal — the store's in production, an in-memory ledger's in a test.
+ *
+ * @param argv the full process argv
+ * @param journal the witness journal the witness is read from
+ * @returns the process exit code, as {@link runWitnessResume} describes it
+ */
+export async function runWitnessResumeOver({
+  argv,
+  journal,
+}: {
+  argv: readonly string[];
+  journal: WitnessJournalPort;
+}): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: WITNESS_RESUME_USAGE });
@@ -37,7 +54,7 @@ export async function runWitnessResume(argv: readonly string[]): Promise<number>
     return EXIT_USAGE;
   }
   const { home, witnessId } = parsed.value;
-  const events = await witnessJournalPort().read({ home: home === undefined ? slopweaverHome() : home });
+  const events = await journal.read({ home: resolveHome({ named: home }) });
   if (events.isErr()) {
     logger.error({ msg: `witness resume: ${events.error.message}` });
     return EXIT_ERROR;

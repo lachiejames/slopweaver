@@ -31,12 +31,12 @@ import { type FreshScreenTruth, freshScreenTruth } from "../../../live/turn/disp
 import type { TurnStores } from "../../../live/turn/ports.js";
 import type { VisibleSessionTruthCheck } from "../../../live/turn/sessionTruth.js";
 import type { FreshVisibleSessionRef } from "../../../live/turn/tier.js";
-import type { TurnStoreError } from "../../../live/turn/turnRecordErrors.js";
 import {
   markerOutlivesFirstAnswer,
   readCurrentGenerationTurnMarker,
   turnMarkerTruth,
 } from "../../../live/turn/turnMarkerStore.js";
+import type { TurnStoreError } from "../../../live/turn/turnRecordErrors.js";
 import { withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
 import { realVisibleSessionTruthCheck } from "./turnSessionHost.js";
 

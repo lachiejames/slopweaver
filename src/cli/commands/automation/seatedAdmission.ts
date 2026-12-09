@@ -305,7 +305,7 @@ async function startCarriedRun({
  * Stamp this process's seated run, asked UNDER the definition hold lock with the start made before it is released
  * (`startUnlessHeld`), so a hold or a retirement in another process cannot land between the ask and the start.
  */
-function guardedSeatedStart({
+async function guardedSeatedStart({
   claimId,
   home,
   nowIso,

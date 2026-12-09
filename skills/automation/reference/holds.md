@@ -49,7 +49,8 @@ a hand-built or copied one reads `unresolved`. Only an `anchored` the audit mint
 `ownerHoldIsOwners` with the recipeId it is describing, never `kind`, so a spelled `{ kind: "anchored" }`, or one
 carried over from another row, is not the owner's. Every other state, a held row with no state at all included, prints
 **`UNOWNED`** (`!! UNOWNED` for a kind with no executor), after `BROKEN` and above `DUE`, tallied, and the
-card puts the next step on the fleet: find the owner's word naming it and write `placedBy`; with none, ask on the owner's Queue,
+card puts the next step on the fleet: find the owner's word naming it and write `placedBy`
+(`automation edit <id> --set 'hold.placedBy={"anchor":"talk:<turnId>","words":"<their words>"}'`); with none, ask on the owner's Queue,
 once, whether to lift it. Never delete the hold unasked: a hold written before `placedBy` existed can still be the owner's.
 **The hold stands in every state**; this changes the report, never the schedule.
 
@@ -66,24 +67,23 @@ does not exist.
 (or `handover ask <slug>` on a run of yours); a bot post to the owner's DM that asks is refused
 (`src/outbound/slack/ownerDmAsk.ts`). Once the owner has answered, write that run into `clearedBy`:
 
-```json
-"clearedBy": { "runSlug": "<the row the owner answered>", "atIso": "<when>" }
+```bash
+slopweaver automation edit <id> --clear-hold --run-slug <the row the owner answered>
 ```
 
 The run's journal carries the owner's `answered` event (`slopweaver handover resume <slug>`). If the owner volunteered the
 approval in the owner's DM instead, that message counts too:
 
-```json
-"clearedBy": { "dmChannel": "<the owner's bot DM>", "ts": "<the message ts>", "atIso": "<when>" }
+```bash
+slopweaver automation edit <id> --clear-hold --dm-channel <the owner's bot DM> --ts <the message ts>
 ```
 
-Each arm is a strict object, so a release naming both is refused. Either names ONE word a reader can go and
-read. That is an **anchor, not an authentication**: per
+A generic `--set`/`--unset` never moves `clearedBy` or `finding` ([editing a row](editing-a-row.md)). Each arm
+is a strict object, so a release naming both is refused. Either names ONE word a reader can go and read. That is an **anchor, not an authentication**: per
 [cross-session-messages.md](../../../.claude/rules/cross-session-messages.md) § "Anchoring an authority", a
 post under the owner's identity and a `handover answer` are attributable and never proof, because this system can write both.
 What a recorded anchor buys is narrower and is the whole point — a wrong one is visible, and a
-missing one refuses. Same bar as a [journalled grant](../../../.claude/rules/journalled-grants.md): ORIGIN,
-not authority.
+missing one refuses. Same bar as a [journalled grant](../../../.claude/rules/journalled-grants.md): ORIGIN, not authority.
 
 ## A failure hold — placed by the store, lifted by the fix
 
@@ -125,8 +125,8 @@ p0 finding (the fleet spins up its own p0 seats to fix broken integrations), `re
   slot-ledger row (settled after the owner's `askedIso`) is read back instead (`live/automation/ownerHeldFailures.ts`). A hold like that is otherwise invisible, since no supervisor tick reads a
   held recipe. One window stays open: a hold of the owner's asked between the failure's settlement and its
   classification, with the register AND the debt write both failing, is read back by nothing after the one
-  tick that printed it, which fails naming the by-hand `handover register` — the owner's hold is hand-written JSON, so
-  no lock orders it against the settlement. A failure whose hold, row and debt ALL fail to write is caught the
+  tick that printed it, which fails naming the by-hand `handover register` — the owner's hold is an `automation edit`
+  write, so nothing orders it against the settlement. A failure whose hold, row and debt ALL fail to write is caught the
   same way, by the one tick that printed it, saying nothing durable names it.
 - **The finding names its `repo:`**, the declared main checkout (`checkoutForRunningRepo`), so `cmux spawn`
   can seat it. A repoless row is held off RUN NOW and the spawn refuses it: the Notion resync's finding sat

@@ -263,7 +263,7 @@ export async function crossLink<A>({
   try {
     const self = await settling.transport.whoAmI();
     if (self.workspaceUrl === undefined) {
-      return failed({ why: "auth.test named no workspace to link from" });
+      return await failed({ why: "auth.test named no workspace to link from" });
     }
     link = await postLink({ posted, read, settling, workspaceUrl: self.workspaceUrl });
   } catch (cause) {

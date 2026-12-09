@@ -247,7 +247,9 @@ describe("the worker-session port", () => {
     const { home, stores } = freshWorld();
     unwrap(await stores.turnRecords.workerSessions.write({ home, identity: ASK, record: WORKER }));
     const other = { ...ASK, messageTs: "1789344999.000001" };
-    unwrap(await stores.turnRecords.workerSessions.write({ home, identity: other, record: { ...WORKER, sessionId: "x" } }));
+    unwrap(
+      await stores.turnRecords.workerSessions.write({ home, identity: other, record: { ...WORKER, sessionId: "x" } }),
+    );
 
     const found = unwrap(await stores.turnRecords.workerSessions.findBySessionId({ home, sessionId: "sess-abc" }));
 
@@ -283,7 +285,9 @@ describe("the worker-session port", () => {
       record: { ...WORKER, sessionId: "sess-new" },
     });
 
-    expect(unwrapErr(written)).toEqual(TurnRecordErrors.revisionConflict({ key: KEY, register: "slack-worker-sessions" }));
+    expect(unwrapErr(written)).toEqual(
+      TurnRecordErrors.revisionConflict({ key: KEY, register: "slack-worker-sessions" }),
+    );
     expect(fakes.workerSessions.store.writes).toBe(writesBefore + 1);
   });
 });

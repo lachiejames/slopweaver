@@ -12,10 +12,10 @@ import type { SlotRunDeps } from "../../../../../cli/commands/automation/slotRun
 import { ok, unwrap } from "../../../../../lib/result.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION, type RecipeDefinition } from "../../../../../live/automation/definition.js";
 import { RECIPE_DEFINITION_HOLDS_LOCK_KEY } from "../../../../../live/automation/failureHoldStore.js";
+import type { RecipeStorePorts } from "../../../../../live/automation/ports.js";
 import { writeAutomationRetirements } from "../../../../../live/automation/retirementStore.js";
 import { beginSlotAttempt, readSlotAttempt } from "../../../../../live/automation/slotLedger.js";
 import { acquireWaitingLock } from "../../../../../live/automation/waitingLock.js";
-import type { RecipeStorePorts } from "../../../../../live/automation/ports.js";
 import { memoryRecipeStorePorts } from "../../../../recipeStorePortsFake.js";
 
 const RECIPE = "resync-corpus-fathom";
@@ -91,7 +91,13 @@ describe("carriedForwardOutcome", () => {
 describe("giveBackSeatNotDue", () => {
   /** Give the seat back under `tok-seat`, over this test's ledger. */
   const giveBack = (): ReturnType<typeof giveBackSeatNotDue> =>
-    giveBackSeatNotDue({ claimId: "tok-seat", definition: DEFINITION, home, nowIso: NOW, slotAttempts: store.slotAttempts });
+    giveBackSeatNotDue({
+      claimId: "tok-seat",
+      definition: DEFINITION,
+      home,
+      nowIso: NOW,
+      slotAttempts: store.slotAttempts,
+    });
 
   it("answers null over a ledger holding no attempt at all", async () => {
     expect(await giveBack()).toBeNull();

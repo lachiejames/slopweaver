@@ -45,6 +45,7 @@ describe("readReviewTruth", () => {
   it("names the ask and the remedy when no review was ever opened for it", async () => {
     const { stores } = inMemoryTurnStores({ now: () => new Date("2026-10-01T00:00:00.000Z") });
     const read = await readReviewTruth({ askIdentity, home: emptyHome(), turnRecords: stores.turnRecords });
+    expect(unwrapErr(read).code).toBe("REVIEW_NOT_OPEN");
     expect(turnCommandErrorLines({ error: unwrapErr(read) })).toEqual([
       "no review has been opened for C1/1785000000.000100 — run turn review with --answer first",
     ]);

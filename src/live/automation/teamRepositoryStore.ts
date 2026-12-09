@@ -250,7 +250,9 @@ export function decodeTeamRepositoryDocument({
     (registration, index) => repositories.findIndex((other) => other.repository === registration.repository) !== index,
   );
   if (repeated !== undefined) {
-    return err(TeamRepositoryStoreErrors.malformed({ issues: [`${repeated.repository} is registered twice`], path: source }));
+    return err(
+      TeamRepositoryStoreErrors.malformed({ issues: [`${repeated.repository} is registered twice`], path: source }),
+    );
   }
   const collision = nameCollision({ repositories });
   if (collision !== null) {
@@ -320,7 +322,7 @@ export function addTeamRepository({
  * @param teamRepositories the registry's port
  * @returns nothing on success, or why the write was refused
  */
-export function writeTeamRepositories({
+export async function writeTeamRepositories({
   home,
   repositories,
   expectedRevision,

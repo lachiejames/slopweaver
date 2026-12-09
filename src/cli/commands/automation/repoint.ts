@@ -109,7 +109,10 @@ async function planIn({
     definitionFiles: roster.value.definitionFiles,
     definitions: roster.value.definitions,
     // The stored document as JSON text: the planner reads the row exactly as stored, key order and all.
-    rawText: stored.value === undefined ? "" : safeJsonStringify({ label: "automation repoint", value: stored.value.document }),
+    rawText:
+      stored.value === undefined
+        ? ""
+        : safeJsonStringify({ label: "automation repoint", value: stored.value.document }),
     recipeId: options.recipeId,
   })
     .map((plan) => ({ plan, revision: stored.value?.revision }))

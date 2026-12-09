@@ -50,7 +50,7 @@ describe("readReviewVerdictsForReflect", () => {
     const dir = join(home, "live", "slack", "reviews", ASK);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "record.json"), JSON.stringify(RECORD));
-    writeFileSync(join(dir, "verdict-superseded-workspace-9-2026-08-25T00-00-00-000Z.json"), "{\"claims\":[]}");
+    writeFileSync(join(dir, "verdict-superseded-workspace-9-2026-08-25T00-00-00-000Z.json"), '{"claims":[]}');
     const { stores } = inMemoryTurnStores({ now: () => NOW });
     const first = unwrap(await readReviewVerdictsForReflect({ home, reviews: stores.turnRecords.reviews }));
     writeFileSync(join(dir, "verdict.json"), "written after the import");
@@ -59,7 +59,7 @@ describe("readReviewVerdictsForReflect", () => {
       {
         ask: ASK,
         spawnedAt: "2026-08-25T00:00:00.000Z",
-        verdicts: [{ fileName: "verdict-superseded-workspace-9-2026-08-25T00-00-00-000Z.json", text: "{\"claims\":[]}" }],
+        verdicts: [{ fileName: "verdict-superseded-workspace-9-2026-08-25T00-00-00-000Z.json", text: '{"claims":[]}' }],
       },
     ];
     expect(first).toEqual(expected);

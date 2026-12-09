@@ -38,7 +38,7 @@ import { type VerdictFileRead, verdictSpeaksForReviewer } from "./reviewPoll.js"
 import type { ReviewPort } from "./reviewPort.js";
 import { materialiseInDrop, turnDropDir } from "./turnDrop.js";
 import { type TurnRecordError, TurnRecordErrors } from "./turnRecordErrors.js";
-import { askKeyOf, legacyUnparseableReason } from "./turnRecordStore.js";
+import { askKeyOf, unparseableImportReason } from "./turnRecordStore.js";
 
 /** The turn records a review reads and writes through. */
 export interface ReviewStores {
@@ -194,7 +194,9 @@ export async function ingestWaitingVerdict({
     }
     text = nonBlockingFileBytes({ path: claimed }).toString("utf8");
   } catch (error) {
-    return err(TurnRecordErrors.dropUnavailable({ reason: `the waiting verdict would not read: ${errorMessage({ error })}` }));
+    return err(
+      TurnRecordErrors.dropUnavailable({ reason: `the waiting verdict would not read: ${errorMessage({ error })}` }),
+    );
   }
   const stored = await turnRecords.reviews.putVerdict({
     askKey: askKeyOf({ identity: askIdentity }),
@@ -289,7 +291,14 @@ export async function archiveVerdictFile({
     return current.map(() => undefined);
   }
   const standing = current.value;
-  const archived = await linkVerdictArchive({ askKey, home, reviewer, spawnedAt, text: standing.document, turnRecords });
+  const archived = await linkVerdictArchive({
+    askKey,
+    home,
+    reviewer,
+    spawnedAt,
+    text: standing.document,
+    turnRecords,
+  });
   if (archived.isErr()) {
     return err(archived.error);
   }
@@ -379,7 +388,7 @@ export async function writeReview({
  * @param turnRecords the review port
  * @returns nothing, or the refusal
  */
-export async function storeReview({
+async function storeReview({
   packet,
   record,
   home,
@@ -546,7 +555,7 @@ export async function readVerdictFile({
  * @param turnRecords the review port
  * @returns nothing, or the refusal
  */
-export function writeReviewedAnswer({
+export async function writeReviewedAnswer({
   answer,
   digest,
   home,
@@ -600,7 +609,7 @@ export async function previousAnswerChanges({
     fileName: reviewedAnswerFileName({ digest: inherited.settledDigest }),
     home,
   });
-  if (before.isErr() || before.value === undefined || legacyUnparseableReason({ value: before.value }) !== undefined) {
+  if (before.isErr() || before.value === undefined || unparseableImportReason({ value: before.value }) !== undefined) {
     return undefined;
   }
   return structuralChanges({ after: answer, before: before.value });

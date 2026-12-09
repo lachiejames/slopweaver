@@ -194,7 +194,7 @@ export function settleReactionInputs({ values }: { values: Readonly<Record<strin
  * @param argv the FULL process argv — the router passes it whole, and the tail starts at {@link VERB_ARG_OFFSET}
  * @returns the process exit code
  */
-export function runTurnSettleReaction(argv: readonly string[]): Promise<number> {
+export async function runTurnSettleReaction(argv: readonly string[]): Promise<number> {
   return runTurnSettleReactionWith({ argv, asks: slackAskLedgers().asks });
 }
 

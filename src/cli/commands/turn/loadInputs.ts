@@ -141,9 +141,7 @@ export async function loadDirectInputs({
   home: string;
   values: Readonly<Record<string, string | boolean>>;
   stores: TurnStores;
-}): Promise<
-  Result<{ brief: AnswerableBrief; answer: AnswerFormAnswer; decision: RespondDecision }, TurnCommandError>
-> {
+}): Promise<Result<{ brief: AnswerableBrief; answer: AnswerFormAnswer; decision: RespondDecision }, TurnCommandError>> {
   const briefPath = str({ key: "brief", values });
   const answerPath = str({ key: "answer", values });
   const decisionPath = str({ key: "decision", values });
@@ -163,7 +161,11 @@ export async function loadDirectInputs({
     return err(TurnCommandErrors.upstreamRefused({ reasons: [briefResult.error.message] }));
   }
   const asks = stores.askLedgers.asks;
-  const waiting = await refusalForBlockedOnHuman({ askIdentity: askIdentityOf({ source: briefResult.value }), asks, home });
+  const waiting = await refusalForBlockedOnHuman({
+    askIdentity: askIdentityOf({ source: briefResult.value }),
+    asks,
+    home,
+  });
   if (waiting !== undefined) {
     return err(waiting);
   }

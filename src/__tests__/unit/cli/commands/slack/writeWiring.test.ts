@@ -15,6 +15,8 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { productionSlackWriteDeps } from "../../../../../cli/commands/slack/writeWiring.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
+import { approvedScheduledChannelsOf } from "../../../../../live/automation/approvedChannels.js";
+import { memoryRecipeDefinitionPort } from "../../../../recipeStore/definitionFake.js";
 
 const homes: string[] = [];
 
@@ -42,6 +44,14 @@ describe("productionSlackWriteDeps", () => {
 
   it("answers no owner id on an install that has configured none, so no destination reads as the owner's DM", () => {
     expect(productionSlackWriteDeps().ownerUserId({ home: freshHome() })).toBe(null);
+  });
+
+  it("answers no approved scheduled channels on an install with no recipe rows", async () => {
+    const approved = await approvedScheduledChannelsOf({
+      definitions: memoryRecipeDefinitionPort(),
+      home: freshHome(),
+    });
+    expect(unwrap(approved)).toEqual([]);
   });
 
   it("answers no exact voice rules on a fresh install", () => {

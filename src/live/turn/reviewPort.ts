@@ -16,13 +16,13 @@ import { type TurnRecordError, TurnRecordErrors } from "./turnRecordErrors.js";
 import {
   askKeyOf,
   keyedRowsWithPrefix,
-  legacyUnparseableReason,
   overwriteKeyed,
   type TurnKeyedOps,
+  unparseableImportReason,
 } from "./turnRecordStore.js";
 
 /** One stored verdict (or reviewed answer) row, named as its file was. */
-export interface StoredReviewFile<Document> {
+interface StoredReviewFile<Document> {
   readonly askKey: string;
   readonly fileName: string;
   readonly document: Document;
@@ -175,7 +175,8 @@ function recordOperations({
         return err(row.error);
       }
       const document = row.value?.document;
-      const markdown: unknown = typeof document === "object" && document !== null ? Reflect.get(document, "markdown") : undefined;
+      const markdown: unknown =
+        typeof document === "object" && document !== null ? Reflect.get(document, "markdown") : undefined;
       return ok(typeof markdown === "string" ? markdown : undefined);
     },
     readRecord: async ({ home, identity }) => {
@@ -185,7 +186,7 @@ function recordOperations({
       }
       const stored = row.value;
       const register = "slack-review-records";
-      const unparseable = legacyUnparseableReason({ value: stored.document });
+      const unparseable = unparseableImportReason({ value: stored.document });
       if (unparseable !== undefined) {
         return err(TurnRecordErrors.invalid({ detail: unparseable, key: stored.key, register }));
       }

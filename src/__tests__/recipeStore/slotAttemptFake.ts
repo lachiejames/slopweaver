@@ -2,8 +2,9 @@
  * The slot ledger over an in-memory store, for unit tests: the REAL port and register orchestration with the real
  * retired-file import and decoder, the database alone swapped (`../keyedRegisterFake.ts`).
  */
-import type { RecipeSlotAttemptError } from "../../live/automation/slotAttemptErrors.js";
+
 import type { RecipeSlotAttempt } from "../../live/automation/slotAttempt.js";
+import type { RecipeSlotAttemptError } from "../../live/automation/slotAttemptErrors.js";
 import {
   type RecipeSlotAttemptPort,
   recipeSlotAttemptPortOver,

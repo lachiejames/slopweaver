@@ -66,7 +66,13 @@ export type MergeHoldStoreError =
 
 /** The one factory for every {@link MergeHoldStoreError}. */
 export const MergeHoldStoreErrors = {
-  holdLedgerImportUnreadable: ({ source, detail }: { source: string; detail: string }): HoldLedgerImportUnreadableError => ({
+  holdLedgerImportUnreadable: ({
+    source,
+    detail,
+  }: {
+    source: string;
+    detail: string;
+  }): HoldLedgerImportUnreadableError => ({
     code: "HOLD_LEDGER_IMPORT_UNREADABLE",
     message:
       `the hold journal's one-time import could not read ${source} (${detail}) — repair or remove that file, then ` +
@@ -77,7 +83,13 @@ export const MergeHoldStoreErrors = {
     code: "HOLD_LEDGER_LINE_REFUSED",
     message: `the hold journal refused the row's line: ${detail}`,
   }),
-  holdLedgerStoreUnavailable: ({ doing, reason }: { doing: string; reason: string }): HoldLedgerStoreUnavailableError => ({
+  holdLedgerStoreUnavailable: ({
+    doing,
+    reason,
+  }: {
+    doing: string;
+    reason: string;
+  }): HoldLedgerStoreUnavailableError => ({
     code: "HOLD_LEDGER_STORE_UNAVAILABLE",
     message: `the hold journal's store could not ${doing}: ${reason}`,
   }),

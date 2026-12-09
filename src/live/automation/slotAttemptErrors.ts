@@ -77,7 +77,13 @@ export type RecipeSlotAttemptError =
  * @internal
  */
 export const RecipeSlotAttemptErrors = {
-  importUnreadable: ({ source, detail }: { readonly source: string; readonly detail: string }): SlotImportUnreadableError => ({
+  importUnreadable: ({
+    source,
+    detail,
+  }: {
+    readonly source: string;
+    readonly detail: string;
+  }): SlotImportUnreadableError => ({
     code: "SLOT_IMPORT_UNREADABLE",
     detail,
     message:
@@ -100,7 +106,13 @@ export const RecipeSlotAttemptErrors = {
       `revision ${String(expectedRevision)}). Nothing was written, nothing ran under this attempt, and nothing is ` +
       "retried: read the slot again and re-judge",
   }),
-  storeUnavailable: ({ doing, reason }: { readonly doing: string; readonly reason: string }): SlotStoreUnavailableError => ({
+  storeUnavailable: ({
+    doing,
+    reason,
+  }: {
+    readonly doing: string;
+    readonly reason: string;
+  }): SlotStoreUnavailableError => ({
     code: "SLOT_STORE_UNAVAILABLE",
     message:
       `the store could not ${doing} for the slot ledger: ${reason} — nothing was taken, settled or released, ` +

@@ -71,7 +71,12 @@ export const HOLD_LEDGER_ERRORS: LedgerErrorFactories<MergeHoldStoreError> = {
 export function holdLedgerPortOver({ ledger }: { ledger: LedgerOperations<MergeHoldStoreError> }): HoldLedgerPort {
   return {
     append: async ({ home, row }) => {
-      const appended = await ledger.append({ home, line: holdLedgerLine({ row }), stream: STREAM, uniqueKey: undefined });
+      const appended = await ledger.append({
+        home,
+        line: holdLedgerLine({ row }),
+        stream: STREAM,
+        uniqueKey: undefined,
+      });
       return appended.isErr() ? err(appended.error) : ok(undefined);
     },
     recent: async ({ home, limit }) => {

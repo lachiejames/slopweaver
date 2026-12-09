@@ -238,10 +238,8 @@ process state. The provider copies (`slack/thread-files`, `slack/file-reads`, `g
 row: the provider serves them again, and they are private and unredacted. MEASURED: `live/` adds
 2,892 files and 26,707,199 bytes, 0 refused, 0 unclassified, and the whole leg then reads 5,594 files and
 116,776,539 bytes under 50 directories (repro: `slopweaver store import-fleet --only memory --only authored --dry-run`, the two legs that split this class).
-Every durable `live/` record is now a store row ([store](../store.md)); the paths above survive because an older home
-holds them. `store slack-asks [--stranded]` folds the `slack-asks` ledger with the listener's own fold: 270 asks, 37
-stranded when measured over the retired file's authored copy, plus the lines that fold cannot read (69, `dispatched`
-rows in an older shape).
+Every durable `live/` record is now a store row ([store](../store.md)); `store slack-asks [--stranded]` folds the ledger:
+270 asks, 37 stranded, and 69 lines that fold cannot read (`dispatched` rows in an older shape), measured then.
 
 ## The measurements
 

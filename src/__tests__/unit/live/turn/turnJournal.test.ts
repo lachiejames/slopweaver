@@ -95,9 +95,9 @@ describe("the store", () => {
 
   it("reads an EMPTY journal for a turn that has written nothing", async () => {
     const { stores: turn } = stores();
-    expect(unwrap(await readTurnJournal({ askIdentity: ASK, home: tempHome(), turnRecords: turn.turnRecords }))).toEqual(
-      [],
-    );
+    expect(
+      unwrap(await readTurnJournal({ askIdentity: ASK, home: tempHome(), turnRecords: turn.turnRecords })),
+    ).toEqual([]);
   });
 
   it("appends rows and reads them back in order, one stream per ask keyed like the dispatch record", async () => {

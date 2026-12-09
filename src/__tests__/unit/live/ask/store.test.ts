@@ -166,7 +166,9 @@ describe("ensureCapturedAskLifecycle", () => {
       ensureCapturedAskLifecycle(request),
     ]);
 
-    expect([first._unsafeUnwrap().created, second._unsafeUnwrap().created].toSorted()).toEqual([false, true]);
+    expect(
+      [first._unsafeUnwrap().created, second._unsafeUnwrap().created].toSorted((a, b) => Number(a) - Number(b)),
+    ).toEqual([false, true]);
     const text = (await readAskLifecycleText({ asks: ledgers.asks, home }))._unsafeUnwrap();
     expect(parseAskLifecycleLog({ text }).events).toHaveLength(1);
   });

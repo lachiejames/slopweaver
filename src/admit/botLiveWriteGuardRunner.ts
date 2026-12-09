@@ -23,9 +23,9 @@
  * neither of which this ruling lets a bot turn use.
  */
 import { hatchFor } from "../hatch/lookup.js";
-import { type TurnStores, turnStores } from "../live/turn/ports.js";
 import { hatchRefusal } from "../hatch/render.js";
 import { slopweaverHomeOf } from "../homeDir.js";
+import { type TurnStores, turnStores } from "../live/turn/ports.js";
 import { ownerUserIdFromProfile } from "../profileStore.js";
 import { readShellSessionCommand } from "./bashToolCommandPayload.js";
 import { type BotTurnAsk, botTurnAskForSession } from "./botTurnAsk.js";
@@ -114,7 +114,7 @@ function botTurnStateUnreadableHold({
  * @param writeError writes the refusal (stderr in production)
  * @returns the exit code (2 refuse, 0 allow)
  */
-export function runBotLiveWriteGuard({
+export async function runBotLiveWriteGuard({
   env,
   readStdin,
   writeError,

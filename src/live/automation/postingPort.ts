@@ -24,7 +24,10 @@ import { recipeStoreErrors } from "./storeErrors.js";
 /** The posting register's one door. */
 export interface FiringPostingPort {
   /** Record one firing's confirmed post: create its row, or replace it by compare-and-set. */
-  readonly record: (request: { readonly home: string; readonly posting: FiringPosting }) => Promise<Result<void, RecipeError>>;
+  readonly record: (request: {
+    readonly home: string;
+    readonly posting: FiringPosting;
+  }) => Promise<Result<void, RecipeError>>;
   /** One firing's posting, `undefined` when that firing recorded none. */
   readonly read: (request: {
     readonly home: string;
@@ -37,7 +40,9 @@ export interface FiringPostingPort {
    */
   readonly scan: (request: {
     readonly home: string;
-  }) => Promise<Result<readonly { readonly key: string; readonly posting: Result<FiringPosting, RecipeError> }[], RecipeError>>;
+  }) => Promise<
+    Result<readonly { readonly key: string; readonly posting: Result<FiringPosting, RecipeError> }[], RecipeError>
+  >;
 }
 
 /** How many rows one page of a scan reads. */
@@ -55,7 +60,7 @@ const POSTING_ERRORS = recipeStoreErrors({ register: "postings" });
  * @param value the stored document
  * @returns the posting, or `POSTING_INVALID`
  */
-export function decodeStoredPosting({ key, value }: { key: string; value: unknown }): Result<FiringPosting, RecipeError> {
+function decodeStoredPosting({ key, value }: { key: string; value: unknown }): Result<FiringPosting, RecipeError> {
   const posting = postingOf({ value });
   if (posting === undefined) {
     return err(POSTING_ERRORS.invalid({ detail: "not a firing posting", key }));

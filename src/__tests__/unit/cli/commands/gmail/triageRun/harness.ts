@@ -17,7 +17,7 @@ import { GmailErrors } from "../../../../../../live/gmail/errors.js";
 import type { GmailMessage } from "../../../../../../live/gmail/parse.js";
 import { buildGmailTriage, type GmailTriageDocument } from "../../../../../../live/gmail/triage.js";
 import type { TriageCardedKeysRead } from "../../../../../../live/gmail/triageCardedStore.js";
-import { type TriageCardPort, TriageCardErrors } from "../../../../../../live/gmail/triageCards.js";
+import { TriageCardErrors, type TriageCardPort } from "../../../../../../live/gmail/triageCards.js";
 import type { GmailTriageRulesError } from "../../../../../../live/gmail/triageRuleErrors.js";
 import type { GmailTriageRulesSnapshot } from "../../../../../../live/gmail/triageRuleStore.js";
 import { EMPTY_TRIAGE_POLICY, type GmailTriageArchiveRule } from "../../../../../../live/gmail/triageRules.js";
@@ -132,7 +132,10 @@ export function depsFor({
   // The fake capture writes nothing, so the stored copy is whatever it last captured, read against the asking pin.
   const stored: CardMailStore[] = [];
   // Pins live in an in-memory register per home, so two shells run over one home share what the first pinned.
-  const cardPort = cards === undefined ? cardsFor({ home: ambientHome }) : cards;
+  let cardPort = cardsFor({ home: ambientHome });
+  if (cards !== undefined) {
+    cardPort = cards;
+  }
   return {
     capture: async ({ card, home }) => {
       recorded.effects.push(`capture:${card.ids.join(",")}`);

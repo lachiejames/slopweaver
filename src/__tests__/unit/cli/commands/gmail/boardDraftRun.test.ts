@@ -8,11 +8,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { clearAbandonedClaim, draftSource, draftUnderClaim } from "../../../../../cli/commands/gmail/boardDraftRun.js";
-import { memoryBoardDraftPort } from "../../../../boardDraftFixture.js";
 import { EXIT_ERROR, EXIT_OK } from "../../../../../cli/exitCodes.js";
 import type { MailAskAction } from "../../../../../handover/askAction.js";
 import { ledgerLine } from "../../../../../handover/ledger.js";
 import { mailActionDigest } from "../../../../../handover/mailActionPreview.js";
+import { memoryBoardDraftPort } from "../../../../boardDraftFixture.js";
 
 const SLUG = "mail-row";
 const MAIL: MailAskAction = {

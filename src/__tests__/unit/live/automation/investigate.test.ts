@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 
 import { unwrap, unwrapErr } from "../../../../lib/result.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION, type RecipeDefinition } from "../../../../live/automation/definition.js";
+import { definitionRowLabel } from "../../../../live/automation/failureHoldStore.js";
 import {
   INVESTIGATE_KIND,
   investigateBriefArgv,
@@ -19,7 +20,6 @@ import {
   planInvestigate,
   unaskableInvestigateRows,
 } from "../../../../live/automation/investigate.js";
-import { definitionRowLabel } from "../../../../live/automation/failureHoldStore.js";
 import { InvestigateErrors } from "../../../../live/automation/investigateErrors.js";
 
 /**
@@ -148,7 +148,9 @@ describe("planInvestigate", () => {
     );
     expect(error.code).toBe("FORM_REFUSED");
     expect(error.message).toContain("automation prompt: prompt: Too big: expected string to have <=500 characters —");
-    expect(error.message).toContain("shorten `params.question` in the store's recipe-definitions/overnight-staging row");
+    expect(error.message).toContain(
+      "shorten `params.question` in the store's recipe-definitions/overnight-staging row",
+    );
   });
 
   it("admits a question exactly at the door's 500-char prompt cap", () => {
@@ -229,6 +231,9 @@ describe("planInvestigate and the above-the-fold packing rules", () => {
       "rewrite `params.question` in the store's recipe-definitions/overnight-staging row",
     );
     expect(error.message).toContain(
+      "`slopweaver automation edit overnight-staging --set 'params.question=\"<the rewritten question>\"'`",
+    );
+    expect(error.message).toContain(
       'slopweaver hatch open voice-rules --reason "<why this one is a legitimate exception>", then re-run',
     );
   });
@@ -246,6 +251,7 @@ describe("planInvestigate and the above-the-fold packing rules", () => {
    */
   it("quotes the row label the definition writers use, so the refusal cannot drift from the store", () => {
     const error = unwrapErr(planFor({ question: COLON_LIST, recipeId: "synthetic-reminder" }));
+    expect(definitionRowLabel({ recipeId: "synthetic-reminder" })).toBe("recipe-definitions/synthetic-reminder");
     expect(error.message).toContain(definitionRowLabel({ recipeId: "synthetic-reminder" }));
   });
 

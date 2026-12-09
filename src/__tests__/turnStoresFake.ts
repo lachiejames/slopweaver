@@ -5,15 +5,17 @@
  * retired `live/slack/` files under its throwaway home sees exactly what an install with an empty store sees: imported
  * once, then never read. A plain fake, not a mock (`.claude/rules/testing.md`).
  */
-import { askLedgerFactories, askLedgersOver } from "../live/ask/ports.js";
+
 import { asksImportFiles, ignoredAsksImportFiles, ignoredConversationsImportFiles } from "../live/ask/askHomeImport.js";
 import type { AskLedgerError } from "../live/ask/errors.js";
+import { askLedgerFactories, askLedgersOver } from "../live/ask/ports.js";
 import {
   type TurnRecordPorts,
   type TurnRecordRegisters,
   type TurnStores,
   turnRecordPortsOver,
 } from "../live/turn/ports.js";
+import type { TurnRecordError, TurnRecordRegister } from "../live/turn/turnRecordErrors.js";
 import {
   checkpointDraftsImport,
   checkpointLogImportFiles,
@@ -28,7 +30,6 @@ import {
   turnMarkersImport,
   workerSessionsImport,
 } from "../live/turn/turnRecordHomeImport.js";
-import type { TurnRecordError, TurnRecordRegister } from "../live/turn/turnRecordErrors.js";
 import { rawTurnDocument, turnKeyedFactories, turnLedgerFactories } from "../live/turn/turnRecordStore.js";
 import type { KeyedRegisterSeams } from "../store/keyedRegister.js";
 import type { LedgerSeams } from "../store/ledgerRegister.js";
@@ -172,7 +173,12 @@ export function inMemoryTurnStores({ now }: { now: () => Date }): {
   readonly fakes: TurnStoreFakes;
 } {
   const fakes: TurnStoreFakes = {
-    asks: inMemoryLedger({ errors: askLedgerFactories({ ledger: "slack-asks" }), importFiles: asksImportFiles, now, seed: [] }),
+    asks: inMemoryLedger({
+      errors: askLedgerFactories({ ledger: "slack-asks" }),
+      importFiles: asksImportFiles,
+      now,
+      seed: [],
+    }),
     checkpointDrafts: keyed({ now, readImport: checkpointDraftsImport, register: "slack-checkpoint-drafts" }),
     checkpointLog: ledger({ importFiles: checkpointLogImportFiles, now, register: "slack-checkpoint-log" }),
     detectiveWaves: keyed({ now, readImport: detectiveWavesImport, register: "slack-detective-waves" }),
@@ -217,7 +223,11 @@ export function inMemoryTurnStores({ now }: { now: () => Date }): {
   return {
     fakes,
     stores: {
-      askLedgers: askLedgersOver({ asks: fakes.asks, ignoredAsks: fakes.ignoredAsks, ignoredConversations: fakes.ignoredConversations }),
+      askLedgers: askLedgersOver({
+        asks: fakes.asks,
+        ignoredAsks: fakes.ignoredAsks,
+        ignoredConversations: fakes.ignoredConversations,
+      }),
       turnRecords: turnRecordPortsOver({ registers }),
     },
   };

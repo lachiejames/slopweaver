@@ -96,7 +96,12 @@ export async function closeWorkspaceAfterAnswer({
   // is still building what the answer promised, so its workspace and its ledger row stay exactly as they
   // are; the final answer closes both through the arm below.
   if (outcome.primary.kind === "first-answered") {
-    await reapAskReviewer({ askIdentity, home, terminal: "first answer posted, follow-through still owed", turnRecords });
+    await reapAskReviewer({
+      askIdentity,
+      home,
+      terminal: "first answer posted, follow-through still owed",
+      turnRecords,
+    });
     return code;
   }
   const closeFailure = await closeAnsweredDispatchWorkspace({

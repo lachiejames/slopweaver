@@ -11,8 +11,8 @@ import type { Result } from "../../../lib/result.js";
 import type { AskIdentity } from "../../../live/ask/identity.js";
 import { dispatchIdOf } from "../../../live/turn/dispatch.js";
 import type { ReviewRecord } from "../../../live/turn/review.js";
-import type { ReviewStores } from "../../../live/turn/reviewStore.js";
 import { type ReviewPollTruth, reviewPollLines, reviewWaitSettled } from "../../../live/turn/reviewPoll.js";
+import type { ReviewStores } from "../../../live/turn/reviewStore.js";
 import type { WaitOptions } from "../../../wait/flags.js";
 import {
   PROVIDER_WAIT_CEILING_MS,

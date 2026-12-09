@@ -185,7 +185,10 @@ async function foreignCurrentVerdict({
     return undefined;
   }
   const verdict = parseReviewVerdictText({ path: record.verdictPath, text: stored.value.document });
-  if (verdict.isErr() || verdictSpeaksForReviewer({ reviewerSession: record.reviewerSession, verdict: verdict.value })) {
+  if (
+    verdict.isErr() ||
+    verdictSpeaksForReviewer({ reviewerSession: record.reviewerSession, verdict: verdict.value })
+  ) {
     return undefined;
   }
   return { revision: stored.value.revision, text: stored.value.document, wroteIt: verdict.value.reviewerSession };
@@ -260,7 +263,9 @@ export async function archiveLateReviewerVerdict({
     fileName: CURRENT_VERDICT_FILE,
     home,
   });
-  logger.out({ line: `archived a late verdict from ${foreign.wroteIt}, a previous round's reviewer, as ${archivedPath}` });
+  logger.out({
+    line: `archived a late verdict from ${foreign.wroteIt}, a previous round's reviewer, as ${archivedPath}`,
+  });
   if (row.written) {
     logger.out({ line: `recorded in ${join(stateHomePaths({ home }).ledgers, LOOP_BREAKAGE_FILE)}` });
   }

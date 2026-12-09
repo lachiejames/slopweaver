@@ -126,6 +126,7 @@ describe("runStoreSlackAsks", () => {
     expect(code).toBe(EXIT_OK);
     expect(run.out).toEqual(["C1/2.000002\tfailed\tstranded\t2026-09-02T00:00:00.000Z\t2026-09-02T00:09:00.000Z"]);
     expect(run.diag[0]).toBe("store slack-asks: 2 ask(s) in the stored ledger, 1 stranded");
+    expect(run.diag.slice(1)).toEqual(["  by state: answered 1, failed 1", "  1 ledger line(s) would not read: 3"]);
   });
 
   it("refuses on a store that will not open and prints no ask, never reading as an empty ledger", async () => {

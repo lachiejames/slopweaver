@@ -389,7 +389,9 @@ describe("markReviewerReleased", () => {
   it("creates nothing when no record is there — there is nothing left to say it about", async () => {
     const { home, stores } = fixture();
     const turnRecords = stores.turnRecords;
-    unwrap(await markReviewerReleased({ atIso: "2026-08-27T05:00:00.000Z", home, record: recordIn({ home }), turnRecords }));
+    unwrap(
+      await markReviewerReleased({ atIso: "2026-08-27T05:00:00.000Z", home, record: recordIn({ home }), turnRecords }),
+    );
     expect(unwrap(await readReviewRecord({ askIdentity: ASK, home, turnRecords }))).toBe(undefined);
   });
 
@@ -479,8 +481,11 @@ describe("readVerdictFile", () => {
     expect(read).toStrictEqual({
       kind: "invalid",
       reason: `--verdict ${record.verdictPath}: ${
-        TurnRecordErrors.storeUnavailable({ doing: "be opened", reason: KEYED_FAKE_OUTAGE_REASON, register: "slack-review-verdicts" })
-          .message
+        TurnRecordErrors.storeUnavailable({
+          doing: "be opened",
+          reason: KEYED_FAKE_OUTAGE_REASON,
+          register: "slack-review-verdicts",
+        }).message
       }`,
     });
   });
@@ -495,7 +500,13 @@ describe("previousAnswerChanges", () => {
     const turnRecords = stores.turnRecords;
     unwrap(await writeReviewedAnswer({ answer: ANSWER, askIdentity: ASK, digest: DIGEST, home, turnRecords }));
     expect(
-      await previousAnswerChanges({ answer: ANSWER, askIdentity: ASK, home, inherited: { settledDigest: DIGEST }, turnRecords }),
+      await previousAnswerChanges({
+        answer: ANSWER,
+        askIdentity: ASK,
+        home,
+        inherited: { settledDigest: DIGEST },
+        turnRecords,
+      }),
     ).toStrictEqual([]);
   });
 

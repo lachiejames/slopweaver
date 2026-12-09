@@ -4,8 +4,8 @@
  * import marker. Its lines are copied verbatim by the ledger adapter, never decoded.
  */
 import { ok, type Result } from "../../lib/result.js";
-import type { LedgerImportFile } from "../../store/ledgerRegister.js";
 import { stateHomePaths } from "../../stateHome.js";
+import type { LedgerImportFile } from "../../store/ledgerRegister.js";
 import type { RecipeError } from "./errors.js";
 import { singleStreamImportFile } from "./recipeHomeImport.js";
 

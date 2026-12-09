@@ -100,7 +100,7 @@ export async function dispatchBlockFor({
  * @returns the open and covering counts, the newest open subject, and the seconds until that signature may
  *   be re-seated
  */
-export function dispatchBlockOf({ rows, nowIso }: { rows: readonly DispatchRow[]; nowIso: string }): DispatchBlock {
+function dispatchBlockOf({ rows, nowIso }: { rows: readonly DispatchRow[]; nowIso: string }): DispatchBlock {
   const open = openDispatches({ rows });
   const newest = open[0];
   if (newest === undefined) {

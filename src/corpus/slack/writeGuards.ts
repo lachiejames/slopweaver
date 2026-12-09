@@ -10,6 +10,8 @@
  * has landed and moves or cross-links a misplaced one — innermost so only a post every door passed is read back,
  * and so its repair calls the raw transport rather than crossing a door a second time.
  */
+
+import { placementJournalPort } from "../../live/slack/placementJournal.js";
 import {
   guardHighStakesReplies,
   type HighStakesReplySeams,
@@ -21,7 +23,6 @@ import {
   type PlacementGuardSeams,
   productionPlacementSeams,
 } from "./writeGuardPlacement.js";
-import { placementJournalPort } from "../../live/slack/placementJournal.js";
 import { guardRepeats, productionRepeatSeams, type RepeatGuardSeams } from "./writeGuardRepeat.js";
 import { guardTypedRuns } from "./writeGuardTypedRuns.js";
 import type { SlackWriteTransport } from "./writeTransport.js";

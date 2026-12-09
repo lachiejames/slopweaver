@@ -11,9 +11,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { unwrap } from "#lib/result.js";
 
 import type { RecipeSlotAttemptPort } from "../../../../../live/automation/slotAttemptPort.js";
-import { memoryRecipeSlotAttemptPort } from "../../../../recipeStore/slotAttemptFake.js";
-
 import { beginSlotAttempt, readSlotAttempt, retakeAbandonedSlot } from "../../../../../live/automation/slotLedger.js";
+import { memoryRecipeSlotAttemptPort } from "../../../../recipeStore/slotAttemptFake.js";
 import { LEASE, RECIPE, SLOT, takeSlot } from "./harness.js";
 
 let home: string;

@@ -29,7 +29,11 @@ function pathEntryExists({ path }: { readonly path: string }): boolean {
  * @param path the retired file
  * @returns the bytes, `null` when nothing is there, or what was thrown reading it
  */
-export function retiredFileBytes({ path }: { readonly path: string }): Result<Buffer | null, { readonly cause: unknown }> {
+export function retiredFileBytes({
+  path,
+}: {
+  readonly path: string;
+}): Result<Buffer | null, { readonly cause: unknown }> {
   try {
     const entry = statSync(path, { throwIfNoEntry: false });
     if (entry !== undefined && !entry.isFile()) {

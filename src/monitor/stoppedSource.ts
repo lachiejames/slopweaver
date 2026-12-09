@@ -204,27 +204,31 @@ function memoisedStoppedReads({
 } {
   let stoppedRows: Promise<SilentRowsRead> | undefined;
   const stopped = (): Promise<SilentRowsRead> => {
-    if (stoppedRows === undefined) {
-      stoppedRows = readSilentRecipeRows({
-        definitionRuns: recipe.definitionRuns,
-        definitions: recipe.definitions,
-        home,
-        nowIso,
-        slotAttempts: recipe.slotAttempts,
-      });
+    if (stoppedRows !== undefined) {
+      return stoppedRows;
     }
-    return stoppedRows;
+    const read = readSilentRecipeRows({
+      definitionRuns: recipe.definitionRuns,
+      definitions: recipe.definitions,
+      home,
+      nowIso,
+      slotAttempts: recipe.slotAttempts,
+    });
+    stoppedRows = read;
+    return read;
   };
   let repairsRead: Promise<RepairsReading> | undefined;
   const repairs = (): Promise<RepairsReading> => {
-    if (repairsRead === undefined) {
-      repairsRead = stopped().then((rows) => {
-        // Stamps that will not read leave every stopped-row monitor unmeasurable, so no take is worth reading.
-        const ids = rows.isOk() ? rows.value.silent.map((row) => row.recipeId) : [];
-        return readRepairs({ home, repairs: recipe.repairs, stopped: new Set(ids) });
-      });
+    if (repairsRead !== undefined) {
+      return repairsRead;
     }
-    return repairsRead;
+    const read = stopped().then((rows) => {
+      // Stamps that will not read leave every stopped-row monitor unmeasurable, so no take is worth reading.
+      const ids = rows.isOk() ? rows.value.silent.map((row) => row.recipeId) : [];
+      return readRepairs({ home, repairs: recipe.repairs, stopped: new Set(ids) });
+    });
+    repairsRead = read;
+    return read;
   };
   return { repairs, stopped };
 }

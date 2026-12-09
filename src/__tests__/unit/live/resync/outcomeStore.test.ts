@@ -136,7 +136,10 @@ describe("the one-time import of live/recipe/resync-state/", () => {
 
 describe("a store outage, a lost compare-and-set, a taken key", () => {
   it("answers an outage as the typed refusal and never reads the retired directory", async () => {
-    retiredRecord({ recipeId: "resync-corpus-notion", text: JSON.stringify({ ...worked, recipeId: "resync-corpus-notion" }) });
+    retiredRecord({
+      recipeId: "resync-corpus-notion",
+      text: JSON.stringify({ ...worked, recipeId: "resync-corpus-notion" }),
+    });
     const register = memoryResyncStateRegister();
     register.failNext({ code: "storeUnavailable" });
     const error = unwrapErr(await memoryResyncStatePort({ register }).read({ home, recipeId: RECIPE }));

@@ -1,5 +1,6 @@
 // Who a line asks is asserted in `../../review/vulnReviewerChoice.test.ts`; this file decodes the roster. The store
 // port over it is `./reviewerMapStore.test.ts`.
+// deleted-with-code: readVulnReviewerMap
 import { describe, expect, it } from "vitest";
 
 import { unwrap, unwrapErr } from "../../../../lib/result.js";

@@ -6,8 +6,6 @@
  * params beyond `{ producer }` (a row never names a command), the slot → UTC-day mapping (a local-time cadence
  * covers the UTC day its instant falls on), and the exact argv each leg gets — `--allow-late` is built in, never a
  * row's choice.
- *
- * deleted-with-code: BORROWED_SDLC_PRODUCER
  */
 import { describe, expect, it } from "vitest";
 

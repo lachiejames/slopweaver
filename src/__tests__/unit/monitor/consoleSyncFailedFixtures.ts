@@ -15,7 +15,7 @@ import type {
 export const NOW = "2026-11-12T10:00:00.000Z";
 
 /** Where the fallback file is said to be read from. */
-export const FALLBACK_PATH = "/fallback";
+const FALLBACK_PATH = "/fallback";
 
 /**
  * The store's ledger read whole: these rows, in this `seq` order, and no damage.

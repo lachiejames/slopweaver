@@ -298,7 +298,9 @@ describe("reachTurn, over plain fake seams", () => {
   });
 
   it("refuses a missing --url before reading the brief or touching a seam", async () => {
-    expect(await reachTurn({ deps: deps({ visits: {} }), rest: ["--brief", "/nowhere.json"], stores: stores() })).toBe(EXIT_USAGE);
+    expect(await reachTurn({ deps: deps({ visits: {} }), rest: ["--brief", "/nowhere.json"], stores: stores() })).toBe(
+      EXIT_USAGE,
+    );
     expect(calls).toEqual([]);
   });
 

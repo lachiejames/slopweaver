@@ -4,7 +4,7 @@
  *
  * Two roots. The brief is a home file and is read from the live home. Every per-ask turn RECORD is a store row: the
  * freeze first stages the ask's rows into a scratch directory in the retired `live/slack/` layout (`./stage.ts`), and
- * every record path here is derived from that layout (`../turnRecordHomeImport.ts`'s `legacyTurnLayout`), never joined
+ * every record path here is derived from that layout (`../turnRecordHomeImport.ts`'s `retiredTurnLayout`), never joined
  * by hand. So a fixture's layout is the retired home layout by construction, and a replay that materialises the
  * fixture as `$SLOPWEAVER_HOME` has the store import it through the same one-time import production uses.
  *
@@ -14,7 +14,7 @@ import { relative } from "node:path";
 
 import { WAVE_RECORD_FILE } from "../../../detective/waveHome.js";
 import { stateHomePaths } from "../../../stateHome.js";
-import { legacyTurnLayout } from "../turnRecordHomeImport.js";
+import { retiredTurnLayout } from "../turnRecordHomeImport.js";
 
 /**
  * One file a freeze copies: where it is read from, and where it lands inside the fixture home.
@@ -60,7 +60,7 @@ export function freezeSources({
   home: string;
   recordSet: string;
 }): readonly FreezeSource[] {
-  const layout = legacyTurnLayout({ home: recordSet });
+  const layout = retiredTurnLayout({ home: recordSet });
   const key = `${askIdentity.channel}-${askIdentity.messageTs}`;
   const brief = `${stateHomePaths({ home }).briefs}/${key}.json`;
   const reviewDir = `${layout.reviews}/${key}`;
@@ -107,7 +107,7 @@ export function freezeDirectorySources({
   recordSet: string;
   reviewEntries: readonly string[];
 }): readonly FreezeSource[] {
-  const layout = legacyTurnLayout({ home: recordSet });
+  const layout = retiredTurnLayout({ home: recordSet });
   const key = `${askIdentity.channel}-${askIdentity.messageTs}`;
   const reviewDir = `${layout.reviews}/${key}`;
   const checkpointDir = `${layout.checkpoints}/${key}`;

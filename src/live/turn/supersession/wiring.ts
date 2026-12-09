@@ -38,8 +38,8 @@ import type { TurnSupersession } from "../runContract.js";
 import { journalReadFailure } from "./atMostOnce.js";
 import type { SupersessionWarrant } from "./eligibility.js";
 import { supersessionAttempts } from "./journal.js";
-import { type SupersessionDeps, settleSupersession } from "./run.js";
 import type { SupersessionLogPort } from "./port.js";
+import { type SupersessionDeps, settleSupersession } from "./run.js";
 
 /** The only metadata kinds a correction will remove — this bot's own assistant answer, either wire version. */
 export const SUPERSEDABLE_EVENT_TYPES: readonly string[] = [

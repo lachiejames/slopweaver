@@ -13,35 +13,20 @@
  */
 import { loadAuditedRecipeDefinitions } from "../live/automation/auditedDefinitionStore.js";
 import type { RecipeDefinition } from "../live/automation/definition.js";
-import { judgeRecipeDefinitions, type RecipeDueVerdict } from "../live/automation/definitionDue.js";
-import { lastRecipeRun, type RecipeDefinitionRuns } from "../live/automation/definitionRunStore.js";
+import type { RecipeDueVerdict } from "../live/automation/definitionDue.js";
 import type { RecipeDefinitionRoster, RecipeDefinitionRowDates } from "../live/automation/definitionStore.js";
 import { nextFiringAfter } from "../live/automation/firingCalculus.js";
 import { holderAliveFor } from "../live/automation/holderLiveness.js";
 import { findRecipeKind } from "../live/automation/kinds.js";
 import { judgeSlotAttempt, type RecipeSlotAttempt, type RecipeSlotVerdict } from "../live/automation/slotAttempt.js";
-import { readAllResyncState, type ResyncStateReport } from "../live/resync/outcomeStore.js";
 import type { SyncRunView } from "../syncRun/fold.js";
 import type { AtlasQuestions } from "./atlasQuestions.js";
 import { type AutomationCard, automationCard } from "./card.js";
-import { explanationsOf, explanationsOrIssue } from "./cardExplanations.js";
+import { explanationsOf } from "./cardExplanations.js";
 import { purposeOf } from "./purpose.js";
-import {
-  type AutomationsReadDeps,
-  ledgerSources,
-  readAllAttempts,
-  runsOrIssue,
-  syncRunsOf,
-} from "./readLedgers.js";
-import {
-  notesByActor,
-  outputsAndSteering,
-  type PostingIndex,
-  postingsByFiring,
-  readingsByActor,
-} from "./readOutputs.js";
-import { silentAmong } from "./readSilent.js";
-import { steersByRecipe } from "./readSteers.js";
+import { type AutomationsReadDeps, ledgerSources, syncRunsOf } from "./readLedgers.js";
+import { outputsAndSteering } from "./readOutputs.js";
+import { readSharedStores, type SharedStores } from "./readShared.js";
 import { corpusSourceOf } from "./rowAsks.js";
 
 /** A corpus source's newest sync runs, for a source no scheduled row covers — a refresh run by hand. */
@@ -137,92 +122,6 @@ function cardSyncRunsOf({
   return { syncRuns: read.runs, syncRunsGap: read.gap };
 }
 
-/** Every store the cards share, each read once for the whole call; an unreadable one is said into `issues`. */
-async function sharedStoresOf({
-  definitions,
-  deps,
-  home,
-  issues,
-  nowIso,
-}: {
-  definitions: readonly RecipeDefinition[];
-  deps: AutomationsReadDeps;
-  home: string;
-  issues: string[];
-  nowIso: string;
-}): Promise<{
-  attempts: Awaited<ReturnType<typeof readAllAttempts>>["byRecipe"];
-  postings: PostingIndex;
-  explanations: ReadonlyMap<string, ReadonlyMap<string, string>>;
-  firingsGap: string | null;
-  runsGap: string | null;
-  notes: Awaited<ReturnType<typeof notesByActor>>;
-  readings: ReturnType<typeof readingsByActor>;
-  resync: ResyncStateReport;
-  runs: RecipeDefinitionRuns;
-  silent: Awaited<ReturnType<typeof silentAmong>>;
-  steers: ReturnType<typeof steersByRecipe>;
-  verdicts: readonly RecipeDueVerdict[];
-}> {
-  const { read: runsRead, runs } = await runsOrIssue({
-    definitionRuns: deps.recipe.definitionRuns,
-    home,
-    issues,
-  });
-  const verdicts = judgeRecipeDefinitions({
-    definitions,
-    nowIso,
-    runFor: ({ recipeId }) => lastRecipeRun({ recipeId, runs }),
-  });
-  const { byRecipe: attempts, gap: firingsGap } = await readAllAttempts({
-    home,
-    issues,
-    slotAttempts: deps.recipe.slotAttempts,
-  });
-  const postings = await postingsByFiring({ home, issues, postings: deps.recipe.postings });
-  const silent = await silentAmong({
-    attempts,
-    definitions,
-    home,
-    issues,
-    nowIso,
-    processAlive: deps.processAlive,
-    runs,
-    runsRead,
-    slotAttempts: deps.recipe.slotAttempts,
-  });
-  const resync = await readAllResyncState({ home, resyncState: deps.recipe.resyncState });
-  for (const error of resync.corrupt) {
-    issues.push(error.message);
-  }
-  const readings = readingsByActor({ home, issues });
-  const notes = await notesByActor({ home, issues, register: deps.register });
-  const steers = steersByRecipe({ home, issues });
-  const explanations = await explanationsOrIssue({
-    failureExplanations: deps.recipe.failureExplanations,
-    home,
-    issues,
-  });
-  let runsGap: string | null = null;
-  if (!runsRead) {
-    runsGap = "the run stamps register did not read";
-  }
-  return {
-    attempts,
-    explanations,
-    firingsGap,
-    notes,
-    postings,
-    readings,
-    resync,
-    runs,
-    runsGap,
-    silent,
-    steers,
-    verdicts,
-  };
-}
-
 /** The scheduler's verdict on a row's newest firing, or `null` when it has none on disk. */
 function newestSlotVerdict({
   deps,
@@ -259,25 +158,13 @@ function cardOf({
   home: string;
   index: number;
   nowIso: string;
-  shared: Awaited<ReturnType<typeof sharedStoresOf>>;
+  shared: SharedStores;
   syncRuns: Awaited<ReturnType<typeof syncRunsReader>>;
 }): AutomationCard {
-  const {
-    attempts,
-    explanations,
-    firingsGap,
-    notes,
-    postings,
-    readings,
-    resync,
-    runs,
-    runsGap,
-    silent,
-    steers,
-    verdicts,
-  } = shared;
+  const { attempts, explanations, firingsGap, notes, postings, readings, resync, runs, runsGap, silent, steers } =
+    shared;
   const firings = attemptsOf({ attempts, recipeId: definition.recipeId });
-  const verdict = verdicts[index]!;
+  const verdict = shared.verdicts[index]!;
   return automationCard({
     attempts: firings,
     definition,
@@ -341,7 +228,7 @@ export async function readAutomations({
     rosterGap = audited.error.message;
     issues.push(rosterGap);
   }
-  const shared = await sharedStoresOf({ definitions: roster.definitions, deps, home, issues, nowIso });
+  const shared = await readSharedStores({ definitions: roster.definitions, deps, home, issues, nowIso });
   // A card's source is a source some row covers; a ledger source no card covers is a hand-run sync.
   const carded = new Set<string>();
   for (const definition of roster.definitions) {

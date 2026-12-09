@@ -136,7 +136,12 @@ describe("readDraftCheckpoints", () => {
       leaseExpiresAt: "2026-09-10T15:00:00.000Z",
       recordedAtIso: "2026-09-10T13:40:00.000Z",
     };
-    await fixture.fakes.checkpointLog.append({ home, line: JSON.stringify(row), stream: ASK_KEY, uniqueKey: undefined });
+    await fixture.fakes.checkpointLog.append({
+      home,
+      line: JSON.stringify(row),
+      stream: ASK_KEY,
+      uniqueKey: undefined,
+    });
     expect(unwrap(await drafts())).toStrictEqual([]);
   });
 
@@ -214,7 +219,9 @@ describe("readCheckpointRounds / materialiseCheckpointSet", () => {
     await checkpoint({ digest: "sha256:aaaa", text: '{"lead":"draft"}' });
     await fixture.stores.turnRecords.reviews.insertVerdict({ askKey: ASK_KEY, fileName: archive, home, text: verdict });
 
-    const placed = unwrap(await materialiseCheckpointSet({ askIdentity, home, turnRecords: fixture.stores.turnRecords }));
+    const placed = unwrap(
+      await materialiseCheckpointSet({ askIdentity, home, turnRecords: fixture.stores.turnRecords }),
+    );
 
     expect(placed.set.drafts.map((entry) => entry.draftFile)).toStrictEqual(["draft-sha256-aaaa.json"]);
     expect(readFileSync(join(placed.dir!, "draft-sha256-aaaa.json"), "utf8")).toBe('{"lead":"draft"}');
@@ -222,7 +229,9 @@ describe("readCheckpointRounds / materialiseCheckpointSet", () => {
   });
 
   it("names no directory when there is nothing to resume from", async () => {
-    const placed = unwrap(await materialiseCheckpointSet({ askIdentity, home, turnRecords: fixture.stores.turnRecords }));
+    const placed = unwrap(
+      await materialiseCheckpointSet({ askIdentity, home, turnRecords: fixture.stores.turnRecords }),
+    );
     expect(placed).toStrictEqual({ dir: undefined, set: { drafts: [], rounds: [] } });
   });
 });

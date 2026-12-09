@@ -9,7 +9,7 @@ import { syncRunImportFiles } from "../syncRun/syncRunHomeImport.js";
 import { type InMemoryLedger, inMemoryLedger } from "./ledgerFake.js";
 
 /** The fixed instant every fake line is stamped with. */
-export const SYNC_RUN_FAKE_NOW = new Date("2026-12-09T00:00:00.000Z");
+const SYNC_RUN_FAKE_NOW = new Date("2026-12-09T00:00:00.000Z");
 
 /** The port, and the in-memory ledger under it so a test can inspect or break it. */
 export interface InMemorySyncRuns {

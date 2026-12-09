@@ -336,6 +336,7 @@ describe("archiveLateReviewerVerdict", () => {
     writeFileSync(stale.verdictPath, own, "utf8");
 
     expect(await archive({ now: fixedClock({ iso: "2026-10-23T03:31:00.000Z" }).now, record: stale })).toBe(undefined);
+    expect(readFileSync(stale.verdictPath, "utf8")).toBe(own);
     expect(existsSync(join(home, "ledgers", "loop-breakage.jsonl"))).toBe(false);
   });
 
@@ -346,6 +347,7 @@ describe("archiveLateReviewerVerdict", () => {
 
     expect(await archive({ now: fixedClock({ iso: "2026-10-23T03:28:06.000Z" }).now, record })).toBe(undefined);
     expect(readFileSync(record.verdictPath, "utf8")).toBe(late);
+    expect(await storedVerdicts()).toStrictEqual([]);
   });
 
   it("LEAVES the current verdict and throws naming the archive when its row cannot be written", async () => {
@@ -362,6 +364,7 @@ describe("archiveLateReviewerVerdict", () => {
       [ARCHIVE_NAME, late],
       ["verdict.json", late],
     ]);
+    expect(readFileSync(join(home, "ledgers"), "utf8")).toBe("not a directory");
   });
 
   it("moves nothing when the clock throws, because the instant is sampled before anything moves", async () => {
@@ -374,6 +377,7 @@ describe("archiveLateReviewerVerdict", () => {
 
     await expect(archive({ now: brokenClock, record })).rejects.toThrow("clock failed");
     expect(await storedVerdicts()).toStrictEqual([["verdict.json", late]]);
+    expect(existsSync(join(home, "ledgers", "loop-breakage.jsonl"))).toBe(false);
   });
 
   it("leaves an archive already under that name byte for byte, and numbers its way past it", async () => {

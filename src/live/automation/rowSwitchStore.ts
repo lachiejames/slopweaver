@@ -150,7 +150,7 @@ export async function writeDefinitionEnabled({
  * @param switches the journal's port
  * @returns ok, or why the append failed
  */
-export function appendAutomationSwitch({
+export async function appendAutomationSwitch({
   home,
   entry,
   switches,

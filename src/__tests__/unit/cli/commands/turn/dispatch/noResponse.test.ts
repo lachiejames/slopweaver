@@ -10,8 +10,8 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { EXIT_ERROR, EXIT_OK } from "../../../../../../cli/exitCodes.js";
 import { unwrap } from "../../../../../../lib/result.js";
-import type { AppendableAskLifecycleEvent } from "../../../../../../live/ask/lifecycle.js";
 import { currentlyIgnoredAsks } from "../../../../../../live/ask/ignoreStore.js";
+import type { AppendableAskLifecycleEvent } from "../../../../../../live/ask/lifecycle.js";
 import { appendAskLifecycleEvent } from "../../../../../../live/ask/store.js";
 import { CAPTURE_CARD } from "./fixtures.js";
 import { fixture, lastLifecycleEvent, removeFixtureDirs, runTurnDispatch, storesFor } from "./harness.js";
@@ -92,7 +92,7 @@ describe("turn dispatch — no-response", () => {
       home,
     ]);
     expect(code).toBe(EXIT_OK);
-    expect((await lastLifecycleEvent<{ kind: string; reason: string }>({ home }))).toEqual(
+    expect(await lastLifecycleEvent<{ kind: string; reason: string }>({ home })).toEqual(
       expect.objectContaining({ kind: "left-for-a-human", reason: "a lockout is IT's to answer" }),
     );
   });

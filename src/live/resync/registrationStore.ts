@@ -32,8 +32,8 @@
 import { err, ok, type Result } from "../../lib/result.js";
 import type { RecipeDefinitionPort } from "../automation/definitionPort.js";
 import { RECIPE_DEFINITION_HOLDS_LOCK_KEY } from "../automation/failureHoldStore.js";
-import { readAutomationRetirements, retiredRecipeIds } from "../automation/retirementStore.js";
 import type { RetirementPort } from "../automation/retirementPort.js";
+import { readAutomationRetirements, retiredRecipeIds } from "../automation/retirementStore.js";
 import { acquireWaitingLock } from "../automation/waitingLock.js";
 import { withOperatorFields } from "./managedRowFields.js";
 import type { RegistrationChange, RegistrationPlan } from "./registrationPlan.js";
@@ -174,7 +174,8 @@ function keepUnchanged({
   const { recipeId } = change;
   if (occupant.kind !== "row" || occupant.recipeId !== recipeId) {
     tally.refused.push({
-      reason: "the plan matched a row by its recipeId, but the row at this id's own key is not that row — ownership not recorded",
+      reason:
+        "the plan matched a row by its recipeId, but the row at this id's own key is not that row — ownership not recorded",
       recipeId,
     });
     return;
@@ -275,7 +276,9 @@ async function writeChange({
       return ok(undefined);
     }
     const removed = await definitions.remove({ expectedRevision: occupant.revision, home, recipeId });
-    return removed.mapErr((error) => movedOr({ error, refused: "the row moved under this delisting, so it was left as it is" }));
+    return removed.mapErr((error) =>
+      movedOr({ error, refused: "the row moved under this delisting, so it was left as it is" }),
+    );
   }
   // Safe: the plan attaches a definition to exactly create and update.
   const definition = change.definition!;
@@ -283,7 +286,12 @@ async function writeChange({
     const created = await definitions.create({ document: definition, home, recipeId });
     return created
       .map(() => undefined)
-      .mapErr((error) => movedOr({ error, refused: "a row appeared at this key between the check and the write, so it was not overwritten" }));
+      .mapErr((error) =>
+        movedOr({
+          error,
+          refused: "a row appeared at this key between the check and the write, so it was not overwritten",
+        }),
+      );
   }
   if (occupant.kind !== "row") {
     return ok(undefined);
@@ -298,17 +306,16 @@ async function writeChange({
   });
   return replaced
     .map(() => undefined)
-    .mapErr((error) => movedOr({ error, refused: "the row moved since this pass read it under the lock, so it was left as it is" }));
+    .mapErr((error) =>
+      movedOr({ error, refused: "the row moved since this pass read it under the lock, so it was left as it is" }),
+    );
 }
 
 /** A conflict or a taken key is a refusal of that row; anything else stops the pass. */
-function movedOr({
-  error,
-  refused,
-}: {
-  error: { readonly code: string; readonly message: string };
-  refused: string;
-}): { readonly why: string; readonly refused?: string } {
+function movedOr({ error, refused }: { error: { readonly code: string; readonly message: string }; refused: string }): {
+  readonly why: string;
+  readonly refused?: string;
+} {
   if (error.code === "RECIPE_DEFINITION_REVISION_CONFLICT" || error.code === "RECIPE_DEFINITION_ALREADY_EXISTS") {
     return { refused, why: error.message };
   }

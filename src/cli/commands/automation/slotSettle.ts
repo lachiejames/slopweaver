@@ -243,6 +243,38 @@ function retiredExitCode({ outcome }: { outcome: RecipeSlotOutcome }): number {
   return 1;
 }
 
+/** Stamp a retired firing's run and watermark, saying each refusal on the diagnostic channel; true once it landed. */
+async function stampRetiredFiring({
+  attempt,
+  definition,
+  deps,
+  home,
+  nowIso,
+  outcome,
+}: {
+  attempt: RecipeSlotAttempt;
+  definition: RecipeDefinition;
+  deps: SlotRunDeps;
+  home: string;
+  nowIso: string;
+  outcome: RecipeSlotOutcome;
+}): Promise<boolean> {
+  const stamped = await recordRecipeDefinitionRun({
+    definitionRuns: deps.recipe.definitionRuns,
+    home,
+    nowIso,
+    recipeId: definition.recipeId,
+    run: { exitCode: retiredExitCode({ outcome }), lastRunAtIso: nowIso, watermarkIso: attempt.slotIso },
+  });
+  if (stamped.isErr()) {
+    stamped.error.forEach((problem) => {
+      deps.writeDiagnostic(problem);
+    });
+    return false;
+  }
+  return true;
+}
+
 /** Write the outcome, stamp the watermark when the firing is retired, and compose the line. */
 async function finishSettlement({
   attempt,
@@ -283,21 +315,9 @@ async function finishSettlement({
       }),
     };
   }
-  const stamped = await recordRecipeDefinitionRun({
-    definitionRuns: deps.recipe.definitionRuns,
-    home,
-    nowIso,
-    recipeId: definition.recipeId,
-    run: { exitCode: retiredExitCode({ outcome }), lastRunAtIso: nowIso, watermarkIso: attempt.slotIso },
-  });
-  if (stamped.isErr()) {
-    failed = true;
-    stamped.error.forEach((problem) => {
-      deps.writeDiagnostic(problem);
-    });
-  }
+  const stamped = await stampRetiredFiring({ attempt, definition, deps, home, nowIso, outcome });
   return {
-    failed,
+    failed: failed || !stamped,
     line: refusedLine({
       recipeId: definition.recipeId,
       slotIso: attempt.slotIso,

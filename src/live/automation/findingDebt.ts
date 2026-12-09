@@ -99,7 +99,7 @@ export function findingOnBoard({ home, finding }: { readonly home: string; reado
  * @param findingDebts the register's port
  * @returns nothing, or why it did not write
  */
-export function recordFindingDebt({
+export async function recordFindingDebt({
   home,
   debt,
   findingDebts,
@@ -118,7 +118,7 @@ export function recordFindingDebt({
  * @param findingDebts the register's port
  * @returns the debts and the unread keys, or why the register could not be read at all
  */
-export function readFindingDebts({
+export async function readFindingDebts({
   home,
   findingDebts,
 }: {
@@ -136,7 +136,7 @@ export function readFindingDebts({
  * @param findingDebts the register's port
  * @returns nothing, or why it did not remove
  */
-export function clearFindingDebt({
+export async function clearFindingDebt({
   home,
   finding,
   findingDebts,

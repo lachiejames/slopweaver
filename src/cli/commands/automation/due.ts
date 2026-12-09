@@ -35,10 +35,10 @@ import {
   readRecipeDefinitionRuns,
 } from "../../../live/automation/definitionRunStore.js";
 import { composeDueAskReport } from "../../../live/automation/dueReport.js";
-import { type RecipeStorePorts, recipeStorePorts } from "../../../live/automation/ports.js";
 import { briefDueAskLines, briefDueAskReport, dueAskLines } from "../../../live/automation/dueReportLines.js";
 import { holderAliveFor, type ProcessAlive, recipeHolderAlive } from "../../../live/automation/holderLiveness.js";
 import { unaskableInvestigateRows } from "../../../live/automation/investigate.js";
+import { type RecipeStorePorts, recipeStorePorts } from "../../../live/automation/ports.js";
 import { readAutomationRetirements } from "../../../live/automation/retirementStore.js";
 import type { RecipeSlotAttemptPort } from "../../../live/automation/slotAttemptPort.js";
 import { readSlotAttempt } from "../../../live/automation/slotLedger.js";

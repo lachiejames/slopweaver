@@ -254,7 +254,11 @@ async function readLedger({ values, stores }: { values: ParsedFlags["values"]; s
   });
   const rows: TurnLedgerRow[] = [];
   for (const group of window) {
-    const checkpoint = await readCheckpointSet({ askIdentity: group.askIdentity, home, turnRecords: stores.turnRecords });
+    const checkpoint = await readCheckpointSet({
+      askIdentity: group.askIdentity,
+      home,
+      turnRecords: stores.turnRecords,
+    });
     if (checkpoint.isErr()) {
       return err(checkpoint.error.message);
     }
@@ -294,7 +298,7 @@ function pageOf({
  * @param argv the FULL process argv — the router passes it whole, and the tail starts at {@link VERB_ARG_OFFSET}
  * @returns the process exit code
  */
-export function runTurnLedger(argv: readonly string[]): Promise<number> {
+export async function runTurnLedger(argv: readonly string[]): Promise<number> {
   return runTurnLedgerWith({ argv, stores: turnStores() });
 }
 

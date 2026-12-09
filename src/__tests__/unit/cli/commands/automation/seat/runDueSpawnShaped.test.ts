@@ -256,9 +256,7 @@ describe("run-due over a spawn-shaped row", () => {
       await runDueUnderFake({ argv: ["node", "slopweaver", "recipe", "run-due", "--home", home], deps });
 
       expect(deps.out.at(-1)).toBe("automation run-due · every row is inside its cadence — nothing to run");
-      expect(unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: SLOT }))!.holderToken).toBe(
-        token,
-      );
+      expect(unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: SLOT }))!.holderToken).toBe(token);
     });
   });
 
@@ -289,16 +287,14 @@ describe("run-due over a spawn-shaped row", () => {
     expect(deps.out.some((line) => line.includes("seat carried forward"))).toBe(true);
     const runs = await storedRuns({ home });
     expect(runs["resync-atlas-trelica"]!.watermarkIso).toBe("2026-09-16T00:00:00.000Z");
-    const ran = unwrap(
-      await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-16T00:00:00.000Z" }),
-    )!;
+    const ran = unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-16T00:00:00.000Z" }))!;
     expect(ran.outcome!.kind).toBe("succeeded");
     expect(ran.holderToken).toBe(token);
     expect(ran.holder).toBe("automations-seat-token-00");
     // The firing the seat took is GIVEN BACK, not settled: nothing ran under it and no attempt was spent.
-    expect(
-      unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" })),
-    ).toBe(null);
+    expect(unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }))).toBe(
+      null,
+    );
   });
 
   it("refuses to carry a seat onto a firing a later seat already holds, and leaves that seat's attempt alone", async () => {
@@ -366,9 +362,9 @@ describe("run-due over a spawn-shaped row", () => {
       await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }),
     )!;
     expect(still.runStartedAtIso).toBe("2026-09-15T23:06:00.000Z");
-    expect(
-      unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-16T00:00:00.000Z" })),
-    ).toBe(null);
+    expect(unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-16T00:00:00.000Z" }))).toBe(
+      null,
+    );
   });
 
   it("refuses a token whose run already settled, naming that the token holds nothing open", async () => {

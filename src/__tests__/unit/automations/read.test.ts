@@ -118,7 +118,9 @@ describe("readAutomations over an unreadable store", () => {
     const report = await readAutomations({
       atlas: NO_ATLAS,
       deps: depsOver({
-        overrides: { recipe: memoryRecipeStorePorts({ overrides: { definitions: memoryRecipeDefinitionPort({ register }) } }) },
+        overrides: {
+          recipe: memoryRecipeStorePorts({ overrides: { definitions: memoryRecipeDefinitionPort({ register }) } }),
+        },
       }),
       home: freshHome(),
       nowIso: "2026-10-03T05:00:00.000Z",

@@ -10,9 +10,9 @@
  */
 import { err, ok, type Result } from "#lib/result.js";
 import type { RecipeDefinitionPort } from "../../../live/automation/definitionPort.js";
-import { retirementTarget } from "../../../live/automation/retirement.js";
-import { settleRetiredResyncFile } from "../../../live/resync/retiredRowFile.js";
+import { storedRowRetirementTarget } from "../../../live/automation/retirement.js";
 import type { ResyncOwnedPort } from "../../../live/resync/resyncOwnedPort.js";
+import { settleRetiredResyncFile } from "../../../live/resync/retiredRowFile.js";
 import { isManagedResyncId } from "../../../live/resync/target.js";
 
 /** The standing row a retirement removes: where it sits, and the revision its removal is pinned to. */
@@ -47,16 +47,7 @@ export async function definitionTarget({
     return err(stored.error.message);
   }
   const row = stored.value;
-  const parsedIds = row !== undefined && row.definition.isOk() ? [recipeId] : [];
-  const target = retirementTarget({
-    definitionFiles: parsedIds.map((id) => `${id}.json`),
-    definitionIds: parsedIds,
-    recipeId,
-    rejected:
-      row !== undefined && row.definition.isErr()
-        ? [{ file: `${recipeId}.json`, why: row.definition.error.message }]
-        : [],
-  });
+  const target = storedRowRetirementTarget({ recipeId, row });
   if (target.isErr()) {
     return err(target.error.message);
   }

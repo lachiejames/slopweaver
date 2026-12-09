@@ -62,10 +62,7 @@ export function recipeTreeEscape({ home }: { readonly home: string }): string | 
   }
   // The definitions, the retirement registry and the owed findings are store rows, so no directory of theirs is
   // written here.
-  const written = [
-    operationLockDir({ home }),
-    operationLockPath({ home, key: RECIPE_DEFINITION_HOLDS_LOCK_KEY }),
-  ];
+  const written = [operationLockDir({ home }), operationLockPath({ home, key: RECIPE_DEFINITION_HOLDS_LOCK_KEY })];
   for (const path of written) {
     const resolved = resolveThroughAncestor({ path });
     if (resolved === null) {

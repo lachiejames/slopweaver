@@ -212,7 +212,10 @@ describe("where a run starts reading", () => {
     );
     expect(
       unwrap(
-        await resolveTailStart({ events: port, request: unwrap(request({ args: ["--cursor", "bad", "--since", "3"] })) }),
+        await resolveTailStart({
+          events: port,
+          request: unwrap(request({ args: ["--cursor", "bad", "--since", "3"] })),
+        }),
       ),
     ).toStrictEqual({ afterSeq: 3, cursorRevision: undefined });
   });
@@ -221,8 +224,9 @@ describe("where a run starts reading", () => {
     const { port, ledger } = inMemorySupervisorEvents();
     ledger.failNext({ code: "storeUnavailable" });
     expect(
-      unwrapErr(await resolveTailStart({ events: port, request: unwrap(request({ args: ["--cursor", "supervisor"] })) }))
-        .code,
+      unwrapErr(
+        await resolveTailStart({ events: port, request: unwrap(request({ args: ["--cursor", "supervisor"] })) }),
+      ).code,
     ).toBe("SUPERVISOR_EVENTS_STORE_UNAVAILABLE");
   });
 });

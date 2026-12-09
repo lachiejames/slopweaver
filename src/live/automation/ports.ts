@@ -8,8 +8,12 @@
  * a unit test builds the same bundle over the in-memory register fakes (`src/__tests__/recipeStorePortsFake.ts`).
  * Nothing defaults a port: the bundle is a REQUIRED field wherever it travels.
  */
-import { type DefinitionRunPort, definitionRunPort } from "./definitionRunPort.js";
+
+import { type PropagationPort, propagationPort } from "../resync/propagationStore.js";
+import { type ResyncOwnedPort, resyncOwnedPort } from "../resync/resyncOwnedPort.js";
+import { type ResyncStatePort, resyncStatePort } from "../resync/resyncStatePort.js";
 import { type RecipeDefinitionPort, recipeDefinitionPort } from "./definitionPort.js";
+import { type DefinitionRunPort, definitionRunPort } from "./definitionRunPort.js";
 import { type FailureExplanationPort, failureExplanationPort } from "./failureExplanationPort.js";
 import { type FindingDebtPort, findingDebtPort } from "./findingDebtPort.js";
 import { type MetricsPushRecordPort, metricsPushRecordPort } from "./metricsPushPort.js";
@@ -20,9 +24,6 @@ import { type RetirementPort, retirementPort } from "./retirementPort.js";
 import { type RowSwitchPort, rowSwitchPort } from "./rowSwitchPort.js";
 import { type RecipeSlotAttemptPort, recipeSlotAttemptPort } from "./slotAttemptPort.js";
 import { type TeamRepositoryPort, teamRepositoryPort } from "./teamRepositoryPort.js";
-import { type PropagationPort, propagationPort } from "../resync/propagationStore.js";
-import { type ResyncOwnedPort, resyncOwnedPort } from "../resync/resyncOwnedPort.js";
-import { type ResyncStatePort, resyncStatePort } from "../resync/resyncStatePort.js";
 
 /** Every recipe register's port. */
 export interface RecipeStorePorts {

@@ -10,19 +10,19 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { unwrap, unwrapErr } from "../../../../lib/result.js";
+import { TurnRecordErrors } from "../../../../live/turn/turnRecordErrors.js";
 import {
   checkpointDraftsImport,
   checkpointLogImportFiles,
   detectiveWavesImport,
   dispatchesImport,
-  LEGACY_UNPARSEABLE_FIELD,
-  legacyTurnLayout,
   progressImportFiles,
+  retiredTurnLayout,
   reviewPacketsImport,
   reviewRecordsImport,
   reviewVerdictsImport,
+  UNPARSEABLE_IMPORT_FIELD,
 } from "../../../../live/turn/turnRecordHomeImport.js";
-import { TurnRecordErrors } from "../../../../live/turn/turnRecordErrors.js";
 
 const KEY = "C0TEST-1789600000.000100";
 const WRITTEN = new Date("2026-09-17T01:02:03.000Z");
@@ -56,7 +56,7 @@ describe("the turn records' one-time import readers", () => {
 
   it("keys a flat record by its file's stem, keeps its parsed JSON and stamps it with the file's own instant", () => {
     const home = freshHome();
-    seed({ path: join(legacyTurnLayout({ home }).dispatches, `${KEY}.json`), text: '{"schemaVersion":4}' });
+    seed({ path: join(retiredTurnLayout({ home }).dispatches, `${KEY}.json`), text: '{"schemaVersion":4}' });
     expect(unwrap(dispatchesImport({ home }))).toEqual({
       records: [{ key: KEY, updatedAt: WRITTEN, value: { schemaVersion: 4 } }],
       state: "present",
@@ -65,7 +65,7 @@ describe("the turn records' one-time import readers", () => {
 
   it("imports a file that is not JSON as the stand-in every decoder rejects, never blocking the register", () => {
     const home = freshHome();
-    seed({ path: join(legacyTurnLayout({ home }).dispatches, `${KEY}.json`), text: "{torn" });
+    seed({ path: join(retiredTurnLayout({ home }).dispatches, `${KEY}.json`), text: "{torn" });
     let parseError = "";
     try {
       JSON.parse("{torn");
@@ -73,14 +73,14 @@ describe("the turn records' one-time import readers", () => {
       parseError = (error as Error).message;
     }
     expect(unwrap(dispatchesImport({ home }))).toEqual({
-      records: [{ key: KEY, updatedAt: WRITTEN, value: { [LEGACY_UNPARSEABLE_FIELD]: `not JSON: ${parseError}` } }],
+      records: [{ key: KEY, updatedAt: WRITTEN, value: { [UNPARSEABLE_IMPORT_FIELD]: `not JSON: ${parseError}` } }],
       state: "present",
     });
   });
 
   it("splits one review directory into its record, packet and verdict registers, under the keys each uses", () => {
     const home = freshHome();
-    const dir = join(legacyTurnLayout({ home }).reviews, KEY);
+    const dir = join(retiredTurnLayout({ home }).reviews, KEY);
     seed({ path: join(dir, "record.json"), text: '{"round":1}' });
     seed({ path: join(dir, "packet.md"), text: "# packet" });
     seed({ path: join(dir, "verdict.json"), text: "not even JSON" });
@@ -109,7 +109,7 @@ describe("the turn records' one-time import readers", () => {
 
   it("imports a checkpoint directory as its drafts' bytes and its log as one stream", () => {
     const home = freshHome();
-    const dir = join(legacyTurnLayout({ home }).checkpoints, KEY);
+    const dir = join(retiredTurnLayout({ home }).checkpoints, KEY);
     seed({ path: join(dir, "draft-sha256-aaaa.json"), text: '{ "answer":  "kept byte for byte" }' });
     seed({ path: join(dir, "log.jsonl"), text: '{"draftFile":"draft-sha256-aaaa.json"}\n' });
     expect(unwrap(checkpointDraftsImport({ home }))).toEqual({
@@ -134,7 +134,7 @@ describe("the turn records' one-time import readers", () => {
 
   it("imports each detective wave's record and nothing else of the wave", () => {
     const home = freshHome();
-    const wave = join(legacyTurnLayout({ home }).detectives, KEY, "store-1789600000000");
+    const wave = join(retiredTurnLayout({ home }).detectives, KEY, "store-1789600000000");
     seed({ path: join(wave, "wave.json"), text: '{"detectives":2}' });
     seed({ path: join(wave, "report-1.md"), text: "prose" });
     expect(unwrap(detectiveWavesImport({ home }))).toEqual({
@@ -145,7 +145,7 @@ describe("the turn records' one-time import readers", () => {
 
   it("refuses the whole import, naming the directory, when one exists and will not read", () => {
     const home = freshHome();
-    const dir = legacyTurnLayout({ home }).dispatches;
+    const dir = retiredTurnLayout({ home }).dispatches;
     seed({ path: join(dir, `${KEY}.json`), text: "{}" });
     chmodSync(dir, 0o000);
     try {

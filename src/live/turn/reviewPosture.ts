@@ -23,7 +23,7 @@ import type { AskIdentity } from "../ask/identity.js";
 import { verdictIsSendable } from "./answerFreeze.js";
 import type { ReviewPosture } from "./leaseJudgement.js";
 import { reviewRoundInFlight } from "./reviewRoundInFlight.js";
-import { readReviewRecord, readVerdictFile, type ReviewStores } from "./reviewStore.js";
+import { type ReviewStores, readReviewRecord, readVerdictFile } from "./reviewStore.js";
 import { reviewedBytesStillInHand } from "./turnJournal.js";
 import { readTurnJournal, type TurnJournalPort } from "./turnJournalStore.js";
 import type { TurnRecordError } from "./turnRecordErrors.js";

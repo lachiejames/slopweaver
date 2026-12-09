@@ -2,6 +2,8 @@
  * The recovery sweep's cadence state in the store: never swept reads as no state, a malformed retired file refuses
  * rather than re-bootstrapping a full scan, a write is one compare-and-set that a conflict refuses once, and an outage
  * is the typed refusal that never reads the retired file.
+ *
+ * deleted-with-code: readRecoverySweepState, writeRecoverySweepState
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,8 +18,8 @@ import {
   recoverySweepDomainSeams,
   recoverySweepPortOver,
 } from "../../../../live/listen/recoverScheduleStore.js";
-import { singletonRegister } from "../../../../store/singletonRegister.js";
 import { stateHomePaths } from "../../../../stateHome.js";
+import { singletonRegister } from "../../../../store/singletonRegister.js";
 import {
   memorySingletonRegisterSeams,
   memorySingletonStore,

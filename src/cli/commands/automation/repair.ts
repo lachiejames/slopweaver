@@ -20,10 +20,10 @@ import { unexplainedFailureLines } from "../../../automations/unexplainedFailure
 import { slopweaverHome } from "../../../homeDir.js";
 import type { RecipeDefinitionPort } from "../../../live/automation/definitionPort.js";
 import { loadRecipeDefinitions } from "../../../live/automation/definitionStore.js";
-import { type RecipeStorePorts, recipeStorePorts } from "../../../live/automation/ports.js";
 import { recipeErrorLines } from "../../../live/automation/errors.js";
 import { explanationsByRecipe, readFailureExplanations } from "../../../live/automation/failureExplanation.js";
 import { recipeBoardOf } from "../../../live/automation/failureHoldStore.js";
+import { type RecipeStorePorts, recipeStorePorts } from "../../../live/automation/ports.js";
 import { appendRepairTake, type RepairTake, repairRowLiveness } from "../../../live/automation/repairTake.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";

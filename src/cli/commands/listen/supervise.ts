@@ -36,8 +36,8 @@ import { parseListenScope } from "../../../live/listen/scope.js";
 import { currentLiveness, pidAlive } from "../../../live/listen/supervise/currentLiveness.js";
 import { HEARTBEAT_INTERVAL_MS } from "../../../live/listen/supervise/heartbeat.js";
 import { isListenerDown, type ListenerLiveness } from "../../../live/listen/supervise/liveness.js";
-import { listenerReport } from "../../../live/listen/supervise/report.js";
 import { type ListenerArmPort, type ListenerPorts, listenerPorts } from "../../../live/listen/supervise/ports.js";
+import { listenerReport } from "../../../live/listen/supervise/report.js";
 import {
   clearListenerArm,
   listenerLogsDir,

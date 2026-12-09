@@ -35,7 +35,7 @@ import type { WitnessHelpDeps, WitnessHelpFacts, WitnessHelpRequest } from "../.
 import { type WitnessHelpError, WitnessHelpErrors } from "../../../live/witness/helpErrors.js";
 import { helpFactsFrom } from "../../../live/witness/helpFacts.js";
 import { helpThreadVerdict } from "../../../live/witness/helpThread.js";
-import { witnessJournalPort } from "../../../live/witness/journalStore.js";
+import { type WitnessJournalPort, witnessJournalPort } from "../../../live/witness/journalStore.js";
 import { launchWitnessSession } from "../../../live/witness/launch.js";
 import { witnessReplyReserved } from "../../../live/witness/replyReserved.js";
 import type { WitnessReviseDeps } from "../../../live/witness/revise.js";
@@ -109,11 +109,17 @@ function lockHomeOf({ home }: { home: string | undefined }): string {
  * The journal effects for one state home.
  *
  * @param home the state home; the resolved home when absent
+ * @param journal the witness journal port — the store's in production, an in-memory ledger's in a test
  * @returns the real journal, close and clock seams
  */
-export function productionWitnessJournalDeps({ home }: { home: string | undefined }): WitnessJournalDeps {
-  const journal = witnessJournalPort();
-  const journalHome = home === undefined ? slopweaverHome() : home;
+export function productionWitnessJournalDeps({
+  home,
+  journal,
+}: {
+  home: string | undefined;
+  journal: WitnessJournalPort;
+}): WitnessJournalDeps {
+  const journalHome = lockHomeOf({ home });
   return {
     append: ({ event }) => journal.append({ event, home: journalHome }),
     closeWorkspace: (target) => closeWorkspaceRecorded({ home, target }),
@@ -156,7 +162,7 @@ export function productionWitnessHelpDeps({
   token: string;
   transport: SlackWriteTransport;
 }): WitnessHelpDeps {
-  const journal = productionWitnessJournalDeps({ home });
+  const journal = productionWitnessJournalDeps({ home, journal: witnessJournalPort() });
   const log: ListenLog = ({ line }) => {
     logger.error({ msg: `witness help: ${line}` });
   };
@@ -208,7 +214,7 @@ export function productionWitnessStandDownDeps({
   home: string;
   transport: SlackWriteTransport;
 }): WitnessStandDownDeps {
-  const journal = productionWitnessJournalDeps({ home });
+  const journal = productionWitnessJournalDeps({ home, journal: witnessJournalPort() });
   return {
     append: journal.append,
     emoji: standDownReactionEmojiFromProfile({ home }),
@@ -234,7 +240,7 @@ const WITNESS_REVISE_CONTEXT: CorrectRunContext = {
  * @returns the real revise seams
  */
 export function productionWitnessReviseDeps({ home }: { home: string }): WitnessReviseDeps {
-  const journal = productionWitnessJournalDeps({ home });
+  const journal = productionWitnessJournalDeps({ home, journal: witnessJournalPort() });
   return {
     append: journal.append,
     correct: async ({ channel, correction, dryRun, postedTs, wrong }) => {
@@ -291,9 +297,9 @@ async function helpFactsOfHome({
   if (asksText.isErr()) {
     return err(WitnessHelpErrors.state({ why: asksText.error.message }));
   }
-  let snapshot = witnessState.value.state;
-  if (snapshot === undefined) {
-    snapshot = emptyWitnessState();
+  let snapshot = emptyWitnessState();
+  if (witnessState.value.state !== undefined) {
+    snapshot = witnessState.value.state;
   }
   return ok(
     helpFactsFrom({
@@ -349,11 +355,18 @@ async function helpThreadOfSlack({
  * Every effect `witness dispatch` needs, for real.
  *
  * @param home the state home; the resolved home when absent
+ * @param journal the witness journal port the dispatch reads and appends through
  * @returns the real dispatch seams
  */
-export function productionWitnessDispatchDeps({ home }: { home: string | undefined }): WitnessDispatchDeps {
+export function productionWitnessDispatchDeps({
+  home,
+  journal,
+}: {
+  home: string | undefined;
+  journal: WitnessJournalPort;
+}): WitnessDispatchDeps {
   return {
-    ...productionWitnessJournalDeps({ home }),
+    ...productionWitnessJournalDeps({ home, journal }),
     checkout: () => {
       // A detached HEAD has no branch to record; the plan names that state rather than an empty string.
       const current = runningCheckoutBranch();

@@ -4,8 +4,8 @@
  * copied verbatim by the ledger adapter, never decoded.
  */
 import { ok, type Result } from "../../lib/result.js";
-import type { LedgerImportFile } from "../../store/ledgerRegister.js";
 import { stateHomePaths } from "../../stateHome.js";
+import type { LedgerImportFile } from "../../store/ledgerRegister.js";
 import { singleStreamImportFile } from "./recipeHomeImport.js";
 import type { SwitchStoreError } from "./rowSwitch.js";
 
@@ -15,6 +15,10 @@ import type { SwitchStoreError } from "./rowSwitch.js";
  * @param home the state home the retired file lives under
  * @returns the file to import, which the import skips when it is not there
  */
-export function rowSwitchImportFiles({ home }: { home: string }): Result<readonly LedgerImportFile[], SwitchStoreError> {
+export function rowSwitchImportFiles({
+  home,
+}: {
+  home: string;
+}): Result<readonly LedgerImportFile[], SwitchStoreError> {
   return ok([singleStreamImportFile({ home, path: stateHomePaths({ home }).live.recipe.switchesJsonl })]);
 }

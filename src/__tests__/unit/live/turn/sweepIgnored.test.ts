@@ -20,6 +20,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { type DispatchSweepDeps, sweepDispatchedAsks } from "../../../../cli/commands/turn/dispatchSweep.js";
 import { admittedSweepAsks } from "../../../../cli/commands/turn/sweepEntrance.js";
+import { ok, unwrap } from "../../../../lib/result.js";
 import type { AskIdentity } from "../../../../live/ask/identity.js";
 import type { IgnoredAsk } from "../../../../live/ask/ignore.js";
 import type { IgnoredConversation } from "../../../../live/ask/ignoredConversation.js";
@@ -28,7 +29,6 @@ import { appendIgnoredAsk } from "../../../../live/ask/ignoreStore.js";
 import type { AppendableDispatchedEvent, AskLifecycle } from "../../../../live/ask/lifecycle.js";
 import { foldAskLifecycle, parseAskLifecycleLog } from "../../../../live/ask/lifecycle.js";
 import { appendAskLifecycleEvent, readAskLifecycleText } from "../../../../live/ask/store.js";
-import { ok, unwrap } from "../../../../lib/result.js";
 import type { FreshDispatchRecord } from "../../../../live/turn/dispatch.js";
 import { dispatchIdOf } from "../../../../live/turn/dispatch.js";
 import type { TurnStores } from "../../../../live/turn/ports.js";
@@ -115,7 +115,13 @@ async function twoAskWorld(): Promise<{ home: string; stores: TurnStores }> {
     unwrap(
       await appendAskLifecycleEvent({
         asks,
-        event: { ...askIdentity, kind: "captured", surface: "channel", tsIso: "2026-09-15T02:59:00.000Z", userId: "U1" },
+        event: {
+          ...askIdentity,
+          kind: "captured",
+          surface: "channel",
+          tsIso: "2026-09-15T02:59:00.000Z",
+          userId: "U1",
+        },
         home,
       }),
     );

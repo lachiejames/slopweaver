@@ -13,7 +13,7 @@ import {
 import type { RecipeError } from "./errors.js";
 import { type FailureExplanation, parseFailureExplanation } from "./failureExplanation.js";
 import { failureExplanationImportFiles } from "./failureExplanationHomeImport.js";
-import { recipeLedgerErrors, recipeLedgerOver, type RecipeLedgerPort } from "./recipeLedgerPort.js";
+import { type RecipeLedgerPort, recipeLedgerErrors, recipeLedgerOver } from "./recipeLedgerPort.js";
 
 /** The failure explanations register's port: append one, read every one with the lines that did not read. */
 export type FailureExplanationPort = RecipeLedgerPort<FailureExplanation>;
@@ -36,7 +36,11 @@ export function failureExplanationDomainSeams(): Pick<LedgerSeams<RecipeError>, 
  * @param ledger the ledger's operations
  * @returns the port
  */
-export function failureExplanationPortOver({ ledger }: { ledger: LedgerOperations<RecipeError> }): FailureExplanationPort {
+export function failureExplanationPortOver({
+  ledger,
+}: {
+  ledger: LedgerOperations<RecipeError>;
+}): FailureExplanationPort {
   return recipeLedgerOver({ label: "a failure explanation", ledger, parse: parseFailureExplanation });
 }
 

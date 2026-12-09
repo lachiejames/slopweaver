@@ -34,7 +34,7 @@ import { readSlotRow, underLedgerLock, writeSlotRow } from "./slotLedger.js";
  * @param nowIso the reference instant the lock is taken at
  * @returns the row as written, or why nothing was settled
  */
-export function settleSlotAttempt({
+export async function settleSlotAttempt({
   slotAttempts,
   home,
   recipeId,
@@ -129,7 +129,7 @@ function retirementStillApplies({
  * @param nowIso the reference instant
  * @returns the row as written, the row found in its place, or why the ledger could not be reached
  */
-export function retireSlot({
+export async function retireSlot({
   slotAttempts,
   home,
   recipeId,

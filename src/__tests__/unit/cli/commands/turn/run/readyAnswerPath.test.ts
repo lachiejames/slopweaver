@@ -72,7 +72,12 @@ describe("readyAnswerPathFromLiveScreen — the durable marker, checked before c
       await writeTurnMarker({
         askIdentity: ASK_IDENTITY,
         home,
-        marker: { answerPath: "/tmp/answer.json", dispatchId: DISPATCH_ID, kind: "ready", leaseExpiresAt: CURRENT_LEASE },
+        marker: {
+          answerPath: "/tmp/answer.json",
+          dispatchId: DISPATCH_ID,
+          kind: "ready",
+          leaseExpiresAt: CURRENT_LEASE,
+        },
         turnRecords: stores.turnRecords,
       }),
     );
@@ -86,6 +91,7 @@ describe("readyAnswerPathFromLiveScreen — the durable marker, checked before c
       stores,
     });
 
+    expect(result.isOk()).toBe(true);
     expect(unwrap(result)).toBe("/tmp/answer.json");
   });
 });

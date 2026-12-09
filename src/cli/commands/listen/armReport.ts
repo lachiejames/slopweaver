@@ -7,8 +7,8 @@
  */
 
 import { type Logger, logger } from "../../../lib/logger.js";
-import { armConnectionLines, type SocketConnectionObservation } from "../../../live/listen/supervise/socketBudget.js";
 import type { ListenerConnectionPort } from "../../../live/listen/supervise/ports.js";
+import { armConnectionLines, type SocketConnectionObservation } from "../../../live/listen/supervise/socketBudget.js";
 import type { ArmPlan } from "./armPlan.js";
 
 /**
@@ -85,22 +85,40 @@ export async function printArmPlan({
     log.error({ msg: line });
   }
   if (json) {
-    // Spelled as statements rather than defaulting expressions: `null` is the JSON shape for "never
-    // observed", and this repo's no-silent-fallback rule wants each absent case named out loud.
-    // `socketConnectionsProblem` is what keeps the two absences apart — a record that could not be READ is
-    // a different fact from one that was never written, and a machine reader handed only `null` would
-    // narrate "this arm opens blind" about a corrupt file.
-    let socketConnections: SocketConnectionObservation | null = null;
-    if (observation !== undefined) {
-      socketConnections = observation;
-    }
-    let socketConnectionsProblem: string | null = null;
-    if (problem !== undefined) {
-      socketConnectionsProblem = problem;
-    }
-    log.out({ line: JSON.stringify({ ...plan, socketConnections, socketConnectionsProblem }) });
+    log.out({ line: armPlanDocument({ observation, plan, problem }) });
     return;
   }
+  narrateArmPlan({ log, plan });
+}
+
+/** The `--json` document: the plan, the last connection reading, and why there is none when one would not read. */
+function armPlanDocument({
+  plan,
+  observation,
+  problem,
+}: {
+  plan: ArmPlan;
+  observation: SocketConnectionObservation | undefined;
+  problem: string | undefined;
+}): string {
+  // Spelled as statements rather than defaulting expressions: `null` is the JSON shape for "never
+  // observed", and this repo's no-silent-fallback rule wants each absent case named out loud.
+  // `socketConnectionsProblem` is what keeps the two absences apart — a record that could not be READ is
+  // a different fact from one that was never written, and a machine reader handed only `null` would
+  // narrate "this arm opens blind" about a corrupt file.
+  let socketConnections: SocketConnectionObservation | null = null;
+  if (observation !== undefined) {
+    socketConnections = observation;
+  }
+  let socketConnectionsProblem: string | null = null;
+  if (problem !== undefined) {
+    socketConnectionsProblem = problem;
+  }
+  return JSON.stringify({ ...plan, socketConnections, socketConnectionsProblem });
+}
+
+/** The human shape: the command on stdout, then where it writes and how to run and stop it, on stderr. */
+function narrateArmPlan({ log, plan }: { log: Logger; plan: ArmPlan }): void {
   log.out({ line: plan.command });
   log.error({
     msg: plan.background

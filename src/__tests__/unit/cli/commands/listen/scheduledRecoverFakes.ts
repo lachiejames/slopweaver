@@ -9,8 +9,8 @@ import type { SlackWriteTransport } from "../../../../../corpus/slack/writeTrans
 import { ok } from "../../../../../lib/result.js";
 import type { ResponderWhitelist } from "../../../../../live/listen/whitelist.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
-import { workspaceShapeRefusals } from "../../../../slackWorkspaceShapeFake.js";
 import { perHomeRecoverPorts } from "../../../../recoverPortsFake.js";
+import { workspaceShapeRefusals } from "../../../../slackWorkspaceShapeFake.js";
 
 export const NOW_MS = Date.parse("2026-08-13T12:00:00.000Z");
 export const BOT = "U_BOT";

@@ -105,7 +105,9 @@ describe.skipIf(ADMIN_URL === undefined)("the merge hold through the shipped CLI
 
   it("journals the hold and its release in the store, and --history reads both back", () => {
     expect(run({ args: ["github", "hold", "--pr", "1", "--repo", "acme/widgets", "--why", "w"] }).status).toBe(0);
-    expect(run({ args: ["github", "release", "--pr", "1", "--repo", "acme/widgets", "--sha", "abc1234"] }).status).toBe(0);
+    expect(run({ args: ["github", "release", "--pr", "1", "--repo", "acme/widgets", "--sha", "abc1234"] }).status).toBe(
+      0,
+    );
 
     const history = run({ args: ["github", "hold", "--history", "--json"] });
 

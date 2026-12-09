@@ -10,7 +10,11 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { unwrap, unwrapErr } from "../../../../lib/result.js";
-import { DEFAULT_HOLD_STALE_MINUTES, type MergeHold, mergeHoldDocument } from "../../../../outbound/github/mergeHold.js";
+import {
+  DEFAULT_HOLD_STALE_MINUTES,
+  type MergeHold,
+  mergeHoldDocument,
+} from "../../../../outbound/github/mergeHold.js";
 import { MergeHoldStoreErrors } from "../../../../outbound/github/mergeHoldErrors.js";
 import { MERGE_HOLD_STORE_SOURCE, readMergeHolds } from "../../../../outbound/github/mergeHoldStore.js";
 import { stateHomePaths } from "../../../../stateHome.js";

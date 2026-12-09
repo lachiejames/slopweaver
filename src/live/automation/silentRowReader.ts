@@ -69,7 +69,7 @@ export interface SilentRecipeReading {
  * @param home the state home whose slot ledger is read
  * @returns that firing's ledger row, or `null`
  */
-export async function storedSlotAttempt({
+async function storedSlotAttempt({
   home,
   recipeId,
   slotIso,

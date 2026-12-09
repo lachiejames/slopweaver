@@ -11,10 +11,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { SessionStandingSnapshot } from "../../../../../cli/commands/session/standing.js";
 import { publishTransitions } from "../../../../../cli/commands/session/standingOutput.js";
 import { readSupervisorEventsTail } from "../../../../../events/store.js";
-import { inMemorySupervisorEvents } from "../../../../supervisorEventFake.js";
 import { unwrap } from "../../../../../lib/result.js";
 import { gradeStandingTree, standingSessionFreshness } from "../../../../../live/standing/freshness.js";
 import { FABLE_CHAIR_REQUIREMENT } from "../../../../../supervisor/chairPolicy.js";
+import { inMemorySupervisorEvents } from "../../../../supervisorEventFake.js";
 
 const homes: string[] = [];
 

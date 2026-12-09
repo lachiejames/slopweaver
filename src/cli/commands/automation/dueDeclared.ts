@@ -2,11 +2,9 @@
  * What `automation due` says about the declaration itself, composed once for the report: which declared rows the store
  * no longer holds or holds in an earlier shape, and what each registry behind the declaration said.
  */
+
+import type { DeclaredStandingRowsError, declaredStandingRows } from "../../../live/automation/declaredStandingRows.js";
 import type { RecipeDefinitionRoster } from "../../../live/automation/definitionStore.js";
-import type {
-  DeclaredStandingRowsError,
-  declaredStandingRows,
-} from "../../../live/automation/declaredStandingRows.js";
 import type { RetirementsState, TeamRepositoriesState } from "../../../live/automation/dueReport.js";
 import {
   type OwnRepositoryState,
@@ -15,10 +13,10 @@ import {
 } from "../../../live/automation/ownRepository.js";
 import type { OwnRepositoryPort } from "../../../live/automation/ownRepositoryStore.js";
 import type { readAutomationRetirements } from "../../../live/automation/retirementStore.js";
-import type { TeamRepositoryStoreError } from "../../../live/automation/teamRepositoryStore.js";
 import { absentStandingRows } from "../../../live/automation/standingRowAbsence.js";
 import { standingRowRepositoryDrifts } from "../../../live/automation/standingRowRepositoryDrift.js";
 import { supersededStandingRows } from "../../../live/automation/standingRowSupersession.js";
+import type { TeamRepositoryStoreError } from "../../../live/automation/teamRepositoryStore.js";
 import { originSlugOf } from "../../../live/checkout/checkoutForRepo.js";
 
 /** One home's declaration as read: the rows, or why a registry behind it refused. */

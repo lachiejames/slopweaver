@@ -30,8 +30,8 @@ import type { MergeQueuePrState, MergeQueueState } from "../../../../../../live/
 import type { MergeHold } from "../../../../../../outbound/github/mergeHold.js";
 import type { GithubMergeQueueApi } from "../../../../../../outbound/github/mergeQueue.js";
 import { memoryDoorLedger } from "../../../../../doorLedgerFixture.js";
-import { memoryMergeHoldDeps } from "../../../../../mergeHoldFake.js";
 import { NO_ORGANISATION } from "../../../../../landingProofFixture.js";
+import { memoryMergeHoldDeps } from "../../../../../mergeHoldFake.js";
 import { noWalkthroughs } from "../../../../../walkthroughFake.js";
 import { HOLD_NOW, pairedCheckout, pr } from "./fixtures.js";
 
@@ -214,6 +214,39 @@ function holdDepsFor({ holds, home }: { holds: readonly MergeHold[]; home: strin
   return memoryMergeHoldDeps({ holds, home, nowIso: HOLD_NOW, sessionId: "a-session" }).deps;
 }
 
+/** The bump-witness read, recording every head and landing branch it was asked about, answering `bump`. */
+function bumpWitnessReader({
+  bump,
+  bumpHeads,
+  bumpBranches,
+}: {
+  bump: ReturnType<GithubEnqueueDeps["readBumpWitness"]>;
+  bumpHeads: Parameters<GithubEnqueueDeps["readBumpWitness"]>[0]["head"][];
+  bumpBranches: Parameters<GithubEnqueueDeps["readBumpWitness"]>[0]["landingBranch"][];
+}): GithubEnqueueDeps["readBumpWitness"] {
+  return ({ head, landingBranch }) => {
+    bumpHeads.push(head);
+    bumpBranches.push(landingBranch);
+    return bump;
+  };
+}
+
+/** The hold edges a case handed in, else the in-memory ones seeded with `holds`. */
+function chosenHoldDeps({
+  holdDeps,
+  holds,
+  home,
+}: {
+  holdDeps: MergeHoldDeps | undefined;
+  holds: readonly MergeHold[];
+  home: string;
+}): MergeHoldDeps {
+  if (holdDeps !== undefined) {
+    return holdDeps;
+  }
+  return holdDepsFor({ holds, home });
+}
+
 /** The private-terms preflight's two reads, each recorded into `sweeps` in the order the verb asked. */
 function preflightDepsFor({
   measurement,
@@ -285,17 +318,13 @@ export function depsFor({
     cwd: () => "/w/repo",
     ...preflightDepsFor({ measurement, sweeps, terms }),
     doorLedger: door,
-    hold: holdDeps === undefined ? holdDepsFor({ holds, home }) : holdDeps,
+    hold: chosenHoldDeps({ holdDeps, holds, home }),
     wait: () => Promise.resolve(),
     walkthrough,
     home: () => home,
     landingProof: NO_ORGANISATION,
     readCodexLoop: () => codexLoop,
-    readBumpWitness: ({ head, landingBranch }) => {
-      bumpHeads.push(head);
-      bumpBranches.push(landingBranch);
-      return bump;
-    },
+    readBumpWitness: bumpWitnessReader({ bump, bumpBranches, bumpHeads }),
     makeApi: () => surface,
     out: (line) => out.push(line),
     token: () => "token",

@@ -167,6 +167,7 @@ export async function buildLiveListenDeps({
   const transport = makeSlackWriteTransport({ home, token: botToken });
   // ONE loader, read per mention, so admission and the refusal reply never disagree after a `responders add`.
   const responderWhitelist = (): ResponderWhitelist => loadResponderWhitelist({ home });
+  const recordHello = liveHelloRecorder({ armId: heartbeatArmId, connections: ports.connections, home, progressLog });
   return liveDeps({
     allowMultipleConnections,
     beat,
@@ -184,7 +185,10 @@ export async function buildLiveListenDeps({
       transport,
     }),
     log: progressLog,
-    onHello: liveHelloRecorder({ armId: heartbeatArmId, connections: ports.connections, home, progressLog }),
+    // The frame loop does not wait on a store write: the recorder narrates its own refusal and never rejects.
+    onHello: ({ connections }) => {
+      void recordHello({ connections });
+    },
     refuseResponder: liveRefusalHandler({ home, progressLog, responderWhitelist, transport }),
     responderHatchOpen,
     responderWhitelist,

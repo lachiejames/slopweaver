@@ -56,7 +56,7 @@ export interface RejectedRecipeDefinition {
 }
 
 /** One readable row: the parsed definition, the revision a writer pins to, and when it was created and last written. */
-export interface StoredRecipeDefinition {
+interface StoredRecipeDefinition {
   readonly definition: RecipeDefinition;
   readonly revision: number;
   /** When the row was created — for an imported row, its retired file's modification time. */
@@ -65,7 +65,7 @@ export interface StoredRecipeDefinition {
 }
 
 /** Every row of the register: the readable ones in key order, and, separately, every one that would not parse. */
-export interface RecipeDefinitionListing {
+interface RecipeDefinitionListing {
   readonly definitions: readonly StoredRecipeDefinition[];
   readonly rejected: readonly RejectedRecipeDefinition[];
 }
@@ -172,6 +172,61 @@ function admitted({ recipeId, document }: { recipeId: string; document: unknown 
   return ok(document);
 }
 
+/** One listed row, sorted into the readable definitions or the rejected ones. */
+function listedRow({
+  key,
+  stored,
+}: {
+  key: string;
+  stored: { readonly document: unknown; readonly revision: number; readonly updatedAt: Date; readonly createdAt: Date };
+}):
+  | { readonly kind: "definition"; readonly definition: StoredRecipeDefinition }
+  | { readonly kind: "rejected"; readonly rejected: RejectedRecipeDefinition } {
+  const row = rowOf({ document: stored.document, key, revision: stored.revision, updatedAt: stored.updatedAt });
+  if (row.definition.isErr()) {
+    return { kind: "rejected", rejected: { error: row.definition.error, file: `${row.recipeId}.json` } };
+  }
+  return {
+    definition: {
+      createdAt: stored.createdAt,
+      definition: row.definition.value,
+      revision: row.revision,
+      updatedAt: row.updatedAt,
+    },
+    kind: "definition",
+  };
+}
+
+/** Sort one listed page onto the two accumulators, refusing at the first row whose stored form would not decode. */
+function sortPage({
+  entries,
+  definitions,
+  rejected,
+}: {
+  entries: readonly {
+    readonly key: string;
+    readonly decoded: Result<
+      { readonly document: unknown; readonly revision: number; readonly updatedAt: Date; readonly createdAt: Date },
+      RecipeError
+    >;
+  }[];
+  definitions: StoredRecipeDefinition[];
+  rejected: RejectedRecipeDefinition[];
+}): Result<void, RecipeError> {
+  for (const entry of entries) {
+    if (entry.decoded.isErr()) {
+      return err(entry.decoded.error);
+    }
+    const listed = listedRow({ key: entry.key, stored: entry.decoded.value });
+    if (listed.kind === "definition") {
+      definitions.push(listed.definition);
+    } else {
+      rejected.push(listed.rejected);
+    }
+  }
+  return ok(undefined);
+}
+
 /** Every row of the register, page by page. */
 async function listAll({
   register,
@@ -188,21 +243,9 @@ async function listAll({
     if (page.isErr()) {
       return err(page.error);
     }
-    for (const entry of page.value) {
-      if (entry.decoded.isErr()) {
-        return err(entry.decoded.error);
-      }
-      const row = rowOf({ ...entry.decoded.value, key: entry.key });
-      if (row.definition.isOk()) {
-        definitions.push({
-          createdAt: entry.decoded.value.createdAt,
-          definition: row.definition.value,
-          revision: row.revision,
-          updatedAt: row.updatedAt,
-        });
-      } else {
-        rejected.push({ error: row.definition.error, file: `${row.recipeId}.json` });
-      }
+    const sorted = sortPage({ definitions, entries: page.value, rejected });
+    if (sorted.isErr()) {
+      return err(sorted.error);
     }
     if (page.value.length < DEFINITION_PAGE_SIZE) {
       return ok({ definitions, rejected });

@@ -9,7 +9,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { runHandPost } from "../../../../../../cli/commands/hand/post.js";
 import { runHandPush } from "../../../../../../cli/commands/hand/push.js";
-import { inMemoryAskLedgers } from "../../../../../askLedgersFake.js";
 import { runHandSnooze } from "../../../../../../cli/commands/hand/snooze.js";
 import { runHandWake } from "../../../../../../cli/commands/hand/wake.js";
 import { EXIT_ERROR, EXIT_OK } from "../../../../../../cli/exitCodes.js";
@@ -18,6 +17,7 @@ import { unwrap } from "../../../../../../lib/result.js";
 import { stateHomePaths } from "../../../../../../stateHome.js";
 import { handRuntimePaths } from "../../../../../../stateRuntime.js";
 import { memoryHandStatePorts, unavailableHandSingletonPorts } from "../../../../../handSingletonStoresFixture.js";
+import { inMemoryAskLedgers } from "../../../../../askLedgersFake.js";
 import { NOW } from "./fixtures.js";
 import { freshHand, handHarness } from "./harness.js";
 

@@ -105,7 +105,7 @@ export async function claimBoardDraft({
  * @param claim the handle {@link claimBoardDraft} returned
  * @returns nothing, or why the store would not release it
  */
-export function releaseBoardDraft({
+export async function releaseBoardDraft({
   boardDrafts,
   claim,
 }: {

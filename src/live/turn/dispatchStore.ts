@@ -24,8 +24,8 @@ import type { AskIdentity } from "../ask/identity.js";
 import { askLifecycleKey, type DispatchedEvent, foldAskLifecycle, parseAskLifecycleLog } from "../ask/lifecycle.js";
 import type { SlackAskLedgers } from "../ask/ports.js";
 import { FRESH_DISPATCH_READABLE_VERSIONS, type FreshDispatchRecord, parseFreshDispatchRecord } from "./dispatch.js";
-import { askKeyOf, legacyUnparseableReason, overwriteKeyed, type TurnKeyedOps } from "./turnRecordStore.js";
 import { type TurnRecordError, TurnRecordErrors, type TurnStoreError } from "./turnRecordErrors.js";
+import { askKeyOf, overwriteKeyed, type TurnKeyedOps, unparseableImportReason } from "./turnRecordStore.js";
 
 /** The dispatch records, one per ask. */
 export interface DispatchRecordPort {
@@ -54,12 +54,15 @@ export interface DispatchStores {
  * @param value the stored document
  * @returns the record, or why it is not one this build reads
  */
-export function decodeDispatchRecord({ key, value }: { key: string; value: unknown }): Result<
-  FreshDispatchRecord,
-  TurnRecordError
-> {
+function decodeDispatchRecord({
+  key,
+  value,
+}: {
+  key: string;
+  value: unknown;
+}): Result<FreshDispatchRecord, TurnRecordError> {
   const register = "slack-dispatches";
-  const unparseable = legacyUnparseableReason({ value });
+  const unparseable = unparseableImportReason({ value });
   if (unparseable !== undefined) {
     return err(TurnRecordErrors.invalid({ detail: unparseable, key, register }));
   }

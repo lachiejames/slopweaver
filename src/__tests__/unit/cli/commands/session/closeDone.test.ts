@@ -34,6 +34,7 @@ import { appendSessionEvent, readSessionLogText } from "../../../../../sessions/
 import { fakeClient, fakeResidue, LAUNCHD } from "./closeDoneFakeCmux.js";
 import {
   argv,
+  asksOf,
   CLAUDE_IDLE,
   deps,
   errorOf,
@@ -41,7 +42,6 @@ import {
   NOW,
   openKeys,
   outcomesOf,
-  asksOf,
   reclaimOf,
   registry,
   removeFixtureDirs,

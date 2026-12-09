@@ -35,7 +35,10 @@ export function readRetiredOwnRepositories({
   }
   let value: unknown;
   try {
-    value = safeJsonParse({ label: "own repositories", text: new TextDecoder("utf-8", { fatal: true }).decode(bytes.value) });
+    value = safeJsonParse({
+      label: "own repositories",
+      text: new TextDecoder("utf-8", { fatal: true }).decode(bytes.value),
+    });
   } catch (cause) {
     return err(OwnRepositoryStoreErrors.malformed({ path, why: errorMessage({ error: cause }) }));
   }

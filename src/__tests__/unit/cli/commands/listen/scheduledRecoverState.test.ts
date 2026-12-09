@@ -15,12 +15,12 @@ import {
 } from "../../../../../cli/commands/listen/scheduledRecoverState.js";
 import { threadKey, writeThreadCursors } from "../../../../../corpus/slack/threadCursors.js";
 import { unwrap } from "../../../../../lib/result.js";
-import { BASE_OPTIONS } from "./scheduledRecoverFakes.js";
 import {
   RECOVERY_INTERVAL_MS,
   type RecoverySweepState,
   type RecoveryWindow,
 } from "../../../../../live/listen/recoverSchedule.js";
+import { BASE_OPTIONS } from "./scheduledRecoverFakes.js";
 
 const NOW_MS = Date.parse("2026-10-02T08:00:00.000Z");
 const NEXT_DUE = new Date(NOW_MS + RECOVERY_INTERVAL_MS).toISOString();

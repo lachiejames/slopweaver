@@ -67,7 +67,8 @@ export function resyncStateDomainSeams(): Omit<ResyncStateSeams, "connect"> {
   return {
     decodeStored: ({ key, value }) => decodeStoredResyncState({ key, value }),
     errors: {
-      alreadyExists: ({ key }) => ResyncErrors.storeRevisionConflict({ expectedRevision: 0, key, register: "resync-state" }),
+      alreadyExists: ({ key }) =>
+        ResyncErrors.storeRevisionConflict({ expectedRevision: 0, key, register: "resync-state" }),
       importUnreadable: ({ source, detail }) =>
         ResyncErrors.storeImportUnreadable({ detail, register: "resync-state", source }),
       invalid: ({ key, detail }) =>

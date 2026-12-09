@@ -67,8 +67,11 @@ function readsRetiredLive({ fileName, text }: { fileName: string; text: string }
       if (
         ts.isObjectBindingPattern(node.name) &&
         node.name.elements.some((element) => {
-          const key = element.propertyName === undefined ? element.name : element.propertyName;
-          return key !== undefined && ts.isIdentifier(key) && key.text === "live";
+          const isLive = ({ key }: { key: ts.Node | undefined }): boolean =>
+            key !== undefined && ts.isIdentifier(key) && key.text === "live";
+          return element.propertyName === undefined
+            ? isLive({ key: element.name })
+            : isLive({ key: element.propertyName });
         })
       ) {
         reads = true;

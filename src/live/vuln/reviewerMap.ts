@@ -164,7 +164,7 @@ export function decodeVulnReviewerMap({
  * @param value the decoded JSON
  * @returns the map, logins lower-cased, or the one sentence naming what is wrong
  */
-export function reviewerMapShape({ value }: { value: unknown }): VulnReviewerMap | string {
+function reviewerMapShape({ value }: { value: unknown }): VulnReviewerMap | string {
   if (!isRecord(value)) {
     return EXPECTED_SHAPE;
   }

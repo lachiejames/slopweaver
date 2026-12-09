@@ -12,7 +12,7 @@
  *
  * ## One rotten file neither blocks a register nor vanishes
  *
- * A file that is not JSON (or not a JSON object) imports as `{ legacyUnparseable: <reason> }`, which the decoders
+ * A file that is not JSON (or not a JSON object) imports as `{ unparseableImport: <reason> }`, which the decoders
  * reject, so it surfaces later as that one key's `FILE_INVALID` — and an open batch that will not decode still
  * refuses every pass, exactly as the corrupt `batch.json` did, rather than reading as "no pass open". A file or
  * directory that will not READ at all refuses the whole import.
@@ -29,7 +29,7 @@ import { safeJsonParse } from "#lib/safeJson.js";
 import { stateHomePaths } from "../../stateHome.js";
 import type { KeyedImportRecord } from "../../store/keyedRegister.js";
 import type { ImportSource } from "../../store/registerImport.js";
-import { LEGACY_UNPARSEABLE_FIELD } from "./propagationBatch.js";
+import { UNPARSEABLE_IMPORT_FIELD } from "./propagationBatch.js";
 import { type PropagationError, PropagationErrors } from "./propagationErrors.js";
 
 /** A keyed register's import source, or the refusal. */
@@ -48,17 +48,17 @@ interface ReadFile {
  *
  * @param text the file's text
  * @param label what the text is
- * @returns the object, or `{ legacyUnparseable: <reason> }`
+ * @returns the object, or `{ unparseableImport: <reason> }`
  */
 function objectDocument({ text, label }: { text: string; label: string }): Readonly<Record<string, unknown>> {
   let value: unknown;
   try {
     value = safeJsonParse({ label, text });
   } catch (error) {
-    return { [LEGACY_UNPARSEABLE_FIELD]: `not JSON: ${errorMessage({ error })}` };
+    return { [UNPARSEABLE_IMPORT_FIELD]: `not JSON: ${errorMessage({ error })}` };
   }
   if (!isRecord(value)) {
-    return { [LEGACY_UNPARSEABLE_FIELD]: "not a JSON object" };
+    return { [UNPARSEABLE_IMPORT_FIELD]: "not a JSON object" };
   }
   return value;
 }

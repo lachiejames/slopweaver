@@ -20,9 +20,9 @@ import type { AskIdentity } from "../../../../../live/ask/identity.js";
 import { type AskLifecycleEvent, parseAskLifecycleLog } from "../../../../../live/ask/lifecycle.js";
 import { ensureCapturedAskLifecycle, readAskLifecycleText } from "../../../../../live/ask/store.js";
 import type { TurnStores } from "../../../../../live/turn/ports.js";
-import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 import type { VisibleSessionTruth, VisibleSessionTruthCheck } from "../../../../../live/turn/sessionTruth.js";
 import type { FreshVisibleSessionRef } from "../../../../../live/turn/tier.js";
+import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 
 const ASK: AskIdentity = { channel: "C0SYN000006", messageTs: "1789952379.135579", threadTs: "1789775392.910229" };
 
@@ -131,7 +131,12 @@ describe("recordDispatchUnwitnessed", () => {
     const { home, stores } = await capturedHome();
 
     unwrap(
-      await recordDispatchUnwitnessed({ askIdentity: ASK, home, session: { handle: "app:abc-1", harness: "app" }, stores }),
+      await recordDispatchUnwitnessed({
+        askIdentity: ASK,
+        home,
+        session: { handle: "app:abc-1", harness: "app" },
+        stores,
+      }),
     );
 
     expect(reasonOf({ row: (await lifecycleRows({ home, stores }))[1]! })).toBe(

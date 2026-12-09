@@ -77,7 +77,7 @@ type CodesOf<Kind extends keyof (typeof RECIPE_STORE_CODES)[RecipeStoreRegister]
   (typeof RECIPE_STORE_CODES)[RecipeStoreRegister][Kind];
 
 /** The store a recipe register lives in could not be opened or queried; nothing read the retired file instead. */
-export interface RecipeStoreUnavailableError {
+interface RecipeStoreUnavailableError {
   readonly code: CodesOf<"storeUnavailable">;
   readonly message: string;
   readonly register: RecipeStoreRegister;
@@ -85,7 +85,7 @@ export interface RecipeStoreUnavailableError {
 }
 
 /** Another writer moved (or removed) the row first; the write was refused and is never retried. */
-export interface RecipeStoreRevisionConflictError {
+interface RecipeStoreRevisionConflictError {
   readonly code: CodesOf<"revisionConflict">;
   readonly message: string;
   readonly register: RecipeStoreRegister;
@@ -94,7 +94,7 @@ export interface RecipeStoreRevisionConflictError {
 }
 
 /** A create-once write found its key already taken (or a ledger line already appended under its unique key). */
-export interface RecipeStoreAlreadyExistsError {
+interface RecipeStoreAlreadyExistsError {
   readonly code: CodesOf<"alreadyExists">;
   readonly message: string;
   readonly register: RecipeStoreRegister;
@@ -102,7 +102,7 @@ export interface RecipeStoreAlreadyExistsError {
 }
 
 /** A stored row (or a request) this build cannot read as the register's document. */
-export interface RecipeStoreInvalidError {
+interface RecipeStoreInvalidError {
   readonly code: CodesOf<"invalid">;
   readonly message: string;
   readonly register: RecipeStoreRegister;
@@ -111,7 +111,7 @@ export interface RecipeStoreInvalidError {
 }
 
 /** The retired `live/recipe/` file the one-time import consults would not read or parse; nothing was imported. */
-export interface RecipeStoreImportUnreadableError {
+interface RecipeStoreImportUnreadableError {
   readonly code: CodesOf<"importUnreadable">;
   readonly message: string;
   readonly register: RecipeStoreRegister;
@@ -148,7 +148,10 @@ export type RecipeStoreError =
 /** The factories one register's adapter is handed — the shape `src/store/keyedRegister.ts` and its siblings take. */
 export interface RecipeStoreErrorFactories {
   readonly storeUnavailable: (request: { readonly doing: string; readonly reason: string }) => RecipeStoreError;
-  readonly revisionConflict: (request: { readonly key?: string; readonly expectedRevision: number }) => RecipeStoreError;
+  readonly revisionConflict: (request: {
+    readonly key?: string;
+    readonly expectedRevision: number;
+  }) => RecipeStoreError;
   readonly alreadyExists: (request: { readonly key: string }) => RecipeStoreError;
   readonly alreadyAppended: (request: { readonly uniqueKey: string; readonly seq: number }) => RecipeStoreError;
   readonly invalid: (request: { readonly key: string; readonly detail: string }) => RecipeStoreError;
@@ -194,7 +197,10 @@ export function recipeStoreErrors({ register }: { register: RecipeStoreRegister 
     }),
     revisionConflict: ({ key, expectedRevision }) => {
       // A singleton register's conflict names no key: the register IS its one row.
-      const named = key === undefined ? register : key;
+      let named: string = register;
+      if (key !== undefined) {
+        named = key;
+      }
       return {
         code: codes.revisionConflict,
         expectedRevision,

@@ -4,12 +4,13 @@
  * swapped (`../keyedRegisterFake.ts`). A test that seeds definition files under its throwaway home sees them imported
  * once, exactly as an install with an empty store does.
  */
-import type { RecipeError } from "../../live/automation/errors.js";
+
 import {
   type RecipeDefinitionPort,
   recipeDefinitionDomainSeams,
   recipeDefinitionPortOver,
 } from "../../live/automation/definitionPort.js";
+import type { RecipeError } from "../../live/automation/errors.js";
 import { type InMemoryKeyedRegister, inMemoryKeyedRegister } from "../keyedRegisterFake.js";
 
 /** The fixed instant a fake row is stamped with when the test names none. */

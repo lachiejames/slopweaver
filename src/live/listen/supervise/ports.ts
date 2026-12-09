@@ -147,7 +147,7 @@ export function listenerCaptureLedgerErrors(): LedgerErrorFactories<ListenerStat
  *
  * @returns the factories the singleton adapter builds its failures with
  */
-export function listenerConnectionErrors(): SingletonRegisterErrorFactories<ListenerStateError> {
+function listenerConnectionErrors(): SingletonRegisterErrorFactories<ListenerStateError> {
   return {
     revisionConflict: ListenerStateErrors.revisionConflict,
     storeUnavailable: ListenerStateErrors.storeUnavailable,

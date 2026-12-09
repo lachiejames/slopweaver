@@ -131,7 +131,11 @@ describe("admitRunAndSettle", () => {
     expect(ran.started).toBe(true);
     expect(fake.installed).toEqual(["SIGHUP", "SIGINT", "SIGTERM"]);
     expect(fake.exits).toEqual([]);
-    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }))!.outcome).toEqual({
+    expect(
+      unwrap(
+        await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }),
+      )!.outcome,
+    ).toEqual({
       exitCode: 0,
       kind: "succeeded",
       settledAtIso: NOW,
@@ -177,7 +181,11 @@ describe("admitRunAndSettle", () => {
     });
 
     expect(ran).toEqual({ outcomes: [], stampFailed: false, started: false });
-    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }))).toBe(null);
+    expect(
+      unwrap(
+        await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: BACKUP.recipeId, slotIso: SLOT }),
+      ),
+    ).toBe(null);
     expect(fake.exits).toEqual([143]);
   });
 
@@ -213,7 +221,9 @@ describe("admitRunAndSettle", () => {
 
     // Admitted through the SEAT's token — its run stamp is this call's — and still nothing was trapped.
     expect(ran.started).toBe(true);
-    const stored = unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: RESYNC.recipeId, slotIso: SLOT }))!;
+    const stored = unwrap(
+      await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: RESYNC.recipeId, slotIso: SLOT }),
+    )!;
     expect(stored.holderToken).toBe("seat-tok");
     expect(stored.runStartedAtIso).toBe(NOW);
     expect(fake.installed).toEqual([]);
@@ -277,7 +287,11 @@ describe("admitRunAndSettle", () => {
     expect(fake.installed).toEqual(["SIGHUP", "SIGINT", "SIGTERM"]);
     expect(fake.exits).toEqual([143]);
     expect(fake.diag).toEqual([lateSignalLine({ signal: "SIGTERM" })]);
-    expect(unwrap(await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: RESYNC.recipeId, slotIso: SLOT }))!.holderToken).toBe("seat-tok");
+    expect(
+      unwrap(
+        await readSlotAttempt({ slotAttempts: store.slotAttempts, home, recipeId: RESYNC.recipeId, slotIso: SLOT }),
+      )!.holderToken,
+    ).toBe("seat-tok");
     expect(fired).toBe(true);
   });
 });

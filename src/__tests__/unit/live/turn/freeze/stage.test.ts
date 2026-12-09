@@ -101,9 +101,19 @@ describe("stageTurnRecords and the detective-wave port", () => {
     writeFileSync(join(home, "live", "slack", "dispatches", `${KEY}.json`), "{}");
     const { stores, fakes } = inMemoryTurnStores({ now: () => NOW });
     fakes.dispatches.failNext({ code: "storeUnavailable" });
-    const staged = await stageTurnRecords({ askIdentity: ASK, home, into, skipped: [], turnRecords: stores.turnRecords });
+    const staged = await stageTurnRecords({
+      askIdentity: ASK,
+      home,
+      into,
+      skipped: [],
+      turnRecords: stores.turnRecords,
+    });
     expect(unwrapErr(staged)).toEqual(
-      TurnRecordErrors.storeUnavailable({ doing: "be opened", reason: KEYED_FAKE_OUTAGE_REASON, register: "slack-dispatches" }),
+      TurnRecordErrors.storeUnavailable({
+        doing: "be opened",
+        reason: KEYED_FAKE_OUTAGE_REASON,
+        register: "slack-dispatches",
+      }),
     );
     expect(existsSync(join(into, "live"))).toBe(false);
   });

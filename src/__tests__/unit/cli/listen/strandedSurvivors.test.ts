@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { type SightBuilder, scanStrandedAsks } from "../../../../cli/commands/listen/strandedSurvivors.js";
 import type { SlackApi } from "../../../../corpus/slack/fetch.js";
+import { unwrap } from "../../../../lib/result.js";
 import type { IgnoredAsk } from "../../../../live/ask/ignore.js";
 import type { IgnoredConversation } from "../../../../live/ask/ignoredConversation.js";
 import {
@@ -22,7 +23,6 @@ import {
   type StrandedAs,
   type TerminalAskLifecycleEvent,
 } from "../../../../live/ask/lifecycle.js";
-import { unwrap } from "../../../../lib/result.js";
 import type { ClassificationContext } from "../../../../live/listen/recoverForegroundMessages.js";
 import type { TurnRecordPorts } from "../../../../live/turn/ports.js";
 import type { ReviewRecord } from "../../../../live/turn/review.js";

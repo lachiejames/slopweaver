@@ -137,7 +137,10 @@ function repoint({
 describe("automation repoint", () => {
   it("corrects both drifted rows turned off on an earlier slug, keeping them off, and due reads clean after", async () => {
     holdOwnRows({ enabled: false, repository: EARLIER });
-    expect(await dueVerdicts()).toEqual(["bump-drive-slopweaver REPOSITORY DRIFT", "bump-fix-slopweaver REPOSITORY DRIFT"]);
+    expect(await dueVerdicts()).toEqual([
+      "bump-drive-slopweaver REPOSITORY DRIFT",
+      "bump-fix-slopweaver REPOSITORY DRIFT",
+    ]);
 
     expect(await repoint({ recipeId: "bump-drive-slopweaver" })).toBe(0);
     expect(await repoint({ recipeId: "bump-fix-slopweaver" })).toBe(0);

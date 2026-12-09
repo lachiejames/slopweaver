@@ -7,6 +7,10 @@
  * owner-only. The store insert is the site's seam, filled here by the REAL ledger over an in-memory store
  * (`../../consoleSyncFailureFake.ts`), so the line the site hands the store is exactly the line the reader reads. The
  * site module is imported at run time, by address, because `src/`'s `rootDir` may not contain a `site/` file (TS6059).
+ *
+ * The cases that held down the ledger FILE's generation header and the byte sizes each row recorded of the other file
+ * went out with that machinery, now the store's sequence orders the rows.
+ * deleted-with-code: GENERATION_READ_BYTES, isOptionalByteCount
  */
 
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";

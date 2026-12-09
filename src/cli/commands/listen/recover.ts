@@ -294,6 +294,49 @@ async function dispatchScheduled({
 }
 
 /**
+ * What a live (not scheduled) sweep reads before it scans: the bot token's API and identity, and the ask ledgers
+ * folded — or the exit code a refusal already reported.
+ *
+ * @param home the Slopweaver home
+ * @param ports the stores the sweep reads
+ * @returns the sweep's context, or `{ code }` once a refusal was logged
+ */
+async function liveSweepContext({
+  home,
+  ports,
+}: {
+  home: string;
+  ports: RecoverPorts;
+}): Promise<
+  | { readonly code: number }
+  | Pick<
+      Parameters<typeof sweep>[0],
+      "api" | "ignored" | "ignoredConversations" | "lifecycles" | "selfBotId" | "terminalByAsk"
+    >
+> {
+  const token = slackBotToken({ home });
+  if (token === undefined) {
+    logger.error({ msg: "no Slack bot token — run `slopweaver connect slack` first" });
+    return { code: EXIT_ERROR };
+  }
+  const askContext = await readAskContext({ askLedgers: ports.askLedgers, home });
+  if (askContext.isErr()) {
+    logger.error({ msg: `listen recover: ${askContext.error.message}` });
+    return { code: EXIT_ERROR };
+  }
+  const { events, ignoredAsks, ignoredConversations } = askContext.value;
+  const self = await resolveSelfIdentity({ progressLog, whoAmI: makeSlackWriteTransport({ home, token }).whoAmI });
+  return {
+    api: makeSlackApi({ token }),
+    ignored: ignoredAsks,
+    ignoredConversations,
+    lifecycles: foldAskLifecycle({ events }),
+    selfBotId: self.botId,
+    terminalByAsk: terminalAskEventsByKey({ events }),
+  };
+}
+
+/**
  * Run the recover verb.
  *
  * @param argv the FULL process argv — the tail starts at {@link VERB_ARG_OFFSET}
@@ -318,23 +361,11 @@ export async function runListenRecover(argv: readonly string[]): Promise<number>
   if (options.value.scheduled) {
     return dispatchScheduled({ home, options: options.value, ports });
   }
-  const token = slackBotToken({ home });
-  if (token === undefined) {
-    logger.error({ msg: "no Slack bot token — run `slopweaver connect slack` first" });
-    return EXIT_ERROR;
+  const live = await liveSweepContext({ home, ports });
+  if ("code" in live) {
+    return live.code;
   }
-  const askContext = await readAskContext({ askLedgers: ports.askLedgers, home });
-  if (askContext.isErr()) {
-    logger.error({ msg: `listen recover: ${askContext.error.message}` });
-    return EXIT_ERROR;
-  }
-  const { events, ignoredAsks, ignoredConversations } = askContext.value;
-  const lifecycles = foldAskLifecycle({ events });
-  const terminalByAsk = terminalAskEventsByKey({ events });
-  const selfBotId = (
-    await resolveSelfIdentity({ progressLog, whoAmI: makeSlackWriteTransport({ home, token }).whoAmI })
-  ).botId;
-  const api = makeSlackApi({ token });
+  const { api, ignored: ignoredAsks, ignoredConversations, lifecycles, selfBotId, terminalByAsk } = live;
   const targets = await scanTargets({ api, options: options.value });
   if (targets.isErr()) {
     return reportDiscoveryFailure({ json: options.value.json, reason: targets.error });

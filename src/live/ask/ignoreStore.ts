@@ -27,7 +27,7 @@ import type { IgnoreLedgerPort } from "./ports.js";
  * @param home the state home
  * @returns nothing once stored, or the ledger's refusal
  */
-export function appendIgnoredAsk({
+export async function appendIgnoredAsk({
   ignoredAsks,
   entry,
   home,
@@ -46,7 +46,7 @@ export function appendIgnoredAsk({
  * @param home the state home
  * @returns the text, `""` for a home that has never ignored an ask, or the ledger's refusal
  */
-export function readIgnoredAsksText({
+export async function readIgnoredAsksText({
   ignoredAsks,
   home,
 }: {

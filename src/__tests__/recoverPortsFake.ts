@@ -12,14 +12,14 @@ import {
   recoverySweepDomainSeams,
   recoverySweepPortOver,
 } from "../live/listen/recoverScheduleStore.js";
-import { type PlacementJournalPort, placementJournalPortOver } from "../live/slack/placementJournal.js";
 import { PlacementJournalErrors } from "../live/slack/placementErrors.js";
 import { placementImportFiles } from "../live/slack/placementHomeImport.js";
+import { type PlacementJournalPort, placementJournalPortOver } from "../live/slack/placementJournal.js";
 import { singletonRegister } from "../store/singletonRegister.js";
 import { inMemoryAskLedgers } from "./askLedgersFake.js";
-import { inMemorySupervisorEvents } from "./supervisorEventFake.js";
 import { inMemoryLedger } from "./ledgerFake.js";
 import { memorySingletonRegisterSeams, memorySingletonStore } from "./singletonRegisterFixture.js";
+import { inMemorySupervisorEvents } from "./supervisorEventFake.js";
 import { perHomeTurnRecords } from "./turnStoresFake.js";
 
 /** One home's worth of fakes. */
@@ -38,7 +38,8 @@ function freshHomeFakes(): HomeFakes {
     placements: placementJournalPortOver({
       ledger: inMemoryLedger({
         errors: {
-          alreadyAppended: ({ uniqueKey }) => PlacementJournalErrors.rowRefused({ detail: `key ${uniqueKey} is taken` }),
+          alreadyAppended: ({ uniqueKey }) =>
+            PlacementJournalErrors.rowRefused({ detail: `key ${uniqueKey} is taken` }),
           importUnreadable: PlacementJournalErrors.importUnreadable,
           lineInvalid: PlacementJournalErrors.rowRefused,
           storeUnavailable: PlacementJournalErrors.storeUnavailable,

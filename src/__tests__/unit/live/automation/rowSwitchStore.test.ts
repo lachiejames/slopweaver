@@ -12,15 +12,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { unwrap, unwrapErr } from "../../../../lib/result.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION } from "../../../../live/automation/definition.js";
 import { AutomationSwitchRuleErrors } from "../../../../live/automation/rowSwitch.js";
-import { LEDGER_FAKE_OUTAGE_REASON } from "../../../ledgerFake.js";
-import { memoryRecipeDefinitionPort, memoryRecipeDefinitionRegister } from "../../../recipeStore/definitionFake.js";
-import { memoryRowSwitchLedger, memoryRowSwitchPort } from "../../../recipeStore/rowSwitchFake.js";
 import {
   appendAutomationSwitch,
   readDefinitionForSwitch,
   writeDefinitionEnabled,
 } from "../../../../live/automation/rowSwitchStore.js";
 import { stateHomePaths } from "../../../../stateHome.js";
+import { LEDGER_FAKE_OUTAGE_REASON } from "../../../ledgerFake.js";
+import { memoryRecipeDefinitionPort, memoryRecipeDefinitionRegister } from "../../../recipeStore/definitionFake.js";
+import { memoryRowSwitchLedger, memoryRowSwitchPort } from "../../../recipeStore/rowSwitchFake.js";
 
 const ROW = "publication-audit-daily";
 

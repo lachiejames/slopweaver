@@ -251,6 +251,13 @@ function holdArgs({ args, home }: Parameters<GithubLapDeps["hold"]>[0]): readonl
   return ["--pr", String(args.number), "--repo", `${args.owner}/${args.repo}`, "--home", home];
 }
 
+/** One lap's log directory under the home's lap runs, named for the instant it started, made on the way. */
+const lapLogDir: GithubLapDeps["logDir"] = ({ home, args, startedIso }) => {
+  const dir = join(lapRunsDirectory({ args, home }), startedIso.replaceAll(":", "-"));
+  mkdirSync(dir, { recursive: true });
+  return dir;
+};
+
 /**
  * Production seams for the lap.
  *
@@ -285,11 +292,7 @@ export function productionGithubLapDeps(): GithubLapDeps {
     landingPreconditions,
     laneHome,
     lapSeatFacts: ({ home }) => lapSeatFacts({ cwd, env: process.env, home }),
-    logDir: ({ home, args, startedIso }) => {
-      const dir = join(lapRunsDirectory({ args, home }), startedIso.replaceAll(":", "-"));
-      mkdirSync(dir, { recursive: true });
-      return dir;
-    },
+    logDir: lapLogDir,
     makeApi: ({ home, token }) => makeGithubLapApi({ privacy: githubWritePrivacy({ home }), token }),
     merge,
     now: () => new Date(),

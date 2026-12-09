@@ -17,7 +17,7 @@ import {
   productionKeyedRegisterSeams,
 } from "../../store/keyedRegister.js";
 import type { RecipeError } from "./errors.js";
-import { LEGACY_UNPARSEABLE_FIELD, readMetricsPushImport } from "./slotAttemptHomeImport.js";
+import { readMetricsPushImport, UNPARSEABLE_IMPORT_FIELD } from "./slotAttemptHomeImport.js";
 import { recipeStoreErrors } from "./storeErrors.js";
 
 /** The metrics-push register's one door. */
@@ -60,8 +60,8 @@ export function metricsPushKey({ recipeId, utcDay }: { recipeId: string; utcDay:
  * @param value the stored document
  * @returns the payload, or `METRICS_PUSH_INVALID`
  */
-export function decodeStoredMetricsPayload({ key, value }: { key: string; value: unknown }): Result<unknown, RecipeError> {
-  if (typeof value === "object" && value !== null && LEGACY_UNPARSEABLE_FIELD in value) {
+function decodeStoredMetricsPayload({ key, value }: { key: string; value: unknown }): Result<unknown, RecipeError> {
+  if (typeof value === "object" && value !== null && UNPARSEABLE_IMPORT_FIELD in value) {
     return err(METRICS_PUSH_ERRORS.invalid({ detail: "the retired payload file was not JSON", key }));
   }
   return ok(value);

@@ -18,9 +18,9 @@ import type { RecipeStorePorts } from "../../../../../live/automation/ports.js";
 import { type RepairTake, readRepairTakes } from "../../../../../live/automation/repairTake.js";
 import { openSlotAttempt, type RecipeSlotAttempt } from "../../../../../live/automation/slotAttempt.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
-import { memoryRecipeStorePorts } from "../../../../recipeStorePortsFake.js";
 import { memoryRepairTakeLedger, memoryRepairTakePort } from "../../../../recipeStore/repairTakeFake.js";
 import { memoryRecipeSlotAttemptPort, memorySlotAttemptRegister } from "../../../../recipeStore/slotAttemptFake.js";
+import { memoryRecipeStorePorts } from "../../../../recipeStorePortsFake.js";
 import { dailyRow, writeRecipeDefinitions } from "../../../live/automation/recipeHome.js";
 
 const NOW_ISO = "2026-09-27T15:00:00.000Z";
@@ -82,7 +82,10 @@ const FAILED_SLOT = "2026-09-27T02:00:00.000Z";
 const FINDING = failureFindingSlug({ attempt: 1, recipeId: RECIPE, slotIso: FAILED_SLOT });
 
 /** One failed firing of the row, as `run-due` would have settled it, at the slot and attempt a test names. */
-function failedAttempt({ slotIso = FAILED_SLOT, attempt = 1 }: { slotIso?: string; attempt?: number } = {}): RecipeSlotAttempt {
+function failedAttempt({
+  slotIso = FAILED_SLOT,
+  attempt = 1,
+}: { slotIso?: string; attempt?: number } = {}): RecipeSlotAttempt {
   const opened = openSlotAttempt({
     attempt,
     holder: "recipe run-due",
@@ -107,12 +110,17 @@ function failedAttempt({ slotIso = FAILED_SLOT, attempt = 1 }: { slotIso?: strin
 
 /** Record one failed firing in this test's slot ledger. */
 async function seedFailure({ slotIso = FAILED_SLOT }: { slotIso?: string } = {}): Promise<void> {
-  unwrap(await recipe.slotAttempts.compareAndSet({ attempt: failedAttempt({ slotIso }), expectedRevision: null, home }));
+  unwrap(
+    await recipe.slotAttempts.compareAndSet({ attempt: failedAttempt({ slotIso }), expectedRevision: null, home }),
+  );
 }
 
 /** Replace this test's slot ledger with one already holding these stored rows, read as the store holds them. */
 function slotLedgerHolding({ rows }: { rows: readonly { readonly key: string; readonly document: unknown }[] }): void {
-  recipe = { ...recipe, slotAttempts: memoryRecipeSlotAttemptPort({ register: memorySlotAttemptRegister({ seed: rows }) }) };
+  recipe = {
+    ...recipe,
+    slotAttempts: memoryRecipeSlotAttemptPort({ register: memorySlotAttemptRegister({ seed: rows }) }),
+  };
 }
 
 /** The line a ledger holding `count` undecodable rows prints in place of naming a failure. */
@@ -129,7 +137,9 @@ describe("recipe repair", () => {
       "automation repair · vulnfix-digest-acme-admin · taken by fix-the-digest — the owner sees a note, not a card, until that row is done",
       "automation repair · vulnfix-digest-acme-admin · no failed firing in the slot ledger is the one fix-the-digest names, so there is none to explain here",
     ]);
-    expect(await takes()).toEqual([{ recipeId: "vulnfix-digest-acme-admin", row: "fix-the-digest", takenIso: NOW_ISO }]);
+    expect(await takes()).toEqual([
+      { recipeId: "vulnfix-digest-acme-admin", row: "fix-the-digest", takenIso: NOW_ISO },
+    ]);
   });
 
   it("refuses a take the store will not hold, folding a home carrying a newline onto one line", async () => {
@@ -181,9 +191,9 @@ describe("recipe repair", () => {
       },
     });
     expect(explained).toBe(EXIT_OK);
-    expect(unwrap(await readFailureExplanations({ failureExplanations: recipe.failureExplanations, home })).explanations).toEqual([
-      { attempt: 1, recipeId: RECIPE, recordedIso: NOW_ISO, slotIso: FAILED_SLOT, why },
-    ]);
+    expect(
+      unwrap(await readFailureExplanations({ failureExplanations: recipe.failureExplanations, home })).explanations,
+    ).toEqual([{ attempt: 1, recipeId: RECIPE, recordedIso: NOW_ISO, slotIso: FAILED_SLOT, why }]);
     out = [];
 
     expect(await run({ tail: [RECIPE, "--row", FINDING] })).toBe(EXIT_OK);
@@ -215,6 +225,14 @@ describe("recipe repair", () => {
     expect(await run({ tail: [RECIPE, "--row", FINDING] })).toBe(EXIT_OK);
     expect(out[1]).toBe(undecodedLine({ count: 1 }));
     expect(out).toHaveLength(2);
+  });
+
+  it("names no failure when the finding's firing sits under a key its recipe and slot do not derive", async () => {
+    repairRow({ slug: FINDING });
+    slotLedgerHolding({ rows: [{ document: failedAttempt(), key: `${RECIPE}.elsewhere` }] });
+
+    expect(await run({ tail: [RECIPE, "--row", FINDING] })).toBe(EXIT_OK);
+    expect(out[1]).toBe(undecodedLine({ count: 1 }));
   });
 
   it("names no failure when the finding's firing has a slot the scheduler never writes, so no command reads as help", async () => {

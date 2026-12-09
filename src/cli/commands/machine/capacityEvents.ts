@@ -128,12 +128,14 @@ export async function waitPublishingCapacityEvents({
   emit: (line: string) => void;
 }): Promise<Awaited<ReturnType<typeof waitForCapacityClear>>> {
   let firstPublish: Promise<void> | undefined;
+  let published = false;
   const outcome = await waitForCapacityClear({
     clock,
     emit,
     read: () => {
       const report = read();
-      if (firstPublish === undefined) {
+      if (!published) {
+        published = true;
         firstPublish = publishCapacityEvents({ events, home, log, nowIso: nowIso(), report });
       }
       return report;

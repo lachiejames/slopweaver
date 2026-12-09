@@ -161,7 +161,9 @@ describe("the owed-finding register", () => {
     const register = memoryFindingDebtRegister();
     register.failNext({ code: "revisionConflict" });
 
-    const refused = unwrapErr(await recordFindingDebt({ debt: DEBT, findingDebts: memoryFindingDebtPort({ register }), home }));
+    const refused = unwrapErr(
+      await recordFindingDebt({ debt: DEBT, findingDebts: memoryFindingDebtPort({ register }), home }),
+    );
 
     expect(refused).toEqual(recipeStoreErrors({ register: "finding-debts" }).alreadyExists({ key: DEBT.finding }));
   });

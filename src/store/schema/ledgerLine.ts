@@ -108,6 +108,3 @@ export const ledgerLineTable = pgTable(
     ...storeTablePolicies({ botRead: sql`false`, table: "ledger_line" }),
   ],
 );
-
-/** One ledger line as the database returns it. */
-export type LedgerLineRow = typeof ledgerLineTable.$inferSelect;

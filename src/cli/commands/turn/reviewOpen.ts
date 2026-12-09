@@ -304,7 +304,7 @@ async function admittedRound({
   subject,
   threadRead,
   turnRecords,
-}: OpenReviewInput): Promise<Result<ReturnType<typeof inheritedRound>, readonly string[]>> {
+}: OpenReviewInput): Promise<Result<ReturnType<typeof inheritedRound>>> {
   // Read the outgoing round BEFORE the archive moves its verdict out of the way — whether a reviewer is still on
   // it, the round number and the claims it left open all come off records this verb's next steps disturb.
   const outgoing = await readOutgoingRound({ askIdentity: subject.askIdentity, home, turnRecords });
@@ -417,7 +417,15 @@ async function openReviewHeld(input: OpenReviewInput): Promise<number> {
       spawnedAt: plan.spawnedAt,
       subject,
     });
-    return storeComposedReview({ answer, answerDigest, home, packetPath: paths.value.packet, review, subject, turnRecords });
+    return storeComposedReview({
+      answer,
+      answerDigest,
+      home,
+      packetPath: paths.value.packet,
+      review,
+      subject,
+      turnRecords,
+    });
   };
   const launched = await launchReviewer({ home, plan, record, subject });
   if (launched.isErr()) {
@@ -430,7 +438,9 @@ async function openReviewHeld(input: OpenReviewInput): Promise<number> {
     turnRecords,
   });
   if (phase.isErr()) {
-    logger.error({ msg: `turn review: this round could not be filed on the card's progress log: ${phase.error.message}` });
+    logger.error({
+      msg: `turn review: this round could not be filed on the card's progress log: ${phase.error.message}`,
+    });
   }
   reportOpened({ answerDigest, handle: launched.value.handle, model, paths: paths.value, round: inherited.round });
   return EXIT_OK;

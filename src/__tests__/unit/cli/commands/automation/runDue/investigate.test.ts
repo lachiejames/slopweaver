@@ -87,7 +87,12 @@ describe("recipe run-due over an investigate row — the clock joining the ask l
 
     await runDueUnderFake({ argv: argvFor({ home }), deps: deps() });
 
-    const posting = await readFiringPosting({ home, postings: recipeStore().postings, recipeId: "overnight-staging", slotIso });
+    const posting = await readFiringPosting({
+      home,
+      postings: recipeStore().postings,
+      recipeId: "overnight-staging",
+      slotIso,
+    });
     expect(unwrap(posting)).toEqual({
       channel: PROMPT_CHANNEL,
       postedAtIso: "2026-09-08T12:05:00.000Z",
@@ -103,7 +108,11 @@ describe("recipe run-due over an investigate row — the clock joining the ask l
 
     await runDueUnderFake({ argv: argvFor({ home, tail: ["--dry-run"] }), deps: deps() });
 
-    expect(unwrap(await readFiringPosting({ home, postings: recipeStore().postings, recipeId: "overnight-staging", slotIso }))).toBeUndefined();
+    expect(
+      unwrap(
+        await readFiringPosting({ home, postings: recipeStore().postings, recipeId: "overnight-staging", slotIso }),
+      ),
+    ).toBeUndefined();
   });
 
   it("never tags the bot in the opening message, so a running listener cannot capture the same slot twice", async () => {

@@ -29,8 +29,8 @@ import { type HomeCacheError, type HomeCachePaths, homeCachePaths } from "../../
 import { err, type Result } from "../../../lib/result.js";
 import type { RecipeDefinition } from "../../../live/automation/definition.js";
 import { loadLiftedRecipeDefinitions } from "../../../live/automation/definitionStore.js";
-import type { RecipeStorePorts } from "../../../live/automation/ports.js";
 import { holdStands } from "../../../live/automation/failureHold.js";
+import type { RecipeStorePorts } from "../../../live/automation/ports.js";
 import type { LiveHygienePaths } from "../../../live/hygiene/paths.js";
 import type { HygieneDocumentRead } from "../../../live/hygiene/reportRead.js";
 import { readHygieneJson, readHygieneJsonLines } from "../../../live/hygiene/reportRead.js";

@@ -26,7 +26,10 @@ import { recipeStoreErrors } from "./storeErrors.js";
 /** The owed-findings register: record one, read all, clear one. */
 export interface FindingDebtPort {
   /** Record a debt, replacing any earlier record of the same slug; a slug that is not safe is refused. */
-  readonly record: (request: { readonly home: string; readonly debt: FindingDebt }) => Promise<Result<void, RecipeError>>;
+  readonly record: (request: {
+    readonly home: string;
+    readonly debt: FindingDebt;
+  }) => Promise<Result<void, RecipeError>>;
   /** Every debt in slug order, and the keys of the rows that would not read as one. */
   readonly readAll: (request: { readonly home: string }) => Promise<Result<FindingDebts, RecipeError>>;
   /** Remove one debt; one already gone is not an error. */
@@ -53,6 +56,18 @@ export function findingDebtDomainSeams(): Omit<KeyedRegisterSeams<unknown, Recip
   };
 }
 
+/** One listed row as the debt it records, or `null` when the row or its document would not decode. */
+function debtOf({
+  row,
+}: {
+  row: { readonly key: string; readonly decoded: Result<{ readonly document: unknown }, unknown> };
+}): FindingDebt | null {
+  if (row.decoded.isErr()) {
+    return null;
+  }
+  return decodeFindingDebt({ key: row.key, value: row.decoded.value.document });
+}
+
 /**
  * Every row of the register, page by page, decoded as a debt or named unread.
  *
@@ -76,7 +91,7 @@ async function readAllDebts({
       return err(page.error);
     }
     for (const row of page.value) {
-      const debt = row.decoded.isOk() ? decodeFindingDebt({ key: row.key, value: row.decoded.value.document }) : null;
+      const debt = debtOf({ row });
       if (debt === null) {
         unread.push(row.key);
       } else {
@@ -112,7 +127,9 @@ export function findingDebtPortOver({ register }: { register: FindingDebtRegiste
     readAll: ({ home }) => readAllDebts({ home, register }),
     record: async ({ home, debt }) => {
       if (!isSafeSlug({ slug: debt.finding })) {
-        return err(RecipeErrors.findingDebtNotWritten({ detail: "the finding is not a safe slug", source: debt.finding }));
+        return err(
+          RecipeErrors.findingDebtNotWritten({ detail: "the finding is not a safe slug", source: debt.finding }),
+        );
       }
       const found = await register.get({ home, key: debt.finding });
       if (found.isErr()) {
@@ -121,7 +138,12 @@ export function findingDebtPortOver({ register }: { register: FindingDebtRegiste
       const written =
         found.value === undefined
           ? await register.insertIfAbsent({ document: debt, home, key: debt.finding })
-          : await register.compareAndSet({ document: debt, expectedRevision: found.value.revision, home, key: debt.finding });
+          : await register.compareAndSet({
+              document: debt,
+              expectedRevision: found.value.revision,
+              home,
+              key: debt.finding,
+            });
       return written.map(() => undefined);
     },
   };

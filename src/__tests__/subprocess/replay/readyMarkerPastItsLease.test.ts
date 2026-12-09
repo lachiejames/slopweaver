@@ -26,7 +26,7 @@ import { asksHoldingWorkers } from "../../../live/standing/respawn.js";
 import { reviewPostureOf } from "../../../live/turn/reviewPosture.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
-import { replayAskLogText, replayStoreAbsent, replayStoreLane, replayStores } from "../../replayStore.js";
+import { replayAskLogText, replayStoreLane, replayStores } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -95,7 +95,7 @@ async function asksInFlight(): Promise<number> {
   return asksHoldingWorkers({ isIgnored: () => false, lifecycles });
 }
 
-describe.skipIf(replayStoreAbsent())("replay: ready-marker-past-its-lease-15sep", () => {
+describe("replay: ready-marker-past-its-lease-15sep", () => {
   const lane = replayStoreLane({ prefix: "ready_marker_past_its_lease" });
 
   /** Materialise the fixture, select a fresh store for it, and hand back the ask every verb below is addressed by. */

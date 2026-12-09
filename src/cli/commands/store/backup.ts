@@ -157,7 +157,7 @@ export async function runStoreBackup(argv: readonly string[]): Promise<number> {
  * @param argv the full process argv
  * @returns the process exit code
  */
-export function runStoreBackupRegister(argv: readonly string[]): Promise<number> {
+export async function runStoreBackupRegister(argv: readonly string[]): Promise<number> {
   return runStoreBackupRegisterOver({ argv, definitions: recipeDefinitionPort() });
 }
 

@@ -63,12 +63,13 @@ describe("claimBoardDraft", () => {
   });
 
   it("is free again once released, and a second release of the same claim is a no-op", async () => {
-    const { port } = memoryBoardDraftPort({ now });
+    const { port, claims } = memoryBoardDraftPort({ now });
     const claim = unwrap(
       await claimBoardDraft({ alive: () => true, boardDrafts: port, digest: DIGEST, home, pid: 111, slug: SLUG }),
     );
     unwrap(await releaseBoardDraft({ boardDrafts: port, claim }));
     unwrap(await releaseBoardDraft({ boardDrafts: port, claim }));
+    expect(claims.store.rows.has(KEY)).toBe(false);
     expect(
       (
         await claimBoardDraft({ alive: () => true, boardDrafts: port, digest: DIGEST, home, pid: 222, slug: SLUG })

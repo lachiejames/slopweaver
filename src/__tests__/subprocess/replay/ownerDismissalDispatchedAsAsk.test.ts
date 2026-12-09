@@ -21,7 +21,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
-import { replayStoreAbsent, replayStoreLane } from "../../replayStore.js";
+import { replayStoreLane } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -96,7 +96,7 @@ function briefOn({ text }: { text: string }): { status: number; stdout: string; 
   }
 }
 
-describe.skipIf(replayStoreAbsent())("the dismissal turn, replayed from its earliest frozen point", () => {
+describe("the dismissal turn, replayed from its earliest frozen point", () => {
   it("STOPS the judging session before any tier reasoning", () => {
     const { status, stdout } = briefOn({ text: DISMISSAL });
 

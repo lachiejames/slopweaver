@@ -120,15 +120,15 @@ describe("retiredFileBytes", () => {
   it("refuses a path that is not a regular file", () => {
     const path = join(home, "live", "recipe", "a-directory");
     mkdirSync(path, { recursive: true });
-    expect(retiredFileBytes({ path }).isErr()).toBe(true);
+    expect(String(unwrapErr(retiredFileBytes({ path })).cause)).toBe("Error: not a regular file");
   });
 });
 
 describe("ResyncStoreErrors", () => {
   it("names the register a resync-store failure is about, in its own code", () => {
-    expect(ResyncStoreErrors.storeUnavailable({ doing: "be opened", reason: "down", register: "resync-state" }).code).toBe(
-      "RESYNC_STATE_STORE_UNAVAILABLE",
-    );
+    expect(
+      ResyncStoreErrors.storeUnavailable({ doing: "be opened", reason: "down", register: "resync-state" }).code,
+    ).toBe("RESYNC_STATE_STORE_UNAVAILABLE");
     expect(
       ResyncStoreErrors.storeRevisionConflict({ expectedRevision: 2, key: "resync-owned", register: "resync-owned" })
         .message,

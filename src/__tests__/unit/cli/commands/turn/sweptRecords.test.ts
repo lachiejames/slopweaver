@@ -117,10 +117,7 @@ async function askIn({ dispatched, firstAnswered }: { dispatched: boolean; first
 }
 
 /** The last event the ledger holds. */
-async function lastEvent({
-  asks,
-  home,
-}: World): Promise<ReturnType<typeof parseAskLifecycleLog>["events"][number]> {
+async function lastEvent({ asks, home }: World): Promise<ReturnType<typeof parseAskLifecycleLog>["events"][number]> {
   return parseAskLifecycleLog({ text: unwrap(await readAskLifecycleText({ asks, home })) }).events.at(-1)!;
 }
 

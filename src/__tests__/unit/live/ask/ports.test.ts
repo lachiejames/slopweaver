@@ -5,8 +5,8 @@
 import { describe, expect, it } from "vitest";
 
 import { readAskContext } from "../../../../live/ask/askContext.js";
-import { askLifecycleEventLine, parseAskLifecycleLog } from "../../../../live/ask/lifecycle.js";
 import { UNDECODABLE_LINE_TEXT } from "../../../../live/ask/ledgerText.js";
+import { askLifecycleEventLine, parseAskLifecycleLog } from "../../../../live/ask/lifecycle.js";
 import { inMemoryAskLedgers } from "../../../askLedgersFake.js";
 
 const HOME = "/synthetic/home";

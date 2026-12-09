@@ -48,9 +48,7 @@ describe("recipe seat", () => {
     expect(deps.opened).toEqual([
       ["automations-seat-token-00", "--model", "sonnet", "--home", home, "--harness", "cmux"],
     ]);
-    const held = unwrap(
-      await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }),
-    );
+    const held = unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }));
     expect(held!.holder).toBe("automations-seat-token-00");
   });
 
@@ -183,9 +181,9 @@ describe("recipe seat", () => {
       deps,
     });
     expect(code).toBe(EXIT_ERROR);
-    expect(
-      unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" })),
-    ).toBe(null);
+    expect(unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }))).toBe(
+      null,
+    );
   });
 
   it("releases its claims and exits 4 when the spawn backoff deferred the spawn, so the row is still due", async () => {
@@ -196,9 +194,9 @@ describe("recipe seat", () => {
       deps,
     });
     expect(code).toBe(EXIT_DEFERRED);
-    expect(
-      unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" })),
-    ).toBe(null);
+    expect(unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }))).toBe(
+      null,
+    );
   });
 
   it("exits 1, not 4, when a deferred spawn's claim will not release, since that claim still holds the row", async () => {
@@ -245,9 +243,9 @@ describe("recipe seat", () => {
     });
     expect(code).toBe(EXIT_ERROR);
     expect(deps.opened).toEqual([]);
-    expect(
-      unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" })),
-    ).toBe(null);
+    expect(unwrap(await slotRow({ home, recipeId: "resync-atlas-trelica", slotIso: "2026-09-15T23:00:00.000Z" }))).toBe(
+      null,
+    );
   });
 
   it("claims nothing under --dry-run", async () => {
@@ -501,9 +499,9 @@ describe("recipe seat", () => {
     expect(recorded.out[1]).toBe(
       "automation seat · automations-seat-token-00 seated on sonnet with 1 row(s): resync-atlas-trelica",
     );
-    expect(
-      unwrap(await slotRow({ home, recipeId: "resync-atlas-github", slotIso: "2026-09-15T23:00:00.000Z" })),
-    ).toBe(null);
+    expect(unwrap(await slotRow({ home, recipeId: "resync-atlas-github", slotIso: "2026-09-15T23:00:00.000Z" }))).toBe(
+      null,
+    );
   });
 
   it("opens no session and exits 3 when every planned row was held before it could be claimed", async () => {

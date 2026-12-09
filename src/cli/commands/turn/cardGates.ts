@@ -338,7 +338,7 @@ export async function cardAuthorLabel({
  * @param stores the turn stores the progress log sits in
  * @returns nothing, or the store's refusal — the edit landed, so a caller reports this rather than undoing it
  */
-export function recordCardWrite({
+export async function recordCardWrite({
   askIdentity,
   detail,
   home,

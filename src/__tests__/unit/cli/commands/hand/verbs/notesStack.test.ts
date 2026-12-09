@@ -8,7 +8,6 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runHandPost } from "../../../../../../cli/commands/hand/post.js";
 import { runHandPush } from "../../../../../../cli/commands/hand/push.js";
-import { inMemoryAskLedgers } from "../../../../../askLedgersFake.js";
 import { runHandShow } from "../../../../../../cli/commands/hand/show.js";
 import { EXIT_OK } from "../../../../../../cli/exitCodes.js";
 import { CLOSED_BEAT } from "../../../../../../hand/note/liveness.js";
@@ -16,6 +15,7 @@ import { handNoteAppsDir } from "../../../../../../hand/note/noteAppsDir.js";
 import type { NoteCommand } from "../../../../../../hand/note/raise.js";
 import { unwrap } from "../../../../../../lib/result.js";
 import { handRuntimePaths } from "../../../../../../stateRuntime.js";
+import { inMemoryAskLedgers } from "../../../../../askLedgersFake.js";
 import { freshHand, handHarness, stampAtNow, tokenOf } from "./harness.js";
 
 let home = "";

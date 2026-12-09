@@ -14,7 +14,7 @@ import type { TurnStores } from "../../../../live/turn/ports.js";
 import { inMemoryTurnStores } from "../../../turnStoresFake.js";
 
 /** The clock every seeded row is stamped with. */
-export const SEED_NOW = new Date("2026-08-12T01:00:00.000Z");
+const SEED_NOW = new Date("2026-08-12T01:00:00.000Z");
 
 /** The dispatch record of the seeded generation. */
 export const SEEDED_RECORD: FreshDispatchRecord = {
@@ -52,7 +52,11 @@ export const SEEDED_RECORD: FreshDispatchRecord = {
  * @param prefix the temp directory's name prefix
  * @returns the home, the stores and the fakes under them
  */
-export function freshTurnWorld({ prefix }: { prefix: string }): { home: string } & ReturnType<typeof inMemoryTurnStores> {
+export function freshTurnWorld({
+  prefix,
+}: {
+  prefix: string;
+}): { home: string } & ReturnType<typeof inMemoryTurnStores> {
   return { home: mkdtempSync(join(tmpdir(), prefix)), ...inMemoryTurnStores({ now: () => SEED_NOW }) };
 }
 
@@ -65,7 +69,9 @@ export function freshTurnWorld({ prefix }: { prefix: string }): { home: string }
  */
 export async function dispatchCurrentGeneration({ home, stores }: { home: string; stores: TurnStores }): Promise<void> {
   const asks = stores.askLedgers.asks;
-  unwrap(await ensureCapturedAskLifecycle({ askIdentity: SEEDED_RECORD, asks, home, surface: "channel", userId: "U1" }));
+  unwrap(
+    await ensureCapturedAskLifecycle({ askIdentity: SEEDED_RECORD, asks, home, surface: "channel", userId: "U1" }),
+  );
   unwrap(
     await appendAskLifecycleEvent({
       asks,

@@ -49,7 +49,6 @@ function row({ kind, nowIso, pr }: { kind: HoldLedgerKind; nowIso: string; pr?: 
   return holdLedgerRow({ hold: hold(pr === undefined ? {} : { pr }), kind, nowIso });
 }
 
-
 /** Write the retired journal under the throwaway home, as a build before the move left it. */
 function writeRetired({ lines }: { lines: readonly string[] }): void {
   const path = stateHomePaths({ home }).live.github.holdLedgerJsonl;
@@ -95,7 +94,9 @@ describe("the hold journal port", () => {
     const { port, ledger } = inMemoryHoldLedger();
 
     expect(unwrap(await port.recent({ home, limit: 20 }))).toEqual([held]);
-    writeRetired({ lines: [holdLedgerLine({ row: held }), holdLedgerLine({ row: row({ kind: "stale", nowIso: "x" }) })] });
+    writeRetired({
+      lines: [holdLedgerLine({ row: held }), holdLedgerLine({ row: row({ kind: "stale", nowIso: "x" }) })],
+    });
 
     expect(unwrap(await port.recent({ home, limit: 20 }))).toEqual([held]);
     expect(ledger.store.marker).toEqual({ records: 1 });
@@ -104,7 +105,9 @@ describe("the hold journal port", () => {
   it("imports a torn line verbatim and the reader skips it, keeping the rest", async () => {
     const held = row({ kind: "held", nowIso: "2026-08-28T01:00:00.000Z" });
     const released = row({ kind: "released", nowIso: "2026-08-28T02:00:00.000Z" });
-    writeRetired({ lines: [holdLedgerLine({ row: held }), '{"kind":"held","repo":', holdLedgerLine({ row: released })] });
+    writeRetired({
+      lines: [holdLedgerLine({ row: held }), '{"kind":"held","repo":', holdLedgerLine({ row: released })],
+    });
 
     const read = unwrap(await inMemoryHoldLedger().port.recent({ home, limit: 20 }));
 
@@ -129,7 +132,9 @@ describe("the hold journal port", () => {
 
     expect(
       unwrapErr(await port.append({ home, row: row({ kind: "held", nowIso: "2026-08-28T01:00:00.000Z" }) })),
-    ).toEqual(MergeHoldStoreErrors.holdLedgerStoreUnavailable({ doing: "be opened", reason: LEDGER_FAKE_OUTAGE_REASON }));
+    ).toEqual(
+      MergeHoldStoreErrors.holdLedgerStoreUnavailable({ doing: "be opened", reason: LEDGER_FAKE_OUTAGE_REASON }),
+    );
     expect(ledger.store.lines).toEqual([]);
   });
 });

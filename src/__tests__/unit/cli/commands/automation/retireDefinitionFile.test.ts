@@ -12,9 +12,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { definitionTarget, settleDefinition } from "../../../../../cli/commands/automation/retireDefinitionFile.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
-import { dailyRow } from "../../../live/automation/recipeHome.js";
 import { memoryRecipeDefinitionPort } from "../../../../recipeStore/definitionFake.js";
 import { memoryResyncOwnedPort } from "../../../../recipeStore/resyncOwnedFake.js";
+import { dailyRow } from "../../../live/automation/recipeHome.js";
 
 let home = "";
 let store = "";
@@ -31,8 +31,15 @@ afterEach(() => {
 
 describe("definitionTarget", () => {
   it("refuses a standing row the parser rejects, so it is never deleted unread", async () => {
-    writeFileSync(join(store, "thread-chase-daily.json"), JSON.stringify({ kind: "retired-kind", recipeId: "thread-chase-daily" }));
-    const target = await definitionTarget({ definitions: memoryRecipeDefinitionPort(), home, recipeId: "thread-chase-daily" });
+    writeFileSync(
+      join(store, "thread-chase-daily.json"),
+      JSON.stringify({ kind: "retired-kind", recipeId: "thread-chase-daily" }),
+    );
+    const target = await definitionTarget({
+      definitions: memoryRecipeDefinitionPort(),
+      home,
+      recipeId: "thread-chase-daily",
+    });
     expect(unwrapErr(target)).toContain("thread-chase-daily.json");
   });
 
@@ -48,7 +55,11 @@ describe("definitionTarget", () => {
 
   it("finds a parsed standing row with the revision its removal is pinned to", async () => {
     writeFileSync(join(store, "thread-chase-daily.json"), JSON.stringify(dailyRow({ recipeId: "thread-chase-daily" })));
-    const target = await definitionTarget({ definitions: memoryRecipeDefinitionPort(), home, recipeId: "thread-chase-daily" });
+    const target = await definitionTarget({
+      definitions: memoryRecipeDefinitionPort(),
+      home,
+      recipeId: "thread-chase-daily",
+    });
     expect(unwrap(target)).toEqual({ file: "thread-chase-daily.json", revision: 1 });
   });
 });

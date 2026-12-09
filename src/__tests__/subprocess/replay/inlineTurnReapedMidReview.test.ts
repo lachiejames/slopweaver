@@ -46,7 +46,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
-import { replayAskLogText, replayStoreAbsent, replayStoreLane } from "../../replayStore.js";
+import { replayAskLogText, replayStoreLane } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -115,7 +115,7 @@ async function lifecycleKinds(): Promise<readonly string[]> {
     .map((line) => (JSON.parse(line) as { kind: string }).kind);
 }
 
-describe.skipIf(replayStoreAbsent())("replay: inline-turn-reaped-mid-review", () => {
+describe("replay: inline-turn-reaped-mid-review", () => {
   const lane = replayStoreLane({ prefix: "inline_turn_reaped" });
 
   /**

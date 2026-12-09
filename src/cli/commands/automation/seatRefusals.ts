@@ -12,9 +12,9 @@ import { err, ok, type Result } from "../../../lib/result.js";
 import { type DueAskReport, type DueAskRow } from "../../../live/automation/dueReport.js";
 import { holderAliveFor, type ProcessAlive } from "../../../live/automation/holderLiveness.js";
 import { RESYNC_KIND } from "../../../live/automation/kinds.js";
+import type { RecipeStorePorts } from "../../../live/automation/ports.js";
 import { coolingWhy, judgeSlotAttempt, type RecipeSlotVerdict } from "../../../live/automation/slotAttempt.js";
 import { readSlotAttempt } from "../../../live/automation/slotLedger.js";
-import type { RecipeStorePorts } from "../../../live/automation/ports.js";
 import type { ResyncStatePort } from "../../../live/resync/resyncStatePort.js";
 import {
   fleetSignInHold,

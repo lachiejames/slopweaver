@@ -189,13 +189,13 @@ const LEDGERS_BY_HOME = new Map<string, ReturnType<typeof inMemoryAskLedgers>>()
  *
  * @returns the ask lifecycle port for that home
  */
-export function asksOf({ home }: { home: string }): AskLifecyclePort {
-  const known = LEDGERS_BY_HOME.get(home);
+export function asksOf({ home: fixtureHome }: { home: string }): AskLifecyclePort {
+  const known = LEDGERS_BY_HOME.get(fixtureHome);
   if (known !== undefined) {
     return known.ledgers.asks;
   }
   const fresh = inMemoryAskLedgers();
-  LEDGERS_BY_HOME.set(home, fresh);
+  LEDGERS_BY_HOME.set(fixtureHome, fresh);
   return fresh.ledgers.asks;
 }
 
@@ -204,8 +204,11 @@ export function asksOf({ home }: { home: string }): AskLifecyclePort {
  *
  * @returns the `asks` and `turnRecords` deps
  */
-function sweepStoresOf({ home }: { home: string }): Pick<CloseDoneDeps, "asks" | "turnRecords"> {
-  return { asks: asksOf({ home }), turnRecords: inMemoryTurnStores({ now: () => new Date(NOW) }).stores.turnRecords };
+function sweepStoresOf({ home: fixtureHome }: { home: string }): Pick<CloseDoneDeps, "asks" | "turnRecords"> {
+  return {
+    asks: asksOf({ home: fixtureHome }),
+    turnRecords: inMemoryTurnStores({ now: () => new Date(NOW) }).stores.turnRecords,
+  };
 }
 
 /**

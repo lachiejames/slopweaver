@@ -328,8 +328,13 @@ describe("readAutomationHeldOnYou — not having looked is never clear", () => {
     };
     writeFileSync(join(register, "steps.jsonl"), `${JSON.stringify(settled)}\n`);
     expect(
-      (await readAutomationHeldOnYou({ definitions: memoryRecipeDefinitionPort(), home: at, register: fileHandRegister() }))
-        .state,
+      (
+        await readAutomationHeldOnYou({
+          definitions: memoryRecipeDefinitionPort(),
+          home: at,
+          register: fileHandRegister(),
+        })
+      ).state,
     ).toBe("steered");
   });
 

@@ -13,10 +13,10 @@ import type { StrandedScan } from "../../../../cli/commands/listen/strandedSurvi
 import type { PostedMessage, SlackWriteTransport } from "../../../../corpus/slack/writeTransport.js";
 import { foldAskLifecycle, parseAskLifecycleLog } from "../../../../live/ask/lifecycle.js";
 import { readAskLifecycleText } from "../../../../live/ask/store.js";
-import { inMemoryAskLedgers } from "../../../askLedgersFake.js";
 import type { RecoveryVerdict } from "../../../../live/listen/recover.js";
 import type { StrandedAsk } from "../../../../live/listen/stranded.js";
 import type { SlackDripMessagePayload } from "../../../../outbound/slack/types.js";
+import { inMemoryAskLedgers } from "../../../askLedgersFake.js";
 import { memoryDoorLedger, unreachableDoorLedger } from "../../../doorLedgerFixture.js";
 
 const ASK = { channel: "C1", messageTs: "1788606000.000100", threadTs: "1788606000.000100" } as const;

@@ -14,7 +14,6 @@ import { ok } from "../../../../lib/result.js";
 import { appendIgnoredConversation } from "../../../../live/ask/ignoredConversationStore.js";
 import { appendIgnoredAsk } from "../../../../live/ask/ignoreStore.js";
 import type { SlackAskLedgers } from "../../../../live/ask/ports.js";
-import { inMemoryAskLedgers } from "../../../askLedgersFake.js";
 import {
   type CapturedChecklistDeps,
   type CaptureReactionDeps,
@@ -23,6 +22,7 @@ import {
 import type { Mention } from "../../../../live/listen/mention.js";
 import { CARD_LINE_CAP } from "../../../../live/turn/progressCard.js";
 import type { TodoStep } from "../../../../outbound/assistant/todoBlock.js";
+import { inMemoryAskLedgers } from "../../../askLedgersFake.js";
 
 // Every fixture directory this file has minted, so `afterEach` can remove them.
 const fixtureDirs: string[] = [];

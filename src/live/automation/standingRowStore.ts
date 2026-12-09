@@ -242,7 +242,10 @@ async function bringForward({
       recipeId,
     });
   }
-  const admitted = admittedDocument({ failureHold: splitStoreOverlay({ stored: occupant.value.document }).failureHold, row });
+  const admitted = admittedDocument({
+    failureHold: splitStoreOverlay({ stored: occupant.value.document }).failureHold,
+    row,
+  });
   if (admitted.isErr()) {
     return ok(admitted.error);
   }

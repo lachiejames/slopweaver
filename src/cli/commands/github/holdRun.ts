@@ -356,13 +356,7 @@ export async function releaseHeldPullRequest({
  * @param deps the injectable edges — hold register, journal, stream, clock, session id and output sink
  * @returns the process exit code
  */
-export async function runGithubHold({
-  argv,
-  deps,
-}: {
-  argv: readonly string[];
-  deps: MergeHoldDeps;
-}): Promise<number> {
+export async function runGithubHold({ argv, deps }: { argv: readonly string[]; deps: MergeHoldDeps }): Promise<number> {
   const parsed = parseGithubHoldArgs({ rest: argv.slice(VERB_ARG_OFFSET) });
   if (parsed.isErr()) {
     for (const line of githubVerbErrorLines({ error: parsed.error })) {

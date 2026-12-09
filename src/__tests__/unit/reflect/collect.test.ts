@@ -337,9 +337,7 @@ describe("collectReviewClaimClasses", () => {
       },
     });
     expect(
-      collectReviewClaimClasses({ reviews, window }).findings.filter(
-        (one) => one.locus === "turn review claims",
-      ),
+      collectReviewClaimClasses({ reviews, window }).findings.filter((one) => one.locus === "turn review claims"),
     ).toStrictEqual([]);
   });
 

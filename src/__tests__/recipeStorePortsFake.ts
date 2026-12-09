@@ -9,8 +9,8 @@
  * so a claim and its settle see one ledger.
  */
 import type { RecipeStorePorts } from "../live/automation/ports.js";
-import { memoryDefinitionRunPort } from "./recipeStore/definitionRunFake.js";
 import { memoryRecipeDefinitionPort } from "./recipeStore/definitionFake.js";
+import { memoryDefinitionRunPort } from "./recipeStore/definitionRunFake.js";
 import { memoryFailureExplanationPort } from "./recipeStore/failureExplanationFake.js";
 import { memoryFindingDebtPort } from "./recipeStore/findingDebtFake.js";
 import { memoryMetricsPushRecordPort } from "./recipeStore/metricsPushFake.js";

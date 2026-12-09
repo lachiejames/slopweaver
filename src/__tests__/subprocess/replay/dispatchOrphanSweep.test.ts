@@ -26,7 +26,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { absentAsNumber } from "#lib/absent.js";
 import { accountSandboxChildEnv } from "../../accountHomeSandboxChild.js";
 import { materialiseFixture } from "../../replayFixture.js";
-import { replayStoreAbsent, replayStoreLane } from "../../replayStore.js";
+import { replayStoreLane } from "../../replayStore.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -67,7 +67,7 @@ function runSlopweaver({ args }: { args: readonly string[] }): { status: number;
   return { status: absentAsNumber({ value: run.status, whenAbsent: 1 }), stderr: run.stderr, stdout: run.stdout };
 }
 
-describe.skipIf(replayStoreAbsent())("replay: dispatch-orphan-28aug", () => {
+describe("replay: dispatch-orphan-28aug", () => {
   const lane = replayStoreLane({ prefix: "dispatch_orphan_sweep" });
 
   /** Materialise the fixture and select a fresh store for its home, which imports the frozen files on first use. */

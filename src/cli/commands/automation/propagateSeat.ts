@@ -216,7 +216,11 @@ export async function seatIfNeeded({
   readonly deps: { readonly mintId: () => string; readonly seatEdges: PassSeatEdges };
 }): Promise<SeatReport> {
   let at = revision;
-  const writeActiveBatch = async ({ batch: next }: { readonly batch: PropagationBatch }): Promise<string | undefined> => {
+  const writeActiveBatch = async ({
+    batch: next,
+  }: {
+    readonly batch: PropagationBatch;
+  }): Promise<string | undefined> => {
     const saved = await propagation.writeActiveBatch({ batch: next, expectedRevision: at, home });
     if (saved.isErr()) {
       return saved.error.message;

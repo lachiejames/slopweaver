@@ -270,7 +270,9 @@ describe("answerFirstGateRefused — what it must let through", () => {
   it("passes a session that is not the worker", async () => {
     const { home, stores } = await dispatchedPublicAsk();
 
-    expect((await runGate({ env: { CLAUDE_CODE_SESSION_ID: "some-other-session" }, home, stores })).refused).toBe(false);
+    expect((await runGate({ env: { CLAUDE_CODE_SESSION_ID: "some-other-session" }, home, stores })).refused).toBe(
+      false,
+    );
   });
 
   it("passes when the ask has been answered, which is the ordinary way past this gate", async () => {
@@ -284,7 +286,11 @@ describe("answerFirstGateRefused — what it must let through", () => {
     const { home, stores, fakes } = await dispatchedPublicAsk();
     fakes.asks.failNext({ code: "storeUnavailable" });
 
-    const { lines, refused } = await runGate({ env: { ...WORKER_ENV, SLOPWEAVER_ALLOW_ANSWER_FIRST: "1" }, home, stores });
+    const { lines, refused } = await runGate({
+      env: { ...WORKER_ENV, SLOPWEAVER_ALLOW_ANSWER_FIRST: "1" },
+      home,
+      stores,
+    });
 
     expect(refused).toBe(false);
     expect(lines).toEqual([]);

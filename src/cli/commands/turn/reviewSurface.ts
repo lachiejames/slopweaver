@@ -18,7 +18,7 @@ import {
   unsubmittedReviewerMinutes,
 } from "../../../live/turn/reviewDelivery.js";
 import { reviewRoundInFlight } from "../../../live/turn/reviewRoundInFlight.js";
-import { readReviewRecord, readVerdictFile, type ReviewStores } from "../../../live/turn/reviewStore.js";
+import { type ReviewStores, readReviewRecord, readVerdictFile } from "../../../live/turn/reviewStore.js";
 import { listCmuxWorkspacesThrough, withCmuxSessionHost } from "../../../sessionHarness/cmuxHost.js";
 import { withNamedSessionHarness } from "../../../sessionHarness/harnessChoice.js";
 

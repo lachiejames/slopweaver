@@ -141,8 +141,15 @@ describe("readProgressLog — what a sweep deciding on a warn reads", () => {
     const { stores, fakes } = inMemoryTurnStores({ now: () => new Date(DISPATCHED) });
     fakes.progress.failNext({ code: "storeUnavailable" });
     const read = await readProgressLog({ askIdentity: ASK, home, turnRecords: stores.turnRecords });
+    expect(read.isErr()).toBe(true);
+    // The code a caller branches on, spelled literally, so a factory that drifts off it fails here too.
+    expect(unwrapErr(read).code).toBe("TURN_STORE_UNAVAILABLE");
     expect(unwrapErr(read)).toEqual(
-      TurnRecordErrors.storeUnavailable({ doing: "be opened", reason: LEDGER_FAKE_OUTAGE_REASON, register: "slack-progress" }),
+      TurnRecordErrors.storeUnavailable({
+        doing: "be opened",
+        reason: LEDGER_FAKE_OUTAGE_REASON,
+        register: "slack-progress",
+      }),
     );
   });
 

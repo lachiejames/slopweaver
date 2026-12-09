@@ -15,7 +15,7 @@
  */
 import { err, ok, type Result } from "../../lib/result.js";
 import type { RecipeDefinitionPort } from "../automation/definitionPort.js";
-import { retirementTarget } from "../automation/retirement.js";
+import { storedRowRetirementTarget } from "../automation/retirement.js";
 import type { ResyncOwnedPort } from "./resyncOwnedPort.js";
 
 /** What became of the row at a retired managed resync id. */
@@ -50,32 +50,14 @@ export async function settleRetiredResyncFile({
     return err(stored.error.message);
   }
   const row = stored.value;
-  const parsedIds = row !== undefined && row.definition.isOk() ? [recipeId] : [];
-  const target = retirementTarget({
-    definitionFiles: parsedIds.map((id) => `${id}.json`),
-    definitionIds: parsedIds,
-    recipeId,
-    rejected:
-      row !== undefined && row.definition.isErr()
-        ? [{ file: `${recipeId}.json`, why: row.definition.error.message }]
-        : [],
-  });
+  const target = storedRowRetirementTarget({ recipeId, row });
   if (target.isErr()) {
     return ok({ kind: "left", why: `${target.error.message} — left in place` });
   }
-  if (target.value !== null && record.isErr()) {
-    return ok({
-      kind: "left",
-      why: `the ownership record could not be read (${record.error.message}), so whether \`register-resyncs\` wrote ${target.value} is unknown — left in place`,
-    });
-  }
-  const owned = record.isOk() ? record.value.recipeIds : [];
-  const isOwned = owned.includes(recipeId);
-  if (target.value !== null && !isOwned) {
-    return ok({
-      kind: "left",
-      why: `no \`register-resyncs\` pass on this install recorded writing ${target.value}, so it is somebody's row — left in place`,
-    });
+  const owned = record.map((read) => read.recipeIds);
+  const left = leftReason({ owned, recipeId, target: target.value });
+  if (left !== undefined) {
+    return ok({ kind: "left", why: left });
   }
   if (target.value !== null && row !== undefined) {
     const removed = await definitions.remove({ expectedRevision: row.revision, home, recipeId });
@@ -83,15 +65,44 @@ export async function settleRetiredResyncFile({
       return err(removed.error.message);
     }
   }
-  if (isOwned && record.isOk()) {
+  if (record.isOk() && record.value.recipeIds.includes(recipeId)) {
     const released = await resyncOwned.replace({
       expectedRevision: record.value.revision,
       home,
-      recipeIds: owned.filter((id) => id !== recipeId),
+      recipeIds: record.value.recipeIds.filter((id) => id !== recipeId),
     });
     if (released.isErr()) {
       return err(released.error.message);
     }
   }
   return ok(target.value === null ? { kind: "absent" } : { file: target.value, kind: "removed" });
+}
+
+/**
+ * Why a row standing at a retired managed resync id is left rather than removed, or `undefined` when it may go.
+ *
+ * @param target the row the retirement would remove, or `null` when the register holds none
+ * @param owned the ids the ownership record says this install's registrar wrote, or why that record would not read
+ * @param recipeId the managed resync id just retired
+ * @returns the sentence the retirement prints, or `undefined` when nothing stops the removal
+ */
+function leftReason({
+  target,
+  owned,
+  recipeId,
+}: {
+  readonly target: string | null;
+  readonly owned: Result<readonly string[], { readonly message: string }>;
+  readonly recipeId: string;
+}): string | undefined {
+  if (target === null) {
+    return undefined;
+  }
+  if (owned.isErr()) {
+    return `the ownership record could not be read (${owned.error.message}), so whether \`register-resyncs\` wrote ${target} is unknown — left in place`;
+  }
+  if (!owned.value.includes(recipeId)) {
+    return `no \`register-resyncs\` pass on this install recorded writing ${target}, so it is somebody's row — left in place`;
+  }
+  return undefined;
 }
