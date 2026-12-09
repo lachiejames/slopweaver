@@ -118,6 +118,7 @@ describe("landRelayCards", () => {
         draft,
         hold: undefined,
         home,
+        register: fileHandRegister(),
         workspace: undefined,
       });
     }
@@ -174,6 +175,7 @@ describe("landRelayCards", () => {
         draft,
         hold,
         home,
+        register: fileHandRegister(),
         workspace: undefined,
       });
     await land({ hold: STILL_SPEAKING_HOLD });

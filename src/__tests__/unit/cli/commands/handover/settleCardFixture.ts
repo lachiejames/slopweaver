@@ -7,7 +7,7 @@
  * `home` and `dir` only inside a case. The board sits OUTSIDE `home/handovers`, so the store mirror stays out of it
  * (`testing.md`).
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -41,19 +41,19 @@ export const NOW = "2026-09-27T05:01:07.803Z";
 
 /** The case's throwaway state home; a live binding, assigned before each case and read only inside one. */
 export let home = "";
-/** The handover board beside {@link home}; a live binding, assigned before each case and read only inside one. */
+/** The case's own handover board; a live binding, assigned before each case and read only inside one. */
 export let dir = "";
 
 /** Register the `beforeEach` that mints a fresh home and board, and the `afterEach` that removes them. */
 export function useSettleCardHome(): void {
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "settle-card-"));
-    dir = join(home, "board");
-    mkdirSync(dir, { recursive: true });
+    dir = mkdtempSync(join(tmpdir(), "settle-card-board-"));
   });
 
   afterEach(() => {
     rmSync(home, { force: true, recursive: true });
+    rmSync(dir, { force: true, recursive: true });
   });
 }
 

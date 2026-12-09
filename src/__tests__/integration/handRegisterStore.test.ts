@@ -122,7 +122,8 @@ describe.skipIf(PROOF_URL === undefined)("the hand-step register in a real store
     const after = unwrap(await port.read({ home }));
 
     // Whichever writer won the lock saw one line; the other saw the winner's commit too.
-    expect(answers.map((answer) => answer.split(":")[1]).toSorted((a, b) => a.localeCompare(b))).toEqual(["1", "2"]);
+    const counts = answers.map((answer) => answer.slice(answer.indexOf(":") + 1));
+    expect(counts.toSorted((a, b) => a.localeCompare(b))).toEqual(["1", "2"]);
     expect(after.lines.map((line) => line.lineNumber)).toEqual([1, 2, 3]);
   });
 
