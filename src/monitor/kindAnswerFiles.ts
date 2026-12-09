@@ -23,18 +23,21 @@ import { safeJsonParse, safeJsonStringify } from "../lib/safeJson.js";
 import { writeFileAtomic } from "../lib/writeAtomic.js";
 import { stateHomePaths } from "../stateHome.js";
 
-import { type KindAnswerStoreError, MonitorErrors } from "./errors.js";
+import { type KindAnswerFileError, MonitorErrors } from "./errors.js";
 
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
 const SUFFIX = ".json";
 
-/** Every record one store read whole, the keys whose files would not, and why each would not. */
+/**
+ * Every record one store read whole, the keys whose records would not, and why each would not — a record's own
+ * failure, whether it sat in a file or in a store row's entry (`./kindAnswerStore.ts`).
+ */
 export interface KindAnswerRead<T> {
   readonly records: readonly T[];
   /** The key of every `<key>.json` that would not read — a reader holds each one down, unknown. */
   readonly unreadable: readonly string[];
-  readonly problems: readonly KindAnswerStoreError[];
+  readonly problems: readonly KindAnswerFileError[];
 }
 
 /** One store's record parser: the object its file held, checked into the store's own shape. */
@@ -42,18 +45,18 @@ type KindAnswerParse<T> = (options: {
   object: Record<string, unknown>;
   key: string;
   path: string;
-}) => Result<T, KindAnswerStoreError>;
+}) => Result<T, KindAnswerFileError>;
 
 /** One kind-answer store, bound to its directory under `hand-steps/`. Every key is a validated slug. */
 export interface KindAnswerStore<T> {
   /** `$home/hand-steps/<name>`. */
   readonly dir: (options: { home: string }) => string;
   /** Write one record, replacing any earlier one under its key. */
-  readonly record: (options: { home: string; key: string; value: T }) => Result<void, KindAnswerStoreError>;
+  readonly record: (options: { home: string; key: string; value: T }) => Result<void, KindAnswerFileError>;
   /** Whether a key's record file stands, read or not — the fail-closed question every suppression asks. */
   readonly stands: (options: { home: string; key: string }) => boolean;
   /** Remove one key's record: whether one was there, and removing an absent one is no failure. */
-  readonly forget: (options: { home: string; key: string }) => Result<boolean, KindAnswerStoreError>;
+  readonly forget: (options: { home: string; key: string }) => Result<boolean, KindAnswerFileError>;
   /** Every record, sorted by key. An absent directory is none; one that will not list is one problem naming it. */
   readonly read: (options: { home: string }) => KindAnswerRead<T>;
 }
@@ -115,7 +118,7 @@ function writeRecord({
   path: string;
   label: string;
   value: unknown;
-}): Result<void, KindAnswerStoreError> {
+}): Result<void, KindAnswerFileError> {
   try {
     mkdirSync(dirname(path), { mode: DIR_MODE, recursive: true });
     writeFileAtomic({
@@ -134,7 +137,7 @@ function writeRecord({
  * Remove one record, saying whether it stood. Recursive because `stands` counts ANY entry at the path — a directory
  * there keeps the note down too, and is listed as unreadable, so the remove the list prints must be able to take it.
  */
-function removeRecord({ path }: { path: string }): Result<boolean, KindAnswerStoreError> {
+function removeRecord({ path }: { path: string }): Result<boolean, KindAnswerFileError> {
   const stood = entryStands({ path });
   try {
     rmSync(path, { force: true, recursive: true });
@@ -154,7 +157,7 @@ function readObject({
 }: {
   path: string;
   label: string;
-}): Result<Record<string, unknown>, KindAnswerStoreError> {
+}): Result<Record<string, unknown>, KindAnswerFileError> {
   let parsed: unknown;
   try {
     if (!statSync(path).isFile()) {
@@ -197,7 +200,7 @@ function readRecords<T>({
     };
   }
   const records: T[] = [];
-  const problems: KindAnswerStoreError[] = [];
+  const problems: KindAnswerFileError[] = [];
   const unreadable: string[] = [];
   // Case-insensitively, as macOS's own volume answers `stands`: a `<key>.JSON` keeps its note down there, so it is listed.
   for (const name of names.filter((entry) => entry.toLowerCase().endsWith(SUFFIX)).toSorted()) {

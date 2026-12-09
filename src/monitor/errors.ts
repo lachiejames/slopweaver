@@ -4,7 +4,8 @@
  * There is deliberately NO ledger-read failure here: this lane keeps no record of what the owner has been told, because the
  * hand register already does and a second copy would be the surface the two eventually disagree on. What it does
  * keep is the owner's two kind answers (`./noteMutes.ts`, `./escalationHolds.ts`) — what they SAID about a kind's note, which
- * no register row carries — so those stores' failures and a kind answer this lane will not honour are here.
+ * no register row carries — so those stores' failures and a kind answer this lane will not honour are here, beside the
+ * failures of the three `singleton_register` rows this lane owns (`./kindAnswerStore.ts`, `./fleetHealthShownStore.ts`).
  *
  * Pure: shapes and factories, no I/O.
  */
@@ -42,12 +43,50 @@ export interface FilterUnwritableError {
  * on it — an unreadable record keeps the note down — because a note the owner asked never to see again coming back is the
  * louder wrong, and the card is still on the Queue either way.
  */
-export interface KindAnswerStoreError {
+export interface KindAnswerFileError {
   readonly code: "KIND_ANSWER_STORE";
   readonly message: string;
+  /** The record file, or for a store row the register and key it sits under. */
   readonly path: string;
   readonly cause: string;
 }
+
+/** The monitor lane's three registers that are one `singleton_register` row each. */
+export type MonitorRegisterId = "hand-note-mutes" | "hand-escalation-holds" | "hand-fleet-health-shown";
+
+/**
+ * The store holding one of the monitor lane's registers could not be opened, read or written. Never an empty
+ * register: no mute, hold or remembered note is inferred from an outage.
+ */
+export interface MonitorRegisterUnavailableError {
+  readonly code: "MONITOR_REGISTER_UNAVAILABLE";
+  readonly message: string;
+  readonly register: MonitorRegisterId;
+  /** Finishes "the store could not …". */
+  readonly doing: string;
+  readonly reason: string;
+}
+
+/** Another writer moved the register between this writer's read and its compare-and-set. Never retried here. */
+export interface MonitorRegisterConflictError {
+  readonly code: "MONITOR_REGISTER_CONFLICT";
+  readonly message: string;
+  readonly register: MonitorRegisterId;
+  /** The revision the writer read; 0 when it expected no row at all. */
+  readonly expectedRevision: number;
+}
+
+/** The register's stored document, or the retired file its import read, is not one this build can read whole. */
+export interface MonitorRegisterInvalidError {
+  readonly code: "MONITOR_REGISTER_INVALID";
+  readonly message: string;
+  readonly register: MonitorRegisterId;
+  readonly why: string;
+}
+
+/** Every way a kind-answer store (mutes, escalation holds) fails, its record files' and its store row's alike. */
+export type KindAnswerStoreError =
+  KindAnswerFileError | MonitorRegisterUnavailableError | MonitorRegisterConflictError | MonitorRegisterInvalidError;
 
 /**
  * A kind answer this lane will not honour: the step is no monitor's card, the kind is a notice whose note is its only
@@ -61,7 +100,7 @@ export interface KindAnswerRefusedError {
   readonly why: string;
 }
 
-/** Every way the monitor lane fails. */
+/** Every way the monitor lane fails; the fleet-health memory's register failures arrive through the kind answers'. */
 export type MonitorError =
   | CardTooLongError
   | FilterUnwritableError
@@ -93,11 +132,52 @@ export const MonitorErrors = {
     subject,
     why,
   }),
-  kindAnswerStore: ({ path, cause }: { path: string; cause: string }): KindAnswerStoreError => ({
+  kindAnswerStore: ({ path, cause }: { path: string; cause: string }): KindAnswerFileError => ({
     cause,
     code: "KIND_ANSWER_STORE",
     message: `the kind answer store at ${path} failed: ${cause} — the note stays down rather than read as unmuted`,
     path,
+  }),
+  monitorRegisterUnavailable: ({
+    register,
+    doing,
+    reason,
+  }: {
+    register: MonitorRegisterId;
+    doing: string;
+    reason: string;
+  }): MonitorRegisterUnavailableError => ({
+    code: "MONITOR_REGISTER_UNAVAILABLE",
+    doing,
+    message: `the store could not ${doing} for the ${register} register: ${reason} — refusing rather than reading it empty`,
+    reason,
+    register,
+  }),
+  monitorRegisterConflict: ({
+    register,
+    expectedRevision,
+  }: {
+    register: MonitorRegisterId;
+    expectedRevision: number;
+  }): MonitorRegisterConflictError => ({
+    code: "MONITOR_REGISTER_CONFLICT",
+    expectedRevision,
+    message:
+      `the ${register} register moved after it was read at revision ${String(expectedRevision)}, so this write ` +
+      "was refused rather than overwriting the one that landed first — read it again and decide again",
+    register,
+  }),
+  monitorRegisterInvalid: ({
+    register,
+    why,
+  }: {
+    register: MonitorRegisterId;
+    why: string;
+  }): MonitorRegisterInvalidError => ({
+    code: "MONITOR_REGISTER_INVALID",
+    message: `the ${register} register will not read: ${why} — refusing rather than reading it empty`,
+    register,
+    why,
   }),
   scriptUnsafe: ({ value }: { value: string }): ScriptUnsafeError => ({
     code: "SCRIPT_UNSAFE",

@@ -13,7 +13,7 @@
 import { isRecord } from "../lib/parsers.js";
 import { err, ok, type Result } from "../lib/result.js";
 
-import { type KindAnswerStoreError, MonitorErrors } from "./errors.js";
+import { type KindAnswerFileError, MonitorErrors } from "./errors.js";
 import { type KindAnswerRead, kindAnswerStore } from "./kindAnswerFiles.js";
 import { isMonitorId } from "./registry.js";
 import type { MonitorId } from "./types.js";
@@ -48,7 +48,7 @@ export function noteMuteDir({ home }: { home: string }): string {
  * @param mute the mute to keep
  * @returns nothing, or why it would not write
  */
-export function recordNoteMute({ home, mute }: { home: string; mute: NoteMute }): Result<void, KindAnswerStoreError> {
+export function recordNoteMute({ home, mute }: { home: string; mute: NoteMute }): Result<void, KindAnswerFileError> {
   return MUTES.record({ home, key: mute.monitorId, value: mute });
 }
 
@@ -76,7 +76,7 @@ export function forgetNoteMute({
 }: {
   home: string;
   monitorId: MonitorId;
-}): Result<boolean, KindAnswerStoreError> {
+}): Result<boolean, KindAnswerFileError> {
   return MUTES.forget({ home, key: monitorId });
 }
 
@@ -91,14 +91,15 @@ export function readNoteMutes({ home }: { home: string }): KindAnswerRead<NoteMu
 }
 
 /**
- * Check one mute record. A record naming a kind other than its file's is refused, never applied to either.
+ * Check one mute record — a retired file's, or an entry of the `hand-note-mutes` store row (`./kindAnswerStore.ts`).
+ * A record naming a kind other than its key is refused, never applied to either.
  *
- * @param object what the record file held
- * @param key the kind its file name says
- * @param path the record file, named in a refusal
+ * @param object what the record held
+ * @param key the kind its file name or entry key says
+ * @param path where the record sits, named in a refusal
  * @returns the mute, or why it would not read
  */
-function parseNoteMute({
+export function parseNoteMute({
   object,
   key,
   path,
@@ -106,7 +107,7 @@ function parseNoteMute({
   object: Record<string, unknown>;
   key: string;
   path: string;
-}): Result<NoteMute, KindAnswerStoreError> {
+}): Result<NoteMute, KindAnswerFileError> {
   const { monitorId, mutedIso, from } = object;
   if (typeof monitorId !== "string" || !isMonitorId(monitorId)) {
     return err(MonitorErrors.kindAnswerStore({ cause: `"${String(monitorId)}" is not a declared monitor`, path }));

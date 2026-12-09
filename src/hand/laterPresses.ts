@@ -29,7 +29,7 @@ const FILE_MODE = 0o600;
  * @returns the ledger directory
  */
 export function laterLedgerDir({ home }: { home: string }): string {
-  return join(stateHomePaths({ home }).handSteps, "later");
+  return stateHomePaths({ home }).handLaterPressesDir;
 }
 
 /**

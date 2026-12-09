@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import { HandStepErrors } from "../../../hand/errors.js";
 import { HandPostingErrors } from "../../../hand/handPostingErrors.js";
 import { HandRegisterErrors } from "../../../hand/handRegisterErrors.js";
+import { HandStateErrors } from "../../../hand/handStateErrors.js";
 import { HandSurfaceErrors } from "../../../hand/handSurfaceErrors.js";
 
 /*
- * The hand domain keeps ONE union and ONE factory object, composed in `errors.ts` from three concern groups. These
+ * The hand domain keeps ONE union and ONE factory object, composed in `errors.ts` from four concern groups. These
  * guard the composition: each group's exact keys, the whole object being the three spread contiguously in order,
  * and every factory still building the variant its key names. Message strings stay the subject of the tests of
  * the verbs that raise them.
@@ -43,6 +44,7 @@ const SURFACE_KEYS = [
   "invalidSnooze",
   "noteFilesUnavailable",
 ];
+const STATE_KEYS = ["handStateStoreUnavailable", "handStateRevisionConflict", "handStateInvalid"];
 
 describe("HandPostingErrors", () => {
   it("declares the posting-time refusals, in their register order", () => {
@@ -115,13 +117,32 @@ describe("HandSurfaceErrors", () => {
   });
 });
 
+describe("HandStateErrors", () => {
+  it("declares the store-row register failures, in their register order", () => {
+    expect(Object.keys(HandStateErrors).length).toBeGreaterThan(0);
+    expect(Object.keys(HandStateErrors)).toEqual(STATE_KEYS);
+  });
+
+  it("builds a revision conflict naming the register and the revision it read", () => {
+    expect(HandStateErrors.handStateRevisionConflict({ expectedRevision: 3, register: "hand-snoozes" })).toEqual({
+      code: "HAND_STATE_REVISION_CONFLICT",
+      expectedRevision: 3,
+      message:
+        "the hand-snoozes register moved after it was read at revision 3, so this write was refused rather than " +
+        "overwriting the one that landed first — read it again and decide again",
+      register: "hand-snoozes",
+    });
+  });
+});
+
 describe("HandStepErrors", () => {
-  it("is the three groups spread into one flat object, contiguously and in order", () => {
-    expect(Object.keys(HandStepErrors)).toEqual([...POSTING_KEYS, ...REGISTER_KEYS, ...SURFACE_KEYS]);
+  it("is the four groups spread into one flat object, contiguously and in order", () => {
+    expect(Object.keys(HandStepErrors)).toEqual([...POSTING_KEYS, ...REGISTER_KEYS, ...SURFACE_KEYS, ...STATE_KEYS]);
     expect(Object.keys(HandStepErrors)).toEqual([
       ...Object.keys(HandPostingErrors),
       ...Object.keys(HandRegisterErrors),
       ...Object.keys(HandSurfaceErrors),
+      ...Object.keys(HandStateErrors),
     ]);
   });
 
@@ -154,6 +175,10 @@ describe("HandStepErrors", () => {
       HandStepErrors.snoozeStore({ cause: "disk full", path: "/tmp/sw-home/snooze.jsonl" }).code,
       HandStepErrors.invalidSnooze({ id: "pick", why: "no instant" }).code,
       HandStepErrors.noteFilesUnavailable({ cause: "no user id" }).code,
+      HandStepErrors.handStateStoreUnavailable({ doing: "be opened", reason: "refused", register: "hand-push-state" })
+        .code,
+      HandStepErrors.handStateRevisionConflict({ expectedRevision: 1, register: "hand-later-presses" }).code,
+      HandStepErrors.handStateInvalid({ register: "hand-snoozes", why: "no entries" }).code,
     ]).toEqual([
       "INVALID_FIELD",
       "INVALID_ID",
@@ -181,6 +206,9 @@ describe("HandStepErrors", () => {
       "SNOOZE_STORE",
       "INVALID_SNOOZE",
       "NOTE_FILES_UNAVAILABLE",
+      "HAND_STATE_STORE_UNAVAILABLE",
+      "HAND_STATE_REVISION_CONFLICT",
+      "HAND_STATE_INVALID",
     ]);
   });
 });

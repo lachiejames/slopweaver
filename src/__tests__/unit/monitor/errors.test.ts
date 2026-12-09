@@ -49,4 +49,39 @@ describe("MonitorErrors", () => {
       path: "/Users/o/.config/cmux (filters)/filter.sh",
     });
   });
+
+  it("monitorRegisterUnavailable is MONITOR_REGISTER_UNAVAILABLE and refuses to read the register empty", () => {
+    expect(
+      MonitorErrors.monitorRegisterUnavailable({
+        doing: "be opened",
+        reason: "ECONNREFUSED",
+        register: "hand-note-mutes",
+      }),
+    ).toEqual({
+      code: "MONITOR_REGISTER_UNAVAILABLE",
+      doing: "be opened",
+      message:
+        "the store could not be opened for the hand-note-mutes register: ECONNREFUSED — refusing rather than reading it empty",
+      reason: "ECONNREFUSED",
+      register: "hand-note-mutes",
+    });
+  });
+
+  it("monitorRegisterConflict is MONITOR_REGISTER_CONFLICT and names the revision it read", () => {
+    expect(
+      MonitorErrors.monitorRegisterConflict({ expectedRevision: 2, register: "hand-fleet-health-shown" }).message,
+    ).toBe(
+      "the hand-fleet-health-shown register moved after it was read at revision 2, so this write was refused " +
+        "rather than overwriting the one that landed first — read it again and decide again",
+    );
+  });
+
+  it("monitorRegisterInvalid is MONITOR_REGISTER_INVALID and carries why", () => {
+    expect(MonitorErrors.monitorRegisterInvalid({ register: "hand-escalation-holds", why: "no entries" })).toEqual({
+      code: "MONITOR_REGISTER_INVALID",
+      message: "the hand-escalation-holds register will not read: no entries — refusing rather than reading it empty",
+      register: "hand-escalation-holds",
+      why: "no entries",
+    });
+  });
 });

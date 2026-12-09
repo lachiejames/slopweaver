@@ -14,7 +14,7 @@
 import { isRecord } from "../lib/parsers.js";
 import { err, ok, type Result } from "../lib/result.js";
 
-import { type KindAnswerStoreError, MonitorErrors } from "./errors.js";
+import { type KindAnswerFileError, MonitorErrors } from "./errors.js";
 import { type KindAnswerRead, kindAnswerStore } from "./kindAnswerFiles.js";
 import { isMonitorId } from "./registry.js";
 import type { MonitorId } from "./types.js";
@@ -64,7 +64,7 @@ export function recordEscalationHold({
 }: {
   home: string;
   hold: EscalationHold;
-}): Result<void, KindAnswerStoreError> {
+}): Result<void, KindAnswerFileError> {
   return HOLDS.record({ home, key: hold.base, value: hold });
 }
 
@@ -92,7 +92,7 @@ export function forgetEscalationHold({
 }: {
   home: string;
   base: string;
-}): Result<boolean, KindAnswerStoreError> {
+}): Result<boolean, KindAnswerFileError> {
   return HOLDS.forget({ home, key: base });
 }
 
@@ -107,14 +107,15 @@ export function readEscalationHolds({ home }: { home: string }): KindAnswerRead<
 }
 
 /**
- * Check one hold record. A record naming a subject other than its file's is refused.
+ * Check one hold record — a retired file's, or an entry of the `hand-escalation-holds` store row
+ * (`./kindAnswerStore.ts`). A record naming a subject other than its key is refused.
  *
- * @param object what the record file held
- * @param key the occurrence base its file name says
- * @param path the record file, named in a refusal
+ * @param object what the record held
+ * @param key the occurrence base its file name or entry key says
+ * @param path where the record sits, named in a refusal
  * @returns the hold, or why it would not read
  */
-function parseEscalationHold({
+export function parseEscalationHold({
   object,
   key,
   path,
@@ -122,9 +123,9 @@ function parseEscalationHold({
   object: Record<string, unknown>;
   key: string;
   path: string;
-}): Result<EscalationHold, KindAnswerStoreError> {
+}): Result<EscalationHold, KindAnswerFileError> {
   const { base, monitorId, stepId, pressedIso, state } = object;
-  const refuse = ({ cause }: { cause: string }): Result<EscalationHold, KindAnswerStoreError> =>
+  const refuse = ({ cause }: { cause: string }): Result<EscalationHold, KindAnswerFileError> =>
     err(MonitorErrors.kindAnswerStore({ cause, path }));
   if (base !== key) {
     return refuse({ cause: `the record names subject ${String(base)}, not its file's ${key}` });

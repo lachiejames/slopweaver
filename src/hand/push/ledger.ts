@@ -46,16 +46,32 @@ export interface PushLedgerRow {
  * @returns the ids, or the failure
  */
 export function readPushedBefore({ home }: { home: string }): Result<PushedBefore, HandStepError> {
+  return readLastPushRow({ home }).map((last) => {
+    if (last === undefined) {
+      return { ids: [] };
+    }
+    return { ids: last.outstanding };
+  });
+}
+
+/**
+ * The last row the ledger file holds — what `readPushedBefore` judges by, and what the `hand-push-state` store row
+ * imports once (`./ledgerStore.ts`). A malformed line anywhere refuses the whole read, exactly as that read does.
+ *
+ * @param home the state home
+ * @returns the last row, undefined when the file is absent or holds none, or the failure
+ */
+export function readLastPushRow({ home }: { home: string }): Result<PushLedgerRow | undefined, HandStepError> {
   const path = stateHomePaths({ home }).handPushedJsonl;
   try {
     statSync(path);
   } catch (error: unknown) {
     if (isRecord(error) && error["code"] === "ENOENT") {
-      return ok({ ids: [] });
+      return ok(undefined);
     }
     return err(HandStepErrors.storeUnreadable({ cause: errorMessage({ error }), path }));
   }
-  let last: readonly string[] = [];
+  let last: PushLedgerRow | undefined;
   let corrupt: HandStepError | undefined;
   try {
     readJsonlLines({
@@ -68,7 +84,7 @@ export function readPushedBefore({ home }: { home: string }): Result<PushedBefor
           corrupt = row.error;
           return;
         }
-        last = row.value.outstanding;
+        last = row.value;
       },
       path,
     });
@@ -78,7 +94,7 @@ export function readPushedBefore({ home }: { home: string }): Result<PushedBefor
   if (corrupt !== undefined) {
     return err(corrupt);
   }
-  return ok({ ids: last });
+  return ok(last);
 }
 
 /**
@@ -101,23 +117,35 @@ export function parsePushRow({
   } catch {
     return err(HandStepErrors.corruptRow({ lineNumber, why: "it is not JSON" }));
   }
-  if (!isRecord(parsed)) {
-    return err(HandStepErrors.corruptRow({ lineNumber, why: "it is not a JSON object" }));
+  return pushRowOf({ refuse: ({ why }) => HandStepErrors.corruptRow({ lineNumber, why }), value: parsed });
+}
+
+/**
+ * Check one parsed push row — a ledger line's, or the `hand-push-state` store row's `last`.
+ *
+ * @param value the parsed row
+ * @param refuse the failure a malformed row is, built by whichever reader holds it
+ * @returns the row, or why it is not one
+ */
+export function pushRowOf({
+  value,
+  refuse,
+}: {
+  value: unknown;
+  refuse: (request: { readonly why: string }) => HandStepError;
+}): Result<PushLedgerRow, HandStepError> {
+  if (!isRecord(value)) {
+    return err(refuse({ why: "it is not a JSON object" }));
   }
-  const outstanding = parsed["outstanding"];
-  const atIso = parsed["atIso"];
-  const sent = parsed["sent"];
+  const outstanding = value["outstanding"];
+  const atIso = value["atIso"];
+  const sent = value["sent"];
   if (!Array.isArray(outstanding) || typeof atIso !== "string" || typeof sent !== "boolean") {
-    return err(
-      HandStepErrors.corruptRow({
-        lineNumber,
-        why: "a push row carries an `outstanding` array, an `atIso` string and a `sent` boolean",
-      }),
-    );
+    return err(refuse({ why: "a push row carries an `outstanding` array, an `atIso` string and a `sent` boolean" }));
   }
   const ids = outstanding.filter((id): id is string => typeof id === "string");
   if (ids.length !== outstanding.length) {
-    return err(HandStepErrors.corruptRow({ lineNumber, why: "a push row's `outstanding` holds only strings" }));
+    return err(refuse({ why: "a push row's `outstanding` holds only strings" }));
   }
   return ok({ atIso, outstanding: ids, sent });
 }

@@ -55,7 +55,7 @@ export interface SnoozeRead {
  * @returns the store directory
  */
 export function snoozeStoreDir({ home }: { home: string }): string {
-  return join(stateHomePaths({ home }).handSteps, "snoozes");
+  return stateHomePaths({ home }).handSnoozesDir;
 }
 
 /**
@@ -242,16 +242,36 @@ function readSnoozeFile({ path }: { path: string }): Result<SnoozeRecord, HandSt
   } catch (error: unknown) {
     return err(HandStepErrors.snoozeStore({ cause: errorMessage({ error }), path }));
   }
-  if (!isRecord(parsed)) {
+  return snoozeRecordOf({ key: basename(path).slice(0, -SUFFIX.length), path, value: parsed });
+}
+
+/**
+ * Check one snooze record — a retired file's, or an entry of the `hand-snoozes` store row (`./snoozeStorePort.ts`).
+ *
+ * @param value the parsed record
+ * @param key the step id the record is filed under: its file's name, or its entry's key
+ * @param path where the record sits, named in a refusal
+ * @returns the record, or why it would not read
+ */
+export function snoozeRecordOf({
+  value,
+  key,
+  path,
+}: {
+  value: unknown;
+  key: string;
+  path: string;
+}): Result<SnoozeRecord, HandStepError> {
+  if (!isRecord(value)) {
     return err(HandStepErrors.snoozeStore({ cause: "the record is not an object", path }));
   }
-  const { id, choice, pressedIso, untilIso } = parsed;
+  const { id, choice, pressedIso, untilIso } = value;
   if (typeof id !== "string" || id.length === 0) {
     return err(HandStepErrors.snoozeStore({ cause: "the record names no step id", path }));
   }
-  // The file name is the key every reader looks a step up by, so a record naming another step is refused rather
-  // than waking that one and leaving this one held down.
-  if (basename(path) !== `${id}${SUFFIX}`) {
+  // The key is what every reader looks a step up by, so a record naming another step is refused rather than waking
+  // that one and leaving this one held down.
+  if (key !== id) {
     return err(
       HandStepErrors.snoozeStore({ cause: `the record names step "${id}", not the one its file is for`, path }),
     );
