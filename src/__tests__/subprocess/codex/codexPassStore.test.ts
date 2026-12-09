@@ -366,7 +366,7 @@ describe.skipIf(ADMIN_URL === undefined)("Codex passes over a real store", () =>
       expect(unwrap(await passPort().scan({ home: homeA })).unreadable).toBe(1);
 
       const fromA = await runCodexLeg({ client, home: homeA, orchestrationDir: treeA });
-      expect(fromA.notes).toEqual([]);
+      expect(fromA.notes).toBeUndefined();
       expect(unwrap(await passPort().scan({ home: homeA })).unreadable).toBe(1);
 
       rmSync(join(treeB, "renamed-by-hand"), { force: true, recursive: true });
