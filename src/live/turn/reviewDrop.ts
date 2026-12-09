@@ -146,6 +146,16 @@ export async function ingestWaitingVerdict({
     text,
   });
   if (stored.isErr()) {
+    const moved =
+      stored.error.code === "TURN_RECORD_REVISION_CONFLICT" || stored.error.code === "TURN_RECORD_ALREADY_EXISTS";
+    if (moved) {
+      // Another writer stored the row after this claim, so a drop claimed later than this one landed first: putting
+      // this one back would have the next reader re-issue it OVER that newer verdict. Never retried; its bytes stay.
+      return err({
+        ...stored.error,
+        message: `${stored.error.message} — a verdict was stored after this one was claimed, so it is not put back; its bytes stay at ${claimed}`,
+      });
+    }
     restoreClaimedVerdict({ claimed, paths: paths.value });
     return err(stored.error);
   }

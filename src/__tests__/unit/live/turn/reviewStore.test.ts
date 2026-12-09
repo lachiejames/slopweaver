@@ -14,7 +14,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import { unwrap, unwrapErr } from "../../../../lib/result.js";
 import { parseSupersededVerdictName } from "../../../../live/turn/checkpoint.js";
 import type { ReviewRecord } from "../../../../live/turn/review.js";
-import { claimVerdictFile, restoreClaimedVerdict, reviewPaths } from "../../../../live/turn/reviewDrop.js";
+import {
+  claimVerdictFile,
+  ingestWaitingVerdict,
+  restoreClaimedVerdict,
+  reviewPaths,
+} from "../../../../live/turn/reviewDrop.js";
 import {
   archiveVerdictFile,
   linkVerdictArchive,
@@ -366,6 +371,48 @@ describe("claimVerdictFile / restoreClaimedVerdict (the drop)", () => {
     const paths = unwrap(reviewPaths({ askIdentity: ASK, home }));
     expect(claimVerdictFile({ paths })).toBe(undefined);
     expect(readdirSync(paths.dir)).toStrictEqual([]);
+  });
+});
+
+describe("ingestWaitingVerdict", () => {
+  /** The ask's stored current verdict's bytes. */
+  const storedCurrent = async ({
+    home,
+    stores,
+  }: { home: string } & ReturnType<typeof inMemoryTurnStores>): Promise<string> =>
+    unwrap(await stores.turnRecords.reviews.readVerdict({ askKey: ASK_KEY, fileName: "verdict.json", home }))!.document;
+
+  it("NEVER puts a claim back when another writer stored the row first — the next reader would re-issue it over that row", async () => {
+    const { home, stores, fakes } = fixture();
+    const paths = unwrap(reviewPaths({ askIdentity: ASK, home }));
+    unwrap(
+      await stores.turnRecords.reviews.putVerdict({ askKey: ASK_KEY, fileName: "verdict.json", home, text: "stored" }),
+    );
+    writeFileSync(paths.verdict, "claimed", "utf8");
+    fakes.reviewVerdicts.failNext({ code: "revisionConflict" });
+
+    const ingested = await ingestWaitingVerdict({ askIdentity: ASK, home, turnRecords: stores.turnRecords });
+
+    expect(unwrapErr(ingested).code).toBe("TURN_RECORD_REVISION_CONFLICT");
+    expect(existsSync(paths.verdict)).toBe(false);
+    const claims = readdirSync(paths.dir).filter((name) => name.startsWith("verdict-claim-"));
+    expect(claims).toHaveLength(1);
+    expect(readFileSync(join(paths.dir, claims[0]!), "utf8")).toBe("claimed");
+    expect(unwrapErr(ingested).message).toContain(`its bytes stay at ${join(paths.dir, claims[0]!)}`);
+    expect(await storedCurrent({ fakes, home, stores })).toBe("stored");
+  });
+
+  it("puts the claim back for the next reader when the store could not be reached — the write never happened", async () => {
+    const { home, stores, fakes } = fixture();
+    const paths = unwrap(reviewPaths({ askIdentity: ASK, home }));
+    writeFileSync(paths.verdict, "claimed", "utf8");
+    fakes.reviewVerdicts.failNext({ code: "storeUnavailable" });
+
+    const ingested = await ingestWaitingVerdict({ askIdentity: ASK, home, turnRecords: stores.turnRecords });
+
+    expect(unwrapErr(ingested).code).toBe("TURN_STORE_UNAVAILABLE");
+    expect(readdirSync(paths.dir)).toStrictEqual(["verdict.json"]);
+    expect(readFileSync(paths.verdict, "utf8")).toBe("claimed");
   });
 });
 

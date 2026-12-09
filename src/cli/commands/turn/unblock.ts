@@ -189,9 +189,12 @@ async function unblock({
     await fireTurnSignedOut({ bySession: "turn unblock", deps: productionMonitorDeps(), home, verb: "turn unblock" });
   }
   const card = await resumeCard({ ask, home, note: read.note, stores, values });
-  logger.out({ line: `turn unblock: ${ask.channel}/${ask.messageTs} is moving again — ${read.note} [card=${card}]` });
+  logger.out({
+    line: `turn unblock: ${ask.channel}/${ask.messageTs} is moving again — ${read.note} [card=${card.phrase}]`,
+  });
   logger.out({ line: `resume it in this session with: ${resumeCommandFor({ ask })}` });
-  return EXIT_OK;
+  // The block is lifted either way; a card write the store would not record exits non-zero, as the append did.
+  return card.recorded ? EXIT_OK : EXIT_ERROR;
 }
 
 /**
@@ -249,7 +252,8 @@ function resumeAdvancer({
  * @param note what the owner did, in the unblocking session's own words
  * @param stores the turn records and the ask ledgers
  * @param values the parsed flag values, for `--brief`, `--model` and `--session-url`
- * @returns a short phrase naming what happened to the card, for the verb's own output line
+ * @returns a short phrase naming what happened to the card, for the verb's own output line, and `recorded: false`
+ *   only when the card moved and the store refused to record that write — the one arm the caller exits non-zero on
  */
 async function resumeCard({
   ask,
@@ -263,18 +267,18 @@ async function resumeCard({
   note: string;
   stores: TurnStores;
   values: Readonly<Record<string, string | boolean>>;
-}): Promise<string> {
+}): Promise<{ phrase: string; recorded: boolean }> {
   const ready = resumeCardInputs({ ask, home, values });
   if (typeof ready === "string") {
-    return ready;
+    return { phrase: ready, recorded: true };
   }
   const log = await readProgressLog({ askIdentity: ask, home, turnRecords: stores.turnRecords });
   if (log.isErr()) {
-    return `not touched — ${log.error.message}`;
+    return { phrase: `not touched — ${log.error.message}`, recorded: true };
   }
   const warned = await budgetWarned({ askIdentity: ask, home, nowIso: new Date().toISOString(), stores });
   if (warned.isErr()) {
-    return `not touched — ${warned.error.message}`;
+    return { phrase: `not touched — ${warned.error.message}`, recorded: true };
   }
   const { stages, timeline } = log.value;
   const detail = resumedCardDetail({ note });
@@ -294,7 +298,7 @@ async function resumeCard({
     },
   });
   if (outcome.kind === "failed") {
-    return `NOT advanced — ${outcome.reason}`;
+    return { phrase: `NOT advanced — ${outcome.reason}`, recorded: true };
   }
   const written = await appendProgressLogEvent({
     askIdentity: ask,
@@ -302,7 +306,10 @@ async function resumeCard({
     home,
     turnRecords: stores.turnRecords,
   });
-  return written.isErr() ? `resumed, but its progress row was not recorded — ${written.error.message}` : "resumed";
+  if (written.isErr()) {
+    return { phrase: `resumed, but its progress row was not recorded — ${written.error.message}`, recorded: false };
+  }
+  return { phrase: "resumed", recorded: true };
 }
 
 /**
