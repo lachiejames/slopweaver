@@ -92,7 +92,7 @@ function beginSession({
   placement: WindowPlacement;
   url: string;
 }): Result<{ session: InteractionSession; unheld: TerminalClientDeps }, OpenTabFailure> {
-  const untouched = (problems: readonly string[]): OpenTabFailure => ({
+  const untouched = ({ problems }: { problems: readonly string[] }): OpenTabFailure => ({
     mayHoldTab: undefined,
     navigated: false,
     problems,
@@ -100,17 +100,17 @@ function beginSession({
   const made = newSession({ home, nowIso, placement, url });
   if (made.isErr()) {
     // Nothing has touched the browser yet, so no tab can be open.
-    return err(untouched([made.error]));
+    return err(untouched({ problems: [made.error] }));
   }
   const session = made.value;
   makeInteractionWorkspace({ workspace: session.workspace });
   const prepared = prepareClientWorkspace({ workspace: session.workspace });
   if (prepared.isErr()) {
-    return err(untouched([prepared.error.message]));
+    return err(untouched({ problems: [prepared.error.message] }));
   }
   const resolved = clientDeps({ chromePinPath, home, session });
   if (resolved.isErr()) {
-    return err(untouched(resolved.error));
+    return err(untouched({ problems: resolved.error }));
   }
   let unheld: TerminalClientDeps = resolved.value;
   if (commandTimeoutMs !== undefined) {
@@ -118,7 +118,7 @@ function beginSession({
   }
   const recorded = writeInteractionSession({ home, stored: { observation: null, session } });
   if (recorded.isErr()) {
-    return err(untouched([recorded.error.message]));
+    return err(untouched({ problems: [recorded.error.message] }));
   }
   return ok({ session, unheld });
 }

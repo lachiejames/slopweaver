@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -12,6 +12,7 @@ import {
 } from "../../../cli/commands/cycle/reconcileRun.js";
 import { reconcileForm, reconcileLines } from "../../../cycle/render.js";
 import type { CycleProposal, CycleReconcileReport } from "../../../cycle/types.js";
+import { homeCachePaths } from "../../../homeCache.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
 import { TABLE_MAX_ROWS } from "../../../outbound/artifact/schema.js";
 
@@ -172,7 +173,8 @@ describe("cycle reconcile --write", () => {
   it("publishes exactly the --json bytes plus one terminal newline", () => {
     const home = freshHome();
     const written = unwrap(publishCycleReconcile({ home, report: report() }));
-    expect(written).toBe(join(home, "live", "hygiene", "cycle-reconcile.json"));
+    expect(written).toBe(unwrap(homeCachePaths({ home })).hygiene.cycleReconcile);
+    expect(existsSync(join(home, "live"))).toBe(false);
     expect(readFileSync(written, "utf8")).toBe(`${cycleReconcileJson({ report: report() })}\n`);
     expect(cycleReconcileJson({ report: report() })).toBe(JSON.stringify(report(), null, 2));
   });
@@ -187,7 +189,7 @@ describe("cycle reconcile --write", () => {
 
   it("refuses, naming the path, when the document cannot be replaced", () => {
     const home = freshHome();
-    const path = join(home, "live", "hygiene", "cycle-reconcile.json");
+    const path = unwrap(homeCachePaths({ home })).hygiene.cycleReconcile;
     mkdirSync(path, { recursive: true });
     expect(unwrapErr(publishCycleReconcile({ home, report: report() }))[0]).toContain(
       `hygiene document ${path} was not replaced, and the previous one stands:`,

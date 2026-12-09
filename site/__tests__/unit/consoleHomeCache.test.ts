@@ -3,15 +3,14 @@
  * console serves files the CLI wrote there, so a drift between the two would serve from a directory nothing writes.
  */
 
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
 import { slopweaverCacheRootOf } from "../../../src/cacheHome";
-import { homeCachePaths } from "../../../src/homeCache";
-import { unwrap } from "../../../src/lib/result";
 import { consoleCacheRoot, consoleHomeCacheDir } from "../../lib/consoleHome";
 
 const roots: string[] = [];
@@ -48,7 +47,10 @@ describe("consoleHomeCacheDir", () => {
     const home = join(base, "home");
     mkdirSync(home);
     const cacheRoot = join(base, "cache");
-    expect(consoleHomeCacheDir({ cacheRoot, home })).toBe(unwrap(homeCachePaths({ cacheRoot, home })).root);
+    // `src/homeCache.ts` pulls neverthrow in, which the site project cannot resolve, so the CLI's rule is restated
+    // here: `<cache>/homes/<first 32 hex of the SHA-256 of the home's real path>`.
+    const key = createHash("sha256").update(realpathSync(home), "utf8").digest("hex").slice(0, 32);
+    expect(consoleHomeCacheDir({ cacheRoot, home })).toBe(join(cacheRoot, "homes", key));
   });
 
   it("is nothing for a home with no real path", () => {

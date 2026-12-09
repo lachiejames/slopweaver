@@ -3,14 +3,12 @@
  * answer's state, and the one grammar a chip's Slack link is read by.
  */
 
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-
-import { homeCachePaths } from "../../../src/homeCache";
-import { unwrap } from "../../../src/lib/result";
 
 import { slackChannelStateOf } from "../../components/console/useSlackChannel";
 import { readSlackChannel } from "../../components/live/readSlackChannel";
@@ -252,10 +250,11 @@ describe("slackChannelMediaStoreDir", () => {
     try {
       const home = join(root, "home");
       mkdirSync(home);
-      const homeCache = unwrap(homeCachePaths({ cacheRoot: join(root, "cache"), home }));
+      // `src/homeCache.ts` pulls neverthrow in, which the site project cannot resolve, so the CLI's rule is restated.
+      const key = createHash("sha256").update(realpathSync(home), "utf8").digest("hex").slice(0, 32);
       expect(slackChannelMediaStoreDir({ cacheRoot: join(root, "cache"), home })).toEqual({
-        storeDir: homeCache.slack.channelMedia,
-        top: dirname(homeCache.root),
+        storeDir: join(root, "cache", "homes", key, "slack", "channel-media"),
+        top: join(root, "cache", "homes"),
       });
     } finally {
       rmSync(root, { force: true, recursive: true });
