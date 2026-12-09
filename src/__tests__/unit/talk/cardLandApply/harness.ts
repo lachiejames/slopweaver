@@ -12,7 +12,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect } from "vitest";
 
 import { unwrap } from "#lib/result.js";
-
 import { runHandoverRegister } from "../../../../cli/commands/handover/askRowRun.js";
 import { LANDING_PRODUCER } from "../../../../cli/commands/reading/core.js";
 import type { LandCardInput } from "../../../../cli/commands/talk/cardLandApply.js";
@@ -29,6 +28,7 @@ import { type CallEntry, OWNER_SPEAKER } from "../../../../talk/callRecord.js";
 import { callsDir } from "../../../../talk/callStore.js";
 import { activeCardLandings } from "../../../../talk/cardLanding.js";
 import { readCardLandings } from "../../../../talk/cardLandingStore.js";
+import { fileHandRegister } from "../../../handRegisterFixture.js";
 
 /** The call every case's utterances were said on. */
 export const CALL = "a0000041-0000-4000-8000-000000000044";
@@ -176,6 +176,7 @@ export const input = (over: Partial<LandCardInput> = {}): LandCardInput => ({
   home,
   laterAnchors: [],
   nowIso: "2026-09-25T15:41:00.000Z",
+  register: fileHandRegister(),
   relayTurns: [],
   source: "transcript",
   words: "what is a voice mark",

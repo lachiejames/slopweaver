@@ -14,6 +14,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import type { HandRegisterPort } from "../hand/registerPort.js";
 import { parseLedger } from "../handover/ledger.js";
 import { judgeSteerRisk } from "../handover/steerRisk.js";
 import { readExactDoc } from "../handover/store.js";
@@ -89,10 +90,19 @@ function steeredRows({ home, nowIso }: { home: string; nowIso: string }): Steere
  *
  * @param home the Slopweaver home
  * @param nowIso the instant to judge at — `monitor check --now` in a replay
+ * @param register the hand register's door
  * @returns the reading — firing, clear or unmeasurable, never a quiet clear over a read that failed
  */
-export function readSteerAtRisk({ home, nowIso }: { home: string; nowIso: string }): MonitorReading {
-  const held = readHeldKeys({ definition: STEER_AT_RISK, home });
+export async function readSteerAtRisk({
+  home,
+  nowIso,
+  register,
+}: {
+  home: string;
+  nowIso: string;
+  register: HandRegisterPort;
+}): Promise<MonitorReading> {
+  const held = await readHeldKeys({ definition: STEER_AT_RISK, home, register });
   if (held.isErr()) {
     return { because: held.error, monitorId: "steer-at-risk", state: "unmeasurable" };
   }

@@ -89,6 +89,8 @@ describe("declaredPolicyPredicates", () => {
       { bot: "false", count: 3, table: "fleet_journal_event" },
       { bot: "false", count: 3, table: "fleet_journal" },
       { bot: "false", count: 3, table: "store_guard_phase" },
+      { bot: "false", count: 3, table: "hand_step_event" },
+      { bot: "false", count: 3, table: "hand_step_line_retirement" },
       { bot: "false", count: 3, table: "home_file_import" },
       { bot: "false", count: 3, table: "store_import_application" },
       { bot: "false", count: 3, table: "store_import_batch" },

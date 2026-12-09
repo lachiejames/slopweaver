@@ -20,6 +20,7 @@ import type { FseventsdSeams } from "../../../../../monitor/fseventsdBloatedSour
 import type { OnsetCaptureSeams } from "../../../../../monitor/fseventsdOnset/capture.js";
 import { memoryPlanHealthPorts } from "../../../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../../../codexFleetCapFixture.js";
+import { fileHandRegister } from "../../../../handRegisterFixture.js";
 import { memoryOrgHealthPort } from "../../../../orgHealthStoreFixture.js";
 import { memoryPlanRegisterPort } from "../../../../planRegisterFixture.js";
 
@@ -56,6 +57,7 @@ function deps({ processes }: { processes: FseventsdSeams }): MonitorDeps {
       },
       now: () => NOW,
       platform: "darwin",
+      register: fileHandRegister(),
       rowPullRequests: () => ({ kind: "not-asked" }),
       run: () => undefined,
       writeDiagnostic: () => undefined,

@@ -14,6 +14,7 @@ import { MARKER_UNWRITTEN_REASON } from "../../../context/profileDelivery.js";
 import { unwrap } from "../../../lib/result.js";
 import { evaluateProfileUnloaded, PROFILE_UNLOADED, profileUnloadedKey } from "../../../monitor/profileUnloaded.js";
 import { readProfileUnloaded, runningSessionObservations } from "../../../monitor/profileUnloadedSource.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 import { firing } from "./readings.js";
 
 const NOW_MS = Date.parse("2026-10-05T12:00:00.000Z");
@@ -217,12 +218,20 @@ describe("runningSessionObservations", () => {
     ]).toEqual([["failed", "loaded"], "clear"]);
   });
 
-  it("reads clear on a first boot, where a failed boot load lost nothing and no call is held", () => {
+  it("reads clear on a first boot, where a failed boot load lost nothing and no call is held", async () => {
     // A newcomer's first session was carded as one whose next call would be held.
     writeFailedBoot({ sessionId: "newcomer", writtenIso: "2026-10-05T10:23:58.000Z" });
-    const read = ({ fresh }: { fresh: boolean }): string =>
-      readProfileUnloaded({ home, neverConfigured: () => fresh, nowMs: NOW_MS, projectsDir }).state;
-    expect([read({ fresh: true }), read({ fresh: false })]).toEqual(["clear", "firing"]);
+    const read = async ({ fresh }: { fresh: boolean }): Promise<string> =>
+      (
+        await readProfileUnloaded({
+          home,
+          neverConfigured: () => fresh,
+          nowMs: NOW_MS,
+          projectsDir,
+          register: fileHandRegister(),
+        })
+      ).state;
+    expect([await read({ fresh: true }), await read({ fresh: false })]).toEqual(["clear", "firing"]);
   });
 
   it("names the projects directory it could not list as a problem, never a clear read", () => {

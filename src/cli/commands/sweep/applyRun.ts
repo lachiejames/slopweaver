@@ -28,6 +28,7 @@
 import { logger } from "#lib/logger.js";
 import { err, ok, type Result } from "#lib/result.js";
 import { safeJsonStringify } from "#lib/safeJson.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import type { FetchPrClosure } from "../../../live/github/prClosure.js";
 import { endedQuestionPrecondition } from "../../../review/closureRowState.js";
 import type { SweepAct, SweepCandidate, SweepVerdict } from "../../../sweep/classify.js";
@@ -43,7 +44,7 @@ import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
 import { runHandoverClose } from "../handover/closeRun.js";
-import { runHandoverSettle, settleAskRow } from "../handover/settleRowRun.js";
+import { settleAskRow } from "../handover/settleRowRun.js";
 
 import { APPLY_USAGE, flag, parseSweepApplyArgs, VERB_ARG_OFFSET } from "./core.js";
 import { productionFetchPrClosure } from "./endedRead.js";
@@ -387,6 +388,7 @@ function witnessWith({ candidate, why }: { candidate: SweepCandidate; why: strin
  * @returns the production dependencies for {@link runSweepApply}
  */
 export function productionSweepApplyDeps(): SweepApplyDeps {
+  const register = handRegisterPort();
   return {
     nowIso: () => new Date().toISOString(),
     prClosure: productionFetchPrClosure,
@@ -405,9 +407,10 @@ export function productionSweepApplyDeps(): SweepApplyDeps {
           argv,
           out: logger.out,
           precondition: endedQuestionPrecondition({ question: candidate.question }),
+          register,
         });
       }
-      return runHandoverSettle(argv);
+      return settleAskRow({ argv, out: logger.out, register });
     },
     writeDiagnostic: (line) => {
       logger.error({ msg: line });

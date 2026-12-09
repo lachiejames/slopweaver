@@ -3,9 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { acquireOperationLock } from "../../../admit/operationLock.js";
+import { HandStepErrors } from "../../../hand/errors.js";
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import type { HandStep } from "../../../hand/step.js";
-import { appendHandRow, readOpenHandSteps } from "../../../hand/store.js";
+import { appendHandRow } from "../../../hand/store.js";
 import { err, ok, unwrap } from "../../../lib/result.js";
 import { appendRepairTake } from "../../../live/automation/repairTake.js";
 import { RECIPE_STEERS } from "../../../live/automation/steers.js";
@@ -14,16 +15,17 @@ import { openIdsForMonitor } from "../../../monitor/openCards.js";
 import { type NoteRaiser, type PageOpener, readingShapeRefusal, runMonitorPass } from "../../../monitor/pass.js";
 import { heldWhileFiring, lapsedSettlements, type PassAction } from "../../../monitor/passSettle.js";
 import { MONITORS, monitorDefinition } from "../../../monitor/registry.js";
-import { projectLandingRows } from "../../../monitor/sources.js";
 import type { MonitorSubject } from "../../../monitor/types.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
 import { NO_FSEVENTSD } from "../../processesFake.js";
 import { dailyRow, stampRecipeRuns, writeRecipeDefinitions } from "../live/automation/recipeHome.js";
+import { openInRegister } from "./handRegisterRead.js";
 
 const NOW_ISO = "2026-09-19T06:00:00.000Z";
 const NOW_MS = Date.parse(NOW_ISO);
@@ -89,6 +91,7 @@ async function pass({
       fleetCapPort: memoryCodexFleetCapPort(),
       orgHealthPort: memoryOrgHealthPort(),
       pagePublished: memoryPagesPublished(),
+      handRegister: fileHandRegister(),
       registerPort: memoryPlanRegisterPort(),
       ...memoryPlanHealthPorts(),
       processes: NO_FSEVENTSD,
@@ -102,7 +105,7 @@ async function pass({
     openWithDecision: new Set(),
     openPage: quietOpener,
     postedBy: "workspace:29",
-    postedIds: unwrap(readOpenHandSteps({ home })).postedIds,
+    postedIds: openInRegister({ home }).postedIds,
     raiseNote: quietRaiser,
     stillHeld,
   });
@@ -111,7 +114,7 @@ async function pass({
 
 /** The open steps `prs-backed-up` owns, by its own step prefix. */
 function openPrsSteps(): readonly HandStep[] {
-  return unwrap(readOpenHandSteps({ home })).steps.filter((step) => step.id.startsWith("mon-prs-"));
+  return openInRegister({ home }).steps.filter((step) => step.id.startsWith("mon-prs-"));
 }
 
 /** Those steps' sentences, which is what most assertions here are actually about. */
@@ -130,134 +133,6 @@ describe("openIdsForMonitor", () => {
 
   it("does not match a monitor whose prefix is a prefix of another's", () => {
     expect([...openIdsForMonitor({ openIds: ["mon-prsx-a"], prefix: "prs" })]).toEqual([]);
-  });
-});
-
-describe("projectLandingRows", () => {
-  it("projects every row onto the fields the condition turns on", () => {
-    const projected = projectLandingRows({ document: JSON.parse(landingDocument()) });
-    expect(projected).toEqual({
-      rows: [
-        {
-          action: "blocked-on",
-          blockedOn: ["@acme/platform"],
-          ciRed: false,
-          number: 891,
-          queueKind: "not-queued",
-          repoSlug: "lachiejames/slopweaver",
-          title: "A step only the owner's hands can take reaches the owner where the owner is looking",
-        },
-      ],
-    });
-  });
-
-  it("says why rather than reporting an empty set when the document is not an object", () => {
-    expect(projectLandingRows({ document: [] })).toEqual({ because: "the landing document is not a JSON object" });
-  });
-
-  it("says why when the document carries no rows array", () => {
-    expect(projectLandingRows({ document: { tally: { ready: 0 } } })).toEqual({
-      because: "the landing document has no `rows` array",
-    });
-  });
-
-  it("names the row when a field the condition needs has gone", () => {
-    const projected = projectLandingRows({
-      document: { rows: [{ number: 891, repoSlug: "lachiejames/slopweaver", title: "t" }] },
-    });
-    expect(projected).toEqual({ because: "landing row lachiejames/slopweaver#891 has no `action`" });
-  });
-
-  it("names the row when the queue state has gone", () => {
-    const projected = projectLandingRows({
-      document: { rows: [{ action: "blocked-on", number: 891, repoSlug: "lachiejames/slopweaver", title: "t" }] },
-    });
-    expect(projected).toEqual({ because: "landing row lachiejames/slopweaver#891 has no `queue.kind`" });
-  });
-
-  it("projects a failed ci-green test as red", () => {
-    const document = {
-      rows: [
-        {
-          action: "blocked-on",
-          number: 893,
-          queue: { kind: "not-queued" },
-          repoSlug: "acme/acme-admin",
-          tests: [
-            { id: "undrafted", verdict: "pass", why: "it is not a draft" },
-            { id: "ci-green", verdict: "fail", why: "94/95 passed, 1 failed, 0 pending" },
-          ],
-          title: "a red code-owner wait",
-        },
-      ],
-    };
-    const projected = projectLandingRows({ document });
-    expect(projected).toEqual({
-      rows: [
-        {
-          action: "blocked-on",
-          blockedOn: [],
-          ciRed: true,
-          number: 893,
-          queueKind: "not-queued",
-          repoSlug: "acme/acme-admin",
-          title: "a red code-owner wait",
-        },
-      ],
-    });
-  });
-
-  it("projects an advisory-only red as red though its ci-green PASSED, which keeps it off the owner's screen", () => {
-    const document = {
-      rows: [
-        {
-          action: "blocked-on",
-          ciFailure: { kind: "red", required: false },
-          number: 894,
-          queue: { kind: "not-queued" },
-          repoSlug: "acme/acme-admin",
-          tests: [{ id: "ci-green", verdict: "pass", why: "every context staging requires passed" }],
-          title: "an advisory-only red waiting on a code owner",
-        },
-      ],
-    };
-    const projected = projectLandingRows({ document });
-    expect(projected).toEqual({
-      rows: [
-        {
-          action: "blocked-on",
-          blockedOn: [],
-          ciRed: true,
-          number: 894,
-          queueKind: "not-queued",
-          repoSlug: "acme/acme-admin",
-          title: "an advisory-only red waiting on a code owner",
-        },
-      ],
-    });
-  });
-
-  it("reads a missing blockedOn as nobody rather than as a broken row", () => {
-    const projected = projectLandingRows({
-      document: {
-        rows: [
-          { action: "press", number: 892, queue: { kind: "queued" }, repoSlug: "lachiejames/slopweaver", title: "t" },
-        ],
-      },
-    });
-    expect(projected).toEqual({
-      rows: [
-        {
-          action: "press",
-          blockedOn: [],
-          ciRed: false,
-          number: 892,
-          queueKind: "queued",
-          repoSlug: "lachiejames/slopweaver",
-          title: "t",
-        },
-      ],
-    });
   });
 });
 
@@ -404,6 +279,7 @@ describe("runMonitorPass", () => {
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
         pagePublished: memoryPagesPublished(),
+        handRegister: fileHandRegister(),
         registerPort: memoryPlanRegisterPort(),
         ...memoryPlanHealthPorts(),
         processes: NO_FSEVENTSD,
@@ -434,6 +310,7 @@ describe("runMonitorPass", () => {
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
         pagePublished: memoryPagesPublished(),
+        handRegister: fileHandRegister(),
         registerPort: memoryPlanRegisterPort(),
         ...memoryPlanHealthPorts(),
         processes: NO_FSEVENTSD,
@@ -493,13 +370,15 @@ describe("runMonitorPass — recipe-stopped", () => {
     raiseNote = recordingRaiser,
     consoleBase = CONSOLE_BASE,
     monitorIds = ["recipe-stopped"],
+    handRegister = fileHandRegister(),
   }: {
+    handRegister?: HandRegisterPort;
     openIds?: readonly string[];
     raiseNote?: NoteRaiser;
     consoleBase?: string;
     monitorIds?: readonly string[];
   } = {}): Promise<readonly PassAction[]> {
-    const { postedIds, steps } = unwrap(readOpenHandSteps({ home }));
+    const { postedIds, steps } = openInRegister({ home });
     const outcome = await runMonitorPass({
       consoleBase,
       fire: true,
@@ -508,6 +387,7 @@ describe("runMonitorPass — recipe-stopped", () => {
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
         pagePublished: memoryPagesPublished(),
+        handRegister,
         registerPort: memoryPlanRegisterPort(),
         ...memoryPlanHealthPorts(),
         processes: NO_FSEVENTSD,
@@ -530,7 +410,7 @@ describe("runMonitorPass — recipe-stopped", () => {
 
   /** The open steps recipe-stopped owns. */
   function openRecipeSteps(): readonly HandStep[] {
-    return unwrap(readOpenHandSteps({ home })).steps.filter((step) => step.id.startsWith("mon-recipe-"));
+    return openInRegister({ home }).steps.filter((step) => step.id.startsWith("mon-recipe-"));
   }
 
   /**
@@ -542,12 +422,12 @@ describe("runMonitorPass — recipe-stopped", () => {
     const first = openRecipeSteps()[0]!;
     const id = `${first.id}.2`;
     const second: HandStep = { ...first, id, url: first.url!.replaceAll(first.id, id) };
-    unwrap(await appendHandRow({ home, nowIso: NOW_ISO, row: { kind: "posted", step: second } }));
+    unwrap(await appendHandRow({ home, register: fileHandRegister(), row: { kind: "posted", step: second } }));
   }
 
   /** The open steps recipe-repairing owns. */
   function openRepairingSteps(): readonly HandStep[] {
-    return unwrap(readOpenHandSteps({ home })).steps.filter((step) => step.id.startsWith("mon-repairing-"));
+    return openInRegister({ home }).steps.filter((step) => step.id.startsWith("mon-repairing-"));
   }
 
   /** `row`'s run journal holding these events, one per line. */
@@ -740,15 +620,15 @@ describe("runMonitorPass — recipe-stopped", () => {
     stampRecipeRuns({ home, stamps: { "vulnfix-digest-acme-admin": STALE, "resync-atlas-datadog": STALE } });
     await recipePass();
     const open = openRecipeSteps();
+    expect(open).toHaveLength(1);
     stampRecipeRuns({ home, stamps: { "resync-atlas-datadog": FRESH, "vulnfix-digest-acme-admin": STALE } });
-    const held = acquireOperationLock({ home, key: "hand-step-register", nowIso: NOW_ISO });
-    expect(held.isOk()).toBe(true);
-    let second: readonly PassAction[] = [];
-    try {
-      second = await recipePass({ openIds: open.map((step) => step.id) });
-    } finally {
-      unwrap(held).release();
-    }
+    // A register that reads but will not take a write: the replacement cannot be recorded.
+    const readOnly: HandRegisterPort = {
+      commit: async () =>
+        err(HandStepErrors.registerStoreUnavailable({ doing: "be written", reason: "a test outage" })),
+      read: fileHandRegister().read,
+    };
+    const second = await recipePass({ handRegister: readOnly, openIds: open.map((step) => step.id) });
 
     expect(second.map((action) => action.kind)).toEqual(["refused"]);
     expect(openRecipeSteps().map((step) => step.id)).toEqual(open.map((step) => step.id));
@@ -1044,6 +924,7 @@ describe("runMonitorPass — recipe-stopped", () => {
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
         pagePublished: memoryPagesPublished(),
+        handRegister: fileHandRegister(),
         registerPort: memoryPlanRegisterPort(),
         ...memoryPlanHealthPorts(),
         processes: NO_FSEVENTSD,
@@ -1078,6 +959,7 @@ describe("lapsedSettlements", () => {
       nowIso: NOW_ISO,
       openIds,
       postedBy: "test",
+      register: fileHandRegister(),
     });
     expect(actions.map((action) => action.stepId)).toEqual(["mon-dry-until-2026-09-19t05"]);
     expect(actions[0]!.detail).toBe(
@@ -1093,6 +975,7 @@ describe("lapsedSettlements", () => {
       nowIso: NOW_ISO,
       openIds,
       postedBy: "test",
+      register: fileHandRegister(),
     });
     expect(actions).toEqual([]);
   });
@@ -1119,6 +1002,7 @@ describe("heldWhileFiring", () => {
         nowIso: NOW_ISO,
         openIds,
         postedBy: "test",
+        register: fileHandRegister(),
         subjectKeys,
       })
     ).holding;
@@ -1131,6 +1015,7 @@ describe("heldWhileFiring", () => {
       nowIso: NOW_ISO,
       openIds: ["mon-dry-until-2026-09-19t07-r1a2b3c4d.2", "mon-codex-x"],
       postedBy: "test",
+      register: fileHandRegister(),
       subjectKeys: ["until-2026-09-20t11-r1a2b3c4d"],
     });
     expect(held).toEqual({
@@ -1164,6 +1049,7 @@ describe("heldWhileFiring", () => {
         "mon-dry-until-2026-09-19t07-r1a2b3c4d",
       ],
       postedBy: "test",
+      register: fileHandRegister(),
       subjectKeys: ["until-2026-09-20t11-r1a2b3c4d"],
     });
     expect(held.holding).toBe(true);
@@ -1196,6 +1082,7 @@ describe("heldWhileFiring", () => {
       nowIso: NOW_ISO,
       openIds: ["mon-dry-until-2026-09-19t05", "mon-codex-x"],
       postedBy: "test",
+      register: fileHandRegister(),
       subjectKeys: ["until-2026-09-20t11-r1a2b3c4d"],
     });
     expect(held.holding).toBe(false);
@@ -1213,6 +1100,7 @@ describe("heldWhileFiring", () => {
       nowIso: NOW_ISO,
       openIds: ["mon-dry-until-2026-09-19t05"],
       postedBy: "test",
+      register: fileHandRegister(),
       subjectKeys: ["until-2026-09-20t11-r1a2b3c4d"],
     });
     expect(held.lapsed.map((action) => action.kind)).toEqual(["refused"]);

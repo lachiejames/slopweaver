@@ -33,6 +33,8 @@
  */
 
 import { slopweaverHome } from "../../../config.js";
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import type { HandoverDoc } from "../../../handover/doc.js";
 import { scanBoard } from "../../../handover/store.js";
 import { logger } from "../../../lib/logger.js";
@@ -44,6 +46,7 @@ import { refuseRunnerOnStandingRuling } from "../../rulingGateDoor.js";
 import { artifactUnderClosingLock, type ClosePrecondition, closeUnderClosingLock } from "./closeUnderLock.js";
 import { resolveHandoverDir } from "./commandSupport.js";
 import { nowIso, VERB_ARG_OFFSET } from "./lifecycleRunCore.js";
+import { homePageReachReaders } from "./uncardedPageGate.js";
 
 /** The flags `handover close` accepts. */
 const CLOSE_FLAGS: FlagSpec = { string: ["summary", "artifact", "dir", "home"] };
@@ -149,13 +152,13 @@ function resolveRow({
 }
 
 /**
- * Record that a row's work shipped.
+ * Record that a row's work shipped — the verb's composition root, where the hand register's door is built.
  *
  * @param argv the full process argv
  * @returns the process exit code
  */
 export async function runHandoverClose(argv: readonly string[]): Promise<number> {
-  return closeRowInProcess({ argv, out: logger.out });
+  return closeRowInProcess({ argv, out: logger.out, register: handRegisterPort() });
 }
 
 /**
@@ -166,35 +169,40 @@ export async function runHandoverClose(argv: readonly string[]): Promise<number>
  * @param argv the full argv, `[node, cli, "handover", "close", …]`
  * @param out where the success receipt goes
  * @param precondition the caller's own refusal, asked under the row's closing lock as it is about to be written
+ * @param register the hand register's door, which the uncarded-page gate reads
  * @returns the verb's exit code
  */
 export async function closeRowInProcess({
   argv,
   out,
   precondition,
+  register,
 }: {
   argv: readonly string[];
   out: (args: { line: string }) => void;
   precondition?: ClosePrecondition;
+  register: HandRegisterPort;
 }): Promise<number> {
   // The deepest shell, so every caller importing this rather than `runHandoverClose` crosses the gate too.
   const gated = refuseRunnerOnStandingRuling({ noun: "handover", rest: argv.slice(VERB_ARG_OFFSET), verb: "close" });
   if (gated !== undefined) {
     return gated;
   }
-  return closeRow({ argv, out, precondition });
+  return closeRow({ argv, out, precondition, register });
 }
 
 /** One close, past the ruling gate {@link closeRowInProcess} asks first; its parameters are that function's. */
-function closeRow({
+async function closeRow({
   argv,
   out,
   precondition,
+  register,
 }: {
   argv: readonly string[];
   out: (args: { line: string }) => void;
   precondition: ClosePrecondition | undefined;
-}): number {
+  register: HandRegisterPort;
+}): Promise<number> {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     out({ line: CLOSE_USAGE });
@@ -221,20 +229,41 @@ function closeRow({
   }
   const url = parsed.value.values["artifact"];
   const artifact = typeof url === "string" && url.trim().length > 0 ? url.trim() : undefined;
-  const written = closeUnderClosingLock({
+  const written = await closeUnderClosingLock({
     artifact,
     doc: target.doc,
     home: target.home,
     nowIso: nowIso(),
     precondition,
+    readers: homePageReachReaders({ register }),
     runsDir: target.runsDir,
     summary: summary.trim(),
   });
   if (typeof written === "number") {
     return written;
   }
-  out({ line: `handover close: ${slug} shipped — ${summary.trim()}` });
-  out({ line: `  journal: ${written.path}` });
+  writeCloseReceipt({ artifact, journalPath: written.path, out, slug, summary: summary.trim(), target });
+  return EXIT_OK;
+}
+
+/** Print the success receipt of one close: the journal path, the untouched `status:` line, and the artifact pointer. */
+function writeCloseReceipt({
+  artifact,
+  journalPath,
+  out,
+  slug,
+  summary,
+  target,
+}: {
+  artifact: string | undefined;
+  journalPath: string;
+  out: (args: { line: string }) => void;
+  slug: string;
+  summary: string;
+  target: Parameters<typeof reportArtifact>[0]["target"];
+}): void {
+  out({ line: `handover close: ${slug} shipped — ${summary}` });
+  out({ line: `  journal: ${journalPath}` });
   // Named rather than assumed: the whole point of recording this is that nobody has to go and edit the file,
   // and a session that does not know that will edit it anyway.
   out({
@@ -243,7 +272,6 @@ function closeRow({
   if (artifact !== undefined) {
     reportArtifact({ out, target, url: artifact, verb: "close" });
   }
-  return EXIT_OK;
 }
 
 /**
@@ -281,10 +309,11 @@ export async function runHandoverArtifact(argv: readonly string[]): Promise<numb
   if (typeof target === "number") {
     return target;
   }
-  const written = artifactUnderClosingLock({
+  const written = await artifactUnderClosingLock({
     doc: target.doc,
     home: target.home,
     nowIso: nowIso(),
+    readers: homePageReachReaders({ register: handRegisterPort() }),
     runsDir: target.runsDir,
     url: url.trim(),
   });

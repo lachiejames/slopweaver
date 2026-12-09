@@ -13,11 +13,12 @@ import { appendSlackDraftEvent } from "../../../../../admit/slackDraftStore.js";
 import { registerAskRow } from "../../../../../cli/commands/handover/askRowRun.js";
 import { type IncidentPostmortemDeps, runIncidentPostmortem } from "../../../../../cli/commands/incident/postmortem.js";
 import { EXIT_ERROR, EXIT_OK } from "../../../../../cli/exitCodes.js";
-import { handRegisterPath, readHandRows } from "../../../../../hand/store.js";
+import { type HandRowsRead, readHandRegister } from "../../../../../hand/store.js";
 import { type PostmortemRowIncident, postmortemRegisterArgv } from "../../../../../incident/postmortemRow.js";
 import { ok, unwrap } from "../../../../../lib/result.js";
 import type { OrgIncident } from "../../../../../orgHealth/types.js";
 import { type ParkedSlackDraft, parkedDraftDigest } from "../../../../../outbound/slack/draftRegister.js";
+import { fileHandRegister } from "../../../../handRegisterFixture.js";
 import {
   type MemoryOrgHealthStore,
   memoryOrgHealthPort,
@@ -127,6 +128,7 @@ function fakeDeps({ store }: { store: MemoryOrgHealthStore }): {
       // The store holds the fixture's briefing page and nothing else.
       pagePublished: async ({ slug }) => ok(slug === FORM.proof),
       platform: "linux",
+      register: fileHandRegister(),
       rowPullRequests: () => ({ kind: "not-asked" }),
       run: () => {
         throw new Error("no macOS command runs in this test");
@@ -212,10 +214,11 @@ describe("incident postmortem", () => {
     return { ...seams, code };
   };
 
-  const register = (): readonly string[] =>
-    unwrap(readHandRows({ missing: "empty", path: handRegisterPath({ home }) })).rows.map((row) =>
-      row.kind === "posted" ? `posted ${row.step.id}` : `settled ${row.id}`,
-    );
+  const registerRows = async (): Promise<HandRowsRead["rows"]> =>
+    unwrap(await readHandRegister({ home, register: fileHandRegister() })).rows;
+
+  const register = async (): Promise<readonly string[]> =>
+    (await registerRows()).map((row) => (row.kind === "posted" ? `posted ${row.step.id}` : `settled ${row.id}`));
 
   it("posts revision 1 opening the briefing, the channel's lines above the fold and the reply last", async () => {
     park();
@@ -227,7 +230,7 @@ describe("incident postmortem", () => {
     expect(out[0]).toBe(
       "hand post: pm-c0syn000004-r1 recorded — 412 customers could not pay at checkout for five hours: should we send this to join the postmortem (INC-98)?",
     );
-    const rows = unwrap(readHandRows({ missing: "empty", path: handRegisterPath({ home }) })).rows;
+    const rows = await registerRows();
     const step = rows[0]!.kind === "posted" ? rows[0]!.step : undefined;
     expect(step!.url).toBe(BRIEFING_URL);
     expect(step!.quotes!.map((quote) => quote.who)).toEqual(["John Smith", "Jonah Yates"]);
@@ -260,7 +263,7 @@ describe("incident postmortem", () => {
 
     expect(code).toBe(EXIT_OK);
     expect(out[0]).toContain(`incident postmortem --dry-run: admitted against ${home}; drawn from `);
-    expect(register()).toEqual([]);
+    expect(await register()).toEqual([]);
   });
 
   it("refuses a reply this home never parked, posting nothing", async () => {
@@ -270,7 +273,7 @@ describe("incident postmortem", () => {
     expect(diag).toEqual([
       "incident postmortem: the ask sd-1234abcd is not in the draft register — park it with `slopweaver slack draft record` first",
     ]);
-    expect(register()).toEqual([]);
+    expect(await register()).toEqual([]);
   });
 
   it("refuses a reply parked as the bot, posting nothing", async () => {
@@ -304,7 +307,7 @@ describe("incident postmortem", () => {
     expect(diag).toEqual([
       `incident postmortem: proof "never-published" is no published page (the store holds none by that name) — publish the briefing with \`slopweaver page publish never-published --page <file> --review <id>\` (the review from \`slopweaver page review-prepare\`) first, so the card opens it`,
     ]);
-    expect(register()).toEqual([]);
+    expect(await register()).toEqual([]);
   });
 
   it("refuses a card whose channel and row belong to another incident than the one it references, posting nothing", async () => {
@@ -325,7 +328,7 @@ describe("incident postmortem", () => {
     expect(diag).toEqual([
       "incident postmortem: channel C0SYN000004 cannot be bound to INC-97 — INC-97's own channel is C0SYNBBBBBBBB",
     ]);
-    expect(register()).toEqual([]);
+    expect(await register()).toEqual([]);
   });
 
   it("refuses a form file that is not JSON", async () => {

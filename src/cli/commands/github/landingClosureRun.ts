@@ -12,6 +12,7 @@
  */
 
 import { githubToken, parseRepositorySlug } from "../../../config.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import type { RunDisposition } from "../../../handover/boardTypes.js";
 import { readExactDoc } from "../../../handover/store.js";
 import { logger } from "../../../lib/logger.js";
@@ -72,6 +73,7 @@ export interface LandingClosureDeps {
  *   stderr when `quiet`
  */
 export function productionLandingClosureDeps(): Pick<LandingClosureDeps, "prClosure" | "rowNow" | "settleRow"> {
+  const register = handRegisterPort();
   return {
     rowNow: ({ home, slug }) => {
       const paths = stateHomePaths(home === undefined ? {} : { home });
@@ -100,6 +102,7 @@ export function productionLandingClosureDeps(): Pick<LandingClosureDeps, "prClos
               logger.warn({ msg: line });
             }
           : logger.out,
+        register,
       }),
   };
 }

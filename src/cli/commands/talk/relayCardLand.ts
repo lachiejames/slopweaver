@@ -9,6 +9,7 @@
  * `./relayRun.ts` calls it once the row is on the board; the landing itself is `./cardLandApply.ts`, the same one
  * `talk land` writes.
  */
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import type { StatedWorkspace } from "../../../handover/workspace.js";
 import { logger } from "../../../lib/logger.js";
 import { isRegisterCardKey } from "../../../talk/cardKey.js";
@@ -30,6 +31,7 @@ import { landCard } from "./cardLandApply.js";
  * @param disposition whether the owner's words belong on the `about` card at all: words naming a draft or channel the card
  *   never mentions stay off it, and the chair's line says where they went
  * @param also each also-answered card's own disposition, judged the same way against that card
+ * @param register the hand register's door
  * @param hold why the relay's words may end before the owner did (`../../../talk/relayCutHold.ts`): every card stays on
  *   the Queue, its triage verdict with it, and each says so on stderr, since a landing is the owner's word on the card
  */
@@ -42,6 +44,7 @@ export async function landRelayCards({
   decidedIso,
   workspace,
   hold,
+  register,
 }: {
   dir: string;
   disposition: RelayCardDisposition;
@@ -51,6 +54,7 @@ export async function landRelayCards({
   decidedIso: string;
   workspace: StatedWorkspace | undefined;
   hold: string | undefined;
+  register: HandRegisterPort;
 }): Promise<void> {
   if (hold !== undefined) {
     for (const cardKey of heldCardKeys({ about: draft.about, alsoAnswers: draft.alsoAnswers })) {
@@ -67,7 +71,7 @@ export async function landRelayCards({
     ...draft.alsoAnswers.map((cardKey) => ({ cardKey, disposition: also.get(cardKey) })),
   ];
   await landEach({
-    land: (target) => landOne({ ...target, decidedIso, dir, draft, home, words, workspace }),
+    land: (target) => landOne({ ...target, decidedIso, dir, draft, home, register, words, workspace }),
     targets,
   });
 }
@@ -108,6 +112,7 @@ async function landOne({
   dir,
   draft,
   home,
+  register,
   words,
   workspace,
 }: {
@@ -117,6 +122,7 @@ async function landOne({
   dir: string;
   draft: RelayDraft;
   home: string;
+  register: HandRegisterPort;
   words: string;
   workspace: StatedWorkspace | undefined;
 }): Promise<void> {
@@ -148,6 +154,7 @@ async function landOne({
       home,
       nowIso: new Date().toISOString(),
       laterAnchors: [],
+      register,
       relayTurns: [draft.turnId],
       source: "relay",
       words,

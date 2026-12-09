@@ -30,6 +30,8 @@
  * Posting an arrival is `./passPost.ts`; every way a card SETTLES is `./passSettle.ts`; this module decides when
  * each applies.
  */
+import type { HandRegisterPort } from "../hand/registerPort.js";
+
 import { actThenEvidence, type DeferredEvidenceHolder } from "./deferredEvidence.js";
 import { foldOpenCards } from "./openCards.js";
 import { arrivalActions, type NoteRaiser, type PageOpener } from "./passPost.js";
@@ -110,6 +112,7 @@ export async function runMonitorPass({
     postedBy,
     postedIds,
     raiseNote,
+    register: inputs.handRegister,
   };
   // Evidence last, after EVERY reading's actions rather than each one's own: a slow evidence read then delays none
   // of this pass's card writes, and a pass killed during one has no card write left to make (`./deferredEvidence.ts`).
@@ -166,6 +169,7 @@ async function readingActions({
   postedBy,
   postedIds,
   raiseNote,
+  register,
 }: {
   reading: MonitorReading;
   consoleBase: string;
@@ -178,9 +182,10 @@ async function readingActions({
   postedBy: string;
   postedIds: readonly string[];
   raiseNote: NoteRaiser;
+  register: HandRegisterPort;
 }): Promise<readonly PassAction[]> {
   if (reading.state === "unmeasurable") {
-    return unmeasurableActions({ fire, home, nowIso, openIds, postedBy, reading });
+    return unmeasurableActions({ fire, home, nowIso, openIds, postedBy, reading, register });
   }
   const definition = monitorDefinition({ monitorId: reading.monitorId });
   const refusal = readingShapeRefusal({ definition, reading });
@@ -198,15 +203,36 @@ async function readingActions({
     postedIds,
     raiseNote,
     reading,
+    register,
   };
   if (definition.holdsWhileFiring === true && reading.state !== "firing") {
     return measuredActions({ ...measured, openIds });
   }
-  // A lapsed card settles first on EVERY measured pass, not only an unmeasurable one: a partial read departs
-  // nothing (`measuredActions`), so a card naming a meeting already under way would otherwise stand until the
-  // ledger read whole again. Empty for a monitor that declares no `lapsesAt`.
+  return lapsedThenMeasured({ definition, measured, openIds });
+}
+
+/**
+ * A lapsed card settles first on EVERY measured pass, not only an unmeasurable one: a partial read departs
+ * nothing (`measuredActions`), so a card naming a meeting already under way would otherwise stand until the
+ * ledger read whole again. Empty for a monitor that declares no `lapsesAt`.
+ *
+ * @param definition the monitor speaking
+ * @param measured everything {@link measuredActions} takes but the open ids
+ * @param openIds every open hand-step id, off the caller's one register read
+ * @returns the lapsed settlings, then the measured actions unless the monitor holds while firing
+ */
+async function lapsedThenMeasured({
+  definition,
+  measured,
+  openIds,
+}: {
+  definition: MonitorDefinition;
+  measured: Omit<Parameters<typeof measuredActions>[0], "openIds">;
+  openIds: readonly string[];
+}): Promise<readonly PassAction[]> {
+  const { fire, home, nowIso, postedBy, reading, register } = measured;
   const subjectKeys = reading.state === "firing" ? reading.subjects.map((subject) => subject.key) : [];
-  const held = await heldWhileFiring({ definition, fire, home, nowIso, openIds, postedBy, subjectKeys });
+  const held = await heldWhileFiring({ definition, fire, home, nowIso, openIds, postedBy, register, subjectKeys });
   if (held.holding && definition.holdsWhileFiring === true) {
     return [...held.lapsed];
   }
@@ -227,6 +253,7 @@ async function unmeasurableActions({
   nowIso,
   openIds,
   postedBy,
+  register,
 }: {
   reading: UnmeasurableReading;
   fire: boolean;
@@ -234,6 +261,7 @@ async function unmeasurableActions({
   nowIso: string;
   openIds: readonly string[];
   postedBy: string;
+  register: HandRegisterPort;
 }): Promise<PassAction[]> {
   return [
     { detail: reading.because, kind: "refused", monitorId: reading.monitorId, stepId: reading.monitorId },
@@ -244,6 +272,7 @@ async function unmeasurableActions({
       nowIso,
       openIds,
       postedBy,
+      register,
     })),
   ];
 }
@@ -298,6 +327,7 @@ async function measuredActions({
   postedIds,
   raiseNote,
   reading,
+  register,
 }: {
   consoleBase: string;
   fire: boolean;
@@ -310,13 +340,14 @@ async function measuredActions({
   postedIds: readonly string[];
   raiseNote: NoteRaiser;
   reading: FiringReading | ClearReading | SteeredReading;
+  register: HandRegisterPort;
 }): Promise<PassAction[]> {
   const definition = monitorDefinition({ monitorId: reading.monitorId });
-  const settle = { definition, fire, home, nowIso, postedBy };
+  const settle = { definition, fire, home, nowIso, postedBy, register };
   const { folded, openByBase, returned } = foldOpenCards({ definition, openIds, openWithDecision, reading });
   const departing = new Set([...folded.departed, ...returned]);
   const actions = await settleDuplicates({ departed: departing, openByBase, settle });
-  const posting = { consoleBase, definition, fire, home, nowIso, openPage, postedBy, postedIds, raiseNote };
+  const posting = { consoleBase, definition, fire, home, nowIso, openPage, postedBy, postedIds, raiseNote, register };
   const arrivals = await arrivalActions({ ...posting, arrived: folded.arrived, monitorId: reading.monitorId });
   actions.push(...arrivals);
   const replacedBy = arrivals.filter((action) => action.kind === "posted").map((action) => action.stepId);

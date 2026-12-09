@@ -20,7 +20,7 @@ import { readdirSync } from "node:fs";
 
 import { isRecord } from "#lib/parsers.js";
 import { err, ok, type Result } from "#lib/result.js";
-
+import type { HandRegisterPort } from "../hand/registerPort.js";
 import { waitingHandSteps } from "../hand/step.js";
 import { readOpenHandSteps } from "../hand/store.js";
 import { runDisposition } from "../handover/boardTypes.js";
@@ -48,15 +48,18 @@ import type { OrgIncident } from "./types.js";
  *
  * @param home the state home the board, the run journals and the hand register live under
  * @param open the open incidents
+ * @param register the hand register's door
  * @returns one investigation per open incident — `unmeasured` for all of them when a read failed
  */
-export function readInvestigations({
+export async function readInvestigations({
   home,
   open,
+  register,
 }: {
   home: string;
   open: readonly OrgIncident[];
-}): ReadonlyMap<string, Investigation> {
+  register: HandRegisterPort;
+}): Promise<ReadonlyMap<string, Investigation>> {
   if (open.length === 0) {
     return new Map();
   }
@@ -64,7 +67,7 @@ export function readInvestigations({
   if (rows.isErr()) {
     return everyUnmeasured({ because: rows.error, open });
   }
-  const steps = readOpenHandSteps({ home });
+  const steps = await readOpenHandSteps({ home, register });
   if (steps.isErr()) {
     return everyUnmeasured({ because: `the hand register would not read: ${steps.error.message}`, open });
   }

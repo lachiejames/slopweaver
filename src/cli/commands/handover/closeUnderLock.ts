@@ -27,12 +27,12 @@ export type ClosePrecondition = (args: { doc: HandoverDoc; runsDir: string }) =>
  * @param summary what shipped, already trimmed
  * @param artifact the pointer `--artifact` names, already trimmed; absent when none was given
  * @param nowIso the instant the lock and the events carry
- * @param readers how the lock-in ledger and hand register are read; the install's own when absent
+ * @param readers how the lock-in ledger and hand register are read — `homePageReachReaders` from a composition root
  * @param precondition a caller's refusal judged under the lock, so a seat picking the row up after the caller read
  *   the board is seen; none for a hand close
  * @returns the journal path written, or the exit code to stop on
  */
-export function closeUnderClosingLock({
+export async function closeUnderClosingLock({
   doc,
   home,
   runsDir,
@@ -48,16 +48,16 @@ export function closeUnderClosingLock({
   summary: string;
   artifact?: string | undefined;
   nowIso: string;
-  readers?: PageReachReaders | undefined;
+  readers: PageReachReaders;
   precondition?: ClosePrecondition | undefined;
-}): { readonly path: string } | number {
+}): Promise<{ readonly path: string } | number> {
   const lock = acquireClosingLock({ home, nowIso, slug: doc.slug });
   if (lock.isErr()) {
     logger.error({ msg: `handover close: a settle, finish or page publish of ${doc.slug} is running — ${lock.error}` });
     return EXIT_ERROR;
   }
   try {
-    if (refusedUnderLock({ artifact, doc, home, precondition, readers, runsDir })) {
+    if (await refusedUnderLock({ artifact, doc, home, precondition, readers, runsDir })) {
       return EXIT_ERROR;
     }
     if (artifact !== undefined) {
@@ -83,7 +83,7 @@ export function closeUnderClosingLock({
 }
 
 /** Whether the close is refused under the lock: the caller's precondition, then the uncarded-page gate, each printing why. */
-function refusedUnderLock({
+async function refusedUnderLock({
   doc,
   home,
   runsDir,
@@ -95,9 +95,9 @@ function refusedUnderLock({
   home: string;
   runsDir: string;
   artifact: string | undefined;
-  readers: PageReachReaders | undefined;
+  readers: PageReachReaders;
   precondition: ClosePrecondition | undefined;
-}): boolean {
+}): Promise<boolean> {
   const held = precondition === undefined ? undefined : precondition({ doc, runsDir });
   if (held !== undefined) {
     logger.error({ msg: `handover close: ${doc.slug} was left — ${held}` });
@@ -146,10 +146,10 @@ function append({
  * @param runsDir where the row's journal lives
  * @param url the pointer to record, already trimmed
  * @param nowIso the instant the lock and the event carry
- * @param readers how the lock-in ledger and hand register are read; the install's own when absent
+ * @param readers how the lock-in ledger and hand register are read — `homePageReachReaders` from a composition root
  * @returns the journal path written, or the exit code to stop on
  */
-export function artifactUnderClosingLock({
+export async function artifactUnderClosingLock({
   doc,
   home,
   runsDir,
@@ -162,8 +162,8 @@ export function artifactUnderClosingLock({
   runsDir: string;
   url: string;
   nowIso: string;
-  readers?: PageReachReaders | undefined;
-}): { readonly path: string } | number {
+  readers: PageReachReaders;
+}): Promise<{ readonly path: string } | number> {
   const lock = acquireClosingLock({ home, nowIso, slug: doc.slug });
   if (lock.isErr()) {
     logger.error({ msg: `handover artifact: ${doc.slug} is being closed, so nothing was written — ${lock.error}` });
@@ -178,7 +178,7 @@ export function artifactUnderClosingLock({
     const candidate = { kind: "settlement", witness: url } as const;
     if (
       closed &&
-      uncardedPageGateRefuses({
+      (await uncardedPageGateRefuses({
         candidate,
         doc,
         home,
@@ -188,7 +188,7 @@ export function artifactUnderClosingLock({
         writeDiagnostic: (line) => {
           logger.error({ msg: line });
         },
-      })
+      }))
     ) {
       return EXIT_ERROR;
     }

@@ -10,6 +10,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { realCmuxCli } from "../../../cmux/sidebar.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import { behaviouralProbeMode } from "../../../handover/behaviouralProbe.js";
 import { ownershipAmbiguousLines, runStateOf } from "../../../handover/ledger.js";
 import { boundParkFlags, probedRepoMoved } from "../../../handover/parkedFinish.js";
@@ -39,6 +40,7 @@ import {
 } from "./lifecycleRunCore.js";
 import { RELAY_RECEIPT_TO_STDERR, settleRelaysForWork } from "./relaySettleForWork.js";
 import { composeRow } from "./rowRun.js";
+import { homePageReachReaders } from "./uncardedPageGate.js";
 
 /**
  * `handover start` — open a run, refusing work that already looks shipped.
@@ -107,6 +109,7 @@ async function afterStarted({ resolved }: { resolved: Exclude<ReturnType<typeof 
     dir: resolved.handoverDir,
     home: resolved.home,
     out: RELAY_RECEIPT_TO_STDERR,
+    register: handRegisterPort(),
     verb: "handover start",
     workSlug: resolved.context.doc.slug,
   });
@@ -205,6 +208,7 @@ export async function runHandoverFinish(argv: readonly string[]): Promise<number
     mode: behaviouralProbeMode({ env: process.env }),
     nowIso: nowIso(),
     park,
+    readPageReach: homePageReachReaders({ register: handRegisterPort() }),
     runsDir: resolved.runsDir,
     structuralAllowed: structuralAllowedBy({ env: process.env }),
   });

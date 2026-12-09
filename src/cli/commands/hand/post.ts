@@ -14,12 +14,15 @@
 import { githubToken } from "../../../config.js";
 import { type HandStepError, HandStepErrors } from "../../../hand/errors.js";
 import { onPostmortemRow } from "../../../hand/proofAddress.js";
+import type { HandShot } from "../../../hand/shot.js";
+import type { ReadShot } from "../../../hand/shotStore.js";
 import { buildHandStep, type HandStep } from "../../../hand/step.js";
 import { isTerminalDocStatus } from "../../../handover/doc.js";
 import { READ_OWNER_WORDS_FLAG } from "../../../handover/laterOwnerWords.js";
 import { rowOwnerWordsBeforeReaskRefusal } from "../../../handover/ownerWordsBeforeReaskRead.js";
 import { readRowPullRequests } from "../../../handover/rowPullRequestsRead.js";
 import { readDerivedRowState } from "../../../handover/rowState.js";
+import { ok, type Result } from "../../../lib/result.js";
 import { githubReadGraphql } from "../../../live/github/read.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
@@ -213,6 +216,33 @@ function refusedBeforeLook({
 }
 
 /**
+ * The picture a card carries: none from here when the post brought its own `--shot`, which it keeps; otherwise the
+ * step's earlier picture or the page as the look saw it, read against the register.
+ *
+ * @param own whether the post carried its own `--shot`
+ * @param taken the picture this post's look took, when it took one
+ * @returns the picture and the bytes still to store, `undefined` when there is none to add, or the register's failure
+ */
+async function lookedPicture({
+  deps,
+  home,
+  id,
+  own,
+  taken,
+}: {
+  deps: HandDeps;
+  home: string;
+  id: string;
+  own: boolean;
+  taken: ReadShot | undefined;
+}): Promise<Result<{ readonly shot: HandShot; readonly read: ReadShot | undefined } | undefined, HandStepError>> {
+  if (own) {
+    return ok(undefined);
+  }
+  return lookPicture({ home, id, register: deps.register, taken });
+}
+
+/**
  * Run `hand post` against injected seams.
  *
  * @param rest the argv tail after `hand post`
@@ -251,8 +281,13 @@ export async function runHandPost({ rest, deps }: { rest: readonly string[]; dep
   }
   let step = built.value;
   let read = picture.value?.read;
-  // A step posted with its own `--shot` keeps it; otherwise the card carries the page as the look saw it.
-  const seen = picture.value === undefined ? lookPicture({ home, id: step.id, taken: looked.picture }) : undefined;
+  const own = picture.value !== undefined;
+  const looks = await lookedPicture({ deps, home, id: step.id, own, taken: looked.picture });
+  if (looks.isErr()) {
+    deps.writeDiagnostic(`hand post: ${looks.error.message}`);
+    return EXIT_ERROR;
+  }
+  const seen = looks.value;
   if (seen !== undefined) {
     const pictured = buildHandStep({ draft: handPostDraft({ fields, nowIso, shot: seen.shot, url, values }) });
     if (pictured.isErr()) {

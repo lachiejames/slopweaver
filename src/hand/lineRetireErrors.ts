@@ -3,11 +3,10 @@
  * are branched on by one verb only and a caller of the register never meets them.
  */
 
-/** The register itself would not read, or its lock would not be had. */
+/** The register itself would not read, or the store refused the write. */
 export interface LineRetireRegisterError {
   readonly code: "REGISTER_UNREADABLE";
   readonly message: string;
-  readonly path: string;
 }
 
 /** The register changed since the preview whose digest the apply carried. */
@@ -24,14 +23,7 @@ export interface LineRetireNothingEligibleError {
   readonly message: string;
 }
 
-/** The sidecar append failed. */
-export interface LineRetireWriteFailedError {
-  readonly code: "WRITE_FAILED";
-  readonly message: string;
-  readonly path: string;
-}
-
-/** The read-back after the append still reports a line the apply retired. */
+/** The register as it would stand after the retirements still reports a line the apply retired. */
 export interface LineRetireGapPersistsError {
   readonly code: "GAP_PERSISTS";
   readonly message: string;
@@ -40,37 +32,27 @@ export interface LineRetireGapPersistsError {
 
 /** Every way `hand line-retire` fails. */
 export type LineRetireError =
-  | LineRetireRegisterError
-  | LineRetireSourceChangedError
-  | LineRetireNothingEligibleError
-  | LineRetireWriteFailedError
-  | LineRetireGapPersistsError;
+  LineRetireRegisterError | LineRetireSourceChangedError | LineRetireNothingEligibleError | LineRetireGapPersistsError;
 
 /** Constructors for {@link LineRetireError}. */
 export const LineRetireErrors = {
   gapPersists: ({ lineNumbers }: { lineNumbers: readonly number[] }): LineRetireGapPersistsError => ({
     code: "GAP_PERSISTS",
     lineNumbers,
-    message: `the retirement rows were written but line(s) ${lineNumbers.join(", ")} still read as unparsed — the reader does not honour them, so the gap stands`,
+    message: `with the retirements recorded, line(s) ${lineNumbers.join(", ")} would still read as unparsed — the reader does not honour them, so nothing was written and the gap stands`,
   }),
   nothingEligible: (): LineRetireNothingEligibleError => ({
     code: "NOTHING_ELIGIBLE",
     message: "no unreadable line of the register is provably settled, so nothing was retired",
   }),
-  registerUnreadable: ({ path, cause }: { path: string; cause: string }): LineRetireRegisterError => ({
+  registerUnreadable: ({ cause }: { cause: string }): LineRetireRegisterError => ({
     code: "REGISTER_UNREADABLE",
-    message: `the hand-step register at ${path} could not be read: ${cause}`,
-    path,
+    message: `the hand-step register could not be read or written: ${cause}`,
   }),
   sourceChanged: ({ expected, actual }: { expected: string; actual: string }): LineRetireSourceChangedError => ({
     actual,
     code: "SOURCE_CHANGED",
     expected,
     message: `the register changed since the preview (preview ${expected}, now ${actual}) — nothing was retired; preview again and apply that digest`,
-  }),
-  writeFailed: ({ path, cause }: { path: string; cause: string }): LineRetireWriteFailedError => ({
-    code: "WRITE_FAILED",
-    message: `the retirement sidecar at ${path} could not be appended: ${cause}`,
-    path,
   }),
 } as const;

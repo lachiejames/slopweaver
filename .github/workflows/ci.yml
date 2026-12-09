@@ -534,7 +534,8 @@ jobs:
     # serves `subprocess/profile/profileSteersContract.test.ts`, which creates, migrates and drops a database of its own
     # beside that one and throws when CI is set and the URL is not, so a lane that lost the service reads red.
     # `STORE_PROOF_ADMIN_URL` is the same admin connection under the shared helper's own name
-    # (`subprocess/proofDatabase.ts`), which `subprocess/identity/identityRosterCli.test.ts` creates its databases through.
+    # (`subprocess/proofDatabase.ts`), which `subprocess/identity/identityRosterCli.test.ts` and
+    # `subprocess/cli/commands/handover/currencyRecordsReading.test.ts` create their databases through.
     # THE HOST PORT SITS BELOW THE KERNEL'S EPHEMERAL RANGE. 55322 was inside Linux's default one, `32768 60999`
     # (`cat /proc/sys/net/ipv4/ip_local_port_range`), so an outbound connection — the image pull just before it — can
     # hold that port as its source: run 45940181620's subprocess job failed at "Initialize containers" with `failed to bind host

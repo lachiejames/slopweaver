@@ -118,6 +118,19 @@ export const RUNTIME_REGISTERS: readonly HomeRegister[] = [
     unmirroredBecause: undefined,
   },
   {
+    // The table is the authority: the register and its retirement sidecar are imported once, witnessed
+    // (`src/hand/registerPort.ts`), and never read as the register again. Still measured, because a home that
+    // predates the store holds them.
+    kind: "hand-step register",
+    measure: "walk",
+    pathKey: "handStepsJsonl",
+    relativePath: "hand-steps/steps.jsonl",
+    shape: "jsonl",
+    table: "hand_step_event",
+    tier: "durable",
+    unmirroredBecause: undefined,
+  },
+  {
     // The three fleet registers are pre-store files: the store rows are the authority, the two journals imported once
     // and the capacity file never read, and nothing projects back (`src/fleet/port.ts`). Still measured, because a
     // home that predates the store holds them.

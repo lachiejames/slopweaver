@@ -81,7 +81,7 @@ describe("hand post", () => {
       );
       expect(diagnostics[0]).toContain('it says "drafted as you", and it names no parked draft and opens no ask');
       out = [];
-      expect(runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+      expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
       expect(out).toEqual([]);
     });
 

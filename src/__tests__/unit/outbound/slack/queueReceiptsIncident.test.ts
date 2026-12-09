@@ -96,7 +96,7 @@ describe("sd-6288fa83: a card that brought its receipts, approved, then set down
     });
   });
 
-  it("refuses the set-down hold over the register as it stood, appending nothing", () => {
+  it("refuses the set-down hold over the register as it stood, appending nothing", async () => {
     const lines = linesOf({ id: "sd-6288fa83" });
     const stood = lines.slice(0, 3);
     const setDown = parseSlackDraftLog({ lines: lines.slice(3) }).events.find(
@@ -105,7 +105,7 @@ describe("sd-6288fa83: a card that brought its receipts, approved, then set down
     const appended: SlackDraftEvent[] = [];
     const deps: Pick<
       SlackDraftDeps,
-      "appendEvent" | "lockRegister" | "nowIso" | "out" | "readLandedDrafts" | "readLog"
+      "appendEvent" | "lockRegister" | "nowIso" | "out" | "readLandedDrafts" | "readLandingHand" | "readLog"
     > = {
       appendEvent: ({ event }) => {
         appended.push(event);
@@ -120,6 +120,7 @@ describe("sd-6288fa83: a card that brought its receipts, approved, then set down
         ledgerRows: 1732,
         vanished: [],
       }),
+      readLandingHand: async () => () => ({ kind: "unreadable", why: "not read" }),
       readLog: () => stood,
     };
 
@@ -127,7 +128,7 @@ describe("sd-6288fa83: a card that brought its receipts, approved, then set down
       "That covers it, and I'm going to approve sending it",
     );
     expect(
-      runDraftHold({
+      await runDraftHold({
         deps,
         options: {
           home: "/tmp/no-home",

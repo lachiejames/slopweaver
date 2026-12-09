@@ -11,6 +11,7 @@
  * parse is a blind spot on a firing reading, or `unmeasurable` when nothing else fired, since the held row may be
  * exactly the one that did not parse.
  */
+import type { HandRegisterPort } from "../hand/registerPort.js";
 import { loadRecipeDefinitions } from "../live/automation/definitionStore.js";
 import { findRecipeKind } from "../live/automation/kinds.js";
 import { stateHomePaths } from "../stateHome.js";
@@ -23,10 +24,17 @@ import type { MonitorReading } from "./types.js";
  * Read every definition under the home and judge which stand on the owner's own hold.
  *
  * @param home the Slopweaver home
+ * @param register the hand register's door
  * @returns the reading — firing, clear or unmeasurable, never a quiet clear over a read that failed
  */
-export function readAutomationHeldOnYou({ home }: { home: string }): MonitorReading {
-  const closed = readClosedByOwner({ definition: AUTOMATION_HELD_ON_YOU, home });
+export async function readAutomationHeldOnYou({
+  home,
+  register,
+}: {
+  home: string;
+  register: HandRegisterPort;
+}): Promise<MonitorReading> {
+  const closed = await readClosedByOwner({ definition: AUTOMATION_HELD_ON_YOU, home, register });
   if (closed.isErr()) {
     // Without the card history a hold the owner answered would be re-posted over their Done, so the pass answers nothing.
     return { because: closed.error, monitorId: "automation-held-on-you", state: "unmeasurable" };

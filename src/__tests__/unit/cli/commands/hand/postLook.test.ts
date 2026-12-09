@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { lookPicture } from "../../../../../cli/commands/hand/postLook.js";
 import type { ReadShot } from "../../../../../hand/shotStore.js";
 import { pullPageOf, readRowPullRequests } from "../../../../../handover/rowPullRequestsRead.js";
-import { ok } from "../../../../../lib/result.js";
+import { ok, unwrap, unwrapErr } from "../../../../../lib/result.js";
+import { fileHandRegister, unavailableHandRegister } from "../../../../handRegisterFixture.js";
 
 const SHA = "a".repeat(64);
 
@@ -19,16 +20,23 @@ describe("lookPicture", () => {
     rmSync(home, { force: true, recursive: true });
   });
 
-  it("carries the look's picture as a shot with no boxes when no earlier posting holds one", () => {
+  it("carries the look's picture as a shot with no boxes when no earlier posting holds one", async () => {
     const taken: ReadShot = { bytes: Buffer.from("png"), height: 800, sha256: SHA, width: 1280 };
-    expect(lookPicture({ home, id: "ask-1", taken })).toEqual({
+    const seen = await lookPicture({ home, id: "ask-1", register: fileHandRegister(), taken });
+    expect(unwrap(seen)).toEqual({
       read: taken,
       shot: { boxes: [], height: 800, sha256: SHA, width: 1280 },
     });
   });
 
-  it("carries nothing when the look took no picture", () => {
-    expect(lookPicture({ home, id: "ask-1", taken: undefined })).toBe(undefined);
+  it("carries nothing when the look took no picture", async () => {
+    const seen = await lookPicture({ home, id: "ask-1", register: fileHandRegister(), taken: undefined });
+    expect(unwrap(seen)).toBe(undefined);
+  });
+
+  it("refuses rather than carrying a picture over an unreachable register", async () => {
+    const seen = await lookPicture({ home, id: "ask-1", register: unavailableHandRegister(), taken: undefined });
+    expect(unwrapErr(seen).code).toBe("REGISTER_STORE_UNAVAILABLE");
   });
 });
 

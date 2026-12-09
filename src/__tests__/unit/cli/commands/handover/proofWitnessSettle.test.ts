@@ -16,6 +16,7 @@ import { settleAskRow } from "../../../../../cli/commands/handover/settleRowRun.
 import { EXIT_ERROR, EXIT_OK } from "../../../../../cli/exitCodes.js";
 import { parseHandoverDoc } from "../../../../../handover/doc.js";
 import { ok } from "../../../../../lib/result.js";
+import { fileHandRegister } from "../../../../handRegisterFixture.js";
 
 const SLUG = "acme-admin-17564-gets-before-and-after-proof";
 const ANCHOR = "transcript:a0000032-0000-4000-8000-000000000035#0633bdef-34d9-48a7-92cf-8e02bd019433";
@@ -99,6 +100,7 @@ const settle = async ({ body, precondition }: { body: string; precondition?: Set
       lines.push(line);
     },
     readPullBody,
+    register: fileHandRegister(),
     ...(precondition === undefined ? {} : { precondition }),
   });
   return { asked, code, lines };

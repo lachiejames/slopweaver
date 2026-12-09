@@ -37,6 +37,8 @@
  * indexed most recently before it is read too, being the one that would have opened next. So a batch of the call
  * they are on reads the index and the call before it, and nothing else.
  */
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import type { CallOrigin } from "../../../talk/callOrigin.js";
@@ -114,7 +116,7 @@ export async function runTalkTranscript(argv: readonly string[]): Promise<number
     return appendRefused({ error: announced.error, exit, json: args.json });
   }
   try {
-    return await transcribe({ args, handoverDir, home, origin: gate.value });
+    return await transcribe({ args, handoverDir, home, origin: gate.value, register: handRegisterPort() });
   } finally {
     announced.value();
   }
@@ -127,6 +129,7 @@ export async function runTalkTranscript(argv: readonly string[]): Promise<number
  * @param handoverDir the handover directory a landing writes
  * @param home the home the batch lands in
  * @param origin the console the batch came from, `undefined` on a hand run
+ * @param register the hand register's door
  * @returns the process exit code
  */
 async function transcribe({
@@ -134,11 +137,13 @@ async function transcribe({
   handoverDir,
   home,
   origin,
+  register,
 }: {
   args: TranscriptArgs;
   handoverDir: string;
   home: string;
   origin: CallOrigin | undefined;
+  register: HandRegisterPort;
 }): Promise<number> {
   const sanitised = await maskedBatch({ entriesFile: args.entriesFile, home, origin });
   if (sanitised.isErr()) {
@@ -163,7 +168,7 @@ async function transcribe({
   // The desktop test instance's speech is a walk's own, never theirs: it lands on no card and sweeps none of their calls.
   let landings: Landings = { failed: [], landed: 0 };
   if (origin?.instance !== "e2e") {
-    landings = await landAfterAppend({ batch: entries, callId: args.call, handoverDir, home });
+    landings = await landAfterAppend({ batch: entries, callId: args.call, handoverDir, home, register });
   }
   reportAppended({ appended: appended.value, json: args.json, landings, sanitised: sanitised.value });
   return EXIT_OK;
@@ -247,6 +252,7 @@ function appendRefused({
  *
  * @param batch the lines just appended
  * @param callId the call they were appended to
+ * @param register the hand register's door
  * @returns how many landed just now, and each that failed
  */
 async function landAfterAppend({
@@ -254,24 +260,26 @@ async function landAfterAppend({
   callId,
   handoverDir,
   home,
+  register,
 }: {
   batch: readonly CallEntry[];
   callId: string;
   handoverDir: string;
   home: string;
+  register: HandRegisterPort;
 }): Promise<Landings> {
   if (callActivity({ entries: batch }).length === 0) {
     return { failed: [], landed: 0 };
   }
   const overtaken = overtakenCall({ callId, home });
-  const current = await landCall({ callId, ended: overtaken.unwrapOr(false), handoverDir, home });
+  const current = await landCall({ callId, ended: overtaken.unwrapOr(false), handoverDir, home, register });
   // An unreadable marks directory still owes a sweep; it clears nothing, since it cannot say which marks it saw.
   const marks = sweepOwedMarks({ home });
   const owed = marks.isErr() || marks.value.length > 0;
   const openedIso = sweepFrom({ batch, callId, home, owed });
   let dropped: Landings = { failed: [], landed: 0 };
   if (openedIso !== undefined) {
-    dropped = await landEarlierCalls({ callId, handoverDir, home, openedIso });
+    dropped = await landEarlierCalls({ callId, handoverDir, home, openedIso, register });
   }
   const failed = [
     ...overtaken.match(
@@ -375,6 +383,7 @@ function overtakenCall({ callId, home }: { callId: string; home: string }): Resu
  *
  * @param callId the call now opening, which is not swept
  * @param openedIso its open line's instant
+ * @param register the hand register's door
  * @returns how many landed just now across those calls, and each that failed
  */
 async function landEarlierCalls({
@@ -382,11 +391,13 @@ async function landEarlierCalls({
   handoverDir,
   home,
   openedIso,
+  register,
 }: {
   callId: string;
   handoverDir: string;
   home: string;
   openedIso: string;
+  register: HandRegisterPort;
 }): Promise<Landings> {
   const others = allCallIds({ home });
   if (others.isErr()) {
@@ -414,7 +425,7 @@ async function landEarlierCalls({
     if (!pending) {
       continue;
     }
-    const swept = await landCall({ callId: other, ended, handoverDir, home });
+    const swept = await landCall({ callId: other, ended, handoverDir, home, register });
     landed += swept.landed;
     failed.push(...swept.failed);
   }

@@ -12,11 +12,12 @@ import { foldSlackDraftLog, parseSlackDraftLog } from "../../../outbound/slack/d
 import type { ParkedSlackDraft, SlackDraftItem } from "../../../outbound/slack/draftRegister.js";
 import { followupOfRefusals } from "../../../outbound/slack/sharedFindings.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
+import type { HandSteps } from "../supervisor/landedCardReads.js";
 import { approvalUnderLock, type RecordingApproval, recordedApproval } from "./draftApprovalResolve.js";
 import { underCallFence } from "./draftApproveFence.js";
 import type { DraftRecordOptions } from "./draftCore.js";
 import { recutRefusal } from "./draftDropGuard.js";
-import { dropSuperseded } from "./draftJudgementRun.js";
+import { dropSuperseded } from "./draftDropSuperseded.js";
 import { underRegisterLock } from "./draftRegisterLock.js";
 import { draftRecordedLines } from "./draftReport.js";
 import type { SlackDraftDeps } from "./draftRun.js";
@@ -45,7 +46,7 @@ export function draftConsoleUrl({ deps, id }: { deps: Pick<SlackDraftDeps, "cons
  *   an inherited one is derived again under the lock (`./draftApprovalResolve.ts`'s `approvalUnderLock`)
  * @returns the process exit code
  */
-export function parkAndReport({
+export async function parkAndReport({
   approval,
   deps,
   draft,
@@ -55,10 +56,11 @@ export function parkAndReport({
   deps: SlackDraftDeps;
   draft: ParkedSlackDraft;
   options: DraftRecordOptions;
-}): number {
+}): Promise<number> {
   const { home, json, supersedes } = options;
+  const hand = await landingHandBeforeLock({ approval, deps, home, supersedes });
   const park = (carried: RecordingApproval): number =>
-    parkUnderLock({ approval: carried, deps, draft, home, json, supersedes });
+    parkUnderLock({ approval: carried, deps, draft, hand, home, json, supersedes });
   const fresh = approval.approval?.inheritedFrom === undefined ? approval.approval : undefined;
   // A yes is judged once, when it is bound. An inherited one carries the held row's approval unchanged, and a release
   // re-checks only the digest, so that row would itself send on it: words its call gains after the binding — a stretch
@@ -78,11 +80,36 @@ export function parkAndReport({
   });
 }
 
+/**
+ * The hand register's postings the park's landing reads want, read before the register lock is taken
+ * (`../supervisor/landedCardReads.ts`'s `readLandingHand`) — and only when the park can reach one: a judged park (a
+ * yes, fresh or inherited, or a change of meaning) or a re-cut. A bare park that supersedes nothing carries no approval
+ * under the lock either, since only a superseded row can lend it one, so it reads neither the landings nor the store.
+ */
+async function landingHandBeforeLock({
+  approval,
+  deps,
+  home,
+  supersedes,
+}: {
+  approval: RecordingApproval;
+  deps: SlackDraftDeps;
+  home: string;
+  supersedes: readonly string[];
+}): Promise<HandSteps> {
+  const reaches = supersedes.length > 0 || approval.approval !== undefined || approval.meaningChanged !== undefined;
+  if (!reaches) {
+    return () => ({ kind: "unreadable", why: "the hand register was not read: this park reads no landings" });
+  }
+  return deps.readLandingHand({ home });
+}
+
 /** The park and its drops, deciding off the register as it stands under the lock. */
 function parkUnderLock({
   approval,
   deps,
   draft: composed,
+  hand,
   home,
   json,
   supersedes,
@@ -90,6 +117,7 @@ function parkUnderLock({
   approval: RecordingApproval;
   deps: SlackDraftDeps;
   draft: ParkedSlackDraft;
+  hand: HandSteps;
   home: string;
   json: boolean;
   supersedes: readonly string[];
@@ -105,7 +133,7 @@ function parkUnderLock({
     return EXIT_ERROR;
   }
   const carried = approvalUnderLock({ approval, digest: composed.digest, items, supersedes });
-  const refused = refusalsUnderLock({ carried, composed, deps, home, items, log, supersedes });
+  const refused = refusalsUnderLock({ carried, composed, deps, hand, home, items, log, supersedes });
   if (refused.length > 0 || carried.isErr()) {
     for (const line of refused) {
       logger.error({ msg: line });
@@ -116,7 +144,7 @@ function parkUnderLock({
   // Decided here, after the approval is carried, so a row parking with their yes already on it is never compared.
   const comparison = comparisonAtPark({ draft: recut });
   const draft = comparison === undefined ? recut : { ...recut, comparison };
-  const counted = parkJudgedLandings({ carried: carried.value, deps, home, items, log });
+  const counted = parkJudgedLandings({ carried: carried.value, deps, hand, home, items, log });
   if (counted === undefined) {
     return EXIT_USAGE;
   }
@@ -144,6 +172,7 @@ function refusalsUnderLock({
   carried,
   composed,
   deps,
+  hand,
   home,
   items,
   log,
@@ -152,6 +181,7 @@ function refusalsUnderLock({
   carried: ReturnType<typeof approvalUnderLock>;
   composed: ParkedSlackDraft;
   deps: SlackDraftDeps;
+  hand: HandSteps;
   home: string;
   items: readonly SlackDraftItem[];
   log: ReturnType<typeof parseSlackDraftLog>;
@@ -164,7 +194,7 @@ function refusalsUnderLock({
   if (carried.isErr()) {
     return carried.error;
   }
-  return bareRecutRefusals({ carried: carried.value, deps, home, items, log, supersedes });
+  return bareRecutRefusals({ carried: carried.value, deps, hand, home, items, log, supersedes });
 }
 
 /** The receipt for a parked row: its JSON, or the lines naming the console page and the release it owes. */
@@ -189,12 +219,14 @@ function printParked({ deps, item, json }: { deps: SlackDraftDeps; item: SlackDr
 function parkJudgedLandings({
   carried,
   deps,
+  hand,
   home,
   items,
   log,
 }: {
   carried: RecordedApproval;
   deps: SlackDraftDeps;
+  hand: HandSteps;
   home: string;
   items: readonly SlackDraftItem[];
   log: ReturnType<typeof parseSlackDraftLog>;
@@ -203,7 +235,7 @@ function parkJudgedLandings({
   if (!fresh && carried.meaningChanged === undefined) {
     return {};
   }
-  const landed = deps.readLandedDrafts({ home, items, skipped: log.skipped });
+  const landed = deps.readLandedDrafts({ hand, home, items, skipped: log.skipped });
   if (landed.kind === "read") {
     return { landingsRead: landed.ledgerRows };
   }
@@ -224,6 +256,7 @@ function parkJudgedLandings({
 function bareRecutRefusals({
   carried,
   deps,
+  hand,
   home,
   items,
   log,
@@ -231,6 +264,7 @@ function bareRecutRefusals({
 }: {
   carried: RecordedApproval;
   deps: SlackDraftDeps;
+  hand: HandSteps;
   home: string;
   items: readonly SlackDraftItem[];
   log: ReturnType<typeof parseSlackDraftLog>;
@@ -239,7 +273,7 @@ function bareRecutRefusals({
   if (carried.approval !== undefined || carried.meaningChanged !== undefined || supersedes.length === 0) {
     return [];
   }
-  const landed = deps.readLandedDrafts({ home, items, skipped: log.skipped });
+  const landed = deps.readLandedDrafts({ hand, home, items, skipped: log.skipped });
   return items
     .filter((row) => supersedes.includes(row.id))
     .map((row) => recutRefusal({ items, landed, row }))

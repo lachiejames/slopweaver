@@ -8,6 +8,7 @@ import type { MonitorDeps } from "../cli/commands/monitor/deps.js";
 import { err } from "../lib/result.js";
 import { memoryPlanHealthPorts } from "./claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "./codexFleetCapFixture.js";
+import { fileHandRegister } from "./handRegisterFixture.js";
 import { memoryOrgHealthPort } from "./orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "./pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "./planRegisterFixture.js";
@@ -60,6 +61,7 @@ export function recordingMonitorDeps({
       },
       now: () => nowIso,
       platform: "darwin",
+      register: fileHandRegister(),
       rowPullRequests: () => ({ kind: "not-asked" }),
       run: () => {
         launches += 1;

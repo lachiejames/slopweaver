@@ -56,7 +56,7 @@ describe("hand post", () => {
       ];
       expect(await runHandPost({ deps: deps(), rest: post({ tail }) })).toBe(EXIT_OK);
       out = [];
-      expect(runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+      expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
       const shot = JSON.parse(out[0]!).shot;
       expect(shot.width).toBe(1440);
       expect(shot.height).toBe(900);

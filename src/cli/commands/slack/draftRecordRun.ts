@@ -270,7 +270,7 @@ async function parkThenCompare({
     composer: draftComposerOf({ env: deps.doorEnv() }),
     ...(reviewer === undefined ? {} : { reviewer }),
   };
-  const code = parkAndReport({ approval, deps, draft: parked, options });
+  const code = await parkAndReport({ approval, deps, draft: parked, options });
   if (code !== EXIT_OK) {
     return code;
   }

@@ -12,6 +12,7 @@ import { appendHandRow } from "../../../hand/store.js";
 import { unwrap } from "../../../lib/result.js";
 import { readInvestigations } from "../../../orgHealth/investigationRead.js";
 import { appendCardLanding } from "../../../talk/cardLandingStore.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 import { orgIncident } from "./orgIncidentFixture.js";
 
 /** INC-98 with the channel its note's id is minted from. */
@@ -58,7 +59,7 @@ describe("readInvestigations", () => {
     unwrap(
       await appendHandRow({
         home,
-        nowIso: "2026-10-04T08:40:00.000Z",
+        register: fileHandRegister(),
         row: {
           kind: "posted",
           step: {
@@ -77,16 +78,17 @@ describe("readInvestigations", () => {
     );
   };
 
-  const investigation = (): unknown => readInvestigations({ home, open: [INC_34] }).get("INC-98");
+  const investigation = async (): Promise<unknown> =>
+    (await readInvestigations({ home, open: [INC_34], register: fileHandRegister() })).get("INC-98");
 
   it("reads the incident's note up on the row as findings on its hand card", async () => {
     await postNote({ notice: false });
-    expect(investigation()).toMatchObject({ open: "hand:inc-c0syninc34chan-r1", slug: SLUG, state: "findings" });
+    expect(await investigation()).toMatchObject({ open: "hand:inc-c0syninc34chan-r1", slug: SLUG, state: "findings" });
   });
 
   it("never reads a notice as findings, since the Queue draws no card for one", async () => {
     await postNote({ notice: true });
-    expect(investigation()).toMatchObject({ lastMovedIso: "2026-10-04T08:30:00.000Z", state: "looking" });
+    expect(await investigation()).toMatchObject({ lastMovedIso: "2026-10-04T08:30:00.000Z", state: "looking" });
   });
 
   it("reads the note as lined up once the owner's spoken words land on its card", async () => {
@@ -106,6 +108,6 @@ describe("readInvestigations", () => {
         },
       }),
     );
-    expect(investigation()).toMatchObject({ slug: SLUG, state: "lined-up" });
+    expect(await investigation()).toMatchObject({ slug: SLUG, state: "lined-up" });
   });
 });

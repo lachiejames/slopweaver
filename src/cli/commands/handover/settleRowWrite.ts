@@ -1,11 +1,14 @@
 /**
  * The write half of `handover settle` (`./settleRowRun.ts`): the settlement's text, the relay card's effect, and the
  * row's rewrite inside the one lock every row writer takes (`./boardRowLock.ts`). Split from `./settleRowRun.ts` along
- * that seam (the file-size ratchet): everything here runs after every gate has passed, and nothing here awaits.
+ * that seam (the file-size ratchet): everything here runs after every gate has passed, and the only await is the card
+ * effect's commit — before the row's lock is taken, so the precondition the row write asks under that lock still has
+ * nothing awaited between it and the write.
  */
 
 import { readFileSync } from "node:fs";
 
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import { type HandoverDoc, parseHandoverDoc } from "../../../handover/doc.js";
 import { addFrontMatterFields, frontMatterErrorLines } from "../../../handover/frontmatter.js";
 import type { AskSettlement } from "../../../handover/rowKind.js";
@@ -141,29 +144,33 @@ function writeSettlement({
  * @param bySession who a card's `done` settling names
  * @param slug the row being settled
  * @param rowLock how the row write waits on the row's lock when another writer holds it
+ * @param register the hand register's door, which a card's effect is committed through
  * @returns true when the row is settled, false once the failure is printed
  */
-export function settleCardThenRow({
+export async function settleCardThenRow({
   inputs,
   bySession,
   slug,
   rowLock,
+  register,
 }: {
   inputs: SettlementInputs;
   bySession: string;
   slug: string;
   rowLock?: BoardRowLockOptions;
-}): boolean {
+  register: HandRegisterPort;
+}): Promise<boolean> {
   const checked = settlementText({ ...inputs, target: inputs.row.path });
   if ("problems" in checked) {
     printSettleRefusal({ lines: [`the row is NOT settled: ${checked.problems.join("; ")}`] });
     return false;
   }
-  const effect = performSettleCard({
+  const effect = await performSettleCard({
     bySession,
     home: inputs.home,
     nowIso: inputs.settledIso,
     plan: inputs.card,
+    register,
     slug,
   });
   if (effect.isErr()) {

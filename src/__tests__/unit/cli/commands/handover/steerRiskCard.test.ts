@@ -24,6 +24,7 @@ import { EXIT_OK } from "../../../../../cli/exitCodes.js";
 import { readOpenHandSteps } from "../../../../../hand/store.js";
 import { unwrap } from "../../../../../lib/result.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { fileHandRegister } from "../../../../handRegisterFixture.js";
 import { type RecordingMonitorDeps, recordingMonitorDeps } from "../../../../monitorDepsFixture.js";
 
 const SLUG = "steered-row";
@@ -94,8 +95,8 @@ function seams(): RecordingMonitorDeps {
 }
 
 /** The open steer cards on the hand register. */
-function steerCards(): readonly string[] {
-  return unwrap(readOpenHandSteps({ home }))
+async function steerCards(): Promise<readonly string[]> {
+  return unwrap(await readOpenHandSteps({ home, register: fileHandRegister() }))
     .steps.map((step) => step.id)
     .filter((id) => id.startsWith("mon-steer-"));
 }
@@ -133,7 +134,7 @@ describe("fireSteerAtRiskIfSteered", () => {
     const recorded = seams();
     const fired = await fireSteerAtRiskIfSteered({ deps: recorded.deps, home, slug: SLUG, verb: "handover park" });
     expect(fired).toEqual({ exitCode: EXIT_OK, kind: "fired" });
-    expect(steerCards().length).toBe(1);
+    expect((await steerCards()).length).toBe(1);
     expect(recorded.launches()).toBe(1);
   });
 

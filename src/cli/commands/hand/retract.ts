@@ -61,7 +61,7 @@ async function settleEach({
       deps.writeDiagnostic(`hand retract: ${row.error.message}`);
       return EXIT_USAGE;
     }
-    const written = await appendHandRow({ home, nowIso, row: row.value });
+    const written = await appendHandRow({ home, register: deps.register, row: row.value });
     if (written.isErr()) {
       deps.writeDiagnostic(`hand retract: ${id}: ${written.error.message}`);
       return EXIT_ERROR;
@@ -101,7 +101,7 @@ export async function runHandRetract({ rest, deps }: { rest: readonly string[]; 
   }
   const home = resolvedHomeOf({ values });
   const nowIso = deps.now();
-  const open = readOpenHandSteps({ home });
+  const open = await readOpenHandSteps({ home, register: deps.register });
   if (open.isErr()) {
     deps.writeDiagnostic(`hand retract: ${open.error.message}`);
     return EXIT_ERROR;

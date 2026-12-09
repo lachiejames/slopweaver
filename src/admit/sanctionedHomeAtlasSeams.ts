@@ -293,6 +293,10 @@ export const HOME_ATLAS_SEAMS = {
   // The stated-candidates tests' home file: `writeStatedCandidatesFile` writes one `workstreams/stated-candidates.json`
   // only under the throwaway home the calling test made and removes. It reaches no provider.
   "src/__tests__/statedCandidatesFixture.ts": "local-state",
+  // The hand-step tests' file-backed register port: `fileHandRegister` appends what a write decided to
+  // `hand-steps/steps.jsonl` and its retirement sidecar only under the throwaway home the calling test made and
+  // removes. Production never reaches it. It reaches no provider.
+  "src/__tests__/handRegisterFixture.ts": "local-state",
   // The doctor plugin-report tests' plugin roots: a manifest, skills and the hook mirror's slot layout, written
   // only under the directory the calling test made under the per-file temp root and removes. It reaches no provider.
   "src/__tests__/pluginRootFixture.ts": "local-state",

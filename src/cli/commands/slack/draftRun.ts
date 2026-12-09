@@ -35,6 +35,7 @@ import type { ReadApprovalLaterRelays } from "../../../talk/approvalRelayRead.js
 import type { CallFence } from "../../../talk/callFence.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK } from "../../exitCodes.js";
+import type { HandSteps } from "../supervisor/landedCardReads.js";
 import { slackArgumentErrorLines } from "./argumentErrors.js";
 import { draftAdmissionExit } from "./draftAdmission.js";
 import { type DraftComparisonDeps, runDraftCompare } from "./draftCompareRun.js";
@@ -156,13 +157,21 @@ export interface SlackDraftDeps
   readonly readApprovalLaterRelays: ReadApprovalLaterRelays;
   /**
    * The card landings bound to held drafts, read as the tick gate reads them
-   * (`../supervisor/landedCardReads.ts`), so a drop cannot spend words of their no judgement has answered.
+   * (`../supervisor/landedCardReads.ts`), so a drop cannot spend words of their no judgement has answered. Synchronous,
+   * since it runs under the register lock: the hand register it needs is read before that lock is taken
+   * ({@link SlackDraftDeps.readLandingHand}) and handed in as `hand`.
    */
   readonly readLandedDrafts: (args: {
+    hand: HandSteps;
     home: string;
     items: readonly SlackDraftItem[];
     skipped: readonly { readonly id: string | undefined }[];
   }) => LandedDraftsRead;
+  /**
+   * The hand register's postings the landing reads want, read from the store before a verb takes the register lock
+   * (`../supervisor/landedCardReads.ts`'s `readLandingHand`), and passed to {@link SlackDraftDeps.readLandedDrafts}.
+   */
+  readonly readLandingHand: (args: { home: string }) => Promise<HandSteps>;
   readonly nowIso: () => string;
   readonly mintId: () => string;
   readonly appendEvent: (args: { event: SlackDraftEvent; home: string }) => Result<true, SlackDraftError>;

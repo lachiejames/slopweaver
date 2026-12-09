@@ -34,14 +34,13 @@
  * never fails the landing; `handover quote --apply` retries it.
  * Putting a card back is `./cardRestoreApply.ts`.
  */
-import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { frontMatterLines } from "../../../handover/doc.js";
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import { applyRowEvent } from "../../../handover/rowEvent.js";
 import { skippedLinesNote } from "../../../handover/staleReader.js";
 import { lookupArchivedDoc, scanBoard } from "../../../handover/store.js";
-import { type StatedWorkspace, workspaceRegisterArgv } from "../../../handover/workspace.js";
+import type { StatedWorkspace } from "../../../handover/workspace.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { stateHomePaths } from "../../../stateHome.js";
@@ -49,7 +48,6 @@ import {
   type CardLandedRow,
   type CardLandingRow,
   type CardLandingSource,
-  cardDispatchAsk,
   cardDispatchSlug,
   cardKeyParts,
   landedAnchors,
@@ -64,14 +62,11 @@ import {
   refusedCardLanding,
 } from "../../../talk/cardLandingStore.js";
 import { relayAnchor, relaySlug } from "../../../talk/relayDraft.js";
-import { runHandoverRegister } from "../handover/askRowRun.js";
 import { quoteLandedRow } from "../handover/quoteRow.js";
 import { landedCardDraftIds } from "../supervisor/landedCardReads.js";
+import { dispatchWork, rowCarriesAnchor } from "./cardLandDispatch.js";
 import { relateLandedSteer, relateRepeatedSteer } from "./cardLandSteer.js";
 import { cardTakesWords } from "./cardSubjectGate.js";
-
-/** A landing's priority on the board: the same p1 a relay and a typed steer get. */
-const LANDING_PRIORITY = "p1";
 
 /** One utterance to land on one card. */
 export interface LandCardInput {
@@ -104,6 +99,8 @@ export interface LandCardInput {
   readonly workspace: StatedWorkspace | undefined;
   /** The write clock. */
   readonly nowIso: string;
+  /** The hand-step register's door, read when a landed hand card names drafts in its texts. */
+  readonly register: HandRegisterPort;
 }
 
 /** What one landing came to. */
@@ -189,13 +186,36 @@ export async function landCardHeld({
   if (refused !== undefined) {
     return err(refused);
   }
-  const named = landedCardDraftIds({ home: input.home, landing: landingRow({ input, workSlug: "-" }), rows });
+  const named = await landedCardDraftIds({
+    home: input.home,
+    landing: landingRow({ input, workSlug: "-" }),
+    register: input.register,
+    rows,
+  });
   const unrelated: string[] = [];
   const work = await landingWork({ input, parts, rows, unrelated });
   if (work.isErr()) {
     return err(work.error);
   }
-  const landing = { ...landingRow({ input, workSlug: work.value }), ...named };
+  return appendAndQuote({ input, landing: { ...landingRow({ input, workSlug: work.value }), ...named }, unrelated });
+}
+
+/**
+ * Put the landing on the ledger the queue reads, then quote the row it points at.
+ *
+ * @param landing the ledger row, carrying the work's slug
+ * @param unrelated the steers that did not reach an ask's row, reported beside the quote's own problems
+ * @returns the landing, or the append that failed
+ */
+async function appendAndQuote({
+  input,
+  landing,
+  unrelated,
+}: {
+  input: LandCardInput;
+  landing: CardLandedRow;
+  unrelated: readonly string[];
+}): Promise<Result<LandCardOutcome, CardLandingError>> {
   const appended = appendCardLanding({ home: input.home, row: landing });
   if (appended.isErr()) {
     return err(appended.error);
@@ -205,7 +225,7 @@ export async function landCardHeld({
   const unquoted = await quoteLandedRow({
     anchors: landedAnchors({ row: landing }),
     home: input.home,
-    path: join(input.handoverDir, `${work.value}.md`),
+    path: join(input.handoverDir, `${landing.workSlug}.md`),
   });
   const lines = [
     ...unrelated,
@@ -351,102 +371,12 @@ async function workRow({
   if (sibling !== undefined) {
     return ok(sibling.workSlug);
   }
-  const slot = dispatchSlot({ anchor: input.anchor, dir: input.handoverDir });
-  if (slot.kind === "carries") {
-    return ok(slot.slug);
-  }
-  return registerDispatch({ input, slug: slot.slug });
-}
-
-/**
- * Register the utterance's dispatch row under a free slug.
- *
- * @param slug the free slug {@link dispatchSlot} found
- * @returns the slug, once the row on disk carries the anchor
- */
-async function registerDispatch({
-  input,
-  slug,
-}: {
-  input: LandCardInput;
-  slug: string;
-}): Promise<Result<string, CardLandingError>> {
-  const exit = await runHandoverRegister([
-    "node",
-    "slopweaver",
-    "handover",
-    "register",
-    "--ask",
-    cardDispatchAsk({ anchor: input.anchor, cardKey: input.cardKey, words: input.words }),
-    "--priority",
-    LANDING_PRIORITY,
-    "--dispatch",
-    "--slug",
-    slug,
-    "--anchor",
-    input.anchor,
-    ...workspaceRegisterArgv({ stated: input.workspace }),
-    "--dir",
-    input.handoverDir,
-    "--home",
-    input.home,
-  ]);
-  // `handover register` can exit non-zero after writing its row (a mirror step after the write), so the row on
-  // disk carrying this anchor is the fact, and the exit code only the hint — `talk relay` reads it the same way.
-  if (rowCarriesAnchor({ anchor: input.anchor, dir: input.handoverDir, slug })) {
-    return ok(slug);
-  }
-  return err(CardLandingErrors.boardWriteFailed({ slug, why: `handover register exited ${String(exit)}` }));
-}
-
-/**
- * Where this utterance's dispatch row lives: the first of its anchor's slugs, then `-2`, `-3` and on, that carries its
- * anchor or holds nothing. A slug is twelve hex characters of a hash, so another row can already sit on one — a
- * collision, or a row written by hand — and a fixed slug would then refuse the landing at every retry.
- * The order is fixed, so every retry probes the same slugs and finds the row an earlier one wrote. There is no last
- * slug: the board holds finitely many rows, so a free one is always further on, and a bound would refuse the landing
- * at every retry once that many rows sat on its slugs.
- *
- * @param anchor the utterance's anchor
- * @param dir the board
- * @returns the slug carrying it, or the free slug to register
- */
-function dispatchSlot({ anchor, dir }: { anchor: string; dir: string }): {
-  readonly kind: "carries" | "free";
-  readonly slug: string;
-} {
-  const base = cardDispatchSlug({ anchor });
-  for (let slot = 1; ; slot += 1) {
-    let slug = base;
-    if (slot > 1) {
-      slug = `${base}-${String(slot)}`;
-    }
-    if (rowCarriesAnchor({ anchor, dir, slug })) {
-      return { kind: "carries", slug };
-    }
-    if (!existsSync(join(dir, `${slug}.md`)) && !existsSync(join(dir, "archive", `${slug}.md`))) {
-      return { kind: "free", slug };
-    }
-  }
-}
-
-/**
- * Whether the board holds `slug`, live or archived, and it carries this utterance's anchor — a name alone could be
- * anyone's row. An archived one counts: a landing whose ledger append failed is finished by a later batch, and a
- * session may have archived its row in between, which registering again would duplicate. The anchor
- * is read from the row's own `anchor:` front-matter key, the one `handover register --anchor` writes: another row
- * merely MENTIONING the utterance is not its row.
- */
-function rowCarriesAnchor({ dir, slug, anchor }: { dir: string; slug: string; anchor: string }): boolean {
-  const own = new Set([`anchor: ${anchor}`, `anchor: ${JSON.stringify(anchor)}`]);
-  return [join(dir, `${slug}.md`), join(dir, "archive", `${slug}.md`)].some((path) => {
-    if (!existsSync(path)) {
-      return false;
-    }
-    try {
-      return frontMatterLines({ text: readFileSync(path, "utf8") }).some((line) => own.has(line.trimEnd()));
-    } catch {
-      return false;
-    }
+  return dispatchWork({
+    anchor: input.anchor,
+    cardKey: input.cardKey,
+    dir: input.handoverDir,
+    home: input.home,
+    words: input.words,
+    workspace: input.workspace,
   });
 }

@@ -47,6 +47,7 @@ import { err, ok, type Result } from "#lib/result.js";
 
 import { currentBranch } from "../../../codex/gitDiff.js";
 import { originRepositoryOf } from "../../../config.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import { type WakeCandidate, wakeCandidates } from "../../../handover/wakeCandidates.js";
 import { DEFAULT_TOP_N } from "../../../live/machine/capacity.js";
 import { productionMachineCapacityDeps } from "../../../live/machine/read.js";
@@ -67,7 +68,7 @@ import { rerunAllowedBy } from "./finishedCycleGate.js";
 import { WAKE_BRANCH_READ_TIMEOUT_MS, WAKE_FINISH_STDERR_MAX_BYTES, wakeFinishEnv } from "./wakeFinish.js";
 import { productionReadChecks } from "./wakeJudge.js";
 import { productionMergeProof, productionProbeTree } from "./wakeMergeProof.js";
-import { productionClose, productionReadPrHead } from "./wakeReconcile.js";
+import { productionCloseOver, productionReadPrHead } from "./wakeReconcile.js";
 import { printReport, type WakeReport, wakeReport } from "./wakeReport.js";
 import { retryTarget, type WakeRetry, wakeJournalFault } from "./wakeRetry.js";
 import { type HandoverWakeDeps, type WakeRowReport, wakeRows } from "./wakeRows.js";
@@ -394,7 +395,7 @@ export function productionWakeDeps(): HandoverWakeDeps {
     readBranch: ({ cwd }) => currentBranch({ cwd, timeoutMs: WAKE_BRANCH_READ_TIMEOUT_MS }),
     readOrigin: originRepositoryOf,
     readWorktreeCommit: ({ cwd }) => readWorktreeCommit({ cwd, timeoutMs: WAKE_BRANCH_READ_TIMEOUT_MS }),
-    close: productionClose,
+    close: productionCloseOver({ register: handRegisterPort() }),
     mergeProof: productionMergeProof,
     probeTreeOf: productionProbeTree,
     bootsInFlight: ({ home }) => {

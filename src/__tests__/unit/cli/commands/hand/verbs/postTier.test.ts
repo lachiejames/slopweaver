@@ -37,9 +37,9 @@ describe("hand post", () => {
     }
 
     /** The one step `hand list --json` publishes. */
-    function listedStep(): Record<string, unknown> {
+    async function listedStep(): Promise<Record<string, unknown>> {
       out = [];
-      expect(runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+      expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
       expect(out.length).toBe(1);
       return JSON.parse(out[0]!) as Record<string, unknown>;
     }
@@ -63,12 +63,12 @@ describe("hand post", () => {
 
     it("records a --check-in step as a check-in", async () => {
       expect(await runHandPost({ deps: deps(), rest: untiered({ tail: ["--check-in"] }) })).toBe(EXIT_OK);
-      expect(listedStep()["checkIn"]).toBe(true);
+      expect((await listedStep())["checkIn"]).toBe(true);
     });
 
     it("records a --blocks step with no check-in mark", async () => {
       expect(await runHandPost({ deps: deps(), rest: untiered({ tail: ["--blocks"] }) })).toBe(EXIT_OK);
-      const step = listedStep();
+      const step = await listedStep();
       expect(step["id"]).toBe("gcloud-signin");
       expect(step["checkIn"]).toBeUndefined();
     });

@@ -13,6 +13,8 @@
  */
 import { logger } from "#lib/logger.js";
 
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import { type Acknowledgement, acknowledgementsOf } from "../../../orgHealth/acknowledgement.js";
 import type { Investigation } from "../../../orgHealth/investigation.js";
 import { readInvestigations } from "../../../orgHealth/investigationRead.js";
@@ -32,6 +34,8 @@ export interface OrgHealthStatusDeps {
   readonly nowMs: () => number;
   /** The store the snapshot and the acknowledgements are read from. */
   readonly orgHealthPort: OrgHealthPort;
+  /** The hand-step register's door, read for whether the fleet is looking into an incident. */
+  readonly register: HandRegisterPort;
   readonly writeOut: (line: string) => void;
   readonly writeDiagnostic: (line: string) => void;
 }
@@ -66,7 +70,7 @@ export async function runOrgHealthStatus({
   let investigations: ReadonlyMap<string, Investigation> = new Map();
   let acknowledgements: ReadonlyMap<string, Acknowledgement> = new Map();
   if (standing.state === "measured") {
-    investigations = readInvestigations({ home, open: standing.open });
+    investigations = await readInvestigations({ home, open: standing.open, register: deps.register });
     const ledger = await deps.orgHealthPort.readAcknowledgements({ home });
     acknowledgements = acknowledgementsOf({
       ledger: ledger.isOk() ? { rows: ledger.value } : { because: ledger.error.message },
@@ -87,6 +91,7 @@ export const orgHealthStatusCommand = defineCommand({
       deps: {
         nowMs: () => Date.now(),
         orgHealthPort: orgHealthPort(),
+        register: handRegisterPort(),
         writeDiagnostic: (line) => {
           logger.error({ msg: line });
         },

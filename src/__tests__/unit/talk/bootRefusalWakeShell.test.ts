@@ -21,6 +21,7 @@ import {
 } from "../../../talk/bootRefusalWakeShell.js";
 import type { Delivery } from "../../../talk/deliveryOutcome.js";
 import { bootRefusalWakeLine } from "../../../transcripts/bootRefusalWake.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 
 const CARD = "mon-claude-register-0123456789abcdef";
 const POSTED = "2026-11-07T02:46:30.000Z";
@@ -54,7 +55,7 @@ async function postCard({ home, id }: { home: string; id: string }): Promise<voi
       },
     }),
   );
-  unwrap(await appendHandRow({ home, nowIso: POSTED, row: { kind: "posted", step } }));
+  unwrap(await appendHandRow({ home, register: fileHandRegister(), row: { kind: "posted", step } }));
 }
 
 const STALE = (): Promise<Result<unknown, PlanRegisterError>> =>
@@ -102,8 +103,18 @@ describe("wakeChairForBootRefusal", () => {
       return Promise.resolve(typed);
     };
 
-    const first = await wakeChairForBootRefusal({ deliver, home, readRegister: STALE });
-    const second = await wakeChairForBootRefusal({ deliver, home, readRegister: STALE });
+    const first = await wakeChairForBootRefusal({
+      deliver,
+      handRegister: fileHandRegister(),
+      home,
+      readRegister: STALE,
+    });
+    const second = await wakeChairForBootRefusal({
+      deliver,
+      handRegister: fileHandRegister(),
+      home,
+      readRegister: STALE,
+    });
 
     expect(first).toEqual({ cardId: CARD, cause: "stale-store", delivery: typed, kind: "woke", unreleased: undefined });
     expect(second).toEqual({ kind: "none" });
@@ -121,9 +132,19 @@ describe("wakeChairForBootRefusal", () => {
       return Promise.resolve(deliveries.shift()!);
     };
 
-    const first = await wakeChairForBootRefusal({ deliver, home, readRegister: STALE });
+    const first = await wakeChairForBootRefusal({
+      deliver,
+      handRegister: fileHandRegister(),
+      home,
+      readRegister: STALE,
+    });
     const claimAfterBusy = existsSync(bootRefusalClaimPath({ cardId: CARD, home }));
-    const second = await wakeChairForBootRefusal({ deliver, home, readRegister: STALE });
+    const second = await wakeChairForBootRefusal({
+      deliver,
+      handRegister: fileHandRegister(),
+      home,
+      readRegister: STALE,
+    });
 
     expect(first).toEqual({ cardId: CARD, cause: "stale-store", delivery: busy, kind: "woke", unreleased: undefined });
     expect(claimAfterBusy).toBe(false);
@@ -150,6 +171,7 @@ describe("wakeChairForBootRefusal", () => {
         lines.push(line);
         return Promise.resolve(typed);
       },
+      handRegister: fileHandRegister(),
       home,
       readRegister: STALE,
     });
@@ -172,10 +194,12 @@ describe("wakeChairForBootRefusal", () => {
 
     const outer = await wakeChairForBootRefusal({
       deliver,
+      handRegister: fileHandRegister(),
       home,
       readRegister: async () => {
         inner = await wakeChairForBootRefusal({
           deliver,
+          handRegister: fileHandRegister(),
           home,
           readRegister: () => {
             innerReads += 1;
@@ -204,6 +228,7 @@ describe("wakeChairForBootRefusal", () => {
         lines.push(line);
         return Promise.resolve(typed);
       },
+      handRegister: fileHandRegister(),
       home,
       readRegister: () => Promise.resolve(ok({})),
     });
@@ -220,6 +245,7 @@ describe("wakeChairForBootRefusal", () => {
 
     const outcome = await wakeChairForBootRefusal({
       deliver: () => Promise.resolve(typed),
+      handRegister: fileHandRegister(),
       home,
       readRegister: () => {
         reads += 1;

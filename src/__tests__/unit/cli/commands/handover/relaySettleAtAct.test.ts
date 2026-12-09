@@ -15,7 +15,9 @@ import { unwrap } from "../../../../../lib/result.js";
 import { appendIntakeMark } from "../../../../../supervisor/intakeStore.js";
 import { formRelayDraft } from "../../../../../talk/relayDraft.js";
 import { claimTurn, markRegistered } from "../../../../../talk/relayStore.js";
+import { fileHandRegister } from "../../../../handRegisterFixture.js";
 
+const register = fileHandRegister();
 const TURN = "a0000063-0000-4000-8000-000000000069";
 const SLUG = "talk-a00000630000";
 const ANCHOR = `talk:${TURN}`;
@@ -89,7 +91,7 @@ describe("settleRelayAtAct", () => {
       mark: { byClaudeSessionId: "s", kind: "answered", markedAtIso: NOW, pointer: ANCHOR, witness: "listed in chat" },
     });
 
-    const outcome = await settleRelayAtAct({ dir, home, pointer: ANCHOR, verb: "test" });
+    const outcome = await settleRelayAtAct({ dir, home, pointer: ANCHOR, register, verb: "test" });
 
     expect(outcome).toEqual({ kind: "settled", slug: SLUG });
     expect(readFileSync(path, "utf8").includes("\nsettlement: answered\n")).toBe(true);
@@ -99,7 +101,7 @@ describe("settleRelayAtAct", () => {
     const path = relayRow();
     writeRow({ anchor: ANCHOR, slug: "the-cut-row" });
 
-    const outcome = await settleRelayAtAct({ dir, home, pointer: ANCHOR, verb: "test" });
+    const outcome = await settleRelayAtAct({ dir, home, pointer: ANCHOR, register, verb: "test" });
 
     expect(outcome).toEqual({ kind: "settled", slug: SLUG });
     const settled = readFileSync(path, "utf8");
@@ -110,7 +112,9 @@ describe("settleRelayAtAct", () => {
     const path = relayRow();
     const before = readFileSync(path, "utf8");
 
-    expect(await settleRelayAtAct({ dir, home, pointer: ANCHOR, verb: "test" })).toEqual({ kind: "nothing-decided" });
+    expect(await settleRelayAtAct({ dir, home, pointer: ANCHOR, register, verb: "test" })).toEqual({
+      kind: "nothing-decided",
+    });
     expect(readFileSync(path, "utf8")).toBe(before);
   });
 
@@ -120,7 +124,9 @@ describe("settleRelayAtAct", () => {
     const before = readFileSync(path, "utf8");
     appendIntakeMark({ home, mark: { ...REWORK, pointer: ANCHOR } });
 
-    expect(await settleRelayAtAct({ dir, home, pointer: ANCHOR, verb: "test" })).toEqual({ kind: "nothing-decided" });
+    expect(await settleRelayAtAct({ dir, home, pointer: ANCHOR, register, verb: "test" })).toEqual({
+      kind: "nothing-decided",
+    });
     expect(readFileSync(path, "utf8")).toBe(before);
   });
 
@@ -131,7 +137,7 @@ describe("settleRelayAtAct", () => {
     writeFileSync(join(home, "runs", `${CARD}.jsonl`), `${JSON.stringify(ruling)}\n`);
     appendIntakeMark({ home, mark: { ...REWORK, pointer: ANCHOR } });
 
-    expect(await settleRelayAtAct({ dir, home, pointer: ANCHOR, verb: "test" })).toEqual({
+    expect(await settleRelayAtAct({ dir, home, pointer: ANCHOR, register, verb: "test" })).toEqual({
       kind: "settled",
       slug: SLUG,
     });
@@ -139,9 +145,13 @@ describe("settleRelayAtAct", () => {
   });
 
   it("does nothing for a pointer that is no relay's, or a relay with no open row", async () => {
-    expect(await settleRelayAtAct({ dir, home, pointer: "transcript:a0000036#000-06", verb: "test" })).toEqual({
+    expect(
+      await settleRelayAtAct({ dir, home, pointer: "transcript:a0000036#000-06", register, verb: "test" }),
+    ).toEqual({
       kind: "not-a-relay",
     });
-    expect(await settleRelayAtAct({ dir, home, pointer: ANCHOR, verb: "test" })).toEqual({ kind: "no-open-row" });
+    expect(await settleRelayAtAct({ dir, home, pointer: ANCHOR, register, verb: "test" })).toEqual({
+      kind: "no-open-row",
+    });
   });
 });

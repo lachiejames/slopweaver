@@ -14,6 +14,7 @@ import { explanationsOrIssue } from "../../../automations/cardExplanations.js";
 import { readAutomations } from "../../../automations/read.js";
 import { slotHeldByRun } from "../../../automations/readLedgers.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 
 const RUN_START = "2026-10-03T04:22:53.418Z";
 
@@ -49,15 +50,15 @@ describe("readAutomations over an unreadable sync-run ledger", () => {
     }
   });
 
-  it("says the ledger will not list instead of showing no hand-run syncs", () => {
+  it("says the ledger will not list instead of showing no hand-run syncs", async () => {
     const home = mkdtempSync(join(tmpdir(), "automations-read-"));
     homes.push(home);
     mkdirSync(join(home, "live"), { recursive: true });
     writeFileSync(join(home, "live", "sync-runs"), "not a directory");
 
-    const report = readAutomations({
+    const report = await readAutomations({
       atlas: NO_ATLAS,
-      deps: { holdsSlot: () => false, processAlive: () => false },
+      deps: { holdsSlot: () => false, processAlive: () => false, register: fileHandRegister() },
       home,
       nowIso: "2026-10-03T05:00:00.000Z",
     });
@@ -67,13 +68,13 @@ describe("readAutomations over an unreadable sync-run ledger", () => {
     expect(report.issues.find((issue) => issue.includes("sync-run ledger"))).toContain("will not list");
   });
 
-  it("reads an absent ledger as no runs yet, with no issue", () => {
+  it("reads an absent ledger as no runs yet, with no issue", async () => {
     const home = mkdtempSync(join(tmpdir(), "automations-read-"));
     homes.push(home);
 
-    const report = readAutomations({
+    const report = await readAutomations({
       atlas: NO_ATLAS,
-      deps: { holdsSlot: () => false, processAlive: () => false },
+      deps: { holdsSlot: () => false, processAlive: () => false, register: fileHandRegister() },
       home,
       nowIso: "2026-10-03T05:00:00.000Z",
     });
@@ -83,15 +84,15 @@ describe("readAutomations over an unreadable sync-run ledger", () => {
     expect(report.rosterGap).toBe(null);
   });
 
-  it("says the roster would not list, rather than reading it as zero scheduled", () => {
+  it("says the roster would not list, rather than reading it as zero scheduled", async () => {
     const home = mkdtempSync(join(tmpdir(), "automations-read-"));
     homes.push(home);
     mkdirSync(join(home, "live", "recipe"), { recursive: true });
     writeFileSync(join(home, "live", "recipe", "definitions"), "not a directory");
 
-    const report = readAutomations({
+    const report = await readAutomations({
       atlas: NO_ATLAS,
-      deps: { holdsSlot: () => false, processAlive: () => false },
+      deps: { holdsSlot: () => false, processAlive: () => false, register: fileHandRegister() },
       home,
       nowIso: "2026-10-03T05:00:00.000Z",
     });
@@ -101,13 +102,13 @@ describe("readAutomations over an unreadable sync-run ledger", () => {
     expect(report.issues).toContain(report.rosterGap);
   });
 
-  it("reads a fresh home's absent readings, notes and relay stores as nothing yet, with no issue", () => {
+  it("reads a fresh home's absent readings, notes and relay stores as nothing yet, with no issue", async () => {
     const home = mkdtempSync(join(tmpdir(), "automations-read-"));
     homes.push(home);
 
-    const report = readAutomations({
+    const report = await readAutomations({
       atlas: NO_ATLAS,
-      deps: { holdsSlot: () => false, processAlive: () => false },
+      deps: { holdsSlot: () => false, processAlive: () => false, register: fileHandRegister() },
       home,
       nowIso: "2026-10-03T05:00:00.000Z",
     });
@@ -115,14 +116,14 @@ describe("readAutomations over an unreadable sync-run ledger", () => {
     expect(report.issues).toEqual([]);
   });
 
-  it("says an atlas descriptor that would not load as an issue, never as an unnamed refresh alone", () => {
+  it("says an atlas descriptor that would not load as an issue, never as an unnamed refresh alone", async () => {
     const home = mkdtempSync(join(tmpdir(), "automations-read-"));
     homes.push(home);
     const issue = "the xero atlas descriptor would not load, so its refresh is not named: boom";
 
-    const report = readAutomations({
+    const report = await readAutomations({
       atlas: { issues: [issue], questions: new Map<string, string>() },
-      deps: { holdsSlot: () => false, processAlive: () => false },
+      deps: { holdsSlot: () => false, processAlive: () => false, register: fileHandRegister() },
       home,
       nowIso: "2026-10-03T05:00:00.000Z",
     });

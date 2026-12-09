@@ -25,6 +25,7 @@
  * both settles without `--card`, and a cut row of one that owes none settles whatever became of the relay
  * (`relayRowMismatchOf`, `./settleCardRun.ts`).
  */
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import type { HandoverDoc } from "../../../handover/doc.js";
 import {
   type RelayLandingLedger,
@@ -72,6 +73,7 @@ function relayRowsOf({ docs }: { docs: readonly HandoverDoc[] }): readonly Relay
  * @param ledger the card-landing ledger a caller settling several relays already read, so it is read once
  * @param out where the settle's receipt lines go — stdout when absent; a hook firing after another verb passes
  *   stderr, so the stdout that verb owns stays exactly its own
+ * @param register the hand register's door, which the settle reads and commits the relay's card through
  * @returns what became of the relay row
  */
 export async function settleRelayAtAct({
@@ -81,6 +83,7 @@ export async function settleRelayAtAct({
   out,
   pointer,
   verb,
+  register,
 }: {
   home: string;
   dir: string | undefined;
@@ -88,6 +91,7 @@ export async function settleRelayAtAct({
   out?: SettleOut;
   pointer: string;
   verb: string;
+  register: HandRegisterPort;
 }): Promise<RelaySettleAtActOutcome> {
   const anchor = parseRelayAnchor({ text: pointer });
   if (anchor === undefined) {
@@ -120,7 +124,7 @@ export async function settleRelayAtAct({
   if ("kind" in decided) {
     return decided;
   }
-  return performSettle({ anchor, decided, dir, home, out: receiptChannel({ out }), slug, verb });
+  return performSettle({ anchor, decided, dir, home, out: receiptChannel({ out }), register, slug, verb });
 }
 
 /**
@@ -220,6 +224,7 @@ function preparedLedger({
  * @param verb the calling verb, which every printed line names
  * @param dir `--dir`, when the caller was given one
  * @param out where settle's receipt and this line go
+ * @param register the hand register's door the settle runs over
  * @returns settled, or refused with why
  */
 async function performSettle({
@@ -230,6 +235,7 @@ async function performSettle({
   out,
   slug,
   verb,
+  register,
 }: {
   anchor: string;
   decided: RelayTakenUp;
@@ -238,6 +244,7 @@ async function performSettle({
   out: SettleOut;
   slug: string;
   verb: string;
+  register: HandRegisterPort;
 }): Promise<RelaySettleAtActOutcome> {
   const as = ["--as", decided.settlement, "--witness", decided.witness];
   const where = ["--home", home, ...(dir === undefined ? [] : ["--dir", dir])];
@@ -248,7 +255,7 @@ async function performSettle({
   try {
     // Re-asked under the settle's own lock, over the row it is about to write: the board read above could be stale by
     // then, and a row swapped in at this slug for another turn must not take this relay's settlement.
-    code = await settleAskRow({ argv, out, precondition: ({ doc }) => anchorRefusal({ anchor, doc }) });
+    code = await settleAskRow({ argv, out, precondition: ({ doc }) => anchorRefusal({ anchor, doc }), register });
   } catch (error: unknown) {
     return refused({
       slug,

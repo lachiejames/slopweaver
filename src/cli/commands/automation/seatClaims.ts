@@ -13,8 +13,9 @@ import { rowHeldNow } from "../../../live/automation/failureHoldStore.js";
 import { releaseSlotAttempt } from "../../../live/automation/slotLedger.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { productionRecipeClaimDeps, type RecipeClaimDeps, slotDepsOf, slotToLease } from "./claim.js";
-import type { RecipeSeatDeps, SeatPlan } from "./seat.js";
+import type { RecipeSeatDeps } from "./seat.js";
 import type { SeatedRow } from "./seatAsk.js";
+import type { SeatPlan } from "./seatPlan.js";
 import { takeSlot } from "./slotRun.js";
 
 /**

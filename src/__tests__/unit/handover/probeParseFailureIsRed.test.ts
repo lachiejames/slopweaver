@@ -11,10 +11,12 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { finishRun, isContextError, resumeRun, runContext } from "../../../cli/commands/handover/lifecycle.js";
+import { homePageReachReaders } from "../../../cli/commands/handover/uncardedPageGate.js";
 import { EXIT_OK } from "../../../cli/exitCodes.js";
 import { composeBoardModels } from "../../../handover/boardState.js";
 import { parseHandoverDoc } from "../../../handover/doc.js";
 import { appendRunEvent, docHash } from "../../../handover/runStore.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 
 const cleanups: (() => void)[] = [];
 
@@ -100,7 +102,7 @@ describe("an unparseable doneWhen entry", () => {
     expect(code).not.toBe(EXIT_OK);
   });
 
-  it("makes handover finish refuse to close, even under the unreviewed force flag", () => {
+  it("makes handover finish refuse to close, even under the unreviewed force flag", async () => {
     const { handoverDir, home, runsDir, slug, text } = fixture({ frontMatter: MALFORMED_DONE_WHEN });
     appendRunEvent({
       event: { atIso: "2026-08-29T00:00:00.000Z", branch: "work", docHash: docHash({ text }), kind: "started" },
@@ -113,13 +115,14 @@ describe("an unparseable doneWhen entry", () => {
       return;
     }
 
-    const code = finishRun({
+    const code = await finishRun({
       context,
       forced: true,
       home,
       lessons: "none",
       mode: "refuse",
       nowIso: "2026-08-29T01:00:00.000Z",
+      readPageReach: homePageReachReaders({ register: fileHandRegister() }),
       runsDir,
       structuralAllowed: true,
     });

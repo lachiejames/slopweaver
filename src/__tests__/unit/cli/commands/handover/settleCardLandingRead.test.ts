@@ -13,13 +13,16 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { HandDeps } from "../../../../../cli/commands/hand/deps.js";
 import { runHandList } from "../../../../../cli/commands/hand/list.js";
 import { askRowText } from "../../../../../cli/commands/handover/askRowText.js";
-import { runHandoverSettle } from "../../../../../cli/commands/handover/settleRowRun.js";
+import { settleAskRow } from "../../../../../cli/commands/handover/settleRowRun.js";
 import { EXIT_OK } from "../../../../../cli/exitCodes.js";
 import { buildHandStep } from "../../../../../hand/step.js";
 import { appendHandRow } from "../../../../../hand/store.js";
 import { unwrap } from "../../../../../lib/result.js";
 import { formRelayDraft } from "../../../../../talk/relayDraft.js";
 import { claimTurn, markRegistered } from "../../../../../talk/relayStore.js";
+import { fileHandRegister } from "../../../../handRegisterFixture.js";
+
+const register = fileHandRegister();
 
 const TURN = "a0000017-0000-4000-8000-000000000019";
 const SLUG = "talk-a00000170000";
@@ -45,7 +48,7 @@ beforeEach(async () => {
       },
     }),
   );
-  unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step } }));
+  unwrap(await appendHandRow({ home, register, row: { kind: "posted", step } }));
 });
 
 afterEach(() => {
@@ -92,27 +95,31 @@ describe("hand list reading the ledger a kept relay card wrote", () => {
   // can be a listed step's reason, so only a refused line about the step it lists is said.
   it("says a landing line did not read only when it may be about a step hand list prints", async () => {
     const path = relayOver();
-    const settled = await runHandoverSettle([
-      "node",
-      "slopweaver",
-      "handover",
-      "settle",
-      SLUG,
-      "--as",
-      "answered",
-      "--witness",
-      "https://example.invalid/archives/C1/p1788220579306599",
-      "--lessons",
-      "none",
-      "--home",
-      home,
-      "--dir",
-      dir,
-      "--card",
-      "kept",
-      "--card-why",
-      "the owner asked what it means",
-    ]);
+    const settled = await settleAskRow({
+      argv: [
+        "node",
+        "slopweaver",
+        "handover",
+        "settle",
+        SLUG,
+        "--as",
+        "answered",
+        "--witness",
+        "https://example.invalid/archives/C1/p1788220579306599",
+        "--lessons",
+        "none",
+        "--home",
+        home,
+        "--dir",
+        dir,
+        "--card",
+        "kept",
+        "--card-why",
+        "the owner asked what it means",
+      ],
+      out: () => undefined,
+      register,
+    });
     expect(settled).toBe(EXIT_OK);
     expect(readFileSync(path, "utf8")).toContain("cardDisposition: kept");
     const ledger = join(home, "talk", "card-landings.jsonl");
@@ -127,6 +134,7 @@ describe("hand list reading the ledger a kept relay card wrote", () => {
       },
       now: () => NOW,
       platform: "linux",
+      register,
       rowPullRequests: () => ({ kind: "not-asked" }),
       run: () => undefined,
       writeDiagnostic: (line) => {
@@ -134,10 +142,10 @@ describe("hand list reading the ledger a kept relay card wrote", () => {
       },
       writeOut: () => undefined,
     };
-    expect(runHandList({ deps, rest: ["--home", home] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps, rest: ["--home", home] })).toBe(EXIT_OK);
     expect(diagnostics.filter((line) => line.includes("did not read"))).toEqual([]);
     appendFileSync(ledger, `${JSON.stringify({ cardKey: "hand:iso-drafts", kind: "restored" })}\n`);
-    expect(runHandList({ deps, rest: ["--home", home] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps, rest: ["--home", home] })).toBe(EXIT_OK);
     expect(diagnostics.filter((line) => line.includes("did not read"))).toEqual([
       "hand list: card-landing line(s) 4 did not read, so a kept card's reason may be missing",
     ]);

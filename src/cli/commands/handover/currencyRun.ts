@@ -16,6 +16,8 @@
  * `--record-reading sync-now` (`./currencyReadingRecord.ts`); the Queue reads whichever was recorded last.
  */
 import { githubToken, originRepositoryOf, slopweaverHome } from "../../../config.js";
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import type { BoardModel } from "../../../handover/boardTypes.js";
 import {
   CURRENCY_SCHEMA_VERSION,
@@ -128,16 +130,27 @@ export const PRODUCTION_CURRENCY_PR_DEPS: CurrencyPrDeps = {
   repoSlugs: ({ paths }) => repositorySlugs({ now: Date.now, paths, resolve: originRepositoryOf }),
 };
 
-/** Every read `handover currency` injects: the pull-request reads, and where the owner's standing guidance is read from. */
+/**
+ * Every read `handover currency` injects: the pull-request reads, where the owner's standing guidance is read from,
+ * and the hand register's door.
+ */
 export interface CurrencyDeps extends CurrencyPrDeps {
   readonly standing: CurrencyStandingDeps;
+  readonly register: HandRegisterPort;
 }
 
-/** The production reads, pull requests and standing guidance alike. */
-export const PRODUCTION_CURRENCY_DEPS: CurrencyDeps = {
-  ...PRODUCTION_CURRENCY_PR_DEPS,
-  standing: PRODUCTION_STANDING_DEPS,
-};
+/**
+ * The production reads, pull requests, standing guidance and the hand register alike — the verb's composition root.
+ *
+ * @returns the deps `handover currency` runs on outside a test
+ */
+export function productionCurrencyDeps(): CurrencyDeps {
+  return {
+    ...PRODUCTION_CURRENCY_PR_DEPS,
+    register: handRegisterPort(),
+    standing: PRODUCTION_STANDING_DEPS,
+  };
+}
 
 /**
  * Every pull request the owner asked proof on, and whether its live body carries it. A failed GitHub read is a verdict of
@@ -207,7 +220,7 @@ async function repliesOf({
  * @param handoverDir the board's directory
  * @param home the state home every source is read under
  * @param nowIso the verb's clock — when the card says it was checked
- * @param deps the pull-request and standing reads, {@link PRODUCTION_CURRENCY_DEPS} in production
+ * @param deps the pull-request, standing and hand register reads, {@link productionCurrencyDeps} in production
  * @returns the document, or why the board could not be read
  */
 export async function currencyDocument({
@@ -225,7 +238,7 @@ export async function currencyDocument({
   if (scan.isErr()) {
     return { kind: "unreadable", why: scan.error.message };
   }
-  const others = readCurrencyCardSources({ checkedIso: nowIso, home });
+  const others = await readCurrencyCardSources({ checkedIso: nowIso, home, register: deps.register });
   if (others.isErr()) {
     return { kind: "unreadable", why: others.error.message };
   }
@@ -328,7 +341,7 @@ export async function runHandoverCurrency(argv: readonly string[]): Promise<numb
     logger.error({ msg: CURRENCY_USAGE });
     return EXIT_USAGE;
   }
-  const built = await currencyDocument({ deps: PRODUCTION_CURRENCY_DEPS, handoverDir, home, nowIso });
+  const built = await currencyDocument({ deps: productionCurrencyDeps(), handoverDir, home, nowIso });
   if (built.kind === "unreadable") {
     logger.error({ msg: `handover currency: ${built.why}` });
     return EXIT_ERROR;

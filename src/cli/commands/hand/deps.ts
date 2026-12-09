@@ -15,6 +15,8 @@ import { unlandedBranchesDeclaring } from "../../../devLint/secretsRegistryGit.j
 import { CONSOLE_URL_ENV, consoleBaseFrom } from "../../../hand/consoleLink.js";
 import type { NoteCommand } from "../../../hand/note/raise.js";
 import type { ReconcileOutcome } from "../../../hand/reconcile.js";
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import type { RowPullRequests } from "../../../hand/rowPullRequest.js";
 import { slopweaverHome } from "../../../homeDir.js";
 import { logger } from "../../../lib/logger.js";
@@ -27,6 +29,8 @@ const HAND_COMMAND_TIMEOUT_MS = 5_000;
 
 /** Everything a `hand` verb touches outside itself. */
 export interface HandDeps {
+  /** The hand-step register's door — the store in production (`../../../hand/registerStore.ts`). */
+  readonly register: HandRegisterPort;
   readonly now: () => string;
   /** The console origin a minted queue link points at — `SLOPWEAVER_CONSOLE_URL`, else the `yarn console` port. */
   readonly consoleBase: () => string;
@@ -73,6 +77,7 @@ export function productionHandDeps(): HandDeps {
     lookAt: ({ url, home }) => lookAtHandUrl({ home, profiles: recordedProfilePort(), url }),
     now: () => new Date().toISOString(),
     platform: process.platform,
+    register: handRegisterPort(),
     run: (command) => {
       execFileSync(command.file, [...command.args], {
         encoding: "utf8",

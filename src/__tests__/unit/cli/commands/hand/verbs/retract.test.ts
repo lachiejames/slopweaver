@@ -61,7 +61,7 @@ describe("hand retract", () => {
     );
     expect(diagnostics[0]).toContain("no open hand step carries nope — nothing was retracted");
     out = [];
-    runHandList({ deps: deps(), rest: ["--home", home, "--json"] });
+    await runHandList({ deps: deps(), rest: ["--home", home, "--json"] });
     expect(out.join("\n")).toContain('"id":"mon-park-a"');
   });
 

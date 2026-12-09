@@ -12,6 +12,7 @@ import { acknowledgementRowFor } from "../../../../../orgHealth/acknowledgement.
 import type { OrgHealthPort } from "../../../../../orgHealth/port.js";
 import type { IncidentSnapshot } from "../../../../../orgHealth/types.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { fileHandRegister } from "../../../../handRegisterFixture.js";
 import {
   type MemoryOrgHealthStore,
   memoryOrgHealthPort,
@@ -73,6 +74,7 @@ function deps({ port }: { port: OrgHealthPort }): { deps: OrgHealthStatusDeps; o
     deps: {
       nowMs: () => NOW_MS,
       orgHealthPort: port,
+      register: fileHandRegister(),
       writeDiagnostic: (line) => {
         diagnostics.push(line);
       },

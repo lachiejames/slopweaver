@@ -134,11 +134,6 @@ function reportPost({
   if (receipt.superseded !== undefined) {
     deps.writeOut(`  supersedes ${receipt.superseded}, settled on the same register line`);
   }
-  if (receipt.droppedTornBytes > 0) {
-    deps.writeOut(
-      `  dropped a cut-short last line (${String(receipt.droppedTornBytes)} bytes) an interrupted write left`,
-    );
-  }
   deps.writeOut(`  note: ${drawn}`);
 }
 

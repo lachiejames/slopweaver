@@ -22,6 +22,7 @@ type TreePathKey =
 
 /** The path keys {@link recordPathOf} resolves: the identity, plan, Codex, landing and knowledge-domain record files. */
 type RecordPathKey =
+  | "knowledgeLessonsJsonl"
   | "identityJson"
   | "profileJson"
   | "plansJson"
@@ -40,6 +41,7 @@ type RecordPathKey =
 type FleetPathKey =
   | "cmuxSessionActivityJson"
   | "cmuxEventCursorJson"
+  | "handStepsJsonl"
   | "fleetConfigJson"
   | "fleetResumeJsonl"
   | "cmuxReviveJsonl"
@@ -82,7 +84,6 @@ export function registerPathOf({
     case "runs":
       return paths.runs;
     case "knowledgeLessonsJsonl":
-      return paths.knowledgeLessonsJsonl;
     case "identityJson":
     case "profileJson":
     case "plansJson":
@@ -99,6 +100,7 @@ export function registerPathOf({
       return recordPathOf({ pathKey, paths });
     case "cmuxSessionActivityJson":
     case "cmuxEventCursorJson":
+    case "handStepsJsonl":
     case "fleetConfigJson":
     case "fleetResumeJsonl":
     case "cmuxReviveJsonl":
@@ -144,6 +146,8 @@ function recordPathOf({
   paths: ReturnType<typeof stateHomePaths>;
 }): string {
   switch (pathKey) {
+    case "knowledgeLessonsJsonl":
+      return paths.knowledgeLessonsJsonl;
     case "identityJson":
       return paths.identityJson;
     case "profileJson":
@@ -190,6 +194,8 @@ function fleetPathOf({ pathKey, paths }: { pathKey: FleetPathKey; paths: ReturnT
       return paths.cmuxSessionActivityJson;
     case "cmuxEventCursorJson":
       return paths.cmuxEventCursorJson;
+    case "handStepsJsonl":
+      return paths.handStepsJsonl;
     case "fleetConfigJson":
       return paths.fleetConfigJson;
     case "fleetResumeJsonl":

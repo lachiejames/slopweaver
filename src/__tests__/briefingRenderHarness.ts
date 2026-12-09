@@ -19,6 +19,7 @@ import type { PrPremise } from "../live/github/prPremise.js";
 import type { Organisation } from "../organisation/core.js";
 import { PublishedPagesReadErrors } from "../store/publishedPages/readErrors.js";
 import type { SupervisorTickWindow } from "../supervisor/tickStore.js";
+import { fileHandRegister } from "./handRegisterFixture.js";
 import { ACME_ORGANISATION } from "./organisationFixture.js";
 
 /** The generated owner-intake sentence, which every form carries in the alignment fold. */
@@ -257,6 +258,7 @@ export async function run(options: RunOptions): Promise<Recorded> {
     applyVoice: () => true,
     defaultHome: () => "/no/such/home",
     now: () => "2026-09-02T01:40:00.000Z",
+    register: fileHandRegister(),
     readForm: () => raw,
     readImageDataUri: ({ path }) => err([`${path}: no image reading seam in this test`]),
     readLockIns: () => lockInLedger,

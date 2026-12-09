@@ -148,7 +148,7 @@ function cardSyncRunsOf({
 }
 
 /** Every store the cards share, each read once for the whole call; an unreadable one is said into `issues`. */
-function sharedStoresOf({
+async function sharedStoresOf({
   definitions,
   deps,
   home,
@@ -160,19 +160,19 @@ function sharedStoresOf({
   home: string;
   issues: string[];
   nowIso: string;
-}): {
+}): Promise<{
   attempts: ReturnType<typeof readAllAttempts>["byRecipe"];
   explanations: ReadonlyMap<string, ReadonlyMap<string, string>>;
   firingsGap: string | null;
   runsGap: string | null;
-  notes: ReturnType<typeof notesByActor>;
+  notes: Awaited<ReturnType<typeof notesByActor>>;
   readings: ReturnType<typeof readingsByActor>;
   resync: ReturnType<typeof readAllResyncState>;
   runs: RecipeDefinitionRuns;
   silent: ReturnType<typeof silentAmong>;
   steers: ReturnType<typeof steersByRecipe>;
   verdicts: readonly RecipeDueVerdict[];
-} {
+}> {
   const { read: runsRead, runs } = runsOrIssue({ home, issues });
   const verdicts = judgeRecipeDefinitions({
     definitions,
@@ -195,7 +195,7 @@ function sharedStoresOf({
     issues.push(error.message);
   }
   const readings = readingsByActor({ home, issues });
-  const notes = notesByActor({ home, issues });
+  const notes = await notesByActor({ home, issues, register: deps.register });
   const steers = steersByRecipe({ home, issues });
   const explanations = explanationsOrIssue({ home, issues });
   let runsGap: string | null = null;
@@ -241,7 +241,7 @@ function cardOf({
   home: string;
   index: number;
   nowIso: string;
-  shared: ReturnType<typeof sharedStoresOf>;
+  shared: Awaited<ReturnType<typeof sharedStoresOf>>;
   syncRuns: ReturnType<typeof syncRunsReader>;
 }): AutomationCard {
   const { attempts, explanations, firingsGap, notes, readings, resync, runs, runsGap, silent, steers, verdicts } =
@@ -285,7 +285,7 @@ function cardOf({
  * @param atlas each atlas's question, loaded by `./atlasQuestions.ts`, which names an atlas refresh's purpose
  * @returns the report
  */
-export function readAutomations({
+export async function readAutomations({
   home,
   nowIso,
   deps,
@@ -295,11 +295,11 @@ export function readAutomations({
   nowIso: string;
   deps: AutomationsReadDeps;
   atlas: AtlasQuestions;
-}): AutomationsReport {
+}): Promise<AutomationsReport> {
   const issues: string[] = [...atlas.issues];
   const roster = loadAuditedRecipeDefinitions({ home });
   const rosterGap = rosterGapOf({ home, issues, roster });
-  const shared = sharedStoresOf({ definitions: roster.definitions, deps, home, issues, nowIso });
+  const shared = await sharedStoresOf({ definitions: roster.definitions, deps, home, issues, nowIso });
   const syncRuns = syncRunsReader({ deps, home, issues, nowIso });
   const cards = roster.definitions.map((definition, index) =>
     cardOf({ atlas, definition, deps, file: roster.definitionFiles[index]!, home, index, nowIso, shared, syncRuns }),

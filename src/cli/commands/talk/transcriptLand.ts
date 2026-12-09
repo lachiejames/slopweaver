@@ -3,6 +3,7 @@
  * (`./transcriptRun.ts`) repeats for the call a batch was appended to and for every earlier call its sweep finds
  * with words still to land.
  */
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import { cutUnknownWhy } from "../../../talk/callLines.js";
 import { readCallEntriesCounted } from "../../../talk/callStore.js";
 import { holdCardLandingLock } from "../../../talk/cardLandingStore.js";
@@ -24,6 +25,7 @@ export interface Landings {
  * utterance this one already landed whole.
  *
  * @param ended the call dropped, so its last utterance is finished even with no close line
+ * @param register the hand register's door
  * @returns how many landed just now, and each that failed
  */
 export async function landCall({
@@ -31,18 +33,20 @@ export async function landCall({
   ended,
   handoverDir,
   home,
+  register,
 }: {
   callId: string;
   ended: boolean;
   handoverDir: string;
   home: string;
+  register: HandRegisterPort;
 }): Promise<Landings> {
   const lock = holdCardLandingLock({ home });
   if (lock.isErr()) {
     return { failed: [`any card: ${lock.error.message}`], landed: 0 };
   }
   try {
-    return await landCallHeld({ callId, ended, handoverDir, home });
+    return await landCallHeld({ callId, ended, handoverDir, home, register });
   } finally {
     lock.value();
   }
@@ -58,11 +62,13 @@ async function landUtterance({
   cutUnknown,
   handoverDir,
   home,
+  register,
   utterance,
 }: {
   cutUnknown: boolean;
   handoverDir: string;
   home: string;
+  register: HandRegisterPort;
   utterance: CardUtterance;
 }): Promise<{ readonly failed: readonly string[]; readonly landed: boolean }> {
   const outcome = await landCardHeld({
@@ -74,6 +80,7 @@ async function landUtterance({
       home,
       nowIso: new Date().toISOString(),
       laterAnchors: utterance.laterAnchors,
+      register,
       relayTurns: utterance.relayTurns,
       source: "transcript",
       words: utterance.words,
@@ -99,6 +106,7 @@ async function landUtterance({
  * {@link landCall} under the ledger's lock.
  *
  * @param ended the call dropped, so its last utterance is finished even with no close line
+ * @param register the hand register's door
  * @returns how many landed just now, and each that failed
  */
 async function landCallHeld({
@@ -106,11 +114,13 @@ async function landCallHeld({
   ended,
   handoverDir,
   home,
+  register,
 }: {
   callId: string;
   ended: boolean;
   handoverDir: string;
   home: string;
+  register: HandRegisterPort;
 }): Promise<Landings> {
   const read = readCallEntriesCounted({ callId, home });
   if (read.isErr()) {
@@ -124,7 +134,7 @@ async function landCallHeld({
   const failed: string[] = [];
   // Only words the voice's relay judged an answer to the card they opened are landed (`transcriptCardUtterances`).
   for (const utterance of transcriptCardUtterances({ callId, ended, entries })) {
-    const one = await landUtterance({ cutUnknown, handoverDir, home, utterance });
+    const one = await landUtterance({ cutUnknown, handoverDir, home, register, utterance });
     failed.push(...one.failed);
     if (one.landed) {
       landed += 1;

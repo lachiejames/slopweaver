@@ -33,6 +33,7 @@ import { makeSlackApi } from "../../../corpus/slack/api.js";
 import { makeSlackMembershipReader, makeSlackWriteTransport } from "../../../corpus/slack/writeApi.js";
 import { makeSlackAccountReader } from "../../../corpus/slack/writeApiAccount.js";
 import { CONSOLE_URL_ENV, consoleBaseFrom } from "../../../hand/consoleLink.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import { resolveRawWords } from "../../../handover/hisWordsResolve.js";
 import { logger } from "../../../lib/logger.js";
 import { readStdin } from "../../../lib/readStdin.js";
@@ -52,7 +53,7 @@ import { fenceCallWrites } from "../../../talk/callFence.js";
 import { readRelayLedger } from "../../../talk/relayStore.js";
 import { prepareMediaPaths } from "../../../visualEvidence/prepareUploads.js";
 import { bareRefContext as bareRefContextFor } from "../../bareRefContext.js";
-import { readLandedDraftBindings } from "../supervisor/landedCardReads.js";
+import { readLandedDraftBindingsWith, readLandingHand } from "../supervisor/landedCardReads.js";
 import { liveDraftComparisonDeps } from "./draftComparisonWiring.js";
 import type { DraftCorrectionsDeps } from "./draftCorrectionsRun.js";
 import type { SlackDraftDeps } from "./draftRun.js";
@@ -177,7 +178,8 @@ export function liveSlackDraftDeps(): SlackDraftDeps {
     readOwnerWords: ({ anchor, home }) =>
       resolveRawWords({ anchor, home, projectsDir: join(claudeHomeDir(), "projects") }),
     fenceCallWrites: (args) => fenceCallWrites(args).mapErr((error) => error.message),
-    readLandedDrafts: readLandedDraftBindings,
+    readLandedDrafts: readLandedDraftBindingsWith,
+    readLandingHand: async ({ home }) => readLandingHand({ home, register: handRegisterPort() }),
     readLog: ({ home }) => readSlackDraftLines({ home }),
     readPriorAsk: liveReadPriorAsk,
     pullRequestState: async ({ home, number, repo }) =>

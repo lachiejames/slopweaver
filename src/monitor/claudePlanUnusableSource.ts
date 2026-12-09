@@ -7,7 +7,8 @@
 import { err, ok, type Result } from "#lib/result.js";
 
 import type { ClaudePlanProbesPort } from "../claude/planProbes.js";
-import { handRegisterPath, readHandRows } from "../hand/store.js";
+import type { HandRegisterPort } from "../hand/registerPort.js";
+import { readHandRegister } from "../hand/store.js";
 import { planRegisterReadError } from "../plans/errors.js";
 import type { PlanRegisterPort } from "../plans/port.js";
 import { plansForProvider } from "../plans/register.js";
@@ -19,12 +20,16 @@ import { signInCardHistory } from "./resyncSignedOutSource.js";
 import type { MonitorReading } from "./types.js";
 
 /** This monitor's cards off one hand-register read: the keys the owner closed themselves, and the keys still open. */
-function readCardHistory({
+async function readCardHistory({
   home,
+  register: port,
 }: {
   home: string;
-}): Result<{ readonly closedByOwner: ReadonlyMap<string, string>; readonly openKeys: ReadonlySet<string> }, string> {
-  const register = readHandRows({ missing: "empty", path: handRegisterPath({ home }) });
+  register: HandRegisterPort;
+}): Promise<
+  Result<{ readonly closedByOwner: ReadonlyMap<string, string>; readonly openKeys: ReadonlySet<string> }, string>
+> {
+  const register = await readHandRegister({ home, register: port });
   if (register.isErr()) {
     return err(`the hand register could not be read: ${register.error.message}`);
   }
@@ -45,16 +50,19 @@ function readCardHistory({
  * @param port where the plan register is read; a register that does not read, an outage included, fires one card
  *   about the register itself, never clear
  * @param probesPort where each plan's last probe is read; an outage is unmeasurable too
+ * @param handRegister the hand register's door, where the owner's closes are read
  * @returns the reading
  */
 export async function readClaudePlanUnusable({
   home,
   port,
   probesPort,
+  handRegister,
 }: {
   home: string;
   port: PlanRegisterPort;
   probesPort: ClaudePlanProbesPort;
+  handRegister: HandRegisterPort;
 }): Promise<MonitorReading> {
   const unmeasurable = ({ because }: { because: string }): MonitorReading => ({
     because,
@@ -75,7 +83,7 @@ export async function readClaudePlanUnusable({
     return unmeasurable({ because: `the Claude plan probes could not be read: ${records.error.message}` });
   }
   // Without the owner's Done history a card they closed would be posted again over it, so the pass answers nothing.
-  const cards = readCardHistory({ home });
+  const cards = await readCardHistory({ home, register: handRegister });
   if (cards.isErr()) {
     return unmeasurable({ because: cards.error });
   }

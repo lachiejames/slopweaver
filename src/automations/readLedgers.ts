@@ -11,6 +11,7 @@ import { join } from "node:path";
 
 import { readFileIfPresent } from "../atlas/atlasFile.js";
 import { liveRefreshes } from "../corpus/refreshSlot.js";
+import type { HandRegisterPort } from "../hand/registerPort.js";
 import { BRONZE_SOURCES } from "../integrations/corpusSources.js";
 import { isOneOf } from "../lib/parsers.js";
 import { safeJsonParse } from "../lib/safeJson.js";
@@ -28,6 +29,8 @@ const SYNC_RUNS_SHOWN = 5;
 
 /** The edges a read needs from the machine. */
 export interface AutomationsReadDeps {
+  /** The hand-step register's door, read for the floating notes each row's firings put up. */
+  readonly register: HandRegisterPort;
   /** Whether a slot holder's pid runs — `recipeHolderAlive` in production. */
   readonly processAlive: ProcessAlive;
   /** Whether the run that started at `startedAtIso` as `pid` still holds `source`'s refresh slot. */

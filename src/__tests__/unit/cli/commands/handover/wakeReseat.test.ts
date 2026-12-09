@@ -75,7 +75,7 @@ describe("wake reseat and retry", () => {
   function deps(): HandoverWakeDeps {
     return {
       bootsInFlight: () => 0,
-      close: () => undefined,
+      close: () => Promise.resolve(undefined),
       finish: () => Promise.reject(new Error("no merged park is finished in this file")),
       readBranch: () => ok(null),
       readOrigin: () => err(["no origin is read in this file"]),

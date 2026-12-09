@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ok } from "#lib/result.js";
 import { withFiredStages } from "../../../../../cli/commands/monitor/checkFiredStages.js";
 import type { NoteRaiser } from "../../../../../monitor/pass.js";
+import { fileHandRegister } from "../../../../handRegisterFixture.js";
 
 const homes: string[] = [];
 
@@ -21,7 +22,7 @@ afterEach(() => {
 });
 
 describe("withFiredStages", () => {
-  it("adds no row and no fault to an empty pass, raising nothing", () => {
+  it("adds no row and no fault to an empty pass, raising nothing", async () => {
     const home = mkdtempSync(join(tmpdir(), "fired-stages-"));
     homes.push(home);
     const raised: string[] = [];
@@ -30,7 +31,7 @@ describe("withFiredStages", () => {
       return ok("raised");
     };
     const diagnostics: string[] = [];
-    const result = withFiredStages({
+    const result = await withFiredStages({
       home,
       now: () => "2026-11-05T00:00:00.000Z",
       open: [],
@@ -38,6 +39,7 @@ describe("withFiredStages", () => {
       platform: "darwin",
       raiseNote: raiser,
       rawRaiser: raiser,
+      register: fileHandRegister(),
       stillHeld: () => true,
       writeDiagnostic: (line) => {
         diagnostics.push(line);

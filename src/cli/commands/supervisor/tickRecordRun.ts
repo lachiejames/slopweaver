@@ -41,6 +41,7 @@
 import { readFileSync } from "node:fs";
 
 import { slopweaverHome } from "../../../config.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import type { HatchId } from "../../../hatch/lookup.js";
 import { hatchOpen } from "../../../hatch/open.js";
 import { logger } from "../../../lib/logger.js";
@@ -122,7 +123,7 @@ export interface SupervisorTickRecordDeps extends TickCadenceReads {
   /** Whether the `approved-draft-held` hatch is open — a SIXTH seam, for the same reason. */
   readonly approvedDraftHatchOpen: () => boolean;
   /** Read the Slack draft register once, folded, for the drafts the owner already approved. */
-  readonly readApprovedDrafts: (args: { home: string | undefined }) => ApprovedDraftRead;
+  readonly readApprovedDrafts: (args: { home: string | undefined }) => Promise<ApprovedDraftRead>;
   /** Reads one file, or throws. */
   readonly readFile: (args: { path: string }) => string;
   /** Reads the whole of stdin. */
@@ -317,7 +318,7 @@ export async function runSupervisorTickRecord({
     deps.writeDiagnostic(line);
   }
   const blocks = tickRecordRefusals({
-    approvedDrafts: deps.readApprovedDrafts({ home: args.value.home }),
+    approvedDrafts: await deps.readApprovedDrafts({ home: args.value.home }),
     capacity: capacityObligation({ lanes: evidenceLanes({ evidence }) }),
     draft: inputs.value.draft,
     open: openHatches({ deps }),
@@ -374,6 +375,7 @@ function liveHatch({ id }: { id: HatchId }): () => boolean {
  */
 export function productionSupervisorTickRecordDeps(): SupervisorTickRecordDeps {
   const port = planRegisterPort();
+  const register = handRegisterPort();
   return {
     append: ({ row, home }) =>
       appendSupervisorTick(home === undefined ? { row } : { home, row }).mapErr((error) =>
@@ -399,7 +401,7 @@ export function productionSupervisorTickRecordDeps(): SupervisorTickRecordDeps {
     defaultHome: slopweaverHome,
     readFile: ({ path }) => readFileSync(path, "utf8"),
     readStdin: () => readFileSync(0, "utf8"),
-    readApprovedDrafts: readApprovedDraftsLive,
+    readApprovedDrafts: ({ home }) => readApprovedDraftsLive({ home, register }),
     readUnpickedSteers: readUnpickedSteersLive,
     readVoiceUnread: readSupervisorVoiceUnread,
     steerHatchOpen: steerHatchOpenLive,

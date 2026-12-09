@@ -3,6 +3,7 @@
  * judged, and the fleet-health note's memory moved. A rehearsal runs none of them (`./check.ts`).
  */
 import { macosOnly } from "../../../hand/note/raise.js";
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import type { HandStep } from "../../../hand/step.js";
 import { runFiredEscalations } from "../../../monitor/escalationStage.js";
 import { recordFleetHealthShown } from "../../../monitor/fleetHealthShown.js";
@@ -20,10 +21,11 @@ import type { PassAction } from "../../../monitor/passSettle.js";
  * @param open the open steps read before it
  * @param raiseNote the gated raiser every automatic raise goes through
  * @param rawRaiser the ungated raiser, for the escalation stage alone
+ * @param register the hand register's door
  * @param stillHeld whether this pass still holds the fired-pass lease — an overtaken one judges no hold
  * @returns the pass with the after-stages' rows appended, and whether the escalation stage met a failure
  */
-export function withFiredStages({
+export async function withFiredStages({
   home,
   now,
   open,
@@ -31,6 +33,7 @@ export function withFiredStages({
   platform,
   raiseNote,
   rawRaiser,
+  register,
   stillHeld,
   writeDiagnostic,
 }: {
@@ -41,15 +44,17 @@ export function withFiredStages({
   platform: string;
   raiseNote: NoteRaiser;
   rawRaiser: NoteRaiser;
+  register: HandRegisterPort;
   stillHeld: () => boolean;
   writeDiagnostic: (line: string) => void;
-}): { outcome: PassOutcome; stageFaulted: boolean } {
+}): Promise<{ outcome: PassOutcome; stageFaulted: boolean }> {
   const reraised = reraisedNotices({ home, now, open, passed, platform, raiseNote });
-  const escalated = runFiredEscalations({
+  const escalated = await runFiredEscalations({
     home,
     nowIso: now(),
     raiseNote: rawRaiser,
     readings: passed.readings,
+    register,
     stillHeld,
     writeDiagnostic,
   });

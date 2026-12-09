@@ -4,10 +4,9 @@
  * build cannot read names is refused rather than judged blind.
  */
 import { describe, expect, it } from "vitest";
-
+import { dropSuperseded } from "../../../../../cli/commands/slack/draftDropSuperseded.js";
 import { movedMessage } from "../../../../../cli/commands/slack/draftJudgementAppend.js";
 import {
-  dropSuperseded,
   holdKeepsApproval,
   runDraftApprove,
   runDraftDrop,
@@ -41,10 +40,10 @@ import {
 } from "./draftJudgementWorld.js";
 
 describe("runDraftApprove", () => {
-  it("binds the owner's whole words at the anchor to the held row and prints the release it now owes", () => {
+  it("binds the owner's whole words at the anchor to the held row and prints the release it now owes", async () => {
     const { appended, deps, printed } = world({ lines: [PARK] });
 
-    expect(runDraftApprove({ deps, options: APPROVE })).toBe(EXIT_OK);
+    expect(await runDraftApprove({ deps, options: APPROVE })).toBe(EXIT_OK);
     expect(appended).toEqual([{ approval: LANDED_YES, id: ID, kind: "approved", landingsRead: 4, tsIso: NOW }]);
     expect(printed).toEqual([
       `approved ${ID} at ${LANDING}: "Yes, send it today"`,
@@ -52,17 +51,17 @@ describe("runDraftApprove", () => {
     ]);
   });
 
-  it("appends inside the register lock and the call's, and releases both after", () => {
+  it("appends inside the register lock and the call's, and releases both after", async () => {
     const { deps, order } = world({ lines: [PARK] });
 
-    runDraftApprove({ deps, options: APPROVE });
+    await runDraftApprove({ deps, options: APPROVE });
 
     expect(order).toEqual(["lock", "fence", "append approved", "unfence", "unlock"]);
   });
 
   // The fenced read is the one the count, the pick and the append are judged on, so one that
   // differs from the read naming the call, or a fence not taken, refuses before anything (a pick included) is appended.
-  it("records nothing when the call cannot be held still, or its words changed between the two reads", () => {
+  it("records nothing when the call cannot be held still, or its words changed between the two reads", async () => {
     const fenced = world({ fenceTaken: true, lines: [PARK] });
     const moved = world({ lines: [PARK] });
     const reads: unknown[] = [];
@@ -70,9 +69,9 @@ describe("runDraftApprove", () => {
     const readOwnerWords: typeof moved.deps.readOwnerWords = (input) =>
       reads.push(input) < 2 ? moved.deps.readOwnerWords(input) : later;
     const codes = [
-      [runDraftApprove({ deps: fenced.deps, options: APPROVE }), fenced.appended.length, fenced.order],
+      [await runDraftApprove({ deps: fenced.deps, options: APPROVE }), fenced.appended.length, fenced.order],
       [
-        runDraftApprove({ deps: { ...moved.deps, readOwnerWords }, options: APPROVE }),
+        await runDraftApprove({ deps: { ...moved.deps, readOwnerWords }, options: APPROVE }),
         moved.appended.length,
         moved.order,
       ],
@@ -84,54 +83,57 @@ describe("runDraftApprove", () => {
   });
 
   // The owner's words are read again under the fence, so a cut the call took after the first read refuses.
-  it("records nothing when the anchor's words do not read as the owner's, at the first read or the fenced one", () => {
-    const codes = [1, 2].map((refuseFrom) => {
-      const { appended, deps } = world({ lines: [PARK] });
-      const reads: unknown[] = [];
-      const no = err(HisWordsErrors.notOwnerScheme({ anchor: LANDING }));
-      const readOwnerWords: typeof deps.readOwnerWords = (input) =>
-        reads.push(input) < refuseFrom ? deps.readOwnerWords(input) : no;
-      return [runDraftApprove({ deps: { ...deps, readOwnerWords }, options: APPROVE }), reads.length, appended.length];
-    });
+  it("records nothing when the anchor's words do not read as the owner's, at the first read or the fenced one", async () => {
+    const codes = await Promise.all(
+      [1, 2].map(async (refuseFrom) => {
+        const { appended, deps } = world({ lines: [PARK] });
+        const reads: unknown[] = [];
+        const no = err(HisWordsErrors.notOwnerScheme({ anchor: LANDING }));
+        const readOwnerWords: typeof deps.readOwnerWords = (input) =>
+          reads.push(input) < refuseFrom ? deps.readOwnerWords(input) : no;
+        const code = await runDraftApprove({ deps: { ...deps, readOwnerWords }, options: APPROVE });
+        return [code, reads.length, appended.length];
+      }),
+    );
     expect(codes.flat()).toEqual([EXIT_USAGE, 1, 0, EXIT_USAGE, 2, 0]);
   });
 
-  it("refuses a row the register does not hold as held", () => {
+  it("refuses a row the register does not hold as held", async () => {
     const dropped = slackDraftEventLine({ event: { id: ID, kind: "dropped", note: "re-cut", tsIso: NOW } });
     const { appended, deps } = world({ lines: [PARK, dropped] });
 
-    expect(runDraftApprove({ deps, options: APPROVE })).toBe(EXIT_EXPECTED_EMPTY);
+    expect(await runDraftApprove({ deps, options: APPROVE })).toBe(EXIT_EXPECTED_EMPTY);
     expect(appended).toEqual([]);
   });
 
-  it("refuses a row a line this build cannot read names, since its state is unknown", () => {
+  it("refuses a row a line this build cannot read names, since its state is unknown", async () => {
     const unknown = JSON.stringify({ id: ID, kind: "bogus", schemaVersion: 1, tsIso: NOW });
     const { appended, deps } = world({ lines: [PARK, unknown] });
 
-    expect(runDraftApprove({ deps, options: APPROVE })).toBe(EXIT_ERROR);
+    expect(await runDraftApprove({ deps, options: APPROVE })).toBe(EXIT_ERROR);
     expect(appended).toEqual([]);
   });
 
-  it("exits non-zero when the append fails", () => {
+  it("exits non-zero when the append fails", async () => {
     const { deps } = world({ appendFails: true, lines: [PARK] });
 
-    expect(runDraftApprove({ deps, options: APPROVE })).toBe(EXIT_ERROR);
+    expect(await runDraftApprove({ deps, options: APPROVE })).toBe(EXIT_ERROR);
   });
 
-  it("exits non-zero, printing no receipt, when a release lands between its read and its append", () => {
+  it("exits non-zero, printing no receipt, when a release lands between its read and its append", async () => {
     const { appended, deps, printed } = world({ lines: [PARK], meanwhile: [RELEASED] });
 
-    expect(runDraftApprove({ deps, options: APPROVE })).toBe(EXIT_ERROR);
+    expect(await runDraftApprove({ deps, options: APPROVE })).toBe(EXIT_ERROR);
     expect(appended.length).toBe(1);
     expect(printed).toEqual([]);
   });
 
-  it("records nothing while the card landings cannot be read, since uncounted it would answer a later-written yes", () => {
+  it("records nothing while the card landings cannot be read, since uncounted it would answer a later-written yes", async () => {
     const { appended, deps, order } = world({ lines: [PARK] });
     const blind = { ...deps, readLandedDrafts: () => ({ kind: "unreadable" as const, why: "ledger line 3 is torn" }) };
 
     expect(
-      runDraftApprove({
+      await runDraftApprove({
         deps: blind,
         options: APPROVE,
       }),
@@ -140,7 +142,7 @@ describe("runDraftApprove", () => {
     expect(order).toEqual(["lock", "fence", "unfence", "unlock"]);
   });
 
-  it("records nothing on a yes whose relay ruled needs-more-info over this very card (incident C0SYN000001, sd-ffab16e8)", () => {
+  it("records nothing on a yes whose relay ruled needs-more-info over this very card (incident C0SYN000001, sd-ffab16e8)", async () => {
     const { appended, deps, order } = world({ lines: [PARK] });
     const ruled: RawWords = {
       ...WORDS,
@@ -150,7 +152,7 @@ describe("runDraftApprove", () => {
     };
 
     expect(
-      runDraftApprove({
+      await runDraftApprove({
         deps: { ...deps, readOwnerWords: () => ok(ruled) },
         options: { anchor: RELAY, home: HOME, id: ID, json: false, mode: "approve" },
       }),
@@ -159,7 +161,7 @@ describe("runDraftApprove", () => {
     expect(order).toEqual(["lock", "unlock"]);
   });
 
-  it("records nothing on a yes the owner took back one card later, naming the later turn", () => {
+  it("records nothing on a yes the owner took back one card later, naming the later turn", async () => {
     const { appended, deps, order, printed } = world({ lines: [PARK] });
     const later = "a1b2c3d4-0000-4000-8000-000000000002";
     const takenBack = {
@@ -179,7 +181,7 @@ describe("runDraftApprove", () => {
     };
 
     expect(
-      runDraftApprove({
+      await runDraftApprove({
         deps: takenBack,
         options: APPROVE,
       }),
@@ -189,7 +191,7 @@ describe("runDraftApprove", () => {
     expect(printed).toEqual([]);
   });
 
-  it("records nothing on a yes whose call cannot say what the owner said after it", () => {
+  it("records nothing on a yes whose call cannot say what the owner said after it", async () => {
     const { appended, deps } = world({ lines: [PARK] });
     const blind = {
       ...deps,
@@ -197,7 +199,7 @@ describe("runDraftApprove", () => {
     };
 
     expect(
-      runDraftApprove({
+      await runDraftApprove({
         deps: blind,
         options: APPROVE,
       }),
@@ -205,7 +207,7 @@ describe("runDraftApprove", () => {
     expect(appended).toEqual([]);
   });
 
-  it("records nothing on a yes whose relay was about no card (incident C0SYN000001, sd-e58a0f4f)", () => {
+  it("records nothing on a yes whose relay was about no card (incident C0SYN000001, sd-e58a0f4f)", async () => {
     const { appended, deps } = world({ lines: [PARK] });
     const cardless: RawWords = {
       ...WORDS,
@@ -215,7 +217,7 @@ describe("runDraftApprove", () => {
     };
 
     expect(
-      runDraftApprove({
+      await runDraftApprove({
         deps: { ...deps, readOwnerWords: () => ok(cardless) },
         options: { anchor: RELAY, home: HOME, id: ID, json: false, mode: "approve" },
       }),
@@ -223,7 +225,7 @@ describe("runDraftApprove", () => {
     expect(appended).toEqual([]);
   });
 
-  it("binds a yes said over the card of the cut this row re-cuts", () => {
+  it("binds a yes said over the card of the cut this row re-cuts", async () => {
     const recut = slackDraftEventLine({
       event: {
         draft: { ...draftItem({ id: "sd-0a0b0c0d", tsIso: NOW }).draft, recuts: [ID] },
@@ -235,7 +237,7 @@ describe("runDraftApprove", () => {
     const { appended, deps } = world({ lines: [PARK, recut] });
 
     expect(
-      runDraftApprove({
+      await runDraftApprove({
         deps,
         options: { anchor: LANDING, home: HOME, id: "sd-0a0b0c0d", json: false, mode: "approve" },
       }),
@@ -245,7 +247,7 @@ describe("runDraftApprove", () => {
 });
 
 describe("runDraftHold", () => {
-  it("records a blocked send on an approved row and says the approval stands", () => {
+  it("records a blocked send on an approved row and says the approval stands", async () => {
     const { appended, deps, printed } = world({ lines: [APPROVED_PARK] });
     const options = {
       home: HOME,
@@ -256,7 +258,7 @@ describe("runDraftHold", () => {
       why: "every slot is busy",
     } as const;
 
-    expect(runDraftHold({ deps, options })).toBe(EXIT_OK);
+    expect(await runDraftHold({ deps, options })).toBe(EXIT_OK);
     expect(appended).toEqual([
       { id: ID, kind: "held", landingsRead: 4, reason: "no-fleet-slot", tsIso: NOW, why: "every slot is busy" },
     ]);
@@ -266,7 +268,7 @@ describe("runDraftHold", () => {
     ]);
   });
 
-  it("says the card waits for the owner's word when the hold sets their approval down", () => {
+  it("says the card waits for the owner's word when the hold sets their approval down", async () => {
     const { deps, printed } = world({ lines: [APPROVED_PARK] });
     const options = {
       home: HOME,
@@ -277,19 +279,19 @@ describe("runDraftHold", () => {
       why: "the date in it moved",
     } as const;
 
-    expect(runDraftHold({ deps, options })).toBe(EXIT_OK);
+    expect(await runDraftHold({ deps, options })).toBe(EXIT_OK);
     expect(printed[1]).toBe("  the Queue card shows the owner why, and waits for their word");
   });
 
-  it("records the owner's words as not a yes on a row carrying none", () => {
+  it("records the owner's words as not a yes on a row carrying none", async () => {
     const { appended, deps } = world({ lines: [PARK] });
     const options = { home: HOME, id: ID, json: false, mode: "hold", reason: "not-owner-yes", why: "a steer" } as const;
 
-    expect(runDraftHold({ deps, options })).toBe(EXIT_OK);
+    expect(await runDraftHold({ deps, options })).toBe(EXIT_OK);
     expect(appended.map((event) => event.kind)).toEqual(["held"]);
   });
 
-  it("refuses a no-yes hold on a row carrying the owner's yes, appending nothing: a verdict they gave stays given", () => {
+  it("refuses a no-yes hold on a row carrying the owner's yes, appending nothing: a verdict they gave stays given", async () => {
     const { appended, deps, printed } = world({ lines: [APPROVED_PARK] });
     const options = {
       home: HOME,
@@ -300,7 +302,7 @@ describe("runDraftHold", () => {
       why: "an intent to approve, not a send",
     } as const;
 
-    expect(runDraftHold({ deps, options })).toBe(EXIT_USAGE);
+    expect(await runDraftHold({ deps, options })).toBe(EXIT_USAGE);
     expect(appended).toEqual([]);
     expect(printed).toEqual([]);
     expect(settledYesRefusal({ approval: KNOCK, id: ID })).toContain(
@@ -309,7 +311,7 @@ describe("runDraftHold", () => {
     expect(settledYesRefusal({ approval: KNOCK, id: ID })).toContain("There is deliberately NO escape hatch");
   });
 
-  it("sets the owner's yes down when a newer word of theirs on the card says not to send it, which the yes never saw", () => {
+  it("sets the owner's yes down when a newer word of theirs on the card says not to send it, which the yes never saw", async () => {
     const { appended, deps } = world({ lines: [APPROVED_PARK] });
     const item = foldSlackDraftLog({ log: parseSlackDraftLog({ lines: [APPROVED_PARK] }) })[0]!;
     const landing: CardLandedRow = {
@@ -340,37 +342,37 @@ describe("runDraftHold", () => {
       why: "they said hold off",
     } as const;
 
-    expect(runDraftHold({ deps: spoke, options })).toBe(EXIT_OK);
+    expect(await runDraftHold({ deps: spoke, options })).toBe(EXIT_OK);
     expect(appended.map((event) => [event.kind, event.id])).toEqual([["held", ID]]);
   });
 
-  it("refuses a hold judging the owner's words while the card landings cannot be read, but records a blocked send uncounted", () => {
+  it("refuses a hold judging the owner's words while the card landings cannot be read, but records a blocked send uncounted", async () => {
     const { appended, deps } = world({ lines: [PARK] });
     const blind = { ...deps, readLandedDrafts: () => ({ kind: "unreadable" as const, why: "ledger line 3 is torn" }) };
     const hold = { home: HOME, id: ID, json: false, mode: "hold" } as const;
 
     expect(
-      runDraftHold({ deps: blind, options: { ...hold, reason: "not-owner-yes", why: "they meant the other" } }),
+      await runDraftHold({ deps: blind, options: { ...hold, reason: "not-owner-yes", why: "they meant the other" } }),
     ).toBe(EXIT_USAGE);
-    expect(runDraftHold({ deps: blind, options: { ...hold, reason: "meaning-changed", why: "the date moved" } })).toBe(
-      EXIT_USAGE,
-    );
+    expect(
+      await runDraftHold({ deps: blind, options: { ...hold, reason: "meaning-changed", why: "the date moved" } }),
+    ).toBe(EXIT_USAGE);
     expect(appended).toEqual([]);
-    expect(runDraftHold({ deps: blind, options: { ...hold, reason: "slack-refused", why: "invalid_auth" } })).toBe(
-      EXIT_OK,
-    );
+    expect(
+      await runDraftHold({ deps: blind, options: { ...hold, reason: "slack-refused", why: "invalid_auth" } }),
+    ).toBe(EXIT_OK);
     expect(appended).toEqual([{ id: ID, kind: "held", reason: "slack-refused", tsIso: NOW, why: "invalid_auth" }]);
   });
 
-  it("exits non-zero when a release lands between its read and its append, since the fold drops the hold", () => {
+  it("exits non-zero when a release lands between its read and its append, since the fold drops the hold", async () => {
     const { deps, printed } = world({ lines: [APPROVED_PARK], meanwhile: [RELEASED] });
     const options = { home: HOME, id: ID, json: false, mode: "hold", reason: "slack-refused", why: "token" } as const;
 
-    expect(runDraftHold({ deps, options })).toBe(EXIT_ERROR);
+    expect(await runDraftHold({ deps, options })).toBe(EXIT_ERROR);
     expect(printed).toEqual([]);
   });
 
-  it("exits non-zero when another hold in the same millisecond lands after it, since the register reads that one", () => {
+  it("exits non-zero when another hold in the same millisecond lands after it, since the register reads that one", async () => {
     const other = slackDraftEventLine({
       event: { id: ID, kind: "held", reason: "thread-moved", tsIso: NOW, why: "the thread moved" },
     });
@@ -384,7 +386,7 @@ describe("runDraftHold", () => {
       why: "every slot is busy",
     } as const;
 
-    expect(runDraftHold({ deps, options })).toBe(EXIT_ERROR);
+    expect(await runDraftHold({ deps, options })).toBe(EXIT_ERROR);
     expect(printed).toEqual([]);
   });
 });

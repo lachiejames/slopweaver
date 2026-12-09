@@ -13,6 +13,7 @@ import { foldQueue, parseQueueLog } from "../../../admit/queue.js";
 import { readQueueTextOrError } from "../../../admit/queueStore.js";
 import { readReviewDraftLines } from "../../../admit/reviewDraftStore.js";
 import { readSlackDraftLinesOrError } from "../../../admit/slackDraftStore.js";
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import { readOpenHandSteps } from "../../../hand/store.js";
 import type { CurrencyCardCandidate } from "../../../handover/currency.js";
 import {
@@ -76,20 +77,23 @@ function monitorPassesOf({
 }
 
 /**
- * The hand register's cards.
+ * The hand register's cards. A store that cannot be reached is the register unreadable, never no cards.
  *
  * @param home the state home
  * @param checkedIso the verb's clock
+ * @param register the hand register's door
  * @returns the cards, or why the register is not whole
  */
-function handCards({
+async function handCards({
   home,
   checkedIso,
+  register,
 }: {
   home: string;
   checkedIso: string;
-}): Result<CurrencyCardCandidate[], CurrencyCardReadError> {
-  const read = readOpenHandSteps({ home });
+  register: HandRegisterPort;
+}): Promise<Result<CurrencyCardCandidate[], CurrencyCardReadError>> {
+  const read = await readOpenHandSteps({ home, register });
   if (read.isErr()) {
     return err(CurrencyCardReadErrors.unreadable({ source: "hand register", why: read.error.message }));
   }
@@ -209,24 +213,27 @@ function pullRequestCards({ home }: { home: string }): Result<CurrencyCardCandid
  *
  * @param home the state home
  * @param checkedIso the verb's clock — the instant a register still holding a card confirms it at
+ * @param register the hand register's door
  * @returns the cards, or the first register that is not whole
  */
-export function readCurrencyCardSources({
+export async function readCurrencyCardSources({
   home,
   checkedIso,
+  register,
 }: {
   home: string;
   checkedIso: string;
-}): Result<readonly CurrencyCardCandidate[], CurrencyCardReadError> {
+  register: HandRegisterPort;
+}): Promise<Result<readonly CurrencyCardCandidate[], CurrencyCardReadError>> {
   const cards: CurrencyCardCandidate[] = [];
   for (const read of [
-    () => handCards({ checkedIso, home }),
-    () => heldReplyCards({ checkedIso, home }),
-    () => postCards({ checkedIso, home }),
-    () => reviewCards({ checkedIso, home }),
-    () => pullRequestCards({ home }),
+    () => handCards({ checkedIso, home, register }),
+    async () => heldReplyCards({ checkedIso, home }),
+    async () => postCards({ checkedIso, home }),
+    async () => reviewCards({ checkedIso, home }),
+    async () => pullRequestCards({ home }),
   ]) {
-    const source = read();
+    const source = await read();
     if (source.isErr()) {
       return err(source.error);
     }

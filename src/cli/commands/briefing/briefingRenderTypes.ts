@@ -11,6 +11,7 @@ import { type TypedOpenPage } from "../../../briefing/openPageCards.js";
 import { type HeldBackPullRequest } from "../../../briefing/openPrCards.js";
 import type { PrefetchPublishedPages } from "../../../briefing/publishedPageRead.js";
 import { type StaleSnapshot } from "../../../briefing/snapshotAge.js";
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import { type Result } from "../../../lib/result.js";
 import type { Organisation } from "../../../organisation/core.js";
 import type {
@@ -44,6 +45,8 @@ export interface DatedDocument {
 
 /** Everything `briefing render` touches outside itself, injected so a test drives the whole verb. */
 export interface BriefingRenderDeps {
+  /** The hand-step register's door, read for the waiting-on-you section. */
+  readonly register: HandRegisterPort;
   /** Reads the form: `-` means stdin, anything else IS the JSON. */
   readonly readForm: (args: { source: string }) => string;
   /** Reads the `session-start --json` document feeding the owner's list: `-` means stdin, anything else is a PATH. */

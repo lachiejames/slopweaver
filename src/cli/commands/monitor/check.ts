@@ -4,7 +4,7 @@
  * Reads every monitor over this machine's own ledgers, folds what it sees against the hand register, and —
  * with `--fire` — posts what ARRIVED and settles what is gone. `--push` then hands the push lane the same
  * home, so one banner names what arrived. A floating monitor (`monitor list` names each one's delivery — `recipe-stopped` and
- * `recipe-repairing` among them) also raises its step's note under `--fire`, through {@link monitorNoteRaiser}, so it
+ * `recipe-repairing` among them) also raises its step's note under `--fire`, through `monitorNoteRaiser` (`./checkNoteRaiser.ts`), so it
  * reaches the owner's screen with or without `--push`.
  *
  * ## A backlog is one card, because a monitor posts one card for its set
@@ -21,28 +21,26 @@
  * A pass that writes by default is one nobody can run to find out what it would do. Without `--fire` every
  * action is reported as `would post` / `would settle` and the register is not opened for writing at all.
  */
-import { macosOnly, raiseHandNote } from "../../../hand/note/raise.js";
 import { reconcileHandSteps } from "../../../hand/reconcile.js";
 import type { HandStep } from "../../../hand/step.js";
 import { readOpenHandSteps } from "../../../hand/store.js";
 import { parseIsoMs } from "../../../lib/date.js";
-import { err, ok } from "../../../lib/result.js";
 import type { DeferredEvidenceHolder } from "../../../monitor/deferredEvidence.js";
 import { keptDownRaiser } from "../../../monitor/kindAnswerGate.js";
-import { kindAnswerOffer } from "../../../monitor/noteAnswers.js";
-import { type NoteRaiser, type PassOutcome, runMonitorPass } from "../../../monitor/pass.js";
+import { type PassOutcome, runMonitorPass } from "../../../monitor/pass.js";
 import { isMonitorId } from "../../../monitor/registry.js";
 import type { MonitorInputs } from "../../../monitor/sources.js";
 import type { MonitorId } from "../../../monitor/types.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { refuseRunnerOnStandingRuling } from "../../rulingGateDoor.js";
-import { flag, type HandDeps, reportReconciled, resolvedHomeOf } from "../hand/deps.js";
+import { flag, reportReconciled, resolvedHomeOf } from "../hand/deps.js";
 import { recordKindPressesAndCheckStores } from "../hand/kindPresses.js";
 import { runHandPush } from "../hand/push.js";
 
 import { underFiredPassLock } from "./checkFiredLock.js";
 import { withFiredStages } from "./checkFiredStages.js";
+import { monitorNoteRaiser } from "./checkNoteRaiser.js";
 import { reportPass } from "./checkReport.js";
 import { CHECK_USAGE, parseMonitorCheckArgs, VERB_ARG_OFFSET } from "./core.js";
 import { bySession, type MonitorDeps, productionMonitorDeps } from "./deps.js";
@@ -96,49 +94,6 @@ function passScope({
     return { problem: `--only ${only} is no declared monitor — \`slopweaver monitor list\` names them` };
   }
   return { ...instant, only };
-}
-
-/**
- * The note raiser a floating monitor's newly posted steps go through: the hand register's own raise, at the
- * monitor's window level.
- *
- * `whenLive: "keep"` is what keeps `--push` from drawing a second panel: the push lane raises the top arrival
- * the same way, finds this step's note already wanted, and keeps it. Every other note stays up: a second arrival
- * in the same pass stacks in front of the first, in the next cascade slot (the owner's reversal).
- *
- * The raise judges liveness at the HAND clock, never at `--now`: it compares against file times the machine
- * wrote, so a replayed instant would read a note that just launched as long dead and draw another.
- *
- * @param hand the hand register's seams — clock, platform, launcher
- * @param home the state home the note's liveness files live under
- * @returns the raiser the pass calls once per newly posted floating step
- */
-export function monitorNoteRaiser({ hand, home }: { hand: HandDeps; home: string }): NoteRaiser {
-  return ({ step, level }) => {
-    const platform = macosOnly({ platform: hand.platform });
-    if (platform !== undefined) {
-      // A fact about the machine rather than a failed raise, reported exactly as `hand post` reports it.
-      return ok(platform.message);
-    }
-    const raised = raiseHandNote({
-      home,
-      kindAnswers: kindAnswerOffer({ step }),
-      level,
-      nowIso: hand.now(),
-      run: hand.run,
-      step,
-      whenLive: "keep",
-    });
-    if (raised.isErr()) {
-      return err(raised.error.message);
-    }
-    switch (raised.value.kind) {
-      case "launched":
-        return ok(`floating, top right in the cascade (slot ${String(raised.value.slot)})`);
-      case "kept":
-        return ok("already floating — its note is up, so no second one was drawn");
-    }
-  };
 }
 
 /**
@@ -217,7 +172,7 @@ async function passBody({
   stillHeld: () => boolean;
   values: Readonly<Record<string, unknown>>;
 }): Promise<number> {
-  const open = openCards({ deps, fire, home, values });
+  const open = await openCards({ deps, fire, home, values });
   if (open === undefined) {
     return EXIT_ERROR;
   }
@@ -257,7 +212,7 @@ async function passBody({
 }
 
 /** The open cards a pass reads, the owner's Done reconciled into rows first when it fires; `undefined` once a read failed. */
-function openCards({
+async function openCards({
   deps,
   fire,
   home,
@@ -267,19 +222,24 @@ function openCards({
   fire: boolean;
   home: string;
   values: Readonly<Record<string, unknown>>;
-}): { postedIds: readonly string[]; steps: readonly HandStep[] } | undefined {
+}): Promise<{ postedIds: readonly string[]; steps: readonly HandStep[] } | undefined> {
   if (fire) {
     // The owner's Done is a marker the note writes, so a fired pass turns it into a row first: otherwise a card the owner closed
     // still reads open, the pass settles it as its own, and `meeting-prep-due` posts it again. At the hand clock,
     // never `--now`, because the row records when the owner's press landed. A rehearsal writes nothing, so it skips this.
-    const reconciled = reconcileHandSteps({ bySession: bySession({ values }), home, nowIso: deps.hand.now() });
+    const reconciled = await reconcileHandSteps({
+      bySession: bySession({ values }),
+      home,
+      nowIso: deps.hand.now(),
+      register: deps.hand.register,
+    });
     if (reconciled.isErr()) {
       deps.writeDiagnostic(`monitor check: ${reconciled.error.message}`);
       return undefined;
     }
     reportReconciled({ deps: deps.hand, outcome: reconciled.value, verb: "monitor check" });
   }
-  const open = readOpenHandSteps({ home });
+  const open = await readOpenHandSteps({ home, register: deps.hand.register });
   if (open.isErr()) {
     deps.writeDiagnostic(`monitor check: ${open.error.message}`);
     return undefined;
@@ -348,6 +308,7 @@ async function firedOrRehearsed({
     platform: deps.hand.platform,
     raiseNote,
     rawRaiser,
+    register: deps.hand.register,
     stillHeld,
     writeDiagnostic: deps.writeDiagnostic,
   });
@@ -370,6 +331,7 @@ function passInputs({
     claudeProjectsDir: deps.claudeProjectsDir,
     drawdownPort: deps.drawdownPort,
     fleetCapPort: deps.fleetCapPort,
+    handRegister: deps.hand.register,
     home,
     landingPath: flag({ name: "landing", values }),
     nowIso: scope.nowIso,

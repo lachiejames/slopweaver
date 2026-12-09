@@ -9,9 +9,9 @@
  *
  * `github landing` is a multi-minute GitHub read and it is a DOORED provider — rule 3 says the verb owns that
  * traffic, not this module. So the monitor reads a document `github landing --json` already wrote, handed in
- * with `--landing <path>`, and reports `unmeasurable` NAMING THAT COMMAND when there is none. The alternative
- * — fetching inside the monitor — would put a second GitHub reader in the tree and make every pass slow
- * enough that nobody would schedule one.
+ * with `--landing <path>` (`./landingSource.ts`), and reports `unmeasurable` NAMING THAT COMMAND when there is
+ * none. The alternative — fetching inside the monitor — would put a second GitHub reader in the tree and make
+ * every pass slow enough that nobody would schedule one.
  *
  * ## A failed read is `unmeasurable`, never `clear`
  *
@@ -19,8 +19,6 @@
  * must not take the pass down: every other monitor is still answerable, and rule 6 says a surface that
  * silently reports nothing is the expensive failure.
  */
-import { readFileSync } from "node:fs";
-
 import type { Result } from "#lib/result.js";
 
 import { machineNeverConfigured } from "../admit/profileFirstBoot.js";
@@ -28,9 +26,7 @@ import type { ClaudeDrawdownJournalPort } from "../claude/drawdownJournalStore.j
 import type { ClaudePlanProbesPort } from "../claude/planProbes.js";
 import { type CodexFleetCapPort, readCodexFleetCapRecord } from "../codex/fleetCapPort.js";
 import type { CodexSignInPort } from "../codex/signInPort.js";
-import { errorMessage } from "../lib/errorMessage.js";
-import { isRecord } from "../lib/parsers.js";
-import { safeJsonParse } from "../lib/safeJson.js";
+import type { HandRegisterPort } from "../hand/registerPort.js";
 import { readConsoleSyncAppendFailures, readConsoleSyncFailures } from "../live/consoleSyncFailureStore.js";
 import type { ListenerStateError } from "../live/listen/supervise/errors.js";
 import type { ListenerHeartbeat } from "../live/listen/supervise/heartbeat.js";
@@ -50,12 +46,13 @@ import { readCodexResetFailed } from "./codexResetFailedSource.js";
 import { readCodexPlanSignedOut } from "./codexSource.js";
 import { evaluateConsoleSyncFailed } from "./consoleSyncFailed.js";
 import { type MonitorRead, observeInOrder } from "./deferredEvidence.js";
-import { evaluateBotOffTheAir, evaluatePrsBackedUp, type LandingSubjectInput } from "./evaluate.js";
+import { evaluateBotOffTheAir } from "./evaluate.js";
 import { readFleetUnhealthy } from "./fleetHealthSource.js";
 import { readFleetRunsDry } from "./fleetRunsDrySource.js";
 import { type FseventsdSeams, readFseventsdBloated } from "./fseventsdBloatedSource.js";
 import { HOST_WEEK_RUNS_OUT } from "./hostWeekRunsOutDefinition.js";
 import { readHostWeekRunsOut } from "./hostWeekRunsOutSource.js";
+import { readPrsBackedUp } from "./landingSource.js";
 import { readMeetingPrepDue } from "./meetingPrepDueSource.js";
 import { readOrgHealth } from "./orgHealthSource.js";
 import { readProfileUnloaded } from "./profileUnloadedSource.js";
@@ -129,179 +126,15 @@ export interface MonitorInputs {
    */
   readonly pagePublished: PagePublished;
   /**
+   * Where every monitor reads and writes the hand register — `deps.hand.register` from the verb, a seam in a test.
+   * Required for the same reason as {@link MonitorInputs.registerPort}.
+   */
+  readonly handRegister: HandRegisterPort;
+  /**
    * The one monitor to run, or absent for all of them. A standing recipe row runs one monitor on its own
    * cadence; every other monitor's cards are untouched, because the pass settles per reading.
    */
   readonly only?: MonitorId | undefined;
-}
-
-/** The one command a reader is told to run when the landing document is not there. */
-const LANDING_RECIPE = "slopweaver github landing --json > <path> && slopweaver monitor check --landing <path>";
-
-/**
- * Project a `github landing --json` document onto the fields `prs-backed-up` turns on.
- *
- * Every row is checked rather than trusted: this document is written by another verb and read here, so a
- * field it stops emitting must surface as `unmeasurable` rather than as a quiet zero.
- *
- * @param document the already-parsed document
- * @returns the projected rows, or the sentence saying why the shape was not understood
- */
-export function projectLandingRows({
-  document,
-}: {
-  document: unknown;
-}): { readonly rows: readonly LandingSubjectInput[] } | { readonly because: string } {
-  if (!isRecord(document)) {
-    return { because: "the landing document is not a JSON object" };
-  }
-  const rows = document["rows"];
-  if (!Array.isArray(rows)) {
-    return { because: "the landing document has no `rows` array" };
-  }
-  const projected: LandingSubjectInput[] = [];
-  for (const row of rows) {
-    const one = projectLandingRow({ row });
-    if ("because" in one) {
-      return { because: one.because };
-    }
-    projected.push(one.row);
-  }
-  return { rows: projected };
-}
-
-/**
- * Project ONE landing row, or name the field whose absence stops the whole document being understood.
- *
- * One row's worth of checking sits here rather than in {@link projectLandingRows}'s loop so that the
- * document-level shape check and the row-level field checks are two readable things instead of one nest.
- *
- * @param row one element of the document's `rows` array, entirely unchecked
- * @returns the projected subject input, or the sentence saying what was missing
- */
-function projectLandingRow({
-  row,
-}: {
-  row: unknown;
-}): { readonly row: LandingSubjectInput } | { readonly because: string } {
-  if (!isRecord(row)) {
-    return { because: "a landing row is not a JSON object" };
-  }
-  const repoSlug = row["repoSlug"];
-  const number = row["number"];
-  const title = row["title"];
-  if (typeof repoSlug !== "string" || typeof number !== "number" || typeof title !== "string") {
-    return { because: "a landing row is missing repoSlug, number or title" };
-  }
-  const action = row["action"];
-  if (typeof action !== "string") {
-    return { because: `landing row ${repoSlug}#${String(number)} has no \`action\`` };
-  }
-  const queue = row["queue"];
-  if (!isRecord(queue) || typeof queue["kind"] !== "string") {
-    return { because: `landing row ${repoSlug}#${String(number)} has no \`queue.kind\`` };
-  }
-  return {
-    row: {
-      action,
-      blockedOn: blockedOnOf({ row }),
-      ciRed: ciRedOn({ row }),
-      number,
-      queueKind: queue["kind"],
-      repoSlug,
-      title,
-    },
-  };
-}
-
-/**
- * Whether one row's CI is red at all — its `ci-green` test failed, or its `ciFailure` reads `red`.
- *
- * Both, because an advisory-only red PASSES `ci-green` (`../review/landingTests.ts`) so the
- * read can press it, while this monitor still keeps such a row off the owner's screen; reading the test alone would
- * have widened what pages the owner as a side effect of a change about pressing. A missing or malformed `tests` or
- * `ciFailure` answers false — a document from before either field carries none that matter here, and a
- * refusal would blank the whole monitor over an optional fact.
- *
- * @param row the already-checked row record
- * @returns true when a `ci-green` test failed or the row's `ciFailure.kind` is `red`
- */
-function ciRedOn({ row }: { row: Readonly<Record<string, unknown>> }): boolean {
-  const ciFailure = row["ciFailure"];
-  if (isRecord(ciFailure) && ciFailure["kind"] === "red") {
-    return true;
-  }
-  const tests = row["tests"];
-  if (!Array.isArray(tests)) {
-    return false;
-  }
-  return tests.some((test) => isRecord(test) && test["id"] === "ci-green" && test["verdict"] === "fail");
-}
-
-/**
- * The code owners one row names.
- *
- * A missing or non-array `blockedOn` is EMPTY rather than a refusal, because `github landing` omits the
- * field on a row that is not blocked at all — which is the common case and says nothing about the shape.
- *
- * @param row the already-checked row record
- * @returns every string in its `blockedOn`, in order
- */
-function blockedOnOf({ row }: { row: Readonly<Record<string, unknown>> }): readonly string[] {
-  const blockedOn = row["blockedOn"];
-  if (!Array.isArray(blockedOn)) {
-    return [];
-  }
-  return blockedOn.filter((owner): owner is string => typeof owner === "string");
-}
-
-/** Read and evaluate `prs-backed-up` off the handed-in landing document. */
-function readPrsBackedUp({ landingPath }: { landingPath: string | undefined }): MonitorReading {
-  if (landingPath === undefined) {
-    return {
-      because: `no landing document was handed in — run \`${LANDING_RECIPE}\``,
-      monitorId: "prs-backed-up",
-      state: "unmeasurable",
-    };
-  }
-  let text: string;
-  try {
-    text = readFileSync(landingPath, "utf8");
-  } catch (cause) {
-    return {
-      because: `the landing document at ${landingPath} could not be read: ${errorMessage({ error: cause })}`,
-      monitorId: "prs-backed-up",
-      state: "unmeasurable",
-    };
-  }
-  let document: unknown;
-  try {
-    document = safeJsonParse({ label: "a github landing document", text });
-  } catch (cause) {
-    return {
-      because: `the landing document at ${landingPath} is not JSON: ${errorMessage({ error: cause })}`,
-      monitorId: "prs-backed-up",
-      state: "unmeasurable",
-    };
-  }
-  const projected = projectLandingRows({ document });
-  if ("because" in projected) {
-    return { because: projected.because, monitorId: "prs-backed-up", state: "unmeasurable" };
-  }
-  if (projected.rows.length === 0) {
-    // An EMPTY document is not evidence that anything cleared, and reading it as `clear` is the one way this
-    // lane can take a real card off the owner's screen. The document is handed in, and `github landing` narrows on
-    // --repo, --author, --limit and --include-drafts without changing its shape, so a pass handed a tighter
-    // capture than the pass that posted would settle every open `mon-prs-` step while the pull requests are
-    // still blocked. The failure direction is chosen deliberately: a card that lingers one pass too long is
-    // recoverable with `hand done`, and one that vanishes is not. See `unit/monitor/pass.test.ts`.
-    return {
-      because: `the landing document at ${landingPath} carries no rows, which is not evidence that anything cleared — re-run \`${LANDING_RECIPE}\``,
-      monitorId: "prs-backed-up",
-      state: "unmeasurable",
-    };
-  }
-  return evaluatePrsBackedUp({ rows: projected.rows });
 }
 
 /**
@@ -373,16 +206,24 @@ function readConsoleSyncFailed({ home, nowIso }: { home: string; nowIso: string 
 }
 
 /** `profile-unloaded`, judged against whether this machine was ever configured: a first boot has no profile to lose. */
-function readProfileUnloadedHere({
+async function readProfileUnloadedHere({
   home,
   nowMs,
   projectsDir,
+  register,
 }: {
   home: string;
   nowMs: number;
   projectsDir: string;
-}): MonitorReading {
-  return readProfileUnloaded({ home, neverConfigured: () => machineNeverConfigured({ home }), nowMs, projectsDir });
+  register: HandRegisterPort;
+}): Promise<MonitorReading> {
+  return readProfileUnloaded({
+    home,
+    neverConfigured: () => machineNeverConfigured({ home }),
+    nowMs,
+    projectsDir,
+    register,
+  });
 }
 
 /**
@@ -390,7 +231,7 @@ function readProfileUnloadedHere({
  * probe found.
  */
 function planHealthReads({ inputs }: { inputs: MonitorInputs }): readonly MonitorRead[] {
-  const { claudeProbesPort, home, registerPort, signInPort } = inputs;
+  const { claudeProbesPort, handRegister, home, registerPort, signInPort } = inputs;
   return [
     {
       id: "codex-plan-signed-out",
@@ -398,7 +239,7 @@ function planHealthReads({ inputs }: { inputs: MonitorInputs }): readonly Monito
     },
     {
       id: "claude-plan-unusable",
-      read: () => readClaudePlanUnusable({ home, port: registerPort, probesPort: claudeProbesPort }),
+      read: () => readClaudePlanUnusable({ handRegister, home, port: registerPort, probesPort: claudeProbesPort }),
     },
   ];
 }
@@ -415,17 +256,17 @@ function planHealthReads({ inputs }: { inputs: MonitorInputs }): readonly Monito
  */
 export async function readAllMonitors({ inputs }: { inputs: MonitorInputs }): Promise<readonly MonitorObservation[]> {
   const { claudeProjectsDir, home, nowMs, nowIso, landingPath, only, processes, registerPort } = inputs;
-  const { fleetCapPort, orgHealthPort, pagePublished } = inputs;
+  const { fleetCapPort, handRegister, orgHealthPort, pagePublished } = inputs;
   // The listener is read once a pass, by whichever of `fleet-unhealthy` and `bot-off-the-air` asks first.
   const listener = readOnce({ read: () => readBotOffTheAir({ home, nowMs }) });
   // Likewise the sign-in walls, by `resync-signed-out` and by `fleet-unhealthy`'s line for each row it stopped.
-  const signIn = readOnce({ read: () => readResyncSignedOut({ home }) });
+  const signIn = readOnce({ read: () => readResyncSignedOut({ home, register: handRegister }) });
   const reads: readonly MonitorRead[] = [
-    { id: "automation-held-on-you", read: () => readAutomationHeldOnYou({ home }) },
-    ...stoppedRowReads({ home, nowIso }),
+    { id: "automation-held-on-you", read: () => readAutomationHeldOnYou({ home, register: handRegister }) },
+    ...stoppedRowReads({ home, nowIso, register: handRegister }),
     ...planHealthReads({ inputs }),
     { id: "secret-absent", read: () => readSecretAbsent({ home }) },
-    { id: "turn-signed-out", read: () => readTurnSignedOut({ home }) },
+    { id: "turn-signed-out", read: () => readTurnSignedOut({ home, register: handRegister }) },
     { id: "resync-signed-out", read: signIn },
     { id: "publication-leak", read: () => readPublicationLeak({ home }) },
     {
@@ -439,29 +280,34 @@ export async function readAllMonitors({ inputs }: { inputs: MonitorInputs }): Pr
     { id: "chair-off-fable", read: () => readChairOffFable({ home }) },
     { id: "fseventsd-bloated", read: () => readFseventsdBloated({ home, nowMs, processes }) },
     { id: "store-rehearsal-failed", read: () => evaluateStoreRehearsal({ record: readRehearsalRecord({ home }) }) },
-    {
-      id: "fleet-runs-dry",
-      read: () => readFleetRunsDry({ home, nowIso, port: registerPort }),
-    },
+    { id: "fleet-runs-dry", read: () => readFleetRunsDry({ home, nowIso, port: registerPort }) },
     {
       id: "host-week-runs-out",
       read: () =>
         readHostWeekRunsOut({
           drawdownPort: inputs.drawdownPort,
+          handRegister,
           home,
           nowIso,
           port: registerPort,
           stepPrefix: `${MONITOR_STEP_PREFIX}${HOST_WEEK_RUNS_OUT.prefix}-`,
         }),
     },
-    { id: "fleet-unhealthy", read: () => readFleetUnhealthy({ home, listener: listener(), nowIso, signIn: signIn() }) },
+    {
+      id: "fleet-unhealthy",
+      read: async () =>
+        readFleetUnhealthy({ handRegister, home, listener: listener(), nowIso, signIn: await signIn() }),
+    },
     { id: "console-sync-failed", read: () => readConsoleSyncFailed({ home, nowIso }) },
-    { id: "org-health", read: () => readOrgHealth({ home, nowMs, port: orgHealthPort }) },
-    { id: "profile-unloaded", read: () => readProfileUnloadedHere({ home, nowMs, projectsDir: claudeProjectsDir }) },
-    { id: "steer-at-risk", read: () => readSteerAtRisk({ home, nowIso }) },
+    { id: "org-health", read: () => readOrgHealth({ home, nowMs, port: orgHealthPort, register: handRegister }) },
+    {
+      id: "profile-unloaded",
+      read: () => readProfileUnloadedHere({ home, nowMs, projectsDir: claudeProjectsDir, register: handRegister }),
+    },
+    { id: "steer-at-risk", read: () => readSteerAtRisk({ home, nowIso, register: handRegister }) },
     // After fleet health, org health, an unloaded profile and a steer at risk: each draws in front of the notes
     // already up, and a meeting starting within the hour is the note the owner needs on top, a level above them all.
-    { id: "meeting-prep-due", read: () => readMeetingPrepDue({ home, nowMs, pagePublished }) },
+    { id: "meeting-prep-due", read: () => readMeetingPrepDue({ home, nowMs, pagePublished, register: handRegister }) },
   ];
   // One read at a time, in the registry's order, so `bot` and `signIn` are each read by whichever asks first.
   return observeInOrder({ only, reads });

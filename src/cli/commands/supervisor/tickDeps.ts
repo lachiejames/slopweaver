@@ -59,7 +59,7 @@ export interface SupervisorTickDeps {
   /** Every steer the owner spoke over a Queue card in the last week, with the Queue's own verdict on each. */
   readonly readUnpickedSteers: (args: { home: string; nowIso: string }) => Promise<UnpickedSteerRead>;
   /** The Slack draft register, folded, for the drafts the owner already approved. */
-  readonly readApprovedDrafts: (args: { home: string }) => ApprovedDraftRead;
+  readonly readApprovedDrafts: (args: { home: string }) => Promise<ApprovedDraftRead>;
   /** One rehearsal pass of the fleet health monitor over the live register, judged at the tick's own instant. */
   readonly readFleetHealth: (args: { home: string; nowIso: string }) => Promise<EscalationRead>;
   /** The plan lanes at the tick's own instant, which decide whether filling idle capacity is still owed. */

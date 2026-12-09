@@ -6,6 +6,7 @@
 import { isAbsentError } from "#lib/presentFile.js";
 import { err, ok, type Result } from "#lib/result.js";
 
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import { type SettleCardError, SettleCardErrors } from "../../../handover/settleCardErrors.js";
 import type { TalkError } from "../../../talk/errors.js";
 import { relayAnchorTurnReading } from "../../../talk/relayAnchorCall.js";
@@ -75,34 +76,34 @@ export function unreadTurnReading({
  *
  * @param anchor the row's `anchor:`, already parsed as a relay anchor
  * @param slug the row's slug, which an open hand card must name to refuse
- * @param nowIso the instant the hand register's lock is taken at
+ * @param register the hand register's door
  * @param turnError why the caller's own `readTurn` failed
  * @returns the receipt lines, or why the row cannot be settled
  */
-export function unreadTurnReceipt({
+export async function unreadTurnReceipt({
   home,
   anchor,
   slug,
-  nowIso,
+  register,
   turnError,
 }: {
   home: string;
   anchor: string;
   slug: string;
-  nowIso: string;
+  register: HandRegisterPort;
   turnError: TalkError;
-}): Result<readonly string[], SettleCardError> {
+}): Promise<Result<readonly string[], SettleCardError>> {
   const reading = unreadTurnReading({ anchor, home, turnError });
   if (reading.isErr()) {
     return err(reading.error);
   }
   if (reading.value.kind === "call") {
     const receiptLines = callAnchorReceipt({ anchor, call: reading.value.call });
-    return refuseOpenRowCard({ home, nowIso, slug }).map(() => receiptLines);
+    return (await refuseOpenRowCard({ home, register, slug })).map(() => receiptLines);
   }
   const storeLines = reading.value.kind === "call-unproven" ? [`    the call store: ${reading.value.why}`] : [];
   const reason = reading.value.kind === "call-unproven" ? "call-unproven" : "turn-absent";
-  return rowCardReceiptOrRefusal({ anchor, home, nowIso, reason, slug }).map((receiptLines) => [
+  return (await rowCardReceiptOrRefusal({ anchor, home, reason, register, slug })).map((receiptLines) => [
     ...receiptLines,
     ...storeLines,
   ]);

@@ -112,6 +112,7 @@ const REGISTER_CHILD_TABLES: ReadonlySet<string> = new Set([
   "authored_absent",
   "authored_body",
   "fleet_journal",
+  "hand_step_line_retirement",
   "measurement_blob",
   "owner_correction",
   "owner_turn_location",

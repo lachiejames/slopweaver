@@ -22,6 +22,8 @@
  */
 
 import { slopweaverHome } from "../../../config.js";
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import type { HandoverDoc } from "../../../handover/doc.js";
 import { currentSessionIds } from "../../../handover/runOwner.js";
 import { logger } from "../../../lib/logger.js";
@@ -46,7 +48,7 @@ import {
 import { settlePlan } from "./settleRowPlan.js";
 import { type SettlementInputs, settleCardThenRow } from "./settleRowWrite.js";
 import { printSettleRefusal, readSettleRow } from "./settleTarget.js";
-import { uncardedPageGateRefuses } from "./uncardedPageGate.js";
+import { homePageReachReaders, uncardedPageGateRefuses } from "./uncardedPageGate.js";
 
 /** How many argv entries precede a verb's own arguments. Four: `[node, cli, noun, verb, …]`. */
 const VERB_ARG_OFFSET = 4;
@@ -69,6 +71,7 @@ type SettleRequest = Exclude<ReturnType<typeof settlePlan>, { readonly refusal: 
  * @param values the parsed flags, whose `--lessons` is what the lessons gate is answering
  * @param witness the settlement's witness, which the uncarded-page gate reads for a page beside the artifact
  * @param out the settle's own report channel, which the lessons gate's lines go to as well
+ * @param register the hand register's door, which the uncarded-page gate reads
  * @returns true when the caller must stop, having already printed why
  */
 async function closingGatesRefuse({
@@ -77,12 +80,14 @@ async function closingGatesRefuse({
   row,
   values,
   witness,
+  register,
 }: {
   home: string;
   out: SettleOut;
   row: HandoverDoc;
   values: Readonly<Record<string, unknown>>;
   witness: string;
+  register: HandRegisterPort;
 }): Promise<boolean> {
   const slug = row.slug;
   const lessons = typeof values["lessons"] === "string" ? values["lessons"] : undefined;
@@ -97,6 +102,7 @@ async function closingGatesRefuse({
     candidate: { kind: "settlement", witness },
     doc: row,
     home,
+    readers: homePageReachReaders({ register }),
     runsDir,
     verb: "settle",
     writeDiagnostic: (line) => {
@@ -106,13 +112,13 @@ async function closingGatesRefuse({
 }
 
 /**
- * Settle an ask row.
+ * Settle an ask row — the verb's composition root, where the hand register's door is built.
  *
  * @param argv the full process argv
  * @returns the process exit code
  */
 export async function runHandoverSettle(argv: readonly string[]): Promise<number> {
-  return settleAskRow({ argv, out: logger.out });
+  return settleAskRow({ argv, out: logger.out, register: handRegisterPort() });
 }
 
 /**
@@ -126,6 +132,7 @@ export async function runHandoverSettle(argv: readonly string[]): Promise<number
  * @param out where the success receipt and the run residue lines go
  * @param precondition the caller's own refusal, asked under the lock of the row as it is about to be written over
  * @param readPullBody the live read of a bare pull request witness's body, for the proof gate; GitHub when absent
+ * @param register the hand register's door — `handRegisterPort()` from the caller's composition root
  * @returns the verb's exit code
  */
 export async function settleAskRow({
@@ -133,33 +140,30 @@ export async function settleAskRow({
   out,
   precondition,
   readPullBody,
+  register,
 }: {
   argv: readonly string[];
   out: SettleOut;
   precondition?: SettlePrecondition;
   readPullBody?: PullBodyRead;
+  register: HandRegisterPort;
 }): Promise<number> {
   // The deepest shell, so every caller importing this rather than `runHandoverSettle` crosses the gate too.
   const gated = refuseRunnerOnStandingRuling({ noun: "handover", rest: argv.slice(VERB_ARG_OFFSET), verb: "settle" });
   if (gated !== undefined) {
     return gated;
   }
-  return settleRow({ argv, out, precondition, readPullBody });
+  return settleRow({ argv, out, precondition, readPullBody, register });
 }
 
-/** One settle, past the ruling gate {@link settleAskRow} asks first; its parameters are that function's. */
-async function settleRow({
-  argv,
+/** Answer help, parse the argv and plan the settle: an exit code when the verb ends here, else the plan and its flags. */
+function planSettle({
   out,
-  precondition,
-  readPullBody,
+  rest,
 }: {
-  argv: readonly string[];
   out: SettleOut;
-  precondition: SettlePrecondition | undefined;
-  readPullBody: PullBodyRead | undefined;
-}): Promise<number> {
-  const rest = argv.slice(VERB_ARG_OFFSET);
+  rest: readonly string[];
+}): number | { plan: Exclude<ReturnType<typeof settlePlan>, { refusal: string }>; values: Record<string, unknown> } {
   if (rest.includes("--help") || rest.includes("-h")) {
     out({ line: SETTLE_USAGE });
     return EXIT_OK;
@@ -179,6 +183,28 @@ async function settleRow({
     logger.error({ msg: SETTLE_USAGE });
     return EXIT_USAGE;
   }
+  return { plan, values };
+}
+
+/** One settle, past the ruling gate {@link settleAskRow} asks first; its parameters are that function's. */
+async function settleRow({
+  argv,
+  out,
+  precondition,
+  readPullBody,
+  register,
+}: {
+  argv: readonly string[];
+  out: SettleOut;
+  precondition: SettlePrecondition | undefined;
+  readPullBody: PullBodyRead | undefined;
+  register: HandRegisterPort;
+}): Promise<number> {
+  const planned = planSettle({ out, rest: argv.slice(VERB_ARG_OFFSET) });
+  if (typeof planned === "number") {
+    return planned;
+  }
+  const { plan, values } = planned;
   const home = typeof values["home"] === "string" ? values["home"] : slopweaverHome();
   // One closer of a row at a time: the board read, the card's re-check, the gates and the row write are one critical
   // section, and a `page publish` on this run waits outside it (`./closingLock.ts`).
@@ -190,7 +216,13 @@ async function settleRow({
     return EXIT_ERROR;
   }
   try {
-    const settled = await settleUnderLock({ home, out, plan: { ...plan, precondition, readPullBody }, values });
+    const settled = await settleUnderLock({
+      home,
+      out,
+      plan: { ...plan, precondition, readPullBody },
+      register,
+      values,
+    });
     if (typeof settled === "number") {
       return settled;
     }
@@ -235,31 +267,35 @@ async function reportSettled({
  * @param at the clock the settle writes at
  * @param by who the card's settling names
  * @param target the row read under the lock, and the board docs beside it
+ * @param register the hand register's door, read for the card's fate
  * @returns the plan and its anchor receipt, or the exit code of the refusal already printed
  */
-function planCard({
+async function planCard({
   at,
   by,
   home,
   plan,
   target,
+  register,
 }: {
   at: string;
   by: string;
   home: string;
   plan: SettleRequest;
   target: { readonly row: { readonly anchor: string | undefined }; readonly docs: readonly HandoverDoc[] };
-}): PlannedSettleCard | number {
+  register: HandRegisterPort;
+}): Promise<PlannedSettleCard | number> {
   const { slug, settlement, witness, disposition } = plan;
   const filedFrom = filedInto({ docs: target.docs, slug });
   const anchor = target.row.anchor;
-  const planned = planSettleCard({
+  const planned = await planSettleCard({
     anchor,
     bySession: by,
     disposition,
     filedFrom,
     home,
     nowIso: at,
+    register,
     settlement,
     slug,
     witness,
@@ -277,6 +313,7 @@ function planCard({
  * @param plan what the flags asked for
  * @param values the parsed flags
  * @param out the settle's report channel, handed to the closing gates
+ * @param register the hand register's door: read by the card plan and the page gate, committed by the card effect
  * @returns the written row's path and the receipt to print, or the exit code of the refusal already printed
  */
 async function settleUnderLock({
@@ -284,11 +321,13 @@ async function settleUnderLock({
   out,
   plan,
   values,
+  register,
 }: {
   home: string;
   out: SettleOut;
   plan: SettleRequest;
   values: Readonly<Record<string, unknown>>;
+  register: HandRegisterPort;
 }): Promise<{ readonly path: string; readonly receipt: readonly string[] } | number> {
   const { slug, settlement, witness, reason, precondition, readPullBody } = plan;
   const dir = typeof values["dir"] === "string" ? values["dir"] : undefined;
@@ -298,12 +337,12 @@ async function settleUnderLock({
   }
   const at = nowIso();
   const by = settleBySession();
-  const planned = planCard({ at, by, home, plan, target });
+  const planned = await planCard({ at, by, home, plan, register, target });
   if (typeof planned === "number") {
     return planned;
   }
   const { card, receiptLines: anchorReceipt } = planned;
-  if (await closingGatesRefuse({ home, out, row: target.row, values, witness })) {
+  if (await closingGatesRefuse({ home, out, register, row: target.row, values, witness })) {
     return EXIT_ERROR;
   }
   // The last AWAITED check: a bare pull request URL the owner's words asked proof of is read live (`./proofWitnessGate.ts`).
@@ -324,7 +363,7 @@ async function settleUnderLock({
     settlement,
     witness,
   };
-  if (!settleCardThenRow({ bySession: by, inputs, slug })) {
+  if (!(await settleCardThenRow({ bySession: by, inputs, register, slug }))) {
     return EXIT_ERROR;
   }
   return {

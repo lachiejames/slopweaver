@@ -17,6 +17,7 @@
  * open. Every receipt goes to the channel the caller names — {@link RELAY_RECEIPT_TO_STDERR} from both verbs — so a
  * script reading `handover start` or `handover settle` sees exactly that verb's own output.
  */
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import { readRelayLandingLedger } from "../../../handover/relayLandingRead.js";
 import { errExact, logger } from "../../../lib/logger.js";
 import type { CardLandedRow } from "../../../talk/cardLanding.js";
@@ -60,6 +61,7 @@ export function answerRelayAnchorsForWork({
  * @param out where each relay's settle receipt goes — never the caller's stdout
  * @param verb the calling verb, which every printed line names
  * @param workSlug the row the caller just started or settled
+ * @param register the hand register's door, which each relay's settle reads and commits through
  * @returns once every candidate was tried
  */
 export async function settleRelaysForWork({
@@ -68,16 +70,18 @@ export async function settleRelaysForWork({
   out,
   verb,
   workSlug,
+  register,
 }: {
   dir: string | undefined;
   home: string;
   out: SettleOut;
   verb: "handover start" | "handover settle";
   workSlug: string;
+  register: HandRegisterPort;
 }): Promise<void> {
   // Nothing past this point may reach the caller: its write is on disk and its exit code is its own.
   try {
-    await settleEach({ dir, home, out, verb, workSlug });
+    await settleEach({ dir, home, out, register, verb, workSlug });
   } catch (error: unknown) {
     try {
       logger.error({ msg: `${verb}: relays answered by ${workSlug} were not checked — ${messageOf({ error })}` });
@@ -94,12 +98,14 @@ async function settleEach({
   out,
   verb,
   workSlug,
+  register,
 }: {
   dir: string | undefined;
   home: string;
   out: SettleOut;
   verb: "handover start" | "handover settle";
   workSlug: string;
+  register: HandRegisterPort;
 }): Promise<void> {
   const ledger = readRelayLandingLedger({ home });
   if (ledger.isErr()) {
@@ -108,7 +114,7 @@ async function settleEach({
   }
   for (const anchor of answerRelayAnchorsForWork({ active: ledger.value.active, workSlug })) {
     try {
-      await settleRelayAtAct({ dir, home, ledger, out, pointer: anchor, verb });
+      await settleRelayAtAct({ dir, home, ledger, out, pointer: anchor, register, verb });
     } catch (error: unknown) {
       logger.error({ msg: `${verb}: the relay at ${anchor} may still be open — ${messageOf({ error })}` });
     }

@@ -120,7 +120,7 @@ export async function appendWithPicture({
     }
     stored = kept.value;
   }
-  const written = await appendHandPost({ admitRow, home, nowIso, step, supersedes });
+  const written = await appendHandPost({ admitRow, home, nowIso, register: deps.register, step, supersedes });
   if (written.isOk()) {
     return written.value;
   }

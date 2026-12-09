@@ -15,12 +15,16 @@ import { acquireClosingLock } from "../../../../../cli/commands/handover/closing
 import { finishUnderClosingLock } from "../../../../../cli/commands/handover/finishUnderLock.js";
 import { isContextError, runContext, startRun } from "../../../../../cli/commands/handover/lifecycle.js";
 import { type RunContext } from "../../../../../cli/commands/handover/runContextTypes.js";
+import { homePageReachReaders } from "../../../../../cli/commands/handover/uncardedPageGate.js";
 import { EXIT_ERROR, EXIT_OK } from "../../../../../cli/exitCodes.js";
 import { runStateOf } from "../../../../../handover/ledger.js";
 import { readRunJournal } from "../../../../../handover/runStore.js";
 import { unwrap } from "../../../../../lib/result.js";
+import { fileHandRegister } from "../../../../handRegisterFixture.js";
 
 const SLUG = "closing-lock";
+/** The install's own page-reach readers, over the test home's own hand register. */
+const readPageReach = homePageReachReaders({ register: fileHandRegister() });
 const roots: string[] = [];
 
 afterEach(() => {
@@ -84,10 +88,10 @@ function journalShape({ runsDir }: { runsDir: string }): readonly string[] {
 describe("finishUnderClosingLock", () => {
   // The wake's reconcile counts a forced lesson line as an answer, so one journalled on a close that then refuses
   // spends the question on a run still owing work.
-  it("journals a deferred forced lesson only once the close goes through, never on a close that refuses", () => {
+  it("journals a deferred forced lesson only once the close goes through, never on a close that refuses", async () => {
     const { handoverDir, home, runsDir } = fixture();
     started({ handoverDir, home, runsDir });
-    const finish = (): number =>
+    const finish = (): Promise<number> =>
       finishUnderClosingLock({
         context: contextOf({ handoverDir, runsDir }),
         dryRun: false,
@@ -97,22 +101,22 @@ describe("finishUnderClosingLock", () => {
         mode: "refuse",
         nowIso: "2026-11-03T01:00:00.000Z",
         park: undefined,
-        readPageReach: undefined,
+        readPageReach,
         runsDir,
         structuralAllowed: false,
       });
     const held = unwrap(acquireClosingLock({ home, nowIso: "2026-11-03T00:30:00.000Z", slug: SLUG }));
-    expect(finish()).toBe(EXIT_ERROR);
+    expect(await finish()).toBe(EXIT_ERROR);
     expect(journalShape({ runsDir })).toEqual(["started"]);
     held.release();
-    expect(finish()).toBe(EXIT_OK);
+    expect(await finish()).toBe(EXIT_OK);
     expect(journalShape({ runsDir })).toEqual(["started", "finished", "lessons forced=true"]);
   });
 
-  it("refuses while another closer or a page publish holds the row's closing lock, and closes once it is let go", () => {
+  it("refuses while another closer or a page publish holds the row's closing lock, and closes once it is let go", async () => {
     const { handoverDir, home, runsDir } = fixture();
     started({ handoverDir, home, runsDir });
-    const finish = (): number =>
+    const finish = (): Promise<number> =>
       finishUnderClosingLock({
         context: contextOf({ handoverDir, runsDir }),
         dryRun: false,
@@ -122,15 +126,15 @@ describe("finishUnderClosingLock", () => {
         mode: "refuse",
         nowIso: "2026-11-03T01:00:00.000Z",
         park: undefined,
-        readPageReach: undefined,
+        readPageReach,
         runsDir,
         structuralAllowed: false,
       });
     const held = unwrap(acquireClosingLock({ home, nowIso: "2026-11-03T00:30:00.000Z", slug: SLUG }));
-    expect(finish()).toBe(EXIT_ERROR);
+    expect(await finish()).toBe(EXIT_ERROR);
     expect(phaseOf({ runsDir })).toBe("open");
     held.release();
-    expect(finish()).toBe(EXIT_OK);
+    expect(await finish()).toBe(EXIT_OK);
     expect(phaseOf({ runsDir })).toBe("closed");
   });
 });

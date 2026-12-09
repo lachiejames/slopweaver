@@ -46,7 +46,7 @@ interface WakeReport {
  * @param deps everything the verb touches outside itself
  * @returns the process exit code: 3 when no snooze has lapsed, 1 while a snooze record will not read
  */
-export function runHandWake({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): number {
+export async function runHandWake({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): Promise<number> {
   if (rest.includes("--help") || rest.includes("-h")) {
     deps.writeOut(WAKE_USAGE);
     return EXIT_OK;
@@ -61,13 +61,18 @@ export function runHandWake({ rest, deps }: { rest: readonly string[]; deps: Han
   }
   const values = parsed.value.values;
   const home = resolvedHomeOf({ values });
-  const reconciled = reconcileHandSteps({ bySession: bySession({ values }), home, nowIso: deps.now() });
+  const reconciled = await reconcileHandSteps({
+    bySession: bySession({ values }),
+    home,
+    nowIso: deps.now(),
+    register: deps.register,
+  });
   if (reconciled.isErr()) {
     deps.writeDiagnostic(`hand wake: ${reconciled.error.message}`);
     return EXIT_ERROR;
   }
   reportReconciled({ deps, outcome: reconciled.value, verb: "hand wake" });
-  const open = readOpenHandSteps({ home });
+  const open = await readOpenHandSteps({ home, register: deps.register });
   if (open.isErr()) {
     deps.writeDiagnostic(`hand wake: ${open.error.message}`);
     return EXIT_ERROR;

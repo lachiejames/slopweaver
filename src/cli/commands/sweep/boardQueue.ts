@@ -5,6 +5,7 @@
  * Split out of `./boardRun.ts` along that seam, so the verb's file holds the pass and this one holds what reaches
  * their Queue.
  */
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import { type JournalEvidence } from "../../../handover/assemble.js";
 import { type BoardModel } from "../../../handover/boardTypes.js";
 import { type HandoverDoc } from "../../../handover/doc.js";
@@ -45,7 +46,7 @@ const CARD_RETIRE_KIND: AutomaticActKind = {
  * @param pageReach the lock-in ledger and hand register readers
  * @returns the candidates, or none with one line per register that would not read
  */
-export function uncardedCandidates({
+export async function uncardedCandidates({
   pageReach,
   home,
   journals,
@@ -57,9 +58,9 @@ export function uncardedCandidates({
   journals: ReadonlyMap<string, JournalEvidence>;
   models: readonly BoardModel[];
   terminal: readonly BoardModel[];
-}): { candidates: readonly SweepCandidate[]; unread: readonly string[] } {
+}): Promise<{ candidates: readonly SweepCandidate[]; unread: readonly string[] }> {
   const ruled = pageReach.ruledIdentities({ home });
-  const steps = pageReach.handSteps({ home });
+  const steps = await pageReach.handSteps({ home });
   if (ruled.isErr() || steps.isErr()) {
     return { candidates: [], unread: [...(ruled.isErr() ? ruled.error : []), ...(steps.isErr() ? steps.error : [])] };
   }
@@ -154,8 +155,10 @@ export async function queueDailyCard({
  * @returns the production retirement dependencies
  */
 export function productionCardRetireDeps({ home }: { home: string }): AutomaticActDeps {
+  const register = handRegisterPort();
   return productionAutomaticActDeps({
     home,
-    runVerb: ({ act, out }) => settleAskRow({ argv: act.call.argv, out, precondition: closureSettlePrecondition }),
+    runVerb: ({ act, out }) =>
+      settleAskRow({ argv: act.call.argv, out, precondition: closureSettlePrecondition, register }),
   });
 }

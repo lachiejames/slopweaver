@@ -84,14 +84,39 @@ function jsonLineOf({
   });
 }
 
-/**
- * Run `hand list` against injected seams.
- *
- * @param rest the argv tail after `hand list`
- * @param deps everything the verb touches outside itself
- * @returns the process exit code
- */
-export function runHandList({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): number {
+/** Print each open step as one `--json` line, each carrying the problem, kept reason and snooze its card derives. */
+function writeJsonLines({
+  deps,
+  evidenceProblems,
+  kept,
+  ranked,
+  snoozed,
+  steps,
+}: {
+  deps: HandDeps;
+  evidenceProblems: readonly { slug: string; message: string }[];
+  kept: ReadonlyMap<string, string>;
+  ranked: boolean;
+  snoozed: ReadonlyMap<string, string>;
+  steps: readonly HandStep[];
+}): void {
+  const rowProblems = new Map(evidenceProblems.map((problem) => [problem.slug, problem.message]));
+  steps.forEach((step) => {
+    const rowProblem = step.row === undefined ? undefined : rowProblems.get(step.row);
+    const keptReason = kept.get(`hand:${step.id}`);
+    const snoozedUntil = snoozed.get(step.id);
+    deps.writeOut(jsonLineOf({ keptReason, ranked, rowProblem, snoozedUntil, step }));
+  });
+}
+
+/** Answer `--help`, or parse the argv: an exit code when the verb ends here, else the parsed flags. */
+function listFlags({
+  deps,
+  rest,
+}: {
+  deps: HandDeps;
+  rest: readonly string[];
+}): number | Parameters<typeof resolvedHomeOf>[0]["values"] {
   if (rest.includes("--help") || rest.includes("-h")) {
     deps.writeOut(LIST_USAGE);
     return EXIT_OK;
@@ -104,15 +129,35 @@ export function runHandList({ rest, deps }: { rest: readonly string[]; deps: Han
     deps.writeDiagnostic(LIST_USAGE);
     return EXIT_USAGE;
   }
-  const values = parsed.value.values;
+  return parsed.value.values;
+}
+
+/**
+ * Run `hand list` against injected seams.
+ *
+ * @param rest the argv tail after `hand list`
+ * @param deps everything the verb touches outside itself
+ * @returns the process exit code
+ */
+export async function runHandList({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): Promise<number> {
+  const args = listFlags({ deps, rest });
+  if (typeof args === "number") {
+    return args;
+  }
+  const values = args;
   const resolvedHome = resolvedHomeOf({ values });
-  const reconciled = reconcileHandSteps({ bySession: bySession({ values }), home: resolvedHome, nowIso: deps.now() });
+  const reconciled = await reconcileHandSteps({
+    bySession: bySession({ values }),
+    home: resolvedHome,
+    nowIso: deps.now(),
+    register: deps.register,
+  });
   if (reconciled.isErr()) {
     deps.writeDiagnostic(`hand list: ${reconciled.error.message}`);
     return EXIT_ERROR;
   }
   reportReconciled({ deps, outcome: reconciled.value, verb: "hand list" });
-  const read = readOpenHandSteps({ home: resolvedHome });
+  const read = await readOpenHandSteps({ home: resolvedHome, register: deps.register });
   if (read.isErr()) {
     deps.writeDiagnostic(`hand list: ${read.error.message}`);
     return EXIT_ERROR;
@@ -132,12 +177,13 @@ export function runHandList({ rest, deps }: { rest: readonly string[]; deps: Han
   });
   const snoozed = snoozedUntilOf({ deps, home: resolvedHome, nowIso: deps.now() });
   if (values["json"] === true) {
-    const rowProblems = new Map(reconciled.value.evidenceProblems.map((problem) => [problem.slug, problem.message]));
-    open.forEach((step) => {
-      const rowProblem = step.row === undefined ? undefined : rowProblems.get(step.row);
-      const keptReason = kept.get(`hand:${step.id}`);
-      const snoozedUntil = snoozed.get(step.id);
-      deps.writeOut(jsonLineOf({ keptReason, ranked: values["ranked"] === true, rowProblem, snoozedUntil, step }));
+    writeJsonLines({
+      deps,
+      evidenceProblems: reconciled.value.evidenceProblems,
+      kept,
+      ranked: values["ranked"] === true,
+      snoozed,
+      steps: open,
     });
     return EXIT_OK;
   }

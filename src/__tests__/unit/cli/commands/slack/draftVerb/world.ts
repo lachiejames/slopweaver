@@ -248,6 +248,7 @@ function readSeams({
       return hisWords;
     },
     readLandedDrafts: () => ({ bindings: { bound: [], unreadable: [] }, kind: "read", ledgerRows: 0, vanished: [] }),
+    readLandingHand: async () => () => ({ kind: "unreadable", why: "not read" }),
     // An append is read back by the next read, as the register file would be.
     readLog: () => [...log.split("\n"), ...recording.appended.map((event) => slackDraftEventLine({ event }))],
     readPriorAsk: async ({ permalink, token }) => {

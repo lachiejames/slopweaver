@@ -17,7 +17,8 @@
  * Every read that fails, wholly or by a line, is named in `gaps`, and the console says the measure is partial
  * rather than drawing "first try" over a card whose second look may be in the file that did not read.
  */
-import { handRegisterPath, readHandRows } from "../hand/store.js";
+import type { HandRegisterPort } from "../hand/registerPort.js";
+import { readHandRegister } from "../hand/store.js";
 import { scanBoard } from "../handover/store.js";
 import { utterancesFromSupervisorTurns } from "../profile/ownerWords.js";
 import { readSupervisorWords } from "../profile/supervisorWords.js";
@@ -168,12 +169,12 @@ function askCandidates({ handoverDir }: { handoverDir: string }): {
 }
 
 /** Every hand step ever posted, as cards a calibrated matcher may pick, and each re-cut's successor. */
-function handCandidates({ home }: { home: string }): {
+async function handCandidates({ home, register }: { home: string; register: HandRegisterPort }): Promise<{
   readonly candidates: readonly LapCandidate[];
   readonly successorOf: ReadonlyMap<string, string>;
   readonly gaps: readonly LapsGap[];
-} {
-  const read = readHandRows({ missing: "empty", path: handRegisterPath({ home }) });
+}> {
+  const read = await readHandRegister({ home, register });
   if (read.isErr()) {
     return { candidates: [], gaps: [{ source: "hands", why: read.error.message }], successorOf: new Map() };
   }
@@ -208,22 +209,25 @@ interface LapsInputs {
  * @param claudeHome the directory holding Claude Code's `projects`
  * @param handoverDir the board directory whose ask rows a calibration scores against, or `undefined` for a plain reading
  * @param nowIso the window's ceiling
+ * @param register the hand register's door
  * @param sinceIso the window's floor
  * @returns the inputs, every gap named
  */
-export function readLapsInputs({
+export async function readLapsInputs({
   home,
   claudeHome,
   handoverDir,
   nowIso,
+  register,
   sinceIso,
 }: {
   home: string;
   claudeHome: string;
   handoverDir: string | undefined;
   nowIso: string;
+  register: HandRegisterPort;
   sinceIso: string;
-}): LapsInputs {
+}): Promise<LapsInputs> {
   const window = { sinceIso, untilIso: nowIso };
   const calls = callUtterances({ home, ...window });
   const steers = consoleUtterances({ home, ...window });
@@ -233,7 +237,7 @@ export function readLapsInputs({
   if (handoverDir !== undefined) {
     asks = askCandidates({ handoverDir });
   }
-  const hands = handCandidates({ home });
+  const hands = await handCandidates({ home, register });
   return {
     candidates: [...asks.candidates, ...hands.candidates],
     gaps: [...calls.gaps, ...steers.gaps, ...chair.gaps, ...asks.gaps, ...hands.gaps],
@@ -248,21 +252,24 @@ export function readLapsInputs({
  * @param home the Slopweaver home
  * @param claudeHome the directory holding Claude Code's `projects`
  * @param nowIso the instant read at, the window's ceiling
+ * @param register the hand register's door
  * @param sinceIso the window's floor
  * @returns the reading, every gap named
  */
-export function readCardLaps({
+export async function readCardLaps({
   home,
   claudeHome,
   nowIso,
+  register,
   sinceIso,
 }: {
   home: string;
   claudeHome: string;
   nowIso: string;
+  register: HandRegisterPort;
   sinceIso: string;
-}): CardLapsReading {
-  const inputs = readLapsInputs({ claudeHome, handoverDir: undefined, home, nowIso, sinceIso });
+}): Promise<CardLapsReading> {
+  const inputs = await readLapsInputs({ claudeHome, handoverDir: undefined, home, nowIso, register, sinceIso });
   const cards = cardLapsOf({ successorOf: inputs.successorOf, utterances: inputs.utterances });
   return {
     cards,

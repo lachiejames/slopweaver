@@ -4,10 +4,11 @@
  */
 import { err, ok } from "#lib/result.js";
 
-import { productionClose } from "../../../../../../cli/commands/handover/wakeReconcile.js";
+import { productionCloseOver } from "../../../../../../cli/commands/handover/wakeReconcile.js";
 import type { HandoverWakeDeps } from "../../../../../../cli/commands/handover/wakeRows.js";
 import { WorktreeCommitErrors } from "../../../../../../cli/commands/handover/wakeWorktreeCommit.js";
 import { GithubLiveErrors } from "../../../../../../live/github/errors.js";
+import { fileHandRegister } from "../../../../../handRegisterFixture.js";
 import type { Recorded } from "./fixtures.js";
 
 /** The commit every faked pull request's head points at, and every worktree stands on unless `commits` says else. */
@@ -55,7 +56,7 @@ export function reconcileFakes({
   recorded: Recorded;
 }): Pick<HandoverWakeDeps, "close" | "readBranch" | "readOrigin" | "readPrHead" | "readWorktreeCommit"> {
   return {
-    close: productionClose,
+    close: productionCloseOver({ register: fileHandRegister() }),
     readWorktreeCommit: ({ cwd }) => {
       const commit = commits[cwd];
       if (commit === null) {

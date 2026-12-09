@@ -16,6 +16,7 @@ import { DEFAULT_THRESHOLDS } from "../../../plans/thresholds.js";
 import type { RegisteredPlan } from "../../../plans/types.js";
 import { recordReading } from "../../../readings/store.js";
 import { memoryClaudeDrawdownJournalPort } from "../../claudeDrawdownJournalFixture.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 import { unavailablePlanRegisterPort } from "../../planRegisterFixture.js";
 
 import { OPEN_MACHINE, readingOf, registered } from "./fleetRunsDryFixtures.js";
@@ -103,6 +104,7 @@ describe("readHostWeekRunsOut", () => {
     file({ dir, hours: -30, used: 30 });
     file({ dir, hours: 0, used: 90 });
     const reading = await readHostWeekRunsOut({
+      handRegister: fileHandRegister(),
       home: dir,
       nowIso: NOW,
       drawdownPort: memoryClaudeDrawdownJournalPort(),
@@ -120,6 +122,7 @@ describe("readHostWeekRunsOut", () => {
     file({ dir, hours: 0, used: 90 });
     await expect(
       readHostWeekRunsOut({
+        handRegister: fileHandRegister(),
         home: dir,
         nowIso: NOW,
         drawdownPort: memoryClaudeDrawdownJournalPort(),
@@ -152,6 +155,7 @@ describe("readHostWeekRunsOut", () => {
     file({ dir, hours: -30, used: 30 });
     file({ dir, hours: 0, used: 90 });
     const reading = await readHostWeekRunsOut({
+      handRegister: fileHandRegister(),
       home: dir,
       nowIso: NOW,
       drawdownPort: memoryClaudeDrawdownJournalPort(),
@@ -166,6 +170,7 @@ describe("readHostWeekRunsOut", () => {
   it("is unmeasurable with no filed reading, and with an unread register", async () => {
     const dir = home();
     const none = await readHostWeekRunsOut({
+      handRegister: fileHandRegister(),
       home: dir,
       nowIso: NOW,
       drawdownPort: memoryClaudeDrawdownJournalPort(),
@@ -174,6 +179,7 @@ describe("readHostWeekRunsOut", () => {
     });
     expect(none.state).toBe("unmeasurable");
     const unread = await readHostWeekRunsOut({
+      handRegister: fileHandRegister(),
       home: dir,
       nowIso: NOW,
       drawdownPort: memoryClaudeDrawdownJournalPort(),

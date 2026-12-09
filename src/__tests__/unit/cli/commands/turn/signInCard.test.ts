@@ -11,13 +11,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { MonitorDeps } from "../../../../../cli/commands/monitor/deps.js";
 import { fireTurnSignedOut } from "../../../../../cli/commands/turn/signInCard.js";
 import { EXIT_OK } from "../../../../../cli/exitCodes.js";
-import { handRegisterPath, readHandRows } from "../../../../../hand/store.js";
+import { readHandRegister } from "../../../../../hand/store.js";
 import { ok, unwrap } from "../../../../../lib/result.js";
 import { appendAskLifecycleEvent } from "../../../../../live/ask/store.js";
 import { signInSubjectKey } from "../../../../../monitor/resyncSignedOut.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
 import { memoryPlanHealthPorts } from "../../../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../../../codexFleetCapFixture.js";
+import { fileHandRegister } from "../../../../handRegisterFixture.js";
 import { memoryOrgHealthPort } from "../../../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../../../planRegisterFixture.js";
@@ -71,6 +72,7 @@ function deps(): MonitorDeps {
       },
       now: () => NOW,
       platform: "darwin",
+      register: fileHandRegister(),
       rowPullRequests: () => ({ kind: "not-asked" }),
       run: () => {
         launches += 1;
@@ -92,8 +94,8 @@ function deps(): MonitorDeps {
 }
 
 /** Every step id the hand register holds a posted row for. */
-function postedSteps(): readonly string[] {
-  const { rows } = unwrap(readHandRows({ missing: "empty", path: handRegisterPath({ home }) }));
+async function postedSteps(): Promise<readonly string[]> {
+  const { rows } = unwrap(await readHandRegister({ home, register: fileHandRegister() }));
   return rows.flatMap((row) => (row.kind === "posted" ? [row.step.id] : []));
 }
 
@@ -118,7 +120,7 @@ describe("fireTurnSignedOut", () => {
     writeFileSync(stateHomePaths({ home }).chromePin, "#!/bin/sh\n");
 
     expect(await fireTurnSignedOut({ bySession: "turn block", deps: deps(), home, verb: "turn block" })).toBe(EXIT_OK);
-    expect(postedSteps()).toEqual([STEP]);
+    expect(await postedSteps()).toEqual([STEP]);
     expect(opened).toEqual([ADMIN]);
     expect(launches).toBe(1);
   });
@@ -127,7 +129,7 @@ describe("fireTurnSignedOut", () => {
     expect(await fireTurnSignedOut({ bySession: "turn unblock", deps: deps(), home, verb: "turn unblock" })).toBe(
       EXIT_OK,
     );
-    expect(postedSteps()).toEqual([]);
+    expect(await postedSteps()).toEqual([]);
     expect(opened).toEqual([]);
   });
 });

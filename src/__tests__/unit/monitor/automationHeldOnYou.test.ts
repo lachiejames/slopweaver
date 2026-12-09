@@ -18,6 +18,7 @@ import { readAutomationHeldOnYou } from "../../../monitor/automationHeldOnYouSou
 import { buildArrival } from "../../../monitor/card.js";
 import { monitorDefinition } from "../../../monitor/registry.js";
 import type { MonitorReading, MonitorSubject } from "../../../monitor/types.js";
+import { fileHandRegister, unavailableHandRegister } from "../../handRegisterFixture.js";
 
 const NOW = "2026-10-19T11:40:00.000Z";
 const HIS_HOLD =
@@ -276,20 +277,24 @@ describe("readAutomationHeldOnYou — not having looked is never clear", () => {
     return home;
   }
 
-  it("fires off a held definition on disk", () => {
-    const reading = readAutomationHeldOnYou({
+  it("fires off a held definition on disk", async () => {
+    const reading = await readAutomationHeldOnYou({
       home: homeWith({ files: { "vulnerability-fix-topup-acme-admin.json": JSON.stringify(topup()) } }),
+      register: fileHandRegister(),
     });
     expect(subjectsOf({ reading }).map((subject) => subject.id)).toEqual(["Security fix top-up"]);
   });
 
-  it("reads a file that will not parse as unmeasurable rather than clear, naming the file", () => {
-    const reading = readAutomationHeldOnYou({ home: homeWith({ files: { "broken.json": "{" } }) });
+  it("reads a file that will not parse as unmeasurable rather than clear, naming the file", async () => {
+    const reading = await readAutomationHeldOnYou({
+      home: homeWith({ files: { "broken.json": "{" } }),
+      register: fileHandRegister(),
+    });
     expect(reading.state).toBe("unmeasurable");
     expect((reading as Extract<MonitorReading, { state: "unmeasurable" }>).because).toContain("broken.json");
   });
 
-  it("holds a card the owner closed off the reading, read off the hand register on disk", () => {
+  it("holds a card the owner closed off the reading, read off the hand register on disk", async () => {
     const at = homeWith({ files: { "vulnerability-fix-topup-acme-admin.json": JSON.stringify(topup()) } });
     const stepId = `mon-held-${heldSubjectOf({ input: input() })!.key}`;
     const register = join(at, "hand-steps");
@@ -302,24 +307,24 @@ describe("readAutomationHeldOnYou — not having looked is never clear", () => {
       settledIso: "2026-10-19T22:30:42.586Z",
     };
     writeFileSync(join(register, "steps.jsonl"), `${JSON.stringify(settled)}\n`);
-    expect(readAutomationHeldOnYou({ home: at }).state).toBe("steered");
+    expect((await readAutomationHeldOnYou({ home: at, register: fileHandRegister() })).state).toBe("steered");
   });
 
-  it("reads a hand register it cannot open as unmeasurable, never as nothing closed", () => {
+  it("reads a hand register it cannot open as unmeasurable, never as nothing closed", async () => {
     const at = homeWith({ files: { "vulnerability-fix-topup-acme-admin.json": JSON.stringify(topup()) } });
-    mkdirSync(join(at, "hand-steps", "steps.jsonl"), { recursive: true });
-    const reading = readAutomationHeldOnYou({ home: at });
+    const reading = await readAutomationHeldOnYou({ home: at, register: unavailableHandRegister() });
     expect(reading.state).toBe("unmeasurable");
     expect((reading as Extract<MonitorReading, { state: "unmeasurable" }>).because).toContain(
       "the hand register could not be read",
     );
   });
 
-  it("still fires over a held row beside a file that will not parse, carrying the blind spot", () => {
-    const reading = readAutomationHeldOnYou({
+  it("still fires over a held row beside a file that will not parse, carrying the blind spot", async () => {
+    const reading = await readAutomationHeldOnYou({
       home: homeWith({
         files: { "broken.json": "{", "vulnerability-fix-topup-acme-admin.json": JSON.stringify(topup()) },
       }),
+      register: fileHandRegister(),
     });
     expect((reading as Extract<MonitorReading, { state: "firing" }>).blindSpot).toContain("broken.json");
   });

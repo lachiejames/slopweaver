@@ -13,10 +13,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { LessonsReader } from "../../../cli/commands/handover/lessonsGate.js";
 import { finishRun, isContextError, runContext, startRun } from "../../../cli/commands/handover/lifecycle.js";
 import type { DependencyDone } from "../../../cli/commands/handover/startGates.js";
+import { homePageReachReaders } from "../../../cli/commands/handover/uncardedPageGate.js";
 import { EXIT_OK, EXIT_USAGE } from "../../../cli/exitCodes.js";
 import { runStateOf } from "../../../handover/ledger.js";
 import { appendRunEvent, readRunJournal } from "../../../handover/runStore.js";
 import { ok, unwrap } from "../../../lib/result.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 
 /** The lesson gate reading a register that holds nothing for this run — a plain function passed in, not a mock. */
 const NO_LESSONS_RECORDED: LessonsReader = () => Promise.resolve(ok([]));
@@ -130,6 +132,7 @@ describe("a row already open under a reserved slug still reads and finishes", ()
       mode: "refuse",
       nowIso: "2026-11-29T05:00:00.000Z",
       readLessons: NO_LESSONS_RECORDED,
+      readPageReach: homePageReachReaders({ register: fileHandRegister() }),
       runsDir,
       structuralAllowed: false,
     });

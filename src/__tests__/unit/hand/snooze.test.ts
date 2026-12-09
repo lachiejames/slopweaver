@@ -1,9 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import { noteStanding } from "../../../hand/note/raise.js";
 import { reconcileHandSteps } from "../../../hand/reconcile.js";
 import {
@@ -26,6 +24,7 @@ import { buildHandStep, type HandStep } from "../../../hand/step.js";
 import { appendHandRow, readOpenHandSteps } from "../../../hand/store.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 
 /** 15:01 in Melbourne, AEST (+10). */
 const PRESSED = "2026-09-19T05:01:07.803Z";
@@ -179,10 +178,15 @@ describe("the snooze store", () => {
 
 describe("a snooze marker, reconciled", () => {
   it("records the snooze from the marker's own press instant and consumes the marker, writing no row", async () => {
-    unwrap(await appendHandRow({ home, nowIso: PRESSED, row: { kind: "posted", step: step() } }));
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
     const path = snoozeMarker({ stamp: `${PRESSED}\n`, suffix: "snooze-3h" });
     const outcome = unwrap(
-      reconcileHandSteps({ bySession: "workspace:129", home, nowIso: "2026-09-19T07:00:00.000Z" }),
+      await reconcileHandSteps({
+        register: fileHandRegister(),
+        bySession: "workspace:129",
+        home,
+        nowIso: "2026-09-19T07:00:00.000Z",
+      }),
     );
     expect(outcome.snoozed).toEqual([
       { choice: "3h", id: "gcloud-signin", pressedIso: PRESSED, untilIso: "2026-09-19T08:01:07.803Z" },
@@ -191,31 +195,39 @@ describe("a snooze marker, reconciled", () => {
     expect(outcome.deferred).toEqual([]);
     expect(outcome.unrecordedSnoozes).toEqual([]);
     expect(existsSync(path)).toBe(false);
-    expect(unwrap(readOpenHandSteps({ home })).steps.map((s) => s.id)).toEqual(["gcloud-signin"]);
+    expect(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps.map((s) => s.id)).toEqual([
+      "gcloud-signin",
+    ]);
   });
 
-  it("consumes a snooze on a step no longer open and keeps no record of it", () => {
+  it("consumes a snooze on a step no longer open and keeps no record of it", async () => {
     const path = snoozeMarker({ stamp: `${PRESSED}\n`, suffix: "snooze-1h" });
-    const outcome = unwrap(reconcileHandSteps({ bySession: "s", home, nowIso: PRESSED }));
+    const outcome = unwrap(
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: PRESSED }),
+    );
     expect(outcome.snoozed).toEqual([]);
     expect(existsSync(path)).toBe(false);
     expect(readSnoozes({ home }).records).toEqual([]);
   });
 
   it("consumes a press whose instant will not read, so the step comes BACK, and names why", async () => {
-    unwrap(await appendHandRow({ home, nowIso: PRESSED, row: { kind: "posted", step: step() } }));
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
     const path = snoozeMarker({ stamp: "", suffix: "snooze-1h" });
-    const outcome = unwrap(reconcileHandSteps({ bySession: "s", home, nowIso: PRESSED }));
+    const outcome = unwrap(
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: PRESSED }),
+    );
     expect(outcome.snoozed).toEqual([]);
     expect(outcome.unrecordedSnoozes.map((problem) => problem.code)).toEqual(["INVALID_SNOOZE"]);
     expect(existsSync(path)).toBe(false);
   });
 
   it("keeps the marker when the store will not take the record, so the note still reads put down", async () => {
-    unwrap(await appendHandRow({ home, nowIso: PRESSED, row: { kind: "posted", step: step() } }));
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
     const path = snoozeMarker({ stamp: `${PRESSED}\n`, suffix: "snooze-1h" });
     writeFileSync(snoozeStoreDir({ home }), "not a directory");
-    const outcome = unwrap(reconcileHandSteps({ bySession: "s", home, nowIso: PRESSED }));
+    const outcome = unwrap(
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: PRESSED }),
+    );
     expect(outcome.unrecordedSnoozes.map((problem) => problem.code)).toEqual(["SNOOZE_STORE"]);
     expect(existsSync(path)).toBe(true);
     expect(unwrap(noteStanding({ clock: () => PRESSED, home, id: "gcloud-signin" }))).toBe("dismissed");

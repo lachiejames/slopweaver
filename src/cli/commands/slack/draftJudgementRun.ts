@@ -13,7 +13,6 @@
  * over this row's card — exactly as `record --approved` does (`./draftApprovalResolve.ts`, `./draftApprovalGate.ts`).
  */
 import { logger } from "../../../lib/logger.js";
-import { dropShedsApproval } from "../../../outbound/slack/draftApproval.js";
 import { foldSlackDraftLog, parseSlackDraftLog, skippedDraftNote } from "../../../outbound/slack/draftLog.js";
 import {
   type DraftApproval,
@@ -23,11 +22,13 @@ import {
 } from "../../../outbound/slack/draftRegister.js";
 import { judgedSince } from "../../../supervisor/approvedDraftGate.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
+import type { HandSteps } from "../supervisor/landedCardReads.js";
 import { draftApprovalBindingIds } from "./draftApprovalGate.js";
 import { resolveBoundDraftApproval } from "./draftApprovalResolve.js";
 import { refusedApproval, underCallFence } from "./draftApproveFence.js";
 import type { DraftApproveOptions, DraftDropOptions, DraftHoldOptions } from "./draftCore.js";
 import { dropRefusal } from "./draftDropGuard.js";
+import { dropsKeptOwnerYes } from "./draftDropSuperseded.js";
 import { appendJudgement, heldRow, type JudgementDeps, landingsJudged } from "./draftJudgementAppend.js";
 import { pickBeforeApproving } from "./draftPickRun.js";
 import { underRegisterLock } from "./draftRegisterLock.js";
@@ -43,22 +44,27 @@ import { sentNoteRefusal } from "./draftSentProof.js";
  * @param options the parsed invocation
  * @returns the process exit code
  */
-export function runDraftApprove({
+export async function runDraftApprove({
   deps,
   options,
 }: {
-  deps: JudgementDeps & Pick<SlackDraftDeps, "fenceCallWrites" | "readApprovalLaterRelays" | "readOwnerWords">;
+  deps: JudgementDeps &
+    Pick<SlackDraftDeps, "fenceCallWrites" | "readApprovalLaterRelays" | "readLandingHand" | "readOwnerWords">;
   options: DraftApproveOptions;
-}): number {
-  return underRegisterLock({ deps, home: options.home, run: () => approveHeld({ deps, options }) });
+}): Promise<number> {
+  // The hand register is the store's, not the draft register's, so it is read before the lock (`readLandingHand`).
+  const hand = await deps.readLandingHand({ home: options.home });
+  return underRegisterLock({ deps, home: options.home, run: () => approveHeld({ deps, hand, options }) });
 }
 
 /** `approve`'s read, check and append, run under the register lock. */
 function approveHeld({
   deps,
+  hand,
   options,
 }: {
   deps: JudgementDeps & Pick<SlackDraftDeps, "fenceCallWrites" | "readApprovalLaterRelays" | "readOwnerWords">;
+  hand: HandSteps;
   options: DraftApproveOptions;
 }): number {
   const row = heldRow({ deps, home: options.home, id: options.id });
@@ -89,7 +95,7 @@ function approveHeld({
     first: located.value,
     home: options.home,
     read: resolveApproval,
-    run: (approval) => approveFenced({ approval, deps, item: row.item, options }),
+    run: (approval) => approveFenced({ approval, deps, hand, item: row.item, options }),
   });
 }
 
@@ -97,16 +103,18 @@ function approveHeld({
 function approveFenced({
   approval,
   deps,
+  hand,
   item,
   options,
 }: {
   approval: DraftApproval;
   deps: JudgementDeps & Pick<SlackDraftDeps, "readApprovalLaterRelays" | "readOwnerWords">;
+  hand: HandSteps;
   item: SlackDraftItem;
   options: DraftApproveOptions;
 }): number {
   // Every read that can refuse runs before the pick is appended, so a refusal leaves the row exactly as it was.
-  const judged = landingsJudged({ answers: true, deps, home: options.home, id: options.id });
+  const judged = landingsJudged({ answers: true, deps, hand, home: options.home, id: options.id });
   if (judged.kind === "refused") {
     return EXIT_USAGE;
   }
@@ -151,18 +159,34 @@ function approvalFailed({ deps, options }: { deps: JudgementDeps; options: Draft
  * @param options the parsed invocation
  * @returns the process exit code
  */
-export function runDraftHold({ deps, options }: { deps: JudgementDeps; options: DraftHoldOptions }): number {
-  return underRegisterLock({ deps, home: options.home, run: () => holdHeld({ deps, options }) });
+export async function runDraftHold({
+  deps,
+  options,
+}: {
+  deps: JudgementDeps & Pick<SlackDraftDeps, "readLandingHand">;
+  options: DraftHoldOptions;
+}): Promise<number> {
+  // The hand register is the store's, not the draft register's, so it is read before the lock (`readLandingHand`).
+  const hand = await deps.readLandingHand({ home: options.home });
+  return underRegisterLock({ deps, home: options.home, run: () => holdHeld({ deps, hand, options }) });
 }
 
 /** `hold`'s read, check and append, run under the register lock. */
-function holdHeld({ deps, options }: { deps: JudgementDeps; options: DraftHoldOptions }): number {
+function holdHeld({
+  deps,
+  hand,
+  options,
+}: {
+  deps: JudgementDeps;
+  hand: HandSteps;
+  options: DraftHoldOptions;
+}): number {
   const row = heldRow({ deps, home: options.home, id: options.id });
   if (row.kind === "exit") {
     return row.code;
   }
   const answers = !holdKeepsApproval({ reason: options.reason });
-  const judged = landingsJudged({ answers, deps, home: options.home, id: options.id });
+  const judged = landingsJudged({ answers, deps, hand, home: options.home, id: options.id });
   if (judged.kind === "refused") {
     return EXIT_USAGE;
   }
@@ -170,7 +194,7 @@ function holdHeld({ deps, options }: { deps: JudgementDeps; options: DraftHoldOp
   if (
     options.reason === "not-owner-yes" &&
     approval !== undefined &&
-    !newerWordOwed({ deps, home: options.home, id: options.id })
+    !newerWordOwed({ deps, hand, home: options.home, id: options.id })
   ) {
     logger.error({ msg: settledYesRefusal({ approval, id: options.id }) });
     return EXIT_USAGE;
@@ -210,7 +234,8 @@ export async function runDraftDrop({
   deps,
   options,
 }: {
-  deps: JudgementDeps & Pick<SlackDraftDeps, "botToken" | "readLandedDrafts" | "threadReplies" | "userToken">;
+  deps: JudgementDeps &
+    Pick<SlackDraftDeps, "botToken" | "readLandedDrafts" | "readLandingHand" | "threadReplies" | "userToken">;
   options: DraftDropOptions;
 }): Promise<number> {
   const unproven = await sentNoteRefusal({ deps, home: options.home, id: options.id, note: options.note });
@@ -218,15 +243,19 @@ export async function runDraftDrop({
     logger.error({ msg: unproven });
     return EXIT_USAGE;
   }
-  return underRegisterLock({ deps, home: options.home, run: () => dropHeld({ deps, options }) });
+  // The hand register is the store's, not the draft register's, so it is read before the lock (`readLandingHand`).
+  const hand = await deps.readLandingHand({ home: options.home });
+  return underRegisterLock({ deps, home: options.home, run: () => dropHeld({ deps, hand, options }) });
 }
 
 /** `drop`'s read, guard and append, run under the register lock so no judgement lands between them. */
 function dropHeld({
   deps,
+  hand,
   options,
 }: {
   deps: JudgementDeps & Pick<SlackDraftDeps, "readLandedDrafts">;
+  hand: HandSteps;
   options: DraftDropOptions;
 }): number {
   const log = parseSlackDraftLog({ lines: deps.readLog({ home: options.home }) });
@@ -240,7 +269,7 @@ function dropHeld({
     logger.error({ msg: found.error.message });
     return EXIT_EXPECTED_EMPTY;
   }
-  const landed = deps.readLandedDrafts({ home: options.home, items, skipped: log.skipped });
+  const landed = deps.readLandedDrafts({ hand, home: options.home, items, skipped: log.skipped });
   const refusal = dropRefusal({ items, landed, note: options.note, row: found.value });
   if (refusal !== undefined) {
     logger.error({ msg: refusal });
@@ -264,86 +293,25 @@ function dropHeld({
 }
 
 /**
- * Drop each row a new cut supersedes, once that cut is parked, then read the register back. The caller holds the
- * register lock and derived the cut's approval under it (`./draftApprovalResolve.ts`'s `approvalUnderLock`), so an
- * approve landing while `record` read Slack is inherited rather than left behind.
- *
- * @param deps the injected world, for the register and the clock
- * @param home the state home the register lives under
- * @param id the cut just parked, which the drop notes name
- * @param supersedes the held rows it re-cuts
- * @returns true when every drop landed and none shed the owner's yes
- */
-export function dropSuperseded({
-  deps,
-  home,
-  id: recut,
-  supersedes,
-}: {
-  deps: JudgementDeps;
-  home: string;
-  id: string;
-  supersedes: readonly string[];
-}): boolean {
-  // "superseded by <id>" is the wording `draftLiveCut.ts` follows to the cut that stands.
-  const note = `superseded by ${recut} (recorded with --supersedes)`;
-  for (const [index, id] of supersedes.entries()) {
-    const dropped = deps.appendEvent({ event: { id, kind: "dropped", note, tsIso: deps.nowIso() }, home });
-    if (dropped.isErr()) {
-      const held = supersedes.slice(index);
-      logger.error({
-        msg:
-          `${dropped.error.message} — ${recut} WAS parked, and ${held.join(", ")} ${held.length === 1 ? "is" : "are"} ` +
-          `still held. Spend ${held.length === 1 ? "it" : "each"}: ` +
-          held.map((heldId) => `slopweaver slack draft drop ${heldId} --note "${note}"`).join(" ; "),
-      });
-      return false;
-    }
-  }
-  return dropsKeptOwnerYes({ deps, home, ids: supersedes, note });
-}
-
-/**
- * Re-read the register after drops are journalled and say, for each dropped row, whether the owner's yes it carried now
- * sits on a held cut carrying neither it nor a declared change of meaning. Every judging verb decides and drops under
- * the register lock, so no approve or re-cut lands between them; this read-back is the backstop for a
- * writer that does not take the lock, and since a drop cannot be taken back, the error names what the cut owes.
- */
-function dropsKeptOwnerYes({
-  deps,
-  home,
-  ids,
-  note,
-}: {
-  deps: Pick<JudgementDeps, "readLog">;
-  home: string;
-  ids: readonly string[];
-  note: string;
-}): boolean {
-  const after = foldSlackDraftLog({ log: parseSlackDraftLog({ lines: deps.readLog({ home }) }) });
-  const shed = ids
-    .map((id) => after.find((item) => item.id === id))
-    .filter((row) => row !== undefined)
-    .map((row) => dropShedsApproval({ items: after, note, row }))
-    .filter((problem) => problem !== undefined);
-  for (const problem of shed) {
-    logger.error({
-      msg: `${problem.dropped} WAS dropped, and a write racing this verb left what it owed the owner behind: ${problem.message}.`,
-    });
-  }
-  return shed.length === 0;
-}
-
-/**
  * Whether a word of the owner's landed on the row's card that its yes never saw. Only that newer word can set the
  * owner's yes down: they may change their mind, but a session may not re-read the words they already approved as "not
  * a yes".
  * The caller has already refused an unreadable landings read (`./draftJudgementAppend.ts`'s `landingsJudged`), so one
  * here reads as none.
  */
-function newerWordOwed({ deps, home, id }: { deps: JudgementDeps; home: string; id: string }): boolean {
+function newerWordOwed({
+  deps,
+  hand,
+  home,
+  id,
+}: {
+  deps: JudgementDeps;
+  hand: HandSteps;
+  home: string;
+  id: string;
+}): boolean {
   const log = parseSlackDraftLog({ lines: deps.readLog({ home }) });
-  const landed = deps.readLandedDrafts({ home, items: foldSlackDraftLog({ log }), skipped: log.skipped });
+  const landed = deps.readLandedDrafts({ hand, home, items: foldSlackDraftLog({ log }), skipped: log.skipped });
   if (landed.kind === "unreadable") {
     return false;
   }

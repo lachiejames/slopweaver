@@ -8,8 +8,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { handHomeFilePaths } from "../../../hand/registerHomeFiles.js";
 import { buildSettledRow } from "../../../hand/row.js";
-import { appendHandRow, handRegisterPath, readHandRows, readOpenHandSteps } from "../../../hand/store.js";
+import { appendHandRow } from "../../../hand/store.js";
 import { ok, unwrap } from "../../../lib/result.js";
 import type { BlockedOnHumanEvent, CapturedEvent, UnblockedEvent } from "../../../live/ask/lifecycle.js";
 import { appendAskLifecycleEvent, askLifecyclePath } from "../../../live/ask/store.js";
@@ -25,10 +26,13 @@ import type { MonitorReading } from "../../../monitor/types.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
 import { NO_FSEVENTSD } from "../../processesFake.js";
+
+import { openInRegister, rowsInRegister } from "./handRegisterRead.js";
 
 const ADMIN = "https://admin.google.com";
 const LOOK_NOW = "2026-09-29T05:00:00.000Z";
@@ -291,6 +295,7 @@ describe("readTurnSignedOut, over a real ask log", () => {
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
         pagePublished: memoryPagesPublished(),
+        handRegister: fileHandRegister(),
         registerPort: memoryPlanRegisterPort(),
         ...memoryPlanHealthPorts(),
         home,
@@ -308,7 +313,7 @@ describe("readTurnSignedOut, over a real ask log", () => {
       },
       openWithDecision: new Set(),
       postedBy: "workspace:29",
-      postedIds: unwrap(readOpenHandSteps({ home })).postedIds,
+      postedIds: openInRegister({ home }).postedIds,
       raiseNote: ({ step }) => {
         screen.push(`note ${step.id}`);
         return ok("drawn");
@@ -317,8 +322,11 @@ describe("readTurnSignedOut, over a real ask log", () => {
     return passed.actions.map((action) => `${action.kind} ${action.stepId}`);
   }
 
-  it("is clear on a home that never captured an ask", () => {
-    expect(readTurnSignedOut({ home })).toEqual({ monitorId: "turn-signed-out", state: "clear" });
+  it("is clear on a home that never captured an ask", async () => {
+    expect(await readTurnSignedOut({ home, register: fileHandRegister() })).toEqual({
+      monitorId: "turn-signed-out",
+      state: "clear",
+    });
   });
 
   it("opens admin.google.com in the owner's work Chrome BEFORE the note saying to log in there, and posts one card", async () => {
@@ -353,31 +361,31 @@ describe("readTurnSignedOut, over a real ask log", () => {
         },
       }),
     );
-    unwrap(await appendHandRow({ home, nowIso: "2026-09-29T04:40:00.000Z", row: settled }));
+    unwrap(await appendHandRow({ home, register: fileHandRegister(), row: settled }));
 
     expect((await firedPass({ openIds: [] })).filter((line) => line.startsWith("posted "))).toEqual([]);
-    const { rows } = unwrap(readHandRows({ missing: "empty", path: handRegisterPath({ home }) }));
+    const { rows } = rowsInRegister({ home });
     expect(rows.flatMap((row) => (row.kind === "posted" ? [row.step.id] : []))).toEqual([STEP]);
   });
 
-  it("reads a torn log line as a blind spot rather than as nothing blocked", () => {
+  it("reads a torn log line as a blind spot rather than as nothing blocked", async () => {
     const path = askLifecyclePath({ home });
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, "{not json\n");
 
-    expect(readTurnSignedOut({ home })).toEqual({
+    expect(await readTurnSignedOut({ home, register: fileHandRegister() })).toEqual({
       because: "1 ask-lifecycle line(s) could not be read (lines 1), so a blocked turn may be missing",
       monitorId: "turn-signed-out",
       state: "unmeasurable",
     });
   });
 
-  it("reads a hand-register line that will not parse as a blind spot, since it may be the owner's Done on the card", () => {
-    const path = handRegisterPath({ home });
+  it("reads a hand-register line that will not parse as a blind spot, since it may be the owner's Done on the card", async () => {
+    const path = handHomeFilePaths({ home }).register;
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, "{not json\n");
 
-    const reading = readTurnSignedOut({ home });
+    const reading = await readTurnSignedOut({ home, register: fileHandRegister() });
 
     expect(reading.state).toBe("unmeasurable");
     expect(JSON.stringify(reading)).toContain(

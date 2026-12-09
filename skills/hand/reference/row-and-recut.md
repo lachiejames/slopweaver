@@ -55,8 +55,7 @@ and as `kept because` in the text list and on the card. A register with an unrea
 `hand post --supersedes <open id>` writes the new posting carrying the old step's settling (`superseded by <new
 id>`) as ONE register line under the register's lock, and closes the old note before raising the new one. Every
 reader folds that line as the posting followed by the settling (`src/hand/row.ts`'s `rowsOfLine`), so a crash
-leaves the re-cut whole or not written: a line cut short is a torn last line (below), and the old card stays alone
-until the retry writes the re-cut again. The same settling then follows as a plain line, for a reader built before
+leaves the re-cut whole or not written, and the old card stays alone until the retry writes the re-cut again. The same settling then follows as a plain line, for a reader built before
 `settles`: it folds one row per line and ignores the field, so to it a crash between the two lines leaves both cards
 until the same re-cut is retried, which writes that plain settling alone, copied from the re-cut line rather than
 stamped at the retry's instant: the one it finds on disk is carried by the re-cut line (told apart by identity,
@@ -72,15 +71,13 @@ An exact retry of a completed re-cut is a no-op.
 **One open card per row.** A posting naming a row another open step names is `ROW_ALREADY_OPEN`, whatever
 writes it, unless it supersedes exactly that step. Any row-naming post, and any re-cut, is refused while the
 register holds a line that did not read (`REGISTER_INCOMPLETE`): the skipped line may be the card it collides
-with. **The one exception is a torn last line** — no newline, and it does not parse — which only a cut-short append
-leaves: every append drops it first, and a last row that lost only its newline gets it, so nothing is ever glued
-onto an interrupted write (`src/hand/tornTail.ts`). The dropped bytes are printed.
+with. Every write's lines land in one store transaction, so an append is whole or absent and no line is ever cut
+short.
 
-**The register lock is never taken from a live holder**, however long it has held it; a dead holder is recovered
-at once. A holder is its pid AND that process's start time, so a pid the OS has since given another process
-reads as dead (`src/admit/lockHolder.ts`) — as does a zombie, exited and not yet reaped, which still answers signal 0. A record carrying no start stamp — only one an earlier build left, because a process `ps` cannot stamp is
-refused the lease rather than writing one — ages out on the ordinary 15-minute window instead, since its pid alone may be another process's. A writer suspended between its read and its append therefore cannot be overtaken by a second
-card on its row.
+**One writer at a time, by a lock taken before anything is read.** Every write opens a store transaction whose first
+statement takes a transaction-scoped advisory lock (`src/hand/registerStore.ts`), then reads the register and
+decides against what the previous holder committed. A writer suspended between its read and its append therefore
+cannot be overtaken by a second card on its row, and a writer that dies releases the lock with its connection.
 
 ## What this does not claim
 

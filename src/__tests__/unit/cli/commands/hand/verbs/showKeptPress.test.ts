@@ -3,11 +3,10 @@
  * that step's note would silently lose the suppression the press carries. The verb names the press with the remove
  * that discards it, exits 1 and draws nothing on that step — another step still draws.
  */
+
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import { runHandMute } from "../../../../../../cli/commands/hand/mute.js";
 import { runHandShow } from "../../../../../../cli/commands/hand/show.js";
 import { EXIT_ERROR, EXIT_OK } from "../../../../../../cli/exitCodes.js";
@@ -15,6 +14,7 @@ import type { NoteCommand } from "../../../../../../hand/note/raise.js";
 import { MONITOR_WITNESS } from "../../../../../../hand/step.js";
 import { appendHandRow } from "../../../../../../hand/store.js";
 import { unwrap } from "../../../../../../lib/result.js";
+import { fileHandRegister } from "../../../../../handRegisterFixture.js";
 import { NOW } from "./fixtures.js";
 import { freshHand, handHarness } from "./harness.js";
 
@@ -49,8 +49,8 @@ async function postBoth(): Promise<void> {
     unblocks: "the disk",
     what: "Restart fseventsd — its footprint is past the line",
   };
-  unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: chair } }));
-  unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: fsev } }));
+  unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: chair } }));
+  unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: fsev } }));
 }
 
 /** A press that will not read as a regular file: a directory at the marker path. */
@@ -69,7 +69,7 @@ describe("hand show, over a kind-answer press it could not record", () => {
   it("never draws over the press — names it with its remove, exits 1 and leaves the marker standing", async () => {
     await postBoth();
     const marker = unreadablePress();
-    expect(runHandShow({ deps: deps(), rest: ["mon-chair-unpinned", "--home", home] })).toBe(EXIT_ERROR);
+    expect(await runHandShow({ deps: deps(), rest: ["mon-chair-unpinned", "--home", home] })).toBe(EXIT_ERROR);
     expect(launches()).toBe(0);
     expect(existsSync(marker)).toBe(true);
     expect(diagnostics.at(-1)).toBe(
@@ -80,7 +80,7 @@ describe("hand show, over a kind-answer press it could not record", () => {
   it("still draws another step's note, and exits 1 for the press it met", async () => {
     await postBoth();
     const marker = unreadablePress();
-    expect(runHandShow({ deps: deps(), rest: ["mon-fsev-97860", "--home", home] })).toBe(EXIT_ERROR);
+    expect(await runHandShow({ deps: deps(), rest: ["mon-fsev-97860", "--home", home] })).toBe(EXIT_ERROR);
     expect(launches()).toBe(1);
     expect(existsSync(marker)).toBe(true);
   });
@@ -88,9 +88,9 @@ describe("hand show, over a kind-answer press it could not record", () => {
   it("draws the note once the remove it names has discarded the press", async () => {
     await postBoth();
     const marker = unreadablePress();
-    expect(runHandMute({ deps: deps(), rest: ["remove", "mon-chair-unpinned", "--home", home] })).toBe(EXIT_OK);
+    expect(await runHandMute({ deps: deps(), rest: ["remove", "mon-chair-unpinned", "--home", home] })).toBe(EXIT_OK);
     expect(existsSync(marker)).toBe(false);
-    expect(runHandShow({ deps: deps(), rest: ["mon-chair-unpinned", "--home", home] })).toBe(EXIT_OK);
+    expect(await runHandShow({ deps: deps(), rest: ["mon-chair-unpinned", "--home", home] })).toBe(EXIT_OK);
     expect(launches()).toBe(1);
   });
 });

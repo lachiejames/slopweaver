@@ -20,6 +20,8 @@
  * guarded app harness, delivered `later` (`./wakeChairRun.ts`'s `chairDeliverer`). The hook refuses the verb from every
  * other session as well (`../../../admit/cmuxSendSupervisorGuard.ts`).
  */
+
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import { drainStdio } from "../../../lib/drainStdio.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
@@ -192,6 +194,7 @@ export function cmuxCourierAdmission({
 async function bootRefusalPass({ home }: { home: string }): Promise<void> {
   const outcome = await wakeChairForBootRefusal({
     deliver: chairDeliverer({ home, via: "courier" }),
+    handRegister: handRegisterPort(),
     home,
     readRegister: () => planRegisterPort().read({ home }),
   });

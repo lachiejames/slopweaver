@@ -261,6 +261,11 @@ export const DEV_TOOLING_SEAMS = {
   // `removeFixtureDirs()` each wake test file registers with `afterEach`. Test support, the class of the `turn
   // resume` row above — it moved here when `handover/wakeRun.test.ts` was split by behaviour.
   "src/__tests__/unit/cli/commands/handover/wakeRun/harness.ts": "dev-tooling",
+  // The `handover settle --card` tests' shared home: `useSettleCardHome()` mints one `mkdtempSync` home and board
+  // directory per case, writes board docs and the hand register only beneath it, and removes it in the `afterEach` it
+  // registers. Test support, the class of the `handover wake` row above — it moved here when `settleCardRun.test.ts`
+  // was split by scenario.
+  "src/__tests__/unit/cli/commands/handover/settleCardFixture.ts": "dev-tooling",
   // The `github enqueue` tests' shared harness: mints throwaway `mkdtempSync` homes and removes them in its own
   // `removeHomes()`, which each enqueue test file registers with `afterEach`. Test support, the class of
   // `dripShell/harness.ts` above — it moved here when `enqueueRun.test.ts` was split by behaviour.

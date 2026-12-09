@@ -12,6 +12,7 @@ import { runIncidentPostmortems } from "../../../../../cli/commands/incident/pos
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK } from "../../../../../cli/exitCodes.js";
 import type { OrgHealthPort } from "../../../../../orgHealth/port.js";
 import type { OrgIncident } from "../../../../../orgHealth/types.js";
+import { fileHandRegister } from "../../../../handRegisterFixture.js";
 import {
   type MemoryOrgHealthStore,
   memoryOrgHealthPort,
@@ -78,6 +79,7 @@ describe("incident postmortems", async () => {
       deps: {
         nowMs: () => Date.parse(nowIso),
         orgHealthPort: port,
+        register: fileHandRegister(),
         writeDiagnostic: (line) => diag.push(line),
         writeOut: (line) => out.push(line),
       },

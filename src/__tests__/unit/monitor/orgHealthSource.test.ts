@@ -1,12 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { handRegisterPath } from "../../../hand/store.js";
 import { readOrgHealth } from "../../../monitor/orgHealthSource.js";
 import type { OrgHealthPort } from "../../../orgHealth/port.js";
+import { fileHandRegister, unavailableHandRegister } from "../../handRegisterFixture.js";
 import {
   type MemoryOrgHealthStore,
   memoryOrgHealthPort,
@@ -30,7 +30,7 @@ describe("readOrgHealth", () => {
   });
 
   it("is unmeasurable before any read has run", async () => {
-    expect(await readOrgHealth({ home, nowMs: NOW_MS, port })).toEqual({
+    expect(await readOrgHealth({ home, nowMs: NOW_MS, port, register: fileHandRegister() })).toEqual({
       because: "no incident read has run — `slopweaver org-health read` writes the snapshot this judges",
       monitorId: "org-health",
       state: "unmeasurable",
@@ -39,7 +39,7 @@ describe("readOrgHealth", () => {
 
   it("fires on the snapshot a read published, with an empty register holding nothing", async () => {
     seedOrgHealthSnapshot({ home, snapshot: measuredSnapshot({ incidents: [orgIncident()] }), store });
-    const reading = await readOrgHealth({ home, nowMs: NOW_MS, port });
+    const reading = await readOrgHealth({ home, nowMs: NOW_MS, port, register: fileHandRegister() });
     const firing = reading as Extract<typeof reading, { state: "firing" }>;
     expect([firing.state, firing.subjects[0]!.key, firing.subjects[0]!.delivery]).toEqual([
       "firing",
@@ -49,7 +49,12 @@ describe("readOrgHealth", () => {
   });
 
   it("is unmeasurable, never clear, when the store cannot be reached", async () => {
-    const reading = await readOrgHealth({ home, nowMs: NOW_MS, port: unavailableOrgHealthPort() });
+    const reading = await readOrgHealth({
+      home,
+      nowMs: NOW_MS,
+      port: unavailableOrgHealthPort(),
+      register: fileHandRegister(),
+    });
     expect([reading.state, (reading as Extract<typeof reading, { state: "unmeasurable" }>).because]).toEqual([
       "unmeasurable",
       expect.stringContaining("the store could not be opened"),
@@ -58,9 +63,8 @@ describe("readOrgHealth", () => {
 
   it("is unmeasurable when the hand register cannot be read, since a closed note would be re-posted", async () => {
     seedOrgHealthSnapshot({ home, snapshot: measuredSnapshot({ incidents: [orgIncident()] }), store });
-    // A directory where the register file belongs: the read fails rather than finding no rows.
-    mkdirSync(handRegisterPath({ home }), { recursive: true });
-    const reading = await readOrgHealth({ home, nowMs: NOW_MS, port });
+    // A store that is down: the read fails rather than finding no rows.
+    const reading = await readOrgHealth({ home, nowMs: NOW_MS, port, register: unavailableHandRegister() });
     expect(reading.state).toBe("unmeasurable");
     expect((reading as Extract<typeof reading, { state: "unmeasurable" }>).because).toContain(
       "the hand register could not be read",

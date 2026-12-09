@@ -23,6 +23,7 @@ import type { MonitorReading } from "../../../monitor/types.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort, unavailableCodexFleetCapPort } from "../../codexFleetCapFixture.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
@@ -54,6 +55,7 @@ async function readAll({
       fleetCapPort,
       orgHealthPort: memoryOrgHealthPort(),
       pagePublished: memoryPagesPublished(),
+      handRegister: fileHandRegister(),
       registerPort: memoryPlanRegisterPort(),
       ...memoryPlanHealthPorts(),
       processes: NO_FSEVENTSD,
@@ -106,6 +108,7 @@ describe("readAllMonitors", () => {
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
         pagePublished: memoryPagesPublished(),
+        handRegister: fileHandRegister(),
         registerPort: memoryPlanRegisterPort(),
         ...memoryPlanHealthPorts(),
         processes,
@@ -131,6 +134,7 @@ describe("readAllMonitors", () => {
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
         pagePublished: memoryPagesPublished(),
+        handRegister: fileHandRegister(),
         registerPort: memoryPlanRegisterPort(),
         ...memoryPlanHealthPorts(),
         processes: NO_FSEVENTSD,
@@ -246,6 +250,7 @@ describe("readAllMonitors — secret-absent", () => {
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
         pagePublished: memoryPagesPublished(),
+        handRegister: fileHandRegister(),
         registerPort: memoryPlanRegisterPort(),
         ...memoryPlanHealthPorts(),
         processes: NO_FSEVENTSD,

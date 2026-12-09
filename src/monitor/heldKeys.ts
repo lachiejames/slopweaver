@@ -10,9 +10,9 @@
  * because one that cleared on its own and came back is news.
  */
 import { err, ok, type Result } from "#lib/result.js";
-
+import type { HandRegisterPort } from "../hand/registerPort.js";
 import { type HandRow, isSettledRow } from "../hand/row.js";
-import { handRegisterPath, readHandRows } from "../hand/store.js";
+import { readHandRegister } from "../hand/store.js";
 
 import {
   clearedBy,
@@ -50,19 +50,30 @@ export function shownKeys({
  *
  * @param home the state home the hand register lives under
  * @param definition the monitor whose cards are read
+ * @param register the hand register's door
  * @returns the keys the owner closed, the keys already shown and taken down, and the keys whose card is up now, or why the
  *   register could not be read — a caller answers `unmeasurable` on that, because without the history a card the owner
  *   closed would be re-posted over their Done
  */
-export function readHeldKeys({ home, definition }: { home: string; definition: MonitorDefinition }): Result<
-  {
-    readonly dismissed: ReadonlySet<string>;
-    readonly shown: ReadonlySet<string>;
-    readonly open: ReadonlySet<string>;
-  },
-  string
+export async function readHeldKeys({
+  home,
+  definition,
+  register: port,
+}: {
+  home: string;
+  definition: MonitorDefinition;
+  register: HandRegisterPort;
+}): Promise<
+  Result<
+    {
+      readonly dismissed: ReadonlySet<string>;
+      readonly shown: ReadonlySet<string>;
+      readonly open: ReadonlySet<string>;
+    },
+    string
+  >
 > {
-  const register = readHandRows({ missing: "empty", path: handRegisterPath({ home }) });
+  const register = await readHandRegister({ home, register: port });
   if (register.isErr()) {
     return err(`the hand register could not be read: ${register.error.message}`);
   }
@@ -160,17 +171,20 @@ export function closedByOwner({
  *
  * @param home the state home the hand register lives under
  * @param definition the monitor whose cards are read
+ * @param register the hand register's door
  * @returns key → the instant the owner closed it, or why the register could not be read — a caller answers `unmeasurable`
  *   on that, because without the history a set the owner closed would be re-posted over their Done
  */
-export function readClosedByOwner({
+export async function readClosedByOwner({
   home,
   definition,
+  register: port,
 }: {
   home: string;
   definition: MonitorDefinition;
-}): Result<ReadonlyMap<string, string>, string> {
-  const register = readHandRows({ missing: "empty", path: handRegisterPath({ home }) });
+  register: HandRegisterPort;
+}): Promise<Result<ReadonlyMap<string, string>, string>> {
+  const register = await readHandRegister({ home, register: port });
   if (register.isErr()) {
     return err(`the hand register could not be read: ${register.error.message}`);
   }

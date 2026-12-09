@@ -278,15 +278,16 @@ describe("the draft a tick-draft writes is one tick-record takes", () => {
         voiceHatchOpen: () => true,
         readVoiceUnread: () => ({ kind: "read", neverMarked: false, unparseable: [], words: [] }),
         approvedDraftHatchOpen: () => true,
-        readApprovedDrafts: () => ({
-          items: [],
-          answers: new Map(),
-          kind: "read",
-          landings: { bound: [], unreadable: [] },
-          skippedLines: 0,
-          unreadApproved: [],
-          unsureIds: [],
-        }),
+        readApprovedDrafts: () =>
+          Promise.resolve({
+            items: [],
+            answers: new Map(),
+            kind: "read",
+            landings: { bound: [], unreadable: [] },
+            skippedLines: 0,
+            unreadApproved: [],
+            unsureIds: [],
+          }),
         steerHatchOpen: () => true,
         readUnpickedSteers: () => Promise.resolve({ kind: "read", steers: [], undecodedRelays: 0 }),
         append: ({ row }) => {

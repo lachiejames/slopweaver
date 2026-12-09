@@ -39,6 +39,7 @@ import {
 } from "../../../../../supervisor/tickTypes.js";
 import { memoryPlanHealthPorts } from "../../../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../../../codexFleetCapFixture.js";
+import { fileHandRegister, unavailableHandRegister } from "../../../../handRegisterFixture.js";
 import { memoryOrgHealthPort } from "../../../../orgHealthStoreFixture.js";
 import { memoryPlanRegisterPort } from "../../../../planRegisterFixture.js";
 import { NO_FSEVENTSD } from "../../../../processesFake.js";
@@ -101,6 +102,7 @@ function deps({ consoleBase = "http://localhost:3000" }: { consoleBase?: string 
       },
       now: () => NOW,
       platform: "darwin",
+      register: fileHandRegister(),
       rowPullRequests: () => ({ kind: "not-asked" }),
       run: (command) => {
         commands.push(command);
@@ -520,7 +522,7 @@ describe("runMonitorCheck — a stop the owner already chose for", () => {
     unwrap(
       await appendHandRow({
         home,
-        nowIso: NOW,
+        register: fileHandRegister(),
         row: { bySession: "owner", did: "Done — read it", id: card!, kind: "settled", settledIso: NOW },
       }),
     );
@@ -559,7 +561,7 @@ describe("runMonitorCheck — a stop the owner already chose for", () => {
     unwrap(
       await appendHandRow({
         home,
-        nowIso: NOW,
+        register: fileHandRegister(),
         row: { bySession: "owner", did: "Done — read it", id: alone!, kind: "settled", settledIso: NOW },
       }),
     );
@@ -733,7 +735,10 @@ describe("runMonitorFilter", () => {
 
 describe("EXIT_ERROR is reachable", () => {
   it("fails rather than exiting 0 when the register itself cannot be read", async () => {
-    writeFileSync(join(home, "hand-steps"), "not a directory", "utf8");
-    expect(await runMonitorCheck({ deps: deps(), rest: atHome({ tail: ["--now", NOW] }) })).toBe(EXIT_ERROR);
+    const down = deps();
+    const rest = atHome({ tail: ["--now", NOW] });
+    expect(
+      await runMonitorCheck({ deps: { ...down, hand: { ...down.hand, register: unavailableHandRegister() } }, rest }),
+    ).toBe(EXIT_ERROR);
   });
 });

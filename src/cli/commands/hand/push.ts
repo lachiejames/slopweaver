@@ -163,7 +163,7 @@ function pressedThenAwake({
  * @param deps everything the verb touches outside itself
  * @returns the process exit code
  */
-export function runHandPush({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): number {
+export async function runHandPush({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): Promise<number> {
   const gated = refuseRunnerOnStandingRuling({ noun: "hand", rest, verb: "push" });
   if (gated !== undefined) {
     return gated;
@@ -171,8 +171,14 @@ export function runHandPush({ rest, deps }: { rest: readonly string[]; deps: Han
   return pushPass({ deps, rest });
 }
 
-/** One `hand push` pass, past the ruling gate {@link runHandPush} asks first. */
-function pushPass({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): number {
+/** Answer `--help`, or parse the argv: an exit code when the verb ends here, else the parsed flags. */
+function pushFlags({
+  deps,
+  rest,
+}: {
+  deps: HandDeps;
+  rest: readonly string[];
+}): number | Parameters<typeof resolvedHomeOf>[0]["values"] {
   if (rest.includes("--help") || rest.includes("-h")) {
     deps.writeOut(PUSH_USAGE);
     return EXIT_OK;
@@ -185,16 +191,29 @@ function pushPass({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): 
     deps.writeDiagnostic(PUSH_USAGE);
     return EXIT_USAGE;
   }
-  const values = parsed.value.values;
+  return parsed.value.values;
+}
+
+/** One `hand push` pass, past the ruling gate {@link runHandPush} asks first. */
+async function pushPass({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): Promise<number> {
+  const values = pushFlags({ deps, rest });
+  if (typeof values === "number") {
+    return values;
+  }
   const resolvedHome = resolvedHomeOf({ values });
   const nowIso = deps.now();
-  const reconciled = reconcileHandSteps({ bySession: bySession({ values }), home: resolvedHome, nowIso });
+  const reconciled = await reconcileHandSteps({
+    bySession: bySession({ values }),
+    home: resolvedHome,
+    nowIso,
+    register: deps.register,
+  });
   if (reconciled.isErr()) {
     deps.writeDiagnostic(`hand push: ${reconciled.error.message}`);
     return EXIT_ERROR;
   }
   reportReconciled({ deps, outcome: reconciled.value, verb: "hand push" });
-  const read = readOpenHandSteps({ home: resolvedHome });
+  const read = await readOpenHandSteps({ home: resolvedHome, register: deps.register });
   if (read.isErr()) {
     deps.writeDiagnostic(`hand push: ${read.error.message}`);
     return EXIT_ERROR;
@@ -221,10 +240,8 @@ function pushPass({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): 
   // about", so recording a failed banner would retire that subject silently and the owner would never hear about it
   // again. A pass that only cleared members still records — nothing was owed to the owner there.
   if (decision.record && (delivery.posted || !decision.send)) {
-    const recorded = appendPushRow({
-      home: resolvedHome,
-      row: { atIso: nowIso, outstanding: outstanding.map((subject) => subject.id), sent: delivery.posted },
-    });
+    const row = { atIso: nowIso, outstanding: outstanding.map((subject) => subject.id), sent: delivery.posted };
+    const recorded = appendPushRow({ home: resolvedHome, row });
     if (recorded.isErr()) {
       deps.writeDiagnostic(`hand push: ${recorded.error.message}`);
       return EXIT_ERROR;
