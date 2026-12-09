@@ -28,6 +28,7 @@ import { productionBriefingRenderDeps } from "../../../../../cli/commands/briefi
 import { err, ok, unwrap, unwrapErr } from "../../../../../lib/result.js";
 import { GithubLiveErrors } from "../../../../../live/github/errors.js";
 import { PROFILE_SCHEMA_VERSION } from "../../../../../profile.js";
+import { unavailableHandRegister } from "../../../../handRegisterFixture.js";
 
 /**
  * The five files `briefing render` is, in the order the import graph allows: the vocabulary and the
@@ -93,6 +94,7 @@ function refusingDeps({ recorded, home = "/no/such/home" }: { recorded: Recorded
     now: () => "2026-09-21T00:00:00.000Z",
     readAutonomy: ({ home: autonomyHome }) =>
       Promise.resolve(err([`${autonomyHome}: no autonomy ledger in this test`])),
+    register: unavailableHandRegister(),
     readForm: () => "{}",
     readImageDataUri: ({ path }) => err([`${path}: no image seam in this test`]),
     readLockIns: () => "",

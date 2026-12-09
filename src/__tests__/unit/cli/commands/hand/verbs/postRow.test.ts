@@ -2,7 +2,7 @@
  * `hand post --row` and `--supersedes`: a card names exactly one posting form, leaves the owner's queue when its board row
  * closes, and a re-cut replaces the card it supersedes, whole or not at all.
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -11,8 +11,6 @@ import { runHandList } from "../../../../../../cli/commands/hand/list.js";
 import { runHandPost } from "../../../../../../cli/commands/hand/post.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../../cli/exitCodes.js";
 import type { NoteCommand } from "../../../../../../hand/note/raise.js";
-import { readOpenHandSteps } from "../../../../../../hand/store.js";
-import { unwrap } from "../../../../../../lib/result.js";
 import { freshHand, handHarness } from "./harness.js";
 
 let home = "";
@@ -73,7 +71,7 @@ describe("hand post — a card names its board row, and a re-cut replaces the ca
     boardRow({ closed: false, slug: ROW });
     expect(await runHandPost({ deps: deps(), rest: post({ tail: ["--quiet", "--row", ROW] }) })).toBe(EXIT_OK);
     out = [];
-    expect(runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
     expect(JSON.parse(out[0]!).row).toBe(ROW);
   });
 
@@ -100,7 +98,7 @@ describe("hand post — a card names its board row, and a re-cut replaces the ca
     boardRow({ closed: true, slug: ROW });
     out = [];
     diagnostics = [];
-    expect(runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
     expect(out).toEqual([]);
     expect(diagnostics).toEqual([
       "hand list: gcloud-signin left the owner's queue — the board row it named is finished",
@@ -112,7 +110,7 @@ describe("hand post — a card names its board row, and a re-cut replaces the ca
     expect(await runHandPost({ deps: deps(), rest: post({ tail: ["--quiet", "--row", ROW] }) })).toBe(EXIT_OK);
     rmSync(join(home, "handovers", `${ROW}.md`));
     out = [];
-    expect(runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
     expect(JSON.parse(out[0]!).rowProblem).toBe(`no doc carries the board row ${ROW}, live or archived`);
   });
 
@@ -128,49 +126,8 @@ describe("hand post — a card names its board row, and a re-cut replaces the ca
     expect(out[2]).toBe("  supersedes iso-drafts, settled on the same register line");
     expect(existsSync(join(home, "hand-steps", "dismiss", "iso-drafts.later"))).toBe(true);
     out = [];
-    expect(runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
     expect(out.map((line) => JSON.parse(line).id)).toEqual(["iso-reply"]);
-  });
-
-  it("retries a re-cut a crash cut short while its row is live, dropping the fragment and writing it whole", async () => {
-    boardRow({ closed: false, slug: ROW });
-    const recut = postAs({ id: "iso-reply", tail: ["--quiet", "--row", ROW, "--supersedes", "iso-drafts"] });
-    expect(
-      await runHandPost({ deps: deps(), rest: postAs({ id: "iso-drafts", tail: ["--quiet", "--row", ROW] }) }),
-    ).toBe(EXIT_OK);
-    expect(await runHandPost({ deps: deps(), rest: recut })).toBe(EXIT_OK);
-    const register = join(home, "hand-steps", "steps.jsonl");
-    // Past the trailing plain settling, into the re-cut line itself.
-    const settling = readFileSync(register, "utf8").trim().split("\n").at(-1)!;
-    truncateSync(register, statSync(register).size - settling.length - 1 - 12);
-    expect(unwrap(readOpenHandSteps({ home })).steps.map((step) => step.id)).toEqual(["iso-drafts"]);
-    out = [];
-    expect(await runHandPost({ deps: deps(), rest: recut })).toBe(EXIT_OK);
-    expect(out.filter((line) => line.startsWith("  dropped a cut-short"))).toHaveLength(1);
-    expect(unwrap(readOpenHandSteps({ home })).steps.map((step) => step.id)).toEqual(["iso-reply"]);
-  });
-
-  it.each([
-    ["finished", (): void => boardRow({ closed: true, slug: ROW })],
-    ["gone from the board", (): void => rmSync(join(home, "handovers", `${ROW}.md`))],
-  ])("refuses a cut-short re-cut's retry once its row is %s, leaving only the old card", async (_state, change) => {
-    boardRow({ closed: false, slug: ROW });
-    const recut = postAs({ id: "iso-reply", tail: ["--quiet", "--row", ROW, "--supersedes", "iso-drafts"] });
-    expect(
-      await runHandPost({ deps: deps(), rest: postAs({ id: "iso-drafts", tail: ["--quiet", "--row", ROW] }) }),
-    ).toBe(EXIT_OK);
-    expect(await runHandPost({ deps: deps(), rest: recut })).toBe(EXIT_OK);
-    const register = join(home, "hand-steps", "steps.jsonl");
-    // Past the trailing plain settling, into the re-cut line itself.
-    const settling = readFileSync(register, "utf8").trim().split("\n").at(-1)!;
-    truncateSync(register, statSync(register).size - settling.length - 1 - 12);
-    const before = statSync(register).size;
-    change();
-    diagnostics = [];
-    expect(await runHandPost({ deps: deps(), rest: recut })).toBe(EXIT_ERROR);
-    expect(diagnostics[0]!.startsWith(`hand post: --row ${ROW}: `)).toBe(true);
-    expect(statSync(register).size).toBe(before);
-    expect(unwrap(readOpenHandSteps({ home })).steps.map((step) => step.id)).toEqual(["iso-drafts"]);
   });
 
   it("refuses --supersedes naming no open step, and posts nothing", async () => {
@@ -182,7 +139,7 @@ describe("hand post — a card names its board row, and a re-cut replaces the ca
     ).toBe(EXIT_ERROR);
     expect(diagnostics[0]).toContain("no open hand step carries the id iso-drafts");
     out = [];
-    expect(runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
     expect(out).toEqual([]);
   });
 });

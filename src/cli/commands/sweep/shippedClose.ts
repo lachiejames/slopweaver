@@ -26,6 +26,7 @@
  *   or on file/commit probes — the risk the old card named (a probe passing for the wrong reason) is what the
  *   ledger's witness makes findable afterwards, not something a card prevented.
  */
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import { hasUnansweredDispatch } from "../../../handover/attention.js";
 import { runDisposition } from "../../../handover/boardTypes.js";
 import { readRunJournal } from "../../../handover/runStore.js";
@@ -129,8 +130,10 @@ export async function closeShippedRows({
  * @returns the production dependencies for {@link closeShippedRows}
  */
 export function productionShippedCloseDeps({ home }: { home: string }): AutomaticActDeps {
+  const register = handRegisterPort();
   return productionAutomaticActDeps({
     home,
-    runVerb: ({ act, out }) => closeRowInProcess({ argv: act.call.argv, out, precondition: shippedClosePrecondition }),
+    runVerb: ({ act, out }) =>
+      closeRowInProcess({ argv: act.call.argv, out, precondition: shippedClosePrecondition, register }),
   });
 }

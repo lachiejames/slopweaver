@@ -17,7 +17,8 @@
  *
  * ## A witnessed register keeps the file's digest
  *
- * A register whose file is a journal of the owner's words (`standing-asks`, `steer-measurements`) records the imported file's sha256 and size on
+ * A register whose file is a journal of the owner's words (`standing-asks`, `steer-measurements`) or of what waits on
+ * the owner's hands (`hand-steps`, whose witness frames its register and retirement sidecar together) records the imported file's sha256 and size on
  * its present marker, required by CHECK. Every later operation reads the old path again: absent, or exactly the
  * witnessed bytes, and the store answers; anything else refuses, so an append made after the import by a build
  * from before it is never silently dropped.
@@ -39,6 +40,7 @@ export const HOME_FILE_IMPORT_REGISTERS = [
   "standing-asks",
   "steer-measurements",
   "knowledge-domains",
+  "hand-steps",
 ] as const;
 
 /** One register's name on the marker row. */
@@ -71,7 +73,7 @@ export const homeFileImportTable = pgTable(
     check("home_file_import_witness_present", sql`source_state = 'present' or source_sha256 is null`),
     check(
       "home_file_import_witness_required",
-      sql`register not in ('standing-asks', 'steer-measurements') or source_state = 'absent' or source_sha256 is not null`,
+      sql`register not in ('standing-asks', 'steer-measurements', 'hand-steps') or source_state = 'absent' or source_sha256 is not null`,
     ),
     ...storeTablePolicies({ botRead: sql`false`, table: "home_file_import" }),
   ],

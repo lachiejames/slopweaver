@@ -252,7 +252,15 @@ export async function runHandPost({ rest, deps }: { rest: readonly string[]; dep
   let step = built.value;
   let read = picture.value?.read;
   // A step posted with its own `--shot` keeps it; otherwise the card carries the page as the look saw it.
-  const seen = picture.value === undefined ? lookPicture({ home, id: step.id, taken: looked.picture }) : undefined;
+  const earlier =
+    picture.value === undefined
+      ? await lookPicture({ home, id: step.id, register: deps.register, taken: looked.picture })
+      : undefined;
+  if (earlier !== undefined && earlier.isErr()) {
+    deps.writeDiagnostic(`hand post: ${earlier.error.message}`);
+    return EXIT_ERROR;
+  }
+  const seen = earlier === undefined ? undefined : earlier.value;
   if (seen !== undefined) {
     const pictured = buildHandStep({ draft: handPostDraft({ fields, nowIso, shot: seen.shot, url, values }) });
     if (pictured.isErr()) {

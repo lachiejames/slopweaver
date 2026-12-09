@@ -78,7 +78,7 @@ function sessionOf({ env }: { env: Readonly<Record<string, string | undefined>> 
  * @param json whether to print one JSON document
  * @returns the exit code
  */
-function runPreview({
+async function runPreview({
   deps,
   home,
   homeFlag,
@@ -88,19 +88,19 @@ function runPreview({
   home: string;
   homeFlag: string | undefined;
   json: boolean;
-}): number {
-  const preview = previewLineRetirements({ home });
+}): Promise<number> {
+  const preview = await previewLineRetirements({ home, register: deps.register });
   if (preview.isErr()) {
     deps.writeDiagnostic(`hand line-retire: ${preview.error.message}`);
     return EXIT_ERROR;
   }
-  const { path, plan, sourceSha256 } = preview.value;
+  const { plan, sourceSha256 } = preview.value;
   const applyCommand = plan.eligible.length === 0 ? null : applyCommandOf({ home: homeFlag, sourceSha256 });
   if (json) {
-    deps.writeOut(JSON.stringify({ ...plan, applyCommand, path, sourceSha256 }));
+    deps.writeOut(JSON.stringify({ ...plan, applyCommand, sourceSha256 }));
     return EXIT_OK;
   }
-  deps.writeOut(`hand line-retire: preview of ${path}`);
+  deps.writeOut("hand line-retire: preview of the hand-step register");
   deps.writeOut(`  sourceSha256 ${sourceSha256}`);
   planLines({ plan }).forEach((line) => {
     deps.writeOut(line);
@@ -121,7 +121,7 @@ function runPreview({
  * @param env the environment the recording session is read from
  * @returns the process exit code
  */
-export function runHandLineRetire({
+export async function runHandLineRetire({
   rest,
   deps,
   env,
@@ -129,7 +129,7 @@ export function runHandLineRetire({
   rest: readonly string[];
   deps: HandDeps;
   env: Readonly<Record<string, string | undefined>>;
-}): number {
+}): Promise<number> {
   if (rest.includes("--help") || rest.includes("-h")) {
     deps.writeOut(HAND_LINE_RETIRE_USAGE);
     return EXIT_OK;
@@ -162,11 +162,12 @@ export function runHandLineRetire({
     deps.writeDiagnostic(HAND_LINE_RETIRE_USAGE);
     return EXIT_USAGE;
   }
-  const applied = applyLineRetirements({
+  const applied = await applyLineRetirements({
     bySession: sessionOf({ env }),
     home,
     nowIso: deps.now(),
     reason: reason.trim(),
+    register: deps.register,
     sourceSha256,
   });
   if (applied.isErr()) {
@@ -185,12 +186,12 @@ export function runHandLineRetire({
  * @returns the exit code
  */
 function reportApplied({ applied, deps, json }: { applied: LineRetireApplied; deps: HandDeps; json: boolean }): number {
-  const { plan, sidecarPath, unparsedAfter, written } = applied;
+  const { plan, unparsedAfter, written } = applied;
   if (json) {
-    deps.writeOut(JSON.stringify({ refused: plan.refused, sidecarPath, unparsedAfter, written }));
+    deps.writeOut(JSON.stringify({ refused: plan.refused, unparsedAfter, written }));
     return EXIT_OK;
   }
-  deps.writeOut(`hand line-retire: retired ${String(written.length)} line(s) in ${sidecarPath}`);
+  deps.writeOut(`hand line-retire: retired ${String(written.length)} line(s) of the hand-step register`);
   written.forEach((row) => {
     deps.writeOut(
       `  retired   line ${String(row.lineNumber)}  step ${JSON.stringify(row.stepId)} settled by line ${String(row.settledByLine)}`,

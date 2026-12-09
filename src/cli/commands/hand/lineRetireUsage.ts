@@ -12,7 +12,7 @@ export const HAND_LINE_RETIRE_USAGE =
   "\n" +
   "Retires an UNREADABLE line of the hand-step register whose step a later, readable line already settled, so every\n" +
   "reader stops reporting it as a gap. The register is append-only and is never edited: a retirement is a row in\n" +
-  "hand-steps/unreadable-retirements.jsonl naming the line by number and the sha256 of its text, and the settling\n" +
+  "the store's hand_step_line_retirement table naming the line by number and the sha256 of its text, and the settling\n" +
   "line the same way. A retirement whose bytes no longer match is ignored, and the gap is reported again.\n" +
   "\n" +
   "A line is eligible only when it is JSON, a posted row with a string step id and no `settles`, and a LATER readable\n" +
@@ -21,6 +21,7 @@ export const HAND_LINE_RETIRE_USAGE =
   "\n" +
   "  (bare)            PREVIEW, read-only: each eligible and refused line, the register's sourceSha256, and the\n" +
   "                    exact apply command\n" +
-  "  --apply           append a retirement for every eligible line, under the register's lock, then read back\n" +
+  "  --apply           record a retirement for every eligible line, under the register's lock, once the register\n" +
+  "                    read with them is shown to stop reporting each line\n" +
   "  --source-sha256   the digest the preview printed; the apply refuses when the register has changed since\n" +
   "  --reason          why, in the operator's words, recorded on every row";

@@ -22,6 +22,7 @@ import { appendRunEvent, readRunJournal } from "../../../../../handover/runStore
 import { unwrap } from "../../../../../lib/result.js";
 import { closureSettlePrecondition } from "../../../../../review/closureRowState.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { fileHandRegister } from "../../../../handRegisterFixture.js";
 
 const SLUG = "close-acme-app-2";
 /** A branch that is not the slug, so a lock keyed on the branch would miss the row. */
@@ -113,6 +114,7 @@ const settle = ({ precondition }: { precondition: SettlePrecondition }): Promise
     ],
     out: () => undefined,
     precondition,
+    register: fileHandRegister(),
   });
 
 /** Every journal line's kind. */

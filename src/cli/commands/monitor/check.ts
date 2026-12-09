@@ -217,7 +217,7 @@ async function passBody({
   stillHeld: () => boolean;
   values: Readonly<Record<string, unknown>>;
 }): Promise<number> {
-  const open = openCards({ deps, fire, home, values });
+  const open = await openCards({ deps, fire, home, values });
   if (open === undefined) {
     return EXIT_ERROR;
   }
@@ -257,7 +257,7 @@ async function passBody({
 }
 
 /** The open cards a pass reads, the owner's Done reconciled into rows first when it fires; `undefined` once a read failed. */
-function openCards({
+async function openCards({
   deps,
   fire,
   home,
@@ -267,19 +267,24 @@ function openCards({
   fire: boolean;
   home: string;
   values: Readonly<Record<string, unknown>>;
-}): { postedIds: readonly string[]; steps: readonly HandStep[] } | undefined {
+}): Promise<{ postedIds: readonly string[]; steps: readonly HandStep[] } | undefined> {
   if (fire) {
     // The owner's Done is a marker the note writes, so a fired pass turns it into a row first: otherwise a card the owner closed
     // still reads open, the pass settles it as its own, and `meeting-prep-due` posts it again. At the hand clock,
     // never `--now`, because the row records when the owner's press landed. A rehearsal writes nothing, so it skips this.
-    const reconciled = reconcileHandSteps({ bySession: bySession({ values }), home, nowIso: deps.hand.now() });
+    const reconciled = await reconcileHandSteps({
+      bySession: bySession({ values }),
+      home,
+      nowIso: deps.hand.now(),
+      register: deps.hand.register,
+    });
     if (reconciled.isErr()) {
       deps.writeDiagnostic(`monitor check: ${reconciled.error.message}`);
       return undefined;
     }
     reportReconciled({ deps: deps.hand, outcome: reconciled.value, verb: "monitor check" });
   }
-  const open = readOpenHandSteps({ home });
+  const open = await readOpenHandSteps({ home, register: deps.hand.register });
   if (open.isErr()) {
     deps.writeDiagnostic(`monitor check: ${open.error.message}`);
     return undefined;
@@ -348,6 +353,7 @@ async function firedOrRehearsed({
     platform: deps.hand.platform,
     raiseNote,
     rawRaiser,
+    register: deps.hand.register,
     stillHeld,
     writeDiagnostic: deps.writeDiagnostic,
   });
@@ -369,6 +375,7 @@ function passInputs({
     claudeProbesPort: deps.claudeProbesPort,
     claudeProjectsDir: deps.claudeProjectsDir,
     fleetCapPort: deps.fleetCapPort,
+    handRegister: deps.hand.register,
     home,
     landingPath: flag({ name: "landing", values }),
     nowIso: scope.nowIso,

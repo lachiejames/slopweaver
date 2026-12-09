@@ -4,11 +4,14 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { appendHandRow, readOpenHandSteps } from "../../../hand/store.js";
+import { appendHandRow } from "../../../hand/store.js";
 import { err, unwrap } from "../../../lib/result.js";
 import { arrivalActions, type NoteRaiser, type PageOpener } from "../../../monitor/passPost.js";
 import { monitorDefinition } from "../../../monitor/registry.js";
 import type { MonitorSubject } from "../../../monitor/types.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
+
+import { openInRegister } from "./handRegisterRead.js";
 
 const NOW_ISO = "2026-10-30T12:00:00.000Z";
 
@@ -52,6 +55,7 @@ function arrivalsOf({
     postedBy: "unit-test",
     postedIds,
     raiseNote: effects.raiseNote,
+    register: fileHandRegister(),
   });
   return { calls: effects.calls, outcome };
 }
@@ -116,7 +120,7 @@ describe("arrivalActions — a racing pass's card", () => {
     const id = racer[0]!.stepId;
     const closed = await appendHandRow({
       home,
-      nowIso: NOW_ISO,
+      register: fileHandRegister(),
       row: { bySession: "owner-done", did: "done", id, kind: "settled", settledIso: NOW_ISO },
     });
     expect(unwrap(closed).appended).toBe(true);
@@ -137,11 +141,11 @@ describe("arrivalActions — a racing pass's card", () => {
     const id = first[0]!.stepId;
     const closed = await appendHandRow({
       home,
-      nowIso: NOW_ISO,
+      register: fileHandRegister(),
       row: { bySession: "owner-done", did: "done", id, kind: "settled", settledIso: NOW_ISO },
     });
     expect(unwrap(closed).appended).toBe(true);
-    const postedIds = unwrap(readOpenHandSteps({ home })).postedIds;
+    const postedIds = openInRegister({ home }).postedIds;
     const again = await arrivalsOf({ arrived: [subject], fire: true, home, postedIds }).outcome;
     expect([postedIds, again[0]!.kind, again[0]!.stepId]).toEqual([[id], "posted", `${id}.2`]);
   });

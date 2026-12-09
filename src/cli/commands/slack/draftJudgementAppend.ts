@@ -7,6 +7,7 @@ import { liveCutOf } from "../../../outbound/slack/draftLiveCut.js";
 import { foldSlackDraftLog, parseSlackDraftLog, skippedLinesTouching } from "../../../outbound/slack/draftLog.js";
 import { type SlackDraftEvent, type SlackDraftItem, slackDraftById } from "../../../outbound/slack/draftRegister.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY } from "../../exitCodes.js";
+import type { HandSteps } from "../supervisor/landedCardReads.js";
 import type { SlackDraftDeps } from "./draftRun.js";
 
 /** The edges a judgement touches: the register, read, appended to once and read back, the landings, and the clock. */
@@ -23,22 +24,25 @@ export type JudgementDeps = Pick<
  * judges none of the owner's words, so it goes on uncounted.
  *
  * @param answers whether the judgement answers the owner's words, so it must know which ones it read
+ * @param hand the hand register's postings, read before the register lock was taken
  * @param id the row being judged, named in the refusal
  * @returns the count to record, none when a blocking hold could not read it, or the refusal already logged
  */
 export function landingsJudged({
   answers,
   deps,
+  hand,
   home,
   id,
 }: {
   answers: boolean;
   deps: JudgementDeps;
+  hand: HandSteps;
   home: string;
   id: string;
 }): { readonly kind: "counted"; readonly landingsRead?: number } | { readonly kind: "refused" } {
   const log = parseSlackDraftLog({ lines: deps.readLog({ home }) });
-  const landed = deps.readLandedDrafts({ home, items: foldSlackDraftLog({ log }), skipped: log.skipped });
+  const landed = deps.readLandedDrafts({ hand, home, items: foldSlackDraftLog({ log }), skipped: log.skipped });
   if (landed.kind === "read") {
     return { kind: "counted", landingsRead: landed.ledgerRows };
   }

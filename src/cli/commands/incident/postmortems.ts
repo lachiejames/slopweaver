@@ -9,7 +9,9 @@
 import { logger } from "#lib/logger.js";
 import { shellCommandLine } from "#lib/shellCommandLine.js";
 
-import { handRegisterPath, readHandRows } from "../../../hand/store.js";
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
+import { readHandRegister } from "../../../hand/store.js";
 import { unrootedBriefPathTokens } from "../../../handover/briefPathGate.js";
 import { UNROOTED_BRIEF_PATH_HATCH } from "../../../handover/briefPaths.js";
 import { CHANNEL_ID } from "../../../incident/form.js";
@@ -50,6 +52,8 @@ export interface IncidentPostmortemsDeps {
   readonly nowMs: () => number;
   /** The store the incident snapshot is read from. */
   readonly orgHealthPort: OrgHealthPort;
+  /** The hand-step register's door. */
+  readonly register: HandRegisterPort;
   readonly writeOut: (line: string) => void;
   readonly writeDiagnostic: (line: string) => void;
 }
@@ -175,14 +179,16 @@ function unrootedAsks({
 }
 
 /** The candidates off the hand register and the board, or why either cannot be believed. */
-function readCandidates({
+async function readCandidates({
   home,
   incidents,
+  register,
 }: {
   home: string;
   incidents: readonly OrgIncident[];
-}): Result<PostmortemCandidates, string> {
-  const held = readHandRows({ missing: "empty", path: handRegisterPath({ home }) });
+  register: HandRegisterPort;
+}): Promise<Result<PostmortemCandidates, string>> {
+  const held = await readHandRegister({ home, register });
   if (held.isErr()) {
     return err(held.error.message);
   }
@@ -279,7 +285,7 @@ export async function runIncidentPostmortems({
     deps.writeDiagnostic(`${VERB}: the incident snapshot cannot be believed — ${standing.because}`);
     return EXIT_ERROR;
   }
-  const read = readCandidates({ home, incidents: standing.incidents });
+  const read = await readCandidates({ home, incidents: standing.incidents, register: deps.register });
   if (read.isErr()) {
     deps.writeDiagnostic(`${VERB}: ${read.error}`);
     return EXIT_ERROR;
@@ -302,6 +308,7 @@ export const incidentPostmortemsCommand = defineCommand({
       deps: {
         nowMs: () => Date.now(),
         orgHealthPort: orgHealthPort(),
+        register: handRegisterPort(),
         writeDiagnostic: (line) => {
           logger.error({ msg: line });
         },

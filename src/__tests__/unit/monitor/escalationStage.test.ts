@@ -21,6 +21,7 @@ import { judgeEscalation, runEscalationStage, runFiredEscalations } from "../../
 import { recordNoteMute } from "../../../monitor/noteMutes.js";
 import type { NoteRaiser } from "../../../monitor/passPost.js";
 import type { MonitorReading } from "../../../monitor/types.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 
 const PRESSED = "2026-11-05T01:00:00.000Z";
 const NOW = "2026-11-05T01:10:00.000Z";
@@ -377,15 +378,16 @@ describe("runEscalationStage's reread", () => {
 });
 
 describe("runFiredEscalations", () => {
-  it("judges nothing in a pass that lost its fired-pass lease, so a stale reading never meets a newer baseline", () => {
+  it("judges nothing in a pass that lost its fired-pass lease, so a stale reading never meets a newer baseline", async () => {
     unwrap(recordEscalationHold({ hold: HOLDING, home }));
     const { raised, raiseNote } = raiser({ answer: "up" });
     const lines: string[] = [];
-    const { actions: rows, faulted } = runFiredEscalations({
+    const { actions: rows, faulted } = await runFiredEscalations({
       home,
       nowIso: NOW,
       raiseNote,
       readings: [firing({ bytes: 4 * GB })],
+      register: fileHandRegister(),
       stillHeld: () => false,
       writeDiagnostic: (line) => lines.push(line),
     });
@@ -398,15 +400,16 @@ describe("runFiredEscalations", () => {
     expect(readEscalationHolds({ home }).records).toEqual([HOLDING]);
   });
 
-  it("raises nothing and keeps the hold when the lease is taken over after the entry check", () => {
+  it("raises nothing and keeps the hold when the lease is taken over after the entry check", async () => {
     unwrap(recordEscalationHold({ hold: HOLDING, home }));
     const { raised, raiseNote } = raiser({ answer: "up" });
     const lines: string[] = [];
-    const { actions: rows, faulted } = runFiredEscalations({
+    const { actions: rows, faulted } = await runFiredEscalations({
       home,
       nowIso: NOW,
       raiseNote,
       readings: [firing({ bytes: 4 * GB })],
+      register: fileHandRegister(),
       stillHeld: fenceAnswering({ answers: [true] }),
       writeDiagnostic: (line) => lines.push(line),
     });
@@ -419,15 +422,16 @@ describe("runFiredEscalations", () => {
     expect(readEscalationHolds({ home }).records).toEqual([HOLDING]);
   });
 
-  it("judges over the register as it stands when the pass still holds the lease", () => {
+  it("judges over the register as it stands when the pass still holds the lease", async () => {
     unwrap(recordEscalationHold({ hold: HOLDING, home }));
     const { raiseNote } = raiser({ answer: "up" });
     const lines: string[] = [];
-    const { actions: rows, faulted } = runFiredEscalations({
+    const { actions: rows, faulted } = await runFiredEscalations({
       home,
       nowIso: NOW,
       raiseNote,
       readings: [firing({ bytes: 4 * GB })],
+      register: fileHandRegister(),
       stillHeld: () => true,
       writeDiagnostic: (line) => lines.push(line),
     });
@@ -445,18 +449,19 @@ describe("runFiredEscalations", () => {
     ]);
   });
 
-  it("reports faulted when a hold it must forget will not go, so the verb exits 1 while it stands", () => {
+  it("reports faulted when a hold it must forget will not go, so the verb exits 1 while it stands", async () => {
     unwrap(recordEscalationHold({ hold: HOLDING, home }));
     const { raiseNote } = raiser({ answer: "up" });
     const lines: string[] = [];
     // Readable and searchable, never writable: the hold lists, and its unlink is refused.
     chmodSync(escalationDir({ home }), 0o500);
     try {
-      const { actions, faulted } = runFiredEscalations({
+      const { actions, faulted } = await runFiredEscalations({
         home,
         nowIso: NOW,
         raiseNote,
         readings: [firing({ bytes: 4 * GB })],
+        register: fileHandRegister(),
         stillHeld: () => true,
         writeDiagnostic: (line) => lines.push(line),
       });

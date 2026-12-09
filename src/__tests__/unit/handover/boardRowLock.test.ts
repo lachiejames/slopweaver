@@ -23,6 +23,7 @@ import type { HisWords } from "../../../handover/hisWords.js";
 import { PauseEditErrors } from "../../../handover/pauseEditErrors.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
 import { writeFileAtomic } from "../../../lib/writeAtomic.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 
 const OWN = "talk:a0000015-0000-4000-8000-000000000016";
 const NOW_ISO = "2026-10-18T09:00:00.000Z";
@@ -161,10 +162,10 @@ describe("one lock for every board-row rewrite", () => {
     expect(rowNow({ path }).hisWordsSteers).toEqual([{ group: { hisWords: STEER, kind: "held" }, index: 1 }]);
   });
 
-  it("keeps the owner's steer AND a settle whose row write landed while the steer was being written", () => {
+  it("keeps the owner's steer AND a settle whose row write landed while the steer was being written", async () => {
     const path = boardWithRow({ kind: "kind: ask\naskedIso: 2026-10-18T08:00:00Z\n" });
     const steer = steerInFlight({ path });
-    const settled = settleCardThenRow({
+    const settled = await settleCardThenRow({
       bySession: "the-settling-session",
       inputs: {
         card: { kind: "none" },
@@ -176,6 +177,7 @@ describe("one lock for every board-row rewrite", () => {
         settlement: "answered",
         witness: "https://example.invalid/the-answer",
       },
+      register: fileHandRegister(),
       rowLock: { wait: () => steer.finish() },
       slug: "the-ask",
     });

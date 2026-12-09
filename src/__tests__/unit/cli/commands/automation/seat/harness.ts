@@ -23,6 +23,7 @@ import { beginSlotAttempt } from "../../../../../../live/automation/slotLedger.j
 import { settleSlotAttempt } from "../../../../../../live/automation/slotSettlement.js";
 import { stateHomePaths } from "../../../../../../stateHome.js";
 import { UNREACHED_FLEET_CEILING_SEAMS } from "../../../../../fleetCeilingSeamsFake.js";
+import { fileHandRegister } from "../../../../../handRegisterFixture.js";
 import { LANDING_PACKET, NOW_ISO, RETRY_NOT_BEFORE_ISO, SEAT_CHECKOUT } from "./fixtures.js";
 
 /**
@@ -53,6 +54,7 @@ export function seatDeps({
   return {
     checkoutFor: () => checkout,
     diag,
+    handRegister: fileHandRegister(),
     mintId: () => {
       minted += 1;
       return `token-000${String(minted)}-aaaa-bbbb-cccc-dddddddddddd`;

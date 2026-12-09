@@ -7,8 +7,9 @@
 import { existsSync } from "node:fs";
 
 import { readSignInProbes } from "../browser/signInProbeStore.js";
+import type { HandRegisterPort } from "../hand/registerPort.js";
 import { type HandRow, isSettledRow } from "../hand/row.js";
-import { handRegisterPath, readHandRows } from "../hand/store.js";
+import { readHandRegister } from "../hand/store.js";
 import { err, ok, type Result } from "../lib/result.js";
 import { readActiveResyncStates } from "../live/resync/activeState.js";
 import { stateHomePaths } from "../stateHome.js";
@@ -67,10 +68,17 @@ function recordSettled({ iso, key, settled }: { iso: string; key: string; settle
  * Every `resync-signed-out` card's history, read off the hand register.
  *
  * @param home the Slopweaver home holding the hand register
+ * @param register the hand register's door
  * @returns each subject key's card history, or why the register did not read
  */
-export function readSignInCards({ home }: { home: string }): Result<ReadonlyMap<string, SignInCardHistory>, string> {
-  const register = readHandRows({ missing: "empty", path: handRegisterPath({ home }) });
+export async function readSignInCards({
+  home,
+  register: port,
+}: {
+  home: string;
+  register: HandRegisterPort;
+}): Promise<Result<ReadonlyMap<string, SignInCardHistory>, string>> {
+  const register = await readHandRegister({ home, register: port });
   if (register.isErr()) {
     return err(`the hand register could not be read: ${register.error.message}`);
   }
@@ -82,16 +90,23 @@ export function readSignInCards({ home }: { home: string }): Result<ReadonlyMap<
  * Read and evaluate `resync-signed-out`.
  *
  * @param home the Slopweaver home holding the resync state, the hand register, the pin and the sign-in looks
+ * @param register the hand register's door
  * @returns the reading, unmeasurable when the hand register itself will not read
  */
-export function readResyncSignedOut({ home }: { home: string }): MonitorReading {
+export async function readResyncSignedOut({
+  home,
+  register,
+}: {
+  home: string;
+  register: HandRegisterPort;
+}): Promise<MonitorReading> {
   const paths = stateHomePaths({ home });
   // Only rows that still exist: a retired row's last wall is never met again, so it is not the owner's to clear.
   const { states, corrupt, definitionProblem } = readActiveResyncStates({
     definitionsDir: paths.live.recipe.definitionsDir,
     stateDir: paths.live.recipe.resyncStateDir,
   });
-  const cards = readSignInCards({ home });
+  const cards = await readSignInCards({ home, register });
   if (cards.isErr()) {
     // Without the card history a held card would be re-posted over the owner's Done, so the pass answers nothing.
     return { because: cards.error, monitorId: "resync-signed-out", state: "unmeasurable" };

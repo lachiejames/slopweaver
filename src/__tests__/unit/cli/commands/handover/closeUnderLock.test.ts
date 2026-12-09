@@ -37,7 +37,7 @@ const doc = {
   summary: "Work out the plan-usage strategy",
 } as unknown as HandoverDoc;
 
-const EMPTY: PageReachReaders = { handSteps: () => ok([]), ruledIdentities: () => ok(new Set()) };
+const EMPTY: PageReachReaders = { handSteps: async () => ok([]), ruledIdentities: () => ok(new Set()) };
 
 describe("closeUnderClosingLock", () => {
   let home = "";
@@ -59,7 +59,7 @@ describe("closeUnderClosingLock", () => {
     }
   });
 
-  const close = (): { readonly path: string } | number =>
+  const close = (): Promise<{ readonly path: string } | number> =>
     closeUnderClosingLock({
       doc,
       home,
@@ -71,28 +71,28 @@ describe("closeUnderClosingLock", () => {
 
   const kinds = (): string[] => unwrap(readRunJournal({ runsDir, slug: ROW })).events.map((event) => event.kind);
 
-  it("refuses while a page publish, settle or finish holds the row's closing lock, and closes once it is let go", () => {
+  it("refuses while a page publish, settle or finish holds the row's closing lock, and closes once it is let go", async () => {
     const held = unwrap(acquireClosingLock({ home, nowIso: "2026-11-04T00:30:00.000Z", slug: ROW }));
-    expect(close()).toBe(EXIT_ERROR);
+    expect(await close()).toBe(EXIT_ERROR);
     expect(kinds()).toStrictEqual([]);
     held.release();
-    expect(close()).toStrictEqual({ path: join(runsDir, `${ROW}.jsonl`) });
+    expect(await close()).toStrictEqual({ path: join(runsDir, `${ROW}.jsonl`) });
     expect(kinds()).toStrictEqual(["closed"]);
   });
 
-  it("refuses a row whose page artifact never reached the owner's Queue, writing nothing", () => {
+  it("refuses a row whose page artifact never reached the owner's Queue, writing nothing", async () => {
     applyRowEvent({
       event: { atIso: "2026-11-04T00:00:00.000Z", kind: "artifact", url: "page:acme-plan-page-17-nov" },
       runsDir,
       slug: ROW,
     });
-    expect(close()).toBe(EXIT_ERROR);
+    expect(await close()).toBe(EXIT_ERROR);
     expect(kinds()).toStrictEqual(["artifact"]);
   });
 
-  it("holds a row its precondition refuses under the lock, writing nothing, and closes one it admits", () => {
+  it("holds a row its precondition refuses under the lock, writing nothing, and closes one it admits", async () => {
     const seen: string[] = [];
-    const held = closeUnderClosingLock({
+    const held = await closeUnderClosingLock({
       doc,
       home,
       nowIso: "2026-11-04T01:00:00.000Z",
@@ -107,7 +107,7 @@ describe("closeUnderClosingLock", () => {
     expect(held).toBe(EXIT_ERROR);
     expect(seen).toStrictEqual([`${ROW} ${runsDir}`]);
     expect(existsSync(join(runsDir, `${ROW}.jsonl`))).toBe(false);
-    const admitted = closeUnderClosingLock({
+    const admitted = await closeUnderClosingLock({
       doc,
       home,
       nowIso: "2026-11-04T01:00:00.000Z",
@@ -120,9 +120,9 @@ describe("closeUnderClosingLock", () => {
     expect(kinds()).toStrictEqual(["closed"]);
   });
 
-  it("gates a page named by the close's own --artifact, writing nothing, and records a non-page one before closing", () => {
+  it("gates a page named by the close's own --artifact, writing nothing, and records a non-page one before closing", async () => {
     // `close --artifact page:p` recorded the page after its gated close, so the gate never saw it.
-    const withPage = closeUnderClosingLock({
+    const withPage = await closeUnderClosingLock({
       artifact: "page:acme-plan-page-17-nov",
       doc,
       home,
@@ -133,7 +133,7 @@ describe("closeUnderClosingLock", () => {
     });
     expect(withPage).toBe(EXIT_ERROR);
     expect(existsSync(join(runsDir, `${ROW}.jsonl`))).toBe(false);
-    const withPull = closeUnderClosingLock({
+    const withPull = await closeUnderClosingLock({
       artifact: "https://github.com/acme/repo/pull/1",
       doc,
       home,
@@ -161,13 +161,13 @@ describe("artifactUnderClosingLock", () => {
     rmSync(home, { force: true, recursive: true });
   });
 
-  const point = ({ url }: { url: string }): { readonly path: string } | number =>
+  const point = ({ url }: { url: string }): Promise<{ readonly path: string } | number> =>
     artifactUnderClosingLock({ doc, home, nowIso: "2026-11-04T02:00:00.000Z", readers: EMPTY, runsDir, url });
 
-  it("refuses an uncarded page pointer on a row already closed, and records it on an open one", () => {
+  it("refuses an uncarded page pointer on a row already closed, and records it on an open one", async () => {
     const started = { atIso: "2026-11-04T00:00:00.000Z", branch: "work", docHash: "h", kind: "started" } as const;
     unwrap(appendRunEvent({ event: started, runsDir, slug: ROW }));
-    expect(point({ url: "page:acme-plan-page-17-nov" })).toStrictEqual({ path: join(runsDir, `${ROW}.jsonl`) });
+    expect(await point({ url: "page:acme-plan-page-17-nov" })).toStrictEqual({ path: join(runsDir, `${ROW}.jsonl`) });
     unwrap(
       appendRunEvent({
         event: { atIso: "2026-11-04T01:00:00.000Z", kind: "finished", residue: [] },
@@ -175,7 +175,7 @@ describe("artifactUnderClosingLock", () => {
         slug: ROW,
       }),
     );
-    expect(point({ url: "page:another-page" })).toBe(EXIT_ERROR);
+    expect(await point({ url: "page:another-page" })).toBe(EXIT_ERROR);
     const kinds = unwrap(readRunJournal({ runsDir, slug: ROW })).events.map((event) => event.kind);
     expect(kinds).toStrictEqual(["started", "artifact", "finished"]);
   });

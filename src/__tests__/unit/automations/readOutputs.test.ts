@@ -6,11 +6,12 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { definitionFileDates, notesByActor } from "../../../automations/readOutputs.js";
 import { steersByRecipe } from "../../../automations/readSteers.js";
-import { handRegisterPath } from "../../../hand/store.js";
+import { legacyHandPaths } from "../../../hand/registerLegacy.js";
 import { unwrap } from "../../../lib/result.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { formRelayDraft } from "../../../talk/relayDraft.js";
 import { claimTurn, markRegistered } from "../../../talk/relayStore.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 
 const homes: string[] = [];
 
@@ -114,14 +115,14 @@ describe("steersByRecipe", () => {
 });
 
 describe("notesByActor", () => {
-  it("says a register line that would not read, rather than drawing the notes as complete", () => {
+  it("says a register line that would not read, rather than drawing the notes as complete", async () => {
     const home = freshHome();
-    const path = handRegisterPath({ home });
+    const path = legacyHandPaths({ home }).register;
     mkdirSync(join(path, ".."), { recursive: true });
     writeFileSync(path, "not a row\n");
     const issues: string[] = [];
 
-    const { gap } = notesByActor({ home, issues });
+    const { gap } = await notesByActor({ home, issues, register: fileHandRegister() });
 
     expect(gap).toBe("1 floating-note line(s) would not read — a card may be missing what they held");
     expect(issues).toEqual([gap]);

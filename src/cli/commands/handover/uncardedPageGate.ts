@@ -15,8 +15,9 @@
  * answers "it reached the owner" is the defect itself. The hatch, `SLOPWEAVER_ALLOW_UNCARDED_PAGE=1`, is for a page
  * nobody reacts to — a regenerated proof page, an internal artifact.
  */
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import type { HandStep } from "../../../hand/step.js";
-import { handRegisterPath, readHandRows } from "../../../hand/store.js";
+import { readHandRegister } from "../../../hand/store.js";
 import type { HandoverDoc } from "../../../handover/doc.js";
 import type { RunEvent } from "../../../handover/ledger.js";
 import { artifactPageSlug, handPageStepsOf, uncardedPageSlugs } from "../../../handover/pageDelivery.js";
@@ -40,21 +41,29 @@ export interface PageReachReaders {
   /** Every lock-in identity the owner has ruled on, or why the ledger would not read. */
   readonly ruledIdentities: ({ home }: { home: string }) => Result<ReadonlySet<string>>;
   /** Every hand step ever posted, settled ones included, or why the register would not read. */
-  readonly handSteps: ({ home }: { home: string }) => Result<readonly HandStep[]>;
+  readonly handSteps: ({ home }: { home: string }) => Promise<Result<readonly HandStep[]>>;
 }
 
-/** The install's own registers. */
-export const HOME_PAGE_REACH_READERS: PageReachReaders = {
-  handSteps: ({ home }) => {
-    const read = readHandRows({ missing: "empty", path: handRegisterPath({ home }) });
-    if (read.isErr()) {
-      return err([read.error.message]);
-    }
-    return ok(read.value.rows.flatMap((row) => (row.kind === "posted" ? [row.step] : [])));
-  },
-  ruledIdentities: ({ home }) =>
-    readLockInLedgerExact({ home }).map((text) => new Set(parseLockInRows({ text }).map((row) => row.identity))),
-};
+/**
+ * The install's own registers: the lock-in ledger, and the hand register through the door the composition root built.
+ * A store that cannot be reached is the read's failure, never an empty list of steps.
+ *
+ * @param register the hand register's door
+ * @returns the readers
+ */
+export function homePageReachReaders({ register }: { register: HandRegisterPort }): PageReachReaders {
+  return {
+    handSteps: async ({ home }) => {
+      const read = await readHandRegister({ home, register });
+      if (read.isErr()) {
+        return err([read.error.message]);
+      }
+      return ok(read.value.rows.flatMap((row) => (row.kind === "posted" ? [row.step] : [])));
+    },
+    ruledIdentities: ({ home }) =>
+      readLockInLedgerExact({ home }).map((text) => new Set(parseLockInRows({ text }).map((row) => row.identity))),
+  };
+}
 
 /**
  * Which pages a closing verb is about to treat as delivered: `finish` the row's own artifact, `settle` that artifact
@@ -117,17 +126,17 @@ export function uncardedPageLines({
  * @param home the state home whose registers are read, and that a `file:` page must live under
  * @param runsDir where the row's journal lives
  * @param writeDiagnostic where the refusal or the hatch receipt is printed
- * @param readers how the lock-in ledger and hand register are read; the install's own when absent
+ * @param readers how the lock-in ledger and hand register are read — {@link homePageReachReaders} from a composition root
  * @returns true when the caller must stop
  */
-export function uncardedPageGateRefuses({
+export async function uncardedPageGateRefuses({
   verb,
   doc,
   candidate,
   home,
   runsDir,
   writeDiagnostic,
-  readers = HOME_PAGE_REACH_READERS,
+  readers,
 }: {
   verb: string;
   doc: HandoverDoc;
@@ -135,8 +144,8 @@ export function uncardedPageGateRefuses({
   home: string;
   runsDir: string;
   writeDiagnostic: (line: string) => void;
-  readers?: PageReachReaders | undefined;
-}): boolean {
+  readers: PageReachReaders;
+}): Promise<boolean> {
   const journal = readRunJournal({ runsDir, slug: doc.slug });
   if (journal.isErr()) {
     writeDiagnostic(`handover ${verb}: ${journal.error.message}`);
@@ -148,7 +157,7 @@ export function uncardedPageGateRefuses({
     return false;
   }
   const ruled = readers.ruledIdentities({ home });
-  const steps = readers.handSteps({ home });
+  const steps = await readers.handSteps({ home });
   if (ruled.isErr() || steps.isErr()) {
     const unread = [...(ruled.isErr() ? ruled.error : []), ...(steps.isErr() ? steps.error : [])];
     return refuseUnlessForced({

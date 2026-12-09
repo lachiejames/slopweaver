@@ -45,6 +45,7 @@ import { evidenceRetractionVerdict } from "./evidence.js";
 import { rememberLaterPresses } from "./laterPresses.js";
 import { appendHandSettlements } from "./multiAppend.js";
 import { dismissHandNote, type NoteMarker, readNoteMarkers } from "./note/markers.js";
+import type { HandRegisterPort } from "./registerPort.js";
 import { buildSettledRow, type SettledRow } from "./row.js";
 import { recordSnoozePresses } from "./snoozePresses.js";
 import type { SnoozeRecord } from "./snoozeStore.js";
@@ -356,25 +357,28 @@ function afterAppend({
  * consumed and the evidence-settled steps' notes told to close.
  *
  * @param home the state home
+ * @param register the register's door
  * @param nowIso the instant the settling rows are written at
  * @param bySession which session is reconciling, recorded as provenance
  * @returns what was settled, deferred, held and retracted by evidence, or the failure
  */
-export function reconcileHandSteps({
+export async function reconcileHandSteps({
   home,
+  register,
   nowIso,
   bySession,
 }: {
   home: string;
+  register: HandRegisterPort;
   nowIso: string;
   bySession: string;
-}): Result<ReconcileOutcome, HandStepError> {
+}): Promise<Result<ReconcileOutcome, HandStepError>> {
   const paths = stateHomePaths({ home });
   const markers = readNoteMarkers({ markerDir: paths.handNoteDismiss });
   if (markers.isErr()) {
     return err(markers.error);
   }
-  const open = readOpenHandSteps({ home });
+  const open = await readOpenHandSteps({ home, register });
   if (open.isErr()) {
     return err(open.error);
   }
@@ -395,7 +399,7 @@ export function reconcileHandSteps({
   if (evidence.isErr()) {
     return err(evidence.error);
   }
-  const written = appendHandSettlements({ home, nowIso, rows: [...doneRows, ...evidence.value.rows] });
+  const written = await appendHandSettlements({ home, register, rows: [...doneRows, ...evidence.value.rows] });
   if (written.isErr()) {
     return err(written.error);
   }

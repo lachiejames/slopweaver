@@ -58,15 +58,16 @@ export function readDepsFor({ values }: { values: FakeValues }): ReadDeps {
     steerRiskHatchOpen: () => steerHatch,
     stoppedRecipesHatchOpen: () => stoppedHatch,
     noWorkClaimHatchOpen: () => false,
-    readApprovedDrafts: () => ({
-      items: [],
-      answers: new Map(),
-      kind: "read",
-      landings: { bound: [], unreadable: [] },
-      skippedLines: 0,
-      unreadApproved: [],
-      unsureIds: [],
-    }),
+    readApprovedDrafts: () =>
+      Promise.resolve({
+        items: [],
+        answers: new Map(),
+        kind: "read",
+        landings: { bound: [], unreadable: [] },
+        skippedLines: 0,
+        unreadApproved: [],
+        unsureIds: [],
+      }),
     readUnpickedSteers: () => Promise.resolve({ kind: "read", steers, undecodedRelays: 0 }),
     readVoiceUnread: () => ({
       kind: "read",

@@ -38,6 +38,7 @@ type RecordPathKey =
 type FleetPathKey =
   | "cmuxSessionActivityJson"
   | "cmuxEventCursorJson"
+  | "handStepsJsonl"
   | "fleetConfigJson"
   | "fleetResumeJsonl"
   | "cmuxReviveJsonl"
@@ -95,6 +96,7 @@ export function registerPathOf({
       return recordPathOf({ pathKey, paths });
     case "cmuxSessionActivityJson":
     case "cmuxEventCursorJson":
+    case "handStepsJsonl":
     case "fleetConfigJson":
     case "fleetResumeJsonl":
     case "cmuxReviveJsonl":
@@ -182,6 +184,8 @@ function fleetPathOf({ pathKey, paths }: { pathKey: FleetPathKey; paths: ReturnT
       return paths.cmuxSessionActivityJson;
     case "cmuxEventCursorJson":
       return paths.cmuxEventCursorJson;
+    case "handStepsJsonl":
+      return paths.handStepsJsonl;
     case "fleetConfigJson":
       return paths.fleetConfigJson;
     case "fleetResumeJsonl":

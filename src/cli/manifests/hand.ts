@@ -2,7 +2,8 @@
  * Lazy manifest for the `hand` noun — the HAND-STEP register: the narrow set of steps only the owner's hands can
  * take, the floating macOS note that carries one, and the push lane that reaches the owner about them.
  *
- * `effect: "local-state"`: every write lands in `$SLOPWEAVER_HOME/hand-steps/`, nothing external, no model.
+ * `effect: "local-state"`: the register's rows land in the local store (`hand_step_event`) and the note's own files
+ * under `$SLOPWEAVER_HOME/hand-steps/`, nothing external, no model.
  * The two macOS surfaces are drawn on the owner's own machine through `open` and `osascript` and send nowhere.
  */
 import { HAND_LINE_RETIRE_USAGE_LINE } from "../commands/hand/lineRetireUsage.js";

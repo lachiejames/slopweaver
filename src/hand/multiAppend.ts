@@ -2,8 +2,8 @@
  * The register's two writers that record MORE THAN ONE ROW under one lock: a re-cut (a new posting and the
  * settling of the step it replaces, on one line) and a batch of settlings (what a reconcile pass writes).
  *
- * Each is one read-check-append through `./store.ts`'s `underLock`, and each checks every row before a byte is
- * written, so a reader never sees half of one. The single-row append stays in `./store.ts` and every rule a posting
+ * Each is one read-check-append through the register's `commit` (`./registerPort.ts`), and each checks every row
+ * before anything is inserted, in one transaction, so a reader never sees half of one. The single-row append stays in `./store.ts` and every rule a posting
  * meets in `./postingChecks.ts`; this module adds only what a second row in the same append changes.
  */
 import { slopweaverHome } from "../homeDir.js";
@@ -12,22 +12,19 @@ import { err, ok, type Result } from "../lib/result.js";
 import { type HandStepError, HandStepErrors } from "./errors.js";
 import { type PlanEmail, readPlanEmails } from "./planSignIn.js";
 import { postingOrRowRefusal, skippedLines } from "./postingChecks.js";
+import type { HandRegisterPort, HandRegisterWrite } from "./registerPort.js";
 import { buildSettledRow, type HandRow, isSettledRow, openHandSteps, type SettledRow } from "./row.js";
 import type { HandStep } from "./step.js";
 import {
   alreadyHeld,
   appendHandRow,
-  appendText,
   type HandAppendReceipt,
-  handRegisterPath,
   type RowAdmission,
   readBackOf,
-  readHandRows,
   rowAdmissionRefusal,
   serialised,
-  underLock,
-  unreadBesideTornTail,
 } from "./store.js";
+import { handRowsReadOf, type StoredHandRegister } from "./storedRegister.js";
 
 /** What posting a step did, and which open step it replaced. */
 export interface HandPostReceipt extends HandAppendReceipt {
@@ -42,17 +39,17 @@ export interface HandPostReceipt extends HandAppendReceipt {
  * has nothing tying the two together, so for the gap between them the owner's queue carries both. Here the new
  * posting and the old step's settling (`superseded by <new id>`) are validated together under one lock and
  * written as ONE line, the settling riding the posting (`./row.ts`'s `rowsOfLine`). Two lines in one append were
- * not enough: a crash between them left both cards up with nothing to finish the job. A
- * line cut short is one torn row, dropped by the next append, so the register reads the re-cut whole or not at all.
- * The same settling follows as a plain line of its own, for a reader built before the field; to such a reader a
- * crash between the two lines leaves both cards, exactly as a two-line re-cut always did.
+ * not enough: a crash between them left both cards up with nothing to finish the job. Both lines commit in one
+ * transaction, so the register reads the re-cut whole or not at all. The same settling follows as a plain line of its
+ * own, the shape a two-line re-cut always had, so every reader of the register sees the old step settled either way.
  *
  * With no `supersedes` this is exactly `./store.ts`'s `appendHandRow` for a posting.
  *
  * @param step the validated step
  * @param supersedes the open step it replaces, when it is a re-cut
- * @param nowIso the instant the lock is taken and the settling is stamped at
+ * @param nowIso the instant the settling is stamped at
  * @param home the state home (defaults to the resolved home)
+ * @param register the register's door
  * @param admitRow what a write opening a new row-backed card must pass, judged under the lock
  * @returns what was written and what it replaced, or the failure — and nothing written on a failure
  */
@@ -61,16 +58,18 @@ export async function appendHandPost({
   supersedes,
   nowIso,
   home = slopweaverHome(),
+  register,
   admitRow,
 }: {
   step: HandStep;
   supersedes: string | undefined;
   nowIso: string;
   home?: string;
+  register: HandRegisterPort;
   admitRow?: RowAdmission | undefined;
 }): Promise<Result<HandPostReceipt, HandStepError>> {
   if (supersedes === undefined) {
-    const posted = await appendHandRow({ admitRow, home, nowIso, row: { kind: "posted", step } });
+    const posted = await appendHandRow({ admitRow, home, register, row: { kind: "posted", step } });
     return posted.map((receipt) => ({ ...receipt, superseded: undefined }));
   }
   if (supersedes === step.id) {
@@ -83,10 +82,9 @@ export async function appendHandPost({
     return err(settling.error);
   }
   const plans = await readPlanEmails({ home });
-  return underLock({
+  return register.commit({
+    decide: (stored) => decideSupersede({ admitRow, plans, settled: settling.value, step, stored }),
     home,
-    nowIso,
-    section: (path) => supersedeUnderLock({ admitRow, path, plans, settled: settling.value, step }),
   });
 }
 
@@ -258,34 +256,34 @@ function retriedPlan({
 }
 
 /**
- * The re-cut's critical section: its lines read back, the register read whole, the plan, then one append.
+ * The re-cut's decision: its lines read back, the register read whole, the plan, then what to insert. Pure.
  *
  * @param admitRow what the write must pass when it opens the new card
- * @param path the register file
  * @param plans every registered plan's alias and cached address, read before the lock
  * @param step the new posting's step
  * @param settled the old step's settling
- * @returns what was written, or the failure
+ * @param stored the register as the lock holds it
+ * @returns what to insert and the receipt, or the failure
  */
-function supersedeUnderLock({
+export function decideSupersede({
   admitRow,
-  path,
   plans,
   settled,
   step: offered,
+  stored,
 }: {
   admitRow: RowAdmission | undefined;
-  path: string;
   plans: readonly PlanEmail[];
   settled: SettledRow;
   step: HandStep;
-}): Result<HandPostReceipt, HandStepError> {
+  stored: StoredHandRegister;
+}): Result<HandRegisterWrite<HandPostReceipt>, HandStepError> {
   const lines = recutLines({ settled, step: offered });
   if (lines.isErr()) {
     return err(lines.error);
   }
   const { oldId, recut, settling, step } = lines.value;
-  const read = wholeRegister({ path });
+  const read = wholeRegister({ stored });
   if (read.isErr()) {
     return err(read.error);
   }
@@ -301,47 +299,37 @@ function supersedeUnderLock({
       return err(refusedRow.error);
     }
   }
-  const receipt = { appended: plan.value.kind === "both", id: step.id, path, superseded: oldId, unparsed };
-  // A call that writes nothing touches nothing, a torn tail included: the next append drops it.
+  const answer = { appended: plan.value.kind === "both", id: step.id, superseded: oldId, unparsed };
   if (plan.value.kind === "already-whole") {
-    return ok({ ...receipt, droppedTornBytes: 0 });
+    return ok({ answer, lines: [], retirements: [] });
   }
-  // The plain settling follows for a reader built before `settles`, which folds one row per line and ignores it
-  // To this reader it is a second settling of a settled id, which changes nothing.
-  let text = `${recut}\n${settling}\n`;
   if (plan.value.kind === "settling-only") {
-    text = `${plan.value.settling === undefined ? settling : serialised({ row: plan.value.settling })}\n`;
+    const owed = plan.value.settling === undefined ? settling : serialised({ row: plan.value.settling });
+    return ok({ answer, lines: [owed], retirements: [] });
   }
-  return appendText({ path, text }).map((droppedTornBytes) => ({ ...receipt, droppedTornBytes }));
+  // The plain settling follows the re-cut, the shape a two-line re-cut always had: to a reader folding one row per
+  // line it is a second settling of a settled id, which changes nothing.
+  return ok({ answer, lines: [recut, settling], retirements: [] });
 }
 
 /**
- * The register read whole for a re-cut — every row, with no line unread but a torn tail the append will drop.
+ * The register read whole for a re-cut — every row, with no line unread.
  *
- * An unread line refuses because it may be the very step being superseded. A torn tail cannot be: it is an
- * interrupted write's fragment, this re-cut's own included, and leaving it to refuse kept both cards up for good
- * `./store.ts`'s `unreadBesideTornTail` sets it aside; `appendText` drops it.
+ * An unread line refuses because it may be the very step being superseded.
  *
- * @param path the register file
+ * @param stored the register as the lock holds it
  * @returns every row, or the refusal an unread line makes
  */
 function wholeRegister({
-  path,
+  stored,
 }: {
-  path: string;
+  stored: StoredHandRegister;
 }): Result<{ rows: readonly HandRow[]; unparsed: readonly HandStepError[] }, HandStepError> {
-  const held = readHandRows({ missing: "empty", path });
-  if (held.isErr()) {
-    return err(held.error);
+  const { rows, unparsed } = handRowsReadOf({ stored });
+  if (unparsed.length > 0) {
+    return err(HandStepErrors.registerIncomplete({ lineNumbers: skippedLines({ unparsed }) }));
   }
-  const unread = unreadBesideTornTail({ path, unparsed: held.value.unparsed });
-  if (unread.isErr()) {
-    return err(unread.error);
-  }
-  if (unread.value.length > 0) {
-    return err(HandStepErrors.registerIncomplete({ lineNumbers: skippedLines({ unparsed: unread.value }) }));
-  }
-  return ok({ rows: held.value.rows, unparsed: unread.value });
+  return ok({ rows, unparsed });
 }
 
 /**
@@ -383,10 +371,7 @@ export interface HandBatchReceipt {
   readonly ids: readonly string[];
   /** The ids offered that were no longer open under the lock — settled by another writer first — so not written. */
   readonly skipped: readonly string[];
-  readonly path: string;
   readonly unparsed: readonly HandStepError[];
-  /** Bytes of a torn last line an interrupted write left, dropped before this append; `0` when there was none. */
-  readonly droppedTornBytes: number;
 }
 
 /**
@@ -401,39 +386,39 @@ export interface HandBatchReceipt {
  * settles five cards takes the lock once and re-reads the register once rather than five times.
  *
  * @param rows the settlings, each already built with `buildSettledRow`
- * @param nowIso the instant the lock is taken at
  * @param home the state home (defaults to the resolved home)
+ * @param register the register's door
  * @returns the ids written and the ids skipped, or the first failure — and nothing written on a failure
  */
-export function appendHandSettlements({
+export async function appendHandSettlements({
   rows,
-  nowIso,
   home = slopweaverHome(),
+  register,
 }: {
   rows: readonly SettledRow[];
-  nowIso: string;
   home?: string;
-}): Result<HandBatchReceipt, HandStepError> {
+  register: HandRegisterPort;
+}): Promise<Result<HandBatchReceipt, HandStepError>> {
   if (rows.length === 0) {
-    return ok({ droppedTornBytes: 0, ids: [], path: handRegisterPath({ home }), skipped: [], unparsed: [] });
+    return ok({ ids: [], skipped: [], unparsed: [] });
   }
-  return underLock({ home, nowIso, section: (path) => settleBatchUnderLock({ path, rows }) });
+  return register.commit({ decide: (stored) => decideSettleBatch({ rows, stored }), home });
 }
 
 /**
- * The batch's critical section.
+ * The batch's decision. Pure.
  *
- * @param path the register file
  * @param rows the settlings offered
- * @returns the ids written and skipped, or the first failure
+ * @param stored the register as the lock holds it
+ * @returns what to insert and the receipt, or the first failure
  */
-function settleBatchUnderLock({
-  path,
+export function decideSettleBatch({
   rows: offered,
+  stored,
 }: {
-  path: string;
   rows: readonly SettledRow[];
-}): Result<HandBatchReceipt, HandStepError> {
+  stored: StoredHandRegister;
+}): Result<HandRegisterWrite<HandBatchReceipt>, HandStepError> {
   const lines = offered.map((row) => ({ id: row.id, line: serialised({ row }) }));
   for (const { line } of lines) {
     const readBack = readBackOf({ line });
@@ -441,19 +426,15 @@ function settleBatchUnderLock({
       return err(readBack.error);
     }
   }
-  const held = readHandRows({ missing: "empty", path });
-  if (held.isErr()) {
-    return err(held.error);
-  }
+  const held = handRowsReadOf({ stored });
   // Consumed as it is written, so a second settling of one id in the same batch is skipped too.
-  const open = new Set(openHandSteps({ rows: held.value.rows }).map((step) => step.id));
+  const open = new Set(openHandSteps({ rows: held.rows }).map((step) => step.id));
   const kept = lines.filter(({ id }) => open.delete(id));
   const ids = kept.map(({ id }) => id);
   const skipped = lines.filter((entry) => !kept.includes(entry)).map(({ id }) => id);
-  const text = kept.map(({ line }) => `${line}\n`).join("");
-  const receipt = { ids, path, skipped, unparsed: held.value.unparsed };
-  if (kept.length === 0) {
-    return ok({ ...receipt, droppedTornBytes: 0 });
-  }
-  return appendText({ path, text }).map((droppedTornBytes) => ({ ...receipt, droppedTornBytes }));
+  return ok({
+    answer: { ids, skipped, unparsed: held.unparsed },
+    lines: kept.map(({ line }) => line),
+    retirements: [],
+  });
 }

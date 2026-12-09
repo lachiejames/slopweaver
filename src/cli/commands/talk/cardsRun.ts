@@ -13,6 +13,8 @@
  * `talk relay` lands through `./relayCardLand.ts`, which reads first whether their words belong on the card at all. The
  * writes are `./cardLandApply.ts`; the ledger, `src/talk/cardLandingStore.ts`.
  */
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import { logger } from "../../../lib/logger.js";
 import { callTouchedByTestInstance } from "../../../talk/callOrigin.js";
 import { readCallEntries } from "../../../talk/callStore.js";
@@ -182,7 +184,7 @@ export async function runTalkLand(argv: readonly string[]): Promise<number> {
     return refuseWrite({ code: announced.error.code, json: args.json, message: announced.error.message, verb: "land" });
   }
   try {
-    return await landOnFile({ args, home });
+    return await landOnFile({ args, home, register: handRegisterPort() });
   } finally {
     announced.value();
   }
@@ -193,9 +195,18 @@ export async function runTalkLand(argv: readonly string[]): Promise<number> {
  *
  * @param args the parsed flags
  * @param home the home the landing writes
+ * @param register the hand register's door
  * @returns the process exit code
  */
-async function landOnFile({ args, home }: { args: LandArgs; home: string }): Promise<number> {
+async function landOnFile({
+  args,
+  home,
+  register,
+}: {
+  args: LandArgs;
+  home: string;
+  register: HandRegisterPort;
+}): Promise<number> {
   const onFile = utteranceOnFile({ anchor: args.anchor, home });
   if (onFile.kind === "pending") {
     refuseWrite({ code: "UTTERANCE_PENDING", json: args.json, message: onFile.why, verb: "land" });
@@ -217,6 +228,7 @@ async function landOnFile({ args, home }: { args: LandArgs; home: string }): Pro
       home,
       nowIso: new Date().toISOString(),
       laterAnchors: onFile.laterAnchors,
+      register,
       relayTurns: onFile.relayTurns,
       source: "session",
       words: saying.words,

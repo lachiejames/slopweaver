@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { err, type Result } from "#lib/result.js";
 
 import { githubToken } from "../../../config.js";
-import type { HandoverDoc } from "../../../handover/doc.js";
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import { classifyParkedLanding, landedCloseSummary, type ParkedLanding } from "../../../handover/parkedLanding.js";
 import type { WakeCandidate } from "../../../handover/wakeCandidates.js";
 import { type GithubLiveError, GithubLiveErrors } from "../../../live/github/errors.js";
@@ -18,6 +18,7 @@ import { makeFetchPrHead, type PrHead } from "../../../live/github/prHead.js";
 import { githubReadGraphql } from "../../../live/github/read.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { closeUnderClosingLock } from "./closeUnderLock.js";
+import { homePageReachReaders } from "./uncardedPageGate.js";
 import { type DueJudgement, WAKE_CHECKS_READ_TIMEOUT_MS } from "./wakeJudge.js";
 import type { HandoverWakeDeps, WakeRowReport } from "./wakeRows.js";
 
@@ -136,33 +137,28 @@ export async function productionReadPrHead({
 
 /**
  * The production close: `handover close`'s own write, under the row's closing lock and past its uncarded-page gate,
- * run in-process — the wake already holds the doc, so a second board scan per row buys nothing.
+ * run in-process — the wake already holds the doc, so a second board scan per row buys nothing. Each call answers the
+ * journal path written, or `undefined` when the close refused, its reason already on stderr.
  *
- * @param doc the row's doc
- * @param home the state home holding its journal and lock
- * @param summary what shipped
- * @returns the journal path written, or `undefined` when the close refused, its reason already on stderr
+ * @param register the hand register's door, which the uncarded-page gate reads
+ * @returns the close seam
  */
-export function productionClose({
-  doc,
-  home,
-  summary,
-}: {
-  doc: HandoverDoc;
-  home: string;
-  summary: string;
-}): string | undefined {
-  const written = closeUnderClosingLock({
-    doc,
-    home,
-    nowIso: new Date().toISOString(),
-    runsDir: stateHomePaths({ home }).runs,
-    summary,
-  });
-  if (typeof written === "number") {
-    return undefined;
-  }
-  return written.path;
+export function productionCloseOver({ register }: { register: HandRegisterPort }): HandoverWakeDeps["close"] {
+  const readers = homePageReachReaders({ register });
+  return async ({ doc, home, summary }) => {
+    const written = await closeUnderClosingLock({
+      doc,
+      home,
+      nowIso: new Date().toISOString(),
+      readers,
+      runsDir: stateHomePaths({ home }).runs,
+      summary,
+    });
+    if (typeof written === "number") {
+      return undefined;
+    }
+    return written.path;
+  };
 }
 
 /**
@@ -256,7 +252,7 @@ export function afterFinish({
  * @param row what the finish came to
  * @returns the row, with its close outcome when one was attempted
  */
-export function closeLanded({
+export async function closeLanded({
   candidate,
   deps,
   home,
@@ -270,7 +266,7 @@ export function closeLanded({
   judgement: DueJudgement;
   landing: ParkedLanding;
   row: WakeRowReport;
-}): WakeRowReport {
+}): Promise<WakeRowReport> {
   if (landing.kind !== "landed" || (row.action !== "finished" && row.action !== "would-finish")) {
     return row;
   }
@@ -287,7 +283,7 @@ export function closeLanded({
   if (row.action === "would-finish") {
     return { ...row, closeOutcome: "would-close", detail: `${row.detail}; would record handover close: ${summary}` };
   }
-  const closed = deps.close({ doc: candidate.doc, home, summary });
+  const closed = await deps.close({ doc: candidate.doc, home, summary });
   if (closed === undefined) {
     return {
       ...row,

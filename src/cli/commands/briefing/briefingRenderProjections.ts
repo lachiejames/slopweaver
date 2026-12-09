@@ -240,7 +240,7 @@ export async function gatherProjections({
   if (beliefs.isErr()) {
     return err(beliefs.error);
   }
-  const hands = handStepsBlock({ home, wanted: args.handSteps });
+  const hands = await handStepsBlock({ home, register: deps.register, wanted: args.handSteps });
   if (hands.isErr()) {
     return err(hands.error);
   }

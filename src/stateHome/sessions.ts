@@ -17,7 +17,11 @@ export interface SessionsStateHomePaths {
    * application bundle written beside it, and a bundle is not a ledger.
    */
   readonly handSteps: string;
-  /** `$home/hand-steps/steps.jsonl` — one posted or settled row per line, append-only. */
+  /**
+   * `$home/hand-steps/steps.jsonl` — IMPORT-ONLY, never the authority: the hand-step register a checkout before the
+   * store appended. The `hand_step_event` table is the authority (`../hand/registerPort.ts`); this file and its
+   * `unreadable-retirements.jsonl` sidecar are imported once, witnessed, and never written.
+   */
   readonly handStepsJsonl: string;
   /** `$home/hand-steps/pushed.jsonl` — one row per notification sent, so nothing is ever pushed twice. */
   readonly handPushedJsonl: string;

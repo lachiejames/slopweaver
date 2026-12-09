@@ -30,6 +30,7 @@ import { createHash } from "node:crypto";
 import { autonomyLedgerPort } from "../../../autonomy/port.js";
 import { buildAutonomyAction } from "../../../autonomy/row.js";
 import type { AutonomyActionRow } from "../../../autonomy/types.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import { logger } from "../../../lib/logger.js";
 import { type Result } from "../../../lib/result.js";
 import { endedQuestionPrecondition } from "../../../review/closureRowState.js";
@@ -222,6 +223,7 @@ export function productionEndedSettleDeps({ home }: { home: string }): EndedSett
   const toStderr = ({ line }: { line: string }): void => {
     logger.error({ msg: line });
   };
+  const register = handRegisterPort();
   return {
     appendLedger: ({ row }) => appendSweepRow({ path: sweepLedgerPath({ home }), row }).map(() => undefined),
     nowIso: () => new Date().toISOString(),
@@ -230,7 +232,7 @@ export function productionEndedSettleDeps({ home }: { home: string }): EndedSett
       return written.isErr() ? written.error.message : undefined;
     },
     settleRow: ({ argv, question }) =>
-      settleAskRow({ argv, out: toStderr, precondition: endedQuestionPrecondition({ question }) }),
+      settleAskRow({ argv, out: toStderr, precondition: endedQuestionPrecondition({ question }), register }),
     writeDiagnostic: (line) => {
       toStderr({ line });
     },

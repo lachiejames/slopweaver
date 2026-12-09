@@ -15,12 +15,14 @@ import type { LessonsReader } from "../../../cli/commands/handover/lessonsGate.j
 import { finishRun, isContextError, runContext, startRun } from "../../../cli/commands/handover/lifecycle.js";
 import { blockerRefusal, type DependencyDone, narrowWaiting } from "../../../cli/commands/handover/startGates.js";
 import { startOpenedLines } from "../../../cli/commands/handover/startRecap.js";
+import { homePageReachReaders } from "../../../cli/commands/handover/uncardedPageGate.js";
 import { EXIT_OK } from "../../../cli/exitCodes.js";
 import { runStateOf } from "../../../handover/ledger.js";
 import type { ProbeResult } from "../../../handover/probe.js";
 import { appendRunEvent, readRunJournal } from "../../../handover/runStore.js";
 import { scanBoard } from "../../../handover/store.js";
 import { ok, unwrap } from "../../../lib/result.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 
 /**
  * The lesson gate reading a register that holds nothing for this run.
@@ -225,6 +227,7 @@ describe("finishRun --dry-run — previews the close without writing it", () => 
       mode: "refuse",
       nowIso: "2026-08-28T01:00:00.000Z",
       readLessons: NO_LESSONS_RECORDED,
+      readPageReach: homePageReachReaders({ register: fileHandRegister() }),
       runsDir,
       structuralAllowed: false,
     });
@@ -278,6 +281,7 @@ describe("finishRun --dry-run — previews the close without writing it", () => 
         mode: "refuse",
         nowIso: "2026-09-01T01:00:00.000Z",
         readLessons: NO_LESSONS_RECORDED,
+        readPageReach: homePageReachReaders({ register: fileHandRegister() }),
         runsDir,
         structuralAllowed: false,
       }),

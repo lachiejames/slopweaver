@@ -8,6 +8,7 @@
  */
 import { mergeObservations, observationOfRow, type ProfileLoadObservation } from "../context/loadLedger.js";
 import { readProfileLoads, transcriptProfileObservations } from "../context/loadLedgerStore.js";
+import type { HandRegisterPort } from "../hand/registerPort.js";
 import { surveySessions } from "../transcripts/source.js";
 
 import { readHeldKeys } from "./heldKeys.js";
@@ -91,23 +92,26 @@ export function runningSessionObservations({
  * @param nowMs the instant to judge at
  * @param neverConfigured whether this machine never selected a store nor read a profile: a first boot has no profile
  *   to have lost, its calls are never held, so its failed boot load is no note
+ * @param register the hand register's door
  * @returns the reading — any source that could not be read is `unmeasurable`, never `clear`
  */
-export function readProfileUnloaded({
+export async function readProfileUnloaded({
   home,
   projectsDir,
   nowMs,
   neverConfigured,
+  register,
 }: {
   home: string;
   projectsDir: string;
   nowMs: number;
   neverConfigured: () => boolean;
-}): MonitorReading {
+  register: HandRegisterPort;
+}): Promise<MonitorReading> {
   if (neverConfigured()) {
     return { monitorId: "profile-unloaded", state: "clear" };
   }
-  const held = readHeldKeys({ definition: PROFILE_UNLOADED, home });
+  const held = await readHeldKeys({ definition: PROFILE_UNLOADED, home, register });
   if (held.isErr()) {
     return { because: held.error, monitorId: "profile-unloaded", state: "unmeasurable" };
   }

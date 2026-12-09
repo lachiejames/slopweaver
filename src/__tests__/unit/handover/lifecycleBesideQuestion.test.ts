@@ -10,9 +10,11 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { LessonsReader } from "../../../cli/commands/handover/lessonsGate.js";
 import { finishRun, isContextError, runContext } from "../../../cli/commands/handover/lifecycle.js";
+import { homePageReachReaders } from "../../../cli/commands/handover/uncardedPageGate.js";
 import { EXIT_OK } from "../../../cli/exitCodes.js";
 import { appendRunEvent } from "../../../handover/runStore.js";
 import { ok } from "../../../lib/result.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 
 /** The lesson gate reading a register that holds nothing for this run: a plain seam, not a mock. */
 const NO_LESSONS_RECORDED: LessonsReader = () => Promise.resolve(ok([]));
@@ -78,6 +80,7 @@ async function finishWaiting({ besideQuestion, dryRun }: { besideQuestion: boole
     mode: "refuse",
     nowIso: "2026-11-01T02:00:00.000Z",
     readLessons: NO_LESSONS_RECORDED,
+    readPageReach: homePageReachReaders({ register: fileHandRegister() }),
     runsDir,
     structuralAllowed: false,
   });

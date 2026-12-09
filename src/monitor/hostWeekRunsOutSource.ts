@@ -22,8 +22,9 @@ import { forecastSurvival } from "../claude/survivalForecast.js";
 import { survivalPlansOf } from "../claude/survivalPlanState.js";
 import { claudeWeekProjection, journalSpanHours } from "../claude/weekRisk.js";
 import { codexWeekProjection } from "../codex/weekRisk.js";
+import type { HandRegisterPort } from "../hand/registerPort.js";
 import { openHandSteps } from "../hand/row.js";
-import { handRegisterPath, readHandRows } from "../hand/store.js";
+import { readHandRegister } from "../hand/store.js";
 import type { PlanRegisterPort } from "../plans/port.js";
 import type { CodexThresholds } from "../plans/thresholds.js";
 import type { RegisteredPlan } from "../plans/types.js";
@@ -154,18 +155,21 @@ async function claudeProjection({
  * @param home the state home the hand register lives under
  * @param nowIso the judged instant; a card whose key has lapsed by then is settled this pass, so it holds nothing
  * @param stepPrefix the id prefix every card of this monitor carries
+ * @param handRegister the hand register's door
  * @returns each held card's revision; empty when none is held or the register does not read
  */
-function heldRevisions({
+async function heldRevisions({
   home,
   nowIso,
   stepPrefix,
+  handRegister,
 }: {
   home: string;
   nowIso: string;
   stepPrefix: string;
-}): readonly string[] {
-  const register = readHandRows({ missing: "empty", path: handRegisterPath({ home }) });
+  handRegister: HandRegisterPort;
+}): Promise<readonly string[]> {
+  const register = await readHandRegister({ home, register: handRegister });
   if (register.isErr()) {
     return [];
   }
@@ -201,6 +205,7 @@ async function projectBoth({
  * @param nowIso the instant to judge at — `--now` replays a past pass against the ledger and journal as of then
  * @param port where the plan register is read
  * @param stepPrefix the id prefix this monitor's cards carry, so an open one is held on the looser criterion
+ * @param handRegister the hand register's door
  * @returns firing on an at-risk model host, clear, or unmeasurable naming each gap
  */
 export async function readHostWeekRunsOut({
@@ -208,11 +213,13 @@ export async function readHostWeekRunsOut({
   nowIso,
   port,
   stepPrefix,
+  handRegister,
 }: {
   home: string;
   nowIso: string;
   port: PlanRegisterPort;
   stepPrefix: string;
+  handRegister: HandRegisterPort;
 }): Promise<MonitorReading> {
   const register = await port.read({ home });
   if (register.isErr()) {
@@ -220,7 +227,7 @@ export async function readHostWeekRunsOut({
   }
   const shared = { home, nowIso, port, registered: register.value.plans, thresholds: register.value.thresholds.codex };
   const opening = await projectBoth({ ...shared, criterion: PLAN_WEEK_OPENING });
-  const held = heldRevisions({ home, nowIso, stepPrefix });
+  const held = await heldRevisions({ handRegister, home, nowIso, stepPrefix });
   if (held.length === 0) {
     return hostWeekRunsOutReading({ projections: opening });
   }

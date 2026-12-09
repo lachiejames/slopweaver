@@ -38,6 +38,7 @@ import { narrativeReceiptLines } from "../../../briefing/narrative.js";
 import { type TypedOpenPage, typedPageLines } from "../../../briefing/openPageCards.js";
 import { type FoldedPage, foldedPageLines } from "../../../briefing/openPageFold.js";
 import { type HeldBackPullRequest } from "../../../briefing/openPrCards.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import { hatchOpenNow } from "../../../hatch/open.js";
 import { slopweaverHome } from "../../../homeDir.js";
 import { logger } from "../../../lib/logger.js";
@@ -419,6 +420,7 @@ export function productionBriefingRenderDeps(): BriefingRenderDeps {
     snapshotAgeRefusal: ({ stale, home, nowIso }) => staleSnapshotRefusal({ env: process.env, home, nowIso, stale }),
     applyVoice: ({ home }) => !hatchOpenNow({ home, id: VOICE_RULES_HATCH }),
     defaultHome: slopweaverHome,
+    register: handRegisterPort(),
     readForm: ({ source }) => (source === "-" ? readFileSync(0, "utf8") : source),
     readImageDataUri: ({ path }) => readImageDataUri({ path }).mapErr((error) => briefingCommandErrorLines({ error })),
     readAutonomy: briefingAutonomyReader({ autonomy: autonomyLedgerPort() }),

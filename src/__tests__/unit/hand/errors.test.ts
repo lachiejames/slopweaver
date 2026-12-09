@@ -22,6 +22,8 @@ const POSTING_KEYS = [
   "secretNameUnsettable",
 ];
 const REGISTER_KEYS = [
+  "registerStoreUnavailable",
+  "registerLegacyChanged",
   "corruptRow",
   "unwritableRow",
   "unknownStep",
@@ -30,7 +32,6 @@ const REGISTER_KEYS = [
   "rowNotNameable",
   "postingNotAdmitted",
   "registerIncomplete",
-  "registerBusy",
   "storeUnreadable",
 ];
 const SURFACE_KEYS = ["notThisPlatform", "surfaceFailed", "laterLedger", "snoozeStore", "invalidSnooze"];
@@ -118,6 +119,8 @@ describe("HandStepErrors", () => {
       HandStepErrors.decisionWithoutAsk({ id: "pick", phrase: "decide" }).code,
       HandStepErrors.secretNameUnregistered({ names: ["acme-token"] }).code,
       HandStepErrors.secretNameUnsettable({ name: "acme-token", retired: false, writtenBy: "a grant file" }).code,
+      HandStepErrors.registerStoreUnavailable({ doing: "be opened", reason: "refused" }).code,
+      HandStepErrors.registerLegacyChanged({ path: "/tmp/sw-home/hand-steps/steps.jsonl" }).code,
       HandStepErrors.corruptRow({ lineNumber: 3, why: "no id" }).code,
       HandStepErrors.unwritableRow({ why: "no id" }).code,
       HandStepErrors.unknownStep({ id: "pick" }).code,
@@ -125,7 +128,6 @@ describe("HandStepErrors", () => {
       HandStepErrors.rowAlreadyOpen({ existingId: "pick", row: "run-1" }).code,
       HandStepErrors.rowNotNameable({ row: "run-1", why: "finished" }).code,
       HandStepErrors.registerIncomplete({ lineNumbers: [2, 5] }).code,
-      HandStepErrors.registerBusy({ why: "locked" }).code,
       HandStepErrors.storeUnreadable({ cause, path: "/tmp/sw-home/hand.jsonl" }).code,
       HandStepErrors.notThisPlatform({ platform: "linux" }).code,
       HandStepErrors.surfaceFailed({ cause, surface: "note" }).code,
@@ -142,6 +144,8 @@ describe("HandStepErrors", () => {
       "DECISION_WITHOUT_ASK",
       "SECRET_NAME_UNREGISTERED",
       "SECRET_NAME_UNSETTABLE",
+      "REGISTER_STORE_UNAVAILABLE",
+      "REGISTER_LEGACY_CHANGED",
       "CORRUPT_ROW",
       "UNWRITABLE_ROW",
       "UNKNOWN_STEP",
@@ -149,7 +153,6 @@ describe("HandStepErrors", () => {
       "ROW_ALREADY_OPEN",
       "ROW_NOT_NAMEABLE",
       "REGISTER_INCOMPLETE",
-      "REGISTER_BUSY",
       "STORE_UNREADABLE",
       "NOT_THIS_PLATFORM",
       "SURFACE_FAILED",

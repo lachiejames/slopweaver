@@ -14,7 +14,7 @@ import {
   answerRelayAnchorsForWork,
   settleRelaysForWork,
 } from "../../../../../cli/commands/handover/relaySettleForWork.js";
-import { runHandoverSettleVerb } from "../../../../../cli/commands/handover/settleVerbRun.js";
+import { settleThenFileRelays } from "../../../../../cli/commands/handover/settleVerbRun.js";
 import { EXIT_OK } from "../../../../../cli/exitCodes.js";
 import { readRelayLandingEvidence, readRelayLandingLedger } from "../../../../../handover/relayLandingRead.js";
 import { appendRunEvent } from "../../../../../handover/runStore.js";
@@ -23,7 +23,9 @@ import type { CardLandedRow } from "../../../../../talk/cardLanding.js";
 import { appendCardLanding } from "../../../../../talk/cardLandingStore.js";
 import { formRelayDraft } from "../../../../../talk/relayDraft.js";
 import { claimTurn, markRegistered } from "../../../../../talk/relayStore.js";
+import { fileHandRegister } from "../../../../handRegisterFixture.js";
 
+const register = fileHandRegister();
 const TURN = "e0000040-0000-4c1d-9e2f-0a1b2c3d4e5f";
 const SLUG = "talk-e00000400000";
 const ANCHOR = `talk:${TURN}`;
@@ -136,7 +138,7 @@ describe("settleRelaysForWork", () => {
     const path = answerRelay();
     startAsk({ atIso: AFTER });
 
-    await settleRelaysForWork({ dir, home, out: NO_LINES, verb: "handover start", workSlug: ASK });
+    await settleRelaysForWork({ dir, home, out: NO_LINES, register, verb: "handover start", workSlug: ASK });
 
     const settled = readFileSync(path, "utf8");
     expect([settled.includes("\nsettlement: filed\n"), settled.includes(`\nsettlementWitness: ${ASK}\n`)]).toEqual([
@@ -157,6 +159,7 @@ describe("settleRelaysForWork", () => {
       out: ({ line }) => {
         lines.push(line);
       },
+      register,
       verb: "handover start",
       workSlug: ASK,
     });
@@ -170,7 +173,7 @@ describe("settleRelaysForWork", () => {
     const before = readFileSync(path, "utf8");
     startAsk({ atIso: BEFORE });
 
-    await settleRelaysForWork({ dir, home, out: NO_LINES, verb: "handover start", workSlug: ASK });
+    await settleRelaysForWork({ dir, home, out: NO_LINES, register, verb: "handover start", workSlug: ASK });
 
     expect(readFileSync(path, "utf8")).toBe(before);
   });
@@ -203,7 +206,7 @@ describe("settleRelaysForWork", () => {
     const before = readFileSync(path, "utf8");
     startAsk({ atIso: AFTER });
 
-    await settleRelaysForWork({ dir, home, out: NO_LINES, verb: "handover start", workSlug: ASK });
+    await settleRelaysForWork({ dir, home, out: NO_LINES, register, verb: "handover start", workSlug: ASK });
 
     expect(before.includes(`anchor: ${colliding}`)).toBe(true);
     expect(readFileSync(path, "utf8")).toBe(before);
@@ -233,7 +236,7 @@ describe("settleRelaysForWork", () => {
     const before = [readFileSync(wrong, "utf8"), readFileSync(path, "utf8")];
     startAsk({ atIso: AFTER });
 
-    await settleRelaysForWork({ dir, home, out: NO_LINES, verb: "handover start", workSlug: ASK });
+    await settleRelaysForWork({ dir, home, out: NO_LINES, register, verb: "handover start", workSlug: ASK });
 
     expect([readFileSync(wrong, "utf8"), readFileSync(path, "utf8")]).toEqual(before);
   });
@@ -243,7 +246,7 @@ describe("settleRelaysForWork", () => {
     const before = readFileSync(path, "utf8");
     startAsk({ atIso: AFTER });
 
-    await settleRelaysForWork({ dir, home, out: NO_LINES, verb: "handover start", workSlug: "another-ask" });
+    await settleRelaysForWork({ dir, home, out: NO_LINES, register, verb: "handover start", workSlug: "another-ask" });
 
     expect(readFileSync(path, "utf8")).toBe(before);
   });
@@ -254,7 +257,7 @@ describe("handover settle on the ask", () => {
     const path = answerRelay();
     const argv = ["node", "slopweaver", "handover", "settle", ASK, "--as", "answered", "--witness", "what I found"];
 
-    const code = await runHandoverSettleVerb([...argv, "--dir", dir, "--home", home]);
+    const code = await settleThenFileRelays({ argv: [...argv, "--dir", dir, "--home", home], register });
 
     expect(code).toBe(EXIT_OK);
     expect(readFileSync(path, "utf8").includes(`\nsettlementWitness: ${ASK}\n`)).toBe(true);
@@ -316,7 +319,7 @@ describe("readRelayLandingEvidence on a settled ask", () => {
     const before = readFileSync(path, "utf8");
 
     expect(read()).toEqual({ kind: "unreadable", why: "1 line(s) of the card-landing ledger did not read" });
-    await settleRelaysForWork({ dir, home, out: NO_LINES, verb: "handover start", workSlug: ASK });
+    await settleRelaysForWork({ dir, home, out: NO_LINES, register, verb: "handover start", workSlug: ASK });
     expect(readFileSync(path, "utf8")).toBe(before);
   });
 

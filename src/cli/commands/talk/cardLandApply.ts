@@ -37,6 +37,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import { frontMatterLines } from "../../../handover/doc.js";
 import { applyRowEvent } from "../../../handover/rowEvent.js";
 import { skippedLinesNote } from "../../../handover/staleReader.js";
@@ -104,6 +105,8 @@ export interface LandCardInput {
   readonly workspace: StatedWorkspace | undefined;
   /** The write clock. */
   readonly nowIso: string;
+  /** The hand-step register's door, read when a landed hand card names drafts in its texts. */
+  readonly register: HandRegisterPort;
 }
 
 /** What one landing came to. */
@@ -189,7 +192,12 @@ export async function landCardHeld({
   if (refused !== undefined) {
     return err(refused);
   }
-  const named = landedCardDraftIds({ home: input.home, landing: landingRow({ input, workSlug: "-" }), rows });
+  const named = await landedCardDraftIds({
+    home: input.home,
+    landing: landingRow({ input, workSlug: "-" }),
+    register: input.register,
+    rows,
+  });
   const unrelated: string[] = [];
   const work = await landingWork({ input, parts, rows, unrelated });
   if (work.isErr()) {

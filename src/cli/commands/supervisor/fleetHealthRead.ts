@@ -10,6 +10,7 @@ import { codexFleetCapPort } from "../../../codex/fleetCapPort.js";
 import { codexSignInPort } from "../../../codex/signInPort.js";
 import { CONSOLE_URL_ENV, consoleBaseFrom } from "../../../hand/consoleLink.js";
 import type { NoteStanding } from "../../../hand/note/raise.js";
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import { type HandRegisterRead, readOpenHandSteps } from "../../../hand/store.js";
 import { hatchFor } from "../../../hatch/lookup.js";
 import { hatchOpen } from "../../../hatch/open.js";
@@ -54,18 +55,21 @@ export function fleetHealthHatchOpen(): boolean {
  * @param home the state home the ledgers and the register live under
  * @param nowIso the tick's own instant, which the verdict is judged at
  * @param noteClock the wall clock each open card's note is judged at
+ * @param register the hand register's door
  * @returns the pass, or why it could not run
  */
 export async function readFleetHealthLive({
   home,
   nowIso,
   noteClock,
+  register,
 }: {
   home: string;
   nowIso: string;
   noteClock: () => string;
+  register: HandRegisterPort;
 }): Promise<EscalationRead> {
-  return readEscalationLive({ home, monitorId: FLEET_HEALTH_MONITOR, noteClock, nowIso });
+  return readEscalationLive({ home, monitorId: FLEET_HEALTH_MONITOR, noteClock, nowIso, register });
 }
 
 /**
@@ -74,6 +78,7 @@ export async function readFleetHealthLive({
  * @param home the state home the ledgers and the register live under
  * @param monitorId the escalating monitor to rehearse
  * @param nowIso the tick's own instant, which the verdict is judged at
+ * @param register the hand register's door
  * @param noteClock the wall clock each open card's note is judged at, read once its files have been: a live panel
  *   beats about once a second, so judged at the tick's instant — taken before the close's slower reads — its newest
  *   beat is in the future, which the liveness check rightly refuses, and every note on the owner's screen reads as gone
@@ -84,17 +89,19 @@ export async function readEscalationLive({
   monitorId,
   nowIso,
   noteClock,
+  register: port,
 }: {
   home: string;
   monitorId: MonitorId;
   nowIso: string;
   noteClock: () => string;
+  register: HandRegisterPort;
 }): Promise<EscalationRead> {
   const nowMs = parseIsoMs({ tsIso: nowIso });
   if (nowMs === undefined) {
     return { kind: "unreadable", why: `the tick's instant ${nowIso} is not an ISO-8601 instant` };
   }
-  const register = readWholeRegister({ home });
+  const register = await readWholeRegister({ home, register: port });
   if (register.kind === "unreadable") {
     return register;
   }
@@ -112,6 +119,7 @@ export async function readEscalationLive({
       claudeProbesPort: claudePlanProbesPort(),
       claudeProjectsDir: claudeProjectsDir(),
       fleetCapPort: codexFleetCapPort(),
+      handRegister: port,
       home,
       landingPath: undefined,
       nowIso,
@@ -141,14 +149,17 @@ export async function readEscalationLive({
  *
  * @returns every open step and every posted id, or the escalation read's own unreadable verdict
  */
-function readWholeRegister({
+async function readWholeRegister({
   home,
+  register: port,
 }: {
   home: string;
-}):
+  register: HandRegisterPort;
+}): Promise<
   | ({ readonly kind: "steps" } & Pick<HandRegisterRead, "postedIds" | "steps">)
-  | Extract<EscalationRead, { kind: "unreadable" }> {
-  const register = readOpenHandSteps({ home });
+  | Extract<EscalationRead, { kind: "unreadable" }>
+> {
+  const register = await readOpenHandSteps({ home, register: port });
   if (register.isErr()) {
     return { kind: "unreadable", why: `the hand register would not read: ${register.error.message}` };
   }

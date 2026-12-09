@@ -312,8 +312,8 @@ export function startRun({
  * @param lessons the `--lessons` flag, whose only accepted value is `none` — an explicit, recorded nothing
  * @param readChecksRead how the checks-read gate reads the raise register; defaults to this install's own,
  *   and is injected by a unit test so the gate is reachable without a state home
- * @param readPageReach how the uncarded-page gate reads the lock-in ledger and hand register; this install's own
- *   when absent
+ * @param readPageReach how the uncarded-page gate reads the lock-in ledger and hand register —
+ *   `homePageReachReaders` from the verb's composition root
  * @param readLessons how the lesson gate reads what this run recorded; defaults to the memories table, and is
  *   injected by a unit test so the gate's own branches are reachable without a database
  * @param dryRun when true, run every gate above and print the exact `finished` event this would journal,
@@ -355,7 +355,7 @@ export async function finishRun({
   park?: Parameters<typeof finishUnderClosingLock>[0]["park"];
   readLessons?: LessonsReader;
   readChecksRead?: ChecksReadReader;
-  readPageReach?: PageReachReaders;
+  readPageReach: PageReachReaders;
 }): Promise<number> {
   const lessonsVerdict = await finishOpeningGates({
     besideQuestion: dryRun && besideQuestion,

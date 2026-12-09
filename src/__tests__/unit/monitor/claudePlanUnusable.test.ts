@@ -7,7 +7,7 @@ import type { ClaudePlanFault } from "../../../claude/planProbeRecord.js";
 import { postingRefusal } from "../../../hand/posting.js";
 import { postingOrRowRefusal } from "../../../hand/postingChecks.js";
 import { UNBLOCKS_CAP, WHAT_CAP } from "../../../hand/step.js";
-import { appendHandRow, readOpenHandSteps } from "../../../hand/store.js";
+import { appendHandRow } from "../../../hand/store.js";
 import { ok, unwrap } from "../../../lib/result.js";
 import { buildArrival } from "../../../monitor/card.js";
 import {
@@ -29,12 +29,14 @@ import {
   unavailableClaudePlanProbesPort,
 } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort, unavailablePlanRegisterPort } from "../../planRegisterFixture.js";
 import { NO_FSEVENTSD } from "../../processesFake.js";
 
 import { EMAIL, KEY, LAST, NONE, plan, record, SHUT, SIGNED_OUT, SINCE, STORE } from "./claudePlanFixture.js";
+import { openInRegister } from "./handRegisterRead.js";
 import { firing, unmeasurable } from "./readings.js";
 
 describe("evaluateClaudePlanUnusable", () => {
@@ -218,6 +220,7 @@ describe("readClaudePlanUnusable", () => {
       ],
     });
     const reading = await readClaudePlanUnusable({
+      handRegister: fileHandRegister(),
       home,
       port: memoryPlanRegisterPort(),
       probesPort,
@@ -228,6 +231,7 @@ describe("readClaudePlanUnusable", () => {
   it("is unmeasurable, never clear, when the probes cannot be read", async () => {
     seed();
     const reading = await readClaudePlanUnusable({
+      handRegister: fileHandRegister(),
       home,
       port: memoryPlanRegisterPort(),
       probesPort: unavailableClaudePlanProbesPort(),
@@ -249,9 +253,10 @@ describe("readClaudePlanUnusable", () => {
         subject,
       }),
     );
-    unwrap(await appendHandRow({ home, nowIso: LAST, row: { kind: "posted", step } }));
+    unwrap(await appendHandRow({ home, register: fileHandRegister(), row: { kind: "posted", step } }));
     const read = async (): Promise<MonitorReading> =>
       readClaudePlanUnusable({
+        handRegister: fileHandRegister(),
         home,
         port: memoryPlanRegisterPort(),
         probesPort: memoryClaudePlanProbesPort(),
@@ -264,6 +269,7 @@ describe("readClaudePlanUnusable", () => {
 
   it("fires ONE register card, keeping every plan's card standing, when the plan register cannot be read", async () => {
     const reading = await readClaudePlanUnusable({
+      handRegister: fileHandRegister(),
       home,
       port: unavailablePlanRegisterPort(),
       probesPort: memoryClaudePlanProbesPort(),
@@ -283,8 +289,8 @@ describe("readClaudePlanUnusable", () => {
     const definition = monitorDefinition({ monitorId: "claude-plan-unusable" });
     const address = { consoleBase: "http://localhost:3000", occurrence: 1 };
     const step = unwrap(buildArrival({ address, definition, nowIso: LAST, postedBy: "supervisor", subject }));
-    unwrap(await appendHandRow({ home, nowIso: LAST, row: { kind: "posted", step } }));
-    const before = unwrap(readOpenHandSteps({ home }));
+    unwrap(await appendHandRow({ home, register: fileHandRegister(), row: { kind: "posted", step } }));
+    const before = openInRegister({ home });
     const outcome = await runMonitorPass({
       consoleBase: "http://localhost:3000",
       fire: true,
@@ -293,6 +299,7 @@ describe("readClaudePlanUnusable", () => {
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
         pagePublished: memoryPagesPublished(),
+        handRegister: fileHandRegister(),
         registerPort: unavailablePlanRegisterPort(),
         ...memoryPlanHealthPorts(),
         processes: NO_FSEVENTSD,
@@ -310,7 +317,7 @@ describe("readClaudePlanUnusable", () => {
       raiseNote: () => ok("not drawn in this case"),
     });
     const mine = outcome.actions.filter((action) => action.monitorId === "claude-plan-unusable");
-    const open = unwrap(readOpenHandSteps({ home })).steps.filter((card) => card.id.startsWith("mon-claude-"));
+    const open = openInRegister({ home }).steps.filter((card) => card.id.startsWith("mon-claude-"));
     const outage = PlanRegisterErrors.registerStoreUnavailable({ doing: "be opened", reason: "any" });
     const registerCard = `mon-claude-${claudeRegisterFaultKey({ error: outage })}`;
     expect(mine.map((action) => [action.kind, action.stepId])).toEqual([

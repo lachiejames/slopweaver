@@ -97,6 +97,7 @@ export {
   fleetJournalTable,
 } from "./schema/fleet.js";
 export { GUARD_PHASE_RECEIPT_ID, type StoreGuardPhaseRow, storeGuardPhaseTable } from "./schema/guardPhase.js";
+export { type HandStepEventRow, handStepEventTable, handStepLineRetirementTable } from "./schema/handSteps.js";
 export {
   HOME_FILE_IMPORT_REGISTERS,
   type HomeFileImportRegister,

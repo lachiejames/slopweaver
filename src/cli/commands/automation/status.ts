@@ -9,6 +9,7 @@ import { loadAtlasQuestions } from "../../../automations/atlasQuestions.js";
 import { automationsLines } from "../../../automations/lines.js";
 import { readAutomations } from "../../../automations/read.js";
 import { productionHoldsSlot } from "../../../automations/readLedgers.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import { slopweaverHome } from "../../../homeDir.js";
 import { logger } from "../../../lib/logger.js";
 import type { Result } from "../../../lib/result.js";
@@ -50,9 +51,9 @@ export async function runRecipeStatus({ argv }: { readonly argv: readonly string
   }
   const homeFlag = parsed.value.values["home"];
   const home = typeof homeFlag === "string" ? homeFlag : slopweaverHome();
-  const report = readAutomations({
+  const report = await readAutomations({
     atlas: await loadAtlasQuestions(),
-    deps: { holdsSlot: productionHoldsSlot(), processAlive: recipeHolderAlive },
+    deps: { holdsSlot: productionHoldsSlot(), processAlive: recipeHolderAlive, register: handRegisterPort() },
     home,
     nowIso: new Date().toISOString(),
   });

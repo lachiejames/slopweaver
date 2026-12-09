@@ -24,6 +24,8 @@
  * the measurement).
  */
 import { randomUUID } from "node:crypto";
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import { slopweaverHome } from "../../../homeDir.js";
 import { logger } from "../../../lib/logger.js";
 import type { Result } from "../../../lib/result.js";
@@ -58,6 +60,8 @@ export interface RecipeSeatDeps {
   readonly processAlive: ProcessAlive;
   /** Mints the claim tokens and the board slug's suffix, injected so a test can pin them. */
   readonly mintId: () => string;
+  /** The hand-step register's door, read for the owner's sign-in cards — the store in production. */
+  readonly handRegister: HandRegisterPort;
   /** Writes the board row the seated session picks up. */
   readonly register: (args: { readonly argv: readonly string[] }) => Promise<number>;
   /** Opens the visible workspace on that row. */
@@ -103,6 +107,7 @@ export function seatCheckout({ home }: { readonly home: string }): Result<string
 export function productionRecipeSeatDeps(): RecipeSeatDeps {
   return {
     checkoutFor: ({ home }) => seatCheckout({ home }),
+    handRegister: handRegisterPort(),
     mintId: () => randomUUID(),
     now: () => new Date().toISOString(),
     openSession: ({ argv }) => runCmuxSpawn(["node", "slopweaver", "cmux", "spawn", ...argv]),
@@ -261,7 +266,13 @@ async function planAndOpen({
   readonly options: RecipeSeatOptions;
   readonly report: DueAskReport;
 }): Promise<number> {
-  const unseatable = unseatableRows({ home: options.home, nowIso, processAlive: deps.processAlive, report });
+  const unseatable = await unseatableRows({
+    handRegister: deps.handRegister,
+    home: options.home,
+    nowIso,
+    processAlive: deps.processAlive,
+    report,
+  });
   if (unseatable.isErr()) {
     deps.writeDiagnostic(unseatable.error.message);
     return EXIT_ERROR;

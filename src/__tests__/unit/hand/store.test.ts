@@ -3,11 +3,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
-  statSync,
-  truncateSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -16,23 +13,29 @@ import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { acquireOperationLock } from "../../../admit/operationLock.js";
 import { donePressSettle } from "../../../hand/donePress.js";
 import { HandStepErrors } from "../../../hand/errors.js";
 import { laterLedgerDir, laterPressed } from "../../../hand/laterPresses.js";
 import { appendHandPost, appendHandSettlements } from "../../../hand/multiAppend.js";
 import { dismissHandNote, markerPaths } from "../../../hand/note/markers.js";
 import { reconcileHandSteps } from "../../../hand/reconcile.js";
+import { legacyHandPaths } from "../../../hand/registerLegacy.js";
 import { buildSettledRow, openHandSteps, parseHandLine } from "../../../hand/row.js";
 import { buildHandStep, DID_CAP, type HandStep, type HandStepDraft } from "../../../hand/step.js";
-import { appendHandRow, handRegisterPath, readOpenHandSteps } from "../../../hand/store.js";
+import { appendHandRow, readOpenHandSteps } from "../../../hand/store.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import { fileHandRegister, unavailableHandRegister } from "../../handRegisterFixture.js";
 
 const NOW = "2026-09-19T05:01:07.803Z";
 const LATER = "2026-09-19T05:09:41.216Z";
 
 let home = "";
+
+/** The file the test port (`fileHandRegister`) keeps this home's register in. */
+function registerPath(): string {
+  return legacyHandPaths({ home }).register;
+}
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), "hand-"));
@@ -78,26 +81,26 @@ function marker({ id, answer, stamp }: { id: string; answer: "done" | "later"; s
 describe("the register round trip", () => {
   it("writes one line per row and reads back the identical step", async () => {
     const posted = step({ literal: 'echo "});"' });
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: posted } }));
-    const open = unwrap(readOpenHandSteps({ home }));
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: posted } }));
+    const open = unwrap(await readOpenHandSteps({ register: fileHandRegister(), home }));
     expect(open.steps).toEqual([posted]);
     expect(open.unparsed).toEqual([]);
-    expect(readFileSync(handRegisterPath({ home }), "utf8").trimEnd().split("\n").length).toBe(1);
+    expect(readFileSync(registerPath(), "utf8").trimEnd().split("\n").length).toBe(1);
   });
 
   it("is IDEMPOTENT on an identical re-post, so a retry writes nothing", async () => {
     const row = { kind: "posted", step: step() } as const;
-    expect(unwrap(await appendHandRow({ home, nowIso: NOW, row })).appended).toBe(true);
-    expect(unwrap(await appendHandRow({ home, nowIso: NOW, row })).appended).toBe(false);
-    expect(unwrap(readOpenHandSteps({ home })).steps.length).toBe(1);
+    expect(unwrap(await appendHandRow({ register: fileHandRegister(), home, row })).appended).toBe(true);
+    expect(unwrap(await appendHandRow({ register: fileHandRegister(), home, row })).appended).toBe(false);
+    expect(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps.length).toBe(1);
   });
 
   it("refuses a second posting of one id that DISAGREES, naming the field", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step() } }));
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
     const error = unwrapErr(
       await appendHandRow({
+        register: fileHandRegister(),
         home,
-        nowIso: NOW,
         row: { kind: "posted", step: step({ what: "Sign in somewhere else" }) },
       }),
     );
@@ -106,97 +109,110 @@ describe("the register round trip", () => {
   });
 
   it("settles a step, and it stops being open", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step() } }));
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
     unwrap(
       await appendHandRow({
+        register: fileHandRegister(),
         home,
-        nowIso: NOW,
         row: { bySession: "workspace:129", did: "signed in", id: "gcloud-signin", kind: "settled", settledIso: NOW },
       }),
     );
-    expect(unwrap(readOpenHandSteps({ home })).steps).toEqual([]);
+    expect(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps).toEqual([]);
   });
 
   it("refuses a settling of an id nothing open carries, INSIDE the store", async () => {
     const error = unwrapErr(
       await appendHandRow({
+        register: fileHandRegister(),
         home,
-        nowIso: NOW,
         row: { bySession: "x", did: "done", id: "never-posted", kind: "settled", settledIso: NOW },
       }),
     );
     expect(error).toEqual(HandStepErrors.unknownStep({ id: "never-posted" }));
   });
 
-  it("reports an install with no register as empty, never as a failure", () => {
-    expect(unwrap(readOpenHandSteps({ home })).steps).toEqual([]);
+  it("reports an install with no register as empty, never as a failure", async () => {
+    expect(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps).toEqual([]);
   });
 
   it("REPORTS a line it cannot parse and still reads the rest, naming the line", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step() } }));
-    const good = readFileSync(handRegisterPath({ home }), "utf8").trimEnd();
-    writeFileSync(handRegisterPath({ home }), `{not json}\n${good}\n`);
-    const read = unwrap(readOpenHandSteps({ home }));
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
+    const good = readFileSync(registerPath(), "utf8").trimEnd();
+    writeFileSync(registerPath(), `{not json}\n${good}\n`);
+    const read = unwrap(await readOpenHandSteps({ register: fileHandRegister(), home }));
     expect(read.steps.map((s) => s.id)).toEqual(["gcloud-signin"]);
     expect(read.unparsed.length).toBe(1);
     expect(read.unparsed[0]!.code).toBe("CORRUPT_ROW");
     expect(read.unparsed[0]!.message).toBe("line 1 of the hand-step register is not a complete row: it is not JSON");
   });
 
-  it("still REFUSES a register whose FILE it cannot reach, never reporting it empty", () => {
-    mkdirSync(handRegisterPath({ home }), { recursive: true });
-    const error = unwrapErr(readOpenHandSteps({ home }));
-    expect(error.code).toBe("STORE_UNREADABLE");
-    expect(error.message).toContain("refusing rather than reporting it empty");
+  it("REFUSES a register whose store it cannot reach, never reporting it empty", async () => {
+    const error = unwrapErr(await readOpenHandSteps({ register: unavailableHandRegister(), home }));
+    expect(error.code).toBe("REGISTER_STORE_UNAVAILABLE");
+  });
+
+  it("refuses an append over a store it cannot reach, and never reads that as an empty register", async () => {
+    const error = unwrapErr(
+      await appendHandRow({ register: unavailableHandRegister(), home, row: { kind: "posted", step: step() } }),
+    );
+    expect(error.code).toBe("REGISTER_STORE_UNAVAILABLE");
   });
 
   it("reads back an account the length of the one that bricked the live register", async () => {
     const account = `NOBODY DID IT — the step was wrong and is withdrawn. ${"x".repeat(430)}`;
     expect(account.length).toBe(483);
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step() } }));
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
     unwrap(
       await appendHandRow({
+        register: fileHandRegister(),
         home,
-        nowIso: NOW,
         row: { bySession: "s", did: account, id: "gcloud-signin", kind: "settled", settledIso: NOW },
       }),
     );
-    const read = unwrap(readOpenHandSteps({ home }));
+    const read = unwrap(await readOpenHandSteps({ register: fileHandRegister(), home }));
     expect(read.unparsed).toEqual([]);
     expect(read.steps).toEqual([]);
   });
 
   it("REFUSES to write a row its own reader could not read back, and writes nothing", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step() } }));
-    const before = readFileSync(handRegisterPath({ home }), "utf8");
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
+    const before = readFileSync(registerPath(), "utf8");
     const error = unwrapErr(
       await appendHandRow({
+        register: fileHandRegister(),
         home,
-        nowIso: NOW,
         row: { bySession: "s", did: "x".repeat(DID_CAP + 1), id: "gcloud-signin", kind: "settled", settledIso: NOW },
       }),
     );
     expect(error.code).toBe("UNWRITABLE_ROW");
     expect(error.message).toContain("could not read it back");
     expect(error.message).toContain("2001 characters and the cap is 2000");
-    expect(readFileSync(handRegisterPath({ home }), "utf8")).toBe(before);
+    expect(readFileSync(registerPath(), "utf8")).toBe(before);
   });
 
   it("carries the unparseable lines out on an APPEND receipt too", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step() } }));
-    const good = readFileSync(handRegisterPath({ home }), "utf8").trimEnd();
-    writeFileSync(handRegisterPath({ home }), `${good}\n{not json}\n`);
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
+    const good = readFileSync(registerPath(), "utf8").trimEnd();
+    writeFileSync(registerPath(), `${good}\n{not json}\n`);
     const receipt = unwrap(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "second-step" }) } }),
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "second-step" }) },
+      }),
     );
     expect(receipt.appended).toBe(true);
     expect(receipt.unparsed.map((problem) => problem.code)).toEqual(["CORRUPT_ROW"]);
   });
 
   it("treats adding a context to a held step as a CONFLICT, never as an amendment", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step() } }));
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
     const error = unwrapErr(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ context: "work" }) } }),
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ context: "work" }) },
+      }),
     );
     expect(error.code).toBe("STEP_ID_CONFLICT");
     expect(error.message).toContain("disagree about context");
@@ -238,8 +254,14 @@ describe("the register round trip", () => {
   });
 
   it("carries a check-in back off the wire, so every surface can rank it last", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ checkIn: true }) } }));
-    const read = readFileSync(handRegisterPath({ home }), "utf8").trimEnd();
+    unwrap(
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ checkIn: true }) },
+      }),
+    );
+    const read = readFileSync(registerPath(), "utf8").trimEnd();
     const row = unwrap(parseHandLine({ line: read, lineNumber: 1 }));
     expect(openHandSteps({ rows: [row] })[0]!.checkIn).toBe(true);
   });
@@ -249,14 +271,28 @@ describe("the register round trip", () => {
       "NEW   atlas-hex — 12:00Z, 2× in 24h: exit 1",
       "STILL resync-corpus-slack — 10:00Z, once: died mid-run",
     ];
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ details }) } }));
-    expect(unwrap(readOpenHandSteps({ home })).steps.map((open) => open.details)).toEqual([details]);
+    unwrap(
+      await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step({ details }) } }),
+    );
+    expect(
+      unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps.map((open) => open.details),
+    ).toEqual([details]);
   });
 
   it("treats changing a held step's details as a CONFLICT, never as an amendment", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ details: ["NEW   a"] }) } }));
+    unwrap(
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ details: ["NEW   a"] }) },
+      }),
+    );
     const error = unwrapErr(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ details: ["NEW   b"] }) } }),
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ details: ["NEW   b"] }) },
+      }),
     );
     expect(error.code).toBe("STEP_ID_CONFLICT");
     expect(error.message).toContain("disagree about details");
@@ -272,9 +308,13 @@ describe("the register round trip", () => {
   });
 
   it("treats marking a held step a check-in as a CONFLICT, never as an amendment", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step() } }));
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
     const error = unwrapErr(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ checkIn: true }) } }),
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ checkIn: true }) },
+      }),
     );
     expect(error.code).toBe("STEP_ID_CONFLICT");
     expect(error.message).toContain("disagree about checkIn");
@@ -348,58 +388,70 @@ describe("donePressSettle — a Done settles at the owner's press, not at the re
 
 describe("reconcileHandSteps — the owner's click becomes a row", () => {
   it("settles a step on a `done` marker, quoting the marker's own stamp", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step() } }));
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
     marker({ answer: "done", id: "gcloud-signin", stamp: "2026-09-19 04:54:19 +0000\n" });
-    const outcome = unwrap(reconcileHandSteps({ bySession: "workspace:129", home, nowIso: NOW }));
+    const outcome = unwrap(
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "workspace:129", home, nowIso: NOW }),
+    );
     expect(outcome.settled).toEqual(["gcloud-signin"]);
-    expect(unwrap(readOpenHandSteps({ home })).steps).toEqual([]);
-    expect(readFileSync(handRegisterPath({ home }), "utf8")).toContain(
+    expect(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps).toEqual([]);
+    expect(readFileSync(registerPath(), "utf8")).toContain(
       '"did":"the owner pressed Done on the note (2026-09-19 04:54:19 +0000)"',
     );
-    expect(readFileSync(handRegisterPath({ home }), "utf8")).toContain('"settledIso":"2026-09-19T04:54:19.000Z"');
+    expect(readFileSync(registerPath(), "utf8")).toContain('"settledIso":"2026-09-19T04:54:19.000Z"');
   });
 
   it("CONSUMES a `later` marker and records nothing — a closed window is not finished work", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step() } }));
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
     unwrap(dismissHandNote({ home, id: "gcloud-signin", nowIso: NOW }));
-    const outcome = unwrap(reconcileHandSteps({ bySession: "workspace:129", home, nowIso: NOW }));
+    const outcome = unwrap(
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "workspace:129", home, nowIso: NOW }),
+    );
     expect(outcome.deferred).toEqual(["gcloud-signin"]);
     expect(outcome.settled).toEqual([]);
-    expect(unwrap(readOpenHandSteps({ home })).steps.map((s) => s.id)).toEqual(["gcloud-signin"]);
+    expect(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps.map((s) => s.id)).toEqual([
+      "gcloud-signin",
+    ]);
   });
 
   it("remembers a consumed Later in the ledger while the step is open, and drops it once the step settles", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step() } }));
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
     unwrap(dismissHandNote({ home, id: "gcloud-signin", nowIso: NOW }));
-    unwrap(reconcileHandSteps({ bySession: "s", home, nowIso: NOW }));
+    unwrap(await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }));
     expect([...unwrap(laterPressed({ home }))]).toEqual(["gcloud-signin"]);
     marker({ answer: "done", id: "gcloud-signin", stamp: "stamp\n" });
-    unwrap(reconcileHandSteps({ bySession: "s", home, nowIso: NOW }));
-    unwrap(reconcileHandSteps({ bySession: "s", home, nowIso: NOW }));
+    unwrap(await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }));
+    unwrap(await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }));
     expect([...unwrap(laterPressed({ home }))]).toEqual([]);
   });
 
   it("keeps the `later` marker when the ledger will not take it, and names the failure once", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step() } }));
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
     unwrap(dismissHandNote({ home, id: "gcloud-signin", nowIso: NOW }));
     writeFileSync(laterLedgerDir({ home }), "not a directory");
-    const outcome = unwrap(reconcileHandSteps({ bySession: "s", home, nowIso: NOW }));
+    const outcome = unwrap(
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }),
+    );
     expect(outcome.unrecordedLaters.map((problem) => problem.code)).toEqual(["LATER_LEDGER"]);
     expect(existsSync(join(stateHomePaths({ home }).handNoteDismiss, "gcloud-signin.later"))).toBe(true);
   });
 
   it("consumes each marker, so a second reconcile is a no-op", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step() } }));
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
     unwrap(dismissHandNote({ home, id: "gcloud-signin", nowIso: NOW }));
-    unwrap(reconcileHandSteps({ bySession: "workspace:129", home, nowIso: NOW }));
-    const again = unwrap(reconcileHandSteps({ bySession: "workspace:129", home, nowIso: NOW }));
+    unwrap(await reconcileHandSteps({ register: fileHandRegister(), bySession: "workspace:129", home, nowIso: NOW }));
+    const again = unwrap(
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "workspace:129", home, nowIso: NOW }),
+    );
     expect(again.deferred).toEqual([]);
     expect(again.settled).toEqual([]);
   });
 
-  it("skips a `done` marker naming a step already settled in a terminal", () => {
+  it("skips a `done` marker naming a step already settled in a terminal", async () => {
     marker({ answer: "done", id: "never-posted", stamp: "stamp\n" });
-    const outcome = unwrap(reconcileHandSteps({ bySession: "workspace:129", home, nowIso: NOW }));
+    const outcome = unwrap(
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "workspace:129", home, nowIso: NOW }),
+    );
     expect(outcome.settled).toEqual([]);
     expect(outcome.deferred).toEqual([]);
   });
@@ -417,8 +469,10 @@ describe("reconcileHandSteps — the owner's click becomes a row", () => {
     expect(readFileSync(path, "utf8")).toBe(`${NOW}\n`);
   });
 
-  it("reports no markers on an install where the note has never run", () => {
-    const outcome = unwrap(reconcileHandSteps({ bySession: "workspace:129", home, nowIso: NOW }));
+  it("reports no markers on an install where the note has never run", async () => {
+    const outcome = unwrap(
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "workspace:129", home, nowIso: NOW }),
+    );
     expect(outcome.settled).toEqual([]);
     expect(outcome.deferred).toEqual([]);
   });
@@ -449,20 +503,24 @@ describe("a settling the register could not read back is refused at the WRITE", 
 
 describe("a done marker is HELD, never thrown away, while the register has a line it cannot read", () => {
   it("leaves the marker on disk and names the id it held", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step() } }));
-    const good = readFileSync(handRegisterPath({ home }), "utf8").trimEnd();
-    writeFileSync(handRegisterPath({ home }), `{not json}\n${good}\n`);
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
+    const good = readFileSync(registerPath(), "utf8").trimEnd();
+    writeFileSync(registerPath(), `{not json}\n${good}\n`);
     marker({ answer: "done", id: "not-readable-yet", stamp: "stamp\n" });
-    const outcome = unwrap(reconcileHandSteps({ bySession: "s", home, nowIso: NOW }));
+    const outcome = unwrap(
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }),
+    );
     expect(outcome.held).toEqual(["not-readable-yet"]);
     expect(outcome.settled).toEqual([]);
     expect(existsSync(join(stateHomePaths({ home }).handNoteDismiss, "not-readable-yet.done"))).toBe(true);
   });
 
   it("CONSUMES the same marker once the register reads clean, because then the id really is absent", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step() } }));
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step() } }));
     marker({ answer: "done", id: "not-readable-yet", stamp: "stamp\n" });
-    const outcome = unwrap(reconcileHandSteps({ bySession: "s", home, nowIso: NOW }));
+    const outcome = unwrap(
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }),
+    );
     expect(outcome.held).toEqual([]);
     expect(existsSync(join(stateHomePaths({ home }).handNoteDismiss, "not-readable-yet.done"))).toBe(false);
   });
@@ -470,31 +528,49 @@ describe("a done marker is HELD, never thrown away, while the register has a lin
 
 describe("one Done press that will not record never stops the others", () => {
   it("settles the good press, keeps the bad marker and names it", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "a-step" }) } }));
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "z-step" }) } }));
+    unwrap(
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "a-step" }) },
+      }),
+    );
+    unwrap(
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "z-step" }) },
+      }),
+    );
     marker({ answer: "done", id: "a-step", stamp: "stamp\n" });
     marker({ answer: "done", id: "z-step", stamp: `${"x".repeat(DID_CAP)}\n` });
-    const outcome = unwrap(reconcileHandSteps({ bySession: "s", home, nowIso: NOW }));
+    const outcome = unwrap(
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }),
+    );
     expect(outcome.settled).toEqual(["a-step"]);
     expect(outcome.unsettledMarkers.map((entry) => [entry.id, entry.problem.code])).toEqual([
       ["z-step", "INVALID_FIELD"],
     ]);
-    expect(unwrap(readOpenHandSteps({ home })).steps.map((s) => s.id)).toEqual(["z-step"]);
+    expect(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps.map((s) => s.id)).toEqual([
+      "z-step",
+    ]);
     expect(existsSync(join(stateHomePaths({ home }).handNoteDismiss, "a-step.done"))).toBe(false);
     expect(existsSync(join(stateHomePaths({ home }).handNoteDismiss, "z-step.done"))).toBe(true);
   });
 });
 
 describe("a marker that will not come off disk", () => {
-  it("is reported beside the pass, never thrown out of it", () => {
+  it("is reported beside the pass, never thrown out of it", async () => {
     mkdirSync(join(stateHomePaths({ home }).handNoteDismiss, "not-a-file.later"), { recursive: true });
-    const outcome = unwrap(reconcileHandSteps({ bySession: "s", home, nowIso: NOW }));
+    const outcome = unwrap(
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }),
+    );
     expect(outcome.unremovedMarkers.map((problem) => problem.code)).toEqual(["STORE_UNREADABLE"]);
   });
 });
 
 describe("a register line written before board rows reads back as it always printed", () => {
-  it("keeps cites before context, the order `hand list --json` has always shown", () => {
+  it("keeps cites before context, the order `hand list --json` has always shown", async () => {
     const line = JSON.stringify({
       kind: "posted",
       step: {
@@ -503,9 +579,9 @@ describe("a register line written before board rows reads back as it always prin
         context: "work",
       },
     });
-    mkdirSync(dirname(handRegisterPath({ home })), { recursive: true });
-    writeFileSync(handRegisterPath({ home }), `${line}\n`);
-    expect(JSON.stringify(unwrap(readOpenHandSteps({ home })).steps[0])).toContain(
+    mkdirSync(dirname(registerPath()), { recursive: true });
+    writeFileSync(registerPath(), `${line}\n`);
+    expect(JSON.stringify(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps[0])).toContain(
       '"cites":["https://github.com/lachiejames/slopweaver/pull/1420"],"context":"work"',
     );
   });
@@ -520,10 +596,12 @@ describe("the posting form is fenced at the store, so no writer can skip it", ()
       what: "Choose restart, repair, or retire for store-backup-daily — stopped firing",
     });
 
-    const error = unwrapErr(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: decision } }));
+    const error = unwrapErr(
+      await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: decision } }),
+    );
 
     expect(error.code).toBe("DECISION_WITHOUT_ASK");
-    expect(existsSync(handRegisterPath({ home }))).toBe(false);
+    expect(existsSync(registerPath())).toBe(false);
   });
 
   it("checks the line it RECORDS, so a step rewritten on its way to the file is refused", async () => {
@@ -533,10 +611,12 @@ describe("the posting form is fenced at the store, so no writer can skip it", ()
       toJSON: () => ({ ...plain, what: "Choose restart, repair, or retire for backup — stopped firing" }),
     };
 
-    const error = unwrapErr(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: disguised } }));
+    const error = unwrapErr(
+      await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: disguised } }),
+    );
 
     expect(error.code).toBe("DECISION_WITHOUT_ASK");
-    expect(existsSync(handRegisterPath({ home }))).toBe(false);
+    expect(existsSync(registerPath())).toBe(false);
   });
 
   it("round-trips a step that carries its decision", async () => {
@@ -554,9 +634,9 @@ describe("the posting form is fenced at the store, so no writer can skip it", ()
       url: "http://localhost:3000/queue?open=hand%3Amon-recipe-store-backup-daily",
       what: "Choose restart, repair, or retire for store-backup-daily — stopped firing",
     });
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: carried } }));
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: carried } }));
 
-    expect(unwrap(readOpenHandSteps({ home })).steps).toEqual([carried]);
+    expect(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps).toEqual([carried]);
   });
 
   it.each([
@@ -571,25 +651,27 @@ describe("the posting form is fenced at the store, so no writer can skip it", ()
       "say where",
     ],
   ])("refuses %s appended directly, and writes no bytes", async (_shape, over, fragment) => {
-    const error = unwrapErr(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step(over) } }));
+    const error = unwrapErr(
+      await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step(over) } }),
+    );
 
     expect(error.message).toContain(fragment);
-    expect(existsSync(handRegisterPath({ home }))).toBe(false);
+    expect(existsSync(registerPath())).toBe(false);
   });
 
   it("treats a changed reason for having no address as a CONFLICT, never as an amendment", async () => {
     const why = { url: undefined, what: "Tell Sadie the cutover moved to Monday, so she can plan" } as const;
     unwrap(
       await appendHandRow({
+        register: fileHandRegister(),
         home,
-        nowIso: NOW,
         row: { kind: "posted", step: step({ ...why, unaddressed: "said on the call" }) },
       }),
     );
     const error = unwrapErr(
       await appendHandRow({
+        register: fileHandRegister(),
         home,
-        nowIso: NOW,
         row: { kind: "posted", step: step({ ...why, unaddressed: "said in person" }) },
       }),
     );
@@ -616,17 +698,25 @@ function boardRow({ slug, closed }: { slug: string; closed: boolean }): void {
 
 /** Every line the register holds, in order. */
 function registerLines(): readonly string[] {
-  return readFileSync(handRegisterPath({ home }), "utf8").trim().split("\n");
+  return readFileSync(registerPath(), "utf8").trim().split("\n");
 }
 
 describe("one open card per board row", () => {
   it("refuses a second open step naming the same row, writing nothing", async () => {
     unwrap(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "first-card", row: ROW }) } }),
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "first-card", row: ROW }) },
+      }),
     );
     const before = registerLines();
     const refused = unwrapErr(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "second-card", row: ROW }) } }),
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "second-card", row: ROW }) },
+      }),
     );
     expect(refused).toEqual(HandStepErrors.rowAlreadyOpen({ existingId: "first-card", row: ROW }));
     expect(registerLines()).toEqual(before);
@@ -634,18 +724,29 @@ describe("one open card per board row", () => {
 
   it("keeps an exact re-post of the same step the idempotent no-op it was", async () => {
     const posted = step({ id: "first-card", row: ROW });
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: posted } }));
-    expect(unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: posted } })).appended).toBe(
-      false,
-    );
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: posted } }));
+    expect(
+      unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: posted } }))
+        .appended,
+    ).toBe(false);
   });
 
   it("reads a register row naming a row back byte for byte, and one naming none with no row key", async () => {
     unwrap(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "with-row", row: ROW }) } }),
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "with-row", row: ROW }) },
+      }),
     );
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "no-row" }) } }));
-    const open = unwrap(readOpenHandSteps({ home })).steps;
+    unwrap(
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "no-row" }) },
+      }),
+    );
+    const open = unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps;
     expect(open.map((s) => s.row)).toEqual([ROW, undefined]);
     expect(registerLines()[1]!.includes('"row"')).toBe(false);
   });
@@ -658,11 +759,17 @@ describe("one open card per board row", () => {
   });
 
   it("refuses a row-naming post while the register holds a line it could not read", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "other" }) } }));
-    writeFileSync(handRegisterPath({ home }), `${readFileSync(handRegisterPath({ home }), "utf8")}{torn\n`);
+    unwrap(
+      await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step: step({ id: "other" }) } }),
+    );
+    writeFileSync(registerPath(), `${readFileSync(registerPath(), "utf8")}{torn\n`);
     expect(
       unwrapErr(
-        await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "row-card", row: ROW }) } }),
+        await appendHandRow({
+          register: fileHandRegister(),
+          home,
+          row: { kind: "posted", step: step({ id: "row-card", row: ROW }) },
+        }),
       ),
     ).toEqual(HandStepErrors.registerIncomplete({ lineNumbers: [2] }));
   });
@@ -671,10 +778,20 @@ describe("one open card per board row", () => {
 describe("appendHandPost --supersedes — a re-cut replaces the card it supersedes", () => {
   it("writes the new posting carrying the old step's settling as ONE line, then that settling plain", async () => {
     unwrap(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-drafts", row: ROW }) } }),
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "iso-drafts", row: ROW }) },
+      }),
     );
     const receipt = unwrap(
-      await appendHandPost({ home, nowIso: NOW, step: step({ id: "iso-reply", row: ROW }), supersedes: "iso-drafts" }),
+      await appendHandPost({
+        register: fileHandRegister(),
+        home,
+        nowIso: NOW,
+        step: step({ id: "iso-reply", row: ROW }),
+        supersedes: "iso-drafts",
+      }),
     );
     expect(receipt.superseded).toBe("iso-drafts");
     const lines = registerLines();
@@ -689,19 +806,43 @@ describe("appendHandPost --supersedes — a re-cut replaces the card it supersed
     expect(JSON.parse(lines[1]!).step.id).toBe("iso-reply");
     expect(JSON.parse(lines[1]!).settles).toEqual(settling);
     expect(JSON.parse(lines[2]!)).toEqual(settling);
-    expect(unwrap(readOpenHandSteps({ home })).steps.map((s) => s.id)).toEqual(["iso-reply"]);
+    expect(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps.map((s) => s.id)).toEqual([
+      "iso-reply",
+    ]);
   });
 
   it("refuses to supersede a step that is not open, and posts nothing", async () => {
     expect(
-      unwrapErr(await appendHandPost({ home, nowIso: NOW, step: step({ id: "iso-reply" }), supersedes: "gone" })),
+      unwrapErr(
+        await appendHandPost({
+          register: fileHandRegister(),
+          home,
+          nowIso: NOW,
+          step: step({ id: "iso-reply" }),
+          supersedes: "gone",
+        }),
+      ),
     ).toEqual(HandStepErrors.unknownStep({ id: "gone" }));
-    expect(unwrap(readOpenHandSteps({ home })).steps).toEqual([]);
+    expect(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps).toEqual([]);
   });
 
   it("reads as replaced to a reader built before `settles`, which folds one row per line and ignores the field", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-drafts" }) } }));
-    unwrap(await appendHandPost({ home, nowIso: NOW, step: step({ id: "iso-reply" }), supersedes: "iso-drafts" }));
+    unwrap(
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "iso-drafts" }) },
+      }),
+    );
+    unwrap(
+      await appendHandPost({
+        register: fileHandRegister(),
+        home,
+        nowIso: NOW,
+        step: step({ id: "iso-reply" }),
+        supersedes: "iso-drafts",
+      }),
+    );
     const olderRows = registerLines().map((line) => {
       const { settles: _ignored, ...rest } = JSON.parse(line) as Record<string, unknown>;
       return unwrap(parseHandLine({ line: JSON.stringify(rest), lineNumber: 0 }));
@@ -711,10 +852,20 @@ describe("appendHandPost --supersedes — a re-cut replaces the card it supersed
 
   it("refuses a re-cut that drops the row the old card named", async () => {
     unwrap(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-drafts", row: ROW }) } }),
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "iso-drafts", row: ROW }) },
+      }),
     );
     const refused = unwrapErr(
-      await appendHandPost({ home, nowIso: NOW, step: step({ id: "iso-reply" }), supersedes: "iso-drafts" }),
+      await appendHandPost({
+        register: fileHandRegister(),
+        home,
+        nowIso: NOW,
+        step: step({ id: "iso-reply" }),
+        supersedes: "iso-drafts",
+      }),
     );
     expect(refused.code).toBe("INVALID_FIELD");
     expect(refused.message).toContain(`must stay ${ROW}`);
@@ -723,11 +874,27 @@ describe("appendHandPost --supersedes — a re-cut replaces the card it supersed
 
   it("refuses a re-cut that ADDS a row, so neither half is left where evidence cannot reach it", async () => {
     unwrap(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "row-card", row: ROW }) } }),
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "row-card", row: ROW }) },
+      }),
     );
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "unrelated" }) } }));
+    unwrap(
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "unrelated" }) },
+      }),
+    );
     const refused = unwrapErr(
-      await appendHandPost({ home, nowIso: NOW, step: step({ id: "iso-reply", row: ROW }), supersedes: "unrelated" }),
+      await appendHandPost({
+        register: fileHandRegister(),
+        home,
+        nowIso: NOW,
+        step: step({ id: "iso-reply", row: ROW }),
+        supersedes: "unrelated",
+      }),
     );
     expect(refused.code).toBe("INVALID_FIELD");
     expect(refused.message).toContain("must stay --standalone, as unrelated has it");
@@ -736,11 +903,16 @@ describe("appendHandPost --supersedes — a re-cut replaces the card it supersed
 
   it("does not let superseding an UNRELATED step on the same row bypass that row's own open card", async () => {
     unwrap(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "row-card", row: ROW }) } }),
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "row-card", row: ROW }) },
+      }),
     );
     expect(
       unwrapErr(
         await appendHandPost({
+          register: fileHandRegister(),
           home,
           nowIso: NOW,
           step: step({ id: "iso-reply", row: "another-row" }),
@@ -752,21 +924,30 @@ describe("appendHandPost --supersedes — a re-cut replaces the card it supersed
 
   it("refuses a re-cut onto an id already posted and settled, rather than reading it as a cut-short retry", async () => {
     unwrap(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-reply", row: ROW }) } }),
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "iso-reply", row: ROW }) },
+      }),
     );
     unwrap(
       await appendHandRow({
+        register: fileHandRegister(),
         home,
-        nowIso: NOW,
         row: unwrap(buildSettledRow({ draft: { bySession: "s", did: "done", id: "iso-reply", settledIso: NOW } })),
       }),
     );
     unwrap(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-drafts", row: ROW }) } }),
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "iso-drafts", row: ROW }) },
+      }),
     );
     expect(
       unwrapErr(
         await appendHandPost({
+          register: fileHandRegister(),
           home,
           nowIso: NOW,
           step: step({ id: "iso-reply", row: ROW }),
@@ -779,20 +960,27 @@ describe("appendHandPost --supersedes — a re-cut replaces the card it supersed
         why: "iso-reply was posted and settled before — a re-cut needs a fresh id",
       }),
     );
-    expect(unwrap(readOpenHandSteps({ home })).steps.map((s) => s.id)).toEqual(["iso-drafts"]);
+    expect(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps.map((s) => s.id)).toEqual([
+      "iso-drafts",
+    ]);
   });
 
   it("refuses a re-cut onto an id the register holds a settling for with no posting of it", async () => {
     unwrap(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-drafts", row: ROW }) } }),
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "iso-drafts", row: ROW }) },
+      }),
     );
     const settled = unwrap(
       buildSettledRow({ draft: { bySession: "s", did: "done", id: "iso-reply", settledIso: NOW } }),
     );
-    appendFileSync(handRegisterPath({ home }), `${JSON.stringify(settled)}\n`);
+    appendFileSync(registerPath(), `${JSON.stringify(settled)}\n`);
     expect(
       unwrapErr(
         await appendHandPost({
+          register: fileHandRegister(),
           home,
           nowIso: NOW,
           step: step({ id: "iso-reply", row: ROW }),
@@ -804,25 +992,50 @@ describe("appendHandPost --supersedes — a re-cut replaces the card it supersed
   });
 
   it("completes a two-line re-cut an earlier build tore between its lines, on the same retry", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-drafts" }) } }));
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-reply" }) } }));
+    unwrap(
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "iso-drafts" }) },
+      }),
+    );
+    unwrap(
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "iso-reply" }) },
+      }),
+    );
     const receipt = unwrap(
-      await appendHandPost({ home, nowIso: NOW, step: step({ id: "iso-reply" }), supersedes: "iso-drafts" }),
+      await appendHandPost({
+        register: fileHandRegister(),
+        home,
+        nowIso: NOW,
+        step: step({ id: "iso-reply" }),
+        supersedes: "iso-drafts",
+      }),
     );
     expect(receipt.appended).toBe(false);
-    expect(unwrap(readOpenHandSteps({ home })).steps.map((s) => s.id)).toEqual(["iso-reply"]);
+    expect(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps.map((s) => s.id)).toEqual([
+      "iso-reply",
+    ]);
   });
 
   it("refuses a re-cut retry when a later posting under the new id disagrees with the one it matches", async () => {
     unwrap(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-drafts", row: ROW }) } }),
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "iso-drafts", row: ROW }) },
+      }),
     );
     const landed = { kind: "posted", step: step({ id: "iso-reply", row: ROW }) };
     const raced = { kind: "posted", step: step({ id: "iso-reply", row: ROW, what: "A raced second posting" }) };
-    appendFileSync(handRegisterPath({ home }), `${JSON.stringify(landed)}\n${JSON.stringify(raced)}\n`);
+    appendFileSync(registerPath(), `${JSON.stringify(landed)}\n${JSON.stringify(raced)}\n`);
     expect(
       unwrapErr(
         await appendHandPost({
+          register: fileHandRegister(),
           home,
           nowIso: NOW,
           step: step({ id: "iso-reply", row: ROW }),
@@ -834,33 +1047,88 @@ describe("appendHandPost --supersedes — a re-cut replaces the card it supersed
   });
 
   it("completes that re-cut when the retry stamps a fresh posting instant, as hand post does by default", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-drafts" }) } }));
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-reply" }) } }));
+    unwrap(
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "iso-drafts" }) },
+      }),
+    );
+    unwrap(
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "iso-reply" }) },
+      }),
+    );
     const again = step({ id: "iso-reply", postedIso: "2026-09-19T05:01:08.803Z" });
-    const receipt = unwrap(await appendHandPost({ home, nowIso: NOW, step: again, supersedes: "iso-drafts" }));
+    const receipt = unwrap(
+      await appendHandPost({ register: fileHandRegister(), home, nowIso: NOW, step: again, supersedes: "iso-drafts" }),
+    );
     expect(receipt.appended).toBe(false);
     expect(registerLines().length).toBe(3);
-    expect(unwrap(readOpenHandSteps({ home })).steps.map((s) => [s.id, s.postedIso])).toEqual([
-      ["iso-reply", step().postedIso],
-    ]);
+    expect(
+      unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps.map((s) => [s.id, s.postedIso]),
+    ).toEqual([["iso-reply", step().postedIso]]);
   });
 
   it("still refuses a different step reusing the landed posting's id", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-drafts" }) } }));
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-reply" }) } }));
-    const other = step({ id: "iso-reply", postedIso: "2026-09-19T05:01:08.803Z", what: "Something else entirely" });
-    expect(unwrapErr(await appendHandPost({ home, nowIso: NOW, step: other, supersedes: "iso-drafts" }))).toEqual(
-      HandStepErrors.stepIdConflict({ field: "what", id: "iso-reply" }),
+    unwrap(
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "iso-drafts" }) },
+      }),
     );
+    unwrap(
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "iso-reply" }) },
+      }),
+    );
+    const other = step({ id: "iso-reply", postedIso: "2026-09-19T05:01:08.803Z", what: "Something else entirely" });
+    expect(
+      unwrapErr(
+        await appendHandPost({
+          register: fileHandRegister(),
+          home,
+          nowIso: NOW,
+          step: other,
+          supersedes: "iso-drafts",
+        }),
+      ),
+    ).toEqual(HandStepErrors.stepIdConflict({ field: "what", id: "iso-reply" }));
     expect(registerLines().length).toBe(2);
   });
 
   it("is an idempotent no-op when retried after it landed whole", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-drafts" }) } }));
-    unwrap(await appendHandPost({ home, nowIso: NOW, step: step({ id: "iso-reply" }), supersedes: "iso-drafts" }));
+    unwrap(
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "iso-drafts" }) },
+      }),
+    );
+    unwrap(
+      await appendHandPost({
+        register: fileHandRegister(),
+        home,
+        nowIso: NOW,
+        step: step({ id: "iso-reply" }),
+        supersedes: "iso-drafts",
+      }),
+    );
     expect(
-      unwrap(await appendHandPost({ home, nowIso: NOW, step: step({ id: "iso-reply" }), supersedes: "iso-drafts" }))
-        .appended,
+      unwrap(
+        await appendHandPost({
+          register: fileHandRegister(),
+          home,
+          nowIso: NOW,
+          step: step({ id: "iso-reply" }),
+          supersedes: "iso-drafts",
+        }),
+      ).appended,
     ).toBe(false);
     expect(registerLines().length).toBe(3);
   });
@@ -879,11 +1147,17 @@ describe("appendHandSettlements — what another writer settled first is skipped
     unwrap(buildSettledRow({ draft: { bySession: "s", did: "done", id, settledIso: NOW } }));
 
   it("writes the open ids and names the one no longer open", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "open-one" }) } }));
-    const receipt = unwrap(
-      appendHandSettlements({
+    unwrap(
+      await appendHandRow({
+        register: fileHandRegister(),
         home,
-        nowIso: NOW,
+        row: { kind: "posted", step: step({ id: "open-one" }) },
+      }),
+    );
+    const receipt = unwrap(
+      await appendHandSettlements({
+        register: fileHandRegister(),
+        home,
         rows: [settling({ id: "settled-first" }), settling({ id: "open-one" })],
       }),
     );
@@ -892,17 +1166,35 @@ describe("appendHandSettlements — what another writer settled first is skipped
   });
 
   it("writes one settling of an id offered twice", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "open-one" }) } }));
+    unwrap(
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "open-one" }) },
+      }),
+    );
     const receipt = unwrap(
-      appendHandSettlements({ home, nowIso: NOW, rows: [settling({ id: "open-one" }), settling({ id: "open-one" })] }),
+      await appendHandSettlements({
+        register: fileHandRegister(),
+        home,
+        rows: [settling({ id: "open-one" }), settling({ id: "open-one" })],
+      }),
     );
     expect([receipt.ids, receipt.skipped]).toEqual([["open-one"], ["open-one"]]);
     expect(registerLines().length).toBe(2);
   });
 
   it("writes no bytes when every id was already settled", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "open-one" }) } }));
-    const receipt = unwrap(appendHandSettlements({ home, nowIso: NOW, rows: [settling({ id: "gone" })] }));
+    unwrap(
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "open-one" }) },
+      }),
+    );
+    const receipt = unwrap(
+      await appendHandSettlements({ register: fileHandRegister(), home, rows: [settling({ id: "gone" })] }),
+    );
     expect([receipt.ids, receipt.skipped]).toEqual([[], ["gone"]]);
     expect(registerLines().length).toBe(1);
   });
@@ -913,15 +1205,17 @@ describe("reconcileHandSteps — a card whose row finished leaves on evidence", 
     boardRow({ closed: true, slug: ROW });
     unwrap(
       await appendHandRow({
+        register: fileHandRegister(),
         home,
-        nowIso: NOW,
         row: { kind: "posted", step: step({ id: "store-backup-lease", row: ROW }) },
       }),
     );
-    const outcome = unwrap(reconcileHandSteps({ bySession: "workspace:374", home, nowIso: NOW }));
+    const outcome = unwrap(
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "workspace:374", home, nowIso: NOW }),
+    );
     expect(outcome.evidenceSettled).toEqual(["store-backup-lease"]);
     expect(outcome.evidenceProblems).toEqual([]);
-    expect(unwrap(readOpenHandSteps({ home })).steps).toEqual([]);
+    expect(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps).toEqual([]);
     expect(JSON.parse(registerLines()[1]!).did).toBe(`retracted by evidence — row ${ROW} is done, no hand touched it`);
     expect(existsSync(join(stateHomePaths({ home }).handNoteDismiss, "store-backup-lease.later"))).toBe(true);
   });
@@ -929,200 +1223,177 @@ describe("reconcileHandSteps — a card whose row finished leaves on evidence", 
   it("takes down both halves of a re-cut cut short before its settling, once the row they name finishes", async () => {
     boardRow({ closed: false, slug: ROW });
     unwrap(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-drafts", row: ROW }) } }),
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "iso-drafts", row: ROW }) },
+      }),
     );
     // The posting half of an interrupted `--supersedes` append, written as the torn append left it.
     const posting = JSON.stringify({ kind: "posted", step: step({ id: "iso-reply", row: ROW }) });
-    writeFileSync(handRegisterPath({ home }), `${readFileSync(handRegisterPath({ home }), "utf8")}${posting}\n`);
+    writeFileSync(registerPath(), `${readFileSync(registerPath(), "utf8")}${posting}\n`);
     boardRow({ closed: true, slug: ROW });
-    const outcome = unwrap(reconcileHandSteps({ bySession: "workspace:374", home, nowIso: NOW }));
+    const outcome = unwrap(
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "workspace:374", home, nowIso: NOW }),
+    );
     expect(outcome.evidenceSettled).toEqual(["iso-drafts", "iso-reply"]);
-    expect(unwrap(readOpenHandSteps({ home })).steps).toEqual([]);
+    expect(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps).toEqual([]);
   });
 
   it("keeps a step whose row is still open, and one that names no row", async () => {
     boardRow({ closed: false, slug: ROW });
     unwrap(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "row-card", row: ROW }) } }),
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "row-card", row: ROW }) },
+      }),
     );
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "standalone-card" }) } }));
-    const outcome = unwrap(reconcileHandSteps({ bySession: "s", home, nowIso: NOW }));
+    unwrap(
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "standalone-card" }) },
+      }),
+    );
+    const outcome = unwrap(
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }),
+    );
     expect(outcome.evidenceSettled).toEqual([]);
-    expect(unwrap(readOpenHandSteps({ home })).steps.map((s) => s.id)).toEqual(["row-card", "standalone-card"]);
+    expect(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps.map((s) => s.id)).toEqual([
+      "row-card",
+      "standalone-card",
+    ]);
   });
 
   it("keeps a step whose row is missing and reports the row, never reading absence as done", async () => {
     unwrap(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "row-card", row: ROW }) } }),
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "row-card", row: ROW }) },
+      }),
     );
-    const outcome = unwrap(reconcileHandSteps({ bySession: "s", home, nowIso: NOW }));
+    const outcome = unwrap(
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }),
+    );
     expect(outcome.evidenceSettled).toEqual([]);
     expect(outcome.evidenceProblems.map((problem) => problem.code)).toEqual(["ROW_MISSING"]);
-    expect(unwrap(readOpenHandSteps({ home })).steps.map((s) => s.id)).toEqual(["row-card"]);
+    expect(unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps.map((s) => s.id)).toEqual([
+      "row-card",
+    ]);
   });
 
   it("is a no-op on the second pass", async () => {
     boardRow({ closed: true, slug: ROW });
     unwrap(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "row-card", row: ROW }) } }),
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "row-card", row: ROW }) },
+      }),
     );
-    unwrap(reconcileHandSteps({ bySession: "s", home, nowIso: NOW }));
+    unwrap(await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }));
     const lines = registerLines().length;
-    expect(unwrap(reconcileHandSteps({ bySession: "s", home, nowIso: NOW })).evidenceSettled).toEqual([]);
+    expect(
+      unwrap(await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }))
+        .evidenceSettled,
+    ).toEqual([]);
     expect(registerLines().length).toBe(lines);
   });
 
   it("settles a Done press and a finished row in the same pass, each once", async () => {
     boardRow({ closed: true, slug: ROW });
     unwrap(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "pressed", row: ROW }) } }),
+      await appendHandRow({
+        register: fileHandRegister(),
+        home,
+        row: { kind: "posted", step: step({ id: "pressed", row: ROW }) },
+      }),
     );
     marker({ answer: "done", id: "pressed", stamp: "stamp\n" });
-    const outcome = unwrap(reconcileHandSteps({ bySession: "s", home, nowIso: NOW }));
+    const outcome = unwrap(
+      await reconcileHandSteps({ register: fileHandRegister(), bySession: "s", home, nowIso: NOW }),
+    );
     expect(outcome.settled).toEqual(["pressed"]);
     expect(outcome.evidenceSettled).toEqual([]);
     expect(registerLines().length).toBe(2);
   });
 });
 
-describe("a re-cut a crash cut short, and the lock that keeps two writers from interleaving", () => {
-  /** A whole re-cut of `iso-drafts` as `iso-reply` on ROW, then its last `cut` bytes taken off, as a crash would. */
-  async function cutShortRecut({ cut }: { cut: number }): Promise<void> {
-    unwrap(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-drafts", row: ROW }) } }),
-    );
-    unwrap(
-      await appendHandPost({ home, nowIso: NOW, step: step({ id: "iso-reply", row: ROW }), supersedes: "iso-drafts" }),
-    );
-    const path = handRegisterPath({ home });
-    truncateSync(path, statSync(path).size - cut);
-  }
-
-  /** How many bytes the trailing plain settling takes, newline included, so a cut can land past it. */
-  async function settlingBytes(): Promise<number> {
-    await cutShortRecut({ cut: 0 });
-    const bytes = registerLines().at(-1)!.length + 1;
-    rmSync(handRegisterPath({ home }));
-    return bytes;
-  }
-
-  it.each([2, 60, 300])(
-    "leaves only the old card up after a crash %i bytes into the re-cut line, and its retry writes the re-cut whole",
-    async (into) => {
-      await cutShortRecut({ cut: (await settlingBytes()) + into });
-      expect(unwrap(readOpenHandSteps({ home })).steps.map((s) => s.id)).toEqual(["iso-drafts"]);
-      const fragment = readFileSync(handRegisterPath({ home }), "utf8").split("\n").at(-1)!;
-      const receipt = unwrap(
-        await appendHandPost({
-          home,
-          nowIso: NOW,
-          step: step({ id: "iso-reply", row: ROW }),
-          supersedes: "iso-drafts",
-        }),
-      );
-      expect([receipt.appended, receipt.droppedTornBytes]).toEqual([true, fragment.length]);
-      expect(registerLines().length).toBe(3);
-      const read = unwrap(readOpenHandSteps({ home }));
-      expect(read.postedIds).toEqual(["iso-drafts", "iso-reply"]);
-      expect(read).toEqual({ postedIds: read.postedIds, steps: [step({ id: "iso-reply", row: ROW })], unparsed: [] });
-    },
-  );
-
-  it.each([
-    ["at the re-cut line's end", 0],
-    ["2 bytes into the trailing plain settling", 2],
-    ["12 bytes into the trailing plain settling", 12],
-  ])(
-    "reads the re-cut whole after a crash %s, and its retry writes back the settling the re-cut line carries",
-    async (_where, into) => {
-      const whole = await settlingBytes();
-      const cut = into === 0 ? whole : into;
-      await cutShortRecut({ cut });
-      expect(unwrap(readOpenHandSteps({ home })).steps.map((s) => s.id)).toEqual(["iso-reply"]);
-      // Retried later, as a real retry is: the plain line repeats the carried settling, never restamps it.
-      const receipt = unwrap(
-        await appendHandPost({
-          home,
-          nowIso: LATER,
-          step: step({ id: "iso-reply", row: ROW }),
-          supersedes: "iso-drafts",
-        }),
-      );
-      expect([receipt.appended, receipt.droppedTornBytes]).toEqual([false, whole - cut]);
-      const lines = registerLines();
-      expect(lines.length).toBe(3);
-      expect(JSON.parse(lines[1]!).settles.settledIso).toBe(NOW);
-      expect(JSON.parse(lines[2]!)).toEqual(JSON.parse(lines[1]!).settles);
-      const again = unwrap(
-        await appendHandPost({
-          home,
-          nowIso: NOW,
-          step: step({ id: "iso-reply", row: ROW }),
-          supersedes: "iso-drafts",
-        }),
-      );
-      expect([again.appended, again.droppedTornBytes, registerLines().length]).toEqual([false, 0, 3]);
-    },
-  );
-
+describe("a re-cut against what the register already holds", () => {
   it("refuses to adopt a posting that already re-cut a different step, and writes nothing", async () => {
     for (const id of ["old-a", "old-b"]) {
-      unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id }) } }));
+      unwrap(await appendHandRow({ home, register: fileHandRegister(), row: { kind: "posted", step: step({ id }) } }));
     }
-    unwrap(await appendHandPost({ home, nowIso: NOW, step: step({ id: "new" }), supersedes: "old-b" }));
-    const before = readFileSync(handRegisterPath({ home }), "utf8");
-    const refused = unwrapErr(
-      await appendHandPost({ home, nowIso: LATER, step: step({ id: "new" }), supersedes: "old-a" }),
+    unwrap(
+      await appendHandPost({
+        home,
+        nowIso: NOW,
+        register: fileHandRegister(),
+        step: step({ id: "new" }),
+        supersedes: "old-b",
+      }),
     );
-    expect([refused.code, readFileSync(handRegisterPath({ home }), "utf8")]).toEqual(["STEP_ID_CONFLICT", before]);
-    expect(unwrap(readOpenHandSteps({ home })).steps.map((s) => s.id)).toEqual(["old-a", "new"]);
+    const before = readFileSync(registerPath(), "utf8");
+    const refused = unwrapErr(
+      await appendHandPost({
+        home,
+        nowIso: LATER,
+        register: fileHandRegister(),
+        step: step({ id: "new" }),
+        supersedes: "old-a",
+      }),
+    );
+    expect([refused.code, readFileSync(registerPath(), "utf8")]).toEqual(["STEP_ID_CONFLICT", before]);
+    expect(unwrap(await readOpenHandSteps({ home, register: fileHandRegister() })).steps.map((s) => s.id)).toEqual([
+      "old-a",
+      "new",
+    ]);
   });
 
   it("reads an equal posting beside an old step closed for another reason as no re-cut, and writes nothing", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "old" }) } }));
+    unwrap(
+      await appendHandRow({ home, register: fileHandRegister(), row: { kind: "posted", step: step({ id: "old" }) } }),
+    );
     unwrap(
       await appendHandRow({
         home,
-        nowIso: NOW,
+        register: fileHandRegister(),
         row: { bySession: "s", did: "done", id: "old", kind: "settled", settledIso: NOW },
       }),
     );
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "new" }) } }));
-    const before = readFileSync(handRegisterPath({ home }), "utf8");
-    const refused = unwrapErr(
-      await appendHandPost({ home, nowIso: LATER, step: step({ id: "new" }), supersedes: "old" }),
-    );
-    expect([refused.code, readFileSync(handRegisterPath({ home }), "utf8")]).toEqual(["UNKNOWN_STEP", before]);
-  });
-
-  it("gives a whole last row that lost only its newline the newline, so the next append is not glued onto it", async () => {
-    await cutShortRecut({ cut: 1 });
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "other" }) } }));
-    expect(registerLines().length).toBe(4);
-    expect(unwrap(readOpenHandSteps({ home })).steps.map((s) => s.id)).toEqual(["iso-reply", "other"]);
-  });
-
-  it("writes nothing, the torn fragment included, when the retry is refused", async () => {
-    await cutShortRecut({ cut: (await settlingBytes()) + 12 });
-    const before = readFileSync(handRegisterPath({ home }), "utf8");
-    expect(
-      unwrapErr(
-        await appendHandPost({ home, nowIso: NOW, step: step({ id: "iso-reply", row: ROW }), supersedes: "gone" }),
-      ),
-    ).toEqual(HandStepErrors.unknownStep({ id: "gone" }));
-    expect(readFileSync(handRegisterPath({ home }), "utf8")).toBe(before);
-  });
-
-  it("still refuses a re-cut beside an unread line that is not the torn tail", async () => {
     unwrap(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-drafts", row: ROW }) } }),
+      await appendHandRow({ home, register: fileHandRegister(), row: { kind: "posted", step: step({ id: "new" }) } }),
     );
-    appendFileSync(handRegisterPath({ home }), "not json\n");
+    const before = readFileSync(registerPath(), "utf8");
+    const refused = unwrapErr(
+      await appendHandPost({
+        home,
+        nowIso: LATER,
+        register: fileHandRegister(),
+        step: step({ id: "new" }),
+        supersedes: "old",
+      }),
+    );
+    expect([refused.code, readFileSync(registerPath(), "utf8")]).toEqual(["UNKNOWN_STEP", before]);
+  });
+
+  it("still refuses a re-cut beside an unread line", async () => {
+    unwrap(
+      await appendHandRow({
+        home,
+        register: fileHandRegister(),
+        row: { kind: "posted", step: step({ id: "iso-drafts", row: ROW }) },
+      }),
+    );
+    appendFileSync(registerPath(), "not json\n");
     expect(
       unwrapErr(
         await appendHandPost({
           home,
           nowIso: NOW,
+          register: fileHandRegister(),
           step: step({ id: "iso-reply", row: ROW }),
           supersedes: "iso-drafts",
         }),
@@ -1130,29 +1401,42 @@ describe("a re-cut a crash cut short, and the lock that keeps two writers from i
     ).toEqual(HandStepErrors.registerIncomplete({ lineNumbers: [2] }));
   });
 
-  it("refuses a torn re-cut's retry once its row has finished, leaving the old card for evidence to take down", async () => {
-    await cutShortRecut({ cut: (await settlingBytes()) + 12 });
+  it("refuses a re-cut once its row has finished, leaving the old card for evidence to take down", async () => {
+    unwrap(
+      await appendHandRow({
+        home,
+        register: fileHandRegister(),
+        row: { kind: "posted", step: step({ id: "iso-drafts", row: ROW }) },
+      }),
+    );
     const finished = (): string => "--row gone: that row is already done";
     const retried = await appendHandPost({
       admitRow: finished,
       home,
       nowIso: NOW,
+      register: fileHandRegister(),
       step: step({ id: "iso-reply", row: ROW }),
       supersedes: "iso-drafts",
     });
     expect(unwrapErr(retried)).toEqual(
       HandStepErrors.rowNotNameable({ row: ROW, why: "--row gone: that row is already done" }),
     );
-    expect(unwrap(readOpenHandSteps({ home })).steps.map((s) => s.id)).toEqual(["iso-drafts"]);
+    expect(unwrap(await readOpenHandSteps({ home, register: fileHandRegister() })).steps.map((s) => s.id)).toEqual([
+      "iso-drafts",
+    ]);
   });
 
   it("asks the row only of a write that opens the new card, so an earlier build's torn re-cut still completes", async () => {
     unwrap(
-      await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-drafts", row: ROW }) } }),
+      await appendHandRow({
+        home,
+        register: fileHandRegister(),
+        row: { kind: "posted", step: step({ id: "iso-drafts", row: ROW }) },
+      }),
     );
     // The posting half of a two-line re-cut an earlier build wrote, torn before its settling.
     appendFileSync(
-      handRegisterPath({ home }),
+      registerPath(),
       `${JSON.stringify({ kind: "posted", step: step({ id: "iso-reply", row: ROW }) })}\n`,
     );
     const finished = (): string => "--row gone: that row is already done";
@@ -1160,15 +1444,19 @@ describe("a re-cut a crash cut short, and the lock that keeps two writers from i
       admitRow: finished,
       home,
       nowIso: NOW,
+      register: fileHandRegister(),
       step: step({ id: "iso-reply", row: ROW }),
       supersedes: "iso-drafts",
     });
     expect(unwrap(retried).appended).toBe(false);
-    expect(unwrap(readOpenHandSteps({ home })).steps.map((s) => s.id)).toEqual(["iso-reply"]);
+    expect(unwrap(await readOpenHandSteps({ home, register: fileHandRegister() })).steps.map((s) => s.id)).toEqual([
+      "iso-reply",
+    ]);
     const fresh = await appendHandPost({
       admitRow: finished,
       home,
       nowIso: NOW,
+      register: fileHandRegister(),
       step: step({ id: "iso-next", row: ROW }),
       supersedes: "iso-reply",
     });
@@ -1176,47 +1464,5 @@ describe("a re-cut a crash cut short, and the lock that keeps two writers from i
       HandStepErrors.rowNotNameable({ row: ROW, why: "--row gone: that row is already done" }),
     );
     expect(registerLines().length).toBe(3);
-  });
-
-  it("recovers the register's lock from a dead holder whose pid another process has since been given", async () => {
-    unwrap(acquireOperationLock({ home, key: "hand-step-register", nowIso: "2026-09-19T00:00:00.000Z" }));
-    const locks = join(stateHomePaths({ home }).ledgers, "operation-locks");
-    const lockDir = join(
-      locks,
-      readdirSync(locks).find((name) => name.endsWith(".lock"))!,
-    );
-    const token = join(lockDir, readdirSync(lockDir)[0]!);
-    const recycled = {
-      acquiredAtIso: "2026-09-19T00:00:00.000Z",
-      pid: process.ppid,
-      start: "Thu Jan  1 00:00:00 1970",
-    };
-    writeFileSync(token, JSON.stringify(recycled));
-    expect(unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step() } })).appended).toBe(
-      true,
-    );
-  });
-
-  it("recovers a lock a build before start stamps left, once past the ordinary window, though its pid is alive", async () => {
-    unwrap(acquireOperationLock({ home, key: "hand-step-register", nowIso: "2026-09-19T00:00:00.000Z" }));
-    const locks = join(stateHomePaths({ home }).ledgers, "operation-locks");
-    const lockDir = join(
-      locks,
-      readdirSync(locks).find((name) => name.endsWith(".lock"))!,
-    );
-    writeFileSync(
-      join(lockDir, readdirSync(lockDir)[0]!),
-      JSON.stringify({ acquiredAtIso: "2026-09-19T00:00:00.000Z", pid: process.ppid }),
-    );
-    expect(unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step() } })).appended).toBe(
-      true,
-    );
-  });
-
-  it("never takes the register's lock from a live holder, however long it has held it", async () => {
-    const held = unwrap(acquireOperationLock({ home, key: "hand-step-register", nowIso: "2026-09-19T00:00:00.000Z" }));
-    const refused = await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step() } });
-    held.release();
-    expect(unwrapErr(refused).code).toBe("REGISTER_BUSY");
   });
 });

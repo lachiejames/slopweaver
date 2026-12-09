@@ -6,6 +6,7 @@
  * the verb's, run by the supervisor tick just before this. A store that cannot be reached reads `unmeasurable`, never
  * `clear`.
  */
+import type { HandRegisterPort } from "../hand/registerPort.js";
 import type { OrgHealthPort } from "../orgHealth/port.js";
 
 import { readHeldKeys } from "./heldKeys.js";
@@ -18,18 +19,21 @@ import type { MonitorReading } from "./types.js";
  * @param home the state home the snapshot is selected by and the hand register lives under
  * @param nowMs the instant to judge at — `--now` replays a past pass exactly
  * @param port the store the snapshot is read from
+ * @param register the hand register's door
  * @returns the reading; a snapshot or register that could not be read is `unmeasurable`, never `clear`
  */
 export async function readOrgHealth({
   home,
   nowMs,
   port,
+  register,
 }: {
   home: string;
   nowMs: number;
   port: OrgHealthPort;
+  register: HandRegisterPort;
 }): Promise<MonitorReading> {
-  const held = readHeldKeys({ definition: ORG_HEALTH, home });
+  const held = await readHeldKeys({ definition: ORG_HEALTH, home, register });
   if (held.isErr()) {
     return { because: held.error, monitorId: "org-health", state: "unmeasurable" };
   }

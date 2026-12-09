@@ -10,6 +10,7 @@
 import { projectHandSteps } from "../../../briefing/handSteps.js";
 import { projectOwnerBeliefs } from "../../../briefing/ownerBeliefs.js";
 import { projectQuiz } from "../../../briefing/quiz.js";
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import { waitingHandSteps } from "../../../hand/step.js";
 import { readOpenHandSteps } from "../../../hand/store.js";
 import { questionFor } from "../../../knowledge/quiz/select.js";
@@ -186,19 +187,22 @@ export function quizBlock({
  *
  * @param wanted whether `--hand-steps` was passed
  * @param home the state home this run reads
+ * @param register the hand register's door
  * @returns the projected section, absent when the run asked for none, or the register's own read failure
  */
-export function handStepsBlock({
+export async function handStepsBlock({
   wanted,
   home,
+  register: port,
 }: {
   wanted: boolean;
   home: string;
-}): Result<BriefingHandSteps | undefined, BriefingCommandError> {
+  register: HandRegisterPort;
+}): Promise<Result<BriefingHandSteps | undefined, BriefingCommandError>> {
   if (!wanted) {
     return ok(undefined);
   }
-  const register = readOpenHandSteps({ home });
+  const register = await readOpenHandSteps({ home, register: port });
   if (register.isErr()) {
     return err(BriefingCommandErrors.upstreamRefused({ reasons: [register.error.message] }));
   }

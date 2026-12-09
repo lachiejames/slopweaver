@@ -60,7 +60,7 @@ describe("runSweepBoard on a closed ask whose page never reached the owner", () 
     const root = home();
     writeSettledPageAsk({ handoverDir: join(root, "handovers") });
     const { deps, out } = capture({
-      pageReach: { handSteps: () => ok([]), ruledIdentities: () => ok(new Set([`page:${PAGE}`])) },
+      pageReach: { handSteps: async () => ok([]), ruledIdentities: () => ok(new Set([`page:${PAGE}`])) },
     });
     expect(await runSweepBoard({ deps, rest: ["--home", root] })).toBe(EXIT_OK);
     expect(out).toContain("  UNCARDED      0");
@@ -125,7 +125,7 @@ describe("runSweepBoard on a closed ask whose page never reached the owner", () 
     writeSettledPageAsk({ handoverDir: join(root, "handovers") });
     const registered: (readonly string[])[] = [];
     const { deps, diagnostics } = capture({
-      pageReach: { handSteps: () => ok([]), ruledIdentities: () => err(["the lock-in ledger is torn"]) },
+      pageReach: { handSteps: async () => ok([]), ruledIdentities: () => err(["the lock-in ledger is torn"]) },
       registered,
     });
     expect(await runSweepBoard({ deps, rest: ["--home", root, "--write", "--queue"] })).toBe(EXIT_ERROR);

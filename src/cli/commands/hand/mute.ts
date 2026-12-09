@@ -82,7 +82,7 @@ export function muteActionOf({
  * @param deps everything the verb touches outside itself
  * @returns the process exit code: 3 when `remove` names a kind that was not muted
  */
-export function runHandMute({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): number {
+export async function runHandMute({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): Promise<number> {
   if (rest.includes("--help") || rest.includes("-h")) {
     deps.writeOut(MUTE_USAGE);
     return EXIT_OK;
@@ -105,7 +105,7 @@ export function runHandMute({ rest, deps }: { rest: readonly string[]; deps: Han
   const home = resolvedHomeOf({ values });
   const json = values["json"] === true;
   // A press the note left and no pass has recorded yet is the owner's answer too, so it is recorded before anything is read.
-  const open = readOpenHandSteps({ home });
+  const open = await readOpenHandSteps({ home, register: deps.register });
   if (open.isErr()) {
     deps.writeDiagnostic(`hand mute: ${open.error.message}`);
     return EXIT_ERROR;

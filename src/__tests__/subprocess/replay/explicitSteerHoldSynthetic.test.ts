@@ -36,12 +36,14 @@ import type { MonitorDeps } from "../../../cli/commands/monitor/deps.js";
 import { readSteerRiskLive, steerRiskRefusal } from "../../../cli/commands/supervisor/steerRiskRead.js";
 import { EXIT_OK } from "../../../cli/exitCodes.js";
 import type { NoteCommand } from "../../../hand/note/raise.js";
-import { handRegisterPath, readOpenHandSteps } from "../../../hand/store.js";
+import { legacyHandPaths } from "../../../hand/registerLegacy.js";
+import { readOpenHandSteps } from "../../../hand/store.js";
 import { err, unwrap } from "../../../lib/result.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { steerRiskNoticesOf } from "../../../talk/steerRisk.js";
 import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
@@ -147,6 +149,7 @@ function deps(): MonitorDeps {
       },
       now: () => TICK,
       platform: "darwin",
+      register: fileHandRegister(),
       rowPullRequests: () => ({ kind: "not-asked" }),
       run: (command) => {
         launched.push(command);
@@ -173,8 +176,8 @@ function fire(): Promise<number> {
 }
 
 /** The open steer cards on the hand register, read back by the shipped reader. */
-function steerCards(): readonly string[] {
-  return unwrap(readOpenHandSteps({ home }))
+async function steerCards(): Promise<readonly string[]> {
+  return unwrap(await readOpenHandSteps({ home, register: fileHandRegister() }))
     .steps.map((step) => step.id)
     .filter((id) => id.startsWith("mon-steer-"));
 }
@@ -183,7 +186,7 @@ function steerCards(): readonly string[] {
 async function gate(): Promise<readonly (readonly string[])[]> {
   return steerRiskRefusal({
     hatchIsOpen: () => false,
-    read: await readSteerRiskLive({ home, noteClock: () => TICK, nowIso: TICK }),
+    read: await readSteerRiskLive({ home, noteClock: () => TICK, nowIso: TICK, register: fileHandRegister() }),
   });
 }
 
@@ -198,7 +201,7 @@ describe("the SUP-4293 hold, with the owner's steer on the row", () => {
   it("raises one floating note at the first tick after the park, and the gate then lets the close through", async () => {
     world({ lines: [STARTED, LAUNCHED, DISPATCHED, STEER, AMENDED, CLOCK_PARK] });
     expect(await fire()).toBe(EXIT_OK);
-    const cards = steerCards();
+    const cards = await steerCards();
     expect(cards.length).toBe(1);
     expect(cards[0]).toMatch(/^mon-steer-sup-4293-/);
     expect(launched.length).toBe(1);
@@ -210,11 +213,11 @@ describe("the SUP-4293 hold, with the owner's steer on the row", () => {
     const named = { atIso: "2026-10-22T04:00:50.000Z", kind: "steer-risk", standing: "at-risk", why: "no Linear verb" };
     world({ lines: [STARTED, LAUNCHED, DISPATCHED, STEER, AMENDED, named] });
     expect(await fire()).toBe(EXIT_OK);
-    const raised = steerCards();
+    const raised = await steerCards();
     const cleared = { ...named, atIso: "2026-10-22T04:01:00.000Z", standing: "cleared", why: "posted it raw" };
     world({ lines: [STARTED, LAUNCHED, DISPATCHED, STEER, AMENDED, named, cleared] });
     expect(await fire()).toBe(EXIT_OK);
-    expect({ after: steerCards(), raised: raised.length }).toEqual({ after: [], raised: 1 });
+    expect({ after: await steerCards(), raised: raised.length }).toEqual({ after: [], raised: 1 });
   });
 
   // Notes stack, so two rows at risk are two notes up at once, and each is owed.
@@ -223,7 +226,7 @@ describe("the SUP-4293 hold, with the owner's steer on the row", () => {
     world({ lines: [STARTED, LAUNCHED, DISPATCHED, STEER, AMENDED, CLOCK_PARK], slug: "sup-4294-second-steered-row" });
     expect((await gate()).length).toBe(1);
     expect(await fire()).toBe(EXIT_OK);
-    expect({ cards: steerCards().length, gate: await gate(), launched: launched.length }).toEqual({
+    expect({ cards: (await steerCards()).length, gate: await gate(), launched: launched.length }).toEqual({
       cards: 2,
       gate: [],
       launched: 2,
@@ -246,7 +249,7 @@ describe("the SUP-4293 hold, with the owner's steer on the row", () => {
     world({ lines: [STARTED, LAUNCHED, DISPATCHED, STEER, AMENDED, CLOCK_PARK] });
     expect(await fire()).toBe(EXIT_OK);
     expect(await gate()).toEqual([]);
-    appendFileSync(handRegisterPath({ home }), "{ not a register line\n");
+    appendFileSync(legacyHandPaths({ home }).register, "{ not a register line\n");
     const refused = await gate();
     expect(refused.length).toBe(1);
     expect(refused[0]!.join("\n")).toContain("1 hand-register line(s) would not read");
@@ -255,7 +258,7 @@ describe("the SUP-4293 hold, with the owner's steer on the row", () => {
   it("fires nothing over the same journal with no steer on it", async () => {
     world({ lines: [STARTED, LAUNCHED, DISPATCHED, AMENDED, CLOCK_PARK] });
     expect(await fire()).toBe(EXIT_OK);
-    expect({ cards: steerCards(), gate: await gate(), launched: launched.length }).toEqual({
+    expect({ cards: await steerCards(), gate: await gate(), launched: launched.length }).toEqual({
       cards: [],
       gate: [],
       launched: 0,
@@ -270,7 +273,9 @@ describe("the SUP-4293 hold, with the owner's steer on the row", () => {
     const asked = { atIso: "2026-10-22T04:00:55.000Z", kind: "question", question };
     world({ lines: [STARTED, LAUNCHED, DISPATCHED, STEER, AMENDED, asked] });
     expect(await fire()).toBe(EXIT_OK);
-    const steps = unwrap(readOpenHandSteps({ home })).steps.filter((step) => step.id.startsWith("mon-steer-"));
+    const steps = unwrap(await readOpenHandSteps({ home, register: fileHandRegister() })).steps.filter((step) =>
+      step.id.startsWith("mon-steer-"),
+    );
     const voice = steerRiskNoticesOf({ answered: new Set(), stepIds: new Set(steps.map((step) => step.id)), steps });
     expect({
       launched: launched.length,
@@ -294,7 +299,7 @@ describe("the SUP-4293 hold, with the owner's steer on the row", () => {
     const onChecks = { ...CLOCK_PARK, wake: { kind: "checks", number: 2602, repo: "lachiejames/slopweaver" } };
     world({ lines: [STARTED, LAUNCHED, DISPATCHED, STEER, AMENDED, onChecks] });
     expect(await fire()).toBe(EXIT_OK);
-    expect({ cards: steerCards(), gate: await gate(), launched: launched.length }).toEqual({
+    expect({ cards: await steerCards(), gate: await gate(), launched: launched.length }).toEqual({
       cards: [],
       gate: [],
       launched: 0,

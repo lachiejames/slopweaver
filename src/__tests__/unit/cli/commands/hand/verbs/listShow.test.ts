@@ -33,7 +33,7 @@ describe("hand list, show and dismiss", () => {
   it("lists the open step, oldest first, with its settling command", async () => {
     await runHandPost({ deps: deps(), rest: post({ tail: ["--quiet"] }) });
     out = [];
-    expect(runHandList({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
     expect(out[0]).toBe("gcloud-signin  Sign in to Google Cloud so the monitor deploy can finish");
     expect(out[2]).toBe("    settles with slopweaver hand done gcloud-signin");
   });
@@ -41,12 +41,12 @@ describe("hand list, show and dismiss", () => {
   it("re-raises one open step by id", async () => {
     await runHandPost({ deps: deps(), rest: post({ tail: ["--quiet"] }) });
     commands = [];
-    expect(runHandShow({ deps: deps(), rest: ["gcloud-signin", "--home", home] })).toBe(EXIT_OK);
+    expect(await runHandShow({ deps: deps(), rest: ["gcloud-signin", "--home", home] })).toBe(EXIT_OK);
     expect(commands.length).toBe(1);
   });
 
-  it("refuses to show an id nothing open carries", () => {
-    expect(runHandShow({ deps: deps(), rest: ["never-posted", "--home", home] })).toBe(EXIT_ERROR);
+  it("refuses to show an id nothing open carries", async () => {
+    expect(await runHandShow({ deps: deps(), rest: ["never-posted", "--home", home] })).toBe(EXIT_ERROR);
     expect(diagnostics[0]).toContain("no open hand step carries the id never-posted");
   });
 
@@ -55,7 +55,7 @@ describe("hand list, show and dismiss", () => {
     await runHandPost({ deps: deps(), rest: postAs({ id: "fleet-steer", tail: ["--quiet"] }) });
     await runHandPost({ deps: deps(), rest: postAs({ id: "iso-reply", tail: ["--quiet", "--context", "work"] }) });
     out = [];
-    expect(runHandList({ deps: deps(), rest: ["--home", home, "--ranked", "--json"] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps: deps(), rest: ["--home", home, "--ranked", "--json"] })).toBe(EXIT_OK);
     const rows = out.map((line) => JSON.parse(line) as { id: string; tier: string });
     expect(rows.map((row) => [row.id, row.tier])).toEqual([
       ["iso-reply", "team-blocked"],
@@ -68,7 +68,7 @@ describe("hand list, show and dismiss", () => {
     await runHandPost({ deps: deps(), rest: postAs({ id: "try-the-page", tail: ["--quiet", "--check-in"] }) });
     await runHandPost({ deps: deps(), rest: postAs({ id: "iso-reply", tail: ["--quiet", "--context", "work"] }) });
     out = [];
-    expect(runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
     const rows = out.map((line) => JSON.parse(line) as { id: string; tier?: string });
     expect(rows.map((row) => row.id)).toEqual(["try-the-page", "iso-reply"]);
     expect(rows[0]!.tier).toBeUndefined();
@@ -77,7 +77,7 @@ describe("hand list, show and dismiss", () => {
   it("--ranked prints each step's tier on its text line", async () => {
     await runHandPost({ deps: deps(), rest: post({ tail: ["--quiet", "--context", "work"] }) });
     out = [];
-    expect(runHandList({ deps: deps(), rest: ["--home", home, "--ranked"] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps: deps(), rest: ["--home", home, "--ranked"] })).toBe(EXIT_OK);
     expect(out[0]).toBe("gcloud-signin  [team-blocked]  Sign in to Google Cloud so the monitor deploy can finish");
   });
 });

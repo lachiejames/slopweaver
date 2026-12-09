@@ -23,6 +23,7 @@ import {
 } from "../../../hand/recheck.js";
 import { liveRecheckProbes, type RecheckProbeDeps } from "../../../hand/recheckProbes.js";
 import { reconcileHandSteps } from "../../../hand/reconcile.js";
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import { buildSettledRow, type SettledRow } from "../../../hand/row.js";
 import { readOpenHandSteps } from "../../../hand/store.js";
 import { defineCommand } from "../../defineCommand.js";
@@ -94,7 +95,7 @@ async function observe({
  * @param deps the output channels and clock
  * @returns false when the register would not reconcile, already reported
  */
-function reconciledFirst({
+async function reconciledFirst({
   dryRun,
   by,
   home,
@@ -104,11 +105,11 @@ function reconciledFirst({
   by: string;
   home: string;
   deps: HandDeps;
-}): boolean {
+}): Promise<boolean> {
   if (dryRun) {
     return true;
   }
-  const reconciled = reconcileHandSteps({ bySession: by, home, nowIso: deps.now() });
+  const reconciled = await reconcileHandSteps({ bySession: by, home, nowIso: deps.now(), register: deps.register });
   if (reconciled.isErr()) {
     deps.writeDiagnostic(`hand recheck: ${reconciled.error.message}`);
     return false;
@@ -127,20 +128,23 @@ function reconciledFirst({
  * @param by who is settling
  * @returns the ids written and the ids someone else had settled first, or the failure's message
  */
-function settleMet({
+async function settleMet({
   report,
   dryRun,
   home,
   nowIso,
   by,
+  register,
 }: {
   report: RecheckReport;
   dryRun: boolean;
   home: string;
   nowIso: string;
   by: string;
-}):
-  { written: ReadonlySet<string>; skipped: readonly string[]; unclosedNotes: readonly string[] } | { failure: string } {
+  register: HandRegisterPort;
+}): Promise<
+  { written: ReadonlySet<string>; skipped: readonly string[]; unclosedNotes: readonly string[] } | { failure: string }
+> {
   if (dryRun) {
     return { skipped: [], unclosedNotes: [], written: new Set(report.met.map((line) => line.id)) };
   }
@@ -154,7 +158,7 @@ function settleMet({
     }
     rows.push(built.value);
   }
-  const appended = appendHandSettlements({ home, nowIso, rows });
+  const appended = await appendHandSettlements({ home, register, rows });
   if (appended.isErr()) {
     return { failure: appended.error.message };
   }
@@ -229,10 +233,10 @@ export async function runHandRecheck({
   const home = resolvedHomeOf({ values });
   const by = bySession({ values });
   const dryRun = values["dry-run"] === true;
-  if (!reconciledFirst({ by, deps, dryRun, home })) {
+  if (!(await reconciledFirst({ by, deps, dryRun, home }))) {
     return EXIT_ERROR;
   }
-  const open = readOpenHandSteps({ home });
+  const open = await readOpenHandSteps({ home, register: deps.register });
   if (open.isErr()) {
     deps.writeDiagnostic(`hand recheck: ${open.error.message}`);
     return EXIT_ERROR;
@@ -241,7 +245,7 @@ export async function runHandRecheck({
   const plan = recheckPlan({ steps: open.value.steps });
   const observations = await observe({ home, probes: plan.probes, read: probes });
   const found = recheckReport({ observations, probes: plan.probes, unchecked: plan.unchecked });
-  const settled = settleMet({ by, dryRun, home, nowIso: deps.now(), report: found });
+  const settled = await settleMet({ by, dryRun, home, nowIso: deps.now(), register: deps.register, report: found });
   if ("failure" in settled) {
     deps.writeDiagnostic(`hand recheck: nothing was settled — ${settled.failure}`);
     return EXIT_ERROR;

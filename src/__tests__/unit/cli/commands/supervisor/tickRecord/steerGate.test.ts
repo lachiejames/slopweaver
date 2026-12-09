@@ -49,15 +49,16 @@ describe("supervisor tick-record — the unpicked-steer gate", () => {
         return Promise.resolve(steers);
       },
       approvedDraftHatchOpen: () => true,
-      readApprovedDrafts: () => ({
-        items: [],
-        answers: new Map(),
-        kind: "read",
-        landings: { bound: [], unreadable: [] },
-        skippedLines: 0,
-        unreadApproved: [],
-        unsureIds: [],
-      }),
+      readApprovedDrafts: () =>
+        Promise.resolve({
+          items: [],
+          answers: new Map(),
+          kind: "read",
+          landings: { bound: [], unreadable: [] },
+          skippedLines: 0,
+          unreadApproved: [],
+          unsureIds: [],
+        }),
       steerHatchOpen: () => false,
       ...open,
     };

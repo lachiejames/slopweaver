@@ -95,6 +95,7 @@
 import { randomUUID } from "node:crypto";
 
 import { autonomyLedgerPort } from "../../../autonomy/port.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import { logger } from "../../../lib/logger.js";
 import { readStdin } from "../../../lib/readStdin.js";
 import type { Result } from "../../../lib/result.js";
@@ -379,7 +380,17 @@ async function finishRelay({
 }): Promise<number> {
   const { also, disposition, lead } = channel;
   const decidedIso = record.stagedAtIso;
-  await landRelayCards({ also, decidedIso, dir, disposition, draft, hold, home, workspace: args.workspace });
+  await landRelayCards({
+    also,
+    decidedIso,
+    dir,
+    disposition,
+    draft,
+    hold,
+    home,
+    register: handRegisterPort(),
+    workspace: args.workspace,
+  });
   const ruling = await recordRuling({
     args,
     draft,

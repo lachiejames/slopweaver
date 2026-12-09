@@ -18,6 +18,7 @@ import { buildHandStep, type HandStep } from "../../../../../hand/step.js";
 import { appendHandRow } from "../../../../../hand/store.js";
 import { unwrap } from "../../../../../lib/result.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { fileHandRegister } from "../../../../handRegisterFixture.js";
 
 /** The tick's own instant: taken when the close began, before its slower reads. */
 const TICK = "2026-09-30T06:08:00.000Z";
@@ -63,7 +64,7 @@ function step(): HandStep {
  * beat the drawn panel would, carrying this checkout's build, stamped at {@link BEAT}.
  */
 async function postAndBeat(): Promise<void> {
-  unwrap(await appendHandRow({ home, nowIso: TICK, row: { kind: "posted", step: step() } }));
+  unwrap(await appendHandRow({ home, register: fileHandRegister(), row: { kind: "posted", step: step() } }));
   unwrap(
     raiseHandNote({
       home,
@@ -90,7 +91,12 @@ async function postAndBeat(): Promise<void> {
  * @returns each open card's note standing
  */
 async function notesAt({ noteClock }: { noteClock: string }): Promise<readonly { stepId: string; standing: string }[]> {
-  const read = await readFleetHealthLive({ home, noteClock: () => noteClock, nowIso: TICK });
+  const read = await readFleetHealthLive({
+    home,
+    noteClock: () => noteClock,
+    nowIso: TICK,
+    register: fileHandRegister(),
+  });
   expect(read.kind).toBe("read");
   return (read as Extract<typeof read, { kind: "read" }>).notes;
 }

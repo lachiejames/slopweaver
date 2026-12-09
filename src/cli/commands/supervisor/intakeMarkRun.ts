@@ -11,6 +11,7 @@
  */
 import { join } from "node:path";
 import { parseCodexRolloutPointer } from "../../../codex/rolloutOwnerTurnPointer.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import { ownerWordsSchemeOf } from "../../../handover/hisWords.js";
 import { rowBySlug } from "../../../handover/rowBySlug.js";
 import { hatchFor } from "../../../hatch/lookup.js";
@@ -361,7 +362,13 @@ async function runIntakeMark(argv: readonly string[]): Promise<number> {
   }
   logger.out({ line: `supervisor intake-mark: ${built.mark.pointer} is ${built.mark.kind} — ${built.mark.witness}` });
   // A mark on a voice relay is the chair's disposition of it, so the relay's own row ends with it.
-  await settleRelayAtAct({ dir: undefined, home, pointer: built.mark.pointer, verb: "supervisor intake-mark" });
+  await settleRelayAtAct({
+    dir: undefined,
+    home,
+    pointer: built.mark.pointer,
+    register: handRegisterPort(),
+    verb: "supervisor intake-mark",
+  });
   return EXIT_OK;
 }
 

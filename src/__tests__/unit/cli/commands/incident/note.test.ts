@@ -14,13 +14,14 @@ import { registerAskRow } from "../../../../../cli/commands/handover/askRowRun.j
 import { type IncidentNoteDeps, runIncidentNote } from "../../../../../cli/commands/incident/note.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import { buildHandStep } from "../../../../../hand/step.js";
-import { handRegisterPath, readHandRows } from "../../../../../hand/store.js";
+import { type HandRowsRead, readHandRegister } from "../../../../../hand/store.js";
 import type { IncidentChannel } from "../../../../../incident/channel.js";
 import { checkedIncidentForm } from "../../../../../incident/form.js";
 import { incidentStepDraft, nextIncidentRevision } from "../../../../../incident/note.js";
 import { incidentRegisterArgv, incidentRowSlug } from "../../../../../incident/row.js";
 import { ok, unwrap } from "../../../../../lib/result.js";
 import { type ParkedSlackDraft, parkedDraftDigest } from "../../../../../outbound/slack/draftRegister.js";
+import { fileHandRegister } from "../../../../handRegisterFixture.js";
 import { ACME_ORGANISATION } from "../../../../organisationFixture.js";
 import { gitInTemp } from "../../../../tempGitRepo.js";
 
@@ -112,6 +113,7 @@ function fakeDeps(): { deps: IncidentNoteDeps; out: string[]; diag: string[] } {
       // The store holds the fixture's receipts page and nothing else.
       pagePublished: async ({ slug }) => ok(slug === FORM.proof),
       platform: "linux",
+      register: fileHandRegister(),
       rowPullRequests: () => ({ kind: "not-asked" }),
       run: () => {
         throw new Error("no macOS command runs in this test");
@@ -184,10 +186,11 @@ describe("incident note", () => {
     return { ...seams, code };
   };
 
-  const register = (): readonly string[] =>
-    unwrap(readHandRows({ missing: "empty", path: handRegisterPath({ home }) })).rows.map((row) =>
-      row.kind === "posted" ? `posted ${row.step.id}` : `settled ${row.id}`,
-    );
+  const registerRows = async (): Promise<HandRowsRead["rows"]> =>
+    unwrap(await readHandRegister({ home, register: fileHandRegister() })).rows;
+
+  const register = async (): Promise<readonly string[]> =>
+    (await registerRows()).map((row) => (row.kind === "posted" ? `posted ${row.step.id}` : `settled ${row.id}`));
 
   it("posts revision 1 carrying the quotes above the fold and the write-up behind it", async () => {
     const { code, out, diag } = await run({ form: FORM });
@@ -197,7 +200,7 @@ describe("incident note", () => {
     expect(out[0]).toBe(
       "hand post: inc-c0syn000004-r1 recorded — 37 users could not upload a file this morning: should we share it with the team (INC-1)?",
     );
-    const rows = unwrap(readHandRows({ missing: "empty", path: handRegisterPath({ home }) })).rows;
+    const rows = await registerRows();
     const step = rows[0]!.kind === "posted" ? rows[0]!.step : undefined;
     expect(step!.quotes!.map((quote) => quote.who)).toEqual(["Jonah Yates", "Kieran Mendez"]);
     expect(step!.url).toBe(PROOF_URL);
@@ -219,7 +222,7 @@ describe("incident note", () => {
 
     expect(code).toBe(EXIT_OK);
     expect(out[2]).toBe("  supersedes inc-c0syn000004-r1, settled on the same register line");
-    const rows = unwrap(readHandRows({ missing: "empty", path: handRegisterPath({ home }) })).rows;
+    const rows = await registerRows();
     expect(unwrap(nextIncidentRevision({ channelId: CHANNEL.id, rows }))).toEqual({
       id: "inc-c0syn000004-r3",
       supersedes: "inc-c0syn000004-r2",
@@ -231,7 +234,7 @@ describe("incident note", () => {
 
     expect(code).toBe(EXIT_OK);
     expect(out[0]).toContain(`incident note --dry-run: admitted against ${home}; drawn from `);
-    expect(register()).toEqual([]);
+    expect(await register()).toEqual([]);
   });
 
   it("dry-run still refuses a draft this home never parked", async () => {
@@ -239,7 +242,7 @@ describe("incident note", () => {
 
     expect(code).toBe(EXIT_USAGE);
     expect(diag.join("\n")).toContain("sd-99999999 is not in the drafts register");
-    expect(register()).toEqual([]);
+    expect(await register()).toEqual([]);
   });
 
   it("refuses a proof slug with no published page, naming the publish verb, posting nothing", async () => {
@@ -249,7 +252,7 @@ describe("incident note", () => {
     expect(diag).toEqual([
       `incident note: proof "never-published" is no published page (the store holds none by that name) — publish the receipts with \`slopweaver page publish never-published --page <file> --review <id>\` (the review from \`slopweaver page review-prepare\`) first, so the note opens them`,
     ]);
-    expect(register()).toEqual([]);
+    expect(await register()).toEqual([]);
   });
 
   it("refuses a form carrying one quote, posting nothing", async () => {
@@ -257,7 +260,7 @@ describe("incident note", () => {
 
     expect(code).toBe(EXIT_ERROR);
     expect(diag[0]).toContain("incident note form: quotes");
-    expect(register()).toEqual([]);
+    expect(await register()).toEqual([]);
   });
 
   it("admission checks the bugs-thread draft, which only the details name", () => {

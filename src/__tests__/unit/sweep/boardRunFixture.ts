@@ -107,7 +107,7 @@ export function home(): string {
 
 /** No ruling and no hand step — the registers of a fresh install. */
 const EMPTY_PAGE_REACH: SweepBoardDeps["pageReach"] = {
-  handSteps: () => ok([]),
+  handSteps: async () => ok([]),
   ruledIdentities: () => ok(new Set<string>()),
 };
 

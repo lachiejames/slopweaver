@@ -27,6 +27,7 @@ import { machineNeverConfigured } from "../admit/profileFirstBoot.js";
 import type { ClaudePlanProbesPort } from "../claude/planProbes.js";
 import { type CodexFleetCapPort, readCodexFleetCapRecord } from "../codex/fleetCapPort.js";
 import type { CodexSignInPort } from "../codex/signInPort.js";
+import type { HandRegisterPort } from "../hand/registerPort.js";
 import { errorMessage } from "../lib/errorMessage.js";
 import { isRecord } from "../lib/parsers.js";
 import { safeJsonParse } from "../lib/safeJson.js";
@@ -122,6 +123,11 @@ export interface MonitorInputs {
    * a seam in a test. Required for the same reason as {@link MonitorInputs.registerPort}.
    */
   readonly pagePublished: PagePublished;
+  /**
+   * Where every monitor reads and writes the hand register — `deps.hand.register` from the verb, a seam in a test.
+   * Required for the same reason as {@link MonitorInputs.registerPort}.
+   */
+  readonly handRegister: HandRegisterPort;
   /**
    * The one monitor to run, or absent for all of them. A standing recipe row runs one monitor on its own
    * cadence; every other monitor's cards are untouched, because the pass settles per reading.
@@ -371,12 +377,20 @@ function readProfileUnloadedHere({
   home,
   nowMs,
   projectsDir,
+  register,
 }: {
   home: string;
   nowMs: number;
   projectsDir: string;
-}): MonitorReading {
-  return readProfileUnloaded({ home, neverConfigured: () => machineNeverConfigured({ home }), nowMs, projectsDir });
+  register: HandRegisterPort;
+}): Promise<MonitorReading> {
+  return readProfileUnloaded({
+    home,
+    neverConfigured: () => machineNeverConfigured({ home }),
+    nowMs,
+    projectsDir,
+    register,
+  });
 }
 
 /**
@@ -384,7 +398,7 @@ function readProfileUnloadedHere({
  * probe found.
  */
 function planHealthReads({ inputs }: { inputs: MonitorInputs }): readonly MonitorRead[] {
-  const { claudeProbesPort, home, registerPort, signInPort } = inputs;
+  const { claudeProbesPort, handRegister, home, registerPort, signInPort } = inputs;
   return [
     {
       id: "codex-plan-signed-out",
@@ -392,7 +406,7 @@ function planHealthReads({ inputs }: { inputs: MonitorInputs }): readonly Monito
     },
     {
       id: "claude-plan-unusable",
-      read: () => readClaudePlanUnusable({ home, port: registerPort, probesPort: claudeProbesPort }),
+      read: () => readClaudePlanUnusable({ handRegister, home, port: registerPort, probesPort: claudeProbesPort }),
     },
   ];
 }
@@ -409,17 +423,17 @@ function planHealthReads({ inputs }: { inputs: MonitorInputs }): readonly Monito
  */
 export async function readAllMonitors({ inputs }: { inputs: MonitorInputs }): Promise<readonly MonitorObservation[]> {
   const { claudeProjectsDir, home, nowMs, nowIso, landingPath, only, processes, registerPort } = inputs;
-  const { fleetCapPort, orgHealthPort, pagePublished } = inputs;
+  const { fleetCapPort, handRegister, orgHealthPort, pagePublished } = inputs;
   // The listener is read once a pass, by whichever of `fleet-unhealthy` and `bot-off-the-air` asks first.
   const listener = readOnce({ read: () => readBotOffTheAir({ home, nowMs }) });
   // Likewise the sign-in walls, by `resync-signed-out` and by `fleet-unhealthy`'s line for each row it stopped.
-  const signIn = readOnce({ read: () => readResyncSignedOut({ home }) });
+  const signIn = readOnce({ read: () => readResyncSignedOut({ home, register: handRegister }) });
   const reads: readonly MonitorRead[] = [
-    { id: "automation-held-on-you", read: () => readAutomationHeldOnYou({ home }) },
-    ...stoppedRowReads({ home, nowIso }),
+    { id: "automation-held-on-you", read: () => readAutomationHeldOnYou({ home, register: handRegister }) },
+    ...stoppedRowReads({ home, nowIso, register: handRegister }),
     ...planHealthReads({ inputs }),
     { id: "secret-absent", read: () => readSecretAbsent({ home }) },
-    { id: "turn-signed-out", read: () => readTurnSignedOut({ home }) },
+    { id: "turn-signed-out", read: () => readTurnSignedOut({ home, register: handRegister }) },
     { id: "resync-signed-out", read: signIn },
     { id: "publication-leak", read: () => readPublicationLeak({ home }) },
     {
@@ -441,20 +455,28 @@ export async function readAllMonitors({ inputs }: { inputs: MonitorInputs }): Pr
       id: "host-week-runs-out",
       read: () =>
         readHostWeekRunsOut({
+          handRegister,
           home,
           nowIso,
           port: registerPort,
           stepPrefix: `${MONITOR_STEP_PREFIX}${HOST_WEEK_RUNS_OUT.prefix}-`,
         }),
     },
-    { id: "fleet-unhealthy", read: () => readFleetUnhealthy({ home, listener: listener(), nowIso, signIn: signIn() }) },
+    {
+      id: "fleet-unhealthy",
+      read: async () =>
+        readFleetUnhealthy({ handRegister, home, listener: listener(), nowIso, signIn: await signIn() }),
+    },
     { id: "console-sync-failed", read: () => readConsoleSyncFailed({ home, nowIso }) },
-    { id: "org-health", read: () => readOrgHealth({ home, nowMs, port: orgHealthPort }) },
-    { id: "profile-unloaded", read: () => readProfileUnloadedHere({ home, nowMs, projectsDir: claudeProjectsDir }) },
-    { id: "steer-at-risk", read: () => readSteerAtRisk({ home, nowIso }) },
+    { id: "org-health", read: () => readOrgHealth({ home, nowMs, port: orgHealthPort, register: handRegister }) },
+    {
+      id: "profile-unloaded",
+      read: () => readProfileUnloadedHere({ home, nowMs, projectsDir: claudeProjectsDir, register: handRegister }),
+    },
+    { id: "steer-at-risk", read: () => readSteerAtRisk({ home, nowIso, register: handRegister }) },
     // After fleet health, org health, an unloaded profile and a steer at risk: each draws in front of the notes
     // already up, and a meeting starting within the hour is the note the owner needs on top, a level above them all.
-    { id: "meeting-prep-due", read: () => readMeetingPrepDue({ home, nowMs, pagePublished }) },
+    { id: "meeting-prep-due", read: () => readMeetingPrepDue({ home, nowMs, pagePublished, register: handRegister }) },
   ];
   // One read at a time, in the registry's order, so `bot` and `signIn` are each read by whichever asks first.
   return observeInOrder({ only, reads });

@@ -8,6 +8,8 @@
  */
 import { laterPressed } from "../../../hand/laterPresses.js";
 import { readNoteMarkers } from "../../../hand/note/markers.js";
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import { pendingSnoozeRecords } from "../../../hand/snoozePresses.js";
 import { readSnoozes } from "../../../hand/snoozeStore.js";
 import { readOpenHandSteps } from "../../../hand/store.js";
@@ -51,9 +53,10 @@ export function parseTalkSteerRiskArgs({ rest }: { rest: readonly string[] }): R
  * Run `talk steer-risk` over its own flags.
  *
  * @param rest argv after `talk steer-risk`
+ * @param register the hand register's door
  * @returns the process exit code
  */
-function steerRisk({ rest }: { rest: readonly string[] }): number {
+async function steerRisk({ rest, register }: { rest: readonly string[]; register: HandRegisterPort }): Promise<number> {
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: TALK_STEER_RISK_USAGE });
     return EXIT_OK;
@@ -74,7 +77,7 @@ function steerRisk({ rest }: { rest: readonly string[] }): number {
     logger.error({ msg: `talk steer-risk: ${answered.error.message}` });
     return EXIT_ERROR;
   }
-  const open = readOpenHandSteps({ home });
+  const open = await readOpenHandSteps({ home, register });
   if (open.isErr()) {
     logger.error({ msg: `talk steer-risk: the hand register would not read: ${open.error.message}` });
     return EXIT_ERROR;
@@ -152,8 +155,8 @@ function readAnswered({ home }: { home: string }): Result<ReadonlySet<string>, A
  * @param argv the whole argv, noun and verb first
  * @returns the exit code
  */
-function runTalkSteerRisk(argv: readonly string[]): number {
-  return steerRisk({ rest: argv.slice(VERB_ARG_OFFSET) });
+function runTalkSteerRisk(argv: readonly string[]): Promise<number> {
+  return steerRisk({ register: handRegisterPort(), rest: argv.slice(VERB_ARG_OFFSET) });
 }
 
 /** `slopweaver talk steer-risk`. */

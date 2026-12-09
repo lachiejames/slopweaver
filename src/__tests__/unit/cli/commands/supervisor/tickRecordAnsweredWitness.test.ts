@@ -22,6 +22,7 @@ import {
   ANSWERED_WORDS,
   writeAnsweredTriageHome,
 } from "../../../../answeredTriageHome.js";
+import { fileHandRegister } from "../../../../handRegisterFixture.js";
 
 /** The tick that let the chair approve it. */
 const TICK = "2026-10-14T00:00:11.000Z";
@@ -51,8 +52,8 @@ function fixtureHome(): string {
 }
 
 /** The gate's refusal over a home, from the landing's own line to the end. */
-function landingLines({ home }: { home: string }): readonly string[] {
-  const read = readApprovedDraftsLive({ home });
+async function landingLines({ home }: { home: string }): Promise<readonly string[]> {
+  const read = await readApprovedDraftsLive({ home, register: fileHandRegister() });
   const verdict = judgeApprovedDrafts({ read, startedIso: TICK });
   expect(read.kind).toBe("read");
   expect(verdict.kind).toBe("refused");
@@ -64,8 +65,8 @@ function landingLines({ home }: { home: string }): readonly string[] {
 }
 
 describe("the approved-draft gate over the bare-yes call (incident C0SYN000001)", () => {
-  it("prints the voice's question beside the owner's words, says the verdict was never recorded, and leads with the hold", () => {
-    expect(landingLines({ home: fixtureHome() }).slice(0, 6)).toStrictEqual([
+  it("prints the voice's question beside the owner's words, says the verdict was never recorded, and leads with the hold", async () => {
+    expect((await landingLines({ home: fixtureHome() })).slice(0, 6)).toStrictEqual([
       HEAD,
       QUESTION,
       "    triage verdict: NOT RECORDED — the relay predates stored verdicts; read row talk-a00000250000's text for " +
@@ -77,7 +78,7 @@ describe("the approved-draft gate over the bare-yes call (incident C0SYN000001)"
     ]);
   });
 
-  it("prints the stored needs-more-info verdict a relay now writes, naming it on the hold it leads with", () => {
+  it("prints the stored needs-more-info verdict a relay now writes, naming it on the hold it leads with", async () => {
     const home = fixtureHome();
     const path = join(home, "talk", "turns", `${TURN}.json`);
     // A relay on current main writes its ruling on the turn; the incident's own turn predates that (README).
@@ -87,7 +88,7 @@ describe("the approved-draft gate over the bare-yes call (incident C0SYN000001)"
       `${JSON.stringify({ ...turn, triageRuling: { feedback: "no-receipts", verdict: "needs-more-info" } })}\n`,
     );
 
-    expect(landingLines({ home }).slice(0, 6)).toStrictEqual([
+    expect((await landingLines({ home })).slice(0, 6)).toStrictEqual([
       HEAD,
       QUESTION,
       "    triage verdict needs-more-info: The owner's triage verdict on this card: needs more info — find what is " +
@@ -101,13 +102,13 @@ describe("the approved-draft gate over the bare-yes call (incident C0SYN000001)"
     ]);
   });
 
-  it("leads with approve only when the relay stored send-it", () => {
+  it("leads with approve only when the relay stored send-it", async () => {
     const home = fixtureHome();
     const path = join(home, "talk", "turns", `${TURN}.json`);
     const turn = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
     writeFileSync(path, `${JSON.stringify({ ...turn, heardTailCut: false, triageRuling: { verdict: "send-it" } })}\n`);
 
-    expect(landingLines({ home }).slice(3, 6)).toStrictEqual([
+    expect((await landingLines({ home })).slice(3, 6)).toStrictEqual([
       DRAFT,
       `    yes: slopweaver slack draft approve sd-ffab16e8 --anchor talk:${TURN}`,
       '    not: slopweaver slack draft hold sd-ffab16e8 --reason not-owner-yes --why "<what they meant>"',
@@ -115,12 +116,12 @@ describe("the approved-draft gate over the bare-yes call (incident C0SYN000001)"
   });
 
   // A send-it on words not stated whole put the approve route first.
-  it("leads with the hold when that send-it was stored on words not stated whole", () => {
+  it("leads with the hold when that send-it was stored on words not stated whole", async () => {
     const home = fixtureHome();
     const path = join(home, "talk", "turns", `${TURN}.json`);
     const turn = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
     writeFileSync(path, `${JSON.stringify({ ...turn, heardTailCut: true, triageRuling: { verdict: "send-it" } })}\n`);
 
-    expect(landingLines({ home })[4]!.startsWith("    not: ")).toBe(true);
+    expect((await landingLines({ home }))[4]!.startsWith("    not: ")).toBe(true);
   });
 });

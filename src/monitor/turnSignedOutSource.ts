@@ -7,7 +7,8 @@ import { existsSync } from "node:fs";
 
 import { readSignInProbes } from "../browser/signInProbeStore.js";
 import { readJsonlLines } from "../corpus/corpusStore.js";
-import { handRegisterPath, readHandRows } from "../hand/store.js";
+import type { HandRegisterPort } from "../hand/registerPort.js";
+import { readHandRegister } from "../hand/store.js";
 import { err, ok, type Result } from "../lib/result.js";
 import { type AskLifecycleEvent, foldAskLifecycle, parseAskLifecycleLog } from "../live/ask/lifecycle.js";
 import { askLifecyclePath } from "../live/ask/store.js";
@@ -56,14 +57,21 @@ function readLifecycle({
  * Read and evaluate `turn-signed-out`.
  *
  * @param home the Slopweaver home holding the ask log, the hand register, the pin and the sign-in looks
+ * @param register the hand register's door
  * @returns the reading, unmeasurable when the ask log or the hand register will not read
  */
-export function readTurnSignedOut({ home }: { home: string }): MonitorReading {
+export async function readTurnSignedOut({
+  home,
+  register: port,
+}: {
+  home: string;
+  register: HandRegisterPort;
+}): Promise<MonitorReading> {
   const lifecycle = readLifecycle({ home });
   if (lifecycle.isErr()) {
     return { because: lifecycle.error, monitorId: "turn-signed-out", state: "unmeasurable" };
   }
-  const register = readHandRows({ missing: "empty", path: handRegisterPath({ home }) });
+  const register = await readHandRegister({ home, register: port });
   if (register.isErr()) {
     // Without the card history a held card would be re-posted over the owner's Done, so the pass answers nothing.
     return {

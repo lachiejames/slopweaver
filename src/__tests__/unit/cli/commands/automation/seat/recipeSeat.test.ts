@@ -28,6 +28,7 @@ import { readSlotAttempt } from "../../../../../../live/automation/slotLedger.js
 import type { ResyncState } from "../../../../../../live/resync/outcome.js";
 import { writeResyncState } from "../../../../../../live/resync/outcomeStore.js";
 import { stateHomePaths } from "../../../../../../stateHome.js";
+import { fileHandRegister } from "../../../../../handRegisterFixture.js";
 import { COOLING_WHY, EXHAUSTED_WHY, resyncRow, SEAT_CHECKOUT, verbRunRow } from "./fixtures.js";
 import { failFiring, holdOnDisk, homeWith, removeHomes, seatDeps } from "./harness.js";
 
@@ -353,13 +354,13 @@ describe("recipe seat", () => {
           },
         }),
       );
-      unwrap(await appendHandRow({ home, nowIso: "2026-09-15T21:00:00.000Z", row: { kind: "posted", step: card } }));
+      unwrap(await appendHandRow({ home, register: fileHandRegister(), row: { kind: "posted", step: card } }));
       const settled = unwrap(
         buildSettledRow({
           draft: { bySession: "owner", did: "signed in to Xero", id: "mon-signin-go-xero-com", settledIso },
         }),
       );
-      unwrap(await appendHandRow({ home, nowIso: settledIso, row: settled }));
+      unwrap(await appendHandRow({ home, register: fileHandRegister(), row: settled }));
     }
 
     /**

@@ -5,6 +5,7 @@
  */
 import { ok } from "#lib/result.js";
 
+import type { HandRegisterPort } from "../hand/registerPort.js";
 import { liveRepairRows, readRepairTakes, repairingRows, repairingTakeIsos } from "../live/automation/repairTake.js";
 import { readSilentRecipeRows } from "../live/automation/silentRowReader.js";
 import type { SilentRow } from "../live/automation/silentRows.js";
@@ -174,15 +175,18 @@ function readStoppedRowsTaken({
  *
  * @param home the Slopweaver home
  * @param nowIso the instant the recipe calculus judges at
+ * @param register the hand register's door, where the owner's closes are read
  * @returns one read per stopped-row monitor
  */
 export function stoppedRowReads({
   home,
   nowIso,
+  register,
 }: {
   home: string;
   nowIso: string;
-}): readonly { readonly id: MonitorId; readonly read: () => MonitorReading }[] {
+  register: HandRegisterPort;
+}): readonly { readonly id: MonitorId; readonly read: () => Promise<MonitorReading> }[] {
   let stoppedRows: ReturnType<typeof readSilentRecipeRows> | undefined;
   const stopped = (): ReturnType<typeof readSilentRecipeRows> => {
     if (stoppedRows !== undefined) {
@@ -217,12 +221,12 @@ export function stoppedRowReads({
   ];
   return entries.map(({ evaluate, id }) => ({
     id,
-    read: () => {
+    read: async () => {
       // `corpus-sync-stopped` holds nothing the owner closed: it is not fired on the supervisor's tick.
       const closed =
         id === "corpus-sync-stopped"
           ? ok<ReadonlyMap<string, string>, string>(new Map())
-          : readClosedByOwner({ definition: monitorDefinition({ monitorId: id }), home });
+          : await readClosedByOwner({ definition: monitorDefinition({ monitorId: id }), home, register });
       if (closed.isErr()) {
         // Without the card history a set the owner closed would be re-posted over their Done, so the pass answers nothing.
         return { because: closed.error, monitorId: id, state: "unmeasurable" };

@@ -1,6 +1,6 @@
 /**
  * The effectful half of `../../../handover/settleCard.ts`: find the relay behind a row, read its hand card's fate,
- * and — once every gate has passed — perform the disposition under the hand register's own lock.
+ * and — once every gate has passed — perform the disposition in one commit of the hand register.
  *
  * ## Finding the relay
  *
@@ -18,13 +18,16 @@
  *
  * The card effect lands BEFORE the row settlement (`./settleRowRun.ts`): written the other way round, a failed
  * card write would leave a settled row whose retry is refused as already settled, and the open card stranded.
- * The effect re-reads the register under its lock, so a card closed by anything else since the plan is refused
- * rather than relabelled, and a `done` this same settle already wrote is recognised by its exact account.
+ * The effect decides inside one commit of the hand register (`../../../hand/registerPort.ts`), against the register as
+ * the write lock holds it, so a card closed by anything else since the plan is refused rather than relabelled, and a
+ * `done` this same settle already wrote is recognised by its exact account.
  */
 import { type HandCardFate, handCardFate } from "../../../hand/cardFate.js";
 import { dismissHandNote } from "../../../hand/note/markers.js";
+import type { HandRegisterPort, HandRegisterWrite } from "../../../hand/registerPort.js";
 import { buildSettledRow } from "../../../hand/row.js";
-import { appendText, readBackOf, serialised, underLock } from "../../../hand/store.js";
+import { readBackOf, serialised } from "../../../hand/store.js";
+import type { StoredHandRegister } from "../../../hand/storedRegister.js";
 import type { HandoverDoc } from "../../../handover/doc.js";
 import {
   type CardDisposition,
@@ -36,12 +39,11 @@ import {
 } from "../../../handover/settleCard.js";
 import { type SettleCardError, SettleCardErrors } from "../../../handover/settleCardErrors.js";
 import { err, ok, type Result } from "../../../lib/result.js";
-import { fsyncFile } from "../../../lib/writeAtomic.js";
 import { keepCardForRelay } from "../../../talk/cardKeep.js";
 import { parseRelayAnchor } from "../../../talk/relayDraft.js";
 import { readTurn, type TurnRecord } from "../../../talk/relayStore.js";
 import { unreadTurnReceipt } from "./settleCallAnchor.js";
-import { lockedWholeHandRows, rowCardReceiptOrRefusal, wholeHandRows } from "./settleRowCard.js";
+import { readWholeHandRows, rowCardReceiptOrRefusal, wholeHandRowsOf } from "./settleRowCard.js";
 
 /** An ask row settled `filed` into the row being settled: the relay a doc was cut from, by slug AND anchor. */
 export interface FiledRow {
@@ -100,40 +102,40 @@ export interface PlannedSettleCard {
  * @param anchor the row's `anchor:`
  * @param slug the row's slug, which the turn must name
  * @param filedFrom ask rows settled `filed` with this slug as their witness, whose turns this row may carry
- * @param nowIso the instant the hand register's lock is taken at, for every read of it
+ * @param register the hand register's door, for every read of it
  * @returns `about` and the relay anchor (both empty for no relay), or why the relay cannot be trusted
  */
-function relayAboutOf({
+async function relayAboutOf({
   home,
   anchor,
   slug,
   filedFrom,
-  nowIso,
+  register,
 }: {
   home: string;
   anchor: string | undefined;
   slug: string;
   filedFrom: readonly FiledRow[];
-  nowIso: string;
-}): Result<RelayAbout, SettleCardError> {
+  register: HandRegisterPort;
+}): Promise<Result<RelayAbout, SettleCardError>> {
   const parsed = anchor === undefined ? undefined : parseRelayAnchor({ text: anchor });
   if (anchor === undefined || parsed === undefined) {
     return ok(noRelayCard({ receiptLines: [] }));
   }
   const turn = readTurn({ home, turnId: parsed.slice("talk:".length) });
   if (turn.isErr()) {
-    return unreadTurnReceipt({ anchor, home, nowIso, slug, turnError: turn.error }).map((receiptLines) =>
+    return (await unreadTurnReceipt({ anchor, home, register, slug, turnError: turn.error })).map((receiptLines) =>
       noRelayCard({ receiptLines }),
     );
   }
   // A turn's `about` is fixed when it is claimed, so an empty one names no card in any state: the row checks below
   // tie a CARD to this row, and with none named only an open card naming the row itself can refuse.
   if (turn.value.about === "") {
-    return rowCardReceiptOrRefusal({ anchor, home, nowIso, reason: "about-empty", slug }).map((receiptLines) =>
-      noRelayCard({ receiptLines }),
+    return (await rowCardReceiptOrRefusal({ anchor, home, reason: "about-empty", register, slug })).map(
+      (receiptLines) => noRelayCard({ receiptLines }),
     );
   }
-  const fate = handCardFateOf({ about: turn.value.about, home, nowIso });
+  const fate = await handCardFateOf({ about: turn.value.about, home, register });
   if (fate.isErr()) {
     return err(fate.error);
   }
@@ -142,7 +144,8 @@ function relayAboutOf({
   // none to tie.
   if (fate.value === undefined) {
     const about = turn.value.about;
-    return rowCardReceiptOrRefusal({ anchor, home, nowIso, reason: "about-not-hand", slug }).map((receiptLines) => ({
+    const read = await rowCardReceiptOrRefusal({ anchor, home, reason: "about-not-hand", register, slug });
+    return read.map((receiptLines) => ({
       about,
       fate: undefined,
       receiptLines,
@@ -167,24 +170,26 @@ function relayAboutOf({
 /**
  * The fate of the hand card a relay's `about` names, read whole off the hand register, or undefined for no hand card.
  *
+ * A plan-time read: one snapshot of the store, so no lock is taken — the effect judges the fate again inside its commit.
+ *
  * @param about the relay turn's `about`
- * @param nowIso the instant the register's lock is taken at
+ * @param register the hand register's door
  * @returns the card's fate, or why the register cannot be trusted
  */
-function handCardFateOf({
+async function handCardFateOf({
   home,
   about,
-  nowIso,
+  register,
 }: {
   home: string;
   about: string;
-  nowIso: string;
-}): Result<HandCardFate | undefined, SettleCardError> {
+  register: HandRegisterPort;
+}): Promise<Result<HandCardFate | undefined, SettleCardError>> {
   const id = handCardIdOf({ about });
   if (id === undefined) {
     return ok(undefined);
   }
-  const rows = lockedWholeHandRows({ home, nowIso });
+  const rows = await readWholeHandRows({ home, register });
   if (rows.isErr()) {
     return err(rows.error);
   }
@@ -255,10 +260,11 @@ export function relayRowMismatchOf({
  * @param bySession who the card's settling names
  * @param nowIso the clock a `done` would be written at, checked now so it cannot fail later
  * @param filedFrom ask rows settled `filed` with this slug as their witness, whose relay turns this row may carry
+ * @param register the hand register's door, read here and never written
  * @returns the plan with the receipt lines saying how the anchor was read, or the first reason the settle cannot go
  *   ahead
  */
-export function planSettleCard({
+export async function planSettleCard({
   home,
   anchor,
   slug,
@@ -268,6 +274,7 @@ export function planSettleCard({
   disposition,
   bySession,
   nowIso,
+  register,
 }: {
   home: string;
   anchor: string | undefined;
@@ -278,8 +285,9 @@ export function planSettleCard({
   disposition: CardDisposition | undefined;
   bySession: string;
   nowIso: string;
-}): Result<PlannedSettleCard, SettleCardError> {
-  const relay = relayAboutOf({ anchor, filedFrom, home, nowIso, slug });
+  register: HandRegisterPort;
+}): Promise<Result<PlannedSettleCard, SettleCardError>> {
+  const relay = await relayAboutOf({ anchor, filedFrom, home, register, slug });
   if (relay.isErr()) {
     return err(relay.error);
   }
@@ -299,77 +307,52 @@ export function planSettleCard({
 }
 
 /**
- * Perform the plan under the hand register's lock, re-reading the card's fate there first.
+ * Perform the plan: ONE commit of the hand register decides against the card's fate as the write lock holds it, and
+ * writes the `done` settling when that is what the plan owes.
+ *
+ * A kept card's landing is a write to the talk landing store, not to this register, so the commit only decides it is
+ * owed and the landing lands after the commit returns. Residue, stated: a card settled by something else between that
+ * commit and the landing still gets the relay's keep recorded; the landing is idempotent and lifts only this relay's
+ * words, and the row's own write still re-checks the row under its lock.
  *
  * @param plan what {@link planSettleCard} decided
  * @param slug the row being settled, which a kept card's landing is scoped to
  * @param bySession who the card's settling names
  * @param nowIso the write clock
+ * @param register the hand register's door
  * @returns what the effect came to, or why it did not land
  */
-export function performSettleCard({
+export async function performSettleCard({
   home,
   plan,
   slug,
   bySession,
   nowIso,
+  register,
 }: {
   home: string;
   plan: CardPlan;
   slug: string;
   bySession: string;
   nowIso: string;
-}): Result<CardEffect, SettleCardError> {
+  register: HandRegisterPort;
+}): Promise<Result<CardEffect, SettleCardError>> {
   if (plan.kind === "none") {
     return ok("none");
   }
-  const locked = underLock({
+  const committed = await register.commit({
+    decide: (stored) => decideCardEffect({ bySession, nowIso, plan, stored }),
     home,
-    nowIso,
-    section: (path) => ok(effectUnderLock({ bySession, home, nowIso, path, plan, slug })),
   });
-  if (locked.isErr()) {
-    return err(SettleCardErrors.registerFailed({ why: locked.error.message }));
+  if (committed.isErr()) {
+    return err(SettleCardErrors.registerFailed({ why: committed.error.message }));
   }
-  if (locked.value.isOk() && locked.value.value === "applied" && plan.kind === "done") {
-    // Best effort and unreported, as `hand done` does: the register is already right.
-    dismissHandNote({ home, id: plan.id, nowIso });
+  const decided = committed.value;
+  if (decided.isErr()) {
+    return err(decided.error);
   }
-  return locked.value;
-}
-
-/** {@link performSettleCard}'s critical section: the fate re-read, then the one write the plan allows. */
-function effectUnderLock({
-  home,
-  path,
-  plan,
-  slug,
-  bySession,
-  nowIso,
-}: {
-  home: string;
-  path: string;
-  plan: Exclude<CardPlan, { kind: "none" }>;
-  slug: string;
-  bySession: string;
-  nowIso: string;
-}): Result<CardEffect, SettleCardError> {
-  const rows = wholeHandRows({ path });
-  if (rows.isErr()) {
-    return err(rows.error);
-  }
-  const verdict = lockedCardVerdict({ fate: handCardFate({ id: plan.id, rows: rows.value }), plan });
-  if (verdict.isErr()) {
-    return err(verdict.error);
-  }
-  // A re-cut never owes a write, so `write` does not arise for one: the second test only narrows `plan`.
-  if (verdict.value === "already-applied") {
-    return flushedRegister({ path });
-  }
-  if (verdict.value !== "write" || plan.kind === "recut") {
-    return ok("verified");
-  }
-  if (plan.kind === "kept") {
+  // `keep` is decided only for a kept plan; the plan's kind is tested again so TypeScript can narrow it.
+  if (decided.value === "keep" && plan.kind === "kept") {
     const kept = keepCardForRelay({
       cardKey: plan.cardKey,
       home,
@@ -383,33 +366,88 @@ function effectUnderLock({
     }
     return ok(kept.value === "kept" ? "applied" : "already-applied");
   }
-  return appendDone({ bySession, did: plan.did, id: plan.id, nowIso, path });
-}
-
-/** A `done` a retry found already written, flushed before the row is built on it: visible is not durable. */
-function flushedRegister({ path }: { path: string }): Result<CardEffect, SettleCardError> {
-  try {
-    fsyncFile({ path });
-  } catch (cause: unknown) {
-    return err(SettleCardErrors.registerFailed({ why: `could not flush ${path}: ${String(cause)}` }));
+  if (decided.value === "keep") {
+    return ok("verified");
   }
-  return ok("already-applied");
+  if (decided.value === "applied" && plan.kind === "done") {
+    // Best effort and unreported, as `hand done` does: the register is already right.
+    dismissHandNote({ home, id: plan.id, nowIso });
+  }
+  return ok(decided.value);
 }
 
-/** Append the `done` settling, read back exactly as the register will read it. */
-function appendDone({
-  path,
+/** What the commit decided: the card effect itself, or `keep` for a kept card's landing still to land after it. */
+type CardDecision = Exclude<CardEffect, "none"> | "keep";
+
+/**
+ * {@link performSettleCard}'s decision, against the register as the write lock holds it: the fate re-read, then the
+ * one write the plan allows. Pure. A refusal rides the ANSWER with nothing written, so the commit's own failure is only
+ * ever the store's.
+ *
+ * @param plan what the settle planned, before the commit
+ * @param bySession who the card's settling names
+ * @param nowIso the write clock
+ * @param stored the register as the write lock holds it
+ * @returns the decision and the settling line to append, or the refusal with nothing to append
+ */
+function decideCardEffect({
+  plan,
+  bySession,
+  nowIso,
+  stored,
+}: {
+  plan: Exclude<CardPlan, { kind: "none" }>;
+  bySession: string;
+  nowIso: string;
+  stored: StoredHandRegister;
+}): Result<HandRegisterWrite<Result<CardDecision, SettleCardError>>, never> {
+  const rows = wholeHandRowsOf({ stored });
+  if (rows.isErr()) {
+    return ok(writingNothing({ answer: err(rows.error) }));
+  }
+  const verdict = lockedCardVerdict({ fate: handCardFate({ id: plan.id, rows: rows.value }), plan });
+  if (verdict.isErr()) {
+    return ok(writingNothing({ answer: err(verdict.error) }));
+  }
+  // A re-cut never owes a write, so `write` does not arise for one: the second test only narrows `plan`. A `done`
+  // a retry finds already written needs no flush: what the store committed is durable.
+  if (verdict.value === "already-applied") {
+    return ok(writingNothing({ answer: ok("already-applied") }));
+  }
+  if (verdict.value !== "write" || plan.kind === "recut") {
+    return ok(writingNothing({ answer: ok("verified") }));
+  }
+  if (plan.kind === "kept") {
+    return ok(writingNothing({ answer: ok("keep") }));
+  }
+  const line = doneLine({ bySession, did: plan.did, id: plan.id, nowIso });
+  if (line.isErr()) {
+    return ok(writingNothing({ answer: err(line.error) }));
+  }
+  return ok({ answer: ok("applied"), lines: [line.value], retirements: [] });
+}
+
+/** A decision that appends nothing. */
+function writingNothing({
+  answer,
+}: {
+  answer: Result<CardDecision, SettleCardError>;
+}): HandRegisterWrite<Result<CardDecision, SettleCardError>> {
+  return { answer, lines: [], retirements: [] };
+}
+
+/** The `done` settling's line, read back exactly as the register will read it. */
+function doneLine({
   id,
   did,
   bySession,
   nowIso,
 }: {
-  path: string;
   id: string;
   did: string;
   bySession: string;
   nowIso: string;
-}): Result<CardEffect, SettleCardError> {
+}): Result<string, SettleCardError> {
   const built = buildSettledRow({ draft: { bySession, did, id, settledIso: nowIso } });
   if (built.isErr()) {
     return err(SettleCardErrors.registerFailed({ why: built.error.message }));
@@ -419,9 +457,5 @@ function appendDone({
   if (readBack.isErr()) {
     return err(SettleCardErrors.registerFailed({ why: readBack.error.message }));
   }
-  const appended = appendText({ path, text: `${line}\n` });
-  if (appended.isErr()) {
-    return err(SettleCardErrors.registerFailed({ why: appended.error.message }));
-  }
-  return ok("applied");
+  return ok(line);
 }

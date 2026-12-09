@@ -1,60 +1,21 @@
 /**
- * Where the register's line retirements live, and the read `./store.ts` makes of them on every register read.
+ * How a register read applies its line retirements: which skipped lines a retirement still holds over.
  *
- * Beside the register it qualifies, so any register path — the home's or one a test names — carries its own. An
- * absent sidecar is the normal case and costs one failed open. One that will not read, and every line in it that is
- * not a well-formed retirement, is honoured as NO retirement: the gaps it would have closed stay reported, which is
- * the safe direction for a reader whose silence means nothing is waiting on the owner.
+ * The retirements live in the store beside the register's lines (`../store/schema/handSteps.ts`); the old
+ * `unreadable-retirements.jsonl` sidecar is imported once with the register (`./registerLegacy.ts`). Every retirement
+ * that is not well formed is honoured as NO retirement: the gaps it would have closed stay reported, which is the safe
+ * direction for a reader whose silence means nothing is waiting on the owner.
  */
-import { dirname, join } from "node:path";
-
-import { readJsonlLines } from "../corpus/corpusStore.js";
-
 import type { HandStepError } from "./errors.js";
-import { holdingRetirements, type LineRetirement, parseLineRetirement } from "./lineRetirement.js";
+import { holdingRetirements, type LineRetirement } from "./lineRetirement.js";
 import { skippedLines } from "./postingChecks.js";
 
 /**
- * The sidecar's file name, in the register's own directory.
+ * The old sidecar's file name, in the register's own directory — read only by the one-time import.
  *
  * @internal
  */
 export const RETIREMENT_SIDECAR_FILE = "unreadable-retirements.jsonl";
-
-/**
- * The retirement sidecar for one register file.
- *
- * @param registerPath the register's `steps.jsonl`
- * @returns the sidecar path beside it
- */
-export function retirementSidecarPath({ registerPath }: { registerPath: string }): string {
-  return join(dirname(registerPath), RETIREMENT_SIDECAR_FILE);
-}
-
-/**
- * Every well-formed retirement the sidecar beside a register holds, in the order they were written.
- *
- * @param registerPath the register's `steps.jsonl`
- * @returns the retirements; none when the sidecar is absent or will not read
- */
-export function readLineRetirements({ registerPath }: { registerPath: string }): readonly LineRetirement[] {
-  const retirements: LineRetirement[] = [];
-  try {
-    readJsonlLines({
-      onLine: ({ line }) => {
-        const retirement = parseLineRetirement({ text: line });
-        if (retirement !== undefined) {
-          retirements.push(retirement);
-        }
-      },
-      path: retirementSidecarPath({ registerPath }),
-    });
-  } catch {
-    // Absent or unreadable: no retirement holds, so every skipped line is still reported.
-    return [];
-  }
-  return retirements;
-}
 
 /** A skipped line a retirement still holds over (`./lineRetirement.ts`): its step is proven settled by a later line. */
 export interface RetiredHandLine {

@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { readSteerAtRisk } from "../../../monitor/steerAtRiskSource.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 
 const NOW = "2026-10-22T04:01:12.000Z";
 const RULING = {
@@ -37,23 +38,23 @@ function journal({ slug, lines }: { slug: string; lines: readonly Record<string,
 }
 
 describe("readSteerAtRisk", () => {
-  it("is unmeasurable when the run journals directory will not list", () => {
-    const reading = readSteerAtRisk({ home, nowIso: NOW });
+  it("is unmeasurable when the run journals directory will not list", async () => {
+    const reading = await readSteerAtRisk({ home, nowIso: NOW, register: fileHandRegister() });
     expect(reading.state).toBe("unmeasurable");
     expect(JSON.stringify(reading)).toContain("the run journals directory could not be listed");
   });
 
-  it("is clear over a journal that carries no steer", () => {
+  it("is clear over a journal that carries no steer", async () => {
     journal({ lines: [RULING], slug: "plain-row" });
-    expect(readSteerAtRisk({ home, nowIso: NOW }).state).toBe("clear");
+    expect((await readSteerAtRisk({ home, nowIso: NOW, register: fileHandRegister() })).state).toBe("clear");
   });
 
-  it("names a steered row whose document is not filed, rather than judging it clean", () => {
+  it("names a steered row whose document is not filed, rather than judging it clean", async () => {
     journal({
       lines: [{ ...RULING, explicitSteer: { deliverByIso: "2026-10-22T05:00:00.000Z" } }],
       slug: "steered-row",
     });
-    const reading = readSteerAtRisk({ home, nowIso: NOW });
+    const reading = await readSteerAtRisk({ home, nowIso: NOW, register: fileHandRegister() });
     expect(reading.state).toBe("unmeasurable");
     expect(JSON.stringify(reading)).toContain("steered-row: no document is filed under that slug");
   });

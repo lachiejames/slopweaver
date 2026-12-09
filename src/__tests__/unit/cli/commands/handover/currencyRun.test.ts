@@ -23,6 +23,9 @@ import { appendRunEvent, runJournalPath } from "../../../../../handover/runStore
 import { err, ok, unwrap } from "../../../../../lib/result.js";
 import { GithubLiveErrors } from "../../../../../live/github/errors.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { fileHandRegister } from "../../../../handRegisterFixture.js";
+
+const register = fileHandRegister();
 
 const NOW = "2026-10-02T12:00:00.000Z";
 const POSTED = "2026-10-02T11:00:00.000Z";
@@ -77,6 +80,7 @@ function fakePrDeps({ bodies, failure }: { bodies: ReadonlyMap<string, string>; 
         }
         return Promise.resolve(ok(bodies));
       },
+      register,
       repoSlugs: () => new Map(),
       standing: { projectsDir, readProfile: () => Promise.resolve({ kind: "absent" }) },
     },
@@ -162,7 +166,7 @@ describe("currencyDocument", () => {
 
   it("writes a schema-3 row for a hand step waiting on the owner, keyed and floored the way the console stamps its card", async () => {
     const { handoverDir, home } = freshHome();
-    unwrap(await appendHandRow({ home, nowIso: POSTED, row: { kind: "posted", step: handStep() } }));
+    unwrap(await appendHandRow({ home, register, row: { kind: "posted", step: handStep() } }));
     const { deps } = fakePrDeps({ bodies: new Map() });
 
     const built = await currencyDocument({ deps, handoverDir, home, nowIso: NOW });

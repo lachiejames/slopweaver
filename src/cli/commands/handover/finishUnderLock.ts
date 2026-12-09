@@ -26,7 +26,7 @@ interface FinishCloseInput {
   readonly nowIso: string;
   /** The one park the `finished` append may close, or `undefined` for any park standing. */
   readonly park: BoundPark | undefined;
-  readonly readPageReach: PageReachReaders | undefined;
+  readonly readPageReach: PageReachReaders;
   readonly runsDir: string;
   readonly structuralAllowed: boolean;
 }
@@ -37,7 +37,7 @@ interface FinishCloseInput {
  * @param input the resolved run and its validated flags
  * @returns the process exit code — an error when another settle, finish or page publish holds the lock
  */
-export function finishUnderClosingLock(input: FinishCloseInput): number {
+export async function finishUnderClosingLock(input: FinishCloseInput): Promise<number> {
   const slug = input.context.doc.slug;
   const lock = acquireClosingLock({ home: input.home, nowIso: input.nowIso, slug });
   if (lock.isErr()) {
@@ -45,7 +45,7 @@ export function finishUnderClosingLock(input: FinishCloseInput): number {
     return EXIT_ERROR;
   }
   try {
-    return closeRun(input);
+    return await closeRun(input);
   } finally {
     lock.value.release();
   }
@@ -57,7 +57,7 @@ export function finishUnderClosingLock(input: FinishCloseInput): number {
  * @param input the resolved run and its validated flags
  * @returns the process exit code
  */
-function closeRun({
+async function closeRun({
   context,
   dryRun,
   forced,
@@ -69,10 +69,10 @@ function closeRun({
   readPageReach,
   runsDir,
   structuralAllowed,
-}: FinishCloseInput): number {
+}: FinishCloseInput): Promise<number> {
   // A run whose effective artifact is a page closes only once that page reached the owner's Queue — nine briefings the owner
   // asked for have finished without one (`./uncardedPageGate.ts`). Before the probes and the dry run, so both refuse.
-  const uncarded = uncardedPageGateRefuses({
+  const uncarded = await uncardedPageGateRefuses({
     candidate: { kind: "artifact" },
     doc: context.doc,
     home,

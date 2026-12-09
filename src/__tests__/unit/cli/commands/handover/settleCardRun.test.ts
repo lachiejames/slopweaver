@@ -25,11 +25,12 @@ import { runHandList } from "../../../../../cli/commands/hand/list.js";
 import { askRowText } from "../../../../../cli/commands/handover/askRowText.js";
 import { performSettleCard, planSettleCard } from "../../../../../cli/commands/handover/settleCardRun.js";
 import { reportRunResidue } from "../../../../../cli/commands/handover/settleResidueRun.js";
-import { runHandoverSettle, settleAskRow } from "../../../../../cli/commands/handover/settleRowRun.js";
+import { settleAskRow } from "../../../../../cli/commands/handover/settleRowRun.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import { appendHandPost } from "../../../../../hand/multiAppend.js";
+import { legacyHandPaths } from "../../../../../hand/registerLegacy.js";
 import { buildHandStep, type HandStep } from "../../../../../hand/step.js";
-import { appendHandRow, handRegisterPath, readOpenHandSteps } from "../../../../../hand/store.js";
+import { appendHandRow, readOpenHandSteps } from "../../../../../hand/store.js";
 import { parseHandoverDoc } from "../../../../../handover/doc.js";
 import { runJournalPath } from "../../../../../handover/runStore.js";
 import { settleCardDid } from "../../../../../handover/settleCard.js";
@@ -40,6 +41,15 @@ import { activeCardLandings } from "../../../../../talk/cardLanding.js";
 import { readCardLandings } from "../../../../../talk/cardLandingStore.js";
 import { formRelayDraft } from "../../../../../talk/relayDraft.js";
 import { claimTurn, markRegistered } from "../../../../../talk/relayStore.js";
+import { fileHandRegister, unavailableHandRegister } from "../../../../handRegisterFixture.js";
+
+const register = fileHandRegister();
+/** The test home's own register file, which {@link register} reads and appends. */
+const registerFile = (): string => legacyHandPaths({ home }).register;
+
+/** `handover settle` in process over the test home's register, its receipt dropped. */
+const runSettle = ({ argv }: { argv: readonly string[] }): Promise<number> =>
+  settleAskRow({ argv, out: () => undefined, register });
 
 const TURN = "a0000017-0000-4000-8000-000000000019";
 const SLUG = "talk-a00000170000";
@@ -77,7 +87,7 @@ function step({ id }: { id: string }): HandStep {
 }
 
 /** Post a card, relay the owner's words over it, and register the relay's row on the board. */
-function relayOver({ about, register = true }: { about: string; register?: boolean }): string {
+function relayOver({ about, registered = true }: { about: string; registered?: boolean }): string {
   const draft = unwrap(
     formRelayDraft({
       about,
@@ -91,7 +101,7 @@ function relayOver({ about, register = true }: { about: string; register?: boole
     }),
   );
   const claimed = unwrap(claimTurn({ draft, home, nowIso: NOW })).record;
-  if (register) {
+  if (registered) {
     unwrap(markRegistered({ home, nowIso: NOW, record: claimed }));
   }
   const path = join(dir, `${SLUG}.md`);
@@ -118,32 +128,39 @@ const settle = ({
   extra = [],
   witness = WITNESS,
 }: { extra?: readonly string[]; witness?: string } = {}): Promise<number> =>
-  runHandoverSettle([
-    "node",
-    "slopweaver",
-    "handover",
-    "settle",
-    SLUG,
-    "--as",
-    "answered",
-    "--witness",
-    witness,
-    "--lessons",
-    "none",
-    "--home",
-    home,
-    "--dir",
-    dir,
-    ...extra,
-  ]);
+  runSettle({
+    argv: [
+      "node",
+      "slopweaver",
+      "handover",
+      "settle",
+      SLUG,
+      "--as",
+      "answered",
+      "--witness",
+      witness,
+      "--lessons",
+      "none",
+      "--home",
+      home,
+      "--dir",
+      dir,
+      ...extra,
+    ],
+  });
 
-const openIds = (): readonly string[] => unwrap(readOpenHandSteps({ home })).steps.map((one) => one.id);
+const openIds = async (): Promise<readonly string[]> =>
+  unwrap(await readOpenHandSteps({ home, register })).steps.map((one) => one.id);
+/** Post the card `id`, open. */
+const postOpen = async ({ id }: { id: string }): Promise<void> => {
+  unwrap(await appendHandRow({ home, register, row: { kind: "posted", step: step({ id }) } }));
+};
 const doc = ({ path }: { path: string }) => parseHandoverDoc({ path, text: readFileSync(path, "utf8") });
 const DID = settleCardDid({ settlement: "answered", slug: SLUG, witness: WITNESS });
 
 describe("handover settle over a relay's open hand card", () => {
   beforeEach(async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-drafts" }) } }));
+    await postOpen({ id: "iso-drafts" });
   });
 
   it("refuses a settle that says nothing about the card, and writes nothing", async () => {
@@ -151,14 +168,14 @@ describe("handover settle over a relay's open hand card", () => {
     const before = readFileSync(path, "utf8");
     expect(await settle()).toBe(EXIT_ERROR);
     expect(readFileSync(path, "utf8")).toBe(before);
-    expect(openIds()).toEqual(["iso-drafts"]);
+    expect(await openIds()).toEqual(["iso-drafts"]);
   });
 
   it("settles the card done, then the row, and records the disposition in the row's front matter", async () => {
     const path = relayOver({ about: "hand:iso-drafts" });
     expect(await settle({ extra: ["--card", "done"] })).toBe(EXIT_OK);
-    expect(openIds()).toEqual([]);
-    const settledLine = readFileSync(handRegisterPath({ home }), "utf8").trimEnd().split("\n").at(-1)!;
+    expect(await openIds()).toEqual([]);
+    const settledLine = readFileSync(registerFile(), "utf8").trimEnd().split("\n").at(-1)!;
     expect(JSON.parse(settledLine).did).toBe(DID);
     const text = readFileSync(path, "utf8");
     expect(text).toContain("\ncardDisposition: done\n");
@@ -179,13 +196,13 @@ describe("handover settle over a relay's open hand card", () => {
       unwrap(
         await appendHandRow({
           home,
-          nowIso: NOW,
+          register,
           row: { bySession: "s", did: DID, id: "iso-drafts", kind: "settled", settledIso: NOW },
         }),
       );
-      const linesBefore = readFileSync(handRegisterPath({ home }), "utf8");
+      const linesBefore = readFileSync(registerFile(), "utf8");
       expect(await settle({ extra, witness })).toBe(EXIT_OK);
-      expect(readFileSync(handRegisterPath({ home }), "utf8")).toBe(linesBefore);
+      expect(readFileSync(registerFile(), "utf8")).toBe(linesBefore);
       expect(readFileSync(path, "utf8")).toContain("\ncardDisposition: done\n");
     },
   );
@@ -193,7 +210,7 @@ describe("handover settle over a relay's open hand card", () => {
   it("keeps the card up with its reason, which hand list shows in text and json", async () => {
     const path = relayOver({ about: "hand:iso-drafts" });
     expect(await settle({ extra: ["--card", "kept", "--card-why", "the owner asked what it means"] })).toBe(EXIT_OK);
-    expect(openIds()).toEqual(["iso-drafts"]);
+    expect(await openIds()).toEqual(["iso-drafts"]);
     const ledger = unwrap(readCardLandings({ home })).rows;
     expect(ledger).toEqual([
       {
@@ -217,6 +234,7 @@ describe("handover settle over a relay's open hand card", () => {
       },
       now: () => NOW,
       platform: "linux",
+      register,
       rowPullRequests: () => ({ kind: "not-asked" }),
       run: () => undefined,
       writeDiagnostic: () => undefined,
@@ -224,10 +242,10 @@ describe("handover settle over a relay's open hand card", () => {
         out.push(line);
       },
     };
-    expect(runHandList({ deps, rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps, rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
     expect(JSON.parse(out[0]!).keptReason).toBe("the owner asked what it means");
     out.length = 0;
-    expect(runHandList({ deps, rest: ["--home", home] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps, rest: ["--home", home] })).toBe(EXIT_OK);
     expect(out).toContain("    kept because the owner asked what it means");
   });
 
@@ -236,7 +254,7 @@ describe("handover settle over a relay's open hand card", () => {
     const before = readFileSync(path, "utf8");
     expect(await settle({ extra: ["--card", "recut", "--card-new", "iso-reply"] })).toBe(EXIT_ERROR);
     expect(readFileSync(path, "utf8")).toBe(before);
-    expect(openIds()).toEqual(["iso-drafts"]);
+    expect(await openIds()).toEqual(["iso-drafts"]);
   });
 
   it.each([
@@ -247,12 +265,12 @@ describe("handover settle over a relay's open hand card", () => {
     async (kind, companion) => {
       const path = relayOver({ about: "hand:iso-drafts" });
       const before = readFileSync(path, "utf8");
-      const register = readFileSync(handRegisterPath({ home }), "utf8");
+      const registerBefore = readFileSync(registerFile(), "utf8");
       expect(await settle({ extra: ["--card", kind, ...companion], witness: `${WITNESS}\ninjected: yes` })).toBe(
         EXIT_ERROR,
       );
       expect(readFileSync(path, "utf8")).toBe(before);
-      expect(readFileSync(handRegisterPath({ home }), "utf8")).toBe(register);
+      expect(readFileSync(registerFile(), "utf8")).toBe(registerBefore);
       expect(unwrap(readCardLandings({ home })).rows).toEqual([]);
     },
   );
@@ -264,20 +282,21 @@ describe("handover settle over a relay's open hand card", () => {
 
   it("refuses a register with a skipped line, since that line may be the card's own fate", async () => {
     const path = relayOver({ about: "hand:iso-drafts" });
-    appendFileSync(handRegisterPath({ home }), "{not json\n");
+    appendFileSync(registerFile(), "{not json\n");
     appendHandRowAfterCorruption();
     const before = readFileSync(path, "utf8");
     expect(await settle({ extra: ["--card", "done"] })).toBe(EXIT_ERROR);
     expect(readFileSync(path, "utf8")).toBe(before);
     expect(
       unwrapErr(
-        planSettleCard({
+        await planSettleCard({
           anchor: ANCHOR,
           bySession: "s",
           disposition: { kind: "done" },
           filedFrom: [],
           home,
           nowIso: NOW,
+          register,
           settlement: "answered",
           slug: SLUG,
           witness: WITNESS,
@@ -289,13 +308,14 @@ describe("handover settle over a relay's open hand card", () => {
   it("refuses the effect when something else closed the card between the plan and the write", async () => {
     relayOver({ about: "hand:iso-drafts" });
     const plan = unwrap(
-      planSettleCard({
+      await planSettleCard({
         anchor: ANCHOR,
         bySession: "s",
         disposition: { kind: "done" },
         filedFrom: [],
         home,
         nowIso: NOW,
+        register,
         settlement: "answered",
         slug: SLUG,
         witness: WITNESS,
@@ -304,15 +324,46 @@ describe("handover settle over a relay's open hand card", () => {
     unwrap(
       await appendHandRow({
         home,
-        nowIso: NOW,
+        register,
         row: { bySession: "s", did: "the owner pressed Done", id: "iso-drafts", kind: "settled", settledIso: NOW },
       }),
     );
-    const before = readFileSync(handRegisterPath({ home }), "utf8");
-    expect(unwrapErr(performSettleCard({ bySession: "s", home, nowIso: NOW, plan, slug: SLUG })).code).toBe(
-      "CARD_SETTLED_OTHERWISE",
+    const before = readFileSync(registerFile(), "utf8");
+    expect(
+      unwrapErr(await performSettleCard({ bySession: "s", home, nowIso: NOW, plan, register, slug: SLUG })).code,
+    ).toBe("CARD_SETTLED_OTHERWISE");
+    expect(readFileSync(registerFile(), "utf8")).toBe(before);
+  });
+
+  it("refuses the effect when the register's store cannot be reached, and writes nothing", async () => {
+    relayOver({ about: "hand:iso-drafts" });
+    const plan = unwrap(
+      await planSettleCard({
+        anchor: ANCHOR,
+        bySession: "s",
+        disposition: { kind: "done" },
+        filedFrom: [],
+        home,
+        nowIso: NOW,
+        register,
+        settlement: "answered",
+        slug: SLUG,
+        witness: WITNESS,
+      }),
+    ).card;
+    const before = readFileSync(registerFile(), "utf8");
+    const refused = unwrapErr(
+      await performSettleCard({
+        bySession: "s",
+        home,
+        nowIso: NOW,
+        plan,
+        register: unavailableHandRegister(),
+        slug: SLUG,
+      }),
     );
-    expect(readFileSync(handRegisterPath({ home }), "utf8")).toBe(before);
+    expect(refused.code).toBe("CARD_REGISTER_FAILED");
+    expect(readFileSync(registerFile(), "utf8")).toBe(before);
   });
 
   // An hour-old lease held by a LIVE process (this one): past the default 15-minute window, and still not taken over.
@@ -332,23 +383,25 @@ describe("handover settle over a relay's open hand card", () => {
         held.release();
       }
       expect(readFileSync(path, "utf8")).toBe(before);
-      expect(openIds()).toEqual(["iso-drafts"]);
+      expect(await openIds()).toEqual(["iso-drafts"]);
     },
   );
 });
 
-/** A good row after the bad line, so the bad line is not a torn tail the reader may forgive. */
+/** A good row after the bad line, so the bad line sits in the middle of the register. */
 function appendHandRowAfterCorruption(): void {
   appendFileSync(
-    handRegisterPath({ home }),
+    registerFile(),
     `${JSON.stringify({ bySession: "s", did: "x", id: "never-there", kind: "settled", settledIso: NOW })}\n`,
   );
 }
 
 describe("handover settle over a card a re-cut replaced", () => {
   beforeEach(async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-drafts" }) } }));
-    unwrap(await appendHandPost({ home, nowIso: NOW, step: step({ id: "iso-reply" }), supersedes: "iso-drafts" }));
+    await postOpen({ id: "iso-drafts" });
+    unwrap(
+      await appendHandPost({ home, nowIso: NOW, register, step: step({ id: "iso-reply" }), supersedes: "iso-drafts" }),
+    );
   });
 
   it("wants the re-cut named, checks the name, and records the successor", async () => {
@@ -358,7 +411,7 @@ describe("handover settle over a card a re-cut replaced", () => {
     expect(await settle({ extra: ["--card", "done"] })).toBe(EXIT_ERROR);
     expect(await settle({ extra: ["--card", "recut", "--card-new", "iso-reply"] })).toBe(EXIT_OK);
     expect(readFileSync(path, "utf8")).toContain("\ncardDispositionSuccessor: iso-reply\n");
-    expect(openIds()).toEqual(["iso-reply"]);
+    expect(await openIds()).toEqual(["iso-reply"]);
   });
 });
 
@@ -394,19 +447,20 @@ describe("handover settle over a row with no card to answer for", () => {
   });
 
   it("fails on a relay anchor whose turn never registered, rather than reading it as no card", async () => {
-    const path = relayOver({ about: "hand:iso-drafts", register: false });
+    const path = relayOver({ about: "hand:iso-drafts", registered: false });
     const before = readFileSync(path, "utf8");
     expect(await settle()).toBe(EXIT_ERROR);
     expect(readFileSync(path, "utf8")).toBe(before);
     expect(
       unwrapErr(
-        planSettleCard({
+        await planSettleCard({
           anchor: ANCHOR,
           bySession: "s",
           disposition: undefined,
           filedFrom: [],
           home,
           nowIso: NOW,
+          register,
           settlement: "answered",
           slug: SLUG,
           witness: WITNESS,
@@ -417,16 +471,17 @@ describe("handover settle over a row with no card to answer for", () => {
     );
   });
 
-  it("settles a relay anchor whose turn file is missing with nothing to answer for, once no open card names the row", () => {
+  it("settles a relay anchor whose turn file is missing with nothing to answer for, once no open card names the row", async () => {
     expect(
       unwrap(
-        planSettleCard({
+        await planSettleCard({
           anchor: ANCHOR,
           bySession: "s",
           disposition: undefined,
           filedFrom: [],
           home,
           nowIso: NOW,
+          register,
           settlement: "answered",
           slug: SLUG,
           witness: WITNESS,
@@ -469,6 +524,7 @@ describe("a talk: anchor that holds a console CALL id", () => {
       filedFrom: [],
       home,
       nowIso: NOW,
+      register,
       settlement: "answered",
       slug: SLUG,
       witness: WITNESS,
@@ -476,7 +532,7 @@ describe("a talk: anchor that holds a console CALL id", () => {
 
   it("settles as the call anchor it is: no relay, so no card, and the receipt says how it was read", async () => {
     const path = callRow({ index: `${TURN}\n` });
-    expect(unwrap(plan()).card.kind).toBe("none");
+    expect(unwrap(await plan()).card.kind).toBe("none");
     const lines: string[] = [];
     expect(
       await settleAskRow({
@@ -500,6 +556,7 @@ describe("a talk: anchor that holds a console CALL id", () => {
         out: ({ line }) => {
           lines.push(line);
         },
+        register,
       }),
     ).toBe(EXIT_OK);
     expect(lines).toContain(
@@ -515,14 +572,14 @@ describe("a talk: anchor that holds a console CALL id", () => {
     expect(readFileSync(path, "utf8")).toBe(before);
   });
 
-  it("settles an absent turn whose id no call carries, with nothing to answer for, read by the row", () => {
+  it("settles an absent turn whose id no call carries, with nothing to answer for, read by the row", async () => {
     callRow({ index: "a0000071-0000-4000-8000-000000000077\n" });
-    expect(unwrap(plan()).card.kind).toBe("none");
+    expect(unwrap(await plan()).card.kind).toBe("none");
   });
 
-  it("settles by the row when the call index will not read, the receipt naming the index", () => {
+  it("settles by the row when the call index will not read, the receipt naming the index", async () => {
     callRow({ index: "not-a-call-id\n" });
-    const planned = unwrap(plan());
+    const planned = unwrap(await plan());
     expect(planned.card.kind).toBe("none");
     expect(planned.receiptLines.join("\n")).toContain("call-index.txt");
   });
@@ -564,40 +621,42 @@ describe("a doc filed from a relay, carrying the relay's anchor", () => {
     witness: string;
     extra?: readonly string[];
   }): Promise<number> =>
-    runHandoverSettle([
-      "node",
-      "slopweaver",
-      "handover",
-      "settle",
-      slug,
-      "--as",
-      as,
-      "--witness",
-      witness,
-      "--lessons",
-      "none",
-      "--home",
-      home,
-      "--dir",
-      dir,
-      ...extra,
-    ]);
+    runSettle({
+      argv: [
+        "node",
+        "slopweaver",
+        "handover",
+        "settle",
+        slug,
+        "--as",
+        as,
+        "--witness",
+        witness,
+        "--lessons",
+        "none",
+        "--home",
+        home,
+        "--dir",
+        dir,
+        ...extra,
+      ],
+    });
 
   it("owes a card the relay kept: refused without --card, closed by --card done", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-drafts" }) } }));
+    await postOpen({ id: "iso-drafts" });
     relayOver({ about: "hand:iso-drafts" });
     fileDoc();
     const kept = ["--card", "kept", "--card-why", "the work continues in the doc"];
     expect(await settleAs({ as: "filed", extra: kept, slug: SLUG, witness: DOC_SLUG })).toBe(EXIT_OK);
     expect(await settleAs({ as: "answered", slug: DOC_SLUG, witness: WITNESS })).toBe(EXIT_ERROR);
-    expect(openIds()).toEqual(["iso-drafts"]);
+    expect(await openIds()).toEqual(["iso-drafts"]);
     const done = ["--card", "done"];
     expect(await settleAs({ as: "answered", extra: done, slug: DOC_SLUG, witness: WITNESS })).toBe(EXIT_OK);
-    expect(openIds()).toEqual([]);
+    expect(await openIds()).toEqual([]);
   });
 
   it("owes nothing for a card the relay already settled done", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-drafts" }) } }));
+    await postOpen({ id: "iso-drafts" });
     relayOver({ about: "hand:iso-drafts" });
     const path = fileDoc();
     const done = ["--card", "done"];
@@ -623,7 +682,7 @@ describe("a doc filed from a relay, carrying the relay's anchor", () => {
   });
 
   it("still refuses on the slug while the relay's card is open and its row is not settled filed into it", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-drafts" }) } }));
+    await postOpen({ id: "iso-drafts" });
     relayOver({ about: "hand:iso-drafts" });
     const path = fileDoc();
     const before = readFileSync(path, "utf8");
@@ -631,13 +690,14 @@ describe("a doc filed from a relay, carrying the relay's anchor", () => {
     expect(readFileSync(path, "utf8")).toBe(before);
     expect(
       unwrapErr(
-        planSettleCard({
+        await planSettleCard({
           anchor: ANCHOR,
           bySession: "s",
           disposition: undefined,
           filedFrom: [],
           home,
           nowIso: NOW,
+          register,
           settlement: "answered",
           slug: DOC_SLUG,
           witness: WITNESS,
@@ -649,7 +709,7 @@ describe("a doc filed from a relay, carrying the relay's anchor", () => {
   });
 
   it("refuses a lineage vouched for by a row that only shares the relay's slug, not its anchor", async () => {
-    unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id: "iso-drafts" }) } }));
+    await postOpen({ id: "iso-drafts" });
     relayOver({ about: "hand:iso-drafts" });
     const path = fileDoc();
     // Sorts before the relay's own file, so a settle of that slug finds this one first.
@@ -672,20 +732,21 @@ describe("a doc filed from a relay, carrying the relay's anchor", () => {
     expect(await settleAs({ as: "filed", slug: SLUG, witness: DOC_SLUG })).toBe(EXIT_OK);
     const before = readFileSync(path, "utf8");
     expect(await settleAs({ as: "answered", slug: DOC_SLUG, witness: WITNESS })).toBe(EXIT_ERROR);
-    expect([readFileSync(path, "utf8") === before, openIds()]).toEqual([true, ["iso-drafts"]]);
+    expect([readFileSync(path, "utf8") === before, await openIds()]).toEqual([true, ["iso-drafts"]]);
   });
 
-  it("settles a lineage turn that never registered when it names no card, since no card is at stake", () => {
-    relayOver({ about: "", register: false });
+  it("settles a lineage turn that never registered when it names no card, since no card is at stake", async () => {
+    relayOver({ about: "", registered: false });
     expect(
       unwrap(
-        planSettleCard({
+        await planSettleCard({
           anchor: ANCHOR,
           bySession: "s",
           disposition: undefined,
           filedFrom: [{ anchor: ANCHOR, slug: SLUG }],
           home,
           nowIso: NOW,
+          register,
           settlement: "answered",
           slug: DOC_SLUG,
           witness: WITNESS,

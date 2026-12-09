@@ -82,8 +82,8 @@ export async function finishPass({
       break;
     }
     const { landing, step } = await finishOneRow({ deps, dryRun, home, reconcile: turn < limit, row });
-    // The close a settled row takes is synchronous and recorded before the next row starts, with no await between.
-    recordOutcome({ outcome: rowOutcome({ deps, home, landing, row, step }), pass, row });
+    // The close a settled row takes is awaited and recorded before the next row starts.
+    recordOutcome({ outcome: await rowOutcome({ deps, home, landing, row, step }), pass, row });
   }
   if (settleOnly) {
     await reconcileClosedParks({ deps, due, home, reconciled: pass.reconciled });
@@ -116,7 +116,7 @@ async function finishOneRow({
 }
 
 /** What one finish came to: a settled row closed when it was classed `landed`, else why it was not settled. */
-function rowOutcome({
+async function rowOutcome({
   deps,
   home,
   landing,
@@ -128,10 +128,10 @@ function rowOutcome({
   landing: ParkedLanding | undefined;
   row: DueRow;
   step: FinishStep;
-}): RowOutcome {
+}): Promise<RowOutcome> {
   const { candidate, judgement } = row;
   if (step.kind === "settled") {
-    const settled = settledRow({ candidate, deps, home, judgement, landing, row: step.row });
+    const settled = await settledRow({ candidate, deps, home, judgement, landing, row: step.row });
     return { asked: step.asked, reconciled: undefined, settled, why: undefined };
   }
   const reconciled = landing === undefined ? undefined : afterFinish({ finishWhy: step.why, landing });
@@ -180,7 +180,7 @@ function closedPark({ judgement }: { judgement: DueJudgement }): boolean {
 }
 
 /** A row the finish step settled, closed when it was classed `landed` and carrying its class when it had one. */
-function settledRow({
+async function settledRow({
   candidate,
   deps,
   home,
@@ -194,11 +194,11 @@ function settledRow({
   judgement: DueJudgement;
   landing: ParkedLanding | undefined;
   row: WakeRowReport;
-}): WakeRowReport {
+}): Promise<WakeRowReport> {
   if (landing === undefined) {
     return row;
   }
-  return { ...closeLanded({ candidate, deps, home, judgement, landing, row }), reconciliation: landing };
+  return { ...(await closeLanded({ candidate, deps, home, judgement, landing, row })), reconciliation: landing };
 }
 
 /**

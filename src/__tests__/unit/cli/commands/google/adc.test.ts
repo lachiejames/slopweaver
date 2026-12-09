@@ -46,7 +46,7 @@ function world({
       stats += 1;
       return fingerprint;
     },
-    openSignins: () => open,
+    openSignins: () => Promise.resolve(open),
     out: (line) => {
       out.push(line);
     },

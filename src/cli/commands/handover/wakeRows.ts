@@ -129,7 +129,7 @@ export interface HandoverWakeDeps {
    * Records `handover close <slug> --summary <summary>` on a landed row whose finish closed its run, so the row
    * derives `done`: the journal path written, or `undefined` when the close refused, its reason already on stderr.
    */
-  readonly close: (args: { doc: HandoverDoc; home: string; summary: string }) => string | undefined;
+  readonly close: (args: { doc: HandoverDoc; home: string; summary: string }) => Promise<string | undefined>;
   /** How many Claude sessions started inside the 180-second boot window, read once the finishes are done. */
   readonly bootsInFlight: (args: { home: string }) => number;
   readonly writeOut: (line: string) => void;

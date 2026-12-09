@@ -15,11 +15,12 @@ import {
   standDownForFseventsdBalloon,
 } from "../../../../../cli/commands/worktree/fseventsdCard.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK } from "../../../../../cli/exitCodes.js";
-import { handRegisterPath, readHandRows } from "../../../../../hand/store.js";
-import { err, ok, type Result, unwrap } from "../../../../../lib/result.js";
+import { handRowsReadOf } from "../../../../../hand/storedRegister.js";
+import { err, ok, type Result } from "../../../../../lib/result.js";
 import { fseventsdSpec } from "../../../../../monitor/fseventsdBloated.js";
 import type { FseventsdSeams } from "../../../../../monitor/fseventsdBloatedSource.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { fileStoredHandRegister } from "../../../../handRegisterFixture.js";
 import { recordingMonitorDeps } from "../../../../monitorDepsFixture.js";
 
 const NOW = "2026-11-22T21:00:00.000Z";
@@ -84,7 +85,8 @@ function balloonAt({ mem, logs = [ok(LOG_LINE)] }: { mem: string; logs?: readonl
 
 /** Every posted card in the temp home's hand register, as its id and who posted it. */
 function postedCards(): { id: string; postedBy: string }[] {
-  const { rows } = unwrap(readHandRows({ missing: "empty", path: handRegisterPath({ home }) }));
+  // Synchronous on purpose: the onset's log read is a sync seam, so this reads the test home's file directly.
+  const { rows } = handRowsReadOf({ stored: fileStoredHandRegister({ home }) });
   return rows.flatMap((row) => (row.kind === "posted" ? [{ id: row.step.id, postedBy: row.step.postedBy }] : []));
 }
 

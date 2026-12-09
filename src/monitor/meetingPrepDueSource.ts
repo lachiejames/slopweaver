@@ -8,6 +8,7 @@
  * the one the tag recorded; `../pages/meetingTag.ts` states that residue.
  */
 import { CONSOLE_URL_ENV, consoleBaseFrom } from "../hand/consoleLink.js";
+import type { HandRegisterPort } from "../hand/registerPort.js";
 import { currentTags } from "../pages/meetingTag.js";
 import { readMeetingTags } from "../pages/meetingTagStore.js";
 import type { PagePublished } from "../pages/published.js";
@@ -23,22 +24,25 @@ import type { MonitorReading } from "./types.js";
  * @param home the state home the ledger, the store and the hand register live under
  * @param nowMs the instant to judge at — `--now` replays a past pass exactly
  * @param pagePublished asks the store whether a page is published — `pagePublishedInStore` in production
+ * @param register the hand register's door
  * @returns the reading; a ledger, register or store that could not be read is `unmeasurable`, never `clear`
  */
 export async function readMeetingPrepDue({
   home,
   nowMs,
   pagePublished,
+  register,
 }: {
   home: string;
   nowMs: number;
   pagePublished: PagePublished;
+  register: HandRegisterPort;
 }): Promise<MonitorReading> {
   const read = readMeetingTags({ home });
   if (read.isErr()) {
     return { because: read.error.message, monitorId: "meeting-prep-due", state: "unmeasurable" };
   }
-  const held = readHeldKeys({ definition: MEETING_PREP_DUE, home });
+  const held = await readHeldKeys({ definition: MEETING_PREP_DUE, home, register });
   if (held.isErr()) {
     // Without the card history a card the owner closed would be re-posted over their Done, so the pass answers nothing.
     return { because: held.error, monitorId: "meeting-prep-due", state: "unmeasurable" };

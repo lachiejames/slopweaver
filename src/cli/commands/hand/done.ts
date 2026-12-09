@@ -52,14 +52,14 @@ export async function runHandDone({ rest, deps }: { rest: readonly string[]; dep
     deps.writeDiagnostic(`hand done: ${row.error.message}`);
     return EXIT_USAGE;
   }
-  const written = await appendHandRow({ home: resolvedHome, nowIso, row: row.value });
+  const written = await appendHandRow({ home: resolvedHome, register: deps.register, row: row.value });
   if (written.isErr()) {
     deps.writeDiagnostic(`hand done: ${written.error.message}`);
     return EXIT_ERROR;
   }
   reportUnparsed({ deps, unparsed: written.value.unparsed, verb: "hand done" });
   closeNote({ home: resolvedHome, id, nowIso });
-  const read = readOpenHandSteps({ home: resolvedHome });
+  const read = await readOpenHandSteps({ home: resolvedHome, register: deps.register });
   const remaining = read.isErr() ? 0 : read.value.steps.length;
   if (values["json"] === true) {
     deps.writeOut(JSON.stringify({ ...written.value, did, remaining }));

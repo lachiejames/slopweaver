@@ -34,6 +34,7 @@ describe("home register categories", () => {
       "Codex sign-in observations",
       "cmux session-watch fold",
       "cmux event cursor",
+      "hand-step register",
       "fleet capacity",
       "fleet recovery journal",
       "cmux revive journal",
@@ -95,6 +96,6 @@ describe("home register categories", () => {
       ...CORPUS_REGISTERS,
       ...DECLARED_ONLY_REGISTERS,
     ]);
-    expect(HOME_REGISTERS.length).toBe(39);
+    expect(HOME_REGISTERS.length).toBe(40);
   });
 });

@@ -21,8 +21,9 @@
  * relayed again after its file was lost, and such a turn is not `registered` until its row is marked.
  */
 import { skippedLines } from "../../../hand/postingChecks.js";
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import { type HandRow, openHandSteps } from "../../../hand/row.js";
-import { readHandRows, underLock, unreadBesideTornTail } from "../../../hand/store.js";
+import { handRowsReadOf, type StoredHandRegister } from "../../../hand/storedRegister.js";
 import { type SettleCardError, SettleCardErrors } from "../../../handover/settleCardErrors.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 
@@ -38,49 +39,48 @@ const NO_TURN_CARD_TEXT: Readonly<Record<NoTurnCard, string>> = {
 };
 
 /**
- * Every row of the hand register, refusing a register that skipped a line — the skipped line may be the very
- * posting, settling or re-cut edge the card's fate turns on.
+ * Every row of one snapshot of the hand register, refusing a snapshot that skipped a line — the skipped line may be
+ * the very posting, settling or re-cut edge the card's fate turns on. A line a retirement holds over is no gap. Pure.
  *
- * @param path the register file
+ * A stored line is never torn — the store holds whole lines only — so every unreadable line refuses; there is no
+ * cut-short last line to forgive.
+ *
+ * @param stored one snapshot of the register, as a read or a commit's decision holds it
  * @returns the rows, or why they cannot be trusted whole
  */
-export function wholeHandRows({ path }: { path: string }): Result<readonly HandRow[], SettleCardError> {
-  const read = readHandRows({ missing: "empty", path });
-  if (read.isErr()) {
-    return err(SettleCardErrors.registerFailed({ why: read.error.message }));
+export function wholeHandRowsOf({
+  stored,
+}: {
+  stored: StoredHandRegister;
+}): Result<readonly HandRow[], SettleCardError> {
+  const read = handRowsReadOf({ stored });
+  if (read.unparsed.length > 0) {
+    return err(SettleCardErrors.handRegisterIncomplete({ lineNumbers: skippedLines({ unparsed: read.unparsed }) }));
   }
-  const unread = unreadBesideTornTail({ path, unparsed: read.value.unparsed });
-  if (unread.isErr()) {
-    return err(SettleCardErrors.registerFailed({ why: unread.error.message }));
-  }
-  if (unread.value.length > 0) {
-    return err(SettleCardErrors.handRegisterIncomplete({ lineNumbers: skippedLines({ unparsed: unread.value }) }));
-  }
-  return ok(read.value.rows);
+  return ok(read.rows);
 }
 
 /**
- * {@link wholeHandRows} at plan time, taken under the register's own lock: the row read and the torn-tail judgement
- * are two opens of the file, and an append landing between them would let the second judge the first's last skipped
- * line torn, forgiving a line that may be the very card a check needs. Inside the lock the file cannot
- * move between them. The card effect already holds this lock, so it calls {@link wholeHandRows} directly.
+ * {@link wholeHandRowsOf} at plan time, over one plain read. A read is one snapshot of the store, so the row read and
+ * the judgement of its unreadable lines cannot see two different registers, and no lock is needed for that. The card
+ * effect judges again inside its own commit, against the register as the write lock holds it.
  *
  * @param home the state home whose register is read
- * @param nowIso the instant the lock is taken at
- * @returns the rows, or why they cannot be trusted whole, or why the lock could not be had
+ * @param register the register's door
+ * @returns the rows, or why they cannot be trusted whole, or why the store could not be read
  */
-export function lockedWholeHandRows({
+export async function readWholeHandRows({
   home,
-  nowIso,
+  register,
 }: {
   home: string;
-  nowIso: string;
-}): Result<readonly HandRow[], SettleCardError> {
-  const locked = underLock({ home, nowIso, section: (path) => ok(wholeHandRows({ path })) });
-  if (locked.isErr()) {
-    return err(SettleCardErrors.registerFailed({ why: locked.error.message }));
+  register: HandRegisterPort;
+}): Promise<Result<readonly HandRow[], SettleCardError>> {
+  const stored = await register.read({ home });
+  if (stored.isErr()) {
+    return err(SettleCardErrors.registerFailed({ why: stored.error.message }));
   }
-  return locked.value;
+  return wholeHandRowsOf({ stored: stored.value });
 }
 
 /**
@@ -121,19 +121,19 @@ export function noTurnCardReceipt({
  * readable turn passes, a call anchor's included, since a call carries no turn to name a card either.
  *
  * @param slug the row being settled
- * @param nowIso the instant the register's lock is taken at
+ * @param register the hand register's door
  * @returns nothing when no open card names the row, or the open cards naming it, or why the register cannot be trusted
  */
-export function refuseOpenRowCard({
+export async function refuseOpenRowCard({
   home,
   slug,
-  nowIso,
+  register,
 }: {
   home: string;
   slug: string;
-  nowIso: string;
-}): Result<void, SettleCardError> {
-  const rows = lockedWholeHandRows({ home, nowIso });
+  register: HandRegisterPort;
+}): Promise<Result<void, SettleCardError>> {
+  const rows = await readWholeHandRows({ home, register });
   if (rows.isErr()) {
     return err(rows.error);
   }
@@ -151,21 +151,21 @@ export function refuseOpenRowCard({
  * @param anchor the row's raw `anchor:`
  * @param slug the row being settled
  * @param reason why no turn named a card
- * @param nowIso the instant the register's lock is taken at
+ * @param register the hand register's door
  * @returns the receipt lines, or the open cards naming the row, or why the register cannot be trusted
  */
-export function rowCardReceiptOrRefusal({
+export async function rowCardReceiptOrRefusal({
   home,
   anchor,
   slug,
   reason,
-  nowIso,
+  register,
 }: {
   home: string;
   anchor: string;
   slug: string;
   reason: NoTurnCard;
-  nowIso: string;
-}): Result<readonly string[], SettleCardError> {
-  return refuseOpenRowCard({ home, nowIso, slug }).map(() => [noTurnCardReceipt({ anchor, reason, slug })]);
+  register: HandRegisterPort;
+}): Promise<Result<readonly string[], SettleCardError>> {
+  return (await refuseOpenRowCard({ home, register, slug })).map(() => [noTurnCardReceipt({ anchor, reason, slug })]);
 }

@@ -79,6 +79,7 @@ export type HomeRegisterPathKey =
   | "codexSignInDir"
   | "cmuxSessionActivityJson"
   | "cmuxEventCursorJson"
+  | "handStepsJsonl"
   | "fleetConfigJson"
   | "fleetResumeJsonl"
   | "cmuxReviveJsonl"

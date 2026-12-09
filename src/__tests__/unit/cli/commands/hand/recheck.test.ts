@@ -1,9 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import type { HandDeps } from "../../../../../cli/commands/hand/deps.js";
 import { runHandPost } from "../../../../../cli/commands/hand/post.js";
 import { runHandRecheck } from "../../../../../cli/commands/hand/recheck.js";
@@ -12,6 +10,7 @@ import type { RecheckObservation } from "../../../../../hand/recheck.js";
 import type { RecheckProbeDeps } from "../../../../../hand/recheckProbes.js";
 import { readOpenHandSteps } from "../../../../../hand/store.js";
 import { unwrap } from "../../../../../lib/result.js";
+import { fileHandRegister } from "../../../../handRegisterFixture.js";
 
 const NOW = "2026-10-07T01:00:00.000Z";
 const CLERK = "https://dashboard.clerk.com";
@@ -30,6 +29,7 @@ function deps(): HandDeps {
     lookAt: () => ({ kind: "seen", picture: undefined }),
     now: () => NOW,
     platform: "linux",
+    register: fileHandRegister(),
     rowPullRequests: () => ({ kind: "not-asked" }),
     run: () => undefined,
     writeDiagnostic: (line) => {
@@ -80,8 +80,8 @@ async function post({ id, what, tail }: { id: string; what: string; tail: readon
 }
 
 /** The ids still open. */
-function openIds(): readonly string[] {
-  return unwrap(readOpenHandSteps({ home })).steps.map((step) => step.id);
+async function openIds(): Promise<readonly string[]> {
+  return unwrap(await readOpenHandSteps({ register: fileHandRegister(), home })).steps.map((step) => step.id);
 }
 
 beforeEach(() => {
@@ -132,7 +132,7 @@ describe("hand recheck", () => {
 
     expect(code).toBe(EXIT_OK);
     expect(reads).toEqual([`browser ${CLERK}`, `slack ${CHANNEL}`]);
-    expect(openIds()).toEqual(["join-ops", "gcloud-signin"]);
+    expect(await openIds()).toEqual(["join-ops", "gcloud-signin"]);
     expect(out).toEqual([
       `hand recheck: retired clerk-signin-6oct — already met: clerk opened ${CLERK} signed in, no sign-in page`,
       `hand recheck: retired clerk-signin-7oct — already met: clerk opened ${CLERK} signed in, no sign-in page`,
@@ -157,7 +157,7 @@ describe("hand recheck", () => {
     });
 
     expect(code).toBe(EXIT_OK);
-    expect(openIds()).toEqual(["clerk-signin-6oct", "clerk-signin-7oct", "gcloud-signin"]);
+    expect(await openIds()).toEqual(["clerk-signin-6oct", "clerk-signin-7oct", "gcloud-signin"]);
     expect(out[1]).toBe(
       `hand recheck: unread clerk-signin-6oct — browser-session:${CLERK} threw: relay socket closed; it stays open and the next pass reads again`,
     );
@@ -174,7 +174,7 @@ describe("hand recheck", () => {
     });
 
     expect(code).toBe(EXIT_OK);
-    expect(openIds()).toEqual(["clerk-signin-6oct", "clerk-signin-7oct", "gcloud-signin"]);
+    expect(await openIds()).toEqual(["clerk-signin-6oct", "clerk-signin-7oct", "gcloud-signin"]);
     expect(JSON.parse(out[0]!)).toEqual({
       alreadySettled: [],
       dryRun: false,
@@ -199,7 +199,7 @@ describe("hand recheck", () => {
     });
 
     expect(code).toBe(EXIT_OK);
-    expect(openIds()).toEqual(["clerk-signin-6oct", "clerk-signin-7oct", "join-ops", "gcloud-signin"]);
+    expect(await openIds()).toEqual(["clerk-signin-6oct", "clerk-signin-7oct", "join-ops", "gcloud-signin"]);
     expect(out[0]).toBe("hand recheck: would retire clerk-signin-6oct — already met: clerk opened it signed in");
   });
 });
@@ -260,6 +260,6 @@ describe("hand post --recheck", () => {
     });
     expect(code).toBe(EXIT_USAGE);
     expect(diagnostics[0]).toContain("whose sign-in no atlas reads");
-    expect(openIds()).toEqual([]);
+    expect(await openIds()).toEqual([]);
   });
 });

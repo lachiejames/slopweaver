@@ -13,7 +13,7 @@ import { CONSOLE_URL_ENV, consoleBaseFrom } from "../../../hand/consoleLink.js";
 import { buildSettledRow } from "../../../hand/row.js";
 import { recordSnooze } from "../../../hand/snoozeStore.js";
 import { WHAT_CAP } from "../../../hand/step.js";
-import { appendHandRow, readOpenHandSteps } from "../../../hand/store.js";
+import { appendHandRow } from "../../../hand/store.js";
 import { err, ok, unwrap } from "../../../lib/result.js";
 import { buildArrival } from "../../../monitor/card.js";
 import {
@@ -34,9 +34,12 @@ import { stateHomePaths } from "../../../stateHome.js";
 import { PublishedPagesReadErrors } from "../../../store/publishedPages/readErrors.js";
 import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
 import { NO_FSEVENTSD } from "../../processesFake.js";
+
+import { openInRegister } from "./handRegisterRead.js";
 
 const SLUG = "tobias-one-on-one-2-oct";
 const START = "2026-10-02T05:00:00.000Z";
@@ -273,6 +276,7 @@ describe("meeting-prep-due through the real pass", () => {
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
         pagePublished: storeHolding,
+        handRegister: fileHandRegister(),
         registerPort: memoryPlanRegisterPort(),
         ...memoryPlanHealthPorts(),
         processes: NO_FSEVENTSD,
@@ -287,7 +291,7 @@ describe("meeting-prep-due through the real pass", () => {
       openWithDecision: new Set(),
       openPage: async () => ok("not opened in this case"),
       postedBy: "supervisor",
-      postedIds: unwrap(readOpenHandSteps({ home })).postedIds,
+      postedIds: openInRegister({ home }).postedIds,
       raiseNote: () => {
         raised += 1;
         return ok("drawn");
@@ -311,13 +315,21 @@ describe("meeting-prep-due through the real pass", () => {
         asked.push(`${under}:${slug}`);
         return storeHolding({ home: under, slug });
       },
+      register: fileHandRegister(),
     });
     expect(reading).toMatchObject({ state: "firing", subjects: [{ address, id: SLUG }] });
     expect(asked).toEqual([`${home}:${SLUG}`]);
   });
 
   it("reads an empty home as clear — nothing was ever tagged", async () => {
-    expect(await readMeetingPrepDue({ home, nowMs: Date.parse(ASKED), pagePublished: storeHolding })).toEqual({
+    expect(
+      await readMeetingPrepDue({
+        home,
+        nowMs: Date.parse(ASKED),
+        pagePublished: storeHolding,
+        register: fileHandRegister(),
+      }),
+    ).toEqual({
       monitorId: "meeting-prep-due",
       state: "clear",
     });
@@ -325,7 +337,14 @@ describe("meeting-prep-due through the real pass", () => {
 
   it("reads a due meeting whose page the store does not hold as unmeasurable, never clear", async () => {
     unwrap(appendMeetingTag({ home, tag: TAG }));
-    expect(await readMeetingPrepDue({ home, nowMs: Date.parse(ASKED), pagePublished: storeHolding })).toEqual({
+    expect(
+      await readMeetingPrepDue({
+        home,
+        nowMs: Date.parse(ASKED),
+        pagePublished: storeHolding,
+        register: fileHandRegister(),
+      }),
+    ).toEqual({
       because: `${SLUG} is tagged to a meeting starting ${TAG.startIso}, and no page is published under it`,
       monitorId: "meeting-prep-due",
       state: "unmeasurable",
@@ -339,6 +358,7 @@ describe("meeting-prep-due through the real pass", () => {
       nowMs: Date.parse(ASKED),
       pagePublished: async () =>
         err(PublishedPagesReadErrors.unavailable({ cause: new Error("connection refused"), doing: "be opened" })),
+      register: fileHandRegister(),
     });
     expect(reading).toEqual({
       because:
@@ -361,6 +381,7 @@ describe("meeting-prep-due through the real pass", () => {
           PublishedPagesReadErrors.unavailable({ cause: new Error("connection refused"), doing: "be opened" }),
         );
       },
+      register: fileHandRegister(),
     });
     expect(reading).toEqual({ monitorId: "meeting-prep-due", state: "clear" });
     expect(asked).toEqual([]);
@@ -384,7 +405,7 @@ describe("meeting-prep-due through the real pass", () => {
         draft: { bySession: "owner", did: "the owner pressed Done on the note", id, settledIso: atIso },
       }),
     );
-    unwrap(await appendHandRow({ home, nowIso: atIso, row: done }));
+    unwrap(await appendHandRow({ home, register: fileHandRegister(), row: done }));
   }
 
   it("never re-posts the card after the owner's Done while the meeting is still ahead", async () => {

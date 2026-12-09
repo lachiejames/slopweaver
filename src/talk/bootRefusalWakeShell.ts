@@ -37,6 +37,7 @@ import { dirname, join } from "node:path";
 
 import type { Result } from "#lib/result.js";
 
+import type { HandRegisterPort } from "../hand/registerPort.js";
 import { readOpenHandSteps } from "../hand/store.js";
 import type { PlanRegisterError } from "../plans/errors.js";
 import { stateHomePaths } from "../stateHome.js";
@@ -124,19 +125,22 @@ function claim({ path }: { path: string }): "claimed" | "taken" | { readonly why
  *
  * @param deliver types one line into the pinned chair — the courier's `chairDeliverer`
  * @param readRegister reads the plans register afresh — `planRegisterPort().read` from the verb
+ * @param handRegister the hand register's door
  * @param home the Slopweaver home the hand register and the claims live under
  * @returns what the pass did
  */
 export async function wakeChairForBootRefusal({
   deliver,
   readRegister,
+  handRegister,
   home,
 }: {
   deliver: (options: { line: string }) => Promise<Delivery>;
   readRegister: () => Promise<Result<unknown, PlanRegisterError>>;
+  handRegister: HandRegisterPort;
   home: string;
 }): Promise<BootRefusalWakeOutcome> {
-  const register = readOpenHandSteps({ home });
+  const register = await readOpenHandSteps({ home, register: handRegister });
   if (register.isErr()) {
     return { kind: "unreadable", why: `the hand register could not be read: ${register.error.message}` };
   }

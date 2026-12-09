@@ -70,7 +70,7 @@ describe("hand post", () => {
       expect(diagnostics[0]).toContain("SLOPWEAVER_ALLOW_UNSEEN_HAND_URL=1 slopweaver hand post");
       expect(commands).toEqual([]);
       out = [];
-      expect(runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+      expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
       expect(out).toEqual([]);
     });
 
@@ -86,7 +86,7 @@ describe("hand post", () => {
         EXIT_OK,
       );
       out = [];
-      expect(runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+      expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
       const shot = JSON.parse(out[0]!).shot;
       expect(shot).toEqual({ boxes: [], height: 800, sha256: taken({ stamp: 1 }).sha256, width: 1280 });
       expect(existsSync(join(home, "hand-steps", "shots", String(shot.sha256).slice(0, 2), shot.sha256))).toBe(true);

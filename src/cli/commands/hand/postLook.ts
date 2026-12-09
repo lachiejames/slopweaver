@@ -6,13 +6,16 @@
  *
  * Each is a policy refusal with a hatch (`../../../hatch/registry.ts`, `unmerged-check-in` and `unseen-hand-url`).
  */
+import type { HandStepError } from "../../../hand/errors.js";
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import { unmergedRowProblem } from "../../../hand/rowPullRequest.js";
 import type { HandShot } from "../../../hand/shot.js";
 import type { ReadShot } from "../../../hand/shotStore.js";
 import type { HandStep } from "../../../hand/step.js";
-import { handRegisterPath, readHandRows } from "../../../hand/store.js";
+import { readHandRegister } from "../../../hand/store.js";
 import { hatchFor } from "../../../hatch/lookup.js";
 import { hatchRefusal } from "../../../hatch/render.js";
+import { err, ok, type Result } from "../../../lib/result.js";
 import { EXIT_ERROR } from "../../exitCodes.js";
 
 import type { HandDeps } from "./deps.js";
@@ -113,30 +116,34 @@ export async function lookedAtUrl({
  *
  * @param home the state home the register lives under
  * @param id the step's id
+ * @param register the register's door
  * @param taken the picture this post's look took, when it took one
- * @returns the step's `shot` and the bytes still to store (`undefined` when they are stored already), or
- *   `undefined` when there is no picture
+ * @returns the step's `shot` and the bytes still to store (`undefined` when they are stored already), `undefined`
+ *   when there is no picture, or the failure of reading the register
  */
-export function lookPicture({
+export async function lookPicture({
   home,
   id,
+  register,
   taken,
 }: {
   home: string;
   id: string;
+  register: HandRegisterPort;
   taken: ReadShot | undefined;
-}): { readonly shot: HandShot; readonly read: ReadShot | undefined } | undefined {
-  const register = readHandRows({ missing: "empty", path: handRegisterPath({ home }) });
-  const earlier = register.isOk()
-    ? register.value.rows.findLast((row) => row.kind === "posted" && row.step.id === id)
-    : undefined;
+}): Promise<Result<{ readonly shot: HandShot; readonly read: ReadShot | undefined } | undefined, HandStepError>> {
+  const held = await readHandRegister({ home, register });
+  if (held.isErr()) {
+    return err(held.error);
+  }
+  const earlier = held.value.rows.findLast((row) => row.kind === "posted" && row.step.id === id);
   const recorded = earlier?.kind === "posted" ? earlier.step.shot : undefined;
   if (recorded?.boxes.length === 0) {
-    return { read: undefined, shot: recorded };
+    return ok({ read: undefined, shot: recorded });
   }
   if (taken === undefined) {
-    return undefined;
+    return ok(undefined);
   }
   const { height, sha256, width } = taken;
-  return { read: taken, shot: { boxes: [], height, sha256, width } };
+  return ok({ read: taken, shot: { boxes: [], height, sha256, width } });
 }

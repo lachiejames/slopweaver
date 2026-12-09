@@ -17,7 +17,7 @@ import { readFileSync } from "node:fs";
 
 import { holdSlackDraftLock, readSlackDraftLinesOrError } from "../../../admit/slackDraftStore.js";
 import { buildHandStep, type HandStep } from "../../../hand/step.js";
-import { handRegisterPath, readHandRows } from "../../../hand/store.js";
+import { readHandRegister } from "../../../hand/store.js";
 import {
   askDraftMisplaced,
   checkedPostmortemCard,
@@ -300,7 +300,7 @@ async function composeCard({
   if (!(await briefingAndRoomHold({ deps, form, home })) || !askDraftPlaced({ deps, form, home })) {
     return undefined;
   }
-  const held = readHandRows({ missing: "empty", path: handRegisterPath({ home }) });
+  const held = await readHandRegister({ home, register: deps.register });
   if (held.isErr()) {
     deps.writeDiagnostic(`${VERB}: ${held.error.message}`);
     return undefined;

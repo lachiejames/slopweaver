@@ -91,7 +91,7 @@ function jsonLineOf({
  * @param deps everything the verb touches outside itself
  * @returns the process exit code
  */
-export function runHandList({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): number {
+export async function runHandList({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): Promise<number> {
   if (rest.includes("--help") || rest.includes("-h")) {
     deps.writeOut(LIST_USAGE);
     return EXIT_OK;
@@ -106,13 +106,18 @@ export function runHandList({ rest, deps }: { rest: readonly string[]; deps: Han
   }
   const values = parsed.value.values;
   const resolvedHome = resolvedHomeOf({ values });
-  const reconciled = reconcileHandSteps({ bySession: bySession({ values }), home: resolvedHome, nowIso: deps.now() });
+  const reconciled = await reconcileHandSteps({
+    bySession: bySession({ values }),
+    home: resolvedHome,
+    nowIso: deps.now(),
+    register: deps.register,
+  });
   if (reconciled.isErr()) {
     deps.writeDiagnostic(`hand list: ${reconciled.error.message}`);
     return EXIT_ERROR;
   }
   reportReconciled({ deps, outcome: reconciled.value, verb: "hand list" });
-  const read = readOpenHandSteps({ home: resolvedHome });
+  const read = await readOpenHandSteps({ home: resolvedHome, register: deps.register });
   if (read.isErr()) {
     deps.writeDiagnostic(`hand list: ${read.error.message}`);
     return EXIT_ERROR;

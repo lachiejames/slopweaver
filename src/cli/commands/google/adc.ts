@@ -27,6 +27,8 @@ import {
 } from "../../../gcloud/adc.js";
 import { adcFingerprint, probeAdc } from "../../../gcloud/adcProbe.js";
 import { ADC_SIGNIN_ID_PREFIX, adcSigninLine } from "../../../hand/adcSignin.js";
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import { seatPostVerdict } from "../../../hand/seatPost.js";
 import { readOpenHandSteps } from "../../../hand/store.js";
 import { readSupervisorPinDisposition } from "../../../sessions/supervisorPinStore.js";
@@ -61,7 +63,7 @@ export interface GoogleAdcDeps {
   /** The credential file's `mtimeMs:size`, or `missing`. */
   readonly fingerprint: (args: { path: string }) => string;
   /** The ids of open hand steps that are ADC sign-ins, so a second seat does not send a second line. */
-  readonly openSignins: (args: { home: string | undefined }) => Result<readonly string[]>;
+  readonly openSignins: (args: { home: string | undefined }) => Promise<Result<readonly string[]>>;
   /** Why `--row` cannot be named on a card, or undefined when it can. */
   readonly rowRefusal: (args: { home: string | undefined; row: string }) => string | undefined;
   readonly relay: (args: { home: string | undefined }) => AdcRelay;
@@ -76,14 +78,14 @@ export interface GoogleAdcDeps {
  * @param deps the effects
  * @returns the step id the wait should tell the seat to settle, the refusal exit, or undefined
  */
-function reportTheNote({
+async function reportTheNote({
   args,
   deps,
 }: {
   args: GoogleAdcArgs;
   deps: GoogleAdcDeps;
-}): Result<string | undefined, number> {
-  const open = deps.openSignins({ home: args.home });
+}): Promise<Result<string | undefined, number>> {
+  const open = await deps.openSignins({ home: args.home });
   if (open.isErr()) {
     deps.error(
       `google adc: could not read the hand register (${open.error.join("; ")}) — checking nothing for a duplicate`,
@@ -245,7 +247,7 @@ export async function runGoogleAdcWithDeps({
     deps.out(notOwnersToFix({ reading: first }));
     return EXIT_ERROR;
   }
-  const note = reportTheNote({ args, deps });
+  const note = await reportTheNote({ args, deps });
   if (note.isErr()) {
     return note.error;
   }
@@ -265,8 +267,14 @@ export async function runGoogleAdcWithDeps({
  * @param home the state home, or the resolved one
  * @returns the ids, or why the register could not be read
  */
-function openAdcSignins({ home }: { home: string | undefined }): Result<readonly string[]> {
-  const read = readOpenHandSteps(home === undefined ? {} : { home });
+async function openAdcSignins({
+  home,
+  register,
+}: {
+  home: string | undefined;
+  register: HandRegisterPort;
+}): Promise<Result<readonly string[]>> {
+  const read = await readOpenHandSteps({ ...(home === undefined ? {} : { home }), register });
   if (read.isErr()) {
     return err([read.error.message]);
   }
@@ -279,6 +287,7 @@ function openAdcSignins({ home }: { home: string | undefined }): Result<readonly
  * @returns the real clock, environment, SDK probe, file stat, hand register, board and supervisor pin
  */
 export function productionGoogleAdcDeps(): GoogleAdcDeps {
+  const register = handRegisterPort();
   return {
     clock: realWaitClock(),
     env: process.env,
@@ -286,7 +295,7 @@ export function productionGoogleAdcDeps(): GoogleAdcDeps {
       logger.error({ msg: line });
     },
     fingerprint: adcFingerprint,
-    openSignins: openAdcSignins,
+    openSignins: ({ home }) => openAdcSignins({ home, register }),
     out: (line) => {
       logger.out({ line });
     },

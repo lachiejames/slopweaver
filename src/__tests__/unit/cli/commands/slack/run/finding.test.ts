@@ -171,6 +171,7 @@ describe("runSlackWrite — a finding is one top-level post in the team's channe
       readApprovalLaterRelays: () => ok([]),
       readOwnerWords: ({ anchor }) => err(HisWordsErrors.recordMissing({ anchor, what: "no words seeded" })),
       readLandedDrafts: () => ({ bindings: { bound: [], unreadable: [] }, kind: "read", ledgerRows: 0, vanished: [] }),
+      readLandingHand: async () => () => ({ kind: "unreadable", why: "not read" }),
       readLog: () => [],
       readSteerReceipts: () => ok({ rows: [], undecoded: 0 }),
       readVoiceRules: () => ok([]),

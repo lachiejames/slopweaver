@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildSettledRow } from "../../../hand/row.js";
-import { appendHandRow, handRegisterPath, readHandRows, readOpenHandSteps } from "../../../hand/store.js";
+import { appendHandRow } from "../../../hand/store.js";
 import { err, ok, unwrap } from "../../../lib/result.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION } from "../../../live/automation/definition.js";
 import type { ResyncAttempt, ResyncState } from "../../../live/resync/outcome.js";
@@ -28,10 +28,13 @@ import type { MonitorReading } from "../../../monitor/types.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
 import { NO_FSEVENTSD } from "../../processesFake.js";
+
+import { openInRegister, rowsInRegister } from "./handRegisterRead.js";
 
 const TRELICA = "https://acme.trelica.app";
 /** The instant every evaluation judges a sign-in look's freshness at. */
@@ -425,6 +428,7 @@ describe("resync-signed-out through the pass", () => {
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
         pagePublished: memoryPagesPublished(),
+        handRegister: fileHandRegister(),
         registerPort: memoryPlanRegisterPort(),
         ...memoryPlanHealthPorts(),
         processes: NO_FSEVENTSD,
@@ -445,7 +449,7 @@ describe("resync-signed-out through the pass", () => {
         return ok(`opened ${url}`);
       },
       postedBy: "workspace:29",
-      postedIds: unwrap(readOpenHandSteps({ home })).postedIds,
+      postedIds: openInRegister({ home }).postedIds,
       raiseNote: ({ step }) => {
         screen.push(`note ${step.id}`);
         return ok("drawn");
@@ -456,7 +460,7 @@ describe("resync-signed-out through the pass", () => {
 
   /** Every step id the home's hand register holds a posting for. */
   function postedIds(): readonly string[] {
-    const { rows } = unwrap(readHandRows({ missing: "empty", path: handRegisterPath({ home }) }));
+    const { rows } = rowsInRegister({ home });
     return rows.flatMap((row) => (row.kind === "posted" ? [row.step.id] : []));
   }
 
@@ -500,7 +504,7 @@ describe("resync-signed-out through the pass", () => {
       "refused mon-signin-acme-trelica-app",
       "noted mon-signin-acme-trelica-app",
     ]);
-    const { rows } = unwrap(readHandRows({ missing: "empty", path: handRegisterPath({ home }) }));
+    const { rows } = rowsInRegister({ home });
     const posted = rows.flatMap((row) => (row.kind === "posted" ? [row.step] : []))[0]!;
     // The page is cited, so the card still links the host its sentence names.
     expect([posted.what, posted.opened, posted.cites]).toEqual([
@@ -513,7 +517,7 @@ describe("resync-signed-out through the pass", () => {
   it("cites no page beside a window it opened on that page", async () => {
     remember({ states: [failed({ recipeId: "resync-atlas-trelica", signInWall: TRELICA })] });
     await firedPass({ openIds: [] });
-    const { rows } = unwrap(readHandRows({ missing: "empty", path: handRegisterPath({ home }) }));
+    const { rows } = rowsInRegister({ home });
     const posted = rows.flatMap((row) => (row.kind === "posted" ? [row.step] : []))[0]!;
     expect([posted.opened, posted.cites]).toEqual([TRELICA, undefined]);
   });
@@ -545,7 +549,7 @@ describe("resync-signed-out through the pass", () => {
         },
       }),
     );
-    unwrap(await appendHandRow({ home, nowIso: "2026-09-30T11:45:00.000Z", row: settled }));
+    unwrap(await appendHandRow({ home, register: fileHandRegister(), row: settled }));
     expect((await firedPass({ openIds: [] })).filter((line) => line.startsWith("posted "))).toEqual([]);
     expect(postedIds()).toEqual(["mon-signin-acme-trelica-app"]);
   });

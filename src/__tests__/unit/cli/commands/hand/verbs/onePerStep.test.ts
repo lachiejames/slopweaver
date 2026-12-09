@@ -47,7 +47,7 @@ describe("one note per step", () => {
     stampAtNow({ path: wantPath() });
     out = [];
     commands = [];
-    expect(runHandPush({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
+    expect(await runHandPush({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
     expect(commands.filter((command) => command.file === "open")).toEqual([]);
     expect(commands.filter((command) => command.file === "osascript").length).toBe(1);
     expect(out[1]).toBe("  notified, and gcloud-signin was already floating top right");
@@ -95,7 +95,7 @@ describe("one note per step", () => {
     const first = tokenOf({ command: commands[0]! });
     stampAtNow({ path: wantPath() });
     commands = [];
-    expect(runHandShow({ deps: deps(), rest: ["gcloud-signin", "--home", home] })).toBe(EXIT_OK);
+    expect(await runHandShow({ deps: deps(), rest: ["gcloud-signin", "--home", home] })).toBe(EXIT_OK);
     expect(commands.length).toBe(1);
     const second = tokenOf({ command: commands[0]! });
     expect(second).not.toBe(first);
@@ -117,7 +117,7 @@ describe("one note per step", () => {
     expect(diagnostics[0]).toContain("pass the address as --url instead");
     expect(commands).toEqual([]);
     out = [];
-    expect(runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
     expect(out).toEqual([]);
   });
 
@@ -146,7 +146,7 @@ describe("one note per step", () => {
     );
     expect(commands).toEqual([]);
     out = [];
-    expect(runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
     expect(out).toEqual([]);
   });
 

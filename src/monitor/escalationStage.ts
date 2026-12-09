@@ -11,6 +11,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { ok } from "#lib/result.js";
 
+import type { HandRegisterPort } from "../hand/registerPort.js";
 import type { HandStep } from "../hand/step.js";
 import { readOpenHandSteps } from "../hand/store.js";
 
@@ -145,16 +146,18 @@ export function runEscalationStage({
  * @param nowIso the instant a baseline is recorded at
  * @param raiseNote the RAW raiser, never the gated one
  * @param readings the fired pass's readings, which judge every hold
+ * @param register the hand register's door
  * @param stillHeld whether this pass still holds the fired-pass lease, asked before anything is read and again
  * before each hold's writes
  * @param writeDiagnostic where a register or store failure is named
  * @returns one row per hold that moved, and whether a register or store failure was met
  */
-export function runFiredEscalations({
+export async function runFiredEscalations({
   home,
   nowIso,
   raiseNote,
   readings,
+  register,
   stillHeld,
   writeDiagnostic,
 }: {
@@ -162,14 +165,15 @@ export function runFiredEscalations({
   nowIso: string;
   raiseNote: NoteRaiser;
   readings: readonly MonitorReading[];
+  register: HandRegisterPort;
   stillHeld: () => boolean;
   writeDiagnostic: (line: string) => void;
-}): { readonly actions: readonly PassAction[]; readonly faulted: boolean } {
+}): Promise<{ readonly actions: readonly PassAction[]; readonly faulted: boolean }> {
   if (!stillHeld()) {
     writeDiagnostic("monitor check: escalation holds not judged — another fired pass took the lease");
     return { actions: [], faulted: false };
   }
-  const open = readOpenHandSteps({ home });
+  const open = await readOpenHandSteps({ home, register });
   if (open.isErr()) {
     writeDiagnostic(`monitor check: escalation holds not judged — ${open.error.message}`);
     return { actions: [], faulted: true };

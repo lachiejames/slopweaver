@@ -9,7 +9,8 @@
 import { statSync } from "node:fs";
 import { join } from "node:path";
 
-import { handRegisterPath, readHandRows } from "../hand/store.js";
+import type { HandRegisterPort } from "../hand/registerPort.js";
+import { readHandRegister } from "../hand/store.js";
 import { settledAskOf } from "../handover/askRow.js";
 import { readExactDoc } from "../handover/store.js";
 import { unsetFieldAsNull } from "../lib/absent.js";
@@ -94,13 +95,22 @@ export function readingsByActor({ home, issues }: { home: string; issues: string
  *
  * @param home the state home
  * @param issues where an unreadable register is said
+ * @param register the hand register's door
  * @returns notes by their `postedBy` value, and why the register would not read when it would not
  */
-export function notesByActor({ home, issues }: { home: string; issues: string[] }): {
+export async function notesByActor({
+  home,
+  issues,
+  register,
+}: {
+  home: string;
+  issues: string[];
+  register: HandRegisterPort;
+}): Promise<{
   rows: ReadonlyMap<string, readonly NoteOutput[]>;
   gap: string | null;
-} {
-  const read = readHandRows({ missing: "empty", path: handRegisterPath({ home }) });
+}> {
+  const read = await readHandRegister({ home, register });
   const byActor = new Map<string, NoteOutput[]>();
   if (read.isErr()) {
     const gap = `${read.error.message} — no card shows the floating notes its row put up`;

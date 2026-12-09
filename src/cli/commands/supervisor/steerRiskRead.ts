@@ -9,6 +9,7 @@
  * (`../../../supervisor/fleetHealthGate.ts`). Two rows at risk are two notes, both up in the cascade, and each is
  * owed on its own.
  */
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import { hatchFor } from "../../../hatch/lookup.js";
 import { hatchOpen } from "../../../hatch/open.js";
 import { hatchRefusalLines } from "../../../hatch/render.js";
@@ -41,18 +42,21 @@ export function steerRiskHatchOpen(): boolean {
  * @param home the state home the journals and the register live under
  * @param nowIso the tick's own instant, which every steered row is judged at
  * @param noteClock the wall clock each open card's note is judged at, read once its files have been
+ * @param register the hand register's door
  * @returns the pass, or why it could not run
  */
 export async function readSteerRiskLive({
   home,
   nowIso,
   noteClock,
+  register,
 }: {
   home: string;
   nowIso: string;
   noteClock: () => string;
+  register: HandRegisterPort;
 }): Promise<EscalationRead> {
-  return readEscalationLive({ home, monitorId: STEER_RISK_MONITOR, noteClock, nowIso });
+  return readEscalationLive({ home, monitorId: STEER_RISK_MONITOR, noteClock, nowIso, register });
 }
 
 /**

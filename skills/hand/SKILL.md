@@ -176,10 +176,12 @@ and `hand list` still reads it. A notification's own delivery is the one thing n
 banners are switched off for the script runner in System Settings, the lane is silent and there is no signal
 that says so. [The push lane](reference/the-push-lane.md) § Stated residue.
 
-## A bad LINE is reported; only a bad FILE refuses
+## A bad LINE is reported; only a failed READ refuses
 
-The register is append-only. Every reading verb **prints a skipped line and reads the rest**; only a register
-it cannot OPEN refuses. Measured: refusing on one line, a 486-character `did` on line 6, made every
+The register lives in the store, one row per line (`hand_step_event`), and is append-only; the old
+`$SLOPWEAVER_HOME/hand-steps/steps.jsonl` is imported once, witnessed, and a change to it afterwards refuses every verb
+with `REGISTER_LEGACY_CHANGED` (`src/hand/registerPort.ts`). Every reading verb **prints a skipped line and reads the
+rest**; only a store it cannot reach refuses (`REGISTER_STORE_UNAVAILABLE`), never an empty register. Measured: refusing on one line, a 486-character `did` on line 6, made every
 `hand` verb exit 1 and the owner's floating card uncloseable by any verb.
 
 Two consequences are the rule. An append is round-tripped through the reader first, so a row it could not read
@@ -192,5 +194,5 @@ surface away as the note sticks, and silence would read as "nothing is waiting o
 
 Repair is an append, never an edit: settle the row, or post the step again. An unreadable line whose step a
 LATER readable line already settled is retired with `slopweaver hand line-retire` (preview, then `--apply
---source-sha256 <hex> --reason "<why>"`), never edited out: a sidecar row matched on line number and sha256, so
-readers stop reporting it while those bytes hold.
+--source-sha256 <hex> --reason "<why>"`), never edited out: a retirement row (`hand_step_line_retirement`) matched on
+line number and sha256, so readers stop reporting it while those bytes hold.

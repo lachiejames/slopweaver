@@ -52,9 +52,9 @@ describe("hand post", () => {
     }
 
     /** What `hand list --json` publishes, one parsed step per line. */
-    function listed(): readonly Record<string, unknown>[] {
+    async function listed(): Promise<readonly Record<string, unknown>[]> {
       out = [];
-      expect(runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+      expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
       return out.map((line) => JSON.parse(line) as Record<string, unknown>);
     }
 
@@ -62,7 +62,7 @@ describe("hand post", () => {
       const tail = ["--quiet", "--no-address", "it is a word the owner says on the call"];
       const rest = bare({ tail, what: "Tell Sadie the cutover moved to Monday, so she can plan" });
       expect(await runHandPost({ deps: deps(), rest })).toBe(EXIT_OK);
-      expect(listed().map((step) => step["unaddressed"])).toEqual(["it is a word the owner says on the call"]);
+      expect((await listed()).map((step) => step["unaddressed"])).toEqual(["it is a word the owner says on the call"]);
     });
 
     it("refuses a step with no --url, --literal or --no-address, before anything is written or drawn", async () => {
@@ -76,7 +76,7 @@ describe("hand post", () => {
         'hand post: url is missing, and so are --literal and --no-address — say where it happens: --url (or --open <kind>:<id>), --literal, or --no-address "<why there is none>", which the card draws so the owner sees the reason',
       );
       expect(commands.length).toBe(0);
-      expect(listed()).toEqual([]);
+      expect(await listed()).toEqual([]);
     });
 
     it("refuses --no-address beside an address, since the record would contradict itself", async () => {
@@ -86,7 +86,7 @@ describe("hand post", () => {
       expect(diagnostics[0]).toContain(
         "hand post: unaddressed says the step has no address, and it carries a --url, --opened or --literal",
       );
-      expect(listed()).toEqual([]);
+      expect(await listed()).toEqual([]);
     });
 
     it("refuses a Datadog sign-in no look stands behind — the fleet presses that wall itself", async () => {
@@ -98,7 +98,7 @@ describe("hand post", () => {
       expect(diagnostics.join("\n")).toContain(
         "Datadog: no look stands behind it — run `slopweaver browser sign-in --provider datadog` first",
       );
-      expect(listed()).toEqual([]);
+      expect(await listed()).toEqual([]);
     });
 
     it("refuses a Datadog sign-in ask carried in a field other than what and where — every drawn field counts", async () => {
@@ -112,7 +112,7 @@ describe("hand post", () => {
       const rest = bare({ tail, what: "Tell Sadie the cutover moved to Monday, so she can plan" });
       expect(await runHandPost({ deps: deps(), rest })).toBe(EXIT_USAGE);
       expect(diagnostics.join("\n")).toContain("Datadog: no look stands behind it");
-      expect(listed()).toEqual([]);
+      expect(await listed()).toEqual([]);
     });
 
     it("records a sign-in in the window the fleet opened, carrying the page and nothing to paste", async () => {
@@ -140,7 +140,7 @@ describe("hand post", () => {
         what: "Sign in to Datadog in the browser window that just opened, so the read can go on",
       });
       expect(await runHandPost({ deps: deps(), rest })).toBe(EXIT_OK);
-      expect(listed().map((step) => [step["opened"], step["literal"]])).toEqual([
+      expect((await listed()).map((step) => [step["opened"], step["literal"]])).toEqual([
         ["https://app.datadoghq.com/account/login", undefined],
       ]);
     });
@@ -155,7 +155,7 @@ describe("hand post", () => {
       const rest = bare({ tail, what: "Sign in to Datadog in the window this command opens" });
       expect(await runHandPost({ deps: deps(), rest })).toBe(EXIT_ERROR);
       expect(diagnostics[0]).toContain("hand post: literal is a command the fleet can run itself");
-      expect(listed()).toEqual([]);
+      expect(await listed()).toEqual([]);
     });
 
     it("refuses a sign-in excused by --no-address, naming --url", async () => {
@@ -165,7 +165,7 @@ describe("hand post", () => {
       expect(diagnostics[0]).toContain(
         "hand post: url is missing and the step is a sign-in — pass --url with its sign-in page",
       );
-      expect(listed()).toEqual([]);
+      expect(await listed()).toEqual([]);
     });
 
     it("refuses the Typeform sign-in exactly as it was posted, with no link", async () => {
@@ -175,7 +175,7 @@ describe("hand post", () => {
       });
       expect(await runHandPost({ deps: deps(), rest })).toBe(EXIT_ERROR);
       expect(diagnostics[0]).toContain("--no-address never excuses a sign-in");
-      expect(listed()).toEqual([]);
+      expect(await listed()).toEqual([]);
     });
 
     it("posts a sign-in whose literal opens the consent page itself, with where it opens", async () => {
@@ -188,7 +188,7 @@ describe("hand post", () => {
       ];
       const rest = bare({ tail, what: "Run the gcloud login, so the deploy can go on" });
       expect(await runHandPost({ deps: deps(), rest })).toBe(EXIT_OK);
-      expect(listed().map((step) => step["literal"])).toEqual(["gcloud auth application-default login"]);
+      expect((await listed()).map((step) => step["literal"])).toEqual(["gcloud auth application-default login"]);
     });
 
     it("refuses the store-backup go-ahead, which carried nothing to weigh, and records nothing", async () => {
@@ -199,7 +199,7 @@ describe("hand post", () => {
         'hand post: what asks the owner for a go-ahead ("Say the word") and carries nothing to weigh',
       );
       expect(diagnostics[0]).toContain("slopweaver autonomy record");
-      expect(listed()).toEqual([]);
+      expect(await listed()).toEqual([]);
     });
 
     it("lets a go-ahead naming its Slack draft reach the draft check, which then refuses an id not held", async () => {

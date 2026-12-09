@@ -15,6 +15,7 @@ import { restoreCard } from "../../../../cli/commands/talk/cardRestoreApply.js";
 import { parseHandoverDoc } from "../../../../handover/doc.js";
 import { readRunJournal } from "../../../../handover/runStore.js";
 import { stateHomePaths } from "../../../../stateHome.js";
+import { fileHandRegister } from "../../../handRegisterFixture.js";
 import { draftItem } from "../../supervisor/draftItemFixture.js";
 import { ANCHOR, active, board, callOnDisk, home, input, stageAsk, useCardLandHome, waitOf } from "./harness.js";
 
@@ -24,8 +25,8 @@ useCardLandHome();
 function unwrapBindings({
   bindings,
 }: {
-  bindings: ReturnType<typeof readLandedDraftBindings>;
-}): Extract<ReturnType<typeof readLandedDraftBindings>, { kind: "read" }>["bindings"] {
+  bindings: Awaited<ReturnType<typeof readLandedDraftBindings>>;
+}): Extract<Awaited<ReturnType<typeof readLandedDraftBindings>>, { kind: "read" }>["bindings"] {
   if (bindings.kind !== "read") {
     throw new Error(bindings.why);
   }
@@ -41,9 +42,10 @@ describe("landing on an ask", () => {
     const landed = unwrap(await landCard({ input: input({ cardKey: "ask:an-ask", words: "yes send it" }) }));
     // Settling the ask rewrites its doc, and the rewrite no longer names the draft.
     writeFileSync(path, staged);
-    const bindings = readLandedDraftBindings({
+    const bindings = await readLandedDraftBindings({
       home,
       items: [draftItem({ id: "sd-11112222", tsIso: "2026-09-25T15:00:00.000Z" })],
+      register: fileHandRegister(),
       skipped: [],
     });
 

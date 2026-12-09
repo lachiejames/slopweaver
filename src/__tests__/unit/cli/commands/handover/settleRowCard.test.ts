@@ -16,16 +16,23 @@ import { planSettleCard } from "../../../../../cli/commands/handover/settleCardR
 import { noTurnCardReceipt, openCardsNamingRow } from "../../../../../cli/commands/handover/settleRowCard.js";
 import { settleAskRow } from "../../../../../cli/commands/handover/settleRowRun.js";
 import { EXIT_ERROR, EXIT_OK } from "../../../../../cli/exitCodes.js";
+import { legacyHandPaths } from "../../../../../hand/registerLegacy.js";
+import type { HandRegisterPort } from "../../../../../hand/registerPort.js";
 import type { HandRow } from "../../../../../hand/row.js";
 import { buildHandStep, type HandStep } from "../../../../../hand/step.js";
-import { appendHandRow, handRegisterPath, underLock } from "../../../../../hand/store.js";
+import { appendHandRow } from "../../../../../hand/store.js";
 import { parseHandoverDoc } from "../../../../../handover/doc.js";
 import { SettleCardErrors } from "../../../../../handover/settleCardErrors.js";
-import { ok, unwrap, unwrapErr } from "../../../../../lib/result.js";
+import { unwrap, unwrapErr } from "../../../../../lib/result.js";
 import { shellCommandLine } from "../../../../../lib/shellCommandLine.js";
 import { callIndexPath } from "../../../../../talk/callStore.js";
 import { formRelayDraft } from "../../../../../talk/relayDraft.js";
 import { claimTurn, markRegistered } from "../../../../../talk/relayStore.js";
+import { fileHandRegister, unavailableHandRegister } from "../../../../handRegisterFixture.js";
+
+const register = fileHandRegister();
+/** The test home's own register file, which {@link register} reads and appends. */
+const registerFile = (): string => legacyHandPaths({ home }).register;
 
 const TURN = "a0000017-0000-4000-8000-000000000019";
 const SLUG = "talk-a00000170000";
@@ -65,7 +72,7 @@ function step({ id, row }: { id: string; row: string | undefined }): HandStep {
 
 /** Post one open hand card, naming `row` as the row it unblocks. */
 async function postCard({ id, row }: { id: string; row: string | undefined }): Promise<void> {
-  unwrap(await appendHandRow({ home, nowIso: NOW, row: { kind: "posted", step: step({ id, row }) } }));
+  unwrap(await appendHandRow({ home, register, row: { kind: "posted", step: step({ id, row }) } }));
 }
 
 /** The board row alone, anchored `talk:<TURN>` — whether a turn file stands behind it is the case's to decide. */
@@ -91,12 +98,12 @@ function boardRow(): string {
 }
 
 /** A relay turn behind the row whose `about` is empty, so it names no card; registered unless told otherwise. */
-function emptyAboutTurn({ register = true }: { register?: boolean } = {}): void {
-  aboutTurn({ about: "", register });
+function emptyAboutTurn({ registered = true }: { registered?: boolean } = {}): void {
+  aboutTurn({ about: "", registered });
 }
 
 /** A registered-or-not relay turn behind the row, said over the card `about` names. */
-function aboutTurn({ about, register = true }: { about: string; register?: boolean }): void {
+function aboutTurn({ about, registered = true }: { about: string; registered?: boolean }): void {
   const draft = unwrap(
     formRelayDraft({
       about,
@@ -110,7 +117,7 @@ function aboutTurn({ about, register = true }: { about: string; register?: boole
     }),
   );
   const claimed = unwrap(claimTurn({ draft, home, nowIso: NOW })).record;
-  if (register) {
+  if (registered) {
     unwrap(markRegistered({ home, nowIso: NOW, record: claimed }));
   }
 }
@@ -126,6 +133,7 @@ function handDeps({ diagnostics }: { diagnostics: string[] }): HandDeps {
     lookAt: () => ({ kind: "seen", picture: undefined }),
     now: () => NOW,
     platform: "linux",
+    register,
     rowPullRequests: () => ({ kind: "not-asked" }),
     run: () => undefined,
     writeDiagnostic: (line) => {
@@ -135,7 +143,7 @@ function handDeps({ diagnostics }: { diagnostics: string[] }): HandDeps {
   };
 }
 
-const plan = ({ card = false }: { card?: boolean } = {}) =>
+const plan = ({ card = false, through = register }: { card?: boolean; through?: HandRegisterPort } = {}) =>
   planSettleCard({
     anchor: ANCHOR,
     bySession: "s",
@@ -143,6 +151,7 @@ const plan = ({ card = false }: { card?: boolean } = {}) =>
     filedFrom: [],
     home,
     nowIso: NOW,
+    register: through,
     settlement: "answered",
     slug: SLUG,
     witness: WITNESS,
@@ -172,6 +181,7 @@ async function settle(): Promise<{ code: number; lines: readonly string[] }> {
     out: ({ line }) => {
       lines.push(line);
     },
+    register,
   });
   return { code, lines };
 }
@@ -194,7 +204,7 @@ describe("a talk: anchor whose turn file was never written", () => {
     const before = readFileSync(path, "utf8");
     expect((await settle()).code).toBe(EXIT_ERROR);
     expect(readFileSync(path, "utf8")).toBe(before);
-    const refused = unwrapErr(plan());
+    const refused = unwrapErr(await plan());
     expect(refused.code).toBe("ROW_CARD_OPEN");
     expect(refused.message).toBe(
       `no relay turn names a hand card for this row, and an open hand card names row ${SLUG} (hand:iso-drafts) — once each ` +
@@ -206,63 +216,60 @@ describe("a talk: anchor whose turn file was never written", () => {
   it("prints a recovery that closes the card in the home the settle read, never the default one", async () => {
     boardRow();
     await postCard({ id: "iso-drafts", row: SLUG });
-    expect(unwrapErr(plan()).message).toContain(`--home=${home}`);
+    expect(unwrapErr(await plan()).message).toContain(`--home=${home}`);
     // The ambient home is this file's sandbox, which fails the test on any write, so a recovery missing
     // `--home` would not close the card below — it would write the default register and redden this case.
     const diagnostics: string[] = [];
     expect(await runHandDone({ deps: handDeps({ diagnostics }), rest: recovery() })).toBe(EXIT_OK);
     expect(diagnostics).toEqual([]);
-    expect(unwrap(plan()).card.kind).toBe("none");
+    expect(unwrap(await plan()).card.kind).toBe("none");
   });
 
   it("settles over an open card that names another row, or none", async () => {
     boardRow();
     await postCard({ id: "elsewhere", row: "some-other-row" });
     await postCard({ id: "standalone", row: undefined });
-    expect(unwrap(plan()).card.kind).toBe("none");
+    expect(unwrap(await plan()).card.kind).toBe("none");
   });
 
   it("settles once the card naming the row is closed", async () => {
     boardRow();
     await postCard({ id: "iso-drafts", row: SLUG });
     appendFileSync(
-      handRegisterPath({ home }),
+      registerFile(),
       `${JSON.stringify({ bySession: "s", did: "sent", id: "iso-drafts", kind: "settled", settledIso: NOW })}\n`,
     );
-    expect(unwrap(plan()).card.kind).toBe("none");
+    expect(unwrap(await plan()).card.kind).toBe("none");
   });
 
-  it("refuses --card here, since no turn names a card for it to answer for", () => {
+  it("refuses --card here, since no turn names a card for it to answer for", async () => {
     boardRow();
-    expect(unwrapErr(plan({ card: true })).code).toBe("CARD_DISPOSITION_INAPPLICABLE");
+    expect(unwrapErr(await plan({ card: true })).code).toBe("CARD_DISPOSITION_INAPPLICABLE");
   });
 
-  it("reads the register only under its lock, so an append cannot land between the row read and the torn-tail read", () => {
+  it("refuses when the register's store cannot be reached, never reading the outage as no open card", async () => {
     boardRow();
-    // Same-process contention refuses, so a plan run inside the lock proves the read asks for it rather than reading
-    // the file in two unguarded opens.
-    const inside = unwrap(underLock({ home, nowIso: NOW, section: () => ok(plan()) }));
-    const refused = unwrapErr(inside);
+    const refused = unwrapErr(await plan({ through: unavailableHandRegister() }));
     expect(refused.code).toBe("CARD_REGISTER_FAILED");
-    expect(refused.message).toContain("another session is writing the hand-step register right now");
+    expect(refused.message).toContain("the test store is down");
   });
 
   it("refuses a register with a skipped line, since that line may be the card naming the row", async () => {
     boardRow();
     await postCard({ id: "elsewhere", row: "some-other-row" });
-    appendFileSync(handRegisterPath({ home }), "{not json\n");
+    appendFileSync(registerFile(), "{not json\n");
     appendFileSync(
-      handRegisterPath({ home }),
+      registerFile(),
       `${JSON.stringify({ bySession: "s", did: "x", id: "never-there", kind: "settled", settledIso: NOW })}\n`,
     );
-    expect(unwrapErr(plan()).code).toBe("HAND_REGISTER_INCOMPLETE");
+    expect(unwrapErr(await plan()).code).toBe("HAND_REGISTER_INCOMPLETE");
   });
 
-  it("refuses a skipped line sitting before a blank unterminated tail, which is no torn row to forgive", () => {
+  it("refuses an unreadable line even when it is the last one, since a stored line is never forgiven as torn", async () => {
     boardRow();
-    mkdirSync(dirname(handRegisterPath({ home })), { recursive: true });
-    writeFileSync(handRegisterPath({ home }), "not-json\n   ");
-    expect(unwrapErr(plan()).code).toBe("HAND_REGISTER_INCOMPLETE");
+    mkdirSync(dirname(registerFile()), { recursive: true });
+    writeFileSync(registerFile(), "not-json\n   ");
+    expect(unwrapErr(await plan()).code).toBe("HAND_REGISTER_INCOMPLETE");
   });
 });
 
@@ -280,15 +287,15 @@ describe("a talk: anchor whose turn names no card", () => {
     boardRow();
     emptyAboutTurn();
     await postCard({ id: "iso-drafts", row: SLUG });
-    expect(unwrapErr(plan()).code).toBe("ROW_CARD_OPEN");
+    expect(unwrapErr(await plan()).code).toBe("ROW_CARD_OPEN");
   });
 
   it("decides by the row alone whatever the turn's state, since a turn's about is fixed when it is claimed", async () => {
     boardRow();
-    emptyAboutTurn({ register: false });
-    expect(unwrap(plan()).card.kind).toBe("none");
+    emptyAboutTurn({ registered: false });
+    expect(unwrap(await plan()).card.kind).toBe("none");
     await postCard({ id: "iso-drafts", row: SLUG });
-    expect(unwrapErr(plan()).code).toBe("ROW_CARD_OPEN");
+    expect(unwrapErr(await plan()).code).toBe("ROW_CARD_OPEN");
   });
 });
 
@@ -306,21 +313,21 @@ describe("a talk: anchor whose turn names a card that is not a hand card", () =>
     boardRow();
     aboutTurn({ about: "ask:some-other-card" });
     await postCard({ id: "iso-drafts", row: SLUG });
-    expect(unwrapErr(plan()).code).toBe("ROW_CARD_OPEN");
+    expect(unwrapErr(await plan()).code).toBe("ROW_CARD_OPEN");
   });
 
   it("decides by the row alone whatever the turn's state, as an empty about does", async () => {
     boardRow();
-    aboutTurn({ about: "ask:some-other-card", register: false });
-    expect(unwrap(plan()).card.kind).toBe("none");
+    aboutTurn({ about: "ask:some-other-card", registered: false });
+    expect(unwrap(await plan()).card.kind).toBe("none");
     await postCard({ id: "iso-drafts", row: SLUG });
-    expect(unwrapErr(plan()).code).toBe("ROW_CARD_OPEN");
+    expect(unwrapErr(await plan()).code).toBe("ROW_CARD_OPEN");
   });
 
-  it("still refuses --card, since its card is no hand card", () => {
+  it("still refuses --card, since its card is no hand card", async () => {
     boardRow();
     aboutTurn({ about: "ask:some-other-card" });
-    expect(unwrapErr(plan({ card: true })).code).toBe("CARD_DISPOSITION_INAPPLICABLE");
+    expect(unwrapErr(await plan({ card: true })).code).toBe("CARD_DISPOSITION_INAPPLICABLE");
   });
 });
 
@@ -330,7 +337,7 @@ describe("a talk: anchor that holds a console CALL id", () => {
     mkdirSync(dirname(callIndexPath({ home })), { recursive: true });
     writeFileSync(callIndexPath({ home }), `${TURN}\n`);
     await postCard({ id: "iso-drafts", row: SLUG });
-    expect(unwrapErr(plan()).code).toBe("ROW_CARD_OPEN");
+    expect(unwrapErr(await plan()).code).toBe("ROW_CARD_OPEN");
   });
 });
 
@@ -344,7 +351,7 @@ describe("a talk: anchor with no turn file whose call store cannot say whether i
     boardRow();
     damageIndex();
     await postCard({ id: "iso-drafts", row: SLUG });
-    expect(unwrapErr(plan()).code).toBe("ROW_CARD_OPEN");
+    expect(unwrapErr(await plan()).code).toBe("ROW_CARD_OPEN");
   });
 
   it("settles when no open card names the row, the receipt naming the store's failure", async () => {

@@ -4,6 +4,7 @@
  * `./tickRecordGates.ts` for `supervisor tick-record` and `supervisor tick close` alike.
  */
 import { readSlackDraftLinesOrError } from "../../../admit/slackDraftStore.js";
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import { hatchFor } from "../../../hatch/lookup.js";
 import { hatchOpen } from "../../../hatch/open.js";
 import { hatchRefusalLines } from "../../../hatch/render.js";
@@ -42,9 +43,16 @@ export function approvedDraftHatchOpenLive(): boolean {
  * and how many lines it passed over — and every active card landing bound to the held drafts its card names.
  *
  * @param home the Slopweaver home the register and ledgers live under, or the ambient one
+ * @param register the hand register's door, read when a hand card landed
  * @returns the rows, the bindings and what is unsure about them, or why either could not be read
  */
-export function readApprovedDraftsLive({ home }: { home: string | undefined }): ApprovedDraftRead {
+export async function readApprovedDraftsLive({
+  home,
+  register,
+}: {
+  home: string | undefined;
+  register: HandRegisterPort;
+}): Promise<ApprovedDraftRead> {
   const lines = readSlackDraftLinesOrError(home === undefined ? {} : { home });
   if (lines.isErr()) {
     return { kind: "unreadable", why: lines.error.message };
@@ -63,7 +71,7 @@ export function readApprovedDraftsLive({ home }: { home: string | undefined }): 
     skipped: new Map(log.skipped.map((line) => [line.line, line] as const)),
   }).filter((row) => !(shown.has(row.id) && shown.get(row.id) === row.tsIso));
   const landingHome = landingHomeOf({ home });
-  const landings = readLandedDraftBindings({ home: landingHome, items, skipped: log.skipped });
+  const landings = await readLandedDraftBindings({ home: landingHome, items, register, skipped: log.skipped });
   if (landings.kind === "unreadable") {
     return landings;
   }

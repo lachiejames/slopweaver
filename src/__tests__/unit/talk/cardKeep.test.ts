@@ -22,6 +22,7 @@ import {
   repeatLanding,
 } from "../../../talk/cardLanding.js";
 import { readCardLandings } from "../../../talk/cardLandingStore.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 
 // A draft card: a hand step never takes words at all (`cardAnswer.ts`), so a keep on one has nothing to hold against.
 const CARD = "draft:voice-mark-draft";
@@ -195,6 +196,7 @@ describe("keepCardForRelay", () => {
           home,
           laterAnchors: [],
           nowIso: "2026-09-27T09:05:00.000Z",
+          register: fileHandRegister(),
           relayTurns: [TURN_A],
           source: "relay",
           words: "explain this card to me",

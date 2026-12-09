@@ -6,6 +6,7 @@
  */
 
 import { readSignInProbes } from "../../../browser/signInProbeStore.js";
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
 import { logger } from "../../../lib/logger.js";
 import { err, ok, type Result } from "../../../lib/result.js";
 import { type DueAskReport, type DueAskRow } from "../../../live/automation/dueReport.js";
@@ -117,32 +118,29 @@ function refusalWhy({ verdict }: { readonly verdict: RecipeSlotVerdict }): strin
  * resync rows it would hand over that still wait on the owner's sign-in.
  *
  * @param home the state home the ledger lives under
+ * @param handRegister the hand-step register's door, read once for the owner's sign-in cards
  * @param report the due report the seat plans from
  * @param nowIso the reference instant the retry floors are judged at
  * @param processAlive probes an open attempt's holder pid, the same reading the ledger's own take makes
  * @returns the rows to step past, by recipe id, or why a firing's record could not be read
  */
-export function unseatableRows({
+export async function unseatableRows({
   home,
+  handRegister,
   report,
   nowIso,
   processAlive,
 }: {
   readonly home: string;
+  readonly handRegister: HandRegisterPort;
   readonly report: DueAskReport;
   readonly nowIso: string;
   readonly processAlive: ProcessAlive;
-}): Result<ReadonlyMap<string, UnseatableRow>, RecipeCommandSlotAttemptUnreadableError> {
+}): Promise<Result<ReadonlyMap<string, UnseatableRow>, RecipeCommandSlotAttemptUnreadableError>> {
   const unseatable = new Map<string, UnseatableRow>();
+  // Read once, and only when a row reaches the sign-in question; the read itself is async, so it is taken before
+  // the synchronous wait judgement that consults it.
   let cards: Result<ReadonlyMap<string, SignInCardHistory>, string> | undefined;
-  const signIns = (): Result<ReadonlyMap<string, SignInCardHistory>, string> => {
-    if (cards !== undefined) {
-      return cards;
-    }
-    const read = readSignInCards({ home });
-    cards = read;
-    return read;
-  };
   for (const row of report.rows) {
     if (!row.actionable || row.shape !== "spawn" || row.slotIso === null) {
       continue;
@@ -157,7 +155,11 @@ export function unseatableRows({
       unseatable.set(row.recipeId, { recipeId: row.recipeId, slotIso: row.slotIso, why: refused });
       continue;
     }
-    const waiting = signInWaitFor({ home, nowIso, row, signIns });
+    if (cards === undefined) {
+      cards = await readSignInCards({ home, register: handRegister });
+    }
+    const read = cards;
+    const waiting = signInWaitFor({ home, nowIso, row, signIns: () => read });
     if (waiting !== undefined) {
       unseatable.set(row.recipeId, { recipeId: row.recipeId, slotIso: row.slotIso, why: waiting });
     }

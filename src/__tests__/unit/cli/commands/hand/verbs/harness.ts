@@ -16,6 +16,7 @@ import type { HandDeps } from "../../../../../../cli/commands/hand/deps.js";
 import type { HandPageLook } from "../../../../../../cli/commands/hand/pageLookRun.js";
 import type { NoteCommand } from "../../../../../../hand/note/raise.js";
 import type { RowPullRequests } from "../../../../../../hand/rowPullRequest.js";
+import { fileHandRegister } from "../../../../../handRegisterFixture.js";
 import { NOW, UNLANDED_SECRET } from "./fixtures.js";
 
 /** The bindings one test file owns, which its case bodies reassign between runs of a verb. */
@@ -59,6 +60,7 @@ function depsFor({
     },
     now: () => nowIso,
     platform,
+    register: fileHandRegister(),
     rowPullRequests: () => pulls,
     run: (command) => {
       state().commands.push(command);

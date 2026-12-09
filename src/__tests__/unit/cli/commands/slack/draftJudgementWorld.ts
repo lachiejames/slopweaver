@@ -85,6 +85,7 @@ export type JudgementWorldDeps = Pick<
   | "readApprovalLaterRelays"
   | "readOwnerWords"
   | "readLandedDrafts"
+  | "readLandingHand"
   | "readLog"
   | "threadReplies"
   | "userToken"
@@ -188,6 +189,7 @@ export function world({
       ledgerRows: 4,
       vanished: [],
     }),
+    readLandingHand: async () => () => ({ kind: "unreadable", why: "not read" }),
     readLog: () => log,
     threadReplies: async () => ok(slack),
     userToken: () => "xoxp-test",

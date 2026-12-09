@@ -6,6 +6,7 @@
  * as ordering while each step's I/O sits beside its own rules. Every way a card SETTLES is `./passSettle.ts`.
  */
 import type { NoteLevel } from "../hand/note/panel.js";
+import type { HandRegisterPort } from "../hand/registerPort.js";
 import type { HandStep } from "../hand/step.js";
 import { appendHandRow, type PostingAdmission } from "../hand/store.js";
 import { err, ok, type Result } from "../lib/result.js";
@@ -67,6 +68,7 @@ export async function arrivalActions({
   openPage,
   postedBy,
   raiseNote,
+  register,
 }: {
   arrived: readonly MonitorSubject[];
   monitorId: string;
@@ -79,6 +81,7 @@ export async function arrivalActions({
   openPage: PageOpener;
   postedBy: string;
   raiseNote: NoteRaiser;
+  register: HandRegisterPort;
 }): Promise<PassAction[]> {
   const seenPosted = new Set(postedIds);
   const arrivals: PassAction[] = [];
@@ -99,6 +102,7 @@ export async function arrivalActions({
         openPage,
         postedBy,
         raiseNote,
+        register,
         seenPosted,
         subject,
       })),
@@ -124,6 +128,7 @@ export async function arrivalActions({
  * @param raiseNote draws a floating monitor's note once its step is recorded
  * @param openPage opens the subject's page once its card is known to build, before the card is recorded
  * @param consoleBase the console origin every card's own link opens on
+ * @param register the hand register's door
  * @param seenPosted every posted step id this pass read before deciding, which a card it posts may follow
  * @returns what happened — the posting, the page's row when one opens, then the note's own row when the monitor floats
  */
@@ -137,6 +142,7 @@ async function postArrival({
   raiseNote,
   openPage,
   consoleBase,
+  register,
   seenPosted,
 }: {
   definition: MonitorDefinition;
@@ -148,6 +154,7 @@ async function postArrival({
   raiseNote: NoteRaiser;
   openPage: PageOpener;
   consoleBase: string;
+  register: HandRegisterPort;
   seenPosted: ReadonlySet<string>;
 }): Promise<readonly PassAction[]> {
   const monitorId = definition.id;
@@ -164,7 +171,13 @@ async function postArrival({
   }
   const { opened, shown } = await openFirst({ openPage, subject });
   const authoredSignInText = authoredSignInTextOf({ definition, subject: shown });
-  const recorded = await appendOccurrence({ authoredSignInText, build: buildOf({ shown }), home, nowIso, seenPosted });
+  const recorded = await appendOccurrence({
+    authoredSignInText,
+    build: buildOf({ shown }),
+    home,
+    register,
+    seenPosted,
+  });
   if (recorded.isErr()) {
     return [{ detail: recorded.error.detail, kind: "refused", monitorId, stepId: recorded.error.stepId }];
   }
@@ -284,7 +297,7 @@ type OccurrenceBuild = (options: { occurrence: number }) => Result<HandStep, Occ
  * @param authoredSignInText the fixed words the monitor wrote into the card's sign-in sentences
  * @param build the arrival, built for one occurrence
  * @param home the state home the register lives under
- * @param nowIso the instant to record
+ * @param register the hand register's door
  * @param seenPosted every posted step id, open or settled, in the register read the pass decided on
  * @returns the step as recorded, or the refusal naming the occurrence id it stopped at
  */
@@ -292,13 +305,13 @@ async function appendOccurrence({
   authoredSignInText,
   build,
   home,
-  nowIso,
+  register,
   seenPosted,
 }: {
   authoredSignInText: readonly string[];
   build: OccurrenceBuild;
   home: string;
-  nowIso: string;
+  register: HandRegisterPort;
   seenPosted: ReadonlySet<string>;
 }): Promise<Result<HandStep, OccurrenceRefusal>> {
   let base: string | undefined;
@@ -319,7 +332,7 @@ async function appendOccurrence({
       admitPosting,
       authoredSignInText,
       home,
-      nowIso,
+      register,
       row: { kind: "posted", step: candidate.value },
     });
     // `appended: false` is a byte-identical earlier posting under this id — spent all the same, because the

@@ -82,12 +82,6 @@ export interface RegisterIncompleteError {
   readonly lineNumbers: readonly number[];
 }
 
-/** Another session holds the register's write lock. Contention, not corruption — the caller may retry. */
-export interface RegisterBusyError {
-  readonly code: "REGISTER_BUSY";
-  readonly message: string;
-}
-
 /** The register could not be read or appended to. Never conflated with an EMPTY register. */
 export interface StoreUnreadableError {
   readonly code: "STORE_UNREADABLE";
@@ -96,8 +90,26 @@ export interface StoreUnreadableError {
   readonly cause?: unknown;
 }
 
+/** The store that holds the register could not be opened, read or written. Never an empty register. */
+export interface RegisterStoreUnavailableError {
+  readonly code: "REGISTER_STORE_UNAVAILABLE";
+  readonly message: string;
+  /** Finishes "the store could not …". */
+  readonly doing: string;
+  readonly reason: string;
+}
+
+/** The old home file changed after its one-time import — an append the store will never see. */
+export interface RegisterLegacyChangedError {
+  readonly code: "REGISTER_LEGACY_CHANGED";
+  readonly message: string;
+  readonly path: string;
+}
+
 /** Every failure of the hand-step register and its row store. */
 export type HandRegisterError =
+  | RegisterStoreUnavailableError
+  | RegisterLegacyChangedError
   | CorruptRowError
   | UnwritableRowError
   | UnknownStepError
@@ -106,11 +118,24 @@ export type HandRegisterError =
   | RowNotNameableError
   | PostingNotAdmittedError
   | RegisterIncompleteError
-  | RegisterBusyError
   | StoreUnreadableError;
 
 /** Constructors for {@link HandRegisterError}, spread into `HandStepErrors` by `./errors.ts`. */
 export const HandRegisterErrors = {
+  registerStoreUnavailable: ({ doing, reason }: { doing: string; reason: string }): RegisterStoreUnavailableError => ({
+    code: "REGISTER_STORE_UNAVAILABLE",
+    doing,
+    message: `the store could not ${doing} for the hand-step register: ${reason} — refusing rather than reporting it empty`,
+    reason,
+  }),
+  registerLegacyChanged: ({ path }: { path: string }): RegisterLegacyChangedError => ({
+    code: "REGISTER_LEGACY_CHANGED",
+    message:
+      `${path} changed after the hand-step register was imported into the store, so something on code from ` +
+      "before the move wrote to it — refusing, because that write is a step the store will never show. " +
+      "Re-post what it wrote with the current build, then move the old file aside",
+    path,
+  }),
   corruptRow: ({ lineNumber, why }: { lineNumber: number; why: string }): CorruptRowError => ({
     code: "CORRUPT_ROW",
     lineNumber,
@@ -160,10 +185,6 @@ export const HandRegisterErrors = {
       `the hand-step register has ${String(lineNumbers.length)} line(s) that did not read (${lineNumbers.join(", ")}), ` +
       "and a posting naming a row or superseding a step needs the whole register — the skipped line may be the " +
       "open card it would collide with. Repair the line, or post --standalone without --supersedes",
-  }),
-  registerBusy: ({ why }: { why: string }): RegisterBusyError => ({
-    code: "REGISTER_BUSY",
-    message: `another session is writing the hand-step register right now (${why}) — nothing was written; try again`,
   }),
   storeUnreadable: ({ path, cause }: { path: string; cause: unknown }): StoreUnreadableError => ({
     cause,

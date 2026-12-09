@@ -9,6 +9,7 @@
  */
 import { laterHeld } from "../hand/laterPresses.js";
 import { dismissHandNote } from "../hand/note/markers.js";
+import type { HandRegisterPort } from "../hand/registerPort.js";
 import { snoozeHeld } from "../hand/snoozeStore.js";
 import { appendHandRow } from "../hand/store.js";
 
@@ -43,6 +44,7 @@ interface SettleContext {
   readonly home: string;
   readonly nowIso: string;
   readonly postedBy: string;
+  readonly register: HandRegisterPort;
 }
 
 /**
@@ -66,6 +68,7 @@ async function settleDeparture({
   nowIso,
   postedBy,
   fire,
+  register,
 }: SettleContext & { did?: string; stepId: string }): Promise<PassAction> {
   const monitorId = definition.id;
   if (!fire) {
@@ -73,7 +76,7 @@ async function settleDeparture({
   }
   const settled = await appendHandRow({
     home,
-    nowIso,
+    register,
     row: { bySession: postedBy, did, id: stepId, kind: "settled", settledIso: nowIso },
   });
   if (settled.isErr()) {
@@ -109,6 +112,7 @@ export async function lapsedSettlements({
   nowIso,
   postedBy,
   fire,
+  register,
 }: {
   definition: MonitorDefinition;
   openIds: readonly string[];
@@ -116,6 +120,7 @@ export async function lapsedSettlements({
   nowIso: string;
   postedBy: string;
   fire: boolean;
+  register: HandRegisterPort;
 }): Promise<readonly PassAction[]> {
   const { lapsesAt } = definition;
   if (lapsesAt === undefined) {
@@ -129,7 +134,7 @@ export async function lapsedSettlements({
       continue;
     }
     const did = `the subject it named was over at ${lapse}, settled with no reading of its source`;
-    settled.push(await settleDeparture({ definition, did, fire, home, nowIso, postedBy, stepId }));
+    settled.push(await settleDeparture({ definition, did, fire, home, nowIso, postedBy, register, stepId }));
   }
   return settled;
 }
@@ -155,6 +160,7 @@ export async function heldWhileFiring({
   nowIso,
   openIds,
   postedBy,
+  register,
   subjectKeys,
 }: {
   definition: MonitorDefinition;
@@ -163,9 +169,10 @@ export async function heldWhileFiring({
   nowIso: string;
   openIds: readonly string[];
   postedBy: string;
+  register: HandRegisterPort;
   subjectKeys: readonly string[];
 }): Promise<{ lapsed: readonly PassAction[]; holding: boolean; openIds: readonly string[] }> {
-  const lapsed = await lapsedSettlements({ definition, fire, home, nowIso, openIds, postedBy });
+  const lapsed = await lapsedSettlements({ definition, fire, home, nowIso, openIds, postedBy, register });
   // A settle the register refused leaves its card open, so it is still held rather than joined by a second one.
   const gone = new Set(lapsed.filter((action) => action.kind === "settled").map((action) => action.stepId));
   const rest = openIds.filter((id) => !gone.has(id));
@@ -193,7 +200,7 @@ export async function heldWhileFiring({
   const tried = new Set(lapsed.map((action) => action.stepId));
   const superseded: PassAction[] = [];
   for (const stepId of open.filter((candidate) => !isCurrent(candidate) && !tried.has(candidate))) {
-    superseded.push(await settleDeparture({ definition, did, fire, home, nowIso, postedBy, stepId }));
+    superseded.push(await settleDeparture({ definition, did, fire, home, nowIso, postedBy, register, stepId }));
   }
   return { holding: true, lapsed: [...lapsed, ...superseded], openIds: rest };
 }

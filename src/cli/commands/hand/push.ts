@@ -163,7 +163,7 @@ function pressedThenAwake({
  * @param deps everything the verb touches outside itself
  * @returns the process exit code
  */
-export function runHandPush({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): number {
+export async function runHandPush({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): Promise<number> {
   const gated = refuseRunnerOnStandingRuling({ noun: "hand", rest, verb: "push" });
   if (gated !== undefined) {
     return gated;
@@ -172,7 +172,7 @@ export function runHandPush({ rest, deps }: { rest: readonly string[]; deps: Han
 }
 
 /** One `hand push` pass, past the ruling gate {@link runHandPush} asks first. */
-function pushPass({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): number {
+async function pushPass({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): Promise<number> {
   if (rest.includes("--help") || rest.includes("-h")) {
     deps.writeOut(PUSH_USAGE);
     return EXIT_OK;
@@ -188,13 +188,18 @@ function pushPass({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): 
   const values = parsed.value.values;
   const resolvedHome = resolvedHomeOf({ values });
   const nowIso = deps.now();
-  const reconciled = reconcileHandSteps({ bySession: bySession({ values }), home: resolvedHome, nowIso });
+  const reconciled = await reconcileHandSteps({
+    bySession: bySession({ values }),
+    home: resolvedHome,
+    nowIso,
+    register: deps.register,
+  });
   if (reconciled.isErr()) {
     deps.writeDiagnostic(`hand push: ${reconciled.error.message}`);
     return EXIT_ERROR;
   }
   reportReconciled({ deps, outcome: reconciled.value, verb: "hand push" });
-  const read = readOpenHandSteps({ home: resolvedHome });
+  const read = await readOpenHandSteps({ home: resolvedHome, register: deps.register });
   if (read.isErr()) {
     deps.writeDiagnostic(`hand push: ${read.error.message}`);
     return EXIT_ERROR;

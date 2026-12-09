@@ -19,6 +19,7 @@ import { readOpenHandSteps } from "../../../../../hand/store.js";
 import type { RunEvent } from "../../../../../handover/ledger.js";
 import { appendRunEvent } from "../../../../../handover/runStore.js";
 import { unwrap } from "../../../../../lib/result.js";
+import { fileHandRegister } from "../../../../handRegisterFixture.js";
 import { recordingMonitorDeps } from "../../../../monitorDepsFixture.js";
 import { fakeClient } from "./closeDoneFakeCmux.js";
 import {
@@ -77,7 +78,8 @@ describe("closeDoneWithClient — parking a seat on a steered row", () => {
     expect(monitor.diagnostics[0]).toBe("steer-at-risk  FIRING over 1");
     expect(monitor.diagnostics[1]).toBe("    parked-doc — its seat closed and nobody is working it");
     expect(monitor.launches()).toBe(1);
-    expect(unwrap(readOpenHandSteps({ home })).steps.filter((step) => step.id.startsWith("mon-steer-")).length).toBe(1);
+    const open = unwrap(await readOpenHandSteps({ home, register: fileHandRegister() }));
+    expect(open.steps.filter((step) => step.id.startsWith("mon-steer-")).length).toBe(1);
   });
 
   it("runs no pass at all when the row carries no steer", async () => {

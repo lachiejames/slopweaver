@@ -64,6 +64,7 @@ describe("liveSlackDraftDeps", () => {
       "readApprovalLaterRelays",
       "readConversation",
       "readLandedDrafts",
+      "readLandingHand",
       "readLog",
       "readOwnerWords",
       "readPriorAsk",

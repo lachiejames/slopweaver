@@ -16,6 +16,7 @@ import type { PlanRegisterPort } from "../../../plans/port.js";
 import { DEFAULT_THRESHOLDS } from "../../../plans/thresholds.js";
 import type { RegisteredPlan } from "../../../plans/types.js";
 import { recordReading } from "../../../readings/store.js";
+import { fileHandRegister } from "../../handRegisterFixture.js";
 import { unavailablePlanRegisterPort } from "../../planRegisterFixture.js";
 
 import { OPEN_MACHINE, readingOf, registered } from "./fleetRunsDryFixtures.js";
@@ -89,6 +90,7 @@ function file({ dir, hours, used }: { dir: string; hours: number; used: number }
     recordReading({
       by: "tick-1",
       document: JSON.stringify({ ceilings, hold: false }),
+      handRegister: fileHandRegister(),
       home: dir,
       nowIso: at({ hours }),
       observedAtIso: at({ hours }),
@@ -103,6 +105,7 @@ describe("readHostWeekRunsOut", () => {
     file({ dir, hours: -30, used: 30 });
     file({ dir, hours: 0, used: 90 });
     const reading = await readHostWeekRunsOut({
+      handRegister: fileHandRegister(),
       home: dir,
       nowIso: NOW,
       port: registerOf({ plans: CODEX_ONLY }),
@@ -119,6 +122,7 @@ describe("readHostWeekRunsOut", () => {
     file({ dir, hours: 0, used: 90 });
     await expect(
       readHostWeekRunsOut({
+        handRegister: fileHandRegister(),
         home: dir,
         nowIso: NOW,
         port: registerOf({ plans: CODEX_ONLY }),
@@ -141,6 +145,7 @@ describe("readHostWeekRunsOut", () => {
       recordReading({
         by: "tick-1",
         document: JSON.stringify({ ceilings: { garbled: true }, hold: false }),
+        handRegister: fileHandRegister(),
         home: dir,
         nowIso: at({ hours: -54 }),
         observedAtIso: at({ hours: -54 }),
@@ -150,6 +155,7 @@ describe("readHostWeekRunsOut", () => {
     file({ dir, hours: -30, used: 30 });
     file({ dir, hours: 0, used: 90 });
     const reading = await readHostWeekRunsOut({
+      handRegister: fileHandRegister(),
       home: dir,
       nowIso: NOW,
       port: registerOf({ plans: CODEX_ONLY }),
@@ -163,6 +169,7 @@ describe("readHostWeekRunsOut", () => {
   it("is unmeasurable with no filed reading, and with an unread register", async () => {
     const dir = home();
     const none = await readHostWeekRunsOut({
+      handRegister: fileHandRegister(),
       home: dir,
       nowIso: NOW,
       port: registerOf({ plans: CODEX_ONLY }),
@@ -170,6 +177,7 @@ describe("readHostWeekRunsOut", () => {
     });
     expect(none.state).toBe("unmeasurable");
     const unread = await readHostWeekRunsOut({
+      handRegister: fileHandRegister(),
       home: dir,
       nowIso: NOW,
       port: unavailablePlanRegisterPort(),

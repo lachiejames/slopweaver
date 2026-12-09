@@ -6,6 +6,8 @@
  * The console reads `--json` to draw a card's laps under its title and the first-look count at the head of the Queue
  * (`site/components/console/CardLaps.tsx`); this prints the same reading for a session.
  */
+import type { HandRegisterPort } from "../../../hand/registerPort.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import { logger } from "../../../lib/logger.js";
 import { safeJsonStringify } from "../../../lib/safeJson.js";
 import { claudeHomeDir } from "../../../supervisor/chairRead.js";
@@ -35,7 +37,7 @@ function cardLine({ card }: { card: CardLaps }): string {
 const CALIBRATION_FLOORS: readonly number[] = [2, 3, 4, 5, 6];
 
 /** Score the matcher over the words whose card is recorded, and print how it did at each floor. */
-function calibrationLines({
+async function calibrationLines({
   home,
   claudeHome,
   handoverDir,
@@ -43,6 +45,7 @@ function calibrationLines({
   sinceIso,
   json,
   out,
+  register,
 }: {
   home: string;
   claudeHome: string;
@@ -51,8 +54,9 @@ function calibrationLines({
   sinceIso: string;
   json: boolean;
   out: (line: string) => void;
-}): number {
-  const inputs = readLapsInputs({ claudeHome, handoverDir, home, nowIso, sinceIso });
+  register: HandRegisterPort;
+}): Promise<number> {
+  const inputs = await readLapsInputs({ claudeHome, handoverDir, home, nowIso, register, sinceIso });
   const calibration = calibrateMatcher({ ...inputs, floors: CALIBRATION_FLOORS });
   if (json) {
     out(
@@ -82,15 +86,17 @@ function calibrationLines({
  * @param handoverDir the board directory
  * @param nowIso the instant read at, which a span counts back from
  * @param out where each line goes
+ * @param register the hand register's door
  * @returns 0 with a card, 3 with none, 2 on a window that holds nothing
  */
-export function talkLaps({
+export async function talkLaps({
   args,
   home,
   claudeHome,
   handoverDir,
   nowIso,
   out,
+  register,
 }: {
   args: LapsArgs;
   home: string;
@@ -98,7 +104,8 @@ export function talkLaps({
   handoverDir: string;
   nowIso: string;
   out: (line: string) => void;
-}): number {
+  register: HandRegisterPort;
+}): Promise<number> {
   let since = new Date(Date.parse(nowIso) - LAPS_WINDOW_MS).toISOString();
   if (args.since !== undefined) {
     since = args.since;
@@ -118,10 +125,11 @@ export function talkLaps({
       json: args.json,
       nowIso,
       out,
+      register,
       sinceIso: window.value.sinceIso,
     });
   }
-  const reading = readCardLaps({ claudeHome, home, nowIso, sinceIso: window.value.sinceIso });
+  const reading = await readCardLaps({ claudeHome, home, nowIso, register, sinceIso: window.value.sinceIso });
   if (args.json) {
     out(safeJsonStringify({ label: "talk laps", value: { ok: true, ...reading } }));
   } else {
@@ -167,7 +175,7 @@ function readingLines({ reading, out }: { reading: CardLapsReading; out: (line: 
  * @param argv the full process argv
  * @returns the process exit code
  */
-export function runTalkLaps(argv: readonly string[]): number {
+export function runTalkLaps(argv: readonly string[]): Promise<number> | number {
   const rest = argv.slice(VERB_ARG_OFFSET);
   if (rest.includes("--help") || rest.includes("-h")) {
     logger.out({ line: TALK_LAPS_USAGE });
@@ -191,6 +199,7 @@ export function runTalkLaps(argv: readonly string[]): number {
     out: (line) => {
       logger.out({ line });
     },
+    register: handRegisterPort(),
   });
 }
 

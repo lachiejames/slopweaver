@@ -91,7 +91,7 @@ function writeSnooze({ home, record, deps }: { home: string; record: SnoozeRecor
  * @param deps everything the verb touches outside itself
  * @returns the process exit code
  */
-export function runHandSnooze({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): number {
+export async function runHandSnooze({ rest, deps }: { rest: readonly string[]; deps: HandDeps }): Promise<number> {
   if (rest.includes("--help") || rest.includes("-h")) {
     deps.writeOut(SNOOZE_USAGE);
     return EXIT_OK;
@@ -112,7 +112,7 @@ export function runHandSnooze({ rest, deps }: { rest: readonly string[]; deps: H
   }
   const { choice, id } = target;
   const home = resolvedHomeOf({ values });
-  const read = readOpenHandSteps({ home });
+  const read = await readOpenHandSteps({ home, register: deps.register });
   if (read.isErr()) {
     deps.writeDiagnostic(`hand snooze: ${read.error.message}`);
     return EXIT_ERROR;

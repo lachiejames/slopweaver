@@ -16,9 +16,10 @@ import { readFileIfPresent } from "../atlas/atlasFile.js";
 import type { SignInProvider } from "../browser/signInPress.js";
 import { noteStanding } from "../hand/note/raise.js";
 import { readPlanEmails } from "../hand/planSignIn.js";
+import type { HandRegisterPort } from "../hand/registerPort.js";
 import { openHandSteps } from "../hand/row.js";
 import type { HandStep } from "../hand/step.js";
-import { handRegisterPath, readHandRows } from "../hand/store.js";
+import { readHandRegister } from "../hand/store.js";
 import { errorMessage } from "../lib/errorMessage.js";
 import { isRecord } from "../lib/parsers.js";
 import { safeJsonParse } from "../lib/safeJson.js";
@@ -217,6 +218,7 @@ function absentOrRegular({ path }: { path: string }): boolean {
  * @param nowIso the instant to judge at
  * @param listener `bot-off-the-air`'s reading this same pass, so the listener is read once, and the raw heartbeat
  *   read it was judged from, which with the arm record and journal says never-armed
+ * @param handRegister the hand register's door
  * @returns the reading — unmeasurable only when the ledger itself would not list
  */
 export async function readFleetUnhealthy({
@@ -224,9 +226,11 @@ export async function readFleetUnhealthy({
   nowIso,
   listener,
   signIn,
+  handRegister,
 }: {
   home: string;
   nowIso: string;
+  handRegister: HandRegisterPort;
   listener: {
     readonly reading: MonitorReading;
     readonly heartbeat: Result<ListenerHeartbeat | undefined, ListenerStateError>;
@@ -249,7 +253,7 @@ export async function readFleetUnhealthy({
   const memory = readFleetHealthShown({ home });
   const memorySpot = memory.problem === undefined ? [] : [memory.problem];
   // An unreadable register joins no card, so every row falls to what the fleet is doing — named, never guessed.
-  const register = readHandRows({ missing: "empty", path: handRegisterPath({ home }) });
+  const register = await readHandRegister({ home, register: handRegister });
   const registerSpot = register.isErr() ? [`the hand register did not read: ${register.error.message}`] : [];
   const definitionSpot = definitionProblem === null ? [] : [definitionProblem];
   const spots = [...unreadSpot, ...definitionSpot, ...repairSpot, ...memorySpot, ...registerSpot];

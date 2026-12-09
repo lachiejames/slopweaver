@@ -29,6 +29,7 @@
 
 import { resolve } from "node:path";
 
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import { archivedDependencies, journalEvidence } from "../../../handover/assemble.js";
 import { isClosedBoardSection } from "../../../handover/boardRefusal.js";
 import { composeBoardModels } from "../../../handover/boardState.js";
@@ -47,7 +48,7 @@ import { resolveHome } from "../../optionParsers.js";
 import { registerAskRow } from "../handover/askRowRun.js";
 import { resolveHandoverDir } from "../handover/commandSupport.js";
 import { deadlineIn, probeStates } from "../handover/probeSweep.js";
-import { HOME_PAGE_REACH_READERS, type PageReachReaders } from "../handover/uncardedPageGate.js";
+import { homePageReachReaders, type PageReachReaders } from "../handover/uncardedPageGate.js";
 import type { AutomaticActDeps } from "./automaticActs.js";
 import { type BoardValues, boardArgs } from "./boardArgs.js";
 import { emit, selectCandidates, sweepBoardJsonLines } from "./boardEmit.js";
@@ -190,7 +191,13 @@ async function classifyPass({
   const terminal = models.filter(
     (model) => isClosedBoardSection({ section: model.section }) && matchesPriority({ model, priority }),
   );
-  const uncarded = uncardedCandidates({ home: resolve(home), journals, models, pageReach: deps.pageReach, terminal });
+  const uncarded = await uncardedCandidates({
+    home: resolve(home),
+    journals,
+    models,
+    pageReach: deps.pageReach,
+    terminal,
+  });
   uncarded.unread.forEach((line) => {
     deps.writeDiagnostic(`sweep board: UNCARDED was not judged — ${line}`);
   });
@@ -387,7 +394,7 @@ function publishSweepBoard({
 export function productionSweepBoardDeps(): SweepBoardDeps {
   return {
     now: () => new Date(),
-    pageReach: HOME_PAGE_REACH_READERS,
+    pageReach: homePageReachReaders({ register: handRegisterPort() }),
     // The receipt goes to stderr, so `--json --write --queue` keeps stdout to the findings.
     registerQueueRow: ({ argv }) =>
       registerAskRow({

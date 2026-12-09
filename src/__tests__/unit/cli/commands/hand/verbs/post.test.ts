@@ -51,7 +51,7 @@ describe("hand post", () => {
   it("carries --context through the real verb into what `hand list --json` publishes", async () => {
     expect(await runHandPost({ deps: deps(), rest: post({ tail: ["--quiet", "--context", "work"] }) })).toBe(EXIT_OK);
     out = [];
-    expect(runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
     expect(JSON.parse(out[0]!).context).toBe("work");
   });
 
@@ -60,7 +60,7 @@ describe("hand post", () => {
     expect(diagnostics[0]).toContain("hand post: context is `slopweaver` or `work` and nothing else");
     expect(commands.length).toBe(0);
     out = [];
-    expect(runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
     expect(out).toEqual([]);
   });
 
@@ -68,7 +68,7 @@ describe("hand post", () => {
     const tail = ["--quiet", "--context", "slopweaver", "--open", "ask:a-round-two-row-is-seated-and-opens"];
     expect(await runHandPost({ deps: deps(), rest: post({ tail }) })).toBe(EXIT_OK);
     out = [];
-    expect(runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
     expect(JSON.parse(out[0]!).url).toBe(
       "http://localhost:3000/queue?open=ask%3Aa-round-two-row-is-seated-and-opens&context=slopweaver",
     );
@@ -80,7 +80,7 @@ describe("hand post", () => {
       await runHandPost({ deps: deps(), rest: post({ tail: ["--quiet", "--context", "slopweaver", "--url", url] }) }),
     ).toBe(EXIT_OK);
     out = [];
-    expect(runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
     expect(JSON.parse(out[0]!).url).toBe(`${url}&context=slopweaver`);
   });
 
@@ -108,7 +108,7 @@ describe("hand post", () => {
     expect(await runHandPost({ deps: deps({ platform: "linux" }), rest: post() })).toBe(EXIT_OK);
     expect(commands).toEqual([]);
     expect(out[2]).toContain("this is linux");
-    expect(runHandList({ deps: deps({ platform: "linux" }), rest: ["--home", home] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps: deps({ platform: "linux" }), rest: ["--home", home] })).toBe(EXIT_OK);
   });
 
   it("keeps the record when the launch itself throws", async () => {
@@ -134,7 +134,7 @@ describe("hand post", () => {
     ];
     expect(await runHandPost({ deps: deps(), rest })).toBe(EXIT_ERROR);
     expect(diagnostics[0]).toContain("names the fleet as the actor");
-    expect(runHandList({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps: deps(), rest: ["--home", home] })).toBe(EXIT_OK);
     expect(out[0]).toBe("hand list: nothing is waiting on the owner");
   });
 
@@ -146,7 +146,7 @@ describe("hand post", () => {
       "Should we close the booking-error issue (EEEE-840) now that its fix (#16672) ships?";
     expect(await runHandPost({ deps: deps(), rest })).toBe(EXIT_OK);
     out = [];
-    expect(runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
     expect(JSON.parse(out[0]!).cites).toEqual([pr, issue]);
   });
 
@@ -159,7 +159,7 @@ describe("hand post", () => {
     );
     expect(commands.length).toBe(0);
     out = [];
-    expect(runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
     expect(out).toEqual([]);
   });
 
@@ -173,7 +173,7 @@ describe("hand post", () => {
     );
     expect(commands.length).toBe(0);
     out = [];
-    expect(runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
+    expect(await runHandList({ deps: deps(), rest: ["--home", home, "--json"] })).toBe(EXIT_OK);
     expect(out).toEqual([]);
   });
 

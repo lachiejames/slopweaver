@@ -19,6 +19,7 @@
  */
 
 import { ok, type Result } from "#lib/result.js";
+import { handRegisterPort } from "../../../hand/registerStore.js";
 import type { AskExampleSet } from "../../../handover/askExamples.js";
 import type { AskShape } from "../../../handover/askShape.js";
 import { registerProvenance } from "../../../handover/registerProvenance.js";
@@ -363,7 +364,15 @@ async function fileRelayCutFrom({ code, plan }: { code: number; plan: RegisterPl
   if (relay === undefined || relaySlug({ turnId: relay.slice(relay.indexOf(":") + 1) }) === plan.slug) {
     return;
   }
-  await settleRelayAtAct({ dir: plan.dir, home: plan.home, pointer: relay, verb: "handover register" });
+  // `registerAskRow` is the in-process door for nine callers across the tree, so the hand register's door is built
+  // here, at the one point this verb reaches the register, rather than threaded through every one of them.
+  await settleRelayAtAct({
+    dir: plan.dir,
+    home: plan.home,
+    pointer: relay,
+    register: handRegisterPort(),
+    verb: "handover register",
+  });
 }
 
 export const handoverRegisterCommand = defineCommand({ run: runHandoverRegister });

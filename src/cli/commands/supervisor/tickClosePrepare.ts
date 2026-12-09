@@ -199,7 +199,7 @@ async function proposeRow({
   }
   const voice = judgeVoiceUnread({ nowIso: read.nowIso, read: deps.readVoiceUnread({ home, nowIso: read.nowIso }) });
   const recordRefusals = tickRecordRefusals({
-    approvedDrafts: deps.readApprovedDrafts({ home }),
+    approvedDrafts: await deps.readApprovedDrafts({ home }),
     capacity: capacityObligation({ lanes: await deps.readLanes({ home, nowIso: read.nowIso }) }),
     draft: draft.value,
     open: deps.hatches(),
