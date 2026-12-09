@@ -64,4 +64,4 @@ export const IMPORT_FLEET_USAGE =
   "  that have no row, but only when every other comparison is clean; nothing stored is ever overwritten.\n" +
   `  codex: a byte-less pass row whose state:orchestration/<id>/ directory is gone is RETIRED as source-gone, as main\n` +
   `  never counted a removed directory; the scan skips it. ${EXPECT_RETIRED_FLAG} <n> (codex leg, never --dry-run)\n` +
-  "  counts those rows before any write and writes nothing at all unless the count is exactly n.";
+  "  makes the run retire-only: it fills nothing, and stamps exactly n rows in one transaction or writes nothing.";

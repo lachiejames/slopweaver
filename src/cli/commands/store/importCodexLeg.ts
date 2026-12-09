@@ -5,7 +5,8 @@
  * whose record will not project is refused by id AND stored as an unreadable sentinel, so the scan keeps counting it
  * the way main's filesystem scan did (`../../../store/fleet/codexPassSentinel.ts`).
  *
- * A byte-less row whose directory is gone is judged after the fill, by `./importCodexRetire.ts`.
+ * A byte-less row whose directory is gone is judged after the fill, by `./importCodexRetire.ts`; a run given
+ * `--expect-retired` does only that judging and fills nothing.
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -18,7 +19,7 @@ import { derivedPassId, unprojectablePassRow } from "../../../store/fleet/codexP
 import { FleetImportErrors } from "../../../store/fleet/errors.js";
 import type { NewCodexPassRecord } from "../../../store/schema/runs.js";
 import { codexPassDirs, readBytesIfPresent } from "./codexPassDirs.js";
-import { absentTreeRefusal, expectedCountRefusal, presentPassIds, retireGone } from "./importCodexRetire.js";
+import { absentTreeRefusal, presentPassIds, retireGone } from "./importCodexRetire.js";
 import { FLUSH_ROWS, type LegOutcome, type LegTally, newTally, outcomeOf } from "./importFleetCore.js";
 
 /** What the leg counts beyond the shared tally, for its notes. */
@@ -29,6 +30,8 @@ interface CodexLegCounts {
   retired: number;
   /** Whether this run opened no store, so it judged no byte-less row. */
   readonly dry: boolean;
+  /** Whether `--expect-retired` made this run retire-only, so it filled nothing. */
+  retireOnly: boolean;
   cleared: number;
   filled: number;
   notPassIds: number;
@@ -52,6 +55,7 @@ function newCodexLegCounts({ dry }: { dry: boolean }): CodexLegCounts {
     passesWithNul: 0,
     present: new Set(),
     retired: 0,
+    retireOnly: false,
     sentinels: new Set(),
     unpublished: 0,
     writeFailed: false,
@@ -236,6 +240,9 @@ function codexLegNotes({ counts }: { counts: CodexLegCounts }): string[] {
       `${String(counts.retired)} byte-less pass row(s) whose state:orchestration/ directory is gone retired as source-gone; every scan skips them, as main never counted a removed directory`,
     );
   }
+  if (counts.retireOnly) {
+    notes.push("--expect-retired made this run retire-only: it filled nothing, which a run without the flag does");
+  }
   if (counts.passesWithNul > 0) {
     notes.push(
       `${String(counts.nulsReplaced)} NUL(s) in ${String(counts.passesWithNul)} pass(es) stored as U+FFFD in the searchable columns, which neither Postgres text nor jsonb can hold; the exact bytes keep them`,
@@ -253,6 +260,7 @@ function codexLegNotes({ counts }: { counts: CodexLegCounts }): string[] {
  * `.scratch` siblings are skipped by name, which is what keeps the 16 GB out — see `./codexPassDirs.ts`.
  *
  * @param client the open connection, or `undefined` on a dry run
+ * @param expectRetired the operator's count of rows to retire, which makes the run retire-only, or `undefined`
  * @param home the importing home, stamped on each sentinel so only this home's import ever clears it
  * @param orchestrationDir where the pass directories live
  * @returns what this leg did
@@ -285,9 +293,14 @@ export async function runCodexLeg({
   for (const id of presentPassIds({ orchestrationDir })) {
     counts.present.add(id);
   }
-  const refusal = await expectedCountRefusal({ client, expectRetired, present: [...counts.present] });
-  if (refusal !== undefined) {
-    tally.refused.push(FleetImportErrors.legWriteFailed({ path: orchestrationDir, reason: refusal }));
+  // An expected count makes the run RETIRE-ONLY: one transaction counts and stamps exactly that set, or nothing, and
+  // no fill or sentinel clear runs beside it, so a wrong or shifting count can never leave a partial write.
+  if (expectRetired !== undefined) {
+    counts.retireOnly = true;
+    if (client !== undefined) {
+      const present = [...counts.present];
+      counts.retired += await retireGone({ client, expectRetired, home, orchestrationDir, present, tally });
+    }
     return withNotes({ counts, outcome: outcomeOf({ leg: "codex", tally }) });
   }
   for (const dir of codexPassDirs({ orchestrationDir })) {
@@ -301,7 +314,7 @@ export async function runCodexLeg({
   if (client !== undefined && !counts.writeFailed) {
     counts.retired += await retireGone({
       client,
-      expectRetired,
+      expectRetired: undefined,
       home,
       orchestrationDir,
       present: [...counts.present],

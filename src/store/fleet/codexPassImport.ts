@@ -149,7 +149,7 @@ export async function clearStaleSentinels({
  * The rows a retirement would stamp: both byte columns NULL, no stamp yet, and no UUID directory in the tree read.
  *
  * @param present the pass ids the tree holds a directory for, lowercased
- * @returns the predicate, shared by the pre-write count and the stamping transaction
+ * @returns the predicate the stamping transaction both counts and updates by
  */
 function sourceGoneCandidates({ present }: { present: readonly string[] }): SQL | undefined {
   const byteless = and(
@@ -163,32 +163,6 @@ function sourceGoneCandidates({ present }: { present: readonly string[] }): SQL 
   // One text parameter however many directories there are, so the statement never outgrows a bind-parameter limit.
   // Compared as text, so an id that is somehow not a UUID can never fail a cast and abort the import.
   return and(byteless, sql`NOT (${codexPassTable.id}::text = ANY(string_to_array(${present.join(",")}, ',')))`);
-}
-
-/**
- * Count the rows a retirement would stamp, BEFORE the import writes anything, so `--expect-retired` can refuse the
- * whole leg on a wrong count with nothing written. The present ids are excluded, so the fill cannot change this set.
- *
- * @param client an open store connection
- * @param present the pass ids this home's tree holds a directory for
- * @returns the count, or the typed database failure
- */
-export async function countSourceGone({
-  client,
-  present,
-}: {
-  client: StoreClient;
-  present: readonly string[];
-}): Promise<Result<number, StoreError>> {
-  try {
-    const [counted] = await client.db
-      .select({ n: sql<number>`count(*)::int` })
-      .from(codexPassTable)
-      .where(sourceGoneCandidates({ present }));
-    return ok(counted!.n);
-  } catch (cause) {
-    return err(StoreErrors.queryFailed({ cause, what: "count Codex passes whose legacy directory is gone" }));
-  }
 }
 
 /** What one retirement did: rows stamped, or a count that did not match the operator's and so wrote nothing. */
@@ -244,8 +218,8 @@ export async function retireSourceGone({
             .returning({ id: codexPassTable.id });
           return { kind: "retired", retired: retired.length };
         },
-        // One snapshot for the count and the update: a concurrent fill aborts the retirement rather than letting it
-        // commit a set other than the one counted.
+        // One snapshot for the count and the update: a row inserted after it is neither counted nor stamped, and a
+        // concurrent fill of a counted row aborts the retirement, so it commits exactly the counted set or nothing.
         { isolationLevel: "repeatable read" },
       ),
     );

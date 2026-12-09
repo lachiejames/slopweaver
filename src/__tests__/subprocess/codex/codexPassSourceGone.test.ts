@@ -37,6 +37,8 @@ const HOME = "/h/codex-source-gone-proof";
 const RETIRED_NOTE =
   "1 byte-less pass row(s) whose state:orchestration/ directory is gone retired as source-gone; every scan skips them, as main never counted a removed directory";
 const FILLED_NOTE = "1 pass(es) stored without exact bytes, or as an unreadable sentinel, filled from their files";
+const RETIRE_ONLY_NOTE =
+  "--expect-retired made this run retire-only: it filled nothing, which a run without the flag does";
 
 /** Pass ids: two whose directory is gone, one whose directory is (or comes back) present. */
 const ID = {
@@ -169,7 +171,7 @@ describe.skipIf(ADMIN_URL === undefined)(
         "CODEX_PASS_IMPORT_REQUIRED",
       );
 
-      const imported = await importLeg({ expectRetired: 1 });
+      const imported = await importLeg({ expectRetired: undefined });
       expect([imported.refused, imported.notes]).toEqual([[], [FILLED_NOTE, RETIRED_NOTE]]);
       const scan = unwrap(await passPort().scan({ home: HOME }));
       expect([scan.records.map((read) => read.artifactId), scan.unreadable]).toEqual([[ID.back], 0]);
@@ -187,7 +189,7 @@ describe.skipIf(ADMIN_URL === undefined)(
       expect(unwrapErr(await passPort().read({ artifactId: ID.gone, home: HOME })).code).toBe("CODEX_PASS_SOURCE_GONE");
 
       writePassDir({ artifactId: ID.gone, summary: "returned", tree });
-      const refilled = await importLeg({ expectRetired: 0 });
+      const refilled = await importLeg({ expectRetired: undefined });
       expect([refilled.refused, refilled.notes]).toEqual([[], [FILLED_NOTE]]);
       const record = planRecord({ artifactId: ID.gone, summary: "returned" });
       expect(unwrap(await passPort().read({ artifactId: ID.gone, home: HOME }))).toEqual(record);
@@ -285,6 +287,27 @@ describe.skipIf(ADMIN_URL === undefined)(
         undefined,
         undefined,
       ]);
+    });
+
+    it("only retires on a run given the expected count: it stamps exactly the counted set and fills nothing", async () => {
+      await client.db
+        .insert(codexPassTable)
+        .values([
+          bytelessRow({ artifactId: ID.gone, summary: "gone" }),
+          bytelessRow({ artifactId: ID.back, summary: "kept" }),
+        ]);
+      writePassDir({ artifactId: ID.back, summary: "kept", tree });
+
+      const retireOnly = await importLeg({ expectRetired: 1 });
+      expect(unwrapErr(await passPort().read({ artifactId: ID.back, home: HOME })).code).toBe(
+        "CODEX_PASS_IMPORT_REQUIRED",
+      );
+      expect([retireOnly.refused, retireOnly.notes]).toEqual([[], [RETIRED_NOTE, RETIRE_ONLY_NOTE]]);
+      expect(unwrapErr(await passPort().read({ artifactId: ID.gone, home: HOME })).code).toBe("CODEX_PASS_SOURCE_GONE");
+
+      const filled = await importLeg({ expectRetired: undefined });
+      expect([filled.refused, filled.notes]).toEqual([[], [FILLED_NOTE]]);
+      expect(unwrap(await passPort().scan({ home: HOME })).records.map((read) => read.artifactId)).toEqual([ID.back]);
     });
   },
 );
