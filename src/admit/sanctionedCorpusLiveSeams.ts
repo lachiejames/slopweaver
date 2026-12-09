@@ -187,11 +187,11 @@ export const CORPUS_LIVE_SEAMS = {
   "src/live/oauth/loopback.ts": "local-state",
   // `gmail attachment`'s own writer, the same class as `live/slack/fileDownloads.ts`: a READ verb with nothing
   // changed in the mailbox, creating and `lstat`-checking one directory under
-  // `$SLOPWEAVER_HOME/live/gmail/attachments` (0700) for the atomic 0600 write. The Gmail call itself routes
+  // the home's cache directory (`<cache>/homes/<key>/gmail/attachments`, 0700) for the atomic 0600 write. The Gmail call itself routes
   // through `safeProviderCall` in `live/gmail/api.ts`.
   "src/live/gmail/attachmentSave.ts": "local-state",
   // The mail a triage card pinned, kept beside the pin for the Queue to draw: one 0600 file per card under
-  // `$SLOPWEAVER_HOME/live/gmail/card-mail` (0700), written atomically and REMOVED when the pin it was captured for
+  // the home's cache directory (`<cache>/homes/<key>/gmail/card-mail`, 0700), written atomically and REMOVED when the pin it was captured for
   // could not be written. Nothing in the mailbox changes; the Gmail reads route through `safeProviderCall` in
   // `live/gmail/api.ts`.
   "src/live/gmail/cardMail.ts": "local-state",
@@ -293,18 +293,18 @@ export const CORPUS_LIVE_SEAMS = {
   // lock. Local machine state exclusively — it reaches no provider.
   "src/live/resync/retiredRowFile.ts": "local-state",
   // `slack channel-view`'s picture cache: a READ verb's writer, same class as `read-thread`'s below. It keeps
-  // Slack's own preview renditions, content-addressed, under `$SLOPWEAVER_HOME/live/slack/channel-media`
+  // Slack's own preview renditions, content-addressed, under the home's cache directory (`<cache>/homes/<key>/slack/channel-media`)
   // (0700/0600) for the console's channel window to serve by hash; nothing goes out to Slack.
   "src/live/slack/channelMedia.ts": "local-state",
   "src/live/slack/download.ts": "local-state",
   "src/live/slack/fileDownloads.ts": "local-state",
   // `slack read-file`'s own writer, same class and same reasoning as the two above: a READ verb with
-  // nothing going out to Slack, writing only under `$SLOPWEAVER_HOME/live/slack/file-reads` (0700/0600).
+  // nothing going out to Slack, writing only under the home's cache directory (`<cache>/homes/<key>/slack/file-reads`, 0700/0600).
   // A separate directory from `thread-files` because a `read-file` body can be a huddle transcript — see
   // `stateHome.ts` for why that lane stays addressable on its own.
   "src/live/slack/readFile.ts": "local-state",
   // `slack read-thread`'s attachment writers. A READ verb: nothing goes out to Slack, so there is no door
-  // to route through. They write only under `$SLOPWEAVER_HOME/live/slack/thread-files` (0700/0600), and
+  // to route through. They write only under the home's cache directory (`<cache>/homes/<key>/slack/thread-files`, 0700/0600), and
   // never into the corpus — `refresh` remains bronze's only writer.
   // The BRIEF store — the one writer for the artifact a tag becomes. Writes only under
   // `$SLOPWEAVER_HOME/briefs`; the external write it feeds is `turn answer`'s Slack post, which goes through
@@ -351,7 +351,7 @@ export const CORPUS_LIVE_SEAMS = {
   // decided has to be written down to exist at all. Reaches no provider; the call it records is refused.
   "src/admit/browserVerdictJournal.ts": "local-state",
   // The poll gate's memory: when each target (a log, a pid, a task) was last polled, and a file's change token
-  // then, one file per Claude Code session under `$SLOPWEAVER_HOME/live/poll-gate`. Same class and same reason as
+  // then, one file per Claude Code session under the home's runtime directory (`<runtime>/poll-gate`). Same class and same reason as
   // `browserVerdictJournal.ts` directly above — a PreToolUse hook is a fresh process every call, so the 60-second
   // window and the token it is compared against have to live on disk.
   "src/admit/pollGateStore.ts": "local-state",

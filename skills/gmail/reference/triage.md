@@ -74,7 +74,7 @@ none can archive early. `src/live/gmail/triagePassedInvite.ts` carries the gramm
 | `--card <slug>`     | print the ids that card pinned which are STILL in the inbox — what an answer acts on |
 | `--ruled`           | print every inbox id a declared archive rule covers — archived unasked, never carded |
 | `--limit <n>`       | the most inbox messages to read, default 500, at most 2000                           |
-| `--write`           | also replace `live/gmail/triage.json`, owner-only                                    |
+| `--write`           | also replace `gmail/triage.json` in the home's cache directory, owner-only           |
 | `--json`            | the reading (or the one group, or the card's set, with `ids`) as one document        |
 
 It exits 3 when the inbox (every held-out lane included), the named group or the card's remaining set is empty. A reading that hit `--limit` says
@@ -90,7 +90,7 @@ holds mail that arrived after the owner saw the card. Pins live in `live/gmail/t
 A card is about mail the owner has not read, so its Queue card draws that mail under the problem line, one folded
 row per message (the owner's ruling: if the owner does not know exactly what is in the email, there is a chance the
 owner gives a steer that is wrong). `--pin` therefore reads each pinned message in `full` BEFORE it pins — the HTML and plain-text
-alternatives, a body Gmail returns as an attachment id included — and stores them in `live/gmail/card-mail/<slug>.json`,
+alternatives, a body Gmail returns as an attachment id included — and stores them in `gmail/card-mail/<slug>.json` in the home's cache directory,
 owner-only, and classed scratch, so the store never imports it and its backup never carries it. A pin is capped at the newest 20 ids so the card acts on exactly
 what it shows; the older ones stay in the inbox for the next reading, which the pinned line says. A read that fails
 pins NOTHING. The whole step holds a per-slug lock, so a second run pinning the same slug refuses with nothing

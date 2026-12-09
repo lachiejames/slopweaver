@@ -66,7 +66,7 @@ export interface CodexPassReservation {
   readonly weeklyPoints: 1;
 }
 
-/** The whole reservation document, `$SLOPWEAVER_HOME/live/codex-pass-reservations.json`. */
+/** The whole reservation document, `<runtime>/codex-pass-reservations.json` in the home's runtime directory. */
 export interface CodexPassReservationDocument {
   readonly schemaVersion: 1;
   readonly reservations: readonly CodexPassReservation[];

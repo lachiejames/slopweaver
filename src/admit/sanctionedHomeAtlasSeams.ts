@@ -36,7 +36,7 @@ export const HOME_ATLAS_SEAMS = {
   // browser, not a model session; the only request it makes is the login's own token exchange, which is no
   // provider surface this repository doors.
   "src/claude/mintPtyWorker.ts": "local-state",
-  // A seat's cached usage pass under `$SLOPWEAVER_HOME/live/seat-pass/`: the one atomic, back-dated write of a
+  // A seat's cached usage pass under the home's runtime directory (`<runtime>/seat-pass/`): the one atomic, back-dated write of a
   // marker and every removal of one or all of them (a stale pass, a committed plan-register change). Local files
   // exclusively; the reading a pass rests on was taken by `claude gauge`, which reaches the provider itself.
   "src/claude/seatPassMarker.ts": "local-state",

@@ -2,7 +2,7 @@
  * The `machine series` ring on disk: written whole, owner-only, read back exactly, and every unreadable line an
  * error naming it rather than a skipped gap.
  */
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -28,7 +28,7 @@ afterEach(() => {
  * @returns nothing
  */
 function writeRaw({ text }: { text: string }): void {
-  const path = machineSeriesPath({ home });
+  const path = unwrap(machineSeriesPath({ home }));
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, text);
 }
@@ -45,7 +45,14 @@ describe("machine series ring", () => {
     ];
     unwrap(writeMachineSeries({ home, samples }));
     expect(unwrap(readMachineSeries({ home }))).toEqual(samples);
-    expect(statSync(machineSeriesPath({ home })).mode & 0o777).toBe(0o600);
+    expect(statSync(unwrap(machineSeriesPath({ home }))).mode & 0o777).toBe(0o600);
+    expect(existsSync(join(home, "live"))).toBe(false);
+  });
+
+  it("answers a home with no real path as a typed error, never a throw", () => {
+    const missing = join(home, "no-such-home");
+    expect(unwrapErr(readMachineSeries({ home: missing })).code).toBe("SERIES_STORE_UNREADABLE");
+    expect(unwrapErr(writeMachineSeries({ home: missing, samples: [] })).code).toBe("SERIES_STORE_WRITE_FAILED");
   });
 
   it("round-trips a row carrying top's idle percentage, exactly", () => {

@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { unwrap } from "../../../../../lib/result.js";
 import { currentLiveness, pidAlive } from "../../../../../live/listen/supervise/currentLiveness.js";
 import { writeListenerArm } from "../../../../../live/listen/supervise/store.js";
-import { stateHomePaths } from "../../../../../stateHome.js";
+import { liveRuntimePaths } from "../../../../../stateRuntime.js";
 
 const STARTED = "2026-08-23T03:00:00.000Z";
 const STARTED_MS = Date.parse(STARTED);
@@ -56,7 +56,7 @@ describe("currentLiveness", () => {
   });
 
   it("reads an arm that will not parse as unarmed, and names the failure as a problem", () => {
-    const armPath = stateHomePaths({ home }).live.listener.armJson;
+    const armPath = unwrap(liveRuntimePaths({ home })).listener.armJson;
     mkdirSync(dirname(armPath), { recursive: true });
     writeFileSync(armPath, "{ not json");
     const read = currentLiveness({ home, nowMs: STARTED_MS });

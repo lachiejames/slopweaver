@@ -18,7 +18,7 @@
  *
  * ## `hygiene-sweep` runs only in the session seated for it
  *
- * `./hygieneRowRunner.ts` reads the landing packet, publishes it under `live/hygiene/`, and prints it for the
+ * `./hygieneRowRunner.ts` reads the landing packet, publishes it under the home's cache directory (`<cache>/homes/<key>/hygiene/`), and prints it for the
  * ONE visible session `automation seat` opened — like `resync`, it reaches this dispatch only under the row's
  * live claim token, and it never launches anything itself.
  *

@@ -155,7 +155,7 @@ row. `0 8 * * 1-5`, `onMissed: "skip"`: weekday mornings, and a missed one is th
 
 ## The two morning hygiene rows
 
-Each publishes one document under `$SLOPWEAVER_HOME/live/hygiene/`, whose contract is
+Each publishes one document under the home's cache directory (`hygiene/`), whose contract is
 [hygiene documents](hygiene-documents.md). Both are `read-write` on `local-atlas`, `onMissed: "skip"`:
 each reads current state, so a backfilled morning would only publish stale evidence twice.
 

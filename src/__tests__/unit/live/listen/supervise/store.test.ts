@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
@@ -10,6 +10,7 @@ import {
   appendListenerArmEvent,
   clearListenerArm,
   listenerLogPath,
+  listenerLogsDir,
   listenerMentionsPath,
   readListenerArm,
   readListenerArmEvents,
@@ -20,6 +21,9 @@ import {
   writeSocketConnectionObservation,
 } from "../../../../../live/listen/supervise/store.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
+import { liveRuntimePaths } from "../../../../../stateRuntime.js";
+
+const runtimeListener = ({ home: dir }: { home: string }) => unwrap(liveRuntimePaths({ home: dir })).listener;
 
 // Every fixture directory this file has minted, so `afterEach` can remove them.
 const fixtureDirs: string[] = [];
@@ -65,12 +69,14 @@ describe("the arm record", () => {
     const dir = home();
     expect(writeListenerArm({ arm, home: dir }).isOk()).toBe(true);
     expect(unwrap(readListenerArm({ home: dir }))).toEqual(arm);
+    expect(existsSync(runtimeListener({ home: dir }).armJson)).toBe(true);
+    expect(existsSync(join(dir, "live"))).toBe(false);
   });
 
   it("REFUSES a corrupt record rather than reading it as unarmed — the two-listener defect", () => {
     const dir = home();
-    const path = stateHomePaths({ home: dir }).live.listener.armJson;
-    mkdirSync(join(dir, "live", "listener"), { recursive: true });
+    const path = runtimeListener({ home: dir }).armJson;
+    mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, "{not json", "utf8");
     const read = readListenerArm({ home: dir });
     expect(read.isErr()).toBe(true);
@@ -79,8 +85,9 @@ describe("the arm record", () => {
 
   it("refuses a well-formed JSON record that is not an arm", () => {
     const dir = home();
-    mkdirSync(join(dir, "live", "listener"), { recursive: true });
-    writeFileSync(stateHomePaths({ home: dir }).live.listener.armJson, '{"armId":"a"}', "utf8");
+    const path = runtimeListener({ home: dir }).armJson;
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, '{"armId":"a"}', "utf8");
     const read = readListenerArm({ home: dir });
     expect(read.isErr()).toBe(true);
     expect(unwrapErr(read).code).toBe("LISTENER_STATE_INVALID");
@@ -104,6 +111,8 @@ describe("the heartbeat file", () => {
     const dir = home();
     expect(writeListenerHeartbeat({ heartbeat, home: dir }).isOk()).toBe(true);
     expect(unwrap(readListenerHeartbeat({ home: dir }))).toEqual(heartbeat);
+    expect(existsSync(runtimeListener({ home: dir }).heartbeatJson)).toBe(true);
+    expect(existsSync(join(dir, "live"))).toBe(false);
   });
 
   it("is REWRITTEN whole, so a new arm's beat replaces the old one instead of appending behind it", () => {
@@ -195,27 +204,33 @@ describe("the Socket Mode connection reading", () => {
   it("lives in its OWN file, not in the heartbeat — it outlives the arm that observed it", () => {
     const dir = home();
     expect(stateHomePaths({ home: dir }).live.listener.connectionsJson).not.toBe(
-      stateHomePaths({ home: dir }).live.listener.heartbeatJson,
+      runtimeListener({ home: dir }).heartbeatJson,
     );
   });
 });
 
 describe("listenerLogPath and listenerMentionsPath", () => {
   it("give every arm its OWN files — the measured fix for a shared append log", () => {
-    const dir = home();
-    expect(listenerLogPath({ armId: "arm-1", home: dir })).not.toBe(listenerLogPath({ armId: "arm-2", home: dir }));
-    expect(listenerLogPath({ armId: "arm-1", home: dir })).toBe(
-      join(stateHomePaths({ home: dir }).live.listener.logsDir, "arm-1.err"),
-    );
+    const logsDir = unwrap(listenerLogsDir({ home: home() }));
+    expect(listenerLogPath({ armId: "arm-1", logsDir })).not.toBe(listenerLogPath({ armId: "arm-2", logsDir }));
+    expect(listenerLogPath({ armId: "arm-1", logsDir })).toBe(join(logsDir, "arm-1.err"));
   });
 
   it("keep the two streams in DIFFERENT files, because stdout is the loop's trigger and stderr is narration", () => {
     const dir = home();
-    expect(listenerMentionsPath({ armId: "arm-1", home: dir })).toBe(
-      join(stateHomePaths({ home: dir }).live.listener.logsDir, "arm-1.jsonl"),
-    );
-    expect(listenerMentionsPath({ armId: "arm-1", home: dir })).not.toBe(
-      listenerLogPath({ armId: "arm-1", home: dir }),
-    );
+    const logsDir = unwrap(listenerLogsDir({ home: dir }));
+    expect(listenerMentionsPath({ armId: "arm-1", logsDir })).toBe(join(logsDir, "arm-1.jsonl"));
+    expect(listenerMentionsPath({ armId: "arm-1", logsDir })).not.toBe(listenerLogPath({ armId: "arm-1", logsDir }));
+  });
+
+  it("resolve in the home's runtime directory, never under the home", () => {
+    const dir = home();
+    expect(unwrap(listenerLogsDir({ home: dir }))).toBe(runtimeListener({ home: dir }).logsDir);
+    expect(unwrap(listenerLogsDir({ home: dir })).startsWith(dir)).toBe(false);
+  });
+
+  it("reports a home with no real path as an unavailable runtime directory", () => {
+    const error = unwrapErr(listenerLogsDir({ home: join(home(), "absent") }));
+    expect(error.code).toBe("LISTENER_STATE_RUNTIME_UNAVAILABLE");
   });
 });

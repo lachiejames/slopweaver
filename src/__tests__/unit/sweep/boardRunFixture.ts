@@ -8,11 +8,22 @@ import { join } from "node:path";
 
 import { type SweepBoardDeps } from "../../../cli/commands/sweep/boardRun.js";
 import { EXIT_OK } from "../../../cli/exitCodes.js";
-import { err, ok } from "../../../lib/result.js";
+import { homeCachePaths } from "../../../homeCache.js";
+import { err, ok, unwrap } from "../../../lib/result.js";
 import { GithubLiveErrors } from "../../../live/github/errors.js";
 import type { FetchPrClosure, PrClosure } from "../../../live/github/prClosure.js";
+import type { LiveHygienePaths } from "../../../live/hygiene/paths.js";
 
 const roots: string[] = [];
+
+/**
+ * The hygiene document paths a throwaway home publishes to, in its cache directory.
+ *
+ * @returns the paths, none of them created
+ */
+export function hygieneOf({ root }: { root: string }): LiveHygienePaths {
+  return unwrap(homeCachePaths({ home: root })).hygiene;
+}
 
 /** Remove every home {@link home} minted; each test file calls it from its own `afterEach`. */
 export function removeHomes(): void {

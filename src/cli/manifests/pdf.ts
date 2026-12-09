@@ -41,7 +41,7 @@ export const pdfManifest: Readonly<Record<string, VerbManifestEntry>> = {
       doorRouted: false,
       dryParseSafe: true,
       effect: "none",
-      example: "slopweaver pdf read ~/.slopweaver/live/slack/file-reads/F09ABCDEF/report.pdf",
+      example: "slopweaver pdf read <cache>/homes/<key>/slack/file-reads/F09ABCDEF/report.pdf",
       parseRejectIsIoFree: true,
       summary:
         "Extract one local PDF's text and page count — the reader a provider's door hands its bytes to. " +

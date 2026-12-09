@@ -1,5 +1,5 @@
 /**
- * The ring `slopweaver machine series` keeps at `$SLOPWEAVER_HOME/live/machine/series.jsonl`: one sample per line,
+ * The ring `slopweaver machine series` keeps in the home's cache directory (`<cache>/homes/<key>/machine-series.jsonl`): one sample per line,
  * oldest first, at most an hour of them. Read whole and rewritten whole on every new sample, which the bound keeps
  * small (121 rows); a row is parsed and written one at a time all the same, per the `whole-file-json` rule.
  *
@@ -12,10 +12,10 @@ import { existsSync } from "node:fs";
 import { z } from "zod";
 
 import { readJsonlLines } from "../../corpus/corpusStore.js";
+import { type HomeCacheError, homeCachePaths } from "../../homeCache.js";
 import { err, ok, type Result } from "../../lib/result.js";
 import { safeJsonParse, safeJsonStringify } from "../../lib/safeJson.js";
 import { writeFileAtomicStream } from "../../lib/writeAtomic.js";
-import { stateHomePaths } from "../../stateHome.js";
 import type { MachineSeriesSample } from "./series.js";
 import { type MachineSeriesStoreError, MachineSeriesStoreErrors } from "./seriesErrors.js";
 
@@ -64,12 +64,12 @@ const FILE_MODE = 0o600;
 const DIR_MODE = 0o700;
 
 /**
- * The ring's path under a home.
+ * The ring's path for a home: in the home's cache directory (`<cache>/homes/<key>/machine-series.jsonl`).
  *
- * @returns the path
+ * @returns the path, or why the home's cache directory is unavailable
  */
-export function machineSeriesPath({ home }: { home: string }): string {
-  return stateHomePaths({ home }).live.machine.seriesJsonl;
+export function machineSeriesPath({ home }: { home: string }): Result<string, HomeCacheError> {
+  return homeCachePaths({ home }).map((paths) => paths.machineSeriesJsonl);
 }
 
 /**
@@ -84,7 +84,11 @@ export function readMachineSeries({
 }: {
   home: string;
 }): Result<readonly MachineSeriesSample[], MachineSeriesStoreError> {
-  const path = machineSeriesPath({ home });
+  const resolved = machineSeriesPath({ home });
+  if (resolved.isErr()) {
+    return err(MachineSeriesStoreErrors.unreadable({ cause: resolved.error.message, path: home }));
+  }
+  const path = resolved.value;
   if (!existsSync(path)) {
     return ok([]);
   }
@@ -135,7 +139,11 @@ export function writeMachineSeries({
   home: string;
   samples: readonly MachineSeriesSample[];
 }): Result<void, MachineSeriesStoreError> {
-  const path = machineSeriesPath({ home });
+  const resolved = machineSeriesPath({ home });
+  if (resolved.isErr()) {
+    return err(MachineSeriesStoreErrors.writeFailed({ cause: resolved.error.message, path: home }));
+  }
+  const path = resolved.value;
   try {
     writeFileAtomicStream({
       dirMode: DIR_MODE,

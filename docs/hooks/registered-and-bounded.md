@@ -30,13 +30,13 @@ A seat ON a plan whose usage limit is below 100 then meets the per-turn usage ga
 which fails CLOSED: it holds the prompt at the limit, or when no recorded reading at most an hour old says the plan is
 under it, and no hatch releases that hold. A plan at 100% reads nothing and passes exactly as before.
 
-**A seat it already passed starts no node.** An `on-plan` verdict leaves `$SLOPWEAVER_HOME/live/seat-pass/<session>`
-naming the seat's pid and process start (`src/claude/seatPass.ts`), and `bin/slopweaver` answers the next prompt
+**A seat it already passed starts no node.** An `on-plan` verdict leaves `<runtime>/seat-pass/<session>` in the home's
+runtime directory (`src/stateRuntime.ts`, resolved in bash by `hooks/lib/state-runtime.sh`) naming the seat's pid and process start (`src/claude/seatPass.ts`), and `bin/slopweaver` answers the next prompt
 from it in bash (`hooks/lib/seat-pass.sh`) while that process lives, its registry record still matches, and the
 marker is newer than both the plan register and Claude's `settings.json`. A seat on a limited weekly plan's marker
 also names the plan and a window — from the second the pass was judged, so a clock stepped back misses, to the earlier of
 the reading turning an hour old and a window resetting — and misses outside it or once the plan's snapshot
-(`live/claude-usage/<plan>.json`) is not strictly older than it; a limited monthly-spend plan caches nothing. A plan
+(`<runtime>/claude-usage/<plan>.json`) is not strictly older than it; a limited monthly-spend plan caches nothing. A plan
 with no limit names `-` there instead, so a bare two-field marker from before the usage gate is a miss, as is any
 line not exactly one of those two shapes. Every committed plan-register change clears every marker before it writes
 its projections (`src/plans/store.ts`), so a change whose `accounts.json` write then failed still sends each seat's

@@ -15,7 +15,7 @@ false`, `proposalsOnly: true`) so a probe can check the property rather than tru
 action is a separate, explicitly-invoked door call the owner asked for by answering a line.
 
 `--write` is the one local write: it publishes the `--json` report, byte for byte, to
-`$SLOPWEAVER_HOME/live/hygiene/cycle-reconcile.json`, whatever stdout carries. The `linear-briefing-daily`
+`cycle-reconcile.json` in the home's cache directory (`<cache>/homes/<key>/hygiene/`), whatever stdout carries. The `linear-briefing-daily`
 standing row runs it that way, with `--verify`, so a reader opens a file rather than a transcript
 ([hygiene documents](../automation/reference/hygiene-documents.md)).
 

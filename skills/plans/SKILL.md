@@ -155,7 +155,7 @@ slopweaver plans set-usage-limit --provider claude --plan plan-one --percent 50 
 - **A running seat is held at it too, prompt by prompt.** The `UserPromptSubmit` seat check judges a seat on a
   plan under 100% against that plan's last RECORDED reading (`src/claude/seatUsageGate.ts`), and holds the prompt
   at the limit — or as NOT MEASURED when no reading at most an hour old says it is under it. A weekly plan's reading
-  is the snapshot every `claude gauge` and non-dry-run `claude watch` tick leaves in `live/claude-usage/`; a
+  is the snapshot every `claude gauge` and non-dry-run `claude watch` tick leaves in the home's runtime directory (`<runtime>/claude-usage/`); a
   monthly-spend plan's is `claude spend`'s. No hatch releases the hold, and a plan at 100% reads nothing. Residue:
   it is a recorded reading, not live usage, a turn in flight finishes, and the hook's 15 s budget fails open.
 

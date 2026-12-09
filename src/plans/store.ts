@@ -37,6 +37,7 @@ import { writeFileAtomic } from "#lib/writeAtomic.js";
 
 import { removeSeatPasses } from "../claude/seatPassMarker.js";
 import { stateHomePaths } from "../stateHome.js";
+import { liveRuntimePaths } from "../stateRuntime.js";
 
 import {
   type PlanRegisterError,
@@ -294,16 +295,23 @@ function writeProjection({
 }
 
 /**
- * Clear every cached seat pass, reporting the directory on failure rather than throwing.
+ * Clear every cached seat pass in the home's runtime directory (`<runtime>/seat-pass`), reporting the directory on
+ * failure rather than throwing. A runtime directory that cannot be resolved is a failure too, carrying its message
+ * and the home: a pass that might still stand there is exactly what this exists to rule out.
  *
- * @param dir the seat-pass markers' directory
+ * @param home the Slopweaver home whose passes are cleared
  * @returns nothing, or the failure and its path
  */
 function forgetSeatPasses({
-  dir,
+  home,
 }: {
-  dir: string;
+  home: string;
 }): Result<undefined, { readonly cause: unknown; readonly path: string }> {
+  const runtime = liveRuntimePaths({ home });
+  if (runtime.isErr()) {
+    return err({ cause: runtime.error.message, path: home });
+  }
+  const dir = runtime.value.seatPassDir;
   const removed = removeSeatPasses({ path: dir });
   if (removed.isErr()) {
     return err({ cause: removed.error.message, path: dir });
@@ -322,7 +330,7 @@ function forgetSeatPasses({
  * @returns nothing, or why the change must not commit
  */
 export function clearSeatPassesBeforeCommit({ home }: { home: string }): Result<undefined, SeatPassesNotClearedError> {
-  const cleared = forgetSeatPasses({ dir: stateHomePaths({ home }).live.seatPassDir });
+  const cleared = forgetSeatPasses({ home });
   if (cleared.isErr()) {
     return err(PlanRegisterErrors.seatPassesNotCleared(cleared.error));
   }
@@ -359,7 +367,7 @@ export function writePlanRegisterProjections({
 }): Result<undefined, ProjectionWriteFailedError> {
   const paths = stateHomePaths({ home });
   const outcomes = [
-    forgetSeatPasses({ dir: paths.live.seatPassDir }),
+    forgetSeatPasses({ home }),
     writeProjection({
       contents: `${safeJsonStringify({ label: "the plan register projection", space: 2, value: document })}\n`,
       path: paths.plansJson,

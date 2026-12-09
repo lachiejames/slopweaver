@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { aimedRefs, describeRefElement, renamedRef, snapshotRefElement } from "../../../browser/refIdentity.js";
 
 // Lines in the exact shapes the client writes — copied from filed observations under
-// `$SLOPWEAVER_HOME/live/browser/sessions/*/client/observation-*.yml`, and from `computeAriaRef`'s key
+// `<runtime>/browser-sessions/*/client/observation-*.yml`, and from `computeAriaRef`'s key
 // rendering in `playwright-core/lib/coreBundle.js`.
 const BEFORE_RENDER = ["- generic [active] [ref=f10e1]:", '  - status "loading" [ref=f10e2]'].join("\n");
 const RENDERED = [

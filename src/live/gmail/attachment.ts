@@ -4,7 +4,7 @@
  * A read (`gmail read`) reports an attachment by name, media type and size and never downloads it. This is
  * the separate, explicitly requested fetch that sentence promises: the caller names the part, the verb
  * resolves it on a fresh `full` read of the message, and the bytes land under
- * `$SLOPWEAVER_HOME/live/gmail/attachments/<message-id>/`.
+ * the home's cache directory, `<cache>/homes/<key>/gmail/attachments/<message-id>/`.
  *
  * ## The sender chooses the filename, so the filename never chooses the path
  *
@@ -198,7 +198,7 @@ export function attachmentFileName({ partId, filename }: { partId: string; filen
 /**
  * Where one part is saved, CHECKED to sit directly inside `<root>/<messageId>/`.
  *
- * @param root the attachments root from `stateHomePaths`
+ * @param root the attachments root from `homeCachePaths`
  * @param messageId the message id as Gmail returned it
  * @param candidate the selected part
  * @returns the containing directory, the file path and the checked part id, or the typed reason neither may be used
@@ -323,7 +323,7 @@ async function resolveAttachmentTarget({
  * @param messageId the message carrying the attachment
  * @param selector the filename and/or part id naming it
  * @param maxBytes the ceiling, refused before the fetch and re-checked after decoding
- * @param root the attachments root from `stateHomePaths`
+ * @param root the attachments root from `homeCachePaths`
  * @param nowIso the read timestamp source
  * @param writeBytes the atomic owner-only write
  * @returns the saved attachment and its document, or the typed refusal

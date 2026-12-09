@@ -3,7 +3,7 @@
  * shell around `../../../briefing/nothingStale.ts`'s pure projection.
  *
  * Every input is a LOCAL document another standing row already wrote: the three hygiene documents and the
- * board census under `live/hygiene/`, the followed-thread read at `live/slack/owed.json`, and the run journal
+ * board census in the home's cache directory (`hygiene/`), the followed-thread read beside them, and the run journal
  * of every landing row's registration — the one input read as it is NOW, because it is a pull request's
  * receipt. Nothing here calls a provider, and nothing here writes — the section reports and never acts
  * (rule 10).
@@ -25,13 +25,15 @@ import { receiptSlugs } from "../../../briefing/nothingStalePullRequests.js";
 import type { DocumentInput, LandingRowView, RunReceipt } from "../../../briefing/nothingStaleTypes.js";
 import { runStateOf } from "../../../handover/ledger.js";
 import { readRunJournal } from "../../../handover/runStore.js";
+import { type HomeCacheError, type HomeCachePaths, homeCachePaths } from "../../../homeCache.js";
 import { err, type Result } from "../../../lib/result.js";
 import type { RecipeDefinition } from "../../../live/automation/definition.js";
 import { loadLiftedRecipeDefinitions } from "../../../live/automation/definitionStore.js";
 import { holdStands } from "../../../live/automation/failureHold.js";
+import type { LiveHygienePaths } from "../../../live/hygiene/paths.js";
 import type { HygieneDocumentRead } from "../../../live/hygiene/reportRead.js";
 import { readHygieneJson, readHygieneJsonLines } from "../../../live/hygiene/reportRead.js";
-import type { HygieneDocumentReadError } from "../../../live/hygiene/reportReadErrors.js";
+import { type HygieneDocumentReadError, HygieneDocumentReadErrors } from "../../../live/hygiene/reportReadErrors.js";
 import { readSlackOwedDocument } from "../../../live/slack/owedStore.js";
 import type { BriefingSection } from "../../../outbound/briefing/types.js";
 import { stateHomePaths } from "../../../stateHome.js";
@@ -206,6 +208,30 @@ function installedRows({ home }: { readonly home: string }): InstalledRows {
 }
 
 /**
+ * Read one hygiene document from the home's cache directory, or report that the directory itself is unavailable
+ * as that document being unreadable, so the section names the gap instead of reading as clean.
+ *
+ * @param cache the resolved cache paths for the home, or why they are unavailable
+ * @param home the state home, named in the unreadable error when the cache directory is unavailable
+ * @param read reads one document given the hygiene paths
+ * @returns the document read, or the unreadable error
+ */
+function readHygiene<T>({
+  cache,
+  home,
+  read,
+}: {
+  readonly cache: Result<HomeCachePaths, HomeCacheError>;
+  readonly home: string;
+  readonly read: (paths: LiveHygienePaths) => Result<HygieneDocumentRead<T>, HygieneDocumentReadError>;
+}): Result<HygieneDocumentRead<T>, HygieneDocumentReadError> {
+  if (cache.isErr()) {
+    return err(HygieneDocumentReadErrors.unreadable({ cause: cache.error.message, path: home }));
+  }
+  return read(cache.value.hygiene);
+}
+
+/**
  * Read every document the section needs and project it.
  *
  * @param home the state home to read
@@ -220,28 +246,43 @@ export function gatherNothingStaleSection({
   readonly nowIso: string;
 }): Result<BriefingSection, NothingStaleSectionError> {
   const homePaths = stateHomePaths({ home });
-  const paths = homePaths.live.hygiene;
+  const cache = homeCachePaths({ home });
   const owed = readSlackOwedDocument({ home }).map((document) => ({
     document,
     observedAtIso: document.observedAtIso,
   }));
   const landing = byMtime({
-    read: readHygieneJson({ parse: parseLandingBriefingDocument, path: paths.githubLanding }),
+    read: readHygiene({
+      cache,
+      home,
+      read: (paths) => readHygieneJson({ parse: parseLandingBriefingDocument, path: paths.githubLanding }),
+    }),
   });
   const runs = landing.isOk()
     ? readRunReceipts({ rows: landing.value.document.rows, runsDir: homePaths.runs })
     : new Map<string, RunReceipt>();
   const findings = byMtime({
-    read: readHygieneJsonLines({
-      parse: ({ lines }) =>
-        parseSweepBriefingDocument({ lines }).map((candidates) => ({
-          candidates,
-          digest: findingsDigest({ lines }),
-        })),
-      path: paths.sweepBoard,
+    read: readHygiene({
+      cache,
+      home,
+      read: (paths) =>
+        readHygieneJsonLines({
+          parse: ({ lines }) =>
+            parseSweepBriefingDocument({ lines }).map((candidates) => ({
+              candidates,
+              digest: findingsDigest({ lines }),
+            })),
+          path: paths.sweepBoard,
+        }),
     }),
   });
-  const census = byMtime({ read: readHygieneJson({ parse: parseSweepBoardCensus, path: paths.sweepBoardCensus }) });
+  const census = byMtime({
+    read: readHygiene({
+      cache,
+      home,
+      read: (paths) => readHygieneJson({ parse: parseSweepBoardCensus, path: paths.sweepBoardCensus }),
+    }),
+  });
   const installed = installedRows({ home });
   return projectNothingStale({
     inputs: {
@@ -254,7 +295,13 @@ export function gatherNothingStaleSection({
       followedThreads: inputOf({ installed, read: owed, recipeId: "slack-owed-daily" }),
       linearCycle: inputOf({
         installed,
-        read: byMtime({ read: readHygieneJson({ parse: parseCycleBriefingDocument, path: paths.cycleReconcile }) }),
+        read: byMtime({
+          read: readHygiene({
+            cache,
+            home,
+            read: (paths) => readHygieneJson({ parse: parseCycleBriefingDocument, path: paths.cycleReconcile }),
+          }),
+        }),
         recipeId: "linear-briefing-daily",
       }),
       pullRequests: inputOf({ installed, read: landing, recipeId: "hygiene-sweep" }),

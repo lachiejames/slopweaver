@@ -7,11 +7,11 @@ import { readdirSync } from "node:fs";
 
 import type { CodexLoginRun } from "../../../codex/loginExchange.js";
 import type { SyncOutcome } from "../../../codexPlugin/plan.js";
-import { err, ok } from "../../../lib/result.js";
+import { err, ok, unwrap } from "../../../lib/result.js";
 import type { CodexConnectDeps } from "../../../plans/connectCodexRecord.js";
+import { planConnectionsDir } from "../../../plans/connectionStore.js";
 import type { PlanRegisterError } from "../../../plans/errors.js";
 import type { PlanMutation, PlanRegisterSnapshot } from "../../../plans/types.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { row, snapshotOf } from "../cli/commands/plans/plansRunFixtures.js";
 
 export const START_MS = Date.parse("2026-11-07T10:00:00.000Z");
@@ -181,7 +181,7 @@ export function fakeDeps({
  * @returns the sorted lock file names
  */
 export function lockFiles({ home }: { home: string }): string[] {
-  return readdirSync(stateHomePaths({ home }).live.planConnectionsDir)
+  return readdirSync(unwrap(planConnectionsDir({ home })))
     .filter((name) => name.includes(".lock."))
     .toSorted();
 }

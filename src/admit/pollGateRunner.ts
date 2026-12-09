@@ -96,6 +96,37 @@ function pollToken({
   return fingerprintable ? fingerprintOf({ cwd, operands: shape.operands, paths: shape.paths }) : undefined;
 }
 
+/** The two record operations the runner needs for one session: the real record file's, or a test's pair. */
+interface SessionPollRecord {
+  readonly readLastSeen: (input: { sessionId: string; target: string }) => PollObservation | undefined;
+  readonly recordSeen: (input: { sessionId: string; target: string; fingerprint: string | undefined }) => void;
+}
+
+/**
+ * The real record file's two operations for one session, its path resolved ONCE for the whole invocation.
+ *
+ * @param sessionId whose record file is meant
+ * @param nowMs the instant a recorded poll is stamped with
+ * @returns the reader and the writer
+ */
+function sessionRecordFile({ sessionId, nowMs }: { sessionId: string; nowMs: number }): SessionPollRecord {
+  const path = pollGatePath({ sessionId });
+  return {
+    // An unavailable runtime directory reads as no record, the gate's most permissive state, and records nothing.
+    readLastSeen: ({ target }) => {
+      if (path === undefined) {
+        return undefined;
+      }
+      return readPollRecord({ path }).get(target);
+    },
+    recordSeen: ({ target, fingerprint }) => {
+      if (path !== undefined) {
+        recordPoll({ fingerprint, nowMs, path, target });
+      }
+    },
+  };
+}
+
 /**
  * Run the gate over one `PreToolUse` payload.
  *
@@ -103,8 +134,8 @@ function pollToken({
  * @param writeError writes the refusal (stderr in production)
  * @param env the hook process's environment, for the break-glass
  * @param nowMs the current instant
- * @param readLastSeen resolves this session's last poll of a target (defaults to the real record file)
- * @param recordSeen records that this session polled a target now, with its change token (defaults to the real record file)
+ * @param record resolves this session's last poll of a target and records one, with its change token (defaults to the
+ *   real record file, resolved only for a poll, so a hook invocation makes at most ONE runtime-directory resolver call)
  * @param fingerprintOf the change token of the files a poll names (defaults to the real filesystem)
  * @returns the exit code (2 refuse, 0 allow)
  */
@@ -113,18 +144,14 @@ export async function runPollGate({
   writeError,
   env,
   nowMs,
-  readLastSeen = ({ sessionId, target }) => readPollRecord({ path: pollGatePath({ sessionId }) }).get(target),
-  recordSeen = ({ sessionId, target, fingerprint }) => {
-    recordPoll({ fingerprint, nowMs, path: pollGatePath({ sessionId }), target });
-  },
+  record: injected,
   fingerprintOf = pollFingerprint,
 }: {
   readStdin: () => Promise<string>;
   writeError: (line: string) => void;
   env: Readonly<Record<string, string | undefined>>;
   nowMs: number;
-  readLastSeen?: (input: { sessionId: string; target: string }) => PollObservation | undefined;
-  recordSeen?: (input: { sessionId: string; target: string; fingerprint: string | undefined }) => void;
+  record?: SessionPollRecord;
   fingerprintOf?: FingerprintOf;
 }): Promise<number> {
   const payload = await readPollPayload({ read });
@@ -138,7 +165,13 @@ export async function runPollGate({
   }
   const command = toolInput["command"];
   const fingerprint = pollToken({ cwd, fingerprintOf, shape });
-  const last = readLastSeen({ sessionId, target: shape.target });
+  let record: SessionPollRecord;
+  if (injected === undefined) {
+    record = sessionRecordFile({ nowMs, sessionId });
+  } else {
+    record = injected;
+  }
+  const last = record.readLastSeen({ sessionId, target: shape.target });
   const decision = decidePoll({
     allowPoll: env[POLL_BREAK_GLASS] === "1",
     fingerprint,
@@ -156,7 +189,7 @@ export async function runPollGate({
     return EXIT_BLOCK;
   }
   if (decision.record) {
-    recordSeen({ fingerprint, sessionId, target: shape.target });
+    record.recordSeen({ fingerprint, sessionId, target: shape.target });
   }
   return EXIT_ALLOW;
 }

@@ -68,32 +68,17 @@
  *   ├── org-domains.txt           # the org's own email domains (optional; inferred from members when absent)
  *   ├── live/events/stream.jsonl # the SUPERVISOR STREAM — every surface's state changes, append-only
  *   ├── live/events/cursors/     # one <name>.json per named stream reader (a byte offset)
- *   ├── live/listener/           # how the standing Slack listener is run and watched (pid, heartbeat, journal)
- *   ├── live/poll-gate/          # one <session-id>.json per session — when each log/pid/task was last polled
- *   ├── live/seat-pass/          # one <session-id> per seat the seat check passed: its pid and process start
+ *   ├── live/listener/           # the standing Slack listener's arm journal, connection count and captured queue
  *   ├── live/sync-runs/<source>/ # one <start>-<runId>.jsonl per refresh run: started, progress, per-container commits, finished
  *   ├── live/console-sync-failures.jsonl # one row per failed refresh the console started, read by the console-sync-failed monitor
  *   ├── console-sync-failure-append-failures.jsonl # a failed refresh whose row that ledger refused, and why — outside live/
- *   ├── live/standing/respawn-pending.json  # a loop respawn booted but not yet confirmed by its successor's own arm
  *   ├── live/github/merge-hold.json  # which PR owns the merge queue, per repository (see outbound/github/mergeHold.ts)
  *   ├── live/github/hold-ledger.jsonl # append-only held/released/stale rows — how long each hold actually stood
- *   ├── live/gmail/attachments/   # one <message-id>/ per message: bytes `gmail attachment` fetched (PRIVATE, unredacted)
  *   ├── live/gmail/board-drafts/  # one <slug>.<digest>.json receipt per board mail drafted, and its .claim while one is made
- *   ├── live/gmail/card-mail/     # one <card-slug>.json per triage card: the pinned mail it draws (PRIVATE, unredacted)
- *   ├── live/gmail/triage.json    # the latest `gmail triage --write` reading: the owner's inbox grouped by sender
  *   ├── live/gmail/triage-cards/  # one <card-slug>.json per triage card: the exact ids it showed the owner
- *   ├── live/outlook/attachments/ # one <hashed-message-id>/ per message: bytes `outlook attachment` fetched (PRIVATE)
- *   ├── live/fathom/              # the browser relay's scratch for `fathom share` page reads
- *   ├── live/hygiene/             # the daily hygiene documents the standing rows replace whole
- *   ├── live/slack/thread-files/  # attachments fetched by `slack read-thread` (PRIVATE, unredacted)
- *   ├── live/slack/channel-media/ # thumbnails `slack channel-view` fetched, content-addressed (PRIVATE, unredacted)
  *   ├── live/slack/asks.jsonl     # append-only ask-lifecycle events, keyed by (channel, messageTs)
  *   ├── live/slack/supersessions.jsonl # every correction-turn delete of the answer it superseded
  *   ├── live/slack/ignored-asks.jsonl  # the permanent ignore registry, same key
- *   ├── live/slack/owed.json      # the latest `slack owed --write` snapshot of followed threads owed a reply
- *   ├── live/slack/awaiting.json  # the latest `slack awaiting --write` worklist of threads quiet on the owner's ask
- *   ├── live/slack/finding-followups.json # the latest `slack finding-followups --write` shared findings owed a card
- *   ├── live/slack/burst-queue.jsonl   # append-only rapid-tag-burst queue, FIFO per burst target
  *   ├── live/slack/dispatches/    # one fresh-visible-session dispatch record per (channel, messageTs)
  *   ├── live/slack/turn-markers/  # durable TURN_READY/TURN_FAILED completion signal, same keying
  *   ├── live/slack/worker-sessions/ # the worker's own "which visible session am I", same keying
@@ -102,6 +87,11 @@
  *   ├── live/slack/turn-journal/ # one append-only journal per ask — every edit to a reviewed answer, and why
  *   ├── live/slack/checkpoints/  # one dir per ask — every validated DRAFT, ordered by its own log.jsonl
  *   └── live/slack/detectives/   # one dir per ask — every detective wave `--ask` planned: briefs, reports, wave.json
+ *
+ * Not under the home: process-lifetime state (the poll gate, seat passes, plan usage readings, open browser
+ * sessions, the spawn backoff, the listener's current arm) is in the home's runtime directory
+ * (`./stateRuntime.ts`'s `liveRuntimePaths`), and rebuildable readings and downloads (mail and Slack attachments,
+ * the hygiene documents, the Slack worklists) are in its cache directory (`./homeCache.ts`).
  */
 
 import { join } from "node:path";

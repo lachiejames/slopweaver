@@ -12,7 +12,7 @@ For each registered plan, it prints:
 
 It asks no model host anything. It reads only what this machine already recorded (`src/plans/planUsageRead.ts`):
 
-- **Claude:** the snapshot `claude gauge` or `claude watch` last wrote (`$SLOPWEAVER_HOME/live/claude-usage/<alias>.json`),
+- **Claude:** the snapshot `claude gauge` or `claude watch` last wrote (`<runtime>/claude-usage/<alias>.json`, the home's runtime directory),
   and the probe records those reads filed.
 - **Codex:** the newest rate-limit event in each store's own rollout logs, the store's `auth.json` read for its shape
   only, and the last filed live read of that store.

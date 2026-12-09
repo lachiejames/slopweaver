@@ -31,7 +31,7 @@ import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 
-import { consoleHome, consoleHomePaths } from "./consoleHome";
+import { consoleHome, consoleHomeCacheDir, consoleHomePaths } from "./consoleHome";
 import type { DraftMediaText } from "./draftMediaText";
 import { PAGE_CSP } from "./localPageServe";
 
@@ -55,14 +55,25 @@ export function handShotStoreDir(): string {
 }
 
 /**
- * The store a channel hover window's pictures live in (`src/live/slack/channelMedia.ts`), under the home this console
- * was started with. Same naming, sharding and modes as the draft-media store, so {@link serveDraftMedia} serves it with
- * every check.
+ * The store a channel hover window's pictures live in (`src/live/slack/channelMedia.ts`), under the cache directory of
+ * the home this console was started with. Same naming, sharding and modes as the draft-media store, so
+ * {@link serveDraftMedia} serves it with every check, walking for links from `top` down.
  *
- * @returns the absolute store directory
+ * @param home the state home; this console's own by default
+ * @param cacheRoot the cache root; this process's own by default
+ * @returns the absolute store directory and the cache's `homes` directory the link walk stops at, or `undefined` when
+ *   the home has no real path
  */
-export function slackChannelMediaStoreDir(): string {
-  return consoleHomePaths().slackChannelMedia;
+export function slackChannelMediaStoreDir({ home, cacheRoot }: { home?: string; cacheRoot?: string } = {}):
+  { storeDir: string; top: string } | undefined {
+  const directory = consoleHomeCacheDir({
+    ...(home === undefined ? {} : { home }),
+    ...(cacheRoot === undefined ? {} : { cacheRoot }),
+  });
+  if (directory === undefined) {
+    return undefined;
+  }
+  return { storeDir: join(directory, "slack", "channel-media"), top: dirname(directory) };
 }
 
 /** A stored blob's name: its lowercase-hex SHA-256. */
@@ -135,10 +146,11 @@ async function anyLinked({ entries }: { entries: readonly string[] }): Promise<b
 /**
  * Every directory strictly below `top` on the way to `dir`, `dir` included — none when `dir` is not under `top`.
  *
- * A store nested deeper than one level under the home (`live/slack/channel-media`) has hops the store's own three
- * checks never reach: a linked `live` would be walked straight through, since `O_NOFOLLOW` guards only the blob.
+ * A store nested deeper than one level under its top (the channel-media store, `<key>/slack/channel-media` under the
+ * cache's `homes` directory) has hops the store's own three checks never reach: a linked `slack` would be walked
+ * straight through, since `O_NOFOLLOW` guards only the blob.
  *
- * @param top the state home, which may itself be a link
+ * @param top the directory the walk starts below, which may itself be a link
  * @param dir the blob's shard directory
  * @returns the directories to check, nearest the home first
  */
@@ -176,9 +188,11 @@ function notServed({ sha256 }: { sha256: string }): Response {
 async function readVerifiedBlob({
   storeDir,
   sha256,
+  top = consoleHome(),
 }: {
   storeDir: string;
   sha256: string;
+  top?: string;
 }): Promise<Uint8Array | undefined> {
   const path = draftMediaPath({ sha256, storeDir });
   if (path === undefined) {
@@ -186,7 +200,7 @@ async function readVerifiedBlob({
   }
   let bytes: Uint8Array;
   try {
-    const belowHome = directoriesBelow({ dir: dirname(path), top: consoleHome() });
+    const belowHome = directoriesBelow({ dir: dirname(path), top });
     if (await anyLinked({ entries: [dirname(storeDir), storeDir, dirname(path), ...belowHome] })) {
       return undefined;
     }
@@ -210,10 +224,19 @@ async function readVerifiedBlob({
  *
  * @param storeDir the draft-media store directory
  * @param sha256 the requested blob's name
+ * @param top the directory the link walk starts below, exclusive; the state home when omitted
  * @returns the bytes, or a 404
  */
-export async function serveDraftMedia({ storeDir, sha256 }: { storeDir: string; sha256: string }): Promise<Response> {
-  const bytes = await readVerifiedBlob({ sha256, storeDir });
+export async function serveDraftMedia({
+  storeDir,
+  sha256,
+  top,
+}: {
+  storeDir: string;
+  sha256: string;
+  top?: string;
+}): Promise<Response> {
+  const bytes = await readVerifiedBlob({ sha256, storeDir, ...(top === undefined ? {} : { top }) });
   if (bytes === undefined) {
     return notServed({ sha256 });
   }

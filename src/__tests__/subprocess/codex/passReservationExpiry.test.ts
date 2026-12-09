@@ -9,7 +9,7 @@
  * `yarn vitest run --config config/vitest/subprocess.ts src/__tests__/subprocess/codex/passReservationExpiry.test.ts`.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,7 +19,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { makePassBound } from "../../../codex/bounds.js";
 import { readCodexPassReservations } from "../../../codex/passReservationDocument.js";
 import { unwrap } from "../../../lib/result.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import { homeRuntimeDir, liveRuntimePaths } from "../../../stateRuntime.js";
 import {
   RESERVATION_NOW,
   reservationHome,
@@ -79,7 +79,9 @@ describe("a reservation whose process exited without releasing", () => {
     const [pid, outcome] = readFileSync(outcomeFile, "utf8").trim().split(" ");
     expect(outcome).toBe("reserved");
 
-    const path = stateHomePaths({ home }).live.codexPassReservationsJson;
+    roots.push(unwrap(homeRuntimeDir({ home })));
+    const path = unwrap(liveRuntimePaths({ home })).codexPassReservationsJson;
+    expect(existsSync(join(home, "live", "codex-pass-reservations.json"))).toBe(false);
     const standing = unwrap(readCodexPassReservations({ path })).reservations;
     expect(standing.map((row) => [row.pid, row.expiresAtIso])).toEqual([[Number(pid), EXPIRES]]);
 

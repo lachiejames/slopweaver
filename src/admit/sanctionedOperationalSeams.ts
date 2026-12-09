@@ -188,7 +188,7 @@ export const OPERATIONAL_SEAMS = {
   // provider as the fleet; it replaces the same pin command the card used to hand over to paste into a terminal.
   "src/browser/openInWorkChrome.ts": "local-state",
   // One interaction session's own record and private client workspace, under
-  // `$SLOPWEAVER_HOME/live/browser/sessions/<id>/`. The `rmSync` removes that one directory and only ever a
+  // the home's runtime directory (`<runtime>/browser-sessions/<id>/`). The `rmSync` removes that one directory and only ever a
   // path built from an id this module minted — never a path a caller named. Nothing reaches a provider:
   // WHAT the session then does to a page goes through `actionRun.ts` below, which is door-routed.
   "src/browser/interactionSessionStore.ts": "local-state",

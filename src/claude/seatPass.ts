@@ -86,7 +86,7 @@ export interface SeatPassWrite {
  * Where one session's marker lives — undefined for a session id that could leave the directory, which no marker is
  * ever written or removed for.
  *
- * @param seatPassDir the markers' directory, `stateHomePaths().live.seatPassDir`
+ * @param seatPassDir the markers' directory, the home's runtime `<runtime>/seat-pass` (`liveRuntimePaths().seatPassDir`)
  * @param sessionId the session the hook payload named
  * @returns the marker's path, or undefined
  */
@@ -107,7 +107,7 @@ export function seatPassPath({
  * Decide whether this judgement leaves a cached pass, and what it says.
  *
  * @param cache how long the pass may stand, which the caller derives from the plan's usage limit
- * @param seatPassDir the markers' directory, `stateHomePaths().live.seatPassDir`
+ * @param seatPassDir the markers' directory, the home's runtime `<runtime>/seat-pass` (`liveRuntimePaths().seatPassDir`)
  * @param sessionId the session the hook payload named
  * @param reading what the boot-credential read established, which carries the registry's pid and start
  * @param verdict the judgement of that reading

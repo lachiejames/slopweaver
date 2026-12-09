@@ -11,7 +11,7 @@
  * the SENDER rather than to Google: RFC 8058's one-click POST, which changes what reaches this mailbox.
  *
  * `attachment` is a read that WRITES LOCALLY: it changes nothing in the mailbox, and it saves one
- * attachment's bytes under `$SLOPWEAVER_HOME/live/gmail/attachments/`, so it is `local-state`, not a read.
+ * attachment's bytes under the home's cache directory (`gmail/attachments/`), so it is `local-state`, not a read.
  * `triage` and `card-mail` are the same contract, declared in `./gmailTriage.ts`: the verbs behind an inbox-triage
  * card, which store the mail a card pins and print it back from this home alone.
  *
@@ -78,7 +78,7 @@ const ATTACHMENT_USAGE =
   "usage: slopweaver gmail attachment <message-id> [--name <filename>] [--part <partId>] [--max-file-mb <n>] " +
   "[--json] [--home <dir>]\n" +
   "  Fetches ONE attachment's bytes and saves them owner-only (0600) under\n" +
-  "  $SLOPWEAVER_HOME/live/gmail/attachments/<message-id>/, then prints READ THIS: <path>\n" +
+  "  the home's cache directory (gmail/attachments/<message-id>/), then prints READ THIS: <path>\n" +
   "  --name        the attachment's exact filename, as `gmail read` lists it\n" +
   "  --part        the attachment's part id — what a refusal lists when two attachments share a name\n" +
   "  --max-file-mb refuse, BEFORE fetching, an attachment larger than this (default 25)\n" +

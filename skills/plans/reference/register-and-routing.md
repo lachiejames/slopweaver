@@ -105,7 +105,7 @@ install: [codex routing](codex-routing.md#either-provider-alone).
 - `REGISTER_REVISION_CONFLICT`: a compare-and-set that lost;
 - `PROJECTION_WRITE_FAILED`, which carries `registerCommitted: true`, the `committedRevision`, and every
   path that failed. The row DID land, so rerun `--repair-projection`; never re-apply the change;
-- `SEAT_PASSES_NOT_CLEARED`: `live/seat-pass` could not be cleared BEFORE the commit, so nothing committed — a stale
+- `SEAT_PASSES_NOT_CLEARED`: `<runtime>/seat-pass` could not be cleared BEFORE the commit, so nothing committed — a stale
   pass would keep a limited seat on the bash fast path. Fix that directory's permissions and apply it again.
 
 **Only `ENOENT` reads as absent**, in the legacy files the import reads too. A present but unreadable file

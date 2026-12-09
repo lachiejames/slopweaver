@@ -15,10 +15,10 @@ import type { CollectedLeg } from "../../../../../cli/commands/automation/collec
 import { runHygieneSweepRow } from "../../../../../cli/commands/automation/hygieneRowRunner.js";
 import type { RecipeRunDueDeps, RowOutcome } from "../../../../../cli/commands/automation/rowRunners.js";
 import { EXIT_ERROR } from "../../../../../cli/exitCodes.js";
-import { ok } from "../../../../../lib/result.js";
+import { homeCachePaths } from "../../../../../homeCache.js";
+import { ok, unwrap } from "../../../../../lib/result.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION, type RecipeDefinition } from "../../../../../live/automation/definition.js";
 import { HYGIENE_SWEEP_KIND } from "../../../../../live/automation/kinds.js";
-import { stateHomePaths } from "../../../../../stateHome.js";
 import { UNREACHED_FLEET_CEILING_SEAMS } from "../../../../fleetCeilingSeamsFake.js";
 
 const homes: string[] = [];
@@ -119,7 +119,8 @@ describe("runHygieneSweepRow", () => {
     );
     expect(outcome.ran).toBe(false);
     expect(edges.reads).toEqual([]);
-    expect(existsSync(stateHomePaths({ home }).live.hygiene.root)).toBe(false);
+    expect(existsSync(unwrap(homeCachePaths({ home })).hygiene.root)).toBe(false);
+    expect(existsSync(join(home, "live"))).toBe(false);
   });
 
   it("refuses a row carrying params before any read", async () => {
@@ -150,7 +151,7 @@ describe("runHygieneSweepRow", () => {
       dryRun: false,
       home,
     });
-    const path = stateHomePaths({ home }).live.hygiene.githubLanding;
+    const path = unwrap(homeCachePaths({ home })).hygiene.githubLanding;
     expect(outcome).toEqual({
       ...BASE,
       exitCode: EXIT_ERROR,
@@ -174,7 +175,7 @@ describe("runHygieneSweepRow", () => {
       dryRun: false,
       home,
     });
-    const path = stateHomePaths({ home }).live.hygiene.githubLanding;
+    const path = unwrap(homeCachePaths({ home })).hygiene.githubLanding;
     expect(outcome.exitCode).toBe(EXIT_ERROR);
     expect(outcome.failed).toBe(true);
     expect(outcome.line).toContain("recipe hygiene-sweep · READ FAILED · slopweaver github landing ");
@@ -193,7 +194,7 @@ describe("runHygieneSweepRow", () => {
       dryRun: false,
       home,
     });
-    const path = stateHomePaths({ home }).live.hygiene.githubLanding;
+    const path = unwrap(homeCachePaths({ home })).hygiene.githubLanding;
     expect(outcome.failed).toBe(true);
     expect(outcome.line).toBe(
       "recipe hygiene-sweep · READ FAILED · slopweaver github landing --author @me --include-drafts --slack-live " +
@@ -219,7 +220,7 @@ describe("runHygieneSweepRow", () => {
 
   it("prints nothing for the session when the packet cannot be published, and leaves what stood there", async () => {
     const home = freshHome();
-    const path = stateHomePaths({ home }).live.hygiene.githubLanding;
+    const path = unwrap(homeCachePaths({ home })).hygiene.githubLanding;
     mkdirSync(path, { recursive: true });
     writeFileSync(join(path, "kept"), "kept", "utf8");
     const edges = deps();
@@ -251,5 +252,7 @@ describe("runHygieneSweepRow", () => {
     expect(edges.dispatched).toEqual([]);
     expect(edges.reads.length).toBe(1);
     expect(edges.out).toEqual([READ]);
+    expect(readFileSync(unwrap(homeCachePaths({ home })).hygiene.githubLanding, "utf8")).toBe(`${READ}\n`);
+    expect(existsSync(join(home, "live"))).toBe(false);
   });
 });

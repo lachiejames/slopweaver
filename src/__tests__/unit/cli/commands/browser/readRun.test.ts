@@ -11,6 +11,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { interactionSessionDir, writeInteractionSession } from "../../../../../browser/interactionSessionStore.js";
 import { runBrowserRead } from "../../../../../cli/commands/browser/readRun.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
+import { unwrap } from "../../../../../lib/result.js";
+import { homeRuntimeDir } from "../../../../../stateRuntime.js";
 import { unavailableRecordedProfilePort } from "../../../../recordedProfileFixture.js";
 
 const SNAPSHOT = ["- main [ref=e1]:", '  - button "Merge pull request" [ref=e2]'].join("\n");
@@ -27,7 +29,9 @@ afterEach(() => {
 function seededHome(): { home: string; record: string } {
   const home = mkdtempSync(join(tmpdir(), "sw-read-run-"));
   made.push(home);
-  const workspace = join(interactionSessionDir({ home, id: SESSION_ID }), "client");
+  made.push(unwrap(homeRuntimeDir({ home })));
+  const dir = unwrap(interactionSessionDir({ home, id: SESSION_ID }));
+  const workspace = join(dir, "client");
   mkdirSync(workspace, { recursive: true });
   const snapshotPath = join(workspace, "observation-look-1.yml");
   writeFileSync(snapshotPath, SNAPSHOT, "utf8");
@@ -56,7 +60,6 @@ function seededHome(): { home: string; record: string } {
       },
     },
   });
-  const dir = interactionSessionDir({ home, id: SESSION_ID });
   return {
     home,
     record: join(

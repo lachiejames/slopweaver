@@ -5,10 +5,13 @@ Part of [Listener supervision](../listener-supervision.md).
 `slopweaver listen arm` prints one line, and the session runs it:
 
 ```
-mkdir -p …/live/listener/logs && …/bin/slopweaver listen --follow --heartbeat <armId> \
+mkdir -p <runtime>/listener/logs && …/bin/slopweaver listen --follow --heartbeat <armId> \
   --queue …/live/listener/queue.jsonl --home … \
-  >> …/logs/<armId>.jsonl  2> …/logs/<armId>.err  &
+  >> <runtime>/listener/logs/<armId>.jsonl  2> <runtime>/listener/logs/<armId>.err  &
 ```
+
+`<runtime>` is the home's runtime directory (`src/stateRuntime.ts`): the arm's logs, its `arm.json` and its
+heartbeat end with the boot that ran it, while the captured queue and the arm journal stay in the home.
 
 Every part of that is load-bearing:
 

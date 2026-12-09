@@ -19,6 +19,6 @@ export const GMAIL_TRIAGE_USAGE =
   "  --card     print the ids a card pinned that are STILL in the inbox — the set the owner's answer acts on\n" +
   "  --ruled    print the ids every declared archive rule covers — the set archived unasked, never carded\n" +
   "  --limit    the most inbox messages to read (default 500, maximum 2000)\n" +
-  "  --write    also persist the whole reading to live/gmail/triage.json\n" +
+  "  --write    also persist the whole reading to gmail/triage.json in the home's cache directory\n" +
   "  --json     emit the reading as one machine-readable document\n" +
   "  Changes nothing in the mailbox. Exits 3 when the inbox, the named group, the card's set or the ruled set is empty";

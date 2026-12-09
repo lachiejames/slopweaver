@@ -18,7 +18,8 @@
  * - **Each alternative cut at `MAX_CARD_MAIL_ALTERNATIVE_BYTES`** on a UTF-8 boundary, and flagged when it was
  *   (`./cardMailBody.ts`, which also finds where a `full` message keeps its two bodies).
  *
- * PRIVATE and UNREDACTED, like `attachments` beside it: `0600` in a directory tightened to `0700` on every write, and
+ * Kept under the home's cache directory (`<cache>/homes/<key>/gmail/card-mail/`), never the home: Gmail re-serves every
+ * byte. PRIVATE and UNREDACTED, like `attachments` beside it: `0600` in a directory tightened to `0700` on every write, and
  * classed `scratch`, so it stays on the machine that read it. Never copied into a card's text, a commit, a pull
  * request or a fixture (`docs/security/mail-boundary.md`).
  *
@@ -29,12 +30,12 @@
 import { chmodSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { homeCachePaths } from "../../homeCache.js";
 import type { IngestError } from "../../lib/ingestError.js";
 import { err, ok, type Result } from "../../lib/result.js";
 import { safeFs } from "../../lib/safeBoundary.js";
 import { safeJsonParse, safeJsonStringify } from "../../lib/safeJson.js";
 import { ensureDirectory, writeFileAtomic } from "../../lib/writeAtomic.js";
-import { stateHomePaths } from "../../stateHome.js";
 import {
   MAX_CARD_MAIL_ALTERNATIVE_BYTES,
   type ResolvedCardMailAlternative,
@@ -264,9 +265,26 @@ function cardMailMismatch({ store, pin }: { store: CardMailStore; pin: GmailTria
   return undefined;
 }
 
+/** The directory the cards' mail lives in, under the home's cache directory, or why that is unavailable. */
+function cardMailDirectory({ home, operation }: { home: string; operation: string }): Result<string, IngestError> {
+  const cache = homeCachePaths({ home });
+  if (cache.isErr()) {
+    return err({ kind: "io", message: cache.error.message, operation, path: home });
+  }
+  return ok(cache.value.gmail.cardMail);
+}
+
 /** The file one card's mail lives in. */
-function cardMailPath({ home, slug }: { home: string; slug: string }): string {
-  return join(stateHomePaths({ home }).live.gmail.cardMail, `${slug}.json`);
+function cardMailPath({
+  home,
+  slug,
+  operation,
+}: {
+  home: string;
+  slug: string;
+  operation: string;
+}): Result<string, IngestError> {
+  return cardMailDirectory({ home, operation }).map((directory) => join(directory, `${slug}.json`));
 }
 
 /**
@@ -283,8 +301,12 @@ export function writeCardMailStore({
   store: CardMailStore;
   home: string;
 }): Result<{ readonly path: string }, CardMailStoreError> {
-  const directory = stateHomePaths({ home }).live.gmail.cardMail;
-  const path = cardMailPath({ home, slug: store.slug });
+  const directoryResolved = cardMailDirectory({ home, operation: "writeCardMailStore" });
+  if (directoryResolved.isErr()) {
+    return err(CardMailStoreErrors.io({ cause: directoryResolved.error }));
+  }
+  const directory = directoryResolved.value;
+  const path = join(directory, `${store.slug}.json`);
   const contents = `${safeJsonStringify({ label: "gmail card mail", value: store })}\n`;
   const written = safeFs({
     execute: () => {
@@ -311,7 +333,11 @@ export function writeCardMailStore({
  * @returns nothing, or why the file could not be removed
  */
 export function removeCardMailStore({ slug, home }: { slug: string; home: string }): Result<void, CardMailStoreError> {
-  const path = cardMailPath({ home, slug });
+  const resolved = cardMailPath({ home, operation: "removeCardMailStore", slug });
+  if (resolved.isErr()) {
+    return err(CardMailStoreErrors.io({ cause: resolved.error }));
+  }
+  const path = resolved.value;
   const removed = safeFs({
     execute: () => {
       rmSync(path, { force: true });
@@ -339,7 +365,11 @@ export function readCardMailStore({
   pin: GmailTriageCard;
   home: string;
 }): Result<CardMailStore, CardMailStoreError> {
-  const path = cardMailPath({ home, slug: pin.slug });
+  const resolved = cardMailPath({ home, operation: "readCardMailStore", slug: pin.slug });
+  if (resolved.isErr()) {
+    return err(CardMailStoreErrors.io({ cause: resolved.error }));
+  }
+  const path = resolved.value;
   const text = safeFs({ execute: () => readFileSync(path, "utf8"), operation: "readCardMailStore", path });
   if (text.isErr()) {
     if (text.error.code === "ENOENT") {

@@ -57,9 +57,13 @@ function newSession({
   nowIso: string;
   placement: WindowPlacement;
   url: string;
-}): InteractionSession {
+}): Result<InteractionSession, string> {
   const id = randomUUID();
-  return {
+  const directory = interactionSessionDir({ home, id });
+  if (directory.isErr()) {
+    return err(directory.error.message);
+  }
+  return ok({
     clientSession: `slopweaver-${id.slice(0, 8)}`,
     id,
     openedAtIso: nowIso,
@@ -68,8 +72,8 @@ function newSession({
     ownerSessionId: ownerSessionId(),
     placement,
     touchedAtIso: nowIso,
-    workspace: join(interactionSessionDir({ home, id }), "client"),
-  };
+    workspace: join(directory.value, "client"),
+  });
 }
 
 /**
@@ -108,7 +112,12 @@ export function openTab({
   chromePinPath: string;
 }): Result<{ elements: readonly string[]; observation: PageObservation; session: InteractionSession }, OpenTabFailure> {
   const nowIso = new Date().toISOString();
-  const session = newSession({ home, nowIso, placement, url });
+  const made = newSession({ home, nowIso, placement, url });
+  if (made.isErr()) {
+    // Nothing has touched the browser yet, so no tab can be open.
+    return err({ mayHoldTab: undefined, navigated: false, problems: [made.error] });
+  }
+  const session = made.value;
   makeInteractionWorkspace({ workspace: session.workspace });
   const prepared = prepareClientWorkspace({ workspace: session.workspace });
   if (prepared.isErr()) {

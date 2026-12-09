@@ -4,7 +4,7 @@ What `slack read-file` resolves, what it does not, and the privacy rule a huddle
 
 It posts nothing. Give it a Slack file id or any
 Slack file/canvas/`/docs/` link and it reports the file, downloads its bytes under
-`$SLOPWEAVER_HOME/live/slack/file-reads/`, and prints the text for a filetype that has any:
+`<cache>/homes/<key>/slack/file-reads/` in the OS cache directory, and prints the text for a filetype that has any:
 
 ```bash
 "${CLAUDE_PLUGIN_ROOT}/bin/slopweaver" slack read-file F0SYN123ABCD

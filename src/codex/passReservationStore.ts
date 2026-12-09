@@ -31,7 +31,7 @@ import { acquireOperationLockWaiting } from "../admit/operationLockWait.js";
 import { err, ok, type Result } from "../lib/result.js";
 import type { PlanRegisterError } from "../plans/errors.js";
 import type { PlanRegisterPort } from "../plans/port.js";
-import { stateHomePaths } from "../stateHome.js";
+import { liveRuntimePaths } from "../stateRuntime.js";
 import type { WaitClock } from "../wait/loop.js";
 import type { ReadCodexAccountsLive } from "./accountLive.js";
 import type { CodexDestination } from "./destinations.js";
@@ -166,6 +166,19 @@ async function readFleetNow({
   return ok(read.value);
 }
 
+/**
+ * Where the reservation document lives: `<runtime>/codex-pass-reservations.json`, in the home's runtime directory.
+ * Every row expires on its own and names a running pass, so a reboot losing the file loses nothing still held.
+ *
+ * @param home the state home
+ * @returns the path, or the runtime directory's refusal as an unreadable document against the home
+ */
+function reservationsPath({ home }: { home: string }): Result<string, CodexPassReservationError> {
+  return liveRuntimePaths({ home })
+    .map((paths) => paths.codexPassReservationsJson)
+    .mapErr((error) => CodexPassReservationErrors.storeUnreadable({ cause: error.message, path: home }));
+}
+
 /** Why a write was withheld: a later holder took this one's aged-out lease over. */
 const LEASE_TAKEN_OVER = "this pass's reservation lock was taken over after its lease aged out";
 
@@ -217,7 +230,11 @@ async function releasePass({
     return err(CodexPassReservationErrors.lockUnavailable({ reason: lock.error }));
   }
   try {
-    const path = stateHomePaths({ home }).live.codexPassReservationsJson;
+    const located = reservationsPath({ home });
+    if (located.isErr()) {
+      return err(located.error);
+    }
+    const path = located.value;
     const read = readCodexPassReservations({ path });
     if (read.isErr()) {
       return err(read.error);
@@ -267,6 +284,8 @@ function routeOf({
  * limit (found by a Codex review). A lost lease reads as an unavailable store, which refuses a limited account.
  *
  * @param stillHeld the lock handle's own fence, asked immediately before the write
+ * @param documentPath where the document is read and published; the home's runtime document unless a test aims the
+ *   publish at a directory it can make unwritable, which the runtime directory's own resolution would undo
  * @returns the route, or why the fleet could not be read at all
  */
 export async function reserveUnderLock({
@@ -274,18 +293,23 @@ export async function reserveUnderLock({
   home,
   seams,
   stillHeld,
+  documentPath,
 }: {
   bound: PassBound;
   home: string;
   seams: CodexPassReservationSeams;
   stillHeld: () => boolean;
+  documentPath?: string;
 }): Promise<Result<CodexPassRoute, CodexPassReservationError>> {
   const snapshot = await readFleetNow({ home, seams });
   if (snapshot.isErr()) {
     return err(snapshot.error);
   }
-  const path = stateHomePaths({ home }).live.codexPassReservationsJson;
-  const read = readCodexPassReservations({ path });
+  // An unavailable runtime directory is an unreadable document: the store is unavailable, so a limited account is
+  // refused and an unlimited one may still take the pass.
+  const path: Result<string, CodexPassReservationError> =
+    documentPath === undefined ? reservationsPath({ home }) : ok(documentPath);
+  const read = path.andThen((located) => readCodexPassReservations({ path: located }));
   const store: CodexPassReservationStore = read.isOk()
     ? { document: read.value, kind: "healthy" }
     : { kind: "unavailable", reason: read.error.message };
@@ -294,7 +318,7 @@ export async function reserveUnderLock({
     return ok(routeOf({ decision, home, seams }));
   }
   const written = stillHeld()
-    ? writeCodexPassReservations({ document: decision.document, path })
+    ? path.andThen((located) => writeCodexPassReservations({ document: decision.document, path: located }))
     : err(CodexPassReservationErrors.lockUnavailable({ reason: LEASE_TAKEN_OVER }));
   if (written.isErr()) {
     const unavailable: CodexPassReservationStore = { kind: "unavailable", reason: written.error.message };
@@ -347,7 +371,8 @@ async function acquirePass({
 }
 
 /**
- * The file-backed reservation port — `$SLOPWEAVER_HOME/live/codex-pass-reservations.json` under the operation lock.
+ * The file-backed reservation port — `<runtime>/codex-pass-reservations.json`, in the home's runtime directory, under
+ * the operation lock.
  *
  * @param seams the fleet read, clock, ids and lock wait it runs over
  * @returns the port every Codex plan and review pass routes through

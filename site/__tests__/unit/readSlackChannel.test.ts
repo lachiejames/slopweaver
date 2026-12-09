@@ -3,7 +3,14 @@
  * answer's state, and the one grammar a chip's Slack link is read by.
  */
 
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
 import { describe, expect, it } from "vitest";
+
+import { homeCachePaths } from "../../../src/homeCache";
+import { unwrap } from "../../../src/lib/result";
 
 import { slackChannelStateOf } from "../../components/console/useSlackChannel";
 import { readSlackChannel } from "../../components/live/readSlackChannel";
@@ -240,7 +247,22 @@ describe("slackArchiveOf", () => {
 });
 
 describe("slackChannelMediaStoreDir", () => {
-  it("is the store `slack channel-view` keeps its previews in, under the console's home", () => {
-    expect(slackChannelMediaStoreDir().endsWith("/live/slack/channel-media")).toBe(true);
+  it("is the store `slack channel-view` keeps its previews in, under the home's cache directory", () => {
+    const root = mkdtempSync(join(tmpdir(), "sw-chmedia-"));
+    try {
+      const home = join(root, "home");
+      mkdirSync(home);
+      const homeCache = unwrap(homeCachePaths({ cacheRoot: join(root, "cache"), home }));
+      expect(slackChannelMediaStoreDir({ cacheRoot: join(root, "cache"), home })).toEqual({
+        storeDir: homeCache.slack.channelMedia,
+        top: dirname(homeCache.root),
+      });
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  it("is nothing for a home with no real path", () => {
+    expect(slackChannelMediaStoreDir({ cacheRoot: "/nowhere/cache", home: "/nowhere/no-such-home" })).toBe(undefined);
   });
 });

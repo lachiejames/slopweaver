@@ -5,7 +5,7 @@
  * ## Why an alias outlives its row
  *
  * An alias is more than a selector once a row has lived: per-plan state outside the register is keyed by it. Claude
- * usage snapshots (`live/claude-usage/<alias>`), the Codex quota cache and its clear mark
+ * usage snapshots (`<runtime>/claude-usage/<alias>`), the Codex quota cache and its clear mark
  * (`codex-quota/<alias>.json`), Claude spend readings, sign-in records, identity assertions, rotation holds and reset
  * journals all name the alias and not the store. Re-adding
  * `plan-two` at a new store would hand the new account the old one's cap, hold, spend and asserted identity.

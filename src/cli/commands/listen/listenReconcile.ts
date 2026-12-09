@@ -16,6 +16,7 @@ import {
 import {
   appendListenerArmEvent,
   listenerLogPath,
+  listenerLogsDir,
   readListenerArm,
   readListenerArmEvents,
   readListenerHeartbeat,
@@ -66,7 +67,11 @@ function observedDeath({
   }
   const heartbeat = readListenerHeartbeat({ home });
   const beat = heartbeat.isOk() ? heartbeat.value : undefined;
-  const lastLog = readListenerLogTail({ logPath: listenerLogPath({ armId: death.armId, home }) });
+  // An unavailable runtime directory holds no log to tail, which reads as the arm having left none.
+  const logsDir = listenerLogsDir({ home });
+  const lastLog = logsDir.isOk()
+    ? readListenerLogTail({ logPath: listenerLogPath({ armId: death.armId, logsDir: logsDir.value }) })
+    : undefined;
   return {
     armId: death.armId,
     atIso: deathLowerBoundIso({

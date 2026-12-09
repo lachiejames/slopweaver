@@ -9,7 +9,7 @@
  * `yarn vitest run --config config/vitest/subprocess.ts src/__tests__/subprocess/codex/passReservationRace.test.ts`.
  */
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -17,7 +17,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { readCodexPassReservations } from "../../../codex/passReservationDocument.js";
 import { unwrap } from "../../../lib/result.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import { homeRuntimeDir, liveRuntimePaths } from "../../../stateRuntime.js";
 import { RESERVATION_NOW, reservationHome } from "../../codexPassReservationFixture.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -95,7 +95,9 @@ describe("two passes released at one instant on an account with one point left",
 
     const outcomes = lines.map((line) => line.split(" ")[1]);
     const winner = lines.find((line) => line.endsWith(" reserved"))!;
-    const path = stateHomePaths({ home }).live.codexPassReservationsJson;
+    roots.push(unwrap(homeRuntimeDir({ home })));
+    const path = unwrap(liveRuntimePaths({ home })).codexPassReservationsJson;
+    expect(existsSync(join(home, "live", "codex-pass-reservations.json"))).toBe(false);
     const rows = unwrap(readCodexPassReservations({ path })).reservations;
     expect(outcomes.toSorted((a, b) => String(a).localeCompare(String(b)))).toEqual(["refused", "reserved"]);
     expect(rows.map((row) => [row.pid, row.weeklyPoints, row.destinationAlias])).toEqual([

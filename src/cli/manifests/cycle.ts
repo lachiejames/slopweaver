@@ -13,7 +13,7 @@ const reconcileMeta = {
   // A bare run takes an empty tail and runs the whole pass over the corpus, so it acts rather than printing usage.
   dryParseSafe: false,
   // One meta covers every form, and `--write` publishes the report under the home
-  // (`live/hygiene/cycle-reconcile.json`), so the verb is `local-state` though a bare run only reads.
+  // (`<cache>/homes/<key>/hygiene/cycle-reconcile.json`), so the verb is `local-state` though a bare run only reads.
   effect: "local-state",
   example: "slopweaver cycle reconcile",
   parseRejectIsIoFree: true,

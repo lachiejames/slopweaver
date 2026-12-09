@@ -69,8 +69,9 @@ chatgpt` reads them through the export's own parser, so a chat held both ways is
   versions, written once, every record `visibility: private`. The raw snapshots are not in the encrypted backup,
   like the raw exports; the bronze projected from them is. It prints counts and instants, never a title.
 - **What `conversation` writes.** `messages.jsonl` and `transcript.md` land in
-  `$SLOPWEAVER_HOME/live/chatgpt/conversations/<id>/` at `0600` under `0700`. That is the `live` tier, where
-  reads are fetched on demand and never ingested. `refresh --source chatgpt` reads the held exports and the
+  `<cache>/homes/<key>/chatgpt-conversations/<id>/` in the OS cache directory (not `$SLOPWEAVER_HOME`) at `0600`
+  under `0700`: the owner's private, unredacted conversation, readable by the owner's account alone. That is the
+  `live` tier, where reads are fetched on demand, kept only as a rebuildable cache and never ingested. `refresh --source chatgpt` reads the held exports and the
   live-sync snapshots, never the session itself. Past `--max-pages` (default 200 pages of ten turns) it writes nothing, because a transcript missing its
   opening reads exactly like a whole one, and a cursor that does not move is refused too.
 - **Expiry is the provider's, and the fix is the owner's.** A `401`/`403` or a Cloudflare challenge page

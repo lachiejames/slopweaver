@@ -11,7 +11,7 @@ moment, which rule 10 parks with `slack draft record` for the owner's yes. This 
 ## The order is the contract
 
 You were seated with ONE command, `slopweaver automation run-due --recipe thread-chase-daily --claim-id <token>`.
-**Run it LAST**: it settles the firing, and its own `slack awaiting --write` refreshes `live/slack/awaiting.json`.
+**Run it LAST**: it settles the firing, and its own `slack awaiting --write` refreshes `slack/awaiting.json` in the home's cache directory.
 
 1. **Read the worklist.** `slopweaver slack awaiting --json`. Each row is a thread whose last word from a PERSON is
    the owner's, unreacted to, whose messages since ask something or tag somebody new, quiet two business days or

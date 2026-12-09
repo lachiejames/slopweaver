@@ -152,7 +152,13 @@ describe("the verbs' parse-reject path", () => {
 
 describe("armPlan", () => {
   it("is a PLAIN FOREGROUND call by default — the shape the owner asked for", () => {
-    const plan = armPlan({ armId: "arm-1", home: "/tmp/h", queuePath: "/tmp/q.jsonl", scope: UNSCOPED });
+    const plan = armPlan({
+      armId: "arm-1",
+      home: "/tmp/h",
+      logsDir: "/tmp/h/logs",
+      queuePath: "/tmp/q.jsonl",
+      scope: UNSCOPED,
+    });
     expect(plan.background).toBe(false);
     expect(plan.command.endsWith(" &")).toBe(false);
     expect(plan.command).not.toContain(">>");
@@ -163,6 +169,7 @@ describe("armPlan", () => {
       armId: "arm-1",
       background: true,
       home: "/tmp/h",
+      logsDir: "/tmp/h/logs",
       queuePath: "/tmp/q.jsonl",
       scope: UNSCOPED,
     });
@@ -175,6 +182,7 @@ describe("armPlan", () => {
       armId: "arm-1",
       background: true,
       home: "/tmp/h",
+      logsDir: "/tmp/h/logs",
       queuePath: "/tmp/q.jsonl",
       scope: UNSCOPED,
     });
@@ -186,6 +194,7 @@ describe("armPlan", () => {
       armId: "arm-1",
       background: true,
       home: "/tmp/h",
+      logsDir: "/tmp/h/logs",
       queuePath: "/tmp/q.jsonl",
       scope: UNSCOPED,
     });
@@ -198,6 +207,7 @@ describe("armPlan", () => {
     const plan = armPlan({
       armId: "arm-1",
       home: "/tmp/h",
+      logsDir: "/tmp/h/logs",
       queuePath: "/tmp/q.jsonl",
       scope: UNSCOPED,
       threadReplyChannels: ["C0ALERTS", "G0SYNPRIVATE"],
@@ -206,12 +216,24 @@ describe("armPlan", () => {
   });
 
   it("omits --thread-replies entirely when nothing is switched on, which is the default", () => {
-    const plan = armPlan({ armId: "arm-1", home: "/tmp/h", queuePath: "/tmp/q.jsonl", scope: UNSCOPED });
+    const plan = armPlan({
+      armId: "arm-1",
+      home: "/tmp/h",
+      logsDir: "/tmp/h/logs",
+      queuePath: "/tmp/q.jsonl",
+      scope: UNSCOPED,
+    });
     expect(plan.command).not.toContain("--thread-replies");
   });
 
   it("passes the arm id through as --heartbeat's value so the listener can register and beat as this arm", () => {
-    const plan = armPlan({ armId: "arm-1", home: "/tmp/h", queuePath: "/tmp/q.jsonl", scope: UNSCOPED });
+    const plan = armPlan({
+      armId: "arm-1",
+      home: "/tmp/h",
+      logsDir: "/tmp/h/logs",
+      queuePath: "/tmp/q.jsonl",
+      scope: UNSCOPED,
+    });
     expect(plan.command).toContain("--heartbeat arm-1");
   });
 
@@ -220,6 +242,7 @@ describe("armPlan", () => {
       armId: "arm-1",
       background: true,
       home: "/tmp/h",
+      logsDir: "/tmp/h/logs",
       queuePath: "/tmp/q.jsonl",
       scope: UNSCOPED,
     });
@@ -227,6 +250,7 @@ describe("armPlan", () => {
       armId: "arm-2",
       background: true,
       home: "/tmp/h",
+      logsDir: "/tmp/h/logs",
       queuePath: "/tmp/q.jsonl",
       scope: UNSCOPED,
     });
@@ -241,6 +265,7 @@ describe("armPlan", () => {
       armId: "arm-1",
       background: true,
       home: "/tmp/h",
+      logsDir: "/tmp/h/logs",
       queuePath: "/tmp/q.jsonl",
       scope: UNSCOPED,
     });
@@ -252,6 +277,7 @@ describe("armPlan", () => {
       armId: "arm-1",
       background: true,
       home: "/tmp/h",
+      logsDir: "/tmp/h/logs",
       queuePath: "/tmp/q.jsonl",
       scope: UNSCOPED,
     });
@@ -260,10 +286,17 @@ describe("armPlan", () => {
   });
 
   it("carries a scope onto the listener line, so an arm proved in a DM is not live everywhere", () => {
-    const dmOnly = armPlan({ armId: "arm-1", home: "/tmp/h", queuePath: "/tmp/q.jsonl", scope: { kind: "dm-only" } });
+    const dmOnly = armPlan({
+      armId: "arm-1",
+      home: "/tmp/h",
+      logsDir: "/tmp/h/logs",
+      queuePath: "/tmp/q.jsonl",
+      scope: { kind: "dm-only" },
+    });
     const channels = armPlan({
       armId: "arm-1",
       home: "/tmp/h",
+      logsDir: "/tmp/h/logs",
       queuePath: "/tmp/q.jsonl",
       scope: { channels: ["D0SYN000001", "C0SYN000002"], kind: "channels" },
     });
@@ -275,7 +308,13 @@ describe("armPlan", () => {
   });
 
   it("adds no scope flag for the unscoped arm", () => {
-    const plan = armPlan({ armId: "arm-1", home: "/tmp/h", queuePath: "/tmp/q.jsonl", scope: UNSCOPED });
+    const plan = armPlan({
+      armId: "arm-1",
+      home: "/tmp/h",
+      logsDir: "/tmp/h/logs",
+      queuePath: "/tmp/q.jsonl",
+      scope: UNSCOPED,
+    });
 
     expect(plan.command).toContain(" listen --follow --heartbeat arm-1 --queue /tmp/q.jsonl --home /tmp/h");
   });
@@ -288,6 +327,7 @@ describe("planArm", () => {
       existing: undefined,
       existingAlive: false,
       home: "/tmp/h",
+      logsDir: "/tmp/h/logs",
       queuePath: "/tmp/q.jsonl",
       scope: UNSCOPED,
     });
@@ -301,6 +341,7 @@ describe("planArm", () => {
       existing: { armId: "arm-1", pid: 7 },
       existingAlive: false,
       home: "/tmp/h",
+      logsDir: "/tmp/h/logs",
       queuePath: "/tmp/q.jsonl",
       scope: UNSCOPED,
     });
@@ -313,6 +354,7 @@ describe("planArm", () => {
       existing: { armId: "arm-1", pid: 7 },
       existingAlive: true,
       home: "/tmp/h",
+      logsDir: "/tmp/h/logs",
       queuePath: "/tmp/q.jsonl",
       scope: UNSCOPED,
     });

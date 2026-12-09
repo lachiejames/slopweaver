@@ -4,7 +4,7 @@
  *
  * **Two URLs exist in this module, both over the one id asked for**: the conversation itself, and its older
  * messages before a cursor. Listing the account is `listing.ts`'s; this module reads one named chat into a
- * readable transcript under `live/`.
+ * readable transcript under the home's cache directory.
  *
  * The page shape is the backend's own, MEASURED against their recording and a live read: a
  * `messages` array of ten turns and a `page_info` whose `start_cursor` is the `before` of the next-older
@@ -151,7 +151,7 @@ const UNREAD_PAGE_KEYS = {
  * key sets are MEASURED, not guessed — the page level off the newest page in their recording, the message, author,
  * content and part levels off all 865 messages a live read of every page of their one chat stored:
  *
- * `jq -sc '[.[]|keys]|add|unique' $SLOPWEAVER_HOME/live/chatgpt/conversations/<id>/messages.jsonl`
+ * `jq -sc '[.[]|keys]|add|unique' <cache>/homes/<key>/chatgpt-conversations/<id>/messages.jsonl`
  *
  * No older page was recorded whole, so its top level is held to the newest page's: a key only it carries is
  * refused by name, and one line here declares it.

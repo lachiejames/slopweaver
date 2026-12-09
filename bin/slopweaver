@@ -45,6 +45,8 @@ HERE="$(cd "$(dirname "$SELF")" && pwd)"
 # A miss hands the payload back as stdin and the full check runs unchanged. A session whose context lacks his
 # profile always misses, because the full check is what carries the profile into its prompt (seatProfile.ts).
 if [ "$#" -eq 3 ] && [ "$1" = claude ] && [ "$2" = seat ] && [ "$3" = --from-payload ]; then
+  # shellcheck source=../hooks/lib/state-runtime.sh
+  source "$HERE/../hooks/lib/state-runtime.sh"
   # shellcheck source=../hooks/lib/seat-pass.sh
   source "$HERE/../hooks/lib/seat-pass.sh"
   # shellcheck source=../hooks/lib/profile-delivered.sh

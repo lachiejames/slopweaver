@@ -16,7 +16,7 @@ owner never opened loses nothing: tomorrow's re-proposes every item that still s
 
 You were seated with ONE command, `slopweaver automation run-due --recipe linear-briefing-daily --claim-id <token>`.
 **Run it LAST**: it settles the firing, and its `cycle reconcile --verify --write` refreshes
-`live/hygiene/cycle-reconcile.json`.
+the cache directory's `hygiene/cycle-reconcile.json`.
 
 1. **Finish what the owner already answered.** A `linear-briefing-<date>` row back in `RUN NOW` carries the owner's
    pick: read it with `slopweaver handover row --slug <slug> --json`, run exactly the steps its `## On the owner's word`

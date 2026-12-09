@@ -23,10 +23,11 @@ import { err, ok, type Result } from "#lib/result.js";
 
 import { runCodexLoginExchange } from "../../../codex/loginExchange.js";
 import type { CodexConnectDeps } from "../../../plans/connectCodexRecord.js";
+import { PlanConnectionErrors } from "../../../plans/connectionErrors.js";
+import { planConnectionsDir } from "../../../plans/connectionStore.js";
 import { launchConnectWorker } from "../../../plans/connectLaunch.js";
 import { CONNECT_RESERVATION_FILE } from "../../../plans/connectPlan.js";
 import { planRegisterPort } from "../../../plans/port.js";
-import { stateHomePaths } from "../../../stateHome.js";
 
 import { liveConnectWorkerCheckout, syncCodexPluginHomeLive } from "./codexPluginSyncLive.js";
 
@@ -191,12 +192,16 @@ function reserveStoreDir({ attemptId, storeDir }: { attemptId: string; storeDir:
  */
 export function productionCodexConnectDeps({ home }: { home: string }): CodexConnectDeps {
   const port = planRegisterPort();
-  const connectionsDir = stateHomePaths({ home }).live.planConnectionsDir;
   return {
     launchWorker: ({ id }) => {
-      mkdirSync(connectionsDir, { mode: 0o700, recursive: true });
+      // The worker's log sits beside the attempt's record, in the home's runtime directory.
+      const connectionsDir = planConnectionsDir({ home });
+      if (connectionsDir.isErr()) {
+        return err(PlanConnectionErrors.launchFailed({ cause: connectionsDir.error.message }));
+      }
+      mkdirSync(connectionsDir.value, { mode: 0o700, recursive: true });
       const launcher = bundledLauncherPath({ importMetaUrl: import.meta.url });
-      return launchConnectWorker({ home, id, launcher, logPath: `${connectionsDir}/worker.log` });
+      return launchConnectWorker({ home, id, launcher, logPath: join(connectionsDir.value, "worker.log") });
     },
     mintId: () => randomBytes(8).toString("hex"),
     nowMs: () => Date.now(),

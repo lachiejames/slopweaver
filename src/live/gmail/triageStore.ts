@@ -8,16 +8,16 @@
  */
 import { chmodSync } from "node:fs";
 import { dirname } from "node:path";
+import { homeCachePaths } from "../../homeCache.js";
 import type { IngestError } from "../../lib/ingestError.js";
-import type { Result } from "../../lib/result.js";
+import { err, type Result } from "../../lib/result.js";
 import { safeFs } from "../../lib/safeBoundary.js";
 import { ensureDirectory, writeFileAtomic } from "../../lib/writeAtomic.js";
-import { stateHomePaths } from "../../stateHome.js";
 import type { GmailTriageDocument } from "./triage.js";
 import { renderGmailTriageJson } from "./triageRender.js";
 
 /**
- * Atomically replace `live/gmail/triage.json` under the given home with this document.
+ * Atomically replace `gmail/triage.json` in the given home's cache directory with this document.
  *
  * @param document the document to persist
  * @param home the state home to write under
@@ -30,7 +30,11 @@ export function writeGmailTriageDocument({
   document: GmailTriageDocument;
   home: string;
 }): Result<{ readonly path: string }, IngestError> {
-  const path = stateHomePaths({ home }).live.gmail.triageJson;
+  const cache = homeCachePaths({ home });
+  if (cache.isErr()) {
+    return err({ kind: "io", message: cache.error.message, operation: "writeGmailTriageDocument", path: home });
+  }
+  const path = cache.value.gmail.triageJson;
   const contents = `${renderGmailTriageJson({ document })}\n`;
   return safeFs({
     execute: () => {

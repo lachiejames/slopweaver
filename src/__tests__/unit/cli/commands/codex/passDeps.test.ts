@@ -10,7 +10,8 @@
  * Every case writes its own `plans.json`, so the derived bootstrap row never fires and nothing here reads
  * the operator's own register. The factory is a plain fake function passed in — an injected seam, not a mock.
  */
-import { readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { type CodexDeps, type RoutedCodexPass, routedCodexPass } from "../../../../../cli/commands/codex/passDeps.js";
@@ -23,7 +24,7 @@ import type { CodexPassReservationPort } from "../../../../../codex/passReservat
 import type { DeadlineRuntime } from "../../../../../codex/runPass.js";
 import { err, ok, unwrap } from "../../../../../lib/result.js";
 import type { PlanRegisterPort } from "../../../../../plans/port.js";
-import { stateHomePaths } from "../../../../../stateHome.js";
+import { homeRuntimeDir, liveRuntimePaths } from "../../../../../stateRuntime.js";
 import {
   type ReservationRow,
   reservationHome,
@@ -103,6 +104,12 @@ afterEach(() => {
     rmSync(root, { force: true, recursive: true });
   });
 });
+
+/** The home's reservation document, in its runtime directory, which the case's cleanup removes. */
+function reservationsJson({ home }: { home: string }): string {
+  roots.push(unwrap(homeRuntimeDir({ home })));
+  return unwrap(liveRuntimePaths({ home })).codexPassReservationsJson;
+}
 
 describe("routing a Codex pass to a registered destination", () => {
   it("builds the client for the destination the register ranks first, not the ambient one", async () => {
@@ -186,11 +193,12 @@ describe("a routed pass on a usage-limited account", () => {
     const store = storeOf["plan-one"]!;
     const byHome = { [store]: signedInLive({ accountId: "acct-one", codexHome: store, weeklyPercent: 48 }) };
     const deps = depsOver({ byHome, clientFor: recordingFactory({ asked: [], models: [] }) });
-    const path = stateHomePaths({ home }).live.codexPassReservationsJson;
+    const path = reservationsJson({ home });
 
     const routed = expectRouted({ routed: await routedCodexPass({ bound: BOUND, deps, home, model: "gpt-5.6-sol" }) });
     const held = JSON.parse(readFileSync(path, "utf8")) as { reservations: { destinationAlias: string }[] };
     expect(held.reservations.map((row) => row.destinationAlias)).toEqual(["plan-one"]);
+    expect(existsSync(join(home, "live", "codex-pass-reservations.json"))).toBe(false);
 
     await routed.release();
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ reservations: [], schemaVersion: 1 });
@@ -238,7 +246,7 @@ describe("a routed pass on a usage-limited account", () => {
     expect(
       await routedCodexPass({ bound: BOUND, deps: depsOver({ byHome, clientFor }), home, model: "gpt-5.6-sol" }),
     ).toBe(EXIT_ERROR);
-    const path = stateHomePaths({ home }).live.codexPassReservationsJson;
+    const path = reservationsJson({ home });
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ reservations: [], schemaVersion: 1 });
   });
 });

@@ -124,7 +124,7 @@ Reading a thread does **not** ingest it. Nothing here touches the corpus — `re
 into bronze, so a thread you read is not searchable by `store read` afterwards.
 
 The printed content is **unredacted** and the downloaded attachments sit on disk under
-`$SLOPWEAVER_HOME/live/slack/thread-files`. That is deliberate — the point is reasoning about the real
+`<cache>/homes/<key>/slack/thread-files` in the OS cache directory. That is deliberate — the point is reasoning about the real
 thing — but it means the thread's content enters this conversation and therefore leaves the machine with it.
 Never paste any of it into a commit, a PR body, a fixture or a cassette.
 

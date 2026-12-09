@@ -236,36 +236,47 @@ describe("liveStateHomePaths", () => {
   it("declares the live tier and each of its sub-trees", () => {
     expect(Object.keys(area)).toEqual(["live"]);
     expect(Object.keys(area.live).toSorted()).toEqual([
-      "browser",
-      "chatgpt",
-      "claudeUsageSnapshotsDir",
-      "codexPassReservationsJson",
       "consoleSyncFailuresJsonl",
-      "devLintGateSecondsJson",
       "events",
-      "fathom",
-      "frictionReview",
       "github",
       "gmail",
-      "hygiene",
       "listener",
       "machine",
-      "outlook",
-      "planConnectionsDir",
-      "pollGateDir",
       "recipe",
       "root",
-      "seatPassDir",
       "slack",
-      "standing",
       "syncRunsDir",
       "vuln",
     ]);
     expect(area.live.slack.turnJournal).toBe("/tmp/sw-home/live/slack/turn-journal");
     expect(area.live.recipe.propagationDir).toBe("/tmp/sw-home/live/recipe/propagation");
-    expect(area.live.codexPassReservationsJson).toBe("/tmp/sw-home/live/codex-pass-reservations.json");
-    expect(area.live.devLintGateSecondsJson).toBe("/tmp/sw-home/live/dev-lint-gate-seconds.json");
     expect(area.live.consoleSyncFailuresJsonl).toBe("/tmp/sw-home/live/console-sync-failures.jsonl");
+  });
+
+  it("keeps only the durable records: process-lifetime and rebuildable leaves have left the home", () => {
+    expect(Object.keys(area.live.machine).toSorted()).toEqual(["diskLimitsJson", "dispatchesJsonl", "root"]);
+    expect(Object.keys(area.live.github).toSorted()).toEqual(["holdLedgerJsonl", "mergeHoldJson", "root"]);
+    expect(Object.keys(area.live.gmail).toSorted()).toEqual(["boardDrafts", "root", "triageCards"]);
+    expect(Object.keys(area.live.listener).toSorted()).toEqual(["armsJsonl", "connectionsJson", "queueJsonl", "root"]);
+    expect(Object.keys(area.live.slack).toSorted()).toEqual([
+      "asksJsonl",
+      "checkpoints",
+      "detectives",
+      "dispatches",
+      "ignoredAsksJsonl",
+      "ignoredConversationsJsonl",
+      "placementsJsonl",
+      "progress",
+      "recoverySweepJson",
+      "reviews",
+      "root",
+      "supersessionsJsonl",
+      "turnJournal",
+      "turnMarkers",
+      "witnessOutcomesJsonl",
+      "witnessStateJson",
+      "workerSessions",
+    ]);
   });
 
   it("is composed into the entry with identical values", () => {

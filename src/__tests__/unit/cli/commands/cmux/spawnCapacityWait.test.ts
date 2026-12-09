@@ -5,7 +5,7 @@
  * the next spawn reads no gauge at all; `--wait` is admitted when the window opens; the two hatches waive what
  * they name; and a state file that cannot be trusted refuses rather than reading as nothing held.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -23,7 +23,7 @@ import { unwrap } from "../../../../../lib/result.js";
 import type { ProcessElapsed } from "../../../../../live/machine/fleetLoad.js";
 import type { ClaudeSession } from "../../../../../live/machine/sessionOwner.js";
 import { writeSpawnBackoffState } from "../../../../../live/machine/spawnBackoffStore.js";
-import { stateHomePaths } from "../../../../../stateHome.js";
+import { liveRuntimePaths } from "../../../../../stateRuntime.js";
 
 const T0_MS = Date.parse("2026-10-22T09:00:00.000Z");
 const HEALTHY_COMPRESSOR = "vm.compressor.segment.total: 182761\nvm.compressor.segment.limit: 1234946\n";
@@ -141,7 +141,7 @@ function sleepCompletingLater({
 
 /** The state file the shell wrote, decoded. */
 function writtenState(): unknown {
-  return JSON.parse(readFileSync(stateHomePaths({ home }).live.machine.spawnBackoffJson, "utf8"));
+  return JSON.parse(readFileSync(unwrap(liveRuntimePaths({ home })).spawnBackoffJson, "utf8"));
 }
 
 describe("an unwaited spawn", () => {
@@ -156,6 +156,7 @@ describe("an unwaited spawn", () => {
       holdSubjects: [],
       lastAdmitIso: "2026-10-22T09:00:00.000Z",
     });
+    expect(existsSync(join(home, "live"))).toBe(false);
   });
 
   it("is admitted twice in a row on a healthy machine — no window, no spacing", async () => {
@@ -228,7 +229,7 @@ describe("an unwaited spawn", () => {
 
   it("refuses with EXIT_ERROR on a state file that does not parse, never reading it as nothing held", async () => {
     const { deps, reads } = machine({ loads: [HEALTHY_LOAD] });
-    const path = stateHomePaths({ home }).live.machine.spawnBackoffJson;
+    const path = unwrap(liveRuntimePaths({ home })).spawnBackoffJson;
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, "{ torn");
 

@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { homeCachePaths } from "../../../../homeCache.js";
 import { unwrap, unwrapErr } from "../../../../lib/result.js";
 import { slackOwedDocument } from "../../../../live/slack/owedDocument.js";
 import {
@@ -11,7 +12,6 @@ import {
   SlackOwedStoreErrors,
   writeSlackOwedDocument,
 } from "../../../../live/slack/owedStore.js";
-import { stateHomePaths } from "../../../../stateHome.js";
 
 const homes: string[] = [];
 
@@ -46,8 +46,8 @@ describe("writeSlackOwedDocument", () => {
     const home = freshHome();
     const document = documentAt({ nowIso: "2026-09-26T00:00:00.000Z" });
     const written = unwrap(writeSlackOwedDocument({ document, home }));
-    expect(written.path).toBe(stateHomePaths({ home }).live.slack.owedJson);
-    expect(written.path).toBe(join(home, "live", "slack", "owed.json"));
+    expect(written.path).toBe(unwrap(homeCachePaths({ home })).slack.owedJson);
+    expect(existsSync(join(home, "live"))).toBe(false);
     expect(JSON.parse(readFileSync(written.path, "utf8"))).toStrictEqual(document);
   });
 
@@ -70,13 +70,13 @@ describe("readSlackOwedDocument", () => {
 
   it("names a document never written as missing, never as an empty read", () => {
     const home = freshHome();
-    const path = stateHomePaths({ home }).live.slack.owedJson;
+    const path = unwrap(homeCachePaths({ home })).slack.owedJson;
     expect(unwrapErr(readSlackOwedDocument({ home }))).toStrictEqual(SlackOwedStoreErrors.missing({ path }));
   });
 
   it("names a path it cannot read as unreadable", () => {
     const home = freshHome();
-    const path = stateHomePaths({ home }).live.slack.owedJson;
+    const path = unwrap(homeCachePaths({ home })).slack.owedJson;
     mkdirSync(path, { recursive: true });
     const failure = unwrapErr(readSlackOwedDocument({ home }));
     expect(failure.code).toBe("SLACK_OWED_UNREADABLE");
@@ -85,8 +85,8 @@ describe("readSlackOwedDocument", () => {
 
   it("refuses bytes that are not JSON, and leaves them exactly as they were", () => {
     const home = freshHome();
-    const path = stateHomePaths({ home }).live.slack.owedJson;
-    mkdirSync(join(home, "live", "slack"), { recursive: true });
+    const path = unwrap(homeCachePaths({ home })).slack.owedJson;
+    mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, "{not json");
     const failure = unwrapErr(readSlackOwedDocument({ home }));
     expect(failure.code).toBe("SLACK_OWED_INVALID");
@@ -96,9 +96,9 @@ describe("readSlackOwedDocument", () => {
 
   it("refuses JSON the strict schema does not accept, naming the field", () => {
     const home = freshHome();
-    const path = stateHomePaths({ home }).live.slack.owedJson;
+    const path = unwrap(homeCachePaths({ home })).slack.owedJson;
     const document = documentAt({ nowIso: "2026-09-26T00:00:00.000Z" });
-    mkdirSync(join(home, "live", "slack"), { recursive: true });
+    mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, JSON.stringify({ ...document, status: "fine" }));
     expect(unwrapErr(readSlackOwedDocument({ home }))).toStrictEqual(
       SlackOwedStoreErrors.invalid({

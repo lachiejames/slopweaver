@@ -11,7 +11,7 @@
  * snapshot published during the check.
  *
  * Every write and removal of a marker lives here, so the door-coverage register names one local-state seam for the
- * whole `$SLOPWEAVER_HOME/live/seat-pass` tree.
+ * whole `<runtime>/seat-pass` tree, in the home's runtime directory (`../stateRuntime.ts`).
  */
 
 import { readdirSync, rmSync, statSync } from "node:fs";
@@ -129,7 +129,7 @@ function passMtimeMs({ dir, name }: { dir: string; name: string }): Result<numbe
  * The newest mtime among the cached passes, so a usage snapshot can be dated past every one of them. An absent
  * directory holds none.
  *
- * @param dir the markers' directory, `stateHomePaths().live.seatPassDir`
+ * @param dir the markers' directory, the home's runtime `<runtime>/seat-pass` (`liveRuntimePaths().seatPassDir`)
  * @returns the newest marker's mtime in epoch milliseconds, undefined when there are none, else why it is unknown
  */
 export function newestSeatPassMs({ dir }: { dir: string }): Result<number | undefined, SeatPassMarkerError> {

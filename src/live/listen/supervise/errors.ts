@@ -46,8 +46,15 @@ export interface ListenerStateWriteFailedError {
   readonly cause?: unknown;
 }
 
+/** The home's runtime directory, where the arm record, heartbeat and logs live, could not be made or trusted. */
+export interface ListenerStateRuntimeUnavailableError {
+  readonly code: "LISTENER_STATE_RUNTIME_UNAVAILABLE";
+  readonly message: string;
+}
+
 /** Every failure the supervision state store can produce. */
 export type ListenerStateError =
+  | ListenerStateRuntimeUnavailableError
   | ListenerStateUnreadableError
   | ListenerStateMalformedJsonError
   | ListenerStateInvalidError
@@ -66,6 +73,11 @@ export const ListenerStateErrors = {
     code: "LISTENER_STATE_MALFORMED_JSON",
     message: `listener supervision state at ${path} is not parseable JSON; refusing rather than treating it as unarmed`,
     path,
+  }),
+  /** @returns a {@link ListenerStateRuntimeUnavailableError} carrying why the runtime directory could not be used */
+  runtimeUnavailable: ({ message }: { message: string }): ListenerStateRuntimeUnavailableError => ({
+    code: "LISTENER_STATE_RUNTIME_UNAVAILABLE",
+    message: `listener supervision state cannot be kept: ${message}`,
   }),
   /** @returns a {@link ListenerStateUnreadableError} carrying the underlying I/O cause */
   unreadable: ({ path, cause }: { path: string; cause: unknown }): ListenerStateUnreadableError => ({

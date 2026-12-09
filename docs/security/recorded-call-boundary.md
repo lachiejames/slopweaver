@@ -42,6 +42,8 @@ else recorded and shared with the owner — the last bullet.
   reads the page's own call and transcript properties. The one egress is that page load — and whatever
   requests Fathom's own page makes while it loads, which this code does not control and does not claim to.
   Fathom's own action-item notes are dropped IN the page and only their count leaves it; the summary is a
-  property the snippet never reads. `fathom discover` reads Fathom's mail through the Gmail read grant
+  property the snippet never reads. The relay's working directory for that page read is `<cache>/homes/<key>/fathom/`
+  in the OS cache directory, not `$SLOPWEAVER_HOME`; the transcript itself is written only through the bronze path
+  below, private and owner-only. `fathom discover` reads Fathom's mail through the Gmail read grant
   only, to find the links. Both write the same private `fathom` transcript record the API lane writes,
   keyed on the same recording id.

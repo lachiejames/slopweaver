@@ -61,7 +61,7 @@ quota-refused.
 the owner sets is respected even if it means taking the fleet down. A reading moves only when a turn writes one, so five review properties released together all read 48% of a
 50% limit. Each `codex plan`/`codex review` pass and the `slack draft` comparison pass therefore routes through
 `src/codex/passReservationStore.ts`: under the operation lock `codex-pass-reservations` (waiting up to 60s) it reads
-the fleet again, reads `$SLOPWEAVER_HOME/live/codex-pass-reservations.json` (`0600`), and admits a limited ACCOUNT iff
+the fleet again, reads `<runtime>/codex-pass-reservations.json` (`0600`, the home's runtime directory), and admits a limited ACCOUNT iff
 `live used + reserved + 1 <= limit` — equality allowed, one point per pass. An account is every row the live read
 joins by store, account id or address (`src/codex/accountIdentity.ts`), held to its LOWEST sub-100 limit and its
 HIGHEST believable weekly reading, of which one must be live; a limited account no id or address proves is refused.

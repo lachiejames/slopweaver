@@ -15,7 +15,7 @@
  * ledger, so `local-state` and not `doorRouted` for the identical reason.
  *
  * `friction-review` reads `$SLOPWEAVER_HOME/morning`'s dated reports and its own small publish stamp under
- * `live/friction-review`; `--mark-published` writes only that stamp and `--republish` adds one local page
+ * `<cache>/homes/<key>/friction-review-published.json`; `--mark-published` writes only that stamp and `--republish` adds one local page
  * under `pages/` — never a provider, so `local-state` and not `doorRouted` for the same reason `brief` is.
  *
  * `grade` is the loop's writer for its own grades: one row appended to the same `ledgers/reflect/seen.jsonl`

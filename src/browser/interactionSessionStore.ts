@@ -1,7 +1,8 @@
 /**
  * Where an interaction session lives on disk — the effectful half of {@link ./interactionSession}.
  *
- * One `<id>.json` per open session under `$home/live/browser/sessions`, beside the workspace the terminal
+ * One `<id>/session.json` per open session under the home's runtime directory (`<runtime>/browser-sessions`,
+ * `../stateRuntime.ts`), beside the workspace the terminal
  * client runs in. A record is written when `browser open` succeeds, rewritten on every command that touches
  * it, and removed by `browser close`.
  *
@@ -15,7 +16,7 @@ import { errorMessage } from "../lib/errorMessage.js";
 import { isRecord } from "../lib/parsers.js";
 import { err, ok, type Result } from "../lib/result.js";
 import { writeFileAtomic } from "../lib/writeAtomic.js";
-import { stateHomePaths } from "../stateHome.js";
+import { liveRuntimePaths, type RuntimeDirectoryError } from "../stateRuntime.js";
 import { type BrowserActionError, BrowserActionErrors } from "./actionErrors.js";
 import type { WindowPlacement } from "./foreground.js";
 import type { InteractionSession, PageObservation, SessionOwner } from "./interactionSession.js";
@@ -32,14 +33,27 @@ export interface StoredInteractionSession {
 }
 
 /**
+ * The directory every session lives under: `<runtime>/browser-sessions`, in the home's runtime directory. A session is
+ * live process state, so a reboot ending every browser client ends every record here with it.
+ *
+ * @param home the state home
+ * @returns the directory (made by the first writer), or why the runtime directory is unavailable
+ */
+function interactionSessionsRoot({ home }: { home: string }): Result<string, RuntimeDirectoryError> {
+  return liveRuntimePaths({ home }).map((paths) => paths.browserSessionsDir);
+}
+
+/**
  * The directory one session owns — its record, its client workspace and its evidence.
  *
  * @param home the state home
  * @param id the session id
- * @returns the absolute directory
+ * @returns the absolute directory, or why no session can be recorded: the runtime directory is unavailable
  */
-export function interactionSessionDir({ home, id }: { home: string; id: string }): string {
-  return join(stateHomePaths({ home }).live.browser.sessionsDir, id);
+export function interactionSessionDir({ home, id }: { home: string; id: string }): Result<string, BrowserActionError> {
+  return interactionSessionsRoot({ home })
+    .map((root) => join(root, id))
+    .mapErr((error) => BrowserActionErrors.sessionRecordUnwritable({ detail: error.message }));
 }
 
 /**
@@ -57,11 +71,11 @@ export function makeInteractionWorkspace({ workspace }: { workspace: string }): 
  *
  * @param home the state home
  * @param id the session id
- * @returns the absolute path to `session.json`
+ * @returns the absolute path to `session.json`, or why the runtime directory is unavailable
  * @internal — read and written through this module's own verbs; no caller outside it names the path.
  */
-function interactionSessionPath({ home, id }: { home: string; id: string }): string {
-  return join(interactionSessionDir({ home, id }), "session.json");
+function interactionSessionPath({ home, id }: { home: string; id: string }): Result<string, BrowserActionError> {
+  return interactionSessionDir({ home, id }).map((dir) => join(dir, "session.json"));
 }
 
 /**
@@ -78,8 +92,12 @@ export function writeInteractionSession({
   home: string;
   stored: StoredInteractionSession;
 }): Result<null, BrowserActionError> {
+  const dir = interactionSessionDir({ home, id: stored.session.id });
+  if (dir.isErr()) {
+    return err(dir.error);
+  }
   try {
-    mkdirSync(interactionSessionDir({ home, id: stored.session.id }), { mode: DIR_MODE, recursive: true });
+    mkdirSync(dir.value, { mode: DIR_MODE, recursive: true });
     // Atomic, because a record is REWRITTEN in place once a look is taken: a plain write truncates first, so a
     // write that failed partway (a full disk) would leave a file that reads as absent — and a tab that
     // `browser sessions` no longer lists and `browser close` no longer closes.
@@ -87,7 +105,7 @@ export function writeInteractionSession({
       contents: `${JSON.stringify(stored, null, 2)}\n`,
       dirMode: DIR_MODE,
       fileMode: FILE_MODE,
-      path: interactionSessionPath({ home, id: stored.session.id }),
+      path: join(dir.value, "session.json"),
     });
     return ok(null);
   } catch (error: unknown) {
@@ -99,7 +117,8 @@ export function writeInteractionSession({
  * Read one session's record.
  *
  * A missing or unparseable record reads as ABSENT rather than as an error, because the caller's correction
- * is identical either way: there is no session to act through, so open one.
+ * is identical either way: there is no session to act through, so open one. An unavailable runtime directory holds
+ * no record either, for the same reason.
  *
  * @param home the state home
  * @param id the session id
@@ -112,9 +131,13 @@ export function readInteractionSession({
   home: string;
   id: string;
 }): StoredInteractionSession | undefined {
+  const path = interactionSessionPath({ home, id });
+  if (path.isErr()) {
+    return undefined;
+  }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(interactionSessionPath({ home, id }), "utf8"));
+    parsed = JSON.parse(readFileSync(path.value, "utf8"));
   } catch {
     return undefined;
   }
@@ -241,11 +264,15 @@ function asString({ value }: { value: unknown }): string {
  * Every session id the store holds.
  *
  * @param home the state home
- * @returns the ids, or an empty list when the directory is absent
+ * @returns the ids, or an empty list when the directory, or the runtime directory holding it, is absent
  */
 export function listInteractionSessionIds({ home }: { home: string }): readonly string[] {
+  const root = interactionSessionsRoot({ home });
+  if (root.isErr()) {
+    return [];
+  }
   try {
-    return readdirSync(stateHomePaths({ home }).live.browser.sessionsDir, { withFileTypes: true })
+    return readdirSync(root.value, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name);
   } catch {
@@ -283,15 +310,19 @@ export function listStoredInteractionSessions({ home }: { home: string }): reado
  * records rather than directories.
  *
  * What is NOT swept here is named rather than implied: the pictures accumulate under
- * `$SLOPWEAVER_HOME/live/browser/sessions/<id>/`, and nothing in this tree sweeps them yet. They are small
- * and they are evidence, so the wrong answer was the one that deleted them silently; a sweep with a stated
- * retention is a follow-up, and an operator can remove a session's directory by hand today.
+ * `<runtime>/browser-sessions/<id>/` in the home's runtime directory, and nothing in this tree sweeps them; a reboot or
+ * the OS's temp sweep is what removes them. They are small and they are evidence, so the wrong answer was the one that
+ * deleted them silently at close.
  *
  * @param home the state home
  * @param id the session id
  */
 export function removeInteractionSession({ home, id }: { home: string; id: string }): void {
-  rmSync(interactionSessionPath({ home, id }), { force: true });
+  const path = interactionSessionPath({ home, id });
+  // An unavailable runtime directory holds no record to remove.
+  if (path.isOk()) {
+    rmSync(path.value, { force: true });
+  }
 }
 
 /**
@@ -302,7 +333,7 @@ export function removeInteractionSession({ home, id }: { home: string; id: strin
 const MINTED_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 /**
- * Remove a one-shot look's whole private workspace — `$SLOPWEAVER_HOME/live/browser/sessions/<id>/` — once its
+ * Remove a one-shot look's whole private workspace — `<runtime>/browser-sessions/<id>/` — once its
  * snapshot and picture have been read or dropped. Only `browser inspect`'s and `hand post --url`'s throwaway
  * sessions end this way; a kept session's pictures stay as evidence, per {@link removeInteractionSession}.
  *
@@ -317,6 +348,11 @@ export function removeInteractionWorkspace({ home, id }: { home: string; id: str
   if (!MINTED_SESSION_ID.test(id)) {
     return err([`refused to remove the workspace of ${JSON.stringify(id)}: not a minted session id`]);
   }
-  rmSync(interactionSessionDir({ home, id }), { force: true, recursive: true });
+  const dir = interactionSessionDir({ home, id });
+  if (dir.isErr()) {
+    // Forwarded whole: it already says the runtime directory holding the workspace is unavailable, and why.
+    return err([dir.error.message]);
+  }
+  rmSync(dir.value, { force: true, recursive: true });
   return ok(undefined);
 }

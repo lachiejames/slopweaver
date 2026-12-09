@@ -10,9 +10,9 @@ import { unwrap } from "../../../lib/result.js";
 import { readPlanConnections, startCodexConnect } from "../../../plans/connectCodex.js";
 import { isoAt } from "../../../plans/connectCodexRecord.js";
 import { INSTALL_FAILED_DETAIL, runCodexConnectWorker } from "../../../plans/connectCodexWorker.js";
-import { connectionMarkerPaths, writePlanConnection } from "../../../plans/connectionStore.js";
+import { connectionMarkerPaths, planConnectionsDir, writePlanConnection } from "../../../plans/connectionStore.js";
 import { PlanRegisterErrors } from "../../../plans/errors.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import { homeRuntimeDir } from "../../../stateRuntime.js";
 import { row, snapshotOf } from "../cli/commands/plans/plansRunFixtures.js";
 
 import {
@@ -39,6 +39,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  rmSync(unwrap(homeRuntimeDir({ home })), { force: true, recursive: true });
   rmSync(home, { force: true, recursive: true });
 });
 
@@ -73,7 +74,7 @@ describe("runCodexConnectWorker", () => {
         },
       },
     ]);
-    expect(existsSync(connectionMarkerPaths({ home, id: ATTEMPT_ID }).signInUrl)).toBe(false);
+    expect(existsSync(unwrap(connectionMarkerPaths({ home, id: ATTEMPT_ID })).signInUrl)).toBe(false);
   });
 
   it("adopts a fresh install, then adds the new store's row", async () => {
@@ -158,6 +159,7 @@ describe("runCodexConnectWorker", () => {
         const deps = fakeDeps({ journal, register: adopted, signIn: () => ({ kind: "ran", lines }) });
         unwrap(await startCodexConnect({ deps, home: scratch }));
         const done = unwrap(await runCodexConnectWorker({ deps, home: scratch, id: ATTEMPT_ID })).connection;
+        rmSync(unwrap(homeRuntimeDir({ home: scratch })), { force: true, recursive: true });
         rmSync(scratch, { force: true, recursive: true });
         return `${done.phase}:${String(journal.removed.length)}:${String(journal.synced.length)}`;
       }),
@@ -270,7 +272,7 @@ describe("runCodexConnectWorker", () => {
   });
 
   it("registers nothing and removes its store when another live process holds the lock past its wait", async () => {
-    const lockPath = join(stateHomePaths({ home }).live.planConnectionsDir, "codex.lock.1");
+    const lockPath = join(unwrap(planConnectionsDir({ home })), "codex.lock.1");
     const journal = emptyJournal();
     const deps = fakeDeps({
       journal,

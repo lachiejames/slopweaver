@@ -4,9 +4,12 @@
  * path built anywhere else in `site/`, so a second resolution cannot drift from this one.
  *
  * The home is the one the console was STARTED with: `scripts/docs-site.sh` resolves `$SLOPWEAVER_HOME` the same
- * way. Nothing rebuildable is read from here — the console's saved readings and run records sit under the cache
- * root, named by the launcher (`./savedReadings.ts`, `src/cacheHome.ts`).
+ * way. The console's saved readings and run records sit under the cache root, named by the launcher
+ * (`./savedReadings.ts`, `src/cacheHome.ts`); the one rebuildable store it SERVES, the channel-media previews, is
+ * found under the home's own cache directory by {@link consoleHomeCacheDir}.
  */
+import { createHash } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 
@@ -21,6 +24,61 @@ export function consoleHome(): string {
     return resolve(fromEnv);
   }
   return join(homedir(), ".slopweaver");
+}
+
+/**
+ * The cache root the CLI keeps rebuildable files under — the site's half of `src/cacheHome.ts`'s
+ * `slopweaverCacheRootOf`, which the site cannot import (`__tests__/unit/consoleHomeCache.test.ts` holds the two to
+ * agreement): `$SLOPWEAVER_CACHE_HOME` when set and not blank, else `~/Library/Caches/slopweaver` on darwin,
+ * `$XDG_CACHE_HOME/slopweaver` or `~/.cache/slopweaver` elsewhere.
+ *
+ * @param env the environment to read, this process's by default
+ * @param platform the operating system, which picks the default
+ * @param userHome the user's own home directory
+ * @returns the absolute cache root
+ */
+export function consoleCacheRoot({
+  env = process.env,
+  platform = process.platform,
+  userHome = homedir(),
+}: {
+  env?: Readonly<Record<string, string | undefined>>;
+  platform?: NodeJS.Platform;
+  userHome?: string;
+} = {}): string {
+  const override = env["SLOPWEAVER_CACHE_HOME"];
+  if (override !== undefined && override.trim() !== "") {
+    return resolve(override);
+  }
+  if (platform === "darwin") {
+    return join(userHome, "Library", "Caches", "slopweaver");
+  }
+  const xdg = env["XDG_CACHE_HOME"];
+  if (xdg !== undefined && xdg.trim() !== "") {
+    return join(resolve(xdg), "slopweaver");
+  }
+  return join(userHome, ".cache", "slopweaver");
+}
+
+/**
+ * The directory the CLI keeps one home's rebuildable files in — the site's half of `src/homeCache.ts`'s
+ * `homeCachePaths`: `<cache>/homes/<first 32 hex of the SHA-256 of the home's real path>`.
+ *
+ * @param home the state home; this console's own by default
+ * @param cacheRoot the cache root; {@link consoleCacheRoot}'s by default
+ * @returns the directory, or `undefined` when the home has no real path (so nothing was ever kept for it)
+ */
+export function consoleHomeCacheDir({
+  home = consoleHome(),
+  cacheRoot = consoleCacheRoot(),
+}: { home?: string; cacheRoot?: string } = {}): string | undefined {
+  let realHome: string;
+  try {
+    realHome = realpathSync(home);
+  } catch {
+    return undefined;
+  }
+  return join(cacheRoot, "homes", createHash("sha256").update(realHome, "utf8").digest("hex").slice(0, 32));
 }
 
 /**
@@ -63,8 +121,7 @@ export function consoleTranscriptWrites({ callId }: { callId: string }): {
  *
  * @param home the state home, given only by a test that writes into a throwaway one
  * @returns the pages directory (`src/pages/publish.ts`), the draft-media store (`src/admit/slackDraftMediaStore.ts`),
- *   the hand-step picture store (`src/hand/shotStore.ts`), the channel-media store
- *   (`src/live/slack/channelMedia.ts`), and the console sync failure ledger the monitor sweep reads
+ *   the hand-step picture store (`src/hand/shotStore.ts`), and the console sync failure ledger the monitor sweep reads
  *   (`src/live/consoleSyncFailureStore.ts`) with its fallback at the home root for a row that ledger refused, both
  *   written by `./consoleSyncFailureAppend.ts` because the failure they record can be the CLI itself not starting;
  *   and the owner's private-terms file with its waiting proposals (`src/hygiene/privateTermsStore.ts`), read only by
@@ -75,7 +132,6 @@ export function consoleHomePaths({ home = consoleHome() }: { home?: string } = {
   readonly pages: string;
   readonly draftMedia: string;
   readonly handShots: string;
-  readonly slackChannelMedia: string;
   readonly consoleSyncFailures: string;
   readonly consoleSyncFailureAppendFailures: string;
   readonly privateTerms: string;
@@ -89,7 +145,6 @@ export function consoleHomePaths({ home = consoleHome() }: { home?: string } = {
     pages: join(home, "pages"),
     privateTermProposals: join(home, "hygiene", "private-term-proposals"),
     privateTerms: join(home, "hygiene", "private-terms.tsv"),
-    slackChannelMedia: join(home, "live", "slack", "channel-media"),
   };
 }
 

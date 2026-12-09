@@ -12,7 +12,7 @@
  * the parser for that reason rather than by a check here.
  *
  * The one thing it may write is LOCAL: `--write` publishes the `--json` report to
- * `$SLOPWEAVER_HOME/live/hygiene/cycle-reconcile.json` through `../../../live/hygiene/reportStore.ts`, so the
+ * `cycle-reconcile.json` in the home's cache directory (`<cache>/homes/<key>/hygiene/`) through `../../../live/hygiene/reportStore.ts`, so the
  * `linear-briefing-daily` standing row leaves a document a later reader opens rather than a transcript it
  * would have to scrape. The file and `--json` come from {@link cycleReconcileJson}, so they cannot disagree.
  */
@@ -21,11 +21,11 @@ import { unsetFieldAsNull } from "#lib/absent.js";
 import { slopweaverHome } from "../../../config.js";
 import { reconcileForm, reconcileLines } from "../../../cycle/render.js";
 import type { CycleReconcileReport } from "../../../cycle/types.js";
+import { homeCachePaths } from "../../../homeCache.js";
 import { logger } from "../../../lib/logger.js";
-import type { Result } from "../../../lib/result.js";
+import { err, type Result } from "../../../lib/result.js";
 import { writeHygieneDocument } from "../../../live/hygiene/reportStore.js";
 import { identityRosterPort } from "../../../silver/identityRoster.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { verbTail } from "../../optionParsers.js";
@@ -51,7 +51,7 @@ export function cycleReconcileJson({ report }: { readonly report: CycleReconcile
  * The document is {@link cycleReconcileJson} plus one terminal newline — the same bytes `--json` puts on
  * stdout. A failure leaves the previous document standing (`writeHygieneDocument`'s own guarantee).
  *
- * @param home the state home whose `live/hygiene/cycle-reconcile.json` is replaced
+ * @param home the state home whose cache-directory `hygiene/cycle-reconcile.json` is replaced
  * @param report the finished pass
  * @returns the path written, or why nothing was
  */
@@ -62,9 +62,13 @@ export function publishCycleReconcile({
   readonly home: string;
   readonly report: CycleReconcileReport;
 }): Result<string> {
+  const cache = homeCachePaths({ home });
+  if (cache.isErr()) {
+    return err([cache.error.message]);
+  }
   return writeHygieneDocument({
     chunks: [cycleReconcileJson({ report }), "\n"],
-    path: stateHomePaths({ home }).live.hygiene.cycleReconcile,
+    path: cache.value.hygiene.cycleReconcile,
   });
 }
 

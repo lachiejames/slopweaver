@@ -12,6 +12,8 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { interactionSessionDir, writeInteractionSession } from "../../../../browser/interactionSessionStore.js";
+import { unwrap } from "../../../../lib/result.js";
+import { homeRuntimeDir } from "../../../../stateRuntime.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../..");
 const BIN = join(repoRoot, "bin", "slopweaver");
@@ -35,8 +37,10 @@ afterEach(() => {
 function seededHome(): { home: string; sessionId: string; record: string } {
   const home = mkdtempSync(join(tmpdir(), "sw-read-filed-"));
   made.push(home);
+  made.push(unwrap(homeRuntimeDir({ home })));
   const sessionId = "a0000073-0000-4000-8000-000000000079";
-  const workspace = join(interactionSessionDir({ home, id: sessionId }), "client");
+  const dir = unwrap(interactionSessionDir({ home, id: sessionId }));
+  const workspace = join(dir, "client");
   mkdirSync(workspace, { recursive: true });
   const snapshotPath = join(workspace, "observation-look-1.yml");
   writeFileSync(snapshotPath, SNAPSHOT, "utf8");
@@ -65,7 +69,6 @@ function seededHome(): { home: string; sessionId: string; record: string } {
       },
     },
   });
-  const dir = interactionSessionDir({ home, id: sessionId });
   const file = readdirSync(dir).find((name) => name.endsWith(".json"))!;
   return { home, record: join(dir, file), sessionId };
 }

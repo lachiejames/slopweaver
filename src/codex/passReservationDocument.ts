@@ -1,6 +1,6 @@
 /**
- * The Codex pass reservation document on disk, `$SLOPWEAVER_HOME/live/codex-pass-reservations.json`: one read and
- * one atomic publish, every fault typed. The lock and the decision around them are `./passReservationStore.ts`'s.
+ * The Codex pass reservation document on disk, `<runtime>/codex-pass-reservations.json` in the home's runtime
+ * directory (`../stateRuntime.ts`): one read and one atomic publish, every fault typed. The lock and the decision around them are `./passReservationStore.ts`'s.
  *
  * Only a file that is genuinely not there reads as the empty version-1 document — absence is the defined initial
  * state. Anything else that will not read is `PASS_RESERVATION_STORE_UNREADABLE`, and a file that reads but does not
@@ -48,7 +48,8 @@ const documentSchema = z
 /**
  * Read the document.
  *
- * @param path the document's path, from `stateHomePaths({ home }).live.codexPassReservationsJson`
+ * @param path the document's path in the home's runtime directory, from `liveRuntimePaths({ home })`'s
+ *   `codexPassReservationsJson`
  * @returns the document — the empty one when no file is there — or the typed fault
  */
 export function readCodexPassReservations({

@@ -18,7 +18,7 @@ import type { StandingRow } from "./standingRow.js";
  * yes.
  *
  * **`effect: "read"`**: `cycle reconcile` declares `local-state` because `--write` publishes only a local document
- * (`live/hygiene/cycle-reconcile.json`, which the nothing-stale page still reads), the card is the seat's, and
+ * (`<cache>/homes/<key>/hygiene/cycle-reconcile.json`, which the nothing-stale page still reads), the card is the seat's, and
  * `read` is what refuses a hand-edited argv naming a Linear write (`./verbRun.ts`'s `EFFECT_COVERS`). **`--verify`**,
  * because a stale corpus would propose a write the owner already made. **`30 17 * * *`, `onMissed: "skip"`**: end of day
  * in the owner's time, weekends included. Cumulative rather than windowed — the evidence floor is the last briefing whose every

@@ -2,11 +2,13 @@
  * Unit: `gmail triage` on a real home — the snapshot it persists and the card pins it keeps, each a real round trip
  * into a `mkdtempSync` home, which is the fixture shape `testing.md` allows. The inbox here is synthetic.
  */
-import { chmodSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { runGmailTriage } from "../../../../../../cli/commands/gmail/triageRun.js";
 import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK } from "../../../../../../cli/exitCodes.js";
+import { homeCachePaths } from "../../../../../../homeCache.js";
 import { unwrap, unwrapErr } from "../../../../../../lib/result.js";
 import { GmailErrors } from "../../../../../../live/gmail/errors.js";
 import { buildGmailTriage, type GmailTriageDocument } from "../../../../../../live/gmail/triage.js";
@@ -22,11 +24,13 @@ useHomes();
 describe("gmail triage on a real home", () => {
   it("writes the reading owner-only, tightening a directory that already stood open, and it reads back whole", () => {
     const home = newHome();
-    const directory = stateHomePaths({ home }).live.gmail.root;
+    const triageJson = unwrap(homeCachePaths({ home })).gmail.triageJson;
+    const directory = dirname(triageJson);
     mkdirSync(directory, { mode: 0o755, recursive: true });
     chmodSync(directory, 0o755);
     const written = unwrap(writeGmailTriageDocument({ document: DOCUMENT, home }));
-    expect(written.path).toBe(stateHomePaths({ home }).live.gmail.triageJson);
+    expect(written.path).toBe(triageJson);
+    expect(existsSync(join(home, "live"))).toBe(false);
     expect(JSON.parse(readFileSync(written.path, "utf8"))).toEqual(JSON.parse(JSON.stringify(DOCUMENT)));
     expect([statSync(written.path).mode & 0o777, statSync(directory).mode & 0o777]).toEqual([0o600, 0o700]);
   });

@@ -11,17 +11,17 @@
  *
  * ## Publish, then print, then settle
  *
- * The packet is validated, written whole to `$SLOPWEAVER_HOME/live/hygiene/github-landing.json`, and only then
+ * The packet is validated, written whole to `github-landing.json` in the home's cache directory (`<cache>/homes/<key>/hygiene/`), and only then
  * printed for the session. Any failure before the write leaves yesterday's packet standing and answers a
  * non-zero exit, and `./slotSettle.ts`'s `settleSlot` stamps a firing SUCCEEDED only on 0 or 3 — so every failure here is
  * graded {@link EXIT_ERROR}, whatever the landing verb exited, and a failed read is never stamped a success: a read that
  * answered 3 published nothing, and passing its 3 through would stamp the morning as done.
  */
+import { homeCachePaths } from "../../../homeCache.js";
 import type { RecipeDefinition } from "../../../live/automation/definition.js";
 import { landingPacketOf, planHygieneSweep } from "../../../live/automation/hygieneSweep.js";
 import { appendVerbFailureWhy } from "../../../live/automation/verbFailureWhy.js";
 import { writeHygieneDocument } from "../../../live/hygiene/reportStore.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
 import { productionGithubLandingDeps, runGithubLanding } from "../github/landingRun.js";
 import { type CollectedLeg, collectLeg } from "./collectLeg.js";
@@ -82,7 +82,11 @@ export async function runHygieneSweepRow({
   if (dryRun) {
     return { ...base, line: `recipe ${recipeId} · would run · slopweaver ${read}` };
   }
-  const path = stateHomePaths({ home }).live.hygiene.githubLanding;
+  const cache = homeCachePaths({ home });
+  if (cache.isErr()) {
+    return failedAfterRead({ base, line: `recipe ${recipeId} · NOT PUBLISHED · ${cache.error.message}` });
+  }
+  const path = cache.value.hygiene.githubLanding;
   const landed = await deps.runGithubLandingRead({ rest: plan.value.rest });
   const kept = `${path} is unchanged`;
   if (landed.exitCode !== EXIT_OK) {

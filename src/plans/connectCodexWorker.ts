@@ -212,11 +212,17 @@ async function signIn({
   // the lock, so a reader that missed `browser` sees `starting` until then. Abandoning a sign-in the owner may already
   // be completing because a progress note could not be written would be the worse failure.
   const paths = connectionMarkerPaths({ home, id: connection.id });
+  if (paths.isErr()) {
+    // With no runtime directory there is nowhere for the Cancel marker or the sign-in URL, so the sign-in never starts.
+    return ended(
+      finished({ connection: browser, detail: paths.error.message, failure: "EXITED", nowMs: deps.nowMs() }),
+    );
+  }
   const run = deps.runSignIn({
-    cancelPath: paths.cancel,
+    cancelPath: paths.value.cancel,
     codexHome: connection.storeDir,
     deadlineMs: CONNECT_SIGN_IN_MS,
-    signInUrlPath: paths.signInUrl,
+    signInUrlPath: paths.value.signInUrl,
   });
   const latest = readPlanConnection({ home, host: "codex" });
   const withUrl = latest.isOk() && latest.value?.id === connection.id ? latest.value : browser;

@@ -28,7 +28,7 @@ import {
   recordPlanUsageSnapshots,
 } from "../../../claude/planUsageSnapshotStore.js";
 import { unwrap, unwrapErr } from "../../../lib/result.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import { homeRuntimeDir, liveRuntimePaths, liveRuntimePathsUnder } from "../../../stateRuntime.js";
 
 const NOW = "2026-11-05T12:00:00.000Z";
 const WEEK = { resetAtIso: "2026-11-08T12:00:00.000Z", status: "allowed", utilization: 0.42 } as const;
@@ -61,16 +61,35 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  rmSync(unwrap(homeRuntimeDir({ home })), { force: true, recursive: true });
   rmSync(home, { force: true, recursive: true });
 });
 
+/** The home's runtime `claude-usage` directory, where every snapshot lives. */
+function usageDir(): string {
+  return unwrap(liveRuntimePaths({ home })).claudeUsageSnapshotsDir;
+}
+
+/** The home's runtime `seat-pass` directory, whose newest marker dates a snapshot's restamp. */
+function passesDir(): string {
+  return unwrap(liveRuntimePaths({ home })).seatPassDir;
+}
+
 describe("claudePlanUsageSnapshotPath", () => {
-  it("keeps one file per plan under the live usage directory", () => {
-    expect(unwrap(claudePlanUsageSnapshotPath({ alias: "plan-one", home }))).toBe(
-      join(stateHomePaths({ home }).live.claudeUsageSnapshotsDir, "plan-one.json"),
+  it("keeps one file per plan under the runtime directory's usage directory", () => {
+    expect(unwrap(claudePlanUsageSnapshotPath({ alias: "plan-one", home }))).toBe(join(usageDir(), "plan-one.json"));
+    expect(liveRuntimePathsUnder({ directory: "/tmp/slopweaver-501/key" }).claudeUsageSnapshotsDir).toBe(
+      "/tmp/slopweaver-501/key/claude-usage",
     );
-    expect(stateHomePaths({ home: "/tmp/sw-home" }).live.claudeUsageSnapshotsDir).toBe(
-      "/tmp/sw-home/live/claude-usage",
+  });
+
+  it("reads a home with no real path as unreadable, never a path under the home", () => {
+    const absent = join(home, "absent");
+    const refused = unwrapErr(claudePlanUsageSnapshotPath({ alias: "plan-one", home: absent }));
+    expect(refused.code).toBe("PLAN_USAGE_SNAPSHOT_UNREADABLE");
+    expect(refused.message).toContain("the runtime directory is unavailable");
+    expect(unwrapErr(readClaudePlanUsageSnapshot({ alias: "plan-one", home: absent })).code).toBe(
+      "PLAN_USAGE_SNAPSHOT_UNREADABLE",
     );
   });
 
@@ -98,11 +117,12 @@ describe("recordClaudePlanUsageSnapshot and readClaudePlanUsageSnapshot", () => 
     });
     const path = unwrap(claudePlanUsageSnapshotPath({ alias: "plan-one", home }));
     expect(statSync(path).mode & 0o777).toBe(0o600);
-    expect(statSync(stateHomePaths({ home }).live.claudeUsageSnapshotsDir).mode & 0o777).toBe(0o700);
+    expect(statSync(usageDir()).mode & 0o777).toBe(0o700);
+    expect(existsSync(join(home, "live"))).toBe(false);
   });
 
   it("publishes an owner-readable snapshot under a umask that strips owner-read", () => {
-    mkdirSync(stateHomePaths({ home }).live.claudeUsageSnapshotsDir, { mode: 0o700, recursive: true });
+    mkdirSync(usageDir(), { mode: 0o700, recursive: true });
     const previous = process.umask(0o400);
     try {
       const outcome = recordClaudePlanUsageSnapshot({
@@ -115,6 +135,7 @@ describe("recordClaudePlanUsageSnapshot and readClaudePlanUsageSnapshot", () => 
       process.umask(previous);
       // The umask also stripped read from every directory the lock created, which the cleanup must list.
       restoreOwnerAccess({ dir: home });
+      restoreOwnerAccess({ dir: unwrap(homeRuntimeDir({ home })) });
     }
     const path = unwrap(claudePlanUsageSnapshotPath({ alias: "plan-one", home }));
     expect(statSync(path).mode & 0o777).toBe(0o600);
@@ -165,7 +186,7 @@ describe("recordClaudePlanUsageSnapshot and readClaudePlanUsageSnapshot", () => 
     ["JSON of the wrong shape", '{"alias":"plan-one"}\n'],
   ])("reads %s as unreadable and refuses to overwrite it blind", (_label, contents) => {
     const path = unwrap(claudePlanUsageSnapshotPath({ alias: "plan-one", home }));
-    mkdirSync(stateHomePaths({ home }).live.claudeUsageSnapshotsDir, { recursive: true });
+    mkdirSync(usageDir(), { recursive: true });
     writeFileSync(path, contents);
     expect(unwrapErr(readClaudePlanUsageSnapshot({ alias: "plan-one", home })).code).toBe(
       "PLAN_USAGE_SNAPSHOT_UNREADABLE",
@@ -291,7 +312,7 @@ describe("recordClaudePlanUsageSnapshot under a contested lease", () => {
 
   it("writes only its own plan's file, leaving another plan's undecodable file untouched", () => {
     const other = unwrap(claudePlanUsageSnapshotPath({ alias: "plan-two", home }));
-    mkdirSync(stateHomePaths({ home }).live.claudeUsageSnapshotsDir, { recursive: true });
+    mkdirSync(usageDir(), { recursive: true });
     writeFileSync(other, "{not json");
     const recorded = recordClaudePlanUsageSnapshot({
       gauge: gauge({ observedAtIso: "2026-11-05T11:50:00.000Z" }),
@@ -316,7 +337,7 @@ describe("recordClaudePlanUsageSnapshot under a contested lease", () => {
 
 describe("recordClaudePlanUsageSnapshot beside a standing seat pass", () => {
   it("dates the snapshot a second past a pass dated ahead of the wall clock, as one written before a clock step back is", () => {
-    const passes = stateHomePaths({ home }).live.seatPassDir;
+    const passes = passesDir();
     mkdirSync(passes, { recursive: true });
     const passAt = Math.floor(Date.now() / 1000) + 3600;
     writeFileSync(join(passes, "session-a"), "4242\tThu Nov  5 01:00:00 2026\tplan-one\t1\t2\n");
@@ -333,7 +354,7 @@ describe("recordClaudePlanUsageSnapshot beside a standing seat pass", () => {
   });
 
   it("leaves the snapshot future-dated when the passes cannot be listed, so every limited pass misses", () => {
-    const passes = stateHomePaths({ home }).live.seatPassDir;
+    const passes = passesDir();
     mkdirSync(passes, { recursive: true });
     chmodSync(passes, 0o000);
     try {

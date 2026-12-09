@@ -2,16 +2,17 @@
  * {@link readFrictionReviewPublishStamp}/{@link writeFrictionReviewPublishStamp} — a genuine round-trip
  * against a real temp `$SLOPWEAVER_HOME`, per testing.md's fixture allowance.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { homeCachePaths } from "../../../homeCache.js";
+import { unwrap } from "../../../lib/result.js";
 import {
   publishedReportDate,
   readFrictionReviewPublishStamp,
   writeFrictionReviewPublishStamp,
 } from "../../../reflect/frictionReviewPublish.js";
-import { stateHomePaths } from "../../../stateHome.js";
 
 const tempHomes: string[] = [];
 
@@ -39,6 +40,7 @@ describe("friction review publish stamp", () => {
     writeFrictionReviewPublishStamp({ home, stamp });
 
     expect(readFrictionReviewPublishStamp({ home })).toEqual(stamp);
+    expect(existsSync(join(home, "live"))).toBe(false);
   });
 
   it("a later write overwrites the earlier stamp", () => {
@@ -56,7 +58,7 @@ describe("friction review publish stamp", () => {
 
   it("reads undefined for a malformed stamp file rather than throwing", () => {
     const home = tempHome();
-    const path = stateHomePaths({ home }).live.frictionReview.publishedJson;
+    const path = unwrap(homeCachePaths({ home })).frictionReviewPublishedJson;
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, "{}\n", "utf8");
 

@@ -11,7 +11,7 @@
  * opinion about them, and the two would drift; this verb's whole subject is drift.
  *
  * `--write` is its one write, and it is local: the `--json` lines are also published whole to
- * `$SLOPWEAVER_HOME/live/hygiene/sweep-board.jsonl` (`skills/automation/reference/hygiene-documents.md`),
+ * `sweep-board.jsonl` in the home's cache directory (`<cache>/homes/<key>/hygiene/`) (`skills/automation/reference/hygiene-documents.md`),
  * with the pass's verdict census beside them as `sweep-board-census.json`, which is what the
  * `sweep-board-daily` standing row leaves for a reader. It still deletes nothing.
  *
@@ -30,6 +30,7 @@
 import { resolve } from "node:path";
 
 import { handRegisterPort } from "../../../hand/registerStore.js";
+import { homeCachePaths } from "../../../homeCache.js";
 import { logger } from "../../../lib/logger.js";
 import type { FetchPrClosure } from "../../../live/github/prClosure.js";
 import { writeHygieneDocument } from "../../../live/hygiene/reportStore.js";
@@ -159,7 +160,7 @@ export async function runSweepBoard({
 }
 
 /**
- * Publish the shown candidates to `$SLOPWEAVER_HOME/live/hygiene/sweep-board.jsonl`, replacing the previous
+ * Publish the shown candidates to `sweep-board.jsonl` in the home's cache directory (`<cache>/homes/<key>/hygiene/`), replacing the previous
  * document whole — after stdout was already written, so the terminal output is the same with or without it —
  * and the whole pass's verdict census beside it, as `sweep-board-census.json` (`../../../sweep/census.ts`).
  *
@@ -201,7 +202,12 @@ function publishSweepBoard({
     });
     return EXIT_ERROR;
   }
-  const paths = stateHomePaths({ home }).live.hygiene;
+  const cache = homeCachePaths({ home });
+  if (cache.isErr()) {
+    deps.writeDiagnostic(`sweep board: ${cache.error.message}`);
+    return EXIT_ERROR;
+  }
+  const paths = cache.value.hygiene;
   const findingLines = sweepBoardJsonLines({ candidates: shown });
   // The census FIRST: whatever tears between the two writes, the census describes the newest pass, and its
   // digest matches the findings beside it only when those are byte-for-byte what this pass wrote.

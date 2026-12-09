@@ -32,6 +32,7 @@ import type { ListenerHeartbeat } from "../live/listen/supervise/heartbeat.js";
 import { readListenerArm } from "../live/listen/supervise/store.js";
 import { readActiveResyncStates } from "../live/resync/activeState.js";
 import { stateHomePaths } from "../stateHome.js";
+import { liveRuntimePaths } from "../stateRuntime.js";
 
 import { evaluateFleetUnhealthy, listenerNeverArmed, tallyAttempts } from "./fleetHealth.js";
 import { FLEET_HEALTH_WINDOW_MS, type ProbedAttempt } from "./fleetHealthAttempts.js";
@@ -180,7 +181,13 @@ function neverArmedOn({
   heartbeat: Result<ListenerHeartbeat | undefined, ListenerStateError>;
   home: string;
 }): boolean {
-  const { armJson, armsJsonl } = stateHomePaths({ home }).live.listener;
+  const { armsJsonl } = stateHomePaths({ home }).live.listener;
+  const runtime = liveRuntimePaths({ home });
+  if (runtime.isErr()) {
+    // No runtime directory means no arm record can be read either, so an arm cannot be ruled out.
+    return false;
+  }
+  const { armJson } = runtime.value.listener;
   const candidate = heartbeat.isOk() && heartbeat.value === undefined;
   if (!candidate || !absentOrRegular({ path: armJson }) || !absentOrRegular({ path: armsJsonl })) {
     return false;

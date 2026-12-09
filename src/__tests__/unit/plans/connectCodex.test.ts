@@ -9,8 +9,13 @@ import { cancelPlanConnection, readPlanConnections, startCodexConnect } from "..
 import type { CodexConnectDeps } from "../../../plans/connectCodexRecord.js";
 import { runCodexConnectWorker } from "../../../plans/connectCodexWorker.js";
 import { PlanConnectionErrors } from "../../../plans/connectionErrors.js";
-import { connectionMarkerPaths, START_LOCK_STALE_MS, takeConnectionStartLock } from "../../../plans/connectionStore.js";
-import { stateHomePaths } from "../../../stateHome.js";
+import {
+  connectionMarkerPaths,
+  planConnectionsDir,
+  START_LOCK_STALE_MS,
+  takeConnectionStartLock,
+} from "../../../plans/connectionStore.js";
+import { homeRuntimeDir } from "../../../stateRuntime.js";
 
 import {
   ATTEMPT_ID,
@@ -31,6 +36,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  rmSync(unwrap(homeRuntimeDir({ home })), { force: true, recursive: true });
   rmSync(home, { force: true, recursive: true });
 });
 
@@ -92,10 +98,10 @@ describe("startCodexConnect", () => {
   });
 
   it("refuses a start while a live process holds the lock, and passes one whose holder has exited", async () => {
-    const lockPath = join(stateHomePaths({ home }).live.planConnectionsDir, "codex.lock.1");
+    const lockPath = join(unwrap(planConnectionsDir({ home })), "codex.lock.1");
     const deps = (): CodexConnectDeps =>
       fakeDeps({ journal: emptyJournal(), register: freshInstall, signIn: () => ({ kind: "ran", lines: [] }) });
-    mkdirSync(stateHomePaths({ home }).live.planConnectionsDir, { recursive: true });
+    mkdirSync(unwrap(planConnectionsDir({ home })), { recursive: true });
     writeFileSync(lockPath, `${String(START_MS)} ${String(LIVE_PID)} other\n`);
     const held = await startCodexConnect({ deps: deps(), home });
     writeFileSync(lockPath, `${String(START_MS)} ${String(DEAD_PID)} other\n`);
@@ -150,7 +156,7 @@ describe("takeConnectionStartLock", () => {
 
   it("judges only the highest generation, refusing while a live one stands above a dead one", () => {
     unwrap(take({ nowMs: START_MS, pid: DEAD_PID, token: "aaaa" }));
-    const dir = stateHomePaths({ home }).live.planConnectionsDir;
+    const dir = unwrap(planConnectionsDir({ home }));
     writeFileSync(join(dir, "codex.lock.2"), `${String(START_MS)} ${String(LIVE_PID)} raced\n`);
     const late = take({ nowMs: START_MS + 1, pid: LIVE_PID, token: "bbbb" });
     expect([late._unsafeUnwrapErr().code, lockFiles({ home })]).toEqual([
@@ -210,7 +216,7 @@ describe("cancelPlanConnection", () => {
     unwrap(await startCodexConnect({ deps, home }));
     const answered = unwrap(cancelPlanConnection({ home, id: ATTEMPT_ID, nowMs: START_MS + 5000 }));
     expect(answered.phase).toBe("starting");
-    expect(existsSync(connectionMarkerPaths({ home, id: ATTEMPT_ID }).cancel)).toBe(true);
+    expect(existsSync(unwrap(connectionMarkerPaths({ home, id: ATTEMPT_ID })).cancel)).toBe(true);
   });
 
   it("answers an attempt that already ended as it stands, dropping no marker", async () => {
@@ -223,7 +229,7 @@ describe("cancelPlanConnection", () => {
     unwrap(await runCodexConnectWorker({ deps, home, id: ATTEMPT_ID }));
     const answered = unwrap(cancelPlanConnection({ home, id: ATTEMPT_ID, nowMs: START_MS + 9000 }));
     expect(answered.phase).toBe("cancelled");
-    expect(existsSync(connectionMarkerPaths({ home, id: ATTEMPT_ID }).cancel)).toBe(false);
+    expect(existsSync(unwrap(connectionMarkerPaths({ home, id: ATTEMPT_ID })).cancel)).toBe(false);
   });
 
   it("names an id no attempt carries", () => {

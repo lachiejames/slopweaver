@@ -39,9 +39,7 @@ describe("stateHomePaths", () => {
     expect(p.publicationAuditReports).toBe("/tmp/sw-home/evidence/publication-audit");
     expect(p.live.recipe.root).toBe("/tmp/sw-home/live/recipe");
     expect(p.live.recipe.teamRepositoriesJson).toBe("/tmp/sw-home/live/recipe/team-repositories.json");
-    expect(p.live.slack.owedJson).toBe("/tmp/sw-home/live/slack/owed.json");
-    expect(p.live.slack.awaitingJson).toBe("/tmp/sw-home/live/slack/awaiting.json");
-    expect(p.live.slack.findingFollowupsJson).toBe("/tmp/sw-home/live/slack/finding-followups.json");
+    expect(p.live.slack.asksJsonl).toBe("/tmp/sw-home/live/slack/asks.jsonl");
   });
 
   it("puts the plan register at the home root and scopes the Codex quota cache to a directory", () => {
