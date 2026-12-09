@@ -338,6 +338,60 @@ function afterAppend({
 }
 
 /**
+ * Build the owner's Done settlings and evidence's, and write them in ONE lock-held append.
+ *
+ * @param settle the `done` markers whose step is open
+ * @param open the register's open read; a step a Done press settles is left out of the evidence pass
+ * @returns the markers whose press was written, the presses that would not build, the evidence problems and the
+ *   steps evidence settled that the append wrote
+ */
+async function writeSettlements({
+  home,
+  register,
+  nowIso,
+  bySession,
+  open,
+  settle,
+}: {
+  home: string;
+  register: HandRegisterPort;
+  nowIso: string;
+  bySession: string;
+  open: { readonly steps: readonly HandStep[] };
+  settle: readonly NoteMarker[];
+}): Promise<
+  Result<
+    {
+      doneMarkers: readonly NoteMarker[];
+      evidenceProblems: readonly DerivedRowReadError[];
+      retracted: readonly string[];
+      unsettledMarkers: readonly { id: string; problem: HandStepError }[];
+    },
+    HandStepError
+  >
+> {
+  const paths = stateHomePaths({ home });
+  const { doneMarkers, doneRows, unsettledMarkers } = doneSettlements({ bySession, markers: settle, nowIso });
+  const pressed = new Set(doneMarkers.map((marker) => marker.id));
+  const evidence = evidenceSettlements({
+    bySession,
+    handoverDir: paths.handovers,
+    nowIso,
+    runsDir: paths.runs,
+    steps: open.steps.filter((step) => !pressed.has(step.id)),
+  });
+  if (evidence.isErr()) {
+    return err(evidence.error);
+  }
+  const written = await appendHandSettlements({ home, register, rows: [...doneRows, ...evidence.value.rows] });
+  if (written.isErr()) {
+    return err(written.error);
+  }
+  const retracted = evidence.value.rows.map((row) => row.id).filter((id) => written.value.ids.includes(id));
+  return ok({ doneMarkers, evidenceProblems: evidence.value.problems, retracted, unsettledMarkers });
+}
+
+/**
  * Read every marker the note left and every row an open step names; settle what the owner pressed Done on and what
  * its row finished, and consume the rest.
  *
@@ -387,24 +441,18 @@ export async function reconcileHandSteps({
     openIds: new Set(open.value.steps.map((step) => step.id)),
     registerReadClean: open.value.unparsed.length === 0,
   });
-  const { doneMarkers, doneRows, unsettledMarkers } = doneSettlements({ bySession, markers: grouped.settle, nowIso });
-  const pressed = new Set(doneMarkers.map((marker) => marker.id));
-  const evidence = evidenceSettlements({
+  const settled = await writeSettlements({
     bySession,
-    handoverDir: paths.handovers,
+    home,
     nowIso,
-    runsDir: paths.runs,
-    steps: open.value.steps.filter((step) => !pressed.has(step.id)),
+    open: open.value,
+    register,
+    settle: grouped.settle,
   });
-  if (evidence.isErr()) {
-    return err(evidence.error);
+  if (settled.isErr()) {
+    return err(settled.error);
   }
-  const written = await appendHandSettlements({ home, register, rows: [...doneRows, ...evidence.value.rows] });
-  if (written.isErr()) {
-    return err(written.error);
-  }
-  const wrote = new Set(written.value.ids);
-  const retracted = evidence.value.rows.map((row) => row.id).filter((id) => wrote.has(id));
+  const { doneMarkers, evidenceProblems, retracted, unsettledMarkers } = settled.value;
   const after = afterAppend({
     home,
     laters: grouped.defer,
@@ -417,7 +465,7 @@ export async function reconcileHandSteps({
   return ok({
     ...after,
     deferred: grouped.defer.map((marker) => marker.id),
-    evidenceProblems: evidence.value.problems,
+    evidenceProblems,
     evidenceSettled: retracted,
     held: grouped.hold.map((marker) => marker.id),
     settled: doneMarkers.map((marker) => marker.id),

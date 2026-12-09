@@ -169,24 +169,16 @@ function readStoppedRowsTaken({
 }
 
 /**
- * The three stopped-row monitors' reads, in the registry's order, each a thunk sharing one memoised read of the
- * rows and one of the repairs register. `recipe-stopped` and `recipe-repairing`, fired every supervisor tick, also
- * read the hand register for the sets the owner closed themselves, and hold those (`./heldKeys.ts` § `readClosedByOwner`).
+ * The one read of the stopped rows and the one of the repairs register a pass shares, each taken on first ask.
  *
  * @param home the Slopweaver home
  * @param nowIso the instant the recipe calculus judges at
- * @param register the hand register's door, where the owner's closes are read
- * @returns one read per stopped-row monitor
+ * @returns the two memoised reads
  */
-export function stoppedRowReads({
-  home,
-  nowIso,
-  register,
-}: {
-  home: string;
-  nowIso: string;
-  register: HandRegisterPort;
-}): readonly { readonly id: MonitorId; readonly read: () => Promise<MonitorReading> }[] {
+function memoisedStoppedReads({ home, nowIso }: { home: string; nowIso: string }): {
+  repairs: () => RepairsReading;
+  stopped: () => ReturnType<typeof readSilentRecipeRows>;
+} {
   let stoppedRows: ReturnType<typeof readSilentRecipeRows> | undefined;
   const stopped = (): ReturnType<typeof readSilentRecipeRows> => {
     if (stoppedRows !== undefined) {
@@ -206,6 +198,29 @@ export function stoppedRowReads({
     repairsRead = readRepairs({ home, stopped: new Set(ids) });
     return repairsRead;
   };
+  return { repairs, stopped };
+}
+
+/**
+ * The three stopped-row monitors' reads, in the registry's order, each a thunk sharing one memoised read of the
+ * rows and one of the repairs register. `recipe-stopped` and `recipe-repairing`, fired every supervisor tick, also
+ * read the hand register for the sets the owner closed themselves, and hold those (`./heldKeys.ts` § `readClosedByOwner`).
+ *
+ * @param home the Slopweaver home
+ * @param nowIso the instant the recipe calculus judges at
+ * @param register the hand register's door, where the owner's closes are read
+ * @returns one read per stopped-row monitor
+ */
+export function stoppedRowReads({
+  home,
+  nowIso,
+  register,
+}: {
+  home: string;
+  nowIso: string;
+  register: HandRegisterPort;
+}): readonly { readonly id: MonitorId; readonly read: () => Promise<MonitorReading> }[] {
+  const { repairs, stopped } = memoisedStoppedReads({ home, nowIso });
   const entries: readonly {
     readonly id: StoppedMonitorId;
     readonly evaluate: (options: {

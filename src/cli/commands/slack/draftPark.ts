@@ -17,7 +17,7 @@ import { approvalUnderLock, type RecordingApproval, recordedApproval } from "./d
 import { underCallFence } from "./draftApproveFence.js";
 import type { DraftRecordOptions } from "./draftCore.js";
 import { recutRefusal } from "./draftDropGuard.js";
-import { dropSuperseded } from "./draftJudgementRun.js";
+import { dropSuperseded } from "./draftDropSuperseded.js";
 import { underRegisterLock } from "./draftRegisterLock.js";
 import { draftRecordedLines } from "./draftReport.js";
 import type { SlackDraftDeps } from "./draftRun.js";

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { planSeat } from "../../../../../../cli/commands/automation/seat.js";
+import { planSeat } from "../../../../../../cli/commands/automation/seatPlan.js";
 import { unseatableSkipLine } from "../../../../../../cli/commands/automation/seatRefusals.js";
 import { COOLING_WHY, report, reportRow } from "./fixtures.js";
 

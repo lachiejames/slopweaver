@@ -156,21 +156,14 @@ export async function settleAskRow({
   return settleRow({ argv, out, precondition, readPullBody, register });
 }
 
-/** One settle, past the ruling gate {@link settleAskRow} asks first; its parameters are that function's. */
-async function settleRow({
-  argv,
+/** Answer help, parse the argv and plan the settle: an exit code when the verb ends here, else the plan and its flags. */
+function planSettle({
   out,
-  precondition,
-  readPullBody,
-  register,
+  rest,
 }: {
-  argv: readonly string[];
   out: SettleOut;
-  precondition: SettlePrecondition | undefined;
-  readPullBody: PullBodyRead | undefined;
-  register: HandRegisterPort;
-}): Promise<number> {
-  const rest = argv.slice(VERB_ARG_OFFSET);
+  rest: readonly string[];
+}): number | { plan: Exclude<ReturnType<typeof settlePlan>, { refusal: string }>; values: Record<string, unknown> } {
   if (rest.includes("--help") || rest.includes("-h")) {
     out({ line: SETTLE_USAGE });
     return EXIT_OK;
@@ -190,6 +183,28 @@ async function settleRow({
     logger.error({ msg: SETTLE_USAGE });
     return EXIT_USAGE;
   }
+  return { plan, values };
+}
+
+/** One settle, past the ruling gate {@link settleAskRow} asks first; its parameters are that function's. */
+async function settleRow({
+  argv,
+  out,
+  precondition,
+  readPullBody,
+  register,
+}: {
+  argv: readonly string[];
+  out: SettleOut;
+  precondition: SettlePrecondition | undefined;
+  readPullBody: PullBodyRead | undefined;
+  register: HandRegisterPort;
+}): Promise<number> {
+  const planned = planSettle({ out, rest: argv.slice(VERB_ARG_OFFSET) });
+  if (typeof planned === "number") {
+    return planned;
+  }
+  const { plan, values } = planned;
   const home = typeof values["home"] === "string" ? values["home"] : slopweaverHome();
   // One closer of a row at a time: the board read, the card's re-check, the gates and the row write are one critical
   // section, and a `page publish` on this run waits outside it (`./closingLock.ts`).

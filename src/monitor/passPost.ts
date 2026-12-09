@@ -181,7 +181,30 @@ async function postArrival({
   if (recorded.isErr()) {
     return [{ detail: recorded.error.detail, kind: "refused", monitorId, stepId: recorded.error.stepId }];
   }
-  const step = recorded.value;
+  return recordedRows({ definition, opened, raiseNote, step: recorded.value });
+}
+
+/**
+ * The rows a recorded card answers: the posting, the page's row, then the floating note's own row when the monitor floats.
+ *
+ * @param definition the monitor speaking
+ * @param opened what the page opener said, or `undefined` when the subject carries no page
+ * @param raiseNote draws a floating monitor's note once its step is recorded
+ * @param step the step the append recorded
+ * @returns the rows, in the order they happened
+ */
+function recordedRows({
+  definition,
+  opened,
+  raiseNote,
+  step,
+}: {
+  definition: MonitorDefinition;
+  opened: Result<string, string> | undefined;
+  raiseNote: NoteRaiser;
+  step: HandStep;
+}): readonly PassAction[] {
+  const monitorId = definition.id;
   const stepId = step.id;
   const posted: PassAction = { detail: step.what, kind: "posted", monitorId, stepId };
   const page = pageRows({ monitorId, opened, stepId });

@@ -30,34 +30,26 @@
 import { resolve } from "node:path";
 
 import { handRegisterPort } from "../../../hand/registerStore.js";
-import { archivedDependencies, journalEvidence } from "../../../handover/assemble.js";
-import { isClosedBoardSection } from "../../../handover/boardRefusal.js";
-import { composeBoardModels } from "../../../handover/boardState.js";
-import { type BoardModel } from "../../../handover/boardTypes.js";
-import { type HandoverDoc } from "../../../handover/doc.js";
-import { scanBoard } from "../../../handover/store.js";
 import { logger } from "../../../lib/logger.js";
 import type { FetchPrClosure } from "../../../live/github/prClosure.js";
 import { writeHygieneDocument } from "../../../live/hygiene/reportStore.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { renderSweepBoardCensusJson, sweepBoardCensus } from "../../../sweep/census.js";
-import { classifyBoard, type SweepCandidate } from "../../../sweep/classify.js";
+import { type SweepCandidate } from "../../../sweep/classify.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
 import { resolveHome } from "../../optionParsers.js";
 import { registerAskRow } from "../handover/askRowRun.js";
 import { resolveHandoverDir } from "../handover/commandSupport.js";
-import { deadlineIn, probeStates } from "../handover/probeSweep.js";
 import { homePageReachReaders, type PageReachReaders } from "../handover/uncardedPageGate.js";
 import type { AutomaticActDeps } from "./automaticActs.js";
 import { type BoardValues, boardArgs } from "./boardArgs.js";
+import { classifyPass } from "./boardClassify.js";
 import { emit, selectCandidates, sweepBoardJsonLines } from "./boardEmit.js";
-import { partialReadReasons, unreadableSubReads } from "./boardPartialRead.js";
-import { productionCardRetireDeps, queueDailyCard, uncardedCandidates } from "./boardQueue.js";
+import { productionCardRetireDeps, queueDailyCard } from "./boardQueue.js";
 import { flag, VERB_ARG_OFFSET } from "./core.js";
-import { productionFetchPrClosure, readEndedPullRequests, rememberedFetch } from "./endedRead.js";
+import { productionFetchPrClosure, rememberedFetch } from "./endedRead.js";
 import { type EndedSettleDeps, productionEndedSettleDeps, settleEndedRows } from "./endedSettle.js";
-import { boardSupersessions } from "./rowTexts.js";
 import { closeShippedRows, productionShippedCloseDeps } from "./shippedClose.js";
 
 /** Everything `sweep board` touches outside itself, injected so a test drives the whole verb. */
@@ -78,156 +70,6 @@ export interface SweepBoardDeps {
   readonly shippedClose: (args: { home: string }) => AutomaticActDeps;
   /** The writes `--queue` retires the sweep's own earlier cards through, over one home. */
   readonly cardRetire: (args: { home: string }) => AutomaticActDeps;
-}
-
-/**
- * Whether one row is in the requested priority cohort.
- *
- * @param model the composed row
- * @param priority the requested priority, or undefined for every row
- * @returns true when the row belongs in the output
- */
-function matchesPriority({ model, priority }: { model: BoardModel; priority: string | undefined }): boolean {
-  if (priority === undefined) {
-    return true;
-  }
-  return model.doc.priority === priority;
-}
-
-/** One classified pass: every candidate, the docs scanned, and why a `--write` of it would be partial. */
-interface BoardPass {
-  readonly candidates: readonly SweepCandidate[];
-  readonly docs: readonly HandoverDoc[];
-  readonly partial: () => readonly string[];
-}
-
-/**
- * Compose the scanned docs into rows the way `handover list` does: their journals, their probes within the budget,
- * and the archived docs a `blockedBy` resolves against.
- *
- * @param docs the docs the scan read
- * @param handoverDir the board directory the docs came from
- * @param seconds the probe budget
- * @param values the parsed flags
- * @returns the composed rows and every read they rest on
- */
-function composePass({
-  deps,
-  docs,
-  handoverDir,
-  home,
-  seconds,
-  values,
-}: {
-  deps: SweepBoardDeps;
-  docs: readonly HandoverDoc[];
-  handoverDir: string;
-  home: string;
-  seconds: number;
-  values: BoardValues;
-}): {
-  archived: ReturnType<typeof archivedDependencies>;
-  journals: ReturnType<typeof journalEvidence>;
-  models: readonly BoardModel[];
-  probes: ReturnType<typeof probeStates>;
-} {
-  const journals = journalEvidence({ docs, runsDir: stateHomePaths({ home }).runs });
-  const probes = probeStates({
-    base: flag({ name: "base", values }),
-    deadline: deadlineIn({ seconds }),
-    docs,
-    runCommands: values["probe"] === true,
-  });
-  if (probes.unresolved > 0) {
-    deps.writeDiagnostic(
-      `sweep board: the deadline cut the probe sweep short of ${String(probes.unresolved)} of ${String(probes.total)} row(s) that declare probes — they read KEEP, unevaluated, not UNWITNESSED`,
-    );
-  }
-  const archived = archivedDependencies({ docs, handoverDir });
-  const models = composeBoardModels({
-    journals,
-    probeStates: probes.states,
-    resolutionDocs: [...docs, ...archived],
-    roots: docs,
-  });
-  return { archived, journals, models, probes };
-}
-
-/**
- * Read the board the way `handover list` does and classify it: the live rows by `classifyBoard`, the terminal ones
- * for `UNCARDED` only.
- *
- * @param handoverDir the board directory to scan
- * @param seconds the probe budget
- * @param values the parsed flags
- * @param fetch the pull-request closure read `PR_ENDED` is judged with
- * @returns the pass, or the error exit when the board would not scan
- */
-async function classifyPass({
-  deps,
-  fetch,
-  handoverDir,
-  home,
-  seconds,
-  values,
-}: {
-  deps: SweepBoardDeps;
-  fetch: FetchPrClosure;
-  handoverDir: string;
-  home: string;
-  seconds: number;
-  values: BoardValues;
-}): Promise<BoardPass | number> {
-  const scan = scanBoard({ handoverDir });
-  if (scan.isErr()) {
-    deps.writeDiagnostic(`sweep board: ${scan.error.message}`);
-    return EXIT_ERROR;
-  }
-  const docs = scan.value.docs;
-  const { archived, journals, models, probes } = composePass({ deps, docs, handoverDir, home, seconds, values });
-  const priority = flag({ name: "priority", values });
-  const live = models.filter((model) => !isClosedBoardSection({ section: model.section }));
-  const supersessions = boardSupersessions({ docs, handoverDir, journals, live });
-  const terminal = models.filter(
-    (model) => isClosedBoardSection({ section: model.section }) && matchesPriority({ model, priority }),
-  );
-  const uncarded = await uncardedCandidates({
-    home: resolve(home),
-    journals,
-    models,
-    pageReach: deps.pageReach,
-    terminal,
-  });
-  uncarded.unread.forEach((line) => {
-    deps.writeDiagnostic(`sweep board: UNCARDED was not judged — ${line}`);
-  });
-  const board = { handoverDir: resolve(handoverDir), home: resolve(home) };
-  const wanted = live.filter((model) => matchesPriority({ model, priority }));
-  // A failed GitHub read leaves its row at the verdict the board alone gives it, so it never makes a pass partial.
-  const ended = await readEndedPullRequests({ fetch, models: wanted });
-  ended.unread.forEach((line) => {
-    deps.writeDiagnostic(`sweep board: PR_ENDED could not read ${line} — its row keeps the board's own verdict`);
-  });
-  const closures = ended.closures;
-  const classified = classifyBoard({ board, closures, models: wanted, supersessions: supersessions.edges });
-  const partial = (): readonly string[] => [
-    ...partialReadReasons({
-      elsewhere: resolve(handoverDir) !== resolve(stateHomePaths({ home }).handovers),
-      filtered: flag({ name: "verdict", values }) !== undefined || priority !== undefined,
-      subReads: unreadableSubReads({
-        archived,
-        docs,
-        generations: supersessions.archiveUnreadable,
-        handoverDir,
-        journals,
-        texts: supersessions.unreadable,
-      }),
-      unreadable: scan.value.unreadable,
-      unresolved: probes.unresolved,
-    }),
-    ...uncarded.unread.map((line) => `the page-reach registers would not read, so UNCARDED went unjudged: ${line}`),
-  ];
-  return { candidates: [...classified, ...uncarded.candidates], docs, partial };
 }
 
 /**
@@ -323,8 +165,8 @@ export async function runSweepBoard({
  *
  * An empty selection writes a ZERO-BYTE document, which is the clean pass rather than an absence: a reader
  * tells "nothing to act on" from "never ran" by the file being there and fresh. A failed write is a failed
- * run — the previous document stands and the exit code says so, and so is a read {@link partialReadReasons}
- * found partial, which writes NEITHER document: a census counted over part of the board would read as the
+ * run — the previous document stands and the exit code says so, and so is a read `partialReadReasons`
+ * (`./boardPartialRead.ts`) found partial, which writes NEITHER document: a census counted over part of the board would read as the
  * whole board's unproven count.
  *
  * @param candidates every classified live row, which the census counts

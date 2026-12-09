@@ -208,9 +208,29 @@ async function readingActions({
   if (definition.holdsWhileFiring === true && reading.state !== "firing") {
     return measuredActions({ ...measured, openIds });
   }
-  // A lapsed card settles first on EVERY measured pass, not only an unmeasurable one: a partial read departs
-  // nothing (`measuredActions`), so a card naming a meeting already under way would otherwise stand until the
-  // ledger read whole again. Empty for a monitor that declares no `lapsesAt`.
+  return lapsedThenMeasured({ definition, measured, openIds });
+}
+
+/**
+ * A lapsed card settles first on EVERY measured pass, not only an unmeasurable one: a partial read departs
+ * nothing (`measuredActions`), so a card naming a meeting already under way would otherwise stand until the
+ * ledger read whole again. Empty for a monitor that declares no `lapsesAt`.
+ *
+ * @param definition the monitor speaking
+ * @param measured everything {@link measuredActions} takes but the open ids
+ * @param openIds every open hand-step id, off the caller's one register read
+ * @returns the lapsed settlings, then the measured actions unless the monitor holds while firing
+ */
+async function lapsedThenMeasured({
+  definition,
+  measured,
+  openIds,
+}: {
+  definition: MonitorDefinition;
+  measured: Omit<Parameters<typeof measuredActions>[0], "openIds">;
+  openIds: readonly string[];
+}): Promise<readonly PassAction[]> {
+  const { fire, home, nowIso, postedBy, reading, register } = measured;
   const subjectKeys = reading.state === "firing" ? reading.subjects.map((subject) => subject.key) : [];
   const held = await heldWhileFiring({ definition, fire, home, nowIso, openIds, postedBy, register, subjectKeys });
   if (held.holding && definition.holdsWhileFiring === true) {

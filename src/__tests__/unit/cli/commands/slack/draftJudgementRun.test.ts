@@ -4,10 +4,9 @@
  * build cannot read names is refused rather than judged blind.
  */
 import { describe, expect, it } from "vitest";
-
+import { dropSuperseded } from "../../../../../cli/commands/slack/draftDropSuperseded.js";
 import { movedMessage } from "../../../../../cli/commands/slack/draftJudgementAppend.js";
 import {
-  dropSuperseded,
   holdKeepsApproval,
   runDraftApprove,
   runDraftDrop,

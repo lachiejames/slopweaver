@@ -379,10 +379,9 @@ async function finishRelay({
   replayed: boolean;
 }): Promise<number> {
   const { also, disposition, lead } = channel;
-  const decidedIso = record.stagedAtIso;
   await landRelayCards({
     also,
-    decidedIso,
+    decidedIso: record.stagedAtIso,
     dir,
     disposition,
     draft,

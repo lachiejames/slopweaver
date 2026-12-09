@@ -4,7 +4,7 @@
  * Reads every monitor over this machine's own ledgers, folds what it sees against the hand register, and —
  * with `--fire` — posts what ARRIVED and settles what is gone. `--push` then hands the push lane the same
  * home, so one banner names what arrived. A floating monitor (`monitor list` names each one's delivery — `recipe-stopped` and
- * `recipe-repairing` among them) also raises its step's note under `--fire`, through {@link monitorNoteRaiser}, so it
+ * `recipe-repairing` among them) also raises its step's note under `--fire`, through `monitorNoteRaiser` (`./checkNoteRaiser.ts`), so it
  * reaches the owner's screen with or without `--push`.
  *
  * ## A backlog is one card, because a monitor posts one card for its set
@@ -21,28 +21,26 @@
  * A pass that writes by default is one nobody can run to find out what it would do. Without `--fire` every
  * action is reported as `would post` / `would settle` and the register is not opened for writing at all.
  */
-import { macosOnly, raiseHandNote } from "../../../hand/note/raise.js";
 import { reconcileHandSteps } from "../../../hand/reconcile.js";
 import type { HandStep } from "../../../hand/step.js";
 import { readOpenHandSteps } from "../../../hand/store.js";
 import { parseIsoMs } from "../../../lib/date.js";
-import { err, ok } from "../../../lib/result.js";
 import type { DeferredEvidenceHolder } from "../../../monitor/deferredEvidence.js";
 import { keptDownRaiser } from "../../../monitor/kindAnswerGate.js";
-import { kindAnswerOffer } from "../../../monitor/noteAnswers.js";
-import { type NoteRaiser, type PassOutcome, runMonitorPass } from "../../../monitor/pass.js";
+import { type PassOutcome, runMonitorPass } from "../../../monitor/pass.js";
 import { isMonitorId } from "../../../monitor/registry.js";
 import type { MonitorInputs } from "../../../monitor/sources.js";
 import type { MonitorId } from "../../../monitor/types.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { refuseRunnerOnStandingRuling } from "../../rulingGateDoor.js";
-import { flag, type HandDeps, reportReconciled, resolvedHomeOf } from "../hand/deps.js";
+import { flag, reportReconciled, resolvedHomeOf } from "../hand/deps.js";
 import { recordKindPressesAndCheckStores } from "../hand/kindPresses.js";
 import { runHandPush } from "../hand/push.js";
 
 import { underFiredPassLock } from "./checkFiredLock.js";
 import { withFiredStages } from "./checkFiredStages.js";
+import { monitorNoteRaiser } from "./checkNoteRaiser.js";
 import { reportPass } from "./checkReport.js";
 import { CHECK_USAGE, parseMonitorCheckArgs, VERB_ARG_OFFSET } from "./core.js";
 import { bySession, type MonitorDeps, productionMonitorDeps } from "./deps.js";
@@ -96,49 +94,6 @@ function passScope({
     return { problem: `--only ${only} is no declared monitor — \`slopweaver monitor list\` names them` };
   }
   return { ...instant, only };
-}
-
-/**
- * The note raiser a floating monitor's newly posted steps go through: the hand register's own raise, at the
- * monitor's window level.
- *
- * `whenLive: "keep"` is what keeps `--push` from drawing a second panel: the push lane raises the top arrival
- * the same way, finds this step's note already wanted, and keeps it. Every other note stays up: a second arrival
- * in the same pass stacks in front of the first, in the next cascade slot (the owner's reversal).
- *
- * The raise judges liveness at the HAND clock, never at `--now`: it compares against file times the machine
- * wrote, so a replayed instant would read a note that just launched as long dead and draw another.
- *
- * @param hand the hand register's seams — clock, platform, launcher
- * @param home the state home the note's liveness files live under
- * @returns the raiser the pass calls once per newly posted floating step
- */
-export function monitorNoteRaiser({ hand, home }: { hand: HandDeps; home: string }): NoteRaiser {
-  return ({ step, level }) => {
-    const platform = macosOnly({ platform: hand.platform });
-    if (platform !== undefined) {
-      // A fact about the machine rather than a failed raise, reported exactly as `hand post` reports it.
-      return ok(platform.message);
-    }
-    const raised = raiseHandNote({
-      home,
-      kindAnswers: kindAnswerOffer({ step }),
-      level,
-      nowIso: hand.now(),
-      run: hand.run,
-      step,
-      whenLive: "keep",
-    });
-    if (raised.isErr()) {
-      return err(raised.error.message);
-    }
-    switch (raised.value.kind) {
-      case "launched":
-        return ok(`floating, top right in the cascade (slot ${String(raised.value.slot)})`);
-      case "kept":
-        return ok("already floating — its note is up, so no second one was drawn");
-    }
-  };
 }
 
 /**

@@ -143,10 +143,9 @@ async function relayAboutOf({
   // as an empty `about` is, whatever the turn's state: the checks below tie a hand card to this row, and there is
   // none to tie.
   if (fate.value === undefined) {
-    const about = turn.value.about;
     const read = await rowCardReceiptOrRefusal({ anchor, home, reason: "about-not-hand", register, slug });
     return read.map((receiptLines) => ({
-      about,
+      about: turn.value.about,
       fate: undefined,
       receiptLines,
       relayAnchor: anchor,

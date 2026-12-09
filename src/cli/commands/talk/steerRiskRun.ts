@@ -155,7 +155,7 @@ function readAnswered({ home }: { home: string }): Result<ReadonlySet<string>, A
  * @param argv the whole argv, noun and verb first
  * @returns the exit code
  */
-function runTalkSteerRisk(argv: readonly string[]): Promise<number> {
+async function runTalkSteerRisk(argv: readonly string[]): Promise<number> {
   return steerRisk({ register: handRegisterPort(), rest: argv.slice(VERB_ARG_OFFSET) });
 }
 

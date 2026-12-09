@@ -242,8 +242,28 @@ async function closeRow({
   if (typeof written === "number") {
     return written;
   }
-  out({ line: `handover close: ${slug} shipped — ${summary.trim()}` });
-  out({ line: `  journal: ${written.path}` });
+  writeCloseReceipt({ artifact, journalPath: written.path, out, slug, summary: summary.trim(), target });
+  return EXIT_OK;
+}
+
+/** Print the success receipt of one close: the journal path, the untouched `status:` line, and the artifact pointer. */
+function writeCloseReceipt({
+  artifact,
+  journalPath,
+  out,
+  slug,
+  summary,
+  target,
+}: {
+  artifact: string | undefined;
+  journalPath: string;
+  out: (args: { line: string }) => void;
+  slug: string;
+  summary: string;
+  target: Parameters<typeof reportArtifact>[0]["target"];
+}): void {
+  out({ line: `handover close: ${slug} shipped — ${summary}` });
+  out({ line: `  journal: ${journalPath}` });
   // Named rather than assumed: the whole point of recording this is that nobody has to go and edit the file,
   // and a session that does not know that will edit it anyway.
   out({
@@ -252,7 +272,6 @@ async function closeRow({
   if (artifact !== undefined) {
     reportArtifact({ out, target, url: artifact, verb: "close" });
   }
-  return EXIT_OK;
 }
 
 /**
