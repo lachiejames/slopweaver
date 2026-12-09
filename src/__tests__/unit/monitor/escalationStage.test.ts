@@ -1,8 +1,8 @@
 /**
  * The escalation stage: a pending hold takes its baseline from the first fired reading, a STRICTLY worse reading raises
  * the subject's newest open card and forgets the hold, a failed raise keeps it, and a clear reading forgets it. A
- * pass that did not read the monitor, or read it partially and missed the subject, leaves the hold exactly where it is.
- * A register that will not answer judges nothing; a write another writer beat is named, never retried.
+ * pass that did not read the monitor leaves the hold exactly where it is. A register that will not answer judges
+ * nothing; a write another writer beat is named, never retried. The pure decision is `./escalationJudge.test.ts`.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type HandStep, MONITOR_WITNESS } from "../../../hand/step.js";
 import { err, ok, unwrap } from "../../../lib/result.js";
 import type { EscalationHold } from "../../../monitor/escalationHolds.js";
-import { judgeEscalation, runEscalationStage, runFiredEscalations } from "../../../monitor/escalationStage.js";
+import { runEscalationStage, runFiredEscalations } from "../../../monitor/escalationStage.js";
 import {
   ESCALATION_HOLD_ANSWERS,
   kindAnswerDomainSeams,
@@ -71,57 +71,6 @@ const CLEAR: MonitorReading = { monitorId: "fseventsd-bloated", state: "clear" }
 
 /** The fence of a pass that holds its lease throughout. */
 const HELD = (): boolean => true;
-
-describe("judgeEscalation", () => {
-  it("keeps the hold when the pass did not read its monitor, or read it steered or unmeasurable", () => {
-    expect(judgeEscalation({ hold: HOLDING, reading: undefined })).toEqual({ kind: "keep" });
-    expect(
-      judgeEscalation({
-        hold: HOLDING,
-        reading: { because: "a call is live", monitorId: "fseventsd-bloated", state: "unmeasurable" },
-      }),
-    ).toEqual({ kind: "keep" });
-  });
-
-  it("forgets the hold when the monitor reads clear", () => {
-    expect(judgeEscalation({ hold: HOLDING, reading: CLEAR })).toEqual({
-      kind: "forget",
-      why: "the monitor reads clear",
-    });
-  });
-
-  it("forgets the hold when a complete read no longer carries the subject, and keeps it on a partial one", () => {
-    expect(judgeEscalation({ hold: HOLDING, reading: firing({ bytes: 9 * GB, key: "11111" }) })).toEqual({
-      kind: "forget",
-      why: "the subject is no longer read firing",
-    });
-    expect(
-      judgeEscalation({
-        hold: HOLDING,
-        reading: firing({ blindSpot: "one source unread", bytes: 9 * GB, key: "11111" }),
-      }),
-    ).toEqual({
-      kind: "keep",
-    });
-  });
-
-  it("takes a pending hold's baseline from the first reading of its subject", () => {
-    expect(judgeEscalation({ hold: PENDING, reading: firing({ bytes: 3 * GB }) })).toEqual({
-      baseline: 3 * GB,
-      kind: "measure",
-    });
-  });
-
-  it("calls a holding hold worse only on a strictly worse reading", () => {
-    expect(judgeEscalation({ hold: HOLDING, reading: firing({ bytes: 3 * GB }) })).toEqual({ kind: "keep" });
-    expect(judgeEscalation({ hold: HOLDING, reading: firing({ bytes: 2.5 * GB }) })).toEqual({ kind: "keep" });
-    expect(judgeEscalation({ hold: HOLDING, reading: firing({ bytes: 3 * GB + 1 }) })).toEqual({
-      baseline: 3 * GB,
-      kind: "worse",
-      measure: 3 * GB + 1,
-    });
-  });
-});
 
 let home = "";
 /** This file's holds register, its in-memory row reachable so a case can move it under the stage. */
@@ -263,11 +212,9 @@ describe("runEscalationStage", () => {
       readings: [firing({ bytes: 4 * GB })],
       stillHeld: HELD,
     });
-    expect([ran.actions, ran.problems.map((problem) => problem.code), raised]).toEqual([
-      [],
-      ["MONITOR_REGISTER_UNAVAILABLE"],
-      [],
-    ]);
+    expect(ran.actions).toEqual([]);
+    expect(ran.problems.map((problem) => problem.code)).toEqual(["MONITOR_REGISTER_UNAVAILABLE"]);
+    expect(raised).toEqual([]);
     expect(await holds()).toEqual([HOLDING]);
   });
 
@@ -406,12 +353,10 @@ describe("runEscalationStage", () => {
       readings: [firing({ bytes: 4 * GB })],
       stillHeld: HELD,
     });
-    expect([ran.actions, ran.fenced, raised, ran.problems.map((problem) => problem.code)]).toEqual([
-      [],
-      false,
-      [],
-      ["MONITOR_REGISTER_UNAVAILABLE"],
-    ]);
+    expect(ran.actions).toEqual([]);
+    expect(ran.fenced).toBe(false);
+    expect(raised).toEqual([]);
+    expect(ran.problems.map((problem) => problem.code)).toEqual(["MONITOR_REGISTER_UNAVAILABLE"]);
     expect(ran.problems[0]!.message).toContain(FIXTURE_OUTAGE_REASON);
   });
 });
@@ -443,8 +388,12 @@ describe("runEscalationStage's reread", () => {
       readings: [firing({ bytes: 4 * GB })],
       stillHeld,
     });
-    expect([raised, ran.actions, ran.problems.map((problem) => problem.code)]).toEqual([[], [], ["KIND_ANSWER_STORE"]]);
+    expect(raised).toEqual([]);
+    expect(ran.actions).toEqual([]);
+    expect(ran.problems.map((problem) => problem.code)).toEqual(["KIND_ANSWER_STORE"]);
     expect(ran.problems[0]!.message).toContain("the hand-escalation-holds register's entry mon-fsev-97860");
+    // The torn entry was skipped, never forgotten: it still stands, so its note stays down until the owner removes it.
+    expect(unwrap(await KIND.escalationHolds.stands({ home, key: "mon-fsev-97860" }))).toBe(true);
   });
 
   it("names, once, a hold that appeared torn mid-stage beside one that still reads, though the loop never visits it", async () => {
@@ -465,7 +414,8 @@ describe("runEscalationStage's reread", () => {
       readings: [firing({ bytes: 4 * GB })],
       stillHeld,
     });
-    expect([raised, ran.problems.map((problem) => problem.code)]).toEqual([["mon-fsev-97860"], ["KIND_ANSWER_STORE"]]);
+    expect(raised).toEqual(["mon-fsev-97860"]);
+    expect(ran.problems.map((problem) => problem.code)).toEqual(["KIND_ANSWER_STORE"]);
     expect(ran.problems[0]!.message).toContain("the hand-escalation-holds register's entry mon-fsev-11111");
   });
 });
@@ -570,7 +520,9 @@ describe("runFiredEscalations", () => {
       stillHeld: () => true,
       writeDiagnostic: (line) => lines.push(line),
     });
-    expect([faulted, actions, lines.length]).toEqual([true, [], 1]);
+    expect(faulted).toBe(true);
+    expect(actions).toEqual([]);
+    expect(lines.length).toBe(1);
     expect(lines[0]).toContain("the hand-escalation-holds register moved after it was read");
     expect(await holds()).toEqual([HOLDING]);
   });

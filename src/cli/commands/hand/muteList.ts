@@ -2,7 +2,9 @@
  * `hand mute list` — every mute, every hold until worse, every entry that would not read and every press a register
  * would not take, each named with the remove that reverses it. The verb's other actions live in `./mute.ts`.
  */
-import { kindAnswerLabel, readHomeKindAnswerMarkers } from "../../../hand/kindAnswers.js";
+import { type KindAnswerMarker, kindAnswerLabel, readHomeKindAnswerMarkers } from "../../../hand/kindAnswers.js";
+import type { Result } from "../../../lib/result.js";
+import type { KindAnswerStoreError } from "../../../monitor/errors.js";
 import type { EscalationHold } from "../../../monitor/escalationHolds.js";
 import type { KindAnswerRead } from "../../../monitor/kindAnswerFiles.js";
 import type { NoteMute } from "../../../monitor/noteMutes.js";
@@ -33,46 +35,28 @@ export async function listMutes({
   json: boolean;
   pressProblems: number;
 }): Promise<number> {
-  const muteRead = await deps.noteMutes.read({ home });
-  const holdRead = await deps.escalationHolds.read({ home });
+  const mutes = registerRead({ read: await deps.noteMutes.read({ home }) });
+  const holds = registerRead({ read: await deps.escalationHolds.read({ home }) });
   const pending = readHomeKindAnswerMarkers({ home });
   if (pending.isErr()) {
     deps.writeDiagnostic(`hand mute: ${pending.error.message}`);
     return EXIT_ERROR;
   }
   const presses = pending.value;
-  const mutes = muteRead.isOk() ? muteRead.value : undefined;
-  const holds = holdRead.isOk() ? holdRead.value : undefined;
-  const problems = [
-    ...(muteRead.isErr() ? [muteRead.error.message] : muteRead.value.problems.map((problem) => problem.message)),
-    ...(holdRead.isErr() ? [holdRead.error.message] : holdRead.value.problems.map((problem) => problem.message)),
-  ];
+  const problems = [...mutes.problems, ...holds.problems];
   problems.forEach((message) => {
     deps.writeDiagnostic(`hand mute: ${message}`);
   });
   const failed = problems.length > 0 || presses.length > 0 || pressProblems > 0;
   const code = failed ? EXIT_ERROR : EXIT_OK;
   if (json) {
-    deps.writeOut(
-      JSON.stringify({
-        holds: holds === undefined ? null : holds.records,
-        mutes: mutes === undefined ? null : mutes.records,
-        pendingPresses: presses.map((marker) => ({ answer: marker.answer, stepId: marker.id })),
-        unreadable: {
-          holds: holds === undefined ? null : holds.unreadable,
-          mutes: mutes === undefined ? null : mutes.unreadable,
-        },
-      }),
-    );
+    deps.writeOut(listJson({ holds: holds.read, mutes: mutes.read, presses }));
     return code;
   }
   const lines = [
-    ...(mutes === undefined ? [] : muteLines({ mutes })),
-    ...(holds === undefined ? [] : holdLines({ holds })),
-    ...presses.map(
-      (marker) =>
-        `pressed, not recorded: ${kindAnswerLabel({ answer: marker.answer })} on ${marker.id} keeps its note down — the next pass records it once the store writes, \`slopweaver hand mute remove ${marker.id}\` discards it`,
-    ),
+    ...muteLines({ mutes: mutes.read }),
+    ...holdLines({ holds: holds.read }),
+    ...presses.map((marker) => pressLine({ marker })),
   ];
   // A store that would not list, or a press that would not read, may hide a mute, so "none" needs every read whole.
   if (lines.length === 0 && !failed) {
@@ -86,12 +70,70 @@ export async function listMutes({
 }
 
 /**
- * Every mute's line, then every unreadable mute entry's.
+ * One register's read, split into what it holds and what it could not say: an outage is one problem and no read, an
+ * entry that would not read is one problem beside the read.
  *
- * @param mutes the mutes register as read
+ * @param read what the register's port answered
+ * @returns the read, or undefined when the register would not answer, and every problem as its message
+ */
+function registerRead<T>({ read }: { read: Result<KindAnswerRead<T>, KindAnswerStoreError> }): {
+  readonly read: KindAnswerRead<T> | undefined;
+  readonly problems: readonly string[];
+} {
+  if (read.isErr()) {
+    return { problems: [read.error.message], read: undefined };
+  }
+  return { problems: read.value.problems.map((problem) => problem.message), read: read.value };
+}
+
+/**
+ * The `--json` line: a register that would not answer is `null`, never an empty list.
+ *
+ * @param mutes the mutes register's read, or undefined when it would not answer
+ * @param holds the holds register's read, or undefined when it would not answer
+ * @param presses every press still waiting in the marker directory
+ * @returns the JSON line
+ */
+function listJson({
+  mutes,
+  holds,
+  presses,
+}: {
+  mutes: KindAnswerRead<NoteMute> | undefined;
+  holds: KindAnswerRead<EscalationHold> | undefined;
+  presses: readonly KindAnswerMarker[];
+}): string {
+  return JSON.stringify({
+    holds: holds === undefined ? null : holds.records,
+    mutes: mutes === undefined ? null : mutes.records,
+    pendingPresses: presses.map((marker) => ({ answer: marker.answer, stepId: marker.id })),
+    unreadable: {
+      holds: holds === undefined ? null : holds.unreadable,
+      mutes: mutes === undefined ? null : mutes.unreadable,
+    },
+  });
+}
+
+/**
+ * One press no register has taken yet, with the remove that discards it.
+ *
+ * @param marker the press
+ * @returns the line
+ */
+function pressLine({ marker }: { marker: KindAnswerMarker }): string {
+  return `pressed, not recorded: ${kindAnswerLabel({ answer: marker.answer })} on ${marker.id} keeps its note down — the next pass records it once the store writes, \`slopweaver hand mute remove ${marker.id}\` discards it`;
+}
+
+/**
+ * Every mute's line, then every unreadable mute entry's — none when the register would not answer.
+ *
+ * @param mutes the mutes register as read, or undefined when it would not answer
  * @returns the lines
  */
-function muteLines({ mutes }: { mutes: KindAnswerRead<NoteMute> }): readonly string[] {
+function muteLines({ mutes }: { mutes: KindAnswerRead<NoteMute> | undefined }): readonly string[] {
+  if (mutes === undefined) {
+    return [];
+  }
   return [
     ...mutes.records.map((mute) => muteLine({ mute })),
     ...mutes.unreadable.map((key) => `muted (record unreadable): ${key} — \`slopweaver hand mute remove ${key}\``),
@@ -99,12 +141,15 @@ function muteLines({ mutes }: { mutes: KindAnswerRead<NoteMute> }): readonly str
 }
 
 /**
- * Every hold's line, then every unreadable hold entry's.
+ * Every hold's line, then every unreadable hold entry's — none when the register would not answer.
  *
- * @param holds the holds register as read
+ * @param holds the holds register as read, or undefined when it would not answer
  * @returns the lines
  */
-function holdLines({ holds }: { holds: KindAnswerRead<EscalationHold> }): readonly string[] {
+function holdLines({ holds }: { holds: KindAnswerRead<EscalationHold> | undefined }): readonly string[] {
+  if (holds === undefined) {
+    return [];
+  }
   return [
     ...holds.records.map((hold) => holdLine({ hold })),
     ...holds.unreadable.map(

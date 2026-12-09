@@ -2,6 +2,10 @@
  * `readRetiredKindAnswers` — the read of a retired kind-answer directory that each register's one-time import makes: a
  * record reads back, an absent directory is none, a malformed or irregular one is named by key and refused, never
  * applied, and a directory that cannot be listed is one problem naming it.
+ *
+ * deleted-with-code: KindAnswerStore
+ * — the file store's write, stand and forget half went with it; a record's round trip is now the registers'
+ * (`./kindAnswerStore.test.ts`, `./kindAnswerStores.test.ts`).
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -72,6 +76,28 @@ describe("readRetiredKindAnswers", () => {
     mkdirSync(join(home, "hand-steps"), { recursive: true });
     writeFileSync(dir, "not a directory\n");
     const { problems, records, unreadable } = read();
-    expect([problems.length, problems[0]!.path, records, unreadable]).toEqual([1, dir, [], []]);
+    expect(problems.length).toBe(1);
+    expect(problems[0]!.path).toBe(dir);
+    expect(problems[0]!.code).toBe("KIND_ANSWER_STORE");
+    expect(records).toEqual([]);
+    expect(unreadable).toEqual([]);
+  });
+
+  it("reads several records sorted by key, beside one that would not", () => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "bb.json"), `${JSON.stringify({ n: 2 })}\n`);
+    writeFileSync(join(dir, "aa.json"), `${JSON.stringify({ n: 1 })}\n`);
+    writeFileSync(join(dir, "cc.json"), "{torn");
+    const { problems, records, unreadable } = read();
+    expect(records).toEqual([{ n: 1 }, { n: 2 }]);
+    expect(unreadable).toEqual(["cc"]);
+    expect(problems.map((problem) => problem.path)).toEqual([join(dir, "cc.json")]);
+  });
+
+  it("ignores a file that is no record, and a name no verb accepts", () => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "notes.txt"), "not a record");
+    writeFileSync(join(dir, "bad id.json"), `${JSON.stringify({ n: 1 })}\n`);
+    expect(read()).toEqual({ problems: [], records: [], unreadable: [] });
   });
 });

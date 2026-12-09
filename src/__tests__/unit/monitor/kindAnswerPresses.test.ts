@@ -15,6 +15,7 @@ import { type HandStep, MONITOR_WITNESS } from "../../../hand/step.js";
 import { unwrap } from "../../../lib/result.js";
 import { MonitorErrors } from "../../../monitor/errors.js";
 import { recordKindAnswerPresses } from "../../../monitor/kindAnswerPresses.js";
+import { stateHomePaths } from "../../../stateHome.js";
 import { handRuntimePaths } from "../../../stateRuntime.js";
 import { memoryHandStatePorts, unavailableHandSingletonPorts } from "../../handSingletonStoresFixture.js";
 
@@ -155,11 +156,20 @@ describe("recordKindAnswerPresses", () => {
       kindAnswers: { ...PORTS, noteMutes: unavailableHandSingletonPorts().noteMutes },
       open: [card({ id: "mon-chair-unpinned" })],
     });
-    expect([report.outcomes, report.problems.map((problem) => problem.code), existsSync(marker)]).toEqual([
-      [],
-      ["MONITOR_REGISTER_UNAVAILABLE"],
-      true,
-    ]);
+    expect(report.outcomes).toEqual([]);
+    expect(report.problems.map((problem) => problem.code)).toEqual(["MONITOR_REGISTER_UNAVAILABLE"]);
+    expect(existsSync(marker)).toBe(true);
+  });
+
+  it("keeps the marker when the register's one-time import is refused, so the press waits for the store", async () => {
+    const marker = pressed({ answer: "mute-kind", id: "mon-chair-unpinned" });
+    // A FILE where the retired mutes directory belongs: the import cannot list it, so the row is never created.
+    mkdirSync(stateHomePaths({ home }).handSteps, { recursive: true });
+    writeFileSync(stateHomePaths({ home }).handNoteMutesDir, "");
+    const report = await record({ open: [card({ id: "mon-chair-unpinned" })] });
+    expect(report.outcomes).toEqual([]);
+    expect(report.problems.map((problem) => problem.code)).toEqual(["KIND_ANSWER_STORE"]);
+    expect(existsSync(marker)).toBe(true);
   });
 
   it("keeps a press whose file will not READ, never refusing the owner's answer away", async () => {

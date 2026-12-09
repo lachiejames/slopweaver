@@ -301,12 +301,8 @@ async function actOnDecision({
     return [];
   }
   if (decision.kind === "forget") {
-    const forgotten = await escalationHolds.forget({ home, key: hold.base });
-    if (forgotten.isErr()) {
-      problems.push(forgotten.error);
-      return [];
-    }
-    return [row({ detail: `the "when it gets worse" hold is forgotten: ${decision.why}`, kind: "settled" })];
+    const detail = `the "when it gets worse" hold is forgotten: ${decision.why}`;
+    return forgetSettled({ detail, escalationHolds, hold, home, problems, row });
   }
   return raiseWorse({ decision, hold, home, kindAnswers, open, problems, raiseNote, row, settles });
 }
@@ -346,18 +342,13 @@ async function raiseWorse({
   settles: () => Promise<boolean>;
 }): Promise<readonly PassAction[]> {
   const { escalationHolds, noteMutes } = kindAnswers;
+  const forgetAs = ({ detail }: { detail: string }): Promise<readonly PassAction[]> =>
+    forgetSettled({ detail, escalationHolds, hold, home, problems, row });
   const definition = monitorDefinition({ monitorId: hold.monitorId });
   const unit = definition.worsens === undefined ? "" : ` ${definition.worsens.unit}`;
-  const step = open
-    .filter((candidate) => occurrenceBase({ id: candidate.id }) === hold.base)
-    .toSorted((a, b) => occurrenceNumber({ id: b.id }) - occurrenceNumber({ id: a.id }))[0];
+  const step = newestCard({ base: hold.base, open });
   if (step === undefined) {
-    const forgotten = await escalationHolds.forget({ home, key: hold.base });
-    if (forgotten.isErr()) {
-      problems.push(forgotten.error);
-      return [];
-    }
-    return [row({ detail: "it read worse, but no card for it is open — the hold is forgotten", kind: "settled" })];
+    return forgetAs({ detail: "it read worse, but no card for it is open — the hold is forgotten" });
   }
   // A mutes register that will not answer raises nothing and forgets nothing: the next pass judges again.
   const muted = await noteMutes.stands({ home, key: hold.monitorId });
@@ -367,17 +358,9 @@ async function raiseWorse({
   }
   // The owner's mute of the whole kind is the wider answer: the note stays down, and the hold it covers is forgotten.
   if (muted.value) {
-    const forgotten = await escalationHolds.forget({ home, key: hold.base });
-    if (forgotten.isErr()) {
-      problems.push(forgotten.error);
-      return [];
-    }
-    return [
-      row({
-        detail: `it read worse, but you muted ${hold.monitorId}'s note — no note comes up, the hold is forgotten; the card stands`,
-        kind: "settled",
-      }),
-    ];
+    return forgetAs({
+      detail: `it read worse, but you muted ${hold.monitorId}'s note — no note comes up, the hold is forgotten; the card stands`,
+    });
   }
   const raised = await raiseNote({ level: monitorNoteLevel({ definition }), step });
   if (raised.isErr()) {
@@ -391,4 +374,50 @@ async function raiseWorse({
   }
   const moved = `${String(decision.baseline)} → ${String(decision.measure)}${unit}`;
   return [{ ...row({ detail: `it got worse (${moved}): ${raised.value}`, kind: "noted" }), stepId: step.id }];
+}
+
+/**
+ * The subject's newest open card — the one whose note a worse reading brings back.
+ *
+ * @param open every open step
+ * @param base the subject's occurrence base
+ * @returns the card with the highest occurrence number, or undefined when none of the subject's is open
+ */
+function newestCard({ open, base }: { open: readonly HandStep[]; base: string }): HandStep | undefined {
+  return open
+    .filter((candidate) => occurrenceBase({ id: candidate.id }) === base)
+    .toSorted((a, b) => occurrenceNumber({ id: b.id }) - occurrenceNumber({ id: a.id }))[0];
+}
+
+/**
+ * Forget a hold and say so in one `settled` row; a forget the register refuses is collected and moves nothing.
+ *
+ * @param escalationHolds the holds register
+ * @param hold the hold to forget
+ * @param problems where the refusal is collected
+ * @param row a row about this hold
+ * @param detail what the row says happened
+ * @returns the row, or none when the forget was refused
+ */
+async function forgetSettled({
+  detail,
+  escalationHolds,
+  hold,
+  home,
+  problems,
+  row,
+}: {
+  detail: string;
+  escalationHolds: KindAnswerPorts["escalationHolds"];
+  hold: EscalationHold;
+  home: string;
+  problems: MonitorError[];
+  row: (options: { kind: PassAction["kind"]; detail: string }) => PassAction;
+}): Promise<readonly PassAction[]> {
+  const forgotten = await escalationHolds.forget({ home, key: hold.base });
+  if (forgotten.isErr()) {
+    problems.push(forgotten.error);
+    return [];
+  }
+  return [row({ detail, kind: "settled" })];
 }
