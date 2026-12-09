@@ -45,6 +45,12 @@ const HAND_STEPS_REGISTER: HomeFileImportRegister = "hand-steps";
  */
 export const HAND_STEPS_WRITE_LOCK = -514_709_953_100_987_187n;
 
+/**
+ * Rows per import statement. Postgres binds at most 65,535 parameters in one statement and an imported row binds two,
+ * so a register past 32,767 lines inserted whole would fail its import; this leaves wide headroom.
+ */
+const IMPORT_CHUNK_ROWS = 5_000;
+
 /** The read path's transaction: one snapshot, nothing written through it. */
 const HAND_STEPS_READ_SNAPSHOT = { accessMode: "read only", isolationLevel: "repeatable read" } as const;
 
@@ -104,11 +110,18 @@ async function insertImported({
   const retirements = records.flatMap((record) =>
     record.kind === "retirement" ? [{ body: record.body, legacyOrdinal: record.ordinal }] : [],
   );
-  if (lines.length > 0) {
-    await tx.insert(handStepEventTable).values(lines).onConflictDoNothing();
+  // In chunks, in order: one statement binds at most 65,535 parameters, and each row binds two.
+  for (let at = 0; at < lines.length; at += IMPORT_CHUNK_ROWS) {
+    await tx
+      .insert(handStepEventTable)
+      .values(lines.slice(at, at + IMPORT_CHUNK_ROWS))
+      .onConflictDoNothing();
   }
-  if (retirements.length > 0) {
-    await tx.insert(handStepLineRetirementTable).values(retirements).onConflictDoNothing();
+  for (let at = 0; at < retirements.length; at += IMPORT_CHUNK_ROWS) {
+    await tx
+      .insert(handStepLineRetirementTable)
+      .values(retirements.slice(at, at + IMPORT_CHUNK_ROWS))
+      .onConflictDoNothing();
   }
 }
 

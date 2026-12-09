@@ -126,6 +126,16 @@ describe.skipIf(PROOF_URL === undefined)("the hand-step register in a real store
     expect(after.lines.map((line) => line.lineNumber)).toEqual([1, 2, 3]);
   });
 
+  it("imports a register too long for one statement's parameters, every line in order", async () => {
+    // 40,000 lines bind 80,000 parameters inserted whole, past the 65,535 one statement allows.
+    writeRegister({ bytes: Buffer.from("{}\n".repeat(40_000)) });
+
+    const stored = unwrap(await port.read({ home }));
+
+    expect(stored.lines.length).toBe(40_000);
+    expect(stored.lines.at(-1)!.lineNumber).toBe(40_000);
+  });
+
   it("inserts nothing for a refused decision", async () => {
     const refused = await port.commit({ decide: () => err(HandStepErrors.unknownStep({ id: "nope" })), home });
     const after = unwrap(await port.read({ home }));
