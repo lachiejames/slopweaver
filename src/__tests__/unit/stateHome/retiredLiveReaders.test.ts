@@ -44,6 +44,20 @@ function isStateHomeCall({ node }: { node: ts.Node }): boolean {
 }
 
 /**
+ * Whether a source could read the area at all, by its text alone: every shape {@link readsRetiredLive} catches calls
+ * `stateHomePaths` in the same file and names the identifier `live`, so a file lacking either is skipped without a
+ * parse. The parse is the cost — one round-trip to the native compiler server per file — and skipping it for every
+ * file that cannot match is what keeps the whole-tree scan far under its timeout (it once took 8.5s locally and
+ * timed out at 20s on a loaded CI shard: `yarn vitest run --config config/vitest/unit.ts <this file>`).
+ *
+ * @param text the source
+ * @returns false only when the source cannot hold a reader
+ */
+function mayReadRetiredLive({ text }: { text: string }): boolean {
+  return text.includes("stateHomePaths") && /\blive\b/u.test(text);
+}
+
+/**
  * Whether one source reads the retired `live` area off the state-home contract.
  *
  * @param fileName the path, for the parser's script kind
@@ -98,6 +112,23 @@ describe("readsRetiredLive", () => {
     ];
     expect(shapes.map((text) => readsRetiredLive({ fileName: "x.ts", text }))).toEqual([true, true, true, true, false]);
   });
+
+  it("is never skipped by the text pre-filter for a shape it catches", () => {
+    const caught = [
+      "const p = stateHomePaths({ home }).live.slack.asksJsonl;",
+      "const paths = stateHomePaths({ home });\nconst p = paths.live.recipe.repairsJsonl;",
+      "const { live } = stateHomePaths({ home });",
+      "const { live: retired } = stateHomePaths({ home });",
+    ];
+    expect(caught.map((text) => mayReadRetiredLive({ text }))).toEqual([true, true, true, true]);
+    expect(
+      [
+        "const p = stateHomePaths({ home }).ledgers;",
+        "const p = paths.live.recipe;",
+        "const p = stateHomePaths({ home }).liveness;",
+      ].map((text) => mayReadRetiredLive({ text })),
+    ).toEqual([false, false, false]);
+  });
 });
 
 describe("the retired live/ area", () => {
@@ -105,7 +136,10 @@ describe("the retired live/ area", () => {
     const files = sourceFiles({ dir: join(repoRoot, "src") });
     expect(files.length).toBeGreaterThan(0);
     const readers = files
-      .filter((path) => readsRetiredLive({ fileName: path, text: readFileSync(path, "utf8") }))
+      .filter((path) => {
+        const text = readFileSync(path, "utf8");
+        return mayReadRetiredLive({ text }) && readsRetiredLive({ fileName: path, text });
+      })
       .map((path) => relative(repoRoot, path));
     // The witness that the scan finds real readers at all, so the empty list below is not a criterion matching nothing.
     expect(readers.filter((path) => path.endsWith("HomeImport.ts")).length).toBeGreaterThan(0);
