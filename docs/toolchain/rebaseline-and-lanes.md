@@ -85,7 +85,7 @@ verdict on it), never in the tree, so a fork starts with the rules and none of t
   the branch the whole stack lands on, since GitHub lands every unmerged member below it in the same press. The
   witness is a CURRENT, CLEAN adversarial Codex review (the `r3` profile) on the record's property id and exact
   claim for the head, read off both the ledger row and its record; a CURRENT BROKEN one on an eligible record
-  refuses whatever stands beside it. A STALE witness still counts when its recorded diff is the head's diff
+  refuses while any row its record declares lacks another eligible record witnessed CLEAN on this head, and is set aside once every one has one, printed by both landing verbs and named, both records and both passes, in the door ledger's `bumpSetAside` (`src/codex/baselineBumpCoverage.ts`). A STALE witness still counts when its recorded diff is the head's diff
   against the landing base AND every file the record's rows name is unchanged between the review's base and the
   landing base; the same patch on a moved floor is `floor-moved`. A record with no usable diff digest, or an
   UNKNOWN row, never carries, and a STALE BROKEN review over the same patch and floor keeps refusing

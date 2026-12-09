@@ -327,6 +327,7 @@ export function squashCommitTitle({ title, number }: { title: string; number: nu
  * @param number the pull request being merged
  * @param home the Slopweaver state home whose door records the merge
  * @param acknowledgement the pairing floor's waiver, when one was needed and given
+ * @param bumpSetAside every CURRENT BROKEN bump review the witness set aside, for the door ledger to record
  * @returns the exact external-write request admitted by the door
  */
 export function adminMergeDoorRequest({
@@ -334,12 +335,14 @@ export function adminMergeDoorRequest({
   number,
   home,
   acknowledgement,
+  bumpSetAside = [],
   termsAcknowledgement,
 }: {
   repo: string;
   number: number;
   home: string;
   acknowledgement: DoorAcknowledgement | undefined;
+  bumpSetAside?: readonly string[];
   /** The `private-terms-unchecked` waiver the landing's change-set sweep stood on, when one did. */
   termsAcknowledgement?: DoorAcknowledgement | undefined;
 }): DoorRequest {
@@ -353,6 +356,7 @@ export function adminMergeDoorRequest({
     artifact: { id: `${repo}#${String(number)}` },
     meta: { createsWorkItem: false, effect: "external-write", home, requiresApproval: false },
     ...(acknowledgements.length === 0 ? {} : { acknowledgements }),
+    ...(bumpSetAside.length === 0 ? {} : { bumpSetAside }),
   };
 }
 

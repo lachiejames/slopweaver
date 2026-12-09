@@ -72,6 +72,19 @@ describe("doorDecisionRecord", () => {
     expect(Object.keys(record).includes("duplicateKey")).toBe(false);
   });
 
+  it("records every set-aside BROKEN bump review a landing carried, and no key when it carried none", () => {
+    const decision: DoorDecision = { findings: [], overridden: [], status: "pass" };
+    const line = "a.json (CURRENT BROKEN p1) set aside: every row it declares is covered by b.json (CLEAN p2)";
+    const landing: DoorRequest = { ...request, bumpSetAside: [line] };
+    expect(doorDecisionRecord({ decision, request: landing, runId: "r9", tsIso: "t" })["bumpSetAside"]).toStrictEqual([
+      line,
+    ]);
+    const empty: DoorRequest = { ...request, bumpSetAside: [] };
+    expect(Object.keys(doorDecisionRecord({ decision, request: empty, runId: "r10", tsIso: "t" }))).not.toContain(
+      "bumpSetAside",
+    );
+  });
+
   it("records where and when the owner approved, when the artifact carries both", () => {
     const decision: DoorDecision = { findings: [], overridden: [], status: "pass" };
     const approved: DoorRequest = {

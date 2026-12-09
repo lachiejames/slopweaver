@@ -53,7 +53,7 @@ import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { refuseRunnerOnStandingRuling } from "../../rulingGateDoor.js";
 import { GITHUB_ENQUEUE_USAGE, type GithubEnqueueArgs, parseGithubEnqueueArgs } from "./enqueueArgs.js";
-import { floorInspection, readFloorFor, recheckedFloorWaivers, refusedByBump } from "./enqueueCodexLoop.js";
+import { bumpGateBeforePress, floorInspection, readFloorFor, recheckedFloorWaivers } from "./enqueueCodexLoop.js";
 import { enqueueDoorRequest, enqueueJsonDocument, enqueueVerdict, enqueueWitnessOutcome } from "./enqueueCore.js";
 import { type GithubEnqueueDeps, productionGithubEnqueueDeps } from "./enqueueDeps.js";
 import { mutateAndConfirm } from "./enqueueMutate.js";
@@ -141,7 +141,7 @@ function report({
  *
  * @param dryRun whether to say what would happen and write nothing
  * @param pr the pull request being landed
- * @returns whether the press may go ahead
+ * @returns the BROKEN bump reviews set aside, for the door to record, or `undefined` when the press may not go
  */
 async function clearWalkthroughs({
   args,
@@ -155,14 +155,15 @@ async function clearWalkthroughs({
   dryRun: boolean;
   home: string;
   pr: MergeQueuePrState;
-}): Promise<boolean> {
+}): Promise<readonly string[] | undefined> {
   if (args.dequeue) {
-    return true;
+    return [];
   }
-  if (await refusedByBump({ args, deps, home, pr })) {
-    return false;
+  const bumpSetAside = await bumpGateBeforePress({ args, deps, home, pr });
+  if (bumpSetAside === undefined) {
+    return undefined;
   }
-  return clearWalkthroughsBeforeLanding({
+  const cleared = await clearWalkthroughsBeforeLanding({
     deps: deps.walkthrough,
     dryRun,
     home,
@@ -170,6 +171,7 @@ async function clearWalkthroughs({
     verb: "github enqueue",
     write: deps.writeDiagnostic,
   });
+  return cleared ? bumpSetAside : undefined;
 }
 
 /** The door round-trip, the mutation and its witness, carrying every waiver the verdict judged. */
@@ -194,7 +196,7 @@ async function press({
   // flags anyway would otherwise have a waiver recorded for a finding nothing raised. That regression was
   // introduced by moving this re-read into `press`, and caught by the next Codex review of it.
   if (args.dequeue) {
-    return pressThroughDoor({ acknowledgements: [], api, args, deps, home, pr, target });
+    return pressThroughDoor({ acknowledgements: [], api, args, bumpSetAside: [], deps, home, pr, target });
   }
   // Re-read the floor immediately before the mutation, exactly as `github merge --admin` does. The verdict
   // above was computed before the queue and required-context reads were awaited, and a review finishing
@@ -211,21 +213,24 @@ async function press({
   // LAST, after every finding and the floor's re-read, so the only refusal still to come is GitHub's answer
   // to the mutation — which on `acme/acme-admin` is exactly an open conversation (`./walkthroughStep.ts`).
   // The ratchet-bump witness is read first inside it, so it too sits after the floor's re-read.
-  if (!(await clearWalkthroughs({ args, deps, dryRun: false, home, pr }))) {
+  const bumpSetAside = await clearWalkthroughs({ args, deps, dryRun: false, home, pr });
+  if (bumpSetAside === undefined) {
     return EXIT_ERROR;
   }
-  return pressThroughDoor({ acknowledgements: rows, api, args, deps, home, pr, target });
+  return pressThroughDoor({ acknowledgements: rows, api, args, bumpSetAside, deps, home, pr, target });
 }
 
 /**
  * The door round-trip, the mutation and its witness — everything after the pairing floor has been judged.
  *
  * @param acknowledgements every waiver this invocation made, as the door ledger records them
+ * @param bumpSetAside every CURRENT BROKEN bump review the witness set aside, for the door ledger to record
  * @returns the process exit code
  */
 async function pressThroughDoor({
   api,
   args,
+  bumpSetAside,
   deps,
   home,
   pr,
@@ -234,6 +239,7 @@ async function pressThroughDoor({
 }: {
   api: GithubMergeQueueApi;
   args: GithubEnqueueArgs;
+  bumpSetAside: readonly string[];
   deps: GithubEnqueueDeps;
   home: string;
   pr: MergeQueuePrState;
@@ -245,7 +251,7 @@ async function pressThroughDoor({
     home,
     ledger: deps.doorLedger,
     perform: () => mutateAndConfirm({ api, args, deps, pr, target }),
-    request: enqueueDoorRequest({ acknowledgements, args, home }),
+    request: enqueueDoorRequest({ acknowledgements, args, bumpSetAside, home }),
   });
   if (!through.performed) {
     const command = args.dequeue ? "slopweaver github enqueue --dequeue" : "slopweaver github enqueue";
@@ -362,7 +368,7 @@ async function judgeAndAct({
   if (!proceeds || args.dryRun) {
     // A dry run that hides a write the real run would make is a lie about what the press is going to do, and
     // one the real run would refuse on is a lie about whether it will.
-    const lands = !proceeds || (await clearWalkthroughs({ args, deps, dryRun: true, home, pr }));
+    const lands = !proceeds || (await clearWalkthroughs({ args, deps, dryRun: true, home, pr })) !== undefined;
     report({ args, deps, lines, outcome: verdict.disposition, pr });
     return verdict.disposition === "refused" || !lands ? EXIT_ERROR : EXIT_OK;
   }

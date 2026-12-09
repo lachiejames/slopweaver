@@ -116,7 +116,7 @@ function deps({ reading, lines }: { reading: LocalCodexLoopRead; lines: string[]
     out: ({ line }) => lines.push(line),
     probePostMergeDocsBudget: () => ({ budgets: [], kind: "evaluated" }),
     publishAlert: () => undefined,
-    readBumpWitness: () => ({ kind: "clear" }),
+    readBumpWitness: () => ({ kind: "clear", setAside: [] }),
     readCodexLoop: () => reading,
     releaseOwnHold: () => undefined,
     sweepPrivateTerms: () => ({ accepted: 0, binaryFiles: 0, kind: "clean", terms: [], textFiles: 0 }),

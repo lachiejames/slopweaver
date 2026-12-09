@@ -821,4 +821,15 @@ describe("performAdminMerge and the ratchet-bump witness", () => {
         "request's head, then land again.",
     ]);
   });
+
+  it("merges past a BROKEN review the witness set aside, printing it and recording it in the door ledger", async () => {
+    const line =
+      "ledgers/baseline-bumps/foreign.json (CURRENT BROKEN a10b279a) set aside: every row it declares is covered " +
+      "by ledgers/baseline-bumps/own.json (CLEAN 2ad4beb3)";
+    const h = harness({ readBumpWitness: () => ({ kind: "clear", setAside: [line] }) });
+
+    expect(await performAdminMerge({ deps: h.deps, request: request() })).toBe(EXIT_OK);
+    expect(h.lines).toContain(`note: baseline-bump-unwitnessed: ${line}`);
+    expect(door.records().at(-1)!["bumpSetAside"]).toEqual([line]);
+  });
 });
