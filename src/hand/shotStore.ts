@@ -20,7 +20,7 @@ import { stateHomePaths } from "../stateHome.js";
 import type { HandStepError } from "./errors.js";
 import type { HandShotWrite } from "./registerPort.js";
 import { pngSize } from "./shot.js";
-import { type HandShotError, HandShotErrors } from "./shotErrors.js";
+import { type HandShotError, HandShotErrors, type ShotBytesReason, type ShotBytesRefusedError } from "./shotErrors.js";
 
 /** The largest picture a step carries — a full-page 2x capture is a few MiB; past this is not a screenshot. */
 export const HAND_SHOT_BYTES_CAP = 16 * 1024 * 1024;
@@ -70,18 +70,20 @@ export function checkedHandShotBytes({
 }: {
   sha256: string;
   bytes: Buffer;
-}): Result<HandShotWrite, string> {
+}): Result<HandShotWrite, ShotBytesRefusedError> {
+  const refused = ({ reason }: { reason: ShotBytesReason }): Result<HandShotWrite, ShotBytesRefusedError> =>
+    err(HandShotErrors.bytesRefused({ byteLength: bytes.length, cap: HAND_SHOT_BYTES_CAP, reason }));
   if (!isHandShotDigest(sha256)) {
-    return err("is not named by a lowercase-hex SHA-256");
+    return refused({ reason: "not-a-digest" });
   }
   if (bytes.length === 0 || bytes.length > HAND_SHOT_BYTES_CAP) {
-    return err(`is ${String(bytes.length)} bytes, outside 1 to ${String(HAND_SHOT_BYTES_CAP)}`);
+    return refused({ reason: "out-of-range" });
   }
   if (pngSize({ bytes }).isErr()) {
-    return err("is not a PNG");
+    return refused({ reason: "not-a-png" });
   }
   if (contentDigest({ bytes }) !== sha256) {
-    return err("does not hash to its name");
+    return refused({ reason: "hash-mismatch" });
   }
   return ok({ body: bytes, sha256 });
 }

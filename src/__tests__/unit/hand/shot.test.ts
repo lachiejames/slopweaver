@@ -232,7 +232,15 @@ describe("the picture store", () => {
         checkedHandShotBytes({ bytes: Buffer.alloc(0), sha256 }),
         checkedHandShotBytes({ bytes: Buffer.from("not a png at all, just some text bytes"), sha256 }),
         checkedHandShotBytes({ bytes, sha256: "0".repeat(64) }),
-      ].map((checked) => checked._unsafeUnwrapErr()),
+      ].map((checked) => checked._unsafeUnwrapErr().reason),
+    ).toEqual(["not-a-digest", "out-of-range", "not-a-png", "hash-mismatch"]);
+    expect(
+      [
+        checkedHandShotBytes({ bytes, sha256: sha256.toUpperCase() }),
+        checkedHandShotBytes({ bytes: Buffer.alloc(0), sha256 }),
+        checkedHandShotBytes({ bytes: Buffer.from("not a png at all, just some text bytes"), sha256 }),
+        checkedHandShotBytes({ bytes, sha256: "0".repeat(64) }),
+      ].map((checked) => checked._unsafeUnwrapErr().message),
     ).toEqual([
       "is not named by a lowercase-hex SHA-256",
       "is 0 bytes, outside 1 to 16777216",
