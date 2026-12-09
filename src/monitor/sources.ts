@@ -22,6 +22,7 @@
 import type { Result } from "#lib/result.js";
 
 import { machineNeverConfigured } from "../admit/profileFirstBoot.js";
+import type { ClaudeDrawdownJournalPort } from "../claude/drawdownJournalStore.js";
 import type { ClaudePlanProbesPort } from "../claude/planProbes.js";
 import { type CodexFleetCapPort, readCodexFleetCapRecord } from "../codex/fleetCapPort.js";
 import type { CodexSignInPort } from "../codex/signInPort.js";
@@ -109,6 +110,11 @@ export interface MonitorInputs {
    * in a test. Required for the same reason.
    */
   readonly claudeProbesPort: ClaudePlanProbesPort;
+  /**
+   * Where `host-week-runs-out` reads the Claude drawdown journal — `claudeDrawdownJournalPort()` from the verb, a
+   * seam in a test. Required for the same reason.
+   */
+  readonly drawdownPort: ClaudeDrawdownJournalPort;
   /**
    * Where `org-health` reads the incident snapshot — `orgHealthPort()` from the verb, a seam in a test. Required for
    * the same reason as {@link MonitorInputs.registerPort}.
@@ -282,6 +288,7 @@ export async function readAllMonitors({ inputs }: { inputs: MonitorInputs }): Pr
       id: "host-week-runs-out",
       read: () =>
         readHostWeekRunsOut({
+          drawdownPort: inputs.drawdownPort,
           handRegister,
           home,
           nowIso,

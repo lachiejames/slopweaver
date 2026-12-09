@@ -561,6 +561,7 @@ describe("the per-source tables are pinned to one source each", () => {
       ["singleton_register.singleton_register_known_id"],
       ["published_page.published_page_kind"],
       ["singleton_register.singleton_register_known_id"],
+      ["singleton_register.singleton_register_known_id"],
       ["home_file_import.home_file_import_witness_required"],
     ]);
     const replacements = [
@@ -575,6 +576,7 @@ describe("the per-source tables are pinned to one source each", () => {
       [{ kind: "CHECK", name: "singleton_register_known_id", table: "singleton_register" }],
       [{ kind: "CHECK", name: "singleton_register_known_id", table: "singleton_register" }],
       [{ kind: "CHECK", name: "published_page_kind", table: "published_page" }],
+      [{ kind: "CHECK", name: "singleton_register_known_id", table: "singleton_register" }],
       [{ kind: "CHECK", name: "singleton_register_known_id", table: "singleton_register" }],
       [{ kind: "CHECK", name: "home_file_import_witness_required", table: "home_file_import" }],
     ];

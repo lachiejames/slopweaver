@@ -3,15 +3,15 @@
  * reads included — so a report can never move a limited plan's seats from NOT MEASURED to open. The recording half
  * itself is `claude/planUsageSnapshotStore.test.ts`.
  */
+
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
 import { readClaudePlanUsageSnapshot } from "../../../../../claude/planUsageSnapshotStore.js";
 import { finishWatchTick } from "../../../../../cli/commands/claude/watchTickTail.js";
 import { unwrap } from "../../../../../lib/result.js";
+import { memoryClaudeDrawdownJournalPort } from "../../../../claudeDrawdownJournalFixture.js";
 
 let home: string;
 
@@ -26,6 +26,7 @@ afterEach(() => {
 describe("finishWatchTick", () => {
   it("records no usage snapshot on a dry run", async () => {
     await finishWatchTick({
+      drawdownPort: memoryClaudeDrawdownJournalPort(),
       dryRun: true,
       gauges: [
         {

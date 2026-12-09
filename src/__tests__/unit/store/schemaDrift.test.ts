@@ -177,7 +177,7 @@ describe("the generated migration is not stale", () => {
   });
 
   it("has tables to check, so the assertion above cannot pass by finding none", () => {
-    expect(declaredTables().length).toBe(80);
+    expect(declaredTables().length).toBe(81);
   });
 
   it("knows the store's tables by their Postgres names", () => {
@@ -193,6 +193,7 @@ describe("the generated migration is not stale", () => {
       "autonomy_event",
       "autonomy_register",
       "board_row",
+      "claude_drawdown_event",
       "cmux_event_state",
       "codex_fallback_receipt",
       "codex_fallback_request",

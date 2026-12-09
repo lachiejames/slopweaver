@@ -10,7 +10,7 @@
  * for its present week. That is a status, not a fault (`../../../cli` area rule § Exit codes).
  */
 import { samplesOf } from "../../../claude/drawdownJournal.js";
-import { readDrawdownJournal } from "../../../claude/drawdownJournalStore.js";
+import { type ClaudeDrawdownJournalPort, claudeDrawdownJournalPort } from "../../../claude/drawdownJournalStore.js";
 import { readClaudeFleet } from "../../../claude/spawnAccounts.js";
 import { type DemandBasis, forecastSurvival } from "../../../claude/survivalForecast.js";
 import { survivalPlansOf } from "../../../claude/survivalPlanState.js";
@@ -112,6 +112,8 @@ export interface ClaudeForecastDeps {
   readonly writeDiagnostic: (line: string) => void;
   /** Where the plan register is read — the store's port in production, an in-memory one in a test. */
   readonly port: PlanRegisterPort;
+  /** Where the drawdown journal is read — the store's port in production, an in-memory one in a test. */
+  readonly drawdownPort: ClaudeDrawdownJournalPort;
 }
 
 /**
@@ -150,7 +152,7 @@ export async function runClaudeForecast({
     deps.writeDiagnostic(`claude forecast: ${fleet.error.message}`);
     return EXIT_ERROR;
   }
-  const journal = readDrawdownJournal({ home });
+  const journal = await deps.drawdownPort.read({ home });
   if (journal.isErr()) {
     deps.writeDiagnostic(`claude forecast: ${journal.error.message}`);
     return EXIT_ERROR;
@@ -183,6 +185,7 @@ export const claudeForecastCommand = defineCommand({
     runClaudeForecast({
       deps: {
         defaultHome: slopweaverHome,
+        drawdownPort: claudeDrawdownJournalPort(),
         now: () => new Date().toISOString(),
         port: planRegisterPort(),
         writeDiagnostic: (line) => {

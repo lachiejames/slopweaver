@@ -246,7 +246,7 @@ export function databaseAction({
 
 /** What never rides the backup, so a recovery's report names each rather than implying it came back. */
 export const NOT_IN_ANY_BACKUP: readonly string[] = [
-  "sign-ins: each Claude plan (`slopweaver plans list`) and each Codex account is a fresh sign-in — `claude-accounts/` and `~/.codex*` never leave a machine",
+  "sign-ins: each Claude plan (`slopweaver plans list`) and each Codex account is a fresh sign-in — `claude-accounts/`'s plan stores and `~/.codex*` never leave a machine (the watch's state and drawdown journal come back with the store)",
   "`hygiene-denylist.txt`: every word in it is one the backup refuses to store — re-create it by hand",
   "the session transcripts under `~/.claude/projects/`",
   "the plugin install: follow skills/dogfood/SKILL.md",

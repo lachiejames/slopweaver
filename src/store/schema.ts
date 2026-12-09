@@ -50,6 +50,7 @@ export {
   boardStatusEnum,
   type NewBoardRowRecord,
 } from "./schema/board.js";
+export { type ClaudeDrawdownEventRow, claudeDrawdownEventTable } from "./schema/claudeDrawdown.js";
 export {
   CMUX_EVENTS_CONSUMER,
   CMUX_SESSION_WATCH_CONSUMER,

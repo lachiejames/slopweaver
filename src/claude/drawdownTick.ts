@@ -29,10 +29,12 @@ import {
 } from "./drawdownAnomaly.js";
 import {
   admitDrawdownInvestigation,
+  type DrawdownInvestigationAttempt,
   type DrawdownJournalEvent,
   type DrawdownJournalRead,
   samplesOf,
 } from "./drawdownJournal.js";
+import type { DrawdownInvestigationClaim } from "./drawdownJournalStore.js";
 
 /** What this pass is allowed to do. */
 export type DrawdownTickMode = "dry-run" | "sample-only" | "watch";
@@ -45,8 +47,17 @@ export interface DrawdownInvestigationReceipt {
 
 /** Every effect the tick needs, injected. */
 export interface DrawdownTickDeps {
-  readonly readJournal: (input: { home: string }) => Result<DrawdownJournalRead>;
-  readonly appendJournal: (input: { home: string; events: readonly DrawdownJournalEvent[] }) => Result<undefined>;
+  /** The whole journal; `importRetired: false` (a dry run) reads the table as it stands and creates nothing. */
+  readonly readJournal: (input: { home: string; importRetired: boolean }) => Promise<Result<DrawdownJournalRead>>;
+  readonly appendJournal: (input: {
+    home: string;
+    events: readonly DrawdownJournalEvent[];
+  }) => Promise<Result<undefined>>;
+  /** Insert the attempt iff none exists for its incident: the database, not this process, settles a race. */
+  readonly claimInvestigation: (input: {
+    home: string;
+    event: DrawdownInvestigationAttempt;
+  }) => Promise<Result<DrawdownInvestigationClaim>>;
   readonly openInvestigation: (input: {
     incident: DrawdownIncident;
     nowIso: string;
@@ -85,7 +96,7 @@ export async function processDrawdownTick({
   deps: DrawdownTickDeps;
 }): Promise<DrawdownTickOutcome> {
   const errors: string[] = [];
-  const read = deps.readJournal({ home });
+  const read = await deps.readJournal({ home, importRetired: mode !== "dry-run" });
   if (read.isErr()) {
     // A journal that exists and cannot be read leaves the baseline unknowable, so this pass judges nothing
     // rather than judging against an empty history and calling every ordinary hour an anomaly.
@@ -102,7 +113,7 @@ export async function processDrawdownTick({
   const lines = renderDrawdownEvaluation({ evaluation });
 
   if (mode !== "dry-run" && current.length > 0) {
-    const appended = deps.appendJournal({ events: current, home });
+    const appended = await deps.appendJournal({ events: current, home });
     if (appended.isErr()) {
       errors.push(...appended.error);
     }
@@ -161,12 +172,17 @@ async function openInvestigationFor({
       lines: [...lines, `  no new investigation: ${admission.reason}`],
     };
   }
-  // The ATTEMPT is journalled before the spawn, so a process that dies mid-spawn cannot open a fresh
-  // workspace for the same episode on every following tick.
-  const attempt = deps.appendJournal({ events: [attemptEvent({ incident, nowIso })], home });
-  if (attempt.isErr()) {
+  // The ATTEMPT is claimed before the spawn, so a process that dies mid-spawn cannot open a fresh workspace for the
+  // same episode on every following tick — and claimed atomically, so two watches judging the same instant cannot
+  // both pass the history check above and both spawn: the unique attempt index admits one row.
+  const claim = await deps.claimInvestigation({ event: attemptEvent({ incident, nowIso }), home });
+  if (claim.isErr()) {
     const why = "  no investigation opened: the attempt could not be journalled, so none was made";
-    return { errors: [...errors, ...attempt.error], evaluation, investigation: "failed", lines: [...lines, why] };
+    return { errors: [...errors, ...claim.error], evaluation, investigation: "failed", lines: [...lines, why] };
+  }
+  if (claim.value === "already-claimed") {
+    const why = `  no new investigation: another watch claimed this episode first (${incident.incidentId})`;
+    return { errors, evaluation, investigation: "suppressed", lines: [...lines, why] };
   }
 
   return spawnAndRecord({ deps, evaluation, errors, home, incident, lines, nowIso });
@@ -204,12 +220,13 @@ async function spawnAndRecord({
   const opened = await deps.openInvestigation({ incident, nowIso });
   if (opened.isErr()) {
     const reason = opened.error.join("; ");
-    journal({ deps, event: failedEvent({ incident, nowIso, reason }), home });
+    const failedLines = await journal({ deps, event: failedEvent({ incident, nowIso, reason }), home });
     const why = `  investigation FAILED to open: ${reason} — not retried automatically`;
-    return { errors: [...errors, ...opened.error], evaluation, investigation: "failed", lines: [...lines, why] };
+    const failedErrors = [...errors, ...opened.error, ...failedLines];
+    return { errors: failedErrors, evaluation, investigation: "failed", lines: [...lines, why] };
   }
   const workspaceRef = opened.value.workspaceRef;
-  journal({
+  const openedLines = await journal({
     deps,
     event: {
       incidentId: incident.incidentId,
@@ -221,7 +238,7 @@ async function spawnAndRecord({
     home,
   });
   const note = `  investigation opened in ${workspaceRef} — visible, and yours to interrupt`;
-  return { errors, evaluation, investigation: "opened", lines: [...lines, note] };
+  return { errors: [...errors, ...openedLines], evaluation, investigation: "opened", lines: [...lines, note] };
 }
 
 /**
@@ -231,7 +248,13 @@ async function spawnAndRecord({
  * @param nowIso when the decision was taken
  * @returns the row
  */
-function attemptEvent({ incident, nowIso }: { incident: DrawdownIncident; nowIso: string }): DrawdownJournalEvent {
+function attemptEvent({
+  incident,
+  nowIso,
+}: {
+  incident: DrawdownIncident;
+  nowIso: string;
+}): DrawdownInvestigationAttempt {
   return {
     attemptedAtIso: nowIso,
     incidentId: incident.incidentId,
@@ -242,18 +265,28 @@ function attemptEvent({ incident, nowIso }: { incident: DrawdownIncident; nowIso
 }
 
 /**
- * Append one event, ignoring a write failure.
+ * Append one outcome event, awaited, handing back a write failure as lines rather than ending the tick.
  *
  * The outcome rows are best-effort by design: the ATTEMPT row is what suppression reads, so losing an
- * outcome row costs a reader some detail and can never cause a second spawn.
+ * outcome row costs a reader some detail and can never cause a second spawn. A failure is still reported, never
+ * an unobserved promise.
  *
  * @param deps the injected effects
  * @param event the row to append
  * @param home the state home
- * @returns nothing
+ * @returns the write failure's lines, or none
  */
-function journal({ deps, event, home }: { deps: DrawdownTickDeps; event: DrawdownJournalEvent; home: string }): void {
-  deps.appendJournal({ events: [event], home });
+async function journal({
+  deps,
+  event,
+  home,
+}: {
+  deps: DrawdownTickDeps;
+  event: DrawdownJournalEvent;
+  home: string;
+}): Promise<readonly string[]> {
+  const appended = await deps.appendJournal({ events: [event], home });
+  return appended.isErr() ? appended.error : [];
 }
 
 /**
@@ -308,7 +341,7 @@ export function drawdownInvestigationBrief({ incident }: { incident: DrawdownInc
     "Start with `slopweaver session depth` — it names every live session, its context depth and its",
     "model-weighted draw, so the sessions responsible for a spike are the ones at the top of that list.",
     "Then `slopweaver claude gauge --json` for the current window readings, and the drawdown journal under",
-    "`claude-accounts/drawdown.jsonl` for the samples this fired on.",
+    "`slopweaver claude forecast` and the store's `claude_drawdown_event` table for the samples this fired on.",
     "",
     "Answer three things: which sessions or models account for the change, whether the cause is legitimate",
     "work or a defect, and whether anything needs the owner's attention now.",

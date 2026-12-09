@@ -6,6 +6,7 @@
 import { measureUnusedCapacity } from "../../../capacity/unused.js";
 import { readUnusedHistories } from "../../../capacity/unusedRead.js";
 import { renderUnusedLines } from "../../../capacity/unusedRender.js";
+import { type ClaudeDrawdownJournalPort, claudeDrawdownJournalPort } from "../../../claude/drawdownJournalStore.js";
 import { slopweaverHome } from "../../../config.js";
 import { type Logger, logger } from "../../../lib/logger.js";
 import { type PlanRegisterPort, planRegisterPort } from "../../../plans/port.js";
@@ -64,6 +65,7 @@ function daysOf({ raw }: { raw: unknown }): number | string {
  * Run `machine unused` over an injected logger and clock.
  *
  * @param argv the full process argv (the verb tail starts at index 4 — `machine unused <tail>`)
+ * @param drawdownPort where Claude's drawdown journal is read
  * @param log the diagnostic and data sinks
  * @param nowIso the span's end
  * @param port where the plan register naming the Codex destinations is read
@@ -71,11 +73,13 @@ function daysOf({ raw }: { raw: unknown }): number | string {
  */
 export async function runMachineUnusedWithDeps({
   argv,
+  drawdownPort,
   log,
   nowIso,
   port,
 }: {
   argv: readonly string[];
+  drawdownPort: ClaudeDrawdownJournalPort;
   log: Pick<Logger, "error" | "out">;
   nowIso: string;
   port: PlanRegisterPort;
@@ -103,7 +107,7 @@ export async function runMachineUnusedWithDeps({
     home = values["home"];
   }
   const fromIso = new Date(Date.parse(nowIso) - days * 24 * 60 * 60 * 1000).toISOString();
-  const histories = await readUnusedHistories({ days, home, port });
+  const histories = await readUnusedHistories({ days, drawdownPort, home, port });
   const report = measureUnusedCapacity({ ...histories, fromIso, toIso: nowIso });
   if (values["json"] === true) {
     log.out({ line: JSON.stringify(report) });
@@ -122,7 +126,13 @@ export async function runMachineUnusedWithDeps({
  * @returns the process exit code — see {@link runMachineUnusedWithDeps}
  */
 export async function runMachineUnused(argv: readonly string[]): Promise<number> {
-  return runMachineUnusedWithDeps({ argv, log: logger, nowIso: new Date().toISOString(), port: planRegisterPort() });
+  return runMachineUnusedWithDeps({
+    argv,
+    drawdownPort: claudeDrawdownJournalPort(),
+    log: logger,
+    nowIso: new Date().toISOString(),
+    port: planRegisterPort(),
+  });
 }
 
 export const machineUnusedCommand = defineCommand({ run: runMachineUnused });

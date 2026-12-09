@@ -45,6 +45,30 @@ export const RUNTIME_REGISTERS: readonly HomeRegister[] = [
     unmirroredBecause: undefined,
   },
   {
+    // `claude watch`'s rotation record and store identities: imported once (`src/claude/watchState.ts`), then inert.
+    kind: "claude watch state",
+    measure: "walk",
+    pathKey: "claudeRotationStateImportJson",
+    relativePath: "claude-accounts/rotation-state.json",
+    rowFilter: { column: "id", value: "claude-watch-state" },
+    shape: "file",
+    table: "singleton_register",
+    tier: "durable",
+    unmirroredBecause: undefined,
+  },
+  {
+    // Every plan-limit reading the watch took: imported once by line (`src/claude/drawdownJournalStoreRows.ts`),
+    // then the table is the authority, still measured while the retired file is on disk.
+    kind: "claude drawdown journal",
+    measure: "walk",
+    pathKey: "claudeDrawdownImportJsonl",
+    relativePath: "claude-accounts/drawdown.jsonl",
+    shape: "jsonl",
+    table: "claude_drawdown_event",
+    tier: "durable",
+    unmirroredBecause: undefined,
+  },
+  {
     kind: "stale-seat notices",
     measure: "walk",
     pathKey: "staleSeatNoticesJson",

@@ -40,6 +40,7 @@ export const HOME_FILE_IMPORT_REGISTERS = [
   "standing-asks",
   "steer-measurements",
   "knowledge-domains",
+  "claude-drawdown",
   "hand-steps",
 ] as const;
 

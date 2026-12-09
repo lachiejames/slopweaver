@@ -58,13 +58,19 @@ import { randomUUID } from "node:crypto";
 import { setTimeout } from "node:timers/promises";
 import type { ClaudeStoreIdentity } from "../../../claude/checkoutIdentity.js";
 import type { ClaudeAccount } from "../../../claude/contracts.js";
+import { type ClaudeDrawdownJournalPort, claudeDrawdownJournalPort } from "../../../claude/drawdownJournalStore.js";
 import type { ClaudeGaugeOutcome } from "../../../claude/gaugeRender.js";
 import { parseStoreTouches, recordStoreTouch, type StoreTouch } from "../../../claude/keepAlive.js";
 import { touchOneStore, touchProblemLine } from "../../../claude/keepAliveTouch.js";
 import { repairSeams } from "../../../claude/probeRepair.js";
-import { type ClaudeRotationState, selectAccount } from "../../../claude/rotationState.js";
+import type { ClaudeRotationState } from "../../../claude/rotationState.js";
 import { recoveryEta, renderWatchLines, watchTickDocument } from "../../../claude/watchReport.js";
 import type { ClaudeWatchSession } from "../../../claude/watchSession.js";
+import {
+  type ClaudeWatchStateError,
+  type ClaudeWatchStatePort,
+  claudeWatchStatePort,
+} from "../../../claude/watchState.js";
 import type { WatchTickPlan } from "../../../claude/watchTick.js";
 import { slopweaverHome } from "../../../homeDir.js";
 import { readJsonFile, writeJsonFile } from "../../../lib/jsonFile.js";
@@ -78,9 +84,16 @@ import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { admitClaudeWatch, runReleasedWatch } from "./watchAdmission.js";
 import { parseClaudeWatchArgs } from "./watchArgs.js";
 import { type ClaudeWatchPlans, rereadWatchPlans, watchOpeningLines, watchPlans } from "./watchPlans.js";
-import { afterRotation, type ClaudeRotation, observeRotationRecommendation, rotationLines } from "./watchRotation.js";
+import {
+  nextWatchState,
+  planWithoutRecommendation,
+  readWatchState,
+  type WatchStateRead,
+  watchStateFailureLine,
+} from "./watchRecord.js";
+import { type ClaudeRotation, observeRotationRecommendation, rotationLines } from "./watchRotation.js";
 import { storeLives } from "./watchSlotReads.js";
-import { STATE_FILE, sweepTick } from "./watchSweep.js";
+import { sweepTick } from "./watchSweep.js";
 import { finishWatchTick, fireOnUnreadRegister } from "./watchTickTail.js";
 
 /** Milliseconds in one minute. */
@@ -194,62 +207,6 @@ function performTouches({
 }
 
 /**
- * Write the checkout-identity record back, so the next tick starts from what this one learned.
- *
- * ## Only an IDENTIFIED plan is recorded as selected
- *
- * The record's whole job is to be the answer of last resort, so it may only ever be written from the FIRST
- * answer. Writing a byte-comparison or — worse — the record's own previous value back into itself would make
- * the fallback self-confirming: a guess made once would be re-read next tick as though something had
- * established it, and the retired check-in would then have handed a credential to a store chosen by that guess.
- *
- * **`pinned` does NOT write it either, and that is not an oversight.** It outranks `identified` for the
- * keep-alive question and is still the wrong claim for this record. `selected` means "the store the ACTIVE
- * SLOT is checked out from", which is what the retired check-in handed the slot's credential back to; `pinned` means
- * "the store THIS PROCESS reads", which on a pinned machine is a different keychain item entirely. Writing
- * one as the other would have a check-in copy the default slot's credential over a healthy store — the
- * exact class of destruction the check-in guard exists to prevent.
- *
- * Everything else on the record is carried through untouched. The unavailability holds in particular belong
- * to the trigger, not to this writer, and a keep-alive tick that dropped them would let the fleet flap back
- * onto a plan its own refusal had just held out.
- *
- * @param home the Slopweaver home the record lives under
- * @param identities every store's account, as this tick's probes found them
- * @param nowIso this tick's instant, ISO-8601
- * @param plan what this tick concluded, including which source named the active plan
- * @param state the record as this tick read it, with expired holds already dropped
- * @returns nothing
- */
-function recordTick({
-  home,
-  identities,
-  nowIso,
-  plan,
-  rotation,
-  state,
-}: {
-  home: string;
-  identities: readonly ClaudeStoreIdentity[];
-  nowIso: string;
-  plan: WatchTickPlan;
-  rotation?: ClaudeRotation;
-  state: ClaudeRotationState;
-}): void {
-  const observed =
-    plan.activeFrom === "identified" && plan.active !== undefined
-      ? selectAccount({
-          alias: plan.active,
-          nowIso,
-          reason: "the provider names this store's account as the one the active slot holds",
-          state,
-        })
-      : state;
-  const settled = afterRotation({ plan, state: observed, ...(rotation === undefined ? {} : { rotation }) });
-  writeJsonFile({ path: `${home}/${STATE_FILE}`, value: { ...settled, identities } });
-}
-
-/**
  * Perform everything a tick WRITES, in the one order the guards assume.
  *
  * The order is the contract rather than a convenience: the touches run first, so a store the tick is
@@ -258,19 +215,25 @@ function recordTick({
  * state standing rather than a claim the fleet moved. `--dry-run` performs none of them, which is what
  * lets each guard be proven against real stores before it is trusted with them.
  *
+ * The record is ONE compare-and-set against the revision this tick read, never retried (`./watchRecord.ts`). A
+ * tick whose read failed, or whose write lost the race, keeps the touches it already made — their safety was
+ * established on their own — and recommends no rotation, because nothing it would say was recorded.
+ *
  * @param accounts the configured plans
  * @param activeOrganizationId the organisation the ACTIVE credential belongs to, when the provider named it
  * @param dryRun whether this tick writes nothing at all
- * @param home the Slopweaver home the rotation record lives under
+ * @param home the Slopweaver home whose store holds the watch state
  * @param identities every store's account, as this tick's probes found them
  * @param keepAliveJson where the touch record is written, undefined when the runtime directory is unavailable
  * @param nowIso this tick's instant, ISO-8601
  * @param plan what this tick decided
  * @param state the rotation record as this tick read it
+ * @param stateRead the start-of-tick read, whose revision the write pins to
+ * @param statePort where the watch state is written
  * @param touches when each store was last refreshed
- * @returns the stores that refused a refresh, and what the swap did when one ran
+ * @returns the stores that refused a refresh, what the swap did when one ran, and the state failure when there was one
  */
-function performTick({
+async function performTick({
   accounts,
   dryRun,
   home,
@@ -279,6 +242,8 @@ function performTick({
   nowIso,
   plan,
   state,
+  stateRead,
+  statePort,
   touches,
 }: {
   accounts: readonly ClaudeAccount[];
@@ -289,14 +254,23 @@ function performTick({
   nowIso: string;
   plan: WatchTickPlan;
   state: ClaudeRotationState;
+  stateRead: WatchStateRead;
+  statePort: ClaudeWatchStatePort;
   touches: readonly StoreTouch[];
-}): { refusals: readonly string[]; rotation?: ClaudeRotation } {
+}): Promise<{ refusals: readonly string[]; rotation?: ClaudeRotation; stateFailure?: ClaudeWatchStateError }> {
   if (dryRun) {
-    return { refusals: [] };
+    return { refusals: [], ...(stateRead.failure === undefined ? {} : { stateFailure: stateRead.failure }) };
   }
   const refusals = performTouches({ accounts, keepAliveJson, plan, touches });
+  if (stateRead.failure !== undefined || stateRead.revision === undefined) {
+    return { refusals, ...(stateRead.failure === undefined ? {} : { stateFailure: stateRead.failure }) };
+  }
   const rotation = observeRotationRecommendation({ plan });
-  recordTick({ home, identities, nowIso, plan, state, ...(rotation === undefined ? {} : { rotation }) });
+  const document = nextWatchState({ identities, nowIso, plan, state, ...(rotation === undefined ? {} : { rotation }) });
+  const written = await statePort.compareAndSet({ document, expectedRevision: stateRead.revision, home });
+  if (written.isErr()) {
+    return { refusals, stateFailure: written.error };
+  }
   return { refusals, ...(rotation === undefined ? {} : { rotation }) };
 }
 
@@ -341,67 +315,64 @@ function openWatchRuntime({
  * @param monthly the unpaused monthly-spend plans, judged on their recorded spend and never probed
  * @param home the Slopweaver home the rotation record lives under, and whose runtime directory holds the
  *   touch record and this loop's own
+ * @param drawdownPort where the drawdown journal is read and written
  * @param dryRun whether to report the tick without touching anything at all
  * @param intervalMs how often this loop ticks, which is its worst case for noticing a wall
  * @param standing whether this run is the indefinite loop, and therefore may claim to be a standing session
  * @param startedAtIso when this RUN began, for the loop's own record
+ * @param statePort where the watch's state is read at the start of the tick and written at its end
  * @param thresholds the install's Claude thresholds, off the same register read as `accounts`
  * @param watchId this run's own id, for the loop's own record
  * @param wantsJson whether to emit the machine document instead of the human lines
- * @returns nothing
+ * @returns whether the tick was degraded — its watch state unread or unwritten
  */
 async function runTick({
   accounts,
+  drawdownPort,
   dryRun,
   home,
   intervalMs,
   monthly,
   standing,
   startedAtIso,
+  statePort,
   thresholds,
   watchId,
   wantsJson,
   once,
 }: {
   accounts: readonly ClaudeAccount[];
+  drawdownPort: ClaudeDrawdownJournalPort;
   dryRun: boolean;
   home: string;
   intervalMs: number;
   monthly: readonly ClaudeAccount[];
   standing: boolean;
   startedAtIso: string;
+  statePort: ClaudeWatchStatePort;
   thresholds: ClaudeThresholds;
   watchId: string;
   wantsJson: boolean;
   once: boolean;
-}): Promise<void> {
+}): Promise<{ degraded: boolean }> {
   const nowIso = new Date().toISOString();
   const runtime = openWatchRuntime({ home, stamp: { intervalMs, nowIso, standing, startedAtIso, watchId } });
-  const { keepAliveJson, lines: runtimeLines, touches: recordedTouches } = runtime;
-  const { gauges, identities, identityAlarms, outcomes, plan, probes, repairLines, state, touches } = await sweepTick({
-    accounts,
-    dryRun,
-    home,
-    monthly,
-    nowIso,
-    thresholds,
-    touches: recordedTouches,
-  });
-  const swept = { identities, plan, state, touches };
-  const { refusals, rotation } = performTick({ ...swept, accounts, dryRun, home, keepAliveJson, nowIso });
+  const stateRead = await readWatchState({ dryRun, home, port: statePort });
+  const tickInput = { accounts, dryRun, home, monthly, nowIso, previous: stateRead.previous, thresholds };
+  const swept = await sweepTick({ ...tickInput, touches: runtime.touches });
+  const io = { home, keepAliveJson: runtime.keepAliveJson, nowIso, stateRead, statePort };
+  const { refusals, rotation, stateFailure } = await performTick({ ...swept, ...io, accounts, dryRun });
+  const { identityAlarms, outcomes, plan } = swept;
+  const refused = [...runtime.lines, ...swept.repairLines, ...refusals];
+  const said = { accounts, dryRun, identityAlarms, intervalMs, nowIso, outcomes, plan, refusals: refused, wantsJson };
   reportTick({
-    accounts,
-    dryRun,
-    identityAlarms,
-    intervalMs,
-    nowIso,
-    outcomes,
-    plan,
-    refusals: [...runtimeLines, ...repairLines, ...refusals],
-    wantsJson,
+    ...said,
     ...(rotation === undefined ? {} : { rotation }),
+    ...(stateFailure === undefined ? {} : { stateFailure }),
   });
-  await finishWatchTick({ dryRun, gauges, home, nowIso, once, probes, wantsJson });
+  const tail = { drawdownPort, dryRun, gauges: swept.gauges, home, nowIso, once, probes: swept.probes, wantsJson };
+  await finishWatchTick(tail);
+  return { degraded: stateFailure !== undefined };
 }
 
 /**
@@ -419,6 +390,8 @@ async function runTick({
  * @param plan what this tick decided
  * @param refusals the stores that would not accept a refresh
  * @param rotation what the swap did, when one ran
+ * @param stateFailure why the watch's state could not be read or written, when it could not — the tick then reports
+ *   the plan with its recommendation withheld, since nothing it would recommend was recorded (`./watchRecord.ts`)
  * @param wantsJson whether to emit the machine document instead of the human lines
  * @returns nothing
  */
@@ -429,9 +402,10 @@ function reportTick({
   intervalMs,
   nowIso,
   outcomes,
-  plan,
-  refusals,
+  plan: decided,
+  refusals: tickRefusals,
   rotation,
+  stateFailure,
   wantsJson,
 }: {
   accounts: readonly ClaudeAccount[];
@@ -443,8 +417,12 @@ function reportTick({
   plan: WatchTickPlan;
   refusals: readonly string[];
   rotation?: ClaudeRotation;
+  stateFailure?: ClaudeWatchStateError;
   wantsJson: boolean;
 }): void {
+  const plan = stateFailure === undefined ? decided : planWithoutRecommendation({ plan: decided });
+  const stateLines = stateFailure === undefined ? [] : [watchStateFailureLine({ failure: stateFailure })];
+  const refusals = [...stateLines, ...tickRefusals];
   // No `swapMs`: nothing is performed any more, so the swap leg stays UNMEASURED rather than zero. A zero
   // would read as an instant recovery, which is the opposite of what a retired mechanism means.
   const eta = recoveryEta({ intervalMs });
@@ -511,9 +489,20 @@ async function runClaudeWatch(argv: readonly string[]): Promise<number> {
     intervalMs: interval * MS_PER_MINUTE,
     once,
     plans: opening.value,
-    port,
+    ports: { drawdown: claudeDrawdownJournalPort(), plans: port, state: claudeWatchStatePort() },
     wantsJson,
   });
+}
+
+/**
+ * A one-shot run's exit code. A standing loop carries on to its next tick; a one-shot run has no next tick, so a
+ * degraded one says so.
+ *
+ * @param degraded whether its tick could not read or write the watch's state
+ * @returns `EXIT_ERROR` for a degraded tick, else `EXIT_OK`
+ */
+function oneShotExit({ degraded }: { degraded: boolean }): number {
+  return degraded ? EXIT_ERROR : EXIT_OK;
 }
 
 /**
@@ -522,8 +511,9 @@ async function runClaudeWatch(argv: readonly string[]): Promise<number> {
  *
  * @param plans the plans the opening read resolved
  * @param intervalMs how long to pause between ticks
- * @param port where every re-read between ticks reads the plan register
- * @returns the process exit code, once a one-shot run has ticked
+ * @param ports where every re-read between ticks reads the plan register, and where every tick reads and writes the
+ *   watch's state and the drawdown journal — one of each for the whole run
+ * @returns the process exit code, once a one-shot run has ticked — an error when its tick was degraded
  */
 async function watchLoop({
   dryRun,
@@ -531,7 +521,7 @@ async function watchLoop({
   intervalMs,
   once,
   plans: opening,
-  port,
+  ports,
   wantsJson,
 }: {
   dryRun: boolean;
@@ -539,7 +529,7 @@ async function watchLoop({
   intervalMs: number;
   once: boolean;
   plans: ClaudeWatchPlans;
-  port: PlanRegisterPort;
+  ports: { plans: PlanRegisterPort; state: ClaudeWatchStatePort; drawdown: ClaudeDrawdownJournalPort };
   wantsJson: boolean;
 }): Promise<number> {
   let plans = opening;
@@ -547,9 +537,11 @@ async function watchLoop({
   const startedAtIso = new Date().toISOString();
   let readable = true;
   for (;;) {
+    let degraded = false;
     if (readable) {
-      await runTick({
+      ({ degraded } = await runTick({
         accounts: plans.live,
+        drawdownPort: ports.drawdown,
         dryRun,
         home,
         intervalMs,
@@ -557,17 +549,18 @@ async function watchLoop({
         once,
         standing: !once && !dryRun,
         startedAtIso,
+        statePort: ports.state,
         thresholds: plans.thresholds,
         watchId,
         wantsJson,
-      });
+      }));
     }
     if (once) {
-      return EXIT_OK;
+      return oneShotExit({ degraded });
     }
     // Waits between ticks on an ordinary timer, so the owner's Ctrl-C interrupts it like any other.
     await setTimeout(intervalMs);
-    const next = await rereadWatchPlans({ home, port, previous: plans });
+    const next = await rereadWatchPlans({ home, port: ports.plans, previous: plans });
     for (const msg of next.lines) {
       logger.error({ msg });
     }

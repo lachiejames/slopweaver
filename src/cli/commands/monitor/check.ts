@@ -329,6 +329,7 @@ function passInputs({
   return {
     claudeProbesPort: deps.claudeProbesPort,
     claudeProjectsDir: deps.claudeProjectsDir,
+    drawdownPort: deps.drawdownPort,
     fleetCapPort: deps.fleetCapPort,
     handRegister: deps.hand.register,
     home,

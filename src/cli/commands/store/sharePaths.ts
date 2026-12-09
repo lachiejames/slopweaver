@@ -32,7 +32,9 @@ type RecordPathKey =
   | "knowledgeDomainsJson"
   | "ownerDirectivesJson"
   | "standingAsksJsonl"
-  | "steerKindsJsonl";
+  | "steerKindsJsonl"
+  | "claudeRotationStateImportJson"
+  | "claudeDrawdownImportJsonl";
 
 /** The path keys {@link fleetPathOf} resolves: the cmux, fleet, org-health and singleton record files. */
 type FleetPathKey =
@@ -60,7 +62,8 @@ type FleetPathKey =
  * Switches rather than one table: a `Record` whose entries read `key: (paths) => paths.key` is a
  * property naming itself, which `whole-file-json`'s name index cannot resolve, so every ledger read behind
  * that name would drop out of the gate. The ledgers and journals are resolved here, the install's own
- * record files in {@link recordPathOf}, the fleet's in {@link fleetPathOf}, the trees in {@link treePathOf}.
+ * record files in {@link recordPathOf}, the fleet's in {@link fleetPathOf}, the trees in {@link treePathOf}. The key is
+ * read once, so both switches judge the same key and the tree arm never re-reads the property.
  *
  * @param register the row to resolve
  * @param paths the resolved state-home contract
@@ -73,7 +76,6 @@ export function registerPathOf({
   register: HomeRegister;
   paths: ReturnType<typeof stateHomePaths>;
 }): string | undefined {
-  // Read once: both switches must judge the same key, so the tree arm never re-reads the property.
   const { pathKey } = register;
   switch (pathKey) {
     case "handovers":
@@ -93,6 +95,8 @@ export function registerPathOf({
     case "ownerDirectivesJson":
     case "standingAsksJsonl":
     case "steerKindsJsonl":
+    case "claudeRotationStateImportJson":
+    case "claudeDrawdownImportJsonl":
       return recordPathOf({ pathKey, paths });
     case "cmuxSessionActivityJson":
     case "cmuxEventCursorJson":
@@ -164,6 +168,10 @@ function recordPathOf({
       return paths.judgement.standingAsksJsonl;
     case "steerKindsJsonl":
       return paths.judgement.steerKindsJsonl;
+    case "claudeRotationStateImportJson":
+      return paths.claudeRotationStateImportJson;
+    case "claudeDrawdownImportJsonl":
+      return paths.claudeDrawdownImportJsonl;
     default: {
       const exhaustive: never = pathKey;
       return exhaustive;

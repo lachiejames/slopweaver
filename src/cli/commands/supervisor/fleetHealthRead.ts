@@ -5,6 +5,7 @@
  * A rehearsal and never `--fire`: the close DECIDES before it writes anything (`./tickClosePrepare.ts`), so the gate
  * reads whether the card is open and its note up, and leaves posting or raising it to the command its refusal names.
  */
+import { claudeDrawdownJournalPort } from "../../../claude/drawdownJournalStore.js";
 import { claudePlanProbesPort } from "../../../claude/planProbes.js";
 import { codexFleetCapPort } from "../../../codex/fleetCapPort.js";
 import { codexSignInPort } from "../../../codex/signInPort.js";
@@ -118,6 +119,7 @@ export async function readEscalationLive({
     inputs: {
       claudeProbesPort: claudePlanProbesPort(),
       claudeProjectsDir: claudeProjectsDir(),
+      drawdownPort: claudeDrawdownJournalPort(),
       fleetCapPort: codexFleetCapPort(),
       handRegister: port,
       home,

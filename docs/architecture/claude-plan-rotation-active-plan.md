@@ -29,7 +29,7 @@ Part of [Architecture](../architecture.md), continuing [Claude plan rotation](cl
   touch costs the outage the feature exists to prevent. Comparing ACCOUNTS rather than bytes is what settles
   it (`checkoutIdentity.ts`, above).
 - **Which plan is active is OBSERVED, and the record is only the fallback.** The store whose credential the
-  active slot holds is a checkable fact; the record (`rotation-state.json`'s `selected`) is absent on a fresh
+  active slot holds is a checkable fact; the record (the store's `claude-watch-state` row's `selected`, once `rotation-state.json`) is absent on a fresh
   install and stale the moment the owner signs in by hand. A tick reports which of the two answered.
 - **The STRONGEST answer is the store the watch process is itself pinned to, and it outranks every probe.**
   Every other answer reasons about "the active slot" — the DEFAULT keychain item. On this machine nothing

@@ -51,8 +51,10 @@ describe("accountsStateHomePaths", () => {
   it("declares the plan register and the model-account records", () => {
     expect(Object.keys(area).toSorted()).toEqual([
       "claudeAccountsJson",
+      "claudeDrawdownImportJsonl",
       "claudeMemory",
       "claudeResetClaimsJsonl",
+      "claudeRotationStateImportJson",
       "codexAccountsDir",
       "codexBurnClaims",
       "codexBurnJsonl",
@@ -63,7 +65,6 @@ describe("accountsStateHomePaths", () => {
       "codexResetClaimsJsonl",
       "codexSignInDir",
       "codexSupersessionsJsonl",
-      "drawdownJsonl",
       "plansJson",
     ]);
     expect(area.codexBurnClaims).toBe("/tmp/sw-home/codex-burn/claims");

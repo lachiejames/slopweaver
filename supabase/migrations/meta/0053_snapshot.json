@@ -1,5 +1,5 @@
 {
-  "id": "ec2aa015-ceb3-4772-9f51-42e3561267db",
+  "id": "2b1c6b46-aa0c-4294-8e0e-7ac697260ea5",
   "prevId": "9d35b0ce-7de0-4485-a5da-ed9c8ec1614d",
   "version": "7",
   "dialect": "postgresql",
@@ -1643,6 +1643,162 @@
         }
       },
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.claude_drawdown_event": {
+      "name": "claude_drawdown_event",
+      "schema": "",
+      "columns": {
+        "import_key": {
+          "name": "import_key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "ordinal": {
+          "name": "ordinal",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "claude_drawdown_event_ordinal_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "9223372036854775807",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event": {
+          "name": "event",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "raw_line": {
+          "name": "raw_line",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "occurred_at": {
+          "name": "occurred_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "plan_alias": {
+          "name": "plan_alias",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "plan_window": {
+          "name": "plan_window",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "incident_id": {
+          "name": "incident_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "uq_claude_drawdown_event_attempt": {
+          "name": "uq_claude_drawdown_event_attempt",
+          "columns": [
+            {
+              "expression": "incident_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "kind = 'investigation-attempted' and import_key like 'written:%'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "claude_drawdown_event_ordinal_unique": {
+          "name": "claude_drawdown_event_ordinal_unique",
+          "nullsNotDistinct": false,
+          "columns": ["ordinal"]
+        }
+      },
+      "policies": {
+        "claude_drawdown_event_owner_all": {
+          "name": "claude_drawdown_event_owner_all",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["slopweaver_owner"],
+          "using": "true",
+          "withCheck": "true"
+        },
+        "claude_drawdown_event_agent_read": {
+          "name": "claude_drawdown_event_agent_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": ["slopweaver_agent"],
+          "using": "true"
+        },
+        "claude_drawdown_event_bot_read": {
+          "name": "claude_drawdown_event_bot_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": ["slopweaver_bot"],
+          "using": "false"
+        }
+      },
+      "checkConstraints": {
+        "claude_drawdown_event_kind": {
+          "name": "claude_drawdown_event_kind",
+          "value": "kind in ('sample', 'investigation-attempted', 'investigation-opened', 'investigation-failed', 'unreadable')"
+        },
+        "claude_drawdown_event_key_present": {
+          "name": "claude_drawdown_event_key_present",
+          "value": "import_key <> ''"
+        },
+        "claude_drawdown_event_unreadable_shape": {
+          "name": "claude_drawdown_event_unreadable_shape",
+          "value": "(kind = 'unreadable') = (event is null and raw_line is not null)"
+        },
+        "claude_drawdown_event_kind_matches": {
+          "name": "claude_drawdown_event_kind_matches",
+          "value": "kind = 'unreadable' or kind = event->>'kind'"
+        },
+        "claude_drawdown_event_sample_shape": {
+          "name": "claude_drawdown_event_sample_shape",
+          "value": "kind <> 'sample' or (occurred_at is not null and plan_alias is not null and plan_window in ('five-hour', 'seven-day', 'fable-seven-day') and incident_id is null)"
+        },
+        "claude_drawdown_event_investigation_shape": {
+          "name": "claude_drawdown_event_investigation_shape",
+          "value": "kind not like 'investigation-%' or (occurred_at is not null and incident_id is not null and plan_alias is null and plan_window is null)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.cmux_event_state": {
@@ -4478,196 +4634,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.hand_step_event": {
-      "name": "hand_step_event",
-      "schema": "",
-      "columns": {
-        "seq": {
-          "name": "seq",
-          "type": "bigint",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "type": "always",
-            "name": "hand_step_event_seq_seq",
-            "schema": "public",
-            "increment": "1",
-            "startWith": "1",
-            "minValue": "1",
-            "maxValue": "9223372036854775807",
-            "cache": "1",
-            "cycle": false
-          }
-        },
-        "line": {
-          "name": "line",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "import_line_number": {
-          "name": "import_line_number",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "recorded_at": {
-          "name": "recorded_at",
-          "type": "timestamp (3) with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "hand_step_event_import_line_unique": {
-          "name": "hand_step_event_import_line_unique",
-          "columns": [
-            {
-              "expression": "import_line_number",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "hand_step_event_owner_all": {
-          "name": "hand_step_event_owner_all",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": ["slopweaver_owner"],
-          "using": "true",
-          "withCheck": "true"
-        },
-        "hand_step_event_agent_read": {
-          "name": "hand_step_event_agent_read",
-          "as": "PERMISSIVE",
-          "for": "SELECT",
-          "to": ["slopweaver_agent"],
-          "using": "true"
-        },
-        "hand_step_event_bot_read": {
-          "name": "hand_step_event_bot_read",
-          "as": "PERMISSIVE",
-          "for": "SELECT",
-          "to": ["slopweaver_bot"],
-          "using": "false"
-        }
-      },
-      "checkConstraints": {
-        "hand_step_event_line_nonempty": {
-          "name": "hand_step_event_line_nonempty",
-          "value": "octet_length(line) > 0"
-        },
-        "hand_step_event_import_line_positive": {
-          "name": "hand_step_event_import_line_positive",
-          "value": "import_line_number is null or import_line_number > 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.hand_step_line_retirement": {
-      "name": "hand_step_line_retirement",
-      "schema": "",
-      "columns": {
-        "seq": {
-          "name": "seq",
-          "type": "bigint",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "type": "always",
-            "name": "hand_step_line_retirement_seq_seq",
-            "schema": "public",
-            "increment": "1",
-            "startWith": "1",
-            "minValue": "1",
-            "maxValue": "9223372036854775807",
-            "cache": "1",
-            "cycle": false
-          }
-        },
-        "body": {
-          "name": "body",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "import_ordinal": {
-          "name": "import_ordinal",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "recorded_at": {
-          "name": "recorded_at",
-          "type": "timestamp (3) with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "hand_step_line_retirement_import_ordinal_unique": {
-          "name": "hand_step_line_retirement_import_ordinal_unique",
-          "columns": [
-            {
-              "expression": "import_ordinal",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "hand_step_line_retirement_owner_all": {
-          "name": "hand_step_line_retirement_owner_all",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": ["slopweaver_owner"],
-          "using": "true",
-          "withCheck": "true"
-        },
-        "hand_step_line_retirement_agent_read": {
-          "name": "hand_step_line_retirement_agent_read",
-          "as": "PERMISSIVE",
-          "for": "SELECT",
-          "to": ["slopweaver_agent"],
-          "using": "true"
-        },
-        "hand_step_line_retirement_bot_read": {
-          "name": "hand_step_line_retirement_bot_read",
-          "as": "PERMISSIVE",
-          "for": "SELECT",
-          "to": ["slopweaver_bot"],
-          "using": "false"
-        }
-      },
-      "checkConstraints": {
-        "hand_step_line_retirement_import_ordinal_positive": {
-          "name": "hand_step_line_retirement_import_ordinal_positive",
-          "value": "import_ordinal is null or import_ordinal > 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.home_file_import": {
       "name": "home_file_import",
       "schema": "",
@@ -4765,7 +4731,7 @@
         },
         "home_file_import_witness_required": {
           "name": "home_file_import_witness_required",
-          "value": "register not in ('standing-asks', 'steer-measurements', 'hand-steps') or source_state = 'absent' or source_sha256 is not null"
+          "value": "register not in ('standing-asks', 'steer-measurements') or source_state = 'absent' or source_sha256 is not null"
         }
       },
       "isRLSEnabled": false
@@ -8636,7 +8602,7 @@
       "checkConstraints": {
         "singleton_register_known_id": {
           "name": "singleton_register_known_id",
-          "value": "id in ('browser-profile', 'gmail-triage-rules', 'stale-seat-notices', 'identity-roster', 'claude-plan-probes', 'alignment-board-projection')"
+          "value": "id in ('browser-profile', 'gmail-triage-rules', 'stale-seat-notices', 'identity-roster', 'claude-plan-probes', 'alignment-board-projection', 'claude-watch-state')"
         },
         "singleton_register_revision_positive": {
           "name": "singleton_register_revision_positive",
