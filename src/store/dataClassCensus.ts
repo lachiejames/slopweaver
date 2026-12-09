@@ -90,6 +90,7 @@ const UNCLASSIFIED_TABLE_GROUPS: readonly UnclassifiedTableGroup[] = [
       "authored_file",
       "autonomy_event",
       "board_row",
+      "browser_break_glass_grant",
       "codex_fallback_receipt",
       "codex_fallback_request",
       "codex_pass",

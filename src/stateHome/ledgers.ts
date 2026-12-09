@@ -102,6 +102,12 @@ export interface LedgersStateHomePaths {
    */
   readonly signInProbesJsonl: string;
   /**
+   * `$home/ledgers/browser-break-glass.jsonl` — the LEGACY source of the browser break-glass grants, read by nothing
+   * but their one-time import: every grant now lives in the store's `browser_break_glass_grant` table, reached only
+   * through `../browser/breakGlassPort.ts`, and nothing writes this file. Once imported it may be removed.
+   */
+  readonly browserBreakGlassJsonl: string;
+  /**
    * `$home/ledgers/slack-send-failures.jsonl` — every as-me Slack post or reply that did NOT go out, with the
    * channel, the thread and the gate's or Slack's own words, one
    * {@link ../outbound/slack/sendFailureJournal.SlackSendFailure} per line and never the message itself. What the
@@ -167,6 +173,7 @@ export function ledgersStateHomePaths({ home }: { home: string }): LedgersStateH
     walkthroughThreadsJsonl: join(home, "ledgers", "walkthrough-threads.jsonl"),
     reviewerRegisterJsonl: join(home, "ledgers", "reviewers.jsonl"),
     signInProbesJsonl: join(home, "ledgers", "sign-in-probes.jsonl"),
+    browserBreakGlassJsonl: join(home, "ledgers", "browser-break-glass.jsonl"),
     slackSendFailuresJsonl: join(home, "ledgers", "slack-send-failures.jsonl"),
     landingPressResealsJsonl: join(home, "ledgers", "landing-press-reseals.jsonl"),
     baselineBumps: join(home, "ledgers", "baseline-bumps"),

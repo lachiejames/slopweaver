@@ -14,6 +14,7 @@
  *
  * `cookies` runs in `./cookiesRun.ts`, which says why a cookie value never leaves the jar.
  */
+import { browserBreakGlassPort } from "../../../browser/breakGlassStoreRows.js";
 import { listChromeProfiles } from "../../../browser/cookieJar.js";
 import { RealChromeErrors } from "../../../browser/errors.js";
 import { resolveChromePin } from "../../../browser/profilePin.js";
@@ -60,6 +61,9 @@ import { BROWSER_USAGE } from "./usage.js";
 
 /** What every sub-verb that reaches Chrome is handed: the flags, the home, and the recorded-profile door. */
 type SessionVerbRequest = RecordedProfileHome & { readonly options: BrowserOptions };
+
+/** A session verb that consults a break-glass waiver: the same, and the door the grants are read through. */
+type BreakGlassVerbRequest = SessionVerbRequest & { readonly breakGlass: ReturnType<typeof browserBreakGlassPort> };
 
 /**
  * Run `browser profile`: list Chrome's own index, record one of them, or report the recorded choice.
@@ -296,7 +300,7 @@ function runRead({ options, home, profiles }: SessionVerbRequest): number | Prom
  * @param home the state home to drive against
  * @returns the process exit code
  */
-function runAim({ options, home, profiles }: SessionVerbRequest): number | Promise<number> {
+function runAim({ options, home, profiles, breakGlass }: BreakGlassVerbRequest): number | Promise<number> {
   const resolved = resolveAimOptions({
     focus: options.focus,
     fullPage: options.fullPage,
@@ -307,7 +311,7 @@ function runAim({ options, home, profiles }: SessionVerbRequest): number | Promi
   if (resolved.isErr()) {
     return usage({ problems: resolved.error });
   }
-  return runBrowserAim({ home, options: resolved.value, profiles });
+  return runBrowserAim({ breakGlass, home, options: resolved.value, profiles });
 }
 
 /**
@@ -317,7 +321,7 @@ function runAim({ options, home, profiles }: SessionVerbRequest): number | Promi
  * @param home the state home to drive against
  * @returns the process exit code
  */
-function runScroll({ options, home, profiles }: SessionVerbRequest): number | Promise<number> {
+function runScroll({ options, home, profiles, breakGlass }: BreakGlassVerbRequest): number | Promise<number> {
   const resolved = resolveScrollOptions({
     json: options.json,
     pages: options.pages,
@@ -327,7 +331,7 @@ function runScroll({ options, home, profiles }: SessionVerbRequest): number | Pr
   if (resolved.isErr()) {
     return usage({ problems: resolved.error });
   }
-  return runBrowserScroll({ home, options: resolved.value, profiles });
+  return runBrowserScroll({ breakGlass, home, options: resolved.value, profiles });
 }
 
 /**
@@ -337,7 +341,7 @@ function runScroll({ options, home, profiles }: SessionVerbRequest): number | Pr
  * @param home the state home to drive against
  * @returns the process exit code
  */
-function runAct({ options, home, profiles }: SessionVerbRequest): number | Promise<number> {
+function runAct({ options, home, profiles, breakGlass }: BreakGlassVerbRequest): number | Promise<number> {
   const resolved = resolveActOptions({
     doKind: options.doKind,
     downloadDir: options.downloadDir,
@@ -355,7 +359,7 @@ function runAct({ options, home, profiles }: SessionVerbRequest): number | Promi
   if (resolved.isErr()) {
     return usage({ problems: resolved.error });
   }
-  return runBrowserAct({ home, options: resolved.value, profiles });
+  return runBrowserAct({ breakGlass, home, options: resolved.value, profiles });
 }
 
 /**
@@ -412,11 +416,11 @@ export async function runBrowser(argv: readonly string[]): Promise<number> {
   // `parseBrowserArgs` refuses redact and terminal-shot without --form, so the assertion cannot be reached empty.
   const formVerb = { capturedAtIso: new Date().toISOString(), form: options.form!, home, json: options.json };
   const arms: Readonly<Record<BrowserSubverb, () => number | Promise<number>>> = {
-    act: () => runAct({ home, options, profiles }),
-    aim: () => runAim({ home, options, profiles }),
+    act: () => runAct({ breakGlass: browserBreakGlassPort(), home, options, profiles }),
+    aim: () => runAim({ breakGlass: browserBreakGlassPort(), home, options, profiles }),
     // `parseBrowserArgs` refuses this sub-verb without --form, so the assertion cannot be reached empty.
     annotate: () => runBrowserAnnotate({ form: options.form!, home, json: options.json }),
-    "break-glass": () => runBreakGlass({ home, options }),
+    "break-glass": () => runBreakGlass({ breakGlass: browserBreakGlassPort(), home, options }),
     close: () => runClose({ home, options, profiles }),
     "console-shot": () => runBrowserConsoleShot({ capturedAtIso: formVerb.capturedAtIso, home, options }),
     cookies: () => runCookies({ home, options, profiles }),
@@ -432,7 +436,7 @@ export async function runBrowser(argv: readonly string[]): Promise<number> {
     profile: () => runProfile({ home, options, profiles }),
     read: () => runRead({ home, options, profiles }),
     redact: () => runBrowserRedact(formVerb),
-    scroll: () => runScroll({ home, options, profiles }),
+    scroll: () => runScroll({ breakGlass: browserBreakGlassPort(), home, options, profiles }),
     sessions: () => runBrowserSessions({ home, json: options.json }),
     shot: () => runShot({ home, options, profiles }),
     "terminal-shot": () => runBrowserTerminalShot(formVerb),

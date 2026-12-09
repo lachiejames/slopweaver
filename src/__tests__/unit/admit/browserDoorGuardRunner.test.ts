@@ -1,3 +1,4 @@
+// deleted-with-code: appendBrowserBreakGlassGrant
 /**
  * {@link runBrowserDoorPreToolUse} — the Claude-in-Chrome retirement as the hook runs it, exercised over a
  * real temp home.
@@ -7,15 +8,13 @@
  * those calls page by page are decided by `src/browser/action.ts` for the Playwright verbs that replaced the
  * extension, and proven in `src/__tests__/unit/browser/action.test.ts`.
  */
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { runBrowserDoorPreToolUse } from "../../../admit/browserDoorGuardRunner.js";
 import { readBrowserVerdicts } from "../../../admit/browserVerdictJournal.js";
-import { appendBrowserBreakGlassGrant, buildBrowserBreakGlassGrant } from "../../../browser/breakGlassStore.js";
-import { stateHomePaths } from "../../../stateHome.js";
 
 const SESSION = "f0bae6e5-0386-4bdc-9863-d25b38f0635e";
 const INCIDENT_TAB = 2109107616;
@@ -119,24 +118,6 @@ describe("the Claude-in-Chrome retirement", () => {
       payload: { session_id: SESSION, tool_input: { tabId: 7 }, tool_name: "mcp__claude-in-chrome__computer" },
     });
     expect(stderr).toContain("slopweaver browser open --url");
-  });
-
-  it("is NOT waived by a live recorded break-glass", async () => {
-    const home = tempHome();
-    mkdirSync(dirname(stateHomePaths({ home }).ledgers), { recursive: true });
-    appendBrowserBreakGlassGrant({
-      grant: buildBrowserBreakGlassGrant({
-        issuedAtIso: new Date().toISOString(),
-        reason: "hand-driving the console",
-        sessionId: SESSION,
-      }),
-      home,
-    });
-    const { code } = await pre({
-      home,
-      payload: { session_id: SESSION, tool_input: { tabId: 7 }, tool_name: "mcp__claude-in-chrome__computer" },
-    });
-    expect(code).toBe(2);
   });
 
   it("journals a payload with no session id under a fixed key rather than an empty one", async () => {

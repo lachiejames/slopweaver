@@ -42,6 +42,7 @@ export const HOME_FILE_IMPORT_REGISTERS = [
   "knowledge-domains",
   "claude-drawdown",
   "hand-steps",
+  "browser-break-glass",
 ] as const;
 
 /** One register's name on the marker row. */

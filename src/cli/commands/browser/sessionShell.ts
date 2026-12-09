@@ -16,8 +16,9 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { type BrowserActionError, BrowserActionErrors } from "../../../browser/actionErrors.js";
-import { activeBrowserPageWaiver } from "../../../browser/breakGlass.js";
-import { readBrowserBreakGlassGrants } from "../../../browser/breakGlassStore.js";
+import { activeBrowserPageWaiver, type BrowserBreakGlassGrant } from "../../../browser/breakGlass.js";
+import type { BrowserBreakGlassError } from "../../../browser/breakGlassErrors.js";
+import type { BrowserBreakGlassPort } from "../../../browser/breakGlassPort.js";
 import { browserErrorLines } from "../../../browser/browserErrors.js";
 import { readExtensionToken } from "../../../browser/extensionToken.js";
 import { type InteractionSession, type PageObservation, sessionIsLive } from "../../../browser/interactionSession.js";
@@ -272,27 +273,61 @@ export function liveSession({
   return ok({ observation: stored.observation, session: stored.session });
 }
 
+/** Every break-glass grant this session holds, read once, and the instant a waiver is judged against. */
+export interface BrowserPageWaivers {
+  readonly grants: readonly BrowserBreakGlassGrant[];
+  readonly nowIso: string;
+  readonly sessionId: string;
+}
+
+/**
+ * Read this session's break-glass grants from the store, ONCE per verb, before it touches the page.
+ *
+ * Once rather than per page, because `browser aim`'s last rail (`mayFocusOn`) is a synchronous question about
+ * whatever page the client turns out to be answering on: holding the session's grants, not one page's waiver, is
+ * what lets that question be answered for a page that moved after the read. A store outage is the refusal, never an
+ * empty set of grants — see `../../../browser/breakGlassPort.ts`.
+ *
+ * @param breakGlass the door the grants are read through
+ * @param home the state home whose store holds them
+ * @param nowIso the instant every waiver this verb asks for is judged against
+ * @param readSessionId how the session id is read, the process environment unless a test passes a fake
+ * @returns the session's grants, or the refusal
+ */
+export async function loadPageWaivers({
+  breakGlass,
+  home,
+  nowIso,
+  readSessionId,
+}: {
+  breakGlass: BrowserBreakGlassPort;
+  home: string;
+  nowIso: string;
+  readSessionId?: () => string | undefined;
+}): Promise<Result<BrowserPageWaivers, BrowserBreakGlassError>> {
+  const sessionId = ownerSessionId(readSessionId === undefined ? {} : { readSessionId });
+  const grants = await breakGlass.readForSession({ home, sessionId });
+  return grants.map((held) => ({ grants: held, nowIso, sessionId }));
+}
+
 /**
  * The scoped waiver this session holds for this exact page, when it holds one.
  *
- * @param home the state home
+ * @param waivers the session's grants, read once by {@link loadPageWaivers}
  * @param url the page an action is aimed at
- * @param nowIso the instant to judge expiry against
  * @returns the waiver, or `undefined`
  */
 export function pageWaiver({
-  home,
+  waivers,
   url,
-  nowIso,
 }: {
-  home: string;
+  waivers: BrowserPageWaivers;
   url: string;
-  nowIso: string;
 }): { readonly url: string; readonly reason: string; readonly expiresAtIso: string } | undefined {
   const grant = activeBrowserPageWaiver({
-    grants: readBrowserBreakGlassGrants({ home }),
-    nowIso,
-    sessionId: ownerSessionId(),
+    grants: waivers.grants,
+    nowIso: waivers.nowIso,
+    sessionId: waivers.sessionId,
     url,
   });
   return grant === undefined ? undefined : { expiresAtIso: grant.expiresAtIso, reason: grant.reason, url };

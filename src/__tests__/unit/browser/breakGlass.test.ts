@@ -1,5 +1,5 @@
 /**
- * {@link activeBrowserPageWaiver} and the journal it reads — the RECORDED escape hatch for a read-only page.
+ * {@link activeBrowserPageWaiver} and the grants it reads — the RECORDED escape hatch for a read-only page.
  *
  * The properties worth failing over are the ones an environment variable cannot have: a waiver stops
  * applying on its own, a waiver issued to one session never covers another, and a grant naming no page
@@ -11,11 +11,10 @@ import {
   activeBrowserPageWaiver,
   BROWSER_BREAK_GLASS_WINDOW_MS,
   type BrowserBreakGlassGrant,
-  browserBreakGlassCountFor,
-  parseBrowserBreakGlassJournal,
+  buildBrowserBreakGlassGrant,
+  decodeBrowserBreakGlassGrant,
   parseBrowserBreakGlassLine,
 } from "../../../browser/breakGlass.js";
-import { buildBrowserBreakGlassGrant } from "../../../browser/breakGlassStore.js";
 
 const ISSUED = "2026-09-08T09:00:00.000Z";
 const SESSION = "f0bae6e5-0386-4bdc-9863-d25b38f0635e";
@@ -89,29 +88,28 @@ describe("activeBrowserPageWaiver", () => {
   });
 });
 
-describe("browserBreakGlassCountFor", () => {
-  it("counts expired grants too, so a repeat is visible", () => {
-    const count = browserBreakGlassCountFor({
-      grants: [grant(), grant({ expiresAtIso: "1999-01-01T00:00:00.000Z" }), grant({ sessionId: "other" })],
-      sessionId: SESSION,
-    });
-    expect(count).toBe(2);
+describe("parseBrowserBreakGlassLine", () => {
+  it("round-trips a grant and drops an incomplete, torn or blank line", () => {
+    const back = parseBrowserBreakGlassLine({ line: JSON.stringify(grant({ page: "https://example.test/p" })) })!;
+    expect(back).toEqual(grant({ page: "https://example.test/p" }));
+    expect(parseBrowserBreakGlassLine({ line: '{"sessionId":"s","reason":"r"}' })).toBe(undefined);
+    expect(parseBrowserBreakGlassLine({ line: "{oops" })).toBe(undefined);
+    expect(parseBrowserBreakGlassLine({ line: "   " })).toBe(undefined);
   });
 });
 
-describe("parseBrowserBreakGlassLine", () => {
-  it("round-trips a grant and drops an incomplete one", () => {
-    const back = parseBrowserBreakGlassLine({ line: JSON.stringify(grant()) })!;
-    expect(back.sessionId).toBe(SESSION);
-    expect(parseBrowserBreakGlassLine({ line: '{"sessionId":"s","reason":"r"}' })).toBe(undefined);
-    expect(parseBrowserBreakGlassLine({ line: "   " })).toBe(undefined);
+describe("decodeBrowserBreakGlassGrant", () => {
+  it("keeps only the grant's own fields, dropping anything else a value carries", () => {
+    expect(decodeBrowserBreakGlassGrant({ value: { ...grant(), extra: "ignored" } })).toEqual(grant());
   });
 
-  it("keeps the rows either side of a torn write", () => {
-    const rows = parseBrowserBreakGlassJournal({
-      text: `${JSON.stringify(grant())}\n{oops\n${JSON.stringify(grant({ reason: "second" }))}\n`,
-    });
-    expect(rows.length).toBe(2);
-    expect(rows[1]!.reason).toBe("second");
+  it("refuses a value that is not a record, or a field that is not a string", () => {
+    expect(decodeBrowserBreakGlassGrant({ value: "a grant" })).toBe(undefined);
+    expect(decodeBrowserBreakGlassGrant({ value: null })).toBe(undefined);
+    expect(decodeBrowserBreakGlassGrant({ value: { ...grant(), reason: null } })).toBe(undefined);
+  });
+
+  it("reads a page that is not a string as a session-wide grant", () => {
+    expect(decodeBrowserBreakGlassGrant({ value: { ...grant(), page: null } })).toEqual(grant());
   });
 });

@@ -1,11 +1,13 @@
 /**
  * The RECORDED escape hatch for a read-only PAGE rule — `slopweaver browser break-glass --page <url>`.
  *
- * ## Why a journal rather than an environment variable
+ * ## Why a recorded grant rather than an environment variable
  *
  * An exported variable is ambient, so it survives for the life of the shell and every later browser call in
- * that session inherits it silently; and it leaves nothing to read afterwards. So a waiver is a line in a
- * journal. It names the session, carries a reason a human wrote, and EXPIRES.
+ * that session inherits it silently; and it leaves nothing to read afterwards. So a waiver is a recorded grant.
+ * It names the session, carries a reason a human wrote, and EXPIRES. The grants are rows in the local store
+ * (`./breakGlassPort.ts`); `$SLOPWEAVER_HOME/ledgers/browser-break-glass.jsonl` is only what they are imported
+ * from once.
  *
  * ## What it waives, and what it no longer does
  *
@@ -14,7 +16,7 @@
  * refusals, session-wide; that extension is retired outright with no override, and no consumer of it remains. A session-wide grant is still
  * recorded and counted, and waives nothing.
  *
- * Pure: lines in, the live grant out. The file lives in `./breakGlassStore.ts`.
+ * Pure: values in, the live grant out.
  */
 import { isRecord } from "../lib/parsers.js";
 
@@ -42,7 +44,7 @@ export interface BrowserBreakGlassGrant {
    * Here because the rule is a hard click error on a read-only page with an escape
    * hatch, and a session-wide waiver is the wrong shape for that escape: it would lift the JumpCloud rail
    * for every page the session touches afterwards, silently, which is the ambient-permission failure this
-   * whole journal was built to replace. A grant with no `page` waives nothing on the page rail —
+   * whole record was built to replace. A grant with no `page` waives nothing on the page rail —
    * {@link activeBrowserPageWaiver} requires an exact match — so an old unscoped grant cannot reach the new
    * rule by accident.
    */
@@ -50,7 +52,29 @@ export interface BrowserBreakGlassGrant {
 }
 
 /**
- * Parse one journal line.
+ * Decode one grant from a parsed value — a legacy journal line's, or a stored row's fields.
+ *
+ * @param value the parsed value
+ * @returns the grant, or `undefined` for anything that is not a complete one
+ */
+export function decodeBrowserBreakGlassGrant({ value }: { value: unknown }): BrowserBreakGlassGrant | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const { sessionId, reason, issuedAtIso, expiresAtIso, page } = value;
+  if (
+    typeof sessionId !== "string" ||
+    typeof reason !== "string" ||
+    typeof issuedAtIso !== "string" ||
+    typeof expiresAtIso !== "string"
+  ) {
+    return undefined;
+  }
+  return { expiresAtIso, issuedAtIso, reason, sessionId, ...(typeof page === "string" ? { page } : {}) };
+}
+
+/**
+ * Parse one legacy journal line.
  *
  * @param line one raw JSONL line
  * @returns the grant, or `undefined` for a blank, malformed or incomplete line
@@ -65,52 +89,36 @@ export function parseBrowserBreakGlassLine({ line }: { line: string }): BrowserB
   } catch {
     return undefined;
   }
-  if (!isRecord(parsed)) {
-    return undefined;
-  }
-  const { sessionId, reason, issuedAtIso, expiresAtIso, page } = parsed;
-  if (
-    typeof sessionId !== "string" ||
-    typeof reason !== "string" ||
-    typeof issuedAtIso !== "string" ||
-    typeof expiresAtIso !== "string"
-  ) {
-    return undefined;
-  }
-  return { expiresAtIso, issuedAtIso, reason, sessionId, ...(typeof page === "string" ? { page } : {}) };
+  return decodeBrowserBreakGlassGrant({ value: parsed });
 }
 
 /**
- * Every grant a journal holds, dropping the lines that will not decode.
+ * Build one grant, expiring {@link BROWSER_BREAK_GLASS_WINDOW_MS} after it is issued.
  *
- * @param text the journal's whole contents
- * @returns the decodable grants, in file order
+ * @param sessionId the session taking the grant
+ * @param reason why the door could not be used instead
+ * @param issuedAtIso when it is being taken — injected, never read from the clock, so this stays pure
+ * @returns the grant to record
  */
-export function parseBrowserBreakGlassJournal({ text }: { text: string }): readonly BrowserBreakGlassGrant[] {
-  return text
-    .split("\n")
-    .map((line) => parseBrowserBreakGlassLine({ line }))
-    .filter((grant): grant is BrowserBreakGlassGrant => grant !== undefined);
-}
-
-/**
- * How many grants one session has ever taken — what the CLI quotes back so a repeat is visible.
- *
- * Counts expired grants too, on purpose: the number worth reading is how often this session has chosen to
- * drive past the guard, not how many are live right now.
- *
- * @param grants every grant in the journal
- * @param sessionId the session to count for
- * @returns the count
- */
-export function browserBreakGlassCountFor({
-  grants,
+export function buildBrowserBreakGlassGrant({
   sessionId,
+  reason,
+  issuedAtIso,
+  page,
 }: {
-  grants: readonly BrowserBreakGlassGrant[];
   sessionId: string;
-}): number {
-  return grants.filter((grant) => grant.sessionId === sessionId).length;
+  reason: string;
+  issuedAtIso: string;
+  /** The ONE page this grant waives the read-only rail on, when it was taken for that. */
+  page?: string | undefined;
+}): BrowserBreakGlassGrant {
+  return {
+    expiresAtIso: new Date(Date.parse(issuedAtIso) + BROWSER_BREAK_GLASS_WINDOW_MS).toISOString(),
+    issuedAtIso,
+    reason,
+    sessionId,
+    ...(page === undefined ? {} : { page }),
+  };
 }
 
 /**
@@ -118,10 +126,10 @@ export function browserBreakGlassCountFor({
  *
  * A grant with no `page` is not a candidate at all. The owner asked for the hard failure and for a way past
  * it; a waiver that covered everything a session went on to touch would be the first half without the
- * second, and the whole reason the journalled grant replaced an exported variable was that an ambient escape
+ * second, and the whole reason the recorded grant replaced an exported variable was that an ambient escape
  * is one nobody remembers taking. Scanned from the END, so the NEWEST live grant wins.
  *
- * @param grants every grant in the journal
+ * @param grants the session's grants, oldest first
  * @param sessionId the session asking
  * @param url the exact page the refused action was aimed at
  * @param nowIso the instant to judge expiry against — passed in, never read from the clock

@@ -1,10 +1,9 @@
 /**
  * Appending and reading the reach-grant journal — the effectful half of {@link ./reachGrant}.
  *
- * Synchronous and failure-swallowing on the READ side for the same reason as
- * `../browser/breakGlassStore.ts`: the reader is a `PreToolUse` hook, so an unreadable journal must
- * leave the guard BLOCKING (there is no live grant to find), never throw. The WRITE side throws, because a
- * grant nobody recorded is not a grant.
+ * Synchronous and failure-swallowing on the READ side: the reader is a `PreToolUse` hook, so an unreadable
+ * journal must leave the guard BLOCKING (there is no live grant to find), never throw. The WRITE side throws,
+ * because a grant nobody recorded is not a grant.
  */
 import { mkdirSync, readFileSync } from "node:fs";
 
@@ -12,7 +11,7 @@ import { appendLines } from "../lib/appendSeparator.js";
 import { stateHomePaths } from "../stateHome.js";
 import { parseReachGrantJournal, REACH_GRANT_WINDOW_MS, type ReachGrant } from "./reachGrant.js";
 
-/** Owner-only permissions, matching `../browser/breakGlassStore.ts`. */
+/** Owner-only permissions: a reason line is free text somebody typed about their own machine. */
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
 
