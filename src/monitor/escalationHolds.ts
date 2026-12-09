@@ -1,7 +1,7 @@
 /**
- * "WHEN IT GETS WORSE", REMEMBERED — one `$home/hand-steps/escalations/<base>.json` per subject whose note the owner asked
- * to keep down until it reads worse, keyed by the card's occurrence base so a re-cut `.2` of the same subject is the
- * same hold.
+ * "WHEN IT GETS WORSE", REMEMBERED — one entry per subject whose note the owner asked to keep down until it reads worse,
+ * kept in the `hand-escalation-holds` register (`./kindAnswerStore.ts`) and keyed by the card's occurrence base so a
+ * re-cut `.2` of the same subject is the same hold.
  *
  * A hold is TYPED: it is offered only where the monitor declares `worsens` (`./registry.ts`), and it carries the
  * number it is held against. The owner's press cannot know that number — the note is drawn, not measured — so a press
@@ -9,13 +9,16 @@
  * making it `holding`. From then a pass reading the subject STRICTLY worse raises its note and forgets the hold
  * (`./escalationStage.ts`); a pass reading the monitor clear forgets it, since the subject it held is gone.
  *
- * Fail closed, like the mute store (`./noteMutes.ts`): a record file that stands keeps the note down, read or not.
+ * Fail closed, like the mutes (`./noteMutes.ts`): an entry that stands keeps the note down, read or not. This module
+ * owns the record's shape and the read of the retired `hand-steps/escalations/` directory, which the register's one-time
+ * import is the only caller of.
  */
 import { isRecord } from "../lib/parsers.js";
 import { err, ok, type Result } from "../lib/result.js";
+import { stateHomePaths } from "../stateHome.js";
 
 import { type KindAnswerFileError, MonitorErrors } from "./errors.js";
-import { type KindAnswerRead, kindAnswerStore } from "./kindAnswerFiles.js";
+import { type KindAnswerRead, readRetiredKindAnswers } from "./kindAnswerFiles.js";
 import { isMonitorId } from "./registry.js";
 import type { MonitorId } from "./types.js";
 
@@ -35,75 +38,19 @@ export interface EscalationHold {
   readonly state: EscalationState;
 }
 
-const HOLDS = kindAnswerStore<EscalationHold>({
-  label: "monitor escalation hold",
-  name: "escalations",
-  parse: parseEscalationHold,
-});
-
 /**
- * The hold store's directory.
- *
- * @param home the state home
- * @returns `$home/hand-steps/escalations`
- */
-export function escalationDir({ home }: { home: string }): string {
-  return HOLDS.dir({ home });
-}
-
-/**
- * Record one hold, replacing any earlier one on the same subject.
- *
- * @param home the state home
- * @param hold the hold to keep
- * @returns nothing, or why it would not write
- */
-export function recordEscalationHold({
-  home,
-  hold,
-}: {
-  home: string;
-  hold: EscalationHold;
-}): Result<void, KindAnswerFileError> {
-  return HOLDS.record({ home, key: hold.base, value: hold });
-}
-
-/**
- * Whether a hold keeps one subject's note down. A record that stands is a hold, read or not.
- *
- * @param home the state home
- * @param base the card's occurrence base
- * @returns true while its record stands
- */
-export function escalationHeld({ home, base }: { home: string; base: string }): boolean {
-  return HOLDS.stands({ home, key: base });
-}
-
-/**
- * Forget one subject's hold: it got worse and its note came back, or the subject cleared.
- *
- * @param home the state home
- * @param base the card's occurrence base
- * @returns whether a hold stood, or why it would not go
- */
-export function forgetEscalationHold({
-  home,
-  base,
-}: {
-  home: string;
-  base: string;
-}): Result<boolean, KindAnswerFileError> {
-  return HOLDS.forget({ home, key: base });
-}
-
-/**
- * Every hold the store holds, and every file that would not read.
+ * Every hold the retired `hand-steps/escalations/` directory holds, and every file there that would not read — the
+ * `hand-escalation-holds` register's one-time import source, and nothing else's.
  *
  * @param home the state home
  * @returns the holds, sorted by subject
  */
 export function readEscalationHolds({ home }: { home: string }): KindAnswerRead<EscalationHold> {
-  return HOLDS.read({ home });
+  return readRetiredKindAnswers({
+    dir: stateHomePaths({ home }).handEscalationHoldsDir,
+    label: "monitor escalation hold",
+    parse: parseEscalationHold,
+  });
 }
 
 /**

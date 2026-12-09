@@ -53,15 +53,16 @@ gets worse** only where the monitor declares `worsens` — today `fseventsd-bloa
 
 Each writes `<runtime>/hand/dismiss/<id>.mute-kind` or `.when-worse`. These are not snooze or Done markers: the
 reconcile never reads them; `monitor check --fire`, `hand push`, `hand wake`, `hand show` and `hand mute` record
-them before any raise (`src/monitor/kindAnswerPresses.ts`), and a store that will not write keeps the marker.
+them before any raise (`src/monitor/kindAnswerPresses.ts`), and a store that will not write — an outage, or another
+writer's change landing first, never retried — keeps the marker.
 
-- **A mute** is `<home>/hand-steps/mutes/<monitorId>.json`. It keeps that kind's note down on every AUTOMATIC
+- **A mute** is an entry of the store's `hand-note-mutes` row, keyed by monitor kind (`src/monitor/kindAnswerStore.ts`). It keeps that kind's note down on every AUTOMATIC
   raise — a pass's arrival, a lost notice's re-raise, `hand push`, a lapsed snooze — and touches nothing else: the
   card still posts, sits on the Queue and in `hand list`, and `hand show <id>` still draws it, because the owner asked. It
   stands after the card it was pressed on settles. A muted arrival never takes `hand push`'s one note: the next
   arrival not kept down gets it. `hand mute list|add <kind>|remove <kind|subject>` reads, sets and reverses it; `add`
   refuses a notice kind; `remove` exits 3 when the kind was not muted — 1, naming it, while an unrecorded press of it still stands — and a card already open stays on the Queue.
-- **A hold** is `<home>/hand-steps/escalations/<base>.json`, keyed by the card's occurrence base so a re-cut `.2`
+- **A hold** is an entry of the store's `hand-escalation-holds` row, keyed by the card's occurrence base so a re-cut `.2`
   is the same subject. A press cannot know the number, so it writes a `pending` hold and the next fired pass
   records the subject's measure as its baseline. From then a pass reading it STRICTLY worse raises the newest open
   card's note — `it got worse (b → m unit)` on the pass row — and forgets the hold; a raise that fails keeps it,
@@ -87,9 +88,12 @@ done: a remove that cleared what it names, with nothing else standing, keeps its
 work": `hand show <id>` never draws over an unrecorded press on THAT step, because a raise clears its step's markers
 and would lose the press; it names the press with its remove and exits 1 instead.
 
-Both stores fail closed: a record file that stands keeps the note down, read or not, and `hand mute list` names an
-unreadable one and exits 1. A record path that can name no entry (too long, a non-directory on it, a symlink loop)
-holds none — the write there fails the same way — so it keeps nothing down. A kept-down note reads `dismissed`, never `absent`, so the fleet health gate does not
+Both stores fail closed: an entry that stands keeps the note down, read or not, and `hand mute list` names an
+unreadable one and exits 1. The retired `hand-steps/mutes` and `hand-steps/escalations` directories are read once,
+by each row's first import — a file there that would not read becomes an unreadable entry that still stands — and
+never written. A store that will not answer is never "not muted" or "not held": an automatic raise it gates is
+refused, `hand wake` spends no snooze over it, `hand mute list` names it and lists what it can, and every verb
+above exits 1. A kept-down note reads `dismissed`, never `absent`, so the fleet health gate does not
 refuse a tick for a note the owner took down — and while either store will not read, an absent note's standing is
 unreadable instead, named, never passed off as the owner's dismissal.
 

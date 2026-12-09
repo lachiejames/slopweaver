@@ -11,8 +11,9 @@ import { join } from "node:path";
 /** The sessions area's fields of {@link ../stateHome.StateHomePaths}. */
 export interface SessionsStateHomePaths {
   /**
-   * `$home/hand-steps` — the HAND-STEP register's own files: the snoozes, Later presses, mutes, holds, push ledger,
-   * shots and fleet-health memory beside it. The note's process-lifetime files live in the runtime directory and
+   * `$home/hand-steps` — IMPORT-ONLY, written by nothing: where a checkout before the store kept the HAND-STEP
+   * register's files — the steps, snoozes, Later presses, mutes, holds, push ledger, shots and fleet-health memory —
+   * each now read once by its store row's import. The note's process-lifetime files live in the runtime directory and
    * its bundles in the cache (`../hand/note/notePaths.ts`).
    */
   readonly handSteps: string;

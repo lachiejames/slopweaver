@@ -38,6 +38,7 @@ import { handRegisterPort } from "../../../hand/registerStore.js";
 import { handStatePorts } from "../../../hand/statePorts.js";
 import { slopweaverHome } from "../../../homeDir.js";
 import { checkoutForRunningRepo } from "../../../live/checkout/checkoutForRepo.js";
+import { monitorStatePorts } from "../../../monitor/statePorts.js";
 import { productionPublishPage } from "../../../pages/productionPublish.js";
 import { readLaneShapes } from "../../../plans/laneShapeRead.js";
 import { planRegisterPort } from "../../../plans/port.js";
@@ -351,7 +352,7 @@ async function ledgerHasTick({ home, tickId }: { home: string; tickId: string })
 export function productionSupervisorTickDeps(): SupervisorTickDeps {
   const record = productionSupervisorTickRecordDeps();
   const register = handRegisterPort();
-  const holds = handStatePorts();
+  const holds = { ...handStatePorts(), ...monitorStatePorts() };
   return {
     appendTick: ({ row, home }) =>
       appendSupervisorTick({ home, row }).mapErr((error) => supervisorCoreErrorLines({ error })),

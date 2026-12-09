@@ -19,12 +19,14 @@ import { hatchOpen } from "../../../hatch/open.js";
 import { hatchRefusalLines } from "../../../hatch/render.js";
 import { parseIsoMs } from "../../../lib/date.js";
 import { err, ok, type Result } from "../../../lib/result.js";
+import type { FleetHealthShownPort } from "../../../monitor/fleetHealthShownStore.js";
 import { productionFseventsdSeams } from "../../../monitor/fseventsdBloatedSource.js";
 import { monitorNoteStanding } from "../../../monitor/kindAnswerGate.js";
 import { openIdsForMonitor } from "../../../monitor/openCards.js";
 import { runMonitorPass } from "../../../monitor/pass.js";
 import { monitorDefinition } from "../../../monitor/registry.js";
 import type { MonitorInputs } from "../../../monitor/sources.js";
+import type { KindAnswerPorts, MonitorStatePorts } from "../../../monitor/statePorts.js";
 import type { MonitorId } from "../../../monitor/types.js";
 import { orgHealthPort } from "../../../orgHealth/port.js";
 import { pagePublishedInStore } from "../../../pages/published.js";
@@ -59,7 +61,8 @@ export function fleetHealthHatchOpen(): boolean {
  * @param nowIso the tick's own instant, which the verdict is judged at
  * @param noteClock the wall clock each open card's note is judged at
  * @param register the hand register's door
- * @param holds the Later and snooze stores each card's note standing asks
+ * @param holds the Later, snooze, mute and hold-until-worse registers each card's note standing asks, and the
+ *   fleet-health note's memory the rehearsal reads
  * @returns the pass, or why it could not run
  */
 export async function readFleetHealthLive({
@@ -69,7 +72,7 @@ export async function readFleetHealthLive({
   noteClock,
   register,
 }: {
-  holds: HandHoldPorts;
+  holds: HandHoldPorts & MonitorStatePorts;
   home: string;
   nowIso: string;
   noteClock: () => string;
@@ -88,7 +91,8 @@ export async function readFleetHealthLive({
  * @param noteClock the wall clock each open card's note is judged at, read once its files have been: a live panel
  *   beats about once a second, so judged at the tick's instant — taken before the close's slower reads — its newest
  *   beat is in the future, which the liveness check rightly refuses, and every note on the owner's screen reads as gone
- * @param holds the Later and snooze stores each card's note standing asks — one down is the read's unreadable verdict
+ * @param holds the Later, snooze, mute and hold-until-worse registers each card's note standing asks — one down is the
+ *   read's unreadable verdict — and the fleet-health note's memory the rehearsal reads
  * @returns the pass, or why it could not run
  */
 export async function readEscalationLive({
@@ -99,7 +103,7 @@ export async function readEscalationLive({
   noteClock,
   register: port,
 }: {
-  holds: HandHoldPorts;
+  holds: HandHoldPorts & MonitorStatePorts;
   home: string;
   monitorId: MonitorId;
   nowIso: string;
@@ -125,7 +129,7 @@ export async function readEscalationLive({
     consoleBase: consoleBaseFrom({ configured: process.env[CONSOLE_URL_ENV] }),
     fire: false,
     holds,
-    inputs: liveInputs({ home, monitorId, nowIso, nowMs, register: port }),
+    inputs: liveInputs({ fleetHealthShown: holds.fleetHealthShown, home, monitorId, nowIso, nowMs, register: port }),
     nowIso,
     openIds,
     openWithDecision: new Set(open.filter((step) => step.decision !== undefined).map((step) => step.id)),
@@ -143,15 +147,18 @@ export async function readEscalationLive({
  *
  * @param monitorId the escalating monitor the pass reads alone
  * @param register the hand register's door
+ * @param fleetHealthShown the register holding what the last fleet-health note showed
  * @returns the pass's inputs
  */
 function liveInputs({
+  fleetHealthShown,
   home,
   monitorId,
   nowIso,
   nowMs,
   register,
 }: {
+  fleetHealthShown: FleetHealthShownPort;
   home: string;
   monitorId: MonitorId;
   nowIso: string;
@@ -163,6 +170,7 @@ function liveInputs({
     claudeProjectsDir: claudeProjectsDir(),
     drawdownPort: claudeDrawdownJournalPort(),
     fleetCapPort: codexFleetCapPort(),
+    fleetHealthShown,
     handRegister: register,
     home,
     landingPath: undefined,
@@ -209,7 +217,7 @@ async function readWholeRegister({
  * Read where each card's note stands, stopping at the first that will not read.
  *
  * @param clock the wall clock each note is judged at
- * @param holds the Later and snooze stores each standing asks
+ * @param holds the Later, snooze, mute and hold-until-worse registers each standing asks
  * @returns each card's standing, or the note that would not read and why
  */
 async function readNoteStandings({
@@ -219,7 +227,7 @@ async function readNoteStandings({
   stepIds,
 }: {
   clock: () => string;
-  holds: HandHoldPorts;
+  holds: HandHoldPorts & KindAnswerPorts;
   home: string;
   stepIds: Iterable<string>;
 }): Promise<Result<{ stepId: string; standing: NoteStanding }[], { stepId: string; message: string }>> {

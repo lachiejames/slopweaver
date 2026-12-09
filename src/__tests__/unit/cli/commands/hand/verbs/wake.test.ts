@@ -17,7 +17,6 @@ import type { SnoozeStorePort } from "../../../../../../hand/snoozeStorePort.js"
 import { MONITOR_WITNESS } from "../../../../../../hand/step.js";
 import { appendHandRow } from "../../../../../../hand/store.js";
 import { err, unwrap } from "../../../../../../lib/result.js";
-import { recordNoteMute } from "../../../../../../monitor/noteMutes.js";
 import { stateHomePaths } from "../../../../../../stateHome.js";
 import { handRuntimePaths } from "../../../../../../stateRuntime.js";
 import { fileHandRegister } from "../../../../../handRegisterFixture.js";
@@ -43,6 +42,17 @@ beforeEach(() => {
 afterEach(() => {
   rmSync(home, { force: true, recursive: true });
 });
+
+/** Mute the chair's kind in the mutes register, as `hand mute add` would. */
+async function muteChair(): Promise<void> {
+  unwrap(
+    await STORES.noteMutes.record({
+      home,
+      key: "chair-off-fable",
+      value: { from: { kind: "command" }, monitorId: "chair-off-fable", mutedIso: NOW },
+    }),
+  );
+}
 
 describe("hand wake", () => {
   it("is quiet, exit 3, while every snooze still holds", async () => {
@@ -120,7 +130,7 @@ describe("hand wake", () => {
     };
     unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step } }));
     await runHandSnooze({ deps: deps(), rest: [id, "--for", "1h", "--home", home] });
-    unwrap(recordNoteMute({ home, mute: { from: { kind: "command" }, monitorId: "chair-off-fable", mutedIso: NOW } }));
+    await muteChair();
     const later = deps({ nowIso: "2026-09-19T06:01:07.803Z" });
     out = [];
     commands = [];
@@ -129,6 +139,30 @@ describe("hand wake", () => {
     expect(commands).toEqual([]);
     out = [];
     expect(await runHandWake({ deps: later, rest: ["--home", home] })).toBe(EXIT_EXPECTED_EMPTY);
+  });
+
+  it("raises nothing and spends no snooze, exiting 1, while the mutes register will not answer", async () => {
+    const id = "mon-chair-unpinned";
+    const step = {
+      id,
+      postedBy: "monitor",
+      postedIso: NOW,
+      unblocks: "the chair",
+      url: "http://localhost:3000",
+      what: "Seat the chair on Fable — it booted on another model",
+      witness: MONITOR_WITNESS,
+    };
+    unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step } }));
+    await runHandSnooze({ deps: deps(), rest: [id, "--for", "1h", "--home", home] });
+    diagnostics = [];
+    commands = [];
+    const later = deps({
+      nowIso: "2026-09-19T06:01:07.803Z",
+      ports: { noteMutes: unavailableHandSingletonPorts().noteMutes },
+    });
+    expect(await runHandWake({ deps: later, rest: ["--home", home, "--json"] })).toBe(EXIT_ERROR);
+    expect([commands, diagnostics.some((line) => line.includes("hand-note-mutes"))]).toEqual([[], true]);
+    expect(unwrap(await STORES.snoozes.stands({ home, id }))).toBe(true);
   });
 
   it("exits 1, naming the record, when a kept-down step's spent snooze will not go", async () => {
@@ -144,7 +178,7 @@ describe("hand wake", () => {
     };
     unwrap(await appendHandRow({ register: fileHandRegister(), home, row: { kind: "posted", step } }));
     await runHandSnooze({ deps: deps(), rest: [id, "--for", "1h", "--home", home] });
-    unwrap(recordNoteMute({ home, mute: { from: { kind: "command" }, monitorId: "chair-off-fable", mutedIso: NOW } }));
+    await muteChair();
     // The store reads, so the snooze reads as lapsed, and refuses its forget: another writer moved the row.
     const refusing: SnoozeStorePort = {
       ...STORES.snoozes,

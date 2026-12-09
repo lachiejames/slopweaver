@@ -47,6 +47,7 @@ import { readCodexPlanSignedOut } from "./codexSource.js";
 import { evaluateConsoleSyncFailed } from "./consoleSyncFailed.js";
 import { type MonitorRead, observeInOrder } from "./deferredEvidence.js";
 import { evaluateBotOffTheAir } from "./evaluate.js";
+import type { FleetHealthShownPort } from "./fleetHealthShownStore.js";
 import { readFleetUnhealthy } from "./fleetHealthSource.js";
 import { readFleetRunsDry } from "./fleetRunsDrySource.js";
 import { type FseventsdSeams, readFseventsdBloated } from "./fseventsdBloatedSource.js";
@@ -130,6 +131,11 @@ export interface MonitorInputs {
    * Required for the same reason as {@link MonitorInputs.registerPort}.
    */
   readonly handRegister: HandRegisterPort;
+  /**
+   * Where `fleet-unhealthy` reads what its last note showed — `deps.hand.fleetHealthShown` from the verb, an in-memory
+   * port in a test. Required for the same reason as {@link MonitorInputs.registerPort}.
+   */
+  readonly fleetHealthShown: FleetHealthShownPort;
   /**
    * The one monitor to run, or absent for all of them. A standing recipe row runs one monitor on its own
    * cadence; every other monitor's cards are untouched, because the pass settles per reading.
@@ -296,7 +302,14 @@ export async function readAllMonitors({ inputs }: { inputs: MonitorInputs }): Pr
     {
       id: "fleet-unhealthy",
       read: async () =>
-        readFleetUnhealthy({ handRegister, home, listener: listener(), nowIso, signIn: await signIn() }),
+        readFleetUnhealthy({
+          fleetHealthShown: inputs.fleetHealthShown,
+          handRegister,
+          home,
+          listener: listener(),
+          nowIso,
+          signIn: await signIn(),
+        }),
     },
     { id: "console-sync-failed", read: () => readConsoleSyncFailed({ home, nowIso }) },
     { id: "org-health", read: () => readOrgHealth({ home, nowMs, port: orgHealthPort, register: handRegister }) },

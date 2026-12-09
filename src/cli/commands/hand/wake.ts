@@ -81,12 +81,13 @@ export async function runHandWake({ rest, deps }: { rest: readonly string[]; dep
   reportUnparsed({ deps, unparsed: open.value.unparsed, verb: "hand wake" });
   // A press this pass met and could not honour may still keep a note down, so it fails the pass like a snooze record.
   const pressFaulted =
-    recordKindPressesAndCheckStores({
+    (await recordKindPressesAndCheckStores({
       home,
+      kindAnswers: deps,
       open: open.value.steps,
       verb: "hand wake",
       writeDiagnostic: deps.writeDiagnostic,
-    }) > 0;
+    })) > 0;
   const snoozes = await snoozesToWake({ deps, home });
   if (snoozes === undefined) {
     return EXIT_ERROR;
@@ -222,12 +223,17 @@ async function wakeOne({
 }> {
   // A lapsed snooze on a kind the owner has since muted, or a subject the owner holds until worse, is spent without a raise:
   // the later answer is the one that stands, and the card is still on the Queue.
-  const kept = noteKeptDown({ home, step });
-  if (kept !== undefined) {
+  const kept = await noteKeptDown({ home, kindAnswers: deps, step });
+  // A kind-answer register that will not answer raises nothing and spends nothing: the snooze stands for the next pass.
+  if (kept.isErr()) {
+    deps.writeDiagnostic(`hand wake: ${step.id} — ${kept.error.message}`);
+    return { failed: true, kind: "unraised" };
+  }
+  if (kept.value !== undefined) {
     // A snooze record the store would not forget still stands: named, and the verb fails, never a clean spend.
     const forgetFailed = !(await forgetAndReport({ deps, home, id: step.id }));
     if (!json) {
-      deps.writeOut(`hand wake: ${step.id}'s snooze lapsed, and its note is ${kept}`);
+      deps.writeOut(`hand wake: ${step.id}'s snooze lapsed, and its note is ${kept.value}`);
     }
     return { failed: forgetFailed, kind: "kept" };
   }

@@ -15,7 +15,7 @@ import { ok, unwrap } from "../../../lib/result.js";
 import { RECIPE_DEFINITION_SCHEMA_VERSION } from "../../../live/automation/definition.js";
 import { RECIPE_SLOT_ATTEMPT_SCHEMA_VERSION, type RecipeSlotAttempt } from "../../../live/automation/slotAttempt.js";
 import { appendListenerArmEvent } from "../../../live/listen/supervise/store.js";
-import { readFleetHealthShown, recordFleetHealthShown } from "../../../monitor/fleetHealthShown.js";
+import { recordFleetHealthShown } from "../../../monitor/fleetHealthShown.js";
 import { type PassOutcome, runMonitorPass } from "../../../monitor/pass.js";
 import type { PassAction } from "../../../monitor/passSettle.js";
 import { stateHomePaths } from "../../../stateHome.js";
@@ -23,7 +23,7 @@ import { liveRuntimePaths } from "../../../stateRuntime.js";
 import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
-import { memoryHandStatePorts } from "../../handSingletonStoresFixture.js";
+import { memoryFleetHealthShownPort, memoryHandStatePorts } from "../../handSingletonStoresFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
@@ -31,6 +31,9 @@ import { NO_FSEVENTSD } from "../../processesFake.js";
 
 /** 09:37 in Melbourne, inside the owner's waking hours. */
 const MORNING = "2026-09-29T23:37:00.000Z";
+
+/** The memory's register over one in-memory store, keyed by each case's own home, so a pass reads what the last wrote. */
+const SHOWN = memoryFleetHealthShownPort();
 
 let home = "";
 
@@ -126,6 +129,7 @@ async function firedPass({
       fleetCapPort: memoryCodexFleetCapPort(),
       orgHealthPort: memoryOrgHealthPort(),
       pagePublished: memoryPagesPublished(),
+      fleetHealthShown: SHOWN,
       handRegister: fileHandRegister(),
       registerPort: memoryPlanRegisterPort(),
       ...memoryPlanHealthPorts(),
@@ -147,7 +151,7 @@ async function firedPass({
   });
   const outcome: PassOutcome = {
     ...passed,
-    actions: [...passed.actions, ...recordFleetHealthShown({ home, outcome: passed })],
+    actions: [...passed.actions, ...(await recordFleetHealthShown({ home, outcome: passed, port: SHOWN }))],
   };
   return outcome.actions
     .filter((action: PassAction) => action.monitorId === "fleet-unhealthy" && action.kind !== "held")
@@ -163,7 +167,7 @@ describe("the fleet-health card through the pass", () => {
       "noted mon-health-syncs",
     ]);
     expect(await firedPass({ nowIso: MORNING, openIds: ["mon-health-syncs"] })).toEqual([]);
-    expect(readFleetHealthShown({ home }).shown!.broken).toEqual(["atlas-hex", "atlas-linear", "resync-corpus-slack"]);
+    expect(unwrap(await SHOWN.read({ home }))!.broken).toEqual(["atlas-hex", "atlas-linear", "resync-corpus-slack"]);
     // The owner pressed Done: the card is settled, so the register holds no open id for it. Nothing changed, so nothing posts.
     expect(await firedPass({ nowIso: "2026-09-29T23:47:00.000Z", openIds: [] })).toEqual([]);
   });
@@ -179,6 +183,7 @@ describe("the fleet-health card through the pass", () => {
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
         pagePublished: memoryPagesPublished(),
+        fleetHealthShown: SHOWN,
         handRegister: fileHandRegister(),
         registerPort: memoryPlanRegisterPort(),
         ...memoryPlanHealthPorts(),

@@ -13,14 +13,30 @@ import { EXIT_ERROR, EXIT_EXPECTED_EMPTY, EXIT_OK, EXIT_USAGE } from "../../../.
 import type { NoteCommand } from "../../../../../../hand/note/raise.js";
 import { MONITOR_WITNESS } from "../../../../../../hand/step.js";
 import { unwrap } from "../../../../../../lib/result.js";
-import { escalationHeld, recordEscalationHold } from "../../../../../../monitor/escalationHolds.js";
+import type { EscalationHold } from "../../../../../../monitor/escalationHolds.js";
 import { noteKeptDown } from "../../../../../../monitor/kindAnswerGate.js";
-import { kindMuted } from "../../../../../../monitor/noteMutes.js";
 import { handRuntimePaths } from "../../../../../../stateRuntime.js";
+import { unavailableHandSingletonPorts } from "../../../../../handSingletonStoresFixture.js";
+import { FIXTURE_OUTAGE_REASON } from "../../../../../singletonRegisterFixture.js";
 import { NOW } from "./fixtures.js";
-import { freshHand, handHarness } from "./harness.js";
+import { freshHand, handHarness, handPorts } from "./harness.js";
 
 let home = "";
+
+/** Whether the mutes register holds one kind for the current home. */
+async function kindMuted({ monitorId }: { monitorId: string }): Promise<boolean> {
+  return unwrap(await handPorts().noteMutes.stands({ home, key: monitorId }));
+}
+
+/** Whether the holds register holds one subject for the current home. */
+async function escalationHeld({ base }: { base: string }): Promise<boolean> {
+  return unwrap(await handPorts().escalationHolds.stands({ home, key: base }));
+}
+
+/** Keep one hold in the holds register for the current home. */
+async function recordEscalationHold({ hold }: { hold: EscalationHold }): Promise<void> {
+  unwrap(await handPorts().escalationHolds.record({ home, key: hold.base, value: hold }));
+}
 
 /** The runtime directory the note's presses land in, for the current home. */
 function dismissDir(): string {
@@ -71,7 +87,7 @@ describe("hand mute", () => {
     expect(out).toEqual([
       "hand mute: chair-off-fable's note will not be raised again — its cards still post; `slopweaver hand mute remove chair-off-fable` reverses it",
     ]);
-    expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(true);
+    expect(await kindMuted({ monitorId: "chair-off-fable" })).toBe(true);
     out = [];
     expect(await runHandMute({ deps: deps(), rest: ["list", "--home", home] })).toBe(EXIT_OK);
     expect(out).toEqual([
@@ -82,7 +98,7 @@ describe("hand mute", () => {
     expect(out).toEqual([
       "hand mute: chair-off-fable's notes come back from the next pass that posts one; a card of it already open stays on the Queue, and `slopweaver hand show <id>` draws it",
     ]);
-    expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(false);
+    expect(await kindMuted({ monitorId: "chair-off-fable" })).toBe(false);
     out = [];
     expect(await runHandMute({ deps: deps(), rest: ["remove", "chair-off-fable", "--home", home] })).toBe(
       EXIT_EXPECTED_EMPTY,
@@ -90,15 +106,34 @@ describe("hand mute", () => {
     expect(out).toEqual(["hand mute: chair-off-fable was not muted"]);
   });
 
-  it("lists as one JSON line, and fails a list over a press this run could not honour", () => {
-    expect(listMutes({ deps: deps(), home, json: true, pressProblems: 0 })).toBe(EXIT_OK);
+  it("lists as one JSON line, and fails a list over a press this run could not honour", async () => {
+    expect(await listMutes({ deps: deps(), home, json: true, pressProblems: 0 })).toBe(EXIT_OK);
     expect(JSON.parse(out[0]!)).toEqual({
       holds: [],
       mutes: [],
       pendingPresses: [],
       unreadable: { holds: [], mutes: [] },
     });
-    expect(listMutes({ deps: deps(), home, json: false, pressProblems: 1 })).toBe(EXIT_ERROR);
+    expect(await listMutes({ deps: deps(), home, json: false, pressProblems: 1 })).toBe(EXIT_ERROR);
+  });
+
+  it("names a mutes register that will not answer, fails, and lists its fields as null — never as no mutes", async () => {
+    const down = deps({ ports: { noteMutes: unavailableHandSingletonPorts().noteMutes } });
+    expect(await listMutes({ deps: down, home, json: true, pressProblems: 0 })).toBe(EXIT_ERROR);
+    expect(JSON.parse(out[0]!)).toEqual({
+      holds: [],
+      mutes: null,
+      pendingPresses: [],
+      unreadable: { holds: [], mutes: null },
+    });
+    expect([diagnostics.length, diagnostics[0]!.includes(FIXTURE_OUTAGE_REASON)]).toEqual([1, true]);
+  });
+
+  it("refuses to mute a kind, writing nothing, while the mutes register will not answer", async () => {
+    const down = deps({ ports: { noteMutes: unavailableHandSingletonPorts().noteMutes } });
+    expect(await runHandMute({ deps: down, rest: ["add", "chair-off-fable", "--home", home] })).toBe(EXIT_ERROR);
+    expect([out, diagnostics[0]!.includes(FIXTURE_OUTAGE_REASON)]).toEqual([[], true]);
+    expect(await kindMuted({ monitorId: "chair-off-fable" })).toBe(false);
   });
 
   it("lists an empty store in one sentence", async () => {
@@ -111,7 +146,7 @@ describe("hand mute", () => {
     expect(diagnostics).toEqual([
       "hand mute: recipe-repairing is a notice — it appears on no list, so its note is its only delivery and it is never muted",
     ]);
-    expect(kindMuted({ home, monitorId: "recipe-repairing" })).toBe(false);
+    expect(await kindMuted({ monitorId: "recipe-repairing" })).toBe(false);
   });
 
   it("refuses an undeclared kind as a usage error", async () => {
@@ -130,18 +165,15 @@ describe("hand mute", () => {
   });
 
   it("names a hold standing until worse, and an unreadable mute record with exit 1", async () => {
-    unwrap(
-      recordEscalationHold({
-        hold: {
-          base: "mon-fsev-97860",
-          monitorId: "fseventsd-bloated",
-          pressedIso: NOW,
-          state: { kind: "pending" },
-          stepId: "mon-fsev-97860",
-        },
-        home,
-      }),
-    );
+    await recordEscalationHold({
+      hold: {
+        base: "mon-fsev-97860",
+        monitorId: "fseventsd-bloated",
+        pressedIso: NOW,
+        state: { kind: "pending" },
+        stepId: "mon-fsev-97860",
+      },
+    });
     const mutes = join(home, "hand-steps", "mutes");
     mkdirSync(mutes, { recursive: true });
     writeFileSync(join(mutes, "chair-off-fable.json"), "{torn");
@@ -154,24 +186,21 @@ describe("hand mute", () => {
   });
 
   it("releases a hold by the subject `list` prints, a re-cut id naming the same hold, and a second release reads expected-empty", async () => {
-    unwrap(
-      recordEscalationHold({
-        hold: {
-          base: "mon-fsev-97860",
-          monitorId: "fseventsd-bloated",
-          pressedIso: NOW,
-          state: { kind: "pending" },
-          stepId: "mon-fsev-97860.2",
-        },
-        home,
-      }),
-    );
-    expect(escalationHeld({ base: "mon-fsev-97860", home })).toBe(true);
+    await recordEscalationHold({
+      hold: {
+        base: "mon-fsev-97860",
+        monitorId: "fseventsd-bloated",
+        pressedIso: NOW,
+        state: { kind: "pending" },
+        stepId: "mon-fsev-97860.2",
+      },
+    });
+    expect(await escalationHeld({ base: "mon-fsev-97860" })).toBe(true);
     expect(await runHandMute({ deps: deps(), rest: ["remove", "mon-fsev-97860.2", "--home", home] })).toBe(EXIT_OK);
     expect(out).toEqual([
       "hand mute: mon-fsev-97860 is no longer held — its note comes back from the next pass that posts one, and `slopweaver hand show <id>` draws an open card now",
     ]);
-    expect(escalationHeld({ base: "mon-fsev-97860", home })).toBe(false);
+    expect(await escalationHeld({ base: "mon-fsev-97860" })).toBe(false);
     out = [];
     expect(await runHandMute({ deps: deps(), rest: ["remove", "mon-fsev-97860", "--home", home] })).toBe(
       EXIT_EXPECTED_EMPTY,
@@ -256,7 +285,7 @@ describe("hand mute", () => {
       what: "Seat the chair on Fable",
       witness: MONITOR_WITNESS,
     };
-    expect(noteKeptDown({ home, step: chair })).toBe(undefined);
+    expect(unwrap(await noteKeptDown({ home, kindAnswers: handPorts(), step: chair }))).toBe(undefined);
     expect(await runHandMute({ deps: deps(), rest: ["list", "--home", home] })).toBe(EXIT_OK);
     expect(diagnostics).toEqual([]);
     expect(muteActionOf({ positionals: ["remove", "mon-chair-bad id"] })).toEqual({
@@ -279,7 +308,7 @@ describe("hand mute", () => {
       expect(out).toEqual([]);
       // The release runs before any press is recorded, so the one line is its own refusal — and no mute was minted.
       expect(diagnostics.length).toBe(1);
-      expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(false);
+      expect(await kindMuted({ monitorId: "chair-off-fable" })).toBe(false);
       expect(diagnostics[0]).toContain(`the press at ${marker} would not go`);
       expect(existsSync(marker)).toBe(true);
     } finally {
@@ -302,7 +331,7 @@ describe("hand mute", () => {
     const marker = join(dismissDir(), "mon-fsev-97860.when-worse");
     mkdirSync(join(marker, "inside"), { recursive: true });
     expect(await runHandMute({ deps: deps(), rest: ["add", "chair-off-fable", "--home", home] })).toBe(EXIT_ERROR);
-    expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(true);
+    expect(await kindMuted({ monitorId: "chair-off-fable" })).toBe(true);
     expect(diagnostics.at(-1)).toBe(
       "hand mute: When it gets worse on mon-fsev-97860 is not recorded and still keeps its note down — `slopweaver hand mute remove mon-fsev-97860` discards it",
     );
@@ -320,14 +349,14 @@ describe("hand mute", () => {
     } finally {
       chmodSync(dismiss, 0o700);
     }
-    expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(true);
+    expect(await kindMuted({ monitorId: "chair-off-fable" })).toBe(true);
     out = [];
     diagnostics = [];
     expect(await runHandMute({ deps: deps(), rest: ["remove", "mon-chair-unpinned", "--home", home] })).toBe(
       EXIT_ERROR,
     );
     expect(existsSync(marker)).toBe(false);
-    expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(true);
+    expect(await kindMuted({ monitorId: "chair-off-fable" })).toBe(true);
     expect(out).toEqual([]);
     expect(diagnostics).toEqual([
       "hand mute: mon-chair-unpinned is released, but its kind chair-off-fable is muted, so its note stays down — `slopweaver hand mute remove chair-off-fable` lifts that",
@@ -335,18 +364,15 @@ describe("hand mute", () => {
   });
 
   it("names a mute store that will not read behind a released subject, never passing it off as a mute", async () => {
-    unwrap(
-      recordEscalationHold({
-        hold: {
-          base: "mon-fsev-97860",
-          monitorId: "fseventsd-bloated",
-          pressedIso: NOW,
-          state: { kind: "pending" },
-          stepId: "mon-fsev-97860",
-        },
-        home,
-      }),
-    );
+    await recordEscalationHold({
+      hold: {
+        base: "mon-fsev-97860",
+        monitorId: "fseventsd-bloated",
+        pressedIso: NOW,
+        state: { kind: "pending" },
+        stepId: "mon-fsev-97860",
+      },
+    });
     const mutes = join(home, "hand-steps", "mutes");
     mkdirSync(mutes, { recursive: true });
     chmodSync(mutes, 0o000);
@@ -355,7 +381,7 @@ describe("hand mute", () => {
     } finally {
       chmodSync(mutes, 0o700);
     }
-    expect(escalationHeld({ base: "mon-fsev-97860", home })).toBe(false);
+    expect(await escalationHeld({ base: "mon-fsev-97860" })).toBe(false);
     expect(out).toEqual([]);
     expect(diagnostics[0]).toContain(`hand mute: mon-fsev-97860 is released, but the kind answer store at ${mutes}`);
     expect(diagnostics[0]).toContain("a mute of fseventsd-bloated there may still keep its note down");
@@ -369,7 +395,7 @@ describe("hand mute", () => {
     writeFileSync(marker, `${NOW}\n`);
     expect(await runHandMute({ deps: deps(), rest: ["remove", "mon-chair-unpinned", "--home", home] })).toBe(EXIT_OK);
     expect(existsSync(marker)).toBe(false);
-    expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(false);
+    expect(await kindMuted({ monitorId: "chair-off-fable" })).toBe(false);
     expect(out).toEqual([
       "hand mute: mon-chair-unpinned is no longer held — its note comes back from the next pass that posts one, and `slopweaver hand show <id>` draws an open card now",
     ]);

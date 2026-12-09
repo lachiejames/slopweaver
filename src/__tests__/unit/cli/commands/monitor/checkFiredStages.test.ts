@@ -32,8 +32,10 @@ describe("withFiredStages", () => {
       return ok("raised");
     };
     const diagnostics: string[] = [];
+    const ports = memoryHandStatePorts();
     const result = await withFiredStages({
-      holds: memoryHandStatePorts(),
+      fleetHealthShown: ports.fleetHealthShown,
+      holds: ports,
       home,
       now: () => "2026-11-05T00:00:00.000Z",
       open: [],

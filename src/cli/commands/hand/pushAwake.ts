@@ -96,8 +96,9 @@ export async function pushPassInputs({
   if (before.isErr()) {
     return err(before.error);
   }
-  const problems = recordKindPressesAndCheckStores({
+  const problems = await recordKindPressesAndCheckStores({
     home,
+    kindAnswers: deps,
     open: steps,
     verb: "hand push",
     writeDiagnostic: deps.writeDiagnostic,

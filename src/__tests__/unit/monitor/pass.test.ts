@@ -21,7 +21,7 @@ import { handRuntimePaths } from "../../../stateRuntime.js";
 import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
-import { memoryHandStatePorts } from "../../handSingletonStoresFixture.js";
+import { memoryFleetHealthShownPort, memoryHandStatePorts } from "../../handSingletonStoresFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPagesPublished } from "../../pagesPublishedFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
@@ -93,6 +93,7 @@ async function pass({
       fleetCapPort: memoryCodexFleetCapPort(),
       orgHealthPort: memoryOrgHealthPort(),
       pagePublished: memoryPagesPublished(),
+      fleetHealthShown: memoryFleetHealthShownPort(),
       handRegister: fileHandRegister(),
       registerPort: memoryPlanRegisterPort(),
       ...memoryPlanHealthPorts(),
@@ -282,6 +283,7 @@ describe("runMonitorPass", () => {
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
         pagePublished: memoryPagesPublished(),
+        fleetHealthShown: memoryFleetHealthShownPort(),
         handRegister: fileHandRegister(),
         registerPort: memoryPlanRegisterPort(),
         ...memoryPlanHealthPorts(),
@@ -314,6 +316,7 @@ describe("runMonitorPass", () => {
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
         pagePublished: memoryPagesPublished(),
+        fleetHealthShown: memoryFleetHealthShownPort(),
         handRegister: fileHandRegister(),
         registerPort: memoryPlanRegisterPort(),
         ...memoryPlanHealthPorts(),
@@ -392,6 +395,7 @@ describe("runMonitorPass — recipe-stopped", () => {
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
         pagePublished: memoryPagesPublished(),
+        fleetHealthShown: memoryFleetHealthShownPort(),
         handRegister,
         registerPort: memoryPlanRegisterPort(),
         ...memoryPlanHealthPorts(),
@@ -930,6 +934,7 @@ describe("runMonitorPass — recipe-stopped", () => {
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
         pagePublished: memoryPagesPublished(),
+        fleetHealthShown: memoryFleetHealthShownPort(),
         handRegister: fileHandRegister(),
         registerPort: memoryPlanRegisterPort(),
         ...memoryPlanHealthPorts(),

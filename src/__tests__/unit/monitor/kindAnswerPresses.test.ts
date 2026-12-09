@@ -1,7 +1,8 @@
 /**
- * `recordKindAnswerPresses` — each press the note left becomes a mute or a pending hold, and only then is its marker
- * removed. A mute stands even after its card settled; a hold on a card no longer open is moot; every refusal is
- * reported and consumed, so a press this lane never honours cannot hold a note down forever.
+ * `recordKindAnswerPresses` — each press the note left becomes a mute or a pending hold in its register, and only then is
+ * its marker removed. A mute stands even after its card settled; a hold on a card no longer open is moot; every refusal
+ * is reported and consumed, so a press this lane never honours cannot hold a note down forever; a register that will
+ * not answer keeps the marker.
  */
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -13,13 +14,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type HandStep, MONITOR_WITNESS } from "../../../hand/step.js";
 import { unwrap } from "../../../lib/result.js";
 import { MonitorErrors } from "../../../monitor/errors.js";
-import { escalationDir, readEscalationHolds } from "../../../monitor/escalationHolds.js";
 import { recordKindAnswerPresses } from "../../../monitor/kindAnswerPresses.js";
-import { kindMuted, readNoteMutes } from "../../../monitor/noteMutes.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { handRuntimePaths } from "../../../stateRuntime.js";
+import { memoryHandStatePorts, unavailableHandSingletonPorts } from "../../handSingletonStoresFixture.js";
 
 const PRESSED = "2026-11-05T01:00:00.000Z";
+/** The mute and hold registers, empty for every home this file mints. */
+const PORTS = memoryHandStatePorts();
 
 let home = "";
 
@@ -45,31 +46,40 @@ function pressed({ id, answer, stamp = PRESSED }: { id: string; answer: string; 
   return path;
 }
 
+/** Record the waiting presses against this file's registers. */
+async function record({ open }: { open: readonly HandStep[] }): ReturnType<typeof recordKindAnswerPresses> {
+  return recordKindAnswerPresses({ home, kindAnswers: PORTS, open });
+}
+
+/** Whether the mutes register holds one kind. */
+async function muted({ monitorId }: { monitorId: string }): Promise<boolean> {
+  return unwrap(await PORTS.noteMutes.stands({ home, key: monitorId }));
+}
+
 describe("recordKindAnswerPresses", () => {
-  it("records Never for this kind as a mute of the card's monitor, and removes the marker", () => {
+  it("records Never for this kind as a mute of the card's monitor, and removes the marker", async () => {
     const marker = pressed({ answer: "mute-kind", id: "mon-chair-unpinned" });
-    const report = recordKindAnswerPresses({ home, open: [card({ id: "mon-chair-unpinned" })] });
+    const report = await record({ open: [card({ id: "mon-chair-unpinned" })] });
     expect(report).toEqual({
       outcomes: [{ kind: "muted", monitorId: "chair-off-fable", stepId: "mon-chair-unpinned" }],
       problems: [],
     });
-    expect(readNoteMutes({ home }).records).toEqual([
+    expect(unwrap(await PORTS.noteMutes.read({ home })).records).toEqual([
       { from: { kind: "note", stepId: "mon-chair-unpinned" }, monitorId: "chair-off-fable", mutedIso: PRESSED },
     ]);
     expect(existsSync(marker)).toBe(false);
   });
 
-  it("keeps a mute pressed on a card that settled since — a mute is about the kind", () => {
+  it("keeps a mute pressed on a card that settled since — a mute is about the kind", async () => {
     pressed({ answer: "mute-kind", id: "mon-chair-unpinned" });
-    const report = recordKindAnswerPresses({ home, open: [] });
+    const report = await record({ open: [] });
     expect(report.outcomes).toEqual([{ kind: "muted", monitorId: "chair-off-fable", stepId: "mon-chair-unpinned" }]);
-    expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(true);
+    expect(await muted({ monitorId: "chair-off-fable" })).toBe(true);
   });
 
-  it("refuses a mute on an open step that is no monitor's card, and consumes the press", () => {
+  it("refuses a mute on an open step that is no monitor's card, and consumes the press", async () => {
     const marker = pressed({ answer: "mute-kind", id: "mon-chair-unpinned" });
-    const report = recordKindAnswerPresses({
-      home,
+    const report = await record({
       open: [card({ id: "mon-chair-unpinned", witness: "slopweaver hand done mon-chair-unpinned" })],
     });
     const why = "the step is no monitor's card, so it names no kind to mute";
@@ -77,13 +87,13 @@ describe("recordKindAnswerPresses", () => {
       outcomes: [{ kind: "refused", stepId: "mon-chair-unpinned", why }],
       problems: [MonitorErrors.kindAnswerRefused({ subject: "mon-chair-unpinned", why })],
     });
-    expect(kindMuted({ home, monitorId: "chair-off-fable" })).toBe(false);
+    expect(await muted({ monitorId: "chair-off-fable" })).toBe(false);
     expect(existsSync(marker)).toBe(false);
   });
 
-  it("refuses to mute a notice kind", () => {
+  it("refuses to mute a notice kind", async () => {
     pressed({ answer: "mute-kind", id: "mon-repairing-abc" });
-    const report = recordKindAnswerPresses({ home, open: [card({ id: "mon-repairing-abc" })] });
+    const report = await record({ open: [card({ id: "mon-repairing-abc" })] });
     expect(report.outcomes).toEqual([
       {
         kind: "refused",
@@ -91,25 +101,25 @@ describe("recordKindAnswerPresses", () => {
         why: "recipe-repairing is a notice, whose note is its only delivery — it is never muted",
       },
     ]);
-    expect(kindMuted({ home, monitorId: "recipe-repairing" })).toBe(false);
+    expect(await muted({ monitorId: "recipe-repairing" })).toBe(false);
   });
 
-  it("refuses a press whose stamp is no instant", () => {
+  it("refuses a press whose stamp is no instant", async () => {
     pressed({ answer: "mute-kind", id: "mon-chair-unpinned", stamp: "" });
-    const report = recordKindAnswerPresses({ home, open: [card({ id: "mon-chair-unpinned" })] });
+    const report = await record({ open: [card({ id: "mon-chair-unpinned" })] });
     expect(report.outcomes).toEqual([
       { kind: "refused", stepId: "mon-chair-unpinned", why: "the press carries no instant this lane can read" },
     ]);
   });
 
-  it("records When it gets worse as a pending hold keyed by the occurrence base", () => {
+  it("records When it gets worse as a pending hold keyed by the occurrence base", async () => {
     pressed({ answer: "when-worse", id: "mon-fsev-97860.2" });
-    const report = recordKindAnswerPresses({ home, open: [card({ id: "mon-fsev-97860.2" })] });
+    const report = await record({ open: [card({ id: "mon-fsev-97860.2" })] });
     expect(report).toEqual({
       outcomes: [{ base: "mon-fsev-97860", kind: "held", stepId: "mon-fsev-97860.2" }],
       problems: [],
     });
-    expect(readEscalationHolds({ home }).records).toEqual([
+    expect(unwrap(await PORTS.escalationHolds.read({ home })).records).toEqual([
       {
         base: "mon-fsev-97860",
         monitorId: "fseventsd-bloated",
@@ -120,40 +130,43 @@ describe("recordKindAnswerPresses", () => {
     ]);
   });
 
-  it("reads a hold pressed on a card no longer open as moot — its subject is gone — and writes nothing", () => {
+  it("reads a hold pressed on a card no longer open as moot — its subject is gone — and holds nothing", async () => {
     pressed({ answer: "when-worse", id: "mon-fsev-97860" });
-    const report = recordKindAnswerPresses({ home, open: [] });
+    const report = await record({ open: [] });
     expect(report).toEqual({
       outcomes: [{ kind: "moot", stepId: "mon-fsev-97860", why: "the card is no longer open" }],
       problems: [],
     });
-    expect(existsSync(escalationDir({ home }))).toBe(false);
+    expect(unwrap(await PORTS.escalationHolds.read({ home })).records).toEqual([]);
   });
 
-  it("refuses a hold on a monitor that declares no worse", () => {
+  it("refuses a hold on a monitor that declares no worse", async () => {
     pressed({ answer: "when-worse", id: "mon-chair-unpinned" });
-    const report = recordKindAnswerPresses({ home, open: [card({ id: "mon-chair-unpinned" })] });
+    const report = await record({ open: [card({ id: "mon-chair-unpinned" })] });
     expect(report.outcomes).toEqual([
       { kind: "refused", stepId: "mon-chair-unpinned", why: "no monitor declares what worse means for this card" },
     ]);
   });
 
-  it("keeps the marker when the store will not write, so the press is retried next pass", () => {
+  it("keeps the marker when the register will not answer, so a later pass records the press", async () => {
     const marker = pressed({ answer: "mute-kind", id: "mon-chair-unpinned" });
-    // A FILE where the store's directory belongs: every write under it fails.
-    mkdirSync(stateHomePaths({ home }).handSteps, { recursive: true });
-    writeFileSync(join(stateHomePaths({ home }).handSteps, "mutes"), "");
-    const report = recordKindAnswerPresses({ home, open: [card({ id: "mon-chair-unpinned" })] });
-    expect(report.outcomes).toEqual([]);
-    expect(report.problems.map((problem) => problem.code)).toEqual(["KIND_ANSWER_STORE"]);
-    expect(existsSync(marker)).toBe(true);
+    const report = await recordKindAnswerPresses({
+      home,
+      kindAnswers: { ...PORTS, noteMutes: unavailableHandSingletonPorts().noteMutes },
+      open: [card({ id: "mon-chair-unpinned" })],
+    });
+    expect([report.outcomes, report.problems.map((problem) => problem.code), existsSync(marker)]).toEqual([
+      [],
+      ["MONITOR_REGISTER_UNAVAILABLE"],
+      true,
+    ]);
   });
 
-  it("keeps a press whose file will not READ, never refusing the owner's answer away", () => {
+  it("keeps a press whose file will not READ, never refusing the owner's answer away", async () => {
     const marker = pressed({ answer: "mute-kind", id: "mon-chair-unpinned" });
     chmodSync(marker, 0o000);
     try {
-      const report = recordKindAnswerPresses({ home, open: [card({ id: "mon-chair-unpinned" })] });
+      const report = await record({ open: [card({ id: "mon-chair-unpinned" })] });
       expect(report.outcomes).toEqual([]);
       expect(report.problems.map((problem) => problem.code)).toEqual(["KIND_ANSWER_STORE"]);
       expect(existsSync(marker)).toBe(true);
@@ -162,12 +175,12 @@ describe("recordKindAnswerPresses", () => {
     }
   });
 
-  it("keeps a press that is a FIFO, unread, rather than hanging on it", () => {
+  it("keeps a press that is a FIFO, unread, rather than hanging on it", async () => {
     const dir = unwrap(handRuntimePaths({ home })).dismissDir;
     mkdirSync(dir, { recursive: true });
     const marker = join(dir, "mon-chair-unpinned.mute-kind");
     execFileSync("mkfifo", [marker]);
-    const report = recordKindAnswerPresses({ home, open: [card({ id: "mon-chair-unpinned" })] });
+    const report = await record({ open: [card({ id: "mon-chair-unpinned" })] });
     expect(report.outcomes).toEqual([]);
     expect(report.problems).toEqual([
       MonitorErrors.kindAnswerStore({ cause: "the press would not read: the press is no regular file", path: marker }),
@@ -175,9 +188,9 @@ describe("recordKindAnswerPresses", () => {
     expect(existsSync(marker)).toBe(true);
   });
 
-  it("leaves every other marker in the directory alone", () => {
+  it("leaves every other marker in the directory alone", async () => {
     pressed({ answer: "done", id: "gcloud-signin" });
-    expect(recordKindAnswerPresses({ home, open: [] })).toEqual({ outcomes: [], problems: [] });
+    expect(await record({ open: [] })).toEqual({ outcomes: [], problems: [] });
     expect(readdirSync(unwrap(handRuntimePaths({ home })).dismissDir)).toEqual(["gcloud-signin.done"]);
   });
 });

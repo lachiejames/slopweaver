@@ -39,9 +39,10 @@ export interface FilterUnwritableError {
 }
 
 /**
- * The mute store or the escalation hold store would not write, list or read one record. Every reader fails CLOSED
- * on it — an unreadable record keeps the note down — because a note the owner asked never to see again coming back is the
- * louder wrong, and the card is still on the Queue either way.
+ * One kind-answer record would not read — an entry of the mutes or holds register, or a file in a retired directory
+ * that register's import read — or a press could not be read or consumed. Every reader fails CLOSED on it — an
+ * unreadable record keeps the note down — because a note the owner asked never to see again coming back is the louder
+ * wrong, and the card is still on the Queue either way.
  */
 export interface KindAnswerFileError {
   readonly code: "KIND_ANSWER_STORE";

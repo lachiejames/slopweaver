@@ -28,6 +28,7 @@ import { readAskLifecycleText } from "../../../live/ask/store.js";
 import { blockedAsks } from "../../../live/turn/blockedOnHuman.js";
 import { noteKeptDown } from "../../../monitor/kindAnswerGate.js";
 import { kindAnswerOffer } from "../../../monitor/noteAnswers.js";
+import type { KindAnswerPorts } from "../../../monitor/statePorts.js";
 import { rankWaiting } from "../../../waiting/rank.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
@@ -205,15 +206,27 @@ interface PushDelivery {
 /**
  * The arrival whose note this push raises: the first one the owner's kind answers leave free, else the first one — whose
  * raise then reports it kept down. A kind the owner muted, or a subject the owner held, never takes the note's one slot from an
- * arrival of another kind.
+ * arrival of another kind. An arrival whose answers could not be read is never "free": its raise then names the register
+ * that would not answer.
  *
  * @param arrivals the open steps that arrived, in arrival order
+ * @param kindAnswers the owner's mutes and holds until worse
  * @returns the step to raise, or `undefined` when nothing arrived
  */
-function noteStepOf({ arrivals, home }: { arrivals: readonly HandStep[]; home: string }): HandStep | undefined {
-  const free = arrivals.find((open) => noteKeptDown({ home, step: open }) === undefined);
-  if (free !== undefined) {
-    return free;
+async function noteStepOf({
+  arrivals,
+  home,
+  kindAnswers,
+}: {
+  arrivals: readonly HandStep[];
+  home: string;
+  kindAnswers: KindAnswerPorts;
+}): Promise<HandStep | undefined> {
+  for (const open of arrivals) {
+    const keptDown = await noteKeptDown({ home, kindAnswers, step: open });
+    if (keptDown.isOk() && keptDown.value === undefined) {
+      return open;
+    }
   }
   return arrivals[0];
 }
@@ -254,7 +267,7 @@ async function deliver({
   const arrivals = decision.arrived
     .map((subject) => steps.find((open) => subject.id === `hand:${open.id}`))
     .filter((open) => open !== undefined);
-  const step = noteStepOf({ arrivals, home });
+  const step = await noteStepOf({ arrivals, home, kindAnswers: deps });
   const note = step === undefined ? undefined : await raiseForArrival({ deps, home, step });
   const noteShown = note?.shown === true && decision.arrived[0]?.id === `hand:${note.id}`;
   const notice = buildPushNotice({
@@ -289,9 +302,13 @@ async function raiseForArrival({ step, home, deps }: { step: HandStep; home: str
   line: string;
 }> {
   // The owner's mute of the kind, or their hold until it reads worse, keeps the NOTE down; the banner still names the card.
-  const keptDown = noteKeptDown({ home, step });
-  if (keptDown !== undefined) {
-    return { id: step.id, line: `${step.id}'s note is ${keptDown}`, shown: false };
+  const keptDown = await noteKeptDown({ home, kindAnswers: deps, step });
+  // A register that will not answer draws nothing over an answer it could not read, and says so.
+  if (keptDown.isErr()) {
+    return { id: step.id, line: `the note did not come up: ${keptDown.error.message}`, shown: false };
+  }
+  if (keptDown.value !== undefined) {
+    return { id: step.id, line: `${step.id}'s note is ${keptDown.value}`, shown: false };
   }
   const raised = await raiseHandNote({
     holds: deps,

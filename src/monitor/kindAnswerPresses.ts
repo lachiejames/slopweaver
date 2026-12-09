@@ -1,8 +1,9 @@
 /**
  * THE OWNER'S KIND ANSWERS, RECORDED — each `<id>.mute-kind` or `<id>.when-worse` press the note left
- * (`../hand/kindAnswers.ts`) becomes a mute (`./noteMutes.ts`) or a pending escalation hold
- * (`./escalationHolds.ts`), and only then is the marker removed. A store that will not write keeps the marker, so
- * the press is retried next pass and its note reads dismissed meanwhile (`markerPaths` counts it).
+ * (`../hand/kindAnswers.ts`) becomes a mute or a pending escalation hold in its register (`./kindAnswerStore.ts`),
+ * and only then is the marker removed. A register that will not take it — an outage, or another writer's change
+ * landing first, which is never retried here — keeps the marker, so the press is recorded by a later pass and its
+ * note reads dismissed meanwhile (`markerPaths` counts it).
  *
  * Run beside the reconcile by every verb that may raise a note automatically — `monitor check --fire`, `hand push`,
  * `hand wake` — and by `hand mute`, so a press is honoured before any of them asks whether to raise.
@@ -12,10 +13,9 @@ import { consumeKindAnswerMarker, type KindAnswerMarker, readHomeKindAnswerMarke
 import type { HandStep } from "../hand/step.js";
 
 import { type MonitorError, MonitorErrors } from "./errors.js";
-import { recordEscalationHold } from "./escalationHolds.js";
 import { monitorOfStep, monitorOfStepId } from "./noteAnswers.js";
-import { recordNoteMute } from "./noteMutes.js";
 import { occurrenceBase } from "./registry.js";
+import type { KindAnswerPorts } from "./statePorts.js";
 
 /** What one press came to. */
 export type KindPressOutcome =
@@ -40,9 +40,18 @@ export interface KindPressReport {
  *
  * @param home the state home
  * @param open every step the register carries open
+ * @param kindAnswers the registers each press is recorded into
  * @returns what each press came to
  */
-export function recordKindAnswerPresses({ home, open }: { home: string; open: readonly HandStep[] }): KindPressReport {
+export async function recordKindAnswerPresses({
+  home,
+  open,
+  kindAnswers,
+}: {
+  home: string;
+  open: readonly HandStep[];
+  kindAnswers: KindAnswerPorts;
+}): Promise<KindPressReport> {
   const markers = readHomeKindAnswerMarkers({ home });
   if (markers.isErr()) {
     return { outcomes: [], problems: [markers.error] };
@@ -51,7 +60,7 @@ export function recordKindAnswerPresses({ home, open }: { home: string; open: re
   const outcomes: KindPressOutcome[] = [];
   const problems: (HandStepError | MonitorError)[] = [];
   for (const marker of markers.value) {
-    const pressed = pressOutcome({ home, marker, step: openById.get(marker.id) });
+    const pressed = await pressOutcome({ home, kindAnswers, marker, step: openById.get(marker.id) });
     if (pressed.kind === "kept") {
       problems.push(pressed.problem);
       continue;
@@ -77,19 +86,22 @@ type Pressed =
  * Decide and record one press.
  *
  * @param home the state home
+ * @param kindAnswers the registers the press is recorded into
  * @param marker the press
  * @param step the open step it names, if it is still open
  * @returns what it came to
  */
-function pressOutcome({
+async function pressOutcome({
   home,
+  kindAnswers,
   marker,
   step,
 }: {
   home: string;
+  kindAnswers: KindAnswerPorts;
   marker: KindAnswerMarker;
   step: HandStep | undefined;
-}): Pressed {
+}): Promise<Pressed> {
   const stepId = marker.id;
   const refused = ({ why }: { why: string }): Pressed => ({
     kind: "decided",
@@ -109,7 +121,7 @@ function pressOutcome({
     return refused({ why: "the press carries no instant this lane can read" });
   }
   if (marker.answer === "mute-kind") {
-    return pressMute({ home, marker, refused, step });
+    return pressMute({ home, marker, noteMutes: kindAnswers.noteMutes, refused, step });
   }
   if (step === undefined) {
     return { kind: "decided", outcome: { kind: "moot", stepId, why: "the card is no longer open" } };
@@ -119,9 +131,10 @@ function pressOutcome({
     return refused({ why: "no monitor declares what worse means for this card" });
   }
   const base = occurrenceBase({ id: stepId });
-  const written = recordEscalationHold({
-    hold: { base, monitorId: definition.id, pressedIso: marker.pressedIso, state: { kind: "pending" }, stepId },
+  const written = await kindAnswers.escalationHolds.record({
     home,
+    key: base,
+    value: { base, monitorId: definition.id, pressedIso: marker.pressedIso, state: { kind: "pending" }, stepId },
   });
   if (written.isErr()) {
     return { kind: "kept", problem: written.error };
@@ -134,21 +147,24 @@ function pressOutcome({
  * answer is about the kind, never the card.
  *
  * @param marker the press
+ * @param noteMutes the register the mute is recorded into
  * @param refused builds a refusal of this press
  * @param step the open step it names, if it is still open
  * @returns what it came to
  */
-function pressMute({
+async function pressMute({
   home,
   marker,
+  noteMutes,
   refused,
   step,
 }: {
   home: string;
   marker: KindAnswerMarker;
+  noteMutes: KindAnswerPorts["noteMutes"];
   refused: (options: { why: string }) => Pressed;
   step: HandStep | undefined;
-}): Pressed {
+}): Promise<Pressed> {
   const stepId = marker.id;
   const definition = step === undefined ? monitorOfStepId({ id: stepId }) : monitorOfStep({ step });
   if (definition === undefined) {
@@ -157,9 +173,10 @@ function pressMute({
   if (definition.notice !== undefined) {
     return refused({ why: `${definition.id} is a notice, whose note is its only delivery — it is never muted` });
   }
-  const written = recordNoteMute({
+  const written = await noteMutes.record({
     home,
-    mute: { from: { kind: "note", stepId }, monitorId: definition.id, mutedIso: marker.pressedIso },
+    key: definition.id,
+    value: { from: { kind: "note", stepId }, monitorId: definition.id, mutedIso: marker.pressedIso },
   });
   if (written.isErr()) {
     return { kind: "kept", problem: written.error };

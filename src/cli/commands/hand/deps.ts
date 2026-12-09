@@ -22,6 +22,7 @@ import { type HandStatePorts, handStatePorts } from "../../../hand/statePorts.js
 import { slopweaverHome } from "../../../homeDir.js";
 import { logger } from "../../../lib/logger.js";
 import { installedTreeRoot } from "../../../lib/pluginRoot.js";
+import { type MonitorStatePorts, monitorStatePorts } from "../../../monitor/statePorts.js";
 
 import { type HandPageLook, lookAtHandUrl } from "./pageLookRun.js";
 
@@ -30,9 +31,11 @@ const HAND_COMMAND_TIMEOUT_MS = 5_000;
 
 /**
  * Everything a `hand` verb touches outside itself. The push lane's memory, the owner's snoozes and Later presses ride
- * flat ({@link HandStatePorts}), so the deps object IS the ports a reconcile or a note raise is handed.
+ * flat ({@link HandStatePorts}), so the deps object IS the ports a reconcile or a note raise is handed; the owner's
+ * mutes and holds until worse and the fleet-health note's memory ride flat beside them ({@link MonitorStatePorts}), so
+ * it is the ports every automatic raise's kind-answer gate and `monitor check` are handed too.
  */
-export interface HandDeps extends HandStatePorts {
+export interface HandDeps extends HandStatePorts, MonitorStatePorts {
   /** The hand-step register's door — the store in production (`../../../hand/registerStore.ts`). */
   readonly register: HandRegisterPort;
   readonly now: () => string;
@@ -69,6 +72,7 @@ export interface HandDeps extends HandStatePorts {
 export function productionHandDeps(): HandDeps {
   return {
     ...handStatePorts(),
+    ...monitorStatePorts(),
     // This BUILD's tree, never cwd: the registry that refused the name is the one compiled into the running code. A
     // plugin mirror has no `.git`, so the lookup's git fault answers none there. A build in no plugin tree at all gets
     // `installedTreeRoot`'s cwd fallback — another checkout's refs, even when that is a plugin checkout — so a root not

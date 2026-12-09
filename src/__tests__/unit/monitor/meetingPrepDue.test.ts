@@ -36,7 +36,11 @@ import { PublishedPagesReadErrors } from "../../../store/publishedPages/readErro
 import { memoryPlanHealthPorts } from "../../claudePlanProbesFixture.js";
 import { memoryCodexFleetCapPort } from "../../codexFleetCapFixture.js";
 import { fileHandRegister } from "../../handRegisterFixture.js";
-import { memoryHandStatePorts, unavailableHandSingletonPorts } from "../../handSingletonStoresFixture.js";
+import {
+  memoryFleetHealthShownPort,
+  memoryHandStatePorts,
+  unavailableHandSingletonPorts,
+} from "../../handSingletonStoresFixture.js";
 import { memoryOrgHealthPort } from "../../orgHealthStoreFixture.js";
 import { memoryPlanRegisterPort } from "../../planRegisterFixture.js";
 import { NO_FSEVENTSD } from "../../processesFake.js";
@@ -287,6 +291,7 @@ describe("meeting-prep-due through the real pass", () => {
         fleetCapPort: memoryCodexFleetCapPort(),
         orgHealthPort: memoryOrgHealthPort(),
         pagePublished: storeHolding,
+        fleetHealthShown: memoryFleetHealthShownPort(),
         handRegister: fileHandRegister(),
         registerPort: memoryPlanRegisterPort(),
         ...memoryPlanHealthPorts(),

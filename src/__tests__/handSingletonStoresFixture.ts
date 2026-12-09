@@ -11,7 +11,6 @@ import { type LaterPressPort, laterPressDomainSeams, laterPressPortOver } from "
 import { type PushLedgerPort, pushLedgerDomainSeams, pushLedgerPortOver } from "../hand/push/ledgerStore.js";
 import { type SnoozeStorePort, snoozeStoreDomainSeams, snoozeStorePortOver } from "../hand/snoozeStorePort.js";
 import type { HandStatePorts } from "../hand/statePorts.js";
-import type { EscalationHold } from "../monitor/escalationHolds.js";
 import {
   type FleetHealthShownPort,
   fleetHealthShownDomainSeams,
@@ -25,7 +24,7 @@ import {
   kindAnswerStorePortOver,
   NOTE_MUTE_ANSWERS,
 } from "../monitor/kindAnswerStore.js";
-import type { NoteMute } from "../monitor/noteMutes.js";
+import type { MonitorStatePorts } from "../monitor/statePorts.js";
 import { singletonRegister } from "../store/singletonRegister.js";
 import {
   type MemorySingletonStore,
@@ -34,15 +33,8 @@ import {
   unavailableSingletonRegisterSeams,
 } from "./singletonRegisterFixture.js";
 
-/** The six ports, as the dependencies that will carry them name them. */
-export interface HandSingletonPorts {
-  readonly pushLedger: PushLedgerPort;
-  readonly snoozes: SnoozeStorePort;
-  readonly laterPresses: LaterPressPort;
-  readonly noteMutes: KindAnswerStorePort<NoteMute>;
-  readonly escalationHolds: KindAnswerStorePort<EscalationHold>;
-  readonly fleetHealthShown: FleetHealthShownPort;
-}
+/** The six ports, as the dependencies that carry them name them. */
+export type HandSingletonPorts = HandStatePorts & MonitorStatePorts;
 
 /**
  * The push ledger over an in-memory store.
@@ -126,21 +118,27 @@ export function memoryFleetHealthShownPort({
 
 /** This test file's one in-memory store per register, so every port {@link memoryHandStatePorts} builds shares them. */
 const FILE_STORES = {
+  escalationHolds: memorySingletonStore(),
+  fleetHealthShown: memorySingletonStore(),
   laterPresses: memorySingletonStore(),
+  noteMutes: memorySingletonStore(),
   pushLedger: memorySingletonStore(),
   snoozes: memorySingletonStore(),
 } as const;
 
 /**
- * The three hand-state ports over this test FILE's in-memory stores, keyed by home as the store's rows are: every
- * dependency object a case builds for its own throwaway home sees the same rows, so a verb run twice remembers its
- * snooze, and a case reads what a verb wrote back through a port this returns.
+ * The six ports over this test FILE's in-memory stores, keyed by home as the store's rows are: every dependency object
+ * a case builds for its own throwaway home sees the same rows, so a verb run twice remembers its snooze or its mute,
+ * and a case reads what a verb wrote back through a port this returns.
  *
- * @returns the ports a `HandDeps` or a note raise is handed
+ * @returns the ports a `HandDeps`, a note raise or a monitor pass is handed
  */
-export function memoryHandStatePorts(): HandStatePorts {
+export function memoryHandStatePorts(): HandSingletonPorts {
   return {
+    escalationHolds: memoryKindAnswerStorePort({ domain: ESCALATION_HOLD_ANSWERS, store: FILE_STORES.escalationHolds }),
+    fleetHealthShown: memoryFleetHealthShownPort({ store: FILE_STORES.fleetHealthShown }),
     laterPresses: memoryLaterPressPort({ store: FILE_STORES.laterPresses }),
+    noteMutes: memoryKindAnswerStorePort({ domain: NOTE_MUTE_ANSWERS, store: FILE_STORES.noteMutes }),
     pushLedger: memoryPushLedgerPort({ store: FILE_STORES.pushLedger }),
     snoozes: memorySnoozeStorePort({ store: FILE_STORES.snoozes }),
   };

@@ -1,6 +1,6 @@
 /**
  * `fleet-unhealthy`'s shell: read every slot attempt started inside the window, probe each holder pid, take the
- * pass's listener heartbeat read and read the arm record beside it, the repairs in hand and what the last note showed (`./fleetHealthShown.ts`), and hand them to
+ * pass's listener heartbeat read and read the arm record beside it, the repairs in hand and what the last note showed (`./fleetHealthShownStore.ts`), and hand them to
  * the pure verdict (`./fleetHealth.ts`).
  *
  * The ledger is one small file per firing, named by a hash, so nothing can be filtered by name: a file whose mtime is
@@ -38,7 +38,7 @@ import { evaluateFleetUnhealthy, listenerNeverArmed, tallyAttempts } from "./fle
 import { FLEET_HEALTH_WINDOW_MS, type ProbedAttempt } from "./fleetHealthAttempts.js";
 import { type RowFate, rowFatesOf } from "./fleetHealthFate.js";
 import { fleetNoteUp, yourSteps } from "./fleetHealthHand.js";
-import { readFleetHealthShown } from "./fleetHealthShown.js";
+import type { FleetHealthShownPort } from "./fleetHealthShownStore.js";
 import { hostOf, signInWallRows } from "./resyncSignedOut.js";
 import { readRepairs } from "./stoppedSource.js";
 import type { MonitorReading } from "./types.js";
@@ -226,15 +226,18 @@ function absentOrRegular({ path }: { path: string }): boolean {
  * @param listener `bot-off-the-air`'s reading this same pass, so the listener is read once, and the raw heartbeat
  *   read it was judged from, which with the arm record and journal says never-armed
  * @param handRegister the hand register's door
- * @returns the reading — unmeasurable only when the ledger itself would not list
+ * @param fleetHealthShown the register holding what the last note showed
+ * @returns the reading — unmeasurable only when the ledger would not list or the memory's register would not answer
  */
 export async function readFleetUnhealthy({
+  fleetHealthShown,
   home,
   nowIso,
   listener,
   signIn,
   handRegister,
 }: {
+  fleetHealthShown: FleetHealthShownPort;
   home: string;
   nowIso: string;
   handRegister: HandRegisterPort;
@@ -255,15 +258,17 @@ export async function readFleetUnhealthy({
   const unreadSpot =
     read.unread.length === 0 ? [] : [`${String(read.unread.length)} slot-attempt file(s) did not read`];
   const repairSpot = repairs.problem === undefined ? [] : [repairs.problem];
-  // An unreadable memory is read as none — every failing row is then news, so nothing is swallowed — and the next
-  // fired post overwrites it.
-  const memory = readFleetHealthShown({ home });
-  const memorySpot = memory.problem === undefined ? [] : [memory.problem];
+  // A memory register that will not answer is no "first ever note": the reading is unmeasurable, named, so no row is
+  // passed off as news or as already shown.
+  const memory = await fleetHealthShown.read({ home });
+  if (memory.isErr()) {
+    return { because: memory.error.message, monitorId: "fleet-unhealthy", state: "unmeasurable" };
+  }
   // An unreadable register joins no card, so every row falls to what the fleet is doing — named, never guessed.
   const register = await readHandRegister({ home, register: handRegister });
   const registerSpot = register.isErr() ? [`the hand register did not read: ${register.error.message}`] : [];
   const definitionSpot = definitionProblem === null ? [] : [definitionProblem];
-  const spots = [...unreadSpot, ...definitionSpot, ...repairSpot, ...memorySpot, ...registerSpot];
+  const spots = [...unreadSpot, ...definitionSpot, ...repairSpot, ...registerSpot];
   const openSteps = register.isErr() ? [] : openHandSteps({ rows: register.value.rows });
   return evaluateFleetUnhealthy({
     inputs: {
@@ -280,7 +285,7 @@ export async function readFleetUnhealthy({
       listenerNeverArmed: neverArmedOn({ heartbeat: listener.heartbeat, home }),
       noteUp: fleetNoteUp({ openSteps, showing: (stepId) => cardNoteUp({ home, stepId }) }),
       repairing: repairs.taken.size,
-      shown: memory.shown,
+      shown: memory.value,
     },
     nowIso,
   });

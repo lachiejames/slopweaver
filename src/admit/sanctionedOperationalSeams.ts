@@ -247,10 +247,10 @@ export const OPERATIONAL_SEAMS = {
   // lane, on purpose — a merge below gold is never delayed by it
   // (`src/__tests__/unit/goldDebt/notAMergeBlocker.test.ts` is the guard).
   "src/goldDebt/store.ts": "local-state",
-  // The HAND-STEP REGISTER — the narrow set of steps only the owner's hands can take, appended one line at a time at
-  // `0700`/`0600` under `$SLOPWEAVER_HOME/hand-steps`. Same class as the ledgers above: a local record of
-  // something waiting on a person, never a provider write, and nothing in the module reaches a network. The
-  // register is also the only thing the two macOS surfaces below read.
+  // The HAND-STEP REGISTER — the narrow set of steps only the owner's hands can take, recorded in the local store's
+  // `hand_step_event` table. Same class as the ledgers above: a local record of something waiting on a person, never
+  // a provider write, and nothing in the module reaches a network. The register is also the only thing the two macOS
+  // surfaces below read.
   "src/hand/store.ts": "local-state",
   // The note's DISMISS MARKERS — the file the owner's Done or snooze press leaves, consumed here and turned into a
   // register row or a snooze record. One `rmSync` of a marker this install wrote, under the home's runtime `hand/dismiss`.
@@ -289,13 +289,6 @@ export const OPERATIONAL_SEAMS = {
   // one write outside the state home, and it backs up whatever stood there first. Local machine state
   // exclusively; nothing here reaches a provider, and cmux's config is never rewritten.
   "src/monitor/filterInstall.ts": "local-state",
-  // The FLEET-HEALTH NOTE'S MEMORY — what the last posted `fleet-unhealthy` card showed, one JSON file beside the
-  // register under `$SLOPWEAVER_HOME/hand-steps`, written atomically after a fired post and one `rmSync` when the
-  // fleet reads clear. Local state exclusively; nothing in the module reaches a provider.
-  "src/monitor/fleetHealthShown.ts": "local-state",
-  // The KIND-ANSWER STORES' file half — one `<key>.json` per muted monitor kind or held-until-worse note, written
-  // atomically under `$SLOPWEAVER_HOME/hand-steps/<store>` at `0700`/`0600` and removed by `hand mute remove`.
-  "src/monitor/kindAnswerFiles.ts": "local-state",
   // The PROPOSAL QUEUE — candidate beliefs of the owner's, read out of their own recorded words and appended one
   // line at a time beside the register. Same class and same reasons as the register above, and it is a
   // SEPARATE file for the reason its own header gives: a proposal owes no evidence, tier or verdict, so it

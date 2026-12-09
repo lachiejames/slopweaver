@@ -2,29 +2,27 @@
  * The fleet-health note's memory: what the last posted `fleet-unhealthy` card showed, so the next pass can say what
  * CHANGED and hold a note with nothing new (`./fleetHealthDelta.ts`).
  *
- * One small JSON file beside the hand register (`stateHomePaths().fleetHealthShownJson`). The register itself cannot
- * carry it: a card's rows are prose on the card, and parsing its own sentences back into a set is the drift this
- * repository refuses elsewhere. So the pass hands the shell the set on the subject (`MonitorSubject.fleet.shown`), and
- * the shell writes it here only after the card was really POSTED.
+ * Kept in the `hand-fleet-health-shown` register (`./fleetHealthShownStore.ts`). The hand register itself cannot carry
+ * it: a card's rows are prose on the card, and parsing its own sentences back into a set is the drift this repository
+ * refuses elsewhere. So the pass hands the shell the set on the subject (`MonitorSubject.fleet.shown`), and the shell
+ * writes it only after the card was really POSTED.
  *
  * ## Written only under `--fire`, and forgotten when the fleet reads clear
  *
  * `tick close`'s gate rehearses the same pass and must never move the memory, or a rehearsal would swallow the
- * news the next firing pass owes the owner. A `clear` reading removes the file, so a fleet that recovered and broke again
+ * news the next firing pass owes the owner. A `clear` reading forgets it, so a fleet that recovered and broke again
  * is news even when the same rows break.
  *
- * Nothing here decides; the read is total (a malformed file is reported and read as no memory, so news is never
- * swallowed) and the writes report rather than throw.
+ * The retired `hand-steps/fleet-health-shown.json` is read here ({@link readFleetHealthShown}) by one caller only: the
+ * register's one-time import. Nothing writes it.
  */
-import { rmSync } from "node:fs";
-
 import { readFileIfPresent } from "../atlas/atlasFile.js";
 import { errorMessage } from "../lib/errorMessage.js";
 import { isRecord } from "../lib/parsers.js";
-import { safeJsonParse, safeJsonStringify } from "../lib/safeJson.js";
-import { writeFileAtomic } from "../lib/writeAtomic.js";
+import { safeJsonParse } from "../lib/safeJson.js";
 import { stateHomePaths } from "../stateHome.js";
 
+import type { FleetHealthShownPort } from "./fleetHealthShownStore.js";
 import type { PassOutcome } from "./pass.js";
 import type { PassAction } from "./passSettle.js";
 import type { FleetHealthShown } from "./types.js";
@@ -77,11 +75,10 @@ function isStringList(value: unknown): value is readonly string[] {
 }
 
 /**
- * Read the last note's memory.
+ * Read the retired memory file — the register's one-time import's source, and nothing else's.
  *
  * @param home the Slopweaver home
- * @returns the memory (`undefined` when none is remembered) and, when the file would not read, why — which the
- *   reading carries as a blind spot while treating the fleet's rows as news
+ * @returns the memory (`undefined` when none was remembered) and, when the file would not read, why
  */
 export function readFleetHealthShown({ home }: { home: string }): {
   readonly shown: FleetHealthShown | undefined;
@@ -116,34 +113,46 @@ export function readFleetHealthShown({ home }: { home: string }): {
  *
  * @param home the Slopweaver home
  * @param outcome the pass, already fired
- * @returns one row saying what was remembered or forgotten, a `refused` row when the write failed, or none
+ * @param port the register the memory is kept in
+ * @returns one row saying what was remembered, a `refused` row when the register would not take the change, or none
  */
-export function recordFleetHealthShown({
+export async function recordFleetHealthShown({
   home,
   outcome,
+  port,
 }: {
   home: string;
   outcome: PassOutcome;
-}): readonly PassAction[] {
+  port: FleetHealthShownPort;
+}): Promise<readonly PassAction[]> {
   const reading = outcome.readings.find((one) => one.monitorId === FLEET_MONITOR);
   if (reading === undefined || reading.state === "unmeasurable" || reading.state === "steered") {
     return [];
   }
-  const path = stateHomePaths({ home }).fleetHealthShownJson;
   if (reading.state === "clear") {
-    return forget({ path });
+    const forgotten = await port.replace({ home, shown: undefined });
+    if (forgotten.isErr()) {
+      return [
+        {
+          detail: `the fleet read clear but the last note's memory did not clear: ${forgotten.error.message}`,
+          kind: "refused",
+          monitorId: FLEET_MONITOR,
+          stepId: FLEET_MONITOR,
+        },
+      ];
+    }
+    return [];
   }
   const posted = outcome.actions.find((action) => action.monitorId === FLEET_MONITOR && action.kind === "posted");
   const shown = reading.subjects[0]?.fleet?.shown;
   if (posted === undefined || shown === undefined) {
     return [];
   }
-  try {
-    writeFileAtomic({ contents: `${safeJsonStringify({ label: path, value: shown })}\n`, path });
-  } catch (cause) {
+  const remembered = await port.replace({ home, shown });
+  if (remembered.isErr()) {
     return [
       {
-        detail: `the note went up but its memory did not write, so the next pass may show it again: ${errorMessage({ error: cause })}`,
+        detail: `the note went up but its memory did not write, so the next pass may show it again: ${remembered.error.message}`,
         kind: "refused",
         monitorId: FLEET_MONITOR,
         stepId: posted.stepId,
@@ -158,21 +167,4 @@ export function recordFleetHealthShown({
       stepId: posted.stepId,
     },
   ];
-}
-
-/** Forget the last note: the fleet read clear, so its next breakage is news. */
-function forget({ path }: { path: string }): readonly PassAction[] {
-  try {
-    rmSync(path, { force: true });
-  } catch (cause) {
-    return [
-      {
-        detail: `the fleet read clear but the last note's memory did not clear: ${errorMessage({ error: cause })}`,
-        kind: "refused",
-        monitorId: FLEET_MONITOR,
-        stepId: FLEET_MONITOR,
-      },
-    ];
-  }
-  return [];
 }

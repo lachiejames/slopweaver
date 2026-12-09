@@ -82,12 +82,13 @@ export async function runHandShow({ rest, deps }: { rest: readonly string[]; dep
   // Recorded before the raise, which clears the step's markers: a press still on disk would be lost with them. A press
   // it met and could not honour may still keep a note down, so it fails the verb once the note it asked for is up.
   const pressFaulted =
-    recordKindPressesAndCheckStores({
+    (await recordKindPressesAndCheckStores({
       home: resolvedHome,
+      kindAnswers: deps,
       open: read.value.steps,
       verb: "hand show",
       writeDiagnostic: deps.writeDiagnostic,
-    }) > 0;
+    })) > 0;
   return drawPicked({
     deps,
     home: resolvedHome,
