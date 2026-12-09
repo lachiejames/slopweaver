@@ -8,6 +8,7 @@
  * anything: a breakage row makes a pathology durable, and `turn review`'s own header says why blocking the
  * round would take the fix-and-re-review path away instead of the pathology.
  */
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { parseReviewVerdictText } from "../../../admit/reviewVerdictFile.js";
 import { logger } from "../../../lib/logger.js";
@@ -313,12 +314,14 @@ async function archiveClaimedVerdict({
 
 /**
  * Put a claimed late verdict back under the current name for the next poll, as an INSERT so it never lands over a
- * verdict the recorded reviewer wrote after the claim.
+ * verdict the recorded reviewer wrote after the claim. When that name is taken, the bytes are kept under a fresh
+ * `verdict-claim-` name instead — no reader takes one for a current or a superseded verdict, exactly as the claim file
+ * main left standing when its own restore found the path taken — so a lost race never loses the verdict.
  *
  * @param askKey the ask the verdict belongs to
  * @param text the claimed verdict's exact bytes
  * @param turnRecords the review port
- * @returns one clause saying whether it went back, for the caller's refusal
+ * @returns one clause saying where the bytes went, for the caller's refusal
  */
 async function putClaimedVerdictBack({
   askKey,
@@ -335,7 +338,15 @@ async function putClaimedVerdictBack({
   if (back.isOk()) {
     return "the claimed verdict was put back for the next poll";
   }
-  return `the claimed verdict could not be put back (${back.error.message})`;
+  if (back.error.code !== "TURN_RECORD_ALREADY_EXISTS") {
+    return `the claimed verdict could not be put back (${back.error.message})`;
+  }
+  const kept = `verdict-claim-${randomUUID()}.json`;
+  const aside = await turnRecords.reviews.insertVerdict({ askKey, fileName: kept, home, text });
+  if (aside.isOk()) {
+    return `a newer verdict took the current name, so the claimed one is kept as store:slack-review-verdicts/${askKey}/${kept}`;
+  }
+  return `a newer verdict took the current name and the claimed one could not be kept aside (${aside.error.message})`;
 }
 
 /**
