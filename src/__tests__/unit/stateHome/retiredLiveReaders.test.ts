@@ -46,15 +46,17 @@ function isStateHomeCall({ node }: { node: ts.Node }): boolean {
 /**
  * Whether a source could read the area at all, by its text alone: every shape {@link readsRetiredLive} catches calls
  * `stateHomePaths` in the same file and names the identifier `live`, so a file lacking either is skipped without a
- * parse. The parse is the cost — one round-trip to the native compiler server per file — and skipping it for every
- * file that cannot match is what keeps the whole-tree scan far under its timeout (it once took 8.5s locally and
- * timed out at 20s on a loaded CI shard: `yarn vitest run --config config/vitest/unit.ts <this file>`).
+ * parse. An identifier written with a Unicode escape (`stateHomePaths`) is the one way the parser's name differs
+ * from the raw text, so any file holding `\u` is parsed whatever it spells. The parse is the cost — one round-trip to
+ * the native compiler server per file — and skipping it for every file that cannot match is what keeps the
+ * whole-tree scan far under its timeout (it once took 8.5s locally and timed out at 20s on a loaded CI shard:
+ * `yarn vitest run --config config/vitest/unit.ts <this file>`).
  *
  * @param text the source
  * @returns false only when the source cannot hold a reader
  */
 function mayReadRetiredLive({ text }: { text: string }): boolean {
-  return text.includes("stateHomePaths") && /\blive\b/u.test(text);
+  return text.includes("\\u") || (text.includes("stateHomePaths") && /\blive\b/u.test(text));
 }
 
 /**
@@ -119,8 +121,10 @@ describe("readsRetiredLive", () => {
       "const paths = stateHomePaths({ home });\nconst p = paths.live.recipe.repairsJsonl;",
       "const { live } = stateHomePaths({ home });",
       "const { live: retired } = stateHomePaths({ home });",
+      "const p = stateHome\\u0050aths({ home }).\\u006cive;",
     ];
-    expect(caught.map((text) => mayReadRetiredLive({ text }))).toEqual([true, true, true, true]);
+    expect(caught.map((text) => readsRetiredLive({ fileName: "x.ts", text }))).toEqual([true, true, true, true, true]);
+    expect(caught.map((text) => mayReadRetiredLive({ text }))).toEqual([true, true, true, true, true]);
     expect(
       [
         "const p = stateHomePaths({ home }).ledgers;",
