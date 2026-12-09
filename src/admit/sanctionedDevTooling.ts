@@ -149,6 +149,9 @@ export const DEV_TOOLING_SEAMS = {
   // them, and removes them in its own `removeHomes()`, which each seat test file registers with `afterEach`. Test
   // support, the class of `recipeHome.ts` above — it moved here when `seat.test.ts` was split by behaviour.
   "src/__tests__/unit/cli/commands/automation/seat/harness.ts": "dev-tooling",
+  // The failure-hold tests' settled-finding writer: one board row written into the explicit temp home a case passes.
+  // Test support, the class of `seat/harness.ts` above — it moved here when those tests were split by behaviour.
+  "src/__tests__/unit/cli/commands/automation/settledFindingFixture.ts": "dev-tooling",
   // The `gmail triage` tests' shared harness: `newHome()` mints one `mkdtempSync` home per case, removed by the
   // `afterEach` that `useHomes()` registers, and every Gmail seam `depsFor()` builds is an in-memory fake that
   // reaches no provider. Test support, the class of `automation/seat/harness.ts` above — it moved here when
@@ -443,6 +446,9 @@ export const DEV_TOOLING_SEAMS = {
   // surface is touched, and the destination is an argument rather than a discovered path — the same class
   // as `eval/privateArmRun.ts`'s `--out` report below.
   "src/cli/commands/turn/freeze.ts": "dev-tooling",
+  // `turn freeze`'s write half, split out of `freeze.ts` above: it clears and fills that same caller-named `--out`
+  // directory and nothing else, so it is the same class.
+  "src/cli/commands/turn/freezeWrite.ts": "dev-tooling",
   // The profiler. `dev-tooling`, the same class as the gates it profiles: it spawns one gate, test lane or
   // `slopweaver` verb under V8's own `--cpu-prof`/`--heap-prof` — a LOCAL process, with the subject taken
   // from `dev lint`'s own registry or from an argv the operator typed, never from a provider. The

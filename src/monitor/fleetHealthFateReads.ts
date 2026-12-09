@@ -5,7 +5,6 @@
  * `./fleetHealthSource.ts` along that seam: that file reads the window and judges the fleet, this one says what is
  * already happening to each row it found failing.
  */
-import type { SignInProvider } from "../browser/signInPress.js";
 import { readPlanEmails } from "../hand/planSignIn.js";
 import type { HandStep } from "../hand/step.js";
 import { loadLiftedRecipeDefinitions } from "../live/automation/definitionStore.js";
@@ -17,6 +16,11 @@ import { type RowFate, rowFatesOf } from "./fleetHealthFate.js";
 import { yourSteps } from "./fleetHealthHand.js";
 import { hostOf, signInWallRows } from "./resyncSignedOut.js";
 import type { MonitorReading } from "./types.js";
+
+/** The walls the fleet presses itself, by recipe id, in the shape the pure join declares them. */
+type FleetPresses = Parameters<typeof rowFatesOf>[0]["fleetPresses"];
+/** One wall the fleet presses: the host it stopped at and the `browser sign-in` look that presses it. */
+type FleetPress = NonNullable<ReturnType<FleetPresses["get"]>>;
 
 /**
  * Each failing row's fate, joined off the open hand register, the failure holds, the sign-in walls and the repairs a
@@ -117,7 +121,7 @@ async function signInCarried({
 }): Promise<{
   pending: ReadonlyMap<string, string>;
   signedIn: ReadonlyMap<string, string>;
-  fleetPresses: ReadonlyMap<string, { readonly host: string; readonly provider: SignInProvider }>;
+  fleetPresses: FleetPresses;
 }> {
   if (signIn.state !== "firing") {
     return { fleetPresses: new Map(), pending: new Map(), signedIn: new Map() };
@@ -141,7 +145,7 @@ async function signInCarried({
   });
   const pending = new Map<string, string>();
   const signedIn = new Map<string, string>();
-  const fleetPresses = new Map<string, { readonly host: string; readonly provider: SignInProvider }>();
+  const fleetPresses = new Map<string, FleetPress>();
   for (const row of signInWallRows({ states: [...states.values()] })) {
     const host = hostOf({ origin: row.origin });
     const provider = pressedBy.get(host);

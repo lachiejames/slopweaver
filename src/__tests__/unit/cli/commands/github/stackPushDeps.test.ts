@@ -8,7 +8,6 @@ import { clearDescriptionReview } from "../../../../../cli/commands/github/descr
 import { toGithubPrDeps } from "../../../../../cli/commands/github/stackPushDeps.js";
 import { memoryAutonomyLedgerPort } from "../../../../autonomyLedgerFixture.js";
 import { memoryDoorLedger } from "../../../../doorLedgerFixture.js";
-import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 
 describe("toGithubPrDeps", () => {
   it("prints the create path's diagnostics on the stack push's own output", () => {
@@ -16,7 +15,6 @@ describe("toGithubPrDeps", () => {
     const prDeps = toGithubPrDeps({
       deps: {
         autonomy: memoryAutonomyLedgerPort(),
-        openTurnStores: () => inMemoryTurnStores({ now: () => new Date(0) }).stores,
         cwd: () => "/repo",
         descriptionReview: clearDescriptionReview,
         doorLedger: memoryDoorLedger().port,

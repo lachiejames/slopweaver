@@ -64,8 +64,8 @@ import { claudeHomeDir } from "../../../supervisor/chairRead.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../exitCodes.js";
 import { recipeCommandErrorLines } from "./errors.js";
-import { wholeRecordText } from "./retire.js";
 import { recipeTreeEscape } from "./retireHomeCheck.js";
+import { wholeRecordText } from "./retireWord.js";
 import { parseSwitchArgs, type SwitchOptions } from "./switchArgs.js";
 import { RECIPE_DISABLE_USAGE, RECIPE_ENABLE_USAGE } from "./switchUsage.js";
 

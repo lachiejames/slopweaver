@@ -222,6 +222,9 @@ export const CORPUS_LIVE_SEAMS = {
   // files only — the external write the verdict licenses (the answer) goes through the door in `turn answer`. Same
   // reasoning as `briefStore.ts` above.
   "src/live/turn/reviewStore.ts": "local-state",
+  // The review's drop, split out of `reviewStore.ts` above: it claims the verdict file a reviewer wrote with a rename
+  // and removes the drop's working files, all under the home's runtime directory. Local files only, same reasoning.
+  "src/live/turn/reviewDrop.ts": "local-state",
   // The per-ask DROP: one owner-only directory per ask in the home's runtime directory (`<runtime>/turn-drops`), where
   // a review packet, a resumed worker's draft and a reviewer's verdict sit as files a model session can open. Every
   // file is materialised from a store row or waiting to be ingested into one; nothing reaches a provider.

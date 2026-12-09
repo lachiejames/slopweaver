@@ -1,3 +1,6 @@
+// The reconcile, unwitnessed-reap and re-arm cases went with the file journal they read into the store's ports,
+// rewritten over them in `./superviseDeaths.test.ts`.
+// deleted-with-code: appendListenerArmEvent, readListenerArmEvents
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
