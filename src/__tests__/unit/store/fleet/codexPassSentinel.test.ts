@@ -12,7 +12,7 @@ import {
 } from "../../../../store/fleet/codexPassSentinel.js";
 
 describe("unprojectablePassRow", () => {
-  it("marks the row with the sentinel outcome and keeps both files' exact bytes", () => {
+  it("marks the row with the sentinel outcome, names the home that may clear it, and keeps both files' exact bytes", () => {
     const recordBytes = Buffer.from("{ not json", "utf8");
     const artifactBytes = Buffer.from("# published\n", "utf8");
     const createdAt = new Date("2026-12-09T01:00:00.000Z");
@@ -20,6 +20,7 @@ describe("unprojectablePassRow", () => {
     const row = unprojectablePassRow({
       artifactBytes,
       createdAt,
+      home: "/h/importer",
       id: "00000000-0000-4000-8000-0000000000e7",
       reason: "record.json line 1 is not JSON",
       recordBytes,
@@ -31,7 +32,7 @@ describe("unprojectablePassRow", () => {
       createdAt,
       id: "00000000-0000-4000-8000-0000000000e7",
       outcome: "unprojectable",
-      record: { unprojectable: "record.json line 1 is not JSON" },
+      record: { home: "/h/importer", unprojectable: "record.json line 1 is not JSON" },
       recordBytes,
     });
     expect(UNPROJECTABLE_PASS_OUTCOME).toBe("unprojectable");

@@ -111,21 +111,28 @@ async function upsertBatch({
 }
 
 /**
- * Delete every unreadable sentinel the latest import did not build again, so a fixed or removed legacy record stops
- * refusing. Only sentinels are ever deleted: a row holding a real record is never touched here.
+ * Delete every unreadable sentinel THIS HOME's latest import did not build again, so a fixed or removed legacy record
+ * stops refusing. Only sentinels are ever deleted, and only the importing home's: a row holding a real record is never
+ * touched here, and neither is another home's sentinel in a store several homes share, since its record still stands.
  *
  * @param client an open store connection
+ * @param home the importing home, matched against the home each sentinel names in its record
  * @param keep the ids of the sentinels the latest import built, which stay
  * @returns how many sentinels were deleted, or the typed database failure
  */
 export async function clearStaleSentinels({
   client,
+  home,
   keep,
 }: {
   client: StoreClient;
+  home: string;
   keep: readonly string[];
 }): Promise<Result<number, StoreError>> {
-  const isSentinel = eq(codexPassTable.outcome, UNPROJECTABLE_PASS_OUTCOME);
+  const isSentinel = and(
+    eq(codexPassTable.outcome, UNPROJECTABLE_PASS_OUTCOME),
+    sql`${codexPassTable.record} ->> 'home' = ${home}`,
+  );
   try {
     const deleted = await client.db
       .delete(codexPassTable)

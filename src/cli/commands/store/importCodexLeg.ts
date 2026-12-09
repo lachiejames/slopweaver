@@ -68,6 +68,7 @@ function pushSentinel({
   artifactBytes,
   counts,
   dir,
+  home,
   id,
   pending,
   reason,
@@ -76,13 +77,14 @@ function pushSentinel({
   artifactBytes: Buffer;
   counts: CodexLegCounts;
   dir: string;
+  home: string;
   id: string;
   pending: NewCodexPassRecord[];
   reason: string;
   recordBytes: Buffer;
 }): void {
   const createdAt = statSync(join(dir, "artifact.md")).mtime;
-  pending.push(unprojectablePassRow({ artifactBytes, createdAt, id, reason, recordBytes }));
+  pending.push(unprojectablePassRow({ artifactBytes, createdAt, home, id, reason, recordBytes }));
   counts.sentinels.add(id);
 }
 
@@ -100,11 +102,13 @@ function pushSentinel({
 function readPassDir({
   counts,
   dir,
+  home,
   pending,
   tally,
 }: {
   counts: CodexLegCounts;
   dir: string;
+  home: string;
   pending: NewCodexPassRecord[];
   tally: LegTally;
 }): void {
@@ -122,7 +126,7 @@ function readPassDir({
   if (!named) {
     const id = derivedPassId({ name: basename(dir) });
     const reason = `${dir} is a finished pass directory not named by a pass id (a UUID)`;
-    pushSentinel({ artifactBytes, counts, dir, id, pending, reason, recordBytes });
+    pushSentinel({ artifactBytes, counts, dir, home, id, pending, reason, recordBytes });
     return;
   }
   const projected = projectCodexPass({
@@ -134,7 +138,7 @@ function readPassDir({
   if (projected.isErr()) {
     tally.refused.push(projected.error);
     const reason = projected.error.message;
-    pushSentinel({ artifactBytes, counts, dir, id: basename(dir), pending, reason, recordBytes });
+    pushSentinel({ artifactBytes, counts, dir, home, id: basename(dir), pending, reason, recordBytes });
     return;
   }
   tally.projected += 1;
@@ -154,18 +158,20 @@ function readPassDir({
 async function clearSentinels({
   client,
   counts,
+  home,
   orchestrationDir,
   tally,
 }: {
   client: StoreClient | undefined;
   counts: CodexLegCounts;
+  home: string;
   orchestrationDir: string;
   tally: LegTally;
 }): Promise<void> {
   if (client === undefined || counts.writeFailed) {
     return;
   }
-  const cleared = await clearStaleSentinels({ client, keep: [...counts.sentinels] });
+  const cleared = await clearStaleSentinels({ client, home, keep: [...counts.sentinels] });
   if (cleared.isErr()) {
     tally.refused.push(FleetImportErrors.legWriteFailed({ path: orchestrationDir, reason: cleared.error.message }));
     return;
@@ -213,14 +219,17 @@ function codexLegNotes({ counts }: { counts: CodexLegCounts }): string[] {
  * `.scratch` siblings are skipped by name, which is what keeps the 16 GB out — see `./codexPassDirs.ts`.
  *
  * @param client the open connection, or `undefined` on a dry run
+ * @param home the importing home, stamped on each sentinel so only this home's import ever clears it
  * @param orchestrationDir where the pass directories live
  * @returns what this leg did
  */
 export async function runCodexLeg({
   client,
+  home,
   orchestrationDir,
 }: {
   client: StoreClient | undefined;
+  home: string;
   orchestrationDir: string;
 }): Promise<LegOutcome> {
   const tally = newTally();
@@ -236,18 +245,18 @@ export async function runCodexLeg({
   };
   if (!existsSync(orchestrationDir)) {
     tally.absentSource = orchestrationDir;
-    await clearSentinels({ client, counts, orchestrationDir, tally });
+    await clearSentinels({ client, counts, home, orchestrationDir, tally });
     return outcomeOf({ leg: "codex", tally });
   }
   const pending: NewCodexPassRecord[] = [];
   for (const dir of codexPassDirs({ orchestrationDir })) {
-    readPassDir({ counts, dir, pending, tally });
+    readPassDir({ counts, dir, home, pending, tally });
     if (pending.length >= FLUSH_ROWS) {
       await flushCodexRows({ client, counts, orchestrationDir, pending, tally });
     }
   }
   await flushCodexRows({ client, counts, orchestrationDir, pending, tally });
-  await clearSentinels({ client, counts, orchestrationDir, tally });
+  await clearSentinels({ client, counts, home, orchestrationDir, tally });
   const outcome = outcomeOf({ leg: "codex", tally });
   const notes = codexLegNotes({ counts });
   if (notes.length === 0) {

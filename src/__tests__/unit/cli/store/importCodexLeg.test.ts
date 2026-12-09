@@ -53,7 +53,7 @@ function preStoreTree({
 describe("runCodexLeg, dry", () => {
   it("states a tree that was never written as absent, not as a failure", async () => {
     const missing = join(tmpdir(), "codex-leg-no-such-tree");
-    const outcome = await runCodexLeg({ client: undefined, orchestrationDir: missing });
+    const outcome = await runCodexLeg({ client: undefined, home: "/h/leg", orchestrationDir: missing });
     expect([outcome.absentSource, outcome.projected, outcome.refused]).toEqual([missing, 0, []]);
   });
 
@@ -66,7 +66,7 @@ describe("runCodexLeg, dry", () => {
         [`${ID.good}.scratch`]: "not json either",
       },
     });
-    const outcome = await runCodexLeg({ client: undefined, orchestrationDir: root });
+    const outcome = await runCodexLeg({ client: undefined, home: "/h/leg", orchestrationDir: root });
     expect([outcome.projected, outcome.written, outcome.refused.length]).toEqual([1, 0, 1]);
     expect(outcome.refused[0]!.message).toContain(ID.bad);
     expect(outcome.notes).toEqual([SENTINEL_NOTE]);
@@ -83,7 +83,7 @@ describe("runCodexLeg, dry", () => {
       },
       unpublished: ["not-a-uuid-either"],
     });
-    const outcome = await runCodexLeg({ client: undefined, orchestrationDir: root });
+    const outcome = await runCodexLeg({ client: undefined, home: "/h/leg", orchestrationDir: root });
     expect([outcome.projected, outcome.refused.length]).toEqual([1, 0]);
     expect(outcome.notes).toEqual([
       "1 unfinished director(ies) not named by a pass id (a UUID) skipped and left in place, imported nowhere",
@@ -98,7 +98,7 @@ describe("runCodexLeg, dry", () => {
       passes: { [ID.good]: passRecordText({ record: good }), [ID.nul]: passRecordText({ record: half }) },
       unpublished: [ID.nul],
     });
-    const outcome = await runCodexLeg({ client: undefined, orchestrationDir: root });
+    const outcome = await runCodexLeg({ client: undefined, home: "/h/leg", orchestrationDir: root });
     expect([outcome.projected, outcome.refused.length]).toEqual([1, 0]);
     expect(outcome.notes).toEqual([
       "1 pass director(ies) with no artifact.md, a pass that never finished publishing, skipped and left in place",
@@ -109,7 +109,7 @@ describe("runCodexLeg, dry", () => {
     const record = fixtureCodexRecord({ artifactId: ID.nul });
     const withNul = { ...record, outcome: { ...record.outcome, rawFinalResponse: `a${NUL}b` } };
     const root = preStoreTree({ passes: { [ID.nul]: passRecordText({ record: withNul }) } });
-    const outcome = await runCodexLeg({ client: undefined, orchestrationDir: root });
+    const outcome = await runCodexLeg({ client: undefined, home: "/h/leg", orchestrationDir: root });
     expect(outcome.projected).toBe(1);
     expect(outcome.notes).toEqual([
       "1 NUL(s) in 1 pass(es) stored as U+FFFD in the searchable columns, which neither Postgres text nor jsonb can hold; the exact bytes keep them",

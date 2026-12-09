@@ -11,6 +11,10 @@
  * replaces it with the real row once the file projects. It lives only as long as its legacy directory: a rerun of
  * the import deletes a sentinel whose directory is gone, as main stopped counting a directory once it was removed.
  * So an operator clears one by fixing or removing the legacy record and re-importing.
+ *
+ * A sentinel names the home whose legacy tree it stands for, and only an import from that home clears it. Several
+ * homes may share one store, and the witness read counts every home's sentinel, so one home's import must never
+ * erase the marker another home's broken record still needs.
  */
 import { createHash } from "node:crypto";
 
@@ -37,6 +41,7 @@ export function derivedPassId({ name }: { name: string }): string {
 /**
  * The sentinel row for one finished legacy pass whose record will not project.
  *
+ * @param home the home whose legacy tree holds the pass, so only that home's import clears the sentinel
  * @param id the pass id the row is stored under — the directory's name, or {@link derivedPassId} of it
  * @param reason why the record could not become a row, kept in `record` for whoever reads the row
  * @param recordBytes `record.json`'s exact bytes, kept so a rerun over the same file compares equal
@@ -47,12 +52,14 @@ export function derivedPassId({ name }: { name: string }): string {
 export function unprojectablePassRow({
   artifactBytes,
   createdAt,
+  home,
   id,
   reason,
   recordBytes,
 }: {
   artifactBytes: Buffer;
   createdAt: Date;
+  home: string;
   id: string;
   reason: string;
   recordBytes: Buffer;
@@ -63,7 +70,7 @@ export function unprojectablePassRow({
     createdAt,
     id,
     outcome: UNPROJECTABLE_PASS_OUTCOME,
-    record: { unprojectable: reason },
+    record: { home, unprojectable: reason },
     recordBytes,
   };
 }

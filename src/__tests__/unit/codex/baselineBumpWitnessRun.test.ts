@@ -187,6 +187,7 @@ function portWithSentinel(): CodexPassPort {
   const row = unprojectablePassRow({
     artifactBytes: Buffer.from("# published\n", "utf8"),
     createdAt: new Date("2026-12-09T01:00:00.000Z"),
+    home: "/h/importer",
     id,
     reason: "record.json line 1: missing outcome.kind",
     recordBytes: Buffer.from(passRecordText({ record: fixtureCodexRecord({ artifactId: id }) }), "utf8"),
