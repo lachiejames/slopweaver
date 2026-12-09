@@ -150,6 +150,39 @@ function memoryMarker({
 }
 
 /**
+ * The move statement over the store: one synchronous step, so — like the real store's one transaction — nothing
+ * interleaves between the compare-and-delete and the insert, and a move that finds every key taken changes nothing.
+ *
+ * @param store the in-memory store
+ * @param now the clock the moved row is stamped with
+ * @param misses counts the write, and answers whether the pending miss lands on it
+ * @returns `move`
+ */
+function memoryMove({
+  store,
+  now,
+  misses,
+}: {
+  store: MemoryKeyedStore;
+  now: () => Date;
+  misses: () => boolean;
+}): KeyedRegisterRows["move"] {
+  return ({ fromKey, expectedRevision, toKeys }) => {
+    const moving = store.rows.get(fromKey);
+    if (misses() || moving?.revision !== expectedRevision) {
+      return Promise.resolve(ok({ kind: "conflict" as const }));
+    }
+    const toKey = toKeys.find((key) => !store.rows.has(key));
+    if (toKey === undefined) {
+      return Promise.resolve(ok({ kind: "taken" as const }));
+    }
+    store.rows.delete(fromKey);
+    store.rows.set(toKey, { ...moving, key: toKey, revision: 1, updatedAt: now() });
+    return Promise.resolve(ok({ kind: "moved" as const, toKey }));
+  };
+}
+
+/**
  * The row statements over the store, with Postgres's semantics: byte-ordered keys, insert-if-absent, and a
  * compare-and-set or compare-and-delete that names the revision it replaces.
  *
@@ -198,6 +231,7 @@ function memoryKeyedRows({
             .slice(0, limit),
         ),
       ),
+    move: memoryMove({ misses, now, store }),
     remove: ({ key, expectedRevision }) => {
       if (misses() || store.rows.get(key)?.revision !== expectedRevision) {
         return Promise.resolve(ok(false));

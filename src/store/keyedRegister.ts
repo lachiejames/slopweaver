@@ -128,6 +128,17 @@ export interface KeyedRegisterOperations<Document, Failure> {
     readonly field: KeyedDocumentField;
     readonly value: string | null;
   }) => Promise<Result<readonly StoredKeyedDocument<Document>[], Failure>>;
+  /**
+   * In one transaction, move the row iff it is still at `expectedRevision` to the first free of `toKeys`, answering
+   * that key; a moved or missing row is `revisionConflict`, every key taken is `alreadyExists` — and in both the row
+   * stands exactly where it was.
+   */
+  readonly compareAndMove: (request: {
+    readonly home: string;
+    readonly fromKey: string;
+    readonly expectedRevision: number;
+    readonly toKeys: readonly string[];
+  }) => Promise<Result<string, Failure>>;
 }
 
 /** Decode one stored row into the domain's document, keeping its revision and timestamps. */
@@ -322,6 +333,40 @@ function writeOperations<Document, Failure>({
 }
 
 /**
+ * The one move over the open rows: a compare-and-delete and an insert committed together, never retried.
+ *
+ * @param seams the register's effects
+ * @returns `compareAndMove`
+ */
+function moveOperation<Document, Failure>({
+  seams,
+}: {
+  seams: KeyedRegisterSeams<Document, Failure>;
+}): Pick<KeyedRegisterOperations<Document, Failure>, "compareAndMove"> {
+  return {
+    compareAndMove: ({ home, fromKey, expectedRevision, toKeys }) =>
+      overImportedRows({
+        body: async ({ rows, unavailable }) => {
+          const moved = await rows.move({ expectedRevision, fromKey, toKeys });
+          if (moved.isErr()) {
+            return err(unavailable(moved.error));
+          }
+          if (moved.value.kind === "conflict") {
+            return err(seams.errors.revisionConflict({ expectedRevision, key: fromKey }));
+          }
+          if (moved.value.kind === "taken") {
+            return err(seams.errors.alreadyExists({ key: toKeys.join(", ") }));
+          }
+          return ok(moved.value.toKey);
+        },
+        home,
+        key: fromKey,
+        seams,
+      }),
+  };
+}
+
+/**
  * One per-key register whose authority is its store rows, over whichever seams it is handed.
  *
  * @param seams the effects — production's come from {@link productionKeyedRegisterSeams}
@@ -332,7 +377,7 @@ export function keyedRegister<Document, Failure>({
 }: {
   seams: KeyedRegisterSeams<Document, Failure>;
 }): KeyedRegisterOperations<Document, Failure> {
-  return { ...readOperations({ seams }), ...writeOperations({ seams }) };
+  return { ...readOperations({ seams }), ...writeOperations({ seams }), ...moveOperation({ seams }) };
 }
 
 /**

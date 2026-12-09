@@ -37,6 +37,10 @@ export interface KeyedImportRecord {
   readonly updatedAt?: Date;
 }
 
+/** What one {@link KeyedRegisterRows.move} did: moved to one named key, or left the row exactly where it stood. */
+export type KeyedMove =
+  { readonly kind: "moved"; readonly toKey: string } | { readonly kind: "conflict" } | { readonly kind: "taken" };
+
 /** The two document fields a register is looked up by, each behind its own partial index (`./schema/keyedRegister.ts`). */
 export type KeyedDocumentField = "sessionId" | "retiredAtIso";
 
@@ -66,6 +70,16 @@ export interface KeyedRegisterRows extends ImportOnceRows<KeyedImportRecord> {
     readonly key: string;
     readonly expectedRevision: number;
   }) => Promise<Result<boolean, StoreStepFailure>>;
+  /**
+   * In ONE transaction, delete `fromKey` iff it is still at `expectedRevision` and insert its document under the first
+   * of `toKeys` that is free, at revision 1. `conflict` when the row moved or is gone, `taken` when every `toKeys`
+   * name is (the delete is rolled back, so the row still stands): no state where the row is in neither place.
+   */
+  readonly move: (request: {
+    readonly fromKey: string;
+    readonly expectedRevision: number;
+    readonly toKeys: readonly string[];
+  }) => Promise<Result<KeyedMove, StoreStepFailure>>;
   /** Every row whose document's `field` equals `value` (null: is unset), in key order. */
   readonly findByDocumentField: (request: {
     readonly field: KeyedDocumentField;
@@ -271,6 +285,64 @@ function writeStatements({
 }
 
 /**
+ * The move statement over one open client: a compare-and-delete and an insert under the first free key, one
+ * transaction, rolled back when no key is free.
+ *
+ * @param client the open store connection
+ * @param register which register's rows
+ * @returns `move`
+ */
+function moveStatement({
+  client,
+  register,
+}: {
+  client: StoreClient;
+  register: KeyedRegisterId;
+}): Pick<KeyedRegisterRows, "move"> {
+  const table = keyedRegisterTable;
+  return {
+    move: ({ fromKey, expectedRevision, toKeys }) =>
+      storeStep({
+        doing: `move a row within the ${register} register`,
+        statement: async (): Promise<KeyedMove> => {
+          let allTaken = false;
+          try {
+            return await client.db.transaction(async (tx): Promise<KeyedMove> => {
+              const removed = await tx
+                .delete(table)
+                .where(and(keyScope({ key: fromKey, register }), eq(table.revision, expectedRevision)))
+                .returning({ document: table.document });
+              const moving = removed[0];
+              if (moving === undefined) {
+                return { kind: "conflict" };
+              }
+              for (const toKey of toKeys) {
+                const landed = await tx
+                  .insert(table)
+                  .values({ document: moving.document, key: toKey, register, revision: 1 })
+                  .onConflictDoNothing()
+                  .returning({ key: table.key });
+                if (landed.length > 0) {
+                  return { kind: "moved", toKey };
+                }
+              }
+              allTaken = true;
+              // Throws drizzle's own rollback error, so the delete above never commits.
+              tx.rollback();
+              return { kind: "taken" };
+            });
+          } catch (cause) {
+            if (allTaken) {
+              return { kind: "taken" };
+            }
+            throw cause;
+          }
+        },
+      }),
+  };
+}
+
+/**
  * The row operations over one open client, addressing one register's rows.
  *
  * @param client the open store connection
@@ -295,6 +367,7 @@ export function keyedRegisterRowsOver({
     }),
     ...readStatements({ client, register }),
     ...writeStatements({ client, register }),
+    ...moveStatement({ client, register }),
     close: () => client.close(),
   };
 }

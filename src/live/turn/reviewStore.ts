@@ -74,6 +74,23 @@ export function reviewedAnswerFileName({ digest }: { digest: string }): string {
 }
 
 /**
+ * Every `verdict-superseded-` name one writer's verdict may be archived under, in the order they are tried: the
+ * writer's own token first, then numbered past it.
+ *
+ * @param reviewer the token naming whoever WROTE the verdict
+ * @param spawnedAt the instant the archived round is ordered by in `./checkpoint.ts`
+ * @returns the candidate names, first choice first
+ */
+export function verdictArchiveNames({ reviewer, spawnedAt }: { reviewer: string; spawnedAt: string }): string[] {
+  const names: string[] = [];
+  for (let attempt = 1; attempt <= ARCHIVE_NAME_ATTEMPTS; attempt += 1) {
+    const token = attempt === 1 ? reviewer : `${reviewer}-${String(attempt)}`;
+    names.push(supersededVerdictName({ reviewer: token, spawnedAt }));
+  }
+  return names;
+}
+
+/**
  * Store a stored verdict under a free `verdict-superseded-` name, leaving the current row in place — the first half
  * of a move, so a caller that owes a record for the archive can write it before the current row is dropped.
  *
@@ -99,9 +116,7 @@ export async function linkVerdictArchive({
   spawnedAt: string;
   turnRecords: ReviewStores;
 }): Promise<Result<string, TurnRecordError>> {
-  for (let attempt = 1; attempt <= ARCHIVE_NAME_ATTEMPTS; attempt += 1) {
-    const token = attempt === 1 ? reviewer : `${reviewer}-${String(attempt)}`;
-    const fileName = supersededVerdictName({ reviewer: token, spawnedAt });
+  for (const fileName of verdictArchiveNames({ reviewer, spawnedAt })) {
     const inserted = await turnRecords.reviews.insertVerdict({ askKey, fileName, home, text });
     if (inserted.isOk()) {
       return ok(fileName);

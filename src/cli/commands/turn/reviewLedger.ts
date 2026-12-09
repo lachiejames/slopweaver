@@ -8,7 +8,6 @@
  * anything: a breakage row makes a pathology durable, and `turn review`'s own header says why blocking the
  * round would take the fix-and-re-review path away instead of the pathology.
  */
-import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { parseReviewVerdictText } from "../../../admit/reviewVerdictFile.js";
 import { logger } from "../../../lib/logger.js";
@@ -30,7 +29,7 @@ import {
   REVIEW_ROUND_CAP,
   roundCapBreakage,
 } from "../../../live/turn/reviewRounds.js";
-import { linkVerdictArchive, type ReviewStores, readReviewRecord } from "../../../live/turn/reviewStore.js";
+import { type ReviewStores, readReviewRecord, verdictArchiveNames } from "../../../live/turn/reviewStore.js";
 import { askKeyOf } from "../../../live/turn/turnRecordStore.js";
 import { stateHomePaths } from "../../../stateHome.js";
 
@@ -196,15 +195,14 @@ async function foreignCurrentVerdict({
  * is owed — the act a worker used to do by hand with `mv`, recording nothing (see `lateReviewerVerdictBreakage`).
  *
  * The recorded reviewer's own verdict is the answer the worker is waiting for, so only a current row that speaks for
- * some OTHER reviewer is archived, judged on the stored row at the revision read. The CLAIM comes first: a
- * compare-and-delete of the current row AT THAT REVISION, so of two pollers judging the same late verdict exactly one
- * wins it and the other archives nothing, and a row the recorded reviewer rewrote in between has moved, so the claim
- * conflicts and nothing is touched — never retried, never the new verdict deleted. Only the claimant inserts the
- * archive under a free `verdict-superseded-` name and then writes the breakage row. While claimed the current name
- * reads empty, which every reader already treats as "still working". An archive that could not be written puts the
- * claimed verdict back for the next poll (an insert, so never over a newer verdict) and throws — safe only because
- * nothing was archived, so a stale claim that then wins archives it once. A row that could not be written after the
- * archive is NOT put back, and throws naming the archive. Nothing here closes, presses or releases a workspace.
+ * some OTHER reviewer is archived, judged on the stored row at the revision read. The archive is ONE store move: in a
+ * single transaction the current row is deleted AT THAT REVISION and its bytes inserted under the first free
+ * `verdict-superseded-` name. So of two pollers judging the same late verdict exactly one moves it and the other finds
+ * it moved; a row the recorded reviewer rewrote in between has moved too, so nothing is touched — never retried, never
+ * the new verdict deleted; and when no archive name is free the move rolls back and the verdict still stands where it
+ * was. There is no moment in which the bytes are in neither place. The breakage row is written only by the poller that
+ * moved it; it is a file append outside the store, so a row that could not be written throws naming the archive, which
+ * then holds the only record. Nothing here closes, presses or releases a workspace.
  *
  * `record` is whatever the poll read before its liveness I/O, so it can be a round already replaced: the record is
  * read again, and nothing moves unless it still names the same round, asked both before the judgement and after.
@@ -237,20 +235,24 @@ export async function archiveLateReviewerVerdict({
   // Sampled before anything moves, so the row's instant is the moment the late verdict was found.
   const atIso = now().toISOString();
   const askKey = askKeyOf({ identity: record });
-  const claimed = await turnRecords.reviews.deleteVerdict({
+  const moved = await turnRecords.reviews.moveVerdict({
     askKey,
     expectedRevision: foreign.revision,
     fileName: CURRENT_VERDICT_FILE,
     home,
+    toFileNames: verdictArchiveNames({ reviewer: foreign.wroteIt, spawnedAt: lateVerdictArchiveInstant({ record }) }),
   });
-  if (claimed.isErr()) {
-    // Moved since it was judged: another poller claimed it, or the recorded reviewer rewrote it. Either way not ours.
-    if (claimed.error.code === "TURN_RECORD_REVISION_CONFLICT") {
+  if (moved.isErr()) {
+    // Moved since it was judged: another poller archived it, or the recorded reviewer rewrote it. Either way not ours.
+    if (moved.error.code === "TURN_RECORD_REVISION_CONFLICT") {
       return undefined;
     }
-    throw new Error(claimed.error.message);
+    throw new Error(
+      `the late verdict was not archived and still stands as the current verdict: ${moved.error.message}`,
+    );
   }
-  const { archivedPath, written } = await archiveClaimedVerdict({ askKey, atIso, foreign, home, record, turnRecords });
+  const archivedPath = `store:slack-review-verdicts/${askKey}/${moved.value}`;
+  const written = recordLateVerdictRow({ archivedPath, atIso, home, record, wroteIt: foreign.wroteIt });
   logger.out({
     line: `archived a late verdict from ${foreign.wroteIt}, a previous round's reviewer, as ${archivedPath}`,
   });
@@ -261,92 +263,38 @@ export async function archiveLateReviewerVerdict({
 }
 
 /**
- * The claimant's half: insert the claimed verdict under a free archive name, then write its breakage row. A failed
- * archive puts the claimed verdict back for the next poll; a failed row leaves it in the archive. Both throw.
+ * Write the moved verdict's breakage row, throwing naming the archive when it could not be: the move already
+ * committed, so the archive is then the only record of the late verdict.
  *
- * @param askKey the ask the verdict belongs to
- * @param atIso the instant the row is stamped with, sampled before the claim
- * @param foreign the claimed verdict: its bytes and the previous round's reviewer who wrote it
+ * @param archivedPath where the late verdict now lives
+ * @param atIso the instant the row is stamped with, sampled before the move
+ * @param home the state home the ledger lives under
  * @param record the review now standing
- * @param turnRecords the review port
- * @returns the archive's store locator, and whether a row was newly written (a duplicate row is not)
+ * @param wroteIt the previous round's reviewer the verdict speaks for
+ * @returns whether a row was newly written (a duplicate row is not)
  */
-async function archiveClaimedVerdict({
-  askKey,
+function recordLateVerdictRow({
+  archivedPath,
   atIso,
-  foreign,
   home,
   record,
-  turnRecords,
+  wroteIt,
 }: {
-  askKey: string;
+  archivedPath: string;
   atIso: string;
-  foreign: ForeignVerdict;
   home: string;
   record: ReviewRecord;
-  turnRecords: ReviewStores;
-}): Promise<{ archivedPath: string; written: boolean }> {
-  const archived = await linkVerdictArchive({
-    askKey,
-    home,
-    reviewer: foreign.wroteIt,
-    spawnedAt: lateVerdictArchiveInstant({ record }),
-    text: foreign.text,
-    turnRecords,
-  });
-  if (archived.isErr()) {
-    const back = await putClaimedVerdictBack({ askKey, home, text: foreign.text, turnRecords });
-    throw new Error(`the late verdict was not archived (${archived.error.message}); ${back}`);
-  }
-  const archivedPath = `store:slack-review-verdicts/${askKey}/${archived.value}`;
-  const row = writeLateVerdictRow({ archivedPath, atIso, home, record, wroteIt: foreign.wroteIt });
+  wroteIt: string;
+}): boolean {
+  const row = writeLateVerdictRow({ archivedPath, atIso, home, record, wroteIt });
   if (row.failure !== undefined) {
-    // NOT put back: the archive already holds the bytes, and a re-inserted row starts again at revision 1, so a
-    // poller still holding the judged revision would win its stale claim and archive the same verdict twice.
     throw new Error(
       `the late verdict was archived as ${archivedPath}, but its loop-breakage row was not written ` +
         `(${row.failure.why}) — the archive is the only record of it`,
       { cause: row.failure.cause },
     );
   }
-  return { archivedPath, written: row.written };
-}
-
-/**
- * Put a claimed late verdict back under the current name for the next poll, as an INSERT so it never lands over a
- * verdict the recorded reviewer wrote after the claim. When that name is taken, the bytes are kept under a fresh
- * `verdict-claim-` name instead — no reader takes one for a current or a superseded verdict, exactly as the claim file
- * main left standing when its own restore found the path taken — so a lost race never loses the verdict.
- *
- * @param askKey the ask the verdict belongs to
- * @param text the claimed verdict's exact bytes
- * @param turnRecords the review port
- * @returns one clause saying where the bytes went, for the caller's refusal
- */
-async function putClaimedVerdictBack({
-  askKey,
-  home,
-  text,
-  turnRecords,
-}: {
-  askKey: string;
-  home: string;
-  text: string;
-  turnRecords: ReviewStores;
-}): Promise<string> {
-  const back = await turnRecords.reviews.insertVerdict({ askKey, fileName: CURRENT_VERDICT_FILE, home, text });
-  if (back.isOk()) {
-    return "the claimed verdict was put back for the next poll";
-  }
-  if (back.error.code !== "TURN_RECORD_ALREADY_EXISTS") {
-    return `the claimed verdict could not be put back (${back.error.message})`;
-  }
-  const kept = `verdict-claim-${randomUUID()}.json`;
-  const aside = await turnRecords.reviews.insertVerdict({ askKey, fileName: kept, home, text });
-  if (aside.isOk()) {
-    return `a newer verdict took the current name, so the claimed one is kept as store:slack-review-verdicts/${askKey}/${kept}`;
-  }
-  return `a newer verdict took the current name and the claimed one could not be kept aside (${aside.error.message})`;
+  return row.written;
 }
 
 /**

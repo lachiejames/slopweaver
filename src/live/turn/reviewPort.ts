@@ -86,6 +86,18 @@ export interface ReviewPort {
     readonly fileName: string;
     readonly expectedRevision: number;
   }) => Promise<Result<void, TurnRecordError>>;
+  /**
+   * In ONE transaction, move a verdict row iff it is still at `expectedRevision` to the first free of `toFileNames`,
+   * answering that name: a moved or missing row is `TURN_RECORD_REVISION_CONFLICT`, every name taken is
+   * `TURN_RECORD_ALREADY_EXISTS`, and either way the row still stands where it was — never in neither place.
+   */
+  readonly moveVerdict: (request: {
+    readonly home: string;
+    readonly askKey: string;
+    readonly fileName: string;
+    readonly expectedRevision: number;
+    readonly toFileNames: readonly string[];
+  }) => Promise<Result<string, TurnRecordError>>;
   /** Every verdict row of one ask, or of every ask when `askKey` is undefined, in key order. */
   readonly verdicts: (request: {
     readonly home: string;
@@ -233,9 +245,18 @@ function verdictOperations({
   registers,
 }: {
   registers: ReviewRegisters;
-}): Pick<ReviewPort, "deleteVerdict" | "insertVerdict" | "putVerdict" | "readVerdict" | "verdicts"> {
+}): Pick<ReviewPort, "deleteVerdict" | "insertVerdict" | "moveVerdict" | "putVerdict" | "readVerdict" | "verdicts"> {
   const register = registers.verdicts;
   return {
+    moveVerdict: async ({ home, askKey, fileName, expectedRevision, toFileNames }) => {
+      const moved = await register.compareAndMove({
+        expectedRevision,
+        fromKey: `${askKey}/${fileName}`,
+        home,
+        toKeys: toFileNames.map((name) => `${askKey}/${name}`),
+      });
+      return moved.map((key) => key.slice(askKey.length + 1));
+    },
     deleteVerdict: ({ home, askKey, fileName, expectedRevision }) =>
       register.compareAndDelete({ expectedRevision, home, key: `${askKey}/${fileName}` }),
     insertVerdict: async ({ home, askKey, fileName, text }) => {

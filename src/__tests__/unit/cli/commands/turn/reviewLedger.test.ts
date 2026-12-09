@@ -14,12 +14,12 @@ import {
   recordReviewerDeath,
   recordRoundCap,
 } from "../../../../../cli/commands/turn/reviewLedger.js";
-import { err, unwrap } from "../../../../../lib/result.js";
+import { unwrap } from "../../../../../lib/result.js";
 import type { AskIdentity } from "../../../../../live/ask/identity.js";
 import type { ReviewRecord } from "../../../../../live/turn/review.js";
 import { ingestWaitingVerdict, reviewPaths } from "../../../../../live/turn/reviewDrop.js";
 import type { CarriedForward } from "../../../../../live/turn/reviewRounds.js";
-import { TurnRecordErrors } from "../../../../../live/turn/turnRecordErrors.js";
+import { verdictArchiveNames } from "../../../../../live/turn/reviewStore.js";
 import { inMemoryTurnStores } from "../../../../turnStoresFake.js";
 
 let home: string;
@@ -402,45 +402,22 @@ describe("archiveLateReviewerVerdict", () => {
     ]);
   });
 
-  it("KEEPS the claimed verdict aside when its archive fails and a newer verdict took the current name meanwhile", async () => {
+  it("LEAVES the late verdict standing as current, and writes no row, when every archive name is taken", async () => {
     const record = await standing();
     const late = verdictBy({ record, reviewerSession: "reviewer workspace:971" });
-    const own = verdictBy({ record, reviewerSession: "reviewer workspace:980" });
+    const names = verdictArchiveNames({ reviewer: "reviewer workspace:971", spawnedAt: "2026-10-23T03:19:59.999Z" });
+    for (const fileName of names) {
+      unwrap(await turn.stores.turnRecords.reviews.insertVerdict({ askKey: ASK_KEY, fileName, home, text: "taken" }));
+    }
     writeFileSync(record.verdictPath, late, "utf8");
-    const real = turn.stores.turnRecords;
-    // A plain seam over the real port: every archive name reads as taken, and the standing reviewer writes its own
-    // verdict under the current name the moment the first archive insert is tried — after the claim, before put-back.
-    let reviewerWrote = false;
-    const racing: typeof real = {
-      ...real,
-      reviews: {
-        ...real.reviews,
-        insertVerdict: async (request) => {
-          if (!request.fileName.startsWith("verdict-superseded-")) {
-            return real.reviews.insertVerdict(request);
-          }
-          if (!reviewerWrote) {
-            reviewerWrote = true;
-            unwrap(await real.reviews.insertVerdict({ ...request, fileName: "verdict.json", text: own }));
-          }
-          return err(TurnRecordErrors.alreadyExists({ key: request.fileName, register: "slack-review-verdicts" }));
-        },
-      },
-    };
 
-    await expect(
-      archiveLateReviewerVerdict({
-        home,
-        now: fixedClock({ iso: "2026-10-23T03:28:06.000Z" }).now,
-        record,
-        turnRecords: racing,
-      }),
-    ).rejects.toThrow("a newer verdict took the current name, so the claimed one is kept as");
-    const stored = await storedVerdicts();
-    expect(stored.find(([name]) => name === "verdict.json")).toStrictEqual(["verdict.json", own]);
-    const aside = stored.filter(([name]) => name.startsWith("verdict-claim-"));
-    expect(aside.map(([, bytes]) => bytes)).toStrictEqual([late]);
-    expect(stored).toHaveLength(2);
+    await expect(archive({ now: fixedClock({ iso: "2026-10-23T03:28:06.000Z" }).now, record })).rejects.toThrow(
+      "the late verdict was not archived and still stands as the current verdict",
+    );
+    // The move rolled back whole: never a moment with the bytes in neither place.
+    expect((await storedVerdicts()).find(([name]) => name === "verdict.json")).toStrictEqual(["verdict.json", late]);
+    expect(await storedVerdicts()).toHaveLength(names.length + 1);
+    expect(existsSync(join(home, "ledgers", "loop-breakage.jsonl"))).toBe(false);
   });
 
   it("archives NOTHING when its claim misses — another poller or the reviewer moved the row first", async () => {

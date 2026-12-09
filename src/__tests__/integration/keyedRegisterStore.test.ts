@@ -149,6 +149,32 @@ describe.skipIf(PROOF_URL === undefined)("the per-key register in a real store",
     expect(unwrap(await register.get({ home, key: "k" }))!.revision).toBe(2);
   });
 
+  it("moves a row in one transaction: two racing movers, one wins; every target taken rolls the delete back", async () => {
+    const register = probeOver({ register: "recipe-finding-debts" });
+    unwrap(await register.insertIfAbsent({ document: { name: "late" }, home, key: "current" }));
+    unwrap(await register.insertIfAbsent({ document: { name: "older" }, home, key: "archive-1" }));
+    const outcomes = await Promise.all(
+      ["left", "right"].map(() =>
+        register.compareAndMove({ expectedRevision: 1, fromKey: "current", home, toKeys: ["archive-1", "archive-2"] }),
+      ),
+    );
+    const codes = outcomes.map((result) => (result.isOk() ? result.value : result.error.code)).toSorted();
+    expect(codes).toEqual(["PROBE_REVISION_CONFLICT", "archive-2"]);
+    expect(unwrap(await register.get({ home, key: "archive-2" }))!.document.name).toBe("late");
+
+    unwrap(await register.insertIfAbsent({ document: { name: "again" }, home, key: "current" }));
+    const taken = unwrapErr(
+      await register.compareAndMove({
+        expectedRevision: 1,
+        fromKey: "current",
+        home,
+        toKeys: ["archive-1", "archive-2"],
+      }),
+    );
+    expect(taken.code).toBe("PROBE_ALREADY_EXISTS");
+    expect(unwrap(await register.get({ home, key: "current" }))!.document.name).toBe("again");
+  });
+
   it("refuses a second create of one key, and deletes only at the revision it names", async () => {
     const register = probeOver({ register: "recipe-finding-debts" });
     unwrap(await register.insertIfAbsent({ document: { name: "one" }, home, key: "k" }));

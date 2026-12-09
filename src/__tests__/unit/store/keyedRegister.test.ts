@@ -165,6 +165,33 @@ describe("the keyed register's writes", () => {
     ]);
   });
 
+  it("moves to the first free key at the revision it read; a stale row or every key taken leaves the row where it was", async () => {
+    const home = freshHome();
+    const register = probeRegister({
+      seed: [
+        { document: { name: "late" }, key: "current" },
+        { document: { name: "older" }, key: "archive-1" },
+      ],
+    });
+    const stale = unwrapErr(
+      await register.compareAndMove({ expectedRevision: 2, fromKey: "current", home, toKeys: ["archive-2"] }),
+    );
+    const taken = unwrapErr(
+      await register.compareAndMove({ expectedRevision: 1, fromKey: "current", home, toKeys: ["archive-1"] }),
+    );
+    const moved = unwrap(
+      await register.compareAndMove({
+        expectedRevision: 1,
+        fromKey: "current",
+        home,
+        toKeys: ["archive-1", "archive-2"],
+      }),
+    );
+    expect([stale.code, taken.code, moved]).toEqual(["PROBE_REVISION_CONFLICT", "PROBE_ALREADY_EXISTS", "archive-2"]);
+    expect([...register.store.rows.keys()].toSorted()).toEqual(["archive-1", "archive-2"]);
+    expect(register.store.rows.get("archive-2")!.document).toEqual({ name: "late" });
+  });
+
   it("refuses an empty key without opening the store", async () => {
     const register = probeRegister();
     const refused = unwrapErr(await register.insertIfAbsent({ document: { name: "x" }, home: freshHome(), key: "" }));
