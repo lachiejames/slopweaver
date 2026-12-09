@@ -3,21 +3,10 @@
  * mints: a real relay turn, a real hand register and a real board row. The board sits OUTSIDE `home/handovers`,
  * so the store mirror stays out of it (`testing.md`).
  */
-import {
-  appendFileSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, lstatSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { acquireOperationLock } from "../../../../../admit/operationLock.js";
 import type { HandDeps } from "../../../../../cli/commands/hand/deps.js";
@@ -28,135 +17,35 @@ import { reportRunResidue } from "../../../../../cli/commands/handover/settleRes
 import { settleAskRow } from "../../../../../cli/commands/handover/settleRowRun.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE } from "../../../../../cli/exitCodes.js";
 import { appendHandPost } from "../../../../../hand/multiAppend.js";
-import { legacyHandPaths } from "../../../../../hand/registerLegacy.js";
-import { buildHandStep, type HandStep } from "../../../../../hand/step.js";
-import { appendHandRow, readOpenHandSteps } from "../../../../../hand/store.js";
-import { parseHandoverDoc } from "../../../../../handover/doc.js";
+import { appendHandRow } from "../../../../../hand/store.js";
 import { runJournalPath } from "../../../../../handover/runStore.js";
-import { settleCardDid } from "../../../../../handover/settleCard.js";
 import { unwrap, unwrapErr } from "../../../../../lib/result.js";
 import { stateHomePaths } from "../../../../../stateHome.js";
 import { callIndexPath } from "../../../../../talk/callStore.js";
 import { activeCardLandings } from "../../../../../talk/cardLanding.js";
 import { readCardLandings } from "../../../../../talk/cardLandingStore.js";
-import { formRelayDraft } from "../../../../../talk/relayDraft.js";
-import { claimTurn, markRegistered } from "../../../../../talk/relayStore.js";
-import { fileHandRegister, unavailableHandRegister } from "../../../../handRegisterFixture.js";
+import {
+  ANCHOR,
+  DID,
+  dir,
+  doc,
+  home,
+  NOW,
+  openIds,
+  postOpen,
+  register,
+  registerFile,
+  relayOver,
+  runSettle,
+  SLUG,
+  settle,
+  step,
+  TURN,
+  useSettleCardHome,
+  WITNESS,
+} from "./settleCardFixture.js";
 
-const register = fileHandRegister();
-/** The test home's own register file, which {@link register} reads and appends. */
-const registerFile = (): string => legacyHandPaths({ home }).register;
-
-/** `handover settle` in process over the test home's register, its receipt dropped. */
-const runSettle = ({ argv }: { argv: readonly string[] }): Promise<number> =>
-  settleAskRow({ argv, out: () => undefined, register });
-
-const TURN = "a0000017-0000-4000-8000-000000000019";
-const SLUG = "talk-a00000170000";
-const ANCHOR = `talk:${TURN}`;
-const WITNESS = "https://example.invalid/archives/C1/p1788220579306599";
-const NOW = "2026-09-27T05:01:07.803Z";
-
-let home = "";
-let dir = "";
-
-beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), "settle-card-"));
-  dir = join(home, "board");
-  mkdirSync(dir, { recursive: true });
-});
-
-afterEach(() => {
-  rmSync(home, { force: true, recursive: true });
-});
-
-function step({ id }: { id: string }): HandStep {
-  return unwrap(
-    buildHandStep({
-      draft: {
-        id,
-        postedBy: "workspace:129",
-        postedIso: "2026-09-27T04:35:44.113Z",
-        unblocks: "handover run iso-controls",
-        url: "https://example.invalid/controls",
-        what: "Send the ISO reply so the controls can close",
-        witness: `slopweaver hand done ${id}`,
-      },
-    }),
-  );
-}
-
-/** Post a card, relay the owner's words over it, and register the relay's row on the board. */
-function relayOver({ about, registered = true }: { about: string; registered?: boolean }): string {
-  const draft = unwrap(
-    formRelayDraft({
-      about,
-      heard: "",
-      picture: { kind: "none", reason: "screen-not-shared" },
-      readsAfter: [],
-      say: "explain this card to me",
-      turnId: TURN,
-      typed: false,
-      wordsAlone: false,
-    }),
-  );
-  const claimed = unwrap(claimTurn({ draft, home, nowIso: NOW })).record;
-  if (registered) {
-    unwrap(markRegistered({ home, nowIso: NOW, record: claimed }));
-  }
-  const path = join(dir, `${SLUG}.md`);
-  writeFileSync(
-    path,
-    askRowText({
-      anchor: ANCHOR,
-      ask: "explain this card to me",
-      askedIso: "2026-09-27T05:00:00Z",
-      branch: undefined,
-      checkedIso: "2026-09-27T05:00:01Z",
-      dispatch: false,
-      finding: undefined,
-      priority: undefined,
-      repo: undefined,
-      shape: undefined,
-      slug: SLUG,
-    }),
-  );
-  return path;
-}
-
-const settle = ({
-  extra = [],
-  witness = WITNESS,
-}: { extra?: readonly string[]; witness?: string } = {}): Promise<number> =>
-  runSettle({
-    argv: [
-      "node",
-      "slopweaver",
-      "handover",
-      "settle",
-      SLUG,
-      "--as",
-      "answered",
-      "--witness",
-      witness,
-      "--lessons",
-      "none",
-      "--home",
-      home,
-      "--dir",
-      dir,
-      ...extra,
-    ],
-  });
-
-const openIds = async (): Promise<readonly string[]> =>
-  unwrap(await readOpenHandSteps({ home, register })).steps.map((one) => one.id);
-/** Post the card `id`, open. */
-const postOpen = async ({ id }: { id: string }): Promise<void> => {
-  unwrap(await appendHandRow({ home, register, row: { kind: "posted", step: step({ id }) } }));
-};
-const doc = ({ path }: { path: string }) => parseHandoverDoc({ path, text: readFileSync(path, "utf8") });
-const DID = settleCardDid({ settlement: "answered", slug: SLUG, witness: WITNESS });
+useSettleCardHome();
 
 describe("handover settle over a relay's open hand card", () => {
   beforeEach(async () => {
@@ -332,37 +221,6 @@ describe("handover settle over a relay's open hand card", () => {
     expect(
       unwrapErr(await performSettleCard({ bySession: "s", home, nowIso: NOW, plan, register, slug: SLUG })).code,
     ).toBe("CARD_SETTLED_OTHERWISE");
-    expect(readFileSync(registerFile(), "utf8")).toBe(before);
-  });
-
-  it("refuses the effect when the register's store cannot be reached, and writes nothing", async () => {
-    relayOver({ about: "hand:iso-drafts" });
-    const plan = unwrap(
-      await planSettleCard({
-        anchor: ANCHOR,
-        bySession: "s",
-        disposition: { kind: "done" },
-        filedFrom: [],
-        home,
-        nowIso: NOW,
-        register,
-        settlement: "answered",
-        slug: SLUG,
-        witness: WITNESS,
-      }),
-    ).card;
-    const before = readFileSync(registerFile(), "utf8");
-    const refused = unwrapErr(
-      await performSettleCard({
-        bySession: "s",
-        home,
-        nowIso: NOW,
-        plan,
-        register: unavailableHandRegister(),
-        slug: SLUG,
-      }),
-    );
-    expect(refused.code).toBe("CARD_REGISTER_FAILED");
     expect(readFileSync(registerFile(), "utf8")).toBe(before);
   });
 

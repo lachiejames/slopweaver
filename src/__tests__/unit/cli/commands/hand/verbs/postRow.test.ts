@@ -1,6 +1,9 @@
 /**
  * `hand post --row` and `--supersedes`: a card names exactly one posting form, leaves the owner's queue when its board row
  * closes, and a re-cut replaces the card it supersedes, whole or not at all.
+ *
+ * The cut-short re-cut retry cases went with the torn-tail mend: a store transaction cannot leave half a line.
+ * deleted-with-code: findTailMend, unreadBesideTornTail
  */
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

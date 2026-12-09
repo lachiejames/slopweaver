@@ -263,10 +263,6 @@
       "path": "src/__tests__/unit/hand/step.test.ts"
     },
     {
-      "codeLines": 1099,
-      "path": "src/__tests__/unit/hand/store.test.ts"
-    },
-    {
       "codeLines": 508,
       "path": "src/__tests__/unit/handover/parkPolicy.test.ts"
     },

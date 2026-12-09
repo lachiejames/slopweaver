@@ -12,8 +12,9 @@
  * Every state home is a `mkdtemp` passed with `--home`, so nothing reads or writes the operator's own.
  *
  * The verb reads the hand-step register to see which rows carry an open card, and that register lives in the store,
- * so every case runs against its own freshly migrated throwaway database (`../../../proofDatabase.ts`): REQUIRED in
- * CI, opt-in locally:
+ * so every case runs against its own freshly migrated throwaway database (`../../../proofDatabase.ts`). REQUIRED
+ * everywhere, never skipped: without a store the verb cannot produce the document at all, so a run without the admin
+ * connection fails naming it rather than switching the suite off. Locally:
  *
  *   STORE_PROOF_ADMIN_URL=postgresql://postgres:postgres@127.0.0.1:55322/postgres \
  *     yarn vitest run --config config/vitest/subprocess.ts src/__tests__/subprocess/cli/commands/handover/currencyRecordsReading.test.ts
@@ -35,24 +36,31 @@ const BIN = join(repoRoot, "bin", "slopweaver");
 
 const CHECKED = "2026-11-03T09:00:00.000Z";
 
-const ADMIN_URL = proofAdminUrl();
-
-describe.skipIf(ADMIN_URL === undefined)("handover currency --record-reading", () => {
+describe("handover currency --record-reading", () => {
   const dirs: string[] = [];
-  // Built in the hooks, never at collection: `skipIf` still runs this body.
-  let template: ProofTemplate;
+  // Built in the hooks, never at collection.
+  let template: ProofTemplate | undefined;
   let database: ProofDatabase;
 
   beforeAll(async () => {
-    template = await openProofTemplate({ adminUrl: ADMIN_URL!, prefix: "currency_reading_proof" });
+    const adminUrl = proofAdminUrl();
+    if (adminUrl === undefined) {
+      throw new Error(
+        "STORE_PROOF_ADMIN_URL is unset: `handover currency` reads the hand-step register from the store, so this suite needs a throwaway store to run against",
+      );
+    }
+    template = await openProofTemplate({ adminUrl, prefix: "currency_reading_proof" });
   }, 120_000);
 
   afterAll(async () => {
-    await template.drop();
+    // Absent only when `beforeAll` refused for want of a store, which has already failed the suite.
+    if (template !== undefined) {
+      await template.drop();
+    }
   });
 
   beforeEach(async () => {
-    database = await template.open();
+    database = await template!.open();
   });
 
   afterEach(async () => {
