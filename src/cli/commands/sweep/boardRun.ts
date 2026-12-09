@@ -32,7 +32,6 @@ import { resolve } from "node:path";
 import { handRegisterPort } from "../../../hand/registerStore.js";
 import { logger } from "../../../lib/logger.js";
 import type { FetchPrClosure } from "../../../live/github/prClosure.js";
-import { stateHomePaths } from "../../../stateHome.js";
 import { type SweepCandidate } from "../../../sweep/classify.js";
 import { defineCommand } from "../../defineCommand.js";
 import { EXIT_ERROR, EXIT_OK } from "../../exitCodes.js";
