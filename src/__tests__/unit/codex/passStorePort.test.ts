@@ -103,7 +103,7 @@ describe("the store-backed Codex pass register", () => {
     const store = memoryCodexPassStore();
     const port = memoryCodexPassPort({ store });
     unwrap(await port.publish({ home: HOME, record: reviewRecord({ artifactId: "pass-a", summary: "a" }) }));
-    store.rows.set("pass-legacy", { artifactBytes: null, id: "pass-legacy", recordBytes: null });
+    store.rows.set("pass-legacy", { artifactBytes: null, id: "pass-legacy", recordBytes: null, unprojectable: false });
     const scan = await port.scan({ home: HOME });
     expect(scan.isErr()).toBe(true);
     expect(unwrapErr(scan).code).toBe("CODEX_PASS_IMPORT_REQUIRED");
@@ -119,6 +119,7 @@ describe("the store-backed Codex pass register", () => {
       artifactBytes: new TextEncoder().encode("# published\n"),
       id: "pass-bad",
       recordBytes: Uint8Array.from([0xff, 0xfe]),
+      unprojectable: false,
     });
     const scan = unwrap(await port.scan({ home: HOME }));
     expect(scan.records).toEqual([]);
@@ -134,9 +135,31 @@ describe("the store-backed Codex pass register", () => {
       artifactBytes: null,
       id: "pass-half",
       recordBytes: new TextEncoder().encode(passRecordText({ record: half })),
+      unprojectable: false,
     });
     const scan = unwrap(await port.scan({ home: HOME }));
     expect([scan.records.map((record) => record.artifactId), scan.unreadable]).toEqual([["pass-a"], 0]);
+  });
+
+  it("counts an unreadable sentinel as unreadable even over well-formed bytes, and refuses a read of it", async () => {
+    const store = memoryCodexPassStore();
+    const port = memoryCodexPassPort({ store });
+    unwrap(await port.publish({ home: HOME, record: reviewRecord({ artifactId: "pass-a", summary: "a" }) }));
+    const wellFormed = reviewRecord({ artifactId: "pass-sentinel", summary: "would decode" });
+    store.rows.set("pass-sentinel", {
+      artifactBytes: new TextEncoder().encode("# published\n"),
+      id: "pass-sentinel",
+      recordBytes: new TextEncoder().encode(passRecordText({ record: wellFormed })),
+      unprojectable: true,
+    });
+    const scan = unwrap(await port.scan({ home: HOME }));
+    expect([scan.records.map((record) => record.artifactId), scan.unreadable]).toEqual([["pass-a"], 1]);
+    expect(unwrapErr(await port.read({ artifactId: "pass-sentinel", home: HOME })).code).toBe(
+      "CODEX_PASS_RECORD_UNREADABLE",
+    );
+    expect(unwrapErr(await port.readArtifact({ artifactId: "pass-sentinel", home: HOME })).code).toBe(
+      "CODEX_PASS_RECORD_UNREADABLE",
+    );
   });
 
   it("answers undefined for an id no row carries", async () => {

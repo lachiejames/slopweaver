@@ -35,6 +35,11 @@ export interface StoredPassRow {
   readonly id: string;
   readonly recordBytes: Uint8Array | null;
   readonly artifactBytes: Uint8Array | null;
+  /**
+   * Whether the row is an unreadable sentinel the import left for a finished legacy pass whose record would not
+   * project (`../store/fleet/codexPassSentinel.ts`): unreadable whatever its bytes say, for any id.
+   */
+  readonly unprojectable: boolean;
 }
 
 /** The row operations one open connection offers, and the handle that closes it. */
@@ -100,8 +105,8 @@ async function withRows<T>({
 }
 
 /**
- * Every stored pass folded into the ledger's scan: a record that will not decode is counted unreadable, and a row
- * awaiting import refuses the whole scan.
+ * Every stored pass folded into the ledger's scan: a record that will not decode, and every unreadable sentinel, is
+ * counted unreadable, and a row awaiting import refuses the whole scan.
  *
  * @param rows every stored pass
  * @returns the scan, or the first row that still needs the pre-store import
@@ -110,6 +115,10 @@ function scanStoredPasses({ rows }: { rows: readonly StoredPassRow[] }): Result<
   const records: CodexArtifactRecord[] = [];
   let unreadable = 0;
   for (const row of rows) {
+    if (row.unprojectable) {
+      unreadable += 1;
+      continue;
+    }
     if (row.recordBytes === null) {
       return err(CodexPassStoreErrors.importRequired({ artifactId: row.id }));
     }
@@ -139,6 +148,9 @@ async function recordRow({
   if (found.value === undefined) {
     return ok(undefined);
   }
+  if (found.value.unprojectable) {
+    return err(CodexPassStoreErrors.recordUnreadable({ artifactId }));
+  }
   if (found.value.recordBytes === null) {
     return err(CodexPassStoreErrors.importRequired({ artifactId }));
   }
@@ -164,6 +176,9 @@ async function artifactRow({
   }
   if (found.value === undefined) {
     return ok(undefined);
+  }
+  if (found.value.unprojectable) {
+    return err(CodexPassStoreErrors.recordUnreadable({ artifactId }));
   }
   if (found.value.recordBytes === null) {
     return err(CodexPassStoreErrors.importRequired({ artifactId }));

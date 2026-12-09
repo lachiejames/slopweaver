@@ -1,19 +1,21 @@
 /**
  * Writing projected Codex passes into `codex_pass`, keyed on the artifact id a pass already has.
  *
- * A pass's record is written once and never edited, so the only `DO UPDATE` fills a row imported before the
- * exact-bytes columns existed — where BOTH byte columns are NULL — and nothing else. Every row is then read back and
- * its exact bytes compared: one already holding different bytes is named DIVERGED and overwritten on neither side,
- * because a gate reads those bytes and two different documents under one id is a question for a person, not a
- * merge. The rest of the fleet's writes, and why every one is batched, are in `./store.ts`.
+ * A pass's record is written once and never edited, so the only `DO UPDATE` replaces a row the import itself left
+ * standing in for one: a row imported before the exact-bytes columns existed (BOTH byte columns NULL), or an
+ * unreadable sentinel (`./codexPassSentinel.ts`), which the row of a since-fixed record replaces whole. Every row is
+ * then read back and its exact bytes compared: one already holding different bytes is named DIVERGED and overwritten
+ * on neither side, because a gate reads those bytes and two different documents under one id is a question for a
+ * person, not a merge. The rest of the fleet's writes, and why every one is batched, are in `./store.ts`.
  */
-import { inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 
 import { err, ok, type Result } from "../../lib/result.js";
 import type { StoreClient } from "../client.js";
 import { type StoreError, StoreErrors } from "../errors.js";
 import { codexPassTable, type NewCodexPassRecord } from "../schema/runs.js";
 
+import { UNPROJECTABLE_PASS_OUTCOME } from "./codexPassSentinel.js";
 import { batched } from "./store.js";
 
 /** What one Codex import wrote, filled and refused to call the same pass. */
@@ -60,7 +62,10 @@ function divergentColumns({ held, row }: { held: PassBytes; row: NewCodexPassRec
   return columns;
 }
 
-/** Insert one batch, filling only a row with no bytes yet; counts what was inserted against what was filled. */
+/**
+ * Insert one batch, replacing only a row the import left standing in for one; counts what was inserted against what
+ * was filled. A sentinel rewritten as a sentinel (the legacy record is still broken) is neither.
+ */
 async function upsertBatch({
   batch,
   client,
@@ -72,17 +77,64 @@ async function upsertBatch({
     .insert(codexPassTable)
     .values([...batch])
     .onConflictDoUpdate({
-      set: { artifactBytes: sql`excluded.artifact_bytes`, recordBytes: sql`excluded.record_bytes` },
-      // Both columns NULL, never one: a row holding artifact bytes alone keeps them, and the read-back names it.
-      setWhere: sql`${codexPassTable.recordBytes} IS NULL AND ${codexPassTable.artifactBytes} IS NULL`,
+      // Every column, not only the bytes: a sentinel replaced by a fixed record takes the record's projection too,
+      // and a pre-bytes row's projection came from these same files.
+      set: {
+        artifact: sql`excluded.artifact`,
+        artifactBytes: sql`excluded.artifact_bytes`,
+        baseSha: sql`excluded.base_sha`,
+        branch: sql`excluded.branch`,
+        createdAt: sql`excluded.created_at`,
+        diffSha256: sql`excluded.diff_sha256`,
+        elapsedMs: sql`excluded.elapsed_ms`,
+        headSha: sql`excluded.head_sha`,
+        mode: sql`excluded.mode`,
+        model: sql`excluded.model`,
+        outcome: sql`excluded.outcome`,
+        pass: sql`excluded.pass`,
+        property: sql`excluded.property`,
+        propertyId: sql`excluded.property_id`,
+        record: sql`excluded.record`,
+        recordBytes: sql`excluded.record_bytes`,
+        repoRoot: sql`excluded.repo_root`,
+      },
+      // Both byte columns NULL, never one: a row holding artifact bytes alone keeps them, and the read-back names it.
+      setWhere: sql`(${codexPassTable.recordBytes} IS NULL AND ${codexPassTable.artifactBytes} IS NULL) OR ${codexPassTable.outcome} = ${UNPROJECTABLE_PASS_OUTCOME}`,
       target: codexPassTable.id,
     })
     // `xmax = 0` is Postgres's own mark of a row this statement INSERTED rather than updated.
-    .returning({ id: codexPassTable.id, inserted: sql<boolean>`(xmax = 0)` });
+    .returning({ id: codexPassTable.id, inserted: sql<boolean>`(xmax = 0)`, outcome: codexPassTable.outcome });
   return {
-    filled: landed.filter((row) => !row.inserted).length,
+    filled: landed.filter((row) => !row.inserted && row.outcome !== UNPROJECTABLE_PASS_OUTCOME).length,
     written: landed.filter((row) => row.inserted).length,
   };
+}
+
+/**
+ * Delete every unreadable sentinel the latest import did not build again, so a fixed or removed legacy record stops
+ * refusing. Only sentinels are ever deleted: a row holding a real record is never touched here.
+ *
+ * @param client an open store connection
+ * @param keep the ids of the sentinels the latest import built, which stay
+ * @returns how many sentinels were deleted, or the typed database failure
+ */
+export async function clearStaleSentinels({
+  client,
+  keep,
+}: {
+  client: StoreClient;
+  keep: readonly string[];
+}): Promise<Result<number, StoreError>> {
+  const isSentinel = eq(codexPassTable.outcome, UNPROJECTABLE_PASS_OUTCOME);
+  try {
+    const deleted = await client.db
+      .delete(codexPassTable)
+      .where(keep.length === 0 ? isSentinel : and(isSentinel, notInArray(codexPassTable.id, [...keep])))
+      .returning({ id: codexPassTable.id });
+    return ok(deleted.length);
+  } catch (cause) {
+    return err(StoreErrors.queryFailed({ cause, what: "clear stale Codex pass sentinels" }));
+  }
 }
 
 /** Read one batch back and name every row whose stored bytes are not the bytes the import carried. */

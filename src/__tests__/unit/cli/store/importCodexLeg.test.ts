@@ -18,6 +18,10 @@ const ID = {
   good: "00000000-0000-4000-8000-0000000000a2",
   nul: "00000000-0000-4000-8000-0000000000c2",
 };
+const SENTINEL_NOTE =
+  "1 finished pass(es) whose record will not project, or whose directory is not named by a pass id, held as " +
+  "unreadable sentinel rows, which every witness read refuses on until the legacy record is fixed or removed and the " +
+  "import rerun";
 const dirs: string[] = [];
 
 afterEach(() => {
@@ -53,7 +57,7 @@ describe("runCodexLeg, dry", () => {
     expect([outcome.absentSource, outcome.projected, outcome.refused]).toEqual([missing, 0, []]);
   });
 
-  it("projects a well-formed pass, refuses a malformed one by id, and skips a scratch sibling", async () => {
+  it("projects a well-formed pass, refuses a malformed one by id and holds it as a sentinel, and skips a scratch sibling", async () => {
     const good = fixtureCodexRecord({ artifactId: ID.good });
     const root = preStoreTree({
       passes: {
@@ -64,19 +68,26 @@ describe("runCodexLeg, dry", () => {
     });
     const outcome = await runCodexLeg({ client: undefined, orchestrationDir: root });
     expect([outcome.projected, outcome.written, outcome.refused.length]).toEqual([1, 0, 1]);
-    expect(outcome.notes).toBe(undefined);
+    expect(outcome.refused[0]!.message).toContain(ID.bad);
+    expect(outcome.notes).toEqual([SENTINEL_NOTE]);
   });
 
-  it("skips and notes a directory not named by a pass id, so it never reaches the UUID column", async () => {
+  it("holds a FINISHED directory not named by a pass id as a sentinel, and skips an unfinished one", async () => {
     const good = fixtureCodexRecord({ artifactId: ID.good });
     const stray = fixtureCodexRecord({ artifactId: "not-a-uuid" });
     const root = preStoreTree({
-      passes: { [ID.good]: passRecordText({ record: good }), "not-a-uuid": passRecordText({ record: stray }) },
+      passes: {
+        [ID.good]: passRecordText({ record: good }),
+        "not-a-uuid": passRecordText({ record: stray }),
+        "not-a-uuid-either": passRecordText({ record: stray }),
+      },
+      unpublished: ["not-a-uuid-either"],
     });
     const outcome = await runCodexLeg({ client: undefined, orchestrationDir: root });
     expect([outcome.projected, outcome.refused.length]).toEqual([1, 0]);
     expect(outcome.notes).toEqual([
-      "1 director(ies) not named by a pass id (a UUID) skipped and left in place, imported nowhere",
+      "1 unfinished director(ies) not named by a pass id (a UUID) skipped and left in place, imported nowhere",
+      SENTINEL_NOTE,
     ]);
   });
 

@@ -68,6 +68,7 @@ describe("readLocalCodexLoop refuses to answer over an incomplete scan", REAL_GI
       artifactBytes: new TextEncoder().encode("# published\n"),
       id: "broken-run",
       recordBytes: new TextEncoder().encode("{ this is not json"),
+      unprojectable: false,
     });
     const dir = scratchRepo({ label: "unparseable" });
 

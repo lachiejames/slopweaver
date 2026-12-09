@@ -63,6 +63,7 @@ describe("readBranchLedger", () => {
       artifactBytes: new TextEncoder().encode("# published\n"),
       id: "broken-run",
       recordBytes: new TextEncoder().encode("{ this is not json"),
+      unprojectable: false,
     });
 
     const ledger = await read({ home, passPort: memoryCodexPassPort({ store }) });

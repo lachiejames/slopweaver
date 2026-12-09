@@ -1,15 +1,18 @@
 /**
  * The `codex` leg of `store import-fleet`: every pass directory under the pre-store tree, read byte for byte into
  * `codex_pass`. A row already carrying its bytes is left alone, one carrying none has them filled, and one whose
- * stored bytes differ from the files is named and overwritten on neither side (`importCodexPasses`).
+ * stored bytes differ from the files is named and overwritten on neither side (`importCodexPasses`). A finished pass
+ * whose record will not project is refused by id AND stored as an unreadable sentinel, so the scan keeps counting it
+ * the way main's filesystem scan did (`../../../store/fleet/codexPassSentinel.ts`).
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { isStoredPassIdShape } from "../../../codex/ledgerStore.js";
 import type { StoreClient } from "../../../store/client.js";
 import { projectCodexPass } from "../../../store/fleet/codexPass.js";
-import { importCodexPasses } from "../../../store/fleet/codexPassImport.js";
+import { clearStaleSentinels, importCodexPasses } from "../../../store/fleet/codexPassImport.js";
+import { derivedPassId, unprojectablePassRow } from "../../../store/fleet/codexPassSentinel.js";
 import { FleetImportErrors } from "../../../store/fleet/errors.js";
 import type { NewCodexPassRecord } from "../../../store/schema/runs.js";
 import { codexPassDirs, readBytesIfPresent } from "./codexPassDirs.js";
@@ -17,11 +20,16 @@ import { FLUSH_ROWS, type LegOutcome, type LegTally, newTally, outcomeOf } from 
 
 /** What the leg counts beyond the shared tally, for its notes. */
 interface CodexLegCounts {
+  cleared: number;
   filled: number;
   notPassIds: number;
   nulsReplaced: number;
   passesWithNul: number;
+  /** Every sentinel this run built, by id: the set a rerun keeps, and its size the note's count. */
+  readonly sentinels: Set<string>;
   unpublished: number;
+  /** A batch this run failed to write, which may hold the row that replaces a sentinel: nothing is cleared then. */
+  writeFailed: boolean;
 }
 
 /** Write one batch and fold its outcome into the tally and counts; a dry run writes nothing. */
@@ -45,6 +53,7 @@ async function flushCodexRows({
   const imported = await importCodexPasses({ client, rows });
   if (imported.isErr()) {
     tally.refused.push(FleetImportErrors.legWriteFailed({ path: orchestrationDir, reason: imported.error.message }));
+    counts.writeFailed = true;
     return;
   }
   tally.written += imported.value.written;
@@ -54,14 +63,39 @@ async function flushCodexRows({
   }
 }
 
+/** Queue the unreadable sentinel for a finished pass the import could not turn into its row. */
+function pushSentinel({
+  artifactBytes,
+  counts,
+  dir,
+  id,
+  pending,
+  reason,
+  recordBytes,
+}: {
+  artifactBytes: Buffer;
+  counts: CodexLegCounts;
+  dir: string;
+  id: string;
+  pending: NewCodexPassRecord[];
+  reason: string;
+  recordBytes: Buffer;
+}): void {
+  const createdAt = statSync(join(dir, "artifact.md")).mtime;
+  pending.push(unprojectablePassRow({ artifactBytes, createdAt, id, reason, recordBytes }));
+  counts.sentinels.add(id);
+}
+
 /**
- * Read one pass directory into a pending row, or a refusal on the tally.
+ * Read one pass directory into a pending row, or a refusal on the tally and a sentinel in its place.
  *
  * The exact bytes travel beside the decoded text: every gate reads the bytes, and the text is only what the
- * searchable columns are projected from. A directory not named by a pass id is skipped and counted before it is
- * read: `codex_pass.id` is a UUID, so one such row would fail the whole batch it rode in. So is one with no
- * `artifact.md`: the artifact was published last, so its absence is a pass that never finished, which main's
- * ledger never counted and which must not become witness evidence by being imported.
+ * searchable columns are projected from. A directory with no `artifact.md` is skipped and counted: the artifact was
+ * published last, so its absence is a pass that never finished, which main's ledger never counted and which must not
+ * become witness evidence by being imported. Every FINISHED pass main counted reaches the store: one whose record
+ * will not project, or whose directory is not named by a pass id (a uuid column cannot hold the name), is stored as
+ * an unreadable sentinel, because main's scan read every finished directory and the witness read refuses on any one
+ * it cannot judge.
  */
 function readPassDir({
   counts,
@@ -74,16 +108,23 @@ function readPassDir({
   pending: NewCodexPassRecord[];
   tally: LegTally;
 }): void {
-  if (!isStoredPassIdShape({ artifactId: basename(dir) })) {
-    counts.notPassIds += 1;
-    return;
-  }
   const artifactBytes = readBytesIfPresent({ path: join(dir, "artifact.md") });
+  const named = isStoredPassIdShape({ artifactId: basename(dir) });
   if (artifactBytes === null) {
-    counts.unpublished += 1;
+    if (named) {
+      counts.unpublished += 1;
+    } else {
+      counts.notPassIds += 1;
+    }
     return;
   }
   const recordBytes = readFileSync(join(dir, "record.json"));
+  if (!named) {
+    const id = derivedPassId({ name: basename(dir) });
+    const reason = `${dir} is a finished pass directory not named by a pass id (a UUID)`;
+    pushSentinel({ artifactBytes, counts, dir, id, pending, reason, recordBytes });
+    return;
+  }
   const projected = projectCodexPass({
     artifactText: artifactBytes.toString("utf8"),
     id: basename(dir),
@@ -92,6 +133,8 @@ function readPassDir({
   });
   if (projected.isErr()) {
     tally.refused.push(projected.error);
+    const reason = projected.error.message;
+    pushSentinel({ artifactBytes, counts, dir, id: basename(dir), pending, reason, recordBytes });
     return;
   }
   tally.projected += 1;
@@ -102,13 +145,49 @@ function readPassDir({
   }
 }
 
-/** The leg's notes: directories skipped, rows filled, and NULs the searchable columns could not hold. */
+/**
+ * Delete every sentinel this run did not build again: its legacy directory was fixed (the real row replaced it) or
+ * removed, and main stopped counting a removed directory too. A failure refuses the leg, so a sentinel is never
+ * silently left or silently lost. A dry run deletes nothing, and neither does a run that failed to write a batch: that
+ * batch may hold the fixed row a sentinel was waiting for, and clearing it then would leave the pass counted nowhere.
+ */
+async function clearSentinels({
+  client,
+  counts,
+  orchestrationDir,
+  tally,
+}: {
+  client: StoreClient | undefined;
+  counts: CodexLegCounts;
+  orchestrationDir: string;
+  tally: LegTally;
+}): Promise<void> {
+  if (client === undefined || counts.writeFailed) {
+    return;
+  }
+  const cleared = await clearStaleSentinels({ client, keep: [...counts.sentinels] });
+  if (cleared.isErr()) {
+    tally.refused.push(FleetImportErrors.legWriteFailed({ path: orchestrationDir, reason: cleared.error.message }));
+    return;
+  }
+  counts.cleared += cleared.value;
+}
+
+/** The leg's notes: directories skipped, sentinels held and cleared, rows filled, and NULs replaced. */
 function codexLegNotes({ counts }: { counts: CodexLegCounts }): string[] {
   const notes: string[] = [];
   if (counts.notPassIds > 0) {
     notes.push(
-      `${String(counts.notPassIds)} director(ies) not named by a pass id (a UUID) skipped and left in place, imported nowhere`,
+      `${String(counts.notPassIds)} unfinished director(ies) not named by a pass id (a UUID) skipped and left in place, imported nowhere`,
     );
+  }
+  if (counts.sentinels.size > 0) {
+    notes.push(
+      `${String(counts.sentinels.size)} finished pass(es) whose record will not project, or whose directory is not named by a pass id, held as unreadable sentinel rows, which every witness read refuses on until the legacy record is fixed or removed and the import rerun`,
+    );
+  }
+  if (counts.cleared > 0) {
+    notes.push(`${String(counts.cleared)} unreadable sentinel row(s) cleared, their legacy directory fixed or gone`);
   }
   if (counts.unpublished > 0) {
     notes.push(
@@ -117,7 +196,7 @@ function codexLegNotes({ counts }: { counts: CodexLegCounts }): string[] {
   }
   if (counts.filled > 0) {
     notes.push(
-      `${String(counts.filled)} pass(es) imported before exact bytes were kept had them filled from their files`,
+      `${String(counts.filled)} pass(es) stored without exact bytes, or as an unreadable sentinel, filled from their files`,
     );
   }
   if (counts.passesWithNul > 0) {
@@ -145,12 +224,22 @@ export async function runCodexLeg({
   orchestrationDir: string;
 }): Promise<LegOutcome> {
   const tally = newTally();
+  const counts: CodexLegCounts = {
+    cleared: 0,
+    filled: 0,
+    notPassIds: 0,
+    nulsReplaced: 0,
+    passesWithNul: 0,
+    sentinels: new Set(),
+    unpublished: 0,
+    writeFailed: false,
+  };
   if (!existsSync(orchestrationDir)) {
     tally.absentSource = orchestrationDir;
+    await clearSentinels({ client, counts, orchestrationDir, tally });
     return outcomeOf({ leg: "codex", tally });
   }
   const pending: NewCodexPassRecord[] = [];
-  const counts: CodexLegCounts = { filled: 0, notPassIds: 0, nulsReplaced: 0, passesWithNul: 0, unpublished: 0 };
   for (const dir of codexPassDirs({ orchestrationDir })) {
     readPassDir({ counts, dir, pending, tally });
     if (pending.length >= FLUSH_ROWS) {
@@ -158,6 +247,7 @@ export async function runCodexLeg({
     }
   }
   await flushCodexRows({ client, counts, orchestrationDir, pending, tally });
+  await clearSentinels({ client, counts, orchestrationDir, tally });
   const outcome = outcomeOf({ leg: "codex", tally });
   const notes = codexLegNotes({ counts });
   if (notes.length === 0) {

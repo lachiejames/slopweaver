@@ -110,7 +110,12 @@ describe("readCitedPass", () => {
 
   it("refuses a row that is stored but will not decode, rather than calling the pass absent", async () => {
     const store = memoryCodexPassStore();
-    store.rows.set(PASS_ID, { artifactBytes: null, id: PASS_ID, recordBytes: Buffer.from("{not json") });
+    store.rows.set(PASS_ID, {
+      artifactBytes: null,
+      id: PASS_ID,
+      recordBytes: Buffer.from("{not json"),
+      unprojectable: false,
+    });
     const port = memoryCodexPassPort({ store });
     expect(unwrapErr(await readCitedPass({ artifactId: PASS_ID, home: HOME, port }))).toStrictEqual(
       PageReviewErrors.reviewUnreadable({ path: `codex_pass/${PASS_ID}`, reviewId: PASS_ID }),

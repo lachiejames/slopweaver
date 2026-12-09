@@ -12,6 +12,7 @@ import { asc, eq, sql } from "drizzle-orm";
 import { err, ok, type Result } from "#lib/result.js";
 
 import { connectStore, type StoreClient } from "../store/client.js";
+import { UNPROJECTABLE_PASS_OUTCOME } from "../store/fleet/codexPassSentinel.js";
 import { codexPassTable, type NewCodexPassRecord } from "../store/schema/runs.js";
 import { isStoredPassIdShape } from "./ledgerStore.js";
 import { CodexPassStoreErrors, type CodexPassStoreUnavailableError } from "./passStoreErrors.js";
@@ -37,6 +38,20 @@ async function attempt<T>({
     const reason = cause instanceof Error ? cause.message : "unknown failure";
     return err(CodexPassStoreErrors.storeUnavailable({ doing, reason }));
   }
+}
+
+/** A selected row as a read returns it, its sentinel marker read off the outcome column. */
+function storedRowOf({
+  row,
+}: {
+  row: { id: string; outcome: string; recordBytes: Uint8Array | null; artifactBytes: Uint8Array | null };
+}): StoredPassRow {
+  return {
+    artifactBytes: row.artifactBytes,
+    id: row.id,
+    recordBytes: row.recordBytes,
+    unprojectable: row.outcome === UNPROJECTABLE_PASS_OUTCOME,
+  };
 }
 
 /**
@@ -67,11 +82,11 @@ export function codexPassRowsOver({ client }: { client: StoreClient }): CodexPas
           // A record without its artifact never finished publishing, so it is never evidence (main's ledger rule). A
           // row holding neither predates kept bytes and still reaches the scan, which names it as owing an import.
           const rows = await client.db
-            .select({ id: codexPassTable.id, recordBytes: codexPassTable.recordBytes })
+            .select({ id: codexPassTable.id, outcome: codexPassTable.outcome, recordBytes: codexPassTable.recordBytes })
             .from(codexPassTable)
             .where(sql`${codexPassTable.artifactBytes} IS NOT NULL OR ${codexPassTable.recordBytes} IS NULL`)
             .orderBy(asc(codexPassTable.id));
-          return rows.map((row) => ({ artifactBytes: null, id: row.id, recordBytes: row.recordBytes }));
+          return rows.map((row) => storedRowOf({ row: { ...row, artifactBytes: null } }));
         },
       }),
     readOne: ({ artifactId }: { artifactId: string }) =>
@@ -85,12 +100,13 @@ export function codexPassRowsOver({ client }: { client: StoreClient }): CodexPas
             .select({
               artifactBytes: codexPassTable.artifactBytes,
               id: codexPassTable.id,
+              outcome: codexPassTable.outcome,
               recordBytes: codexPassTable.recordBytes,
             })
             .from(codexPassTable)
             .where(eq(codexPassTable.id, artifactId))
             .limit(1);
-          return rows[0];
+          return rows.map((row) => storedRowOf({ row }))[0];
         },
       }),
   };

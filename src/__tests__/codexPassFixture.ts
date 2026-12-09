@@ -22,6 +22,7 @@ import type { CodexArtifactRecord } from "../codex/types.js";
 import { unsetFieldAsNull } from "../lib/absent.js";
 import type { IdentityOf } from "../lib/processIdentity.js";
 import { err, ok, unwrap } from "../lib/result.js";
+import { UNPROJECTABLE_PASS_OUTCOME } from "../store/fleet/codexPassSentinel.js";
 
 /** The in-memory pass register: one row per artifact id, and a count of the connections opened. */
 export interface MemoryCodexPassStore {
@@ -62,6 +63,7 @@ export function memoryCodexPassPort({
                 artifactBytes: unsetFieldAsNull({ key: "artifactBytes", record: row }),
                 id: row.id,
                 recordBytes: unsetFieldAsNull({ key: "recordBytes", record: row }),
+                unprojectable: row.outcome === UNPROJECTABLE_PASS_OUTCOME,
               });
               return Promise.resolve(ok(true));
             },

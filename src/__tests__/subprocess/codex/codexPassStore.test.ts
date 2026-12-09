@@ -20,6 +20,7 @@ import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { runCodexLeg } from "../../../cli/commands/store/importCodexLeg.js";
 import { passRecordText, storeCodexPassPort } from "../../../codex/passStorePort.js";
 import { codexPassRowsOver } from "../../../codex/passStoreRows.js";
 import { storeReviewAttemptPort } from "../../../codex/reviewAttemptStorePort.js";
@@ -49,6 +50,7 @@ const ID = {
   fresh: "00000000-0000-4000-8000-0000000000a1",
   half: "00000000-0000-4000-8000-0000000000a2",
   nul: "00000000-0000-4000-8000-0000000000b1",
+  sentinel: "00000000-0000-4000-8000-0000000000e7",
   twice: "00000000-0000-4000-8000-0000000000e1",
 } as const;
 
@@ -292,6 +294,63 @@ describe.skipIf(ADMIN_URL === undefined)("Codex passes over a real store", () =>
       written: 0,
     });
     expect(unwrap(await passPort().read({ artifactId: ID.diverged, home: HOME }))).toEqual(record);
+  });
+
+  it("counts a finished legacy pass whose record will not project as unreadable until it is fixed, then reads it", async () => {
+    const tree = mkdtempSync(join(tmpdir(), "codex-sentinel-"));
+    try {
+      const dir = join(tree, ID.sentinel);
+      mkdirSync(dir);
+      writeFileSync(join(dir, "artifact.md"), "# a finished pass\n");
+      writeFileSync(join(dir, "record.json"), "{ not json");
+
+      const broken = await runCodexLeg({ client, orchestrationDir: tree });
+      expect([broken.refused.length, broken.written]).toEqual([1, 1]);
+      expect(unwrap(await passPort().scan({ home: HOME })).unreadable).toBe(1);
+      expect(unwrapErr(await passPort().read({ artifactId: ID.sentinel, home: HOME })).code).toBe(
+        "CODEX_PASS_RECORD_UNREADABLE",
+      );
+      const rerun = await runCodexLeg({ client, orchestrationDir: tree });
+      expect([rerun.refused.length, rerun.written]).toEqual([1, 0]);
+      expect(unwrap(await passPort().scan({ home: HOME })).unreadable).toBe(1);
+
+      const record = planRecord({ artifactId: ID.sentinel, summary: "fixed" });
+      writeFileSync(join(dir, "record.json"), passRecordText({ record }));
+      const fixed = await runCodexLeg({ client, orchestrationDir: tree });
+      expect([fixed.refused.length, fixed.written]).toEqual([0, 0]);
+      const scan = unwrap(await passPort().scan({ home: HOME }));
+      expect([scan.records.map((read) => read.artifactId), scan.unreadable]).toEqual([[ID.sentinel], 0]);
+      expect(unwrap(await passPort().read({ artifactId: ID.sentinel, home: HOME }))).toEqual(record);
+    } finally {
+      rmSync(tree, { force: true, recursive: true });
+    }
+  });
+
+  it("clears a sentinel once its legacy directory is removed, and a clean home reads no unreadable pass", async () => {
+    const tree = mkdtempSync(join(tmpdir(), "codex-sentinel-"));
+    try {
+      const good = planRecord({ artifactId: ID.fresh, summary: "clean" });
+      mkdirSync(join(tree, ID.fresh));
+      writeFileSync(join(tree, ID.fresh, "artifact.md"), "# clean\n");
+      writeFileSync(join(tree, ID.fresh, "record.json"), passRecordText({ record: good }));
+      const clean = await runCodexLeg({ client, orchestrationDir: tree });
+      expect([clean.refused.length, clean.written]).toEqual([0, 1]);
+      expect(unwrap(await passPort().scan({ home: HOME })).unreadable).toBe(0);
+
+      mkdirSync(join(tree, "renamed-by-hand"));
+      writeFileSync(join(tree, "renamed-by-hand", "artifact.md"), "# finished, then renamed\n");
+      writeFileSync(join(tree, "renamed-by-hand", "record.json"), passRecordText({ record: good }));
+      await runCodexLeg({ client, orchestrationDir: tree });
+      expect(unwrap(await passPort().scan({ home: HOME })).unreadable).toBe(1);
+
+      rmSync(join(tree, "renamed-by-hand"), { force: true, recursive: true });
+      const cleared = await runCodexLeg({ client, orchestrationDir: tree });
+      expect(cleared.notes).toContain("1 unreadable sentinel row(s) cleared, their legacy directory fixed or gone");
+      const scan = unwrap(await passPort().scan({ home: HOME }));
+      expect([scan.records.map((read) => read.artifactId), scan.unreadable]).toEqual([[ID.fresh], 0]);
+    } finally {
+      rmSync(tree, { force: true, recursive: true });
+    }
   });
 
   it("carries a legacy pass through the shipped import into the cache, writing nothing under the legacy tree", () => {

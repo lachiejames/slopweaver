@@ -17,12 +17,15 @@ import { err, unwrap } from "#lib/result.js";
 import { originBranchTip, readBaselineBumpWitness } from "../../../codex/baselineBumpWitnessRun.js";
 import { bumpRecordPath, writeBumpRecord } from "../../../codex/bumpRecordStore.js";
 import type { CodexPassPort } from "../../../codex/passPort.js";
+import { passRecordText } from "../../../codex/passStorePort.js";
 import { SupersessionStoreErrors } from "../../../codex/supersessionErrors.js";
 import type { SupersessionPort } from "../../../codex/supersessionPort.js";
 import { type BumpManifest, type BumpRow, digestOf, witnessPropertyId } from "../../../devLint/baselineBump.js";
 import { stateHomePaths } from "../../../stateHome.js";
+import { UNPROJECTABLE_PASS_OUTCOME, unprojectablePassRow } from "../../../store/fleet/codexPassSentinel.js";
 import { memoryCodexPassPort, memoryCodexPassStore } from "../../codexPassFixture.js";
 import { memorySupersessionPort } from "../../landingRegistersFixture.js";
+import { fixtureCodexRecord } from "../../pageReviewFixture.js";
 import { gitInTemp, REAL_GIT_TIMEOUT_MS } from "../../tempGitRepo.js";
 
 const SIZE = ".baselines/file-size-baseline.json";
@@ -166,6 +169,33 @@ function portWithUnreadablePass(): CodexPassPort {
     artifactBytes: new TextEncoder().encode("# published\n"),
     id: "run-1",
     recordBytes: new TextEncoder().encode("{ not json"),
+    unprojectable: false,
+  });
+  return memoryCodexPassPort({ store });
+}
+
+/**
+ * A pass register holding one unreadable sentinel, the row the legacy import leaves for a finished pass whose record
+ * would not project, built by the import's own builder. Its record bytes here are a WELL-FORMED record, so the
+ * refusal can only come from the sentinel marker, never from a decode failure.
+ *
+ * @returns the port
+ */
+function portWithSentinel(): CodexPassPort {
+  const store = memoryCodexPassStore();
+  const id = "00000000-0000-4000-8000-0000000000e7";
+  const row = unprojectablePassRow({
+    artifactBytes: Buffer.from("# published\n", "utf8"),
+    createdAt: new Date("2026-12-09T01:00:00.000Z"),
+    id,
+    reason: "record.json line 1: missing outcome.kind",
+    recordBytes: Buffer.from(passRecordText({ record: fixtureCodexRecord({ artifactId: id }) }), "utf8"),
+  });
+  store.rows.set(id, {
+    artifactBytes: row.artifactBytes!,
+    id,
+    recordBytes: row.recordBytes!,
+    unprojectable: row.outcome === UNPROJECTABLE_PASS_OUTCOME,
   });
   return memoryCodexPassPort({ store });
 }
@@ -443,6 +473,17 @@ describe("readBaselineBumpWitness", { timeout: REAL_GIT_TIMEOUT_MS }, () => {
       home,
       passPort: portWithUnreadablePass(),
     });
+
+    expect(verdict).toEqual({
+      details: ["1 pass record(s) could not be parsed, so a witness or a BROKEN review may be missing"],
+      kind: "refused",
+    });
+  });
+
+  it("refuses a declared rise when the store holds an unreadable sentinel, whatever bytes the sentinel keeps", async () => {
+    const home = homeHolding({ records: [recordAgainst({ base: commits.base })] });
+
+    const verdict = await readFor({ base: commits.base, headSha: commits.head, home, passPort: portWithSentinel() });
 
     expect(verdict).toEqual({
       details: ["1 pass record(s) could not be parsed, so a witness or a BROKEN review may be missing"],
