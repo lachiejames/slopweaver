@@ -350,7 +350,7 @@ describe("archiveLateReviewerVerdict", () => {
     expect(await storedVerdicts()).toStrictEqual([]);
   });
 
-  it("LEAVES the current verdict and throws naming the archive when its row cannot be written", async () => {
+  it("PUTS BACK the claimed verdict and throws naming the archive when its row cannot be written", async () => {
     const record = await standing();
     const late = verdictBy({ record, reviewerSession: "reviewer workspace:971" });
     writeFileSync(record.verdictPath, late, "utf8");
@@ -358,7 +358,7 @@ describe("archiveLateReviewerVerdict", () => {
     writeFileSync(join(home, "ledgers"), "not a directory", "utf8");
 
     await expect(archive({ now: fixedClock({ iso: "2026-10-23T03:28:06.000Z" }).now, record })).rejects.toThrow(
-      `the unrecorded archive ${ARCHIVE_LOCATOR} is left standing`,
+      `the claimed verdict was put back for the next poll — the unrecorded archive ${ARCHIVE_LOCATOR} is left standing`,
     );
     expect(await storedVerdicts()).toStrictEqual([
       [ARCHIVE_NAME, late],
@@ -403,20 +403,22 @@ describe("archiveLateReviewerVerdict", () => {
     ]);
   });
 
-  it("never retries a missed archive insert under the same name — it numbers past it, one write each", async () => {
+  it("archives NOTHING when its claim misses — another poller or the reviewer moved the row first", async () => {
     const record = await standing();
-    writeFileSync(record.verdictPath, verdictBy({ record, reviewerSession: "reviewer workspace:971" }), "utf8");
-    // Ingest the late file first so the archive's own insert is the first write the miss can land on.
+    const late = verdictBy({ record, reviewerSession: "reviewer workspace:971" });
+    writeFileSync(record.verdictPath, late, "utf8");
+    // Ingest the late file first so the claim's compare-and-delete is the first write the miss can land on.
     unwrap(await ingestWaitingVerdict({ askIdentity: record, home, turnRecords: turn.stores.turnRecords }));
     const before = turn.fakes.reviewVerdicts.store.writes;
     turn.fakes.reviewVerdicts.failNext({ code: "revisionConflict" });
 
     const archived = await archive({ now: fixedClock({ iso: "2026-10-23T03:28:06.000Z" }).now, record });
 
-    // The miss lands on the first archive insert, read as a taken name: the archive numbers past it, then deletes.
-    expect(archived).toBe(
-      `store:slack-review-verdicts/${ASK_KEY}/verdict-superseded-reviewer-workspace-971-2-2026-10-23T03-19-59-999Z.json`,
-    );
-    expect(turn.fakes.reviewVerdicts.store.writes - before).toBe(3);
+    // The claim is the ONE write that runs: a second poller judging the same verdict loses it here, so nothing is
+    // archived twice and no second row is written.
+    expect(archived).toBe(undefined);
+    expect(turn.fakes.reviewVerdicts.store.writes - before).toBe(1);
+    expect(await storedVerdicts()).toStrictEqual([["verdict.json", late]]);
+    expect(existsSync(join(home, "ledgers", "loop-breakage.jsonl"))).toBe(false);
   });
 });
