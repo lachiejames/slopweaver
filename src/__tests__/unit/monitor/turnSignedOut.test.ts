@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { legacyHandPaths } from "../../../hand/registerLegacy.js";
+import { handHomeFilePaths } from "../../../hand/registerHomeFiles.js";
 import { buildSettledRow } from "../../../hand/row.js";
 import { appendHandRow } from "../../../hand/store.js";
 import { ok, unwrap } from "../../../lib/result.js";
@@ -381,7 +381,7 @@ describe("readTurnSignedOut, over a real ask log", () => {
   });
 
   it("reads a hand-register line that will not parse as a blind spot, since it may be the owner's Done on the card", async () => {
-    const path = legacyHandPaths({ home }).register;
+    const path = handHomeFilePaths({ home }).register;
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, "{not json\n");
 

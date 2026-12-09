@@ -21,7 +21,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { HandStepErrors } from "../../hand/errors.js";
-import { legacyHandPaths } from "../../hand/registerLegacy.js";
+import { handHomeFilePaths } from "../../hand/registerHomeFiles.js";
 import { storeHandRegisterPort } from "../../hand/registerPort.js";
 import { productionHandRegisterSeams } from "../../hand/registerStore.js";
 import { handRowsReadOf } from "../../hand/storedRegister.js";
@@ -58,7 +58,7 @@ describe.skipIf(PROOF_URL === undefined)("the hand-step register in a real store
 
   /** Write the old register under the case's home. */
   const writeRegister = ({ bytes }: { bytes: Buffer }): void => {
-    const path = legacyHandPaths({ home }).register;
+    const path = handHomeFilePaths({ home }).register;
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, bytes);
   };
@@ -122,7 +122,7 @@ describe.skipIf(PROOF_URL === undefined)("the hand-step register in a real store
     const after = unwrap(await port.read({ home }));
 
     // Whichever writer won the lock saw one line; the other saw the winner's commit too.
-    expect(answers.map((answer) => answer.split(":")[1]).sort()).toEqual(["1", "2"]);
+    expect(answers.map((answer) => answer.split(":")[1]).toSorted((a, b) => a.localeCompare(b))).toEqual(["1", "2"]);
     expect(after.lines.map((line) => line.lineNumber)).toEqual([1, 2, 3]);
   });
 
@@ -147,13 +147,13 @@ describe.skipIf(PROOF_URL === undefined)("the hand-step register in a real store
   it("refuses every operation once an old build appends to the imported file", async () => {
     writeRegister({ bytes: Buffer.from(`${settledLine({ id: "a" })}\n`) });
     unwrap(await port.read({ home }));
-    appendFileSync(legacyHandPaths({ home }).register, `${settledLine({ id: "late" })}\n`);
+    appendFileSync(handHomeFilePaths({ home }).register, `${settledLine({ id: "late" })}\n`);
 
     const read = await port.read({ home });
     const write = await port.commit({ decide: () => ok({ answer: 1, lines: ["{}"], retirements: [] }), home });
 
-    expect(unwrapErr(read).code).toBe("REGISTER_LEGACY_CHANGED");
-    expect(unwrapErr(write).code).toBe("REGISTER_LEGACY_CHANGED");
+    expect(unwrapErr(read).code).toBe("REGISTER_HOME_FILE_CHANGED");
+    expect(unwrapErr(write).code).toBe("REGISTER_HOME_FILE_CHANGED");
     expect((await client.db.select().from(handStepEventTable)).length).toBe(1);
   });
 });

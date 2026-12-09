@@ -23,7 +23,7 @@ const POSTING_KEYS = [
 ];
 const REGISTER_KEYS = [
   "registerStoreUnavailable",
-  "registerLegacyChanged",
+  "registerHomeFileChanged",
   "corruptRow",
   "unwritableRow",
   "unknownStep",
@@ -120,7 +120,7 @@ describe("HandStepErrors", () => {
       HandStepErrors.secretNameUnregistered({ names: ["acme-token"] }).code,
       HandStepErrors.secretNameUnsettable({ name: "acme-token", retired: false, writtenBy: "a grant file" }).code,
       HandStepErrors.registerStoreUnavailable({ doing: "be opened", reason: "refused" }).code,
-      HandStepErrors.registerLegacyChanged({ path: "/tmp/sw-home/hand-steps/steps.jsonl" }).code,
+      HandStepErrors.registerHomeFileChanged({ path: "/tmp/sw-home/hand-steps/steps.jsonl" }).code,
       HandStepErrors.corruptRow({ lineNumber: 3, why: "no id" }).code,
       HandStepErrors.unwritableRow({ why: "no id" }).code,
       HandStepErrors.unknownStep({ id: "pick" }).code,
@@ -145,7 +145,7 @@ describe("HandStepErrors", () => {
       "SECRET_NAME_UNREGISTERED",
       "SECRET_NAME_UNSETTABLE",
       "REGISTER_STORE_UNAVAILABLE",
-      "REGISTER_LEGACY_CHANGED",
+      "REGISTER_HOME_FILE_CHANGED",
       "CORRUPT_ROW",
       "UNWRITABLE_ROW",
       "UNKNOWN_STEP",

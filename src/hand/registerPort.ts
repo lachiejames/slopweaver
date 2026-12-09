@@ -6,7 +6,7 @@
  * `../store/registerImport.ts`, on the first operation of any connection, read or write — and because the register
  * is what waits on the owner's hands, the import is WITNESSED (`../store/witnessedJournal.ts`'s
  * `ensureWitnessedImport`): every later operation reads the old paths again, and a file changed since the import
- * refuses with `REGISTER_LEGACY_CHANGED` rather than silently losing what an old build appended there.
+ * refuses with `REGISTER_HOME_FILE_CHANGED` rather than silently losing what an old build appended there.
  *
  * ## Never an empty answer for a failure
  *
@@ -34,7 +34,12 @@ import {
 import { ensureWitnessedImport } from "../store/witnessedJournal.js";
 
 import { type HandStepError, HandStepErrors } from "./errors.js";
-import { type HandImportRecord, handImportSource, type LegacyHandRegister, legacyHandPaths } from "./registerLegacy.js";
+import {
+  type HandImportRecord,
+  type HomeFileHandRegister,
+  handHomeFilePaths,
+  handImportSource,
+} from "./registerHomeFiles.js";
 import type { StoredHandRegister } from "./storedRegister.js";
 
 /** What a write inserts, beside the answer its caller gets back. */
@@ -81,7 +86,7 @@ export interface HandRegisterSeams {
   /** Open the store for one home, refusing with `REGISTER_STORE_UNAVAILABLE` when it cannot be. */
   readonly connect: (request: { readonly home: string }) => Promise<Result<HandRegisterRows, HandStepError>>;
   /** The strict read of the old files: for their import, and again for their witness. */
-  readonly readLegacy: (request: { readonly home: string }) => Result<LegacyHandRegister, HandStepError>;
+  readonly readHomeFiles: (request: { readonly home: string }) => Result<HomeFileHandRegister, HandStepError>;
 }
 
 /**
@@ -90,7 +95,7 @@ export interface HandRegisterSeams {
  * @param failure what the step was for, and what the driver said
  * @returns the refusal
  */
-export function handStoreStepFailure(failure: StoreStepFailure): HandStepError {
+function handStoreStepFailure(failure: StoreStepFailure): HandStepError {
   return HandStepErrors.registerStoreUnavailable({ doing: failure.doing, reason: failure.reason });
 }
 
@@ -112,15 +117,15 @@ async function ensureHandRegisterImported({
   seams: HandRegisterSeams;
 }): Promise<Result<undefined, HandStepError>> {
   return ensureWitnessedImport({
-    changed: () => HandStepErrors.registerLegacyChanged({ path: legacyHandPaths({ home }).register }),
+    changed: () => HandStepErrors.registerHomeFileChanged({ path: handHomeFilePaths({ home }).register }),
     markerGone: () =>
       HandStepErrors.registerStoreUnavailable({
         doing: "read the hand-step import marker",
         reason: "the marker the import wrote is gone",
       }),
-    readJournal: () => seams.readLegacy({ home }),
+    readJournal: () => seams.readHomeFiles({ home }),
     rows,
-    toSource: (legacy) => ok(handImportSource({ legacy })),
+    toSource: (homeFiles) => ok(handImportSource({ homeFiles })),
     unavailable: handStoreStepFailure,
   });
 }

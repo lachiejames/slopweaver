@@ -100,8 +100,8 @@ export interface RegisterStoreUnavailableError {
 }
 
 /** The old home file changed after its one-time import — an append the store will never see. */
-export interface RegisterLegacyChangedError {
-  readonly code: "REGISTER_LEGACY_CHANGED";
+export interface RegisterHomeFileChangedError {
+  readonly code: "REGISTER_HOME_FILE_CHANGED";
   readonly message: string;
   readonly path: string;
 }
@@ -109,7 +109,7 @@ export interface RegisterLegacyChangedError {
 /** Every failure of the hand-step register and its row store. */
 export type HandRegisterError =
   | RegisterStoreUnavailableError
-  | RegisterLegacyChangedError
+  | RegisterHomeFileChangedError
   | CorruptRowError
   | UnwritableRowError
   | UnknownStepError
@@ -128,8 +128,8 @@ export const HandRegisterErrors = {
     message: `the store could not ${doing} for the hand-step register: ${reason} — refusing rather than reporting it empty`,
     reason,
   }),
-  registerLegacyChanged: ({ path }: { path: string }): RegisterLegacyChangedError => ({
-    code: "REGISTER_LEGACY_CHANGED",
+  registerHomeFileChanged: ({ path }: { path: string }): RegisterHomeFileChangedError => ({
+    code: "REGISTER_HOME_FILE_CHANGED",
     message:
       `${path} changed after the hand-step register was imported into the store, so something on code from ` +
       "before the move wrote to it — refusing, because that write is a step the store will never show. " +

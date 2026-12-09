@@ -36,7 +36,7 @@ import type { MonitorDeps } from "../../../cli/commands/monitor/deps.js";
 import { readSteerRiskLive, steerRiskRefusal } from "../../../cli/commands/supervisor/steerRiskRead.js";
 import { EXIT_OK } from "../../../cli/exitCodes.js";
 import type { NoteCommand } from "../../../hand/note/raise.js";
-import { legacyHandPaths } from "../../../hand/registerLegacy.js";
+import { handHomeFilePaths } from "../../../hand/registerHomeFiles.js";
 import { readOpenHandSteps } from "../../../hand/store.js";
 import { err, unwrap } from "../../../lib/result.js";
 import { stateHomePaths } from "../../../stateHome.js";
@@ -249,7 +249,7 @@ describe("the SUP-4293 hold, with the owner's steer on the row", () => {
     world({ lines: [STARTED, LAUNCHED, DISPATCHED, STEER, AMENDED, CLOCK_PARK] });
     expect(await fire()).toBe(EXIT_OK);
     expect(await gate()).toEqual([]);
-    appendFileSync(legacyHandPaths({ home }).register, "{ not a register line\n");
+    appendFileSync(handHomeFilePaths({ home }).register, "{ not a register line\n");
     const refused = await gate();
     expect(refused.length).toBe(1);
     expect(refused[0]!.join("\n")).toContain("1 hand-register line(s) would not read");

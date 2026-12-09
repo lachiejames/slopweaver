@@ -14,7 +14,7 @@ import {
 } from "../../../hand/lineRetirement.js";
 import { applyLineRetirements, previewLineRetirements } from "../../../hand/lineRetirementApply.js";
 import { skippedLines } from "../../../hand/postingChecks.js";
-import { legacyHandPaths } from "../../../hand/registerLegacy.js";
+import { handHomeFilePaths } from "../../../hand/registerHomeFiles.js";
 import { rowsOfLine } from "../../../hand/row.js";
 import { buildHandStep, type HandStep } from "../../../hand/step.js";
 import { type HandRowsRead, readHandRegister } from "../../../hand/store.js";
@@ -135,7 +135,7 @@ describe("the reader and the apply", () => {
 
   /** Write the register whole, as a fixture — never how the product writes it. */
   function register({ texts }: { texts: readonly string[] }): string {
-    const path = legacyHandPaths({ home }).register;
+    const path = handHomeFilePaths({ home }).register;
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, `${texts.join("\n")}\n`);
     return path;
@@ -179,7 +179,7 @@ describe("the reader and the apply", () => {
       retiredIso: NOW,
       sourceSha256: "s",
     });
-    writeFileSync(legacyHandPaths({ home }).sidecar, `${JSON.stringify(row)}\n`);
+    writeFileSync(handHomeFilePaths({ home }).sidecar, `${JSON.stringify(row)}\n`);
     const after = await readRegister();
     expect(skippedLines({ unparsed: after.unparsed })).toEqual([4]);
     expect(after.retired).toEqual([{ lineNumber: 2, reason: "carried", stepId: BAD_ID }]);
@@ -195,7 +195,7 @@ describe("the reader and the apply", () => {
       retiredIso: NOW,
       sourceSha256: "s",
     });
-    writeFileSync(legacyHandPaths({ home }).sidecar, `${JSON.stringify(row)}\n`);
+    writeFileSync(handHomeFilePaths({ home }).sidecar, `${JSON.stringify(row)}\n`);
     register({ texts: [GOOD_POSTED, badPosted({ id: BAD_ID, what: "A different sentence" }), ...TEXTS.slice(2)] });
     const after = await readRegister();
     expect(skippedLines({ unparsed: after.unparsed })).toEqual([2, 4]);
@@ -203,7 +203,7 @@ describe("the reader and the apply", () => {
   });
 
   it("never retires a line that is not UTF-8, nor honours a retirement over its repaired text", async () => {
-    const path = legacyHandPaths({ home }).register;
+    const path = handHomeFilePaths({ home }).register;
     mkdirSync(dirname(path), { recursive: true });
     // A posted line whose `what` holds the raw byte 0x80 — repaired, it decodes to U+FFFD, as 0x81 also would.
     const [head, tail] = badPosted({ id: BAD_ID, what: "MARK" }).split("MARK") as [string, string];
@@ -227,7 +227,7 @@ describe("the reader and the apply", () => {
       retiredIso: NOW,
       sourceSha256: "s",
     });
-    writeFileSync(legacyHandPaths({ home }).sidecar, `${JSON.stringify(row)}\n`);
+    writeFileSync(handHomeFilePaths({ home }).sidecar, `${JSON.stringify(row)}\n`);
     const after = await readRegister();
     expect(skippedLines({ unparsed: after.unparsed })).toEqual([2]);
     expect(after.retired).toEqual([]);
@@ -250,7 +250,7 @@ describe("the reader and the apply", () => {
       [2, BAD_ID, 3, "s-1"],
     ]);
     expect(applied.unparsedAfter).toBe(1);
-    expect(readFileSync(legacyHandPaths({ home }).sidecar, "utf8").trimEnd().split("\n").length).toBe(1);
+    expect(readFileSync(handHomeFilePaths({ home }).sidecar, "utf8").trimEnd().split("\n").length).toBe(1);
     expect(readFileSync(path, "utf8")).toBe(`${TEXTS.join("\n")}\n`);
     const again = unwrapErr(
       await applyLineRetirements({
@@ -283,7 +283,7 @@ describe("the reader and the apply", () => {
       }),
     );
     expect(refused.code).toBe("SOURCE_CHANGED");
-    expect(existsSync(legacyHandPaths({ home }).sidecar)).toBe(false);
+    expect(existsSync(handHomeFilePaths({ home }).sidecar)).toBe(false);
   });
 
   it("previews with the exact apply command, then applies it through the verb", async () => {

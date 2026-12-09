@@ -2,7 +2,7 @@
  * How a register read applies its line retirements: which skipped lines a retirement still holds over.
  *
  * The retirements live in the store beside the register's lines (`../store/schema/handSteps.ts`); the old
- * `unreadable-retirements.jsonl` sidecar is imported once with the register (`./registerLegacy.ts`). Every retirement
+ * `unreadable-retirements.jsonl` sidecar is imported once with the register (`./registerHomeFiles.ts`). Every retirement
  * that is not well formed is honoured as NO retirement: the gaps it would have closed stay reported, which is the safe
  * direction for a reader whose silence means nothing is waiting on the owner.
  */

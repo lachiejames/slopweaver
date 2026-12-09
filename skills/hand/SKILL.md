@@ -180,7 +180,7 @@ that says so. [The push lane](reference/the-push-lane.md) § Stated residue.
 
 The register lives in the store, one row per line (`hand_step_event`), and is append-only; the old
 `$SLOPWEAVER_HOME/hand-steps/steps.jsonl` is imported once, witnessed, and a change to it afterwards refuses every verb
-with `REGISTER_LEGACY_CHANGED` (`src/hand/registerPort.ts`). Every reading verb **prints a skipped line and reads the
+with `REGISTER_HOME_FILE_CHANGED` (`src/hand/registerPort.ts`). Every reading verb **prints a skipped line and reads the
 rest**; only a store it cannot reach refuses (`REGISTER_STORE_UNAVAILABLE`), never an empty register. Measured: refusing on one line, a 486-character `did` on line 6, made every
 `hand` verb exit 1 and the owner's floating card uncloseable by any verb.
 

@@ -38,7 +38,7 @@ export const EMPTY_STORED_HAND_REGISTER: StoredHandRegister = { lines: [], retir
 /** One stored line before it is numbered: its bytes, and its number in the old file when it was imported. */
 export interface UnnumberedHandLine {
   readonly line: Buffer;
-  readonly legacyLineNumber: number | null;
+  readonly importLineNumber: number | null;
 }
 
 /**
@@ -52,13 +52,13 @@ export interface UnnumberedHandLine {
 export function numberedHandLines({ rows }: { rows: readonly UnnumberedHandLine[] }): readonly StoredHandLine[] {
   let last = 0;
   for (const row of rows) {
-    if (row.legacyLineNumber !== null && row.legacyLineNumber > last) {
-      last = row.legacyLineNumber;
+    if (row.importLineNumber !== null && row.importLineNumber > last) {
+      last = row.importLineNumber;
     }
   }
   return rows.map((row) => {
-    if (row.legacyLineNumber !== null) {
-      return { line: row.line, lineNumber: row.legacyLineNumber };
+    if (row.importLineNumber !== null) {
+      return { line: row.line, lineNumber: row.importLineNumber };
     }
     last += 1;
     return { line: row.line, lineNumber: last };

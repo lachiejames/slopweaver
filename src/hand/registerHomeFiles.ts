@@ -34,7 +34,7 @@ export type HandImportRecord =
   | { readonly kind: "retirement"; readonly ordinal: number; readonly body: string };
 
 /** What the old files hold: neither, or every record and the witness of the bytes they came from. */
-export type LegacyHandRegister =
+export type HomeFileHandRegister =
   | { readonly state: "absent" }
   | {
       readonly state: "present";
@@ -43,7 +43,7 @@ export type LegacyHandRegister =
     };
 
 /** The two old paths under one home. */
-export interface LegacyHandPaths {
+export interface HandHomeFilePaths {
   readonly register: string;
   readonly sidecar: string;
 }
@@ -54,7 +54,7 @@ export interface LegacyHandPaths {
  * @param home the Slopweaver home they lived under
  * @returns both paths
  */
-export function legacyHandPaths({ home }: { home: string }): LegacyHandPaths {
+export function handHomeFilePaths({ home }: { home: string }): HandHomeFilePaths {
   const register = stateHomePaths({ home }).handStepsJsonl;
   return { register, sidecar: join(dirname(register), RETIREMENT_SIDECAR_FILE) };
 }
@@ -113,6 +113,23 @@ export function splitLines({
 }
 
 /**
+ * A file's lines, or none when the file is absent.
+ *
+ * @param bytes the file's contents, or null when it is not there
+ * @returns every line with its number, as {@link splitLines} numbers them
+ */
+function linesOfFile({
+  bytes,
+}: {
+  bytes: Buffer | null;
+}): readonly { readonly number: number; readonly line: Buffer }[] {
+  if (bytes === null) {
+    return [];
+  }
+  return splitLines({ bytes });
+}
+
+/**
  * Whether a line carries nothing but ASCII whitespace — the blank line every reader of the register skips.
  *
  * @param line the line's bytes
@@ -130,7 +147,7 @@ function blank({ line }: { line: Buffer }): boolean {
  * @param sidecar the sidecar's bytes, or null when absent
  * @returns the witness
  */
-export function legacyHandWitness({
+export function handHomeFileWitness({
   register,
   sidecar,
 }: {
@@ -162,23 +179,23 @@ export function legacyHandWitness({
  * @param sidecar the sidecar's bytes, or null when absent
  * @returns the old register, absent only when neither file is there
  */
-export function legacyHandRegisterOf({
+export function homeFileHandRegisterOf({
   register,
   sidecar,
 }: {
   register: Buffer | null;
   sidecar: Buffer | null;
-}): LegacyHandRegister {
+}): HomeFileHandRegister {
   if (register === null && sidecar === null) {
     return { state: "absent" };
   }
   const records: HandImportRecord[] = [];
-  for (const { number, line } of splitLines({ bytes: register === null ? Buffer.alloc(0) : register })) {
+  for (const { number, line } of linesOfFile({ bytes: register })) {
     if (!blank({ line })) {
       records.push({ kind: "line", line: Buffer.from(line), lineNumber: number });
     }
   }
-  for (const { number, line } of splitLines({ bytes: sidecar === null ? Buffer.alloc(0) : sidecar })) {
+  for (const { number, line } of linesOfFile({ bytes: sidecar })) {
     // Only a well-formed retirement is imported: the file reader honoured nothing else, so the register reads the
     // same. That also keeps a stray byte the store's text column cannot hold, a NUL say, out of the import.
     const body = line.toString("utf8");
@@ -186,7 +203,7 @@ export function legacyHandRegisterOf({
       records.push({ body, kind: "retirement", ordinal: number });
     }
   }
-  return { records, state: "present", witness: legacyHandWitness({ register, sidecar }) };
+  return { records, state: "present", witness: handHomeFileWitness({ register, sidecar }) };
 }
 
 /**
@@ -195,8 +212,8 @@ export function legacyHandRegisterOf({
  * @param home the Slopweaver home they lived under
  * @returns what they hold, or the refusal naming the file that would not read
  */
-export function readLegacyHandRegister({ home }: { home: string }): Result<LegacyHandRegister, HandStepError> {
-  const paths = legacyHandPaths({ home });
+export function readHomeFileHandRegister({ home }: { home: string }): Result<HomeFileHandRegister, HandStepError> {
+  const paths = handHomeFilePaths({ home });
   const register = bytesIfPresent({ path: paths.register });
   if (register.isErr()) {
     return err(register.error);
@@ -205,18 +222,18 @@ export function readLegacyHandRegister({ home }: { home: string }): Result<Legac
   if (sidecar.isErr()) {
     return err(sidecar.error);
   }
-  return ok(legacyHandRegisterOf({ register: register.value, sidecar: sidecar.value }));
+  return ok(homeFileHandRegisterOf({ register: register.value, sidecar: sidecar.value }));
 }
 
 /**
  * What the one-time import writes from one read of the old files. Pure.
  *
- * @param legacy the read
+ * @param homeFiles the read
  * @returns the import source
  */
-export function handImportSource({ legacy }: { legacy: LegacyHandRegister }): ImportSource<HandImportRecord> {
-  if (legacy.state === "absent") {
+export function handImportSource({ homeFiles }: { homeFiles: HomeFileHandRegister }): ImportSource<HandImportRecord> {
+  if (homeFiles.state === "absent") {
     return { state: "absent" };
   }
-  return { records: legacy.records, state: "present", witness: legacy.witness };
+  return { records: homeFiles.records, state: "present", witness: homeFiles.witness };
 }

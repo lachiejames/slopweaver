@@ -129,15 +129,13 @@ describe("handRowsReadOf", () => {
 });
 
 describe("numberedHandLines", () => {
-  const bytes = (text: string): Buffer => Buffer.from(text);
-
   it("keeps an imported line's number and numbers later lines on from the highest of them", () => {
     const numbered = numberedHandLines({
       rows: [
-        { legacyLineNumber: 1, line: bytes("a") },
-        { legacyLineNumber: 4, line: bytes("b") },
-        { legacyLineNumber: null, line: bytes("c") },
-        { legacyLineNumber: null, line: bytes("d") },
+        { importLineNumber: 1, line: Buffer.from("a") },
+        { importLineNumber: 4, line: Buffer.from("b") },
+        { importLineNumber: null, line: Buffer.from("c") },
+        { importLineNumber: null, line: Buffer.from("d") },
       ],
     });
 
@@ -152,8 +150,8 @@ describe("numberedHandLines", () => {
   it("numbers a register that imported nothing from one", () => {
     const numbered = numberedHandLines({
       rows: [
-        { legacyLineNumber: null, line: bytes("x") },
-        { legacyLineNumber: null, line: bytes("y") },
+        { importLineNumber: null, line: Buffer.from("x") },
+        { importLineNumber: null, line: Buffer.from("y") },
       ],
     });
 

@@ -25,7 +25,7 @@ import { handStepEventTable, handStepLineRetirementTable } from "../store/schema
 import type { HomeFileImportRegister } from "../store/schema/homeFileImport.js";
 
 import { type HandStepError, HandStepErrors } from "./errors.js";
-import { type HandImportRecord, readLegacyHandRegister } from "./registerLegacy.js";
+import { type HandImportRecord, readHomeFileHandRegister } from "./registerHomeFiles.js";
 import {
   type HandRegisterPort,
   type HandRegisterRows,
@@ -43,7 +43,7 @@ const HAND_STEPS_REGISTER: HomeFileImportRegister = "hand-steps";
  * integer, reproduced by
  * `node -e 'console.log(require("crypto").createHash("sha256").update("slopweaver:hand-steps").digest().readBigInt64BE())'`.
  */
-export const HAND_STEPS_WRITE_LOCK = -514_709_953_100_987_187n;
+const HAND_STEPS_WRITE_LOCK = -514_709_953_100_987_187n;
 
 /**
  * Rows per import statement. Postgres binds at most 65,535 parameters in one statement and an imported row binds two,
@@ -62,7 +62,7 @@ const HAND_STEPS_READ_SNAPSHOT = { accessMode: "read only", isolationLevel: "rep
  */
 async function readRegisterOver({ reader }: { reader: StoreReader }): Promise<StoredHandRegister> {
   const lines = await reader.db
-    .select({ legacyLineNumber: handStepEventTable.legacyLineNumber, line: handStepEventTable.line })
+    .select({ importLineNumber: handStepEventTable.importLineNumber, line: handStepEventTable.line })
     .from(handStepEventTable)
     .orderBy(asc(handStepEventTable.seq));
   const retirements = await reader.db
@@ -83,11 +83,11 @@ async function countImportedRows({ tx }: { tx: StoreReader }): Promise<number> {
   const [lines] = await tx.db
     .select({ n: count() })
     .from(handStepEventTable)
-    .where(isNotNull(handStepEventTable.legacyLineNumber));
+    .where(isNotNull(handStepEventTable.importLineNumber));
   const [retirements] = await tx.db
     .select({ n: count() })
     .from(handStepLineRetirementTable)
-    .where(isNotNull(handStepLineRetirementTable.legacyOrdinal));
+    .where(isNotNull(handStepLineRetirementTable.importOrdinal));
   return (lines === undefined ? 0 : lines.n) + (retirements === undefined ? 0 : retirements.n);
 }
 
@@ -105,10 +105,10 @@ async function insertImported({
   records: readonly HandImportRecord[];
 }): Promise<void> {
   const lines = records.flatMap((record) =>
-    record.kind === "line" ? [{ legacyLineNumber: record.lineNumber, line: record.line }] : [],
+    record.kind === "line" ? [{ importLineNumber: record.lineNumber, line: record.line }] : [],
   );
   const retirements = records.flatMap((record) =>
-    record.kind === "retirement" ? [{ body: record.body, legacyOrdinal: record.ordinal }] : [],
+    record.kind === "retirement" ? [{ body: record.body, importOrdinal: record.ordinal }] : [],
   );
   // In chunks, in order: one statement binds at most 65,535 parameters, and each row binds two.
   for (let at = 0; at < lines.length; at += IMPORT_CHUNK_ROWS) {
@@ -144,7 +144,7 @@ function thrownReason({ cause }: { cause: unknown }): string {
  * @param client the open store connection
  * @returns the operations, and the close the caller owns
  */
-export function handRegisterRowsOver({ client }: { client: StoreClient }): HandRegisterRows {
+function handRegisterRowsOver({ client }: { client: StoreClient }): HandRegisterRows {
   return {
     ...importOnceRegisterOver<HandImportRecord>({
       client,
@@ -211,7 +211,7 @@ async function connectHandRegisterRows({ home }: { home: string }): Promise<Resu
  * @returns the seams {@link handRegisterPort} runs over
  */
 export function productionHandRegisterSeams(): HandRegisterSeams {
-  return { connect: connectHandRegisterRows, readLegacy: readLegacyHandRegister };
+  return { connect: connectHandRegisterRows, readHomeFiles: readHomeFileHandRegister };
 }
 
 /**

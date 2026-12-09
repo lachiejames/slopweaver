@@ -16,7 +16,7 @@ import { planSettleCard } from "../../../../../cli/commands/handover/settleCardR
 import { noTurnCardReceipt, openCardsNamingRow } from "../../../../../cli/commands/handover/settleRowCard.js";
 import { settleAskRow } from "../../../../../cli/commands/handover/settleRowRun.js";
 import { EXIT_ERROR, EXIT_OK } from "../../../../../cli/exitCodes.js";
-import { legacyHandPaths } from "../../../../../hand/registerLegacy.js";
+import { handHomeFilePaths } from "../../../../../hand/registerHomeFiles.js";
 import type { HandRegisterPort } from "../../../../../hand/registerPort.js";
 import type { HandRow } from "../../../../../hand/row.js";
 import { buildHandStep, type HandStep } from "../../../../../hand/step.js";
@@ -32,7 +32,7 @@ import { fileHandRegister, unavailableHandRegister } from "../../../../handRegis
 
 const register = fileHandRegister();
 /** The test home's own register file, which {@link register} reads and appends. */
-const registerFile = (): string => legacyHandPaths({ home }).register;
+const registerFile = (): string => handHomeFilePaths({ home }).register;
 
 const TURN = "a0000017-0000-4000-8000-000000000019";
 const SLUG = "talk-a00000170000";

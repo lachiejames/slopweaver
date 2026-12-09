@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { definitionFileDates, notesByActor } from "../../../automations/readOutputs.js";
 import { steersByRecipe } from "../../../automations/readSteers.js";
-import { legacyHandPaths } from "../../../hand/registerLegacy.js";
+import { handHomeFilePaths } from "../../../hand/registerHomeFiles.js";
 import { unwrap } from "../../../lib/result.js";
 import { stateHomePaths } from "../../../stateHome.js";
 import { formRelayDraft } from "../../../talk/relayDraft.js";
@@ -117,7 +117,7 @@ describe("steersByRecipe", () => {
 describe("notesByActor", () => {
   it("says a register line that would not read, rather than drawing the notes as complete", async () => {
     const home = freshHome();
-    const path = legacyHandPaths({ home }).register;
+    const path = handHomeFilePaths({ home }).register;
     mkdirSync(join(path, ".."), { recursive: true });
     writeFileSync(path, "not a row\n");
     const issues: string[] = [];

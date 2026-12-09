@@ -45,13 +45,13 @@ export const handStepEventTable = pgTable(
     /** The line's exact bytes, without its newline. */
     line: bytea("line").notNull(),
     /** The line's number in the imported `steps.jsonl`; null on a line the store itself was handed. */
-    legacyLineNumber: integer("legacy_line_number"),
+    importLineNumber: integer("import_line_number"),
     recordedAt: timestamp("recorded_at", { mode: "date", precision: 3, withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
     check("hand_step_event_line_nonempty", sql`octet_length(line) > 0`),
-    check("hand_step_event_legacy_line_positive", sql`legacy_line_number is null or legacy_line_number > 0`),
-    uniqueIndex("hand_step_event_legacy_line_unique").on(table.legacyLineNumber),
+    check("hand_step_event_import_line_positive", sql`import_line_number is null or import_line_number > 0`),
+    uniqueIndex("hand_step_event_import_line_unique").on(table.importLineNumber),
     ...storeTablePolicies({ botRead: sql`false`, table: "hand_step_event" }),
   ],
 );
@@ -64,12 +64,12 @@ export const handStepLineRetirementTable = pgTable(
     /** The retirement's JSON line, verbatim. */
     body: text("body").notNull(),
     /** The line's position in the imported sidecar; null on a retirement the store itself was handed. */
-    legacyOrdinal: integer("legacy_ordinal"),
+    importOrdinal: integer("import_ordinal"),
     recordedAt: timestamp("recorded_at", { mode: "date", precision: 3, withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
-    check("hand_step_line_retirement_legacy_ordinal_positive", sql`legacy_ordinal is null or legacy_ordinal > 0`),
-    uniqueIndex("hand_step_line_retirement_legacy_ordinal_unique").on(table.legacyOrdinal),
+    check("hand_step_line_retirement_import_ordinal_positive", sql`import_ordinal is null or import_ordinal > 0`),
+    uniqueIndex("hand_step_line_retirement_import_ordinal_unique").on(table.importOrdinal),
     ...storeTablePolicies({ botRead: sql`false`, table: "hand_step_line_retirement" }),
   ],
 );

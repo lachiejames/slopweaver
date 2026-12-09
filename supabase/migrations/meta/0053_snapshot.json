@@ -4505,8 +4505,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "legacy_line_number": {
-          "name": "legacy_line_number",
+        "import_line_number": {
+          "name": "import_line_number",
           "type": "integer",
           "primaryKey": false,
           "notNull": false
@@ -4520,11 +4520,11 @@
         }
       },
       "indexes": {
-        "hand_step_event_legacy_line_unique": {
-          "name": "hand_step_event_legacy_line_unique",
+        "hand_step_event_import_line_unique": {
+          "name": "hand_step_event_import_line_unique",
           "columns": [
             {
-              "expression": "legacy_line_number",
+              "expression": "import_line_number",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -4568,9 +4568,9 @@
           "name": "hand_step_event_line_nonempty",
           "value": "octet_length(line) > 0"
         },
-        "hand_step_event_legacy_line_positive": {
-          "name": "hand_step_event_legacy_line_positive",
-          "value": "legacy_line_number is null or legacy_line_number > 0"
+        "hand_step_event_import_line_positive": {
+          "name": "hand_step_event_import_line_positive",
+          "value": "import_line_number is null or import_line_number > 0"
         }
       },
       "isRLSEnabled": false
@@ -4602,8 +4602,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "legacy_ordinal": {
-          "name": "legacy_ordinal",
+        "import_ordinal": {
+          "name": "import_ordinal",
           "type": "integer",
           "primaryKey": false,
           "notNull": false
@@ -4617,11 +4617,11 @@
         }
       },
       "indexes": {
-        "hand_step_line_retirement_legacy_ordinal_unique": {
-          "name": "hand_step_line_retirement_legacy_ordinal_unique",
+        "hand_step_line_retirement_import_ordinal_unique": {
+          "name": "hand_step_line_retirement_import_ordinal_unique",
           "columns": [
             {
-              "expression": "legacy_ordinal",
+              "expression": "import_ordinal",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -4661,9 +4661,9 @@
         }
       },
       "checkConstraints": {
-        "hand_step_line_retirement_legacy_ordinal_positive": {
-          "name": "hand_step_line_retirement_legacy_ordinal_positive",
-          "value": "legacy_ordinal is null or legacy_ordinal > 0"
+        "hand_step_line_retirement_import_ordinal_positive": {
+          "name": "hand_step_line_retirement_import_ordinal_positive",
+          "value": "import_ordinal is null or import_ordinal > 0"
         }
       },
       "isRLSEnabled": false

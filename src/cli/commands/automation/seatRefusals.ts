@@ -141,6 +141,14 @@ export async function unseatableRows({
   // Read once, and only when a row reaches the sign-in question; the read itself is async, so it is taken before
   // the synchronous wait judgement that consults it.
   let cards: Result<ReadonlyMap<string, SignInCardHistory>, string> | undefined;
+  const signInCardsOnce = async (): Promise<Result<ReadonlyMap<string, SignInCardHistory>, string>> => {
+    if (cards !== undefined) {
+      return cards;
+    }
+    const read = await readSignInCards({ home, register: handRegister });
+    cards = read;
+    return read;
+  };
   for (const row of report.rows) {
     if (!row.actionable || row.shape !== "spawn" || row.slotIso === null) {
       continue;
@@ -155,10 +163,7 @@ export async function unseatableRows({
       unseatable.set(row.recipeId, { recipeId: row.recipeId, slotIso: row.slotIso, why: refused });
       continue;
     }
-    if (cards === undefined) {
-      cards = await readSignInCards({ home, register: handRegister });
-    }
-    const read = cards;
+    const read = await signInCardsOnce();
     const waiting = signInWaitFor({ home, nowIso, row, signIns: () => read });
     if (waiting !== undefined) {
       unseatable.set(row.recipeId, { recipeId: row.recipeId, slotIso: row.slotIso, why: waiting });

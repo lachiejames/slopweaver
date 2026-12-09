@@ -265,7 +265,7 @@ function retriedPlan({
  * @param stored the register as the lock holds it
  * @returns what to insert and the receipt, or the failure
  */
-export function decideSupersede({
+function decideSupersede({
   admitRow,
   plans,
   settled,
@@ -412,7 +412,7 @@ export async function appendHandSettlements({
  * @param stored the register as the lock holds it
  * @returns what to insert and the receipt, or the first failure
  */
-export function decideSettleBatch({
+function decideSettleBatch({
   rows: offered,
   stored,
 }: {

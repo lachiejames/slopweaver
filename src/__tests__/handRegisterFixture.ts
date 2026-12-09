@@ -13,7 +13,7 @@ import { dirname } from "node:path";
 import { err, ok, type Result } from "#lib/result.js";
 
 import { HandStepErrors } from "../hand/errors.js";
-import { legacyHandPaths, legacyHandRegisterOf } from "../hand/registerLegacy.js";
+import { handHomeFilePaths, homeFileHandRegisterOf } from "../hand/registerHomeFiles.js";
 import type { HandRegisterDecision, HandRegisterPort } from "../hand/registerPort.js";
 import type { StoredHandRegister } from "../hand/storedRegister.js";
 
@@ -38,19 +38,19 @@ function bytesOrNull({ path }: { path: string }): Buffer | null {
  * @returns every line, numbered as the file numbers it, and every retirement
  */
 export function fileStoredHandRegister({ home }: { home: string }): StoredHandRegister {
-  const paths = legacyHandPaths({ home });
-  const legacy = legacyHandRegisterOf({
+  const paths = handHomeFilePaths({ home });
+  const homeFiles = homeFileHandRegisterOf({
     register: bytesOrNull({ path: paths.register }),
     sidecar: bytesOrNull({ path: paths.sidecar }),
   });
-  if (legacy.state === "absent") {
+  if (homeFiles.state === "absent") {
     return { lines: [], retirements: [] };
   }
   return {
-    lines: legacy.records.flatMap((record) =>
+    lines: homeFiles.records.flatMap((record) =>
       record.kind === "line" ? [{ line: record.line, lineNumber: record.lineNumber }] : [],
     ),
-    retirements: legacy.records.flatMap((record) => (record.kind === "retirement" ? [record.body] : [])),
+    retirements: homeFiles.records.flatMap((record) => (record.kind === "retirement" ? [record.body] : [])),
   };
 }
 
@@ -82,7 +82,7 @@ export function fileHandRegister(): HandRegisterPort {
       if (decided.isErr()) {
         return err(decided.error);
       }
-      const paths = legacyHandPaths({ home });
+      const paths = handHomeFilePaths({ home });
       appendWholeLines({ lines: decided.value.lines, path: paths.register });
       appendWholeLines({ lines: decided.value.retirements, path: paths.sidecar });
       return ok(decided.value.answer);

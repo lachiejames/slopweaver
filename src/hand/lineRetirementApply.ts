@@ -41,7 +41,7 @@ export interface LineRetireApplied {
  * @param stored the register
  * @returns the digest and the plan
  */
-export function previewOf({ stored }: { stored: StoredHandRegister }): LineRetirePreview {
+function previewOf({ stored }: { stored: StoredHandRegister }): LineRetirePreview {
   const scan = storedRegisterScan({ stored });
   const retirements = stored.retirements.flatMap((text) => {
     const retirement = parseLineRetirement({ text });
@@ -84,7 +84,7 @@ export async function previewLineRetirements({
  * @param bySession the session recording it, when known
  * @returns the retirements to record and the receipt, or the refusal
  */
-export function decideLineRetirements({
+function decideLineRetirements({
   stored,
   nowIso,
   sourceSha256,

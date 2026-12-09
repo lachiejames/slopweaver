@@ -280,7 +280,7 @@ export async function appendHandRow({
  * @param stored the register as the lock holds it
  * @returns what to insert and the receipt, or the failure
  */
-export function decideAppend({
+function decideAppend({
   admitPosting,
   admitRow,
   authoredSignInText,

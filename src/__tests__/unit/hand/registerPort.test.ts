@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import { HandStepErrors } from "../../../hand/errors.js";
-import { type HandImportRecord, legacyHandRegisterOf } from "../../../hand/registerLegacy.js";
+import { type HandImportRecord, homeFileHandRegisterOf } from "../../../hand/registerHomeFiles.js";
 import {
   type HandRegisterDecision,
   type HandRegisterRows,
@@ -13,6 +13,7 @@ import {
   storeHandRegisterPort,
 } from "../../../hand/registerPort.js";
 import type { StoredHandLine } from "../../../hand/storedRegister.js";
+import { unsetFieldAsNull } from "../../../lib/absent.js";
 import { err, ok, unwrap, unwrapErr } from "../../../lib/result.js";
 import type { ImportMarker, ImportSource, MarkedSource } from "../../../store/registerImport.js";
 
@@ -43,7 +44,7 @@ interface FakeStore {
   opens: number;
 }
 
-/** The old files the fake `readLegacy` reads — reassignable between operations, as the real files are. */
+/** The old files the fake `readHomeFiles` reads — reassignable between operations, as the real files are. */
 interface FakeFiles {
   register: Buffer | null;
   sidecar: Buffer | null;
@@ -66,7 +67,7 @@ function fakeRows({ store }: { store: FakeStore }): HandRegisterRows {
         store.marked = { state: "absent" };
         return ok(true);
       }
-      store.marked = { state: "present", witness: source.witness ?? null };
+      store.marked = { state: "present", witness: unsetFieldAsNull({ key: "witness", record: source }) };
       for (const record of source.records) {
         store.imported += 1;
         if (record.kind === "line") {
@@ -114,7 +115,7 @@ function seamsOver({ store, files }: { store: FakeStore; files: FakeFiles }): Ha
       store.opens += 1;
       return ok(fakeRows({ store }));
     },
-    readLegacy: () => ok(legacyHandRegisterOf({ register: files.register, sidecar: files.sidecar })),
+    readHomeFiles: () => ok(homeFileHandRegisterOf({ register: files.register, sidecar: files.sidecar })),
   };
 }
 
@@ -171,7 +172,7 @@ describe("storeHandRegisterPort — the import", () => {
 });
 
 describe("storeHandRegisterPort — the witness", () => {
-  it("refuses REGISTER_LEGACY_CHANGED when the old register changed after the import", async () => {
+  it("refuses REGISTER_HOME_FILE_CHANGED when the old register changed after the import", async () => {
     const store = emptyStore();
     const files: FakeFiles = { register: Buffer.from(`${LINE_ONE}\n`), sidecar: null };
     const port = storeHandRegisterPort({ seams: seamsOver({ files, store }) });
@@ -180,7 +181,7 @@ describe("storeHandRegisterPort — the witness", () => {
     files.register = Buffer.from(`${LINE_ONE}\n${LINE_TWO}\n`);
     const error = unwrapErr(await port.read({ home: "/h" }));
 
-    expect(error.code).toBe("REGISTER_LEGACY_CHANGED");
+    expect(error.code).toBe("REGISTER_HOME_FILE_CHANGED");
   });
 
   it("refuses a write over a changed sidecar too, writing nothing", async () => {
@@ -194,7 +195,7 @@ describe("storeHandRegisterPort — the witness", () => {
       await port.commit({ decide: () => ok({ answer: "wrote", lines: [LINE_TWO], retirements: [] }), home: "/h" }),
     );
 
-    expect(error.code).toBe("REGISTER_LEGACY_CHANGED");
+    expect(error.code).toBe("REGISTER_HOME_FILE_CHANGED");
     expect(store.lines.length).toBe(1);
   });
 
@@ -215,7 +216,7 @@ describe("storeHandRegisterPort — a store that cannot be reached", () => {
   const unreachable: HandRegisterSeams = {
     connect: async () =>
       err(HandStepErrors.registerStoreUnavailable({ doing: "be opened", reason: "connection refused" })),
-    readLegacy: () => ok(legacyHandRegisterOf({ register: null, sidecar: null })),
+    readHomeFiles: () => ok(homeFileHandRegisterOf({ register: null, sidecar: null })),
   };
 
   it("refuses a read REGISTER_STORE_UNAVAILABLE and never answers an empty register", async () => {
@@ -244,7 +245,7 @@ describe("storeHandRegisterPort — a store that cannot be reached", () => {
       connect: async () => {
         throw new Error("socket closed");
       },
-      readLegacy: unreachable.readLegacy,
+      readHomeFiles: unreachable.readHomeFiles,
     };
 
     const error = unwrapErr(await storeHandRegisterPort({ seams: throwing }).read({ home: "/h" }));
