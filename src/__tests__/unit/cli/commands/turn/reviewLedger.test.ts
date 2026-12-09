@@ -350,7 +350,7 @@ describe("archiveLateReviewerVerdict", () => {
     expect(await storedVerdicts()).toStrictEqual([]);
   });
 
-  it("PUTS BACK the claimed verdict and throws naming the archive when its row cannot be written", async () => {
+  it("keeps the verdict in its archive, NEVER put back, and throws naming it when its row cannot be written", async () => {
     const record = await standing();
     const late = verdictBy({ record, reviewerSession: "reviewer workspace:971" });
     writeFileSync(record.verdictPath, late, "utf8");
@@ -358,12 +358,10 @@ describe("archiveLateReviewerVerdict", () => {
     writeFileSync(join(home, "ledgers"), "not a directory", "utf8");
 
     await expect(archive({ now: fixedClock({ iso: "2026-10-23T03:28:06.000Z" }).now, record })).rejects.toThrow(
-      `the claimed verdict was put back for the next poll — the unrecorded archive ${ARCHIVE_LOCATOR} is left standing`,
+      `the late verdict was archived as ${ARCHIVE_LOCATOR}, but its loop-breakage row was not written`,
     );
-    expect(await storedVerdicts()).toStrictEqual([
-      [ARCHIVE_NAME, late],
-      ["verdict.json", late],
-    ]);
+    // No current row is re-created: one at revision 1 would let a poller holding the judged revision archive it again.
+    expect(await storedVerdicts()).toStrictEqual([[ARCHIVE_NAME, late]]);
     expect(readFileSync(join(home, "ledgers"), "utf8")).toBe("not a directory");
   });
 

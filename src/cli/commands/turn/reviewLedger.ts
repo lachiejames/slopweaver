@@ -200,9 +200,10 @@ async function foreignCurrentVerdict({
  * wins it and the other archives nothing, and a row the recorded reviewer rewrote in between has moved, so the claim
  * conflicts and nothing is touched — never retried, never the new verdict deleted. Only the claimant inserts the
  * archive under a free `verdict-superseded-` name and then writes the breakage row. While claimed the current name
- * reads empty, which every reader already treats as "still working". An archive or a row that could not be written
- * puts the claimed verdict back for the next poll (an insert, so never over a newer verdict) and throws naming
- * what is left. Nothing here closes, presses or releases a workspace.
+ * reads empty, which every reader already treats as "still working". An archive that could not be written puts the
+ * claimed verdict back for the next poll (an insert, so never over a newer verdict) and throws — safe only because
+ * nothing was archived, so a stale claim that then wins archives it once. A row that could not be written after the
+ * archive is NOT put back, and throws naming the archive. Nothing here closes, presses or releases a workspace.
  *
  * `record` is whatever the poll read before its liveness I/O, so it can be a round already replaced: the record is
  * read again, and nothing moves unless it still names the same round, asked both before the judgement and after.
@@ -259,8 +260,8 @@ export async function archiveLateReviewerVerdict({
 }
 
 /**
- * The claimant's half: insert the claimed verdict under a free archive name, then write its breakage row. Either
- * failing puts the claimed verdict back for the next poll and throws, naming what is left standing.
+ * The claimant's half: insert the claimed verdict under a free archive name, then write its breakage row. A failed
+ * archive puts the claimed verdict back for the next poll; a failed row leaves it in the archive. Both throw.
  *
  * @param askKey the ask the verdict belongs to
  * @param atIso the instant the row is stamped with, sampled before the claim
@@ -299,10 +300,11 @@ async function archiveClaimedVerdict({
   const archivedPath = `store:slack-review-verdicts/${askKey}/${archived.value}`;
   const row = writeLateVerdictRow({ archivedPath, atIso, home, record, wroteIt: foreign.wroteIt });
   if (row.failure !== undefined) {
-    const back = await putClaimedVerdictBack({ askKey, home, text: foreign.text, turnRecords });
+    // NOT put back: the archive already holds the bytes, and a re-inserted row starts again at revision 1, so a
+    // poller still holding the judged revision would win its stale claim and archive the same verdict twice.
     throw new Error(
-      `the late verdict's loop-breakage row was not written (${row.failure.why}); ${back} — the unrecorded ` +
-        `archive ${archivedPath} is left standing and is safe to remove`,
+      `the late verdict was archived as ${archivedPath}, but its loop-breakage row was not written ` +
+        `(${row.failure.why}) — the archive is the only record of it`,
       { cause: row.failure.cause },
     );
   }
