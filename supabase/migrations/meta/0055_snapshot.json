@@ -120,12 +120,7 @@
         "uq_atlas_coverage": {
           "name": "uq_atlas_coverage",
           "nullsNotDistinct": true,
-          "columns": [
-            "platform",
-            "kind",
-            "scope",
-            "surface"
-          ]
+          "columns": ["platform", "kind", "scope", "surface"]
         }
       },
       "policies": {
@@ -133,9 +128,7 @@
           "name": "atlas_coverage_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -143,18 +136,14 @@
           "name": "atlas_coverage_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "atlas_coverage_bot_read": {
           "name": "atlas_coverage_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -322,16 +311,8 @@
           "name": "fk_atlas_entity_channel_entity",
           "tableFrom": "atlas_entity_channel",
           "tableTo": "atlas_entity",
-          "columnsFrom": [
-            "platform",
-            "kind",
-            "entity_id"
-          ],
-          "columnsTo": [
-            "platform",
-            "kind",
-            "entity_id"
-          ],
+          "columnsFrom": ["platform", "kind", "entity_id"],
+          "columnsTo": ["platform", "kind", "entity_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -341,12 +322,7 @@
         "uq_atlas_entity_channel": {
           "name": "uq_atlas_entity_channel",
           "nullsNotDistinct": false,
-          "columns": [
-            "platform",
-            "kind",
-            "entity_id",
-            "channel"
-          ]
+          "columns": ["platform", "kind", "entity_id", "channel"]
         }
       },
       "policies": {
@@ -354,9 +330,7 @@
           "name": "atlas_entity_channel_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -364,18 +338,14 @@
           "name": "atlas_entity_channel_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "atlas_entity_channel_bot_read": {
           "name": "atlas_entity_channel_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -475,11 +445,7 @@
         "uq_atlas_entity": {
           "name": "uq_atlas_entity",
           "nullsNotDistinct": false,
-          "columns": [
-            "platform",
-            "kind",
-            "entity_id"
-          ]
+          "columns": ["platform", "kind", "entity_id"]
         }
       },
       "policies": {
@@ -487,9 +453,7 @@
           "name": "atlas_entity_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -497,18 +461,14 @@
           "name": "atlas_entity_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "atlas_entity_bot_read": {
           "name": "atlas_entity_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -630,11 +590,7 @@
         "uq_atlas_gap": {
           "name": "uq_atlas_gap",
           "nullsNotDistinct": false,
-          "columns": [
-            "platform",
-            "kind",
-            "gap_id"
-          ]
+          "columns": ["platform", "kind", "gap_id"]
         }
       },
       "policies": {
@@ -642,9 +598,7 @@
           "name": "atlas_gap_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -652,18 +606,14 @@
           "name": "atlas_gap_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "atlas_gap_bot_read": {
           "name": "atlas_gap_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -784,10 +734,7 @@
         "uq_atlas_kind_status": {
           "name": "uq_atlas_kind_status",
           "nullsNotDistinct": false,
-          "columns": [
-            "platform",
-            "kind"
-          ]
+          "columns": ["platform", "kind"]
         }
       },
       "policies": {
@@ -795,9 +742,7 @@
           "name": "atlas_kind_status_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -805,18 +750,14 @@
           "name": "atlas_kind_status_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "atlas_kind_status_bot_read": {
           "name": "atlas_kind_status_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -850,9 +791,7 @@
           "name": "authored_absent_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -860,18 +799,14 @@
           "name": "authored_absent_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "authored_absent_bot_read": {
           "name": "authored_absent_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -917,9 +852,7 @@
           "name": "authored_body_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -927,18 +860,14 @@
           "name": "authored_body_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "authored_body_bot_read": {
           "name": "authored_body_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -1048,12 +977,8 @@
           "name": "authored_file_body_sha256_authored_body_body_sha256_fk",
           "tableFrom": "authored_file",
           "tableTo": "authored_body",
-          "columnsFrom": [
-            "body_sha256"
-          ],
-          "columnsTo": [
-            "body_sha256"
-          ],
+          "columnsFrom": ["body_sha256"],
+          "columnsTo": ["body_sha256"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1061,10 +986,7 @@
       "compositePrimaryKeys": {
         "authored_file_pk": {
           "name": "authored_file_pk",
-          "columns": [
-            "relative_path",
-            "body_sha256"
-          ]
+          "columns": ["relative_path", "body_sha256"]
         }
       },
       "uniqueConstraints": {},
@@ -1073,9 +995,7 @@
           "name": "authored_file_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -1083,18 +1003,14 @@
           "name": "authored_file_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "authored_file_bot_read": {
           "name": "authored_file_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -1325,9 +1241,7 @@
           "name": "autonomy_event_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -1335,18 +1249,14 @@
           "name": "autonomy_event_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "autonomy_event_bot_read": {
           "name": "autonomy_event_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -1389,9 +1299,7 @@
           "name": "autonomy_register_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -1399,18 +1307,14 @@
           "name": "autonomy_register_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "autonomy_register_bot_read": {
           "name": "autonomy_register_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -1719,9 +1623,7 @@
           "name": "board_row_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -1729,18 +1631,14 @@
           "name": "board_row_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "board_row_bot_read": {
           "name": "board_row_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -1832,9 +1730,7 @@
           "name": "browser_break_glass_grant_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -1842,18 +1738,14 @@
           "name": "browser_break_glass_grant_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "browser_break_glass_grant_bot_read": {
           "name": "browser_break_glass_grant_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -1974,9 +1866,7 @@
         "claude_drawdown_event_ordinal_unique": {
           "name": "claude_drawdown_event_ordinal_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "ordinal"
-          ]
+          "columns": ["ordinal"]
         }
       },
       "policies": {
@@ -1984,9 +1874,7 @@
           "name": "claude_drawdown_event_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -1994,18 +1882,14 @@
           "name": "claude_drawdown_event_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "claude_drawdown_event_bot_read": {
           "name": "claude_drawdown_event_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -2089,9 +1973,7 @@
           "name": "cmux_event_state_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -2099,18 +1981,14 @@
           "name": "cmux_event_state_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "cmux_event_state_bot_read": {
           "name": "cmux_event_state_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "true"
         }
       },
@@ -2170,12 +2048,8 @@
           "name": "codex_fallback_receipt_request_id_codex_fallback_request_request_id_fk",
           "tableFrom": "codex_fallback_receipt",
           "tableTo": "codex_fallback_request",
-          "columnsFrom": [
-            "request_id"
-          ],
-          "columnsTo": [
-            "request_id"
-          ],
+          "columnsFrom": ["request_id"],
+          "columnsTo": ["request_id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -2187,9 +2061,7 @@
           "name": "codex_fallback_receipt_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -2197,18 +2069,14 @@
           "name": "codex_fallback_receipt_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "codex_fallback_receipt_bot_read": {
           "name": "codex_fallback_receipt_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -2318,9 +2186,7 @@
           "name": "codex_fallback_request_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -2328,18 +2194,14 @@
           "name": "codex_fallback_request_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "codex_fallback_request_bot_read": {
           "name": "codex_fallback_request_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -2409,9 +2271,7 @@
           "name": "codex_fleet_cap_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -2419,18 +2279,14 @@
           "name": "codex_fleet_cap_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "codex_fleet_cap_bot_read": {
           "name": "codex_fleet_cap_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "true"
         }
       },
@@ -2628,9 +2484,7 @@
           "name": "codex_pass_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -2638,18 +2492,14 @@
           "name": "codex_pass_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "codex_pass_bot_read": {
           "name": "codex_pass_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -2696,9 +2546,7 @@
           "name": "codex_sign_in_observation_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -2706,18 +2554,14 @@
           "name": "codex_sign_in_observation_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "codex_sign_in_observation_bot_read": {
           "name": "codex_sign_in_observation_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "true"
         }
       },
@@ -2804,9 +2648,7 @@
           "name": "codex_supersession_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -2814,18 +2656,14 @@
           "name": "codex_supersession_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "codex_supersession_bot_read": {
           "name": "codex_supersession_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -2964,12 +2802,8 @@
           "name": "container_parent_id_container_id_fk",
           "tableFrom": "container",
           "tableTo": "container",
-          "columnsFrom": [
-            "parent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["parent_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -2981,9 +2815,7 @@
           "name": "container_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -2991,18 +2823,14 @@
           "name": "container_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "container_bot_read": {
           "name": "container_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "true"
         }
       },
@@ -3149,14 +2977,8 @@
           "name": "fk_content_github_content",
           "tableFrom": "content_github",
           "tableTo": "content",
-          "columnsFrom": [
-            "content_id",
-            "source"
-          ],
-          "columnsTo": [
-            "id",
-            "source"
-          ],
+          "columnsFrom": ["content_id", "source"],
+          "columnsTo": ["id", "source"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -3168,9 +2990,7 @@
           "name": "content_github_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -3178,18 +2998,14 @@
           "name": "content_github_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "content_github_bot_read": {
           "name": "content_github_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "exists (select 1 from content c where c.id = content_id and c.visibility = 'public')"
         }
       },
@@ -3385,14 +3201,8 @@
           "name": "fk_content_linear_content",
           "tableFrom": "content_linear",
           "tableTo": "content",
-          "columnsFrom": [
-            "content_id",
-            "source"
-          ],
-          "columnsTo": [
-            "id",
-            "source"
-          ],
+          "columnsFrom": ["content_id", "source"],
+          "columnsTo": ["id", "source"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -3404,9 +3214,7 @@
           "name": "content_linear_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -3414,18 +3222,14 @@
           "name": "content_linear_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "content_linear_bot_read": {
           "name": "content_linear_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "exists (select 1 from content c where c.id = content_id and c.visibility = 'public')"
         }
       },
@@ -3556,14 +3360,8 @@
           "name": "fk_content_notion_content",
           "tableFrom": "content_notion",
           "tableTo": "content",
-          "columnsFrom": [
-            "content_id",
-            "source"
-          ],
-          "columnsTo": [
-            "id",
-            "source"
-          ],
+          "columnsFrom": ["content_id", "source"],
+          "columnsTo": ["id", "source"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -3575,9 +3373,7 @@
           "name": "content_notion_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -3585,18 +3381,14 @@
           "name": "content_notion_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "content_notion_bot_read": {
           "name": "content_notion_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "exists (select 1 from content c where c.id = content_id and c.visibility = 'public')"
         }
       },
@@ -3756,14 +3548,8 @@
           "name": "fk_content_slack_content",
           "tableFrom": "content_slack",
           "tableTo": "content",
-          "columnsFrom": [
-            "content_id",
-            "source"
-          ],
-          "columnsTo": [
-            "id",
-            "source"
-          ],
+          "columnsFrom": ["content_id", "source"],
+          "columnsTo": ["id", "source"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -3775,9 +3561,7 @@
           "name": "content_slack_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -3785,18 +3569,14 @@
           "name": "content_slack_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "content_slack_bot_read": {
           "name": "content_slack_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "exists (select 1 from content c where c.id = content_id and c.visibility = 'public')"
         }
       },
@@ -4122,12 +3902,8 @@
           "name": "content_container_id_container_id_fk",
           "tableFrom": "content",
           "tableTo": "container",
-          "columnsFrom": [
-            "container_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["container_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -4135,12 +3911,8 @@
           "name": "content_author_id_person_id_fk",
           "tableFrom": "content",
           "tableTo": "person",
-          "columnsFrom": [
-            "author_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["author_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -4148,12 +3920,8 @@
           "name": "content_parent_id_content_id_fk",
           "tableFrom": "content",
           "tableTo": "content",
-          "columnsFrom": [
-            "parent_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["parent_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -4163,10 +3931,7 @@
         "uq_content_id_source": {
           "name": "uq_content_id_source",
           "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "source"
-          ]
+          "columns": ["id", "source"]
         }
       },
       "policies": {
@@ -4174,9 +3939,7 @@
           "name": "content_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -4184,18 +3947,14 @@
           "name": "content_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "content_bot_read": {
           "name": "content_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "visibility = 'public'"
         }
       },
@@ -4407,9 +4166,7 @@
           "name": "door_event_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -4417,18 +4174,14 @@
           "name": "door_event_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "door_event_bot_read": {
           "name": "door_event_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -4471,9 +4224,7 @@
           "name": "door_register_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -4481,18 +4232,14 @@
           "name": "door_register_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "door_register_bot_read": {
           "name": "door_register_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -4557,9 +4304,7 @@
           "name": "fleet_config_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -4567,18 +4312,14 @@
           "name": "fleet_config_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "fleet_config_bot_read": {
           "name": "fleet_config_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "true"
         }
       },
@@ -4644,12 +4385,8 @@
           "name": "fleet_journal_event_journal_fleet_journal_journal_fk",
           "tableFrom": "fleet_journal_event",
           "tableTo": "fleet_journal",
-          "columnsFrom": [
-            "journal"
-          ],
-          "columnsTo": [
-            "journal"
-          ],
+          "columnsFrom": ["journal"],
+          "columnsTo": ["journal"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -4657,10 +4394,7 @@
       "compositePrimaryKeys": {
         "fleet_journal_event_pk": {
           "name": "fleet_journal_event_pk",
-          "columns": [
-            "journal",
-            "sequence"
-          ]
+          "columns": ["journal", "sequence"]
         }
       },
       "uniqueConstraints": {},
@@ -4669,9 +4403,7 @@
           "name": "fleet_journal_event_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -4679,18 +4411,14 @@
           "name": "fleet_journal_event_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "fleet_journal_event_bot_read": {
           "name": "fleet_journal_event_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -4761,9 +4489,7 @@
           "name": "fleet_journal_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -4771,18 +4497,14 @@
           "name": "fleet_journal_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "fleet_journal_bot_read": {
           "name": "fleet_journal_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -5010,9 +4732,7 @@
           "name": "grant_row_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -5020,18 +4740,14 @@
           "name": "grant_row_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "grant_row_bot_read": {
           "name": "grant_row_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -5104,9 +4820,7 @@
           "name": "hand_step_event_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -5114,18 +4828,14 @@
           "name": "hand_step_event_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "hand_step_event_bot_read": {
           "name": "hand_step_event_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -5207,9 +4917,7 @@
           "name": "hand_step_line_retirement_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -5217,18 +4925,14 @@
           "name": "hand_step_line_retirement_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "hand_step_line_retirement_bot_read": {
           "name": "hand_step_line_retirement_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -5291,9 +4995,7 @@
           "name": "home_file_import_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -5301,18 +5003,14 @@
           "name": "home_file_import_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "home_file_import_bot_read": {
           "name": "home_file_import_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -5393,9 +5091,7 @@
           "name": "knowledge_domain_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -5403,18 +5099,14 @@
           "name": "knowledge_domain_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "knowledge_domain_bot_read": {
           "name": "knowledge_domain_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -5534,9 +5226,7 @@
         "landing_press_ordinal_unique": {
           "name": "landing_press_ordinal_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "ordinal"
-          ]
+          "columns": ["ordinal"]
         }
       },
       "policies": {
@@ -5544,9 +5234,7 @@
           "name": "landing_press_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -5554,18 +5242,14 @@
           "name": "landing_press_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "landing_press_bot_read": {
           "name": "landing_press_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -5641,9 +5325,7 @@
           "name": "landing_read_cursor_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -5651,18 +5333,14 @@
           "name": "landing_read_cursor_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "landing_read_cursor_bot_read": {
           "name": "landing_read_cursor_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -5737,9 +5415,7 @@
           "name": "measurement_blob_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -5747,18 +5423,14 @@
           "name": "measurement_blob_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "measurement_blob_bot_read": {
           "name": "measurement_blob_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -5882,12 +5554,8 @@
           "name": "measurement_location_body_sha256_measurement_blob_body_sha256_fk",
           "tableFrom": "measurement_location",
           "tableTo": "measurement_blob",
-          "columnsFrom": [
-            "body_sha256"
-          ],
-          "columnsTo": [
-            "body_sha256"
-          ],
+          "columnsFrom": ["body_sha256"],
+          "columnsTo": ["body_sha256"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -5895,10 +5563,7 @@
       "compositePrimaryKeys": {
         "measurement_location_pk": {
           "name": "measurement_location_pk",
-          "columns": [
-            "relative_path",
-            "recorded_at"
-          ]
+          "columns": ["relative_path", "recorded_at"]
         }
       },
       "uniqueConstraints": {},
@@ -5907,9 +5572,7 @@
           "name": "measurement_location_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -5917,18 +5580,14 @@
           "name": "measurement_location_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "measurement_location_bot_read": {
           "name": "measurement_location_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -6264,9 +5923,7 @@
           "name": "memories_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -6274,18 +5931,14 @@
           "name": "memories_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "memories_bot_read": {
           "name": "memories_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -6422,9 +6075,7 @@
           "name": "memory_recalls_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -6432,18 +6083,14 @@
           "name": "memory_recalls_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "memory_recalls_bot_read": {
           "name": "memory_recalls_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -6504,9 +6151,7 @@
         "org_health_acknowledgement_position_unique": {
           "name": "org_health_acknowledgement_position_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "position"
-          ]
+          "columns": ["position"]
         }
       },
       "policies": {
@@ -6514,9 +6159,7 @@
           "name": "org_health_acknowledgement_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -6524,18 +6167,14 @@
           "name": "org_health_acknowledgement_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "org_health_acknowledgement_bot_read": {
           "name": "org_health_acknowledgement_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -6591,9 +6230,7 @@
           "name": "org_health_incident_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -6601,18 +6238,14 @@
           "name": "org_health_incident_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "org_health_incident_bot_read": {
           "name": "org_health_incident_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -6672,9 +6305,7 @@
           "name": "org_health_sighting_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -6682,18 +6313,14 @@
           "name": "org_health_sighting_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "org_health_sighting_bot_read": {
           "name": "org_health_sighting_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -6795,9 +6422,7 @@
           "name": "organisation_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -6805,18 +6430,14 @@
           "name": "organisation_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "organisation_bot_read": {
           "name": "organisation_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "true"
         }
       },
@@ -6972,9 +6593,7 @@
           "name": "owner_capture_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -6982,18 +6601,14 @@
           "name": "owner_capture_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "owner_capture_bot_read": {
           "name": "owner_capture_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -7181,12 +6796,8 @@
           "name": "owner_correction_import_question_id_store_import_question_id_fk",
           "tableFrom": "owner_correction",
           "tableTo": "store_import_question",
-          "columnsFrom": [
-            "import_question_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["import_question_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -7196,9 +6807,7 @@
         "uq_owner_correction_import_question": {
           "name": "uq_owner_correction_import_question",
           "nullsNotDistinct": false,
-          "columns": [
-            "import_question_id"
-          ]
+          "columns": ["import_question_id"]
         }
       },
       "policies": {
@@ -7206,9 +6815,7 @@
           "name": "owner_correction_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -7216,18 +6823,14 @@
           "name": "owner_correction_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "owner_correction_bot_read": {
           "name": "owner_correction_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -7368,12 +6971,8 @@
           "name": "owner_directive_import_question_id_store_import_question_id_fk",
           "tableFrom": "owner_directive",
           "tableTo": "store_import_question",
-          "columnsFrom": [
-            "import_question_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["import_question_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -7383,9 +6982,7 @@
         "uq_owner_directive_import_question": {
           "name": "uq_owner_directive_import_question",
           "nullsNotDistinct": false,
-          "columns": [
-            "import_question_id"
-          ]
+          "columns": ["import_question_id"]
         }
       },
       "policies": {
@@ -7393,9 +6990,7 @@
           "name": "owner_directive_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -7403,18 +6998,14 @@
           "name": "owner_directive_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "owner_directive_bot_read": {
           "name": "owner_directive_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -7493,12 +7084,8 @@
           "name": "owner_profile_person_id_person_id_fk",
           "tableFrom": "owner_profile",
           "tableTo": "person",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["person_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -7510,9 +7097,7 @@
           "name": "owner_profile_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -7520,18 +7105,14 @@
           "name": "owner_profile_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "owner_profile_bot_read": {
           "name": "owner_profile_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "true"
         }
       },
@@ -7628,12 +7209,8 @@
           "name": "owner_turn_location_body_sha256_owner_turn_body_sha256_fk",
           "tableFrom": "owner_turn_location",
           "tableTo": "owner_turn",
-          "columnsFrom": [
-            "body_sha256"
-          ],
-          "columnsTo": [
-            "body_sha256"
-          ],
+          "columnsFrom": ["body_sha256"],
+          "columnsTo": ["body_sha256"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -7641,10 +7218,7 @@
       "compositePrimaryKeys": {
         "owner_turn_location_pk": {
           "name": "owner_turn_location_pk",
-          "columns": [
-            "relative_path",
-            "body_sha256"
-          ]
+          "columns": ["relative_path", "body_sha256"]
         }
       },
       "uniqueConstraints": {},
@@ -7653,9 +7227,7 @@
           "name": "owner_turn_location_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -7663,18 +7235,14 @@
           "name": "owner_turn_location_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "owner_turn_location_bot_read": {
           "name": "owner_turn_location_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -7732,9 +7300,7 @@
           "name": "owner_turn_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -7742,18 +7308,14 @@
           "name": "owner_turn_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "owner_turn_bot_read": {
           "name": "owner_turn_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -7854,12 +7416,8 @@
           "name": "owner_voice_register_owner_id_owner_profile_id_fk",
           "tableFrom": "owner_voice_register",
           "tableTo": "owner_profile",
-          "columnsFrom": [
-            "owner_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -7867,11 +7425,7 @@
       "compositePrimaryKeys": {
         "owner_voice_register_pk": {
           "name": "owner_voice_register_pk",
-          "columns": [
-            "owner_id",
-            "surface",
-            "cohort"
-          ]
+          "columns": ["owner_id", "surface", "cohort"]
         }
       },
       "uniqueConstraints": {},
@@ -7880,9 +7434,7 @@
           "name": "owner_voice_register_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -7890,18 +7442,14 @@
           "name": "owner_voice_register_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "owner_voice_register_bot_read": {
           "name": "owner_voice_register_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "true"
         }
       },
@@ -8039,12 +7587,8 @@
           "name": "person_link_candidate_person_id_person_id_fk",
           "tableFrom": "person_link_candidate",
           "tableTo": "person",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["person_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -8056,9 +7600,7 @@
           "name": "person_link_candidate_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -8066,18 +7608,14 @@
           "name": "person_link_candidate_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "person_link_candidate_bot_read": {
           "name": "person_link_candidate_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "true"
         }
       },
@@ -8345,9 +7883,7 @@
           "name": "person_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -8355,18 +7891,14 @@
           "name": "person_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "person_bot_read": {
           "name": "person_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "true"
         }
       },
@@ -8446,9 +7978,7 @@
           "name": "plan_register_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -8456,18 +7986,14 @@
           "name": "plan_register_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "plan_register_bot_read": {
           "name": "plan_register_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "true"
         }
       },
@@ -8542,14 +8068,8 @@
           "name": "published_page_alias_local_page_fk",
           "tableFrom": "published_page_alias",
           "tableTo": "published_page",
-          "columnsFrom": [
-            "page_key",
-            "page_kind"
-          ],
-          "columnsTo": [
-            "page_key",
-            "kind"
-          ],
+          "columnsFrom": ["page_key", "page_kind"],
+          "columnsTo": ["page_key", "kind"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -8561,9 +8081,7 @@
           "name": "published_page_alias_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -8571,18 +8089,14 @@
           "name": "published_page_alias_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "published_page_alias_bot_read": {
           "name": "published_page_alias_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -8641,9 +8155,7 @@
           "name": "published_page_blob_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -8651,18 +8163,14 @@
           "name": "published_page_blob_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "published_page_blob_bot_read": {
           "name": "published_page_blob_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -8730,12 +8238,8 @@
           "name": "published_page_file_body_sha256_published_page_blob_body_sha256_fk",
           "tableFrom": "published_page_file",
           "tableTo": "published_page_blob",
-          "columnsFrom": [
-            "body_sha256"
-          ],
-          "columnsTo": [
-            "body_sha256"
-          ],
+          "columnsFrom": ["body_sha256"],
+          "columnsTo": ["body_sha256"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -8743,14 +8247,8 @@
           "name": "published_page_file_local_page_fk",
           "tableFrom": "published_page_file",
           "tableTo": "published_page",
-          "columnsFrom": [
-            "page_key",
-            "page_kind"
-          ],
-          "columnsTo": [
-            "page_key",
-            "kind"
-          ],
+          "columnsFrom": ["page_key", "page_kind"],
+          "columnsTo": ["page_key", "kind"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -8758,10 +8256,7 @@
       "compositePrimaryKeys": {
         "published_page_file_pk": {
           "name": "published_page_file_pk",
-          "columns": [
-            "page_key",
-            "relative_path"
-          ]
+          "columns": ["page_key", "relative_path"]
         }
       },
       "uniqueConstraints": {},
@@ -8770,9 +8265,7 @@
           "name": "published_page_file_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -8780,18 +8273,14 @@
           "name": "published_page_file_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "published_page_file_bot_read": {
           "name": "published_page_file_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -8860,12 +8349,8 @@
           "name": "published_page_current_body_sha256_published_page_blob_body_sha256_fk",
           "tableFrom": "published_page",
           "tableTo": "published_page_blob",
-          "columnsFrom": [
-            "current_body_sha256"
-          ],
-          "columnsTo": [
-            "body_sha256"
-          ],
+          "columnsFrom": ["current_body_sha256"],
+          "columnsTo": ["body_sha256"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -8873,12 +8358,8 @@
           "name": "published_page_latest_frozen_body_sha256_published_page_blob_body_sha256_fk",
           "tableFrom": "published_page",
           "tableTo": "published_page_blob",
-          "columnsFrom": [
-            "latest_frozen_body_sha256"
-          ],
-          "columnsTo": [
-            "body_sha256"
-          ],
+          "columnsFrom": ["latest_frozen_body_sha256"],
+          "columnsTo": ["body_sha256"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -8888,10 +8369,7 @@
         "published_page_key_kind": {
           "name": "published_page_key_kind",
           "nullsNotDistinct": false,
-          "columns": [
-            "page_key",
-            "kind"
-          ]
+          "columns": ["page_key", "kind"]
         }
       },
       "policies": {
@@ -8899,9 +8377,7 @@
           "name": "published_page_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -8909,18 +8385,14 @@
           "name": "published_page_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "published_page_bot_read": {
           "name": "published_page_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -8995,12 +8467,8 @@
           "name": "published_page_version_page_key_published_page_page_key_fk",
           "tableFrom": "published_page_version",
           "tableTo": "published_page",
-          "columnsFrom": [
-            "page_key"
-          ],
-          "columnsTo": [
-            "page_key"
-          ],
+          "columnsFrom": ["page_key"],
+          "columnsTo": ["page_key"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -9008,12 +8476,8 @@
           "name": "published_page_version_body_sha256_published_page_blob_body_sha256_fk",
           "tableFrom": "published_page_version",
           "tableTo": "published_page_blob",
-          "columnsFrom": [
-            "body_sha256"
-          ],
-          "columnsTo": [
-            "body_sha256"
-          ],
+          "columnsFrom": ["body_sha256"],
+          "columnsTo": ["body_sha256"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -9021,10 +8485,7 @@
       "compositePrimaryKeys": {
         "published_page_version_pk": {
           "name": "published_page_version_pk",
-          "columns": [
-            "page_key",
-            "body_sha256"
-          ]
+          "columns": ["page_key", "body_sha256"]
         }
       },
       "uniqueConstraints": {},
@@ -9033,9 +8494,7 @@
           "name": "published_page_version_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -9043,18 +8502,14 @@
           "name": "published_page_version_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "published_page_version_bot_read": {
           "name": "published_page_version_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -9203,12 +8658,8 @@
           "name": "run_event_run_id_run_id_fk",
           "tableFrom": "run_event",
           "tableTo": "run",
-          "columnsFrom": [
-            "run_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["run_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -9220,9 +8671,7 @@
           "name": "run_event_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -9230,18 +8679,14 @@
           "name": "run_event_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "run_event_bot_read": {
           "name": "run_event_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -9383,9 +8828,7 @@
           "name": "run_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -9393,18 +8836,14 @@
           "name": "run_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "run_bot_read": {
           "name": "run_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -9451,9 +8890,7 @@
           "name": "singleton_register_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -9461,18 +8898,14 @@
           "name": "singleton_register_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "singleton_register_bot_read": {
           "name": "singleton_register_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "id = 'identity-roster'"
         }
       },
@@ -9520,9 +8953,7 @@
           "name": "spend_merchant_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -9530,18 +8961,14 @@
           "name": "spend_merchant_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "spend_merchant_bot_read": {
           "name": "spend_merchant_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "true"
         }
       },
@@ -9601,14 +9028,8 @@
           "name": "fk_standing_ask_coverage_ask",
           "tableFrom": "standing_ask_coverage",
           "tableTo": "standing_ask",
-          "columnsFrom": [
-            "ask_row_id",
-            "state"
-          ],
-          "columnsTo": [
-            "row_id",
-            "state"
-          ],
+          "columnsFrom": ["ask_row_id", "state"],
+          "columnsTo": ["row_id", "state"],
           "onDelete": "restrict",
           "onUpdate": "cascade"
         }
@@ -9616,20 +9037,14 @@
       "compositePrimaryKeys": {
         "pk_standing_ask_coverage": {
           "name": "pk_standing_ask_coverage",
-          "columns": [
-            "ask_row_id",
-            "coverage"
-          ]
+          "columns": ["ask_row_id", "coverage"]
         }
       },
       "uniqueConstraints": {
         "uq_standing_ask_coverage_ordinal": {
           "name": "uq_standing_ask_coverage_ordinal",
           "nullsNotDistinct": false,
-          "columns": [
-            "ask_row_id",
-            "ordinal"
-          ]
+          "columns": ["ask_row_id", "ordinal"]
         }
       },
       "policies": {
@@ -9637,9 +9052,7 @@
           "name": "standing_ask_coverage_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -9647,18 +9060,14 @@
           "name": "standing_ask_coverage_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "standing_ask_coverage_bot_read": {
           "name": "standing_ask_coverage_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -9730,12 +9139,8 @@
           "name": "standing_ask_event_ask_row_id_standing_ask_row_id_fk",
           "tableFrom": "standing_ask_event",
           "tableTo": "standing_ask",
-          "columnsFrom": [
-            "ask_row_id"
-          ],
-          "columnsTo": [
-            "row_id"
-          ],
+          "columnsFrom": ["ask_row_id"],
+          "columnsTo": ["row_id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -9745,9 +9150,7 @@
         "uq_standing_ask_event_seq": {
           "name": "uq_standing_ask_event_seq",
           "nullsNotDistinct": false,
-          "columns": [
-            "journal_seq"
-          ]
+          "columns": ["journal_seq"]
         }
       },
       "policies": {
@@ -9755,9 +9158,7 @@
           "name": "standing_ask_event_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -9765,18 +9166,14 @@
           "name": "standing_ask_event_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "standing_ask_event_bot_read": {
           "name": "standing_ask_event_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -9899,12 +9296,8 @@
           "name": "standing_ask_import_question_id_store_import_question_id_fk",
           "tableFrom": "standing_ask",
           "tableTo": "store_import_question",
-          "columnsFrom": [
-            "import_question_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["import_question_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -9914,24 +9307,17 @@
         "uq_standing_ask_recorded_seq": {
           "name": "uq_standing_ask_recorded_seq",
           "nullsNotDistinct": false,
-          "columns": [
-            "recorded_seq"
-          ]
+          "columns": ["recorded_seq"]
         },
         "uq_standing_ask_import_question": {
           "name": "uq_standing_ask_import_question",
           "nullsNotDistinct": false,
-          "columns": [
-            "import_question_id"
-          ]
+          "columns": ["import_question_id"]
         },
         "uq_standing_ask_row_state": {
           "name": "uq_standing_ask_row_state",
           "nullsNotDistinct": false,
-          "columns": [
-            "row_id",
-            "state"
-          ]
+          "columns": ["row_id", "state"]
         }
       },
       "policies": {
@@ -9939,9 +9325,7 @@
           "name": "standing_ask_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -9949,18 +9333,14 @@
           "name": "standing_ask_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "standing_ask_bot_read": {
           "name": "standing_ask_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -10046,9 +9426,7 @@
         "uq_steer_measurement_seq": {
           "name": "uq_steer_measurement_seq",
           "nullsNotDistinct": false,
-          "columns": [
-            "journal_seq"
-          ]
+          "columns": ["journal_seq"]
         }
       },
       "policies": {
@@ -10056,9 +9434,7 @@
           "name": "steer_measurement_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -10066,18 +9442,14 @@
           "name": "steer_measurement_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "steer_measurement_bot_read": {
           "name": "steer_measurement_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -10138,9 +9510,7 @@
           "name": "store_guard_phase_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -10148,18 +9518,14 @@
           "name": "store_guard_phase_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "store_guard_phase_bot_read": {
           "name": "store_guard_phase_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -10211,14 +9577,8 @@
           "name": "fk_store_import_application_batch",
           "tableFrom": "store_import_application",
           "tableTo": "store_import_batch",
-          "columnsFrom": [
-            "batch_id",
-            "plan_digest"
-          ],
-          "columnsTo": [
-            "id",
-            "plan_digest"
-          ],
+          "columnsFrom": ["batch_id", "plan_digest"],
+          "columnsTo": ["id", "plan_digest"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -10230,9 +9590,7 @@
           "name": "store_import_application_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -10240,18 +9598,14 @@
           "name": "store_import_application_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "store_import_application_bot_read": {
           "name": "store_import_application_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -10317,18 +9671,12 @@
         "uq_store_import_batch_content_plan": {
           "name": "uq_store_import_batch_content_plan",
           "nullsNotDistinct": false,
-          "columns": [
-            "content_digest",
-            "plan_digest"
-          ]
+          "columns": ["content_digest", "plan_digest"]
         },
         "uq_store_import_batch_plan": {
           "name": "uq_store_import_batch_plan",
           "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "plan_digest"
-          ]
+          "columns": ["id", "plan_digest"]
         }
       },
       "policies": {
@@ -10336,9 +9684,7 @@
           "name": "store_import_batch_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -10346,18 +9692,14 @@
           "name": "store_import_batch_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "store_import_batch_bot_read": {
           "name": "store_import_batch_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -10430,12 +9772,8 @@
           "name": "store_import_item_batch_id_store_import_batch_id_fk",
           "tableFrom": "store_import_item",
           "tableTo": "store_import_batch",
-          "columnsFrom": [
-            "batch_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["batch_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -10443,14 +9781,8 @@
           "name": "fk_store_import_item_part",
           "tableFrom": "store_import_item",
           "tableTo": "store_import_part",
-          "columnsFrom": [
-            "batch_id",
-            "part"
-          ],
-          "columnsTo": [
-            "batch_id",
-            "part"
-          ],
+          "columnsFrom": ["batch_id", "part"],
+          "columnsTo": ["batch_id", "part"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -10458,22 +9790,14 @@
       "compositePrimaryKeys": {
         "store_import_item_pk": {
           "name": "store_import_item_pk",
-          "columns": [
-            "batch_id",
-            "part",
-            "item_key"
-          ]
+          "columns": ["batch_id", "part", "item_key"]
         }
       },
       "uniqueConstraints": {
         "uq_store_import_item_ordinal": {
           "name": "uq_store_import_item_ordinal",
           "nullsNotDistinct": false,
-          "columns": [
-            "batch_id",
-            "part",
-            "ordinal"
-          ]
+          "columns": ["batch_id", "part", "ordinal"]
         }
       },
       "policies": {
@@ -10481,9 +9805,7 @@
           "name": "store_import_item_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -10491,18 +9813,14 @@
           "name": "store_import_item_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "store_import_item_bot_read": {
           "name": "store_import_item_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -10545,12 +9863,8 @@
           "name": "store_import_part_batch_id_store_import_batch_id_fk",
           "tableFrom": "store_import_part",
           "tableTo": "store_import_batch",
-          "columnsFrom": [
-            "batch_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["batch_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -10558,10 +9872,7 @@
       "compositePrimaryKeys": {
         "store_import_part_pk": {
           "name": "store_import_part_pk",
-          "columns": [
-            "batch_id",
-            "part"
-          ]
+          "columns": ["batch_id", "part"]
         }
       },
       "uniqueConstraints": {},
@@ -10570,9 +9881,7 @@
           "name": "store_import_part_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -10580,18 +9889,14 @@
           "name": "store_import_part_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "store_import_part_bot_read": {
           "name": "store_import_part_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -10663,16 +9968,8 @@
           "name": "fk_store_import_question_item",
           "tableFrom": "store_import_question",
           "tableTo": "store_import_item",
-          "columnsFrom": [
-            "batch_id",
-            "part",
-            "item_key"
-          ],
-          "columnsTo": [
-            "batch_id",
-            "part",
-            "item_key"
-          ],
+          "columnsFrom": ["batch_id", "part", "item_key"],
+          "columnsTo": ["batch_id", "part", "item_key"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -10682,19 +9979,12 @@
         "uq_store_import_question_item": {
           "name": "uq_store_import_question_item",
           "nullsNotDistinct": false,
-          "columns": [
-            "batch_id",
-            "part",
-            "item_key"
-          ]
+          "columns": ["batch_id", "part", "item_key"]
         },
         "uq_store_import_question_kind": {
           "name": "uq_store_import_question_kind",
           "nullsNotDistinct": false,
-          "columns": [
-            "id",
-            "kind"
-          ]
+          "columns": ["id", "kind"]
         }
       },
       "policies": {
@@ -10702,9 +9992,7 @@
           "name": "store_import_question_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -10712,18 +10000,14 @@
           "name": "store_import_question_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "store_import_question_bot_read": {
           "name": "store_import_question_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -10775,14 +10059,8 @@
           "name": "fk_store_import_resolution_question",
           "tableFrom": "store_import_resolution",
           "tableTo": "store_import_question",
-          "columnsFrom": [
-            "question_id",
-            "question_kind"
-          ],
-          "columnsTo": [
-            "id",
-            "kind"
-          ],
+          "columnsFrom": ["question_id", "question_kind"],
+          "columnsTo": ["id", "kind"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -10794,9 +10072,7 @@
           "name": "store_import_resolution_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -10804,18 +10080,14 @@
           "name": "store_import_resolution_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "store_import_resolution_bot_read": {
           "name": "store_import_resolution_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -10894,12 +10166,8 @@
           "name": "workstream_entry_workstream_id_workstream_id_fk",
           "tableFrom": "workstream_entry",
           "tableTo": "workstream",
-          "columnsFrom": [
-            "workstream_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["workstream_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -10907,14 +10175,8 @@
           "name": "fk_workstream_entry_milestone",
           "tableFrom": "workstream_entry",
           "tableTo": "workstream_milestone",
-          "columnsFrom": [
-            "workstream_id",
-            "milestone_id"
-          ],
-          "columnsTo": [
-            "workstream_id",
-            "id"
-          ],
+          "columnsFrom": ["workstream_id", "milestone_id"],
+          "columnsTo": ["workstream_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -10922,20 +10184,14 @@
       "compositePrimaryKeys": {
         "pk_workstream_entry": {
           "name": "pk_workstream_entry",
-          "columns": [
-            "workstream_id",
-            "id"
-          ]
+          "columns": ["workstream_id", "id"]
         }
       },
       "uniqueConstraints": {
         "uq_workstream_entry_position": {
           "name": "uq_workstream_entry_position",
           "nullsNotDistinct": false,
-          "columns": [
-            "workstream_id",
-            "position"
-          ]
+          "columns": ["workstream_id", "position"]
         }
       },
       "policies": {
@@ -10943,9 +10199,7 @@
           "name": "workstream_entry_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -10953,18 +10207,14 @@
           "name": "workstream_entry_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "workstream_entry_bot_read": {
           "name": "workstream_entry_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -11032,12 +10282,8 @@
           "name": "workstream_link_workstream_id_workstream_id_fk",
           "tableFrom": "workstream_link",
           "tableTo": "workstream",
-          "columnsFrom": [
-            "workstream_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["workstream_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -11045,14 +10291,8 @@
           "name": "fk_workstream_link_milestone",
           "tableFrom": "workstream_link",
           "tableTo": "workstream_milestone",
-          "columnsFrom": [
-            "workstream_id",
-            "milestone_id"
-          ],
-          "columnsTo": [
-            "workstream_id",
-            "id"
-          ],
+          "columnsFrom": ["workstream_id", "milestone_id"],
+          "columnsTo": ["workstream_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -11060,21 +10300,14 @@
       "compositePrimaryKeys": {
         "pk_workstream_link": {
           "name": "pk_workstream_link",
-          "columns": [
-            "workstream_id",
-            "id"
-          ]
+          "columns": ["workstream_id", "id"]
         }
       },
       "uniqueConstraints": {
         "uq_workstream_link_target": {
           "name": "uq_workstream_link_target",
           "nullsNotDistinct": false,
-          "columns": [
-            "workstream_id",
-            "kind",
-            "target"
-          ]
+          "columns": ["workstream_id", "kind", "target"]
         }
       },
       "policies": {
@@ -11082,9 +10315,7 @@
           "name": "workstream_link_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -11092,18 +10323,14 @@
           "name": "workstream_link_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "workstream_link_bot_read": {
           "name": "workstream_link_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -11144,14 +10371,8 @@
           "name": "fk_workstream_milestone_after_milestone",
           "tableFrom": "workstream_milestone_after",
           "tableTo": "workstream_milestone",
-          "columnsFrom": [
-            "workstream_id",
-            "milestone_id"
-          ],
-          "columnsTo": [
-            "workstream_id",
-            "id"
-          ],
+          "columnsFrom": ["workstream_id", "milestone_id"],
+          "columnsTo": ["workstream_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -11159,14 +10380,8 @@
           "name": "fk_workstream_milestone_after_after",
           "tableFrom": "workstream_milestone_after",
           "tableTo": "workstream_milestone",
-          "columnsFrom": [
-            "workstream_id",
-            "after_id"
-          ],
-          "columnsTo": [
-            "workstream_id",
-            "id"
-          ],
+          "columnsFrom": ["workstream_id", "after_id"],
+          "columnsTo": ["workstream_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -11174,11 +10389,7 @@
       "compositePrimaryKeys": {
         "pk_workstream_milestone_after": {
           "name": "pk_workstream_milestone_after",
-          "columns": [
-            "workstream_id",
-            "milestone_id",
-            "after_id"
-          ]
+          "columns": ["workstream_id", "milestone_id", "after_id"]
         }
       },
       "uniqueConstraints": {},
@@ -11187,9 +10398,7 @@
           "name": "workstream_milestone_after_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -11197,18 +10406,14 @@
           "name": "workstream_milestone_after_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "workstream_milestone_after_bot_read": {
           "name": "workstream_milestone_after_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -11261,12 +10466,8 @@
           "name": "workstream_milestone_workstream_id_workstream_id_fk",
           "tableFrom": "workstream_milestone",
           "tableTo": "workstream",
-          "columnsFrom": [
-            "workstream_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["workstream_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -11274,20 +10475,14 @@
       "compositePrimaryKeys": {
         "pk_workstream_milestone": {
           "name": "pk_workstream_milestone",
-          "columns": [
-            "workstream_id",
-            "id"
-          ]
+          "columns": ["workstream_id", "id"]
         }
       },
       "uniqueConstraints": {
         "uq_workstream_milestone_position": {
           "name": "uq_workstream_milestone_position",
           "nullsNotDistinct": false,
-          "columns": [
-            "workstream_id",
-            "position"
-          ]
+          "columns": ["workstream_id", "position"]
         }
       },
       "policies": {
@@ -11295,9 +10490,7 @@
           "name": "workstream_milestone_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -11305,18 +10498,14 @@
           "name": "workstream_milestone_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "workstream_milestone_bot_read": {
           "name": "workstream_milestone_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -11376,9 +10565,7 @@
           "name": "workstream_register_meta_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -11386,18 +10573,14 @@
           "name": "workstream_register_meta_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "workstream_register_meta_bot_read": {
           "name": "workstream_register_meta_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -11493,9 +10676,7 @@
           "name": "workstream_owner_all",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "slopweaver_owner"
-          ],
+          "to": ["slopweaver_owner"],
           "using": "true",
           "withCheck": "true"
         },
@@ -11503,18 +10684,14 @@
           "name": "workstream_agent_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_agent"
-          ],
+          "to": ["slopweaver_agent"],
           "using": "true"
         },
         "workstream_bot_read": {
           "name": "workstream_bot_read",
           "as": "PERMISSIVE",
           "for": "SELECT",
-          "to": [
-            "slopweaver_bot"
-          ],
+          "to": ["slopweaver_bot"],
           "using": "false"
         }
       },
@@ -11557,76 +10734,42 @@
     "public.atlas_entity_state": {
       "name": "atlas_entity_state",
       "schema": "public",
-      "values": [
-        "observed",
-        "stale"
-      ]
+      "values": ["observed", "stale"]
     },
     "public.atlas_evidence_role": {
       "name": "atlas_evidence_role",
       "schema": "public",
-      "values": [
-        "authoritative",
-        "corroborating",
-        "discovery"
-      ]
+      "values": ["authoritative", "corroborating", "discovery"]
     },
     "public.autonomy_entry": {
       "name": "autonomy_entry",
       "schema": "public",
-      "values": [
-        "action",
-        "steer"
-      ]
+      "values": ["action", "steer"]
     },
     "public.board_kind": {
       "name": "board_kind",
       "schema": "public",
-      "values": [
-        "doc",
-        "ask",
-        "tag"
-      ]
+      "values": ["doc", "ask", "tag"]
     },
     "public.board_origin": {
       "name": "board_origin",
       "schema": "public",
-      "values": [
-        "finding"
-      ]
+      "values": ["finding"]
     },
     "public.board_priority": {
       "name": "board_priority",
       "schema": "public",
-      "values": [
-        "p0",
-        "p1",
-        "p2",
-        "p3"
-      ]
+      "values": ["p0", "p1", "p2", "p3"]
     },
     "public.board_settlement": {
       "name": "board_settlement",
       "schema": "public",
-      "values": [
-        "filed",
-        "answered",
-        "declined"
-      ]
+      "values": ["filed", "answered", "declined"]
     },
     "public.board_status": {
       "name": "board_status",
       "schema": "public",
-      "values": [
-        "draft",
-        "ready",
-        "in-progress",
-        "paused",
-        "done",
-        "cancelled",
-        "rejected",
-        "unknown"
-      ]
+      "values": ["draft", "ready", "in-progress", "paused", "done", "cancelled", "rejected", "unknown"]
     },
     "public.container_kind": {
       "name": "container_kind",
@@ -11696,194 +10839,102 @@
     "public.data_class": {
       "name": "data_class",
       "schema": "public",
-      "values": [
-        "public",
-        "internal",
-        "personal",
-        "restricted",
-        "unknown"
-      ]
+      "values": ["public", "internal", "personal", "restricted", "unknown"]
     },
     "public.door_provenance": {
       "name": "door_provenance",
       "schema": "public",
-      "values": [
-        "attributed",
-        "unattributable"
-      ]
+      "values": ["attributed", "unattributable"]
     },
     "public.judgement_instruction_state": {
       "name": "judgement_instruction_state",
       "schema": "public",
-      "values": [
-        "active",
-        "inactive"
-      ]
+      "values": ["active", "inactive"]
     },
     "public.person_link_status": {
       "name": "person_link_status",
       "schema": "public",
-      "values": [
-        "pending",
-        "accepted",
-        "rejected"
-      ]
+      "values": ["pending", "accepted", "rejected"]
     },
     "public.memory_kind": {
       "name": "memory_kind",
       "schema": "public",
-      "values": [
-        "lesson",
-        "preference",
-        "trace"
-      ]
+      "values": ["lesson", "preference", "trace"]
     },
     "public.memory_surface": {
       "name": "memory_surface",
       "schema": "public",
-      "values": [
-        "api",
-        "browser",
-        "cli",
-        "repo",
-        "process"
-      ]
+      "values": ["api", "browser", "cli", "repo", "process"]
     },
     "public.memory_trace_outcome": {
       "name": "memory_trace_outcome",
       "schema": "public",
-      "values": [
-        "paid",
-        "empty"
-      ]
+      "values": ["paid", "empty"]
     },
     "public.memory_verdict": {
       "name": "memory_verdict",
       "schema": "public",
-      "values": [
-        "confirmed",
-        "changed",
-        "refuted",
-        "untestable",
-        "unsettled"
-      ]
+      "values": ["confirmed", "changed", "refuted", "untestable", "unsettled"]
     },
     "public.owner_judgement_origin": {
       "name": "owner_judgement_origin",
       "schema": "public",
-      "values": [
-        "legacy-file",
-        "memory",
-        "store-import"
-      ]
+      "values": ["legacy-file", "memory", "store-import"]
     },
     "public.recall_outcome": {
       "name": "recall_outcome",
       "schema": "public",
-      "values": [
-        "held",
-        "broke",
-        "unchecked"
-      ]
+      "values": ["held", "broke", "unchecked"]
     },
     "public.run_phase": {
       "name": "run_phase",
       "schema": "public",
-      "values": [
-        "open",
-        "waiting-on-owner",
-        "closed"
-      ]
+      "values": ["open", "waiting-on-owner", "closed"]
     },
     "public.standing_ask_origin": {
       "name": "standing_ask_origin",
       "schema": "public",
-      "values": [
-        "legacy-file",
-        "profile",
-        "store-import"
-      ]
+      "values": ["legacy-file", "profile", "store-import"]
     },
     "public.standing_ask_state": {
       "name": "standing_ask_state",
       "schema": "public",
-      "values": [
-        "active",
-        "inactive",
-        "withdrawn"
-      ]
+      "values": ["active", "inactive", "withdrawn"]
     },
     "public.steer_measurement_origin": {
       "name": "steer_measurement_origin",
       "schema": "public",
-      "values": [
-        "legacy-file",
-        "profile",
-        "store-import"
-      ]
+      "values": ["legacy-file", "profile", "store-import"]
     },
     "public.visibility": {
       "name": "visibility",
       "schema": "public",
-      "values": [
-        "public",
-        "private"
-      ]
+      "values": ["public", "private"]
     },
     "public.workstream_entry_kind": {
       "name": "workstream_entry_kind",
       "schema": "public",
-      "values": [
-        "raised",
-        "discussion",
-        "dm",
-        "proposal",
-        "pr",
-        "pushback",
-        "announce",
-        "note"
-      ]
+      "values": ["raised", "discussion", "dm", "proposal", "pr", "pushback", "announce", "note"]
     },
     "public.workstream_kind": {
       "name": "workstream_kind",
       "schema": "public",
-      "values": [
-        "outcome",
-        "standing",
-        "linked",
-        "local",
-        "closing"
-      ]
+      "values": ["outcome", "standing", "linked", "local", "closing"]
     },
     "public.workstream_link_kind": {
       "name": "workstream_link_kind",
       "schema": "public",
-      "values": [
-        "queue_card",
-        "alignment_card",
-        "automation",
-        "pull_request",
-        "linear_project",
-        "workstream"
-      ]
+      "values": ["queue_card", "alignment_card", "automation", "pull_request", "linear_project", "workstream"]
     },
     "public.workstream_status": {
       "name": "workstream_status",
       "schema": "public",
-      "values": [
-        "proven",
-        "validating",
-        "stalled",
-        "discovery"
-      ]
+      "values": ["proven", "validating", "stalled", "discovery"]
     },
     "public.workstream_workspace": {
       "name": "workstream_workspace",
       "schema": "public",
-      "values": [
-        "team",
-        "self"
-      ]
+      "values": ["team", "self"]
     }
   },
   "schemas": {},
