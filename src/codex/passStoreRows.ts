@@ -42,8 +42,8 @@ async function attempt<T>({
 }
 
 /**
- * Whether a row is RETIRED: both byte columns NULL and its `record` carrying the import's source-gone stamp in exactly
- * the shape the import writes. A stamp on a row holding either byte column means nothing, so no byte-bearing row can
+ * Whether a row is SOURCE-GONE: both byte columns NULL and its `record` carrying a source-gone stamp, stamped by
+ * nothing in this repository, in its one exact shape. A stamp on a row holding either byte column means nothing, so no byte-bearing row can
  * ever be hidden by one, and a source record's own key of that name is no stamp.
  */
 const SOURCE_GONE = sql<boolean>`(${codexPassTable.recordBytes} IS NULL AND ${codexPassTable.artifactBytes} IS NULL AND ${sql.raw(SOURCE_GONE_STAMPED_SQL)})`;

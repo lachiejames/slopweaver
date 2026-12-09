@@ -9,7 +9,7 @@
  * A row carries the record twice: `record_bytes`, its exact UTF-8, and `record`, a jsonb copy with each NUL stored
  * as U+FFFD for search (`../store/fleet/codexPass.ts`). Every read here decodes the bytes and never the copy. A row
  * whose bytes are NULL was imported before the column existed, so it refuses with `CODEX_PASS_IMPORT_REQUIRED`
- * naming the import that judges it, and a scan holding one refuses whole. Reading it as no pass would be the
+ * naming the import that fills it, and a scan holding one refuses whole. Reading it as no pass would be the
  * false "no passes ran" this register exists to prevent — UNLESS it
  * carries a source-gone stamp (`../store/fleet/codexPassSourceGone.ts`): main never counted a removed directory, so
  * neither does the scan.
@@ -115,8 +115,9 @@ async function withRows<T>({
 
 /**
  * Every stored pass folded into the ledger's scan: a record that will not decode, and every unreadable sentinel, is
- * counted unreadable, a byte-less row the import retired as source-gone is skipped as main skipped a removed
- * directory, and a byte-less row the import has not judged refuses the whole scan.
+ * counted unreadable, a byte-less row stamped source-gone (stamped by nothing in this repository) is skipped as main
+ * skipped a removed directory, and any other byte-less row refuses the whole scan. The sentinel check comes first:
+ * a sentinel row is unreadable even if it carries a stamp.
  *
  * @param rows every stored pass
  * @returns the scan, or the first row that still needs the pre-store import

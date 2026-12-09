@@ -117,7 +117,7 @@ describe("the store-backed Codex pass register", () => {
     expect(unwrapErr(read).code).toBe("CODEX_PASS_IMPORT_REQUIRED");
   });
 
-  it("skips a byte-less row the import retired as source-gone, and refuses a read of it naming no command", async () => {
+  it("skips a byte-less row stamped source-gone, and refuses a read of it naming no command", async () => {
     const store = memoryCodexPassStore();
     const port = memoryCodexPassPort({ store });
     unwrap(await port.publish({ home: HOME, record: reviewRecord({ artifactId: "pass-a", summary: "a" }) }));
@@ -138,7 +138,7 @@ describe("the store-backed Codex pass register", () => {
     );
   });
 
-  it("still refuses on a byte-less row the import has not judged, beside a retired one", async () => {
+  it("still refuses on an unstamped byte-less row, beside a stamped one", async () => {
     const store = memoryCodexPassStore();
     const port = memoryCodexPassPort({ store });
     store.rows.set("pass-gone", {
