@@ -16,8 +16,8 @@ import type { NoteCommand } from "../../../../../../hand/note/raise.js";
 import { unwrap } from "../../../../../../lib/result.js";
 import { stateHomePaths } from "../../../../../../stateHome.js";
 import { handRuntimePaths } from "../../../../../../stateRuntime.js";
-import { memoryHandStatePorts, unavailableHandSingletonPorts } from "../../../../../handSingletonStoresFixture.js";
 import { inMemoryAskLedgers } from "../../../../../askLedgersFake.js";
+import { memoryHandStatePorts, unavailableHandSingletonPorts } from "../../../../../handSingletonStoresFixture.js";
 import { NOW } from "./fixtures.js";
 import { freshHand, handHarness } from "./harness.js";
 

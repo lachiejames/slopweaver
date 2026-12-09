@@ -146,12 +146,12 @@ describe("declaredPolicyPredicates", () => {
       { bot: "false", count: 3, table: "standing_ask_event" },
       { bot: "false", count: 3, table: "standing_ask" },
       { bot: "false", count: 3, table: "steer_measurement" },
+      { bot: "false", count: 3, table: "workstream" },
+      { bot: "false", count: 3, table: "workstream_register_meta" },
+      { bot: "false", count: 3, table: "workstream_milestone" },
+      { bot: "false", count: 3, table: "workstream_milestone_after" },
       { bot: "false", count: 3, table: "workstream_entry" },
       { bot: "false", count: 3, table: "workstream_link" },
-      { bot: "false", count: 3, table: "workstream_milestone_after" },
-      { bot: "false", count: 3, table: "workstream_milestone" },
-      { bot: "false", count: 3, table: "workstream_register_meta" },
-      { bot: "false", count: 3, table: "workstream" },
     ]);
   });
 

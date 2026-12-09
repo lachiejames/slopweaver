@@ -186,7 +186,7 @@ function liveInputs({
     only: monitorId,
     orgHealthPort: orgHealthPort(),
     pagePublished: pagePublishedInStore,
-    processes: productionFseventsdSeams({ home }),
+    processes: productionFseventsdSeams(),
     recipe: recipeStorePorts(),
     registerPort: planRegisterPort(),
     signInPort: codexSignInPort(),
